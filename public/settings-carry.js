@@ -325,7 +325,7 @@
     }
     function imported(result) {
       say(`Imported ${count(result.imported, 'thing')}.${result.tasks ? ` ${count(result.tasks, 'scheduled task is', 'scheduled tasks are')} switched off until you turn ${result.tasks === 1 ? 'it' : 'them'} on.` : ''}`);
-      showStatusNote({ key: NOTE, text: `Imported ${count(result.imported, 'thing')} from ${seen.name}`, ms: 20000, action: { label: 'Undo', run: () => undo(say, reload) } });
+      showStatusNote({ key: NOTE, text: `Imported ${count(result.imported, 'thing')} from ${seen.name}`, ms: 20000, action: { label: 'Undo', run: () => undo(say, reload), later: false } }); // the settings have "Undo the last import"
       reload();
     }
     draw();

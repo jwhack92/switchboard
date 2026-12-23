@@ -297,8 +297,8 @@ class App {
     return list.filter((t) => t.type === 'page' && t.url.endsWith('/public/index.html'));
   }
 
-  /** Waits until the app has `count` windows, connects to the new ones and returns all, oldest first. */
-  async windows(count) {
+  /** Waits until the app has `count` windows, connects to the new ones and returns all, oldest first. pointer: false for a user who has not touched anything yet. */
+  async windows(count, { pointer = true } = {}) {
     await waitFor('the debugging port of the app', () => { this.assertRunning(); return this.port; }, 20000);
     const targets = await waitFor(`${count} window(s)`, async () => {
       const found = await this.targets();
@@ -308,7 +308,7 @@ class App {
       if (this.pages.some((page) => page.targetId === target.id)) continue;
       const page = await new Page(target, (text) => this.errors.push(text)).open();
       this.pages.push(page);
-      await page.pointerAway();
+      if (pointer) await page.pointerAway();
     }
     return this.pages;
   }

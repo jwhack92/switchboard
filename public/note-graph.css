@@ -3,21 +3,22 @@
    the terminal (graphColors in note-graph-model.js); the button is part of the
    sidebar and has the sidebar's. */
 
-#note-graph-tools { padding: 0 16px 8px; }
+/* Beside the search, where the Sessions list has its buttons, and as large as they are (style.css). */
 #note-graph-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  font: inherit;
-  font-size: 12px;
-  color: var(--c-text-86);
-  background: rgb(var(--c-veil) / 0.06);
-  border: 1px solid rgb(var(--c-veil) / 0.1);
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--c-text-80c);
+  background: transparent;
+  border: 1px solid rgb(var(--c-veil) / 0.08);
   border-radius: 6px;
   cursor: pointer;
 }
-#note-graph-btn:hover, #note-graph-btn[aria-expanded="true"] { background: rgb(var(--c-veil) / 0.12); }
+#note-graph-btn:hover { background: rgb(var(--c-veil) / 0.04); border-color: rgb(var(--c-veil) / 0.12); color: var(--c-text-81); }
+#note-graph-btn[aria-expanded="true"] { background: rgb(var(--c-accent-tint2) / 0.1); border-color: rgb(var(--c-accent-tint2) / 0.25); color: var(--c-accent-82); }
 #note-graph-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 
 /* Over everything the main area shows (its own bars go up to 100), under the

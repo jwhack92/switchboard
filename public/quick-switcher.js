@@ -37,6 +37,13 @@
 /** Rows built at once. The rest is counted under the list: typing narrows it. */
 const QUICK_SWITCH_MAX_ROWS = 60;
 
+/**
+ * As many as can be in view, and some more. The others follow when nothing was typed for a moment, or when the arrows
+ * get there: the browser needs most of the time between a letter and its result to lay out rows, and nobody sees these.
+ */
+const QUICK_SWITCH_AT_ONCE = 16;
+const QUICK_SWITCH_REST_MS = 150;
+
 const QUICK_SWITCH_LABELS = { attention: 'Needs you', ready: 'Finished', working: 'Working', aside: 'Set aside' };
 const QUICK_SWITCH_ORDER = { attention: 0, ready: 1, working: 2 };
 
@@ -374,6 +381,8 @@ function openQuickSwitcher() {
   let searching = null; // the words main searches the conversations for now
   let named = { query: null, ids: new Set(), isMore: false }; // the sessions whose conversation has the words or names the pull request, from main
   let asking = 0;
+  let adding = 0;
+  let isAskedFor = false; // as makeRow() takes it, for the rows that come later
 
   const make = (className, parent, tag = 'div') => {
     const el = document.createElement(tag);
@@ -399,6 +408,7 @@ function openQuickSwitcher() {
   const footer = make('quick-switch-footer', box);
 
   function select(index) {
+    if (index >= listEl.children.length) addRows();
     selected = index;
     markChosen(listEl.children, index);
     const row = listEl.children[index];
@@ -413,13 +423,14 @@ function openQuickSwitcher() {
       : type === 'project' ? `Enter starts it · ${isMac ? 'Cmd' : 'Ctrl'}+Enter sets the options first · Esc closes`
       : left ? `${left} more: type to narrow the list`
       : type === 'action' ? 'Enter runs it · Esc closes'
+      : type === 'moved' ? 'Enter shows it in Help · Esc closes'
       : 'Enter opens · Esc closes';
   }
 
   /** The sessions first, as many as leave room for the rest. */
   function find() {
     if (!input.value.trim()) return { found: items, others: [], left: 0 };
-    extras ||= { projects: switcherProjects(), actions: switcherActions(here), settings: switcherSettings, picks: readPicks(localStorage) };
+    extras ||= { projects: switcherProjects(), actions: switcherActions(here), settings: switcherSettings, moved: switcherMoved, picks: readPicks(localStorage) };
     const picked = (item) => Math.max(item.time, extras.picks.get('session:' + item.session.sessionId) || 0);
     const id = SessionLookup.idQuery(input.value);
     const isNumber = named.query === input.value.trim() && !named.isMore;
@@ -429,7 +440,7 @@ function openQuickSwitcher() {
       isAsked: isNumber,
       found: findQuickSwitchItems(id || isNumber ? everyItem : items, input.value, { id, also: isNumber ? named.ids : undefined, inOrder: !SessionLookup.pullRequestQuery(input.value),
         isLoose: ![more.projects, more.actions, more.settings].some((list) => list.length), timeOf: picked }),
-      others: [...more.projects, ...addTypedFolder(input.value, extras.projects), ...more.actions, ...more.settings],
+      others: [...more.projects, ...addTypedFolder(input.value, extras.projects), ...more.actions, ...more.settings, ...more.moved],
       left: more.left,
     };
   }
@@ -448,10 +459,18 @@ function openQuickSwitcher() {
     if (isMore) addSaid(); else render();
   }
 
+  /** The rows that were left for later (QUICK_SWITCH_AT_ONCE). */
+  function addRows() {
+    clearTimeout(adding);
+    const from = listEl.children.length;
+    for (let i = from; i < shown.length; i++) listEl.appendChild(makeRow(shown[i], i, isAskedFor));
+  }
+
   /** Behind all that is there: no row moves, and what is chosen stays chosen. */
   function addSaid() {
     if (shown.some((item) => item.isSaid)) return;
     everyItem ||= quickSwitchItems({ archived: true });
+    addRows();
     const said = saidQuickSwitchItems(everyItem, named.ids, shown);
     const room = Math.min(QUICK_SWITCH_SAID, QUICK_SWITCH_MAX_ROWS - shown.length);
     left += Math.max(0, said.length - room);
@@ -474,7 +493,10 @@ function openQuickSwitcher() {
     const sessions = result.found.slice(0, QUICK_SWITCH_MAX_ROWS - result.others.length);
     left = result.left + result.found.length - sessions.length;
     shown = [...sessions, ...result.others];
-    listEl.replaceChildren(...shown.map((item, i) => makeRow(item, i, result.isAsked)));
+    isAskedFor = result.isAsked;
+    listEl.replaceChildren(...shown.slice(0, QUICK_SWITCH_AT_ONCE).map((item, i) => makeRow(item, i, isAskedFor)));
+    clearTimeout(adding);
+    if (shown.length > QUICK_SWITCH_AT_ONCE) adding = setTimeout(addRows, QUICK_SWITCH_REST_MS);
     // With nothing typed the session you are in is not where you want to go.
     const skip = !input.value.trim() && shown.length > 1 && shown[0].session.sessionId === here;
     select(skip ? 1 : 0);
@@ -518,6 +540,7 @@ function openQuickSwitcher() {
   function close() {
     closed = true;
     clearTimeout(asking);
+    clearTimeout(adding);
     window.api.leaveSearch?.('switcher'); // nobody waits for what was said
     document.removeEventListener('focusin', onFocusIn, true);
     overlay.remove();
@@ -531,7 +554,8 @@ function openQuickSwitcher() {
     if (!item) return;
     // The terminal gets the keyboard first; a session opened here then takes it.
     close();
-    rememberPick(localStorage, item.key || 'session:' + item.session.sessionId, Date.now());
+    // An Undo is another one the next time, and the newest slip stays the first.
+    if (!item.isOnce) rememberPick(localStorage, item.key || 'session:' + item.session.sessionId, Date.now());
     if (!item.type) { goToSession(item); return; }
     const run = item.type === 'project' && (isMac ? e.metaKey : e.ctrlKey) ? item.configure : item.run;
     Promise.resolve(run()).catch((err) => console.error('[switcher] it did not run:', item.key, err));

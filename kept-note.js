@@ -17,7 +17,7 @@ const PLAIN = [
   'realSessionId', 'priorIds', 'isPlainTerminal', 'projectPath', 'projectFolder', 'sessionSlug', 'worktreeLaunch',
   'terminalKind', 'attachedTo', 'cloud', 'takesOver', 'startedWith', 'projectId', 'trackId', 'formerTrackName', 'stopRequested',
   '_openedAt', '_cliBusy', '_busySince', '_oscIdle', '_idleSince', '_titleText', '_titleBusy', '_titleNow',
-  'altScreen', 'inputModes', 'away', 'leftIds', 'leftByResume', 'rekeyedAtMs', 'movedTo',
+  'altScreen', 'inputModes', 'sizesAt', 'away', 'leftIds', 'leftByResume', 'rekeyedAtMs', 'movedTo',
 ];
 const SIGNALS = ['busy', 'busySinceMs', 'needsYou', 'needsYouSinceMs', 'movedOn'];
 const RUN = ['id', 'scheduleId', 'state', 'seen', 'isNew'];

@@ -29,6 +29,35 @@ test('one folder dropped on another makes a group at the place of the other', ()
   assert.deepEqual(s.sent.map(([channel]) => channel), ['project-order', 'folder-groups']);
 });
 
+test('a move is undone with the groups and the order, but not once something else was moved', () => {
+  const s = store();
+  s.put(['a', 'b'], { name: 'Shop' });
+  const state = () => ({ groups: s.groups.get(), order: s.projectOrder.get() });
+  for (const move of [() => s.put(['b'], null, { path: 'e', after: true }), () => s.put(['a', 'e'], { name: 'Two' }), () => s.projectOrder.move('d', 'a')]) {
+    const before = state();
+    move();
+    const after = state();
+    assert.notDeepEqual(after, before);
+    s.projectOrder.sync(['new', ...after.order]);    // a folder that came since stays in front
+    s.change({ type: 'fold', ids: ['g1'], folded: true });
+    assert.equal(s.change({ type: 'back', before, after }).stale, false);
+    assert.deepEqual([s.projectOrder.get(), s.has()], [['new', ...before.order], 'Shop: ab']);
+    assert.equal(s.groups.get()[0].folded, true, 'folded meanwhile');
+    s.change({ type: 'fold', ids: ['g1'], folded: false });
+    s.projectOrder.set(before.order);
+  }
+  const before = state();
+  s.projectOrder.move('d', 'a');
+  const after = state();
+  s.projectOrder.move('e', 'c');
+  const now = state();
+  assert.equal(s.change({ type: 'back', before, after }).stale, true);
+  assert.deepEqual(state(), now);
+  s.change({ type: 'back' });
+  s.change({ type: 'back', before: { order: 'x', groups: 3 }, after: null });
+  assert.deepEqual(state(), now, 'nonsense from the page changes nothing');
+});
+
 test('a folder joins at the end of a group, or beside one of it; a name that is there is that group', () => {
   const s = store();
   s.put(['a'], { name: 'Shop' });

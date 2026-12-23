@@ -16,7 +16,7 @@
 // isAtBottom (terminal-manager.js), clickTab (view-history.js), showContextMenu
 // (projects-view.js), copyText, showCopyNote (copy-text.js), PromptTyping,
 // RunInTerminal (run-in-terminal.js), KeepIn (keep-in.js), UnsentText (unsent-text.js),
-// TakeBack (take-back.js), LeftOff (left-off.js), SidebarMenu (sidebar-menu.js).
+// TakeBack (take-back.js), ToAnother (to-another.js), LeftOff (left-off.js), SidebarMenu (sidebar-menu.js).
 
 (function () {
   'use strict';
@@ -143,6 +143,7 @@
     const { scrollback } = terminal.options;
     terminal.options.scrollback = 0;
     terminal.options.scrollback = scrollback;
+    window.CrashCopy?.noteChange(entry); // or it would be there again after a crash
     settleScroll(entry, true, entry.placed);
   }
 
@@ -196,6 +197,7 @@
         !entry.closed && { label: 'Paste', hint: key('V'), onClick: () => paste(entry) },
         others.length > 0 && { label: 'Put at the prompt of', submenu: others },
         !text && window.TakeBack?.item(entry),
+        !text && window.ToAnother?.answerItem(entry),
         keep.length > 0 && { label: 'Keep in', submenu: keep },
         command && { label: 'Put into a new terminal', onClick: () => window.RunInTerminal.putIntoNew(entry.session.projectPath, command) },
       ],

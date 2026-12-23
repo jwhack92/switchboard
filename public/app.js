@@ -1266,11 +1266,13 @@ async function runSearch() {
     const only = window.SearchIn?.sessionIds();
     // The notes draw their own list (plans-memory-view.js).
     const asked = tab === 'memory' ? searchMemories(query, searchTitlesOnly, () => mine === searchVersion) : window.api.search(type, query, searchTitlesOnly, only);
-    if (only) hideSearchAlso(); else searchAlso(tab, query, searchTitlesOnly);   // asked for second, shown when it is there
+    if (only) hideSearchAlso(); else searchAlso(tab, query, searchTitlesOnly, { isHeld: true });   // asked for second, shown with the list
     answer = await asked;
     if (tab === 'memory') return;
+    if (tab === 'sessions') await searchAlsoWithList();
   } catch (err) {
     console.error('[search] failed', err);
+    searchAlsoWithList();
     if (mine !== searchVersion) return;
     searchShown = null;   // or the next draw puts the line of the last search back
     showSearchStatus('The search failed. Try again.');
@@ -1567,6 +1569,7 @@ function updateGridCardDots() {
     }
     if (typeof TaskList !== 'undefined') TaskList.showOnCard(card, sid);
   }
+  if (typeof GridCards !== 'undefined') GridCards.paintAll();
 }
 
 function updateRunningIndicators() {
@@ -1597,14 +1600,6 @@ function updateRunningIndicators() {
   // window, so the project rows have to be rolled up from here too.
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
   updateGridCardDots();
-  for (const [sid, card] of gridCards) {
-    const running = activePtyIds.has(sid);
-    const footer = card.querySelector('.grid-card-footer');
-    const text = running ? 'Running' : 'Stopped';
-    if (footer && footer.children[0].textContent !== text) footer.children[0].textContent = text;
-    const stopBtn = card.querySelector('.grid-card-stop-btn');
-    if (stopBtn) stopBtn.style.display = running ? '' : 'none';
-  }
 }
 
 /** Asked after every change, in every window. A text that is written again is drawn again, so only another one is written. */
@@ -2252,7 +2247,8 @@ async function reattachAfterCrash(list) {
 
 /**
  * Sessions of this window that ended while Switchboard was closed. The one that was
- * on screen is there again with its last output; the others are named in the status bar.
+ * on screen is there again with its last output, the others are marked in the list, and
+ * the line of while-away.js counts them. It knows no terminals: those are named here.
  */
 function showEndedAway(ended, activeId) {
   const shown = ended.find((s) => s.sessionId === activeId);
@@ -2264,12 +2260,12 @@ function showEndedAway(ended, activeId) {
       banner: `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m\u2500\u2500 ended while Switchboard was closed (${how}) \u2500\u2500\x1b[0m\r\n`,
     });
   }
-  for (const { sessionId, type } of ended) if (type !== 'terminal' && sessionId !== shown?.sessionId) markUnread(sessionId);
-  const names = ended.map(({ sessionId, type, projectPath }) => {
-    const session = sessionMap.get(sessionId);
-    if (type === 'terminal') return `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`;
-    return (session && SessionChains.nameOf(session)) || 'New session';
-  });
+  const others = ended.filter(({ sessionId }) => sessionId !== shown?.sessionId);
+  const sessions = others.filter(({ type }) => type !== 'terminal');
+  for (const { sessionId } of sessions) markUnread(sessionId);
+  if (sessions.length) refreshSidebar({ reason: 'sessions' }); // the list was drawn before: those with a mark stand above the older ones
+  const names = others.filter(({ type }) => type === 'terminal').map(({ projectPath }) => `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`);
+  if (!names.length) return;
   const listed = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
   showStatusNote({ key: 'ended-away', text: `Ended while Switchboard was closed: ${listed}` });
 }

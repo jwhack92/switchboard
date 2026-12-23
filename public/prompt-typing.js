@@ -180,11 +180,11 @@
    * whether the user still wants it. onScreen: false for a session that was
    * chosen by its name and need not be the one on screen. atEmpty: only at an
    * empty prompt. most: so many characters
-   * at most. inTurn, keep: as for takingTurn. → { typed, why, before }
+   * at most. apart: goes in front when something stands there. inTurn, keep: as for takingTurn. → { typed, why, before }
    */
   const typeText = (target, text, how = {}) => takingTurn(target, how, (isOld) => pasteText(target, text, how, isOld));
 
-  async function pasteText(target, text, { wanted = () => true, onScreen = true, atEmpty = false, most = window.PromptText.LIMITS.text }, isOld) {
+  async function pasteText(target, text, { wanted = () => true, onScreen = true, atEmpty = false, most = window.PromptText.LIMITS.text, apart = '' }, isOld) {
     const still = await (atEmpty ? atRest(target) : settled(target));
     if (!wanted()) return { typed: false, why: '' };
     if (!text.trim()) return { typed: false, why: 'The text is empty.' };
@@ -196,7 +196,7 @@
     if (atEmpty && before !== '') return { typed: false, why: TEXT_THERE };
     if (atEmpty && isTyping(target.entry)) return { typed: false, why: YOU_TYPE, taken: true };
     notePaste(target.entry);
-    window.api.sendInput(id, window.PromptText.bracketedPaste(text));
+    window.api.sendInput(id, window.PromptText.bracketedPaste(before ? apart + text : text));
     return { typed: true, why: '', before };
   }
 

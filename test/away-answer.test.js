@@ -20,9 +20,10 @@ function element(tag, className, text = '') {
 }
 
 function boot() {
-  const at = { opened: 0, replies: [], short: element('div') };
+  const document = { activeElement: null, addEventListener: (name, fn) => { at.slid = fn; } };
+  const at = { document, opened: 0, replies: [], short: element('div') };
   const window = {};
-  load(fs.readFileSync(path.join(__dirname, '../public/away-answer.js'), 'utf8'), { file: 'public/away-answer.js', globals: { window, makeEl: element, needEditor: async () => '', renderJsonlText: (text) => `<p>${text}</p>` } });
+  load(fs.readFileSync(path.join(__dirname, '../public/away-answer.js'), 'utf8'), { file: 'public/away-answer.js', globals: { window, document, AbortSignal, makeEl: element, needEditor: async () => '', renderJsonlText: (text) => `<p>${text}</p>` } });
   const view = window.AwayAnswer.create({ short: at.short, read: () => new Promise((resolve) => at.replies.push(resolve)), opened: () => { at.opened++; } });
   view.offer(true, 'Gate');
   return Object.assign(at, view, { press: () => view.button.listeners.click(), stands: () => [view.button.textContent, view.whole.hidden, at.short.hidden, view.button.hidden] });
@@ -37,6 +38,11 @@ test('it is read once, and Less and back need no second reading', async () => {
   await at.press();
   assert.deepEqual(at.stands(), ['Whole answer', true, false, false]);
   assert.equal(at.button.brought, 1, 'the button is in view after Less');
+  at.slid();
+  assert.equal(at.button.brought, 1, 'the keyboard is somewhere else');
+  at.document.activeElement = at.button;
+  at.slid();
+  assert.equal(at.button.brought, 2, 'and once more when the page still slid on');
   await at.press();
   assert.deepEqual([at.stands()[0], at.replies.length], ['Less', 1]);
 });

@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { fitWhenSettled, safeFit, RESIZE_SETTLE_MS } = require('../public/terminal-manager');
+const { HURRY_MS } = require('../session-output');
 const { cut, load } = require('../test-support/source-cut');
 
 function makeEntry() {
@@ -25,6 +26,27 @@ function makeEntry() {
   };
   return { entry, resizes };
 }
+
+test('main hears that a new size comes before it comes, all through a drag, and never more often than it needs', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e6 });
+  const { entry, resizes } = makeEntry();
+  const { entry: other } = makeEntry();
+  const said = [];
+  globalThis.window = { api: { sizesSoon: () => { assert.deepEqual(resizes, []); said.push(Date.now()); } } };
+  t.after(() => { delete globalThis.window; });
+  for (let i = 0; i < 60; i++) {
+    entry.cols = 100 + i;
+    fitWhenSettled(entry);
+    fitWhenSettled(other);
+    t.mock.timers.tick(16);
+  }
+  const last = Date.now() - 16;
+  assert.equal(said[0], 1e6);
+  assert.ok(said.length <= 10, `${said.length} times in a second`);
+  said.forEach((at, i) => assert.ok((said[i + 1] ?? last + RESIZE_SETTLE_MS) - at < HURRY_MS, 'main holds nothing until the size is there'));
+  t.mock.timers.tick(RESIZE_SETTLE_MS);
+  assert.equal(resizes.length, 1);
+});
 
 test('a drag ends in one resize, to the final size', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });

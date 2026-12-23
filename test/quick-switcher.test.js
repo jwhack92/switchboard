@@ -6,7 +6,7 @@ const vm = require('vm');
 const Module = require('module');
 
 const { createAppKeys } = require('../public/app-keys');
-const { cut } = require('../test-support/source-cut');
+const { cut, load } = require('../test-support/source-cut');
 const { ELEMENTS } = require('../test-support/page-elements');
 const { layerKeys } = require('../test-support/layer-keys');
 const {
@@ -134,7 +134,8 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   terminal.focus();
   const ctx = {
     ClosedWindow: { canReopen: () => false },
-    document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
+    // Nothing of it runs by itself: rest() does what is asked for so many ms later.
+    document, console, later: new Map(), setTimeout: (run, ms, more) => { const id = ctx.later.size + 1; ctx.later.set(id, { run: () => run(more), ms }); return id; }, clearTimeout: (id) => ctx.later.delete(id), isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
     needsYou: new Set(), sessionNeedsYou: (id) => ctx.needsYou.has(id), since: new Map(), needsYouSince: (id) => ctx.since.get(id) ?? null, aside: new Set(), isSessionSetAside: (id) => ctx.aside.has(id), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
     // The rule of the rows (session-state.js), as far as a list needs it. agents: go on after the turn. failed: in error.
@@ -205,6 +206,8 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     states: () => byClass('quick-switch-state').map(el => el.textContent),
     selected: () => byClass('quick-switch-row').findIndex(el => el.classList.contains('selected')),
     byClass,
+    /** The rows that a long list gets once nothing is typed. Answers how many times that was asked for. */
+    rest: (ms = 150) => { const due = [...ctx.later].filter(([, timer]) => timer.ms === ms); for (const [id, { run }] of due) { ctx.later.delete(id); run(); } return due.length; },
     settle: () => new Promise(setImmediate),
   });
 }
@@ -265,6 +268,43 @@ test('arrows go round, Enter opens the chosen session', async () => {
   await h.settle();
   assert.deepEqual(h.calls, [['focus back'], ['uncover'], ['open', 'b']]);
   assert.equal(h.input(), undefined);
+});
+
+test('a long list is drawn as far as it is seen, and the rest once nothing is typed for a moment', () => {
+  const many = Array.from({ length: 40 }, (_, i) => session(`s${i}`, { modified: 100 - i }));
+  const rows = (h) => h.byClass('quick-switch-row').length;
+  const h = harness(many);
+  h.press('KeyP');
+  assert.equal(rows(h), 16);
+  h.typeText('work/s');
+  assert.equal(rows(h), 16);
+  const chosen = h.selected();
+  assert.equal(h.rest(), 1, 'what was left by the list before is not drawn any more');
+  assert.deepEqual([rows(h), h.selected()], [40, chosen]);
+  assert.deepEqual(h.names(), many.map((s) => s.sessionId), 'in order, each once');
+});
+
+test('the arrows reach a row that is not drawn yet, and Enter opens it', async () => {
+  const h = harness(Array.from({ length: 40 }, (_, i) => session(`s${i}`, { modified: 100 - i })));
+  h.press('KeyP');
+  h.typeKey('ArrowUp');
+  assert.equal(h.selected(), 39);
+  h.typeKey('Enter');
+  await h.settle();
+  assert.deepEqual(h.calls.at(-1), ['open', 's39']);
+});
+
+test('sessions where the word was said come behind the rows that were still to be drawn, and a closed list draws none', async () => {
+  const many = Array.from({ length: 20 }, (_, i) => session(`lamp ${i}`, { modified: 100 - i }));
+  const h = harness([...many, session('other')], { search: () => ({ ids: ['other'] }) });
+  h.press('KeyP');
+  h.typeText('lamp');
+  h.rest(250);
+  await h.settle();
+  assert.deepEqual(h.names(), [...many.map((s) => s.sessionId), 'other']);
+  h.typeText('lam');
+  h.typeKey('Escape');
+  assert.equal(h.rest(), 0);
 });
 
 test('the session you are in is listed, but is not the first choice until you type', () => {
@@ -333,6 +373,7 @@ test('archived sessions are left out unless they run, and one session is listed 
 test('a long list is cut and says how much is left out', () => {
   const h = harness(Array.from({ length: QUICK_SWITCH_MAX_ROWS + 7 }, (_, i) => session('s' + i)));
   h.press('KeyP');
+  h.rest();
   assert.equal(h.names().length, QUICK_SWITCH_MAX_ROWS);
   assert.match(h.byClass('quick-switch-footer')[0].textContent, /^7 more/);
 });
@@ -863,15 +904,69 @@ test('the voice is turned on and off by its name, where there is one', () => {
   assert.equal(voice(), undefined, 'nothing to turn on');
 });
 
+/** After slips of the hand whose Undo is still there, on a page that F5 reads again, with the real settings and the old names. */
+const afterSlips = (more) => {
+  const h = here(more);
+  const undone = [];
+  const slips = ['Deleted the scheduled task “Stats of the week”', 'Moved “Settings and help” to Notes, General', 'Archived “Usage of the grid”', 'Renamed “Message all” to “Stop”', 'Removed the folder C:\\work\\plans. Its files stay'];
+  Object.assign(h.window, {
+    SettingsList: require('../public/settings-list'), MovedThings: require('../public/moved-things'),
+    PageRefresh: { actions: () => [refreshOfThePage()] },
+    UndoList: { actions: () => slips.map((text, i) => ({ ...undoAction(text, i), run: () => undone.push(text) })) },
+  });
+  return Object.assign(h, { undone });
+};
+/** The lines as undo-list.js and page-refresh.js make them. */
+const undoAction = (text, i) => {
+  const window = {};
+  load(read('public/undo-list.js'), { file: 'public/undo-list.js', globals: { window, formatDate: () => 'just now', sessionStorage: { getItem: () => null, setItem() {} } } });
+  window.UndoList.add({ text, run() {} });
+  return { ...window.UndoList.actions()[0], id: `undo-${i}` };
+};
+const refreshOfThePage = () => {
+  const [line] = /return now \? \[(\{ id: 'page-refresh'.*?\})\]/.exec(read('public/page-refresh.js')).slice(1);
+  return vm.runInNewContext(`(${line})`, { now() {} });
+};
+
+test('the first hit of the words one types most is what they name, also after slips of the hand', () => {
+  // Of a session on screen, and where it is another one, of none.
+  const WORDS = [
+    ['stop', 'stop', 'processes'], ['kill', 'stop', 'stop-tasks'], ['rename', 'rename', 'moved'], ['name', 'rename', null], ['pin', 'star', null], ['star', 'star', 'start'],
+    ['archive', 'tidy'], ['messages', 'messages', 'message-all'], ['history', 'messages', null], ['transcript', 'messages', null], ['agents', 'agents', null], ['next', 'next', null], ['files', 'files', 'note-graph'], ['changed', 'files', 'moved'],
+    ['work', 'work', null], ['copy', 'copy-id', null], ['git', 'git', null], ['commits', 'work', null], ['move', 'move', 'moved'], ['prompt', 'prompts', 'edit-prompts'], ['permission', 'waiting'], ['away', 'away'],
+    ['usage', 'plan-use'], ['limit', 'plan-use'], ['tokens', 'plan-use'], ['message all', 'message-all'], ['new', 'move', 'start'], ['start', 'start'], ['folder', 'add-project'], ['grid', 'grid'],
+    ['settings', 'settings'], ['options', 'settings'], ['stats', 'stats'], ['notes', 'note-graph'], ['memory', 'processes'], ['cloud', 'cloud'], ['schedule', 'schedules'], ['schedules', 'schedules'], ['tidy', 'tidy'], ['help', 'help'], ['keys', 'keys'], ['window', 'move', 'window'],
+    ['plans', null], ['where is', 'moved'],
+  ];
+  const first = (h, word) => { h.press('KeyP'); h.typeText(word); const { actions } = h.findSwitcherExtras(word, { projects: [], actions: h.switcherActions(h.sessionOnScreen()), settings: h.switcherSettings, moved: h.switcherMoved }, new Map()); h.typeKey('Escape'); return actions[0]?.key.slice(7) ?? null; };
+  const wrong = [];
+  for (const [word, on, none = on] of WORDS) for (const [where, h, wanted] of [['a session', afterSlips(), on], ['none', afterSlips({ covered: true, active: null }), none]]) {
+    const got = first(h, word);
+    if (got !== wanted) wrong.push(`${word}, ${where} on screen: ${got}, not ${wanted}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('an Undo is there for the word undo, narrowed by what was done, and the newest stays the first after one was picked', async () => {
+  const h = afterSlips();
+  const found = (word) => { h.press('KeyP'); h.typeText(word); const names = h.names().filter((name) => name.startsWith('Undo: ')); h.typeKey('Escape'); return names; };
+  for (const word of ['undo', 'und', 'restore', 'revert', 'take back']) assert.equal(found(word).length, 5, word);
+  assert.deepEqual(found('undo grid'), ['Undo: Archived “Usage of the grid”']);
+  assert.deepEqual(found('grid'), []);
+  await pick(h, 'undo grid');
+  assert.deepEqual(h.undone, ['Archived “Usage of the grid”']);
+  assert.match(found('undo')[0], /Stats of the week/);
+});
+
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'keys', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'keys', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
   ended.messageRecipients = () => [];
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'settings', 'stats', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'keys', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
   const button = (label, disabled) => ({ does: 'primary', label, disabled, onClick() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
@@ -1036,6 +1131,7 @@ test('a long list of sessions leaves room for the rest', () => {
   const h = harness(Array.from({ length: QUICK_SWITCH_MAX_ROWS + 7 }, (_, i) => session('stat' + i)));
   h.press('KeyP');
   h.typeText('stat');
+  h.rest();
   assert.equal(h.names().length, QUICK_SWITCH_MAX_ROWS);
   assert.equal(h.names().at(-1), 'Open Stats');
   assert.match(h.byClass('quick-switch-footer')[0].textContent, /^8 more/);

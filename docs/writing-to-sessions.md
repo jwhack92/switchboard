@@ -60,11 +60,24 @@ For any other command in an answer, or one that has to run beside the session, s
 
 **Put at the prompt**, behind **…** over the file beside a terminal and in the menu of its tab, puts the path of the file there and leaves the keyboard in the terminal. When lines are selected in the file, their numbers go along: `"C:\work\app.js" lines 12 to 14`. Nothing is sent. The numbers are left out while the file has text that is not saved. In the list of files it is there for the folder.
 
+**Put at the prompt of**, below it, does the same for any other running session, also one of another window. That one comes on screen.
+
 ## A message went to the wrong session
 
 Right-click in the terminal it went to and choose **Take my last message to**, then the right session. That one comes on screen, in its own window, with the whole message at its prompt; `Enter` sends it. Pictures do not go along. When nothing can be typed there now, because it works for example, the message is in the clipboard.
 
 While the turn that began with the message still runs, the entry says **Stop, and take my last message to**, and the turn is stopped as with `Esc` once the message stands at the other prompt. What it did until then stays, and so does the message in the conversation there. When the message cannot be put there, or the turn is no longer the one that began with it, nothing is stopped, and the note says why. A message that you typed while Claude was at something else stops nothing.
+
+## Give an answer to another session
+
+One session has planned, and another is to build it: right-click in the terminal of the first and choose **Take its last answer to**.
+
+- **A running session** comes on screen, in its own window, with the whole answer at its prompt. The first line there says which session it is from, in which folder that one works, and that Claude wrote it and not you. Write below it what is to be done, and send it. When nothing can be typed there now, the answer is in the clipboard.
+- **New session…** opens the field for a new session with the same text and the folder in it. Write below it what is to be done, then press `Enter`.
+
+It is what Claude wrote last in its last turn, as Markdown, also what has left the screen. The entry is not there while text is selected, while the session works or asks something, when its turn has failed, and before its first turn. When its last turn was stopped, or did not come to an end, the text and the note say so: these are its last words, not an answer. When it said nothing in that turn, nothing is taken; an answer from before is in the message history. For a part of an answer, select it and choose **Put at the prompt of**.
+
+To have the work itself looked at, use [Have it reviewed by…](reviewing-changes.md#one-session-changed-files)
 
 ## Keep a decision, or what is left for tomorrow
 
