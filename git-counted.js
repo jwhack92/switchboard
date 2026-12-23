@@ -16,7 +16,10 @@ const path = require('path');
 
 const KEPT = 5000;
 
-const stampOf = (file) => fsp.stat(file).then(({ mtimeMs, size }) => `${mtimeMs}-${size}`, () => '');
+const stampOf = (file) => fsp.stat(file).then(({ mtimeMs, size, ino }) => `${mtimeMs}-${size}-${ino}`, () => '');
+
+/** Another text once the history was cut off somewhere else. Commits that come to a clone without its older ones do that. */
+const cutStamp = async ({ commonDir }) => (await Promise.all(['shallow', 'info/grafts'].map((name) => stampOf(path.join(commonDir, name))))).join('\n');
 
 function createCounted() {
   const known = new Map();  // key → number
@@ -26,14 +29,16 @@ function createCounted() {
     const wanted = [...new Set(ids)];
     if (!wanted.length) return new Map();
     if (!place) return new Map(await count(wanted));
-    const before = [place.commonDir, ...await Promise.all(['shallow', 'info/grafts'].map((name) => stampOf(path.join(place.commonDir, name)))), head].join('\n');
+    const stamp = await cutStamp(place);
+    const before = [place.commonDir, stamp, head].join('\n');
     const keyOf = (id) => `${before}\n${id}`;
     const left = wanted.filter((id) => !known.has(keyOf(id)) && !asking.has(keyOf(id)));
     if (left.length) {
       const question = (async () => {
         const found = await count(left);
         if (known.size > KEPT) known.clear();
-        for (const [id, number] of found) known.set(keyOf(id), number);
+        // Commits that came or went while git counted: whose number this is nobody knows. "No such file" can come back.
+        if (await cutStamp(place) === stamp) for (const [id, number] of found) known.set(keyOf(id), number);
         return new Map(found);
       })();
       for (const id of left) asking.set(keyOf(id), question);
@@ -46,4 +51,4 @@ function createCounted() {
   };
 }
 
-module.exports = { createCounted };
+module.exports = { createCounted, cutStamp };

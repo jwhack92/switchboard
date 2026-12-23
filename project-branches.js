@@ -12,6 +12,7 @@
 
 const fsp = require('fs/promises');
 const git = require('./git');
+const { cutStamp } = require('./git-counted');
 const { withoutFolders } = require('./log-detail');
 
 const BRANCHES_MAX = 30; // of a repository, the newest
@@ -24,7 +25,7 @@ async function read(args, cwd) {
 }
 const linesOf = (text) => text.split(/\r?\n/).filter(Boolean);
 
-const counts = new Map(); // 'commit of the branch, commits of the main one' -> how many are not merged
+const counts = new Map(); // 'commit of the branch, commits of the main one, where the history is cut off' -> how many are not merged
 
 function keepCount(key, ahead) {
   if (counts.size >= COUNTS_KEPT) counts.clear();
@@ -49,6 +50,7 @@ async function unmergedBranches(dir) {
   const merged = names.map((name) => hashes.get(name)).filter(Boolean);
   if (!merged.length) return { base: null, branches: [], more: 0 };
 
+  const cut = await git.placeOf(dir).then(cutStamp); // before git counts
   // A name and a subject hold no NUL and no line break.
   // Asked for each of the two: older versions of git take --no-merged once.
   const list = (field) => read(['for-each-ref', `--no-merged=${merged[0]}`, '--sort=-committerdate',
@@ -66,7 +68,7 @@ async function unmergedBranches(dir) {
   const open = others === null ? null : new Set(linesOf(others));
   const found = linesOf(all)
     .map((line) => line.split('\0')).map(([name, hash, at, subject, numbers]) => {
-      if (numbers) keepCount([hash, ...merged].join(), Number(numbers.split(' ')[0]));
+      if (numbers) keepCount([hash, ...merged, cut].join(), Number(numbers.split(' ')[0]));
       return { name, hash, ms: Number(at) * 1000, subject };
     })
     .filter(({ name }) => name !== base && (!open || open.has(name)));
@@ -74,7 +76,7 @@ async function unmergedBranches(dir) {
   const waiting = [...branches];
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let branch = waiting.pop(); branch; branch = waiting.pop()) {
-      const key = [branch.hash, ...merged].join();
+      const key = [branch.hash, ...merged, cut].join();
       if (!counts.has(key)) {
         const ahead = Number(await read(['rev-list', '--count', branch.hash, '--not', ...merged], dir));
         keepCount(key, ahead);
