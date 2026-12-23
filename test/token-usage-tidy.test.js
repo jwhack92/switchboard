@@ -463,3 +463,25 @@ test('the real process does it while the store has the file open; ended at any m
   assert.deepEqual([out.rows, out.same], [true, true]);
   assert.equal(out.due, '2026-12-20T12:00:00.000Z');
 });
+
+test('ended in the middle it is due again at the next start, but not more than three times in a month', async () => {
+  const out = await run(`
+    const db = olderStore();
+    everyCase(db);
+    // Ended in the longest part: what comes after it is not reached.
+    const { isDue } = require('./token-usage-tidy');
+    const cut = { pragma: (...a) => db.pragma(...a), prepare: (...a) => db.prepare(...a), transaction: (...a) => db.transaction(...a),
+      exec(sql) { if (sql === 'VACUUM') throw new Error('ended'); return db.exec(sql); } };
+    const meta = (key) => db.prepare('SELECT value FROM meta WHERE key = ?').pluck().get(key) ?? null;
+    for (let id = 10; id < 14; id++) add(db, id, {}, some('f' + id + '-', NOW - DAY, 900));
+    db.exec('DELETE FROM responses WHERE file_id > 9');
+    const start = (on, at) => { try { tidy(on, file, at); return 'done'; } catch (err) { return err.message; } };
+    const due = [];
+    for (let i = 0; i < 3; i++) due.push(start(cut, NOW + i), isDue(meta('last_tidy'), NOW + i));
+    // A month later there are three more, and one that comes to its end is enough.
+    const month = NOW + 31 * DAY;
+    due.push(start(cut, month), isDue(meta('last_tidy'), month), start(db, month + 1), isDue(meta('last_tidy'), month + 1));
+    return { due, tries: meta('tidy_tries') };`);
+  assert.deepEqual(out.due, ['ended', true, 'ended', true, 'ended', false, 'ended', true, 'done', false]);
+  assert.equal(out.tries, null);
+});

@@ -21,9 +21,11 @@ const path = require('path');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EVERY_MS = 30 * DAY_MS;
 const FREE_SHARE = 0.25;
-// No end by then: it is ended. A million answers take 3 s on a fast computer. What was done by then stays
-// done, and last_tidy is written before the longest part, so that a slow computer does not do it at every start.
+// No end by then: it is ended. A million answers take 3 s on a fast computer. What was done by then stays done.
 const LIMIT_MS = 10 * 60 * 1000;
+// An app that is closed or killed meanwhile ends it too, and then the file would stay large for a month. So the
+// next start tries it again, but only this often: a slow computer must not do it at every start.
+const MOST_TRIES = 3;
 const UNUSED_INDEXES = ['idx_resp_model', 'idx_resp_day_slug'];
 
 /** lastTidy: what meta says, a time in ISO form or nothing. One from the future was written by a wrong clock. */
@@ -69,11 +71,18 @@ function pack(db, file, freeBytes = freeOnDisk) {
 /** Everything, on a connection that may write. { before, after }: the bytes of the file. */
 function tidy(db, file, nowMs) {
   const before = sizeOf(file);
+  const put = (key, value) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
+  const over = () => db.transaction(() => {
+    put('last_tidy', new Date(nowMs).toISOString());
+    db.prepare("DELETE FROM meta WHERE key = 'tidy_tries'").run();
+  })();
+  // Noted before the work: ended in the middle, or failed for want of space, it says no more.
+  const tries = (Number(db.prepare("SELECT value FROM meta WHERE key = 'tidy_tries'").pluck().get()) || 0) + 1;
+  if (tries >= MOST_TRIES) over(); else put('tidy_tries', tries);
   dropOwnSightings(db);
   for (const name of UNUSED_INDEXES) db.exec(`DROP INDEX IF EXISTS ${name}`);
-  // Before the longest part: when that fails, for want of space for example, it is not tried at every start.
-  db.prepare("INSERT INTO meta (key, value) VALUES ('last_tidy', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(new Date(nowMs).toISOString());
   pack(db, file);
+  over();
   db.pragma('wal_checkpoint(TRUNCATE)');
   return { before, after: sizeOf(file) };
 }
