@@ -4,7 +4,7 @@
   'use strict';
 
   // What a card takes in the list, with the gap under it. active-top.css has the parts of these.
-  const LARGE_PX = 124;
+  const LARGE_PX = 127;
   const TWO_PX = 58;
   const LARGE_MOST = 3;
   const TWO_MOST = 8;
