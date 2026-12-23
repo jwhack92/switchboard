@@ -10,6 +10,9 @@ const assert = require('node:assert/strict');
 const { planOf, faultOf, smallest } = require('../test-support/windows-console');
 
 const rounds = (usual) => Math.ceil(usual * (Number(process.env.CONSOLE_ROUNDS) || 1000) / 1000);
+const lines = (count, length = 30) => Array.from({ length: count }, (_, i) => (i % 5 === 2 ? 4 * length : length));
+const print = (count, length) => ({ print: { lengths: lines(count, length) } });
+const [told, read] = [{ told: true }, { read: 0 }];
 
 async function rightFor(count, options) {
   for (let seed = 1; seed <= count; seed++) {
@@ -22,3 +25,13 @@ async function rightFor(count, options) {
 
 test('without a new size the page is the console', () => rightFor(rounds(60), { without: ['size', 'move', 'reload'] }));
 test('with new sizes, moves and reloads, as they come on a usual day', () => rightFor(rounds(110), { isUsual: true }));
+
+// --- Each of these was wrong ---
+
+for (const [what, { builds = [10, 11], ...plan }] of Object.entries({
+  'a program clears the screen and prints on before the console has the new size': { cols: 120, rows: 30, steps: [print(40), read, { size: [120, 40] }, { box: {} }, print(60, 50), told, read] },
+  // On Windows 10 only: what comes back on Windows 11 is a guess of the model.
+  'less is closed before the console has the new size': { builds: [10], cols: 120, rows: 30, steps: [print(12), read, { aside: {} }, read, { size: [100, 24] }, { back: {} }, told, read] },
+})) {
+  test(what, async () => { for (const build of builds) assert.equal(await faultOf({ build, ...plan }), null, `Windows ${build}`); });
+}

@@ -334,6 +334,8 @@
       const all = [...counts, Number.isNaN(ended) ? 0 : ended];
       const isFor = (one) => all.reduce((sum, count) => sum + Math.max(1, Math.ceil(count / one.cols)), 0) === one.rows;
       const at = sizes.findIndex(isFor);
+      // For the size of before, when a program has cleared the screen or comes back to it: the new one is waited for still.
+      if (at < 0 && isFor(dropped)) sizes.unshift({ ...dropped, row: Math.min(sizes[0].row, dropped.rows - 1), isSure: sizes[0].isSure, isKnown: true, isProven: true });
       if (at < 0) return;
       if (at > 0) { sizes.splice(0, at); sizes[0].isKnown = true; }
       // A program that clears the screen makes it draw as well, for the size it has had all along.
