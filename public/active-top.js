@@ -11,7 +11,7 @@
 // those of a question from its screen: no model is asked. They are read after a draw of
 // the list, for the cards that show them, and only when their session went on.
 //
-// The rules are in active-model.js. Looks up when it is called: activeSessionId, activePtyIds, pendingSessions,
+// The rules are in active-model.js. Looks up when it is called: activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
 // sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js),
 // stateForSession, stateForId, sessionSignals (signals-client.js), SessionState, SidebarModel, SidebarMotion,
 // ListViews, ListHand, Attempts, layoutSidebar (sidebar-layout.js), handoffContextFill (ctx-handoff.js), branchText of SidebarDetails.
@@ -277,7 +277,15 @@
   // --- The line of all others ---
 
   let foundSaid = '';     // the line of the search
-  let foundOnTop = 0;
+
+  /** Says it with how many of what was found stand on top: on the page, for one opened under the pointer stays below until that leaves. */
+  function paintFound() {
+    const label = document.querySelector('.others-head.is-found > .fold-label');
+    if (!foundSaid || !label) return false;
+    const onTop = [...document.querySelectorAll('#active-top .session-item, #pinned-top .session-item')].filter((el) => searchMatchIds?.has(el.dataset.sessionId));
+    say(label, Model.foundText(foundSaid, onTop.length));
+    return true;
+  }
 
   /**
    * The line of a search stands over what it found, not above the cards, which it would push down.
@@ -285,20 +293,17 @@
    */
   function sayFound(text) {
     foundSaid = isOn() ? text : '';
-    const label = document.querySelector('.others-head.is-found > .fold-label');
-    if (foundSaid && label) say(label, Model.foundText(foundSaid, foundOnTop));
-    return !!foundSaid && !!label;
+    return paintFound();
   }
 
   /** children: what stands under it, or null while it is closed. found: 'search' or 'filter' while one is on. tasks: the runs of tasks in these folders. */
-  function buildOthers(children, { sessions, folders, found, isAll, tasks, onTop = 0 }) {
+  function buildOthers(children, { sessions, folders, found, isAll, tasks }) {
     const fold = make('div', '');
     fold.id = 'others-fold';
     const head = make('div', 'others-head' + (found ? ' is-found' : children ? '' : ' collapsed'), fold);
     head.id = 'others-head';
     if (!found) make('span', 'arrow', head, '▼');
-    foundOnTop = onTop;
-    make('span', 'fold-label', head, found === 'search' && foundSaid ? Model.foundText(foundSaid, onTop) : Model.othersLabel({ sessions, folders, found, isAll }));
+    make('span', 'fold-label', head, found === 'search' && foundSaid ? foundSaid : Model.othersLabel({ sessions, folders, found, isAll }));
     // Its folder says it once this is open.
     const failed = tasks.some((run) => run?.state === 'failed');
     if (!children && (failed || tasks.some((run) => run?.running))) make('span', 'others-task' + (failed ? ' failed' : ''), head, failed ? 'a task failed' : 'a task runs');
@@ -338,6 +343,7 @@
         if (isOthersOpen()) ListPlace.showUnder(document.getElementById('others-head'));
       };
     }
+    paintFound();
     for (const id of facts.keys()) if (!drawnIds.has(id)) facts.delete(id);
     askAll();
   }
