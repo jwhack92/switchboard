@@ -892,6 +892,34 @@ test('a size is taken only from what main kept, and only a possible one', async 
   assert.deepEqual([entry.terminal.cols, entry.terminal.rows, entry.history.sized], [150, 40, true]);
 });
 
+test('a page that is never told that all has been sent gives the terminal its own size all the same', async () => {
+  const p = page({ cols: 80, rows: 24 });
+  let limits = [];
+  Object.assign(p.context, {
+    activeSessionId: 's', safeFit: (e) => e.terminal.resize(130, 40),
+    setTimeout: (fn, ms) => { if (ms !== 5000) return setTimeout(fn, ms); limits.push(fn); return fn; },
+    clearTimeout: (id) => { limits = limits.filter((fn) => fn !== id); clearTimeout(typeof id === 'function' ? undefined : id); },
+  });
+  const entry = p.open('s');
+  let ended = 0;
+  const open = async () => {
+    entry.history = {};
+    p.begins('s');
+    p.receive('s', `${sizeMark(100, 30)}text`, 1);
+    p.context.endHistory(entry, () => { ended++; });
+    await p.lines('s');
+  };
+  await open();
+  assert.deepEqual([entry.terminal.cols, ended, limits.length], [100, 0, 1]);
+  limits[0]();
+  await p.lines('s');
+  assert.deepEqual([entry.terminal.cols, entry.history, ended], [130, null, 1]);
+  await open();
+  p.allSent('s');
+  await p.lines('s');
+  assert.deepEqual([ended, limits], [2, []]);
+});
+
 test('a session that opens behind another tells its size once its fit is over, if it is still there', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const told = [];

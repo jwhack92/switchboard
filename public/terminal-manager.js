@@ -483,6 +483,9 @@ function fitUnseen(entry) {
 //                   sized: the terminal has a size from there now, not its own.
 //                   sent: main has sent all of it.
 const MOST_CELLS = 1000; // in a row or a column
+// All of it is sent before main answers. Should the word for that ever be lost, the
+// terminal would keep a size of long ago for good.
+const SENT_LIMIT_MS = 5000;
 
 function takeHistorySizes(entry) {
   entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols, key]) => {
@@ -497,7 +500,9 @@ function takeHistorySizes(entry) {
 /** After main's answer. `done` runs when the text is written and a terminal on screen has its own size. */
 function endHistory(entry, done) {
   const { history } = entry;
+  const limit = setTimeout(() => history.finish(), SENT_LIMIT_MS);
   history.finish = () => {
+    clearTimeout(limit);
     flushTerminalBuffer(entry.session.sessionId);
     entry.terminal.write('', () => {
       entry.history = null;
