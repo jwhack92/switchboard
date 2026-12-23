@@ -448,7 +448,7 @@ function createSessionSignals({
     }
     const keep = !session.isPlainTerminal && !isIntentionalExit({ exitCode, signal, stopRequested });
     const kept = keep && {
-      exit: { code: exitCode ?? null, signal: signal ?? null, atMs: now() },
+      exit: { code: exitCode ?? null, signal: signal ?? null, atMs: session.endedAtMs ?? now() },
       priorIds: [...(session.priorIds || [])],
       spawnedAtMs: session._openedAt ?? null,
       projectPath: session.projectPath ?? null,

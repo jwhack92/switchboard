@@ -72,7 +72,7 @@
     e.preventDefault();
     const what = dragged;
     stop();
-    await ListHand.dropFolder(what, drop);
+    await ListHand.dropFolder(what, drop, { byDrag: true });
   });
 
   list.addEventListener('dragend', stop);

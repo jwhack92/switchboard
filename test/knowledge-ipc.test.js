@@ -60,6 +60,18 @@ test('a folder is added with the picker of main, once, and removed again', async
   assert.equal((await h.ask('get-notes')).folders.length, 0);
 });
 
+test('a removed folder comes back at its place, and no folder that was not removed', async (t) => {
+  const [a, b] = [path.join(os.tmpdir(), 'sb-one'), path.join(os.tmpdir(), 'sb-two')];
+  const h = setup(t, { stored: [a, b] });
+  await h.ask('remove-knowledge-folder', a);
+  await h.ask('remove-knowledge-folder', '/etc');
+  for (const wrong of ['/etc', null, 7]) assert.equal((await h.ask('put-back-knowledge-folder', wrong)).ok, false);
+  assert.deepEqual(h.settings.get(KNOWLEDGE_FOLDERS), [b]);
+  assert.equal((await h.ask('put-back-knowledge-folder', a)).ok, true);
+  assert.deepEqual(h.settings.get(KNOWLEDGE_FOLDERS), [a, b]);
+  assert.match((await h.ask('put-back-knowledge-folder', a)).error, /already in the list/, 'once');
+});
+
 test('a missing folder is said in Settings; a damaged setting is no folder', async (t) => {
   const h = setup(t, { stored: [null, 5, 'relative', '', path.join(os.tmpdir(), 'sb-not-there')] });
   await h.knowledge.refresh();

@@ -91,6 +91,6 @@
 }
 .help-nothing { padding: 32px 0; color: var(--c-quiet-69c); text-align: center; }
 
-/* The setting that "Show me" went to. */
-.settings-field.help-shown { animation: help-shown 2.4s ease-out; }
+/* The setting that "Show me" went to, and the row the quick switcher went to. */
+.settings-field.help-shown, .help-row.help-shown { animation: help-shown 2.4s ease-out; }
 @keyframes help-shown { 0%, 50% { background: rgb(var(--c-busy-tint) / 0.16); } 100% { background: transparent; } }

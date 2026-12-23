@@ -20,7 +20,7 @@ const LISTENER = cut('public/app.js', 'window.api.onTerminalData(', 'window.api.
 const START = '\x1b[?2026h';
 const END = '\x1b[?2026l';
 
-function boot({ hidden = false, grid = null } = {}) {
+function boot({ hidden = false, grid = null, out = [] } = {}) {
   let time = 1000;
   let nextId = 1;
   const timers = new Map();
@@ -53,6 +53,7 @@ function boot({ hidden = false, grid = null } = {}) {
       gridViewActive: !!grid,
       gridCards: new Map((grid || []).map(id => [id, { dataset: {} }])),
       gridFocusedSessionId: null,
+      GridCards: { isOut: (id) => out.includes(id) },
       sessionOwners: new Map(), sessionBusyState: new Map(),
       attentionSessions: new Set(), unreadByHand: new Set(), responseReadySessions: new Set(), finishedAway: new Set(),
       dropFinishedAlert: () => false, announceFinishedSoon: () => {},
@@ -305,4 +306,15 @@ test('every pane on screen is repainted and kept at the bottom after a write', (
 test('the caret of the terminal\'s unseen text field does not blink: each blink is a frame of the window', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
   assert.match(css, /\.xterm-helper-textarea \{\s*caret-animation: manual;/);
+});
+
+test('a card that is scrolled out of view is written to as rarely as a terminal behind another one, but for the active one', () => {
+  const page = boot({ grid: ['s1', 's2', 's3'], out: ['s1', 's3'] });
+  for (const id of ['s1', 's2', 's3']) page.receive(`${id} `, id);
+  page.frame();
+  assert.deepEqual(page.writes, ['s1 '], 'the active one, wherever it is');
+  page.advance(page.cardDelay);
+  assert.deepEqual(page.writes, ['s1 ', 's2 '], 'the one in view');
+  page.advance(page.delay - page.cardDelay);
+  assert.deepEqual(page.writes, ['s1 ', 's2 ', 's3 ']);
 });

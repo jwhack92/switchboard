@@ -141,6 +141,12 @@ function settingsKey(e, { mac, typing }) {
     return [title, ...parts, known && SettingsList.wordsFor(known), row.classList.contains('is-marked') ? 'changed' : ''].join('\n');
   }
 
+  /** No setting, but a thing that was called so in an older version (moved-things.js), or ''. */
+  function elsewhereNow(query) {
+    const [moved] = window.MovedThings?.find(query, 1) || [];
+    return moved ? `No setting. “${moved.name}” was ${moved.entry.place}. Now: ${moved.entry.now}.` : '';
+  }
+
   function filter() {
     const query = input.value.trim();
     let count = 0;
@@ -170,7 +176,8 @@ function settingsKey(e, { mac, typing }) {
     if (!count) {
       const elsewhere = form.project ? SettingsList.SETTINGS
         .filter((one) => one.only === 'global' && SettingsList.settingMatches(`${one.place} ${one.label} ${SettingsList.wordsFor(one)}`, query)).map((one) => one.label) : [];
-      form.nothing.textContent = elsewhere.length ? `Not in the settings of a folder. In Global settings: ${elsewhere.join(', ')}.` : !form.project && query.toLowerCase() === 'changed' ? 'Nothing is changed: every setting has its default.' : 'Nothing matches. Try another word, or look through the groups.';
+      form.nothing.textContent = elsewhere.length ? `Not in the settings of a folder. In Global settings: ${elsewhere.join(', ')}.` : !form.project && query.toLowerCase() === 'changed' ? 'Nothing is changed: every setting has its default.'
+        : elsewhereNow(query) || 'Nothing matches. Try another word, or look through the groups.';
     }
     const about = document.getElementById('settings-about');
     if (about) about.hidden = !!query;

@@ -15,7 +15,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { recordOf } = require('./kept-note');
 const { noteScreen } = require('./screen-switch');
-const { keepOutput, keepSize } = require('./output-tail');
+const { keepOutput, keepSize, notedSizes } = require('./output-tail');
 
 /** The first window waits this long. What comes later appears in the list. */
 const LIMIT_MS = 2500;
@@ -163,6 +163,7 @@ function createKeptReturn({
     // A start can be broken off before a window has shown it. Then the next one has it again.
     if (info.exit) terminal.keepEnd();
     const older = [];
+    const sizes = notedSizes(info.note?.sizesAt, from);
     let isLive = false;
     let done;
     returning.set(id, new Promise((resolve) => { done = resolve; }));
@@ -170,7 +171,7 @@ function createKeptReturn({
     function goLive() {
       isLive = true;
       // A window that did not wait any longer has been given all of it as it came.
-      if (!session.rendererAttached) handover.resume(session, { screen: screen?.data, older: older.join(''), isWhole: !gap && (!!screen || from === 0) });
+      if (!session.rendererAttached) handover.resume(session, { screen: screen?.data, older: older.join(''), isWhole: !gap && (!!screen || from === 0), size: sizes.first });
       if (!info.exit) ready(); // else its end is on the way
     }
 
@@ -182,7 +183,7 @@ function createKeptReturn({
     listenTo(id, session, {
       onData: (tell) => terminal.onData((data) => {
         if (isLive) { tell(data); return; }
-        older.push(data);
+        older.push(sizes.put(data, terminal.position, older.at(-1)));
         if (terminal.position <= readBefore) {
           noteScreen(session, data);
           keepOutput(session, data, maxBuffer);
@@ -191,6 +192,7 @@ function createKeptReturn({
       }),
       onExit: (tell) => terminal.onExit((exit) => {
         if (!isLive) goLive();
+        if (info.exit?.endedAt) session.endedAtMs = info.exit.endedAt; // it ended then, and not now
         // For the window that had it. One that ends later, with no window, is gone from the list as ever.
         const isAwaited = busy || [...windows.values()].some((list) => list.includes(id));
         if (isAwaited && !session.stopRequested) noteEnd(id, session, info, exit); else terminal.endSeen();
@@ -209,17 +211,23 @@ function createKeptReturn({
     } });
   }
 
-  /** Whether the session has ended a turn that nobody has seen. One that ended without the app ended then, and not now. */
+  /** Whether the session has ended a turn that nobody has seen. One that ended or asked without the app did so then, and not now. */
   function correctTurn(session, began) {
     const away = session?.away;
-    if (!away || session.sig?.needsYou) return false;
-    if (!(away.doneAt >= began)) return away.doneAt > away.seenAt && !away.startedAt;
+    if (!away) return false;
+    const asks = !!session.sig?.needsYou;
     const at = session._cli?.at;
-    if (Number.isFinite(at) && at < away.doneAt) {
-      away.workedMs = Math.max(0, away.workedMs - (away.doneAt - at));
-      away.doneAt = away.stoppedAt = at;
+    const isNew = away.doneAt >= began;
+    if (Number.isFinite(at)) {
+      if (isNew && at < away.doneAt) {
+        away.workedMs = Math.max(0, away.workedMs - (away.doneAt - at));
+        away.doneAt = away.stoppedAt = at;
+      }
+      if (asks && away.waitAt >= began) away.waitAt = Math.min(away.waitAt, at);
+      if (asks && session.sig.needsYouSinceMs >= began) session.sig.needsYouSinceMs = Math.min(session.sig.needsYouSinceMs, at);
     }
-    return true;
+    if (asks) return false;
+    return isNew || (away.doneAt > away.seenAt && !away.startedAt);
   }
 
   const mayRun = (id) => !sessions.has(id) && kept.isUnsure() && isUnreached(id);

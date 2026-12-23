@@ -159,8 +159,10 @@ const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node
 // A login shell that is stopped before it is ready starts nothing any more (late-start.js).
 const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
 const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
+// Off Windows nothing is started off this thread, and the terminals themselves are waited for.
+const quitPrograms = process.platform === 'win32' ? { launches: ptyLaunches } : { launches: pty.launches, endLeftMs: require('./pty-quit').QUIT_WAIT_MS };
 // Not in a second launch, which quits at once: the app that runs has the database open, and could not write meanwhile.
-const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving(), last: () => (gotSingleInstanceLock ? dataFolder.packLists() : null) });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, ...quitPrograms, log, leaving: () => leaving(), last: () => (gotSingleInstanceLock ? dataFolder.packLists() : null) });
 /** What a quit waits for besides the terminals: a promise, or null. The second is a process that has the token store open. */
 function leaving() {
   const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);
@@ -530,6 +532,15 @@ const keptScreens = require('./kept-screens').createKeptScreens({
   ipcMain, registry, log, sessions: activeSessions, goesOn: keptSessions.goesOn, handover: sessionHandover,
   activeIn: (windowId) => sessionRestore.activeIn(windowId),
 });
+// What a session prints, on its way to the window that shows it.
+const sessionOutput = require('./session-output').createSessionOutput({
+  send: (id, data, mark) => registry.sendToOwner(id, 'terminal-data', id, data, mark),
+  isActive: (id) => {
+    const active = sessionRestore.activeIn(registry.ownerId(id));
+    return !active || active === id;
+  },
+});
+registry.onBeforeSend(sessionOutput.flushAll);
 // Dark, light, or as the system is.
 const { createAppLook, showWhenDrawn } = require('./app-look');
 const appLook = createAppLook({ nativeTheme, settings: () => getSetting('global'), windows: registry.allWindows });
@@ -782,7 +793,7 @@ function flushWindowLayout() {
 
 // The record of the open sessions, for the next start (session-restore.js).
 const { createRestoreController } = require('./session-restore');
-const { isKeptTerminal } = require('./session-restore-plan');
+const { isKeptTerminal, frontOf } = require('./session-restore-plan');
 
 // Claude Code moves the transcript along when a session enters a worktree or
 // changes its directory, so it can be under another project than the one the
@@ -816,7 +827,7 @@ const sessionRestore = createRestoreController({
     // Ids count up, so this is the order the windows were made in. A minimized
     // window is kept (its sessions are open), at the place it restores to.
     windows: registry.allWindows().sort((a, b) => a.id - b.id)
-      .map((w) => ({ id: w.id, bounds: w.isMinimized() ? w.getNormalBounds() : w.getBounds() })),
+      .map((w) => ({ id: w.id, bounds: w.isMinimized() ? w.getNormalBounds() : w.getBounds(), isFront: w === registry.lastUsed() })),
     sessions: [...activeSessions].map(([id, session]) => inRecord(id, session)),
     closed: windowReturn.all(),
   }),
@@ -924,6 +935,7 @@ function recoverFromCrashes(win) {
  *
  * @param {object} [opts]
  * @param {object} [opts.bounds] explicit geometry (a tear-off drop point)
+ * @param {boolean} [opts.isBehind] it does not take the keyboard (the start with several windows)
  */
 function createWindow(opts = {}) {
   const bounds = opts.bounds || nextWindowBounds();
@@ -944,7 +956,7 @@ function createWindow(opts = {}) {
       contextIsolation: true,
     },
   });
-  showWhenDrawn(win);
+  showWhenDrawn(win, { isBehind: opts.isBehind, focused: () => BrowserWindow.getFocusedWindow() });
   registry.register(win);
   sessionRestore.letGo(); // the others may all be closing, but this one stays
 
@@ -1055,6 +1067,7 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
+  win.on('focus', sessionRestore.schedule); // the next start gives the keyboard to the one that had it last
   taskbar.noteWindow(win);
   let lastPlace = null; // can't be asked any more once it is closed
   win.on('close', (event) => {
@@ -2600,12 +2613,20 @@ ipcMain.handle('set-setting', (_event, key, value) => {
 // getSetting -> spread -> setSetting sequence in settings-panel.js loses any
 // key a second window wrote in between — the lost-update race db.js:403-410
 // already warns about. mergeSetting does the same merge inside a transaction.
-ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
+ipcMain.handle('merge-setting', (_event, key, patch, unset = [], was = null) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
   if (isOwnSetting(key)) return OWN_SETTING;
   if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
+  // Only an Undo says what it takes away: another window can have changed that in the same moment.
+  if (was) {
+    const all = getSetting(key) || {};
+    const isOther = (name, values) => JSON.stringify(all[name]) !== JSON.stringify(values[name]);
+    if (Object.keys(was).some((name) => isOther(name, was) && isOther(name, patch))) {
+      return { ok: false, now: Object.fromEntries(Object.keys(was).map((name) => [name, all[name]])), error: 'Not undone: another window has changed it since.' };
+    }
+  }
   const value = mergeSetting(key, patch, unset);
   // A key that was taken out counts as its default from now on.
   const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
@@ -2638,7 +2659,6 @@ const projectOrder = require('./project-order').createProjectOrder({ getSetting,
 // The Scratch folder joins the order at the end, not at the top like other new folders.
 const orderLastPaths = [scratchPath()];
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
-ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
 
 // --- IPC: project stars ---
 const projectStars = require('./project-stars').createProjectStars({ getSetting, setSetting, broadcast: registry.broadcast });
@@ -3027,8 +3047,10 @@ ipcMain.handle('toggle-star', (_event, sessionId) => {
 });
 
 // --- IPC: rename-session ---
-ipcMain.handle('rename-session', (_event, sessionId, typed) => {
+ipcMain.handle('rename-session', (_event, sessionId, typed, was) => {
   const name = typeof typed === 'string' ? typed : null;
+  // Only an Undo says what it takes away: another window can have given it a name in the same moment.
+  if (was !== undefined && (getMeta(sessionId)?.name || null) !== was) return { error: 'It was renamed again since then. It keeps the name it has now.' };
   setName(sessionId, name || null);
   // Update search index title to include the new name
   const cached = getCachedSession(sessionId);
@@ -3071,6 +3093,8 @@ ipcMain.handle('read-session-on', (_event, sessionId, from, upTo) => (
 // --- IPC: archive-session ---
 ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
   const val = archived ? 1 : 0;
+  // A window stops it first. One that runs now was opened again since then, and would run without a row.
+  if (val && activeSessions.get(sessionId)?.exited === false) throw new Error('It was opened again in the meantime.');
   // One row is put away with all it stands for, and not with the parts the window shows in rows of their own.
   for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val, ownRows) : [])]) {
     setArchived(id, val);
@@ -3262,7 +3286,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
     // Only the window displaying this session receives its output, and only once
     // it has opened it: until then the output is held for it (session-handover.js).
     const mark = sessionHandover.note(session, data);
-    if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
+    sessionOutput.printed(session, currentId, data, mark);
     sessionAnswer.output(session);
     keptSessions.touch(session);
   });
@@ -3273,6 +3297,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
 
   ptyProcess.onExit(({ exitCode, signal, lost }) => {
     ptyGuard.noteExit(session);
+    sessionOutput.flush(session);
     const lostWith = lost ? 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.' : null;
     // Only one whose program had not come yet did not open. The text of the others stays.
     if (lost && !session.pty.pid) session.startError = lostWith;
@@ -3359,6 +3384,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     if (liveId !== sessionId) {
       return { ok: false, error: 'session was re-keyed during the move', rekeyedTo: liveId };
     }
+    // It was moved on, or opened in another window, before this page got to it: it stays there.
+    if (![null, win.id].includes(registry.ownerId(liveId))) return { ok: false, openElsewhere: true, error: 'session is open in another window' };
   }
 
   // Another program runs it: the page asks first (public/session-elsewhere.js).
@@ -3399,6 +3426,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // What it printed so far, and for a session that was moved the text of the
     // terminal it was moved from.
     win.webContents.send('history-begins', sessionId, sessionHandover.sizeKey);
+    sessionOutput.drop(session);
     const messages = sessionHandover.attach(session);
     const { given } = session; // the snapshot, which stays here until the page says that it is in
     const rows = sessionHandover.rowsOf(given?.snapshot);
@@ -3672,6 +3700,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   activeSessions.set(sessionId, session);
   session.askedSize = `${startSize.cols}x${startSize.rows}`;
   noteSize(session, startSize.cols, startSize.rows);
+  sessionHandover.starts(session);
   if (cloud) cloudSessions.began(session, sessionId);
   sessionSignals.noteSpawn(sessionId);
   if (!isPlainTerminal) cliStatus.watch();
@@ -3821,8 +3850,8 @@ function savedPlace(bounds) {
 
 /** Makes the other windows of the last run. Every window then fetches its own sessions (restore-take). */
 function reopenLastRun(firstWindowId) {
-  for (const { windowIndex, bounds } of sessionRestore.accept(firstWindowId)) {
-    sessionRestore.assign(windowIndex, createWindow(savedPlace(bounds)).id);
+  for (const { windowIndex, bounds, isBehind } of sessionRestore.accept(firstWindowId)) {
+    sessionRestore.assign(windowIndex, createWindow({ ...savedPlace(bounds), isBehind }).id);
   }
 }
 
@@ -3832,9 +3861,10 @@ function reopenLastRun(firstWindowId) {
  */
 function showKept({ windows }, firstWindowId) {
   if (!windows.some((w) => w.kept.length)) return;
+  const front = frontOf(windows, (w) => w.kept.length);
   windows.forEach(({ kept, bounds }, index) => {
     if (index && !kept.length) return;
-    const { id } = index ? createWindow(savedPlace(bounds)) : { id: firstWindowId };
+    const { id } = index ? createWindow({ ...savedPlace(bounds), isBehind: index !== front }) : { id: firstWindowId };
     sessionRestore.assign(index, id);
     keptReturn.show(id, kept);
   });
@@ -3892,6 +3922,7 @@ ipcMain.handle('restore-after-crash', (event) => {
 ipcMain.on('restore-note-active', (event, sessionId) => {
   const windowId = registry.windowIdOf(event);
   if (windowId != null) sessionRestore.noteActive(windowId, sessionId || null);
+  sessionOutput.flushAll(); // it is looked at now
 });
 
 // Metadata a destination window needs to build a view for a session it may
@@ -3922,8 +3953,11 @@ ipcMain.handle('get-session-meta', (_event, sessionId) => {
 // A page is about to take the snapshot for a move (public/session-snapshot.js).
 ipcMain.handle('hold-output', (_event, sessionId) => {
   const { session } = resolveLiveSession(sessionId);
-  if (session) sessionHandover.hold(session);
+  if (session) { sessionOutput.flush(session); sessionHandover.hold(session); }
 });
+
+// Terminals of a page get another size in a moment: what was printed for the old one has to be there first.
+ipcMain.on('sizes-soon', () => sessionOutput.hurry());
 
 // All of it is in the terminal of the page (endHistory in public/terminal-manager.js).
 ipcMain.on('history-in', (event, sessionId, round) => {
@@ -3940,6 +3974,11 @@ ipcMain.on('text-wanted', (event) => {
 ipcMain.on('leave-text', (event, sessionId, snapshot) => {
   const { id, session } = resolveLiveSession(sessionId);
   if (session && registry.isOwner(id, registry.windowIdOf(event))) sessionHandover.leave(session, snapshot);
+});
+// What is new in the terminal of a page, for when that crashes (public/crash-copy.js).
+ipcMain.on('copy-terminal', (event, sessionId, message) => {
+  const { id, session } = resolveLiveSession(sessionId);
+  if (session && registry.isOwner(id, registry.windowIdOf(event)) && !sessionHandover.copied(session, message)) event.sender.send('copy-again', sessionId);
 });
 ipcMain.on('text-left', (event) => { event.returnValue = true; }); // all the page sent before this is here
 
@@ -4116,6 +4155,7 @@ sessionTransitions.init({
   rekeyNext: (oldId, newId) => nextMessages.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
   rekeySets: (oldId, newId) => startSets.rekey(oldId, newId),
+  rekeyRemoved: (oldId, newId) => projects.sessionGoesOn(oldId, newId), // for Undo of a track or a project
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {
@@ -4123,6 +4163,7 @@ sessionTransitions.init({
     // Every window has the signals by id, and only the one that shows the session hears of the new one otherwise.
     sessionSignals.changed(session.priorIds.at(-1));
     sessionSignals.changed(session.realSessionId);
+    messageAll.rekeyed(session);
     keptSessions.saveNote(session);
   },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
@@ -4130,6 +4171,7 @@ sessionTransitions.init({
     : null),
   broadcast: registry.broadcast,
   ownerId: registry.ownerId,
+  isOpening: (id) => oneLaunchPerSession.isRunning(id),
   // The hook's opt-out marker follows the session: <new id>.off is made when
   // <old id>.off exists. Nothing is deleted; one already there is kept.
   copyHandoffOff: (oldId, newId) => {
@@ -4152,6 +4194,7 @@ keptReturn = require('./kept-return').createKeptReturn({
   takeBackIde: async (id, session, known) => { session.mcpServer = await takeBackMcpServer(id, [session.projectPath], log, known); },
   onRead({ finished }) {
     sessionAside.noteReturned(finished);
+    planUse.cameBack(keptReturn.ids().map(keptReturn.idNow));
     for (const id of keptReturn.ids()) sessionRestore.noteOpened(id); // it was in the question when it came late
     keptNotice.changed();
     for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) if (folder) detectSessionTransitions(folder);
@@ -4583,7 +4626,8 @@ if (!gotSingleInstanceLock) {
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
     const { plan: lastRun } = sessionRestore.startup(restoreMode, { running: keptReturn.ids(), unsure: keptReturn.isBusy() || keptSessions.isUnsure() });
-    const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
+    const isBehind = frontOf(lastRun.windows, (w) => w.kept.length || (restoreMode === 'auto' && w.sessions.length)) > 0;
+    const firstWindow = createWindow({ ...savedPlace(lastRun.windows[0]?.bounds), isBehind });
     showKept(lastRun, firstWindow.id);
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     fromAnywhere.start();

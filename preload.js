@@ -75,6 +75,7 @@ contextBridge.exposeInMainWorld('api', {
   getKnowledgeFolders: () => ipcRenderer.invoke('get-knowledge-folders'),
   addKnowledgeFolder: () => ipcRenderer.invoke('add-knowledge-folder'),
   removeKnowledgeFolder: (dir) => ipcRenderer.invoke('remove-knowledge-folder', dir),
+  putBackKnowledgeFolder: (dir) => ipcRenderer.invoke('put-back-knowledge-folder', dir),
   onNotesChanged: (callback) => ipcRenderer.on('notes-changed', (_event, what) => callback(what)),
   // JSON text, see main.js
   getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
@@ -132,7 +133,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('message-all-changed', (_event, list, look) => callback(list, look));
   },
   getBookmarks: () => ipcRenderer.invoke('get-bookmarks'),
-  putBookmark: (mark) => ipcRenderer.invoke('put-bookmark', mark),
+  putBookmark: (mark, options) => ipcRenderer.invoke('put-bookmark', mark, options),
   deleteBookmark: (messageId) => ipcRenderer.invoke('delete-bookmark', messageId),
   onBookmarksChanged: (cb) => ipcRenderer.on('bookmarks-changed', () => cb()),
   sessionKeepInfo: (id) => ipcRenderer.invoke('session-keep-info', id),
@@ -145,7 +146,7 @@ contextBridge.exposeInMainWorld('api', {
   setSessionLabels: (id, labels, before) => ipcRenderer.invoke('set-session-labels', id, labels, before),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
-  renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
+  renameSession: (id, name, was) => ipcRenderer.invoke('rename-session', id, name, was),
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
   tellWorkNames: (names) => ipcRenderer.send('work-names', names),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
@@ -201,7 +202,6 @@ contextBridge.exposeInMainWorld('api', {
   getSetting: (key) => ipcRenderer.invoke('get-setting', key),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
-  moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
   getProjectStars: () => ipcRenderer.invoke('get-project-stars'),
   setProjectStar: (folder, on) => ipcRenderer.invoke('set-project-star', folder, on),
   getFolderColors: () => ipcRenderer.invoke('get-folder-colors'),
@@ -225,7 +225,7 @@ contextBridge.exposeInMainWorld('api', {
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
   // `unset`: keys to remove in the same write.
-  mergeSetting: (key, patch, unset) => ipcRenderer.invoke('merge-setting', key, patch, unset),
+  mergeSetting: (key, patch, unset, was) => ipcRenderer.invoke('merge-setting', key, patch, unset, was),
   // The same paste as with the keyboard: it goes to what has the focus, with files and pictures (session-paste.js).
   pasteHere: () => ipcRenderer.send('paste-here'),
   // The computer is kept awake because a session works (keep-awake.js).
@@ -425,6 +425,8 @@ contextBridge.exposeInMainWorld('api', {
   // Before a window types by itself, and after it (typing-turns-page.js): one part of the app at a time.
   takeTypingTurn: (id) => ipcRenderer.invoke('typing-turn-take', id),
   giveTypingTurn: (token, typed) => ipcRenderer.send('typing-turn-give', token, typed),
+  // Terminals get another size in a moment: main holds no output back meanwhile (session-output.js).
+  sizesSoon: () => ipcRenderer.send('sizes-soon'),
   resizeTerminal: (id, cols, rows) => ipcRenderer.send('terminal-resize', id, cols, rows),
   closeTerminal: (id) => ipcRenderer.send('close-terminal', id),
 
@@ -569,6 +571,7 @@ contextBridge.exposeInMainWorld('api', {
   // The message it began with: { text, hasPicture, isTooLong } of session-first-read.js, or null.
   sessionFirstAsked: (sessionId) => ipcRenderer.invoke('session-first-asked', sessionId),
   // The message sent last: { text, hasPicture, isTooLong, atMs, how } of session-last-read.js, or null.
+  sessionLastAnswer: (sessionId) => ipcRenderer.invoke('session-last-answer', sessionId),
   sessionLastTyped: (sessionId) => ipcRenderer.invoke('session-last-typed', sessionId),
   // It goes to the prompt of a session that another window shows (message-pass.js): how that went, or null when none does.
   passMessage: (sessionId, text) => ipcRenderer.invoke('pass-message', sessionId, text),
@@ -635,6 +638,9 @@ contextBridge.exposeInMainWorld('api', {
   textWanted: () => ipcRenderer.sendSync('text-wanted'),
   leaveText: (sessionId, snapshot) => ipcRenderer.send('leave-text', sessionId, snapshot),
   textLeft: () => ipcRenderer.sendSync('text-left'),
+  // What is new in a terminal, for when this page crashes (crash-copy.js). The answer comes only when main needs all of it.
+  copyTerminal: (sessionId, message) => ipcRenderer.send('copy-terminal', sessionId, message),
+  onCopyAgain: (callback) => { ipcRenderer.on('copy-again', (_event, sessionId) => callback(sessionId)); },
   leaveUnsent: (sessionIds) => ipcRenderer.sendSync('leave-unsent', sessionIds),
   // Which window this is and which there are; and its store is to be written to the disk (typed-drafts.js).
   // claimTyped: whether what a closed window left is this one's. keepLoose: what may not be on the disk, null: it is gone.

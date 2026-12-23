@@ -123,7 +123,8 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
     await quitAll(at);
     say('texts: back, the limits are kept', differences(readings, rose()));
     // It writes the record of the open sessions without the sizes, which it does not know, and the project page was on screen.
-    say('texts: back, the databases hold what they held', kept(between, held(run)).filter((line) => !/^settings > sessionRestore > value > windows > \d+ > (sessions > \d+ > (cols|rows)|activeSessionId): /.test(line)));
+    // Its search index was empty for it, and it has filled it beside the one of this version (docs/upgrade.md).
+    say('texts: back, the databases hold what they held', kept(between, held(run)).filter((line) => !/^searchTitles: |^settings > sessionRestore > value > windows > \d+ > (sessions > \d+ > (cols|rows)|activeSessionId): /.test(line)));
 
     // And this one.
     at = await go(newDir);

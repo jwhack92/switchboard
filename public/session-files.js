@@ -14,7 +14,7 @@
 // sessionMap, openSessions, activeSessionId (app.js), SessionChains (session-chains.js),
 // formatDate (utils.js), formatEntryTime, showJsonlViewer (jsonl-viewer.js),
 // historyAgents, historyAgentName (history-agents.js), historySeek
-// (history-seek.js), ViewerPanel (viewer-panel.js).
+// (history-seek.js), ViewerPanel (viewer-panel.js), showContextMenu (projects-view.js), ToAnother (to-another.js).
 
 const SESSION_FILES_ROWS = 200;
 const SESSION_FILE_KINDS = [['create', 'Created'], ['write', 'Written'], ['edit', 'Edited'], ['read', 'Read']];
@@ -101,7 +101,12 @@ function createSessionFilesView(sessionId) {
   review.title = 'Show what this session changed in the Changes view of its project';
   review.hidden = true;
   review.addEventListener('click', () => reviewSessionFiles(sessionId, files.filter((file) => file.changed).map((file) => file.path)));
-  bar.append(label, count, review);
+  const reviewer = sessionFilesEl('button', 'gg-btn', 'Have it reviewed by\u2026');
+  reviewer.title = 'Put these files at the prompt of another session, or of a new one. You send it';
+  reviewer.setAttribute('aria-haspopup', 'menu');
+  reviewer.hidden = true;
+  reviewer.addEventListener('click', () => showContextMenu(window.ToAnother.reviewItems(sessionId, files.filter((file) => file.changed).map((file) => file.path)), { anchor: reviewer }));
+  bar.append(label, count, review, reviewer);
   const hint = sessionFilesEl('div', 'sf-hint', 'Files changed by a shell command (Bash) are not listed.');
   const listEl = sessionFilesEl('ul', 'sf-list');
   el.append(bar, hint, listEl);
@@ -127,7 +132,7 @@ function createSessionFilesView(sessionId) {
       tellIn(count, `The files cannot be listed. ${got.error}`);
     } else {
       files = got.files;
-      review.hidden = !files.some((file) => file.changed);
+      review.hidden = reviewer.hidden = !files.some((file) => file.changed);
       agents = named;
       // A row that comes in above would put another file under the pointer, and behind an open file
       // the list would lose its place.

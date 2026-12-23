@@ -89,7 +89,7 @@
     if (!line) {
       line = document.createElement('span');
       line.className = 'grid-card-tasks';
-      card.querySelector('.grid-card-footer').lastElementChild.before(line);
+      card.querySelector('.grid-card-word').after(line);
     }
     const text = textOf(now);
     if (line.textContent === text) return;

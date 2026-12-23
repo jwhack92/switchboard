@@ -98,6 +98,12 @@ const FolderGroups = (() => {
   /** group: { id }, { name } for a new one, or null for none. next: beside what it goes, see there. */
   const put = (folders, group, next) => change({ type: 'place', folders, group, next });
 
+  /** One folder in front of another one, or to the end. */
+  const order = (path, before) => change({ type: 'order', path, before });
+
+  /** A move undone (list-hand.js). before, after: { groups, order }. Answers whether it was. */
+  const putBack = async (before, after) => (await change({ type: 'back', before, after }))?.stale === false;
+
   async function rename(id, name) {
     const answer = await change({ type: 'rename', id, name });
     if (answer?.taken) showStatusNote({ key: 'folder-group', text: `There is already a group “${name}”`, error: true, ms: 8000 });
@@ -107,7 +113,7 @@ const FolderGroups = (() => {
     const group = byId(id);
     if (!group) return;
     await change({ type: 'dissolve', id });
-    showStatusNote({ key: 'folder-group', text: `Took the group “${group.name}” apart`, ms: 10000, action: { label: 'Undo', run: () => change({ type: 'restore', group }) } });
+    showStatusNote({ key: 'folder-group', text: `Took the group “${group.name}” apart`, ms: 10000, action: { label: 'Undo', run: () => change({ type: 'restore', group }), still: () => !byId(group.id) } });
   }
 
   /** One or several. The page shows it already (folder-groups-view.js), so nothing is drawn. */
@@ -126,7 +132,7 @@ const FolderGroups = (() => {
     window.api.getFolderGroups?.().then(taken, (err) => console.error('[groups] not read:', err));
   }
 
-  return { all: () => groups, byId, groupOf, nameOf, take, arrange, suggestName, dropMark, put, move: (id, next) => change({ type: 'move', id, next }), rename, dissolve, fold, start };
+  return { all: () => groups, byId, groupOf, nameOf, take, arrange, suggestName, dropMark, put, order, move: (id, next) => change({ type: 'move', id, next }), putBack, rename, dissolve, fold, start };
 })();
 
 if (typeof window !== 'undefined' && window.api) FolderGroups.start();

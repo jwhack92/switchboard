@@ -95,6 +95,9 @@ test('what an error means for the user', () => {
 
 // --- The start ---
 
+// A folder and a thread of its own each, and most of the time a disk or a clock is waited for: some at a time.
+test.describe('a database in trouble', { concurrency: 4 }, () => {
+
 test('a start on a database in use waits, and goes on by itself', async () => {
   const out = await run(`require('./db').setName('s', 'Mine'); require('./db').closeDb(); delete require.cache[require.resolve('./db')];
     const { count } = await hold(300); out.start = await start('SQLITE_BUSY', { during: count });
@@ -175,4 +178,6 @@ test('a full disk is said as such', async () => {
     const small = require('./db'); small.onFault((meaning) => told.push(meaning));
     out.code = attempt(() => small.setSetting('big', 'x'.repeat(1e6)))[0]; out.told = told; small.closeDb()`);
   assert.deepEqual(out, { code: 'SQLITE_FULL', told: ['full'] });
+});
+
 });

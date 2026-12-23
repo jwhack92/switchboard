@@ -1,6 +1,6 @@
 # Keeping sessions over a quit, an update or a crash
 
-**Global settings > Keep sessions running when Switchboard closes** lets Claude sessions and plain terminals go on without Switchboard. The next start has them again: in the windows they were in, with their text, and saying whether they work, wait for you or have ended. It is off at first.
+**Global settings > Keep sessions running when Switchboard closes** lets Claude sessions and plain terminals go on without Switchboard. The next start has them again: in the windows they were in, with their text, the keyboard in the window you used last, and saying whether they work, wait for you or have ended. It is off at first.
 
 It holds for sessions started after you turned it on. One that was running before ends with Switchboard; start it again to have it kept.
 
@@ -20,7 +20,7 @@ It holds for sessions started after you turned it on. One that was running befor
 - **Tasks end** with Switchboard, and text that is not saved is lost, as before. The question still names both.
 - **A schedule starts nothing** while Switchboard is closed. A run that has already started goes on.
 - **A session that finished its work meanwhile** still runs and waits for you. **Since you were away** lists it as finished ([what needs you](what-needs-you.md)). In a window that has it on screen its row shows no mark, like any idle session.
-- **A session that ended meanwhile** is named in the status bar at the next start. If it was on screen, its last output is there. It waits for that in a file in the folder `terminals` of Switchboard's data, in your own user folder. Switchboard deletes the file once a window has the output, at a start more than a week later without showing it, and when you turn the setting off.
+- **A session that ended meanwhile**, or whose turn failed, is counted in the status bar at the next start, and **Show** lists it. A terminal is named there. If it was on screen, its last output is there. It waits for that in a file in the folder `terminals` of Switchboard's data, in your own user folder. Switchboard deletes the file once a window has the output, at a start more than a week later without showing it, and when you turn the setting off.
 - **A session you stopped that does not end** is ended by force 20 seconds after Switchboard has closed.
 - **Turning the setting off** does not stop anything at once. Sessions that were kept end at the next quit.
 

@@ -88,6 +88,8 @@ async function runChecks(run, out, results) {
   if (results.at(-1).outcome !== 'PASS') return;
 
   await check('the list says who works in one line, its names begin at one place, and nothing is said of what is off', async () => {
+    // The second session has only just begun: it is counted a moment after its terminal says so.
+    await page.waitFor('both to be counted', `/^2 running /.test(document.getElementById('sidebar-countline').title.split('\\n').at(-1))`);
     const list = await page.eval(`(() => {
       const line = document.getElementById('sidebar-countline'), names = [...document.querySelectorAll('#sidebar-content .session-item .session-summary')].filter((el) => el.checkVisibility());
       return { line: line.textContent, totals: line.title.split('\\n').at(-1), lefts: new Set(names.map((el) => Math.round(el.getBoundingClientRect().left))).size, names: names.length };

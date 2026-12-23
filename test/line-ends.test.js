@@ -3,6 +3,7 @@
 // (public/line-ends.js), on the real xterm, with and without packed lines.
 
 const test = require('node:test');
+require('../test-support/quick-timers').quickTurns({ resting: [1000] }); // before xterm; what packs the lines later need not come
 const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/xterm');
 const pack = require('../public/scrollback-pack');

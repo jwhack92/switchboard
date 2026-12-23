@@ -23,7 +23,7 @@
       key: 'grid-read',
       text: `Marked ${read.length} ${read.length === 1 ? 'session' : 'sessions'} as read`,
       ms: NOTE_MS,
-      action: { label: 'Undo', run: () => undoRead(read) },
+      action: { label: 'Undo', run: () => undoRead(read), still: () => read.some(({ entry }) => !entry.closed && !responseReadySessions.has(idOf(entry))) },
     });
   }
 

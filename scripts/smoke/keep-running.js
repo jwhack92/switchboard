@@ -37,7 +37,7 @@ async function runChecks(run, out, results) {
   const start = async (windows) => {
     if (run.over) throw new Error('the run is over');
     app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'keep.log'), inspect: true });
-    await app.windows(windows);
+    await app.windows(windows, { pointer: false }); // over a session it says that somebody has seen what stands there
     for (const one of app.pages) await openOlder(one);
     // By what they show: the debugging port lists them in any order.
     if (windows === 1) { [page] = app.pages; return; }
@@ -159,7 +159,8 @@ async function runChecks(run, out, results) {
     ]);
     const back = servers();
     if (Object.keys(back).length !== 4 || !Object.entries(back).every(([port, pid]) => ports.includes(port) && pid === app.child.pid)) throw new Error(`the servers: ${JSON.stringify(back)}, before: ${ports}`);
-    await second.waitFor('word of the one that ended', `document.getElementById('status-bar-note')?.textContent.includes(${JSON.stringify(ends.title)})`);
+    await second.waitFor('word of the one that ended', `document.querySelector(${JSON.stringify(row(ends))})?.classList.contains('response-ready') && stateForId(${JSON.stringify(ends.id)}).word === 'exited 4'`);
+    await waitFor('the line that counts it, in one of the windows', async () => (await Promise.all(app.pages.map((one) => one.eval('statusNotes.some((n) => /1 failed/.test(n.text))')))).filter(Boolean).length === 1);
     await picture(second);
     // It finished while the app was away: that is news, and not a session that still works.
     const news = await third.eval('window.api.awayList()');

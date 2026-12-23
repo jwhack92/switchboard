@@ -110,7 +110,7 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
       if (what === 'open') return clickNth(page, '.ws-file-row', n);
       if (!await toRow(page, n)) return false;
       if (what === 'undo') { await ctrl(page, 'z'); return true; }
-      if (what === 'bin') { await page.key('Delete', { keyCode: 46 }); await answerQuestion(page, how === 'Escape' ? 'no' : 'yes'); return true; }
+      if (what === 'bin') { promised.bins = true; await page.key('Delete', { keyCode: 46 }); await answerQuestion(page, how === 'Escape' ? 'no' : 'yes'); return true; }
       if (what === 'move') {
         await ctrl(page, 'x');
         await toRow(page, to);

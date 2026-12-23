@@ -37,11 +37,12 @@ const STEP_MS = 1000;
 const LAST_WAIT_MS = 60000;
 
 /**
- * holdQuitForTerminals({ app, launches, log, leaving })
+ * holdQuitForTerminals({ app, launches, log, leaving, endLeftMs })
  *   app        Electron's; its 'will-quit' is listened to here, so this comes
  *              before any handler that asks holding()
  *   launches   pty-spawn.js: liveCount, creatingCount, closingCount, endStarting,
- *              endLeft, whenAllEnded
+ *              endLeft, whenAllEnded. Off Windows those of pty-quit.js
+ *   endLeftMs  after so long what is left is ended by its pid
  *   last()     what is done when nothing writes any more, asked once: a promise that is
  *              always kept, or null (data-folder.js)
  *   leaving()  a promise of the hand-over to the process that keeps sessions
@@ -55,7 +56,7 @@ const LAST_WAIT_MS = 60000;
  *              quit is held, and the app starts anew after it; a window made now
  *              would be closed with it. false: nothing was done
  */
-function holdQuitForTerminals({ app, launches, log, leaving = () => null, last = () => null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function holdQuitForTerminals({ app, launches, log, endLeftMs = END_LEFT_MS, leaving = () => null, last = () => null, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let state = 'none'; // 'none' | 'holding' | 'over'
   let again = false;
   let left = false;
@@ -68,7 +69,7 @@ function holdQuitForTerminals({ app, launches, log, leaving = () => null, last =
       const at = now();
       // One that has just been created is ended at once, and that takes a moment too.
       if ((launches.creatingCount() || launches.closingCount()) && at - started < BUSY_WAIT_MS) until = Math.max(until, at + QUIT_WAIT_MS / 2);
-      if (at - started >= END_LEFT_MS && !endedLeft) {
+      if (at - started >= endLeftMs && !endedLeft) {
         endedLeft = true;
         launches.endLeft();
       }

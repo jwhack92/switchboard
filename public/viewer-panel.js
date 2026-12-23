@@ -139,9 +139,9 @@ class ViewerPanel {
     container.insertBefore(this.toolbar.el, container.firstChild);
 
     this.notice = window.createViewerNotice({
-      load: () => this._loadDisk(this._disk),
-      keep: () => this._keepText(),
-      save: () => { this._keepText(); this._save(); },
+      load: () => this._answer(() => this._loadDisk(this._disk)),
+      keep: () => this._answer(() => this._keepText()),
+      save: () => this._answer(() => { this._keepText(); this._save(); }),
     });
     container.appendChild(this.notice.el);
 
@@ -1307,6 +1307,13 @@ class ViewerPanel {
       if (this.notice.kind === 'changed' || this.notice.kind === 'refused') this.notice.hide();
       this._dirtyChanged();
     }
+  }
+
+  /** A button of the notice, which goes with it: the keyboard goes back to the text, or it would be nowhere. */
+  _answer(act) {
+    const had = this.notice.el.contains(document.activeElement);
+    act();
+    if (had && !this.notice.el.contains(document.activeElement)) (this.previewMode ? this.previewEl : this.editorView)?.focus();
   }
 
   /** The user has seen that the file is newer and wants the typed text all the same. */

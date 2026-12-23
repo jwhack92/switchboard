@@ -79,6 +79,7 @@ function paintSessionRow(sessionId) {
   const item = document.getElementById('si-' + sessionId);
   if (item) showSessionState(item, stateForId(sessionId));
   window.SidebarStrip?.draw();
+  window.GridCards?.paint(sessionId);
 }
 
 /** Counts every session main knows of, not the rows: filters and folds hide rows. */

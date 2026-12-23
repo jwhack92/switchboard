@@ -57,9 +57,18 @@ The menu of a folder has **Stop all sessions…** while some run there, which na
 
 To bring back only some, choose them in [Tidy up sessions](#tidy-up-many-old-sessions).
 
+### Undo
+
+What is taken away or changed by mistake comes back with **Undo** in the status bar: an archive, a stop at an empty prompt, a new name, labels taken off, a session moved to another project, a folder or session dragged to another place, a bookmark with its note, a corrected line of a plan or todo list, a deleted track, scheduled task or saved prompt.
+
+- The line goes after some seconds, or when the next one comes. After that, type **undo** in the quick switcher: it lists the last 20 of this window, the newest first.
+- After a reload of the window only deleted tracks, removed projects, detached folders and deleted scheduled tasks are still in that list. When the window closes or Switchboard ends, the list is empty.
+- What was changed again since then, in another window too, stays as it is, and a message says so. After Undo of a new name, a move, labels, a corrected line or the archiving of several sessions, **Undo** is there again, for one pressed by mistake.
+- What cannot be brought back is asked about first, and the question says what is lost.
+
 ### Hide a folder
 
-**Hide folder** in **Folder settings…** takes a folder out of the lists, and the cross in the header of a worktree does the same for that one. Nothing is deleted. **Undo** is in the status bar for some seconds; later, **Add folder…** shows it again.
+**Hide folder** in **Folder settings…** takes a folder out of the lists, and the cross in the header of a worktree does the same for that one. Nothing is deleted. **Undo** is in the status bar; later, **Add folder…** shows it again too.
 
 **Add folder…** opens at the folder you used last, or at the one in **Where to look for new folders** in **Global settings**.
 
@@ -79,7 +88,7 @@ A narrow strip shows a sign for each open session, with its state and the first 
 
 `Ctrl+Shift+P` lists the sessions, up to 60 at a time. Archived ones are there only while they run, or when you type their ID or pull request. Type part of a name, folder or project and press `Enter`. If another window shows the session, that window comes to the front.
 
-Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. Sessions in whose conversation the words are come last, up to 10, with the line. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
+Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. Sessions in whose conversation the words are come last, up to 10, with the line. A name that something had in an older version says where it is now. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
 
 ### Back and forward
 
@@ -87,7 +96,7 @@ The side buttons of the mouse, `Alt+Left` and `Alt+Right`, or **More** in the Vi
 
 ### Search
 
-The box above the list finds words anywhere in your conversations, in any order, and shows the lines. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` or `Tuesday`, which is the last one before today, and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt**, in the box while you search, searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
+The box above the list finds words anywhere in your conversations, in any order, and shows the line under a session, unless its name says it already. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` or `Tuesday`, which is the last one before today, and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt**, in the box while you search, searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
 
 ## Tell sessions apart
 

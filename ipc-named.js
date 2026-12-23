@@ -22,7 +22,6 @@ const ANSWERS = {
   'get-setting': () => null,
   'set-setting': refused,
   'set-project-star': () => null,
-  'move-project': () => null,
   'create-schedule-session': refused,
   'watch-file': refused,
   'unwatch-file': refused,
