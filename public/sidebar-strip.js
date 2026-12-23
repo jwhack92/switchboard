@@ -8,7 +8,7 @@
 // initials() and heldSigns() need no page, so node can test them. The rest looks up when it is called:
 // sidebarContent, sessionMap, activeSessionId, openSessions (app.js), stateForId, countedStates
 // (signals-client.js), isSessionRunning, openSessionMenu, listedFolderName (sidebar.js), goToSession
-// (quick-switcher.js), focusSessionView (open-failure.js), cleanDisplayName (utils.js).
+// (quick-switcher.js), openFromRow (read-first.js), focusSessionView (open-failure.js), cleanDisplayName (utils.js).
 (function () {
   'use strict';
 
@@ -75,7 +75,7 @@
     const st = stateForId(id);
     const name = (session && cleanDisplayName(session.name || session.aiTitle || session.summary)) || (session ? 'New session' : id.slice(0, 8));
     const lines = [name, SessionState.stateText(st), session?.projectPath ? listedFolderName(session.projectPath) : '',
-      window._isOwnedElsewhere?.(id) ? 'In another window' : ''].filter(Boolean);
+      window._isOwnedElsewhere?.(id) ? 'Open in another window — click to bring it here' : ''].filter(Boolean);
     const isHere = id === activeSessionId;
     const key = [st.state, isHere, ...lines].join('\n');
     if (sign.dataset.drawn === key) return;
@@ -158,6 +158,8 @@
     const running = isSessionRunning(id) || !!sessionSignals.get(id)?.live;
     // An error of a session that this window does not know: its line in the list says more.
     if (!session && !running) { sidebar.classList.remove('collapsed'); return; }
+    // As a click on its row does: the strip is the same list.
+    if (session && window._isOwnedElsewhere?.(id)) { openFromRow(session); return; }
     goToSession({ session: session || { sessionId: id }, running });
   });
   signs.addEventListener('contextmenu', (e) => {

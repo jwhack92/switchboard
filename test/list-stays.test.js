@@ -1,0 +1,255 @@
+'use strict';
+// What stays where it is in the Sessions list (public/list-stays.js, list-place.js), and what a
+// second click hits: each of these was a surprise of somebody who had just clicked.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { listPage } = require('../test-support/list-page');
+const { ROOT, cut, load } = require('../test-support/source-cut');
+const { createFolds, createStays } = require('../public/list-stays');
+
+const HOUR = 3600000;
+const now = Date.now();
+const project = (projectPath, names, from) => ({ projectPath, sessions: names.map((sessionId, i) => ({ sessionId, modified: new Date(now - (from + i) * HOUR).toISOString() })) });
+const idOf = (p) => 'project-' + p.replace(/[^a-zA-Z0-9-]/g, (c) => '_' + c.charCodeAt(0).toString(16) + '_');
+const head = (p) => 'ph-' + idOf(p);
+const PROJECTS = () => [project('/w/live', ['run', 'old'], 0), project('/w/shop', ['a', 'b', 'c'], 10), project('/w/docs', ['x', 'y'], 20)];
+const boot = (more = {}) => listPage({ projects: PROJECTS(), activePtyIds: new Set(['run']), ...more });
+/** The lines, those of the Older fold with a mark. */
+const seen = (page) => page.lines().map((line) => line.trim());
+const inFold = (page) => page.list.querySelectorAll('.session-item').filter((row) => row.closest('#older-fold')).map((row) => row.id.slice(3));
+
+test('a session opened from the Older fold keeps its row there until another one is on screen', async () => {
+  const page = boot({ storage: { olderFoldOpen: '1' } });
+  const before = inFold(page);
+  await page.show('c');
+  page.context.activePtyIds.add('c');
+  page.draw();
+  assert.deepEqual(inFold(page), before);
+  // Used now, it does not go to the top of its folder either, nor its folder to the top of the fold.
+  page.projects[1].sessions[2].modified = new Date(now + HOUR).toISOString();
+  page.projects[2].sessions[0].modified = new Date(now - HOUR / 2).toISOString();
+  page.draw();
+  assert.deepEqual(inFold(page).filter((id) => 'abc'.includes(id)), ['a', 'b', 'c']);
+  await page.show('run');
+  assert.ok(!inFold(page).includes('c'));
+  assert.deepEqual(seen(page).slice(0, 4), ['live', 'run', 'shop', 'c'], 'it runs, so it is with those that are open');
+});
+
+test('with the fold closed the session on screen is with its project: nothing hides it', async () => {
+  const page = boot({ storage: { olderFoldOpen: '1' } });
+  await page.show('c');
+  page.context.activePtyIds.add('c');
+  page.storage.olderFoldOpen = '0';
+  page.draw();
+  assert.deepEqual(seen(page).slice(0, 4), ['live', 'run', 'shop', 'c']);
+});
+
+test('one that is opened under its project moves neither itself nor the project, also when it is another one\'s turn', async () => {
+  const page = boot();
+  page.click(head('/w/docs'));
+  const before = page.lines();
+  await page.show('y');
+  page.context.activePtyIds.add('y');
+  page.draw();
+  assert.deepEqual(page.lines(), before);
+  await page.show('run');
+  assert.deepEqual(seen(page).slice(0, 6), ['live', 'run', 'shop', 'docs', 'y', 'x'], 'the one that runs is first in its project, which is where it was');
+  page.click(head('/w/docs'));
+  assert.deepEqual(seen(page).slice(0, 4), ['live', 'run', 'shop', 'docs']);
+  page.context.activePtyIds.delete('y');
+  page.draw();
+  assert.equal(page.context.window.ListStays.isLow('/w/docs', false, false), false);
+});
+
+test('grouped by state the session on screen is in the list, also when its row stood under its project', async () => {
+  const page = boot();
+  page.click(head('/w/docs'));
+  await page.show('y');
+  page.context.activePtyIds.add('y');
+  page.draw();
+  let listed;
+  page.context.ListViews = { now: () => ({ group: 'state', order: 'used' }), refold() {}, build: (folders) => { listed = folders.flatMap(({ visible }) => visible.map((session) => session.sessionId)); return []; } };
+  page.draw();
+  assert.ok(listed.includes('y'));
+});
+
+test('a session that ends while it is on screen keeps its row until another one is', async () => {
+  const page = boot();
+  await page.show('run');
+  page.draw();
+  page.context.activePtyIds.delete('run');
+  page.draw();
+  assert.deepEqual(seen(page).slice(0, 2), ['live', 'run']);
+  await page.show('a');
+  assert.ok(!seen(page).includes('run'));
+});
+
+test('an archived one goes at once', () => {
+  let id = 'a';
+  const stays = createStays({ activeId: () => id, placeOf: () => 'above', usedMs: () => 1 });
+  assert.equal(stays.isOlder({ sessionId: 'a' }, false, true), false);
+  assert.equal(stays.isOlder({ sessionId: 'a' }, true, true), false);
+  assert.equal(stays.isOlder({ sessionId: 'a', archived: 1 }, true, true), true);
+  id = 'b';
+  assert.equal(stays.isOver(), false, 'it is where it belongs, so nothing has to be drawn');
+});
+
+test('one whose row nobody sees, behind "show all", goes to its project when it is opened from elsewhere', () => {
+  let place = null;
+  const stays = createStays({ activeId: () => 'a', placeOf: () => place, usedMs: () => 1 });
+  assert.equal(stays.isOlder({ sessionId: 'a' }, true, true), true);
+  assert.equal(stays.isOlder({ sessionId: 'a' }, false, true), false, 'it runs now');
+  place = 'above';
+  assert.equal(stays.isOlder({ sessionId: 'a' }, true, true), false, 'and there it stays');
+});
+
+test('a search shows what it found in a folded project, and folds it again at its end, also one it found nothing in', () => {
+  const page = boot();
+  page.context.activePtyIds.add('x');
+  page.draw();
+  const folded = (p) => page.byId(head(p)).classList.contains('collapsed');
+  for (const p of ['/w/live', '/w/docs']) page.click(head(p));
+  assert.deepEqual([folded('/w/live'), folded('/w/docs')], [true, true]);
+  page.context.searchMatchIds = new Set(['run', 'old']);
+  page.draw();
+  assert.deepEqual(seen(page), ['live', 'run', 'old']);
+  page.click(head('/w/live'));
+  page.draw();
+  assert.deepEqual(seen(page), ['live'], 'what is folded meanwhile is folded');
+  page.click(head('/w/live'));
+  page.context.searchMatchIds = null;
+  page.draw();
+  assert.deepEqual([folded('/w/live'), folded('/w/docs')], [true, true]);
+});
+
+test('a reload while a filter is on keeps how the folders were without it', () => {
+  const heads = [{ id: 'a', isFolded: true, fold(on) { this.isFolded = on; } }];
+  const folds = createFolds();
+  folds.draw(true, heads, []);
+  assert.equal(heads[0].isFolded, false);
+  const kept = JSON.parse(JSON.stringify(folds.state(heads)));
+  const again = createFolds();
+  again.draw(true, [], heads);
+  again.restore(kept, heads);
+  assert.equal(heads[0].isFolded, false, 'the filter is still on');
+  again.draw(false, heads, []);
+  assert.equal(heads[0].isFolded, true);
+});
+
+test('what needs you and was not found stands under what was found, and without a search at the top', () => {
+  const asked = [];
+  const page = boot();
+  Object.assign(page.context, { buildRowlessGroup: (_ids, { found }) => { asked.push(found); return Object.assign(page.page.document.createElement('div'), { id: 'rowless-alarms' }); } });
+  const at = () => page.list.children.findIndex((el) => el.id === 'rowless-alarms') - page.list.children.findIndex((el) => el.className.startsWith('project-group'));
+  page.draw();
+  assert.ok(at() < 0);
+  page.context.searchMatchIds = new Set(['a']);
+  page.draw();
+  assert.ok(at() > 0);
+  page.context.searchMatchIds = null;
+  page.context.showStarredOnly = true;
+  page.projects[0].sessions[0].starred = true;
+  page.draw();
+  assert.ok(at() > 0);
+  assert.deepEqual(asked, [null, 'search', 'filter']);
+});
+
+test('a worktree has the arrow of a folder: folded, it does not look like an empty one', () => {
+  const tree = '/w/shop/.claude/worktrees/fix';
+  const page = listPage({ projects: [project('/w/shop', ['a'], 0), project(tree, ['t'], 0)], activePtyIds: new Set(['a', 't']) });
+  assert.ok(page.byId(head(tree)).querySelector('.arrow'));
+});
+
+// --- The place (public/list-place.js) ---
+
+function place({ rows = {} } = {}) {
+  const list = { scrollTop: 0, clientHeight: 500, getBoundingClientRect: () => ({ top: 0, bottom: 500 }), querySelectorAll: () => [],
+    querySelector: (selector) => {
+      const top = rows[/session-id="(\w+)"/.exec(selector)?.[1]];
+      return top === undefined ? null : { getClientRects: () => [1], getBoundingClientRect: () => ({ top: top - list.scrollTop, bottom: top + 30 - list.scrollTop }) };
+    } };
+  const module = { exports: {} };
+  const page = load(fs.readFileSync(path.join(ROOT, 'public/list-place.js'), 'utf8'), { file: 'public/list-place.js', globals: { module, sidebarContent: list, activeSessionId: 'a', CSS: { escape: (s) => s } } });
+  return { list, page, ListPlace: page.module.exports };
+}
+
+test('a filter that is turned off again leaves the list where it was', () => {
+  const { list, page, ListPlace } = place({ rows: { a: 700, b: 5000 } });
+  list.scrollTop = 450;
+  const drawn = [];
+  ListPlace.filter(false, true, () => { drawn.push('on'); list.scrollTop = 120; });
+  assert.equal(list.scrollTop, 0, 'another list begins at its top');
+  list.scrollTop = 60;
+  ListPlace.filter(true, true, () => drawn.push('one more'));
+  assert.equal(list.scrollTop, 60);
+  ListPlace.filter(true, false, () => { drawn.push('off'); list.scrollTop = 0; });
+  assert.equal(list.scrollTop, 450);
+  assert.deepEqual(drawn, ['on', 'one more', 'off']);
+  // A search inside of the filter goes back to the filtered list, and one that outlives it to the whole one.
+  ListPlace.filter(false, true, () => {});
+  list.scrollTop = 80;
+  ListPlace.searchBegins('pier');
+  list.scrollTop = 0;
+  ListPlace.searchEnded();
+  assert.equal(list.scrollTop, 80);
+  ListPlace.searchBegins('pier');
+  ListPlace.filter(true, false, () => { list.scrollTop = 7; });
+  assert.equal(list.scrollTop, 7);
+  ListPlace.searchEnded();
+  assert.equal(list.scrollTop, 450);
+  // Another session was opened meanwhile: its row is in view.
+  ListPlace.filter(false, true, () => {});
+  page.activeSessionId = 'b';
+  ListPlace.filter(true, false, () => {});
+  assert.ok(list.scrollTop <= 5000 && list.scrollTop + 500 >= 5030);
+});
+
+test('what the Older line opens begins in view, and the line stays near the pointer', () => {
+  const { list, ListPlace } = place();
+  const line = (bottom, height) => ({ getBoundingClientRect: () => ({ bottom }), nextElementSibling: { offsetHeight: height } });
+  list.scrollTop = 488;
+  ListPlace.showUnder(line(500, 9000));
+  assert.equal(list.scrollTop, 488 + 160);
+  ListPlace.showUnder(line(300, 9000));
+  assert.equal(list.scrollTop, 648, 'there is room under it');
+  ListPlace.showUnder(line(500, 50));
+  assert.equal(list.scrollTop, 698, 'not further than what there is');
+});
+
+test('the session that comes on screen after a Stop does not move the list, also not later', () => {
+  const { list, page, ListPlace } = place({ rows: { b: 5000 } });
+  ListPlace.stay('b');
+  page.activeSessionId = 'b';
+  ListPlace.follow('b');
+  assert.equal(list.scrollTop, 0);
+  ListPlace.follow('a');
+  ListPlace.follow('b');
+  assert.notEqual(list.scrollTop, 0, 'asked for, it is shown');
+
+  const calls = [];
+  const { SessionRecent } = load(cut('public/session-recent.js', 'const SessionRecent').replace('const SessionRecent', 'var SessionRecent'), { file: 'public/session-recent.js', globals: {
+    openSessions: new Map([['b', {}]]), activeSessionId: null, gridViewActive: false, activeTab: 'sessions', terminalArea: { style: {} }, ignoreHeldKey() {},
+    ListPlace: { stay: (id) => calls.push('stay ' + id) }, showSession: (id) => calls.push('show ' + id) } });
+  SessionRecent.note('b');
+  assert.equal(SessionRecent.fill('a'), true);
+  assert.deepEqual(calls, ['stay b', 'show b']);
+});
+
+// --- The second click (public/sidebar-layout.js) ---
+
+test('the second click of a double click opens nothing that came under the pointer after the first', () => {
+  const listeners = {};
+  load(cut('public/sidebar-layout.js', 'let clickedOn = null;', '// Bound once on the list'), { file: 'public/sidebar-layout.js', globals: {
+    sidebarList: { addEventListener: (type, run, capture) => { assert.equal(capture, true, 'before the row hears of it'); listeners[type] = run; } } } });
+  const on = (id) => ({ closest: () => ({ id }) });
+  const press = (type, target, detail) => { let stopped = false; listeners[type]({ target, detail, stopPropagation: () => { stopped = true; }, preventDefault() {} }); return !stopped; };
+  assert.equal(press('click', on('here-more-x'), 1), true);
+  assert.equal(press('click', on('si-a'), 2), false);
+  assert.equal(press('dblclick', on('si-a'), 2), false);
+  assert.equal(press('click', on('si-a'), 1), true);
+  assert.equal(press('click', on('si-a'), 2), true);
+  assert.equal(press('dblclick', on('si-a'), 2), true, 'a double click on one name still renames it');
+});

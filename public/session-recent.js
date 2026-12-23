@@ -7,8 +7,10 @@
 // Not when a program ends by itself: the user may be typing into it at that
 // moment, and the next key would go to another session.
 //
+// The list does not go to its row: whoever presses Stop in the list goes on there.
+//
 // Depends on globals: openSessions, activeSessionId, activeTab, gridViewActive,
-// terminalArea (app.js), showSession (terminal-manager.js), ignoreHeldKey (quick-switcher.js)
+// terminalArea (app.js), ListPlace (list-place.js), showSession (terminal-manager.js), ignoreHeldKey (quick-switcher.js)
 
 const SessionRecent = (() => {
   let recent = []; // session ids, the newest last
@@ -46,6 +48,7 @@ const SessionRecent = (() => {
       return false;
     }
     ignoreHeldKey(); // the Enter that said "Stop" may still be down
+    if (typeof ListPlace !== 'undefined') ListPlace.stay(id);
     showSession(id);
     return true;
   }

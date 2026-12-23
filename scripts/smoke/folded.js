@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { sleep, waitFor } = require('./app');
-const { row, shown, isAlive, says, programOf } = require('./checks');
+const { row, shown, toggleFilter, closeMenu, isAlive, says, programOf } = require('./checks');
 const { makeTranscript } = require('./transcripts');
 
 const DAYS_30 = 30 * 86400000;
@@ -38,6 +38,12 @@ async function checkFolded({ run, page, tab, picture }) {
   await expect('a row that nobody sees was made', `!(${has(OLD[0])}) && !(${has(OLD[1])})`);
   await expect('a row that was folded away stayed as one that is gone', `!document.querySelector('${line} + .sessions-older .held-gone')`);
   await click();
+  // One that does not run cannot be dragged: at its left edge is its row, with the menu.
+  const edge = await page.eval(`(() => { const box = document.querySelector(${JSON.stringify(row(OLD[0]))}).getBoundingClientRect(); return { x: box.left + 8, y: box.top + box.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...edge });
+  for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...edge, button: 'right', clickCount: 1 });
+  await page.waitFor('the menu of the row at its left edge', '!!document.querySelector(".ctx-menu")');
+  await closeMenu(page);
   await expect('no rows after the click on "show all"', `(${shown(row(OLD[0]))}) && (${shown(row(OLD[1]))})`);
   await expect('rows that were asked for slide in over what is below', `!document.querySelector('${line}').closest('#older-fold').getAnimations({ subtree: true }).some((a) => a.effect.target.matches('.older-rest'))`);
   await redraw();
@@ -46,6 +52,21 @@ async function checkFolded({ run, page, tab, picture }) {
   await click();
   await redraw();
   await expect('the rows stayed after "show fewer"', `!(${has(OLD[0])})`);
+
+  // What was clicked stays where it is: the line of the fold in view, and after a filter the list at its place.
+  const top = (selector) => page.eval(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().top`);
+  await page.click('.older-fold-head', 'the line of the older ones');
+  await page.waitFor('the fold to close', `!document.querySelector('${line}')`);
+  const before = await top('.older-fold-head');
+  await page.click('.older-fold-head', 'the line of the older ones');
+  await page.waitFor('the fold to open', `!!document.querySelector('${line}')`);
+  const by = before - await top('.older-fold-head');
+  if (by < 0 || by > 161) throw new Error(`the line of the older ones went up by ${by} pixels when it was clicked`);
+  const place = await page.eval('sidebarContent.scrollTop = 40, sidebarContent.scrollTop');
+  await toggleFilter(page, 'Pinned');
+  await toggleFilter(page, 'Pinned');
+  await expect('the list is not where it was before the filter', `Math.abs(sidebarContent.scrollTop - ${place}) < 1`);
+  await page.eval('sidebarContent.scrollTop = 0');
 
   await page.fill('#search-input', 'old lamps 2', 'the search box');
   await page.waitFor('the hit that was folded away', shown(row(OLD[1])));

@@ -990,7 +990,9 @@ body { display: flex; flex-direction: column; }
 /* A project with nothing open: a header alone, whose click shows its newest sessions under it. */
 #sidebar-content .closed > .project-header { background: none; font-weight: 500; color: var(--c-quiet-72c); }
 #sidebar-content .closed > .project-header:hover { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-89c); }
-.closed:not(.in-place) > .project-header .arrow { transform: rotate(-90deg); }
+.closed:not(.in-place) > :is(.project-header, .worktree-header) .arrow { transform: rotate(-90deg); }
+.worktree-header .arrow { font-size: 9px; color: var(--c-accent-82); transition: transform 0.2s; }
+.worktree-header.collapsed .arrow { transform: rotate(-90deg); }
 /* Found by a search for its name alone: there is nothing under it to open. */
 .project-header:has(+ .project-sessions:empty) .arrow { visibility: hidden; }
 #sidebar-content .closed > .worktree-header { font-weight: 500; color: var(--c-quiet-72c); }
@@ -4258,6 +4260,9 @@ body { display: flex; flex-direction: column; }
 }
 .session-item:hover .session-drag-handle,
 .session-item.active .session-drag-handle { opacity: 1; }
+/* Nowhere to drag one that does not run, but to another place in the order made by hand. */
+#sidebar-content:not([data-order="hand"]) .session-item:not(.has-running-pty) .session-drag-handle,
+:is(#older-fold, .older-here) .session-item:not(.has-running-pty) .session-drag-handle { visibility: hidden; }
 .session-drag-handle:hover { color: var(--c-failed-83b); }
 .session-drag-handle:active { cursor: grabbing; }
 

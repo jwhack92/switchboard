@@ -59,6 +59,7 @@ function setActiveSession(id) {
   if (id && typeof SessionRecent !== 'undefined') SessionRecent.note(id);
   if (typeof showWindowTitle === 'function') showWindowTitle();
   window.ListViews?.screenChanged();
+  window.ListStays?.screenChanged();
   window.SidebarStrip?.draw();
   // It was written to on a slow timer until now (terminal-manager.js).
   if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);

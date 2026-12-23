@@ -99,7 +99,7 @@ function render(projects, globals = {}) {
     globals: {
       document: { createElement: () => new El(), activeElement: null },
       sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
-      projectOrder: [], isScratchFolder: () => false, activeSessionId: null, activePtyIds: new Set(), sidebarContent: {}, sessionSignals: new Map(),
+      projectOrder: [], isScratchFolder: () => false, activeSessionId: null, activePtyIds: new Set(), sidebarContent: { dataset: {} }, sessionSignals: new Map(),
       isSessionRunning: () => false, isListedAbove: () => true, stateForSession: () => ({ state: '' }),
       escapeHtml: (s) => s, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
       buildSessionItem: (s) => Object.assign(new El(), { id: 'si-' + s.sessionId, row: s.sessionId }),
@@ -110,7 +110,7 @@ function render(projects, globals = {}) {
       SidebarKeys: { remember: () => () => false, dress() {}, sync() {} },
       morphdom: (_from, to) => { page = to; }, rebindSidebarEvents() {}, layoutSidebar() {},
       FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat() {} },
-      nestWorktrees, worktreeName, ...globals,
+      nestWorktrees, worktreeName, repositoryOf, isOlderFoldOpen: () => false, ListStays: require('../test-support/no-list-stays'), ...globals,
     },
   });
   context.renderProjects(projects, true);

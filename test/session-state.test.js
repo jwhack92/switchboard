@@ -106,9 +106,9 @@ test('countLine: the spec example, zero parts left out, plurals', () => {
     counted('ready'), counted('ready'), counted('idle'), counted('idle'),
   ];
   const line = S.countLine(example);
-  assert.equal(line.text, '1 needs you · 1 error · 2 workflows · 1 long · 3 working · 4 idle');
+  assert.equal(line.text, '1 needs you · 1 error · 2 workflows · 1 long · 3 working · 2 finished · 2 idle');
   assert.deepEqual(line.parts.map((p) => [p.key, p.n]),
-    [['attention', 1], ['error', 1], ['workflows', 2], ['long', 1], ['running', 3], ['idle', 4]]);
+    [['attention', 1], ['error', 1], ['workflows', 2], ['long', 1], ['running', 3], ['ready', 2], ['idle', 2]]);
   assert.equal(line.parts.map((p) => p.text).join(' · '), line.text);
   assert.equal(S.countLine([counted('error'), counted('error', { workflows: flows(1) })]).text, '2 errors · 1 workflow');
   assert.equal(S.countLine([counted('attention'), counted('attention')]).text, '2 need you');
@@ -190,7 +190,7 @@ test('waiting on workflows: the wf pill, counted under workflows only, never wor
   const n = st2({ needsYou: true, busy: false, turn: turn(50, 45), workflows: wf });
   assert.deepEqual([n.state, n.waiting], ['attention', false]);                            // an alarm is never "waiting"
   assert.equal(st2({ busy: true, busySinceMs: NOW - MIN, turn: null, workflows: wf }).state, 'running');   // no marker: as before
-  assert.equal(S.countLine([w, u, st2({}), st2({}, { responseReady: true })]).text, '2 workflows · 2 idle');
+  assert.equal(S.countLine([w, u, st2({}), st2({}, { responseReady: true })]).text, '2 workflows · 1 finished · 1 idle');
 });
 
 test('the turn ended and the title still spins with no live workflow: idle, not working', () => {

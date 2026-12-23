@@ -4,7 +4,9 @@
 
 Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
 
-A folder that has none of these, but was used in the last 7 days, still has its name in the list. A click on it shows its newest sessions right under it, those of its worktrees too, and the last line, such as "12 more", shows the rest. A second click closes it. While it is open, its sessions are not under **Older**.
+A folder that has none of these, but was used in the last 7 days, still has its name in the list. A click on it shows its newest sessions right under it, those of its worktrees too, and the last line, such as "12 more", shows the rest. A second click closes it. While it is open, its sessions are not under **Older**, and the folder stays where it is when one of them starts.
+
+A session that you open under **Older** keeps its row there while it is on screen, and goes to its folder when you open another one. So does one that ends on screen.
 
 Under **Older** a folder shows its newest sessions, and **show all** the rest. **Sessions shown for each folder** (10 at first) and **Days a session is shown** (3 at first) in **Global settings** say how many.
 
@@ -17,7 +19,7 @@ Rest the pointer on a session for its details: among them the folder it works in
 
 ### Filters
 
-**Running**, **Pinned** and **Today** in the View menu leave only these sessions in the list. **Archived** adds the archived ones.
+**Running**, **Pinned** and **Today** in the View menu leave only these sessions in the list, also those in a folder that is folded. With the filter off, the list is as it was. **Archived** adds the archived ones.
 
 `Shift`+click, or `Shift+Enter`, turns each of the first three round: **Not running** leaves all but the running ones. When there are sessions from a schedule, **More** has **From a schedule**, which can be turned round too.
 
@@ -65,7 +67,7 @@ A session does not open when its folder is gone. **Choose the folder…**, where
 
 ### The closed sidebar
 
-A narrow strip shows a sign for each open session, with its state and the first letters of its name. A click goes there, and **+** starts a session in the Scratch folder. A line at its upper or lower end means that more signs are there. It has the color of an alarm if one of them needs you or broke.
+A narrow strip shows a sign for each open session, with its state and the first letters of its name. A click goes there, and **+** starts a session in the Scratch folder. A line at its upper or lower end means that more signs are there. It has the color of an alarm if one of them needs you or broke. A click on a session that another window shows brings it to this one, as in the list.
 
 **Open sessions in the closed sidebar** in **Global settings** takes the strip away.
 

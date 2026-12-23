@@ -328,6 +328,7 @@ test('an alarm with no row gets one under "Not listed here", with its name when 
   assert.equal(group.id, 'rowless-alarms');
   const [header, ...rows] = group.children;
   assert.equal(header.textContent, 'Not listed here');
+  assert.equal(ctx.buildRowlessGroup(new Set(), { found: 'search' }).children[0].textContent, 'Not found by the search');
   const parts = rows.map((item) => {
     const [symbol, name, pill, dismiss] = item.children[0].children;
     return [item.id, item.className, item.dataset.state, !!symbol.innerHTML, name.textContent, pill.children[1].textContent, !!dismiss];
