@@ -162,7 +162,7 @@ function takeRowsIn(entry, rows) {
   const { terminal } = entry;
   writeInPieces(terminal, withoutForcedWraps(TerminalCarry.textOf(rows)) + rows.text, () => {
     TerminalCarry.goOn(entry, rows, { asText: true });
-    if (history && isNarrower && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resumeElsewhere(terminal, rows.redraw);
+    if (history && isNarrower && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resumeElsewhere(terminal, rows.redraw, rows);
   });
 }
 
