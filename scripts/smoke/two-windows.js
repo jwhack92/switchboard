@@ -29,7 +29,7 @@ async function runChecks(run, out, results) {
   const id = JSON.stringify(gate.id);
 
   await check('two windows open', async () => {
-    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), inspect: true });
     [page] = await app.windows(1);
     await openOlder(page);
     await newWindow(page);
@@ -48,6 +48,41 @@ async function runChecks(run, out, results) {
     await other.waitFor('the change of the first window', has('theirs'));
     await other.enter();
     for (const one of [page, other]) await one.waitFor('both labels, and not the one that was taken off', has('mine,theirs'));
+  });
+
+  await check('a closed window that is opened and closed again before its page was there keeps its session and its place', async () => {
+    const main = await app.main();
+    const inMain = async (code) => {
+      const { result, exceptionDetails: thrown } = await main.send('Runtime.evaluate', { returnByValue: true, expression: `(() => { const { app, BrowserWindow } = process.mainModule.require('electron'); ${code} })()` });
+      if (thrown) throw new Error(thrown.exception.description);
+      return result.value;
+    };
+    try {
+      await other.click(`${row(gate)} .session-summary`, 'the row');
+      await says(other, gate.id, 'stand-in ready');
+      const place = { x: 60, y: 40, width: 900, height: 600 };
+      await inMain(`BrowserWindow.getAllWindows().sort((a, b) => b.id - a.id)[0].setBounds(${JSON.stringify(place)})`);
+      await sleep(300);
+      const { x, y, width, height } = await inMain(`const { ...one } = BrowserWindow.getAllWindows().sort((a, b) => b.id - a.id)[0].getBounds(); return one;`);
+      // From the main process, as the button of the title bar does it: Page.close skips the 'close' event, and with it the place.
+      await inMain('BrowserWindow.getAllWindows().sort((a, b) => b.id - a.id)[0].close()');
+      await app.closeWindow(other);
+      other = null;
+      const count = (n) => page.waitFor(`${n} session(s) to have back`, `window.api.closedWindowSessions().then((found) => found === ${n})`);
+      await count(1);
+      await inMain(`app.once('browser-window-created', (_event, win) => setImmediate(() => win.close()))`);
+      await page.eval('window.api.reopenClosedWindow()');
+      await count(1);
+      await page.eval('window.api.reopenClosedWindow()');
+      other = (await app.windows(2)).find((one) => one !== page);
+      await other.waitFor('the session on its screen', `activeSessionId === ${id} && openSessions.has(${id})`, 15000);
+      await says(other, gate.id, 'stand-in ready');
+      const now = await inMain(`const { ...one } = BrowserWindow.getAllWindows().sort((a, b) => b.id - a.id)[0].getBounds(); return one;`);
+      if (JSON.stringify([now.x, now.y, now.width, now.height]) !== JSON.stringify([x, y, width, height])) throw new Error(`it is at ${JSON.stringify(now)}, and was at ${JSON.stringify([x, y, width, height])}`);
+      await picture();
+      await page.eval(`window.api.stopSession(${id}, { wait: true })`);
+      await openOlder(other);
+    } finally { main.ws.terminate(); }
   });
 
   await check('a next message that another window has changed is not written over', async () => {

@@ -10,7 +10,7 @@ const path = require('path');
 const { createKnowledgeIndex } = require('../knowledge-index');
 const { createLinkIndex } = require('../link-index');
 const { noteReads } = require('../note-reads');
-const { useCompileCache } = require('../compile-cache');
+const { useCompileCache, tidy } = require('../compile-cache');
 const { createThreadHost } = require('../test-support/thread-host');
 
 const APP_DIR = path.join(__dirname, '..');
@@ -83,6 +83,17 @@ test('one that changed while the app was closed is read, and one that went is fo
   assert.deepEqual([...h.rows.keys()].sort(), [a, b]);
 });
 
+test('one that got new text and kept its time and size, as a copy or a sync leaves it, is read', async (t) => {
+  const h = setup(t);
+  h.write('kb/a.md', '# Alpha');
+  const b = h.write('kb/b.md', '# Beta');
+  await h.run();
+  await new Promise((resolve) => setTimeout(resolve, 20)); // a disk counts in steps of some ms
+  h.write('kb/b.md', '# Bets');
+  const again = await h.run();
+  assert.deepEqual([again.opened, again.titles], [[b], ['Alpha', 'Bets']]);
+});
+
 test('a note without all its search rows, and all of them after a change of the code that reads, are read again', async (t) => {
   const h = setup(t);
   const a = h.write('kb/a.md', '# Alpha');
@@ -102,7 +113,7 @@ test('the real tables: what was read of a note, and the repository of a worktree
   const host = createThreadHost({ execPath: require('electron'), cwd: APP_DIR, env });
   try {
     const r = await host.run({ env, code: `const db = require(${JSON.stringify(path.join(APP_DIR, 'db.js'))});
-      const note = (path) => ({ path, kind: 'kb', mtimeMs: 1700000000000.123, size: 3, title: 'T', name: '', parts: 1, keys: '["n:x"]' });
+      const note = (path) => ({ path, kind: 'kb', mtimeMs: 1700000000000.123, ctimeMs: 1700000000001.5, size: 3, title: 'T', name: '', parts: 1, keys: '["n:x"]' });
       db.putNoteRead(note('/a'), 'one'); db.putNoteRead(note('/b'), 'one'); db.putNoteRead(note('/c'), 'other');
       db.keepNoteReads((kind, path) => kind === 'kb' && path !== '/b');
       db.upsertProjectFolder({ projectId: 'p', path: '/repo', mode: 'in-place' });
@@ -111,7 +122,7 @@ test('the real tables: what was read of a note, and the repository of a worktree
       db.closeDb();` });
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(JSON.parse(r.stdout.trim().split('\n').pop()), [
-      [{ path: '/a', kind: 'kb', mtimeMs: 1700000000000.123, size: 3, title: 'T', name: '', parts: 1, keys: '["n:x"]' }], 1, [null, '/repo', null]]);
+      [{ path: '/a', kind: 'kb', mtimeMs: 1700000000000.123, ctimeMs: 1700000000001.5, size: 3, title: 'T', name: '', parts: 1, keys: '["n:x"]' }], 1, [null, '/repo', null]]);
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
@@ -149,4 +160,43 @@ test('a change of the notes that reaches a window whose scripts still load is no
   page.activeTab = 'memory';
   tell({ memory: true });
   assert.deepEqual(done, ['files', 'notes', 'open']);
+});
+
+test('a table of the first days, without the time of the last change, gets it, and its notes are read again', async () => {
+  const code = `const Database = require('better-sqlite3'); const db = new Database(':memory:');
+    db.exec("CREATE TABLE note_reads (path TEXT NOT NULL, kind TEXT NOT NULL, mtimeMs REAL NOT NULL, size INTEGER NOT NULL, title TEXT NOT NULL, name TEXT NOT NULL, parts INTEGER NOT NULL, keys TEXT NOT NULL, readAs TEXT NOT NULL, PRIMARY KEY (kind, path))");
+    db.exec("INSERT INTO note_reads VALUES ('/a', 'kb', 5, 3, 'T', '', 1, '[]', 'one')");
+    const store = () => require(${JSON.stringify(path.join(APP_DIR, 'note-reads-db.js'))}).noteReadsStore(db, { writing: (act) => act });
+    store(); console.log(JSON.stringify(store().listNoteReads('one').map((r) => r.ctimeMs)));`;
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+  const r = await createThreadHost({ execPath: require('electron'), cwd: APP_DIR, env }).run({ env, code });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), '[0]');
+});
+
+test('what V8 compiled does not grow: other versions, halves of files and too many of them go', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-compiled-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const now = path.join(root, 'v24-now');
+  const put = (...names) => { const file = path.join(root, ...names); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'x'); return file; };
+  put('v22-older', '1a2b3c4d');
+  put('v24-now', '1a2b3c4d');
+  put('v24-now', '2a2b3c4d.fresh1'); // another one may be writing it
+  fs.utimesSync(put('v24-now', '3a2b3c4d.Xy12Zz'), 1e9, 1e9);
+  await tidy(root, now);
+  assert.deepEqual([fs.readdirSync(root), fs.readdirSync(now).sort()], [['v24-now'], ['1a2b3c4d', '2a2b3c4d.fresh1']]);
+  await tidy(root, now, { most: 1 });
+  assert.deepEqual(fs.readdirSync(now), []);
+  await tidy(root, path.join(root, '..')); // it answers another folder than one in there
+  await tidy(root, undefined);
+  assert.deepEqual(fs.readdirSync(root), ['v24-now']);
+});
+
+test('an AppImage, which is at another place at each start, keeps nothing that no start would find', () => {
+  const node = { enableCompileCache: () => ({ status: 1 }), flushCompileCache() {}, constants: { compileCacheStatus: { ENABLED: 1 } } };
+  const start = (env, appDir) => useCompileCache('/data', { node, setTimer() {}, env, appDir });
+  const env = { APPIMAGE: '/home/me/Switchboard.AppImage', APPDIR: '/tmp/.mount_SwitchAb12' };
+  assert.equal(start(env, '/tmp/.mount_SwitchAb12/resources/app.asar'), false);
+  assert.equal(start(env, '/opt/Switchboard/resources/app.asar'), true, 'only started from a terminal of one');
+  assert.equal(start({}, '/tmp/.mount_SwitchAb12/resources/app.asar'), true);
 });
