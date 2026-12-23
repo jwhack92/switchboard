@@ -79,7 +79,12 @@
 .git-file-reviewed { display: none; color: var(--c-running-78); }
 .git-file-row.reviewed .git-file-reviewed { display: inline; }
 
-.gd .git-file-row { content-visibility: auto; contain-intrinsic-height: auto 13px; }
+/* The height that is assumed until a row is drawn is the one it has then, or the rows move for a frame.
+   So its lines have a height of their own: that of the font differs with the computer and the scaling. */
+.gd .git-file-path { line-height: 14px; }
+.gd .git-file-meta { line-height: 12px; }
+.gd .git-file-row { content-visibility: auto; contain-intrinsic-height: auto 14px; }
+.gd .git-file-row:is(.reviewed, :has(.git-file-meta:not(.git-file-meta--none))) { contain-intrinsic-height: auto 28px; }
 
 .gd-files { min-width: 0; min-height: 200px; background: var(--c-raised-19); }
 .gd-file + .gd-file { border-top: 1px solid rgb(var(--c-veil) / 0.09); }
