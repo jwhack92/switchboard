@@ -142,6 +142,7 @@ function createHands({ run, repo, inMain, typing, promised, isStarted, noteStopp
     if (/^(Enter|Space)$/.test(name)) await noteChoice(page, 'document.activeElement');
     // The terminal gets it, or the app takes it. No other session may hear of it.
     if (terminal && !layer) typing.anything.set(terminal, Date.now());
+    if (terminal && !layer && name === 'Ctrl+V') promised.pastes(terminal); // a message can be in the clipboard, when it could not be typed
     // Enter and the like can lead to a session that is just coming on screen, and the key is over by then.
     await page.key(key, more);
     // A redraw of the list can give a terminal the keyboard just before the key. Not for the keys

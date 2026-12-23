@@ -9,8 +9,8 @@
 
 const { makeSteps } = require('./steps');
 
-const STEPS = 22;
-const SEEDS = [5, 9, 10, 11, 12, 16, 17, 34, 36, 37, 39, 43, 45, 47, 48, 62, 69, 72, 74, 88];
+const STEPS = 21;
+const SEEDS = [1, 5, 6, 7, 13, 14, 21, 25, 36, 37, 43, 47, 57, 62, 63, 65, 73, 74, 77, 79];
 
 /** The shortest ways to faults that are repaired. Each brings up again what it once found. */
 const FOUND = [

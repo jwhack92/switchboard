@@ -46,15 +46,17 @@ function filesBelow(dir, found = []) {
  * Takes the texts of "Message all" out of what a program got.
  *   messages   Map: text -> { to: [ids], got: Map id -> how often, most: Map id -> how often it may come, once when it is left out }
  *   due        Set of the ids whose text is there and whose Enter can still come
+ *   isPasted   the user has pasted there: any of the texts can have been in the clipboard
  *   drafts     how a text begins that the app puts at a prompt and the user sends
  * Answers { rest, found }.
  */
-function takeMessages(id, data, messages, due, drafts = []) {
+function takeMessages(id, data, messages, due, drafts = [], isPasted = false) {
   const found = [];
   // eslint-disable-next-line no-control-regex
   let rest = data.replace(/\x1b\[200~([^\x1b]*)\x1b\[201~(\r?)/g, (all, text, enter) => {
     const message = messages.get(text);
     if (!message) return drafts.some((begin) => text.startsWith(begin)) ? enter : all;
+    if (isPasted) return enter;
     const times = (message.got.get(id) || 0) + 1;
     message.got.set(id, times);
     if (!message.to.includes(id)) found.push({ rule: 'message to another session', text: `${id} got "${text}"` });
@@ -123,6 +125,7 @@ function createWatch({ run, repo = null, folders, sessions, isStopped, nowOf = (
   const nexts = [];
   const touched = new Set();
   let rests = {};
+  const pastedAt = new Map(); // id of a session -> when the user pasted there
   const marks = new Map(); // what was typed into a file: a word of it -> the file (desk-hands.js)
   const known = new Map(); // id of a file -> where it was seen
   const wrong = [];        // of what has come: it does not get right by waiting
@@ -174,6 +177,7 @@ function createWatch({ run, repo = null, folders, sessions, isStopped, nowOf = (
         for (const mark of marks.keys()) if (text.includes(mark)) marks.delete(mark); // it was saved
       },
       marks,
+      pastes: (id) => pastedAt.set(id, Date.now()),
       /** Every text that is on the disk now, or in the bin. */
       texts: () => new Set(everyFile().map(({ id }) => id)),
       /** Whether the program of this session got that text. */
@@ -193,7 +197,7 @@ function createWatch({ run, repo = null, folders, sessions, isStopped, nowOf = (
     keep: (file) => known.set(fs.readFileSync(file, 'utf8'), file),
     /** What is left of what a program got, without the messages. */
     take(id, data) {
-      const { rest, found } = takeMessages(id, data, messages, due, DRAFTS);
+      const { rest, found } = takeMessages(id, data, messages, due, DRAFTS, Date.now() - pastedAt.get(id) < 5000);
       wrong.push(...found);
       return rest;
     },

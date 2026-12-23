@@ -279,8 +279,7 @@ function createDeskHands({ run, inMain, typing, promised, tools }) {
         typing.anything.set(id, Date.now() + 5000); // the path is written as its program reads it
         if (!await pick(page, 'Put at the prompt')) return false;
         let now = null;
-        if (!await until(async () => { now = await boxOf(page, id); return (now !== null && now !== before) || /Nothing|not/.test(await note(page)); }, 6000)) return fault('nothing came to the prompt', `after "Put at the prompt" of README.md there is ${say(now)}`);
-        if (now !== before && now !== null && !now.includes('README.md')) return fault('something else came to the prompt', say(now));
+        if (!await until(async () => { now = await boxOf(page, id); return !!now?.includes('README.md') || /Nothing|not/.test(await note(page)); }, 6000)) return fault('nothing came to the prompt', `after "Put at the prompt" of README.md there is ${say(now)}`);
         if (send) await enterAt(page, id);
         return true;
       }
