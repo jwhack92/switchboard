@@ -238,6 +238,7 @@ function createDeskHands({ run, inMain, typing, promised, tools }) {
       const id = await atBox(page);
       if (!id) return false;
       const text = `take ${word(at)}`;
+      await sleep(1700); // the stand-in writes a message down when its turn is over, and one from before would be the last
       await sayTo(id, stops ? text : 'turns');
       if (stops) {
         // A turn that goes on, and its message in the transcript, as Claude Code writes it.
