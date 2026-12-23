@@ -23,6 +23,9 @@ const isPackaged = packaged({ build, lock });
 // Asked for, but not there in the source either. The code looks first and goes on without.
 const NOWHERE = {
   'public/pptx-preview.html': 'project-files.js asks whether it is there',
+  // better-sqlite3 looks there when none of its ready-made files fits (lib/binding.js).
+  'node_modules/better-sqlite3/build/Debug/better_sqlite3.node': 'only where it was compiled',
+  'node_modules/better-sqlite3/build/Release/better_sqlite3.node': 'only where it was compiled',
 };
 // Only for the development.
 const NOT_FOR_USERS = {
@@ -71,6 +74,10 @@ test('package: every file of the repository is in it or left out on purpose', ()
   assert.ok(files.length > 150);
   assert.deepEqual(files.filter((file) => isPackaged(file) === file in NOT_FOR_USERS), []);
   assert.ok(isPackaged('build/icon.png'), 'the icon of the windows');
+  for (const one of ['win32-x64', 'darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']) {
+    const file = `node_modules/better-sqlite3/prebuilds/${one}.node`; // the name is put together while the app runs
+    assert.ok(fs.existsSync(path.join(ROOT, file)) && isPackaged(file) && unpacked(build)(file), file);
+  }
 });
 
 test('package: nothing of the development is in it', () => {
