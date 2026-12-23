@@ -157,6 +157,48 @@ async function runChecks(run, out, results) {
     await page.click('.fp-files-btn', 'Files');
   });
 
+  await check('what left the pages is behind their dots, and works from there', async () => {
+    const menu = () => page.eval(`[...document.querySelectorAll('.ctx-menu .ctx-label')].map((el) => el.textContent)`);
+    const has = async (button, wanted) => {
+      await page.click(button, button);
+      await page.waitFor('the menu', `!!document.querySelector('.ctx-menu')`);
+      const labels = await menu();
+      for (const label of wanted) if (!labels.includes(label)) throw new Error(`no "${label}" behind ${button}: ${labels}`);
+    };
+    await page.eval(`void showJsonlViewer(sessionMap.get('${pay.id}'))`);
+    await page.waitFor('the messages', `!!document.querySelector('.jsonl-entry')`);
+    if (await page.eval(shown('#history-marks-btn'))) throw new Error('a button for bookmarks there are none of');
+    await has('#history-more-btn', ['Export\u2026', 'Bookmarks', 'Copy session ID']);
+    await picture();
+    for (const [label, box] of [['Export', '.history-save-go'], ['Bookmarks', '.history-marks-list']]) {
+      if (label === 'Bookmarks') await page.click('#history-more-btn', 'More of this conversation');
+      await choose(page, label);
+      await page.waitFor(`the box of ${label}`, `!!document.querySelector('.history-panel:not([hidden]) ${box}') && document.activeElement.closest('.history-panel') !== null`);
+      await page.escape();
+      await page.waitFor(`the dots to have the keyboard after ${label}`, `document.activeElement.id === 'history-more-btn' && !document.querySelector('.history-panel:not([hidden])')`);
+    }
+    fs.mkdirSync(path.join(run.home, '.claude', 'plans'), { recursive: true });
+    fs.writeFileSync(path.join(run.home, '.claude', 'plans', 'quay.md'), '# Quay\n\nMend it.\n');
+    await page.click('.sidebar-tab[data-tab="plans"]', 'Plans');
+    await page.click('#plans-content .plan-item', 'the plan');
+    await page.waitFor('it', `(${shown('#plan-viewer')}) && planPanel.getContent().includes('Mend it.')`);
+    await has('#plan-viewer .viewer-more-btn', ['Find', 'Go to symbol', 'Go to line', 'Copy the text', 'Copy path']);
+    await choose(page, 'Go to symbol');
+    await page.waitFor('the symbols', `document.activeElement.matches('.symbol-input')`);
+    await page.escape();
+    await page.click('.sidebar-tab[data-tab="stats"]', 'Stats');
+    await page.click('.stats-subtab[data-subtab="tokens"]', 'Tokens');
+    await page.waitFor('the menu button', shown('.token-menu-btn'), 20000);
+    await has('.token-menu-btn', ['Count again\u2026', 'Turn off\u2026']);
+    await choose(page, 'Turn off');
+    await page.waitFor('the question', shown('.app-dialog'));
+    await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
+    await page.escape();
+    await page.waitFor('it to close', `!document.querySelector('.app-dialog')`);
+    await page.click('.stats-subtab[data-subtab="activity"]', 'Activity');
+    await page.click('.sidebar-tab[data-tab="sessions"]', 'Sessions');
+  });
+
   await check('a click in the search box and a pointer that rests on a session of a project lay nothing over the lists', async () => {
     await page.eval('clearStatusNote("claude-file")');
     await page.click('#search-input', 'the search box');

@@ -6,7 +6,7 @@
 
 - **Find** — The field above the list finds files by a few letters of their name, and words in the files of the whole folder. Ignored files are left out in a Git repository.
 - **Replace** — The arrows beside it (`Ctrl+H`) open a second field that replaces what was found: one match, all of a file, or all, each shown with the new text beside the old one. A file that changed since the search is left as it is and named, text that is not saved is changed in its editor, and **Undo** takes a replace back.
-- **Go to symbol** — In an open file, `Ctrl+J` lists its functions, classes and headings to go to.
+- **Go to symbol** — In an open file, `Ctrl+J` lists its functions, classes and headings to go to. It is also behind **…**, with **Go to line**, **Wrap lines** and **Copy path**.
 - **Files you had open** — `Ctrl+Shift+L` lists the files you last opened in the session.
 
 ## Change files by hand

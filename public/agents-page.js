@@ -56,7 +56,7 @@
   search.type = 'search';
   search.placeholder = 'Search names and answers';
   search.setAttribute('aria-label', 'Search in the names and answers of the agents');
-  tools.append(...filters.values(), search);
+  tools.append(search, ...filters.values()); // the filters come and go: the field stays where it is
   const note = makeEl('div', 'ag-note');
   note.setAttribute('role', 'status');
   const rowsEl = makeEl('ul', 'ag-rows');
@@ -153,7 +153,12 @@
       const button = filters.get(id);
       button.textContent = `${label} ${counts[id]}`;
       button.setAttribute('aria-pressed', String(filter === id));
+      // A choice only while there is one: the chosen filter stays until the user leaves it.
+      const had = document.activeElement === button;
+      button.hidden = id === 'all' ? filter === 'all' && !counts.running && !counts.failed : !counts[id] && filter !== id;
+      if (had && button.hidden) search.focus();
     }
+    title.textContent = counts.all ? `${counts.all} ${counts.all === 1 ? 'agent' : 'agents'}` : 'Agents';
     const seen = all.slice(0, most);
     const text = on.error ? `${on.agents.size ? 'This list is not kept up to date' : 'The agents cannot be listed'}: ${on.error}`
       : shown ? '' : found && counts.all ? `${NOT_FOUND[filter]} these words in its name or answer.` : NOTHING[filter];
@@ -199,7 +204,7 @@
       rowsEl.append(item);
     }
     rowsEl.scrollTop = top;
-    if (at) (at.isConnected ? at : rowsEl.querySelector('.ag-open') || filters.get(filter)).focus({ preventScroll: true });
+    if (at) (at.isConnected ? at : rowsEl.querySelector('.ag-open') || search).focus({ preventScroll: true });
   }
 
   /** The chosen one, and the one stop for the Tab key. */

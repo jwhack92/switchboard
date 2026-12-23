@@ -137,6 +137,7 @@
   <link rel="stylesheet" href="pin-colors.css">
   <link rel="stylesheet" href="history-marks.css">
   <link rel="stylesheet" href="looks.css">
+  <link rel="stylesheet" href="calm-pages.css">
   <link rel="stylesheet" href="settings-pages.css">
   <link rel="stylesheet" href="agents-page.css">
   <link rel="stylesheet" href="keys-settings.css">
@@ -240,7 +241,7 @@
         <button id="history-find-btn" type="button" data-key-of="find" title="Find in the message history">Find</button>
         <button id="history-mine-btn" type="button">My messages</button>
         <button id="history-marks-btn" type="button">Bookmarks</button>
-        <button id="history-save-btn" type="button">Export</button>
+        <button id="history-more-btn" type="button" title="More of this conversation" aria-label="More of this conversation" aria-haspopup="menu"></button>
       </div>
       <div id="jsonl-viewer-body" tabindex="0" role="region" aria-label="Messages"></div>
       <button id="history-newest-btn" type="button" hidden>&darr; Newest</button>
@@ -464,6 +465,7 @@
   <script defer src="history-place.js"></script>
   <script defer src="history-parts.js"></script>
   <script defer src="history-marks.js"></script>
+  <script defer src="history-more.js"></script>
   <script defer src="jsonl-viewer.js"></script>
   <script defer src="dialog-keys.js"></script>
   <script defer src="menu-keys.js"></script>

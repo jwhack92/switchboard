@@ -5,9 +5,9 @@
 **Message history** in the menu of a session, or behind **…** in the terminal header, shows its conversation without starting it.
 
 - **Find** searches all of it. **My messages** lists what you wrote.
-- A button on each message and code block copies it. **Export** saves the conversation or the selected part as a Markdown file.
+- A button on each message and code block copies it. **Export** behind **…** saves the conversation or the selected part as a Markdown file. **Copy session ID** is there too.
 - A link at an agent call opens the conversation of that agent, and **Back** returns.
-- **B** sets a bookmark on a message, with a note if you want one; **Bookmarks** lists them.
+- **B** sets a bookmark on a message, with a note if you want one; **Bookmarks** lists them; the button is there once there is one.
 - Mermaid diagrams are drawn, here and in the preview of Markdown files.
 
 ## One session: Changed files

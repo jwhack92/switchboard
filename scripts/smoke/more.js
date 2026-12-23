@@ -367,7 +367,8 @@ async function runChecks(run, out, results) {
     const wanted = `Question 2 about the harbor\n\nAnswer 2.\n\nSo:\n\n$ mend lamp\n\nBash\n\ncount lamps\n\n${Array.from({ length: 40 }, (_, i) => `lamp ${i + 1}`).join('\n')}\n\nAnd now?`;
     if (text !== wanted) throw new Error(`the selection was copied as ${JSON.stringify(text)}`);
 
-    await page.click('#history-save-btn', 'Export');
+    await page.click('#history-more-btn', 'More of this conversation');
+    await choose(page, 'Export');
     await page.waitFor('the choice of the selected part', `${shown('.history-save-go')} && document.querySelector('.history-panel:not([hidden])').textContent.includes('The selected part (5 messages)')`);
     // The system's dialog cannot be answered here. A session that is not there gets no dialog.
     const refused = await page.eval('window.api.exportHistory("no such session", {})');

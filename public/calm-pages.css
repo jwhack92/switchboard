@@ -1,0 +1,17 @@
+/* What the pages beside the sessions leave out while it says nothing, or keep behind their "…".
+   Loaded after looks.css. */
+
+/* The ID of the conversation is in the menu (history-more.js). */
+#jsonl-viewer-session-id { display: none; }
+#history-find-btn[hidden], #history-marks-btn[hidden] { display: none; }
+#history-more-btn, .token-btn.token-menu-btn { display: inline-flex; align-items: center; padding-inline: 8px; }
+
+.ag-filter[hidden], .sp-btn[hidden], .message-all-model-send[hidden] { display: none; }
+.ag-search { flex-basis: 150px; }
+
+.settings-about.nothing-changed { display: none; }
+
+/* Where the numbers are from: a line, not a box like a warning. */
+.stats-notice.stats-source { margin-top: 12px; padding: 0; border: 0; background: none; }
+.usage-place > .usage-container { margin-top: 0; padding-top: 0; }
+.token-card-share { font-size: 11px; color: var(--tok-muted); }

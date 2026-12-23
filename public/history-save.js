@@ -1,4 +1,4 @@
-// history-save.js: "Export" in the message history: the conversation, or the
+// history-save.js: "Export" behind the dots of the message history: the conversation, or the
 // messages that are selected, as one Markdown file. Main reads the transcript,
 // asks where the file goes and writes it (history-export.js).
 //
@@ -7,10 +7,7 @@
 // alertDialog (dialogs.js).
 
 if (typeof document !== 'undefined') {
-  const historySaveButton = document.getElementById('history-save-btn');
-  historySaveButton.title = 'Save the conversation as a Markdown file';
-
-  const historySavePanel = createHistoryPanel(historySaveButton, 'Export the conversation', (box) => {
+  const historySavePanel = createHistoryPanel(document.getElementById('history-more-btn'), 'Export the conversation', (box) => {
     const range = historySelection();
     const selected = range ? historyMessagesIn(range) : [], messages = selected.length;
     const only = selected.flatMap((el) => historyFacts.get(el).ids).filter(Boolean);
@@ -45,4 +42,5 @@ if (typeof document !== 'undefined') {
     });
     return only.length ? some.input : all.input;
   });
+  window.openHistoryExport = historySavePanel.open;
 }

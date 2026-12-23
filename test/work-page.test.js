@@ -513,6 +513,19 @@ test('the page asks at once, then at most every five seconds, never while it is 
   assert.deepEqual([asked.length, Object.keys(heard)], [2, []]);
 });
 
+test('what there is none of has no box, and a failed agent has one', async (t) => {
+  const { waiting, settle, view, body } = pageOf(t, []);
+  const boxes = () => body.querySelector('.wp-right').querySelectorAll('.wp-title').map((el) => el.textContent);
+  view.mount(body);
+  await settle();
+  assert.deepEqual([boxes(), waiting.length], [[], 0]);
+  globalThis.window.api.sessionWork = async () => ({ ok: true, ...FACTS, folderState: 'ok', repos: [], tasks: { total: 3, open: [] }, agents: { total: 4, failed: 1 }, said: 'Done.' });
+  view.rekey('s', 's2');
+  await settle();
+  assert.deepEqual(boxes(), ['Tasks still open', 'Agents', 'Said last']);
+  view.destroy();
+});
+
 test('hidden while it reads: the repositories that are left are asked when it is seen again', async (t) => {
   const { asked, heard, waiting, document, settle, view, body } = pageOf(t, ['/w/one', '/w/two', '/w/three', '/w/four']);
   view.mount(body);

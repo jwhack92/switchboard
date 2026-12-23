@@ -679,7 +679,7 @@ function openInJsonlDrawer(target) {
     el.id = 'jsonl-file-drawer';
     jsonlViewer.appendChild(el);
     const panel = new ViewerPanel(el, {
-      language: 'auto', storageKey: 'markdownPreviewMode', copyPath: true,
+      language: 'auto', storageKey: 'markdownPreviewMode',
       onClose: closeJsonlDrawer,
       fileMenu: (anchor, before) => window.FileMenu.showFileMenu(jsonlDrawer.panel.filePath, { anchor }, { before }),
       linkContext: () => ({ sessionId: jsonlSessionId }),

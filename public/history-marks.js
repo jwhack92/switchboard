@@ -69,6 +69,7 @@ const HistoryMarks = (() => {
   function count() {
     const n = own().length;
     listButton.textContent = n ? `Bookmarks (${n})` : 'Bookmarks';
+    listButton.hidden = !n; // the empty list, which says how to mark a message, is behind the dots (history-more.js)
   }
 
   // --- On a message ---
@@ -349,7 +350,7 @@ const HistoryMarks = (() => {
     to?.focus();
   });
 
-  return { load, dress, needs };
+  return { load, dress, needs, openList: panel.open };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { historyMarkIds, historyMarkOrder, historyNextMark };

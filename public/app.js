@@ -18,7 +18,7 @@ const terminalHeaderShell = document.getElementById('terminal-header-shell');
 const terminalStopBtn = document.getElementById('terminal-stop-btn');
 const planViewer = document.getElementById('plan-viewer');
 const planPanel = new ViewerPanel(planViewer, {
-  copyPath: true, copyContent: true,
+  fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => PlanSession.save(filePath, content, base), // plan-session.js
 });
@@ -33,7 +33,7 @@ const statsViewer = document.getElementById('stats-viewer');
 const statsViewerBody = document.getElementById('stats-viewer-body');
 const memoryViewer = document.getElementById('memory-viewer');
 const memoryPanel = new NotePanel(memoryViewer, {
-  copyPath: true, copyContent: true,
+  fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => window.api.saveMemory(filePath, content, base),
 });

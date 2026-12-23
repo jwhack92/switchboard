@@ -196,7 +196,7 @@ class NoteLinks {
       return value;
     };
     this.list.replaceChildren();
-    const from = row(`Linked from ${backlinkCount || 'no other note'}`, 'note-foot-links');
+    const from = backlinkCount ? row(`Linked from ${backlinkCount}`, 'note-foot-links') : null;
     for (const note of backlinks) {
       const button = noteEl('button', 'note-foot-link', note.title);
       button.type = 'button';

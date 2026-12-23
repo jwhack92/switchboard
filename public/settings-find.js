@@ -88,6 +88,9 @@ function settingsKey(e, { mac, typing }) {
     form = { project, leave, isEdited, groups, nothing };
     chosen = null;
     input.value = typed = '';
+    // Looked at once: a line that came with the first change would push the field away from the hand.
+    document.getElementById('settings-about')?.classList.toggle('nothing-changed', !groups.some(({ title, rows }) => rows.some((row) => SettingsList.settingMatches(textOf(row, title.textContent), 'changed')))
+      && !window.KeysSettings?.has((text) => SettingsList.settingMatches(text, 'changed')));
     filter();
   }
 
