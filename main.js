@@ -4171,6 +4171,7 @@ keptReturn = require('./kept-return').createKeptReturn({
   takeBackIde: async (id, session, known) => { session.mcpServer = await takeBackMcpServer(id, [session.projectPath], log, known); },
   onRead({ finished }) {
     sessionAside.noteReturned(finished);
+    planUse.cameBack(keptReturn.ids().map(keptReturn.idNow));
     for (const id of keptReturn.ids()) sessionRestore.noteOpened(id); // it was in the question when it came late
     keptNotice.changed();
     for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) if (folder) detectSessionTransitions(folder);
