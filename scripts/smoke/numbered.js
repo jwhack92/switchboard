@@ -63,10 +63,12 @@ function print(from, count, ms, done = () => {}) {
 /**
  * Looks for the lines in the text of a terminal: { first, last, wrong }. wrong says what
  * is not as it was printed: a line that is missing, there twice, or another one.
+ * wiped: the last lines there were when a program cleared its screen, where what stood
+ * above it stays. The lines before that, `atMost` of them, are gone rightly.
  */
-function look(text) {
+function look(text, { wiped = [], atMost = 0 } = {}) {
   const found = [...bare(text).matchAll(/#(\d+):([^#~]*)~/g)].map(([, n, content]) => ({ n: Number(n), content }));
-  const at = found.findIndex(({ n }, i) => i && n !== found[i - 1].n + 1);
+  const at = found.findIndex(({ n }, i) => i && n !== found[i - 1].n + 1 && !(wiped.includes(n - 1) && n > found[i - 1].n && n - 1 - found[i - 1].n <= atMost));
   const changed = found.find(({ n, content }) => content !== bare(contentOf(n)));
   const around = (n) => { const from = text.indexOf(`#${n}:`); return JSON.stringify(text.slice(from, from + 600)); };
   return {
@@ -76,6 +78,16 @@ function look(text) {
   };
 }
 
-module.exports = { lineOf, contentOf, piecesOf, print, look, bare };
+/** Where the text of before is no longer in the one of now, both without spaces: '' or what follows there in each. */
+function parted(before, now, around = 80) {
+  if (now.includes(before)) return '';
+  let same = 0, more = before.length;
+  while (more - same > 1) { const half = (same + more) >> 1; if (now.includes(before.slice(0, half))) same = half; else more = half; }
+  const at = now.indexOf(before.slice(0, same)) + same;
+  const from = Math.max(0, same - around);
+  return `${JSON.stringify(before.slice(from, same))} was followed by ${JSON.stringify(before.slice(same, same + around))} and is now by ${JSON.stringify(now.slice(at, at + around))}`;
+}
+
+module.exports = { lineOf, contentOf, piecesOf, print, look, bare, parted };
 
 if (require.main === module) print(...process.argv.slice(2).map(Number));
