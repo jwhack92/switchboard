@@ -282,7 +282,7 @@ function showPanelMenu(anchor, before = []) {
 function showTabMenu(tab, position, before = [], after = []) {
   const roots = sessionRoots(currentPanelSessionId);
   const onScreen = tab === filePanelState.get(currentPanelSessionId).tabs.active;
-  if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, beside: window.FileToPrompt.items(currentPanelSessionId, tab.filePath, onScreen && tab.type === 'file' && !tab.dirty ? fpViewerPanel : null), after, line: onScreen ? fpViewerPanel.lineInView() : null });
+  if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, beside: window.FileToPrompt.items(currentPanelSessionId, tab.filePath, onScreen && tab.type === 'file' && !tab.dirty ? fpViewerPanel : null).concat(window.FileSessions.item(tab.filePath, position)), after, line: onScreen ? fpViewerPanel.lineInView() : null });
   const folder = tab.path ? below(tab.root, tab.path) : tab.root;
   return showContextMenu([
     ...before,

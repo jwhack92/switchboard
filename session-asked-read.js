@@ -89,4 +89,4 @@ async function lastAsked(file) {
   return found;
 }
 
-module.exports = { lastAsked, SHORT, ASKED_MOST };
+module.exports = { lastAsked, isFromOthers, OWN_ANSWER, SHORT, ASKED_MOST };

@@ -88,8 +88,8 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
     const stems = words.map(stem);
     list.forEach((session, place) => {
       const { projectPath } = session;
-      if (!folderFacts.has(projectPath)) folderFacts.set(projectPath, words.map((word) => (days.has(word) ? null : folderFact(word, folderOf(projectPath)))));
-      const facts = days.size ? folderFacts.get(projectPath).map((fact, i) => (days.has(words[i]) ? dayFact(words[i], days.get(words[i]), session) : fact)) : folderFacts.get(projectPath);
+      if (!folderFacts.has(projectPath)) folderFacts.set(projectPath, words.map((word) => folderFact(word, folderOf(projectPath))));
+      const facts = days.size ? folderFacts.get(projectPath).map((fact, i) => ((days.has(words[i]) && dayFact(words[i], days.get(words[i]), session)) || fact)) : folderFacts.get(projectPath);
       const { plain: title, stems: inThere } = titleOf.get(session.sessionId) || NO_TITLE;
       if (!facts.some(Boolean) && !words.some((word, i) => title.includes(word) || inThere.has(stems[i]))) { points.push(0); return; } // nearly all
       const { points: worth, met } = titlePoints(title, words, facts, inThere);

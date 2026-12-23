@@ -53,6 +53,20 @@ test('a day in many ways, the last one there was without a year', () => {
   assert.equal(daysIn('october 7 backup', now).query, '"october 7" backup');
 });
 
+test('a day of the week is the last one before today, and its date is said', () => {
+  const now = new Date(2026, 11, 23, 12).getTime(); // a Wednesday
+  const day = (d, month = 12) => [new Date(2026, month - 1, d).getTime(), new Date(2026, month - 1, d + 1).getTime()];
+  const of = (query, at = now) => [...daysIn(query, at).days];
+  assert.deepEqual(of('what I did on Tuesday'), [['tuesday', [...day(22), 'Tuesday, 22 December']]]);
+  assert.deepEqual(of('last thursday'), [['last thursday', [...day(17), 'Thursday, 17 December']]]);
+  assert.deepEqual(of('wednesday'), [['wednesday', [...day(16), 'Wednesday, 16 December']]], 'whoever means today says so');
+  assert.deepEqual(of('friday', new Date(2026, 11, 2).getTime()), [['friday', [...day(27, 11), 'Friday, 27 November']]]);
+  assert.equal(daysIn('gate last Tuesday', now).query, 'gate "last Tuesday"');
+  for (const query of ['"tuesday"', 'tue', 'tuesdays', 'monday-app', 'src/friday.js', 'tuesday/x', 'sun']) assert.deepEqual(of(query), [], query);
+  const session = { created: new Date(2026, 11, 22, 9).toISOString(), modified: new Date(2026, 11, 23, 9).toISOString() };
+  assert.equal(dayFact('tuesday', of('tuesday')[0][1], session).note, 'Started Tuesday, 22 December');
+});
+
 test('the folder and the day of a session, with the reason to show', () => {
   const place = folderNames('C:\\Work\\Harbor\\.claude\\worktrees\\tide');
   assert.deepEqual(place.names, ['tide', 'harbor']);

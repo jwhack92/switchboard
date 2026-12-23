@@ -55,7 +55,10 @@
   const NOTE_MS = 6000;
 
   const draft = { text: '', key: null, ...window.TypedDrafts?.take('start') }; // key: the folder it is for, once there is a text or one was chosen
-  const keepDraft = () => window.TypedDrafts?.keep('start', draft.text ? { ...draft } : null);
+  // A text that somebody else put there (openWith): { text, says, key }, key: the folder chosen before. Until it is changed it is no draft, and goes with the field.
+  let given = null;
+  const isGiven = () => !!given && draft.text === given.text;
+  const keepDraft = () => !isGiven() && window.TypedDrafts?.keep('start', draft.text ? { ...draft } : null);
   let inlineBox = null; // the one of the empty page: made once, so that it keeps its text and its cursor
   let layer = null;     // { close, refresh } while the field lies over the page
   let boxes = 0;
@@ -120,7 +123,7 @@
     function refresh() {
       if (busy || rows) return;
       items = folders();
-      if (field.value !== draft.text) { field.value = draft.text; window.KeptText?.mark(field); }
+      if (field.value !== draft.text) { field.value = draft.text; window.KeptText?.mark(field, isGiven() ? { says: given.says } : {}); }
       const used = root.contains(document.activeElement) && chosen;
       const wanted = draft.key || used?.key;
       choose(wanted ? items.find((item) => item.key === wanted) : items[0]);
@@ -248,6 +251,7 @@
         const there = !!stillWanted?.();
         // Nobody could type meanwhile, but a text that no session took can have come back below this one (keepUnsent).
         const rest = draft.text.startsWith(text) ? draft.text.slice(text.length).trimStart() : '';
+        given = null;
         Object.assign(draft, { text: rest, key: rest ? draft.key : null });
         keepDraft();
         field.value = rest;
@@ -262,7 +266,7 @@
       if (!left) refresh();
     }
 
-    return { root, field, refresh, leave: () => { left = true; } };
+    return { root, field, refresh, tell: (text) => { problem.textContent = text; }, leave: () => { left = true; } };
   }
 
   /** The text of a session that did not start is in the field again, unless there is a new one. Says whether it is. */
@@ -331,9 +335,9 @@
     return true;
   }
 
-  function open() {
+  function open({ isOver = false } = {}) {
     ignoreHeldKey();
-    if (isInlineShown() && !document.querySelector(KEY_LAYERS)) { inlineBox.field.focus(); return; }
+    if (!isOver && isInlineShown() && !document.querySelector(KEY_LAYERS)) { inlineBox.field.focus(); return; }
     if (layer) return;
     // new-session-overlay: one of the classes by which the app knows a dialog.
     const overlay = el('div', 'new-session-overlay start-box-overlay');
@@ -354,9 +358,12 @@
     const keys = holdDialogKeys(overlay);
     layer = {
       refresh: box.refresh,
+      tell: box.tell,
       close(back) {
         layer = null;
         box.leave();
+        if (isGiven()) Object.assign(draft, { text: '', key: given.key });
+        given = null;
         overlay.remove();
         keys.release(back);
         refreshInline();
@@ -367,5 +374,25 @@
     box.field.setSelectionRange(box.field.value.length, box.field.value.length);
   }
 
-  window.StartBox = { open, close, inline, refresh: refreshInline };
+  /**
+   * The field over the page with a text and the folder of a session in it, for the user to read, change
+   * and send. says: where it is from. A text that was typed there and not sent stays, and the field says why.
+   */
+  function openWith({ text, projectPath, says }) {
+    if (layer) return;
+    if (!draft.text) Object.assign(draft, window.TypedDrafts?.take('start'));
+    if (draft.text.trim()) {
+      open({ isOver: true });
+      layer.tell('The other message was not put here. Start or empty this one, then choose the entry in the menu again.');
+      return;
+    }
+    // As with any start: one from a worktree goes to its project.
+    const wanted = promptProjectKey(projectPath);
+    const item = folders().find(({ target }) => !IS_WORKTREE.test(target.projectPath) && promptProjectKey(target.projectPath) === wanted);
+    given = { text, says, key: draft.key };
+    Object.assign(draft, { text, key: item ? item.key : `folder:${projectPath}` }); // one that is not listed: none is chosen, and not another
+    open({ isOver: true });
+  }
+
+  window.StartBox = { open, openWith, close, inline, refresh: refreshInline };
 })();
