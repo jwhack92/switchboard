@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 06:22
+Last round: 2026-12-23 06:43
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 06:43 Version after this update: Git review joined (522 Git tests, 0 failed); app checks 147 passed so far; 6 cloud runs
 - 2026-12-23 06:22 Version after this update: 8,683 tests, 0 failed on Windows 11; app checks running; 7 cloud runs
 - 2026-12-23 06:10 Version after this update: quick reload is in (reload and move keep every line), whole suite running; 6 cloud runs
 - 2026-12-23 05:25 Quick reload: sixth cause of lost lines repaired, measuring again. Three new functions taken in: same start again, who changed a file, search by weekday.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 15:47 Switch candidate 4184f0d5: a dialog that opens while a message waits no longer hangs the window; full smoke run on it next. Preview: notes review, several branches at once. New jobs: linux-keep, small-screen.
 - 2026-12-22 15:18 five cloud runs: notes, fork gaps, speed, data size, stop and worktrees
 - 2026-12-22 15:10 150 of 150 quits clean; the odd one cannot be reproduced
-- 2026-12-22 15:09 preview 2c1172f8, suite clean; three cloud runs
