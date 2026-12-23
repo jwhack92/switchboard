@@ -57,7 +57,7 @@ async function checkEase({ page, on, other, folder, open, picture }) {
   // The folder is in no project: one question makes one, and the changes are there.
   await page.waitFor('Review to have the keyboard', `document.activeElement.matches('.tf-review:not(:disabled)')`);
   await page.enter();
-  await page.waitFor('the question', `document.querySelector('.app-dialog')?.textContent.includes('is in none yet')`);
+  await page.waitFor('the question', `document.querySelector('.app-dialog')?.textContent.includes('Make a project of')`);
   await picture();
   await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
   await page.enter();

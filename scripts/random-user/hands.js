@@ -165,7 +165,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     for (let i = 0; i < 20 && !await page.value('!!document.querySelector(".app-dialog")'); i++) await sleep(25);
     if (!await page.value('!!document.querySelector(".app-dialog")')) return;
     await sleep(DIALOG_GUARD_MS);
-    if (answer === 'yes') await page.enter(); else await page.escape();
+    if (answer === 'yes') await page.sayYes(); else await page.escape();
   }
 
   /** It was told to end just now, and what comes after that can be lost. */

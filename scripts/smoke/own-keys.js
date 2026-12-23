@@ -74,7 +74,7 @@ async function checkOwnKeys({ pages, session, picture }) {
   await page.click('.ks-all', 'Set all to default');
   await page.waitFor('the question', shown('.app-dialog'));
   await page.eval('new Promise((resolve) => setTimeout(resolve, 700))'); // a click sooner is taken for a slip (dialogs.js)
-  await page.enter();
+  await page.sayYes();
   for (const one of pages) await keyIs(one, 'switcher', 'Ctrl+Shift+P');
   await page.click('#sv-cancel-btn', 'Cancel');
   await hasKeyboard(page, session.id);

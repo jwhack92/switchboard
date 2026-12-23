@@ -134,7 +134,7 @@ async function checkGitCommit({ page, run, out, tab, picture }) {
     await choose(page, 'Discard changes of 3 files…');
     await answerYes('the question', 'mast.js\nsail.js');
     await pictures('question');
-    await page.enter();
+    await page.sayYes();
     await page.waitFor('the clean list, and where the text is', `document.querySelector('.app-dialog')?.textContent.includes('recycle bin') || !!document.querySelector('#git-clean .gd-commit')`);
     if (await page.eval(shown('.app-dialog'))) {
       const text = await page.eval(`document.querySelector('.app-dialog').textContent`);

@@ -285,7 +285,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the question', `!!document.querySelector('.app-dialog')`);
     await picture();
     await sleep(400);
-    await page.enter();
+    await page.sayYes();
     await page.waitFor('the dialog to close', `!document.querySelector('.new-session-dialog')`);
     const prompt = KEPT.find(({ name }) => name === 'Next messages');
     await stage.open(prompt);
@@ -444,7 +444,7 @@ async function runChecks(run, out, results) {
     await page.send('Input.insertText', { text: 'mend the wall' });
     await page.waitFor('the text to count', `window.UnsentText.holds('${gate.id}')`);
     await page.click('#terminal-stop-btn', 'the Stop button');
-    await page.waitFor('the question', `document.querySelector('.app-dialog')?.textContent.includes('The text at its prompt was not sent, and is lost.')`);
+    await page.waitFor('the question', `document.querySelector('.app-dialog')?.textContent.includes('The text at its prompt is lost.')`);
     await picture();
     await sleep(400);
     await page.escape();
