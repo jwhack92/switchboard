@@ -160,7 +160,7 @@ test('a git that fails is not taken for a folder without a repository, nor for c
     broken = [arg];
     await assert.rejects(pulls.look(repo), /bad config line 3/, arg);
   }
-  broken = ['rev-parse'];
+  broken = ['remote'];
   await assert.rejects(pulls.facts(repo), /bad config line 3/);
   broken = [];
   fs.mkdirSync(path.join(base, 'none'));

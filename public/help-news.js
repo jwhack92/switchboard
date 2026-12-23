@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 22:00', entries: [
+    { id: 'active-top', group: 'sessions', text: 'Keep the sessions you work with on top of the list, as cards that say what each is at; a search finds all others.', where: 'The Sessions list. View menu, Group and order, Active sessions on top turns it off', also: 'only filter focus pinned workflow agents context summary' },
+  ] },
   { title: '23 December 2026, 20:00', entries: [
     { id: 'calm-pages', group: 'look', text: 'See twice as many plans and agent files at once, and read a page again with F5 without losing your place.', where: 'Plans, Agent files, Stats and the message history. Refresh is also in the menu … of a page', key: 'page-refresh', also: 'reload update new messages calm short list' },
     { id: 'calm-grid', group: 'sessions', text: 'See at once which card of the session grid needs you, and go to it with one click when it is out of view.', where: 'Session grid, in the View menu. The arrows on a card show it alone, and Grid leads back', key: 'grid', show: 'action:grid', also: 'overview tile enlarge maximize waiting' },

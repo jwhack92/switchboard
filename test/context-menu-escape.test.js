@@ -30,7 +30,7 @@ function boot() {
   };
   const app = load('let openCtxMenu = null, submenuTimer = 0;\n' + KEYS + MENUS, {
     file: 'public/projects-view.js',
-    globals: { ...page.globals, ...layerKeys(), setTimeout: cb => timers.push(cb), clearTimeout() {}, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {} },
+    globals: { escapeHtml: (text) => text, ...page.globals, ...layerKeys(), setTimeout: cb => timers.push(cb), clearTimeout() {}, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {} },
   });
   const runTimers = () => { for (const cb of timers.splice(0)) cb(); };
   /** Whether the menu took the key. */
@@ -63,4 +63,18 @@ test('a menu that replaces another before the listeners were added still closes 
   assert.deepEqual(listeners.map(l => l.type).sort(), ['focusin', 'keydown', 'pointerdown'], 'those of one menu');
   assert.equal(escape(), true);
   assert.deepEqual(listeners, []);
+});
+
+test('a line that is known late is written into the open menu, and can be chosen only then', () => {
+  const { app } = boot();
+  let write;
+  const did = [];
+  const menu = app.showContextMenu([{ label: 'Bring in…', hint: 'looking…', disabled: true, onRow: (change) => { write = change; }, onClick: () => did.push('one') }, { label: 'Next' }]);
+  const [row] = menu.children;
+  row._press();
+  assert.deepEqual([did, row.getAttribute('aria-disabled')], [[], 'true']);
+  write({ label: 'Bring in main…', hint: '2 behind', disabled: false });
+  assert.deepEqual([/Bring in main….*2 behind/.test(row.innerHTML), row.getAttribute('aria-disabled') ?? null, menu.children.length], [true, null, 2]);
+  row._press();
+  assert.deepEqual(did, ['one']);
 });

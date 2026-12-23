@@ -9,6 +9,7 @@
 //   page.click('ph-…')    the element with that id
 //   page.scrolls          how often anything asked to be scrolled to
 //   page.shownUnder       the ids of the lines that asked for a row under them to be in view
+//   listPage({ onTop: true, stored })  with the active sessions on top (active-top.js); stored: the localStorage
 //   page.show('id')       another session comes on screen; the list is drawn when that asks for it
 
 const fs = require('fs');
@@ -20,7 +21,7 @@ const { nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH } = require('..
 const read = (file) => fs.readFileSync(path.join(ROOT, 'public', file), 'utf8');
 const kebab = (name) => 'data-' + name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
-function listPage({ projects, storage = {}, ...globals }) {
+function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globals }) {
   const page = keyPage();
   const { document } = page;
   const state = { projects, scrolls: 0, shownUnder: [] };
@@ -41,7 +42,9 @@ function listPage({ projects, storage = {}, ...globals }) {
       before: { value: (other) => { el.after(other); other.after(el); } },
       isEqualNode: { value: () => false },
       cloneNode: { value: (deep) => copy(el, deep) },
+      prepend: { value: (child) => { const rest = el.children.slice(); el.replaceChildren(child, ...rest); } },
     });
+    el.style ||= {};
     el.append = (...all) => { for (const child of all) { if (typeof child === 'string') el.text += child; else el.appendChild(child); } };
     return el;
   };
@@ -81,12 +84,16 @@ function listPage({ projects, storage = {}, ...globals }) {
   document.getSelection = () => ({ isCollapsed: true });
 
   const nothing = () => {};
+  /** The parts of a row that a card adds to. */
+  const withData = (row) => { row.append(Object.assign(document.createElement('span'), { className: 'session-data' })); return row; };
   const block = () => document.createElement('div');
-  const context = load(['var window = globalThis;', ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
+  const store = (kept) => ({ getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; }, removeItem: (key) => { delete kept[key]; } });
+  const context = load(['var window = globalThis;', ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', ...(onTop ? ['active-model.js', 'active-top.js'] : []), 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
     file: 'public/sidebar.js',
     globals: {
       document, setTimeout, clearTimeout, performance, addEventListener: nothing, SessionState: require('../public/session-state'),
-      sessionStorage: { getItem: (key) => storage[key] ?? null, setItem: (key, value) => { storage[key] = value; }, removeItem: (key) => { delete storage[key]; } },
+      sessionStorage: store(storage), localStorage: store(stored),
+      projectReload: { isOnScreen: () => true }, ListHand: { priorIds: () => [], moved: require('../public/list-hand').moved },
       MutationObserver: class { observe() {} }, ignoreHeldKey: nothing, focusSessionView: nothing,
       sidebarContent: list, openSessions: new Map(), activeSessionId: null, activePtyIds: new Set(), pendingSessions: new Map(), sessionMap: new Map(), sessionSignals: new Map(),
       searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
@@ -95,7 +102,7 @@ function listPage({ projects, storage = {}, ...globals }) {
       escapeHtml: (s) => s, stampHtml: (el, html) => fill(el, html || ''), folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
       ListPlace: { showUnder: (line, enough) => { if (enough) state.shownUnder.push(line.id); else state.scrolls += 1; }, keepAt: (_id, change) => change() }, projectsLoadedOnce: true,
       nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH, ProjectStars: { has: () => false, first: (paths) => paths },
-      ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [] },
+      ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [], shortLabels: (labels) => labels, rowWithFolder: (session) => withData(context.buildSessionItem(session)) },
       FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat: nothing, foldAll: nothing },
       buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing },
       morphdom: (from, to, { onBeforeElUpdated }) => {
@@ -119,11 +126,11 @@ function listPage({ projects, storage = {}, ...globals }) {
     refreshSidebar: () => {
       const found = context.searchMatchIds;
       const left = found && state.projects.map((p) => ({ ...p, sessions: p.sessions.filter((s) => found.has(s.sessionId)) })).filter((p) => p.sessions.length);
-      context.renderProjects(left || state.projects, false);
+      context.renderProjects(left || state.projects, false, state.projects);
     },
   });
 
-  const LINES = '.project-header, .worktree-header, .session-item, .sessions-more-toggle, .older-fold-head';
+  const LINES = '.project-header, .worktree-header, .session-item, .sessions-more-toggle, .older-fold-head, .others-head';
   const lines = () => list.querySelectorAll(LINES).filter(isSeen).map((el) => {
     let depth = 0;
     for (let at = el.parentElement; at !== list; at = at.parentElement) if (at.matches('.project-sessions, .worktree-sessions, .older-folders, .sessions-older')) depth += 1;
@@ -138,6 +145,7 @@ function listPage({ projects, storage = {}, ...globals }) {
   const show = async (id) => {
     context.activeSessionId = id;
     context.window.ListStays.screenChanged();
+    context.window.ActiveTop?.screenChanged();
     await new Promise((resolve) => setTimeout(resolve));
   };
   context.refreshSidebar();

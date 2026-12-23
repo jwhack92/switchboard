@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { load } = require('../test-support/source-cut');
+const { cut, load } = require('../test-support/source-cut');
 const { El } = require('../test-support/viewer-page');
 
 const FILE = 'public/search-also.js';
@@ -125,4 +125,30 @@ test('the list waits only a moment; what comes later moves no row under the poin
   h.page.hideSearchAlso();
   left();
   assert.equal(h.box.hidden, true, 'the search is over by now');
+});
+
+test('an answer that a later search has overtaken, also a failed one, does not show the box over the list that is still there', async () => {
+  for (const isFailed of [false, true]) {
+    const h = setup();
+    h.page.searchInput.value = 'tide';
+    const drawn = [];
+    // runSearch() of app.js on the same page.
+    const app = load(cut('public/app.js', "const SEARCH_TYPES = {", 'function showSearchAnswer('), { file: 'public/app.js', globals: {
+      searchDebounceTimer: null, searchVersion: 0, activeTab: 'sessions', searchTitlesOnly: false, searchShown: null, searchInput: h.page.searchInput,
+      setTimeout, clearTimeout, console: { error() {} }, window: h.page.window, showSearchStatus() {}, clearSearch() {},
+      searchAlso: h.page.searchAlso, searchAlsoWithList: h.page.searchAlsoWithList, hideSearchAlso: h.page.hideSearchAlso, showSearchAnswer: (_tab, _answer, query) => drawn.push(query),
+    } });
+    const [list, notes] = ['sessions', 'notes'].map((kind) => (n) => h.asked.filter((one) => one.kind === kind)[n]);
+    const first = app.runSearch();
+    h.page.searchInput.value = 'tide table';
+    const second = app.runSearch();
+    notes(1).resolve({ count: 2, top: [], reading: false });
+    if (isFailed) list(0).reject(new Error('no')); else list(0).resolve({ ids: [] });
+    await first;
+    await settle();
+    assert.deepEqual([drawn, h.texts()], [[], []], 'it pushed the rows down, and the next list moved them once more');
+    list(1).resolve({ ids: [] });
+    await second;
+    assert.deepEqual([drawn, h.texts()], [['tide table'], ['2 notes match too']]);
+  }
 });

@@ -210,6 +210,31 @@ test('what main says late goes to what is done with a session, also in a list wi
   assert.deepEqual(names(short), ['Fork', 'Bring in main…']);
 });
 
+test('an entry main still has to say something about is there at once, and only says something else afterwards', () => {
+  const waiting = { label: 'Bring in the main branch…' };
+  const list = [{ label: 'Fork' }, { sep: true }, { label: 'Agents' }];
+  // Answered before the menu that holds it is on the screen: as if it had been known.
+  M.addWhenKnown(list, undefined, waiting)({ label: 'Bring in main…', hint: '2 behind' });
+  assert.deepEqual(names(list), ['Fork', 'Bring in main…', '-', 'Agents']);
+  const gone = [{ label: 'Fork' }];
+  M.addWhenKnown(gone, undefined, waiting)(null);
+  assert.deepEqual(names(gone), ['Fork']);
+  // On the screen already.
+  for (const [found, wanted] of [[{ label: 'Bring in main…', hint: '2 behind' }, ['Bring in main…', '2 behind', false]], [null, [undefined, 'does not apply', true]]]) {
+    const open = [{ label: 'Fork' }];
+    const settle = M.addWhenKnown(open, undefined, waiting);
+    assert.deepEqual([names(open), open[1].disabled, open[1].hint], [['Fork', 'Bring in the main branch…'], true, 'looking…']);
+    const written = [];
+    open[1].onRow((change) => written.push(change));
+    settle(found);
+    assert.deepEqual(written.map(({ label, hint, disabled }) => [label, hint, disabled]), [wanted]);
+    assert.equal(open.length, 2, 'nothing moves');
+  }
+  const none = [{ label: 'Fork' }];
+  M.addWhenKnown(none, null, waiting);
+  assert.deepEqual(names(none), ['Fork'], 'known not to apply');
+});
+
 test('the menu code is loaded before the list that opens it', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
   const at = html.indexOf('<script defer src="sidebar-menu.js">');

@@ -1427,6 +1427,13 @@ function handoffChipState(sessionId) {
   }
 }
 
+/** How full the context is, for the card of an active session: { text, pct, title, level }, or null where the chip shows nothing. */
+function handoffContextFill(sessionId) {
+  const chip = handoffChipState(sessionId);
+  const meter = chip && meterModel(handoffRt.cache.get(sessionId).sidecar);
+  return meter ? { text: meter.text, pct: meter.pct, title: chip.title, level: chip.level || '' } : null;
+}
+
 /** The context in tokens, for the details card, or null where the chip shows nothing. */
 function handoffContextTokens(sessionId) {
   return handoffChipState(sessionId) ? handoffRt.cache.get(sessionId).sidecar.total_input_tokens : null;
@@ -1767,6 +1774,7 @@ function handoffPaintChips(id) {
     handoffSetClass(el, className);
     handoffSetTitle(el, chip ? chip.title : '');
   });
+  window.ActiveTop?.paintContext(id);
   // The ultracode bolt, in the same pass and under the same rule; these rows
   // are on the Projects tab as well. Whether there is one is compared, not the
   // markup: the browser hands innerHTML back re-spelled.
@@ -2822,6 +2830,6 @@ if (typeof module !== 'undefined' && module.exports) {
     parseStoredUltracode, staleReading, staleTitle,
     autoHandoffModel, AUTO_ON_TITLE, AUTO_OFF_TITLE, AUTO_ENV_TITLE, AUTO_FAILED_OFF, AUTO_FAILED_ON, AUTO_REKEYED,
     REARM_AT, WARN_BELOW, handoffLimits, autoOnTitle, parseLimitK,
-    handoffChipState, handoffContextTokens, handoffBoltState, onActiveSessionChanged,
+    handoffChipState, handoffContextFill, handoffContextTokens, handoffBoltState, onActiveSessionChanged,
   };
 }

@@ -182,6 +182,7 @@
       const name = field(dialog, 'New branch', text());
       name.placeholder = 'fix/login';
       const from = field(dialog, 'Starts from', el('select', 'ws-select'));
+      from.append(el('option', '', 'Reading the branches…')); // until main has answered: “Create” waits for it
       const browse = el('button', 'add-project-browse-btn', 'Browse');
       browse.setAttribute('aria-label', 'Browse for the folder to put it in');
       const target = field(dialog, 'Folder', text(), [browse]);
@@ -253,6 +254,7 @@
 
       ask('plan').then((plan) => {
         if (box.closed) return;
+        from.replaceChildren();
         if (!plan.ok) { tellIn(problem, plan.error); return; }
         if (!plan.refs.length) { problem.textContent = 'The repository has no commit yet, so there is nothing to start from.'; return; }
         for (const [heading, begin] of [['Branches', 'refs/heads/'], ['Remote branches', 'refs/remotes/']]) {

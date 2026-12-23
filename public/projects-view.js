@@ -3380,12 +3380,22 @@ function buildMenu(items, depth = 0) {
     if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); continue; }
     if (item.head) { const head = document.createElement('div'); head.className = 'ctx-head' + (item.isPath ? ' ctx-head--path' : ''); head.textContent = item.head; menu.appendChild(head); continue; }
     const row = document.createElement('div');
-    row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '');
-    row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
-      (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
-      (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
-    if (item.title) row.title = item.title;
-    if (item.disabled) row.setAttribute('aria-disabled', 'true');
+    const write = () => {
+      row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '');
+      row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
+        (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
+        (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
+      row.title = item.title || '';
+      if (item.disabled) row.setAttribute('aria-disabled', 'true'); else row.removeAttribute('aria-disabled');
+    };
+    write();
+    // For what is only known after the menu has opened: the line stays where it is, and says something else.
+    item.onRow?.((change) => {
+      Object.assign(item, change);
+      if (!row.isConnected) return;
+      write();
+      keepMenuInside();
+    });
     row.setAttribute('role', 'menuitem');
     if (item.checked !== undefined) { row.setAttribute('role', item.role || 'menuitemcheckbox'); row.setAttribute('aria-checked', String(item.checked)); }
     if (item.submenu) {
@@ -3411,10 +3421,10 @@ function buildMenu(items, depth = 0) {
       row._closeSub = () => { if (sub) { sub.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.()); sub.remove(); openCtxMenu._subs = openCtxMenu._subs.filter(s => s !== sub); row._sub = sub = null; row.classList.remove('open'); row.setAttribute('aria-expanded', 'false'); } };
       row.onmouseenter = () => (sub ? openSub() : settle(openSub));
       row.onclick = (e) => { e.stopPropagation(); openSub(); };
-    } else if (!item.disabled) {
-      row.onmouseenter = () => settle(() => menu.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.()));
+    } else if (!item.disabled || item.onRow) {
+      row.onmouseenter = () => { if (!item.disabled) settle(() => menu.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.())); };
       // onShift: what it does with Shift, for a line that has something (view-menu.js).
-      row._press = (shift) => { closeContextMenu(); (shift && item.onShift ? item.onShift : item.onClick)?.(); };
+      row._press = (shift) => { if (item.disabled) return; closeContextMenu(); (shift && item.onShift ? item.onShift : item.onClick)?.(); };
       row.onclick = (e) => { e.stopPropagation(); row._press(e.shiftKey); };
     }
     menu.appendChild(row);

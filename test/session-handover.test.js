@@ -53,6 +53,23 @@ test('a window that opens a session gets the snapshot and what came after it, th
   assert.equal(s.copy.text, 'TOLD', 'from then on it is that');
 });
 
+test('a page that has told nothing for long tells again: what main lets go of goes in one step', () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), pty: { position: 0 } };
+  h.starts(s);
+  const piece = 'x'.repeat(40);
+  const many = Math.floor(MOVING_MAX / piece.length);
+  for (let i = 0; i < many; i++) { s.pty.position += piece.length; h.note(s, piece); }
+  assert.equal(s.recentOutput.length, many);
+  let steps = 0;
+  for (const list of [s.recentOutput, s.recentEnds]) list.shift = function shift() { steps++; return Array.prototype.shift.call(this); };
+  assert.equal(h.copied(s, told(many)), true);
+  assert.equal(s.recentOutput.length, Math.floor(RECENT_MAX / piece.length));
+  assert.equal(s.recentSize, s.recentOutput.length * piece.length);
+  assert.deepEqual([s.recentEnds.length, s.recentEnds.at(-1)], [s.recentOutput.length, many * piece.length]);
+  assert.ok(steps < 10, `${steps} steps, and each moves all that is behind it`);
+});
+
 test('without a snapshot main replays its buffer, and only the last message carries the number', () => {
   const h = createSessionHandover();
   const s = { ...plainTerminal(), isPlainTerminal: false, altScreen: true };

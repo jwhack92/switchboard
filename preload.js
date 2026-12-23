@@ -318,7 +318,7 @@ contextBridge.exposeInMainWorld('api', {
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
   // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
   gitGraphLog: (source, opts) => ipcRenderer.invoke('git-graph-log', source, opts),
-  gitGraphCommit: (source, hash) => ipcRenderer.invoke('git-graph-commit', source, hash),
+  gitGraphCommit: (source, hash, known) => ipcRenderer.invoke('git-graph-commit', source, hash, known),
   gitGraphCompare: (source, from, to) => ipcRenderer.invoke('git-graph-compare', source, from, to),
   gitGraphFileDiff: (source, spec) => ipcRenderer.invoke('git-graph-file-diff', source, spec),
   gitGraphFilePictures: (source, spec) => ipcRenderer.invoke('git-graph-file-pictures', source, spec),
@@ -569,6 +569,8 @@ contextBridge.exposeInMainWorld('api', {
   sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
   // { asked, then, said, doing, lastMs } of session-asked-read.js, or null.
   sessionAsked: (sessionId) => ipcRenderer.invoke('session-asked', sessionId),
+  // { said, last, doing } of session-now-read.js, or null.
+  sessionNow: (sessionId) => ipcRenderer.invoke('session-now', sessionId),
   // The message it began with: { text, hasPicture, isTooLong } of session-first-read.js, or null.
   sessionFirstAsked: (sessionId) => ipcRenderer.invoke('session-first-asked', sessionId),
   // The message sent last: { text, hasPicture, isTooLong, atMs, how } of session-last-read.js, or null.

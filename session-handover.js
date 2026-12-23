@@ -61,12 +61,16 @@ const QUESTION = /\x1b(?:\[\??[0-9;]*n|\[[>=]?[0-9]*c|\[\??[0-9;]*\$p|\[>[0-9]*q
 function letGo(session) {
   const { recentOutput: recent = [], recentEnds: ends } = session;
   const max = session.move || session.given || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
-  while (session.recentSize > max && recent.length > 1) {
+  let gone = 0;
+  while (session.recentSize > max && recent.length - gone > 1) {
     // What the copy of the terminal does not have yet goes on from it: also up to MOVING_MAX.
-    if (session.copy && session.recentSize <= MOVING_MAX && session.outputMark - recent.length >= session.copy.mark) break;
-    session.recentSize -= recent.shift().length;
-    ends?.shift();
+    if (session.copy && session.recentSize <= MOVING_MAX && session.outputMark - recent.length + gone >= session.copy.mark) break;
+    session.recentSize -= recent[gone++].length;
   }
+  if (!gone) return;
+  // In one step: of a list this long each shift() moves all the others, and 90,000 took most of a second.
+  recent.splice(0, gone);
+  ends?.splice(0, gone);
 }
 
 /** Numbers and keeps one piece of output. Returns the number. */

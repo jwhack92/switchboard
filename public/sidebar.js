@@ -312,7 +312,7 @@ function openHere(project, how) {
 }
 
 /** The last line of a folder opened in place. more: how many sessions it still leaves out. With neither it has none at all. */
-function buildHereLine(fId, { more, fewer }) {
+function buildHereLine(fId, { more, fewer, isAllOnTop = false }) {
   const line = document.createElement('div');
   line.className = 'sessions-more-toggle here-line';
   if (more || fewer) {
@@ -322,7 +322,7 @@ function buildHereLine(fId, { more, fewer }) {
   }
   const label = document.createElement('span');
   label.className = 'here-label';
-  label.textContent = more ? `${more} more` : fewer ? 'Show fewer' : 'no sessions';
+  label.textContent = more ? `${more} more` : fewer ? 'Show fewer' : isAllOnTop ? 'all are on top' : 'no sessions';
   line.append(label);
   return line;
 }
@@ -332,7 +332,8 @@ const boundRows = new WeakMap();    // row -> the session its clicks are for
 let shownView = null;    // the filters and the search the list on screen was drawn for
 let listBegun = false;   // a list with a folder was drawn. The count line and an alarm without a row can come before it
 
-function renderProjects(projects, resort) {
+/** all: the list before a search left something out. */
+function renderProjects(projects, resort, all = projects) {
   SidebarMotion.drawn();
   const newSidebar = document.createElement('div');
   const edgeChipsAt = (edge) => {
@@ -356,6 +357,9 @@ function renderProjects(projects, resort) {
   // One that is turned round only takes some out: nearly all are left, and stay in the Older fold.
   const filters = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly];
   const anyFilterActive = filters.includes(true) || searchMatchIds !== null;
+  // The active sessions as cards on top, and the pinned ones under them. The rest stands behind one line.
+  const top = window.ActiveTop?.isOn() ? window.ActiveTop.take(all, { filtered: anyFilterActive, resort }) : null;
+  const isShut = !!top && !anyFilterActive && !window.ActiveTop.isOthersOpen();
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
   const opened = anyFilterActive ? new Map() : openedHere();
@@ -365,7 +369,8 @@ function renderProjects(projects, resort) {
   // fold, and sort the others. A session above it is always a row of its own.
   // Returns { project, visible, older, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
   function processProjectSessions(project, resort) {
-    let filtered = project.sessions;
+    let filtered = top ? project.sessions.filter((s) => !top.holds(s)) : project.sessions;
+    const isAllOnTop = !filtered.length && project.sessions.length > 0;
     if (showStarredOnly) filtered = filtered.filter(s => SidebarModel.passes(showStarredOnly, s.starred));
     if (showRunningOnly) filtered = filtered.filter(s => SidebarModel.passes(showRunningOnly, activePtyIds.has(s.sessionId)));
     if (showScheduledOnly) filtered = filtered.filter(s => SidebarModel.passes(showScheduledOnly, s.scheduleId));
@@ -377,7 +382,7 @@ function renderProjects(projects, resort) {
         return SidebarModel.passes(showTodayOnly, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayStr);
       });
     }
-    if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
+    if (filtered.length === 0 && !project._projectMatchedOnly && (anyFilterActive || (project.sessions.length > 0 && !(top && isAllOnTop)))) return null;
 
     // With a search or a filter on, everything it finds is in its group.
     const listed = [];
@@ -389,13 +394,15 @@ function renderProjects(projects, resort) {
       (isListed ? listed : older).push(session);
       lastUsedMs = Math.max(lastUsedMs, SidebarModel.usedMs(session));
     }
+    // Its folder was used too, though the session has its card on top.
+    if (top) for (const session of project.sessions) if (top.holds(session)) lastUsedMs = Math.max(lastUsedMs, SidebarModel.usedMs(session));
     // One with no session at all goes there too: it stands nowhere else.
-    if (older.length || (!filtered.length && !anyFilterActive && !(byFolder && ProjectStars.has(project.projectPath)))) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
+    if (older.length || (!filtered.length && !isAllOnTop && !anyFilterActive && !(byFolder && ProjectStars.has(project.projectPath)))) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
     const visible = byFolder ? ListViews.sorted(project.projectPath, listed, { resort, older }) : listed;
 
     newSortedOrder.push({ projectPath: project.projectPath, itemIds: visible.map((session) => 'si-' + session.sessionId) });
     const hasTaskBadge = (project.tasks || []).some(({ run }) => run?.running || run?.state === 'failed');
-    return { project, visible, older, lastUsedMs, hasTaskBadge };
+    return { project, visible, older, lastUsedMs, hasTaskBadge, isAllOnTop };
   }
 
   // Build the sessions list DOM (shared between projects and worktrees)
@@ -442,7 +449,7 @@ function renderProjects(projects, resort) {
     return [...new Set([...starred, ...placed.keys()])].map((path) => placed.get(path));
   }
 
-  function buildProjectGroup({ project, visible, older, worktrees, closed, low = closed }) {
+  function buildProjectGroup({ project, visible, older, worktrees, closed, isAllOnTop, low = closed }) {
     const fId = folderId(project.projectPath);
     const here = takeHere({ project, older }, worktrees);
     const group = document.createElement('div');
@@ -523,7 +530,7 @@ function renderProjects(projects, resort) {
       }
       sessionsList.appendChild(wtGroup);
     }
-    if (here?.more || here?.fewer || (closed && !here.rows.size)) sessionsList.append(buildHereLine(fId, here));
+    if (here?.more || here?.fewer || (closed && !here.rows.size)) sessionsList.append(buildHereLine(fId, { ...here, isAllOnTop }));
 
     header.querySelector('.project-name').after(buildRollup(groupStates));
     return group;
@@ -536,6 +543,7 @@ function renderProjects(projects, resort) {
     const group = processProjectSessions(project, resort);
     if (group) drawn.set(project, group);
   }
+  if (top) newSidebar.append(...top.build());
   newSidebar.append(...window.Attempts?.takeOut(drawn, { filtered: anyFilterActive || filters.includes('not') }) || []);
   const worktreesOf = nestWorktrees([...drawn.keys()]);
   const nested = new Set([...worktreesOf.values()].flat());
@@ -547,20 +555,32 @@ function renderProjects(projects, resort) {
     group.hasTaskBadge ||= group.worktrees.some((wt) => wt.hasTaskBadge);
     groups.push(group);
   }
-  if (byFolder) newSidebar.append(...FolderGroupsView.folderBlocks(placeGroups(groups), buildProjectGroup, { filtered: anyFilterActive }));
+  const rest = [];    // what the line of all others opens, when there is one
+  if (isShut) { /* nobody sees them: they are not built */ }
+  else if (byFolder) rest.push(...FolderGroupsView.folderBlocks(placeGroups(groups), buildProjectGroup, { filtered: anyFilterActive }));
   else {
-    newSidebar.append(...ListViews.build([...drawn.values()], { resort, filtered: anyFilterActive }));
+    rest.push(...ListViews.build([...drawn.values()], { resort, filtered: anyFilterActive }));
     // No row speaks for these: a folder found by its name alone, and one whose task runs or failed.
-    newSidebar.append(...[...drawn.values()].filter(({ project, hasTaskBadge }) => project._projectMatchedOnly || hasTaskBadge)
+    rest.push(...[...drawn.values()].filter(({ project, hasTaskBadge }) => project._projectMatchedOnly || hasTaskBadge)
       .map((group) => buildProjectGroup({ ...group, visible: [], closed: !group.project._projectMatchedOnly,
         // Opened in place it has the older sessions of those too that have no header of their own here.
         worktrees: anyFilterActive ? [] : (group.worktrees || []).filter((wt) => !wt.hasTaskBadge).map((wt) => ({ ...wt, visible: [] })) })));
   }
+  const fold = isShut ? null : buildOlderFold(olderFolders.filter(({ path }) => !takenHere.has(path)));
+  if (top) {
+    const groupsLeft = [...drawn.values()].map(({ project, visible, older }) => ({ project, n: visible.length + older.length }));
+    newSidebar.append(window.ActiveTop.buildOthers(isShut ? null : [...rest, ...(fold ? [fold] : [])], {
+      sessions: groupsLeft.reduce((sum, { n }) => sum + n, 0), folders: groupsLeft.filter(({ n }) => n).length,
+      found: searchMatchIds !== null ? 'search' : anyFilterActive ? 'filter' : null,
+      isAll: top.isEmpty,
+      onTop: searchMatchIds === null ? 0 : all.flatMap(({ sessions }) => sessions).filter((s) => searchMatchIds.has(s.sessionId) && top.holds(s)).length,
+      tasks: groupsLeft.flatMap(({ project }) => (project.tasks || []).map(({ run }) => run)),
+    }));
+  } else newSidebar.append(...rest);
   if (!anyFilterActive) ListViews.refold(newSidebar);    // else it would hide what was found: it is done once the search or the filter is over
   ListStays.fold(anyFilterActive, newSidebar);
 
-  const fold = buildOlderFold(olderFolders.filter(({ path }) => !takenHere.has(path)));
-  if (fold) newSidebar.append(fold);
+  if (fold && !top) newSidebar.append(fold);
 
   const listedIds = [...newSidebar.querySelectorAll('.session-item')].map((item) => item.dataset.sessionId);
   const rowless = buildRowlessGroup(new Set(listedIds), { found: searchMatchIds !== null ? 'search' : anyFilterActive ? 'filter' : null });
@@ -577,7 +597,7 @@ function renderProjects(projects, resort) {
 
   // Another filter or search is another list, asked for just now: it is there at
   // once, and nothing slides. So is the first one.
-  const view = [groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
+  const view = [!!top, groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
   // A row that moves takes the keyboard from the name being typed in it, and what
   // is there so far would be saved, and the rest typed into the session on screen.
   // startRename() draws what waited for it, also the answer of a search.
@@ -593,7 +613,11 @@ function renderProjects(projects, resort) {
     const oldFold = document.getElementById('older-fold');
     if (askedId && !fold && !oldFold?.querySelector('.session-item')) oldFold?.remove();
     SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals), askedId);
-    if (askedId && fold && !fold.parentElement) newSidebar.lastElementChild.before(fold);
+    if (askedId && fold && !fold.parentElement) {
+      const others = newSidebar.querySelector('#others-list');
+      if (others) others.append(fold);
+      else newSidebar.lastElementChild.before(fold);
+    }
   }
   // Most redraws move nothing, and to ask 200 rows where they are takes long.
   const before = sameView && !SidebarMotion.sameBlocks(sidebarContent, newSidebar) ? SidebarMotion.places(sidebarContent) : new Map();
@@ -609,7 +633,9 @@ function renderProjects(projects, resort) {
   const keepKeyboard = SidebarKeys.remember();
   SidebarKeys.dress(newSidebar);
   sidebarContent.dataset.order = orderBy;    // where a row can be dragged, its handle shows
-  FolderGroupsView.seat('list', sidebarContent, newSidebar, '.project-group');
+  // Where the groups of folders stand.
+  const [groupsNow, groupsNext] = top ? [document.getElementById('others-list'), newSidebar.querySelector('#others-list')] : [sidebarContent, newSidebar];
+  if (groupsNow && groupsNext) FolderGroupsView.seat('list', groupsNow, groupsNext, '.project-group');
   morphdom(sidebarContent, newSidebar, {
     childrenOnly: true,
     onBeforeElUpdated(fromEl, toEl) {
@@ -650,6 +676,7 @@ function renderProjects(projects, resort) {
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(projects);
+  if (top) window.ActiveTop.drawn();
   if (lines.length) {
     fitRows({ hold });    // the height of the rows moves them too
     ListPlace.keepStill(lines, before);
