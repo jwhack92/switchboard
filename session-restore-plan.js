@@ -31,8 +31,9 @@ const toEntry = ({ sessionId, projectPath, projectFolder, type }) => ({ sessionI
  * sessions  [{ id, projectPath, projectFolder, ownerWindowId, isPlainTerminal, keptTerminal, exited, stopRequested, isKept }]
  *           isKept: it goes on without the app (kept-sessions.js). Then its window is recorded, whatever it is
  * pending   [{ windowIndex, closedIndex, sessionId, projectPath, projectFolder, isKept }]: sessions of the last
- *           run that are still waiting to be reopened. closedIndex: in one of the closed windows instead. They stay in the record, or a quit partway through a
+ *           run that are still waiting to be reopened. They stay in the record, or a quit partway through a
  *           restore would lose them. One that is live already is listed where it lives.
+ *           closedIndex: it goes into this one of the closed windows, and not into an open one.
  * closed    see placeOfClosed. They come last, so that windowIndex still counts the others.
  */
 function buildSnapshot({ windows, sessions, pending, closed = [], nowIso }) {
