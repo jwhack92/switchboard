@@ -49,6 +49,16 @@ test('nothing runs for one session alone; the second starts the thread and its e
   assert.deepEqual(h.sent, [['all', 'session-files-overlaps', { [A]: [1] }], ['all', 'session-files-overlaps', {}]]);
 });
 
+test('the files of a session are read when no other runs: the thread stays until it has answered', async () => {
+  const h = boot();
+  h.folders.set(A, 'F');
+  const answers = [h.files.list(A), h.files.list(A)];
+  assert.equal(h.workers[0].ended, undefined);
+  for (const { ask } of h.workers[0].posts) h.workers[0].emit('message', { type: 'list', ask, list: { files: [ask] } });
+  assert.deepEqual(await Promise.all(answers), [{ files: [1] }, { files: [2] }]);
+  assert.equal(h.workers[0].ended, true, 'then nothing needs it');
+});
+
 test('changes are told in one go: those of running sessions and of the one looked at, agents too', () => {
   const h = boot({ running: [A, B] });
   h.files.runningChanged();
