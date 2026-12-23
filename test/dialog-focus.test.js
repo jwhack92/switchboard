@@ -216,3 +216,17 @@ test('a box or view that closes gives the keyboard to the terminal on screen, no
   restoreFocusAfterAppDialog(textarea('a field on screen', [{}]));
   assert.deepEqual(focused, ['moved here', 'a field on screen']);
 });
+
+test('a box that closes over the graph of the notes gives the keyboard back to the graph, not to the terminal behind it', () => {
+  const focused = [];
+  const { restoreFocusAfterAppDialog } = load(cut('public/dialogs.js', 'function restoreFocusAfterAppDialog(previous) {', 'function openAppDialog(request, done) {'), {
+    file: 'public/dialogs.js',
+    globals: {
+      ...layerKeys(), document: { body: {}, activeElement: { isConnected: true, getClientRects: () => [1] } }, activeSessionId: 'behind',
+      focusSessionView: () => focused.push('behind'),
+      openSessions: new Map([['behind', { element: { offsetParent: {}, closest: (selector) => (selector === '[inert]' ? {} : null) }, terminal: {} }]]),
+    },
+  });
+  restoreFocusAfterAppDialog({ tagName: 'BUTTON', isConnected: true, getClientRects: () => [1], focus: () => focused.push('a button of the graph') });
+  assert.deepEqual(focused, ['a button of the graph']);
+});

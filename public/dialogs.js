@@ -704,7 +704,8 @@ function restoreFocusAfterAppDialog(previous) {
     try {
       // app.js globals; absent or not yet set up, this falls through.
       const entry = activeSessionId ? openSessions.get(activeSessionId) : null;
-      if (entry && entry.terminal && entry.element && entry.element.offsetParent !== null) {
+      // Behind the graph of the notes it is there, but takes no keyboard (note-graph-view.js).
+      if (entry && entry.terminal && entry.element && entry.element.offsetParent !== null && !entry.element.closest?.('[inert]')) {
         focusSessionView(entry);
         return;
       }

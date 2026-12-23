@@ -342,3 +342,27 @@ test('the wiring: the button belongs to the tab, and what takes the main area cl
   page.globals.showNoteGraphButton(false);
   assert.equal(page.tools.style.display, 'none');
 });
+
+test('a session that comes on screen behind it closes it and has the keyboard, which it could not take before', async () => {
+  const page = setup();
+  const given = [];
+  page.globals.restoreFocusAfterAppDialog = (previous) => given.push(previous);
+  page.document.body = page.body;
+  await page.open();
+  page.document.activeElement = page.body; // as the browser does it when the graph goes
+  page.settings.style.display = '';
+  page.observers.at(-1).fn();
+  assert.equal(page.graph(), null);
+  assert.deepEqual(given, [null]);
+});
+
+test('what took the keyboard itself keeps it when the graph closes for it', async () => {
+  const page = setup();
+  page.globals.restoreFocusAfterAppDialog = () => assert.fail('it has it already');
+  page.document.body = page.body;
+  await page.open();
+  page.button.focus();
+  page.settings.style.display = '';
+  page.observers.at(-1).fn();
+  assert.equal(page.graph(), null);
+});

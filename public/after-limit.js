@@ -10,7 +10,7 @@
 //
 // Reads when called: sessionSignals (signals-client.js), sessionMap (app.js),
 // SessionState, snoozeWakeDescription (snooze.js), holdDialogKeys (dialog-keys.js),
-// showStatusNote (status-note.js), makeEl, cleanDisplayName, shortProjectPath (utils.js).
+// showStatusNote (status-note.js), restoreFocusAfterAppDialog (dialogs.js), makeEl, cleanDisplayName, shortProjectPath (utils.js).
 
 (function () {
   'use strict';
@@ -92,6 +92,7 @@
     if (!notice) {
       words.textContent = '';
       if (had && before?.isConnected) before.focus();
+      else if (had) restoreFocusAfterAppDialog(null);
       return;
     }
     const text = noticeText(notice);

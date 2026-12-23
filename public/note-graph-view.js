@@ -13,7 +13,7 @@
 // hideAllViewers() say so, and for all others a viewer that appears is seen.
 //
 // Depends on: note-list.js, note-graph-model.js, note-graph-geometry.js,
-//   note-graph-draw.js, note-graph-list.js
+//   note-graph-draw.js, note-graph-list.js, restoreFocusAfterAppDialog (dialogs.js)
 // Depends on globals, when called: getTerminalTheme (terminal-themes.js),
 //   noteOnScreen, openNote (note-view.js), viewHistory (view-history.js)
 
@@ -491,7 +491,12 @@ function openNoteGraph(place = null) {
       const was = shownBefore.get(other);
       shownBefore.set(other, other.style.display);
       // The placeholder comes by itself when a session ends. Everything else the user asked for.
-      if (was === 'none' && other.style.display !== 'none' && other.id !== 'placeholder') { closeNoteGraph({ focus: false }); return; }
+      if (was === 'none' && other.style.display !== 'none' && other.id !== 'placeholder') {
+        closeNoteGraph({ focus: false });
+        // It wanted the keyboard while it was still behind the graph, and did not get it.
+        if (document.activeElement === document.body) restoreFocusAfterAppDialog(null);
+        return;
+      }
     }
   });
 
