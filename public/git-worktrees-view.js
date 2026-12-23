@@ -9,7 +9,7 @@
 //
 // The list comes at once; what takes a look into each worktree comes after it, a
 // few at a time, and only while the view can be seen. Nothing polls: it is read
-// when it comes on screen, after a change made here, and with "Read again".
+// when it comes on screen, after a change made here, and with "Refresh" (F5).
 //
 // Depends on globals: makeEl, formatDate (utils.js), confirmDialog, alertDialog,
 // resolveDefaultSessionOptions, launchTerminalSession (dialogs.js),
@@ -23,6 +23,7 @@
   const LOOKS_AT_ONCE = 2;
   const LOOKING = 'Looking…';
   const MERGES_SHOWN = 3;
+  const ABOVE_MS = 700; // so long at most does the first list wait for what stands above it
   const FRESH_MS = 10_000; // the page is drawn anew at each change of a session
 
   const el = makeEl;
@@ -60,6 +61,7 @@
     state.again = false;
     if (isAgain && request !== state.request) { load(state); return; }
     state.error = result.ok ? '' : result.error;
+    const isFirst = !state.entries;
     if (result.ok) {
       state.entries = result.entries;
       const there = new Set(result.entries.map((entry) => entry.path));
@@ -67,10 +69,18 @@
       for (const known of [state.facts, state.sizes, state.dots]) for (const path of known.keys()) if (!there.has(path)) known.delete(path);
       state.left = result.entries.filter((entry) => !entry.foreign && !entry.bare).map((entry) => entry.path);
     }
+    const isMore = result.ok && !isAgain;
+    const above = isMore && Promise.all([loadMerges(state, request), loadBehind(state, request)]);
+    // The first time what stands above the list is waited for, or it would push the rows down.
+    if (above && isFirst) {
+      state.waits = true;
+      await Promise.race([above, new Promise((done) => { setTimeout(done, ABOVE_MS); })]);
+      state.waits = false;
+    }
     paint(state);
     lookOn(state);
     if (isAgain) load(state); // what came is good to look at meanwhile
-    else if (result.ok) { loadMerges(state, request); loadBehind(state, request); loadPulls(state, request); }
+    else if (isMore) loadPulls(state, request);
   }
 
   /** What was merged here and can still be undone. */
@@ -167,7 +177,7 @@
       place: placeOf(state), main: state.behind.main, places: state.entries.map((entry) => entry.path),
       items: those.map((entry) => ({ branch: entry.branch, path: entry.path, behind: behindOf(state, entry) })),
       done: () => { state.chosen.clear(); changed(state); },
-      closed: () => { if (isShown(state) && !shown.host.contains(document.activeElement)) shown.host.querySelector('.wt-base button')?.focus(); },
+      closed: () => { if (isShown(state) && !shown.host.contains(document.activeElement)) shown.host.querySelector('.wt-base button, .wt-tools button')?.focus(); },
     });
   }
 
@@ -333,6 +343,7 @@
       { head: entry.path, isPath: true },
       there && !entry.bare && { label: 'Terminal', icon: PICONS.terminal(13), onClick: () => startTerminal(state, entry) },
       there && { label: 'Open folder', icon: PICONS.folder(13), onClick: () => openFolder(entry) },
+      { label: 'Copy path', onClick: () => copyText(entry.path) },
       // Also when it is known: "Remove…" would come up to where it stood.
       there && { label: 'Size on disk', disabled: isMeasured, hint: isMeasured ? state.sizes.get(entry.path) : '', title: isMeasured ? 'It was measured, and stands in the row' : '', onClick: () => measure(state, entry) },
       !entry.main && { sep: true },
@@ -409,16 +420,27 @@
     return row;
   }
 
+  const fetcherOf = (state) => (state.fetcher ||= BranchBehind.fetcher({ place: placeOf(state), done: () => loadBehind(state), changed: () => paint(state) }));
+  const fetchState = (state = shown?.state) => (state ? fetcherOf(state).forMenu(state.behind) : null);
+  const canCleanUp = (state = shown?.state) => !!state?.entries?.some((entry) => !entry.main && !entry.gone);
+
+  /** One for as long as the page lives: the list is drawn anew while its menu is open. */
+  const pageDots = (state) => (state.pageDots ||= GitPageMenu.button('More for the worktrees', 'More: clean up, fetch, refresh', () => [
+    canCleanUp(state) && { label: 'Clean up…', title: 'Remove those whose branch is merged', onClick: () => cleanUp(state) },
+    GitPageMenu.fetch(fetchState(state)),
+    GitPageMenu.refresh(() => load(state)),
+  ]));
+
   /** Above the list: what the branches are counted from, since when that is known, and what can be done with several. */
   function baseLine(state) {
     const { main, canFetch } = state.behind || {};
     if (!main && !canFetch) return null;
-    state.fetcher ||= BranchBehind.fetcher({ place: placeOf(state), done: () => loadBehind(state) });
+    const fetcher = fetcherOf(state);
     const box = el('div', 'wt-base');
     const line = el('div', 'bb-line');
     const those = state.entries.filter((entry) => canCatchUp(state, entry));
     const since = main && BranchBehind.sinceText(state.behind);
-    if (main && !canFetch && !those.length && !since) return null; // nothing to say, and nothing to press
+    if (!those.length && !fetcher.isActive()) return null; // "Fetch" and since when it is known are in the menu
     line.append(el('span', 'bb-text', !main ? 'No main branch is known here.'
       : !those.length ? since.replace(/^./, (first) => first.toUpperCase())
         : `${count(those.length, 'worktree is', 'worktrees are')} behind ${main.branch}${since ? `, ${since}` : ''}.`));
@@ -431,7 +453,8 @@
       }));
       if (n) line.append(button(`Bring ${main.name} into ${n}…`, `Bring ${main.branch} into the ${n} chosen`, () => bringSeveral(state)));
     }
-    if (canFetch) line.append(state.fetcher.button, state.fetcher.said);
+    if (fetcher.isBusy()) line.append(fetcher.button);
+    line.append(fetcher.said);
     box.append(line);
     return box;
   }
@@ -474,7 +497,7 @@
       host.replaceChildren(gitEmptyState(notRepo ? 'This folder is not a Git repository' : 'The worktrees could not be read', notRepo ? state.folderPath : state.error, ['Try again', () => load(state)]));
       return;
     }
-    if (!state.entries) {
+    if (!state.entries || state.waits) {
       const wait = el('div', 'git-loading');
       wait.append(el('span', 'git-loading-dot'), 'Reading worktrees…');
       host.replaceChildren(wait);
@@ -489,12 +512,12 @@
     const tools = el('div', 'wt-tools');
     tools.append(button('New worktree…', 'New worktree', () => create(state), PICONS.plus(11)));
     tools.append(severalButton(state));
-    if (linked.length > gone.length) tools.append(button('Clean up…', 'Clean up worktrees', () => cleanUp(state)));
-    tools.append(button('Read again', 'Read the worktrees again', () => load(state)));
+    tools.append(pageDots(state));
     heading.append(el('span', '', `Worktrees (${linked.length})`), tools);
     section.append(heading);
     if (isLate) {
-      const late = el('div', 'git-alert', 'Git is slow now, so this is an older list. “Read again” asks once more.');
+      const late = el('div', 'git-alert', 'Git is slow now, so this is an older list. ');
+      late.append(button('Refresh', 'Refresh the worktrees', () => load(state)));
       late.setAttribute('role', 'status');
       section.append(late);
     }
@@ -540,5 +563,5 @@
     shown.end = watchOnScreen(host, (visible) => seen(state, visible));
   }
 
-  root.GitWorktrees = { render, changed, pullsChanged, questionFor };
+  root.GitWorktrees = { render, changed, pullsChanged, questionFor, fetchState, canCleanUp, cleanUp: () => cleanUp(shown.state) };
 })(typeof window !== 'undefined' ? window : globalThis);

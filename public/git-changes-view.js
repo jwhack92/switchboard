@@ -115,6 +115,7 @@ function createGitChangesView(firstProject, firstRepo) {
   const whose = gitEl('span', 'gd-whose');
   let whoseSwitch = null;
   const narrow = gitEl('span', 'gd-narrow', 'Too narrow for side by side');
+  narrow.hidden = true; // until the width is known
   const previous = gitButton('gd-btn', 'Previous ', 'Previous change (P)');
   const next = gitButton('gd-btn', 'Next ', 'Next change (N)');
   previous.append(gitEl('kbd', '', 'P'));
@@ -126,10 +127,10 @@ function createGitChangesView(firstProject, firstRepo) {
   previous.onclick = () => goChange(-1);
   next.onclick = () => goChange(1);
   // Chosen once and then kept: not in the bar, where they were ten buttons.
-  const how = gitButton('gd-btn gd-more', '⋯', 'How the changes are shown');
-  how.setAttribute('aria-label', 'How the changes are shown');
+  const how = gitButton('gd-btn gd-more', '⋯', 'More: how the changes are shown, fetch, refresh');
+  how.setAttribute('aria-label', 'More for the changes');
   how.setAttribute('aria-haspopup', 'menu');
-  how.onclick = () => showContextMenu(howItems(), { anchor: how });
+  how.onclick = () => showContextMenu(howItems().filter(Boolean), { anchor: how });
   const place = gitEl('span', 'gd-place');
   const spoken = gitEl('span', 'gd-spoken');
   spoken.setAttribute('role', 'status');
@@ -176,6 +177,8 @@ function createGitChangesView(firstProject, firstRepo) {
       { ...window.ViewMenu.tick('Wrap lines', gitWraps(), () => { setGitWraps(!gitWraps()); applyWrap(); }), title: 'Long lines go on below. Off: each stays on one line, and all move sideways' },
       { sep: true },
       { head: 'List of files' }, choice('By kind', 'kind', groups, setGroups), choice('By session', 'session', groups, setGroups, CHANGED_BY_HINT), choice('By folder', 'folder', groups, setGroups),
+      { sep: true },
+      ...gitPageItems(project),
     ];
   }
 
@@ -189,6 +192,7 @@ function createGitChangesView(firstProject, firstRepo) {
       !files && canOpen(file) && { label: 'Open file', hint: 'O', onClick: () => openFile(file) },
       !files && canOpen(file) && { label: 'Open outside Switchboard…', onClick: () => openOutside(file) },
       ...tell,
+      !files && { label: 'Copy path', onClick: () => copyText(gitPathOf(repo, file.path)) },
       { label: `Stage${files}`, disabled: !stageable.length, title: stageable.length ? '' : 'Nothing is left to stage', onClick: () => stage.run(stageable, true) },
       { label: `Unstage${files}`, disabled: !staged.length, title: staged.length ? '' : 'Nothing is staged', onClick: () => stage.run(staged, false) },
       !files && changes[0].status === 'untracked' && { label: 'Add to .gitignore', onClick: () => addGitIgnore(project, repo, changes[0]) },

@@ -116,3 +116,6 @@ function renderProjectGitHistory(project, body, folderPath) {
   }
   projectHistory.view.mount(body);
 }
+
+/** F5 on that page (git-page-menu.js). */
+function refreshProjectHistory() { projectHistory?.view.refresh(); }

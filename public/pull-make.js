@@ -285,8 +285,27 @@
   // --- The Git tab ---
 
   let slot = null;
-  let asked = '';
-  let facts = null;
+  let shown = null; // of allFacts: the branch on the page
+  const allFacts = new Map(); // project, repository and branch → { facts, asked }: the button does not come late a second time
+
+  function factsOf(project, repo) {
+    const key = JSON.stringify([project.id, repo.path, repo.branch]);
+    if (!allFacts.has(key)) allFacts.set(key, { facts: null, asked: '', answer: Promise.resolve() });
+    return allFacts.get(key);
+  }
+
+  /** Asks main when something may be new. Resolves when it has answered. */
+  function look(project, repo) {
+    const mine = factsOf(project, repo);
+    const key = JSON.stringify([repo.commits[0]?.hash, repo.ahead, repo.behind]);
+    if (key === mine.asked) return mine.answer;
+    mine.asked = key;
+    return mine.answer = window.api.pullMake('facts', { projectId: project.id, folderPath: repo.path }).catch(() => ({ ok: false })).then((answer) => {
+      if (mine.asked !== key) return;
+      if (answer.ok) mine.facts = answer;
+      else mine.asked = ''; // no answer: the next drawing asks again
+    });
+  }
 
   function place(body, project, { repositories = [], selectedRepo }) {
     const repo = repositories.find((one) => one.path === selectedRepo);
@@ -299,8 +318,14 @@
       slot.append(button);
     }
     if (slot.previousElementSibling !== overview) overview.after(slot);
-    const key = JSON.stringify([project.id, repo.path, repo.branch, repo.commits[0]?.hash, repo.ahead, repo.behind]);
+    const mine = factsOf(project, repo);
+    // Back from another repository: its state may be another one by now. Not when it was asked for this drawing.
+    if (shown !== mine && !mine.isReady) mine.asked = '';
+    mine.isReady = false;
+    shown = mine;
     const paint = () => {
+      if (shown !== mine) return;
+      const { facts } = mine;
       const button = slot.firstChild;
       slot.hidden = !facts?.applies;
       if (slot.hidden) return;
@@ -312,23 +337,17 @@
       button.onclick = isOpen ? () => openWebPage(link.url) : () => open({
         place: { projectId: project.id, folderPath: repo.path },
         sessions: sessionsOf(repo.root, sessionMap.values(), (session) => activePtyIds.has(session.sessionId)),
-        done: () => { asked = ''; if (slot.isConnected) place(body, project, { repositories, selectedRepo }); },
+        done: () => { mine.asked = ''; if (slot.isConnected) place(body, project, { repositories, selectedRepo }); },
       });
     };
-    if (key === asked) { paint(); return; }
-    const isOther = !asked.startsWith(JSON.stringify([project.id, repo.path, repo.branch]).slice(0, -1));
-    asked = key;
-    if (isOther) facts = null; // else it stays until the answer: the same branch, with one commit more
-    paint();
-    window.api.pullMake('facts', { projectId: project.id, folderPath: repo.path }).then((answer) => {
-      if (asked !== key) return;
-      if (answer.ok) facts = answer;
-      else asked = `${key}?`; // no answer: the next drawing asks again
-      paint();
-    }, () => { if (asked === key) asked = `${key}?`; });
+    paint(); // what is known stays until the answer: the same branch, with one commit more
+    look(project, repo).then(paint);
   }
 
-  const api = { open, addTo, place, pushText, goText, sessionsOf };
+  /** Before the page is drawn for the first time: the button is there then, and does not come late. */
+  const ready = (project, repo) => { factsOf(project, repo).isReady = true; return look(project, repo); };
+
+  const api = { open, addTo, place, ready, pushText, goText, sessionsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PullMake = api;
 })(typeof window !== 'undefined' ? window : globalThis);

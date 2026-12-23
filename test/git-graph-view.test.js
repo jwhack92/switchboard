@@ -181,6 +181,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
     ...require('../public/plain-words'), SessionChains: require('../test-support/no-session-chains'), pathBasename: (p) => p.split('/').pop(),
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); if (el) el.focus(); },
     alertDialog: async (text) => { calls.push(['alert', text]); },
+    showContextMenu: (items) => { state.menu = items; }, ViewMenu: require('../public/view-menu'), isDialogOpen: () => false,
     ignoreHeldKey: () => { calls.push(['ignore held key']); },
     rememberFocus: () => () => {}, // public/press-keys.js, tested in press-keys.test.js
     handleQuickSwitchKey: (e) => e.code === 'KeyP', handleViewHistoryKey: (e) => { if (e.altKey) calls.push(['back', e.key]); },
@@ -203,12 +204,14 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
   vm.createContext(ctx);
   vm.runInContext(dialogKeys(document), ctx, { filename: 'dialog-keys.js' });
   vm.runInContext(cut('public/utils.js', 'function makeEl('), ctx, { filename: 'utils.js' });
-  for (const file of ['copy-text.js', 'git-graph-layout.js', 'git-graph-render.js', 'git-pictures.js', 'git-graph-view.js', 'git-graph-panel.js', 'project-git-view.js']) {
+  for (const file of ['copy-text.js', 'git-graph-layout.js', 'git-graph-render.js', 'git-pictures.js', 'git-page-menu.js', 'git-graph-view.js', 'git-graph-panel.js', 'project-git-view.js']) {
     vm.runInContext(read(file), ctx, { filename: file });
   }
   const byClass = (c) => document.body.all().filter(el => el.classList.contains(c));
   const settle = async () => { for (let i = 0; i < 6; i += 1) await new Promise(setImmediate); };
+  const always = document.listeners(); // F5 of the Git tab (git-page-menu.js)
   return Object.assign(state, {
+    always, refresh() { byClass('gp-more')[0].fire('click'); state.menu.at(-1).onClick(); },
     ctx, document, calls, timers, store, terminal, byClass, settle,
     named: (name) => calls.filter(c => c[0] === name).map(c => c.slice(1)),
     subjects: () => byClass('gg-subject').map(el => el.textContent),
@@ -277,9 +280,8 @@ test('to show or hide the names of remote branches leaves the list where it is, 
   list.scrollTop = 350 * 28;
   list.fire('scroll');
   await page.settle();
-  const [box] = page.document.body.all().filter((el) => el.type === 'checkbox');
-  box.checked = false;
-  box.fire('change');
+  page.byClass('gp-more')[0].fire('click');
+  page.menu.find(({ label }) => label === 'Remote branches').onClick();
   await page.settle();
   assert.equal(page.named('log').at(-1)[1].remotes, false);
   assert.equal(list.scrollTop, 350 * 28);
@@ -538,14 +540,40 @@ test('names that are missing, or too many, are said in a line; the commits are t
 test('the choice of remote branches and tags is kept for the next view', async () => {
   const page = harness();
   await page.open();
-  const box = page.document.body.all().find(el => el.id.startsWith('gg-tags-'));
-  box.checked = false;
-  box.fire('change');
+  const menu = () => { page.byClass('gp-more')[0].fire('click'); return page.menu; };
+  assert.deepEqual(Array.from(menu(), (item) => item.head || item.label || '-'), ['Names at the commits', 'Remote branches', 'Tags', '-', 'Refresh']);
+  assert.equal(menu()[2].checked, true);
+  menu()[2].onClick();
   await page.settle();
   assert.equal(page.named('log')[1][1].tags, false);
   assert.ok(!page.byClass('gg-pill').some(el => el.textContent.startsWith('v1')));
   await page.open();
   assert.equal(page.named('log')[2][1].tags, false);
+});
+
+test('F5 and Refresh behind the dots read the list again, and the place stays', async () => {
+  const page = harness();
+  await page.open();
+  const asked = page.named('log').length;
+  const list = page.byClass('gg-list')[0];
+  list.scrollTop = 56;
+  list.fire('scroll');
+  assert.equal(list.fire('keydown', { key: 'F5' }).defaultPrevented, true);
+  await page.settle();
+  page.byClass('gp-more')[0].fire('click');
+  page.menu.at(-1).onClick();
+  await page.settle();
+  assert.equal(page.named('log').length, asked + 2);
+  assert.equal(list.scrollTop, 56);
+});
+
+test('the head of a diff is not said again below its name, but a new mode is', async () => {
+  const diff = 'diff --git a/one.txt b/one.txt\nold mode 100644\nnew mode 100755\nindex 1..2\n--- a/one.txt\n+++ b/one.txt\n@@ -1,2 +1 @@\n--- a comment that went\n+b\n';
+  const page = harness({ diff: () => ({ ok: true, diff, truncated: false }) });
+  await page.open();
+  page.row(0).fire('click');
+  await page.settle();
+  assert.deepEqual(page.byClass('gg-line').map((line) => line.textContent), ['old mode 100644', 'new mode 100755', '@@ -1,2 +1 @@', '--- a comment that went', '+b']);
 });
 
 test('open changes whose commit is not loaded are said above the list, until a further page brings it', async () => {
@@ -576,11 +604,11 @@ test('open changes whose commit is not loaded are said above the list, until a f
   assert.equal(note(), said);
   below = [commitOf(D, [])]; // and HEAD further down still
   log = first({ uncommitted: { count: 3000, more: true } });
-  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  page.refresh();
   await page.settle();
   assert.match(note(), /changes \(3000\+\)/);
   log = first({ uncommitted: null });
-  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  page.refresh();
   await page.settle();
   assert.equal(note(), '');
 });
@@ -601,7 +629,7 @@ test('a tree that is clean by now has no old row: on a refresh, and when the use
   assert.equal(page.named('log').length, length, 'with nothing to outdate, nothing is read');
 
   log = open;
-  const refresh = async () => { page.document.body.all().find(el => el.textContent === 'Refresh').fire('click'); await page.settle(); };
+  const refresh = async () => { page.refresh(); await page.settle(); };
   await refresh();
   assert.equal(page.subjects().length, 4);
   log = baseLog();
@@ -632,7 +660,7 @@ test('the repository is watched while the view can be seen, and only then', asyn
   view.destroy();
   assert.equal(page.named('unwatch').length, 3);
   assert.equal(page.observed, null);
-  assert.equal(page.document.listeners(), 0);
+  assert.equal(page.document.listeners(), page.always);
   view.destroy();
   assert.equal(page.named('unwatch').length, 3);
 });
@@ -853,7 +881,7 @@ test('the open changes are read again when the list is the same, and stay on scr
   version = 2; // the session wrote to the same file once more
   let go;
   hold = new Promise((resolve) => { go = resolve; });
-  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  page.refresh();
   await page.settle();
   assert.equal(page.named('compare').length, 2);
   assert.match(pane.text(), /version 1/, 'no blank pane, the reader keeps the place');
@@ -866,7 +894,7 @@ test('the open changes are read again when the list is the same, and stay on scr
 
   page.row(1).fire('click');
   await page.settle();
-  page.document.body.all().find(el => el.textContent === 'Refresh').fire('click');
+  page.refresh();
   await page.settle();
   assert.equal(page.named('commit').length, 1, 'a commit is not read again');
 });
@@ -983,7 +1011,7 @@ test('it opens for the session on screen, and Escape gives the keyboard back', a
   assert.equal(page.named('unwatch').length, 1);
   assert.equal(page.named('focus back').length, 1);
   assert.equal(page.document.activeElement, page.terminal);
-  assert.equal(page.document.listeners(), 0);
+  assert.equal(page.document.listeners(), page.always);
 });
 
 test('keys pressed in the panel do not reach the page, but Escape and the switcher\'s do', async () => {

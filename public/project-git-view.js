@@ -110,6 +110,18 @@ function renderGitFolderTab(project, body, className, render) {
   render(project, body, chosen);
 }
 
+/** Behind the "⋯" of the Changes view, also of one without changes. */
+const gitPageItems = (project) => [
+  window.GitPageMenu?.fetch(window.BranchBehind?.fetchState()),
+  window.GitPageMenu?.refresh(() => readGitChangesAgain(project, rememberFocus(document.getElementById('git-workspace-view')))),
+].filter(Boolean);
+
+/** The full path of a file of the repository, as the system writes it. */
+function gitPathOf(repo, path) {
+  const full = `${repo.root || repo.path}/${path}`;
+  return window.api.platform === 'win32' ? full.replace(/\//g, '\\') : full;
+}
+
 function gitRepoName(repo) {
   return pathBasename(repo.path);
 }
@@ -175,7 +187,7 @@ function gitFilterNoteHtml(names) {
 function gitLateHtml(repo, isReading) {
   if (!repo.lateAt) return '';
   const at = new Date(repo.lateAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return `<div class="git-alert" id="git-late">${escapeHtml(`Git is slow now, so this is as it was at ${at}.`)} ${isReading ? 'It is being read again…' : '<button type="button" class="git-late-again" id="git-late-again">Read again</button>'}</div>`;
+  return `<div class="git-alert" id="git-late">${escapeHtml(`Git is slow now, so this is as it was at ${at}.`)} ${isReading ? 'It is being read again…' : '<button type="button" class="git-late-again" id="git-late-again">Refresh</button>'}</div>`;
 }
 
 /**
@@ -441,10 +453,21 @@ function paintGitPage(project, state, body) {
     const host = body.querySelector(changed ? '#git-changes' : '#git-clean');
     host.dataset.repo = repo.path;
     host.dataset.folders = gitFoldersKey(repositories);
+    // With changes it is in the line above them (git-changes-view.js).
+    if (!changed && window.GitPageMenu) body.querySelector('.git-tab-head').append(window.GitPageMenu.button('More for the changes', 'More: fetch, refresh', () => gitPageItems(project)));
     if (changed) mountGitChanges(project, repo, host);
     else gitCommit.place(host, project, repo);
     commitFocus();
   }
+}
+
+const GIT_ABOVE_MS = 700;
+
+/** What stands beside the branch, for the first drawing: it would push the files down when it came after them. Not for long. */
+function gitAboveReady(project, state, repositories) {
+  const repo = repositories.find(item => item.path === state.selectedRepo) || repositories.find(item => item.git);
+  if (!repo?.git || !window.BranchBehind || !window.PullMake) return null;
+  return Promise.race([Promise.all([window.BranchBehind.ready(project, repo), window.PullMake.ready(project, repo)]), new Promise(done => { setTimeout(done, GIT_ABOVE_MS); })]);
 }
 
 /** back: gives the keyboard back once the list is drawn (press-keys.js). */
@@ -459,14 +482,19 @@ function renderProjectGitTab(project, body, back = () => {}) {
   const request = ++state.request;
   const marksAsked = gitMarksSet;
   state.error = '';
-  window.api.getProjectGitInfo(project.id).then((result) => {
+  window.api.getProjectGitInfo(project.id).then(async (result) => {
     // Every change of a session asks, and the answer can take longer than the next change: the
     // older ones count too, or on a slow computer none ever would.
     if (request <= Math.max(state.shownRequest || 0, state.changedAt || 0)) return;
     if (request === state.request) state.reading = false;
     if (!result?.ok) throw new Error(result?.error || 'Git gave no answer.');
+    const repositories = gitKeepKnown(result.repositories || [], state.repositories);
+    if (!state.repositories) {
+      await gitAboveReady(project, state, repositories);
+      if (request <= Math.max(state.shownRequest || 0, state.changedAt || 0)) return;
+    }
     state.shownRequest = request;
-    state.repositories = gitKeepKnown(result.repositories || [], state.repositories);
+    state.repositories = gitKeepKnown(repositories, state.repositories);
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
     // The page may have been built again since.
     paintGitAgain(project, state, body.isConnected ? body : document.getElementById('git-workspace-view') || body, back);
