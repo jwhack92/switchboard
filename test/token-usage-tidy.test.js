@@ -257,16 +257,19 @@ test('Rebuild: a process that does not end, a file that is held, a reader, no ro
     reading.return();
     reader.close();
     // The old one is aside and a new one cannot be made: the old one comes back.
-    fs.renameSync = (from, to) => { renameSync(from, to); if (to.includes('before-rebuild')) fs.mkdirSync(from); };
-    try { await refused(store.rescan()); } catch (err) { said.push(err.message); } finally { fs.renameSync = renameSync; }
+    const { unlinkSync } = fs;
+    let left = 1;
+    fs.renameSync = (from, to) => { renameSync(from, to); if (to.includes('before-rebuild')) fs.writeFileSync(from, 'x'.repeat(5000)); };
+    fs.unlinkSync = (name) => { if (name === file && left-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); unlinkSync(name); };
+    try { await refused(store.rescan()); } finally { Object.assign(fs, { renameSync, unlinkSync }); }
     store.close();
     return { said, goesOn };`);
   assert.equal(out.goesOn, true);
-  for (const [error, same, copies, state] of out.said.slice(0, 4)) {
+  for (const [error, same, copies, state] of out.said) {
     assert.match(error, /nothing was changed$/);
     assert.deepEqual([same, copies, state], [true, 0, 'ok'], error);
   }
-  assert.deepEqual(out.said.slice(0, 4).map(([error]) => /not ended|EBUSY|EPERM|another program/.exec(error)?.[0]), ['not ended', 'EBUSY', 'EPERM', 'another program']);
+  assert.deepEqual(out.said.map(([error]) => /not ended|another program|not a database/.exec(error)?.[0]), ['not ended', 'another program', 'another program', 'another program', 'not a database']);
 });
 
 test('a store that another program writes to is not turned off: what is new waits, and an open is tried again', async () => {

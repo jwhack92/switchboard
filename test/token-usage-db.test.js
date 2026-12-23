@@ -1941,11 +1941,12 @@ const SCENARIOS = {
     };
     const was = H.dump();
     const r = refusing(() => t.rescan());
-    assert.match(r.error, /could not be kept aside \(EBUSY.*nothing was changed/);
+    assert.match(r.error, /could not be kept aside \(another program is using it\).*nothing was changed/);
     assert.equal(t.status().state, 'ok');
     assert.deepEqual(H.dump(), was);
     assert.ok(H.meta('backfill_done'));
     assert.equal(warns().length, 1, ctx.logs.join('\n'));
+    assert.ok(ctx.logs.some((l) => l.startsWith('warn: ') && l.includes('EBUSY')), 'the log has the cause');
     k = kept();
     assert.equal(k.length, 1, 'the copy kept before is left alone');
     assert.deepEqual(readKept(k[0]).ids, ['s1', 's2']);

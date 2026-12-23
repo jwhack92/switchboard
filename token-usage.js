@@ -37,7 +37,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { isGone } = require('./token-usage-gone');
-const { renameHeld } = require('./write-whole');
+const { renameHeld, HELD } = require('./write-whole');
 const { prepareMoved, sameFile } = require('./token-usage-moved');   // no database is opened or loaded by it
 const { two, errorText: errMsg } = require('./values');
 const { isDue: tidyIsDue, startTidy } = require('./token-usage-tidy');   // the same
@@ -610,7 +610,9 @@ function setAside() {
     renameHeld(dbPath, path.join(dataDir, name)); // right after a large write, when a scanner looks at it
     return { name };
   } catch (err) {
-    return { why: errMsg(err) };
+    if (!HELD.has(err.code)) return { why: errMsg(err) };
+    logAt('warn', '[token-usage] rebuild: ' + errMsg(err));       // with the path, which says too much for the page
+    return { why: 'another program is using it' };
   }
 }
 
