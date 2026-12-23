@@ -16,6 +16,22 @@ const MOUSE_ENCODINGS = { SGR: '\x1b[?1006h', SGR_PIXELS: '\x1b[?1016h' };
 const CURSOR_SHAPES = { block: 2, underline: 4, bar: 6 };
 
 /**
+ * The column of the cursor, where the serialize addon is one off: a row from there on is full.
+ * Not otherwise: in a narrower window it is another one, and what came next was printed over
+ * the last character.
+ */
+function columnOf(terminal) {
+  const { active } = terminal.buffer;
+  const { cols, rows } = terminal;
+  if (active.cursorX >= cols) return '';
+  for (let y = active.baseY + active.cursorY; y < active.baseY + rows; y++) {
+    const last = active.getLine(y)?.getCell(cols - 1);
+    if (last && (last.getChars() || last.getWidth() === 0)) return `\x1b[${active.cursorX + 1}G`;
+  }
+  return '';
+}
+
+/**
  * What the serialize addon leaves out: how the mouse is reported, without which
  * a program reads a click as typed characters, the shape of the cursor, that it is hidden, and the title.
  */
@@ -23,9 +39,8 @@ function unserialized({ terminal, ptyTitle }) {
   const { coreMouseService, coreService } = terminal._core || {};
   const { cursorStyle, cursorBlink } = coreService?.decPrivateModes || {};
   const shape = CURSOR_SHAPES[cursorStyle];
-  const { cursorX } = terminal.buffer.active;
   return (MOUSE_ENCODINGS[coreMouseService?.activeEncoding] || '')
-    + (cursorX < terminal.cols ? `\x1b[${cursorX + 1}G` : '') // the addon is one off when the last row is full
+    + columnOf(terminal)
     + (shape ? `\x1b[${cursorBlink ? shape - 1 : shape} q` : '')
     + (coreService?.isCursorHidden ? '\x1b[?25l' : '')
     + (ptyTitle ? `\x1b]2;${ptyTitle}\x07` : '');

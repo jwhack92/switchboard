@@ -318,7 +318,7 @@ test('a snapshot has everything that has arrived in it, and says how far it reac
   p.context.flushTerminalBuffer('s');
   const snapshot = await taking;
   assert.equal(snapshot.mark, 2);
-  assert.match(snapshot.text, /first\r\nLAST CHUNK\x1b\[11G$/);
+  assert.match(snapshot.text, /first\r\nLAST CHUNK$/);
   assert.equal(entry.outputMark, 3);
 });
 
@@ -338,6 +338,21 @@ test('a long line that was wrapped before the window got wider reads the same in
     to.open('s');
     to.receive('s', text, 1);
     assert.equal(whole(await to.lines('s')), wanted, `${cols} columns`);
+  }
+});
+
+test('a line that is half printed goes on behind its last character, in a window of any width', async () => {
+  const words = 'the boat unloads its crates while a gull looks on and nobody counts them, and so it goes on all day long in the harbor of the town';
+  for (const carry of [false, true]) for (const at of [40, 59, 60, 61, 90, 120]) for (const cols of [30, 40, 59, 60, 61, 90, 100, 130]) {
+    const from = page({ cols: 100, rows: 12, carry });
+    from.open('s');
+    from.receive('s', words.replace(/ /g, '.').slice(0, at), 1);
+    const { rows, text } = structuredClone(await from.context.snapshotSession('s', carry ? from.context.toHandOver : undefined));
+    const to = page({ cols, rows: 12, carry });
+    Object.assign(to.open('s'), { history: {}, fitted: true });
+    if (carry) to.rows('s', { ...rows, moved: true });
+    to.receive('s', text + words.replace(/ /g, '.').slice(at), 1);
+    assert.equal((await to.lines('s')).join(''), words.replace(/ /g, '.'), JSON.stringify({ carry, at, cols }));
   }
 });
 
