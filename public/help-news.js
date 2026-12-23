@@ -27,6 +27,11 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 12:00', entries: [
+    { id: 'whole-answer', group: 'alerts', text: 'Read the whole last answer of each finished session in one list, without going to the sessions.', where: 'Whole answer, at each session in Since you were away', key: 'away', show: 'action:away', also: 'full unread expand summary catch up' },
+    { id: 'keep-claude', group: 'terminal', text: 'Put a decision from an answer at the end of CLAUDE.md, for all later sessions of the folder; you read it and save it.', where: 'Select it in the terminal, then right click: Keep in, CLAUDE.md of this folder', key: 'terminal-menu', also: 'memory rule instructions remember agent' },
+    { id: 'keep-todos', group: 'terminal', text: 'Put the open points of an answer into the todos of the project, each point as one.', where: 'Select them in the terminal, then right click: Keep in, Todos of the project', key: 'terminal-menu', also: 'tomorrow later task list next steps' },
+  ] },
   { title: '23 December 2026, 11:00', entries: [
     { id: 'last-tests', group: 'sessions', text: 'See which tests a session ran last, how they ended, and how many files it edited since.', where: 'Last tests in Details, in the menu of a session and in that of the terminal header', also: 'claim pass verify proof true' },
     { id: 'shared-go', group: 'sessions', text: 'Go to the other session that changed the same file, with a click on its name.', where: 'Shared files in Details, in the menu of a session and in that of the terminal header', also: 'conflict overlap both collide' },
