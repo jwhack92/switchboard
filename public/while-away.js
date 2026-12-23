@@ -23,7 +23,7 @@
 // showStatusNote, clearStatusNote (status-note.js), reviewChanges (changed-by.js),
 // openSessionFiles (session-files.js), showJsonlViewer (jsonl-viewer.js),
 // showSession (terminal-manager.js), ScheduleRunText (schedule-run-text.js),
-// AwayAnswer (away-answer.js), shortProjectPath (utils.js), viewHistory (view-history.js), isMac, myWindowId.
+// AwayAnswer (away-answer.js), AwayGoOn (away-go-on.js), shortProjectPath (utils.js), viewHistory (view-history.js), isMac, myWindowId.
 
 (function () {
   'use strict';
@@ -199,7 +199,8 @@
     count.setAttribute('role', 'status');
     const markButton = el('button', 'gg-btn', 'Mark all as seen');
     markButton.hidden = true;
-    bar.append(count, markButton);
+    const goOn = AwayGoOn.create({ items: () => [...items.values()], sent: () => { for (const item of items.values()) fillState(item); sayCount(); }, rest: () => root.closest('.gg-panel').focus() });
+    bar.append(count, goOn.button, markButton);
     const list = el('ul', 'wa-list');
     root.append(bar, list);
 
@@ -244,7 +245,7 @@
         const key = `${row.state} ${row.at}`;
         item.row = row;
         fillHead(item, known.find(({ session }) => session.sessionId === row.sessionId));
-        if (item.key !== key) { item.key = key; fresh.push(item); }
+        if (item.key !== key) { item.key = key; item.toldWith = ''; fresh.push(item); }
       }
       sayCount();
       read(fresh);
@@ -252,7 +253,9 @@
 
     function sayCount(empty = 'No session did anything since you last looked at it.') {
       markButton.hidden = !items.size;
-      count.textContent = countAway([...items.values()].map((item) => item.row), ['waits', 'failed', 'done', 'works']) || empty;
+      const all = [...items.values()];
+      count.textContent = [countAway(all.filter((item) => !item.toldWith).map((item) => item.row), ['waits', 'failed', 'done', 'works']), AwayGoOn.toldText(all)].filter(Boolean).join(' \u00b7 ') || empty;
+      goOn.paint();
     }
 
     function makeItem() {
@@ -261,7 +264,7 @@
         open: el('button', 'wa-open'), name: el('span', 'wa-name'), state: el('span', 'wa-state'), where: el('div', 'wa-where'), tasks: el('div', 'wa-where'),
         line: el('div', 'wa-line'), question: el('div', 'wa-question'), text: el('div', 'wa-text'), files: el('button', 'wa-files'),
       };
-      const item = { node, parts, row: null, key: '', name: '', files: [] };
+      const item = { node, parts, row: null, key: '', name: '', toldWith: '', files: [] };
       parts.open.append(parts.name, parts.state);
       parts.files.hidden = true;
       let row = null;    // as it was when its answer was read: it can go on meanwhile
@@ -277,13 +280,18 @@
       return item;
     }
 
+    /** Told to go on, it says so until it does something new. */
+    function fillState({ row, parts, toldWith }, state = describeAway(row, Date.now(), timeOf).state) {
+      parts.state.textContent = toldWith ? `${state} \u00b7 \u201c${toldWith}\u201d goes to it` : state;
+    }
+
     function fillHead(item, known) {
       const { row, parts, node } = item;
       const { state, took } = describeAway(row, Date.now(), timeOf);
       item.name = known?.name || 'New session';
       node.className = `wa-item is-${groupOf(row.state)}`;
       parts.name.textContent = item.name;
-      parts.state.textContent = state;
+      fillState(item, state);
       const place = known ? [known.project, known.folder] : [row.projectPath && shortProjectPath(row.projectPath)];
       parts.where.textContent = [took, ...place, row.windowId != null && row.windowId !== myWindowId ? 'Other window' : ''].filter(Boolean).join(' \u00b7 ');
       parts.tasks.textContent = window.TaskList?.lineOf(row.sessionId) || '';

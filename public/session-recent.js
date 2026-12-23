@@ -53,7 +53,10 @@ const SessionRecent = (() => {
     return true;
   }
 
-  return { note, rekey, previous, fill, leave, wasLeft: (id) => leaving.delete(id) };
+  /** The higher, the later it was on screen here; -1 when it never was. */
+  const rank = (id) => recent.lastIndexOf(id);
+
+  return { note, rekey, rank, previous, fill, leave, wasLeft: (id) => leaving.delete(id) };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = SessionRecent;

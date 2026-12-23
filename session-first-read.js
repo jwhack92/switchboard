@@ -17,6 +17,13 @@ const BYTES_MAX = 32 * 1024 * 1024;     // a first message is near the start; be
 const TASK = /^<scheduled-task\b[^>]*>\s*|\s*<\/scheduled-task>\s*$/g;   // what Claude Code puts around the text of a scheduled one
 const HIDDEN = /[^\P{C}\n\t\u200c\u200d]/gu;   // what cannot be seen in the field is not sent from it. The two join letters and emoji
 
+/** The message of an entry as it goes into a field or to a prompt, { text, hasPicture, isTooLong }, or null for a picture alone. typed: of historyTyped(). */
+function messageOf(entry, typed) {
+  const text = typed.replace(/\r\n?/g, '\n').replace(TASK, '').replace(HIDDEN, '').trim();
+  const hasPicture = historyBlocks(entry).some((block) => block.type === 'image');
+  return text && !(hasPicture && text === '[Image]') ? { text: text.slice(0, TEXT_MAX), hasPicture, isTooLong: text.length > TEXT_MAX } : null;
+}
+
 /**
  * { text, hasPicture, isTooLong } or null. Not a command of the shell (!) and none of Claude Code
  * itself, such as the /clear that a transcript begins with: only /name of a skill or of a command of one's own.
@@ -35,12 +42,10 @@ function firstAsked(file) {
     const typed = isFromOthers(entry, words) ? '' : historyTyped(entry);
     if (!typed || typed.startsWith('! ')) return true;
     if (found) return false;
-    const text = typed.replace(/\r\n?/g, '\n').replace(TASK, '').replace(HIDDEN, '').trim();
-    const hasPicture = historyBlocks(entry).some((block) => block.type === 'image');
-    if (text && !(hasPicture && text === '[Image]')) found = { text: text.slice(0, TEXT_MAX), hasPicture, isTooLong: text.length > TEXT_MAX };
+    found = messageOf(entry, typed);
     return true;
   }, Math.min(fs.statSync(file).size, BYTES_MAX));
   return found;
 }
 
-module.exports = { firstAsked, TEXT_MAX };
+module.exports = { firstAsked, messageOf, TEXT_MAX };

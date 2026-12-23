@@ -129,7 +129,7 @@ async function runChecks(run, out, results) {
       await mouse('mousePressed', from, { button: 'left', clickCount: 1 });
       await mouse('mouseMoved', to, { button: 'left', buttons: 1 });
       await mouse('mouseReleased', to, { button: 'left', clickCount: 1 });
-      await rightClick(to)();
+      await rightClick({ x: to.x - 20, y: to.y })(); // on what is selected: beside it, the browser would drop the selection
       await page.waitFor('the lines in the menu', `[...document.querySelectorAll('.ctx-item')].some((el) => el.textContent.includes('lines 28 to 29'))`);
       await page.escape();
       await page.waitFor('the menu to close', `!(${menuOpen})`);
@@ -137,7 +137,7 @@ async function runChecks(run, out, results) {
       await page.eval(`getSelection().selectAllChildren(document.querySelector('.gd-count'))`);
       const place = await lineAt('const tide31 = 31;');
       await rightClick(place)();
-      await page.waitFor('that line in the menu, and nothing to copy', `(() => { const all = [...document.querySelectorAll('.ctx-item')].map((el) => el.textContent); return all.some((text) => text.includes('line 31')) && !all.includes('Copy'); })()`);
+      await page.waitFor('that line in the menu, and nothing to copy', `(() => { const all = [...document.querySelectorAll('.ctx-item')].map((el) => el.textContent); return all.some((text) => text.includes('line 31')) && !all.some((text) => text === 'Copy'); })()`);
       await page.escape();
       await page.waitFor('the menu to close', `!(${menuOpen})`);
       // N goes to the change, the menu of the file has its lines.
@@ -152,6 +152,22 @@ async function runChecks(run, out, results) {
       await page.waitFor('both at the prompt', `${boxText(gate)} === ${js(wanted('line 30') + wanted('line 30'))}`);
       await hasKeyboard(page, gate.id, 'after it');
       await type(gate, '\x15');
+    });
+
+    await check('a file that has changed since its diff was drawn: the line has the number it has now', async () => {
+      const place = path.join(run.harbor, FILE);
+      const before = fs.readFileSync(place, 'utf8');
+      await page.eval(`window.api.sendInput(${js(gate.id)}, '\\r')`);
+      await page.waitFor('an empty prompt', `${boxText(gate)} === ''`);
+      await review({ click: (...args) => page.click(args[1], args[2]).then(() => page.waitFor(args[3], args[3], WAIT_MS)) });
+      const line = await lineAt('const tide30 = 31;');
+      fs.writeFileSync(place, '// new\n'.repeat(10) + before);
+      try {
+        await rightClick(line)();
+        await page.waitFor('the menu', menuOpen);
+        await choose(page, PUT);
+        await page.waitFor('line 40', `${boxText(gate)} === ${js(wanted('line 40'))}`);
+      } finally { fs.writeFileSync(place, before); }
     });
   }
 

@@ -16,7 +16,7 @@
 // isAtBottom (terminal-manager.js), clickTab (view-history.js), showContextMenu
 // (projects-view.js), copyText, showCopyNote (copy-text.js), PromptTyping,
 // RunInTerminal (run-in-terminal.js), KeepIn (keep-in.js), UnsentText (unsent-text.js),
-// SidebarMenu (sidebar-menu.js).
+// TakeBack (take-back.js), LeftOff (left-off.js), SidebarMenu (sidebar-menu.js).
 
 (function () {
   'use strict';
@@ -195,12 +195,14 @@
         whole !== null && { label: 'Copy without line breaks', onClick: () => copy(entry, whole) },
         !entry.closed && { label: 'Paste', hint: key('V'), onClick: () => paste(entry) },
         others.length > 0 && { label: 'Put at the prompt of', submenu: others },
+        !text && window.TakeBack?.item(entry),
         keep.length > 0 && { label: 'Keep in', submenu: keep },
         command && { label: 'Put into a new terminal', onClick: () => window.RunInTerminal.putIntoNew(entry.session.projectPath, command) },
       ],
       [
         { label: 'Find', hint: key('F'), onClick: () => entry.openSearchBar() },
         words && words.length <= MAX_SEARCH && { label: 'Search the selection in all sessions', onClick: () => searchAll(words) },
+        window.LeftOff?.item(entry),
         !isAtBottom(terminal) && { label: 'Scroll to the end', onClick: () => terminal.scrollToBottom() },
         { label: 'More', submenu: window.SidebarMenu.inGroups([[
           { label: 'Select all', onClick: () => terminal.selectAll() },
