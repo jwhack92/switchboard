@@ -14,6 +14,14 @@ test('a line that is missing or there twice is found', () => {
   assert.match(look(`${lines(1, 40)}\n${lines(38, 60)}`).wrong, /^after line 40 comes line 38/);
 });
 
+test('a line that is another one is shown where it differs, however far back that is', () => {
+  const found = (from, to) => look(lines(1, 30).replace(from, to)).wrong;
+  const long = lineOf(23).slice(4, -1); // the longest
+  assert.match(found(long, `${long.slice(0, 200)}gone${long.slice(204)}`), /^line 23 is another one: after \d+ characters it has "\S*gone\S*" and not "\S{40}"$/);
+  assert.match(found(long, `${long}, and more`), /^line 23 is another one: after \d+ characters it has "\S{20},andmore" and not "\S{20}"$/);
+  assert.match(found(long, long.slice(0, -4)), /^line 23 is another one: after \d+ characters it has "\S{20}" and not "\S{24}"$/);
+});
+
 test('what a program cleared off its screen is no loss, and nothing else is let through by it', () => {
   const cleared = { wiped: [50], atMost: 30 };
   const after = (last, first) => look(`${lines(1, last)}\nwiped\n${lines(first, 70)}`, cleared).wrong;

@@ -60,6 +60,14 @@ function print(from, count, ms, done = () => {}) {
   next();
 }
 
+/** What stands around the first character that is another one, and what should. */
+function differs(is, wanted) {
+  let at = 0;
+  while (at < is.length && is[at] === wanted[at]) at++;
+  const around = (text) => JSON.stringify(text.slice(Math.max(0, at - 20), at + 20));
+  return `after ${at} characters it has ${around(is)} and not ${around(wanted)}`;
+}
+
 /**
  * Looks for the lines in the text of a terminal: { first, last, wrong }. wrong says what
  * is not as it was printed: a line that is missing, there twice, or another one.
@@ -74,7 +82,7 @@ function look(text, { wiped = [], atMost = 0 } = {}) {
   return {
     first: found[0]?.n ?? null,
     last: found.at(-1)?.n ?? null,
-    wrong: at > 0 ? `after line ${found[at - 1].n} comes line ${found[at].n}: ${around(found[at - 1].n)}` : changed ? `line ${changed.n} is "${changed.content.slice(0, 80)}"` : '',
+    wrong: at > 0 ? `after line ${found[at - 1].n} comes line ${found[at].n}: ${around(found[at - 1].n)}` : changed ? `line ${changed.n} is another one: ${differs(changed.content, bare(contentOf(changed.n)))}` : '',
   };
 }
 
