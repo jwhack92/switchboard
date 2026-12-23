@@ -370,8 +370,9 @@ test('each question names its action on the confirm button, is red where the act
 test('the archive question says how many running sessions are stopped, and is red only when there are any', () => {
   const code = cut('sidebar.js', 'function archiveQuestion(sessions, lead) {', 'function rebindSidebarEvents(projects) {');
   const ask = (running, lead = 'Archive all 3 sessions in tools?', busy = []) => {
-    const ctx = { StopWords: require('../public/stop-words'), activePtyIds: new Set(running), sessionBusyState: new Map(busy.map((id) => [id, true])) };
+    const ctx = { activePtyIds: new Set(running), sessionBusyState: new Map(busy.map((id) => [id, true])) };
     vm.createContext(ctx);
+    require('../test-support/stop-words-in')(ctx);
     vm.runInContext(code, ctx, { filename: path.join(PUBLIC, 'sidebar.js') });
     const { asked, ...question } = plain(ctx.archiveQuestion([{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }], lead));
     assert.deepEqual(asked.map((session) => session.sessionId), ['a', 'b', 'c']);

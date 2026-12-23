@@ -101,7 +101,7 @@ const ELSEWHERE_TWICE = 'Opened here as well, two programs write into one conver
 // One that went on without Switchboard, and that this one does not reach (kept-return.js in the root).
 const ELSEWHERE_KEPT = {
   'in-use': 'It went on when Switchboard closed, and another Switchboard has it now.',
-  'other-version': 'It went on when Switchboard closed, in an older version that cannot show it here. The status bar can end it.',
+  'other-version': 'It went on when Switchboard closed, in an older version that cannot show it here. The status bar can stop it.',
   other: 'It went on when Switchboard closed, and the part that keeps it running does not answer now. When it does, the session comes back by itself.',
 };
 
