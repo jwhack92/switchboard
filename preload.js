@@ -319,7 +319,7 @@ contextBridge.exposeInMainWorld('api', {
   getFolderGitStatus: (folderPath) => ipcRenderer.invoke('get-folder-git-status', folderPath),
   // Git history (read only; see git-graph-ipc.js). `source` is { sessionId } or { projectId, folderPath }.
   gitGraphLog: (source, opts) => ipcRenderer.invoke('git-graph-log', source, opts),
-  gitGraphCommit: (source, hash) => ipcRenderer.invoke('git-graph-commit', source, hash),
+  gitGraphCommit: (source, hash, ...known) => ipcRenderer.invoke('git-graph-commit', source, hash, ...known),
   gitGraphCompare: (source, from, to) => ipcRenderer.invoke('git-graph-compare', source, from, to),
   gitGraphFileDiff: (source, spec) => ipcRenderer.invoke('git-graph-file-diff', source, spec),
   gitGraphFilePictures: (source, spec) => ipcRenderer.invoke('git-graph-file-pictures', source, spec),

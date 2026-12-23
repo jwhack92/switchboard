@@ -299,10 +299,10 @@ test('History: where the repository is and which filters are off is known, and n
   write(repo, 'a.txt', 'A\n');
   await service.log(repo);
   const look = () => gitsOf(() => service.log(repo));
-  assert.equal((await look()).gits, 'for-each-ref, log, rev-parse, status');
+  assert.equal((await look()).gits, 'for-each-ref, log, status');
   gitIn(repo, 'stash', '-q');
   const { answer, gits } = await look();
-  assert.deepEqual([gits, answer.stashes.length, answer.refs.map(({ name }) => name), answer.repo.branch], ['for-each-ref, log, log, rev-parse, status', 1, ['main'], 'main']);
+  assert.deepEqual([gits, answer.stashes.length, answer.refs.map(({ name }) => name), answer.repo.branch], ['for-each-ref, log, log, status', 1, ['main'], 'main']);
   gitIn(repo, 'pack-refs', '--all');
   assert.equal((await look()).answer.stashes.length, 1);
   gitIn(repo, 'checkout', '-q', '--detach');
@@ -323,7 +323,7 @@ test('Worktrees: the config they share is read once, and one with a config of it
   await own.list(repo);
   const all = () => gitsOf(() => Promise.all(trees.map((tree) => own.details(repo, tree))));
   const { answer, gits } = await all();
-  assert.deepEqual([gits, answer.map(({ changed }) => changed)], ['config, rev-list, rev-list, rev-list, status, status, status', [1, 1, 1]]);
+  assert.deepEqual([gits, answer.map(({ changed }) => changed)], ['config, rev-list, rev-parse, status, status, status', [1, 1, 1]]);
   configure(repo, { 'extensions.worktreeConfig': 'true' });
   configure(repo, { 'filter.z.clean': `touch '${ran.split(path.sep).join('/')}'; cat` }, path.join(repo, '.git', 'worktrees', 'two', 'config.worktree'), '');
   await all();

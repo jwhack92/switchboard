@@ -100,18 +100,17 @@ function createSessionAttempts({
 
   /** { refs, from, open }: what it can start from, and how many files of the folder are not committed. open: null when unknown. */
   async function plan(folder) {
-    const { refs, from } = await worktrees.plan(folderGiven(folder));
+    folderGiven(folder);
+    const [{ refs, from }, own, open] = await Promise.all([worktrees.plan(folder), git.folderBranch(folder).catch(() => null), openFiles(folder).catch(() => null)]);
     if (!refs.length) throw new Error('The repository has no commit yet, so there is nothing to start from.');
-    const [own, open] = await Promise.all([git.folderBranch(folder).catch(() => null), openFiles(folder).catch(() => null)]);
     const here = own?.branch && `refs/heads/${own.branch}`;
     return { refs, from: refs.includes(here) ? here : from, open };
   }
 
   async function openFiles(folder) {
-    const tree = path.resolve(await read(['rev-parse', '--show-toplevel'], folder));
-    const facts = await worktrees.details(tree, tree);
-    if (facts.error || !Number.isInteger(facts.changed)) return null;
-    return facts.changed + facts.untracked;
+    const { root } = await git.placeOf(folder);
+    const { changed, untracked } = await worktrees.filesOf(root);
+    return changed + untracked;
   }
 
   /** The first names that are all free, as branches and as folders. */
@@ -136,10 +135,9 @@ function createSessionAttempts({
     folderGiven(folder);
     if (!Array.isArray(attempts) || attempts.length < MIN || attempts.length > MAX) throw new Error(`${MIN} to ${MAX} sessions can try it.`);
     const title = tidyName(name) || 'Task';
-    const { refs, base: place } = await worktrees.plan(folder);
-    const names = namesFor(slugOf(title), attempts.length, { refs, taken: await entriesIn(place) });
     // A folder inside the repository is the same folder inside each worktree.
-    const inside = await read(['rev-parse', '--show-prefix'], folder);
+    const [{ refs, base: place }, inside] = await Promise.all([worktrees.plan(folder), read(['rev-parse', '--show-prefix'], folder)]);
+    const names = namesFor(slugOf(title), attempts.length, { refs, taken: await entriesIn(place) });
     const id = newId();
     const at = now();
     const made = [];
@@ -148,9 +146,8 @@ function createSessionAttempts({
     let task;
     try {
       for (const [i, branch] of names.entries()) {
-        const { path: tree } = await worktrees.add(folder, { name: branch, from, target: path.join(place, folderNameOf(branch)) });
-        made.push({ n: i + 1, tree, folder: tree, branch, base: '', model: word(attempts[i]?.model), effort: word(attempts[i]?.effort) });
-        made[i].base = await read(['rev-parse', '--verify', 'HEAD^{commit}'], tree);
+        const { path: tree, base } = await worktrees.add(folder, { name: branch, from, target: path.join(place, folderNameOf(branch)) });
+        made.push({ n: i + 1, tree, folder: tree, branch, base, model: word(attempts[i]?.model), effort: word(attempts[i]?.effort) });
         if (inside && await isFolder(path.join(tree, inside))) made[i].folder = path.join(tree, inside).replace(/[\\/]+$/, '');
         if (made.length < names.length) save({ v: 1, tasks: withMade() });
       }
@@ -179,11 +176,11 @@ function createSessionAttempts({
   async function look(id, n) {
     const { attempt } = find(id, n);
     const ids = sessionsIn(attempt.folder);
-    const [said, tokens, commits, facts, files] = await Promise.all([
+    const [said, tokens, commits, open, files] = await Promise.all([
       Promise.all(ids.map((one) => Promise.resolve(readSession(one)).catch(() => null))),
       ids.length ? Promise.resolve(tokensOf(ids)).catch(() => null) : null,
       read(['rev-list', '--count', `${attempt.base}..HEAD`, '--'], attempt.tree).then(Number, () => null),
-      worktrees.details(attempt.tree, attempt.tree).catch(() => null),
+      openFiles(attempt.tree).catch(() => null),
       filesOf(attempt).catch((err) => ({ error: err.message })),
     ]);
     const known = said.filter((one) => one && !one.error);
@@ -191,7 +188,7 @@ function createSessionAttempts({
       text: known.find((one) => one.text)?.text || '',
       workedMs: known.length ? known.reduce((sum, one) => sum + one.workedMs, 0) : null,
       tokens: tokens ? ids.reduce((sum, one) => sum + (tokens[one] || 0), 0) : null,
-      commits, open: facts && !facts.error && Number.isInteger(facts.changed) ? facts.changed + facts.untracked : null,
+      commits, open,
       ...files,
     };
   }

@@ -27,10 +27,15 @@ const { withoutFolders } = require('./log-detail');
 const { repoWebUrl } = require('./repo-web-url');
 const { askable } = require('./pull-checks-read');
 const { createGh } = require('./gh-run');
+const { configStamp, configWritten } = require('./git-place');
+const { headOf, branchesOf } = require('./git-refs');
+const { createCounted } = require('./git-counted');
 
 const PUSH_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const NET_TIMEOUT_MS = 30_000;
 const MAKE_TIMEOUT_MS = 60_000;
+const ORIGIN_KEPT_MS = 10 * 60_000;
+const ORIGINS_KEPT = 200;
 const COMMITS_TOLD = 50;
 const COMMITS_READ = 200;
 const TITLE_MAX = 256;   // GitHub's own
@@ -105,7 +110,7 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
    * names, else main or master; '' when origin has none that is known here.
    */
   async function local(folder) {
-    const at = await git.folderBranch(folder);
+    const at = await git.folderBranch(folder, { fresh: true });
     if (!at) {
       // Git failed, and that can have another reason: a config it cannot read, or a folder of somebody else.
       const reason = await read(['rev-parse', '--git-dir'], folder).then(() => 'Git could not say which branch this folder is on.', (err) => err.message);
@@ -128,8 +133,48 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   const countOf = async (folder, head, base) => Number(await read(['rev-list', '--count', head, '--not', base, '--'], folder));
   const mainWhy = (branch) => `“${branch}” is the main branch of the repository. A pull request needs a branch of its own.`;
 
+  const origins = new Map(); // git folder → { stamp, at, repository }
+  /** repositoryOf(), but not again while the config is the same. For facts() only: look() and make() read it anew. */
+  async function originSeen(folder, place) {
+    const from = Date.now();
+    const at = performance.now();
+    const stamp = await configStamp(place);
+    const known = origins.get(place.gitDir);
+    // Not for good: a file that the config includes can change too.
+    if (known?.stamp === stamp && at - known.at < ORIGIN_KEPT_MS) return known.repository;
+    const repository = await repositoryOf(folder);
+    if (!await configWritten(place, from)) {
+      if (origins.size >= ORIGINS_KEPT) origins.clear();
+      origins.set(place.gitDir, { stamp, at, repository });
+    }
+    return repository;
+  }
+
+  const counted = createCounted();
+  /** facts() out of the files of the repository, and what does not change. Null when git has to say it. */
+  async function seenIn(folder) {
+    const place = await git.placeOf(folder).catch(() => null);
+    const [own, refs] = place ? await Promise.all([headOf(place), branchesOf(place)]) : [];
+    if (!own || !refs) return null;
+    const { branch, head } = own;
+    const remotes = new Map([...refs.ids].filter(([ref]) => ref.startsWith(ORIGIN)).map(([ref, id]) => [ref.slice(ORIGIN.length), id]));
+    const main = [refs.symrefs.get(`${ORIGIN}HEAD`)?.slice(ORIGIN.length), 'main', 'master'].find((name) => name && remotes.has(name));
+    if (!branch || !main || branch === main) return { applies: false };
+    const base = remotes.get(main);
+    // Beside each other: neither needs the other one.
+    const [{ repo, why }, counts] = await Promise.all([
+      originSeen(folder, place),
+      counted(refs.isPlain ? place : null, base, [head], async () => [[head, await countOf(folder, head, base)]]),
+    ]);
+    if (why) return { applies: false };
+    const commitCount = counts.get(head);
+    return { applies: commitCount > 0, branch, head, repo, commitCount, made: madeFor(repo, branch) };
+  }
+
   /** { applies, branch, repo, commitCount, made }. made: the address of the one that was made here for this branch. */
   async function facts(folder) {
+    const seen = await seenIn(folder);
+    if (seen) return seen;
     const { why, branch, head, repo, main, remotes } = await local(folder);
     if (why || !main || branch === main) return { applies: false };
     const commitCount = await countOf(folder, head, remotes.get(main));
@@ -189,7 +234,7 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   }
 
   /** What is not committed. Nothing is changed after it, so the filters need not be asked for afresh as in changedFiles(). */
-  const openFiles = async (folder) => { const { root, checkout } = await git.openCheckout(folder); return git.listChanges(root, checkout); };
+  const openFiles = (folder) => git.changesIn(folder);
 
   /** The template of the branch it goes into, as GitHub takes it. '' without one. Rejects when git could not read it: too slow, or a partial clone does not have it here. */
   async function templateOf(folder, base) {
