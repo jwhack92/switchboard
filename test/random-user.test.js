@@ -223,6 +223,15 @@ test('a file is somewhere in the projects or in the bin, also under another name
   watch.promised.next('again', 's1');
   watch.take('s1', paste + paste);
   assert.deepEqual(found(), [], 'put on the list twice');
+  watch.promised.command('for another', 's2');
+  watch.promised.pastes('s1');
+  watch.take('s1', '\x1b[200~for another\x1b[201~');
+  assert.deepEqual(found(), [], 'the user pasted it there');
+  watch.promised.next('cut off', 's1');
+  watch.take('s1', '\x1b[200~cut off\x1b[201~');
+  watch.startsAnew('s1');
+  watch.take('s1', '\x1b[200~cut off\x1b[201~\r');
+  assert.deepEqual(found(), [], 'its program ended before the Enter: it was never sent');
   watch.promised.added('again');
   watch.promised.deleted('again');
   assert.deepEqual(watch.asked(), ['s1'], 'Undo can bring it back');

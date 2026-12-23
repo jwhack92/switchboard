@@ -106,6 +106,19 @@ async function checkGitCommit({ page, run, out, tab, picture }) {
     await page.waitFor('the amended commit', `/^Amended [0-9a-f]{4,} Paint the hull green$/.test(document.querySelector('.gd-commit-said').textContent)`);
     if (git('log', '--format=%s') !== 'Paint the hull green\nLay the keel') throw new Error(`not amended: ${git('log', '--format=%s')}`);
 
+    // It is pushed while the next words for it are written: they stay, for a commit of their own.
+    await page.click('#git-commit-amend', 'Amend the last commit');
+    await page.waitFor('its message', `document.querySelector('${field}').value === 'Paint the hull green'`);
+    await type('Paint the hull green, twice');
+    const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+    for (const [key, value] of [['remote.origin.url', repo], ['remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'], [`branch.${branch}.remote`, 'origin'], [`branch.${branch}.merge`, `refs/heads/${branch}`]]) git('config', key, value);
+    git('update-ref', `refs/remotes/origin/${branch}`, 'HEAD');
+    await page.eval(`renderProjectGitTab(selectedProject(), document.getElementById('git-workspace-view'))`);
+    await page.waitFor('no more to amend, and the words still there', `document.querySelector('.gd-commit-amend').hidden && document.querySelector('${field}').value === 'Paint the hull green, twice'`);
+    git('config', '--remove-section', 'remote.origin');
+    git('config', '--remove-section', `branch.${branch}`);
+    git('update-ref', '-d', `refs/remotes/origin/${branch}`);
+
     // The index changed behind the page: nothing is committed.
     await page.eval(`window.api.projectGitStage(${id}, ${JSON.stringify(repo)}, ['mast.js'], true).then((answer) => showGitChanges(selectedProject(), ${JSON.stringify(repo)}, answer.changes))`);
     await why('1 file staged');
