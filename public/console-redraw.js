@@ -239,8 +239,19 @@
       saw();
       return result;
     };
+    /** Printed for the drawing: the rows from `y` on in full, and the one the cursor is in up to `x`. */
+    const drew = (y, x) => {
+      if (before?.ends) for (let at = y; at <= buffers.normal.y; at++) before.ends[at] = Math.max(before.ends[at] || 0, at < buffers.normal.y ? service.cols : x);
+    };
+    let printing = null; // the row where the text began that is being printed
     const { scroll } = service;
-    service.scroll = function (...args) { settle(); scrolled++; return scroll.apply(this, args); };
+    service.scroll = function (...args) {
+      // A line made for a wider size can fill the last row: what it has printed by now is not old text.
+      if (printing !== null) drew(printing, service.cols);
+      settle();
+      scrolled++;
+      return scroll.apply(this, args);
+    };
     terminal.parser.registerCsiHandler({ final: 'H' }, ([row, col = 1]) => {
       settle();
       const { normal } = buffers;
@@ -287,8 +298,10 @@
         if (String.fromCodePoint(data[start]) === last) { start++; col++; }
         last = '';
       }
+      printing = y;
       print.call(this, data, start, end);
-      if (before?.ends) for (let at = y; at <= normal.y; at++) before.ends[at] = Math.max(before.ends[at] || 0, at < normal.y ? service.cols : normal.x);
+      printing = null;
+      drew(y, normal.x);
       empty = NaN;
       col += (normal.y - y + scrolled - already) * service.cols + normal.x - x;
       filled = null;
