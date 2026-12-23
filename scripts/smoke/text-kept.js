@@ -23,7 +23,7 @@
 const path = require('path');
 const fs = require('fs');
 const { App, waitFor, sleep } = require('./app');
-const { newWindow, openOlder, programOf, createChecks } = require('./checks');
+const { newWindow, openOlder, programOf, clearScrollback, createChecks } = require('./checks');
 const { createRandom } = require('../random-user/steps');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
@@ -212,7 +212,7 @@ async function runChecks(run, out, results) {
       if (process.platform !== 'win32') await one.page.waitFor(`the ${kind} screen`, `openSessions.get(${JSON.stringify(one.id)}).terminal.buffer.active.type === '${kind}'`);
     },
     async clear(one) { // by the user
-      await one.page.eval(`(() => { const e = openSessions.get(${JSON.stringify(one.id)}); TerminalMenu.itemsFor(e).find((item) => item.label === 'Clear the scrollback')?.onClick(); return 1; })()`);
+      return one.page.eval(`(${clearScrollback})(${JSON.stringify(one.id)})`);
     },
     async wipe(one) {
       if (one.isPlain || one.aside) return false;

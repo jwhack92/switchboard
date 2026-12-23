@@ -143,7 +143,7 @@
     const { scrollback } = terminal.options;
     terminal.options.scrollback = 0;
     terminal.options.scrollback = scrollback;
-    window.CrashCopy?.noteChange(entry); // or it would be there again after a crash
+    window.CrashCopy?.noteCleared(entry); // or it would be there again after a crash
     settleScroll(entry, true, entry.placed);
   }
 

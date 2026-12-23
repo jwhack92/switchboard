@@ -20,7 +20,7 @@
 //
 // LOST: the next page has every line with its colors, links and breaks, the screen, the cursor and
 // the modes. This alone can be another one after a crash, as only the page knew it since its last word:
-//   - the place one had scrolled to, and what was selected, are those of then;
+//   - the place one had scrolled to is that of up to four seconds before, and what was selected that of then;
 //   - a character of several parts, with a new size between them, is two: a sequence says the size;
 //   - with line wrap off, parts of an emoji at the edge that came in several pieces: xterm itself
 //     makes something else of them when they come as one;
