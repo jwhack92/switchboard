@@ -6,18 +6,20 @@ const { sharedWords, countWords } = require('../public/shared-files');
 
 const names = { a: 'Fix login', b: 'Redirect' };
 const shared = (path, ...ids) => ({ path, others: ids.map((sessionId) => ({ sessionId, ms: 1 })) });
+const textOf = ({ card }) => card.map(({ text }) => text).join('');
 
 test('a row names the file, and the tooltip and the card say with whom', () => {
   const words = sharedWords([shared('C:\\work\\shop\\login.js', 'a', 'b')], (id) => names[id]);
   assert.equal(words.text, 'login.js');
-  assert.equal(words.card, 'login.js: also \u201cFix login\u201d, \u201cRedirect\u201d');
-  assert.ok(words.title.endsWith(words.card));
+  assert.equal(textOf(words), 'login.js: also \u201cFix login\u201d, \u201cRedirect\u201d');
+  assert.deepEqual(words.card.filter(({ id }) => id).map(({ id, text }) => [id, text]), [['a', '\u201cFix login\u201d'], ['b', '\u201cRedirect\u201d']], 'the names lead there');
+  assert.ok(words.title.endsWith(textOf(words)));
 });
 
 test('of several files the row has the first and a number, the card three', () => {
   const words = sharedWords(['a', 'b', 'c', 'd', 'e'].map((name) => shared(`/w/${name}.js`, 'a')), (id) => names[id]);
   assert.equal(words.text, 'a.js +4');
-  assert.deepEqual(words.card.split('\n').slice(2), ['c.js: also \u201cFix login\u201d', 'and 2 more']);
+  assert.deepEqual(textOf(words).split('\n').slice(2), ['c.js: also \u201cFix login\u201d', 'and 2 more']);
 });
 
 test('nothing shared, nothing said', () => {

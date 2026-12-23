@@ -280,7 +280,7 @@
       scheduleName: scheduleById(session.scheduleId)?.name,
       tasks: window.TaskList?.cardText(session.sessionId),
       ...asked,
-      shared: window.SharedFiles?.cardText(session.sessionId),
+      shared: window.SharedFiles?.cardLinks(session.sessionId),
       keepLines: window.SessionKeep?.keepLines(asked.keep, { timeText }),
       worksIn: asked.folderNow ? worksInText(asked.folderNow, session.projectPath, samePathKey) : '',
       memoryUsed: asked.memory ? memoryText(asked.memory, formatProcessMemory) : '',

@@ -13,6 +13,7 @@
   cursor: pointer;
 }
 .details-link:hover { text-decoration: underline; }
+.details-link:has(+ span) { margin-right: 0; }    /* it stands in a sentence: shared-files.js */
 
 #header-pull {
   padding: 2px 7px;
