@@ -18,6 +18,10 @@
 // so it asked for every character of the screen, and the page stood still for two seconds. Now
 // its rows are drawn once it is seen.
 //
+// The usual drawing is not asked for that: it waits by itself while the terminal is not on
+// screen. To ask makes the page work out its layout, and in a grid each card has just changed
+// it for the next one: once for each card in a frame instead of once for the frame.
+//
 // Loaded before terminal-manager.js.
 
 (function (root, factory) {
@@ -45,11 +49,19 @@
   /** For the renderer without WebGL, which a terminal can get again at any time. */
   function drawOnlySeen(terminal, render) {
     if (typeof render.setRenderer !== 'function' || !render._renderer) return;
+    let isUsual = false;
+    const { _renderRows: usual } = render;
+    if (typeof usual === 'function') {
+      render._renderRows = function (...rows) {
+        isUsual = true;
+        try { return usual.apply(this, rows); } finally { isUsual = false; }
+      };
+    }
     const prepare = (renderer) => {
       if (!renderer?._widthCache || typeof renderer.renderRows !== 'function') return;
       const { renderRows } = renderer;
       renderer.renderRows = function (...rows) {
-        if (terminal.element.checkVisibility()) return renderRows.apply(this, rows);
+        if (isUsual || terminal.element.checkVisibility()) return renderRows.apply(this, rows);
         render.refreshRows(0, terminal.rows - 1); // waits until it is on screen
       };
     };

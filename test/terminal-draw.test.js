@@ -75,7 +75,7 @@ test('a terminal that nobody sees is drawn when it is seen, also with a renderer
   const t = terminal();
   const drawn = [];
   const dom = () => ({ _widthCache: {}, renderRows(...rows) { drawn.push([this === t.now, ...rows]); } });
-  const render = Object.assign(t._core._renderService, { _renderer: { value: dom() }, setRenderer(next) { this._renderer.value = next; } });
+  const render = Object.assign(t._core._renderService, { _renderer: { value: dom() }, setRenderer(next) { this._renderer.value = next; }, _renderRows(...rows) { this._renderer.value.renderRows(...rows); } });
   let seen = false;
   t.element = { checkVisibility: () => seen };
   attach(t);
@@ -87,6 +87,14 @@ test('a terminal that nobody sees is drawn when it is seen, also with a renderer
   seen = true;
   render._renderer.value.renderRows(3, 5);
   assert.deepEqual(drawn, [[true, 3, 5]]);
+
+  // The usual drawing waits by itself while nobody sees the terminal: it asks for no layout.
+  let asked = 0;
+  t.element.checkVisibility = () => { asked++; return true; };
+  render._renderRows(1, 2);
+  assert.deepEqual([drawn.at(-1), asked], [[true, 1, 2], 0]);
+  render._renderer.value.renderRows(0, 1);
+  assert.equal(asked, 1, 'all else does');
 
   const webgl = { renderRows() {} };
   const { renderRows } = webgl;
