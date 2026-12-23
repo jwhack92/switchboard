@@ -2460,6 +2460,7 @@ function scanObject() {
     // on", 'failure' offers "Try again" (enable() re-runs init).
     reasonCode: ok ? null : reasonCode(),
     phase,
+    isCounted: ok && walkDoneSinceOpen && phase !== 'backfill' && !scannerError, // nothing on disk is missing in the numbers, but the last seconds
     done: progressDone,
     total: progressTotal,
     backfillDone: null,
