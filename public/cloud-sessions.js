@@ -163,6 +163,7 @@
         await inTerminal(projectPath, { start });
       },
     });
+    window.KeptText?.mark(text);
   }
 
   function addByLink() {

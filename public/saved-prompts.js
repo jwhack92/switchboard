@@ -240,6 +240,8 @@
         for (const part of [input, main, footer]) part.hidden = true;
         layer.box.insertBefore(body, status);
         form = { back: () => done(null) };
+        const filled = fields.find((field) => field.value);
+        if (filled) window.KeptText?.mark(filled);
         fields[0].focus();
       });
     }
@@ -670,6 +672,7 @@
         problem,
         el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Cancel', () => editing.leave()), saveBtn));
       const draft = keepFields([name, text, scope], `prompt:${prompt?.id || 'new'}`, { // dialogs.js
+        field: text, isSaved: true, isThere: !!prompt,
         texts: () => ({ name: name.value, text: text.value, scope: scope.value }),
         put(kept) {
           name.value = kept.name || '';

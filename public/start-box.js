@@ -120,7 +120,7 @@
     function refresh() {
       if (busy || rows) return;
       items = folders();
-      if (field.value !== draft.text) field.value = draft.text;
+      if (field.value !== draft.text) { field.value = draft.text; window.KeptText?.mark(field); }
       const used = root.contains(document.activeElement) && chosen;
       const wanted = draft.key || used?.key;
       choose(wanted ? items.find((item) => item.key === wanted) : items[0]);
@@ -251,6 +251,7 @@
         Object.assign(draft, { text: rest, key: rest ? draft.key : null });
         keepDraft();
         field.value = rest;
+        window.KeptText?.mark(field);
         rememberPick(localStorage, item.key, Date.now());
         onStart(there);
         launch(item, options, text, there, send);

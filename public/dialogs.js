@@ -280,17 +280,23 @@ function holdFields(overlay, name, isChanged, close, question = 'Close without s
  * drop(): it was sent or saved, or thrown away.
  * texts(): { name: text } as they stand now. put(texts): writes them. rest(): the other
  * fields, as text to compare. Call it when the dialog is filled. overlay: what holds the
- * fields, or the list of them.
+ * fields, or the list of them. field: under it stands that there is a text from before
+ * (typed-kept.js); isSaved: to be saved, not sent. isThere: what is changed here exists
+ * already, and somebody can change it while the text waits.
  */
-function keepFields(overlay, place, { texts, put, rest = () => '' }) {
+function keepFields(overlay, place, { texts, put, rest = () => '', field = null, isSaved = false, isThere = false }) {
   const atStart = JSON.stringify(texts());
+  const base = [...atStart].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) | 0, 7); // a number is enough to see whether it changed
   const restAtStart = rest();
   const kept = window.TypedDrafts?.take(place) || null;
-  if (kept) put(kept);
+  if (kept) {
+    put(kept);
+    if (field) window.KeptText?.mark(field, { isSaved, isChanged: isThere && kept.was !== undefined && kept.was !== base });
+  }
   const keep = () => {
     const now = texts();
     if (JSON.stringify(now) === atStart) window.TypedDrafts?.drop(place);
-    else window.TypedDrafts?.keep(place, now);
+    else window.TypedDrafts?.keep(place, { ...now, was: kept?.was ?? base });
   };
   for (const at of [overlay].flat()) at.addEventListener('input', keep);
   return { wasKept: !!kept, isRestChanged: () => rest() !== restAtStart, drop: () => window.TypedDrafts?.drop(place) };
@@ -364,6 +370,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
   // With a text of its own the dialog leaves the one that waits for the next time alone.
   const place = `new-session:${project.projectPath}`;
   const draft = first && !(firstMessage && window.TypedDrafts?.take(place)) ? keepFields(overlay, place, {
+    field: dialog.querySelector('.sp-first-message'),
     texts: () => ({ first: first.text(), instructions: instructionsIn(dialog)?.value || '' }),
     put(kept) {
       if (!firstMessage) first.setText(kept.first || '');

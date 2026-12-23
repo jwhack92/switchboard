@@ -162,6 +162,7 @@
       const kept = first && root.TypedDrafts?.take(draftPlace);
       if (typeof kept?.title === 'string') { written.title = true; title.value = kept.title; }
       if (typeof kept?.body === 'string') { written.body = true; text.value = kept.body; }
+      if (kept) root.KeptText?.mark(kept.body ? text : title);
       if (!written.title) title.value = seen.title;
       if (!written.body) text.value = seen.body;
       const parts = [];

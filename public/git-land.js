@@ -355,6 +355,7 @@
         refresh();
       };
       wrap.append(label, text);
+      if (kept) root.KeptText?.mark(text);
       return wrap;
     }
 

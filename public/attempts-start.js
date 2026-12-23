@@ -78,6 +78,7 @@
     draft.text ||= window.TypedDrafts?.take('attempts') || '';
     const text = Object.assign(el('textarea', 'attempts-text'), { rows: 4, placeholder: 'What are they to do?', value: draft.text });
     dialog.append(label('Task', text), text);
+    window.KeptText?.mark(text);
 
     const folders = foldersFor(target);
     const folder = el('select', 'ws-select');
