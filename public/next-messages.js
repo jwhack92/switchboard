@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  const ABOUT = 'Each one goes when the turn before it has ended. What you type while Claude works is mixed into the running turn; this list is for what comes after it.';
+  const ABOUT = 'Each one goes when the turn before it has ended.';
 
   const waiting = new Map(); // id → { count, paused, why }, of every session that has a list
   const drafts = new Map();  // id → text that was written and not added

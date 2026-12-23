@@ -13,6 +13,8 @@ const HISTORY_JUMP_TOP = 6; // px above a message that was jumped to
 /**
  * A small box below a button of the header. fill(box) makes what is in it each
  * time it opens and answers what gets the keyboard; closed() runs after it.
+ * With a button that is not on screen the keyboard goes back to "…" (history-more.js),
+ * whose own click opens the menu: it only opens the boxes that its entries name.
  */
 function createHistoryPanel(button, name, fill, closed = () => {}) {
   const box = document.createElement('div');
@@ -21,8 +23,10 @@ function createHistoryPanel(button, name, fill, closed = () => {}) {
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-label', name);
   document.getElementById('jsonl-viewer').append(box);
-  button.setAttribute('aria-haspopup', 'dialog');
-  button.setAttribute('aria-expanded', 'false');
+  const isMenu = button.id === 'history-more-btn';
+  const mark = (isOpen) => { if (!isMenu) button.setAttribute('aria-expanded', String(isOpen)); };
+  if (!isMenu) button.setAttribute('aria-haspopup', 'dialog');
+  mark(false);
 
   const outside = (e) => { if (!box.contains(e.target) && !button.contains(e.target)) panel.close({ focus: false }); };
   let keys = null;
@@ -33,7 +37,7 @@ function createHistoryPanel(button, name, fill, closed = () => {}) {
       historyFind.close({ focus: false }); // it has the same place
       box.style.top = `${document.getElementById('jsonl-viewer-header').offsetHeight + 3}px`; // two lines high where it is narrow
       box.hidden = false;
-      button.setAttribute('aria-expanded', 'true');
+      mark(true);
       document.addEventListener('pointerdown', outside, true);
       document.addEventListener('focusin', outside);
       keys = holdDialogKeys(box, { box, modal: false }); // dialog-keys.js
@@ -42,11 +46,11 @@ function createHistoryPanel(button, name, fill, closed = () => {}) {
     close({ focus = true } = {}) {
       if (box.hidden) return;
       box.hidden = true;
-      button.setAttribute('aria-expanded', 'false');
+      mark(false);
       document.removeEventListener('pointerdown', outside, true);
       document.removeEventListener('focusin', outside);
       keys.release({ focus: false });
-      if (focus) button.focus();
+      if (focus) (button.hidden ? document.getElementById('history-more-btn') : button).focus();
       closed();
       box.replaceChildren();
     },
@@ -57,9 +61,10 @@ function createHistoryPanel(button, name, fill, closed = () => {}) {
     e.stopPropagation();
     panel.close();
   });
-  // The selection stays: the export can be about it.
-  button.addEventListener('mousedown', (e) => e.preventDefault());
-  button.addEventListener('click', () => (panel.isOpen() ? panel.close() : panel.open()));
+  if (!isMenu) {
+    button.addEventListener('mousedown', (e) => e.preventDefault()); // the selection stays
+    button.addEventListener('click', () => (panel.isOpen() ? panel.close() : panel.open()));
+  }
   createHistoryPanel.all.push(panel);
   return panel;
 }

@@ -3,8 +3,8 @@
 /* --- The header: the title gives way first, the buttons never do --- */
 #jsonl-viewer-title { flex: 0 1 auto; min-width: 60px; }
 #jsonl-viewer-session-id { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn { flex-shrink: 0; white-space: nowrap; cursor: pointer; }
-#history-mine-btn, #history-save-btn {
+#history-find-btn, #history-mine-btn, #history-marks-btn, #history-more-btn { flex-shrink: 0; white-space: nowrap; cursor: pointer; }
+#history-mine-btn, #history-more-btn {
   padding: 3px 10px;
   font-size: 11px;
   color: var(--c-quiet-79);
@@ -13,8 +13,8 @@
   border-radius: 4px;
   cursor: pointer;
 }
-#history-mine-btn:hover, #history-save-btn:hover,
-#history-mine-btn[aria-expanded="true"], #history-save-btn[aria-expanded="true"] { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-86); }
+#history-mine-btn:hover, #history-more-btn:hover,
+#history-mine-btn[aria-expanded="true"], #history-more-btn[aria-expanded="true"] { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-86); }
 
 #jsonl-viewer button:focus-visible,
 #jsonl-viewer-body:focus-visible,

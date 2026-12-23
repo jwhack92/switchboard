@@ -220,7 +220,7 @@
       ...KEY_GROUPS.flatMap(({ keys }) => keys.map(({ key, mac, what, where }) => row([key, mac, what, where])))];
   }
 
-  const api = { KEY_GROUPS, keysFor, keyTable };
+  const api = { NOT_OVER_A_DIALOG, KEY_GROUPS, keysFor, keyTable };
   if (typeof window !== 'undefined') window.KeyboardKeys = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

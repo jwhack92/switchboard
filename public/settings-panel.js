@@ -188,7 +188,7 @@
 
     settingsViewerBody.innerHTML = `
     <div class="settings-form">
-      ${isProject ? '' : `<p class="settings-about" id="settings-about">What differs from its default is marked “Changed”, with Reset beside it. <button type="button" class="settings-reset" id="sv-show-changed">Show only those</button></p>`}
+      ${isProject ? '' : `<p class="settings-about" id="settings-about">Some settings differ from their default. <button type="button" class="settings-reset" id="sv-show-changed">Show only those</button></p>`}
       <div class="settings-section" data-group="claude">
         <div class="settings-section-title">Claude</div>
         <p class="settings-group-note">For sessions started after you save. One that runs keeps what it has.</p>

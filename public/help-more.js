@@ -27,7 +27,7 @@ const HELP_MORE = [
   { id: 'sound', group: 'alerts', text: 'Hear a sound when a session needs you.', where: 'Settings: Sound when a session needs you', show: 'setting:sv-questionSound', also: 'beep chime audio' },
   { id: 'stats', group: 'alerts', text: 'See your activity, and the tokens of each folder, day, model and session.', where: 'The Stats tab', show: 'stats', also: 'statistics usage cost heatmap' },
 
-  { id: 'bookmarks', group: 'files', text: 'Set a bookmark on a message, with a note, and list them.', where: 'Message history of a session', key: 'bookmark', also: 'star favorite save' },
+  { id: 'bookmarks', group: 'files', text: 'Set a bookmark on a message, with a note, and list them.', where: 'Message history of a session. The list has a button once there is a bookmark', key: 'bookmark', also: 'star favorite save' },
   { id: 'recent', group: 'files', text: 'Open a file again that you had open in this session.', where: 'The key, with a session on screen', key: 'recent-files', also: 'recent last history' },
   { id: 'plans', group: 'files', text: 'Read and edit the plans of Claude, CLAUDE.md and its memory files, and go from a plan back to its session.', where: 'The tabs Plans and Agent files', also: 'instructions rules' },
   { id: 'ide', group: 'files', text: 'See the changes Claude proposes as a diff, and edit, accept or reject them.', where: 'Settings: IDE emulation. It is off at first', show: 'setting:sv-mcp-emulation', also: 'vscode cursor editor mcp approve' },

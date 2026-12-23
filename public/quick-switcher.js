@@ -388,7 +388,7 @@ function openQuickSwitcher() {
   const input = make('quick-switch-input', box, 'input');
   input.type = 'text';
   input.spellcheck = false;
-  input.placeholder = 'Go to a session, start one in a project, add a folder by its path, or find an action or a setting';
+  input.placeholder = 'Session, project, folder path, action or setting';
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'true');
   input.setAttribute('aria-controls', 'quick-switch-list');

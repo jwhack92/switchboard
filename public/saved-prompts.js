@@ -556,7 +556,7 @@
         el('div', 'sp-toolbar', {},
           button('sp-btn sp-new', 'New prompt', () => openForm(null), { 'data-action': 'new' }),
           button('sp-btn', 'Import…', () => act(importFile), { 'data-action': 'import' }),
-          button('sp-btn', 'Export…', () => act(exportFile), { 'data-action': 'export' })),
+          button('sp-btn', 'Export…', () => act(exportFile), { 'data-action': 'export', hidden: !prompts.length })),
         problem, notice,
         el('div', 'sp-items', {}, ...items),
         el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Close', leave, { 'data-action': 'close' })));
