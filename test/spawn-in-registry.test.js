@@ -71,6 +71,21 @@ test('its time in the registry is that of its own start: with the time of the qu
   assert.ok(late >= 1390, `${late} ms after the question, behind two starts of 700 ms`);
 });
 
+test('a reader that is slow holds the program back, and not its output in the app', async () => {
+  const size = 40 * 1024 * 1024;
+  const child = spawn(NODE, ['-e', `const part = Buffer.alloc(65536, 97); let left = ${size};
+    (function on() { while (left > 0) { left -= part.length; if (!process.stdout.write(part)) { process.stdout.once('drain', on); return; } } })()`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  await once(child, 'spawn');
+  await until(() => child.stdout.writableLength > 0);
+  await pause(1000);
+  const waits = child.stdout.writableLength + child.stdout.readableLength;
+  assert.ok(waits > 0 && waits < 3 * 1024 * 1024, `${waits} bytes wait in the app`);
+  let got = 0;
+  child.stdout.on('data', (chunk) => { got += chunk.length; });
+  assert.deepEqual(await once(child, 'close'), [0, null]);
+  assert.equal(got, size);
+});
+
 test('finishStarts says whether the time was enough', () => {
   const run = childProcess.spawnSync(NODE, ['--require', SLOW, '-e', `const { spawn, finishStarts } = require(${MODULE});
     spawn(process.execPath, ['-e', '']); console.log(finishStarts(100), finishStarts());`], { encoding: 'utf8', env: { ...process.env, SLOW_START_MS: '1500' }, timeout: 60000 });

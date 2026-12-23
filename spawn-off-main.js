@@ -160,7 +160,10 @@ function hear(owner, message) {
   if (!child) return;
   if (message.pid !== undefined) child._started(message.pid);
   else if (message.failed) { owner.children.delete(id); child._failed(asError(message.failed)); }
-  else if (message.out) child[message.out].write(message.chunk);
+  else if (message.out) {
+    // Said when it has gone on to who reads it, also after the program's end: the worker holds the rest back.
+    child[message.out].write(message.chunk, () => { if (!owner.isLost) owner.port.postMessage({ id, out: message.out, taken: message.chunk.length }); });
+  }
   else if (message.inputError) child.stdin?.emit('error', asError(message.inputError));
   else if ('said' in message) child.emit('message', message.said);
   else if (message.number) {

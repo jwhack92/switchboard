@@ -27,6 +27,21 @@ function notRecorded(pid, startedAtMs, { dir, ...record }) {
   }
 }
 
+/** Passes on what it prints, but no more than this ahead of who reads it: then the program waits, as at a full pipe. */
+const AHEAD_BYTES = 1024 * 1024;
+function passOn(id, out, stream) {
+  let ahead = 0;
+  stream.on('data', (chunk) => {
+    ahead += chunk.length;
+    if (ahead >= AHEAD_BYTES) stream.pause();
+    tell(id, { out, chunk });
+  });
+  return (bytes) => {
+    ahead -= bytes;
+    if (ahead < AHEAD_BYTES && stream.isPaused()) stream.resume();
+  };
+}
+
 function begin(id, kind, file, args, { record, ...options }) {
   if (kind === 'execFile') {
     const child = childProcess.execFile(file, args, options, (error, stdout, stderr) => tell(id, { answer: { error: error && partsOf(error), stdout, stderr } }));
@@ -51,14 +66,15 @@ function begin(id, kind, file, args, { record, ...options }) {
   if (failed) { isOver = true; tell(id, { failed }); return; }
   children.set(id, child);
   tell(id, { pid: child.pid });
-  for (const out of ['stdout', 'stderr']) child[out]?.on('data', (chunk) => tell(id, { out, chunk }));
+  child.taken = {};
+  for (const out of ['stdout', 'stderr']) if (child[out]) child.taken[out] = passOn(id, out, child[out]);
   child.stdin?.on('error', (error) => tell(id, { inputError: partsOf(error) }));
   if (kind === 'fork') child.on('message', (said) => tell(id, { said }));
   child.on('exit', (code, signal) => tell(id, { exit: [code, signal] }));
   child.on('close', (code, signal) => { children.delete(id); tell(id, { close: [code, signal] }); });
 }
 
-port.on('message', ({ id, start, file, args, options, input, send, number }) => {
+port.on('message', ({ id, start, file, args, options, input, send, number, taken, out }) => {
   if (start) {
     try { begin(id, start, file, args, options); } catch (error) {
       // An argument that no program can have, as one with a zero in it.
@@ -73,6 +89,7 @@ port.on('message', ({ id, start, file, args, options, input, send, number }) => 
     if (number) tell(id, { number, error: { message: 'Channel closed', code: 'ERR_IPC_CHANNEL_CLOSED' } });
     return;
   }
+  if (taken) child.taken[out]?.(taken);
   if (input !== undefined) { if (input === null) child.stdin?.end(); else child.stdin?.write(input); }
   if (number) child.send(send, (error) => tell(id, { number, error: error && partsOf(error) }));
 });
