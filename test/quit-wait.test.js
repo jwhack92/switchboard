@@ -268,9 +268,28 @@ test('main.js: a second launch asks the wait first, before it makes a window', (
   assert.deepEqual(made, ['window']);
 });
 
+test('main.js: a second launch does not make the database smaller, which the app that runs has open', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const packed = [];
+  const lastOf = (isFirst) => {
+    let last;
+    load(cut('main.js', 'const quitWait = ', '/** What a quit waits for besides the terminals'), {
+      file: 'main.js',
+      globals: {
+        require: () => ({ holdQuitForTerminals: (parts) => { last = parts.last; } }), app: {}, ptyLaunches: {}, log: {}, leaving: () => null,
+        gotSingleInstanceLock: isFirst, dataFolder: { packLists: () => { packed.push(isFirst); return 'packing'; } },
+      },
+    });
+    return last();
+  };
+  assert.equal(lastOf(false), null);
+  assert.deepEqual(packed, []);
+  assert.equal(lastOf(true), 'packing');
+});
+
 test('main.js: the wait listens before the handler that closes the databases, and both know of it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving(), last: () => dataFolder.packLists() });");
+  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving(), last: () => (gotSingleInstanceLock ? dataFolder.packLists() : null) });");
   assert.ok(src.includes('const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);'));
   const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  closeDb();");
   assert.ok(made > 0 && willQuit > made);
