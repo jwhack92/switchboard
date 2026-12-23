@@ -33,7 +33,7 @@
     }
   }
 
-  function add({ text, run, still = () => true, one = null, main = null }) {
+  function add({ text, run, still = null, one = null, main = null }) {
     const entry = { text, run, still, one, main, at: Date.now(), taken: null };
     entries = [...entries.filter((other) => !one || other.one !== one), entry].slice(-MOST);
     keep();
@@ -54,7 +54,7 @@
   }
 
   function actions() {
-    return entries.filter(({ still = () => true }) => still()).reverse().map((entry, i) => ({
+    return entries.filter(({ still }) => !still || still()).reverse().map((entry, i) => ({
       id: `undo-${i}`, name: `Undo: ${entry.text}`, where: formatDate(new Date(entry.at)), also: 'take back restore revert bring back', run: () => take(entry),
     }));
   }

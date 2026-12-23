@@ -89,6 +89,6 @@ function noteTrackRenamed(id, was, name) {
 /** A line of the plan or the todos. { line, key }: where main has it. It refuses when the line is another one by then. */
 function noteLineChanged(projectId, kind, was, text, { line, key }) {
   let back = null;
-  noteChanged(`Changed the line “${was}”`, async () => (back = await window.api.editPlanItem(projectId, kind, line, was, key)), null,
+  noteChanged(`Changed the line “${was}”`, async () => (back = await window.api.editPlanItem(projectId, kind, line, was, key)), undefined,
     () => noteLineChanged(projectId, kind, text, was, back));
 }

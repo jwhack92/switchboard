@@ -77,8 +77,8 @@ test('one with nothing left to take back is not listed, and one that goes on to 
   const UndoList = bootList();
   let archived = true;
   UndoList.add({ text: 'Archived', run() {}, still: () => archived });
-  UndoList.add({ text: 'first line', run() {}, one: 'taken' });
-  UndoList.add({ text: 'second line', run() {}, one: 'taken' });
+  UndoList.add({ text: 'first line', run() {}, one: 'taken', still: null });
+  UndoList.add({ text: 'second line', run() {}, one: 'taken', still: null });
   assert.deepEqual(UndoList.actions().map(({ name }) => name), ['Undo: second line', 'Undo: Archived']);
   archived = false;
   assert.deepEqual(UndoList.actions().map(({ name }) => name), ['Undo: second line']);

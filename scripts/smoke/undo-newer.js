@@ -179,6 +179,7 @@ async function runChecks(run, out, results) {
     const edit = (was, text) => page.eval(`window.api.editPlanItem(${js(harbor)}, 'todos', 2, ${js(text)}, ${js(`- ${was}`)}).then((result) => { if (result.error) throw new Error(result.error); noteLineChanged(${js(harbor)}, 'todos', ${js(was)}, ${js(text)}, result); })`);
     await edit('paint the gate', 'pain the gate');
     await noteSays('Changed the line “paint the gate”');
+    await isOffered('paint the gate', true);
     await undoInBar();
     await noteSays('Changed the line “pain the gate”');
     if (!fs.readFileSync(file, 'utf8').includes('- [ ] paint the gate')) throw new Error(fs.readFileSync(file, 'utf8'));
