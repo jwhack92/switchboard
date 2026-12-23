@@ -14,6 +14,8 @@ Electron 41.0.3 to 44.5.1 (Chromium 146 to 152, Node 24.14 to 24.21) and better-
 
 The app itself needs nothing of 44: the same source passes the first set of the smoke check on Electron 41.0.3 with better-sqlite3 12 too.
 
+On Linux with 44.5.1 both sets of the smoke check pass, 42 and 455 checks, and the first one also with the app that `electron-builder --linux --dir` makes. The pictures of the first set are the same as with 41, but for times and ids.
+
 ## The breaking changes against this code
 
 Those that concern it. The others are in the table of 21 December.
