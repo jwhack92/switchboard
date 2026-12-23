@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 19:54
+Last round: 2026-12-22 20:15
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 20:15 Preview 2a3a5e67: about 25 clicks that surprised are repaired. Suite runs; three cloud runs to come.
 - 2026-12-22 19:54 Projects open in place: in the preview 594e1d56. Whole suite runs; six cloud runs.
 - 2026-12-22 19:44 Preview 69d1bbe6; projects that open in place are built and under review; five cloud runs.
 - 2026-12-22 19:29 Smaller databases are in the preview b5174387; the second computer checks it.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 04:02 04:05: quit hang found and repaired (f56ee04); tested line 40e838d; next aac1fe8; features a22d82d (light look, set aside, remote mark); cloud: page-speed-2, random-user-2, less-code, row-details, small-gets-2, from-anywhere, lazy-start; local: message-all, untrusted-folders, smoke run l
 - 2026-12-22 03:27 03:30: integ/next b58afa3 green on both systems; features b9014ce; cloud: park, remote-link, row-details, features-review-3, ease, light-look, page-speed-2, random-user-2, less-code
 - 2026-12-22 03:11 03:12 new sidebar, away panel, terminal menu, one-field start merged into features; main batch dea545d; five new cloud runs
-- 2026-12-22 02:35 02:45 memory leak of ended sessions repaired; main batch 8125e2b green; five new cloud runs; sidebar at its taskbar step
