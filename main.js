@@ -3043,7 +3043,7 @@ ipcMain.handle('toggle-star', (_event, sessionId) => {
 });
 
 // --- IPC: rename-session ---
-ipcMain.handle('rename-session', (_event, sessionId, typed) => {
+ipcMain.handle('rename-session', (_event, sessionId, typed, was) => {
   const name = typeof typed === 'string' ? typed : null;
   // Only an Undo says what it takes away: another window can have given it a name in the same moment.
   if (was !== undefined && (getMeta(sessionId)?.name || null) !== was) return { error: 'It was renamed again since then. It keeps the name it has now.' };
@@ -3089,6 +3089,8 @@ ipcMain.handle('read-session-on', (_event, sessionId, from, upTo) => (
 // --- IPC: archive-session ---
 ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
   const val = archived ? 1 : 0;
+  // A window stops it first. One that runs now was opened again since then, and would run without a row.
+  if (val && activeSessions.get(sessionId)?.exited === false) throw new Error('It was opened again in the meantime.');
   // One row is put away with all it stands for, and not with the parts the window shows in rows of their own.
   for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val, ownRows) : [])]) {
     setArchived(id, val);
@@ -3378,6 +3380,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     if (liveId !== sessionId) {
       return { ok: false, error: 'session was re-keyed during the move', rekeyedTo: liveId };
     }
+    // It was moved on, or opened in another window, before this page got to it: it stays there.
+    if (![null, win.id].includes(registry.ownerId(liveId))) return { ok: false, openElsewhere: true, error: 'session is open in another window' };
   }
 
   // Another program runs it: the page asks first (public/session-elsewhere.js).
@@ -4151,14 +4155,15 @@ sessionTransitions.init({
     // Every window has the signals by id, and only the one that shows the session hears of the new one otherwise.
     sessionSignals.changed(session.priorIds.at(-1));
     sessionSignals.changed(session.realSessionId);
+    messageAll.rekeyed(session);
     keptSessions.saveNote(session);
   },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
-    messageAll.rekeyed(session);
     : null),
   broadcast: registry.broadcast,
   ownerId: registry.ownerId,
+  isOpening: (id) => oneLaunchPerSession.isRunning(id),
   // The hook's opt-out marker follows the session: <new id>.off is made when
   // <old id>.off exists. Nothing is deleted; one already there is kept.
   copyHandoffOff: (oldId, newId) => {

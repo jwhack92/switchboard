@@ -15,7 +15,7 @@ const { headLines } = require('./session-head');
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, copyLabels, rekeyPlanLinks, rekeyScheduleSession, copyStar, copyKeepCopy, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
-let copyHandoffOff, copyStartOptions, rekeyAside, rekeyNext, linkParts, waitingRekeyed, getMeta, resumed, rekeySets, rekeyRemoved;
+let isOpening, copyHandoffOff, copyStartOptions, rekeyAside, rekeyNext, linkParts, waitingRekeyed, getMeta, resumed, rekeySets, rekeyRemoved;
 let clearFolders = new Map(); // by folderKey
 let platform = process.platform;
 
@@ -53,6 +53,7 @@ function init(ctx) {
   readClearOrigin = ctx.readClearOrigin || (() => null);
   broadcast = ctx.broadcast || (() => {});
   ownerId = ctx.ownerId || (() => null);
+  isOpening = ctx.isOpening || (() => false);
   now = ctx.now || (() => Date.now());
   setTimer = ctx.setTimer || setTimeout;
   clearTimer = ctx.clearTimer || clearTimeout;
@@ -490,7 +491,7 @@ function followMoved(session, key) {
     moved.told = true;
     return false;
   };
-  if (activeSessions.has(moved.id)) return refuse('another terminal has it');
+  if (activeSessions.has(moved.id) || isOpening(moved.id)) return refuse('another terminal has it');
   const signals = readNewSessionSignals(file);
   const kind = kindOfMove(session, moved, key, file, signals);
   if (kind === null) return false;
