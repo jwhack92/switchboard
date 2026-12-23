@@ -2258,7 +2258,9 @@ const AWAY = {
 
 /**
  * Sessions of this window that ended while no page could show it. The one that was
- * on screen is there again with its last output; the others are named in the status bar.
+ * on screen is there again with its last output, the others are marked in the list. After a start
+ * the line of while-away.js counts them. It knows no terminals: those are named here. After a crash
+ * one line names all of them, and that they ended is not said in the other (ended-unheard.js).
  */
 function showEndedAway(ended, activeId, why = 'closed') {
   const shown = ended.find((s) => s.sessionId === activeId);
@@ -2270,12 +2272,17 @@ function showEndedAway(ended, activeId, why = 'closed') {
       banner: `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m\u2500\u2500 ended ${AWAY[why].while} (${how}) \u2500\u2500\x1b[0m\r\n`,
     });
   }
-  for (const { sessionId, type } of ended) if (type !== 'terminal' && sessionId !== shown?.sessionId) markUnread(sessionId);
-  const names = ended.map(({ sessionId, type, projectPath }) => {
-    const session = sessionMap.get(sessionId);
+  const others = ended.filter(({ sessionId }) => sessionId !== shown?.sessionId);
+  const sessions = others.filter(({ type }) => type !== 'terminal');
+  for (const { sessionId } of sessions) markUnread(sessionId);
+  if (sessions.length) refreshSidebar({ reason: 'sessions' }); // the list was drawn before: those with a mark stand above the older ones
+  const nameOf = ({ sessionId, type, projectPath }) => {
     if (type === 'terminal') return `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`;
+    const session = sessionMap.get(sessionId);
     return (session && SessionChains.nameOf(session)) || 'New session';
-  });
+  };
+  const names = (why === 'closed' ? others.filter(({ type }) => type === 'terminal') : ended).map(nameOf);
+  if (!names.length && why !== 'crashed') return;
   const listed = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
   showStatusNote({ key: 'ended-away', text: AWAY[why].line(listed) });
 }

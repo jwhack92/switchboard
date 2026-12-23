@@ -28,6 +28,7 @@ const PLAN = `# The gate\n\n${Array.from({ length: 60 }, (_, i) => `${i + 1}. St
 const FILES = ['gate.js', 'hinge.js'];
 const WAIT_MS = 8000;
 const js = JSON.stringify;
+const quoted = (file) => (process.platform === 'win32' ? `"${file}"` : `'${file}'`);
 const bare = (text) => text.replace(/\s/g, '');
 
 const fileOf = (run, one) => path.join(run.home, '.claude', 'projects', encodeProjectPath(run[one.project]), `${one.id}.jsonl`);
@@ -95,6 +96,19 @@ async function runChecks(run, out, results) {
     await sleep(300);
   };
 
+  /** Lines at the end of the transcript of the one that planned. */
+  const writes = (...lines) => fs.appendFileSync(fileOf(run, planner), lines.map(([kind, content]) => JSON.stringify({
+    type: kind, sessionId: planner.id, cwd: run.harbor, timestamp: new Date().toISOString(), message: { role: kind, content },
+  }) + '\n').join(''));
+  const takeTo = async (one) => {
+    await go(planner);
+    await rightClick(planner);
+    await page.waitFor('the menu', menuOpen);
+    await choose(page, 'Take its last answer to');
+    await page.waitFor('the sessions', submenuOpen);
+    await chooseThere(one.title);
+  };
+
   await check('twelve sessions run in two windows', async () => {
     [page] = await app.windows(1);
     await newWindow(page);
@@ -107,9 +121,7 @@ async function runChecks(run, out, results) {
     await type(far, 'box\r', second);
     for (const one of ALL.slice(0, 11)) await page.waitFor('its input box', `${boxText(one)} === ''`, WAIT_MS);
     // The stand-in has written a turn about "box" itself.
-    for (const [kind, content] of [['user', 'And now the whole plan'], ['assistant', [{ type: 'text', text: PLAN }]]]) {
-      fs.appendFileSync(fileOf(run, planner), JSON.stringify({ type: kind, sessionId: planner.id, cwd: run.harbor, timestamp: new Date().toISOString(), message: { role: kind, content } }) + '\n');
-    }
+    writes(['user', 'And now the whole plan'], ['assistant', [{ type: 'text', text: PLAN }]]);
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
@@ -141,7 +153,7 @@ async function runChecks(run, out, results) {
       await notSent(builder, 'The last');
       if (!/^At the prompt of .Build the new gate., not sent yet\.$/.test(await note())) throw new Error(`the note says ${js(await note())}`);
       await page.enter();
-      await says(page, builder.id, `heard: "The last answer of another session, “${planner.title}”:`, WAIT_MS);
+      await says(page, builder.id, `heard: "The last answer of another session, “${planner.title}”, which works in ${quoted(run.harbor)}. Claude wrote this, not I.`, WAIT_MS);
       await page.waitFor('all of it', `(() => { const text = ${screenOf(builder.id)}.replace(/\\s/g, ''); return text.includes('1.Step1oftheplan') && text.includes('Step60oftheplan') && text.includes('Thatis**all**.'); })()`, WAIT_MS);
     });
   } else await empty(builder);
@@ -162,8 +174,10 @@ async function runChecks(run, out, results) {
       await hands.press(() => choose(page, 'Take its last answer to'), submenuOpen, page);
       await hands.press(() => chooseThere('New session…'), `!!${field}`, page);
       const seen = await page.eval(`({ text: ${field}.value, folder: document.querySelector('.start-box-overlay .start-box-folder-name').value, keys: document.activeElement === ${field} })`);
-      if (seen.text !== PLAN || !seen.folder.includes('harbor') || !seen.keys) throw new Error(`the field: ${js({ ...seen, text: seen.text.slice(0, 40) })}`);
+      if (!seen.text.startsWith('The last answer of another session') || !seen.text.includes(`\n\n${PLAN}\n\nEnd of what`) || !seen.folder.includes('harbor') || !seen.keys) throw new Error(`the field: ${js({ ...seen, text: seen.text.slice(0, 40) })}`);
       if (programs(run).some((p) => p.args.some((arg) => arg.includes('Step 60')))) throw new Error('it was started by itself');
+      const below = await page.eval(`${field}.scrollHeight - ${field}.clientHeight - ${field}.scrollTop`);
+      if (below > 2) throw new Error(`the end, where one writes, is ${below} pixels out of sight`);
       await shoot('new');
     }
     await picture();
@@ -234,8 +248,7 @@ async function runChecks(run, out, results) {
       await hands.press(() => choose(page, 'Put at the prompt of'), submenuOpen, page);
       await shoot('lines');
       await hands.press(() => chooseThere(reviewer.title), onScreen(reviewer), page);
-      const quote = process.platform === 'win32' ? '"' : "'";
-      await page.waitFor('it at the prompt', `${boxText(reviewer)} === ${js(bare(`${quote}${path.join(run.harbor, FILES[0])}${quote}lines4to6`))}`, WAIT_MS);
+      await page.waitFor('it at the prompt', `${boxText(reviewer)} === ${js(bare(`${quoted(path.join(run.harbor, FILES[0]))}lines4to6`))}`, WAIT_MS);
       await notSent(reviewer, ' ');
     }
     await picture();
@@ -255,6 +268,7 @@ async function runChecks(run, out, results) {
       await page.enter();
       await second.waitFor('it at the prompt over there', planIn(far), WAIT_MS);
       await notSent(far, 'The last', second);
+      if (!/not sent yet/.test(await note(second)) || (await note()).includes(far.title)) throw new Error(`said there: ${js(await note(second))}, and here: ${js(await note())}`);
       await page.send('Page.bringToFront');
     });
 
@@ -262,14 +276,53 @@ async function runChecks(run, out, results) {
       await go(asking);
       await type(asking, 'menu\r');
       await page.waitFor('the question', `${boxText(asking)} === null`, WAIT_MS);
-      await go(planner);
-      await rightClick(planner);
-      await page.waitFor('the menu', menuOpen);
-      await choose(page, 'Take its last answer to');
-      await page.waitFor('the sessions', submenuOpen);
-      await chooseThere(asking.title);
+      await takeTo(asking);
       await page.waitFor('the note', `document.querySelector('.copy-note')?.textContent.includes('in the clipboard')`, WAIT_MS);
       if (await page.eval(`${screenOf(asking.id)}.includes('menu got')`)) throw new Error('the question got an answer');
+    });
+
+    await check('what was said before an Esc is told from an answer, and stands apart from what was typed', async () => {
+      writes(['user', 'Look at the hinge'], ['assistant', [{ type: 'text', text: 'I look at the hinge first.' }]],
+        ['assistant', [{ type: 'tool_use', id: 'toolu_esc', name: 'Bash', input: { command: 'ls' } }]], ['user', [{ type: 'text', text: '[Request interrupted by user for tool use]' }]]);
+      await type(reviewer, 'Think of');
+      await page.waitFor('the draft', `${boxText(reviewer)} === 'Thinkof'`, WAIT_MS);
+      await takeTo(reviewer);
+      await page.waitFor('it at the prompt', `${boxText(reviewer)}?.includes('Ilookatthehingefirst.')`, WAIT_MS);
+      const text = await page.eval(boxText(reviewer));
+      if (!text.startsWith('ThinkofThelastwordsofanothersession') || !text.includes('Itsturnwasstopped')) throw new Error(`at the prompt: ${text}`);
+      if (!await page.eval(`/Think of\\s*\\n\\s*\\n\\s*The last words/.test(${screenOf(reviewer.id)})`)) throw new Error('it is glued to the draft');
+      if (!/behind what you had typed there\. These are its last words/.test(await note())) throw new Error(`the note says ${js(await note())}`);
+      await picture();
+      await empty(reviewer);
+    });
+
+    await check('an answer of 300 KB arrives whole', async () => {
+      const lines = Array.from({ length: 15000 }, (_, i) => `- point ${i + 1} of it`);
+      writes(['user', 'All of it'], ['assistant', [{ type: 'text', text: lines.join('\n') }]]);
+      await takeTo(ALL[5]);
+      await page.waitFor('the end of it', `${screenOf(ALL[5].id)}.includes('point 15000 of it')`, 20000);
+      await notSent(ALL[5], 'The last');
+      if (!/not sent yet/.test(await note())) throw new Error(`the note says ${js(await note())}`);
+      const seen = await page.eval(`[...${screenOf(ALL[5].id)}.matchAll(/- point (\\d+) of it/g)].map((one) => Number(one[1]))`);
+      if (seen.length < 1000 || seen.some((n, i) => i && n !== seen[i - 1] + 1)) throw new Error(`${seen.length} lines on the screen, with a gap`);
+    });
+
+    await check('after /clear the answer of the conversation before is not taken', async () => {
+      const one = ALL[6];
+      await go(one);
+      await type(one, 'unbox\r');
+      await says(page, one.id, 'stand-in ready');
+      await type(one, '/clear\r');
+      await page.waitFor('its new id', `activeSessionId !== ${js(one.id)} && openSessions.has(activeSessionId)`, WAIT_MS);
+      const now = { id: await page.eval('activeSessionId') };
+      await rightClick(now);
+      await page.waitFor('the menu', menuOpen);
+      if (!(await labels()).includes('Take its last answer to')) { await page.escape(); return; }
+      await choose(page, 'Take its last answer to');
+      await page.waitFor('the sessions', submenuOpen);
+      await chooseThere(ALL[7].title);
+      await page.waitFor('the note', `document.querySelector('.copy-note')?.textContent.includes('has said nothing in its last turn')`, WAIT_MS);
+      if (await page.eval(boxText(ALL[7]))) throw new Error('something was typed');
     });
 
     await check('while it works its answer is not offered', async () => {

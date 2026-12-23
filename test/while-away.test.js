@@ -276,3 +276,15 @@ test('a session that ended while its window was down is named in the line about 
   h.away.told(['b']);
   assert.deepEqual(h.sent, [[1, 'away-note-over']]);
 });
+
+test('one that ended while the app was closed did so then: its time, and how long it worked', () => {
+  const h = setUp();
+  h.begin('a');
+  h.busy('a', true);
+  const began = h.now;
+  h.now += 8 * 60 * MIN;
+  h.sessions.get('a').endedAtMs = began + 5 * MIN; // kept-return.js
+  h.exit('a', { exitCode: 3 });
+  const [row] = h.away.rows();
+  assert.deepEqual([row.state, row.at, row.workedMs, row.exit.atMs], ['failed', began + 5 * MIN, 5 * MIN, began + 5 * MIN]);
+});

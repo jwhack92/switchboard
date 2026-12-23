@@ -54,6 +54,15 @@
 .grid-answers .ao-choices:has(.long) .ao-choice:not(.long) { flex-shrink: 0; } /* a part of a pixel less, and "Yes" is "Y…" */
 .grid-answers .ao-choice { background: var(--c-raised-21); color: var(--c-text-100); border-color: var(--c-waiting-fill-77); }
 .grid-answers .ao-choice:hover { background: color-mix(in srgb, var(--c-waiting-fill-77) 30%, var(--c-raised-21)); }
+/* Five or more have no room for their words in a small card: a letter of each was left, and the last lay over the
+   arrows. The numbers are those in the terminal below, and the words are in the tooltip. The name gives way. */
+.grid-card-header { container: grid-header / inline-size; }
+@container grid-header (max-width: 760px) {
+  .grid-card-header:has(.ao-choice:nth-child(5)) > .grid-card-name { flex: 0 1 auto; min-width: 60px; }
+  .grid-answers:has(.ao-choice:nth-child(5)) { flex-shrink: 0; }
+  .grid-answers:has(.ao-choice:nth-child(5)) .ao-choice { min-width: 30px; padding-inline: 6px; justify-content: center; }
+  .grid-answers:has(.ao-choice:nth-child(5)) .ao-label { display: none; }
+}
 .grid-answers.sent { color: var(--c-text-100); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Over the grid: one that asks is out of view. The line is as high without it: else every terminal got another size. */

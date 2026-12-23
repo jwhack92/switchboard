@@ -26,7 +26,7 @@ function boot({ got = { text: 'Paint it', atMs: NOW, how: 'turn', hasPicture: fa
       passMessage: async (...args) => { h.passed.push(args); return passes; }, onMessagePassed: (fn) => { passed = fn; },
     },
     StopTurn: { works: () => works, send: async (id, sinceMs) => { h.stopped.push(id); h.order.push('stop'); h.sinceMs = sinceMs; return refuses; } },
-    PromptTyping: { typedAt: () => typedAt, targetOnScreen: () => ({ id: onScreen, entry: openSessions.get(onScreen) }), typeText: async (target, text) => { h.order.push('type'); h.typed.push([target.id, text]); return { typed: !why, why, before }; } },
+    PromptTyping: { typedAt: () => typedAt, targetOnScreen: () => ({ id: onScreen, entry: openSessions.get(onScreen) }), typeText: async (target, text, { apart }) => { h.apart = apart; h.order.push('type'); h.typed.push([target.id, text]); return { typed: !why, why, before }; } },
   };
   load(fs.readFileSync(path.join(__dirname, '../public/take-back.js'), 'utf8'), { file: 'public/take-back.js', globals: {
     window, openSessions, sessionSignals: signals, sessionMap: new Map([...signals.keys()].map((id) => [id, { sessionId: id }])),
@@ -45,6 +45,7 @@ test('the turn that began with it is stopped, and the message stands at the prom
   assert.deepEqual(Array.from(h.item().submenu, (row) => row.label), ['right', 'older'], 'the one that was on screen last first; no terminal, none that ended');
   await h.take('right');
   assert.deepEqual([h.stopped, h.went, h.typed, h.held], [['wrong'], ['right'], [['right', 'Paint it']], 1]);
+  assert.equal(h.apart, '\n\n', 'not glued to what stands there');
   assert.deepEqual([h.order, h.sinceMs], [['type', 'stop'], NOW + 300], 'last, and only that turn');
   assert.deepEqual(h.notes, ['At the prompt of \u201cright\u201d, not sent yet. \u201cwrong\u201d was told to stop.']);
 });

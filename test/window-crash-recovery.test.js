@@ -293,7 +293,7 @@ async function page({ crashed, remembered = null, ended = [], unheard = [], adop
       activeSessionId: remembered, activeTaskView: null, gridViewActive: false,
       gridCards: new Map(), pendingSessions: new Map(),
       terminalArea: { style: { display: '' } }, document: { activeElement: null, createElement: panelElement },
-      activePtyIds: new Set(), refreshSidebar() {},
+      activePtyIds: new Set(), refreshSidebar: () => { if (calls.some((c) => /^unread/.test(c))) calls.redrawn = 1; },
       sessionStorage: { getItem: () => null },
       encodeProjectPath: (p) => 'folder of ' + p,
       loadProjects: async () => { calls.loads++; }, windowIdentityReady: Promise.resolve(), updateRunningIndicators() {},
@@ -341,16 +341,18 @@ test('at a start: what went on while the app was closed is opened at the size it
   assert.deepEqual(h.calls, ['a 120x30', ['open', 'a', { adopt: true }], 'show a']);
 });
 
-test('at a start: of what ended while the app was closed the one on screen is shown with its last text, the others are named', async () => {
+test('at a start: of what ended while the app was closed the one on screen is shown with its last text, the others are marked, and terminals named', async () => {
   const gone = (sessionId, more) => ({ sessionId, projectPath: '/work/' + sessionId, history: `text of ${sessionId}`, exitCode: 3, cols: 120, rows: 30, ...more });
   const h = await page({ crashed: { sessions: [], activeSessionId: 'a', ended: [gone('a'), gone('b'), gone('t', { type: 'terminal' })] } });
   assert.ok(!h.calls.some((c) => c[0] === 'open'), 'none is started');
   assert.deepEqual(h.calls.slice(0, 3), ['show a', 'a 120x30', 'unread b']);
-  assert.match(h.calls.find((c) => /^Ended/.test(c)), /^Ended while Switchboard was closed: .*Terminal in t$/);
+  assert.equal(h.calls.redrawn, 1, 'the list is drawn with the mark: without it the row stays among the older ones');
+  assert.equal(h.calls.find((c) => /^Ended/.test(c)), 'Ended while Switchboard was closed: Terminal in t');
   assert.equal(h.calls.texts[0], 'text of a');
   assert.match(h.calls.texts[1], /ended while Switchboard was closed \(code 3\)/);
   const other = await page({ crashed: { sessions: [running('a')], activeSessionId: 'a', ended: [gone('b')] } });
   assert.deepEqual(other.calls.filter((c) => /^show/.test(c)), ['show a'], 'it does not take the screen');
+  assert.ok(!other.calls.some((c) => /^Ended/.test(c)), 'the line of while-away.js counts it, and a second one would cover that');
 });
 
 test('a session that ended while its window was down is told of once, in the line about the crash, and the one on screen has its text', async () => {

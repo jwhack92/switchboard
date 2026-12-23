@@ -4,14 +4,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createSessionOutput, HOLD_MS, HOLD_MAX } = require('../session-output');
+const { createSessionOutput, HOLD_MS, HOLD_MAX, HURRY_MS } = require('../session-output');
 
 function boot(active = 'a') {
   const sent = [], timers = [];
-  const at = { sent, timers, active };
+  const at = { sent, timers, active, time: 1000 };
   at.out = createSessionOutput({
     send: (...args) => sent.push(args), isActive: (id) => id === at.active,
-    setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: (n) => { timers[n - 1] = null; },
+    setTimer: (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, clearTimer: (n) => { timers[n - 1] = null; }, now: () => at.time,
   });
   at.tick = () => { for (const timer of timers.splice(0)) timer?.fn(); };
   at.session = () => ({ rendererAttached: true });
@@ -48,6 +48,20 @@ test('a question to the terminal does not wait, nor does a lot of text', () => {
     at.out.printed(at.session(), 'b', data, 1);
     assert.equal(at.sent.length, 1, JSON.stringify(data.slice(0, 12)));
   }
+});
+
+test('before terminals get another size all goes out, and nothing is held until they have it', () => {
+  const at = boot();
+  const b = at.session();
+  at.out.printed(b, 'b', 'for the old size ', 1);
+  at.out.hurry();
+  assert.deepEqual(at.sent, [['b', 'for the old size ', 1]]);
+  at.time += HURRY_MS - 1;
+  at.out.printed(b, 'b', 'this too', 2);
+  assert.deepEqual(at.sent.slice(1), [['b', 'this too', 2]]);
+  at.time += 1;
+  at.out.printed(b, 'b', 'held', 3);
+  assert.equal(at.sent.length, 2);
 });
 
 test('nothing goes to a window the session has left, and nothing twice to the one that opened it anew', () => {
