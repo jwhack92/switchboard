@@ -290,7 +290,7 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
       activeSessionId: remembered, activeTaskView: null, gridViewActive: false,
       gridCards: new Map(), pendingSessions: new Map(),
       terminalArea: { style: { display: '' } }, document: { activeElement: null, createElement: panelElement },
-      activePtyIds: new Set(), refreshSidebar: () => { if (calls.some((c) => /^unread/.test(c))) calls.redrawn = 1; },
+      activePtyIds: new Set(), refreshSidebar() {}, SidebarMotion: { drawNow: () => { if (calls.some((c) => /^unread/.test(c))) calls.redrawn = 1; }, seenAgain() {} }, // a pointer on the list does not hold it
       sessionStorage: { getItem: () => null },
       encodeProjectPath: (p) => 'folder of ' + p,
       loadProjects: async () => { calls.loads++; }, windowIdentityReady: Promise.resolve(), updateRunningIndicators() {},
