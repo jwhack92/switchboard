@@ -32,7 +32,8 @@ function png(width, height, color) {
 const SCRIPTED = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', title: 'Count the crates by script' };
 
 function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
-  const menuLabels = 'document.querySelector(".ctx-menu") && [...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent).join()';
+  // With what is behind "More".
+  const menuLabels = '[...document.querySelectorAll(".ctx-menu .ctx-item")].find((el) => el.querySelector(".ctx-label").textContent === "More")?._openSub(), document.querySelector(".ctx-menu") && [...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent).join()';
 
   return [
     ['a scripted run is listed only with its filter', async (picture) => {
@@ -105,7 +106,7 @@ function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
         await page.escape();
         await press();
       }
-      await page.waitFor('its menu with the repository', `/Folder settings…,Open repository in the browser,Open folder,Copy path,(Stop all sessions…,)?Archive all sessions…$/.test(${menuLabels} || '')`);
+      await page.waitFor('its menu with the repository', `/Search in this folder,Open folder,More,Archive all sessions….*,Folder settings…,Open repository in the browser,Copy path$/.test(${menuLabels} || '')`);
       const url = await page.eval(`window.api.getRepoWebUrl(${JSON.stringify(run.dashed)})`);
       if (url !== 'https://github.com/example/harbor') throw new Error(`the address: ${url}`);
       await picture();

@@ -76,7 +76,7 @@ async function runChecks(run, out, results) {
 
   await check('what is not on the page is behind its dots, and Tasks is a button once there is one', async () => {
     const found = await menuOf('#ws-more');
-    for (const label of ['New track…', 'New scheduled task…', 'Tasks…', 'More', 'Mark as done', 'Remove project…']) if (!found.includes(label)) throw new Error(`no "${label}" in ${found}`);
+    for (const label of ['New track…', 'Rename…', 'Tasks…', 'More', 'Mark as done', 'Remove project…']) if (!found.includes(label)) throw new Error(`no "${label}" in ${found}`);
     for (const label of ['New session', 'Project settings']) if (found.includes(label)) throw new Error(`"${label}" is beside the button and behind it`);
     await page.click('#ws-more', 'More');
     await choose(page, 'Tasks…');
@@ -85,11 +85,10 @@ async function runChecks(run, out, results) {
     await page.eval(`window.api.createSchedule(${js({ name: 'Morning', prompt: 'Look at the tide', every: 'day', atHour: 9, atMinute: 0, projectId: project, trackId: null, enabled: false, catchUp: false, cli: null, sessionConfig: {} })}).then(() => refreshSchedules())`);
     await page.waitFor('the scheduled task', 'cachedSchedules.length === 1');
     await page.click('#ws-more', 'More');
-    await page.eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'Scheduled tasks')._openSub(); 1`);
-    same('behind "Scheduled tasks"', await page.eval(`[...document.querySelectorAll('.ctx-submenu .ctx-label')].map((el) => el.textContent)`), ['Morning', 'New scheduled task…', 'All scheduled tasks']);
+    for (const label of ['More', 'Scheduled tasks']) await page.eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === '${label}')._openSub(); 1`);
+    same('behind "Scheduled tasks"', await page.eval(`[...[...document.querySelectorAll('.ctx-submenu')].at(-1).querySelectorAll('.ctx-label')].map((el) => el.textContent)`), ['Morning', 'New scheduled task…', 'All scheduled tasks']);
     await picture();
-    await page.escape();
-    await page.escape();
+    await page.eval('closeContextMenu()');
     fs.mkdirSync(path.join(run.harbor, '.vscode'));
     fs.writeFileSync(path.join(run.harbor, '.vscode', 'tasks.json'), js({ version: '2.0.0', tasks: [{ label: 'say hello', type: 'shell', command: 'echo hello' }] }));
     fs.appendFileSync(path.join(run.harbor, '.git', 'info', 'exclude'), '.vscode/\n');

@@ -89,9 +89,9 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
   return {
     async group(page, { act: what, p, n, end: how, at }) {
       if (what === 'fold') return clickNth(page, '.folder-group-header .folder-group-name', n);
-      if (what === 'undo') return await page.value('/^Dissolved/.test(document.querySelector("#status-bar-note")?.textContent)') && click(page, '#status-bar-note button');
+      if (what === 'undo') return await page.value('/^Took the group/.test(document.querySelector("#status-bar-note")?.textContent)') && click(page, '#status-bar-note button');
       if (what === 'rename' || what === 'dissolve') {
-        if (!await group.menu(page, n, what === 'rename' ? 'Rename' : 'Dissolve')) return false;
+        if (!await group.menu(page, n, what === 'rename' ? 'Rename' : 'Take the group')) return false;
         if (what === 'rename' && await comes(page, '.ws-prompt input')) { await all(page); await insert(page, `Group ${word(at)}`); await end(page, how); }
         return true;
       }

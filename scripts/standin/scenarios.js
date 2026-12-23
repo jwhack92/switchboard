@@ -156,8 +156,8 @@
       .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))` }],
   ];
   const details = (n) => ({ action: 'inject', code: rightClick(n) + "; [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent === 'Details').click()" });
-  // In the menu of a session: Archive is last, and above it is what stops it or takes it off.
-  const ENDS_IT = '.ctx-menu > .ctx-item:nth-last-child(2)';
+  // In the menu of a session what stops it or takes it off is last, below Archive.
+  const ENDS_IT = '.ctx-menu > .ctx-item:last-child';
   /** Clicks an item of one of the two menus above the list. */
   const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
     for (const el of document.querySelectorAll('.ctx-item')) if (['More', 'Group and order'].includes(el.querySelector('.ctx-label').textContent)) el._openSub();

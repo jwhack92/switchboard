@@ -117,6 +117,8 @@ async function checkTerminalMenu({ page, session, other, sleep, picture }) {
   const before = await page.eval(screen);
   at = await placeOf('the run ended');
   await rightClick({ x: at.x, y: at.y });
+  await page.waitFor('More in the menu', `!!(${rowOf('More')})`);
+  await choose('More');
   await choose('Clear the scrollback');
   await page.waitFor('it to be gone', `${terminalOf(other.id)}.buffer.active.baseY === 0`);
   if (await page.eval(screen) !== before) throw new Error('the screen changed too');
