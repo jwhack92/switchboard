@@ -1266,11 +1266,13 @@ async function runSearch() {
     const only = window.SearchIn?.sessionIds();
     // The notes draw their own list (plans-memory-view.js).
     const asked = tab === 'memory' ? searchMemories(query, searchTitlesOnly, () => mine === searchVersion) : window.api.search(type, query, searchTitlesOnly, only);
-    if (only) hideSearchAlso(); else searchAlso(tab, query, searchTitlesOnly);   // asked for second, shown when it is there
+    if (only) hideSearchAlso(); else searchAlso(tab, query, searchTitlesOnly, { isHeld: true });   // asked for second, shown with the list
     answer = await asked;
     if (tab === 'memory') return;
+    if (tab === 'sessions') await searchAlsoWithList();
   } catch (err) {
     console.error('[search] failed', err);
+    searchAlsoWithList();
     if (mine !== searchVersion) return;
     searchShown = null;   // or the next draw puts the line of the last search back
     showSearchStatus('The search failed. Try again.');
