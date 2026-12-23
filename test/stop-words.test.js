@@ -46,8 +46,8 @@ test('a session that works in another window, and one whose agents go on after i
   const page = (signals) => inPage({ SessionState, sessionSignals: new Map([['a', signals]]) })();
   assert.equal(page({ busy: true, busySinceMs: 5 }), WORKS);
   assert.equal(page({ busy: true, busySinceMs: 5, needsYou: true }), ASKS);
-  for (const one of [{ work: { agents: 2, list: [] } }, { workflows: { count: 1 } }]) assert.equal(page(one), 'What it started in the background ends unfinished.');
-  assert.deepEqual(page({ work: { agents: 0, list: [] }, workflows: { count: 0 } }), '');
+  for (const one of [{ work: { agents: 2, list: [] } }, { workflows: { count: 1 } }, { work: { agents: 0, more: 0, list: [{ kind: 'shell', endMs: null }] } }]) assert.equal(page(one), 'What it started in the background ends unfinished.');
+  assert.deepEqual(page({ work: { agents: 0, more: 0, list: [{ kind: 'shell', endMs: 5 }] }, workflows: { count: 0 } }), '');
 });
 
 test('of several: each kind is counted, and one that is only shown here goes on', () => {
@@ -91,4 +91,11 @@ test('text at a prompt that was not sent is lost with a stop, and that is said',
     assert.equal(words.lost([{ sessionId: 'a' }, { sessionId: 'b' }]), 'The text at the prompt of 2 of them is lost.');
     assert.equal(words.lost([{ sessionId: 'c' }]), '');
   } finally { delete globalThis.UnsentText; }
+});
+
+test('one that was to go on after the limit does not, and that is said', () => {
+  const limit = { limit: { goOn: true } };
+  assert.equal(inPage({ sessionSignals: new Map([['a', limit]]) })(), 'It does not go on by itself after the limit.');
+  const context = require('vm').createContext({ activePtyIds: new Set(), sessionsElsewhere: {}, sessionSignals: new Map([['a', limit], ['b', {}]]) });
+  assert.equal(require('../test-support/stop-words-in')(context).lost([{ sessionId: 'a' }, { sessionId: 'b' }]), '1 of them does not go on by itself after the limit.');
 });

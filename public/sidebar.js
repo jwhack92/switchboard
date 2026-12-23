@@ -686,7 +686,7 @@ function renderProjects(projects, resort) {
  * What the two "archive all" buttons ask. Their loops stop the running ones first, and
  * they ask only when there is one (asks): the rest has Undo, and nothing is lost by it.
  *   lead   the question itself ('Archive all 3 sessions in tools?')
- * asked: the sessions as they are now, for archiveSessionList. A record gets
+ * asked: the sessions as they are now, for archiveSessionList, each with what was known of it (agreed). A record gets
  * another id when its terminal moves on while the box is open.
  */
 function archiveQuestion(sessions, lead) {
@@ -695,7 +695,7 @@ function archiveQuestion(sessions, lead) {
   const ended = stopped.filter(s => !StopWords.isOnlyView(s.sessionId)).length;
   const first = ended && (sessions.length === 1 ? 'It is stopped first.' : ended === sessions.length ? 'All of them are stopped first.' : `${ended} of them ${ended === 1 ? 'is' : 'are'} stopped first.`);
   const message = [first, StopWords.unfinishedOf(stopped), StopWords.lost(stopped)].filter(Boolean).join(' ');
-  return { message, title: lead, confirm: running ? 'Stop and archive' : 'Archive', danger: stopped.some(s => StopWords.loses(s, s.sessionId)), asks: running > 0, asked: sessions.map((session) => ({ ...session })) };
+  return { message, title: lead, confirm: running ? 'Stop and archive' : 'Archive', danger: stopped.some(s => StopWords.loses(s, s.sessionId)), asks: running > 0, asked: sessions.map((session) => ({ ...session, agreed: !activePtyIds.has(session.sessionId) ? 'ended' : StopWords.loses(session, session.sessionId) ? 'loses' : 'rests' })) };
 }
 
 async function archiveProjectSessions(project) {
@@ -1054,12 +1054,15 @@ async function archiveSessionList(sessions) {
   const done = [];
   const stopped = [];
   const kept = []; // did not stop
+  const begun = []; // began something after the click or the question, which nobody agreed to lose
   const failed = []; // main could not archive them
   let why = null;
   let shown = null;
   for (const session of sessions) {
     if (!session || session.archived) continue;
     if (activePtyIds.has(session.sessionId)) {
+      const { agreed } = session;
+      if (agreed === 'ended' || (agreed === 'rests' && StopWords.loses(session, session.sessionId))) { begun.push(session); continue; }
       const onScreen = activeSessionId === session.sessionId;
       const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
       if (!mayArchive) { kept.push(session); continue; }
@@ -1084,6 +1087,7 @@ async function archiveSessionList(sessions) {
   loadProjects();
   noteArchived(done, { stopped: stopped.filter((s) => done.includes(s)), shown: done.includes(shown) ? shown : null });
   if (failed.length) globalThis.sayFailure?.(`${failed.length === 1 ? `“${archivedName(failed[0])}” was` : `${failed.length} sessions were`} not archived`, why, failed.some((s) => stopped.includes(s)) ? 'What ran in there was stopped. Nothing of the conversation is lost. Archive it again.' : 'Archive it again.');
+  if (begun.length) globalThis.sayFailure?.(`${begun.length === 1 ? `“${archivedName(begun[0])}” was` : `${begun.length} sessions were`} not archived, because ${begun.length === 1 ? 'it' : 'they'} began something meanwhile`, '', 'Archive again to stop what runs.');
   if (kept.length) globalThis.sayFailure?.(`${kept.length === 1 ? `“${archivedName(kept[0])}” was` : `${kept.length} sessions were`} not archived, because ${kept.length === 1 ? 'it' : 'they'} did not stop`, '', ARCHIVE_NEXT);
 }
 

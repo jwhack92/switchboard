@@ -30,8 +30,8 @@
     isOnlyView: (id) => typeof sessionsElsewhere !== 'undefined' && !!sessionsElsewhere[id]?.background && activePtyIds.has(id),
 
     /**
-     * What a stop cuts off: 'working', 'asking', 'behind' (its turn is over, and its agents or a workflow go on, as
-     * its row says) or ''. Nothing in a terminal, and nothing of one that goes on without this view.
+     * What a stop cuts off: 'working', 'asking', 'behind' (its turn is over, and its agents, a workflow or a command
+     * such as a server go on) or ''. Nothing in a terminal, and nothing of one that goes on without this view.
      */
     doing(session, id) {
       if (session?.type === 'terminal' || api.isOnlyView(id)) return '';
@@ -40,7 +40,8 @@
       if (signals?.needsYou) return 'asking';
       // sessionBusyState has only the sessions of this window, the signals those of every one.
       if (typeof SessionState !== 'undefined' && SessionState.turnOf(signals).running) return 'working';
-      return signals?.workflows?.count > 0 || signals?.work?.agents > 0 ? 'behind' : '';
+      const work = signals?.work;
+      return signals?.workflows?.count > 0 || work?.agents > 0 || work?.more > 0 || work?.list?.some((task) => task.endMs === null) ? 'behind' : '';
     },
 
     /** What the one session that the question names loses, or that nothing of it ends; or ''. */
@@ -76,13 +77,15 @@
       return api.unfinished(...['working', 'asking', 'behind'].map((what) => doing.filter((one) => one === what).length));
     },
 
-    /** Text at a prompt that goes with the stop, and which of them go on without their view. stopped: the sessions. */
+    /** Text at a prompt that goes with the stop, that one was to go on after a limit (plan-use.js), and which of them go on without their view. stopped: the sessions. */
     lost(stopped) {
       const talks = stopped.filter((session) => session?.type !== 'terminal');
       const n = talks.length;
       const views = talks.filter((session) => api.isOnlyView(session?.sessionId)).length;
       const unsent = stopped.filter((session) => session?.sessionId && root.UnsentText?.holds?.(session.sessionId)).length;
+      const later = talks.filter((session) => typeof sessionSignals !== 'undefined' && sessionSignals.get(session?.sessionId)?.limit?.goOn).length;
       return [
+        later && (n === 1 ? 'It does not go on by itself after the limit.' : `${later} of them ${later === 1 ? 'does' : 'do'} not go on by ${later === 1 ? 'itself' : 'themselves'} after the limit.`),
         unsent && (n === 1 ? 'The text at its prompt is lost.' : `The text at the prompt of ${unsent === 1 ? 'one' : unsent} of them is lost.`),
         views && (n === 1 ? 'Only its view closes: it goes on in the background.' : `${views} of them ${views === 1 ? 'goes' : 'go'} on in the background.`),
       ].filter(Boolean).join(' ');

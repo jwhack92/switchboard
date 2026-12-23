@@ -3,7 +3,7 @@
 // And the way back for a whole folder, "Unarchive all sessions" in its menu.
 //
 // Depends on globals: sessionSignals (signals-client.js), SessionState, PromptScreen,
-// handoffScreenRead (ctx-handoff.js), sessionBusyState, sessionMap, activePtyIds, openSession,
+// handoffScreenRead (ctx-handoff.js), sessionBusyState, sessionMap, activePtyIds, openSessions, openSession,
 // loadProjects (app.js), cleanDisplayName (utils.js), showStatusNote
 // (status-note.js), archiveSessionList (sidebar.js), sayFailure (failure-note.js)
 
@@ -18,6 +18,9 @@ function archivedName(session) {
   return (cleanDisplayName(title) || 'New session') + part;
 }
 
+// What was typed this short a time ago may not be drawn yet, and a turn it began not be told.
+const JUST_TYPED_MS = 2000;
+
 /**
  * Whether archiving this running session is asked first. Not when it rests at an empty prompt, seen in
  * this window: nothing is cut off, its conversation stays, and the line below has Undo.
@@ -25,8 +28,10 @@ function archivedName(session) {
 function archiveAsks({ sessionId }) {
   const signals = sessionSignals.get(sessionId);
   const isAtRest = !!signals?.live && !signals.needsYou && sessionBusyState.get(sessionId) !== true && !SessionState.turnOf(signals).running
-    && !signals.workflows?.count && !signals.work?.more && !signals.work?.list.some((task) => task.endMs === null) && !signals.isTerminal;
+    && !signals.workflows?.count && !signals.work?.more && !signals.work?.list.some((task) => task.endMs === null) && !signals.isTerminal && !signals.limit?.goOn;
   if (!isAtRest) return true;
+  const entry = openSessions.get(sessionId);
+  if (entry && Date.now() - (window.PromptTyping?.typedAt(entry) || 0) < JUST_TYPED_MS) return true;
   try { return window.PromptScreen.promptScreen(handoffScreenRead(sessionId)).state !== 'empty'; } catch { return true; }
 }
 
@@ -53,15 +58,20 @@ function noteArchived(sessions, { stopped = [], shown = null } = {}) {
   const one = sessions.length === 1;
   const what = `${one && stopped.length ? 'Stopped and archived' : 'Archived'} ${one ? `“${archivedName(sessions[0])}”` : `${sessions.length} sessions`}`;
   const how = one || !stopped.length ? '' : `. ${stopped.length} of them ${stopped.length === 1 ? 'was' : 'were'} stopped`;
+  // Many at once are not asked about, so their Undo is not lost to the next archive: it waits behind that line, and has its time after it.
   showStatusNote({
-    key: 'archived',
+    key: one ? 'archived' : `archived ${++manyArchived}`,
     text: what + how,
     ms: ARCHIVE_UNDO_MS,
+    waits: !one,
     action: { label: 'Undo', run: () => undoArchive(sessions, shown) },
   });
 }
+let manyArchived = 0;
 
 async function undoArchive(sessions, shown) {
+  const left = [];
+  let why = null;
   for (const { sessionId } of sessions) {
     try {
       await window.api.archiveSession(sessionId, 0);
@@ -69,9 +79,12 @@ async function undoArchive(sessions, shown) {
       if (row) row.archived = 0;
     } catch (err) {
       console.error('[archive] not unarchived:', sessionId, err);
+      left.push(sessionId);
+      why = err;
     }
   }
   loadProjects();
+  if (left.length) globalThis.sayFailure?.(left.length === 1 ? 'One session is still in the archive' : `${left.length} sessions are still in the archive`, why, 'Choose “Unarchive all sessions” in the menu of the folder.');
   // Not one whose row is gone: a session with no transcript leaves the lists when it is stopped.
   const row = shown && sessionMap.get(shown.sessionId);
   if (row) await openSession(row);
@@ -105,6 +118,6 @@ async function unarchiveAll(sessions) {
     text: done.length === 1 ? `Unarchived “${archivedName(done[0])}”` : `Unarchived ${done.length} sessions`,
     ms: ARCHIVE_UNDO_MS,
     // One that was opened since then would be stopped for it.
-    action: { label: 'Undo', run: () => archiveSessionList(done.filter(({ sessionId }) => !activePtyIds.has(sessionId))) },
+    action: { label: 'Undo', run: () => archiveSessionList(done.filter(({ sessionId }) => !activePtyIds.has(sessionId)).map((session) => ({ ...session, agreed: 'ended' }))) },
   });
 }
