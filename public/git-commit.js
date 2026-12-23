@@ -224,8 +224,9 @@ const gitCommit = (() => {
     state.asked = now;
     const answer = await window.api.projectGitLastCommit(project.id, repo.path).catch(() => null);
     if (state.asked !== now) return;
-    state.last = answer?.commit || null;
-    if (!state.last) state.asked = ''; // before the first commit, or no answer: the next look asks again
+    const isKnown = !!answer && !answer.error;
+    if (isKnown || !state.draft?.amend) state.last = answer?.commit || null; // an amend stays one while git gives no answer
+    if (!isKnown || !state.last) state.asked = ''; // before the first commit, or no answer: the next look asks again
     if (answer && !answer.error && dropOldAmend(state)) keep(state);
     if (shown?.state === state) paint();
   }

@@ -289,7 +289,7 @@ function createGitChangesView(firstProject, firstRepo) {
       const key = change.stamp && repo.head ? [repo.head, change.code, change.oldPath, change.stamp].join('\n') : null;
       let file = byPath.get(change.path);
       if (!file) byPath.set(change.path, file = { path: change.path, diff: null, error: '', hash: '', model: null, stale: true, folded: false, changedSince: false, near: false, mark: null, el: null });
-      if (!key || key !== file.key) file.stale = true;
+      if (!key || key !== file.key || file.late) file.stale = true;
       if (file.change && file.change.code !== change.code) file.renew = true; // its header says another thing
       file.key = key;
       file.change = change;
@@ -526,6 +526,7 @@ function createGitChangesView(firstProject, firstRepo) {
     for (const text of model.notes) if (!pictures || text !== GIT_NO_TEXT) note(text);
     if (pictures) parts.push(pictures);
     file.plain = model.lines > GIT_COLOR_LINES || model.chars > GIT_COLOR_CHARS;
+    if (file.lateNote) note('This file could not be read again just now, so this may be an older diff.');
     if (model.clipped) note(`This diff is too long to show all of it. These are its first ${model.lines.toLocaleString('en-US')} lines.`);
     if (file.plain) note('Shown without colors: this diff is too large for them.');
     const rows = rowsOf(file);
@@ -744,9 +745,21 @@ function createGitChangesView(firstProject, firstRepo) {
         if (destroyed || byPath.get(file.path) !== file) return;
         // It changed again meanwhile, or nothing says whether it did.
         if (file.key !== key) file.stale = true;
-        const text = error || diff;
+        // No answer in time says nothing about the file: what was read of it stays, and so does its mark.
+        // The next reading of the list asks again.
+        if (error) {
+          file.late = /timed out/.test(error);
+          file.lateNote = file.late && !!file.model && !file.error;
+          if (!file.lateNote) Object.assign(file, { error, hash: '', diff: '', model: parseGitDiff(''), rows: null });
+          paintBody(file);
+          paintHead(file);
+          pump();
+          return;
+        }
+        const wasLate = file.lateNote;
+        file.late = file.lateNote = false;
         const same = file.model && file.diff === diff && file.error === error;
-        file.hash = gitDiffHash(text);
+        file.hash = gitDiffHash(diff);
         file.hashKey = key;
         file.seenStamp = stamp;
         if (!same) {
@@ -760,7 +773,10 @@ function createGitChangesView(firstProject, firstRepo) {
           settleMark(file);
           paintBody(file);
           keep?.();
-        } else settleMark(file);
+        } else {
+          settleMark(file);
+          if (wasLate) paintBody(file);
+        }
         paintHead(file);
         pump();
       });

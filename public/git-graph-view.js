@@ -251,7 +251,7 @@
 
     /** Two answers with the same signature look the same in the list. */
     const signatureOf = (answer) => JSON.stringify([answer.repo, answer.head, answer.commits.map(commit => commit.hash),
-      answer.hasMore, answer.refs, answer.stashes, answer.uncommitted, answer.statusUnknown, answer.refsUnknown, answer.refsTruncated]);
+      answer.hasMore, answer.refs, answer.stashes, answer.uncommitted, answer.statusUnknown, answer.stashesUnknown, answer.refsUnknown, answer.refsTruncated]);
 
     /** The lines above the list: `first`, and what the answer leaves out. */
     function paintNote(answer, first = '') {
@@ -551,6 +551,7 @@
         result = { ok: false, error: err.message };
       }
       if (destroyed || seq !== paneSeq) return;
+      if (sameAgain && diffEl && !result?.ok) { note.textContent = `What is open could not be read again: ${result?.error || 'no answer'}`; return; }
       if (!result || !result.ok) { paneText(`This could not be read: ${(result && result.error) || 'no answer'}`); return; }
       const sides = single ? { from: result.commit.parents[0] || null, to: result.commit.hash } : { from: what.from, to: what.to };
       const head = single ? commitHead(result.commit) : compareHead(what);
@@ -616,8 +617,9 @@
 
     function fileList(result, sides, diff, seq, keep) {
       const box = el('div', 'gg-files');
-      const { files, fileCount, filesCut } = result;
-      let heading = files.length ? `${fileCount} file${fileCount === 1 ? '' : 's'}` + (filesCut ? ' and more' : '') : 'No file changed';
+      const { files, fileCount, filesCut, newUnknown } = result;
+      let heading = files.length ? `${fileCount} file${fileCount === 1 ? '' : 's'}` + (filesCut ? ' and more' : '') : newUnknown ? 'No tracked file changed' : 'No file changed';
+      if (newUnknown) heading += '. New files are not shown: git took too long to list them';
       if (fileCount > files.length) heading += `, the first ${files.length} shown`;
       box.append(el('div', 'gg-files-title', heading));
       let current = null;
@@ -650,6 +652,7 @@
         }
         const seen = gitPicturesEl(file.path, await pictures);
         if (destroyed || seq !== paneSeq || mine !== diffSeq) return;
+        if (quiet && !answer?.ok) { note.textContent = `The diff of ${file.path} could not be read again: ${answer?.error || 'no answer'}`; return; }
         paintDiff(diff, file, answer, seen);
       }
       const kept = keep ? files.findIndex(file => file.path === keep) : -1;

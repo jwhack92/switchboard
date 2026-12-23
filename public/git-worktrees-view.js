@@ -44,11 +44,21 @@
 
   // --- Reading ---
 
-  async function load(state) {
+  /** One list at a time: on a slow computer it takes longer than the next change. isOld: what is asked now is of before a change. */
+  async function load(state, { isOld = false } = {}) {
+    if (state.listing) {
+      state.again = true;
+      if (isOld) state.request += 1;
+      return;
+    }
     const request = ++state.request;
-    state.at = Date.now();
+    state.listing = true;
     const result = await ask(state, 'list');
-    if (request !== state.request) return;
+    state.listing = false;
+    state.at = Date.now();
+    const isAgain = state.again;
+    state.again = false;
+    if (isAgain && request !== state.request) { load(state); return; }
     state.error = result.ok ? '' : result.error;
     if (result.ok) {
       state.entries = result.entries;
@@ -59,21 +69,22 @@
     }
     paint(state);
     lookOn(state);
-    if (result.ok) { loadMerges(state, request); loadBehind(state, request); loadPulls(state, request); }
+    if (isAgain) load(state); // what came is good to look at meanwhile
+    else if (result.ok) { loadMerges(state, request); loadBehind(state, request); loadPulls(state, request); }
   }
 
   /** What was merged here and can still be undone. */
   async function loadMerges(state, request) {
-    const { merges = [] } = await window.api.gitLand('merges', placeOf(state)).catch(() => ({}));
-    if (request !== state.request || JSON.stringify(merges) === JSON.stringify(state.merges)) return;
+    const { ok, merges = [] } = await window.api.gitLand('merges', placeOf(state)).catch(() => ({ ok: false }));
+    if (ok === false || request !== state.request || JSON.stringify(merges) === JSON.stringify(state.merges)) return;
     state.merges = merges;
     paint(state);
   }
 
   /** Which pull request each has, from what the app knows already. GitHub is not asked. */
   async function loadPulls(state, request = state.request) {
-    const { pulls = {} } = await ask(state, 'pulls', state.entries.map(({ path, branch, head, main }) => ({ path, branch, head, main })));
-    if (request !== state.request) return;
+    const { ok, pulls = {} } = await ask(state, 'pulls', state.entries.map(({ path, branch, head, main }) => ({ path, branch, head, main })));
+    if (ok === false || request !== state.request) return;
     const had = state.pulls;
     state.pulls = pulls;
     for (const { path } of state.entries) if (had[path] || pulls[path]) paintRow(state, path);
@@ -83,7 +94,7 @@
   async function loadBehind(state, request = state.request) {
     const branches = state.entries.map((entry) => entry.branch).filter(Boolean);
     const behind = await window.api.gitLand('behind', placeOf(state), { branches }).catch((err) => ({ ok: false, error: err.message }));
-    if (request !== state.request) return;
+    if (request !== state.request || (behind.ok === false && state.behind?.main)) return; // no answer: what is known stays
     const isSame = JSON.stringify(behind) === JSON.stringify(state.behind);
     state.behind = behind;
     for (const entry of state.entries) if (!canChoose(state, entry)) state.chosen.delete(entry.path);
@@ -108,7 +119,8 @@
       ask(state, 'details', path).then((facts) => {
         state.looking -= 1;
         if (request === state.request) {
-          state.facts.set(path, facts.ok ? facts : { error: facts.error, stays: [] });
+          const isLate = !facts.ok && /timed out/.test(facts.error) && state.facts.get(path) && !state.facts.get(path).error;
+          if (!isLate) state.facts.set(path, facts.ok ? facts : { error: facts.error, stays: [] });
           paintRow(state, path);
         }
         lookOn(state);
@@ -123,6 +135,7 @@
       if ([...state.sizes.values()].includes(null) || [...state.busy.values()].includes(LOOKING)) ask(state, 'stop');
       return;
     }
+    if (state.listing) return;
     if (Date.now() - state.at > FRESH_MS) load(state);
     else lookOn(state);
   }
@@ -273,7 +286,7 @@
   function changed(state = shown?.state) {
     if (!state) return;
     state.at = 0;
-    if (isShown(state)) load(state);
+    if (isShown(state)) load(state, { isOld: true });
   }
 
   /** One was looked at, or the switch was turned. A view that is not on screen reads all anew when it is. */
@@ -450,7 +463,9 @@
   function paint(state) {
     if (shown?.state !== state || !shown.host.isConnected) return;
     const { host } = shown;
-    if (state.error) {
+    // A list that git gave before is better than none when it only took too long this time.
+    const isLate = !!state.error && !!state.entries && /timed out/.test(state.error);
+    if (state.error && !isLate) {
       const notRepo = /not a git repository/i.test(state.error);
       host.replaceChildren(gitEmptyState(notRepo ? 'This folder is not a Git repository' : 'The worktrees could not be read', notRepo ? state.folderPath : state.error, ['Try again', () => load(state)]));
       return;
@@ -475,6 +490,11 @@
     tools.append(button('Read again', 'Read the worktrees again', () => load(state)));
     heading.append(el('span', '', `Worktrees (${linked.length})`), tools);
     section.append(heading);
+    if (isLate) {
+      const late = el('div', 'git-alert', 'Git is slow now, so this is an older list. “Read again” asks once more.');
+      late.setAttribute('role', 'status');
+      section.append(late);
+    }
     if (gone.length) {
       const note = el('div', 'wt-gone');
       note.append(el('span', '', gone.length === 1 ? 'One worktree has no folder any more.' : `${gone.length} worktrees have no folder any more.`),

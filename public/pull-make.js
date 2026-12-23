@@ -307,14 +307,16 @@
       });
     };
     if (key === asked) { paint(); return; }
+    const isOther = !asked.startsWith(JSON.stringify([project.id, repo.path, repo.branch]).slice(0, -1));
     asked = key;
-    facts = null;
+    if (isOther) facts = null; // else it stays until the answer: the same branch, with one commit more
     paint();
     window.api.pullMake('facts', { projectId: project.id, folderPath: repo.path }).then((answer) => {
       if (asked !== key) return;
-      facts = answer.ok ? answer : null;
+      if (answer.ok) facts = answer;
+      else asked = `${key}?`; // no answer: the next drawing asks again
       paint();
-    }, () => {});
+    }, () => { if (asked === key) asked = `${key}?`; });
   }
 
   const api = { open, addTo, place, pushText, goText, sessionsOf };

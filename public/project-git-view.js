@@ -153,14 +153,38 @@ function gitFilterNoteHtml(names) {
   return `<div class="git-alert">${escapeHtml(`This repository has its own ${filter} (${shown.join(', ')}), which ${is} not run here: a file may show changes that are only the filter's.`)}</div>`;
 }
 
-function gitOverviewHtml(repo) {
+/** That what stands here is not the newest, because git took too long. */
+function gitLateHtml(repo, isReading) {
+  if (!repo.lateAt) return '';
+  const at = new Date(repo.lateAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `<div class="git-alert" id="git-late">${escapeHtml(`Git is slow now, so this is as it was at ${at}.`)} ${isReading ? 'It is being read again…' : '<button type="button" class="git-late-again" id="git-late-again">Read again</button>'}</div>`;
+}
+
+/**
+ * The new answers, with what is known already in the place of what git did not say in time. readAt: when
+ * each was read. A folder that git could read and that has a fault now is not kept: that is news.
+ */
+function gitKeepKnown(repositories, known, now = Date.now()) {
+  const before = new Map((known || []).map(repo => [repo.path, repo]));
+  return repositories.map((repo) => {
+    const old = before.get(repo.path);
+    if (repo.slow && old?.git) return { ...old, lateAt: old.lateAt || old.readAt || now };
+    const read = { ...repo, readAt: now };
+    if (!repo.commitsUnknown || !old?.commits?.length || old.commitsUnknown || !(old.commits[0].hash === repo.oid)) return read;
+    return { ...read, commits: old.commits, commitsUnknown: false };
+  });
+}
+
+function gitOverviewHtml(repo, isReading = false) {
   const latest = repo.commits[0];
   const changed = repo.changes.length;
   const statParts = [];
   if (repo.stats.insertions) statParts.push(`<span class="git-plus">+${repo.stats.insertions}</span>`);
   if (repo.stats.deletions) statParts.push(`<span class="git-minus">−${repo.stats.deletions}</span>`);
-  if (repo.stats.uncounted) statParts.push('<span title="Git could not compare the changed files. In a partial clone some of their text is not on this computer.">Lines not counted</span>');
+  if (repo.stats.partial) statParts.push('<span title="There are many new files, or the computer is slow: the lines of some new files are not in this number.">Not all lines counted</span>');
+  if (repo.stats.uncounted) statParts.push('<span title="Git could not compare the changed files, or took too long. In a partial clone some of their text is not on this computer.">Lines not counted</span>');
   return `
+    ${gitLateHtml(repo, isReading)}
     ${gitWarningHtml(repo)}
     ${gitFilterNoteHtml(repo.filtersOff)}
     <section class="git-summary">
@@ -176,7 +200,7 @@ function gitOverviewHtml(repo) {
         <span class="git-kicker">Latest commit</span>
         ${latest
           ? `<span class="git-latest-subject">${escapeHtml(latest.subject)}</span><span class="git-latest-meta"><span class="mono">${escapeHtml(latest.shortHash)}</span> · ${escapeHtml(latest.author)} · ${escapeHtml(gitRelativeTime(latest.date))}</span>`
-          : '<span class="git-empty-inline">No commits yet</span>'}
+          : `<span class="git-empty-inline">${repo.commitsUnknown ? 'Not known: Git took too long' : 'No commits yet'}</span>`}
       </div>
     </section>`;
 }
@@ -192,6 +216,7 @@ async function addGitIgnore(project, repo, change, button) {
   } catch (err) {
     error = err?.message || 'Could not change .gitignore.';
   }
+  button.disabled = false; // the same list is not drawn anew
   if (error) await alertDialog(error, { title: 'Still in the list of changes' });
   readGitChangesAgain(project, back);
 }
@@ -215,13 +240,14 @@ function showGitChanges(project, repoPath, changes, now = null) {
   const back = rememberFocus(view);
   const state = gitTabState(project.id);
   const at = state.repositories ? state.repositories.findIndex(item => item.path === repoPath) : -1;
+  state.changedAt = state.request; // what was asked up to now can be of before the change
   if (at < 0 || !now || state.reading) {
     if (at >= 0) state.repositories[at].changes = changes;
     readGitChangesAgain(project, back);
     return;
   }
   // marksAsked -1: a mark may have been set meanwhile, so those on screen count.
-  state.repositories = state.repositories.with(at, { ...state.repositories[at], ...now, changes, marksAsked: -1 });
+  state.repositories = state.repositories.with(at, { ...state.repositories[at], lateAt: 0, commitsUnknown: false, ...now, readAt: Date.now(), changes, marksAsked: -1 });
   if (view) paintGitAgain(project, state, view, back);
 }
 
@@ -335,6 +361,7 @@ function paintNoGitFolder(project, body) {
 /** Why a folder shows no changes. */
 function gitFolderProblem(repo) {
   if (repo.problem) return gitEmptyState('This folder cannot be used', repo.problem);
+  if (repo.slow) return gitEmptyState('Git is slow now, so this is not read yet', repo.error, ['Try again', () => readGitChangesAgain(selectedProject(), () => {})]);
   if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
   if (repo.missing === 'no-git') {
     return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',
@@ -349,6 +376,8 @@ const gitFoldersKey = (repositories) => JSON.stringify(repositories.map(item => 
 
 function paintGitRepository(project, state, body) {
   paintGitPage(project, state, body);
+  const again = body.querySelector('#git-late-again');
+  if (again) again.onclick = () => { again.disabled = true; readGitChangesAgain(project, rememberFocus(body)); };
   window.PullMake?.place(body, project, state);
   window.BranchBehind?.place(body, project, state);
 }
@@ -368,13 +397,13 @@ function paintGitPage(project, state, body) {
   // The same page read again: only what is above the diffs is written anew.
   const shown = body.querySelector('#git-changes');
   if (shown && repo.git && repo.changes.length && shown.dataset.repo === repo.path && shown.dataset.folders === gitFoldersKey(repositories)) {
-    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo);
+    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo, state.reading);
     mountGitChanges(project, repo, shown);
     return;
   }
   const clean = body.querySelector('#git-clean');
   if (clean && repo.git && !repo.changes.length && clean.dataset.repo === repo.path && clean.dataset.folders === gitFoldersKey(repositories)) {
-    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo);
+    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo, state.reading);
     gitCommit.place(clean, project, repo);
     return;
   }
@@ -399,7 +428,7 @@ function paintGitPage(project, state, body) {
       <div class="git-tab-shell">
         ${picker}
         ${top}
-        <div class="git-overview" id="git-overview">${gitOverviewHtml(repo)}</div>
+        <div class="git-overview" id="git-overview">${gitOverviewHtml(repo, state.reading)}</div>
         ${changed ? '<section class="git-section git-section--changes" id="git-changes" aria-label="Changes"></section>' : `
         <section class="git-section">
           <div class="git-section-heading"><span>Changes</span><span class="git-section-meta">Working tree clean</span></div>
@@ -431,6 +460,7 @@ function paintGitPage(project, state, body) {
 /** back: gives the keyboard back once the list is drawn (press-keys.js). */
 function renderProjectGitTab(project, body, back = () => {}) {
   const state = gitTabState(project.id);
+  state.reading = true;
   body.className = 'git-workspace-view git-tab-body';
   attachGitFile(project, body); // a file opened from a diff lies over the page
   if (state.repositories) paintGitRepository(project, state, body);
@@ -439,18 +469,21 @@ function renderProjectGitTab(project, body, back = () => {}) {
   const request = ++state.request;
   const marksAsked = gitMarksSet;
   state.error = '';
-  state.reading = true;
   window.api.getProjectGitInfo(project.id).then((result) => {
-    if (request !== state.request) return;
-    state.reading = false;
+    // Every change of a session asks, and the answer can take longer than the next change: the
+    // older ones count too, or on a slow computer none ever would.
+    if (request <= Math.max(state.shownRequest || 0, state.changedAt || 0)) return;
+    if (request === state.request) state.reading = false;
     if (!result?.ok) throw new Error(result?.error || 'Git gave no answer.');
-    state.repositories = result.repositories || [];
+    state.shownRequest = request;
+    state.repositories = gitKeepKnown(result.repositories || [], state.repositories);
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
-    paintGitAgain(project, state, body, back);
+    // The page may have been built again since.
+    paintGitAgain(project, state, body.isConnected ? body : document.getElementById('git-workspace-view') || body, back);
   }).catch((err) => {
     if (request !== state.request) return;
     state.reading = false;
     state.error = err?.message || 'Git gave no answer.';
-    if (body.isConnected) body.replaceChildren(gitEmptyState('The changes could not be read', state.error, ['Try again', () => renderProjectGitTab(project, body)]));
+    if (body.isConnected && !state.repositories) body.replaceChildren(gitEmptyState('The changes could not be read', state.error, ['Try again', () => renderProjectGitTab(project, body)]));
   });
 }

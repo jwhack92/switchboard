@@ -931,7 +931,7 @@ function renderProjectList() {
     const empty = document.createElement('div');
     empty.className = 'projects-empty';
     empty.id = 'projects-empty';
-    empty.innerHTML = `<div class="projects-empty-text">${searchMatchIds !== null ? 'No project matches.' : 'No projects yet. A project is a folder that holds a brief, a plan, and the sessions that work on it.'}</div>`;
+    empty.innerHTML = `<div class="projects-empty-text">${searchMatchIds !== null ? 'No project matches.' : !tree ? 'Reading the projects\u2026' : 'No projects yet. A project is a folder that holds a brief, a plan, and the sessions that work on it.'}</div>`;
     list.appendChild(empty);
   }
 
@@ -1860,8 +1860,9 @@ async function loadProjectPlan(project) {
   const state = planState(project);
   let result;
   try { result = await window.api.getProjectPlan(project.id); } catch (err) { result = { error: err.message }; }
-  state.data = result?.ok ? result : null;
-  state.error = result?.ok ? null : (result?.error || 'The plan could not be read. Open it on the Files tab.');
+  // The plan that was read before stays when this time there is no answer.
+  if (result?.ok || !state.data) state.data = result?.ok ? result : null;
+  state.error = state.data ? null : (result?.error || 'The plan could not be read. Open it on the Files tab.');
   return state;
 }
 
@@ -3504,9 +3505,23 @@ async function attachFolderAsk(project) {
   if (!folder) return;
   let info = { git: false };
   try { info = await window.api.getFolderGitStatus(folder); } catch {}
+  // Attached "as it is" without a question would be wrong for a repository.
+  if (info?.unknown) {
+    await alertDialog('Git took too long to say whether this folder is a repository. Attach it again in a moment.', { title: 'Not attached yet' });
+    return;
+  }
   const mode = info?.git ? await askRepoMode(folder, info) : 'in-place';
   if (!mode) return;
   await attachFolderFlow(project, mode, folder);
+}
+
+/** What git says of a folder that was picked. While it takes too long to say, it is asked again: "checking" is true, "no repository" may not be. */
+async function folderGitWhenKnown(folderPath, isWanted) {
+  for (let tries = 0; tries < 10 && isWanted(); tries++) {
+    const info = await window.api.getFolderGitStatus(folderPath).catch(() => ({ git: false }));
+    if (!info?.unknown) return info || { git: false };
+  }
+  return null;
 }
 
 /** The repository question as a small dialog. Resolves 'in-place', 'worktree' or null. */
@@ -4423,13 +4438,13 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     // A worktree only gets the repository's tracked files, so ask the folder
     // what .env files it has at the same time as its git state.
     const [git, env] = await Promise.all([
-      window.api.getFolderGitStatus(folderPath).catch(() => ({ git: false })),
+      folderGitWhenKnown(folderPath, () => folders.includes(folder) && overlay.isConnected),
       window.api.listEnvFiles(folderPath).catch(() => null),
     ]);
-    folder.git = git || { git: false };
+    folder.git = git;
     folder.envFiles = env?.files || [];
     folder.copyEnv = new Set(env?.defaults || []);
-    if (!folder.git?.git && folder.mode === null) folder.mode = 'in-place';
+    if (git && !git.git && folder.mode === null) folder.mode = 'in-place';
     if (folders.includes(folder)) { renderFolders(); renderPreview(); }
   }
 
@@ -4531,13 +4546,13 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   renderPreview();
   for (const folder of folders) {
     Promise.all([
-      window.api.getFolderGitStatus(folder.path).catch(() => ({ git: false })),
+      folderGitWhenKnown(folder.path, () => folders.includes(folder) && overlay.isConnected),
       window.api.listEnvFiles(folder.path).catch(() => null),
     ]).then(([git, env]) => {
-      folder.git = git || { git: false };
+      folder.git = git;
       folder.envFiles = env?.files || [];
       folder.copyEnv = new Set(env?.defaults || []);
-      if (!folder.git?.git && folder.mode === null) folder.mode = 'in-place';
+      if (git && !git.git && folder.mode === null) folder.mode = 'in-place';
       renderFolders(); renderPreview();
     }).catch(() => {});
   }
