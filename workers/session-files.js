@@ -15,7 +15,7 @@
 //                   { type: 'last-done', ask, id, dir }   what it was at before that (session-limit.js)
 //                   { type: 'pushed', ask, id, dir, since }   whether it pushed since then (session-pushed-read.js)
 //                   { type: 'context-end', ask, id, dir }   how full its context was at the end (session-context-end.js)
-//                   { type: 'asked', ask, id, dir }   what the user asked last, and what it does now (session-asked-read.js)
+//                   { type: 'asked', ask, id, dir }   what the user asked last, and what it does now (session-asked-read.js), and its last tests
 //                   { type: 'committed-by', ask, commits, roots, sessions }  see session-commits-read.js
 //                   { type: 'work', ask, id, dir, own }, { type: 'work-changes', ask, id, dir, root, files }  see work-page-facts.js
 //                   { type: 'keep', ids }           of the sessions read for 'changed-by', those still wanted
@@ -41,6 +41,7 @@ const { limitAtEnd, lastDone } = require('../session-limit');
 const { pushedSince } = require('../session-pushed-read');
 const { contextAtEnd } = require('../session-context-end');
 const { lastAsked } = require('../session-asked-read');
+const { lastTests } = require('../session-tests-read');
 const { committedBy } = require('../session-commits-read');
 const { createWorkFacts } = require('../work-page-facts');
 
@@ -299,6 +300,22 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     return { text: await lastWords(file, from), files: await filesSince(dir, own.calls.filter((call) => call.ms >= from), from) };
   }
 
+  /** The last tests a session ran, with how many files it or its agents changed after them, or null. */
+  async function testsOf(file, dir) {
+    const tests = await lastTests(file);
+    if (!tests?.ms) return tests;
+    const own = createFileCalls(file, { keyOf });
+    own.read({ since: tests.ms });
+    return { ...tests, changed: (await filesSince(dir, own.calls.filter((call) => call.ms > tests.ms), tests.ms + 1)).length };
+  }
+
+  /** What a session is about just now. What cannot be told of its tests does not keep the rest away. */
+  async function askedOf(dir) {
+    const file = dir + '.jsonl';
+    if (!fs.existsSync(file)) return null;
+    return { ...await lastAsked(file), tests: await testsOf(file, dir).catch(() => null) };
+  }
+
   function keep(ids) {
     for (const [id, session] of sessions) {
       if (!session.looked || ids.includes(id)) continue;
@@ -316,7 +333,7 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     'last-done': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastDone(msg.dir + '.jsonl') : null),
     pushed: (msg) => fs.existsSync(msg.dir + '.jsonl') && pushedSince(msg.dir + '.jsonl', msg.since),
     'context-end': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? contextAtEnd(msg.dir + '.jsonl') : null),
-    asked: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastAsked(msg.dir + '.jsonl') : null),
+    asked: (msg) => askedOf(msg.dir),
     'committed-by': (msg) => committedBy(msg.commits, sessionsNear(msg.sessions, msg.roots, keyOf).used) };
 
   async function run(msg) {
