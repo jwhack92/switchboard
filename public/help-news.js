@@ -31,6 +31,7 @@ const HELP_NEWS = [
     { id: 'answer-to', group: 'terminal', text: 'Give the last answer of a session to another one, or start one with it: one plans, another builds.', where: 'Right click in the terminal: Take its last answer to', key: 'terminal-menu', also: 'plan copy hand over pass forward compare result' },
     { id: 'reviewed-by', group: 'git', text: 'Have what a session changed reviewed by any other session: the files go to its prompt, and you send it.', where: 'Changed files in the terminal header: Have it reviewed by', show: 'action:files', also: 'second opinion check critic feedback' },
     { id: 'lines-to-other', group: 'files', text: 'Give the file beside a terminal, with what you selected in it, to any other session.', where: 'The menu … over the file, and that of its tab: Put at the prompt of', also: 'path reference mention tell line' },
+    { id: 'undo-later', group: 'safety', text: 'Take back a slip also later: a deleted scheduled task, a new name, a move, an archive.', where: 'Undo in the status bar, or type undo in the quick switcher', key: 'switcher', also: 'restore revert mistake labels bookmark drag' },
     { id: 'calm-panel', group: 'git', text: 'See less at once in the Git tab and in files: what is rare is in the menu … of each page.', where: 'Git tab of a project, and a file or a diff beside the terminal: …', key: 'git-refresh', show: 'git-changes', also: 'refresh reload clean up open outside' },
   ] },
   { title: '23 December 2026, 17:00', entries: [

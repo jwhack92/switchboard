@@ -157,6 +157,9 @@ const HistoryMarks = (() => {
       lastNotes.set(was.messageId, was.note);
       save(window.api.deleteBookmark(was.messageId), () => { marks.set(was.messageId, was); seen.add(was.messageId); paint(el); });
       historySay('Bookmark removed');
+      // The note is nowhere else. B puts it back too, while this window has the page.
+      if (was.note) showStatusNote({ text: 'Removed a bookmark and its note', ms: 10000, action: { label: 'Undo', still: () => !marks.has(was.messageId),
+        run: () => save(window.api.putBookmark(was), () => {}) } }); // every window hears of it, this one too: changed()
     } else {
       const mark = { messageId: it.id, sessionId, note: lastNotes.get(it.id) || '', text: historyFacts.get(el).markdown.slice(0, TEXT_MOST).replace(/\s+/g, ' ').trim(), at: it.at };
       marks.set(it.id, mark);

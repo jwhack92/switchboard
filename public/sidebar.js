@@ -1290,8 +1290,10 @@ async function saveSessionName(session, typed) {
     globalThis.sayFailure?.('The new name was not saved. The session keeps the old one', err, `What you typed: ${newName || '(nothing)'}`);
     return session.name || fallback;
   }
+  const had = session.name || null;
   session.name = nameToSave;
   if (typeof syncTerminalHeaderName === 'function') syncTerminalHeaderName();
+  if (had !== nameToSave) globalThis.noteRenamed?.(session, had); // change-undo.js
   return nameToSave || fallback;
 }
 

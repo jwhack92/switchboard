@@ -1671,6 +1671,9 @@ function editItemInline(project, kind, item, textEl, afterSave) {
     // the message has been dismissed.
     if (result?.error) { await alertDialog(`${result.error}\n\nYour text is still in the field.`, { title: 'The change was not saved' }); input.disabled = false; input.focus(); return; }
     finished = true;
+    const was = item.text;
+    // A click elsewhere saves too, so a slip is on the disk at once. Main refuses when the line is another one by then.
+    globalThis.noteChanged?.(`Changed the line “${was}”`, () => window.api.editPlanItem(project.id, kind, result.line, was, result.key));
     Object.assign(item, { text, line: result.line, key: result.key });
     textEl.textContent = text;
     input.replaceWith(textEl);
@@ -3646,6 +3649,15 @@ function trackMenuItems(project, track) {
   ]);
 }
 
+/** Where a session was moved to, for the line after it; '' for no project. */
+function whereName(projectId, trackId) {
+  const project = (cachedProjectTreeAll?.projects || []).find((p) => p.id === projectId);
+  const track = (project?.tracks || []).find((t) => t.id === trackId);
+  if (!project) return '';
+  if (trackId && !track) return project.name; // made a moment ago, and not in the list yet
+  return `${project.name}, ${track ? track.name : 'General'}`;
+}
+
 /** Where a session can be moved, for the submenu of its menu: tracks of its project, other projects, or no project. */
 function sessionMoveItems(session) {
   const info = projectForSession(session);
@@ -3653,9 +3665,11 @@ function sessionMoveItems(session) {
   const move = async (projectId, trackId) => {
     const result = await window.api.setSessionAssignment(session.sessionId, projectId, trackId);
     if (result?.error) { sayFailure(`“${sessionTitle(session)}” was not moved`, result.error, 'Open its menu again and choose once more: the project or the track may be gone.'); return; }
+    const was = { projectId: session.projectId || null, trackId: session.trackId || null };
     session.projectId = projectId;
     session.trackId = trackId;
     loadProjects();
+    noteSessionMoved(session, was, whereName(projectId, trackId)); // change-undo.js
   };
   const moveItems = [];
   if (project) {
@@ -3686,13 +3700,10 @@ function sessionMoveItems(session) {
     moveItems.push(...projectRows);
   }
   if (session.projectId) moveItems.push(moveItems.length ? { sep: true } : null, {
-    label: `Remove from ${project ? project.name : 'project'}…`,
+    label: `Remove from ${project ? project.name : 'project'}`,
     icon: PICONS.x(13),
-    onClick: async () => {
-      const name = project ? project.name : 'its project';
-      if (!await confirmDialog('It stays in the Sessions tab.', { title: `Remove “${sessionTitle(session)}” from ${name}?`, confirm: 'Remove' })) return;
-      move(null, null);
-    },
+    title: 'It stays in the Sessions tab',
+    onClick: () => move(null, null),
   });
   else if (info?.byCwd) moveItems.push({ sep: true }, { label: 'It is here because of its folder', disabled: true });
   return moveItems.filter(Boolean);
@@ -3784,18 +3795,22 @@ async function promptNewTrack(project) {
 
 async function renameProjectFlow(project) {
   const name = await showPromptDialog({ title: 'Rename project', label: 'Name', value: project.name, confirm: 'Rename', help: 'The folder on disk keeps its name.' });
-  if (!name || name === project.name) return;
+  const was = project.name;
+  if (!name || name === was) return;
   const result = await window.api.updateProject(project.id, { name });
   if (result?.error) { sayFailure(`The project is still called “${project.name}”`, result.error, ''); return; }
   loadProjects();
+  noteChanged(`Renamed the project “${was}” to “${name}”`, () => window.api.updateProject(project.id, { name: was }), () => (cachedProjectTreeAll?.projects || []).some((p) => p.id === project.id && p.name === name));
 }
 
 async function renameTrackFlow(project, track) {
   const name = await showPromptDialog({ title: 'Rename track', label: 'Name', value: track.name, confirm: 'Rename' });
-  if (!name || name === track.name) return;
+  const was = track.name;
+  if (!name || name === was) return;
   const result = await window.api.updateTrack(track.id, { name });
   if (result?.error) { sayFailure(`The track is still called “${track.name}”`, result.error, ''); return; }
   loadProjects();
+  noteChanged(`Renamed the track “${was}” to “${name}”`, () => window.api.updateTrack(track.id, { name: was }), () => (cachedProjectTreeAll?.projects || []).some((p) => (p.tracks || []).some((t) => t.id === track.id && t.name === name)));
 }
 
 async function attachFolderFlow(project, mode, folderPath = null) {

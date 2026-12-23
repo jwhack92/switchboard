@@ -71,7 +71,7 @@ function noteArchived(sessions, { stopped = [], shown = null } = {}) {
     text: what + how,
     ms: ARCHIVE_UNDO_MS,
     waits: !one,
-    action: { label: 'Undo', run: () => undoArchive(sessions, shown) },
+    action: { label: 'Undo', run: () => undoArchive(sessions, shown), still: () => sessions.some(({ sessionId }) => !sessionMap.has(sessionId) || sessionMap.get(sessionId).archived) },
   });
 }
 let manyArchived = 0;

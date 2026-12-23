@@ -294,7 +294,9 @@
 
     async function remove(one) {
       if (!await window.api.removeCloudSession(one.id).catch(() => false)) { note.textContent = 'It could not be removed.'; return; }
+      const kept = window.UndoList?.add({ text: `Removed ${nameOf(one)} from the cloud sessions`, run: () => window.api.putBackCloudSession(one.id) }); // for when this box is closed
       const undo = button('Undo', `removing ${nameOf(one)}`, async () => {
+        window.UndoList?.drop(kept);
         let problem = '';
         try { await window.api.putBackCloudSession(one.id); } catch { problem = 'It could not be put back. Add it by its link.'; }
         if (gone) return;

@@ -19,6 +19,7 @@
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
+//   undo-list.js: UndoList
 //   process-view.js, git-graph-panel.js, session-files.js, jsonl-viewer.js
 //   settings-list.js: SettingsList; settings-find.js: SettingsFind
 
@@ -179,6 +180,7 @@ function switcherActions(here) {
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
   for (const { id, name, also, shortcut, run } of covered ? [] : window.GitPageMenu?.actions() || []) add(true, id, name, run, { also, shortcut });
+  for (const { id, name, where, also, run } of window.UndoList?.actions() || []) add(true, id, name, run, { where, also });
   add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });

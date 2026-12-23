@@ -9,7 +9,7 @@
 // Looks up when it is called: sidebarContent, refreshSidebar, sessionMap, cachedAllProjects (app.js), isListedAbove (sidebar.js),
 // sessionSignals, projectOrder, takeProjectOrder, syncProjects (signals-client.js),
 // ListViews, SidebarMotion, SidebarModel, showStatusNote (status-note.js), ProjectStars,
-// FolderGroups, FolderGroupsView.
+// FolderGroups, FolderGroupsView, sessionNameOf, listedFolderName.
 (function () {
   'use strict';
 
@@ -110,8 +110,10 @@
 
   function put(id, overId, after) {
     // Read again: what another window has just moved may not be told here yet, and would be undone.
-    save(moved(withShown(take(read()), shownIds(), priorIds), id, overId, after));
+    const before = withShown(take(read()), shownIds(), priorIds);
+    save(moved(before, id, overId, after));
     SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
+    return before;
   }
 
   // --- Dragging a row (session-drag.js has the gesture) ---
@@ -141,7 +143,39 @@
   function end() {
     const to = drop && { id: drop.row.dataset.sessionId, after: drop.after };
     mark(null);
-    return (id) => { if (to) put(id, to.id, to.after); };
+    return (id) => { if (to) sayMovedRow(id, put(id, to.id, to.after)); };
+  }
+
+  // --- Undo of a drag: the hand can let go too early, and where it was is not to be seen. The keys go back by themselves. ---
+
+  const MOVED_UNDO_MS = 10000;
+  const sayMoved = (text, run, still) => showStatusNote({ text, ms: MOVED_UNDO_MS, action: { label: 'Undo', run, still } });
+
+  function sayMovedRow(id, before) {
+    const after = JSON.stringify(order);
+    if (after === JSON.stringify(before)) return;
+    const isAsMoved = () => JSON.stringify(read()) === after;
+    sayMoved(`Moved “${sessionNameOf(id) || 'New session'}”`, () => {
+      if (!isAsMoved()) { sayNotBack(); return; }
+      save(before);
+      SidebarMotion.drawNow();
+    }, isAsMoved);
+  }
+
+  const sayNotBack = () => showStatusNote({ text: 'Not undone: the list was changed again since', ms: MOVED_UNDO_MS });
+
+  const placesNow = () => JSON.parse(JSON.stringify({ groups: FolderGroups.all(), order: projectOrder }));
+
+  /** before: placesNow(); wasBy: the order of the list then. */
+  function sayMovedFolder(name, before, wasBy) {
+    const after = placesNow();
+    if (JSON.stringify(after) === JSON.stringify(before)) return;
+    const isByHand = window.ListViews.now().order !== wasBy;
+    sayMoved(`Moved “${name}”${isByHand ? '. The list is now in the order made by hand' : ''}`, async () => {
+      if (!await FolderGroups.putBack(before, after)) { sayNotBack(); return; }
+      if (isByHand) window.ListViews.choose({ order: wasBy });
+      SidebarMotion.drawNow();
+    });
   }
 
   // --- The keys ---
@@ -178,16 +212,22 @@
     await dropFolder(el, { el: next, mark: down ? 'after' : 'before' });
   }
 
-  /** Moves a folder or a group beside another one, or a folder into a group; for a drop too (project-drag.js). mark: 'before', 'after', 'into'. */
-  async function dropFolder(what, { el, mark }) {
+  /** Moves a folder or a group beside another one, or a folder into a group. byDrag: with Undo. mark: 'before', 'after', 'into'. */
+  async function dropFolder(what, { el, mark }, { byDrag = false } = {}) {
     // Looked up now: a draw on the way can change the elements.
     const [path, over, own, id] = [what.dataset.projectPath, el.dataset.projectPath, groupOf(what), groupOf(el)];
     const [movesGroup, overGroup] = [isGroup(what), isGroup(el)];
     const next = { ...(overGroup ? { group: id } : { path: over }), after: mark === 'after' };
     // A folder whose first session was just started is not in main's order yet,
     // and main moves only what it knows.
+    const name = movesGroup ? FolderGroups.byId(own)?.name : listedFolderName(path);
     await syncProjects(cachedAllProjects);
-    if (mark === 'into') { await (id ? FolderGroups.put([path], { id }) : FolderGroupsView.pair(over, path)); return; }
+    const [before, wasBy] = [placesNow(), window.ListViews.now().order];
+    if (mark === 'into') {
+      await (id ? FolderGroups.put([path], { id }) : FolderGroupsView.pair(over, path));
+      if (byDrag) sayMovedFolder(name, before, wasBy);
+      return;
+    }
     if (movesGroup) await FolderGroups.move(own, next);
     else if (overGroup) await FolderGroups.put([path], null, next);
     else if (own !== id) await FolderGroups.put([path], id && { id }, next);
@@ -195,9 +235,10 @@
     // By name it would go right back.
     if (window.ListViews.now().order === 'name') {
       window.ListViews.choose({ order: 'hand' });
-      showStatusNote({ key: 'list-order', text: 'The list is now in the order made by hand. View has the other orders.', ms: 8000 });
+      if (!byDrag) showStatusNote({ key: 'list-order', text: 'The list is now in the order made by hand. View has the other orders.', ms: 8000 });
     }
     SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
+    if (byDrag) sayMovedFolder(name, before, wasBy);
   }
 
   list.addEventListener('keydown', (e) => {

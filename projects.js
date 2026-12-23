@@ -743,13 +743,14 @@ function keepRemoval(putBack) {
 /** Undo of a removal above or below, in the same run of the app. → { ok, ... } with what putBack answers, or { error } */
 async function undoRemoval(undo) {
   const putBack = removals.get(undo);
-  if (!putBack) return { error: 'This can no longer be undone.' };
-  removals.delete(undo);
+  if (!putBack) return { error: 'This can no longer be undone.', gone: true };
+  removals.delete(undo); // not twice at once
   let result;
   try { result = putBack(); } catch (err) {
     log.error?.('[projects] not undone:', err);
+    removals.set(undo, putBack); // a name that is taken can be free again
     const isTaken = /UNIQUE/.test(err.message);
-    return { error: isTaken ? 'There is another one with this name now. Rename it, and add this one again.' : `It could not be put back. ${err.message}` };
+    return { error: isTaken ? 'There is another one with this name now. Rename or remove that one, then press Undo again.' : `It could not be put back. ${err.message}` };
   }
   if (result.projectId) await syncProjectBrief(result.projectId);
   refreshPlanWatchers();
@@ -763,7 +764,11 @@ function deleteProject(id) {
   if (!row) return { error: 'This project is not there any more. It may have been removed in another window.' };
   const rows = db.projectRows?.(id);
   db.deleteProject(id);
-  const undo = rows && keepRemoval(() => { db.putBackProject(rows); return { projectId: id }; });
+  const undo = rows && keepRemoval(() => {
+    db.putBackProject(rows);
+    armSchedules(rows.schedules.filter((s) => s.enabled)); // what was due while it was gone is not made up for
+    return { projectId: id };
+  });
   log.info?.(`[projects] removed "${row.name}" (folder kept at ${row.root})`);
   refreshPlanWatchers();
   notifyRendererProjectsChanged();
@@ -1319,7 +1324,14 @@ function updateSchedule(id, patch) {
 function deleteSchedule(id) {
   const row = db.getSchedule(id);
   if (!row) return { error: 'This scheduled task is not there any more. It may have been deleted in another window.' };
+  const rows = db.scheduleRows?.(id);
   db.deleteSchedule(id);
+  const undo = rows && keepRemoval(() => {
+    if (row.projectId && !db.getProject(row.projectId)) throw new Error('Its project is gone.');
+    db.putBackSchedule(rows);
+    if (row.enabled) armSchedules([row]); // what was due while it was gone is not made up for
+    return { projectId: row.projectId };
+  });
   // Drop its fire slots now rather than at the next tick, so a schedule
   // recreated under the same id is not suppressed by its predecessor's slot.
   // Pruning to the live rows is the gate's own way of forgetting one, and it
@@ -1327,7 +1339,7 @@ function deleteSchedule(id) {
   pruneFiredSlots(db.listSchedules());
   if (row.projectId) db.updateProject(row.projectId, { modified: new Date().toISOString() });
   notifyRendererProjectsChanged();
-  return { ok: true };
+  return { ok: true, ...(undo && { undo }) };
 }
 
 /**
