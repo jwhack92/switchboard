@@ -8,7 +8,7 @@
 // move (session-snapshot.js). After a crash there is nobody to do that.
 //
 // Depends on globals: openSessions, activeSessionId (app.js), flushTerminalBuffer
-// (terminal-manager.js), textToHandOver (session-snapshot.js)
+// (terminal-manager.js), textToHandOver, isHalfDrawn (session-snapshot.js)
 (function () {
   // The window waits for it. The one on screen comes first, and one that is left over has
   // what main keeps.
@@ -33,7 +33,7 @@
       flushTerminalBuffer(id);
       if (!readAll(entry.terminal, until)) continue;
       const text = textToHandOver(entry);
-      if (text !== null) window.api.leaveText(id, { text, mark });
+      if (text !== null) window.api.leaveText(id, { text, mark, isHalf: isHalfDrawn(entry.terminal) });
     }
   }
 

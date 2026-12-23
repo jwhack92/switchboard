@@ -135,7 +135,7 @@ test('a worker that answers twice, or fails after its answer, is heard once', as
   h.cache.populateCacheViaWorker();
   await until(() => h.db.settings.sessionScanWanted === false, 'the search');
   await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.deepEqual(said.filter((text) => /^Indexed/.test(text)), ['Indexed 0 sessions across 1 projects']);
+  assert.deepEqual(said.filter((text) => /^Indexed/.test(text)), ['Indexed 0 sessions in 1 folder']);
   assert.deepEqual(said.filter((text) => /could not be read/.test(text)), []);
   assert.deepEqual(h.list(), { '/p': ['s1'] });
 });

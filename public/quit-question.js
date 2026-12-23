@@ -37,7 +37,7 @@
     add(() => [...document.querySelectorAll('.new-session-overlay, .add-project-overlay')].map((overlay) => overlay.unsavedName?.()).filter(Boolean));
     add(() => (window.settingsUnsaved?.() ? ['the settings'] : []));
     // Not written to the disk: it looks like a password, or there is no room.
-    add(() => (window.TypedDrafts?.hasLoose() ? ['a text with what looks like a password'] : []));
+    add(() => window.TypedDrafts?.looseNames() || []);
     return names;
   }
 

@@ -848,6 +848,21 @@ test('an action chosen after the session got a new id is done to the session as 
   }
 });
 
+test('the voice is turned on and off by its name, where there is one', () => {
+  const h = here();
+  const voice = () => h.switcherActions('fix the tools').find((a) => a.key === 'action:voice');
+  assert.equal(voice(), undefined);
+  let on = false;
+  h.window.speech = { isEnabled: () => on, isMuted: () => false };
+  h.window.tts = { isAvailable: () => true };
+  h.switchVoice = () => { on = !on; };
+  assert.equal(voice().name, 'Voice: turn it on');
+  voice().run();
+  assert.equal(voice().name, 'Voice: turn it off');
+  h.window.tts.isAvailable = () => false;
+  assert.equal(voice(), undefined, 'nothing to turn on');
+});
+
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
   assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'keys', 'window']);

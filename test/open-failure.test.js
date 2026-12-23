@@ -42,11 +42,12 @@ class El {
 function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
   const info = new El('span');
   const timers = [];
-  const calls = { resized: [], opens: [], shown: [], destroyed: [], archived: [], dialogs: [], messages: [], polls: 0, reloads: 0 };
+  const calls = { sizes: [], started: [], resized: [], opens: [], shown: [], destroyed: [], archived: [], dialogs: [], messages: [], polls: 0, reloads: 0 };
   const openSessions = new Map();
   const page = { calls, info, timers, openSessions };
   const globals = {
     document: { createElement: (tag) => new El(tag), getElementById: () => info, get activeElement() { return El.focused; }, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] },
+    sizeToStartWith: (entry) => ({ cols: entry.terminal.cols, rows: entry.terminal.rows }), takeStartSize: (entry, size) => { calls.started.push([entry.session.sessionId, size]); },
     flushTerminalBuffer: () => {},
     pathBasename: load(cut('public/projects-view.js', 'function pathBasename(', 'function isPathInside('), { file: 'public/projects-view.js' }).pathBasename,
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
@@ -54,6 +55,7 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
     console: { error() {} },
     window: { api: {
       openTerminal: async (...args) => {
+        calls.sizes.push(args.pop());
         calls.opens.push(JSON.parse(JSON.stringify(args)));
         const answer = answers.length > 1 ? answers.shift() : answers[0];
         return typeof answer === 'function' ? answer() : answer;
@@ -113,6 +115,18 @@ test('open failure: a session that does not open is shown with the reason, Try a
   await page.press(panel.button('Change settings…'));
   await page.press(panel.button('Message history'));
   assert.deepEqual([page.calls.dialogs, page.calls.messages], [['s1'], ['s1']]);
+});
+
+test('the console of a session is asked for with the size of its terminal, and the terminal is told what it started with', async () => {
+  const size = { cols: 97, rows: 41, isKnown: true };
+  const page = boot({ answers: [{ ok: true, size }] });
+  await page.ctx.openSession(S1);
+  assert.deepEqual({ ...page.calls.sizes[0] }, { cols: 97, rows: 41 });
+  assert.deepEqual(page.calls.started, [['s1', size]]);
+  const running = boot({ answers: [{ ok: true, reattached: true }] });
+  running.ctx.createTerminalEntry(S1);
+  await running.ctx.askForTerminal('s1', 'C:\\work\\alpha', false, null);
+  assert.deepEqual(running.calls.started, [], 'one that ran already has its own');
 });
 
 test('a session that main has started without the worktree of the settings: one line says so', async () => {
@@ -357,6 +371,11 @@ test('archive undo: the question for one running session says that a turn under 
   assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nIt is running and is stopped first.\n\nIts conversation stays. The files of your project stay as they are.');
   page.ctx.sessionBusyState.set('s1', true);
   assert.match(page.ctx.archiveRunningQuestion(S1), /stopped first\. It is working right now\. What it is doing ends unfinished\.\n\nIts conversation stays\./);
+  // Claude Code runs it, and here is a view of it: nothing is stopped.
+  page.ctx.sessionsElsewhere = { s1: { background: true } };
+  page.ctx.activePtyIds = new Set(['s1']);
+  assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nOnly this view is closed. The session goes on in the background.');
+  page.ctx.sessionsElsewhere = {};
   page.ctx.SessionChains = { titleOf: (session) => session.name, partText: () => ' (part 1 of 3)' };
   assert.match(page.ctx.archiveRunningQuestion(S1), /^Archive “.+ \(part 1 of 3\)”\?/, 'another part can have the same name');
 });

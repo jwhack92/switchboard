@@ -285,7 +285,7 @@ test('a session that opened and whose program then did not start is counted too,
 
 // --- app.js: opening one session behind whatever is on screen ---
 
-function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok: true }, grid = false, active = null, focus = 'BODY', area = '', task = null, clicked = false } = {}) {
+function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok: true }, grid = false, active = null, focus = 'BODY', area = '', task = null, clicked = false, hasSize = false } = {}) {
   const calls = [];
   const openSessions = new Map(Object.entries(open));
   const sessionMap = new Map(sessions.map((s) => [s.sessionId, s]));
@@ -315,14 +315,17 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         wrapInGridCard: (id) => calls.push('card ' + id),
         updateGridCount: () => calls.push('count'),
         fitAndScroll: (made) => calls.push('fit ' + made.session.sessionId),
+        fitForHistory: (made, size) => Object.assign(made.terminal, size), sizeToStartWith: ({ lastSize = null }) => lastSize,
+        takeStartSize: (made, size) => calls.push(`starts ${made.session.sessionId} ${size.cols}x${size.rows}`),
         fitUnseen: (made) => calls.push('fit unseen ' + made.session.sessionId),
-        endHistory: (_made, done) => done(),
+        keepSizeUnseen: (made) => calls.push('keeps its size ' + made.session.sessionId),
+        endHistory: (_made, done) => done(hasSize),
         askForRedraw: (made) => calls.push('redraw ' + made.session.sessionId),
         pollActiveSessions: () => calls.push('poll'),
         activePtyIds: new Set(), refreshSidebar() {}, flushTerminalBuffer() {},
         window: { api: {
-          openTerminal: async (id, projectPath, isNew, options) => {
-            calls.push(['open', id, projectPath, isNew, { ...options }]);
+          openTerminal: async (id, projectPath, isNew, options, size) => {
+            calls.push(['open', id, projectPath, isNew, { ...options }, ...(size ? [{ ...size }] : [])]);
             if (clicked) ctx.activeSessionId = id;
             return reply.openElsewhere && !options.unlessOpenElsewhere ? { ok: true } : reply;
           },
@@ -346,6 +349,8 @@ test('one that ran on is asked for a new drawing when it opens behind another or
   for (const [boot, wanted] of [
     [{ reply: running }, ['fit unseen a', 'redraw a']],
     [{ reply: running, grid: true }, ['card a', 'count', 'fit a', 'redraw a']],
+    [{ reply: running, hasSize: true }, ['keeps its size a', 'redraw a']], // not measured: no header is there yet
+    [{ reply: running, hasSize: true, grid: true }, ['card a', 'count', 'fit a', 'redraw a']],
     [{ reply: running, clicked: true }, ['size a 100x40']],
     [{ grid: true }, ['card a', 'count', 'fit a']], // it has just started, and draws itself
   ]) {
@@ -353,6 +358,14 @@ test('one that ran on is asked for a new drawing when it opens behind another or
     await h.ctx.openRestoredSession(entry('a'));
     assert.deepEqual(h.calls.slice(1, -1), wanted);
   }
+});
+
+test('openRestoredSession starts a session with the size its terminal had, where the record has it', async () => {
+  const size = { cols: 170, rows: 54 };
+  const h = bootOpen({ sessions: [entry('a')], reply: { ok: true, size: { ...size, isKnown: true } } });
+  await h.ctx.openRestoredSession({ ...entry('a'), ...size });
+  assert.deepEqual(h.calls[0].at(-1), size);
+  assert.equal(h.calls[1], 'starts a 170x54');
 });
 
 test('openRestoredSession starts a new shell for a terminal, under the id its name is kept by', async () => {

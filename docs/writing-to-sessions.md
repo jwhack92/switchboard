@@ -56,6 +56,10 @@ When Claude suggests a command such as `! gcloud auth login`, it is a link in th
 
 For any other command in an answer, or one that has to run beside the session, select it, right-click and choose **Put into a new terminal**. A terminal opens in the folder of the session with the command at its prompt; `Enter` runs it. The entry is there only for one line without hidden characters. When the shell asks something before its prompt, such as "Update now? [y/n]", the command is not put there and a note says so. For a suggested `!` command under the pointer you need not select anything.
 
+## Put a file or some of its lines at the prompt
+
+**Put at the prompt**, behind **…** over the file beside a terminal and in the menu of its tab, puts the path of the file there and leaves the keyboard in the terminal. When lines are selected in the file, their numbers go along: `"C:\work\app.js" lines 12 to 14`. Nothing is sent. The numbers are left out while the file has text that is not saved. In the list of files it is there for the folder.
+
 ## Copy, paste and search in a terminal
 
 A right-click, or `Shift+F10`, offers what can be done now: copy, copy without the line breaks a program made at the edge, paste, find, search the selection in all sessions, open the link or file under the pointer, put the selection at the prompt of another session in this window, select all, scroll to the end, save a report on the display, and clear the scrollback.
@@ -82,15 +86,15 @@ Newer versions of Claude Code say themselves that they are connected. With an ol
 
 ## What you typed and did not send
 
-A text that you typed and did not send or save is there again when you open its place again: after `Escape`, a reload, a closed window, a quit or a power failure, which costs at most the last second or two. That goes for
+A text that you typed and did not send or save is there again when you open its place again: after `Escape`, a reload, a closed window, a quit or a power failure, which costs at most the last second. The field says that you typed it before. That goes for
 
 - the first message of a new session, several attempts and a cloud session, next messages, **Message all**, and the small window for answers
 - a saved prompt and the values you fill into one, a scheduled task, and a new todo
 - the message of a commit or a merge, and the title and text of a pull request
-- a file you edited and did not save: open it again. The file on the disk stays as it was until you save.
+- a file you edited and did not save: open it again. The file on the disk stays as it was until you save. One of more than about 250,000 letters is kept over a reload, not over a quit.
 
-It is kept on this computer only, and goes when the text is sent or saved, or when you choose **Discard**. Each window has its own; what a closed window had, the next one that opens the place gets.
+It is kept on this computer only, and goes when the text is sent or saved, or when you choose **Discard**. Each window has its own; what a closed window had, the next one that opens the place gets. What nobody opened again in 90 days is deleted.
 
-A text with what looks like a password or a key is not written to the disk, and neither is a file such as `.env`. It outlives a reload, not a quit: the question before a quit names it. What you change in **Settings** and in **New project** is kept nowhere, so the question names these too.
+A text with what looks like a password or a key is not written to the disk, and neither is a file such as `.env`. It outlives a reload and its window, not a quit: the question before a quit names it. What you change in **Settings** and in **New project** is kept nowhere, so the question names these too.
 
 A text at the prompt of a session belongs to Claude Code, and ends with the session. **Stop** and the question before a quit say so when there is one.

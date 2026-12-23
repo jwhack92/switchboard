@@ -137,6 +137,9 @@ async function runChecks(run, out, results) {
     await main.value(`globalThis.smokeLate = { 'process-view-watch': 2500 }; 0`);
     await page.click('#process-view-btn', 'Processes');
     await page.waitFor('the rows', `document.querySelectorAll('.process-view-end').length === 3`, 15000);
+    // Without a pointer on them the rows go by what each session uses, with every reading.
+    const row = await page.eval(`document.querySelector('.process-view-end').getBoundingClientRect().toJSON()`);
+    await pointer(row.x - 40, row.y + 5);
     none(await moves('the answer comes', () => sleep(2500), /process-view/));
     await picture();
     await main.value('globalThis.smokeLate = {}; 0');
@@ -144,10 +147,10 @@ async function runChecks(run, out, results) {
   });
 
   await check('in no view does a late answer put something that ends, deletes or sends under the pointer', async () => {
-    const found = [];
+    const found = []; // the processes have the check above, with the pointer on their rows
     for (const [i, at] of [[1024, 1], [1920, 1]].entries()) {
       await size(at);
-      const views = viewsOf(run, project).filter(([name]) => LOOKED_AT.test(name)).filter((_, n) => n % 2 === i);
+      const views = viewsOf(run, project).filter(([name]) => LOOKED_AT.test(name) && name !== 'processes').filter((_, n) => n % 2 === i);
       if (views.length < 10) throw new Error(`only ${views.length} views`);
       for (const [name, open] of views) {
         await home();

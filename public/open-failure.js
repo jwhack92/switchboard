@@ -17,10 +17,15 @@
 // resolveDefaultSessionOptions, showResumeSessionDialog (dialogs.js), RelaunchOptions (relaunch-options.js),
 // showJsonlViewer (jsonl-viewer.js), setSessionMcpActive (file-panel.js), showStatusNote (status-note.js), pathBasename (projects-view.js)
 
-/** The open-terminal call. A call that rejects is an answer too: { ok: false, error }. */
+/**
+ * The open-terminal call. A call that rejects is an answer too: { ok: false, error }.
+ * A session that starts gets the size of its terminal with it.
+ */
 async function askForTerminal(sessionId, projectPath, isNew, options) {
   try {
-    const result = await window.api.openTerminal(sessionId, projectPath, isNew, options);
+    const entry = openSessions.get(sessionId);
+    const result = await window.api.openTerminal(sessionId, projectPath, isNew, options, entry && sizeToStartWith(entry));
+    if (result?.size && openSessions.get(sessionId) === entry) takeStartSize(entry, result.size);
     if (result?.noWorktree) noteNoWorktree(projectPath);
     return result;
   } catch (err) {

@@ -592,7 +592,7 @@ test('the windows get the list before the search entries are written, and those 
   assert.equal(h.search.size, 30);
   assert.deepEqual([...h.search.keys()].slice(0, 2), ['s29', 's28']);
   const said = h.statuses.slice(h.statuses.findIndex((text) => /^Preparing the search \(0\/30\)/.test(text)));
-  assert.match(said.at(-1), /^Indexed 30 sessions across 1 projects$/);
+  assert.match(said.at(-1), /^Indexed 30 sessions in 1 folder$/);
 });
 
 test('rows that are on screen stay there while a full scan runs and is written, and nobody waits meanwhile', async (t) => {

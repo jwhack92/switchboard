@@ -77,6 +77,21 @@ test('another font, size or scaling has widths of its own', () => {
   } finally { if (before === undefined) delete globalThis.devicePixelRatio; else globalThis.devicePixelRatio = before; }
 });
 
+test('a font that comes later than its name: the widths of the one before are not kept', () => {
+  const { at, WidthCache, share } = page();
+  const before = new WidthCache();
+  share(before);
+  for (const c of 'Wab') assert.equal(before._measure(c, 0), c === 'W' ? 9 : 7);
+  at.widthOf = (text) => (text[0] === 'W' ? 12 : 10);
+  // As xterm does for each list it begins: W is the first one it asks for.
+  const after = new WidthCache();
+  for (const c of 'Wab') assert.equal(after._measure(c, 0), c === 'W' ? 12 : 10);
+  assert.equal(after._measure('a', 1), 10);
+  at.shown = false;
+  at.isDirty = true;
+  assert.equal(new WidthCache()._measure('W', 0), 12, 'without a place on the page it is the one that is known');
+});
+
 test('a width of 0, of a terminal that has no place on the page, is not kept', () => {
   const { at, WidthCache, share } = page();
   const cache = new WidthCache();

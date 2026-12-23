@@ -94,6 +94,7 @@ function openMessageAll({ atList = false } = {}) {
   field.placeholder = 'Sent to every ticked session, exactly as written';
   field.setAttribute('aria-label', 'Message');
   field.value = messageAllDraft ||= globalThis.TypedDrafts?.take('message-all') || '';
+  globalThis.KeptText?.mark(field);
 
   const presets = make('div', 'message-all-presets', box);
   for (const [label, text] of MESSAGE_PRESETS) {
@@ -210,7 +211,7 @@ function openMessageAll({ atList = false } = {}) {
 
   /** A message sent from this box or the one before has its answer. taken: its text, when main took it. */
   function settle(taken, words) {
-    if (taken !== null && field.value === taken) field.value = '';
+    if (taken !== null && field.value === taken) { field.value = ''; globalThis.KeptText?.clear(field); }
     if (taken !== null) showList();
     update();
     error.textContent = words;

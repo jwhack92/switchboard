@@ -170,7 +170,7 @@ contextBridge.exposeInMainWorld('api', {
   archiveSessions: (ids, archived) => ipcRenderer.invoke('tidy-sessions-archive', ids, archived),
   closeTidySessions: () => ipcRenderer.invoke('tidy-sessions-close'),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
-  openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
+  openTerminal: (id, projectPath, isNew, sessionOptions, size) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions, size)
     .catch((err) => ({ ok: false, error: err.message })),
   // { ids, shown, words, ... }: every match, and how many of them to show (conversation-search.js).
   // only: the ids of the sessions that may be found, or null for all. page: 'switcher', or nothing for the search box.
@@ -601,12 +601,16 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Asked before the snapshot for a move is taken: main keeps more output from then on.
   holdOutput: (sessionId) => ipcRenderer.invoke('hold-output', sessionId),
-  // Both wait for the answer: the page is going, and nothing it only sends is sure to arrive (leave-text.js).
+  // They wait for the answer: the page is going, and nothing it only sends is sure to arrive (leave-text.js, unsent-text.js).
   textWanted: () => ipcRenderer.sendSync('text-wanted'),
   leaveText: (sessionId, snapshot) => ipcRenderer.sendSync('leave-text', sessionId, snapshot),
+  leaveUnsent: (sessionIds) => ipcRenderer.sendSync('leave-unsent', sessionIds),
   // Which window this is and which there are; and its store is to be written to the disk (typed-drafts.js).
+  // claimTyped: whether what a closed window left is this one's. keepLoose: what may not be on the disk, null: it is gone.
   typedOwners: () => ipcRenderer.sendSync('typed-owners'),
-  flushTyped: () => ipcRenderer.send('flush-typed'),
+  claimTyped: (key) => ipcRenderer.sendSync('typed-claim', key),
+  keepLoose: (key, text) => ipcRenderer.send('typed-loose', key, text),
+  flushTyped: (isLeaving = false) => (isLeaving ? ipcRenderer.sendSync('flush-typed') : ipcRenderer.send('flush-typed')),
   // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
   moveSession: (sessionId, targetWindowId, snapshot, point) =>
     ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),

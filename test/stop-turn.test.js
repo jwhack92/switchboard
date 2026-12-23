@@ -15,6 +15,7 @@ const PAGE = fs.readFileSync(path.join(__dirname, '../public/stop-turn.js'), 'ut
 /** answer: of the box. main: what main answers. screen: what is drawn in the terminal. */
 function page({ signals = {}, answer = 'other', open = true, main = { ok: true }, screen = 'working' } = {}) {
   const did = [];
+  const asked = [];
   const now = { live: true, busy: true, needsYou: false, isTerminal: false, ...signals };
   const context = load(PAGE, {
     file: 'public/stop-turn.js',
@@ -23,13 +24,13 @@ function page({ signals = {}, answer = 'other', open = true, main = { ok: true }
       sessionSignals: new Map([['a', now]]), sessionMap: new Map([['a', { name: 'Fix it' }]]), SessionChains: require('../test-support/no-session-chains'), StopWords: require('../public/stop-words'),
       activeSessionId: 'a', gridViewActive: true, activePtyIds: new Set(['a']), SessionState, refreshSidebar() {},
       focusSessionView: () => did.push('keyboard'), showStatusNote: ({ text }) => did.push(text),
-      confirmDialog: async (text, { other }) => { did.push(other || 'plain question'); return answer; },
+      confirmDialog: async (text, { other }) => { asked.push(text); did.push(other || 'plain question'); return answer; },
       handoffScreenRead: () => ({}),
       window: { PromptScreen: { promptScreen: () => ({ state: screen }) }, api: { stopTurn: async (id) => { did.push(['turn', id]); return main; }, stopSession: async () => { did.push('stopped'); return { ok: true }; } } },
     },
   });
   context.StopTurn = context.window.StopTurn;
-  return { did, stop: async () => { await context.confirmAndStopSession('a'); await new Promise(setImmediate); } };
+  return { did, asked, stop: async () => { await context.confirmAndStopSession('a'); await new Promise(setImmediate); } };
 }
 
 test('a working session: main is asked to stop only its turn, after the terminal got the keyboard: what that reports goes first', async () => {
@@ -78,4 +79,13 @@ test('the stop question names an earlier part as one: the row of the whole work 
   assert.equal(context.stopQuestionName({ sessionId: 'a', name: 'Lamp' }, 'a'), '“Lamp (part 1 of 3)”');
   assert.equal(context.stopQuestionName({ sessionId: 'c', name: 'Lamp' }, 'c'), '“Lamp”');
   assert.match(context.stopQuestionName({ sessionId: 'a', name: 'x'.repeat(300) }, 'a'), /^“x{80}… \(part 1 of 3\)”$/);
+});
+
+test('the question names the text at its prompt that is lost', async () => {
+  const { asked, stop } = page({ answer: false });
+  await stop();
+  assert.doesNotMatch(asked[0], /is lost/);
+  globalThis.UnsentText = { holds: (id) => id === 'a' };
+  try { await stop(); } finally { delete globalThis.UnsentText; }
+  assert.match(asked[1], /The text at its prompt was not sent, and is lost\./);
 });

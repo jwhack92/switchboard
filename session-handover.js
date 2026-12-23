@@ -106,6 +106,16 @@ function movedText(session) {
 }
 
 /**
+ * Whether a page that opens the session now gets all of its text, each part at the size
+ * it was made for. Else the program has to draw itself again (firstResize in main.js).
+ */
+function hasAll(session) {
+  const snapshot = session.move?.snapshot;
+  if (!snapshot) return !session.outputDropped && !session.sizesUnknown;
+  return !snapshot.sizesUnknown && !snapshot.isHalf && indexAfter(session, snapshot.mark) >= 0;
+}
+
+/**
  * Main's buffer, for a page that gets no snapshot, without what was done when it
  * was printed. A copy made again would replace what is on the clipboard now, and
  * a question answered again types the answer into the program as if the user had.
@@ -159,10 +169,13 @@ function createSessionHandover() {
     return true;
   }
 
-  /** The page that shows the session goes. Whoever opens it next gets this snapshot and what came after it. */
+  /**
+   * The page that shows the session goes. Whoever opens it next gets this snapshot and what
+   * came after it, at the size the program has: no page gives it another one meanwhile.
+   */
   function leave(session, snapshot) {
     if (session.move || !isUsable(session, snapshot)) return false;
-    session.move = { session, windowId: null, snapshot: { ...snapshot, begun: begunSequence(session, snapshot.mark) }, unseen: 0 };
+    session.move = { session, windowId: null, snapshot: { ...snapshot, begun: begunSequence(session, snapshot.mark), size: session.lastSize }, unseen: 0 };
     session.rendererAttached = false;
     return true;
   }
@@ -174,6 +187,7 @@ function createSessionHandover() {
    */
   function attach(session) {
     const moved = movedText(session);
+    const isAll = hasAll(session);
     let chunks = [];
     let last = ''; // what the text itself may lack, after it
     if (moved !== null) {
@@ -186,8 +200,8 @@ function createSessionHandover() {
       if (!session.isPlainTerminal && beginsOnAlternate(chunks.join(''), session.altScreen)) chunks.unshift(ALT_SCREEN);
       last = inputModes(session);
     }
-    // The live output or the resize nudge shows it again at the right place.
-    if (!session.isPlainTerminal) last += HIDE_CURSOR;
+    // The program draws itself again, and shows it at the right place.
+    if (!session.isPlainTerminal && !isAll) last += HIDE_CURSOR;
     // Before a sequence that is only half there: its other half comes next.
     if (last) {
       const text = chunks.join('');
@@ -210,6 +224,7 @@ function createSessionHandover() {
    *   isWhole   nothing is missing before `older`
    */
   function resume(session, { screen = '', older = '', isWhole }) {
+    session.sizesUnknown = true; // nobody has kept those since the screen was stored
     // Done or answered at the time, or too late now: see replayed().
     let text = screen + older.replace(COPY, '').replace(QUESTION, '');
     if (!isWhole) {
@@ -217,7 +232,7 @@ function createSessionHandover() {
       if (!session.isPlainTerminal && beginsOnAlternate(text, session.altScreen)) text = ALT_SCREEN + text;
       text = text.slice(0, text.length - begun.length) + inputModes(session) + begun;
     }
-    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: session.lastSize }, unseen: 0 };
+    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: session.lastSize, sizesUnknown: true }, unseen: 0 };
     session.rendererAttached = false;
   }
 
@@ -256,7 +271,7 @@ function createSessionHandover() {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { sizeKey: SIZE_KEY, note, hold, hasLess, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { sizeKey: SIZE_KEY, note, hold, hasLess, hasAll, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

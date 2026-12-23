@@ -62,6 +62,15 @@
   /** What the user asked last: '10:42 AM: \u201cPaint the gate\u201d', and a word like "yes" after it on a line of its own. last: session-asked-read.js. */
   const askedText = (last, timeOf) => [last?.asked, last?.then].filter(Boolean).map(({ text, ms }) => (ms ? `${timeOf(ms)}: ` : '') + QUOTED(text)).join('\n');
 
+  const ENDS = { failed: 'ended with an error', ended: 'ended without an error', stopped: 'was stopped', open: 'no result yet' };
+  /** The last tests it ran, to compare with what it says of them. tests: session-tests-read.js, and changed: the files changed after them. */
+  function testsText(tests, timeOf) {
+    if (!tests) return '';
+    const after = tests.changed ? `${tests.changed} ${tests.changed === 1 ? 'file' : 'files'} changed after that` : '';
+    const end = ENDS[tests.end] || (tests.said ? '' : 'not known whether they passed'); // else the numbers say it
+    return [`${tests.ms ? `${timeOf(tests.ms)}: ` : ''}${[tests.command, end].filter(Boolean).join(' · ')}`, tests.said, after].filter(Boolean).join('\n');
+  }
+
   /** What a turn that runs is at, and for how long: whether it is stuck. A call can take long; without one, a line comes every few minutes. */
   function nowText(last, nowMs) {
     const { doing, lastMs } = last || {};
@@ -91,6 +100,7 @@
       ['Now', turnRuns(st) ? nowText(last, nowMs) : ''],
       ['You asked', askedText(last, timeOf)],
       ['It said', last?.said || ''],
+      ['Last tests', testsText(last?.tests, timeOf)],
       ['Folder', session.projectPath],
       ['Works in', worksIn],
       ['Labels', (session.labels || []).join(', ')],
@@ -116,7 +126,7 @@
     ].filter(([, value]) => value?.length);
   }
 
-  const api = { timeText, nameText, detailsLines, lengthText, branchText, changedText, worksInText, memoryText, askedText, nowText };
+  const api = { timeText, nameText, detailsLines, lengthText, branchText, changedText, worksInText, memoryText, askedText, testsText, nowText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -270,7 +280,7 @@
       scheduleName: scheduleById(session.scheduleId)?.name,
       tasks: window.TaskList?.cardText(session.sessionId),
       ...asked,
-      shared: window.SharedFiles?.cardText(session.sessionId),
+      shared: window.SharedFiles?.cardLinks(session.sessionId),
       keepLines: window.SessionKeep?.keepLines(asked.keep, { timeText }),
       worksIn: asked.folderNow ? worksInText(asked.folderNow, session.projectPath, samePathKey) : '',
       memoryUsed: asked.memory ? memoryText(asked.memory, formatProcessMemory) : '',

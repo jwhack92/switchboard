@@ -118,6 +118,7 @@
     overlay.append(dialog);
     document.body.append(overlay);
     window.SavedPrompts.addButton(text, { place: () => ({ folder: chosen()?.projectPath || '', name: chosen()?.projectName || '' }) });
+    window.KeptText?.mark(text);
     const itsFolder = () => chosen()?.projectPath || '';
     window.CompletePaths.attach(text, { folder: itsFolder });
     const files = window.FieldFiles.attach(text, { folder: itsFolder, problem: (words) => { problem.textContent = words; } });

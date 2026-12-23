@@ -78,13 +78,16 @@ async function launchScheduleCreator(project) {
   options.hasTranscript = true;
   options.appendSystemPrompt = result.systemPrompt;
   pendingSessions.get(result.sessionId).launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
+  entry.opening = true;
+  if (stillWanted()) showSession(result.sessionId); // at once, as in openSession()
   const openResult = await askForTerminal(result.sessionId, project.projectPath, false, options);
+  entry.opening = false;
   if (!openResult.ok) {
     sessionOpenFailed(entry, openResult.error, { focus: stillWanted() });
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(result.sessionId, !!openResult.mcpActive);
-  placeOpened(entry, stillWanted());
+  placeOpened(entry, false);
   pollActiveSessions();
 }
 
@@ -199,14 +202,17 @@ async function launchTerminalSession(project, { cloud = null } = {}) {
   refreshSidebar();
 
   const entry = createTerminalEntry(session);
+  entry.opening = true;
+  showSession(sessionId); // at once, as in openSession(): its shell starts with the size it has there
 
   const result = await askForTerminal(sessionId, projectPath, true, cloud ? await window.CloudSessions.terminalOptions(session) : { type: 'terminal' });
+  entry.opening = false;
   if (!result.ok) {
     sessionOpenFailed(entry, result.error, { focus: stillWanted() });
     return;
   }
 
-  placeOpened(entry, stillWanted());
+  placeOpened(entry, false);
   pollActiveSessions();
   return sessionId;
 }
@@ -280,17 +286,23 @@ function holdFields(overlay, name, isChanged, close, question = 'Close without s
  * drop(): it was sent or saved, or thrown away.
  * texts(): { name: text } as they stand now. put(texts): writes them. rest(): the other
  * fields, as text to compare. Call it when the dialog is filled. overlay: what holds the
- * fields, or the list of them.
+ * fields, or the list of them. field: under it stands that there is a text from before
+ * (typed-kept.js); verb: what is done with it. isThere: what is changed here exists
+ * already, and somebody can change it while the text waits.
  */
-function keepFields(overlay, place, { texts, put, rest = () => '' }) {
+function keepFields(overlay, place, { texts, put, rest = () => '', field = null, verb = 'send', isThere = false }) {
   const atStart = JSON.stringify(texts());
+  const base = [...atStart].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) | 0, 7); // a number is enough to see whether it changed
   const restAtStart = rest();
   const kept = window.TypedDrafts?.take(place) || null;
-  if (kept) put(kept);
+  if (kept) {
+    put(kept);
+    if (field) window.KeptText?.mark(field, { verb, isChanged: isThere && kept.was !== undefined && kept.was !== base });
+  }
   const keep = () => {
     const now = texts();
     if (JSON.stringify(now) === atStart) window.TypedDrafts?.drop(place);
-    else window.TypedDrafts?.keep(place, now);
+    else window.TypedDrafts?.keep(place, { ...now, was: kept?.was ?? base });
   };
   for (const at of [overlay].flat()) at.addEventListener('input', keep);
   return { wasKept: !!kept, isRestChanged: () => rest() !== restAtStart, drop: () => window.TypedDrafts?.drop(place) };
@@ -364,6 +376,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
   // With a text of its own the dialog leaves the one that waits for the next time alone.
   const place = `new-session:${project.projectPath}`;
   const draft = first && !(firstMessage && window.TypedDrafts?.take(place)) ? keepFields(overlay, place, {
+    field: dialog.querySelector('.sp-first-message'),
     texts: () => ({ first: first.text(), instructions: instructionsIn(dialog)?.value || '' }),
     put(kept) {
       if (!firstMessage) first.setText(kept.first || '');

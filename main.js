@@ -31,6 +31,7 @@ const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
 const { createSessionHandover, MOVING_MAX } = require('./session-handover');
 const sessionHandover = createSessionHandover();
+require('./typed-owners').createTypedOwners({ ipcMain, registry }); // what was typed and not sent (public/typed-drafts.js)
 
 // Each part of the app listens for the quit and for the end of a page by itself, and by now
 // they are more than the 10 at which Node says that something leaks. A leak still passes 30.
@@ -198,6 +199,7 @@ const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { isOsc9Command, takeOscText } = require('./osc-text');
 const { noteScreen } = require('./screen-switch');
 const { keepPiece, noteSize } = require('./resize-redraw');
+const startSizes = require('./start-size').createStartSizes();
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -789,6 +791,7 @@ const inRecord = (id, session) => ({
   id,
   projectPath: session.projectPath,
   projectFolder: session.projectFolder,
+  cols: session.pty?.cols, rows: session.pty?.rows,
   ownerWindowId: registry.ownerId(id),
   isPlainTerminal: session.isPlainTerminal,
   keptTerminal: session.isPlainTerminal && isKeptTerminal(session, getMeta(id)),
@@ -1089,6 +1092,7 @@ function createWindow(opts = {}) {
     windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id, released.map((id) => activeSessions.get(id)));
     sessionRestore.windowGone(win.id, lastPlace);
+    startSizes.windowGone(win.id);
     releaseFileWatchers(win.id);
     messageAll.pageGone(win.id);
     pageTurns.pageGone(win.id);
@@ -2900,6 +2904,11 @@ ipcMain.handle('report-unsent-text', (event, sessionId, unsent) => {
   sessionSignals.noteUnsent(sessionId, unsent === true);
   return { ok: true };
 });
+// The page goes, and these of its sessions have text at their prompts.
+ipcMain.on('leave-unsent', (event, sessionIds) => {
+  for (const id of Array.isArray(sessionIds) ? sessionIds : []) if (registry.isOwner(id, registry.windowIdOf(event))) sessionSignals.noteUnsent(id, true);
+  event.returnValue = true;
+});
 remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals, fileKnows: cliStatus.knowsRemote });
 
 // --- IPC: get-active-sessions ---
@@ -3087,7 +3096,7 @@ function terminalRecord(ptyProcess, fields) {
   return {
     pty: ptyProcess, exited: false,
     outputBuffer: [], outputBufferSize: 0, altScreen: false,
-    firstResize: true,
+    firstResize: false, // its page gets all from the first character on; true when one comes later that does not
     ...fields,
   };
 }
@@ -3220,7 +3229,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
 
     if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
 
-    // Buffer output, for a plain terminal without the redraw after a new size (resize-redraw.js)
+    // Buffer output, for a plain terminal without the prompt it draws again after a new size (resize-redraw.js)
     if (session.cloud) cloudSessions.printed(session, data);
     keepFirstOutput(session, data);
     keepPiece(session, data, MAX_BUFFER_SIZE, MOVING_MAX);
@@ -3292,7 +3301,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
   });
 }
 
-async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions) {
+async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions, askedSize = null) {
   // First, because it can wait: the checks below hold only until the next wait.
   if (!activeSessions.has(sessionId) && !sessionOptions?.adopt && !await folderAccess.answers(projectPath)) {
     return { ok: false, error: folderAccess.whyNot(projectPath) };
@@ -3344,7 +3353,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       return { ok: false, openElsewhere: true, error: 'session is open in another window' };
     }
     const session = activeSessions.get(sessionId);
-    session.firstResize = !session.isPlainTerminal;
+    // Asked to draw itself again without need, it leaves rows of its screen twice above it in a Windows console.
+    session.firstResize = !session.isPlainTerminal && !sessionHandover.hasAll(session);
 
     // Claim it for the asking window. If another window was showing it, that
     // window is told to drop its view — this is what makes a session visible in
@@ -3508,6 +3518,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   let startedBy = null; // for console-limit.js
   // With the setting off this waits for nothing and names nothing new.
   const terminals = keptSessions.isOn() ? await keptSessions.starter() : pty;
+  const startSize = startSizes.sizeFor({ asked: askedSize, windowId, sessionId });
   try {
     if (isShell) {
       // Plain terminal: interactive login shell, no claude command
@@ -3517,8 +3528,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       startedBy = { file: tplan.file, reason: 'terminal' };
       ptyProcess = terminals.spawn(tplan.file, tplan.args, {
         name: 'xterm-256color',
-        cols: 120,
-        rows: 30,
+        cols: startSize.cols,
+        rows: startSize.rows,
         cwd: isWsl ? os.homedir() : projectPath,
         env: {
           ...cleanPtyEnv,
@@ -3595,8 +3606,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
       ptyProcess = terminals.spawn(plan.file, plan.args, {
         name: 'xterm-256color',
-        cols: 120,
-        rows: 30,
+        cols: startSize.cols,
+        rows: startSize.rows,
         cwd: isWsl ? os.homedir() : projectPath,
         env: plan.env || ptyEnv,
       });
@@ -3630,6 +3641,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
   sessionTransitions.forgetPriorId(sessionId);
   activeSessions.set(sessionId, session);
+  session.askedSize = `${startSize.cols}x${startSize.rows}`;
+  noteSize(session, startSize.cols, startSize.rows);
   if (cloud) cloudSessions.began(session, sessionId);
   sessionSignals.noteSpawn(sessionId);
   if (!isPlainTerminal) cliStatus.watch();
@@ -3735,7 +3748,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     log.info(`[fork-spawn] session=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
   }
 
-  return { ok: true, reattached: false, mcpActive: !!mcpServer, ...(noWorktree && { noWorktree }) };
+  return { ok: true, reattached: false, size: startSize, mcpActive: !!mcpServer, ...(noWorktree && { noWorktree }) };
 }
 
 // ── Multi-window + session tear-off ──────────────────────────────────
@@ -3891,14 +3904,6 @@ ipcMain.on('leave-text', (event, sessionId, snapshot) => {
   event.returnValue = !!session && registry.isOwner(id, registry.windowIdOf(event)) && sessionHandover.leave(session, snapshot);
 });
 
-// What was typed and not sent (public/typed-drafts.js). The name of a window is never used again, not after a start either.
-const typedOwner = (id) => `${process.pid}-${Math.round(performance.timeOrigin)}-${id}`;
-ipcMain.on('typed-owners', (event) => {
-  event.returnValue = { own: typedOwner(registry.windowIdOf(event)), open: registry.allWindows().map((win) => typedOwner(win.id)) };
-});
-// Chromium writes the store of a page some seconds later, and after much typing minutes later.
-ipcMain.on('flush-typed', (event) => event.sender.session.flushStorageData());
-
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".
 // `snapshot` is the page's text of the terminal (public/session-snapshot.js), or
@@ -3974,7 +3979,12 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   // 200 ms buffer hold. It is set before the resize and cleared 200 ms later
   // whatever the guard answers, so prompt redraws do not pile up in the
   // reattach replay (resize-redraw.js: anything else is kept).
+  startSizes.note(windowId, liveId, cols, rows);
+  const asked = `${cols}x${rows}`;
+  // It has that one, mostly from its start. Told again, the console of Windows draws its whole screen once more.
+  if (asked === session.askedSize && !session.firstResize) return;
   if (session.isPlainTerminal) session._suppressBuffer = true;
+  session.askedSize = asked;
   if (ptyGuard.resize(session, cols, rows)) noteSize(session, cols, rows);
   if (session.isPlainTerminal) {
     setTimeout(() => { session._suppressBuffer = false; }, 200);
@@ -3983,9 +3993,11 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   // First resize: nudge to force TUI redraw on reattach (skip for plain terminals — causes duplicate prompts)
   if (session.firstResize && !session.isPlainTerminal) {
     session.firstResize = false;
+    // Not over a size that came meanwhile: that one makes it draw as well, and has to stay.
+    const nudge = (width) => { if (session.askedSize === asked) ptyGuard.resize(session, width, rows); };
     setTimeout(() => {
-      ptyGuard.resize(session, cols + 1, rows);
-      setTimeout(() => { ptyGuard.resize(session, cols, rows); }, 50);
+      nudge(cols + 1);
+      setTimeout(() => nudge(cols), 50);
     }, 50);
   }
 });

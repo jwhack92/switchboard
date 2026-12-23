@@ -69,7 +69,9 @@ async function checkPulls({ page, run, session, open, opened, waitFor, picture }
   await checkDetailsKeys(page, session);
   await openDetails(page, session);
   await picture();
-  await page.click('.details-link', 'the number in the card');
+  // A name under "Shared files" is a link too.
+  await page.eval(`[...document.querySelectorAll('.details-link')].find((el) => el.textContent.startsWith('#123')).setAttribute('data-smoke', 'pull')`);
+  await page.click('.details-link[data-smoke="pull"]', 'the number in the card');
   await waitFor('the browser to be asked from the card', () => times() === 2);
   await rowMenu(page, session, 'Open pull request #123');
   await waitFor('the browser to be asked from the menu', () => times() === 3);

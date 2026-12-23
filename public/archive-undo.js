@@ -32,7 +32,9 @@ function archiveAsks({ sessionId }) {
 
 function archiveRunningQuestion(session) {
   const [doing, ...stays] = StopWords.ofOne(session, session.sessionId, { always: true });
-  return [`Archive “${archivedName(session)}”?`, `It is running and is stopped first. ${doing}`.trim(), ...stays].join('\n\n');
+  // Of one that is only shown here, or in the cloud, nothing is stopped: what stays says so.
+  const goesOn = StopWords.isOnlyView(session.sessionId) || session.cloud?.attach;
+  return [`Archive “${archivedName(session)}”?`, goesOn ? '' : `It is running and is stopped first. ${doing}`.trim(), ...stays].filter(Boolean).join('\n\n');
 }
 
 /**

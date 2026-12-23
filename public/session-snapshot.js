@@ -16,14 +16,17 @@ const CURSOR_SHAPES = { block: 2, underline: 4, bar: 6 };
 
 /**
  * What the serialize addon leaves out: how the mouse is reported, without which
- * a program reads a click as typed characters, the shape of the cursor, and the title.
+ * a program reads a click as typed characters, the shape of the cursor, that it is hidden, and the title.
  */
 function unserialized({ terminal, ptyTitle }) {
   const { coreMouseService, coreService } = terminal._core || {};
   const { cursorStyle, cursorBlink } = coreService?.decPrivateModes || {};
   const shape = CURSOR_SHAPES[cursorStyle];
+  const { cursorX } = terminal.buffer.active;
   return (MOUSE_ENCODINGS[coreMouseService?.activeEncoding] || '')
+    + (cursorX < terminal.cols ? `\x1b[${cursorX + 1}G` : '') // the addon is one off when the last row is full
     + (shape ? `\x1b[${cursorBlink ? shape - 1 : shape} q` : '')
+    + (coreService?.isCursorHidden ? '\x1b[?25l' : '')
     + (ptyTitle ? `\x1b]2;${ptyTitle}\x07` : '');
 }
 
@@ -56,6 +59,15 @@ function textToHandOver(entry) {
 }
 
 /**
+ * Is a frame half drawn that goes on with what the text does not have: a scroll region,
+ * a saved cursor, line drawing? The program then has to draw itself again.
+ */
+function isHalfDrawn({ rows, _core }) {
+  const { buffer } = _core?._bufferService || {};
+  return !!buffer && (buffer.scrollTop > 0 || buffer.scrollBottom < rows - 1 || buffer.savedX > 0 || buffer.savedY > 0 || !!_core._charsetService?.charset);
+}
+
+/**
  * The terminal's whole text as escape sequences, and the number of the last
  * piece of output in it. Null when this window has nothing to hand over: main
  * then replays what it kept itself.
@@ -73,7 +85,7 @@ function snapshotSession(sessionId) {
     entry.terminal.write('', () => {
       clearTimeout(timer);
       const text = textToHandOver(entry);
-      resolve(text === null ? null : { text, mark });
+      resolve(text === null ? null : { text, mark, isHalf: isHalfDrawn(entry.terminal) });
     });
   });
 }
@@ -98,10 +110,12 @@ async function moveSessionTo(sessionId, targetWindowId, point) {
     // Waited for: from the last piece in the snapshot on, main must keep it all.
     await window.api.holdOutput(sessionId);
     const snapshot = await snapshotSession(sessionId);
+    await window.UnsentText?.handOver(sessionId).catch(() => {}); // it moves without the mark
     const moved = await window.api.moveSession(sessionId, targetWindowId, snapshot, point);
     if (moved && !moved.ok && !moved.noop) throw new Error(moved.error);
   } catch (err) {
     // Nothing was handed over: the session is still here.
+    window.UnsentText?.seen();
     console.error('[tearoff] the session was not moved', err);
     globalThis.sayFailure?.('The session was not moved. It is still in this window', err, 'Move it again, or to another window. Only a session that runs can be moved.');
   } finally {

@@ -190,9 +190,8 @@ const Attempts = (() => {
     let rest = task.attempts.filter((attempt) => attempt.n !== n);
     const running = () => rest.flatMap(sessionsOf).filter((session) => isSessionRunning(session.sessionId));
     const now = running();
-    const busy = now.filter((session) => ['running', 'long'].includes(stateForSession(session).state)).length;
     const text = [
-      now.length ? `${plural(now.length, 'session')} of the other attempts ${now.length === 1 ? 'is' : 'are'} stopped.${busy ? ` ${StopWords.unfinished(busy)}` : ''}` : '',
+      now.length ? `${plural(now.length, 'session')} of the other attempts ${now.length === 1 ? 'is' : 'are'} stopped. ${StopWords.unfinishedOf(now)}`.trimEnd() : '',
       StopWords.stays(now),
       `Attempt ${n} goes on as an ordinary session, on the branch “${task.attempts.find((attempt) => attempt.n === n).branch}”. Nothing is merged or pushed.`,
       rest.length ? 'Next you can choose which worktrees of the others are removed, where nothing would be lost.' : '',

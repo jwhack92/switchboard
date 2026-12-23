@@ -17,9 +17,10 @@
 }
 
 /* ---- The box for a commit ----
-   Who else works in the folder is said under the button, on a line that is always there. */
+   Who else works in the folder is said under the button, on a line that is always there while the box is
+   (without changes there is only one line of it: calm-projects.css). */
 .gd-commit .gd-commit-sessions { order: 1; min-height: 1.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gd-commit .gd-commit-sessions[hidden] { display: block; }
+.gd-commit:not(.gd-commit--rest) .gd-commit-sessions[hidden] { display: block; }
 
 /* ---- The Git history ---- The branches come later than the list for them. */
 .gg-bar > .gg-ref { width: 240px; }

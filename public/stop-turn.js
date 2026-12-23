@@ -36,7 +36,7 @@
 
   /** true: the session, 'other': only the turn, false: nothing. */
   async function ask(name, id) {
-    const what = StopWords.isOnlyView(id) ? StopWords.ofOne(null, id) : [StopWords.working, StopWords.stays([{}])];
+    const what = StopWords.isOnlyView(id) ? StopWords.ofOne(null, id) : [StopWords.working, StopWords.stays([{ sessionId: id }])];
     const text = `Stop ${name}?\n\n${what.join('\n\n')}\n\n“Only this turn” presses Esc in it: Claude leaves off, and the session waits for your next message.`;
     return await confirmDialog(text, { confirm: 'Stop', other: 'Only this turn', danger: true });
   }

@@ -1,3 +1,4 @@
+const vm = require('node:vm');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
@@ -656,7 +657,7 @@ function bootStopWork({ running = [], busy = [], stop = () => ({ ok: true }), st
       projectSessionsAll: (project) => project.sessions,
       isSessionRunning: (id) => activePtyIds.has(id),
       taskPseudoProject: (project) => ({ tasks: project.tasks }),
-      StopWords: require('../public/stop-words'), sessionBusyState: new Map(busy.map((id) => [id, true])),
+      StopWords: require('../test-support/stop-words-in')(vm.createContext({ sessionBusyState: new Map(busy.map((id) => [id, true])) })),
     },
   });
   // The real helper, cut out of public/app.js, on this context's window; undefined until the helper exists.

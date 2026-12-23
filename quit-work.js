@@ -19,6 +19,8 @@ const LIST_MS = { asking: 500, deciding: 2000 };
 // Some shells run in a second process of their own (Git Bash, WSL): that is no program the user started.
 const SHELL = /^-?(?:bash|sh|dash|zsh|fish|ksh|tcsh|cmd|powershell|pwsh|nu|wsl|wslhost|wslrelay|conhost|openconsole|winpty-agent|login)(?:\.exe)?$/i;
 
+const UNSENT = 'has text at its prompt that was not sent';
+
 /** The names are from transcripts and files: one line, and not endless. */
 const oneLine = (text, most = 120) => {
   const line = String(text ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
@@ -65,7 +67,7 @@ function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log,
       // One that is attached runs in the background service of Claude Code, and goes on without this view.
       if (session.exited || session.stopRequested || session.isPlainTerminal || session.attachedTo) continue;
       // A text at its prompt that was not sent does not come back with the conversation.
-      const does = doingOf(session, known[id]) || (known[id]?.unsent && !goesOn(session) ? 'has text at its prompt that was not sent' : '');
+      const does = [doingOf(session, known[id]), known[id]?.unsent && !goesOn(session) ? UNSENT : ''].filter(Boolean).join(', and ');
       if (does) found.push({ id, name: oneLine(titleOf(id)) || 'New session', does, goesOn: goesOn(session) });
     }
     return found;
@@ -104,10 +106,16 @@ function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log,
     const files = [...new Set(unsaved.map((name) => oneLine(name)).filter(Boolean))];
     const { terminals, unknown } = await readTerminals(working.length + taskRuns.length + scheduled.length + files.length > 0);
     // What works first, then what waits: more is lost there.
-    const inOrder = [...working.filter((s) => s.does !== 'waits for your answer'), ...working.filter((s) => s.does === 'waits for your answer'), ...terminals];
+    const waits = (s) => s.does.startsWith('waits for your answer');
+    const inOrder = [...working.filter((s) => !waits(s)), ...working.filter(waits), ...terminals];
+    const withText = list('the texts at the prompts', () => {
+      const known = signals();
+      return [...sessions].filter(([id, session]) => !session.exited && !session.stopRequested && !session.attachedTo && known[id]?.unsent).map(([, session]) => session);
+    });
     const part = (on) => ({
       sessions: inOrder.filter((s) => s.goesOn === on).map(({ goesOn: _goesOn, ...one }) => one), unknown: unknown.filter((one) => one === on).length,
       claude: [...sessions.values()].some((session) => isRecorded(session) && goesOn(session) === on),
+      unsent: withText.some((session) => goesOn(session) === on),
     });
     const kept = { ...part(true), any: [...sessions.values()].some((session) => !session.exited && goesOn(session)) };
     return { ...part(false), tasks: taskRuns, scheduled, unsaved: files, kept };
@@ -118,13 +126,14 @@ const named = (names) => names.slice(0, MOST_IN_LINE).join(', ')
   + (names.length > MOST_IN_LINE ? ` and ${names.length - MOST_IN_LINE} more` : '');
 
 /** What the next start does with the sessions. restore: the setting restoreOnStartup. */
-function comesBack({ claude, sessions, tasks, scheduled, unsaved, unknown }, restore) {
+function comesBack({ claude, sessions, tasks, scheduled, unsaved, unknown, unsent }, restore) {
+  const text = unsaved.length && unsent ? 'text that was not saved or not sent' : unsaved.length ? 'unsaved text' : unsent ? 'text that was not sent' : '';
   const lost = [
     sessions.some((s) => s.does.startsWith('runs ')) || unknown ? 'programs in terminals' : '',
     tasks.length || scheduled.length ? 'tasks' : '',
-    unsaved.length ? 'unsaved text' : '',
+    text,
   ].filter(Boolean);
-  const gone = lost.length ? `${lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0]} ${lost.length === 1 && lost[0] === 'unsaved text' ? 'does' : 'do'} not come back.` : '';
+  const gone = lost.length ? `${lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost.at(-1)}` : lost[0]} ${lost.length === 1 && text ? 'does' : 'do'} not come back.` : '';
   const parts = [];
   if (claude) {
     parts.push({
@@ -151,7 +160,7 @@ function describeClose(work, question, stops) {
     intro: stops ? 'This stops in any case:' : question.lines.length ? 'This is lost in any case:' : '',
     back: [
       'The next start shows the sessions again, as they are then.',
-      kept.claude ? 'Claude sessions that you stop keep their conversations.' : '', gone,
+      kept.claude ? `Claude sessions that you stop keep their conversations${kept.unsent ? ', but not text at a prompt that was not sent' : ''}.` : '', gone,
     ].filter(Boolean).join(' '),
     keep: 'Close, sessions go on',
     confirm: 'Close and stop them',

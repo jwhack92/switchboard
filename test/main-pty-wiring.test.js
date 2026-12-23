@@ -244,6 +244,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionPaste: require('../session-paste'),
     ...require('../console-limit'),
     noteSize: require('../resize-redraw').noteSize,
+    startSizes: require('../start-size').createStartSizes(),
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -339,7 +340,8 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
 /** A session's pty calls of one kind, in order. */
 const ptyCalls = (session, op) => session.pty.calls.filter((c) => c.op === op);
 /** What is kept for a replay, without the sizes between it (test/output-tail.test.js). */
-const printed = (session) => [...session.outputBuffer].filter((piece) => !/^\x1b\[=\d+;\d+;\d+t$/.test(piece));
+const IS_SIZE = /^\x1b\[=\d+;\d+;\d+t$/;
+const printed = (session) => [...session.outputBuffer].filter((piece) => !IS_SIZE.test(piece));
 /** [cols, rows, at] of every resize that reached the pty. */
 const resizes = (session) => ptyCalls(session, 'resize').map((c) => [c.cols, c.rows, c.at]);
 /** The data of every write that reached the pty. */
@@ -762,10 +764,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     assert.deepEqual(resizes(s).slice(3), [[100, 25, 1100]]);
   });
 
-  await t.test('a second resize inside the 100 ms gets no nudge of its own, and the nudge ends on the first resize\'s size', () => {
-    // Today's rule as it is: the two nudge steps carry the cols and rows of
-    // the call that started them, so the pty ends on 120 x 30 although the
-    // window last asked for 90 x 20.
+  await t.test('a second resize inside the 100 ms ends the nudge: the pty stays on the size asked for last. The same size again does not', () => {
     const h = boot({ blocks: ['resize'] });
     const a = h.window();
     const s = h.session('s1', { owner: a });
@@ -773,7 +772,13 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     h.timers.advance(10);
     h.emit('terminal-resize', a, 's1', 90, 20);
     h.timers.advance(1000);
-    assert.deepEqual(resizes(s), [[120, 30, 0], [90, 20, 10], [121, 30, 50], [120, 30, 100]]);
+    assert.deepEqual(resizes(s), [[120, 30, 0], [90, 20, 10]]);
+    const again = h.session('s2', { owner: a });
+    h.emit('terminal-resize', a, 's2', 120, 30);
+    h.timers.advance(60);
+    h.emit('terminal-resize', a, 's2', 120, 30);
+    h.timers.advance(1000);
+    assert.deepEqual(resizes(again).map(([cols, rows]) => [cols, rows]), [[120, 30], [121, 30], [120, 30]]);
   });
 
   await t.test('a pty that throws in either nudge step throws nothing out of the timer', () => {
@@ -792,14 +797,14 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     }
   });
 
-  await t.test('the re-arm: a reattach gives a Claude session its nudge again, for the window that now owns it', async () => {
+  await t.test('the re-arm: a reattach gives a Claude session with output dropped its nudge again, for the window that now owns it', async () => {
     const h = boot({ blocks: ['resolve', 'open', 'resize'] });
     const a = h.window();
     const b = h.window();
-    const s = h.session('s1', { owner: a });
+    const s = h.session('s1', { owner: a, outputDropped: true });
     h.emit('terminal-resize', a, 's1', 120, 30);
     h.timers.advance(1000);
-    h.emit('terminal-resize', a, 's1', 120, 30);
+    h.emit('terminal-resize', a, 's1', 115, 30);
     h.timers.advance(1000);
     assert.equal(s.pty.calls.length, 4, 'the first resize with its nudge, then one without');
 
@@ -842,7 +847,9 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
   // the hold and the replay buffer only, and nothing about when a size
   // reaches the pty: the hand-made records above hold that.
 
-  await t.test('what the hold is for: what a plain terminal prints in the 200 ms after a resize reaches its window; the prompt drawn again is kept out of the replay buffer, and everything else is kept', async () => {
+  await t.test('what the hold is for: what a plain terminal prints in the 200 ms after a resize reaches its window; the prompt drawn again is kept out of the replay buffer but on Windows, and everything else is kept', async () => {
+    // There what comes next stands where the drawing has left off (resize-redraw.js).
+    const drawn = process.platform === 'win32' ? ['\r\x1b[K', '$ '] : [];
     const env = spawnFakes();
     const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
     const a = h.window();
@@ -859,7 +866,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ '], 'the window gets it');
     h.timers.advance(1);
     proc.emitData('kept');
-    assert.deepEqual(printed(session), ['$ ', 'kept'], 'the prompt is there once');
+    assert.deepEqual(printed(session), ['$ ', ...drawn, 'kept'], 'the prompt is there once');
     assert.equal(session.outputBufferSize, session.outputBuffer.join('').length);
     assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ ', 'kept']);
 
@@ -868,7 +875,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     proc.emitData('step 1\r\n');
     h.timers.advance(200);
     proc.emitData('step 2\r\n');
-    assert.equal(printed(session).join(''), '$ keptstep 1\r\nstep 2\r\n');
+    assert.equal(printed(session).join(''), `$ ${drawn.join('')}keptstep 1\r\nstep 2\r\n`);
 
     // A Claude session has no hold: what it prints right after a resize is kept.
     const claude = await start(h, env, a, 's1');
@@ -899,7 +906,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
       h.timers.advance(1);
       assert.equal(session._suppressBuffer, false, 'released 200 ms after the resize to ' + cols);
       proc.emitData(mark);
-      kept.push(mark);
+      kept.push(...(process.platform === 'win32' ? ['\r$ '] : []), mark); // the prompt drawn again (resize-redraw.js)
       assert.deepEqual(printed(session), kept, 'and its output is kept for a replay again');
     }
   });
@@ -1083,18 +1090,18 @@ test("main pty wiring (pin, changed by the crash guard): a resize before the fir
     assert.deepEqual(heldAtResize, [false, true], 'under the hold of its own call, as today');
   });
 
-  await t.test('a Claude session started through the handler: the size and both nudge steps are held, and the first output applies one resize with the size of the call', async () => {
+  await t.test('a Claude session started through the handler: a size other than that of its start is held, and the first output applies it, once and with no step a column wider', async () => {
     const env = spawnFakes();
     const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
     const a = h.window();
     const { proc } = await start(h, env, a, 's1');
-    h.emit('terminal-resize', a, 's1', 120, 30);
+    h.emit('terminal-resize', a, 's1', 110, 40);
     h.timers.advance(1000);
-    assert.deepEqual(proc.calls, [], 'the size and both nudge steps were held');
+    assert.deepEqual(proc.calls, [], 'held');
     proc.emitData('frame');
     assert.deepEqual(proc.calls, []);
     h.timers.advance(0);
-    assert.deepEqual(proc.calls, [{ op: 'resize', cols: 120, rows: 30 }]);
+    assert.deepEqual(proc.calls, [{ op: 'resize', cols: 110, rows: 40 }]);
   });
 });
 
@@ -2280,7 +2287,7 @@ test('main pty wiring (pin): before-quit kills every live terminal in its own tr
 
 // --- Pin 9: open-terminal for a session that is running (reattach) ---
 
-test('main pty wiring (pin): reattach moves the owner, tells the old owner to release, replays the buffer in order, hides the cursor and re-arms the nudge', async (t) => {
+test('main pty wiring (pin): reattach moves the owner, tells the old owner to release, replays the buffer in order, and hides the cursor and re-arms the nudge only when output is missing', async (t) => {
   const HIDE_CURSOR = '\x1b[?25l';
   const ALT_SCREEN = '\x1b[?1049h';
   const data = (id, ...chunks) => chunks.map((chunk) => ['terminal-data', id, chunk]);
@@ -2293,7 +2300,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     return { env, h };
   };
 
-  await t.test('another window opens a running session: the owner moves, the old owner is told once to release it, the buffer is replayed to the new owner in order, then the cursor is hidden, then every window is told', async () => {
+  await t.test('another window opens a running session: the owner moves, the old owner is told once to release it, the buffer is replayed to the new owner in order, then every window is told', async () => {
     const { h } = bootOpen();
     const a = h.window();
     const b = h.window();
@@ -2304,7 +2311,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.equal(answer.reattached, true);
     assert.equal(h.registry.ownerId('s1'), b.id);
     assert.deepEqual(a.sent, [['release-session', 's1'], ownerIs('s1', b)]);
-    assert.deepEqual(b.sent, [['history-begins', 's1', SIZE_KEY], ...data('s1', 'one', 'two', 'three', HIDE_CURSOR), ['history-sent', 's1'], ownerIs('s1', b)]);
+    assert.deepEqual(b.sent, [['history-begins', 's1', SIZE_KEY], ...data('s1', 'one', 'two', 'three'), ['history-sent', 's1'], ownerIs('s1', b)]);
     assert.deepEqual(c.sent, [ownerIs('s1', b)], 'a third window gets neither the release nor the replay');
   });
 
@@ -2314,7 +2321,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     const s = h.session('s1', { owner: a, outputBuffer: ['one', 'two'] });
     await reattach(h, a, 's1');
     await reattach(h, a, 's1');
-    assert.deepEqual(got(a, 'terminal-data'), [...data('s1', 'one', 'two', HIDE_CURSOR), ...data('s1', 'one', 'two', HIDE_CURSOR)]);
+    assert.deepEqual(got(a, 'terminal-data'), [...data('s1', 'one', 'two'), ...data('s1', 'one', 'two')]);
     assert.deepEqual([...s.outputBuffer], ['one', 'two']);
   });
 
@@ -2330,7 +2337,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.equal(h.registry.ownerId('s2'), a.id);
     assert.deepEqual(got(a, 'release-session'), []);
     assert.deepEqual(got(b, 'release-session'), []);
-    assert.deepEqual(got(a, 'terminal-data'), [...data('s1', 'x', HIDE_CURSOR), ...data('s2', 'y', HIDE_CURSOR)]);
+    assert.deepEqual(got(a, 'terminal-data'), [...data('s1', 'x'), ...data('s2', 'y')]);
     assert.deepEqual(b.sent, [ownerIs('s1', a), ownerIs('s2', a)]);
   });
 
@@ -2341,10 +2348,18 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     h.session('s1', { owner: a, altScreen: true, outputBuffer: ['frame 1', 'frame 2'] });
     h.session('t1', { owner: a, isPlainTerminal: true, altScreen: true, outputBuffer: ['$ top'] });
     await reattach(h, b, 's1');
-    assert.deepEqual(got(b, 'terminal-data'), data('s1', ALT_SCREEN, 'frame 1', 'frame 2', HIDE_CURSOR));
+    assert.deepEqual(got(b, 'terminal-data'), data('s1', ALT_SCREEN, 'frame 1', 'frame 2'));
     const from = b.sent.length;
     await reattach(h, b, 't1', { type: 'terminal' });
     assert.deepEqual(got(b, 'terminal-data', from), data('t1', '$ top'));
+  });
+
+  await t.test('a Claude session of which main has dropped output: the cursor is hidden after the replay, until the nudge has it drawn again', async () => {
+    const { h } = bootOpen();
+    const a = h.window();
+    h.session('s1', { owner: a, outputDropped: true, outputBuffer: ['end'] });
+    await reattach(h, a, 's1');
+    assert.deepEqual(got(a, 'terminal-data'), data('s1', 'end', HIDE_CURSOR));
   });
 
   await t.test('a plain terminal: the buffer is replayed in order and the cursor is not hidden', async () => {
@@ -2399,7 +2414,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
       proc.emitData('live');
       const text = 'SNAPSHOT three four five';
       assert.deepEqual(got(b, 'terminal-data').filter((m) => m[1] === id), [
-        ...(id === 't1' ? [['terminal-data', id, text, 5]] : [['terminal-data', id, text], ['terminal-data', id, HIDE_CURSOR, 5]]),
+        ['terminal-data', id, text, 5],
         ['terminal-data', id, 'live', 6],
       ]);
     }
@@ -2416,7 +2431,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.deepEqual(got(a, 'terminal-data', from), []);
     await reattach(h, a, 't1');
     proc.emitData('three');
-    assert.deepEqual(got(a, 'terminal-data', from).map((m) => m[2]), ['one ', 'two ', 'three']);
+    assert.deepEqual(got(a, 'terminal-data', from).map((m) => m[2]).filter((text) => !IS_SIZE.test(text)), ['one ', 'two ', 'three']);
     assert.equal(session.rendererAttached, true);
   });
 
@@ -2444,26 +2459,73 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.equal(h.activeSessions.size, 2);
   });
 
-  await t.test('the nudge is re-armed: after a reattach a Claude session\'s next resize is followed by one column wider at 50 ms and back at 100 ms; a plain terminal\'s is not', async () => {
+  await t.test('the nudge is re-armed when output is missing: after a reattach the next resize is followed by one column wider at 50 ms and back at 100 ms; not for a page that got all, nor for a plain terminal', async () => {
     const { h } = bootOpen(['resize']);
     const a = h.window();
     const s = h.session('s1', { owner: a });
     const plainTerm = h.session('t1', { owner: a, isPlainTerminal: true });
     h.emit('terminal-resize', a, 's1', 120, 30);
     h.timers.advance(1000);
-    h.emit('terminal-resize', a, 's1', 120, 30);
+    h.emit('terminal-resize', a, 's1', 115, 30);
     h.timers.advance(1000);
     assert.equal(s.pty.calls.length, 4, 'the nudge is used up: the second resize was the size alone');
 
     await reattach(h, a, 's1'); // the same window, as after a reload
+    h.emit('terminal-resize', a, 's1', 110, 25);
+    h.timers.advance(1000);
+    assert.deepEqual(resizes(s).slice(4), [[110, 25, 2000]], 'the page has all: the size alone');
+
+    s.outputDropped = true;
+    await reattach(h, a, 's1'); // the same window, as after a reload
     h.emit('terminal-resize', a, 's1', 100, 25);
     h.timers.advance(1000);
-    assert.deepEqual(resizes(s).slice(4), [[100, 25, 2000], [101, 25, 2050], [100, 25, 2100]]);
+    assert.deepEqual(resizes(s).slice(5), [[100, 25, 3000], [101, 25, 3050], [100, 25, 3100]]);
 
     await reattach(h, a, 't1', { type: 'terminal' });
     h.emit('terminal-resize', a, 't1', 100, 40);
     h.timers.advance(1000);
-    assert.deepEqual(resizes(plainTerm), [[100, 40, 3000]]);
+    assert.deepEqual(resizes(plainTerm), [[100, 40, 4000]]);
+  });
+
+  await t.test('a session moved with its text to a window of another size: the program is given that size, once and no other', async () => {
+    const { env, h } = bootOpen(['resize']);
+    const [a, b] = [h.window(), h.window()];
+    const { session, proc } = await start(h, env, a, 's1');
+    proc.emitData('drawn for 120 columns');
+    h.emit('terminal-resize', a, 's1', 120, 30);
+    h.timers.advance(1000);
+    session.outputDropped = true; // the page it comes from still had all
+    h.registry.setOwner('s1', b.id);
+    h.globals.sessionHandover.begin(session, { sessionId: 's1', windowId: b.id, snapshot: { text: 'TEXT', mark: 1 } });
+    const from = proc.calls.length;
+    await reattach(h, b, 's1', { adopt: true });
+    h.emit('terminal-resize', b, 's1', 90, 20);
+    h.timers.advance(1000);
+    assert.deepEqual(proc.calls.slice(from), [{ op: 'resize', cols: 90, rows: 20 }]);
+    assert.equal(session.lastSize, `\x1b[=20;90;${SIZE_KEY}t`);
+  });
+
+  await t.test('a session moved or loaded again right after its start: the terminal ends on the size of the page that shows it now', async () => {
+    for (const printed of [[], ['half a scr']]) for (const wait of [0, 60, 100]) {
+      const { env, h } = bootOpen(['resize']);
+      const [a, b] = [h.window(), h.window()];
+      const { session, proc } = await start(h, env, a, 's1');
+      for (const text of printed) proc.emitData(text);
+      h.emit('terminal-resize', a, 's1', 120, 30);
+      h.timers.advance(wait);
+      h.registry.setOwner('s1', b.id);
+      h.globals.sessionHandover.begin(session, { sessionId: 's1', windowId: b.id, snapshot: null });
+      const sent = b.sent.length;
+      await reattach(h, b, 's1', { adopt: true });
+      assert.deepEqual(got(b, 'terminal-data', sent).map(([, , text]) => text).filter((text) => !/^\x1b\[=[\d;]+t$/.test(text)), printed);
+      h.emit('terminal-resize', b, 's1', 90, 20);
+      h.timers.advance(1000);
+      proc.emitData('een');
+      h.timers.advance(1000);
+      const { cols, rows } = proc.calls.at(-1);
+      assert.deepEqual([cols, rows], [90, 20], `${printed.length} pieces printed, moved after ${wait} ms`);
+      assert.equal(got(b, 'terminal-data', sent).at(-1)[2], 'een');
+    }
   });
 
   // Added after the verifier's attack: the harness's own panelPaths hands the
@@ -2521,7 +2583,7 @@ test('main-pty-wiring: a title split over two chunks is read whole, and the wind
   assert.deepEqual(titles, ['busy now']);
   assert.deepEqual(got(a, 'cli-busy-state'), [['cli-busy-state', 's1', true]]);
   assert.deepEqual(got(a, 'terminal-data').map((m) => m[2]), chunks);
-  assert.deepEqual([...session.outputBuffer], chunks);
+  assert.deepEqual(printed(session), chunks);
 });
 
 test('main-pty-wiring: a window that takes over a working session, or has just loaded, is told that it works and since when; nothing is said about one that does not', async () => {
@@ -2710,7 +2772,7 @@ test('main pty wiring (pin): an adopt of a session that is gone answers exited, 
     assert.equal(h.registry.ownerId('id-2'), a.id, 'the other terminal keeps its window');
     assert.equal(second.rendererAttached, true);
     assert.equal(moved.rendererAttached, false);
-    assert.deepEqual(got(c, 'terminal-data'), [['terminal-data', 'id-1', 'second terminal'], ['terminal-data', 'id-1', '\x1b[?25l']], 'and its buffer is the one replayed');
+    assert.deepEqual(got(c, 'terminal-data'), [['terminal-data', 'id-1', 'second terminal']], 'and its buffer is the one replayed');
     assert.deepEqual(got(b, 'release-session'), [['release-session', 'id-1']]);
     assert.deepEqual(got(a, 'release-session'), []);
     assert.deepEqual(moved.pty.calls, []);
@@ -3050,12 +3112,49 @@ test('main-pty-wiring: get-stop-states lists the live sessions whose stop stalle
   assert.deepEqual(await stopStates(h, a), ['s-stalled', 's-failed'], 'one more Stop does not take it off: that needs the end');
 });
 
+test('main-pty-wiring: a console starts with the size of its terminal, and is told no other: not the same again, and none a column wider, however early it prints', async () => {
+  const RESUMED = 'the whole conversation\r\n';
+  for (const options of [undefined, { type: 'terminal' }]) for (const printsAt of [0, 10, 60, 200]) { // ms after the page told its size
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
+    const a = h.window();
+    const answer = await h.invoke('open-terminal', a, 's1', PROJECT, true, options, { cols: 160, rows: 51 });
+    const [proc] = env.spawned;
+    assert.deepEqual([proc.options.cols, proc.options.rows], [160, 51]);
+    assert.deepEqual({ ...answer.size }, { cols: 160, rows: 51, isKnown: true });
+    if (!printsAt) { proc.emitData(RESUMED); h.timers.advance(0); }
+    h.emit('terminal-resize', a, 's1', 160, 51);
+    if (printsAt) { h.timers.advance(printsAt); proc.emitData(RESUMED); }
+    h.timers.advance(1000);
+    h.emit('terminal-resize', a, 's1', 160, 51);
+    h.timers.advance(1000);
+    const told = () => proc.calls.filter((call) => call.op === 'resize');
+    assert.deepEqual(told(), [], `printed ${printsAt} ms after`);
+    h.emit('terminal-resize', a, 's1', 140, 51);
+    h.timers.advance(1000);
+    assert.deepEqual(told(), [{ op: 'resize', cols: 140, rows: 51 }], 'a new size is told, once');
+  }
+});
+
+test('main-pty-wiring: a console that no terminal is measured for gets the size told last in its window, and 120x30 when none was', async () => {
+  const env = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
+  const [a, b] = [h.window(), h.window()];
+  const open = async (win, id, size) => { await h.invoke('open-terminal', win, id, PROJECT, true, undefined, size); const { cols, rows } = env.spawned.at(-1).options; return `${cols}x${rows}`; };
+  assert.equal(await open(a, 's1', null), '120x30');
+  h.emit('terminal-resize', a, 's1', 160, 51);
+  assert.equal(await open(a, 's2', null), '160x51');
+  assert.equal(await open(a, 's3', { cols: 0, rows: 0 }), '160x51');
+  assert.equal(await open(b, 's4', null), '120x30', 'another window has another size');
+  assert.equal(await open(b, 's5', { cols: 90, rows: 20 }), '90x20');
+});
+
 test('main-pty-wiring: a size held for a terminal that is stopped before its first output is never applied', async () => {
   const env = spawnFakes();
   const h = boot({ blocks: ['resolve', 'open', 'resize', 'stop'], globals: env.globals });
   const a = h.window();
   const { proc } = await start(h, env, a, 's1');
-  h.emit('terminal-resize', a, 's1', 120, 30);
+  h.emit('terminal-resize', a, 's1', 110, 40);
   await h.invoke('stop-session', a, 's1');
   proc.emitData('late');
   h.timers.advance(1000);
@@ -3075,7 +3174,7 @@ test('main-pty-wiring: a window that opens a session again while its Stop is pen
   const h = boot({ blocks: ['resolve', 'open', 'resize', 'input', 'stop', 'stopStates'], globals: env.globals });
   const a = h.window();
   const b = h.window();
-  const s = h.session('s1', { owner: a, outputBuffer: ['shown'] });
+  const s = h.session('s1', { owner: a, outputDropped: true, outputBuffer: ['shown'] });
   h.emit('terminal-resize', a, 's1', 120, 30);
   h.timers.advance(1000);
   const BEFORE_THE_STOP = ['resize', 'resize', 'resize']; // the size and its two nudge steps
@@ -3879,7 +3978,7 @@ test('main pty wiring: "Starting..." is shown once a program has taken 400 ms to
   h.registry.setOwner('s1', b.id);
   h.timers.advance(1);
   assert.deepEqual([words(a), words(b)], [[], ['\x1b[2mStarting...\x1b[0m']]);
-  assert.deepEqual([...slow.session.outputBuffer], []);
+  assert.deepEqual(printed(slow.session), []);
 
   const quick = await start(h, env, a, 's2');
   quick.proc.pid = 7;

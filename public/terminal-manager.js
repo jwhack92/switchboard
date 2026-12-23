@@ -499,6 +499,36 @@ function fitUnseen(entry) {
   setTimeout(() => entry.element.classList.remove('laid-out'), UNSEEN_FIT_MS);
 }
 
+/**
+ * The size for the console of a session that is about to start, or null when nobody here knows
+ * one. On screen it is measured now: with its header, and with the cells it is drawn with. One
+ * behind the others gets what they have.
+ */
+function sizeToStartWith(entry) {
+  const isShown = ({ session }) => isPaneShown(session.sessionId);
+  if (isShown(entry)) safeFit(entry);
+  const others = [...openSessions.values()].filter((e) => e !== entry && e.fitted);
+  const from = entry.fitted && isShown(entry) ? entry : others.find(isShown) || (entry.lastSize ? null : others.at(-1));
+  return from ? { cols: from.terminal.cols, rows: from.terminal.rows } : entry.lastSize || null;
+}
+
+/** Its console has started with this size. A terminal that nobody sees takes it before the first text comes, and keeps it. */
+function takeStartSize(entry, { cols, rows, isKnown }) {
+  if (entry.closed || (entry.fitted && isPaneShown(entry.session.sessionId))) return;
+  entry.terminal.resize(cols, rows);
+  if (isKnown) keepSizeUnseen(entry);
+}
+
+/**
+ * One that ran on while its page was loaded again keeps the size its program has until it
+ * is shown, as it does when the window gets another size. Measured now it got a wrong one
+ * first: two rows more, as no header is there yet, and from about the 13th session on five
+ * columns less.
+ */
+function keepSizeUnseen(entry) {
+  entry.fitted = true; // a new one that can't be measured takes it over, as from any other here
+}
+
 // What a running session printed before this page showed it comes with the sizes
 // its terminal had (output-tail.js), and each part is written at its own.
 //   entry.history   { sizeKey, sized, sent, finish }, from the question to main until
@@ -520,7 +550,10 @@ function takeHistorySizes(entry) {
   });
 }
 
-/** After main's answer. `done` runs when the text is written and a terminal on screen has its own size. */
+/**
+ * After main's answer. `done` runs when the text is written and a terminal on screen has
+ * its own size. It gets true when the terminal now has the size its program has.
+ */
 function endHistory(entry, done) {
   const { history } = entry;
   const limit = setTimeout(() => history.finish(), SENT_LIMIT_MS);
@@ -532,7 +565,7 @@ function endHistory(entry, done) {
       const { sessionId } = entry.session;
       if (openSessions.get(sessionId) !== entry) return;
       if (isPaneShown(sessionId)) safeFit(entry);
-      done();
+      done(!!(history.sent && history.sized));
     });
   };
   if (history.sent) history.finish();
@@ -1127,6 +1160,7 @@ function createTerminalEntry(session) {
   terminal.unicode.activeVersion = '15';
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
   if (typeof LineEnds !== 'undefined') LineEnds.attach(terminal);
+  if (typeof ConsoleRedraw !== 'undefined' && window.api.platform === 'win32') ConsoleRedraw.attach(terminal);
   terminal.open(container);
   if (typeof TerminalDraw !== 'undefined') TerminalDraw.attach(terminal);
   container.style.backgroundColor = TERMINAL_THEME.background;

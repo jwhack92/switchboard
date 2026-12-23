@@ -81,7 +81,7 @@
   function holds(entry) {
     if (!isHere(entry) || signalsOf(entry)?.busy) return false;
     const read = handoffScreenRead(idOf(entry));
-    return holdsText(read, window.PromptScreen.promptBox(read), { typedAt: window.PromptTyping.typedAt(entry), busySince: busySince.get(entry) || 0 }) === true;
+    return holdsText(read, window.PromptScreen.promptBox(read), { typedAt: typedAt(entry), busySince: busySince.get(entry) || 0 }) === true;
   }
 
   const api = {
@@ -90,12 +90,19 @@
     holds: (id) => { const entry = openSessions.get(id); return entry && isHere(entry) ? holds(entry) : !!sessionSignals.get(id)?.unsent; },
     /** Main is to know of all of them now: a quit is about to end them (quit-question.js). */
     reportAll() { for (const entry of openSessions.values()) if (holds(entry)) report(entry, true); },
+    /** Before a move: the window it goes to knows of no keys, only of the mark. Its user sees the text, and the mark goes there. */
+    async handOver(id) { const entry = openSessions.get(id); if (entry && holds(entry)) await window.api.reportUnsentText(id, true); },
     /** The app stays, and the user looks at some of them. */
     seen() { if (document.hasFocus()) for (const entry of openSessions.values()) if (window.sessionAlerts.isSeen(idOf(entry))) back(entry); },
   };
   window.UnsentText = api;
 
   window.addEventListener('blur', () => { if (!document.hasFocus()) for (const entry of openSessions.values()) leave(entry); }); // not when a preview in the page takes it
+  // The next page, or the window that opens it next, knows of no keys either.
+  window.addEventListener('pagehide', () => {
+    const ids = [...openSessions.values()].filter(holds).map(idOf);
+    if (ids.length) window.api.leaveUnsent(ids);
+  });
   window.addEventListener('focus', () => { for (const entry of openSessions.values()) if (window.sessionAlerts.isSeen(idOf(entry))) back(entry); }); // every card of the grid
   window.api.onSessionSignals((id, signals) => {
     const entry = openSessions.get(id);

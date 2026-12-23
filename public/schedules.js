@@ -512,6 +512,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     ...['enabled', 'catchup'].map(id => dialog.querySelector('#sd-' + id).checked)]);
   const atStart = shown();
   const draft = keepFields(overlay, `schedule:${schedule?.id || trackId || projectId || cwd}`, { // dialogs.js
+    field: dialog.querySelector('#sd-prompt'), verb: 'save', isThere: editing,
     texts: () => ({ name: dialog.querySelector('#sd-name').value, prompt: dialog.querySelector('#sd-prompt').value }),
     put(kept) { dialog.querySelector('#sd-name').value = kept.name || ''; dialog.querySelector('#sd-prompt').value = kept.prompt || ''; },
     rest: () => JSON.stringify([currentTiming(), configs, ...['cli', 'track'].map(id => dialog.querySelector('#sd-' + id)?.value), ...['enabled', 'catchup'].map(id => dialog.querySelector('#sd-' + id).checked)]),

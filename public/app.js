@@ -873,6 +873,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
 
     sessionOwners.set(sessionId, myWindowId);
+    window.UnsentText?.seen(); // the mark of a text at its prompt came along (unsent-text.js)
     // Main asks a Claude session to redraw at the first size after it was
     // opened, and xterm does not report the same size again. A plain terminal
     // is told only when the fit changed nothing, so that nobody was told.
@@ -2085,7 +2086,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   }
 
   const entry = createTerminalEntry(session);
-  if (size) fitForHistory(entry, size);
+  if (size) { fitForHistory(entry, size); entry.lastSize = size; }
   // On screen at once: main takes up to a second to start it, and until then the
   // click seemed lost and what was typed went to the session before.
   entry.opening = true;
@@ -2131,13 +2132,13 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (pending?.launch) RelaunchOptions.started(pending.launch);
 
   // Shown at the click: not again, the user may be somewhere else by now.
-  if (result.reattached) endHistory(entry, () => placeOpened(entry, false, true));
+  if (result.reattached) endHistory(entry, (hasSize) => placeOpened(entry, false, true, hasSize));
   else placeOpened(entry, false);
   pollActiveSessions();
 }
 
 /** A session that has just opened comes on screen, or, when not `show`, waits behind what is there. isRunning: it did before. */
-function placeOpened(entry, show, isRunning = false) {
+function placeOpened(entry, show, isRunning = false, hasSize = false) {
   const { sessionId } = entry.session;
   if (show) {
     showSession(sessionId);
@@ -2152,7 +2153,8 @@ function placeOpened(entry, show, isRunning = false) {
     fitAndScroll(entry);
     if (isRunning) askForRedraw(entry);
   } else {
-    fitUnseen(entry);
+    if (hasSize) keepSizeUnseen(entry);
+    else if (!entry.fitted) fitUnseen(entry);
     if (isRunning) askForRedraw(entry);
   }
 }

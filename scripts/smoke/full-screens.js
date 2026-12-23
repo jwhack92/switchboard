@@ -145,10 +145,13 @@ async function runChecks(run, out, results) {
   });
 
   await check('a reload takes along the text of all of them, and none has changed', async () => {
+    // The Windows console does not tell of each row that it goes on in the next one, and does
+    // when it draws it again at another size: there a line may begin at another place.
+    const plain = (text) => (process.platform === 'win32' ? text.replaceAll('\n', '') : text);
     const same = async (when) => {
       const now = await page.eval(TEXTS, WAIT_MS);
       for (const { id, title } of SESSIONS) {
-        if (now[id] === before[id]) continue;
+        if (plain(now[id]) === plain(before[id])) continue;
         const [is, was] = [now[id], before[id]].map((text) => text.split('\n'));
         const at = was.findIndex((line, y) => line !== is[y]);
         throw new Error(`${title}, ${when}: ${is.length} lines, before ${was.length}. Line ${at + 1} is ${JSON.stringify(is[at])} and was ${JSON.stringify(was[at])}`);

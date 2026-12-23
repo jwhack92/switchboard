@@ -2,14 +2,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { sizeMark } = require('../output-tail');
-const { keepPiece, noteSize, settleRedraw, withoutRedraw } = require('../resize-redraw');
+const { keepPiece, noteSize, settleRedraw } = require('../resize-redraw');
 
 const MAX = 1000;
-function terminal() {
+function terminal(platform = 'linux') {
   const session = { outputBuffer: [], outputBufferSize: 0 };
   return {
     session,
-    print: (...pieces) => pieces.forEach((data) => keepPiece(session, data, MAX)),
+    print: (...pieces) => pieces.forEach((data) => keepPiece(session, data, MAX, MAX, platform)),
     resize: () => { session._suppressBuffer = true; }, // for 200 ms, by main
     later: () => { session._suppressBuffer = false; settleRedraw(session); },
     kept() {
@@ -49,14 +49,28 @@ test('each size stays where it was, also when the next one comes before the draw
   assert.equal(t.kept(), `$ ${sizeMark(90, 40)}\r\x1b[K$ line 1\r\n`);
 });
 
-test('the screen that an older Windows draws again goes, and what was printed after it stays', () => {
+test('what the console of Windows draws again is kept: what comes next stands where that has left off', () => {
   const screen = '\x1b[?25l\x1b[m\x1b[Hline 1\x1b[K\r\nline 2\x1b[K\r\n\x1b[K\x1b[?25h';
-  assert.equal(withoutRedraw(screen), '');
-  assert.equal(withoutRedraw(`${screen}line 3\r\n`), 'line 3\r\n');
+  const t = terminal('win32');
+  t.print('line 0\r\nline 1\r\nline 2\r\n');
+  t.resize();
+  t.print(screen);
+  t.later();
+  t.print('\x1b[3;1Hline 3\r\n');
+  t.resize();
+  t.print('\x1b[4;1H$ ');
+  t.later();
+  assert.equal(t.kept(), `line 0\r\nline 1\r\nline 2\r\n${screen}\x1b[3;1Hline 3\r\n\x1b[4;1H$ `);
 });
 
 test('typed letters, a lone carriage return and a progress that ends its line stay', () => {
-  for (const text of ['ls', '\r', '\r 99 %\r100 %\r\n', '\x1b[31mred', '\r\n', '\x1b[?2026hhalf a frame']) assert.equal(withoutRedraw(text), text);
+  for (const text of ['ls', '\r', '\r 99 %\r100 %\r\n', '\x1b[31mred', '\r\n', '\x1b[?2026hhalf a frame']) {
+    const t = terminal();
+    t.resize();
+    t.print(text);
+    t.later();
+    assert.equal(t.kept(), text);
+  }
 });
 
 test('when more was printed than is kept, nothing goes', () => {
