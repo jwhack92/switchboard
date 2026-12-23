@@ -39,7 +39,7 @@ test('which sessions work in the folder: Windows paths too, not one in a worktre
     ['//nas/share/app', '\\\\nas\\share\\app\\x', true], ['/w/app', '', false], [undefined, '/w', false],
   ]) assert.equal(gitWorksIn(root, folder), yes, `${root} ${folder}`);
   assert.equal(gitSessionsText([]), '');
-  assert.match(gitSessionsText(['Lamp']), /^“Lamp” is working/);
+  assert.match(gitSessionsText(['Lamp']), /^A session is working .*: “Lamp”$/);
   assert.match(gitSessionsText(['a', 'b']), /^2 sessions/);
 });
 

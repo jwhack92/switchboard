@@ -56,7 +56,7 @@ test('"Next" stands in the header only while a message waits', () => {
   const window = { api: { onNextMessagesChanged: (run) => { tell = run; }, nextMessages: async () => ({}) } };
   require('node:vm').runInNewContext(ELEMENTS + read('next-messages.js'), {
     window, console, activeSessionId: 's', sessionMap: new Map([['s', {}]]), openSessions: new Map(),
-    document: { getElementById: () => ({ append: (button) => buttons.push(button) }), createElement: node },
+    document: { getElementById: () => ({ insertBefore: (button) => buttons.push(button) }), createElement: node },
   });
   window.NextMessages.showInHeader('s');
   const seen = [!buttons[0].hidden];
