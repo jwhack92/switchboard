@@ -1,0 +1,8 @@
+# upgrade-after: from the version of tonight to the one after it, and back
+
+The user gets `origin/integ/features` (912ecf4c) in the morning and `origin/integ/features-after` some days later. They start it with `npm start` in the folder where it is, with the data folder they have, and may go back. Prove that neither way loses or changes anything.
+1. scripts/upgrade/run.js and real.js: read what they compare, add what came since 912ecf4c (git log 912ecf4c..origin/integ/features-after): the size in the record of the open sessions, what is kept of typed text, the lines that go from page to page, notes of the last tests, whatever writes to the data folder, the token store or the store of the page.
+2. Run it: 912ecf4c, then the version after, then 912ecf4c again, then the version after. With 3,000 sessions, projects and tracks, schedules, archived and pinned ones, names, labels, colors, groups, sets, saved prompts, settings, texts not sent, copies of pinned sessions, two windows with sessions that are open.
+3. The switch with the app in use: sessions open and working at the quit of the old one, the new one started at once, started twice, killed during its first start, no room on the disk in its first start.
+4. The first start of the new one: how long until the list is there and until it is quiet, against the old one, with the same data; what does the user see that they did not ask for (notes, dots, questions)? Less is better.
+Repair what you can show in the version after, the smallest change, each with a test that fails without it. What cannot be repaired: say it in one sentence that the user understands. The whole suite at the end.
