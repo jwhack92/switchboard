@@ -5,7 +5,8 @@
 // far it reaches, and main sends the new window what came after that
 // (session-handover.js).
 //
-// Depends on globals: openSessions (app.js), flushTerminalBuffer (terminal-manager.js)
+// Depends on globals: openSessions (app.js), flushTerminalBuffer, writeInPieces, takeOldSize (terminal-manager.js),
+// TerminalCarry (terminal-carry.js), ConsoleRedraw (console-redraw.js), UnsentText (unsent-text.js)
 
 // xterm calls back within milliseconds. Not at all when the terminal is
 // disposed of meanwhile; the move then goes on without a snapshot.
@@ -15,6 +16,22 @@ const MOUSE_ENCODINGS = { SGR: '\x1b[?1006h', SGR_PIXELS: '\x1b[?1016h' };
 const CURSOR_SHAPES = { block: 2, underline: 4, bar: 6 };
 
 /**
+ * The column of the cursor, where the serialize addon is one off: a row from there on is full.
+ * Not otherwise: in a narrower window it is another one, and what came next was printed over
+ * the last character.
+ */
+function columnOf(terminal) {
+  const { active } = terminal.buffer;
+  const { cols, rows } = terminal;
+  if (active.cursorX >= cols) return '';
+  for (let y = active.baseY + active.cursorY; y < active.baseY + rows; y++) {
+    const last = active.getLine(y)?.getCell(cols - 1);
+    if (last && (last.getChars() || last.getWidth() === 0)) return `\x1b[${active.cursorX + 1}G`;
+  }
+  return '';
+}
+
+/**
  * What the serialize addon leaves out: how the mouse is reported, without which
  * a program reads a click as typed characters, the shape of the cursor, that it is hidden, and the title.
  */
@@ -22,9 +39,8 @@ function unserialized({ terminal, ptyTitle }) {
   const { coreMouseService, coreService } = terminal._core || {};
   const { cursorStyle, cursorBlink } = coreService?.decPrivateModes || {};
   const shape = CURSOR_SHAPES[cursorStyle];
-  const { cursorX } = terminal.buffer.active;
   return (MOUSE_ENCODINGS[coreMouseService?.activeEncoding] || '')
-    + (cursorX < terminal.cols ? `\x1b[${cursorX + 1}G` : '') // the addon is one off when the last row is full
+    + columnOf(terminal)
     + (shape ? `\x1b[${cursorBlink ? shape - 1 : shape} q` : '')
     + (coreService?.isCursorHidden ? '\x1b[?25l' : '')
     + (ptyTitle ? `\x1b]2;${ptyTitle}\x07` : '');
@@ -60,19 +76,34 @@ function textToHandOver(entry) {
 
 /**
  * Is a frame half drawn that goes on with what the text does not have: a scroll region,
- * a saved cursor, line drawing? The program then has to draw itself again.
+ * a saved cursor, line drawing? The program then has to draw itself again. Also when the lines
+ * go as they are: they have some of it, but not the alternate screen, nor a narrower window.
  */
 function isHalfDrawn({ rows, _core }) {
   const { buffer } = _core?._bufferService || {};
   return !!buffer && (buffer.scrollTop > 0 || buffer.scrollBottom < rows - 1 || buffer.savedX > 0 || buffer.savedY > 0 || !!_core._charsetService?.charset);
 }
 
+function asText(entry) {
+  const text = textToHandOver(entry);
+  return text === null ? null : { text, isHalf: isHalfDrawn(entry.terminal) };
+}
+
+/** The terminal as it is (terminal-carry.js), or its text where that can't be had. Null when neither can. */
+function toHandOver(entry) {
+  let carried = null;
+  try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
+  const redraw = typeof ConsoleRedraw === 'undefined' ? null : ConsoleRedraw.stateOf(entry.terminal);
+  if (carried) return { rows: { ...carried.rows, redraw }, text: carried.text + unserialized(entry), isHalf: isHalfDrawn(entry.terminal) };
+  return asText(entry);
+}
+
 /**
  * The terminal's whole text as escape sequences, and the number of the last
  * piece of output in it. Null when this window has nothing to hand over: main
- * then replays what it kept itself.
+ * then replays what it kept itself. read: what of the terminal is wanted.
  */
-function snapshotSession(sessionId) {
+function snapshotSession(sessionId, read = asText) {
   const entry = openSessions.get(sessionId);
   if (!entry || entry.closed || !entry.outputMark) return Promise.resolve(null);
   // All that has arrived is given to xterm first. write() only queues it, so
@@ -84,11 +115,42 @@ function snapshotSession(sessionId) {
     const timer = setTimeout(() => resolve(null), SNAPSHOT_WAIT_MS);
     entry.terminal.write('', () => {
       clearTimeout(timer);
-      const text = textToHandOver(entry);
-      resolve(text === null ? null : { text, mark, isHalf: isHalfDrawn(entry.terminal) });
+      const taken = read(entry);
+      resolve(taken && { ...taken, mark });
     });
   });
 }
+
+/**
+ * The lines of the terminal it was in before, for one that has just been made. They are its
+ * lines as they were, at the size of then; endHistory() gives it its own size afterwards,
+ * which is like a window that gets another size. In a narrower window the ends of the lines
+ * would be out of sight then, so there it is written as text and breaks where it has to.
+ */
+function takeRowsIn(entry, rows) {
+  const { history } = entry;
+  const isNarrower = rows.moved && entry.fitted && entry.terminal.cols < rows.cols;
+  if (history && !isNarrower) {
+    takeOldSize(entry, rows.cols, rows.rows);
+    let isIn = false;
+    try { isIn = TerminalCarry.give(entry, rows); } catch (e) {
+      console.warn('[terminal] its lines come as text', e);
+      entry.terminal.reset(); // half of them may be in it
+    }
+    if (typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resume(entry.terminal, isIn ? rows.redraw : null);
+    if (isIn) {
+      if (rows.ydisp < rows.ybase) entry.placed = {}; // a fit that began before does not go to the end
+      return;
+    }
+  }
+  writeInPieces(entry.terminal, withoutForcedWraps(TerminalCarry.textOf(rows)));
+}
+
+// Main sends them before all other text, so that comes behind them.
+window.api.onHistoryRows?.((sessionId, rows) => {
+  const entry = openSessions.get(sessionId);
+  if (entry) takeRowsIn(entry, rows);
+});
 
 // The app ends and its sessions go on: main keeps their screens for the next start (kept-screens.js).
 window.api.onKeepScreens?.(async (token, ids) => {
@@ -109,7 +171,7 @@ async function moveSessionTo(sessionId, targetWindowId, point) {
   try {
     // Waited for: from the last piece in the snapshot on, main must keep it all.
     await window.api.holdOutput(sessionId);
-    const snapshot = await snapshotSession(sessionId);
+    const snapshot = await snapshotSession(sessionId, toHandOver);
     await window.UnsentText?.handOver(sessionId).catch(() => {}); // it moves without the mark
     const moved = await window.api.moveSession(sessionId, targetWindowId, snapshot, point);
     if (moved && !moved.ok && !moved.noop) throw new Error(moved.error);

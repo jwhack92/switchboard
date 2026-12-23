@@ -398,12 +398,15 @@ function createSessionSignals({
     changed(sessionId);
   }
 
-  /** Text stands at its prompt that was not sent, and nobody looks at it (public/unsent-text.js). Ends when it works. */
-  function noteUnsent(sessionId, unsent) {
+  /**
+   * Text stands at its prompt that was not sent, and nobody looks at it (public/unsent-text.js). Ends when it works.
+   * isLeft: its page goes, so also what was typed while it works: the next page knows of no keys.
+   */
+  function noteUnsent(sessionId, unsent, isLeft = false) {
     const session = activeSessions.get(sessionId);
     if (!session || !readable(session)) return;
     const sig = sigOf(session);
-    if (!!sig.unsent === unsent || (unsent && sig.busy)) return;
+    if (!!sig.unsent === unsent || (unsent && sig.busy && !isLeft)) return;
     sig.unsent = unsent;
     changed(sessionId);
   }

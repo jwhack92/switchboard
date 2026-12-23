@@ -14,6 +14,10 @@ const { SerializeAddon } = require('@xterm/addon-serialize');
 const { cut, load, peek, ROOT } = require('../test-support/source-cut');
 const { createSessionHandover, RECENT_MAX, MOVING_MAX } = require('../session-handover');
 const { noteScreen } = require('../screen-switch');
+const ScrollbackPack = require('../public/scrollback-pack');
+const TerminalText = require('../public/terminal-text');
+const TerminalCarry = require('../public/terminal-carry');
+const ConsoleRedraw = require('../public/console-redraw');
 const { keepOutput, keepSize, sizeMark, SIZE_KEY } = require('../output-tail');
 
 const plainTerminal = () => ({ outputBuffer: [], isPlainTerminal: true, projectPath: '/proj', rendererAttached: true });
@@ -36,6 +40,7 @@ test('a window that opens a session gets the snapshot and what came after it, th
   assert.deepEqual(h.attach(s), [['OLD1234', 4]]);
   assert.equal(s.rendererAttached, true);
   assert.deepEqual(h.pageLoaded(1), [], 'the page is not told again');
+  h.isIn(s, s.given.round);
   assert.deepEqual(texts(h.attach(s)), ['1', '2', '3', '4'], 'from now on the buffer is replayed as ever');
 });
 
@@ -176,7 +181,8 @@ test('the history of a session that ended on its way has no old copy in it, but 
   h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
   print(h, s, '\x1b]52;c;bmV3\x07c');
   s.exited = true;
-  assert.equal(h.lastOutput('s', 1), 'ab\x1b]52;c;bmV3\x07c');
+  assert.deepEqual(h.lastOutput('s', 1), { history: 'ab\x1b]52;c;bmV3\x07c' });
+  assert.deepEqual(h.lastOutput('s', 1), { history: '' }, 'once');
 });
 
 test('the page of the new window is told when it has loaded, and again after a reload, until it opens the session', () => {
@@ -245,11 +251,14 @@ test('what is kept is bounded, and a move under way keeps more', () => {
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
 /** A page: app.js's terminal-data listener, the write buffer and the snapshot code. */
-function page({ cols = 150, rows = 30 } = {}) {
+/** carry: its terminals are handed over as they are (terminal-carry.js), and not as text. */
+/** redraw: as on Windows (console-redraw.js). */
+function page({ cols = 150, rows = 30, carry = false, redraw = false } = {}) {
   const sessions = new Map();
   let onData = null;
   let onBegins = null;
   let onSent = null;
+  let onRows = null;
   const context = load(
     cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
       + cut('public/terminal-manager.js', 'function windowIsHidden() {', '// --- Terminal lifecycle helpers ---')
@@ -258,19 +267,22 @@ function page({ cols = 150, rows = 30 } = {}) {
       + read('public/session-snapshot.js'),
     { file: 'public/session-snapshot.js', globals: {
       console, setTimeout, clearTimeout,
+      ...(carry && { TerminalCarry }), ...(redraw && { ConsoleRedraw }), isPaneShown: () => false,
       openSessions: sessions, activeSessionId: null, gridViewActive: false,
       document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {}, noteOutputForCheck() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
-      window: { api: { onTerminalData: (fn) => { onData = fn; }, onHistoryBegins: (fn) => { onBegins = fn; }, onHistorySent: (fn) => { onSent = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
+      window: { api: { onTerminalData: (fn) => { onData = fn; }, onHistoryBegins: (fn) => { onBegins = fn; }, onHistorySent: (fn) => { onSent = fn; }, onHistoryRows: (fn) => { onRows = fn; }, historyIn: (id, round) => p.isIn(round), holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
     } },
   );
   const p = {
-    context, sessions, asked: [], answer: async () => ({ ok: true }), hold() {},
+    context, sessions, asked: [], answer: async () => ({ ok: true }), hold() {}, isIn() {},
     open(id) {
       const terminal = new Terminal({ cols, rows, scrollback: 10000, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
       const serializeAddon = new SerializeAddon();
       terminal.loadAddon(serializeAddon);
+      if (carry) { ScrollbackPack.attach(terminal); TerminalText.attach(serializeAddon); }
+      if (redraw) assert.equal(ConsoleRedraw.attach(terminal), true);
       const entry = { session: { sessionId: id }, terminal, serializeAddon, closed: false };
       sessions.set(id, entry);
       context.takeHistorySizes(entry);
@@ -283,7 +295,8 @@ function page({ cols = 150, rows = 30 } = {}) {
     },
     receive: (...args) => onData(...args),
     begins: (id) => onBegins(id, SIZE_KEY),
-    allSent: (id) => onSent(id),
+    allSent: (id, round) => onSent(id, round),
+    rows: (id, rows) => onRows(id, rows),
     async lines(id) {
       context.flushTerminalBuffer(id);
       const { terminal } = sessions.get(id);
@@ -305,7 +318,7 @@ test('a snapshot has everything that has arrived in it, and says how far it reac
   p.context.flushTerminalBuffer('s');
   const snapshot = await taking;
   assert.equal(snapshot.mark, 2);
-  assert.match(snapshot.text, /first\r\nLAST CHUNK\x1b\[11G$/);
+  assert.match(snapshot.text, /first\r\nLAST CHUNK$/);
   assert.equal(entry.outputMark, 3);
 });
 
@@ -325,6 +338,21 @@ test('a long line that was wrapped before the window got wider reads the same in
     to.open('s');
     to.receive('s', text, 1);
     assert.equal(whole(await to.lines('s')), wanted, `${cols} columns`);
+  }
+});
+
+test('a line that is half printed goes on behind its last character, in a window of any width', async () => {
+  const words = 'the boat unloads its crates while a gull looks on and nobody counts them, and so it goes on all day long in the harbor of the town';
+  for (const carry of [false, true]) for (const at of [40, 59, 60, 61, 90, 120]) for (const cols of [30, 40, 59, 60, 61, 90, 100, 130]) {
+    const from = page({ cols: 100, rows: 12, carry });
+    from.open('s');
+    from.receive('s', words.replace(/ /g, '.').slice(0, at), 1);
+    const { rows, text } = structuredClone(await from.context.snapshotSession('s', carry ? from.context.toHandOver : undefined));
+    const to = page({ cols, rows: 12, carry });
+    Object.assign(to.open('s'), { history: {}, fitted: true });
+    if (carry) to.rows('s', { ...rows, moved: true });
+    to.receive('s', text + words.replace(/ /g, '.').slice(at), 1);
+    assert.equal((await to.lines('s')).join(''), words.replace(/ /g, '.'), JSON.stringify({ carry, at, cols }));
   }
 });
 
@@ -526,33 +554,39 @@ test('a move that is never asked for: the session goes back to keeping little', 
 
 test('main.js keeps more output from the moment a page says it will take a snapshot', () => {
   const s = plainTerminal();
-  const held = [];
-  let ask = null;
+  const held = [], isIn = [];
+  let ask = null, say = null;
   load(cut('main.js', "ipcMain.handle('hold-output'", '// A page goes, by a reload'), { file: 'main.js', globals: {
-    ipcMain: { handle: (_channel, fn) => { ask = fn; } },
+    ipcMain: { handle: (_channel, fn) => { ask = fn; }, on: (_channel, fn) => { say = fn; } },
+    registry: { windowIdOf: (event) => event.window, isOwner: (_id, window) => window === 1 },
     resolveLiveSession: (id) => ({ id, session: id === 's' ? s : null }),
-    sessionHandover: { hold: (session) => held.push(session) },
+    sessionHandover: { hold: (session) => held.push(session), isIn: (session, round) => isIn.push([session, round]) },
   } });
   ask({}, 's');
   ask({}, 'gone');
   assert.deepEqual(held, [s]);
+  say({ window: 2 }, 's', 4); // it has gone to another window meanwhile
+  say({ window: 1 }, 'gone', 5);
+  say({ window: 1 }, 's', 6);
+  assert.deepEqual(isIn, [[s, 6]]);
   assert.match(read('preload.js'), /holdOutput: \(sessionId\) => ipcRenderer\.invoke\('hold-output', sessionId\)/);
 });
 
-test('a page that goes hands over what main has not kept, and the next one gets it with what came after', () => {
+test('a page that goes hands over its terminals, and the next one gets them with what came after', () => {
   const h = createSessionHandover();
   const s = { ...plainTerminal(), rendererAttached: true };
   print(h, s, 'one ', 'two ');
-  assert.equal(h.hasLess(s), false, 'main has it all');
-  s.outputDropped = true;
-  assert.equal(h.hasLess(s), true);
+  assert.equal(h.isShown(s), true, 'also one of which main has it all: it knows no place one had scrolled to');
   assert.equal(h.leave(s, { text: 'x', mark: 3 }), false, 'a number it never sent');
   assert.equal(h.leave(s, { text: 'ZERO one two ', mark: 2 }), true);
   assert.equal(s.rendererAttached, false);
   print(h, s, 'three');
   assert.equal(texts(h.attach(s)).join(''), 'ZERO one two three');
   assert.equal(h.leave({ ...s, move: {} }, { text: '', mark: 1 }), false, 'one on its way to a window has its snapshot');
-  assert.equal(h.hasLess({ ...s, exited: true }), false);
+  assert.equal(h.isShown(s), false, 'the page has not said that it is in');
+  h.isIn(s, s.given.round);
+  assert.equal(h.isShown(s), true);
+  assert.equal(h.isShown({ ...s, exited: true }), false);
 });
 
 test('the text a page leaves comes with the size of the terminal, as what main has kept does', () => {
@@ -584,16 +618,54 @@ test('main.js asks a page that goes for its own sessions, for none at a quit, an
     sessionRestore: { isFrozen: () => quits }, activeSessions: sessions,
     registry: { windowIdOf: (event) => event.window, sessionsOwnedBy: (id) => (id === 1 ? ['a', 'gone'] : ['b']), isOwner: (id, window) => (id === 'a') === (window === 1) },
     resolveLiveSession: (id) => ({ id, session: sessions.get(id) || null }),
-    sessionHandover: { hasLess: () => true, leave: (session, snapshot) => { left.push([session, snapshot]); return true; } },
+    sessionHandover: { isShown: () => true, leave: (session, snapshot) => { left.push([session, snapshot]); return true; } },
   } });
   const ask = (channel, window, ...args) => { const event = { window }; on[channel](event, ...args); return event.returnValue; };
   assert.deepEqual([...ask('text-wanted', 1)], ['a']);
-  assert.equal(ask('leave-text', 2, 'a', { text: 'not theirs', mark: 1 }), false);
-  assert.equal(ask('leave-text', 1, 'gone', { text: '', mark: 1 }), false);
-  assert.equal(ask('leave-text', 1, 'a', { text: 'mine', mark: 1 }), true);
+  ask('leave-text', 2, 'a', { text: 'not theirs', mark: 1 });
+  ask('leave-text', 1, 'gone', { text: '', mark: 1 });
+  ask('leave-text', 1, 'a', { text: 'mine', mark: 1 });
+  assert.equal(ask('text-left', 1), true, 'the page waits for this one');
   assert.deepEqual(left.map(([, { text }]) => text), ['mine']);
   quits = true;
   assert.deepEqual([...ask('text-wanted', 1)], []);
+});
+
+test('a page that goes before it had all of it in its terminal: the next one gets the same, and what came since', () => {
+  const rows = { cols: 80, at: [1] };
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  print(h, s, 'one ', 'two ');
+  h.leave(s, { text: 'ONE two ', mark: 2, rows });
+  const wanted = (more, why) => {
+    assert.equal(texts(h.attach(s)).join(''), `ONE two ${more}`, why);
+    assert.deepEqual(h.rowsOf(s.given.snapshot), { ...rows, moved: false });
+  };
+  wanted('');
+  const { round } = s.given;
+  print(h, s, 'three ');
+  h.pageGone(1, [s]); // reloaded twice, or it crashed
+  wanted('three ', 'reloaded again');
+  h.isIn(s, round);
+  assert.ok(s.given, 'the word of the page before says nothing of this one');
+  print(h, s, 'four ');
+  wanted('three four ', 'another window opened it meanwhile');
+  h.begin(s, { sessionId: 's', windowId: 2, snapshot: null });
+  wanted('three four ', 'it moves on, and the page had nothing to give');
+  h.isIn(s, s.given.round);
+  h.pageGone(2, [s]);
+  assert.equal(texts(h.attach(s)).join(''), 'one two three four ', 'once it is in, nothing is kept');
+  assert.equal(s.given, null);
+});
+
+test('a session that ends on its way leaves its lines too', () => {
+  const h = createSessionHandover();
+  const s = plainTerminal();
+  print(h, s, 'one ');
+  h.begin(s, { sessionId: 's', windowId: 1, snapshot: { text: 'after', mark: 1, rows: { cols: 80 } } });
+  print(h, s, ' two');
+  s.exited = true;
+  assert.deepEqual(h.lastOutput('s', 1), { history: 'after two', rows: { cols: 80, moved: true } });
 });
 
 // --- Both halves: a terminal that prints without a pause while it is moved about ---
@@ -676,6 +748,179 @@ test('every line is there once and in order, however the moves, slow pages, relo
     const wanted = Array.from({ length: printed }, (_, i) => `line ${i + 1}`);
     assert.deepEqual(await shownIn.page.lines('s'), wanted, 'seed ' + seed);
   }
+});
+
+test('the same when the terminals go as they are: slow pages, two reloads at once, a crash and a closed window', async () => {
+  const COLS = 40;
+  const size = (roll) => ({ cols: COLS - 10 + roll(30), rows: 5 + roll(20), carry: true });
+  let carried = 0, twice = 0;
+  for (let seed = 1; seed <= 25; seed++) {
+    const roll = dice(seed);
+    const h = createSessionHandover();
+    const s = plainTerminal();
+    let printed = 0, rest = '';
+    let shown = null; // { id, page, queue }
+    const open = (id) => {
+      shown = { id, page: page(size(roll)), queue: [] };
+      const { page: now } = shown;
+      const entry = now.open('s');
+      entry.history = {};
+      if (roll(2)) entry.fitted = true;
+      now.isIn = (round) => h.isIn(s, round);
+      const messages = h.attach(s);
+      const rows = h.rowsOf(s.given?.snapshot);
+      if (rows) { shown.queue.push(() => now.rows('s', rows)); carried++; }
+      for (const [data, mark] of messages) shown.queue.push(() => now.receive('s', data, mark));
+      const round = s.given?.round;
+      shown.queue.push(() => { now.allSent('s', round); now.context.endHistory(entry, () => {}); });
+    };
+    const deliver = (count) => { for (const message of shown.queue.splice(0, count)) message(); };
+    const output = () => {
+      const line = rest || `\x1b[1;3${1 + roll(6)}mline ${++printed}${' of a day in the harbor'.repeat(roll(3))}\x1b[0m\r\n`;
+      const data = rest || line.slice(0, 1 + roll(line.length));
+      rest = rest ? '' : line.slice(data.length);
+      const mark = h.note(s, data);
+      s.outputBuffer = ['main has let go of the rest']; // so that it could not mend a hole
+      const { page: now, queue } = shown;
+      if (s.rendererAttached) queue.push(() => now.receive('s', data, mark));
+    };
+    /** What leave-text.js does. The messages on their way go with the page. */
+    const leave = async () => {
+      const { page: now } = shown;
+      const { outputMark: mark } = now.sessions.get('s');
+      if (!h.isShown(s) || !mark) { twice++; return; }
+      now.context.flushTerminalBuffer('s');
+      await new Promise((done) => now.sessions.get('s').terminal.write('', done));
+      h.leave(s, { ...now.context.toHandOver(now.sessions.get('s')), mark });
+    };
+
+    open(1);
+    output();
+    deliver(Infinity);
+    for (let step = 0; step < 40; step++) {
+      for (let i = roll(12); i > 0; i--) output();
+      deliver(roll(6));
+      const what = roll(5);
+      if (what === 0) { await leave(); h.pageGone(shown.id, [s]); output(); open(shown.id); } // and some of that is delivered, or none
+      if (what === 1 && s.rendererAttached) {
+        const { page: from, id } = shown;
+        const taking = from.context.snapshotSession('s', from.context.toHandOver);
+        output();
+        const snapshot = await taking; // null from a page that has not got its text yet
+        output();
+        h.begin(s, { sessionId: 's', windowId: id + 1, snapshot });
+        output();
+        if (roll(3) === 0) h.windowGone(id + 1, [s]);
+        open(id + 1);
+      }
+      if (what === 2) await new Promise((done) => setTimeout(done));
+    }
+    if (rest) output();
+    deliver(Infinity);
+    const { terminal } = shown.page.sessions.get('s');
+    shown.page.context.flushTerminalBuffer('s');
+    await new Promise((done) => terminal.write('', done));
+    await new Promise((done) => terminal.write('', done));
+    let text = '';
+    for (let y = 0; y < terminal.buffer.active.length; y++) { const line = terminal.buffer.active.getLine(y); text += (line.isWrapped ? '' : '\n') + line.translateToString(true); }
+    const found = [...text.matchAll(/line (\d+)/g)].map(([, n]) => Number(n));
+    assert.deepEqual(found, Array.from({ length: printed }, (_, i) => i + 1), 'seed ' + seed);
+  }
+  assert.ok(carried > 100 && twice > 10, `${carried} went as they are, ${twice} pages went before they had it`);
+});
+
+test('what a page can not put in as it is comes as text', async () => {
+  const from = page({ cols: 60, rows: 10, carry: true });
+  const { terminal } = Object.assign(from.open('s'), { outputMark: 1 });
+  await new Promise((done) => terminal.write('one\r\n'.repeat(200) + '> half a line', done));
+  const { rows, text } = structuredClone(await from.context.snapshotSession('s', from.context.toHandOver));
+  for (const fails of [false, true]) {
+    const to = page({ cols: 80, rows: 24, carry: true });
+    const entry = to.open('s');
+    entry.history = {};
+    // In the middle of it: some lines are in the terminal already.
+    if (fails) { const { lines } = entry.terminal._core.buffers.normal; const { set } = lines; let left = 9; lines.set = function (...args) { if (left-- === 0) { lines.set = set; throw new Error('another xterm'); } return set.apply(this, args); }; }
+    to.context.console = { warn() {} };
+    to.rows('s', rows);
+    to.receive('s', text, 1);
+    assert.deepEqual(await to.lines('s'), [...Array(200).fill('one'), '> half a line'], fails ? 'as text' : 'as they are');
+    assert.equal(entry.terminal.cols, 60);
+  }
+});
+
+test('a frame that is half drawn is one when the lines go as they are, too, and also for the page after the next', async () => {
+  for (const [printed, isHalf] of [['whole', false], ['\x1b[1;7r\x1b[7;1Hone', true], ['\x1b[4;9H\x1b7\x1b[1;1Hone', true], ['\x1b(0lqqk', true], ['\x1b[?1049h\x1b[2;5rone', true]]) {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), isPlainTerminal: false };
+    const from = page({ carry: true });
+    from.open('s');
+    noteScreen(s, printed);
+    print(h, s, printed);
+    from.receive('s', printed, 1);
+    await from.lines('s');
+    const taken = from.context.toHandOver(from.sessions.get('s'));
+    assert.ok(taken.rows);
+    h.leave(s, { ...taken, mark: 1 });
+    // Another window takes it before the first has it all: main asks before it gives.
+    for (const nth of [1, 2]) {
+      assert.equal(h.hasAll(s), !isHalf, JSON.stringify([printed, nth]));
+      assert.equal(texts(h.attach(s)).join('').endsWith('\x1b[?25l'), isHalf, 'the cursor is hidden only when the program draws again');
+    }
+  }
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), isPlainTerminal: false, outputDropped: true };
+  print(h, s, 'end');
+  h.leave(s, { text: 'all of it', mark: 1 });
+  h.attach(s);
+  assert.equal(h.hasAll(s), true, 'the next page gets all as well, though main has dropped some');
+});
+
+test('Windows: a page that goes between a new size and the drawing of the console for it changes nothing', async () => {
+  const lines = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => `line ${from + i} of the talk`);
+  const full = (n) => `line ${n} ${'of crates on the quay '.repeat(9)}`.slice(0, 59) + '>';
+  const long = (n, rows) => [full(n), '\r', '\n', `\x1b[${rows - 1};60H`, '>', `the end of line ${n}`, '\r\n'];
+  const drawing = (rows, height) => `\x1b[?25l\x1b[H${[...rows, ...Array(height - rows.length).fill('')].map((row) => `${row}\x1b[K`).join('\r\n')}\x1b[${rows.length};${rows.at(-1).length + 1}H\x1b[?25h`;
+  const SCENES = {
+    'taller, with more printed before it draws': [lines(1, 30).join('\r\n'), [60, 11], '\r\n', lines(31, 33).join('\r\n'), drawing(lines(26, 33), 11), '\r\n', lines(34, 50).join('\r\n')],
+    'long lines at the size of before': [`${lines(1, 30).join('\r\n')}\r\n`, ...long(31, 8), [60, 14], ...long(32, 8), ...long(33, 8), ...long(34, 8), 'line 35'],
+    'two sizes': [`${lines(1, 30).join('\r\n')}\r\n`, [60, 10], [60, 16], ...long(31, 8), drawing([...lines(26, 30), full(31), 'the end of line 31', ''], 10), ...long(32, 10), ...long(33, 10)],
+    'no new size': [`${lines(1, 30).join('\r\n')}\r\n`, ...long(31, 8), drawing(['another program', 'draws its own screen'], 8), 'more\r\n'],
+  };
+  const start = (options) => { const p = page({ carry: true, redraw: true, ...options }); p.open('s').history = {}; return p; };
+  const step = async (p, what) => { if (Array.isArray(what)) p.sessions.get('s').terminal.resize(...what); else { p.receive('s', what, 1); await p.lines('s'); } };
+  const stateOf = async (p) => { const all = await p.lines('s'); const { cursorX, cursorY, length } = p.sessions.get('s').terminal.buffer.active; return { all, cursorX, cursorY, length }; };
+  for (const [name, steps] of Object.entries(SCENES)) {
+    const stayed = start({ cols: 60, rows: 8 });
+    for (const what of steps) await step(stayed, what);
+    const wanted = await stateOf(stayed);
+    for (let at = 1; at < steps.length; at++) {
+      let p = start({ cols: 60, rows: 8 });
+      for (const what of steps.slice(0, at)) await step(p, what);
+      const { rows, text } = structuredClone(p.context.toHandOver(p.sessions.get('s')));
+      p = start({ cols: 80, rows: 24 });
+      p.rows('s', rows);
+      p.receive('s', text, 1);
+      for (const what of steps.slice(at)) await step(p, what);
+      assert.deepEqual(await stateOf(p), wanted, `${name}, after step ${at}`);
+    }
+  }
+});
+
+test('Windows: a terminal that comes as text has nothing under way, however it came to its size', async () => {
+  const from = page({ cols: 60, rows: 8, carry: true, redraw: true });
+  from.open('s');
+  const talk = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);
+  from.receive('s', talk.join('\r\n'), 1);
+  await from.lines('s');
+  const { rows, text } = structuredClone(from.context.toHandOver(from.sessions.get('s')));
+  const to = page({ cols: 80, rows: 24, carry: true, redraw: true });
+  to.context.console = { warn() {} };
+  const { terminal } = Object.assign(to.open('s'), { history: {} });
+  to.context.TerminalCarry = { ...TerminalCarry, give: () => { throw new Error('another xterm'); } };
+  to.rows('s', rows);
+  to.receive('s', text, 1);
+  assert.deepEqual(await to.lines('s'), talk);
+  assert.deepEqual(ConsoleRedraw.stateOf(terminal).sizes.map(({ cols, rows: height }) => [cols, height]), [[60, 8]]);
 });
 
 // --- The page takes a session over (app.js) ---
@@ -1055,6 +1300,7 @@ test('once a window has opened the session, no more than usual is kept of it', (
     assert.ok(s.recentSize > RECENT_MAX, 'more, while a page takes the snapshot');
     h.begin(s, { sessionId: 's', windowId, snapshot: { text: 'ALL', mark: s.outputMark } });
     h.attach(s);
+    h.isIn(s, s.given.round);
     fill();
     assert.ok(s.recentSize <= RECENT_MAX, `${s.recentSize} characters are kept`);
   }

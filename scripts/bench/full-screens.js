@@ -2,7 +2,7 @@
 
 // Stands in for claude in stops.js: the stand-in of the smoke check, with what a day leaves in a
 // terminal: a long scrollback and a full screen of colored text, some hundred different characters.
-// full.json in the run folder says which sessions go on printing: { <session>: { prints } }.
+// full.json in the run folder says which sessions go on printing, and with how many lines each begins: { <session>: { prints, lines } }.
 // The typed line "flood <n>" prints n lines at once.
 
 const fs = require('fs');
@@ -16,10 +16,10 @@ const FIRST_LINES = 6000;
 const PRINT_EVERY_MS = 100;
 
 const id = args[args.indexOf('--resume') + 1];
-const { prints } = (args.includes('--resume') && JSON.parse(fs.readFileSync(path.join(runDir, 'full.json'), 'utf8'))[id]) || {};
+const { prints, lines: first = FIRST_LINES } = (args.includes('--resume') && JSON.parse(fs.readFileSync(path.join(runDir, 'full.json'), 'utf8'))[id]) || {};
 let n = 0;
 const lines = (count) => Array.from({ length: count }, () => coloredLine(++n)).join('\r\n') + '\r\n';
-if (args.includes('--resume')) process.stdout.write(`${lines(FIRST_LINES)}> `);
+if (args.includes('--resume')) process.stdout.write(`${lines(first)}> `);
 if (prints) {
   let full = false;
   process.stdout.on('drain', () => { full = false; });

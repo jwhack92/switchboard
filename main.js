@@ -2900,14 +2900,14 @@ ipcMain.handle('report-prompt-screen', (event, sessionId, state) => {
   sessionSignals.noteScreen(sessionId, state);
   return { ok: true };
 });
-ipcMain.handle('report-unsent-text', (event, sessionId, unsent) => {
+ipcMain.handle('report-unsent-text', (event, sessionId, unsent, isLeft) => {
   if (!registry.isOwner(sessionId, registry.windowIdOf(event))) return { ok: false };
-  sessionSignals.noteUnsent(sessionId, unsent === true);
+  sessionSignals.noteUnsent(sessionId, unsent === true, isLeft === true);
   return { ok: true };
 });
 // The page goes, and these of its sessions have text at their prompts.
 ipcMain.on('leave-unsent', (event, sessionIds) => {
-  for (const id of Array.isArray(sessionIds) ? sessionIds : []) if (registry.isOwner(id, registry.windowIdOf(event))) sessionSignals.noteUnsent(id, true);
+  for (const id of Array.isArray(sessionIds) ? sessionIds : []) if (registry.isOwner(id, registry.windowIdOf(event))) sessionSignals.noteUnsent(id, true, true);
   event.returnValue = true;
 });
 remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals, fileKnows: cliStatus.knowsRemote });
@@ -3325,7 +3325,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     if (!adoptTarget || adoptTarget.exited) {
       return {
         ok: false, error: 'session ended before it could be adopted', exited: true,
-        history: sessionHandover.lastOutput(sessionId, win.id),
+        ...sessionHandover.lastOutput(sessionId, win.id),
       };
     }
     // Alive, but re-keyed since the adopt payload was built. Attaching under
@@ -3375,8 +3375,12 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // What it printed so far, and for a session that was moved the text of the
     // terminal it was moved from.
     win.webContents.send('history-begins', sessionId, sessionHandover.sizeKey);
-    for (const message of sessionHandover.attach(session)) win.webContents.send('terminal-data', sessionId, ...message);
-    win.webContents.send('history-sent', sessionId);
+    const messages = sessionHandover.attach(session);
+    const { given } = session; // the snapshot, which stays here until the page says that it is in
+    const rows = sessionHandover.rowsOf(given?.snapshot);
+    if (rows) win.webContents.send('history-rows', sessionId, rows);
+    for (const message of messages) win.webContents.send('terminal-data', sessionId, ...message);
+    win.webContents.send('history-sent', sessionId, ...(given ? [given.round] : []));
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
     // The busy state is sent only when it changes, so the new window is told of a turn that
@@ -3894,16 +3898,23 @@ ipcMain.handle('hold-output', (_event, sessionId) => {
   if (session) sessionHandover.hold(session);
 });
 
-// A page goes, by a reload or with its window, and hands over the text of the terminals of
-// which main has not kept all (public/leave-text.js). None at a quit: the programs end.
+// All of it is in the terminal of the page (endHistory in public/terminal-manager.js).
+ipcMain.on('history-in', (event, sessionId, round) => {
+  const { id, session } = resolveLiveSession(sessionId);
+  if (session && registry.isOwner(id, registry.windowIdOf(event))) sessionHandover.isIn(session, round);
+});
+
+// A page goes, by a reload or with its window, and hands over its terminals (public/leave-text.js).
+// None at a quit: the programs end.
 ipcMain.on('text-wanted', (event) => {
   event.returnValue = sessionRestore.isFrozen() ? []
-    : registry.sessionsOwnedBy(registry.windowIdOf(event)).filter((id) => activeSessions.has(id) && sessionHandover.hasLess(activeSessions.get(id)));
+    : registry.sessionsOwnedBy(registry.windowIdOf(event)).filter((id) => activeSessions.has(id) && sessionHandover.isShown(activeSessions.get(id)));
 });
 ipcMain.on('leave-text', (event, sessionId, snapshot) => {
   const { id, session } = resolveLiveSession(sessionId);
-  event.returnValue = !!session && registry.isOwner(id, registry.windowIdOf(event)) && sessionHandover.leave(session, snapshot);
+  if (session && registry.isOwner(id, registry.windowIdOf(event))) sessionHandover.leave(session, snapshot);
 });
+ipcMain.on('text-left', (event) => { event.returnValue = true; }); // all the page sent before this is here
 
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".

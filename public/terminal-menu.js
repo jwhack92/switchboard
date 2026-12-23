@@ -143,7 +143,7 @@
     const { scrollback } = terminal.options;
     terminal.options.scrollback = 0;
     terminal.options.scrollback = scrollback;
-    settleScroll(entry, true);
+    settleScroll(entry, true, entry.placed);
   }
 
   /** Nothing is sent: the user goes there and presses Enter. */
