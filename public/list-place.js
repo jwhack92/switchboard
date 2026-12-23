@@ -11,10 +11,10 @@
 //   keepStill(...)   after a draw that nobody asked for the rows in view stand where they stood
 //   keepQuery(tab)   what was typed there, for when the tab is back: queryOf(tab)
 //   restore()        after a reload of the page (Ctrl+R, a crash is not one):
-//                    the filters, the folded folders and the place
+//                    the filters, the folded folders, the place, and what was searched
 //
 // Depends on globals: sidebarContent, activeSessionId, showStarredOnly,
-// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived, openSessions (app.js), ListStays (list-stays.js), fitRows (sidebar-layout.js)
+// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived, openSessions, activeTab, searchInput, searchBar, runSearch (app.js), TypedDrafts (typed-drafts.js), ListStays (list-stays.js), fitRows (sidebar-layout.js)
 
 const ListPlace = (() => {
   const KEY = 'listPlace';
@@ -143,7 +143,9 @@ const ListPlace = (() => {
     const { top } = sidebarContent.getBoundingClientRect();
     const by = lines.map(({ el, at }) => el.getBoundingClientRect().top - top - at).sort((a, b) => a - b);
     if (by.length) sidebarContent.scrollTop += by[by.length >> 1];
-    for (const folder of guessed) folder.removeAttribute('style');
+    // Until they are drawn: the browser keeps the height of what it has drawn. Taken back at once it was the guess
+    // again, the list got shorter than the place in it, and the rows stood elsewhere.
+    if (guessed.size) requestAnimationFrame(() => requestAnimationFrame(() => { for (const folder of guessed) folder.style.contentVisibility = ''; }));
     const isSame = activeSessionId === was.activeId || (was.view && openSessions.get(activeSessionId) === was.view);
     if (!isSame) follow(activeSessionId, true);
   }
@@ -168,9 +170,12 @@ const ListPlace = (() => {
   function save() {
     // Empty until the first list was drawn: what was kept stays.
     if (!sidebarContent.firstElementChild) return;
+    if (activeTab === 'sessions' || activeTab === 'projects') keepQuery(activeTab, searchInput.value);
+    // This store is a file.
+    const searched = [...queries].filter(([tab, text]) => !globalThis.TypedDrafts?.isSecret(`search:${tab}`, text));
     sessionStorage.setItem(KEY, JSON.stringify({
       filters: { showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, showArchived },
-      folded: ListStays.folded(),
+      folded: ListStays.folded(), searched,
       top: before ? before.top : sidebarContent.scrollTop,
     }));
   }
@@ -181,10 +186,16 @@ const ListPlace = (() => {
 
   /** After the first draw of the list. */
   function restore() {
-    const { folded = [], top = 0 } = kept();
+    const { folded = [], top = 0, searched = [] } = kept();
     sessionStorage.removeItem(KEY); // or a crash would bring back what an earlier reload kept
     ListStays.refold(folded);
     if (top) sidebarContent.scrollTop = top;
+    for (const [tab, text] of searched) keepQuery(tab, text);
+    const text = queries.get(activeTab);
+    if (!text || searchInput.value) return; // typed while the list was read: that counts
+    searchInput.value = text;
+    searchBar.classList.add('has-query');
+    runSearch();
   }
 
   return { shift, follow, stay, showUnder, keepAt, linesInView, keepStill, filter, searchBegins, searchEnded, keepQuery, queryOf: (tab) => queries.get(tab) || '', save, restore, filters: () => kept().filters || {} };

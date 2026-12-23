@@ -29,6 +29,27 @@ test('a name typed on the Settings tab keeps the page from being drawn again, an
   assert.equal(page.editingInPage(), false, 'a switch holds nothing that is typed');
 });
 
+test('a name that is typed is kept until its field is left, and saved when the page that had it is gone', () => {
+  const kept = new Map();
+  const TypedDrafts = { keep: (place, text) => kept.set(place, text), take: (place) => kept.get(place) ?? null, drop: (place) => kept.delete(place) };
+  const { saveWhenLeft } = load(cut(VIEW, 'function saveWhenLeft(', '/** Show a "Saved" mark for a moment.'), { file: VIEW, globals: { TypedDrafts } });
+  const saved = [];
+  const draw = () => {
+    const input = Object.assign(new El('input'), { value: 'Harbor' });
+    saveWhenLeft(input, 'project-name:p1', () => saved.push(input.value));
+    return input;
+  };
+  const type = (input, text) => { input.value = text; input.fire('input'); };
+  let input = draw();
+  type(input, 'Pier');
+  assert.deepEqual([...kept], [['project-name:p1', 'Pier']]);
+  input = draw(); // the page has crashed, and is there again
+  assert.deepEqual([input.value, saved, kept.size], ['Pier', ['Pier'], 0]);
+  type(input, 'Quay');
+  input.onblur();
+  assert.deepEqual([draw().value, saved], ['Harbor', ['Pier', 'Quay']]);
+});
+
 test('a session that writes the todos has only what shows them drawn again', async () => {
   const drawn = [];
   let tab;

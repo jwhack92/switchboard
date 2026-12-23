@@ -443,11 +443,13 @@ test('a session that gets another id does not take the list to its row when the 
   }
 });
 
-/** 60 folders of one row, 100 px each. One that was just made counts with 240 px until it comes into view. */
-function guessedList() {
+/** 60 folders of one row, 100 px each. One that was just made counts with 240 px, the guess, until it comes into view. */
+function guessedList({ guess = 240 } = {}) {
   const { list, page, ListPlace } = place();
   const folders = Array.from({ length: 60 }, (_, n) => ({ n, laidOut: false, style: {}, removeAttribute() { this.style = {}; } }));
-  const heightOf = (folder) => (folder.laidOut || folder.style.contentVisibility === 'visible' ? 100 : 240);
+  let frames = [];
+  page.requestAnimationFrame = (run) => frames.push(run);
+  const heightOf = (folder) => (folder.laidOut || folder.style.contentVisibility === 'visible' ? 100 : guess);
   const topOf = (folder) => folders.slice(0, folders.indexOf(folder)).reduce((sum, one) => sum + heightOf(one), 0) - list.scrollTop;
   const rows = folders.map((folder) => ({
     id: `si-${folder.n}`, closest: () => folder, getClientRects: () => [1], checkVisibility: () => folder.laidOut,
@@ -458,10 +460,12 @@ function guessedList() {
   return {
     list, ListPlace, rows,
     layOut: () => folders.forEach((folder) => { folder.laidOut = true; }),
-    /** What the browser does next: those in view get their real height. */
+    /** What the browser does next: no list is scrolled past its end, and those in view get their real height. And the two frames after it. */
     paint() {
+      list.scrollTop = Math.min(list.scrollTop, folders.reduce((sum, one) => sum + heightOf(one), 0) - list.clientHeight);
       const next = () => folders.find((folder) => !folder.laidOut && topOf(folder) < 500 && topOf(folder) + heightOf(folder) > 0);
       for (let folder = next(); folder; folder = next()) folder.laidOut = true;
+      for (let i = 0; i < 2; i++) { const now = frames; frames = []; now.forEach((run) => run()); }
     },
     /** They are made anew. used: this one stands first by now. */
     draw(used) {
@@ -485,12 +489,23 @@ for (const [how, leaveAndReturn] of [
     list.scrollTop = 3010;
     assert.equal(at(30), 20);
     leaveAndReturn(ListPlace, draw);
-    assert.equal(styled(), 0, 'the browser may leave them out again');
     paint();
+    assert.equal(styled(), 0, 'the browser may leave them out again');
     assert.equal(at(30), 20);
     assert.equal(at(33), 320);
   });
 }
+
+test('near the end of the list the place is there too, when the folders count with less than they take', () => {
+  const { list, ListPlace, layOut, paint, draw, at } = guessedList({ guess: 40 });
+  layOut();
+  list.scrollTop = 5410;
+  assert.equal(at(54), 20);
+  ListPlace.filter(false, true, () => {});
+  ListPlace.filter(true, false, draw);
+  paint();
+  assert.equal(at(54), 20);
+});
 
 test('a session that was used meanwhile does not take the list along to where it stands now', () => {
   const { list, ListPlace, layOut, paint, draw, at } = guessedList();

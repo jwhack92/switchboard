@@ -215,7 +215,7 @@
   // --- Save as a set ---
 
   /** fromList: it was opened there, and Cancel and Escape lead back. */
-  let nameTyped = ''; // what Escape left behind
+  const NAME_PLACE = 'set-name'; // what is typed there outlives Escape, the page and the window (typed-drafts.js)
   async function save({ fromList = false } = {}) {
     let open;
     try { open = await call('counts'); } catch (err) { failed(err); return; }
@@ -228,7 +228,7 @@
     });
     const label = el('label', 'sp-field');
     const name = el('input', 'settings-input');
-    Object.assign(name, { type: 'text', maxLength: 60, spellcheck: false, placeholder: 'Morning', value: nameTyped });
+    Object.assign(name, { type: 'text', maxLength: 60, spellcheck: false, placeholder: 'Morning', value: window.TypedDrafts?.take(NAME_PLACE) || '' });
     label.append(el('span', 'settings-label', 'Name'), name);
 
     const choices = el('div', 'start-sets-choices');
@@ -259,7 +259,7 @@
         view.problem.textContent = `There is a set “${wanted}”. Press Replace to save over it, or choose another name.`;
         return;
       }
-      nameTyped = '';
+      window.TypedDrafts?.drop(NAME_PLACE);
       view.close();
       showStatusNote({
         key: 'start-set', ms: NOTE_MS, text: `“${wanted}” is saved. It is under Start sets, beside the +.`,
@@ -267,7 +267,7 @@
       });
     });
     if (!open.all) go.setAttribute('aria-disabled', 'true');
-    name.addEventListener('input', () => { nameTyped = name.value; });
+    name.addEventListener('input', () => { window.TypedDrafts?.keep(NAME_PLACE, name.value); });
     name.addEventListener('input', () => { if (replace !== null) { replace = null; go.textContent = 'Save'; view.problem.textContent = ''; } });
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!e.repeat) { ignoreHeldKey(); go.click(); } } });
     view.body.append(label, choices,

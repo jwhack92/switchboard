@@ -2771,7 +2771,7 @@ function renderSettings(project, body) {
     loadProjects();
   };
   nameInput.onkeydown = settingsFieldKeys;
-  nameInput.onblur = saveName;
+  saveWhenLeft(nameInput, `project-name:${project.id}`, saveName);
   q('#ws-set-open').onclick = () => window.FileMenu.openFolder(project.root);
 
   q('#ws-set-cwd').appendChild(buildCwdField(project, project.defaultCwd, `Project folder (${pathBasename(project.root)})`, [], async (defaultCwd) => {
@@ -2822,7 +2822,7 @@ function renderSettings(project, body) {
     loadProjects();
   };
   branchInput.onkeydown = settingsFieldKeys;
-  branchInput.onblur = saveBranch;
+  saveWhenLeft(branchInput, `project-branch:${project.id}`, saveBranch);
   sharedBox.onchange = () => { renderBranchState(); saveBranch(); };
   renderBranchState();
 
@@ -2851,6 +2851,18 @@ function settingsFieldKeys(e) {
   e.preventDefault();
   if (e.key === 'Escape') e.stopPropagation();
   e.target.blur();
+}
+
+/**
+ * Saves when the field is left. A page that crashes, or an app that is ended, leaves no field: what was
+ * typed is kept until then (typed-drafts.js), and saved when the field is there again.
+ */
+function saveWhenLeft(input, place, save) {
+  const leave = () => { globalThis.TypedDrafts?.drop(place); return save(); };
+  input.addEventListener('input', () => globalThis.TypedDrafts?.keep(place, input.value));
+  input.onblur = leave;
+  const left = globalThis.TypedDrafts?.take(place);
+  if (left) { input.value = left; leave(); }
 }
 
 /** Show a "Saved" mark for a moment. Remembered by id, since a save re-renders the tab. */
@@ -2891,7 +2903,7 @@ function buildTrackSettingsRow(project, track) {
   };
   const nameInput = row.querySelector('.ws-trow-name');
   nameInput.onkeydown = settingsFieldKeys;
-  nameInput.onblur = () => { const name = nameInput.value.trim(); if (name && name !== track.name) patch({ name }); else nameInput.value = track.name; };
+  saveWhenLeft(nameInput, `track-name:${track.id}`, () => { const name = nameInput.value.trim(); if (name && name !== track.name) patch({ name }); else nameInput.value = track.name; });
 
   const inherited = project.defaultCwd || project.root;
   const cwdField = buildCwdField(project, track.cwd, `Project default (${pathBasename(inherited)})`,

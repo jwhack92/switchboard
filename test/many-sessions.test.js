@@ -103,8 +103,9 @@ test('a session that was stopped and started again is shown again, and one that 
 });
 
 /** A list of 100 rows of 50 px in a box of 500 px. */
-function listPage() {
-  const store = new Map();
+function listPage({ store = new Map(), activeTab = 'sessions', typed = '' } = {}) {
+  const searched = [];
+  const searchInput = { value: typed };
   const list = { scrollTop: 0, clientHeight: 500, firstElementChild: {}, getBoundingClientRect: () => ({ top: 0, bottom: 500 }) };
   const header = { id: 'ph-x', on: false, classList: { contains: () => header.on, toggle: (_n, on) => { header.on = on; } } };
   list.querySelector = (selector) => {
@@ -118,10 +119,12 @@ function listPage() {
   const heads = () => [{ id: header.id, isFolded: header.on, fold: (on) => { header.on = on; } }];
   const ctx = load(read('list-place.js'), { file: 'public/list-place.js', globals: {
     module, sidebarContent: list, openSessions: new Map(), activeSessionId: '1', ListStays: { folded: () => ListStays.state(heads()), refold: (states) => ListStays.restore(states, heads()) }, CSS: { escape: (s) => s },
+    activeTab, searchInput, searchBar: { classList: { add() {} } }, runSearch: () => searched.push(searchInput.value),
+    TypedDrafts: { isSecret: (_place, text) => text.startsWith('password') },
     showStarredOnly: false, showRunningOnly: true, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
     sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
   } });
-  return { ctx, list, header, place: ctx.module.exports };
+  return { ctx, list, header, searchInput, searched, store, place: ctx.module.exports };
 }
 
 test('the list goes to the row of the session on screen, and stays when it is in view or the same one is shown again', () => {
@@ -175,6 +178,22 @@ test('a reload keeps the filters, the folded folders and the place, once', () =>
   place.restore();
   assert.deepEqual([list.scrollTop, header.on], [900, true]);
   assert.deepEqual({ ...place.filters() }, {}, 'a crash later does not bring it back');
+});
+
+test('a reload keeps what was searched, in the tab where it was', () => {
+  const before = listPage({ typed: 'pier' });
+  before.place.keepQuery('projects', 'harbor');
+  before.place.save();
+  const after = listPage({ store: before.store });
+  after.place.restore();
+  assert.deepEqual([after.searchInput.value, after.searched, after.place.queryOf('projects')], ['pier', ['pier'], 'harbor']);
+  before.place.save();
+  const typing = listPage({ store: before.store, typed: 'qu' });
+  typing.place.restore();
+  assert.deepEqual([typing.searchInput.value, typing.searched], ['qu', []], 'what is typed while the page loads counts');
+  const secret = listPage({ typed: 'password: swordfish42' });
+  secret.place.save();
+  assert.ok(![...secret.store.values()].some((text) => text.includes('swordfish')));
 });
 
 test('the search text belongs to its tab', () => {
