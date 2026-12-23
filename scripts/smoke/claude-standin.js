@@ -188,7 +188,9 @@ if (isStats) {
       const counted = /^lines (\d+) (\d+)$/.exec(typed);
       if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
       if (typed === 'aside') process.stdout.write(`\x1b[?1049h\x1b[2J\x1b[H${'the tide comes in\r\n'.repeat(80)}on the other screen`);
-      if (typed === 'back') process.stdout.write('\x1b[?1049lback again\r\n');
+      // Below all that stands there: when a window got narrower meanwhile, the console of Windows 11 comes back with the
+      // cursor on an older line, and what a program prints then lies over it. It does so without this app too.
+      if (typed === 'back') process.stdout.write(`\x1b[?1049l${process.platform === 'win32' ? '\x1b[999;1H\r\n' : ''}back again\r\n`);
       if (typed === 'sized') process.stdout.write(`${'\x1b[=40;5t'.repeat(20)}${'the mast stands above the quay '.repeat(12)}\r\n`);
       if (typed === 'wipe') process.stdout.write('\x1b[2J\x1b[3J\x1b[Hwiped\r\n');
       if (typed === 'box') box = drawBox((rest) => { box = null; take(rest); });
