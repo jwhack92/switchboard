@@ -28,13 +28,12 @@
 // There is no public way to do this in xterm: when it looks other than expected, it is
 // left as it is. The alternate screen is left alone: it has nothing above it.
 //
-// Loaded before terminal-manager.js.
+// Loaded before terminal-manager.js, after scrollback-pack.js.
 
 (function (root, factory) {
-  const api = factory();
-  if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.ConsoleRedraw = api;
-})(typeof window !== 'undefined' ? window : globalThis, function () {
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./scrollback-pack'));
+  else root.ConsoleRedraw = factory(root.ScrollbackPack);
+})(typeof window !== 'undefined' ? window : globalThis, function (pack) {
   const ENOUGH = 60; // characters that have to be the same, or all there are
   const LEAST = 12;  // fewer say nothing
   const MOST_SIZES = 20;
@@ -389,13 +388,14 @@
       },
       stateOf: () => {
         if (!isOther()) lookNow();
-        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, isBack, goesBack };
+        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, isBack, goesBack, before: before && { ...before, lines: pack.collect(before.lines) } };
       },
-      resume(state) {
-        before = null;
+      resume(state, linkOf) {
         const { x, y } = buffers.normal;
-        const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, isBack: false, goesBack: false };
-        ({ sizes, seen, col, filled, behind, last, empty, isBack, goesBack } = state || atRest);
+        const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, isBack: false, goesBack: false, before: null };
+        ({ sizes, seen, col, filled, behind, last, empty, isBack, goesBack, before } = state || atRest);
+        const lines = before && pack.remembered(terminal, before.lines, linkOf);
+        before = lines ? { ...before, lines } : null;
       },
     });
     return true;
@@ -403,19 +403,18 @@
 
   // For a terminal whose lines go to another page as they are (terminal-carry.js), past all that
   // is followed here. The console knows nothing of it: it can still have the size of before,
-  // so the page to come goes on where this one was. Only a drawing that is half done is not taken
-  // along. It ends there as xterm makes it, as it does when the terminal goes as text.
+  // so the page to come goes on where this one was, also in the middle of a drawing.
   const stateOf = (terminal) => followed.get(terminal)?.stateOf() || null;
-  /** After the lines are in. state: from stateOf(), or null: the console has this size and draws nothing. */
-  const resume = (terminal, state) => { followed.get(terminal)?.resume(state); };
-  /** After they are in as text, in a terminal of another width: the console prints on at the size of before until it hears of this one. */
+  /** After the lines are in. state: from stateOf(), or null: the console has this size and draws nothing. linkOf: the number here of a link. */
+  const resume = (terminal, state, linkOf) => { followed.get(terminal)?.resume(state, linkOf); };
+  /** After they are in as text, where a drawing that is half done ends as xterm makes it, in a terminal of another width: the console prints on at the size of before until it hears of this one. */
   const resumeElsewhere = (terminal, state) => {
     if (!state) return;
     const { cols, rows, buffer: { active: { cursorX: x, cursorY: y } } } = terminal;
     const due = { cols, rows, row: 0, isSure: false, isKnown: false };
     // The end of a full row is where that row ends here: its text takes several.
     const filled = state.filled && { ...state.filled, x: ((state.filled.x - 1) % cols) + 1 };
-    resume(terminal, { ...state, sizes: [...state.sizes, due], seen: { x, y }, filled, behind: 0, last: '' });
+    resume(terminal, { ...state, sizes: [...state.sizes, due], seen: { x, y }, filled, behind: 0, last: '', before: null });
   };
 
   /** Main gives the console a size that this terminal does not get: it draws for that one too. */

@@ -130,8 +130,25 @@
     return text;
   }
 
-  /** Rows `first` to `last` of the buffer. The names are those of the addon where there is one. */
-  function textOfRows(terminal, buffer, lines, first, last) {
+  const PLAIN = { fg: 0, bg: 0, underline: 0 };
+  const linkCodes = (link) => `\x1b]8;${link?.id ? `id=${link.id}` : ''};${link?.uri || ''}\x07`;
+  /** The sequences for a kind of underline and its color, '' for a plain one. A link is underlined in its own way. */
+  function kindCodes(extended) {
+    if (!extended?.kind || extended.link) return '';
+    const color = colorOf(extended.color);
+    const n = color & MODE && (color & MODE) !== RGB ? `58;5;${color & 0xff}` : colorCodes(color, 50); // it has no short form
+    return (extended.kind > 1 ? `\x1b[4:${extended.kind}m` : '') + (color ? `\x1b[${n}m` : '');
+  }
+
+  /**
+   * Rows `first` to `last` of the buffer. The names are those of the addon where there is one.
+   * more: for a terminal of another width (terminal-carry.js), also what the addon leaves out:
+   *   extendedAt(line, x)   { kind, color, link: { uri, id } } of the underline and the link of a cell that has one
+   *   now                   the same for what is printed next
+   * The cursor gets to its character there and not to its row, as lines take more rows. It is
+   * saved there: ESC 8 can't take it behind a full row.
+   */
+  function textOfRows(terminal, buffer, lines, first, last, more = null) {
     const { rows, cols } = terminal;
     const style = { fg: 0, bg: 0, underline: 0 }; // the one the text has reached
     let styled = false;
@@ -140,9 +157,29 @@
     let cursorRow = first, cursorCol = 0, contentRow = first, contentCol = 0;
     const ends = []; // where the text of each row ends, before the break
     let isWhole = true; // no half of a character in it
+    let link = null, kind = '', isTouched = false; // only with `more`. isTouched: a style came after the kind of underline
+    const goesOn = (y) => y < last && lines.get(y + 1).isWrapped;
+    const cursorAt = more ? buffer.baseY + buffer.cursorY : -1;
+    let isSaved = false;
     size = 0;
 
+    function putMore(fg, bg, underline, extended) {
+      if ((extended?.link || null) !== link) put(linkCodes(link = extended?.link || null));
+      const codes = kindCodes(extended);
+      if (codes !== kind || (kind && isTouched)) put(`\x1b[0m\x1b[${codesOf(PLAIN, fg, bg, underline)}m${codes}`);
+      kind = codes;
+      isTouched = false;
+    }
+
+    /** The cursor is `behind` cells to the right of what is written. */
+    function saveCursor(behind = 0) {
+      put(`${behind ? `\x1b[${behind}C` : ''}\x1b7`);
+      isSaved = true;
+    }
+
     const putEmpty = () => {
+      if (link) put(linkCodes(link = null));
+      isTouched = true;
       if (repairs) {
         const seen = seenOnSpace(style);
         if (seen) put('\x1b[24;27;29;55m');
@@ -160,9 +197,13 @@
     function readRow(line, y, end) {
       const cells = line._data;
       room(end * 2);
+      // After a return a new line comes next, and that must leave the line, however many rows it takes.
+      const cursorX = y === cursorAt && (buffer.cursorX > 0 || goesOn(y)) ? buffer.cursorX : -1;
+      const isSomeLeft = (x) => { for (; x < end; x++) if (cells[x * 3] & (CODE | COMBINED)) return true; return false; };
       for (let x = 0, at = 0; x < end; x++, at += 3) {
         const content = cells[at];
         const width = content >> WIDTH_SHIFT;
+        if (x === cursorX && isSomeLeft(x)) { if (empty > 0) putEmpty(); saveCursor(); room((end - x) * 2); }
         if (width === 0) continue; // behind a wide character
         const fg = cells[at + 1] | 0, bg = cells[at + 2] | 0;
         const isEmpty = (content & (CODE | COMBINED)) === 0;
@@ -179,11 +220,12 @@
             style.fg = fg;
             style.bg = bg;
             style.underline = underline;
-            styled = true;
+            styled = isTouched = true;
           }
         }
         if (isEmpty) { empty += width; continue; }
         if (empty > 0) { putEmpty(); room((end - x) * 2); }
+        if (more) { putMore(fg, bg, style.underline, bg & EXTENDED ? more.extendedAt(line, x) : null); room((end - x) * 2); }
         const code = content & CODE;
         if (content & COMBINED) { const chars = line._combined[x]; put(chars); if (!chars.isWellFormed()) isWhole = false; room((end - x) * 2); }
         else if (code < 0x10000) { units[size++] = code; if ((code & 0xf800) === 0xd800) isWhole = false; }
@@ -195,9 +237,13 @@
 
     for (let y = first; y <= last; y++) {
       const line = lines.get(y);
-      const end = y === last ? Math.min(cols, line.length) : line.length;
+      const end = y === last && !more ? Math.min(cols, line.length) : line.length;
       withCells(line, () => readRow(line, y, end));
       if (empty > 0 && colorOf(style.bg) !== ground) put(`\x1b[${empty}X`);
+      if (y === cursorAt && !isSaved) {
+        if (!buffer.cursorX && !goesOn(y)) put('\r');
+        saveCursor(goesOn(y) || !buffer.cursorX ? 0 : Math.max(0, buffer.cursorX - (end - empty)));
+      }
       ends.push(size);
       if (y < last) {
         if (y - first >= rows) ground = styled ? colorOf(style.bg) : cellAt(lines.get(0), 0).ground;
@@ -211,8 +257,8 @@
           const isWide = begin.width > 1;
           const fits = begin.hasText && isWide ? empty <= 1 : empty <= 0;
           const holds = (cell) => (cell.hasText || cell.width === 0) && end.ground === begin.ground;
-          const goesOn = fits && (holds(end) || (isWide && holds(beforeEnd) && beforeEnd.ground === begin.ground));
-          if (!goesOn) {
+          const isFull = fits && (holds(end) || (isWide && holds(beforeEnd) && beforeEnd.ground === begin.ground));
+          if (!isFull) {
             put(`${'-'.repeat(empty + 1)}\x1b[1D\x1b[1X`);
             if (empty > 0) put(`\x1b[A\x1b[${line.length - empty}C\x1b[${empty}X\x1b[${line.length - empty}D\x1b[B`);
             contentRow = cursorRow = y + 1;
@@ -223,11 +269,23 @@
       empty = 0;
     }
 
-    if (buffer.length - first <= rows) { // the empty rows at the end are left out
+    if (more || buffer.length - first <= rows) { // the empty rows at the end are left out
       const count = Math.min(ends.length, contentRow + 1 - first);
       size = count > 0 ? ends[count - 1] : 0;
       cursorCol = contentCol;
       cursorRow = contentRow;
+    }
+    if (more) {
+      const below = cursorAt - contentRow;
+      if (link) put(linkCodes(null));
+      put(below > 0 ? `${'\r\n'.repeat(below)}\x1b[${buffer.cursorX + 1}G\x1b7` : '\x1b8');
+      const now = terminal._core._inputHandler._curAttrData;
+      const underline = underlineOf(now.fg, now.bg, more.now && { underlineStyle: more.now.kind });
+      link = null;
+      kind = '';
+      put(`\x1b[0m\x1b[${codesOf(PLAIN, now.fg, now.bg, underline)}m`);
+      putMore(now.fg, now.bg, underline, more.now);
+      return textSoFar(isWhole);
     }
     const down = buffer.baseY + buffer.cursorY - cursorRow;
     const right = buffer.cursorX - cursorCol;
@@ -237,6 +295,10 @@
     const codes = between(style, now.fg | 0, now.bg | 0, underlineOf(now.fg, now.bg, now.extended));
     if (codes) put(`\x1b[${codes}m`);
 
+    return textSoFar(isWhole);
+  }
+
+  function textSoFar(isWhole) {
     const text = isWhole ? decoder.decode(units.subarray(0, size)) : inPieces();
     // The next terminal of a page that goes comes in the same moment. After that the memory is given back.
     letGo ||= setTimeout(() => { letGo = 0; units = new Uint16Array(0); });
