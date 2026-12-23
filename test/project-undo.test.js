@@ -54,8 +54,34 @@ test('a removed project comes back with its folders, tracks, tasks and sessions,
   assert.match(again.error, /no longer be undone/);
 });
 
+test('a deleted scheduled task comes back with its settings and its sessions, and does not make up for the time it was gone', async () => {
+  const { before, gone, after, armed, general, noProject } = await run(`
+    db.updateSchedule('s', { enabled: true, catchUp: true });
+    db.recordScheduleRun('s', 'one', at);
+    const linked = () => ['one', 'two'].map((id) => { const { scheduleId, scheduledAt } = db.getMeta(id); return [scheduleId, scheduledAt]; });
+    const task = () => { const { armedAt, ...row } = db.getSchedule('s') || {}; return row; };
+    const before = [task(), linked()];
+    let { undo } = projects.deleteSchedule('s');
+    const gone = [db.listSchedules(), linked()];
+    await projects.undoRemoval(undo);
+    const after = [task(), linked()], armed = db.getSchedule('s').armedAt;
+    ({ undo } = projects.deleteSchedule('s'));
+    projects.deleteTrack('t');
+    await projects.undoRemoval(undo);
+    const general = db.getSchedule('s').trackId;
+    ({ undo } = projects.deleteSchedule('s'));
+    projects.deleteProject('p');
+    return { before, gone, after, armed, general, noProject: await projects.undoRemoval(undo) };`);
+  assert.deepEqual(gone, [[], [[null, null], [null, null]]]);
+  assert.deepEqual(after, before);
+  assert.deepEqual(after[1][0], ['s', '2026-01-01T00:00:00.000Z']);
+  assert.ok(Date.parse(armed) > Date.now() - 60000);
+  assert.equal(general, null, 'its track is gone: in General');
+  assert.match(noProject.error, /project is gone/);
+});
+
 test('a session that was filed elsewhere since stays there, and a name that is taken is said', async () => {
-  const { session, error, projects } = await run(`
+  const { session, error, projects, again, back } = await run(`
     let { undo } = projects.deleteProject('p');
     db.insertProject({ id: 'q', name: 'Other', slug: 'other', root: root + '2', status: 'active', created: at, modified: at });
     db.setSessionAssignment('one', 'q', null);
@@ -64,10 +90,14 @@ test('a session that was filed elsewhere since stays there, and a name that is t
     ({ undo } = projects.deleteProject('p'));
     db.insertProject({ id: 'r', name: 'Harbor', slug: 'harbor', root, status: 'active', created: at, modified: at });
     const { error } = await projects.undoRemoval(undo);
-    return { session, error, projects: all().projects.map(({ id }) => id).sort() };`);
+    const ids = all().projects.map(({ id }) => id).sort();
+    db.deleteProject('r');
+    const again = await projects.undoRemoval(undo);
+    return { session, error, projects: ids, again: again.ok, back: all().tracks.length };`);
   assert.equal(session.projectId, 'q');
   assert.match(error, /another one with this name now/);
   assert.deepEqual(projects, ['q', 'r'], 'nothing is half there');
+  assert.deepEqual([again, back], [true, 1], 'once the name is free, Undo has all of it still');
 });
 
 test('a deleted track comes back under its sessions and tasks; what was archived with it is not archived again', async () => {
