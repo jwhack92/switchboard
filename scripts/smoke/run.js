@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), clicks that did something else than expected (surprises.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --more, --first-start, --random: one of those alone. The others go by their names in main() below.
 // --quits <n> [--boxes]: not part of --all. Starts and closes the app n times with sessions running, and counts how it ended (quits.js).
@@ -74,6 +74,7 @@ const startSets = require('./start-sets');
 const seams = require('./seams');
 const staysOld = require('./stays-old');
 const twoWindows = require('./two-windows');
+const surprises = require('./surprises');
 const smallGets5 = require('./small-gets-5');
 const textKept = require('./text-kept');
 const pullMake = require('./pull-make');
@@ -813,6 +814,7 @@ const SETS = {
   seams,
   staysOld,
   twoWindows,
+  surprises,
   smallGets5,
   textKept,
   pullMake,
@@ -915,6 +917,7 @@ async function main() {
   else if (process.argv.includes('--stays-old')) await runSet(SETS.staysOld, out, results);
   else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
   else if (process.argv.includes('--two-windows')) await runSet(SETS.twoWindows, out, results);
+  else if (process.argv.includes('--surprises')) await runSet(SETS.surprises, out, results);
   else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
   else if (process.argv.includes('--text-kept')) await runSet(SETS.textKept, out, results);
   else if (process.argv.includes('--pull-make')) await runSet(SETS.pullMake, out, results);
@@ -938,6 +941,7 @@ async function main() {
     await runSet(SETS.seams, out, results);
     await runSet(SETS.staysOld, out, results);
     await runSet(SETS.twoWindows, out, results);
+    await runSet(SETS.surprises, out, results);
     await runSet(SETS.smallGets5, out, results);
     await runSet(ways, out, results);
     await runSet(SETS.textKept, out, results);
