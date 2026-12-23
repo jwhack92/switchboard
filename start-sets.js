@@ -172,7 +172,10 @@ function createStartSets({ getSetting, setSetting, links, madeAt, changed = () =
     });
     if (!taken) { write([...sets, set]); return { id: set.id }; }
     write(sets.map((one) => (one.id === taken.id ? set : one)));
-    return { id: set.id, undo: undoable(() => withSet(taken.id, (one) => { Object.assign(one, taken); })) };
+    return { id: set.id, undo: undoable(() => withSet(taken.id, (one) => {
+      if (JSON.stringify(one) !== JSON.stringify(set)) throw new Refusal('This set was changed again since then. It stays as it is now.');
+      Object.assign(one, taken);
+    })) };
   }
 
   function rename(id, name) {

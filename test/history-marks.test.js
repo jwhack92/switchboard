@@ -49,6 +49,19 @@ test('main takes only what has an id, cuts the texts, and says when it could not
   assert.deepEqual(handlers['put-bookmark']({}, { messageId: 'm', sessionId: 's' }), { ok: false, error: 'disk full' });
 });
 
+test('Undo sets a bookmark again only when the message has none by then', () => {
+  const handlers = {}, marks = [];
+  registerBookmarks({
+    ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, log: { error() {} },
+    db: { listBookmarks: () => marks, putBookmark: (mark) => marks.push(mark), deleteBookmark() {} },
+  });
+  const undo = () => handlers['put-bookmark']({}, { messageId: 'm', sessionId: 's', note: 'old' }, { onlyNew: true });
+  assert.equal(undo().ok, true);
+  marks[0].note = 'newer';
+  assert.match(undo().error, /has a bookmark again/);
+  assert.deepEqual(marks.map(({ note }) => note), ['newer']);
+});
+
 test('the table: a second write changes the note only, and it is there after a new start', async () => {
   const app = path.join(__dirname, '..');
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
