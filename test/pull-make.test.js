@@ -18,7 +18,9 @@ require('../test-support/patient-git'); // before git.js
 const starter = require('../git-off-main');
 const { runGit } = starter;
 let late = [];
+let broken = []; // and these fail, as every git does with a config that it cannot read
 starter.runGit = (file, args, options, done, ...rest) => {
+  if (broken.some((arg) => args.includes(arg))) { setImmediate(done, Object.assign(new Error(''), { code: 128 }), '', 'fatal: bad config line 3 in file .git/config'); return () => {}; }
   if (!late.some((verb) => args.includes(verb))) return runGit(file, args, options, done, ...rest);
   setImmediate(done, Object.assign(new Error(''), { code: null, killed: true }), '', '');
   return () => {};
@@ -41,7 +43,7 @@ const FOUND = { has: ['GET'], out: [{ number: 41, url: URL_OF(41), into: 'main',
 function setUp(t, { branch = 'claude/fix-the-login', url = `https://github.com/${REPO}.git`, files = { 'a.txt': '1\n' } } = {}) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb pull é ')));
   // Not in one go: a look that failed can still read in there, and on Windows its folder stays until that is over.
-  t.after(() => { late = []; return fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  t.after(() => { late = []; broken = []; return fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const repo = repoWith(files, path.join(base, 'repo'));
   const origin = bareOf(repo, path.join(base, 'acme-harbor.git'));
   const other = bareOf(repo, path.join(base, 'other-harbor.git')); // git@github.com:other/harbor.git
@@ -145,6 +147,31 @@ test('the look says what goes and what is pushed, and changes nothing', async (t
     late = [verb];
     await assert.rejects(pulls.look(repo), { timedOut: true }, `${verb}: the window says that it failed`);
   }
+});
+
+test('a git that fails is not taken for a folder without a repository, nor for commits that are missing here', async (t) => {
+  const { base, repo, pulls, commit } = setUp(t);
+  commit('b.txt', 'Add b');
+  gitIn(repo, 'push', '-q', path.join(base, 'acme-harbor.git'), 'HEAD');
+  commit('c.txt', 'Add c');
+  assert.deepEqual((await pulls.look(repo)).push, { kind: 'more', count: 1 });
+  for (const arg of ['rev-parse', '--left-right']) {
+    broken = [arg];
+    await assert.rejects(pulls.look(repo), /bad config line 3/, arg);
+  }
+  broken = ['rev-parse'];
+  await assert.rejects(pulls.facts(repo), /bad config line 3/);
+  broken = [];
+  fs.mkdirSync(path.join(base, 'none'));
+  assert.deepEqual([await pulls.look(path.join(base, 'none')), await pulls.facts(path.join(base, 'none'))], [{ why: 'This folder is in no Git repository.' }, { applies: false }]);
+});
+
+test('a tag with the name of the branch is not in the way', async (t) => {
+  const { repo, pulls, commit } = setUp(t);
+  const head = commit('b.txt', 'Add b');
+  gitIn(repo, 'tag', 'claude/fix-the-login', 'HEAD~1');
+  const seen = await pulls.look(repo);
+  assert.deepEqual([seen.branch, seen.head, seen.commitCount], ['claude/fix-the-login', head, 1]);
 });
 
 test('the branch is pushed and the pull request made with title and text by stdin', async (t) => {

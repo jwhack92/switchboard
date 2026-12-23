@@ -595,6 +595,7 @@ test('no Undo when a hook or a session has made a commit on top or in between: i
 async function keptPlace(dir) {
   const { gitDir, commonDir } = await git.placeOf(dir);
   for (const file of [path.join(dir, '.git'), path.join(gitDir, 'config.worktree'), path.join(commonDir, 'config')]) if (fs.existsSync(file)) fs.utimesSync(file, 1_700_000_000, 1_700_000_000);
+  await new Promise((resolve) => setTimeout(resolve, 50)); // outside of Windows that counts as written too (git-place.js)
   const place = await git.placeOf(dir);
   assert.equal(await git.placeOf(dir), place, 'the same answer, not one that is like it');
   return place;
@@ -686,6 +687,141 @@ test('Undo moves no commit and no other branch that was made in the folder at th
   worktrees.unwatchedFiles = async (dir) => { gitIn(repo, 'checkout', '-q', '-b', 'other'); return unwatchedFiles(dir); };
   await assert.rejects(land.undo(repo, undo), /not checked out in its folder any more/);
   assert.deepEqual([head('main'), head('other')], [is, is]);
+});
+
+// --- Another program in the gap between two gits ---
+
+/** As setUp(). before(is, act): act() runs once, right before the first git whose arguments hold `is`, or the nth of them. */
+function withGap(t) {
+  let gap = null;
+  const runBounded = (args, ...rest) => {
+    if (gap && args.includes(gap.is) && !(gap.nth -= 1)) { const { act } = gap; gap = null; act(); }
+    return git.runBounded(args, ...rest);
+  };
+  const all = setUp(t, { git: { ...git, runBounded } });
+  return { ...all, before: (is, act, nth = 1) => { gap = { is, act, nth }; }, isOver: () => !gap };
+}
+const [THE_MERGE, THE_RESET] = ['--no-autostash', '--keep'];
+const tryGit = (repo, ...args) => { try { gitIn(repo, ...args); } catch { /* it stops at a conflict */ } };
+
+test('what somebody else begins right before the merge or right after it stays, with what they have solved', needsGit, async (t) => {
+  for (const [name, args, file] of [['a merge', ['merge', 'clash'], 'MERGE_HEAD'], ['a cherry-pick', ['cherry-pick', 'clash'], 'CHERRY_PICK_HEAD'], ['one without a conflict', ['merge', '--no-commit', '--no-ff', 'third'], 'MERGE_HEAD']]) {
+    for (const gap of [THE_MERGE, 'refs/heads/main']) {
+      const { repo, land, branch, commit, write, head, before, isOver } = withGap(t);
+      branch('fix', { 'new.txt': 'new\n' });
+      branch('clash', { 'mit größe/b c.txt': 'theirs\n' });
+      branch('third', { 'third.txt': '3\n' });
+      const was = commit(repo, { 'mit größe/b c.txt': 'ours\n' });
+      const solved = args.includes('clash') ? 'mit größe/b c.txt' : 'third.txt';
+      before(gap, () => { tryGit(repo, ...args); write(repo, solved, 'by hand\n'); });
+      const { done, failed } = await land.merge(repo, askFor(repo, 'main', ['fix']));
+      assert.ok(isOver());
+      assert.deepEqual([done, !!failed, head('main') === was], gap === THE_MERGE ? [[], true, true] : [['fix'], false, false], `${name} ${gap}`);
+      assert.equal(read(repo, `.git/${file}`).trim(), head(args.at(-1)), `${name} goes on`);
+      assert.deepEqual([read(repo, solved), gitIn(repo, 'stash', 'list')], ['by hand\n', '']);
+    }
+  }
+});
+
+test('while the files are looked at a last time: another branch, a second folder, a hidden change, a filter', needsGit, async (t) => {
+  for (const [act, reason] of [
+    [({ repo }) => gitIn(repo, 'checkout', '-q', '-b', 'other'), /^“main” is not checked out in its folder any more/],
+    [({ repo, at }) => gitIn(repo, 'worktree', 'add', '-q', '--force', at('second'), 'main'), /^It is checked out in 2 folders/],
+    [({ repo, write }) => { gitIn(repo, 'update-index', '--assume-unchanged', 'a.txt'); write(repo, 'a.txt', 'mine\n'); }, /^Git was told not to look for changes in a\.txt/],
+    [({ repo }) => configure(repo, { 'filter.own.clean': 'cat', 'filter.own.smudge': 'cat' }), /names other filters than a moment ago/],
+    [({ repo }) => tryGit(repo, 'merge', '--no-commit', '--no-ff', 'same'), /^A merge is not finished in its folder/],
+  ]) {
+    const all = withGap(t);
+    const { repo, land, branch, head, before, isOver } = all;
+    branch('fix', { 'a.txt': '1\n2\n3\n4\n5\n6\n7\nEIGHT\n' });
+    branch('same', {});
+    const was = head('main');
+    let text = null;
+    before('status', () => { act(all); text = read(repo, 'a.txt'); }, 2); // the first is the one before the look
+    const { done, failed } = await land.merge(repo, askFor(repo, 'main', ['fix']));
+    assert.ok(isOver());
+    assert.deepEqual([done, head('main'), read(repo, 'a.txt')], [[], was, text]);
+    assert.match(failed.why, reason);
+  }
+});
+
+test('an ignored file that is written right before a fast-forward stays', needsGit, async (t) => {
+  const { repo, land, branch, commit, write, head, before } = withGap(t);
+  const place = branch('fix', { 'new.txt': 'new\n' });
+  write(place, 'keys.log', 'theirs\n');
+  gitIn(place, 'add', '-f', 'keys.log');
+  commit(place, {});
+  const was = head('main');
+  before(THE_MERGE, () => write(repo, 'keys.log', 'mine\n'));
+  const { done, failed } = await land.merge(repo, askFor(repo, 'main', ['fix'], { forward: true }));
+  assert.deepEqual([done, head('main'), read(repo, 'keys.log')], [[], was, 'mine\n']);
+  assert.match(failed.output, /keys\.log/);
+});
+
+test('a merge that went to a branch somebody checked out in the last moment is said to be there', needsGit, async (t) => {
+  const { repo, land, branch, before, head } = withGap(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  const was = head('main');
+  before(THE_MERGE, () => gitIn(repo, 'checkout', '-q', '-b', 'other'));
+  const { done, failed } = await land.merge(repo, askFor(repo, 'main', ['fix']));
+  assert.deepEqual([done, head('main'), parentsOf(repo, 'other')], [[], was, [was, head('fix')]]);
+  assert.match(failed.why, /^“other” was checked out in its folder meanwhile, and the merge went there\. “main” is as it was\.$/);
+});
+
+test('without a folder: a rebase of the target that has begun during the look, before a merge and an Undo', needsGit, async (t) => {
+  const { repo, at, land, branch, head, before } = withGap(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  branch('clash', { 'a.txt': 'CLASH\n' });
+  const place = branch('target', { 'a.txt': 'TARGET\n' });
+  gitIn(repo, 'worktree', 'remove', place);
+  const was = head('target');
+  const rebase = () => { gitIn(repo, 'worktree', 'add', '-q', at('again'), 'target'); tryGit(at('again'), 'rebase', 'clash'); };
+  const end = () => { gitIn(at('again'), 'rebase', '--abort'); gitIn(repo, 'worktree', 'remove', at('again')); };
+  before('merge-tree', rebase);
+  await assert.rejects(land.merge(repo, askFor(repo, 'target', ['fix'])), /^Error: “target”: A rebase of it is not finished/);
+  assert.equal(head('target'), was);
+  end();
+  const { undo, is } = await land.merge(repo, askFor(repo, 'target', ['fix']));
+  before('list', rebase); // "worktree list"
+  await assert.rejects(land.undo(repo, undo), /^Error: “target”: A rebase of it is not finished/);
+  assert.equal(head('target'), is);
+});
+
+test('Undo in the moment somebody commits or checks another branch out: that stays, and nothing is undone', needsGit, async (t) => {
+  for (const [on, act] of [
+    ['main', ({ repo, commit }) => commit(repo, { 'theirs.txt': 't\n' })],
+    ['other', ({ repo }) => { gitIn(repo, 'checkout', '-q', '-b', 'other'); return hashOf(repo); }],
+  ]) {
+    const all = withGap(t);
+    const { repo, land, branch, before, head } = all;
+    branch('fix', { 'new.txt': 'new\n' });
+    const { undo } = await land.merge(repo, askFor(repo, 'main', ['fix']));
+    let theirs = '';
+    before(THE_RESET, () => { theirs = act(all); });
+    await assert.rejects(land.undo(repo, undo), /at the same moment\. The folder is as it was before, and nothing was undone/);
+    assert.deepEqual([head(on), gitIn(repo, 'status', '--porcelain'), read(repo, 'new.txt')], [theirs, '', 'new\n']);
+    if (on === 'main') assert.equal(read(repo, 'theirs.txt'), 't\n');
+  }
+});
+
+test('Undo looks at the files after it has waited for another git, and at the folder once more at the end', needsGit, async (t) => {
+  const { repo, at, land, branch, write, head, before } = withGap(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  const { undo, is } = await land.merge(repo, askFor(repo, 'main', ['fix']));
+  // A session stages something, and it is written again before Undo goes on.
+  write(repo, '.git/index.lock', '');
+  setTimeout(() => { fs.rmSync(path.join(repo, '.git/index.lock')); write(repo, 'a.txt', 'staged\n'); gitIn(repo, 'add', 'a.txt'); write(repo, 'a.txt', 'later\n'); }, 700);
+  await assert.rejects(land.undo(repo, undo), /1 file is not committed in its folder: a\.txt/);
+  assert.deepEqual([gitIn(repo, 'show', ':a.txt'), read(repo, 'a.txt'), head('main')], ['staged', 'later\n', is]);
+  gitIn(repo, 'reset', '-q', '--hard');
+  before('-v', () => gitIn(repo, 'worktree', 'add', '-q', '--force', at('second'), 'main')); // "ls-files -v"
+  await assert.rejects(land.undo(repo, undo), /It is checked out in 2 folders/);
+  gitIn(repo, 'worktree', 'remove', at('second'));
+  before('list', () => configure(repo, { 'filter.own.clean': 'cat' }), 2);
+  await assert.rejects(land.undo(repo, undo), /names other filters than a moment ago/);
+  assert.equal(head('main'), is);
+  await land.undo(repo, undo);
+  assert.notEqual(head('main'), is);
 });
 
 test('a shallow clone, and two histories that have nothing in common', needsGit, async (t) => {

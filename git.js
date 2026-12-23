@@ -305,14 +305,14 @@ async function currentBranch(dir) {
  * neither the index nor the files. branch: '' when detached, and before the first commit.
  */
 async function folderBranch(dir) {
-  // Without a commit it prints the word HEAD, and fails before the folders.
-  const { stdout } = await read(['rev-parse', '--abbrev-ref', 'HEAD', '--git-dir', '--git-common-dir'], dir, { allowExitCodes: [128] });
+  // Without a commit it prints the word HEAD, and fails before the folders. Not --abbrev-ref: with a tag of the same name that says "heads/name".
+  const { stdout } = await read(['rev-parse', '--symbolic-full-name', 'HEAD', '--git-dir', '--git-common-dir'], dir, { allowExitCodes: [128] });
   const [head, gitDir, commonDir] = stdout.split(/\r?\n/);
   if (!head) return null;
   if (!commonDir) return { branch: '', detached: false, worktree: false };
   // The one of a worktree is <common>/worktrees/<name>. In a subfolder one of the two can be relative.
   const worktree = path.resolve(dir, gitDir) !== path.resolve(dir, commonDir) && /[\\/]worktrees[\\/][^\\/]+$/.test(gitDir);
-  return { branch: head === 'HEAD' ? '' : head, detached: head === 'HEAD', worktree };
+  return { branch: head === 'HEAD' ? '' : head.replace(/^refs\/heads\//, ''), detached: head === 'HEAD', worktree };
 }
 
 /** Branch ('HEAD' when detached), whether anything is modified or untracked, and ahead/behind upstream. */
@@ -672,6 +672,10 @@ async function changedFiles(dir, { all = false } = {}) {
   }
   const { root, place, checkout } = await openCheckout(dir, null, { fresh: true });
   const { changes, head } = await look(root, place, checkout);
+  return { root, place, head, changes, named: checkout.filters.named, ...withoutFilters(root, place, checkout) };
+}
+
+function withoutFilters(root, place, checkout) {
   const { filters } = checkout;
   const mustNameNoOther = async () => {
     if (filters.steady && await places.configStamp(place) === checkout.config) return;
@@ -679,18 +683,14 @@ async function changedFiles(dir, { all = false } = {}) {
     const all = (some) => JSON.stringify([[...some.named].sort(), planFilters([some]).args]);
     if (all(now) !== all(filters)) throw new Error('The config of this repository names other filters than a moment ago. Look at the list again first');
   };
-  return { root, place, head, changes, mustNameNoOther, named: filters.named, ...withoutFilters(root, checkout) };
-}
-
-function withoutFilters(root, checkout) {
   const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
-  return { off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+  return { mustNameNoOther, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
 }
 
-/** { off, leftOff, ownFilters } of changedFiles(), for who does not need the list: that one reads all files. fresh: as for filtersNow. */
+/** { off, leftOff, ownFilters, mustNameNoOther } of changedFiles(), for who does not need the list: that one reads all files. fresh: as for filtersNow. */
 async function filtersLeftOff(dir, options) {
-  const { root, checkout } = await openCheckout(dir, null, options);
-  return withoutFilters(root, checkout);
+  const { root, place, checkout } = await openCheckout(dir, null, options);
+  return withoutFilters(root, place, checkout);
 }
 
 /**
@@ -903,6 +903,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, filtersLeftOff, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, filtersLeftOff, NO_REPOSITORY, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, listChanges, read, placeOf,
 };
