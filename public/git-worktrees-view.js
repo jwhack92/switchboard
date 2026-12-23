@@ -483,6 +483,7 @@
 
   function paintRow(state, path) {
     if (shown?.state !== state || !shown.host.isConnected) return;
+    if (shown.isPressed) { shown.isDue = true; return; }
     const row = [...shown.host.querySelectorAll('.wt-row')].find((one) => one.dataset.path === path);
     const entry = state.entries?.find((one) => one.path === path);
     if (!row || !entry) return;
@@ -492,8 +493,25 @@
     back();
   }
 
+  /** A button that goes between the press and the letting go is not clicked: what changes meanwhile is drawn after that. */
+  function holdWhilePressed(view) {
+    view.host.addEventListener('pointerdown', () => {
+      if (view.isPressed) return;
+      view.isPressed = true;
+      const over = () => {
+        for (const type of ['pointerup', 'pointercancel']) root.removeEventListener(type, over, true);
+        setTimeout(() => { // the click comes first
+          view.isPressed = false;
+          if (view.isDue) { view.isDue = false; paint(view.state); }
+        });
+      };
+      for (const type of ['pointerup', 'pointercancel']) root.addEventListener(type, over, true);
+    });
+  }
+
   function paint(state) {
     if (shown?.state !== state || !shown.host.isConnected) return;
+    if (shown.isPressed) { shown.isDue = true; return; }
     const { host } = shown;
     // A list that git gave before is better than none when it only took too long this time.
     const isLate = !!state.error && !!state.entries && /timed out/.test(state.error);
@@ -564,6 +582,7 @@
     const host = el('div', 'git-tab-shell wt');
     body.append(host);
     shown = { state, host, visible: false, end: () => {} };
+    holdWhilePressed(shown);
     paint(state);
     // The page is written anew at every change of the project. Hidden, body says 0.
     body.scrollTop = state.top || 0;

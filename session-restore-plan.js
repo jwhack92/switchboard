@@ -30,7 +30,7 @@ const placeOfClosed = (closed) => new Map(closed.flatMap((w, index) => w.session
 const toEntry = ({ sessionId, projectPath, projectFolder, type, cols, rows }) => ({ sessionId, projectPath, projectFolder, ...(type === 'terminal' && { type }), ...(isUsable({ cols, rows }) && { cols, rows }) });
 
 /**
- * windows   [{ id, bounds, activeSessionId }], in creation order
+ * windows   [{ id, bounds, activeSessionId, isFront }], in creation order. isFront: the user was in this one last
  * sessions  [{ id, projectPath, projectFolder, cols, rows, ownerWindowId, isPlainTerminal, keptTerminal, exited, stopRequested, isKept }]
  *           isKept: it goes on without the app (kept-sessions.js). Then its window is recorded, whatever it is
  * pending   [{ windowIndex, closedIndex, sessionId, projectPath, projectFolder, isKept }]: sessions of the last
@@ -40,7 +40,7 @@ const toEntry = ({ sessionId, projectPath, projectFolder, type, cols, rows }) =>
  * closed    see placeOfClosed. They come last, so that windowIndex still counts the others.
  */
 function buildSnapshot({ windows, sessions, pending, closed = [], nowIso }) {
-  const saved = windows.map(({ bounds, activeSessionId }) => ({ bounds, activeSessionId, sessions: [] }));
+  const saved = windows.map(({ bounds, activeSessionId, isFront }) => ({ bounds, activeSessionId, ...(isFront && { isFront }), sessions: [] }));
   const gone = closed.map(({ bounds, activeSessionId }) => ({ bounds, activeSessionId, sessions: [] }));
   const goneAt = placeOfClosed(closed);
   const unowned = [];
@@ -114,7 +114,7 @@ function planRestore(snapshot, { transcriptExists, running = [], reopens = true,
   }).map(toEntry);
 
   const windows = listOf(snapshot.windows).filter((w) => w && typeof w === 'object')
-    .map((w) => ({ bounds: usableBounds(w.bounds), activeSessionId: w.activeSessionId, held: hold(w.sessions), sessions: keep(w.sessions), kept: keptIn(w.kept) }));
+    .map((w) => ({ bounds: usableBounds(w.bounds), activeSessionId: w.activeSessionId, ...(w.isFront === true && { isFront: true }), held: hold(w.sessions), sessions: keep(w.sessions), kept: keptIn(w.kept) }));
   if (!windows.length) windows.push({ bounds: null, activeSessionId: null, held: [], sessions: [], kept: [] });
   windows[0].held.push(...hold(snapshot.unowned));
   windows[0].sessions.push(...keep(snapshot.unowned));
@@ -127,4 +127,7 @@ function planRestore(snapshot, { transcriptExists, running = [], reopens = true,
   return { windows: filled, total: filled.reduce((sum, w) => sum + w.sessions.length, 0) };
 }
 
-module.exports = { buildSnapshot, planRestore, isRecorded, isKeptTerminal, usableBounds };
+/** Which of these windows gets the keyboard: the one the user was in last, if it is made, else the first. */
+const frontOf = (windows, isMade = () => true) => Math.max(0, windows.findIndex((w, index) => w.isFront && (!index || isMade(w))));
+
+module.exports = { buildSnapshot, planRestore, frontOf, isRecorded, isKeptTerminal, usableBounds };

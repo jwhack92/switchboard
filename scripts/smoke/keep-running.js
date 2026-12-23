@@ -159,7 +159,8 @@ async function runChecks(run, out, results) {
     ]);
     const back = servers();
     if (Object.keys(back).length !== 4 || !Object.entries(back).every(([port, pid]) => ports.includes(port) && pid === app.child.pid)) throw new Error(`the servers: ${JSON.stringify(back)}, before: ${ports}`);
-    await second.waitFor('word of the one that ended', `document.getElementById('status-bar-note')?.textContent.includes(${JSON.stringify(ends.title)})`);
+    await second.waitFor('word of the one that ended', `document.querySelector(${JSON.stringify(row(ends))})?.classList.contains('response-ready') && stateForId(${JSON.stringify(ends.id)}).word === 'exited 4'`);
+    await waitFor('the line that counts it, in one of the windows', async () => (await Promise.all(app.pages.map((one) => one.eval('statusNotes.some((n) => /1 failed/.test(n.text))')))).filter(Boolean).length === 1);
     await picture(second);
     // It finished while the app was away: that is news, and not a session that still works.
     const news = await third.eval('window.api.awayList()');

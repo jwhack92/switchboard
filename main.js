@@ -791,7 +791,7 @@ function flushWindowLayout() {
 
 // The record of the open sessions, for the next start (session-restore.js).
 const { createRestoreController } = require('./session-restore');
-const { isKeptTerminal } = require('./session-restore-plan');
+const { isKeptTerminal, frontOf } = require('./session-restore-plan');
 
 // Claude Code moves the transcript along when a session enters a worktree or
 // changes its directory, so it can be under another project than the one the
@@ -825,7 +825,7 @@ const sessionRestore = createRestoreController({
     // Ids count up, so this is the order the windows were made in. A minimized
     // window is kept (its sessions are open), at the place it restores to.
     windows: registry.allWindows().sort((a, b) => a.id - b.id)
-      .map((w) => ({ id: w.id, bounds: w.isMinimized() ? w.getNormalBounds() : w.getBounds() })),
+      .map((w) => ({ id: w.id, bounds: w.isMinimized() ? w.getNormalBounds() : w.getBounds(), isFront: w === registry.lastUsed() })),
     sessions: [...activeSessions].map(([id, session]) => inRecord(id, session)),
     closed: windowReturn.all(),
   }),
@@ -933,6 +933,7 @@ function recoverFromCrashes(win) {
  *
  * @param {object} [opts]
  * @param {object} [opts.bounds] explicit geometry (a tear-off drop point)
+ * @param {boolean} [opts.isBehind] it does not take the keyboard (the start with several windows)
  */
 function createWindow(opts = {}) {
   const bounds = opts.bounds || nextWindowBounds();
@@ -953,7 +954,7 @@ function createWindow(opts = {}) {
       contextIsolation: true,
     },
   });
-  showWhenDrawn(win);
+  showWhenDrawn(win, { isBehind: opts.isBehind, focused: () => BrowserWindow.getFocusedWindow() });
   registry.register(win);
   sessionRestore.letGo(); // the others may all be closing, but this one stays
 
@@ -1064,6 +1065,7 @@ function createWindow(opts = {}) {
   win.on('move', saveWindowLayout);
   win.on('resize', sessionRestore.schedule);
   win.on('move', sessionRestore.schedule);
+  win.on('focus', sessionRestore.schedule); // the next start gives the keyboard to the one that had it last
   taskbar.noteWindow(win);
   let lastPlace = null; // can't be asked any more once it is closed
   win.on('close', (event) => {
@@ -3846,8 +3848,8 @@ function savedPlace(bounds) {
 
 /** Makes the other windows of the last run. Every window then fetches its own sessions (restore-take). */
 function reopenLastRun(firstWindowId) {
-  for (const { windowIndex, bounds } of sessionRestore.accept(firstWindowId)) {
-    sessionRestore.assign(windowIndex, createWindow(savedPlace(bounds)).id);
+  for (const { windowIndex, bounds, isBehind } of sessionRestore.accept(firstWindowId)) {
+    sessionRestore.assign(windowIndex, createWindow({ ...savedPlace(bounds), isBehind }).id);
   }
 }
 
@@ -3857,9 +3859,10 @@ function reopenLastRun(firstWindowId) {
  */
 function showKept({ windows }, firstWindowId) {
   if (!windows.some((w) => w.kept.length)) return;
+  const front = frontOf(windows, (w) => w.kept.length);
   windows.forEach(({ kept, bounds }, index) => {
     if (index && !kept.length) return;
-    const { id } = index ? createWindow(savedPlace(bounds)) : { id: firstWindowId };
+    const { id } = index ? createWindow({ ...savedPlace(bounds), isBehind: index !== front }) : { id: firstWindowId };
     sessionRestore.assign(index, id);
     keptReturn.show(id, kept);
   });
@@ -3950,6 +3953,9 @@ ipcMain.handle('hold-output', (_event, sessionId) => {
   const { session } = resolveLiveSession(sessionId);
   if (session) { sessionOutput.flush(session); sessionHandover.hold(session); }
 });
+
+// Terminals of a page get another size in a moment: what was printed for the old one has to be there first.
+ipcMain.on('sizes-soon', () => sessionOutput.hurry());
 
 // All of it is in the terminal of the page (endHistory in public/terminal-manager.js).
 ipcMain.on('history-in', (event, sessionId, round) => {
@@ -4186,6 +4192,7 @@ keptReturn = require('./kept-return').createKeptReturn({
   takeBackIde: async (id, session, known) => { session.mcpServer = await takeBackMcpServer(id, [session.projectPath], log, known); },
   onRead({ finished }) {
     sessionAside.noteReturned(finished);
+    planUse.cameBack(keptReturn.ids().map(keptReturn.idNow));
     for (const id of keptReturn.ids()) sessionRestore.noteOpened(id); // it was in the question when it came late
     keptNotice.changed();
     for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) if (folder) detectSessionTransitions(folder);
@@ -4617,7 +4624,8 @@ if (!gotSingleInstanceLock) {
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
     const { plan: lastRun } = sessionRestore.startup(restoreMode, { running: keptReturn.ids(), unsure: keptReturn.isBusy() || keptSessions.isUnsure() });
-    const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
+    const isBehind = frontOf(lastRun.windows, (w) => w.kept.length || (restoreMode === 'auto' && w.sessions.length)) > 0;
+    const firstWindow = createWindow({ ...savedPlace(lastRun.windows[0]?.bounds), isBehind });
     showKept(lastRun, firstWindow.id);
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     fromAnywhere.start();

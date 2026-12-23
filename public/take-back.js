@@ -49,7 +49,7 @@
     try {
       const target = openSessions.get(id) && window.PromptTyping.targetOnScreen();
       if (target?.entry.session.sessionId !== id) why = 'The session did not come on screen.';
-      else ({ why, before = '' } = await window.PromptTyping.typeText(target, text, { most: PASTE_MAX }));
+      else ({ why, before = '' } = await window.PromptTyping.typeText(target, text, { most: PASTE_MAX, apart: /^\s/.test(text) ? '' : '\n\n' }));
     } catch (err) {
       console.warn('[take-back]', err);
       why = 'Something went wrong.';
