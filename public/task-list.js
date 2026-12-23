@@ -215,6 +215,7 @@
       e.stopPropagation();
       closeThis();
     });
+    noteLayer(box, () => list.focus({ preventScroll: true }), previous); // dialog-keys.js: a dialog may take its place
     document.addEventListener('focusin', onFocus, true);
     document.addEventListener('pointerdown', onPointer, true);
     window.addEventListener('resize', place);

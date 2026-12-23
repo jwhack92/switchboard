@@ -271,6 +271,13 @@
     return (/^(["']).*\1$/.test(name) && name.length > 1 ? name.slice(1, -1) : name).slice(0, 200);
   }
 
+  /** "Title ##" is "Title". Not a pattern: one that ends in "$" is tried again at each blank of a long line. */
+  function withoutClosing(text) {
+    let end = text.length;
+    while (text[end - 1] === '#') end--;
+    return end < text.length && /[ \t]/.test(text[end - 1] || '') ? text.slice(0, end).trim() : text;
+  }
+
   /** The first heading of a note, or ''. Only its beginning is looked at. */
   function noteTitle(text) {
     const at = frontmatter(text)[1];
@@ -279,7 +286,7 @@
       const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line);
       if (mark && (!fence || mark[1].startsWith(fence))) fence = fence ? '' : mark[1];
       const found = fence ? null : /^#{1,6}[ \t]+(.*)$/.exec(line);
-      const title = found && found[1].replace(/[ \t]+#+[ \t]*$/, '').trim();
+      const title = found && withoutClosing(found[1].trim());
       if (title) return title.slice(0, 200);
     }
     return '';

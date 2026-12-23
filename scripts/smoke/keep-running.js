@@ -200,6 +200,7 @@ async function runChecks(run, out, results) {
 
   await check('when the process that keeps them is killed they say so, and the next start offers to reopen them', async () => {
     const before = Object.values(pidsOf());
+    await app.closeWindow(second); // its session goes on, and comes back in a window of its own
     process.kill(heldBy(run), 'SIGKILL');
     await says(page, works.id, 'The part of Switchboard that keeps sessions running has ended', 15000);
     await waitFor('their programs to end', () => !before.some(isAlive));

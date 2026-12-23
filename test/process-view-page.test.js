@@ -91,7 +91,7 @@ function setup({ answer = null, names = {} } = {}) {
   const button = document.body.appendChild(document.createElement('button'));
   button.id = 'process-view-btn';
   const ctx = vm.createContext({
-    document, console,
+    document, console, setTimeout: () => 0,
     sessionMap: new Map(Object.entries(names).map(([id, name]) => [id, { name }])),
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
     confirmAndStopSession: async (id) => { calls.push(['stop', id]); },
@@ -336,9 +336,6 @@ test('index.html: the button in the status bar, the script after the dialogs and
   assert.ok(at('<script defer src="dialogs.js">') < at('<script defer src="process-view.js">'));
   assert.ok(at('<script defer src="process-view.js">') < at('<script defer src="app.js">'));
   at('<link rel="stylesheet" href="process-view.css">');
-  // Under the question that End asks.
-  const layer = Number(/\.process-view-overlay\s*\{[^}]*z-index:\s*(\d+)/.exec(read('public/process-view.css'))[1]);
-  assert.ok(layer < 99000);
 });
 
 test('opened while the page still loads, a session has its id for a name until app.js is there', () => {

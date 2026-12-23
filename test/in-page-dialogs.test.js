@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { layerKeys } = require('../test-support/layer-keys');
 
 // The in-page confirm and alert boxes (public/dialogs.js confirmDialog,
 // alertDialog and the window.alert that replaces the native one).
@@ -342,7 +343,7 @@ const QUESTIONS = {
     "if (question.danger && !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",   // a group: asked only when something runs
     "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
   ],
-  'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;"],   // the folder of a worktree, from the list
+  'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm, danger: true })) return;"],   // the folder of a worktree, from the list: "Remove", or "Stop it and remove"
   'review-place.js': ["if (!await confirmDialog(…, { title, confirm: 'Make the project' })) return null;"],
   // Stop a session that works. The third button stops only its turn.
   'stop-turn.js': ["return await confirmDialog(…, { confirm: 'Stop', other: 'Only this turn', danger: true });"],
@@ -545,6 +546,7 @@ function boot({ nativeAlert, globals = {} } = {}) {
   const ctx = {
     console: { error: (...a) => app.errors.push(a.map(String).join(' ')), log() {}, warn() {} },
     performance: { now: () => app.clock },
+    ...layerKeys(),
     window: win,
     focusSessionView: (entry) => entry.terminal.focus(),
     document: {

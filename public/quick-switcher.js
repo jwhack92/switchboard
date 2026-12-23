@@ -473,7 +473,7 @@ function openQuickSwitcher() {
   // A session that finishes opening behind the list takes the focus; the next
   // letters would go to its shell. A dialog may have it.
   function onFocusIn(e) {
-    if (!overlay.contains(e.target) && isTopLayer(overlay)) input.focus();
+    if (!overlay.contains(e.target) && mayTakeKeyboard(overlay)) input.focus();
   }
 
   function close() {
@@ -525,6 +525,7 @@ function openQuickSwitcher() {
 
   quickSwitcher = { close };
   document.body.appendChild(overlay);
+  noteLayer(overlay, () => input.focus(), previous); // dialog-keys.js
   document.addEventListener('focusin', onFocusIn, true);
   render();
   input.focus();

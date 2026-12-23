@@ -50,7 +50,9 @@ function historyCodeText(text, { lang = '', read = false } = {}) {
 // --- Long results ---
 
 // Made once: toLocaleString() makes one at every call.
-const HISTORY_NUMBER = new Intl.NumberFormat('en-US');
+// Made for the first number that is written: main loads this file before its first window.
+let historyNumberFormat = null;
+const historyNumber = (value) => (historyNumberFormat ||= new Intl.NumberFormat('en-US')).format(value);
 
 function historySize(text) {
   let lines = 1;
@@ -58,7 +60,7 @@ function historySize(text) {
   if (text.endsWith('\n')) lines--;
   const size = text.length < 1000 ? `${text.length} character${text.length === 1 ? '' : 's'}`
     : text.length < 1e6 ? `${Math.round(text.length / 1000)} KB` : `${(text.length / 1e6).toFixed(1)} MB`;
-  return { lines, label: `${HISTORY_NUMBER.format(lines)} ${lines === 1 ? 'line' : 'lines'}, ${size}` };
+  return { lines, label: `${historyNumber(lines)} ${lines === 1 ? 'line' : 'lines'}, ${size}` };
 }
 
 const historyIsLong = (size, text) => size.lines >= HISTORY_FOLD_FROM || text.length > HISTORY_FOLD_CHARS;
@@ -140,7 +142,7 @@ function historyStepText({ from, to, usage }) {
   const parts = [];
   if (Number.isFinite(from) && Number.isFinite(to) && to >= from) parts.push(`Took ${historyLasted(to - from)}`);
   if (usage && typeof usage === 'object') {
-    const number = (value) => HISTORY_NUMBER.format(value);
+    const number = (value) => historyNumber(value);
     const cached = historyCount(usage.cache_read_input_tokens);
     const read = historyCount(usage.input_tokens) + historyCount(usage.cache_creation_input_tokens) + cached;
     const written = historyCount(usage.output_tokens);

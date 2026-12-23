@@ -10,6 +10,9 @@
 // calls a function under its old name. Not clicked is what leaves the app
 // (LEAVES), and what ends or removes something is clicked and answered with Escape.
 //
+// Both windows are small, 1024 by 700 and 800 by 600, and at each step everything that
+// can be pressed has to be in reach (in-reach.js). SMOKE_TOUR_SWAP=1 changes the two sizes.
+//
 //   xvfb-run -a npm run smoke -- --tour    alone; else after the second set
 
 const fs = require('fs');
@@ -19,6 +22,7 @@ const { App, sleep } = require('./app');
 const { row, shown, newWindow, openOlder, says, createChecks } = require('./checks');
 const { SESSIONS, writeTranscripts } = require('./transcripts');
 const { createReader } = require('./screen-reader');
+const { SIZES, createReach, setSize } = require('./in-reach');
 
 /** What opens another window, takes the page away or starts one more program. What the system would open is only noted (outside-recorder.js). */
 const LEAVES = /^(New window|Move this session|In an editor|In its usual|Restart|Claude$|Terminal$|New terminal|New Scratch|New session$|Fork|Check for updates|Save$|Reopen|Open plan-tracker|Redraw everything|Repaint and save|Browse|Attach folder|Export$|Try a notification|Show an example|Show the file|Start$)/;
@@ -47,6 +51,7 @@ function fill(run) {
 /** A walk through one window. clicked: all that was clicked. wrong: what the app said to it. */
 function createWalk({ page, home }) {
   const reader = createReader(page);
+  const reach = createReach({ page, layers: OVER });
   const clicked = [];
   const wrong = [];
   const told = new Set();
@@ -67,6 +72,7 @@ function createWalk({ page, home }) {
     const twice = await page.eval(`(() => { const ids = [...document.querySelectorAll('body [id]')].filter((el) => !el.closest('svg')).map((el) => el.id); return ids.filter((id, i) => ids.indexOf(id) !== i); })()`);
     for (const id of twice) if (!told.has(id)) { told.add(id); wrong.push(`${name}: two elements have the id ${id}`); }
     try { await reader.look(name); } catch (err) { wrong.push(`${name}, for a screen reader: ${err.message.split('\n')[0]}`); }
+    try { await reach.look(name); } catch (err) { wrong.push(`${name}, in a small window: ${err.message.split('\n')[0]}`); }
     await back();
     // A session that comes from the other window has the keyboard once it is here.
     const nowhere = () => page.eval('document.activeElement === document.body');
@@ -132,7 +138,7 @@ function createWalk({ page, home }) {
     }
   }
 
-  return { step, menu, buttons, clicked, wrong, reader, now: () => clicked.at(-1) };
+  return { step, menu, buttons, clicked, wrong, reader, reach, now: () => clicked.at(-1) };
 }
 
 async function runChecks(run, out, results) {
@@ -174,6 +180,10 @@ async function runChecks(run, out, results) {
     await says(second, main.id, 'stand-in ready');
     await page.click(`${row(short)} .session-summary`, 'a session');
     await says(page, short.id, 'stand-in ready');
+
+    const [large, small] = process.env.SMOKE_TOUR_SWAP ? [...SIZES].reverse() : SIZES;
+    await setSize(page, large);
+    await setSize(second, small);
 
     const folder = JSON.stringify(run.harbor);
     /** To the session of a window, with nothing else on screen. */
@@ -230,7 +240,7 @@ async function runChecks(run, out, results) {
       }
       await second.eval(`document.querySelectorAll('#sidebar-content .session-item').forEach((row) => showSessionState(row, stateForId(row.dataset.sessionId)))`);
       for (const [name, open, where] of [['plans', '#plans-content .session-item', '#plan-viewer'], ['memory', '#memory-content .session-item', '#memory-viewer']]) {
-        await other.buttons(name, where, { arrive: async () => { await tab(name); await sleep(150); await second.eval(`document.querySelector(${JSON.stringify(open)}).click()`); await sleep(100); } });
+        await other.buttons(name, where, { arrive: async () => { await tab(name); await sleep(150); await second.eval(`document.querySelector(${JSON.stringify(open)}).click()`); await second.waitFor(`the page of ${name}`, `[...document.querySelectorAll(${JSON.stringify(where + ' button')})].some((el) => el.offsetParent)`); await sleep(100); } });
       }
       await other.buttons('Stats', '#stats-viewer', { arrive: async () => { await tab('stats'); await sleep(100); } });
       await other.buttons('Settings', '#settings-viewer', { skip: /^(Hide folder|None: |.*: (Ctrl|Alt|F\d).*)/, // the rows of the keys: own-keys.js
@@ -257,6 +267,12 @@ async function runChecks(run, out, results) {
     if (process.env.SMOKE_TOUR) console.log(clicked.join('\n'));
     if (clicked.length < 150) wrong.push(`only ${clicked.length} things were clicked`);
     if (wrong.length) throw new Error(`${wrong.length} in ${clicked.length} clicks: ${wrong.join('\n')}`);
+  });
+
+  await check('in a small window everything can be reached, and nothing lies over it', () => {
+    const faults = [...new Set(walks.flatMap((walk) => walk.reach.faults()))];
+    if (faults.length) throw new Error(`${faults.length} faults: ${faults.join('\n')}`);
+    if (walks.reduce((sum, walk) => sum + walk.reach.count(), 0) < 150) throw new Error('too few views were looked at');
   });
 
   await check('a screen reader has a name for everything, the keyboard gets everywhere, and all text can be read', async () => {

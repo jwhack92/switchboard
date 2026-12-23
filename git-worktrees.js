@@ -124,13 +124,14 @@ async function some(items, atOnce, work) {
 
 /**
  * git                    git.js
- * uses()                 [{ folder, running, working, at }] of every session the app knows; at: when it was used last, in ms
+ * uses()                 [{ id, folder, running, working, at }] of every session the app knows; at: when it was used last, in ms. One can be there twice, with two folders
  * tasks()                [{ label, projectPath }] of the tasks that run
  * schedules()            the same of the scheduled tasks that are turned on and have a folder of their own
+ * unsaved()              a promise of the files with text that was typed in the app and not saved, by their paths
  * withoutWatches(top, act)   runs act() while the app watches nothing below `top` (file-watch.js)
  * onRemoved(path)        a worktree is gone
  */
-function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = () => [], schedules = () => [], withoutWatches = (_top, act) => act(), onRemoved = async () => {}, log }) {
+function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = () => [], schedules = () => [], unsaved = async () => [], withoutWatches = (_top, act) => act(), onRemoved = async () => {}, log }) {
   let running = 0;
   const waiting = [];
   async function read(args, cwd, options) {
@@ -176,24 +177,33 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return entries;
   }
 
-  /** The sessions and tasks of each. One in a worktree that lies in the main folder is not the main folder's. */
-  function addSessions(entries) {
+  /** Finds the entry a folder is in, or null. A folder in a worktree that lies in the main folder is not the main folder's. */
+  function finderOf(entries) {
     const keys = new Map();
     const keyOf = (name) => { if (!keys.has(name)) keys.set(name, folderKey(name)); return keys.get(name); };
-    const places = entries.filter((entry) => !entry.foreign).map((entry) => {
-      entry.sessions = { count: 0, running: 0, at: 0, tasks: [] };
-      return { entry, key: keyOf(entry.path) };
-    }).sort((a, b) => b.key.length - a.key.length);
-    const placeOf = (folder) => {
+    const places = entries.filter((entry) => !entry.foreign).map((entry) => ({ entry, key: keyOf(entry.path) })).sort((a, b) => b.key.length - a.key.length);
+    return (folder) => {
       if (typeof folder !== 'string' || !path.isAbsolute(folder)) return null;
       const key = keyOf(folder);
-      return places.find((place) => key === place.key || (key.startsWith(place.key) && /[\\/]/.test(key[place.key.length])))?.entry.sessions;
+      return places.find((place) => key === place.key || (key.startsWith(place.key) && /[\\/]/.test(key[place.key.length])))?.entry || null;
     };
-    for (const { folder, running: runs, working, at } of uses()) {
-      const sessions = placeOf(folder);
-      if (!sessions) continue;
+  }
+
+  /** The sessions and tasks of each. atRest: ids of sessions that do not count as running, for they are stopped before anything goes. One that works counts all the same. */
+  function addSessions(entries, atRest = new Set()) {
+    for (const entry of entries) if (!entry.foreign) entry.sessions = { count: 0, running: 0, at: 0, tasks: [] };
+    const find = finderOf(entries);
+    const placeOf = (folder) => find(folder)?.sessions;
+    const seen = new Set(); // one session with two folders in the same worktree is one
+    for (const { id, folder, running: runs, working, at } of uses()) {
+      const entry = find(folder);
+      if (!entry) continue;
+      const { sessions } = entry;
+      const key = id === undefined ? null : `${id}\n${entry.path}`;
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
       sessions.count += 1;
-      if (runs) sessions.running += 1;
+      if (runs && (working || !atRest.has(id))) sessions.running += 1;
       if (working) sessions.working = (sessions.working || 0) + 1; // for git-land.js: one that rests at its prompt writes nothing
       sessions.at = Math.max(sessions.at, at || 0);
     }
@@ -284,8 +294,12 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
    */
   async function lostWith(entry, main) {
     const [ref, cwd] = entry.gone ? [await headOfGone(entry, main), main] : ['HEAD', entry.path];
-    const past = await text(['rev-list', '--walk-reflogs', '--ignore-missing', ref, '--'], cwd);
-    const hashes = [...new Set(past.split(/\r?\n/).filter(Boolean))];
+    // refs/worktree/ is each worktree's own, and goes with it as well. Without its folder nobody can ask for them.
+    const [past, own] = await Promise.all([
+      text(['rev-list', '--walk-reflogs', '--ignore-missing', ref, '--'], cwd),
+      entry.gone ? '' : text(['for-each-ref', '--format=%(objectname)', 'refs/worktree/'], cwd),
+    ]);
+    const hashes = [...new Set(`${past}\n${own}`.split(/\r?\n/).filter(Boolean))];
     if (!hashes.length) return [];
     // --single-worktree: the HEAD of the main folder counts, that of a worktree does not.
     const out = await text(['log', '--stdin', '--ignore-missing', '--single-worktree', '-z', '--no-color', '--no-notes', '--format=tformat:%h %<(80,trunc)%s', '--not', '--all', '--reflog'],
@@ -390,9 +404,17 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return why;
   }
 
+  /** Text that is only in an editor of the app goes nowhere once its file is gone. */
+  async function unsavedIn(entry, entries) {
+    const find = finderOf(entries);
+    const names = [...new Set(await unsaved())].filter((file) => find(file) === entry).map((file) => path.relative(entry.path, file));
+    return names.length ? [`Text that you typed in Switchboard is not saved: ${named(names)}.`] : [];
+  }
+
   async function checkEntry(entry, entries, by, goOn = untilStopped(by)) {
     goOn();
     const first = reasonsToStay(entry, { only: 0 });
+    if (!first.length) first.push(...await unsavedIn(entry, entries));
     if (first.length) return { stays: first };
     const { ignoredAll, ...facts } = await describe(entry, entries[0].path, entries[0].path, { ignored: true });
     goOn();
@@ -415,15 +437,27 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   }
 
   /**
-   * { stays, branch, head, ignored, ignoredNames, only, lost, lostNames, question }: stays is empty when it can go.
-   * atRest: how many of the sessions in it the user is asked about, and which are stopped before remove(). That counts them again.
+   * { stays, branch, head, sessions, ignored, ignoredNames, only, lost, lostNames, question }: stays is empty when it can go.
+   * sessions: how many sessions worked in it, running or not.
+   * atRest: the ids of the sessions in it the user is asked about, which are stopped before remove(). That counts them again.
+   * seen: the answer of an earlier look. Then it throws what is against removing it, as remove() does, before anything is stopped.
    */
-  async function check(folder, target, by = null, { atRest = 0 } = {}) {
+  async function check(folder, target, by = null, { atRest = [], seen = null } = {}) {
     const goOn = untilStopped(by);
     const entries = await entriesOf(folder);
+    if (Array.isArray(atRest) && atRest.length) addSessions(entries, new Set(atRest));
     const entry = entryIn(entries, target);
-    if (Number.isInteger(atRest) && atRest > 0 && entry.sessions) entry.sessions = { ...entry.sessions, running: Math.max(0, entry.sessions.running - atRest) };
-    return { path: entry.path, branch: entry.branch, head: entry.head, ...asked(await checkEntry(entry, entries, by, goOn)) };
+    if (seen) { await agreedTo(entry, entries, seen, by, goOn); return { ready: true }; }
+    return { path: entry.path, branch: entry.branch, head: entry.head, sessions: entry.sessions?.count || 0, ...asked(await checkEntry(entry, entries, by, goOn)) };
+  }
+
+  /** Throws unless it can go now, with nothing more than the user was told of. */
+  async function agreedTo(entry, entries, seen, by, goOn) {
+    if (!seen || entry.branch !== seen.branch || entry.head !== seen.head) throw new Error('It has another branch or commit now than a moment ago. Look at it again.');
+    const { stays, goes } = await checkEntry(entry, entries, by, goOn);
+    if (stays.length) throw new Error(stays.join('\n'));
+    const agreed = questions.get(seen.question);
+    if (!agreed || [...goes].some((one) => !agreed.has(one))) throw new Error('More would go with it now than a moment ago. Look at it again.');
   }
 
   // One after the other: two at once would each look at what the other is changing.
@@ -483,11 +517,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   const remove = (folder, target, seen) => inTurn(async () => {
     const entries = await entriesOf(folder);
     const entry = entryIn(entries, target);
-    if (!seen || entry.branch !== seen.branch || entry.head !== seen.head) throw new Error('It has another branch or commit now than a moment ago. Look at it again.');
-    const { stays, goes } = await checkEntry(entry, entries, null); // a view that closes does not stop this
-    if (stays.length) throw new Error(stays.join('\n'));
-    const agreed = questions.get(seen.question);
-    if (!agreed || [...goes].some((one) => !agreed.has(one))) throw new Error('More would go with it now than a moment ago. Look at it again.');
+    await agreedTo(entry, entries, seen, null); // a view that closes does not stop this
     // A session can have started during the look.
     addSessions(entries);
     const now = reasonsToStay(entry, { only: 0 });

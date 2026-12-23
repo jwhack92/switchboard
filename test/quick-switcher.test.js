@@ -8,6 +8,7 @@ const Module = require('module');
 const { createAppKeys } = require('../public/app-keys');
 const { cut } = require('../test-support/source-cut');
 const { ELEMENTS } = require('../test-support/page-elements');
+const { layerKeys } = require('../test-support/layer-keys');
 const {
   rankQuickSwitchItems, filterQuickSwitchItems, findQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
 } = require('../public/quick-switcher');
@@ -150,7 +151,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     isTerminalShown: (id) => id === ctx.activeSessionId && !covered && !ctx.historyPanel && !ctx.processView,
     hideAllViewers: () => { calls.push(['uncover']); }, hideProjectChrome: () => { calls.push(['hide project page']); }, onSessionShown: (id) => { calls.push(['project of', id]); },
     clearNotifications: (id) => { calls.push(['clear', id]); },
-    isTopLayer: (overlay) => document.body.children.at(-1) === overlay, // dialog-keys.js
+    ...layerKeys((overlay) => document.body.children.at(-1) === overlay),
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); (el || terminal).focus(); },
     cachedProjects: folders, cachedProjectTree: { projects: open }, gridViewActive: false, historyPanel: null, processView: null,
     viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { prompts: did('prompts'), 'tear-off': did('move'), 'new-window': did('new window'), start: did('start field'), 'message-all': did('message all') }, messageRecipients: () => running,

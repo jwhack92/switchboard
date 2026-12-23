@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { createKnowledgeIndex } = require('../knowledge-index');
 const { createLinkIndex } = require('../link-index');
 
@@ -339,4 +340,83 @@ test('a folder on a share that does not answer is not looked at, says so, and is
   assert.deepEqual(await h.pass(), [a]);
   isThere = false;
   assert.match((await index.read(a)).error, /does not answer/);
+});
+
+test('a file that became a link, or lies in a folder that became one, is not read by a pass', { skip: process.platform === 'win32' && 'links need a right there' }, async (t) => {
+  const { h, index } = setup(t);
+  h.write('outside/a.md', '# Secret');
+  const a = h.write('kb/a.md', '# Mine');
+  const b = h.write('kb/sub/a.md', '# Mine too');
+  // Between the look at the folder and the read of its files.
+  const real = fs.promises.open;
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    if (args[0] === a) { fs.rmSync(a, { force: true }); fs.symlinkSync(h.at('outside/a.md'), a); }
+    if (args[0] === b) { fs.rmSync(h.at('kb/sub'), { recursive: true, force: true }); fs.symlinkSync(h.at('outside'), h.at('kb/sub')); }
+    return real.apply(fs.promises, args);
+  });
+  assert.deepEqual(await h.pass(), []);
+  assert.deepEqual(index.list().folders[0].files.map((f) => f.error), ['ENOENT', 'ENOENT']);
+  assert.equal((await index.read(b)).ok, false);
+});
+
+test('a pipe in the place of a note holds nothing up', { skip: process.platform === 'win32' && 'no such files there', timeout: 10000 }, async (t) => {
+  const { h, index } = setup(t);
+  const a = h.write('kb/a.md', '# Mine');
+  await h.pass();
+  fs.unlinkSync(a);
+  execFileSync('mkfifo', [a]);
+  assert.deepEqual(await index.read(a), { ok: false, error: 'This file is no longer there.' });
+});
+
+test('a file that grows while it is read is not read past the limit', async (t) => {
+  const { h, index } = setup(t);
+  h.write('kb/a.md', '# Small');
+  const real = fs.promises.open;
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    const handle = await real.apply(fs.promises, args);
+    const { stat } = handle;
+    handle.stat = async () => { const was = await stat.call(handle); fs.truncateSync(args[0], 0); fs.appendFileSync(args[0], Buffer.alloc(3 * 2 ** 20, 'x')); return was; };
+    return handle;
+  });
+  assert.deepEqual(await h.pass(), []);
+  assert.equal(index.list().folders[0].files[0].error, 'over 2 MB');
+});
+
+test('a file that is no text is listed with the reason, and not indexed', async (t) => {
+  const { h, index } = setup(t);
+  const a = h.write('kb/a.md', Buffer.from([0x89, 0x50, 0, 1, 2, 0xff]));
+  h.write('kb/latin.md', Buffer.from('# Caf\xe9', 'latin1'));
+  assert.deepEqual(await h.pass(), [h.at('kb/latin.md')]);
+  assert.deepEqual(index.list().folders[0].files.map((f) => f.error), ['not a text file', undefined]);
+  assert.deepEqual(await index.read(a), { ok: false, error: 'This file could not be read: not a text file.' });
+});
+
+test('while a folder is missing, the others are left alone until it is back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { h, index } = setup(t);
+  h.write('kb/a.md');
+  h.folders.push(h.at('usb'));
+  await h.pass();
+  const stats = t.mock.method(fs.promises, 'stat');
+  const minute = async () => { t.mock.timers.tick(60000); await index.settled(); };
+  await minute();
+  await minute();
+  assert.equal(stats.mock.callCount(), 0);
+  h.write('usb/b.md');
+  await minute();
+  assert.deepEqual(index.list().folders.map((f) => [f.state, f.files.length]), [['ok', 1], ['ok', 1]]);
+});
+
+test('a folder that could not be watched is, once it can be, and is looked at then', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let isFull = true;
+  const { h, index } = setup(t, { watch: () => { if (isFull) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return { on() {}, close() {} }; } });
+  await h.pass();
+  const a = h.write('kb/a.md');
+  const minute = async () => { t.mock.timers.tick(60000); await index.settled(); };
+  await minute();
+  assert.equal(h.rows.size, 0);
+  isFull = false;
+  await minute();
+  assert.deepEqual([...h.rows.keys()], [a]);
 });

@@ -126,3 +126,11 @@ test('the handoffs on disk: the newest ones only, and how many older ones there 
   assert.deepEqual(files.map((f) => f.rel), ['h6.md', 'h5.md', 'h4.md']);
   assert.equal(older, 4);
 });
+
+test('a folder: installed packages are passed over, and there is a limit of bytes too', async (t) => {
+  const { root, write } = folder(t);
+  for (const rel of ['a.md', 'b.md', 'node_modules/x/README.md', 'sub/node_modules/y.md', 'sub/c.md']) write(rel, 'x'.repeat(10));
+  assert.deepEqual(names((await walkFolder(root)).files), ['a.md', 'b.md', 'sub/c.md']);
+  const found = await walkFolder(root, { maxTotal: 25 });
+  assert.deepEqual([names(found.files), found.leftOut.more], [['a.md', 'b.md'], true]);
+});
