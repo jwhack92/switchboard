@@ -63,6 +63,15 @@ async function checkListViews({ page, second, open, picture, asks, quiet }) {
   await hasKeyboard(page, asks.id, 'after a click in the strip');
   await talk(page, asks.id, 'from the strip');
   await picture();
+  // A sign does what the row does: a session of another window comes to this one.
+  await second.click('#sidebar-collapse-btn', 'Hide sidebar');
+  await second.click(sign(quiet), 'the sign of a session of the other window');
+  await hasKeyboard(second, quiet.id, 'in the window of the click');
+  await second.click('#sidebar-expand-btn', 'Show sidebar');
+  await page.waitFor('it to be known there', `window._isOwnedElsewhere(${JSON.stringify(quiet.id)})`);
+  await page.click(sign(quiet), 'its sign in the first window');
+  await hasKeyboard(page, quiet.id, 'back in the first window');
+  await page.click(sign(asks), 'the sign of the other session');
   await page.eval(`window.api.mergeSetting('global', { sidebarStrip: false })`);
   await page.waitFor('no strip', '!document.getElementById("sidebar-strip").getClientRects().length');
   await page.eval(`window.api.mergeSetting('global', {}, ['sidebarStrip'])`);
