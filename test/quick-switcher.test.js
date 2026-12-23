@@ -147,6 +147,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     FolderGroups: { nameOf: () => '' },
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'), formatDate: () => 'then',
     openSession: async (s) => { calls.push(['open', s.sessionId]); return openReply; },
+    showSession: did('show'),
     setActiveSession: (id) => { calls.push(['active', id]); ctx.activeSessionId = id; },
     isTerminalShown: (id) => id === ctx.activeSessionId && !covered && !ctx.historyPanel && !ctx.processView,
     hideAllViewers: () => { calls.push(['uncover']); }, hideProjectChrome: () => { calls.push(['hide project page']); }, onSessionShown: (id) => { calls.push(['project of', id]); },
@@ -402,7 +403,7 @@ test('the window that comes forward shows the session, and never restarts one th
   h.openSessions.set('ended', { closed: true });
   for (const id of ['open', 'ended', 'unseen', 'unknown']) h.showFromMain(id);
   await h.settle();
-  assert.deepEqual(h.calls, [['uncover'], ['open', 'open'], ['uncover'], ['open', 'unseen']]);
+  assert.deepEqual(h.calls, [['uncover'], ['open', 'open'], ['uncover'], ['show', 'ended'], ['uncover'], ['open', 'unseen']]);
 });
 
 // --- Found in review ---
@@ -547,7 +548,7 @@ test('History and the process view close before a session is shown', async () =>
   assert.deepEqual(h.calls, [...both(false), ['uncover'], ['open', 'a']], 'the focus goes to the session, not back');
   cover(h);
   h.showFromMain('ended');
-  assert.deepEqual(h.calls, both(true), 'nothing is opened: the keyboard goes back to where it was');
+  assert.deepEqual(h.calls, [...both(false), ['uncover'], ['show', 'ended']], 'shown with what it printed last, and not started');
   cover(h);
   h.press('KeyP'); h.typeKey('Enter');
   await h.settle();
@@ -567,6 +568,29 @@ function registryWith(windows) {
     if (before) require.cache[file] = before; else delete require.cache[file];
   }
 }
+
+test('the window used last is known, and lies on top of those that overlap it', () => {
+  const windows = [1, 2, 3].map((id) => {
+    const heard = [];
+    return { id, on: (_type, fn) => heard.push(fn), use: () => heard.forEach((fn) => fn()), isDestroyed: () => false, isMinimized: () => false, isFocused: () => false,
+      getBounds: () => ({ x: 0, y: 0, width: 100, height: 100 }) };
+  });
+  const registry = registryWith(windows);
+  assert.equal(registry.lastUsed(), null);
+  windows.forEach(registry.register);
+  assert.equal(registry.lastUsed().id, 1, 'nobody was in one yet');
+  const at = () => registry.windowAtPoint({ x: 5, y: 5 }).id;
+  for (const id of [3, 1, 2]) windows[id - 1].use();
+  assert.deepEqual([registry.lastUsed().id, at()], [2, 2]);
+  windows[0].use();
+  assert.deepEqual([registry.lastUsed().id, at()], [1, 1]);
+  registry.releaseWindow(1);
+  assert.deepEqual([registry.lastUsed().id, at()], [2, 2]);
+  const early = { ...windows[2], id: 4, isFocused: () => true };
+  windows.push(early);
+  registry.register(early);
+  assert.equal(registry.lastUsed().id, 4, 'it had the front from inside its constructor');
+});
 
 test('focusSession restores and focuses the owner, then tells it which session', () => {
   const calls = [];

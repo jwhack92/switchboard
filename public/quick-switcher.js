@@ -258,8 +258,12 @@ function showFocusedSession(sessionId) {
   // The Enter that chose it may still be down, and now repeats in this window.
   ignoreHeldKey();
   const entry = openSessions.get(sessionId);
-  // An ended one stays as it is: openSession would start it again.
-  const session = entry && entry.closed ? null : sessionMap.get(sessionId) || (entry && entry.session);
+  if (entry?.closed) { // openSession would start it again: what it printed last is shown
+    showTerminalArea(sessionId);
+    showSession(sessionId);
+    return;
+  }
+  const session = sessionMap.get(sessionId) || (entry && entry.session);
   closeCoveringViews({ focus: !session });
   if (session) openSessionHere(session);
 }
