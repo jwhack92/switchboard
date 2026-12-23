@@ -41,7 +41,7 @@ body:has(> #program-notice:not(:empty)) #update-toast:not(.hidden) ~ #after-limi
 .al-foot button:disabled { opacity: 0.5; cursor: default; }
 #after-limit-notice button:focus-visible, .al-box :is(button, input):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 2px; }
 
-.al-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 24px 24px; background: rgb(var(--c-overlay) / 0.6); }
+.al-overlay { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 24px 24px; background: rgb(var(--c-overlay) / 0.6); }
 .al-box {
   display: flex;
   flex-direction: column;

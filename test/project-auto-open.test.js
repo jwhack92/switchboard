@@ -5,6 +5,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { encodeProjectPath } = require('../encode-project-path');
+const { layerKeys } = require('../test-support/layer-keys');
 
 // A new project opens with a session in it.
 //
@@ -80,6 +81,7 @@ function boot({ addReply, afterLoad = [], settings = {} } = {}) {
   const calls = { addProject: [], loadProjects: 0, launches: [], errors: [], order: [] };
   const ctx = {
     console: { error: (...a) => calls.errors.push(a), log() {}, warn() {} },
+    ...layerKeys(),
     cachedAllProjects: [],
     cachedProjects: [],
     ignoreHeldKey() {},

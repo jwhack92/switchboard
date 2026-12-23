@@ -318,7 +318,7 @@ function confirmTaskRun(projectPath, confirmation) {
       resolve(result);
     }
     function onKey(event) {
-      if (event.key === 'Escape') { event.stopPropagation(); close(false); }
+      if (event.key === 'Escape' && isTopLayer(overlay)) { event.stopPropagation(); close(false); }
     }
     cancel.addEventListener('click', () => close(false));
     allow.addEventListener('click', () => close(true));
@@ -521,6 +521,7 @@ function showTaskPopover(project, anchor) {
   const previous = document.activeElement;
   const popover = document.createElement('div');
   popover.className = 'task-popover';
+  popover.tabIndex = -1; // one without a task has no button for the keyboard
   document.body.appendChild(popover);
   renderTaskPopover(project, popover);
 
@@ -538,6 +539,7 @@ function showTaskPopover(project, anchor) {
     projectPath: project.projectPath, element: popover, anchor, previous,
     projectPaths: project.projectPaths || null, projectId: project.id || null,
   };
+  noteLayer(popover, () => (popover.querySelector('button, [tabindex="0"]') || popover).focus({ preventScroll: true }), previous); // dialog-keys.js
   document.addEventListener('keydown', onTaskPopoverKey, true);
   // Opened with a key: the menu stands at the end of the page, a whole sidebar
   // of Tab away. The key may still be down, and would start the first task.

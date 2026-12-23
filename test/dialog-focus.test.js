@@ -10,6 +10,7 @@ const path = require('path');
 const vm = require('vm');
 
 const { ROOT, cut, load } = require('../test-support/source-cut');
+const { layerKeys } = require('../test-support/layer-keys');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
@@ -59,7 +60,7 @@ function bootPage() {
     removeEventListener: (_type, fn) => { keydown.delete(fn); },
   };
   const ctx = vm.createContext({
-    document, console,
+    document, console, ...layerKeys(),
     window: { addEventListener() {}, api: {
       getEffectiveSettings: async () => ({}),
       addProject: async (folder) => { page.calls.push('add ' + folder); return { ok: true, created: false }; },
@@ -206,7 +207,7 @@ test('a box or view that closes gives the keyboard to the terminal on screen, no
   const { restoreFocusAfterAppDialog } = load(cut('public/dialogs.js', 'function restoreFocusAfterAppDialog(previous) {', 'function openAppDialog(request, done) {'), {
     file: 'public/dialogs.js',
     globals: {
-      document: { body: {} }, activeSessionId: 'moved here',
+      ...layerKeys(), document: { body: {} }, activeSessionId: 'moved here',
       focusSessionView: (entry) => entry.terminal.focus(),
       openSessions: new Map([['moved here', { element: { offsetParent: {} }, terminal: { focus: () => focused.push('moved here') } }]]),
     },

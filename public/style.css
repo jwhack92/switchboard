@@ -2913,7 +2913,6 @@ body { display: flex; flex-direction: column; }
 .jsonl-screenshot-fullscreen {
   position: fixed;
   inset: 0;
-  z-index: 9999;
   background: rgb(var(--c-overlay) / 0.85);
   display: flex;
   align-items: center;
@@ -3179,7 +3178,6 @@ body { display: flex; flex-direction: column; }
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 9999;
   padding: 24px;
 }
 
@@ -3306,8 +3304,8 @@ body { display: flex; flex-direction: column; }
    confirm() and alert() boxes. The box is an .add-project-dialog inside an
    .add-project-overlay; only what differs is here.
 
-   The layer: a question can be asked from inside any other overlay (the
-   highest of them is at 10040), so this sits above them all, and below only
+   The layer: a question can be asked from inside any other overlay (all of
+   them are at 10040, layers.css), so this sits above them all, and below only
    the diagnostics toast (.diag-toast, 100000, styled in
    terminal-diagnostics.js), which has to stay readable and clickable while a
    box is open.
@@ -3780,7 +3778,6 @@ body { display: flex; flex-direction: column; }
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
   padding: 24px;
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
@@ -3954,7 +3951,6 @@ body { display: flex; flex-direction: column; }
 /* ========== NEW SESSION POPOVER ========== */
 .new-session-popover {
   position: fixed;
-  z-index: 1001;
   background: var(--c-raised-24);
   border: 1px solid rgb(var(--c-veil) / 0.1);
   border-radius: 8px;
@@ -4309,7 +4305,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 /* ---- "Move session to" menu (right-click the handle) ---- */
 .session-move-menu {
   position: fixed;
-  z-index: 1300;
   min-width: 200px;
   padding: 5px;
   background: var(--c-raised-27b);
@@ -4546,7 +4541,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 /* ---- Task menu (popover) ---- */
 .task-popover {
   position: fixed;
-  z-index: 10020;
   max-height: min(440px, calc(100vh - 16px));
   overflow-y: auto;
   padding: 6px;
@@ -4886,13 +4880,10 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 
 /* ---- First-run confirmation (task-runner.js change (c)) ----
-   No upstream counterpart. Above .task-popover deliberately: the popover
-   stays open behind the dialog, and the dialog must not be what gets
-   scrolled away from. */
+   No upstream counterpart. The popover stays open behind it. */
 .task-confirm-overlay {
   position: fixed;
   inset: 0;
-  z-index: 10030;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6525,7 +6516,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 /* ---- Context menus ---- */
 .ctx-menu {
   position: fixed;
-  z-index: 10040;
   min-width: 0;
   width: max-content;
   max-width: 320px;

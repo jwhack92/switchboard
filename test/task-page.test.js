@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load, peek } = require('../test-support/source-cut');
+const { layerKeys } = require('../test-support/layer-keys');
 
 const FILE = 'public/task-runner.js';
 
@@ -107,7 +108,7 @@ test('the task menu answers the keyboard: Enter on a row, Escape to close', () =
         addEventListener: (type, fn) => { listeners[type] = fn; }, removeEventListener: (type) => { delete listeners[type]; },
         activeElement: row2,
       },
-      restoreFocusAfterAppDialog: (previous) => back.push(previous),
+      restoreFocusAfterAppDialog: (previous) => back.push(previous), ...layerKeys(),
       window: { innerWidth: 800, innerHeight: 600 }, setTimeout() {}, renderTaskPopover() {}, dismissTaskPopover() {},
       ignoreHeldKey: () => { held++; },
     },

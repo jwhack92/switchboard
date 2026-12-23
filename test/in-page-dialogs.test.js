@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { layerKeys } = require('../test-support/layer-keys');
 
 // The in-page confirm and alert boxes (public/dialogs.js confirmDialog,
 // alertDialog and the window.alert that replaces the native one).
@@ -545,6 +546,7 @@ function boot({ nativeAlert, globals = {} } = {}) {
   const ctx = {
     console: { error: (...a) => app.errors.push(a.map(String).join(' ')), log() {}, warn() {} },
     performance: { now: () => app.clock },
+    ...layerKeys(),
     window: win,
     focusSessionView: (entry) => entry.terminal.focus(),
     document: {
