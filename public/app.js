@@ -1119,7 +1119,7 @@ window.ViewMenu?.paint();
 // --- Global settings gear button ---
 globalSettingsBtn.innerHTML = ICONS.gear(18);
 globalSettingsBtn.addEventListener('click', () => {
-  openSettingsViewer('global');
+  window.toggleGlobalSettings();
 });
 
 // --- Search (debounced, per-tab FTS) ---
@@ -2245,7 +2245,8 @@ let listWasSearched = false;
 document.querySelectorAll('.sidebar-tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const tabName = tab.dataset.tab;
-    if (!tabName || tabName === activeTab) return;
+    if (!tabName) return;
+    if (tabName === activeTab) { showLitTab(); return; } // lit-tab.js
     // Leaving the Projects tab takes its page, strip and pane with it —
     // otherwise the project chrome stays on screen under the next viewer.
     if (activeTab === 'projects' && typeof leaveProjectViews === 'function') leaveProjectViews();
@@ -2276,22 +2277,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       searchBar.style.display = '';
       searchInput.placeholder = SEARCH_SESSIONS;
       sidebarContent.style.display = '';
-      // Restore terminal area
-      hideAllViewers();
-      if (gridViewActive) {
-        // Grid is still set up — just re-show it and refit
-        placeholder.style.display = 'none';
-        terminalHeader.style.display = 'none';
-        gridViewer.style.display = 'block';
-        for (const entry of openSessions.values()) {
-          if (!entry.closed) fitAndScroll(entry);
-        }
-        markGridCardAgain();
-      } else if (activeSessionId && openSessions.has(activeSessionId)) {
-        showSession(activeSessionId);
-      } else if (activeTaskView || !SessionRecent.fill(null)) { // the one from before the project; a task log stays
-        placeholder.style.display = '';
-      }
+      showTerminalsAgain(); // lit-tab.js
       // Catch up on changes that happened while on another tab
       SidebarMotion.seenAgain();
       if (projectReload.pending()) loadProjects({ resort: listWasSearched });

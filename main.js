@@ -4459,7 +4459,7 @@ if (!gotSingleInstanceLock) {
   app.on('second-instance', () => {
     if (quitWait.startAgain()) return;
     if (keptReturn.isBusy() && !registry.windowCount()) return; // the first window is on its way
-    const win = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
+    const win = registry.lastUsed();
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();

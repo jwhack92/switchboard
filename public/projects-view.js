@@ -3352,6 +3352,8 @@ function placeMenu(menu, { x, y, anchor }) {
     left = rect.left;
     top = rect.bottom + 4;
     if (top + h > window.innerHeight - 8) top = Math.max(8, rect.top - h - 4);
+    // Too high for the room above and below: beside its button, or a second press would choose an entry.
+    if (top < rect.bottom && top + h > rect.top) left = rect.right + 4 + w <= window.innerWidth - 8 ? rect.right + 4 : Math.max(8, rect.left - w - 4);
   }
   if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
   if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);

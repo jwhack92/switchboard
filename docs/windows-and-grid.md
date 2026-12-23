@@ -8,7 +8,7 @@ In a window that has not had the keyboard for a minute, or that is covered, the 
 
 ### Move a session to another window
 
-Drag the handle at the left of its row, its grid card header or the terminal header. Drop it on another window, or outside all windows to give it a new one. A right-click on the handle lists the windows. `Ctrl+Shift+O` moves the session on screen to a new window.
+Drag the handle at the left of its row, its grid card header or the terminal header. Drop it on another window, or outside all windows to give it a new one. A right-click on the handle of a row lists the windows; on the terminal header or a grid card it opens the menu of the session, which has **Move to window…**. `Ctrl+Shift+O` moves the session on screen to a new window.
 
 A click on a session that another window shows brings it to this one.
 
