@@ -1193,7 +1193,9 @@ async function runChecks(run, out, results) {
     await page.escape();
     await hasKeyboard(page, id, 'after Escape in the quick switcher');
     await reach('#header-more-btn', 'More in the header');
-    await choose(page, 'Git history');
+    await page.waitFor('its menu to have the keyboard', '!!document.activeElement.closest(".ctx-menu")');
+    for (let i = 0; i < 12 && !await page.eval('document.activeElement.textContent.trim().startsWith("Git history")'); i++) await page.key('ArrowDown', { keyCode: 40 });
+    await page.enter();
     await page.waitFor('it to open', shown('.gg-panel'));
     await page.escape();
     await page.waitFor('it to close', `!(${shown('.gg-panel')})`);
