@@ -2518,6 +2518,7 @@ const sessionRestore = startSessionRestore({
   openOne: openRestoredSession,
   showActive: showRestoredSession,
   wait: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
+  say: (text, action) => showStatusNote({ key: 'not-reopened', error: true, text, action }),
 });
 
 // Live-reload sidebar when filesystem changes are detected

@@ -85,12 +85,13 @@
 
   /**
    * Call once per window. ready: resolves when the window can open sessions.
+   * say(text, { label, run }): a line that stays until it is clicked away.
    * The rest is what runRestore takes.
    * check() asks main again; call it when the windows or the open sessions
    * changed. The asking window may have closed, which makes this one ask, or a
    * listed session may have been opened by hand.
    */
-  function startSessionRestore({ api, container, ready, ...run }) {
+  function startSessionRestore({ api, container, ready, say, ...run }) {
     let bar = null;
     let answered = false;
     let began = false;
@@ -105,15 +106,10 @@
       let failed = 0;
       let reason = null;
       let running = true;
-      let told = null;
-      const tell = () => {
-        if (told) told.remove();
-        told = renderBar(container, `${failed} of ${sessionCount(list.sessions.length)} did not reopen (${reason}). `
-          + `${failed === 1 ? 'It stays' : 'They stay'} on the list for the next start.`, [
-          ['Close', () => {}],
-          [failed === 1 ? 'Forget it' : 'Forget them', () => orWarn(api.restoreForget())],
-        ]);
-      };
+      // Not in the bar: the sessions that did reopen are read by now, and it would push them down.
+      const tell = () => say(`${failed} of ${sessionCount(list.sessions.length)} did not reopen (${reason}). `
+        + `${failed === 1 ? 'It stays' : 'They stay'} on the list for the next start.`,
+      { label: failed === 1 ? 'Forget it' : 'Forget them', run: () => orWarn(api.restoreForget()) });
       const result = await runRestore(list, {
         ...run,
         onNotStarted: (error) => {
