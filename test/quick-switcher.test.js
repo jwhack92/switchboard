@@ -6,7 +6,7 @@ const vm = require('vm');
 const Module = require('module');
 
 const { createAppKeys } = require('../public/app-keys');
-const { cut } = require('../test-support/source-cut');
+const { cut, load } = require('../test-support/source-cut');
 const { ELEMENTS } = require('../test-support/page-elements');
 const { layerKeys } = require('../test-support/layer-keys');
 const {
@@ -861,6 +861,60 @@ test('the voice is turned on and off by its name, where there is one', () => {
   assert.equal(voice().name, 'Voice: turn it off');
   h.window.tts.isAvailable = () => false;
   assert.equal(voice(), undefined, 'nothing to turn on');
+});
+
+/** After slips of the hand whose Undo is still there, on a page that F5 reads again, with the real settings and the old names. */
+const afterSlips = (more) => {
+  const h = here(more);
+  const undone = [];
+  const slips = ['Deleted the scheduled task “Stats of the week”', 'Moved “Settings and help” to Notes, General', 'Archived “Usage of the grid”', 'Renamed “Message all” to “Stop”', 'Removed the folder C:\\work\\plans. Its files stay'];
+  Object.assign(h.window, {
+    SettingsList: require('../public/settings-list'), MovedThings: require('../public/moved-things'),
+    PageRefresh: { actions: () => [refreshOfThePage()] },
+    UndoList: { actions: () => slips.map((text, i) => ({ ...undoAction(text, i), run: () => undone.push(text) })) },
+  });
+  return Object.assign(h, { undone });
+};
+/** The lines as undo-list.js and page-refresh.js make them. */
+const undoAction = (text, i) => {
+  const window = {};
+  load(read('public/undo-list.js'), { file: 'public/undo-list.js', globals: { window, formatDate: () => 'just now', sessionStorage: { getItem: () => null, setItem() {} } } });
+  window.UndoList.add({ text, run() {} });
+  return { ...window.UndoList.actions()[0], id: `undo-${i}` };
+};
+const refreshOfThePage = () => {
+  const [line] = /return now \? \[(\{ id: 'page-refresh'.*?\})\]/.exec(read('public/page-refresh.js')).slice(1);
+  return vm.runInNewContext(`(${line})`, { now() {} });
+};
+
+test('the first hit of the words one types most is what they name, also after slips of the hand', () => {
+  // Of a session on screen, and where it is another one, of none.
+  const WORDS = [
+    ['stop', 'stop', 'processes'], ['kill', 'stop', 'stop-tasks'], ['rename', 'rename', 'moved'], ['name', 'rename', null], ['pin', 'star', null], ['star', 'star', 'start'],
+    ['archive', 'tidy'], ['messages', 'messages', 'message-all'], ['history', 'messages', null], ['transcript', 'messages', null], ['agents', 'agents', null], ['next', 'next', null], ['files', 'files', 'note-graph'], ['changed', 'files', 'moved'],
+    ['work', 'work', null], ['copy', 'copy-id', null], ['git', 'git', null], ['commits', 'work', null], ['move', 'move', 'moved'], ['prompt', 'prompts', 'edit-prompts'], ['permission', 'waiting'], ['away', 'away'],
+    ['usage', 'plan-use'], ['limit', 'plan-use'], ['tokens', 'plan-use'], ['message all', 'message-all'], ['new', 'move', 'start'], ['start', 'start'], ['folder', 'add-project'], ['grid', 'grid'],
+    ['settings', 'settings'], ['options', 'settings'], ['stats', 'stats'], ['notes', 'note-graph'], ['memory', 'processes'], ['cloud', 'cloud'], ['schedule', 'schedules'], ['schedules', 'schedules'], ['tidy', 'tidy'], ['help', 'help'], ['keys', 'keys'], ['window', 'move', 'window'],
+    ['plans', null], ['where is', 'moved'],
+  ];
+  const first = (h, word) => { h.press('KeyP'); h.typeText(word); const { actions } = h.findSwitcherExtras(word, { projects: [], actions: h.switcherActions(h.sessionOnScreen()), settings: h.switcherSettings, moved: h.switcherMoved }, new Map()); h.typeKey('Escape'); return actions[0]?.key.slice(7) ?? null; };
+  const wrong = [];
+  for (const [word, on, none = on] of WORDS) for (const [where, h, wanted] of [['a session', afterSlips(), on], ['none', afterSlips({ covered: true, active: null }), none]]) {
+    const got = first(h, word);
+    if (got !== wanted) wrong.push(`${word}, ${where} on screen: ${got}, not ${wanted}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('an Undo is there for the word undo, narrowed by what was done, and the newest stays the first after one was picked', async () => {
+  const h = afterSlips();
+  const found = (word) => { h.press('KeyP'); h.typeText(word); const names = h.names().filter((name) => name.startsWith('Undo: ')); h.typeKey('Escape'); return names; };
+  for (const word of ['undo', 'und', 'restore', 'revert', 'take back']) assert.equal(found(word).length, 5, word);
+  assert.deepEqual(found('undo grid'), ['Undo: Archived “Usage of the grid”']);
+  assert.deepEqual(found('grid'), []);
+  await pick(h, 'undo grid');
+  assert.deepEqual(h.undone, ['Archived “Usage of the grid”']);
+  assert.match(found('undo')[0], /Stats of the week/);
 });
 
 test('only what makes sense now is offered', () => {

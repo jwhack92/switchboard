@@ -573,7 +573,7 @@ require('./stop-turn').createStopTurn({
   ipcMain, registry, findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), statusNow: cliStatus.statusNow, type: typeAsUser, log, turns: typingTurns,
 });
 const whyAskFirst = require('./stop-rest').createStopRest({
-  findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), wordNow: cliStatus.wordNow, hasNext: (id) => nextMessages.goesOn(id), turns: typingTurns, log,
+  findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), wordNow: cliStatus.wordNow, hasNext: (id) => nextMessages.goesOn(id) || messageAll.goesTo(id), turns: typingTurns, log,
   work: { readNow: (key, session) => sessionWork.readNow(key, session), goesOn: (key, session) => sessionWork.goesOn(key, session) },
 });
 // Sessions that run in another program: their mark, and the question before one is opened here too.

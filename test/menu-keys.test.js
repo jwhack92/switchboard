@@ -11,7 +11,7 @@ const { keyPage } = require('../test-support/key-page');
 const KEYS = cut('public/dialog-keys.js', '/** What can lie over the page.', 'let dialogNameId') + cut('public/menu-keys.js', 'function holdMenuKeys(');
 const MENUS = cut('public/projects-view.js', 'function closeContextMenu()', '/**\n * Every folder a terminal can open in');
 
-function boot({ later = (cb) => cb() } = {}) {
+function boot({ later = (cb) => cb(), restore = (previous) => previous.focus() } = {}) {
   const page = keyPage();
   const calls = [];
   // The label of a row is all of its markup that counts here.
@@ -30,7 +30,7 @@ function boot({ later = (cb) => cb() } = {}) {
       escapeHtml: String,
       PICONS: { chevronRight: () => '' },
       ignoreHeldKey: () => {},
-      restoreFocusAfterAppDialog: (previous) => previous.focus(),
+      restoreFocusAfterAppDialog: restore,
     },
   });
   const button = page.make('button', { className: 'more', attrs: { ':focus-visible': '' } });
@@ -61,6 +61,16 @@ test('opened with a key it starts at the first item, and the arrows go round pas
   assert.equal(at(), 'Rename');
   press('End');
   assert.equal(at(), 'Remove');
+});
+
+test('the button has gone out of sight under its menu, with its session for one: the keyboard goes where that of a dialog goes', () => {
+  const asked = [];
+  const { button, open, press } = boot({ restore: (previous) => asked.push(previous) });
+  button.focus();
+  open();
+  button.hidden = true;
+  press('Escape');
+  assert.deepEqual(asked, [button]);
 });
 
 test('letters go to the entry that begins with them, one again and again to the next, and nothing behind hears them', () => {

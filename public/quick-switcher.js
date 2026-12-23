@@ -532,7 +532,8 @@ function openQuickSwitcher() {
     if (!item) return;
     // The terminal gets the keyboard first; a session opened here then takes it.
     close();
-    rememberPick(localStorage, item.key || 'session:' + item.session.sessionId, Date.now());
+    // An Undo is another one the next time, and the newest slip stays the first.
+    if (!item.isOnce) rememberPick(localStorage, item.key || 'session:' + item.session.sessionId, Date.now());
     if (!item.type) { goToSession(item); return; }
     const run = item.type === 'project' && (isMac ? e.metaKey : e.ctrlKey) ? item.configure : item.run;
     Promise.resolve(run()).catch((err) => console.error('[switcher] it did not run:', item.key, err));
