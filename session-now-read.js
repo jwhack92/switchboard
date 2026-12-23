@@ -20,24 +20,76 @@ const BYTES_MAX = 2 * 1024 * 1024;   // the results of tools between two sentenc
 
 const RESULTS = /"tool_use_id":"([^"\\]+)"/g;
 
-/** The last paragraph of an answer: what it does next stands there, not at the beginning. */
+const LEADS = /[:：]$/;
+const ASKS = /[?？؟][)"”»*]*$/;
+const ITEM = /^(?:\u2022|\d+[.)])\s/;
+const QUESTION_SHOWN = 100;          // a longer paragraph begins with its question, or that is cut off
+
+/** An answer without what says nothing in two lines: code, tables, headings and rules. All of it when nothing else is there. */
+function prose(words) {
+  const lines = [];
+  let fence = '';
+  let heading = '';
+  for (const line of words.split(/\r?\n/)) {
+    const mark = /^\s*(```|~~~)/.exec(line)?.[1];
+    if (mark && (!fence || fence === mark)) { fence = fence ? '' : mark; lines.push(''); continue; }
+    if (fence || /^\s*\|.*\|\s*$/.test(line) || /[─━═]{3}/.test(line)) continue;
+    const title = /^\s*#{1,6}\s+(.+)$/.exec(line)?.[1];
+    if (title) { heading = title; lines.push(''); continue; }
+    if (!line.trim()) { lines.push(''); continue; }
+    // "What is left" over a list is the beginning of its sentence.
+    if (heading && /^\s*(?:[-*+]|\d+[.)])\s/.test(line)) lines.push(LEADS.test(heading) ? heading : `${heading}:`);
+    heading = '';
+    lines.push(line);
+  }
+  const left = lines.join('\n').trim();
+  return !left || (LEADS.test(left) && !/\n\s*\n/.test(left)) ? words : left;
+}
+
+/** The last paragraph of an answer: what it does next stands there, not at the beginning. A list comes with the line that leads to it. */
 function lastParagraph(words) {
   const parts = words.split(/\n\s*\n/).map((part) => plainParagraph(part)).filter(Boolean);
+  let from = parts.length - 1;
+  while (from > 0 && ITEM.test(parts[from])) from--;
+  if (from < parts.length - 1) {
+    return parts.slice(LEADS.test(parts[from]) || ASKS.test(parts[from]) || ITEM.test(parts[from]) ? from : from + 1).join(' ');
+  }
   const last = parts.at(-1) || '';
   // "Here is the list:" says less than what stands before it does.
-  return last.endsWith(':') && parts.length > 1 ? parts.at(-2) : last;
+  return LEADS.test(last) && parts.length > 1 ? parts.at(-2) : last;
+}
+
+/** The question an answer ends with, or ''. The choices may stand under it. */
+function questionOf(last) {
+  const at = last.search(/\s(?:\u2022|1[.)])\s/);
+  const [asked, choices] = at === -1 ? [last, ''] : [last.slice(0, at), last.slice(at)];
+  if (!ASKS.test(asked)) return '';
+  if (asked.length <= QUESTION_SHOWN) return last;
+  return asked.split(/(?<=[.!?？؟]["”)]*)\s+|(?<=[。！])/).at(-1) + choices;
+}
+
+/** What a call does. Those that ask the user say what; '' for a note Claude makes for itself. */
+function callText({ name, input }) {
+  if (['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch'].includes(name)) return '';
+  if (name === 'ExitPlanMode') return 'Has a plan to approve';
+  const asked = name === 'AskUserQuestion' && Array.isArray(input?.questions) && input.questions[0]?.question;
+  return typeof asked === 'string' && asked ? asked : doingOf({ name, input });
 }
 
 /**
- * { said, last, doing }, each '' when there is none.
+ * { said, last, asks, doing, did, typed }, each '' when there is none.
  *   said    the beginning of what Claude wrote last
  *   last    the end of it, when it wrote that in the turn that runs or ran last
+ *   asks    the question it ends with
  *   doing   the tool call of this turn that has no result yet: "Runs npm test"
+ *   did     the last call of this turn, when it wrote nothing in it
+ *   typed   what the user asked, when Claude has written nothing since
  */
 async function lastNow(file) {
-  const found = { said: '', last: '', doing: '' };
+  const found = { said: '', last: '', asks: '', doing: '', did: '', typed: '' };
   const answered = new Set();
   let isThisTurn = true;
+  let isOwnCommand = false;    // the next typed line is the command that this answer belongs to
   let left = BYTES_MAX;
   for await (const { line } of linesFromEnd(file)) {
     left -= line.length;
@@ -53,18 +105,34 @@ async function lastNow(file) {
     if (!isRecord(entry) || entry.isSidechain === true) continue;
     entry = asMessage(entry);
     if (entry.type === 'assistant') {
+      // A limit is said by the pill, and "No response requested." by no model.
+      if (entry.isApiErrorMessage === true ? entry.error === 'rate_limit' : entry.message?.model === '<synthetic>') continue;
       const body = Array.isArray(entry.message?.content) ? entry.message.content.filter(isRecord) : [];
-      const open = isThisTurn && !found.doing && body.findLast((block) => block.type === 'tool_use' && !answered.has(block.id));
-      if (open) found.doing = plainLine(doingOf(open), MOST);
+      const calls = isThisTurn ? body.filter((block) => block.type === 'tool_use') : [];
+      const open = calls.findLast((block) => !answered.has(block.id));
+      if (open) found.doing ||= plainLine(callText(open), MOST);
+      if (calls.length) found.did ||= plainLine(callText(calls.at(-1)), MOST);
       const words = messageWords(body);
       if (!words?.trim()) continue;
-      found.said = plainLine(plainParagraph(words), MOST);
-      if (isThisTurn) found.last = plainLine(lastParagraph(words), MOST);
+      const text = prose(words);
+      found.said = plainLine(plainParagraph(text), MOST);
+      const last = lastParagraph(text);
+      if (isThisTurn) found.last = plainLine(last, MOST);
+      found.asks = plainLine(questionOf(last), MOST);
       if (found.said) break;
     } else if (entry.type === 'user') {
       const words = historyMarkdownOf(entry);
-      if (OWN_ANSWER.test(words)) continue;
-      if (words.startsWith('[Request interrupted') || isFromOthers(entry, words) || historyTyped(entry)) isThisTurn = false;
+      if (OWN_ANSWER.test(words)) { isOwnCommand = true; continue; }
+      if (words.startsWith('[Request interrupted')) { isThisTurn = false; continue; }
+      if (isFromOthers(entry, words)) continue;    // an agent is back: Claude goes on with what it said
+      const typed = historyTyped(entry);
+      if (!typed) continue;
+      const isOwn = isOwnCommand && typed.startsWith('/');
+      isOwnCommand = false;
+      if (isOwn) continue;
+      isThisTurn = false;
+      // A command of the shell, and /clear, are nothing it was asked.
+      if (!/^(?:!|\/clear\b)/.test(typed)) found.typed ||= plainLine(typed, MOST);
     }
   }
   return found;

@@ -86,14 +86,16 @@
 
   /**
    * What it is about, in a line or two: no model is asked for it.
-   *   now       session-now-read.js: { said, last, doing }
+   *   now       session-now-read.js: { said, last, asks, doing, did, typed }
    *   question  the words of the question on its screen, when it asks
    */
   function saysOf(st, { now = null, question = '' } = {}) {
     if (st.errorText) return st.errorText;
-    if (st.state === 'attention') return question || now?.doing || now?.last || '';
-    if (st.state === 'running' || st.state === 'long' || st.waiting) return now?.last || now?.doing || '';
-    return now?.said || '';
+    const asked = now?.typed ? `You: ${now.typed}` : '';    // nothing was written since
+    if (st.state === 'attention') return question || now?.doing || now?.last || asked;
+    if (st.state === 'running' || st.state === 'long' || st.waiting) return now?.last || now?.doing || now?.did || asked;
+    // The question at the end is what it waits for: the card has no room for all that stands before it.
+    return asked || now?.asks || now?.said || '';
   }
 
   /** All workflows of a session in one line: { short: '5 workflows', long: '14 agents running, 38 done' }, or null. */

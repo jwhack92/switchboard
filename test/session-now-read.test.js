@@ -7,6 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { lastNow } = require('../session-now-read');
+const { saysOf } = require('../public/active-model');
 const { createFilesOfSessions } = require('../workers/session-files');
 
 const user = (content, more) => ({ type: 'user', message: { role: 'user', content }, ...more });
@@ -22,12 +23,13 @@ function transcript(t, entries) {
   fs.writeFileSync(file, entries.map((entry) => (typeof entry === 'string' ? entry : JSON.stringify(entry))).join('\n') + '\n');
   return file;
 }
+const NONE = { said: '', last: '', asks: '', doing: '', did: '', typed: '' };
 const of = (t, ...entries) => lastNow(transcript(t, entries));
 
 test('the beginning and the end of the last answer, and the call that has no result yet', async (t) => {
   assert.deepEqual(await of(t, user('Paint the gate'),
     says(text('I looked at the gate.\n\nThe hinges are **fine**. Now I paint it.')), says(call('t1', 'Bash', { command: 'npm test' }))),
-  { said: 'I looked at the gate. The hinges are fine. Now I paint it.', last: 'The hinges are fine. Now I paint it.', doing: 'Runs npm test' });
+  { ...NONE, said: 'I looked at the gate. The hinges are fine. Now I paint it.', last: 'The hinges are fine. Now I paint it.', doing: 'Runs npm test', did: 'Runs npm test' });
 });
 
 test('a call that has its result is over', async (t) => {
@@ -42,7 +44,76 @@ test('a paragraph that only leads to a list is not the last word', async (t) => 
 
 test('what was said before the message of the user is no word of this turn', async (t) => {
   const found = await of(t, user('Paint'), says(text('It is painted.')), user('And the fence?'));
-  assert.deepEqual(found, { said: 'It is painted.', last: '', doing: '' });
+  assert.deepEqual(found, { ...NONE, said: 'It is painted.', typed: 'And the fence?' });
+});
+
+// Answers as Claude Code writes them, and what a card says while the turn goes on and once it is over.
+const card = async (t, state, ...entries) => saysOf({ state }, { now: await of(t, ...entries) });
+
+test('a list at the end comes with the line that leads to it, also when that is a heading', async (t) => {
+  const paint = (lead) => says(text(`The gate is painted.\n\n${lead}\n\n- the fence\n- the lamp`));
+  assert.equal(await card(t, 'running', user('Paint'), paint('## What is left')), 'What is left: \u2022 the fence \u2022 the lamp');
+  assert.equal(await card(t, 'running', user('Paint'), paint('What is left:')), 'What is left: \u2022 the fence \u2022 the lamp');
+  assert.equal(await card(t, 'running', user('Paint'), says(text('Next:\n\n1. Sand it\n\n2. Paint it'))), 'Next: 1. Sand it 2. Paint it');
+  assert.equal(await card(t, 'ready', user('Paint'), paint('## What is left')), 'The gate is painted. What is left: \u2022 the fence \u2022 the lamp');
+});
+
+test('a finished one that asks something at its end says that, with the choices', async (t) => {
+  const long = 'I looked at every gate on the quay, and most of them can be painted from the outside without a boat. ';
+  const of1 = (end) => card(t, 'ready', user('Paint'), says(text(`${long}\n\n${end}`)));
+  assert.equal(await of1('Shall I paint the two others as well?'), 'Shall I paint the two others as well?');
+  assert.equal(await of1(`${long}Shall I paint the two others as well?`), 'Shall I paint the two others as well?');
+  assert.equal(await of1('Which color?\n\n1. Red\n2. Blue'), 'Which color? 1. Red 2. Blue');
+  assert.equal(await of1('\u6b8b\u308a\u306e\u4e8c\u3064\u3082\u5857\u308a\u307e\u3059\u304b\uff1f'), '\u6b8b\u308a\u306e\u4e8c\u3064\u3082\u5857\u308a\u307e\u3059\u304b\uff1f');
+  assert.match(await of1('Why was it red? The old paint came through.'), /^I looked at every gate/);
+});
+
+test('code, tables and headings are left out, unless the answer is only that', async (t) => {
+  const code = '```js\nconst a = 1;\n\nmodule.exports = { a };\n```';
+  assert.equal(await card(t, 'running', user('Paint'), says(text(`I add a script.\n\n${code}`))), 'I add a script.');
+  assert.equal(await card(t, 'ready', user('Paint'), says(text('Run this:\n\n```sh\nnpm start\n```'))), 'Run this: npm start');
+  assert.equal(await card(t, 'ready', user('Paint'), says(text('## Summary\n\nRed is faster.\n\n| a | b |\n|---|---|\n| 1 | 2 |'))), 'Red is faster.');
+  assert.equal(await card(t, 'ready', user('Paint'), says(text(code))), 'const a = 1; module.exports = { a };');
+});
+
+test('a turn without a word says its last call, and before that what it was asked', async (t) => {
+  const read = says(call('t1', 'Read', { file_path: '/w/gate.js' }));
+  assert.equal(await card(t, 'running', user('Paint'), read, result('t1')), 'Reads gate.js');
+  assert.equal(await card(t, 'running', user('Paint'), says(text('Painted.')), user('And the fence?')), 'You: And the fence?');
+  assert.equal(await card(t, 'running', user('Paint'), says(call('t1', 'TodoWrite', { todos: [] }))), 'You: Paint');
+});
+
+test('interrupted before a word it says what it was asked, not the answer before that', async (t) => {
+  const stop = user([text('[Request interrupted by user]')]);
+  assert.equal(await card(t, 'idle', user('Paint'), says(text('Painted.')), user('And the fence?'), stop), 'You: And the fence?');
+  assert.equal(await card(t, 'idle', user('Paint'), says(text('I sand it first.')), stop), 'I sand it first.');
+});
+
+test('a command of Claude Code, /clear and the shell of the user are nothing it was asked', async (t) => {
+  const before = [user('Paint'), says(text('Painted.'))];
+  const compacted = [user('A summary', { isCompactSummary: true }), user('<command-name>/compact</command-name>'), user('<local-command-stdout>Compacted</local-command-stdout>')];
+  assert.equal(await card(t, 'idle', ...before, ...compacted), 'Painted.');
+  assert.equal(await card(t, 'idle', ...before, user('<bash-input>ls</bash-input>'), user('<bash-stdout>a</bash-stdout>')), 'Painted.');
+  assert.equal(await card(t, 'idle', user('<command-name>/clear</command-name>')), '');
+});
+
+test('one whose agent is back goes on with what it said', async (t) => {
+  const back = user('<task-notification>\n<status>completed</status>\n</task-notification>', { origin: { kind: 'task-notification' } });
+  assert.equal(await card(t, 'running', user('Paint'), says(text('Two agents paint. I look at it then.')), back), 'Two agents paint. I look at it then.');
+});
+
+test('what no model said is not its last word, but an error is', async (t) => {
+  const made = (words, more) => ({ type: 'assistant', message: { role: 'assistant', model: '<synthetic>', content: [text(words)] }, ...more });
+  const before = [user('Paint'), says(text('I paint.'))];
+  assert.equal(await card(t, 'idle', ...before, made('No response requested.')), 'I paint.');
+  assert.equal(await card(t, 'idle', ...before, made('Claude AI usage limit reached|1766530800', { isApiErrorMessage: true, error: 'rate_limit' })), 'I paint.');
+  assert.equal(await card(t, 'idle', ...before, made('API Error: Overloaded', { isApiErrorMessage: true, error: 'overloaded' })), 'API Error: Overloaded');
+});
+
+test('while its question is not read from the screen, the call says it', async (t) => {
+  assert.equal(await card(t, 'attention', user('Paint'), says(text('One thing.')), says(call('t1', 'AskUserQuestion', { questions: [{ question: 'Which color?' }] }))), 'Which color?');
+  assert.equal(await card(t, 'attention', user('Paint'), says(call('t1', 'AskUserQuestion', { questions: 7 }))), 'Uses AskUserQuestion');
+  assert.equal(await card(t, 'attention', user('Plan'), says(call('t1', 'ExitPlanMode', { plan: '# Paint' }))), 'Has a plan to approve');
 });
 
 test('nothing of an agent, and of a line that is being written', async (t) => {
@@ -54,7 +125,7 @@ test('it looks back only so far', async (t) => {
   const much = 'x'.repeat(700 * 1024);
   const entries = [user('Paint'), says(text('Long ago.'))];
   for (let i = 0; i < 4; i++) entries.push(says(call(`t${i}`, 'Read', { file_path: 'a.js' })), result(`t${i}`, much));
-  assert.deepEqual(await of(t, ...entries), { said: '', last: '', doing: '' });
+  assert.deepEqual(await of(t, ...entries), { ...NONE, did: 'Reads a.js' });
 });
 
 test('the worker answers for a session, and with null for one without a transcript', async (t) => {
