@@ -81,6 +81,18 @@ test('what the file says at this moment, before its event has come', async (t) =
   assert.equal(await s.status.statusNow(a), null, 'another program with the same number');
 });
 
+test('the word itself: a command in the background is not the same as nothing', async (t) => {
+  const s = setup(t);
+  const a = s.open('A');
+  assert.equal(await s.status.wordNow(a), null);
+  s.status.watch();
+  s.put(700, 'A', 'busy'); await s.says('A busy');
+  s.put(700, 'A', 'shell'); await s.says('A idle');
+  assert.equal(await s.status.wordNow(a), 'shell');
+  t.mock.method(fs.promises, 'readFile', async () => '{"half', { times: 1 });
+  assert.equal(await s.status.wordNow(a), '');
+});
+
 test('a menu the user opened is no question', async (t) => {
   const s = setup(t);
   s.open('A');

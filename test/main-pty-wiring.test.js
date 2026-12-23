@@ -221,6 +221,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     panelPaths: { watchWindow: (win) => win },
     sessionHandover: createSessionHandover(),
     sessionAnswer: { output() {} }, // test/session-answer.test.js
+    TERMINAL_REPLY: require('../public/prompt-text').TERMINAL_REPLY,
     mainFaults,
     scheduleRuns,
     messageAll, nextMessages: { typed() {} },

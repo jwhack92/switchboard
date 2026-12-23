@@ -479,7 +479,8 @@ async function toggleArchiveSession(session) {
   // then neither stopped nor archived.
   const asked = { ...session };
   const id = asked.sessionId;
-  if (newVal && activePtyIds.has(id) && archiveAsks(asked)) {
+  const asks = newVal && activePtyIds.has(id) && archiveAsks(asked);
+  if (asks) {
     const question = archiveRunningQuestion(session);
     if (!await confirmDialog(question.message, question)) return;
   }
@@ -487,7 +488,14 @@ async function toggleArchiveSession(session) {
   let stopped = false;
   // Asked again: it can have ended while the box was open.
   if (newVal && activePtyIds.has(id)) {
-    const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(id);
+    const stop = async (how) => typeof stopSessionForArchive === 'function' && await stopSessionForArchive(id, how);
+    let found = ''; // main knew of something to lose (stop-rest.js)
+    let mayArchive = await stop(asks ? {} : { atRest: true, onRefused: (why) => { found = why; } });
+    if (found) {
+      const question = archiveRunningQuestion(session, found);
+      if (!await confirmDialog(question.message, question)) return;
+      mayArchive = await stop();
+    }
     pollActiveSessions();
     if (!mayArchive) {
       globalThis.sayFailure?.(`“${archivedName(asked)}” was not archived, because it did not stop`, '', ARCHIVE_NEXT);

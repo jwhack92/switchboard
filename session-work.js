@@ -28,10 +28,13 @@ const TIME = Buffer.from('"timestamp":"');
 const RESULT = Buffer.from('"tool_use_id":"');
 const NAMES_A_TASK = [
   '"name":"Agent"', '"name":"Task"', '"run_in_background":true',
+  '"name":"Monitor"', '"name":"CronCreate"', '"name":"ScheduleWakeup"',
   '"async_launched"', '"backgroundTaskId":"', '"resumedAgentId":"', '"task_id":"', '<task-notification>',
 ].map((text) => Buffer.from(text));
 
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
+// They have the session begin again by itself, and end with its program. When one is over is not told in every case.
+const COMES_BACK = new Set(['Monitor', 'CronCreate', 'ScheduleWakeup']);
 const GOES_ON = new Set(['running', 'pending']);
 const ENDS = { completed: 'done', failed: 'failed' }; // any other word: stopped
 const AGENT_FILE = /^agent-([\w-]+)\.jsonl$/;
@@ -74,6 +77,8 @@ function createTasks(openedAt) {
   const tasks = new Map(); // id -> { id, kind, name, front, startedMs, endMs, status, seenMs }
   const calls = new Map(); // id of a call without its result -> what it is for
 
+  let comesBack = false;
+
   function begin(id, kind, name, ms, front = false) {
     tasks.delete(id); // to the end of the list
     tasks.set(id, { id, kind, name: oneLine(name), front, startedMs: ms, endMs: null, status: 'running', seenMs: ms });
@@ -91,6 +96,7 @@ function createTasks(openedAt) {
 
   function onCall(block, ms) {
     if (block?.type !== 'tool_use' || !isText(block.id) || !isRecord(block.input)) return;
+    if (COMES_BACK.has(block.name)) comesBack = true;
     const { description, subagent_type: type, command, run_in_background: behind } = block.input;
     if (AGENT_TOOLS.has(block.name)) {
       const name = [description, type].find(isText) || 'Agent';
@@ -129,7 +135,7 @@ function createTasks(openedAt) {
     else if (entry.type === 'user') for (const block of blocks) onResult(block, isRecord(entry.toolUseResult) ? entry.toolUseResult : {}, ms);
   }
 
-  return { tasks, onLine };
+  return { tasks, onLine, comesBack: () => comesBack };
 }
 
 /**
@@ -250,8 +256,10 @@ function createSessionWork({
     place.reading = true;
     do {
       place.again = false;
+      place.unread = false;
       try { await readNew(session, name, place); } catch (err) {
-        if (err.code === 'ENOENT') place.offset = null;
+        place.unread = err.code !== 'ENOENT';
+        if (!place.unread) place.offset = null;
         else log.warn(`[session-work] ${path.basename(name)} could not be read: ${err.message}`); // its next change tells
       }
     } while (place.again);
@@ -259,17 +267,41 @@ function createSessionWork({
     report();
   }
 
-  function soon(session, name) {
+  function placeOf(session, name) {
     const { files } = stateOf(session);
-    let place = files.get(name);
-    if (!place) files.set(name, place = { offset: null, timer: null, reading: false, again: false });
+    if (!files.has(name)) files.set(name, { offset: null, timer: null, reading: false, again: false, unread: false });
+    return files.get(name);
+  }
+
+  function begin(session, name, place) {
+    const reading = read(session, name, place).finally(() => readings.delete(reading));
+    readings.add(reading);
+  }
+
+  function soon(session, name) {
+    const place = placeOf(session, name);
     if (place.timer) return;
     place.timer = setTimer(() => {
       place.timer = null;
-      if (!isRead(session)) return;
-      const reading = read(session, name, place).finally(() => readings.delete(reading));
-      readings.add(reading);
+      if (isRead(session)) begin(session, name, place);
     }, QUIET_MS);
+  }
+
+  const transcriptsOf = (key, session) => [...new Set(idsOf(key, session))].map((id) => path.join(projectsDir, session.projectFolder, `${id}.jsonl`));
+
+  /** Reads what is new of one session at once. False when that was not possible. */
+  async function readNow(key, session) {
+    if (!isRead(session) || !session.projectFolder) return true;
+    const names = transcriptsOf(key, session);
+    for (const name of names) begin(session, name, placeOf(session, name));
+    await Promise.all(readings);
+    return !names.some((name) => placeOf(session, name).unread);
+  }
+
+  /** Something it started runs, or will have it begin again. */
+  function goesOn(key, session) {
+    const { list = [], more = 0 } = workOf(key, session) || {};
+    return more > 0 || list.some((task) => task.endMs === null) || !!known.get(session)?.comesBack();
   }
 
   /** relative: "folder/id.jsonl" or that of an agent, as the watch on the projects folder reports it. */
@@ -290,11 +322,11 @@ function createSessionWork({
     for (const [key, session] of activeSessions) {
       if (!isRead(session) || !session.projectFolder) continue;
       for (const task of stateOf(session).tasks.values()) task.seenMs = now();
-      for (const id of new Set(idsOf(key, session))) soon(session, path.join(projectsDir, session.projectFolder, `${id}.jsonl`));
+      for (const name of transcriptsOf(key, session)) soon(session, name);
     }
   }
 
-  return { workOf, noteTranscript, recheck, settled: () => Promise.all(readings), bytesRead: () => bytes };
+  return { workOf, noteTranscript, recheck, readNow, goesOn, settled: () => Promise.all(readings), bytesRead: () => bytes };
 }
 
 module.exports = { createSessionWork, noticesOf, SILENT_MS, RUNNING_MOST, ENDED_MOST };

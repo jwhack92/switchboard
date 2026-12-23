@@ -31,17 +31,23 @@ function archiveAsks({ sessionId }, { typed = true } = {}) {
   const isAtRest = !!signals?.live && !signals.needsYou && sessionBusyState.get(sessionId) !== true && !SessionState.turnOf(signals).running
     && !signals.workflows?.count && !signals.work?.more && !signals.work?.list.some((task) => task.endMs === null) && !signals.isTerminal && !signals.limit?.goOn;
   if (!isAtRest) return true;
-  const entry = typed && openSessions.get(sessionId);
-  if (entry && Date.now() - (window.PromptTyping?.typedAt(entry) || 0) < JUST_TYPED_MS) return true;
-  try { return window.PromptScreen.promptScreen(handoffScreenRead(sessionId)).state !== 'empty'; } catch { return true; }
+  const entry = openSessions.get(sessionId);
+  if (typed && entry && Date.now() - (window.PromptTyping?.typedAt(entry) || 0) < JUST_TYPED_MS) return true;
+  if (entry?.history) return true; // its page has just been loaded: what is on screen is of some time ago
+  try {
+    if (typeof catchUpTerminal === 'function' && !catchUpTerminal(sessionId)) return true; // more has arrived than is drawn
+    const { state, isShown, isPutAside } = window.PromptScreen.promptScreen(handoffScreenRead(sessionId));
+    // Text that looks like an example or a suggestion of the program can be the user's own.
+    return state !== 'empty' || !!isPutAside || (!!isShown && typed && !!window.UnsentText?.mayBeTyped(sessionId));
+  } catch { return true; }
 }
 
-/** { message, title, confirm, danger } for confirmDialog. */
-function archiveRunningQuestion(session) {
+/** { message, title, confirm, danger } for confirmDialog. found: what main found to lose (stop-rest.js). */
+function archiveRunningQuestion(session, found = '') {
   // Of one that is only shown here, or in the cloud, nothing is stopped: the text says so.
   const stops = !StopWords.isOnlyView(session.sessionId) && !session.cloud?.attach;
   return {
-    message: StopWords.ofOne(session, session.sessionId),
+    message: StopWords.ofOne(session, session.sessionId) || StopWords[found] || '',
     title: `${stops ? 'Stop and archive' : 'Archive'} “${archivedName(session)}”?`,
     confirm: stops ? 'Stop and archive' : 'Archive',
     danger: stops,

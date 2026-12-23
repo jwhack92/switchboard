@@ -235,3 +235,16 @@ test('the page that shows it next takes the mark for the keys: before a stop, an
   page.boxes.a = '';
   assert.equal(page.window.UnsentText.holds('a'), false);
 });
+
+test('whether text at a prompt can be the user\'s: typed since the last turn, or marked', (t) => {
+  const page = boot(t);
+  const may = () => page.window.UnsentText.mayBeTyped('a');
+  assert.equal(may(), false);
+  page.typed.a = 50;
+  assert.equal(may(), true);
+  page.signal('a', { busy: true, busySinceMs: 60 });
+  assert.equal(may(), false, 'that was sent');
+  page.signals.set('a', { unsent: true });
+  assert.equal(may(), true, 'the page was loaded again and knows of no keys');
+  assert.equal(page.window.UnsentText.mayBeTyped('elsewhere'), true);
+});

@@ -225,3 +225,25 @@ test('main.js: the watch tells the reader of every transcript, and the signals a
   assert.match(src, /sessionWork\.noteTranscript\(filename\);/);
   assert.match(src, /sessionWork\.recheck\(\);/);
 });
+
+test('readNow knows at once what no watch has told, and says when that was not possible', async (t) => {
+  const h = rig(t);
+  assert.deepEqual([await h.work.readNow('a', h.session), h.work.goesOn('a', h.session)], [true, false], 'no transcript yet');
+  h.append('a', shell('t1', 'b1'));
+  assert.equal(h.work.goesOn('a', h.session), false);
+  assert.deepEqual([await h.work.readNow('a', h.session), h.work.goesOn('a', h.session)], [true, true]);
+  h.append('a', queued('b1', 'completed', NOW + 1));
+  assert.deepEqual([await h.work.readNow('a', h.session), h.work.goesOn('a', h.session)], [true, false]);
+  t.mock.method(require('node:fs/promises'), 'open', async () => { throw Object.assign(new Error('no'), { code: 'EBUSY' }); });
+  assert.equal(await h.work.readNow('a', h.session), false);
+});
+
+test('one that has itself woken later goes on, though nothing of it runs', async (t) => {
+  for (const name of ['CronCreate', 'ScheduleWakeup', 'Monitor']) {
+    const h = rig(t);
+    await h.write(call('t0', name, {}, NOW - 20 * MIN));
+    assert.equal(h.work.goesOn('a', h.session), false, 'that was in a program that has ended');
+    assert.equal(await h.write(call('t1', name, { prompt: 'look again' })), null, 'nothing new in the lists');
+    assert.equal(h.work.goesOn('a', h.session), true);
+  }
+});

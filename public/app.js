@@ -1363,6 +1363,12 @@ function dismissSession(sessionId) {
 }
 
 async function confirmAndStopSession(sessionId) {
+  // Once more when it has something to lose that nobody was told of.
+  for (let next = { id: sessionId, found: '' }; next;) next = await askAndStop(next.id, next.found);
+}
+
+/** found: what main found to lose when it was to be stopped unasked (stop-rest.js). Returns { id, found } to ask again, or nothing. */
+async function askAndStop(sessionId, found) {
   // The open session's record, held across the box: a re-key rewrites its id
   // (the session-forked listener), so the stop goes to the id it has then.
   const held = typeof openSessions !== 'undefined' ? openSessions.get(sessionId) : undefined;
@@ -1376,22 +1382,23 @@ async function confirmAndStopSession(sessionId) {
     if (what !== true) return;
   } else {
     const session = sessionMap.get(sessionId) || held?.session;
-    unasked = !!globalThis.StopUndo?.mayStop(session, currentId()); // stop-undo.js
-    const loses = StopWords.loses(session, currentId());
-    if (!unasked && !await confirmDialog(StopWords.ofOne(session, currentId()), { title: `Stop ${name}?`, confirm: 'Stop', danger: loses })) return;
+    unasked = !found && !!globalThis.StopUndo?.mayStop(session, currentId()); // stop-undo.js
+    const loses = !!found || StopWords.loses(session, currentId());
+    if (!unasked && !await confirmDialog(StopWords.ofOne(session, currentId()) || StopWords[found] || '', { title: `Stop ${name}?`, confirm: 'Stop', danger: loses })) return;
     // It began something while the question said that nothing is lost: that was not agreed to.
-    if (!unasked && !loses && activePtyIds.has(currentId()) && StopWords.loses(session, currentId())) return confirmAndStopSession(currentId());
+    if (!unasked && !loses && activePtyIds.has(currentId()) && StopWords.loses(session, currentId())) return { id: currentId(), found: '' };
   }
   const stopping = currentId();
   const wasShown = !gridViewActive && activeSessionId === stopping; // it can end before main answers
   noteStopping(stopping, true);
-  const stopped = await stopSessionPlain(stopping);
+  let why = '';
+  const stopped = await stopSessionPlain(stopping, unasked ? { atRest: true, onRefused: (what) => { why = what; } } : {});
   noteStopping(stopping, false);
   if (!stopped) {
     // Not stopped: the terminal stays on screen and in the running set.
     if (typeof SessionRecent !== 'undefined') SessionRecent.wasLeft(currentId());
     refreshSidebar();
-    return;
+    return why ? { id: currentId(), found: why } : null;
   }
   const id = currentId();
   activePtyIds.delete(id);
@@ -1435,6 +1442,8 @@ function stopQuestionName(session, sessionId) {
 //                                         and it may be archived. With rekeyedTo
 //                                         the terminal lives on under that id.
 //   { ok: false, error: 'stop failed' }   the kill threw: not stopped.
+//   { ok: false, error: 'not at rest' }   only with atRest, for a stop nobody was asked about: it has
+//                                         something to lose, and why says what. Not stopped.
 //   anything else, or no answer           not stopped.
 // A call that rejects counts as not stopped too: an older main rejects when the
 // kill throws.
@@ -1446,11 +1455,11 @@ function stopQuestionName(session, sessionId) {
 // under the old id has none, so it may be archived.
 // Called stopped before its end, a session could be resumed in that time, and
 // the resume would only show the terminal that is about to close.
-async function stopSessionPlain(sessionId) {
+async function stopSessionPlain(sessionId, { atRest = false, onRefused = () => {} } = {}) {
   const ask = async (id) => {
     if (typeof SessionRecent !== 'undefined') SessionRecent.leave(id);
     // What main could not end it tells itself (main-fault-notice.js).
-    try { return await window.api.stopSession(id, { wait: true }); } catch (err) {
+    try { return await window.api.stopSession(id, { wait: true, ...(atRest && { atRest }) }); } catch (err) {
       globalThis.sayFailure?.('The session was not stopped', err, 'Press Stop again. If that does not help, stop its program under Processes in the status bar.');
       return null;
     }
@@ -1458,17 +1467,19 @@ async function stopSessionPlain(sessionId) {
   };
   const movedTo = (answer) => (answer && answer.error === 'not running' && typeof answer.rekeyedTo === 'string' && answer.rekeyedTo) || null;
   const stopped = (answer) => !!answer && ((answer.ok === true && answer.ended !== false) || (answer.error === 'not running' && !movedTo(answer)));
+  const said = (answer) => { if (answer?.error === 'not at rest') onRefused(answer.why); return stopped(answer); };
   const first = await ask(sessionId);
   const newId = movedTo(first);
-  if (!newId) return stopped(first);
-  return stopped(await ask(newId));
+  if (!newId) return said(first);
+  return said(await ask(newId));
 }
 
-async function stopSessionForArchive(sessionId) {
+async function stopSessionForArchive(sessionId, { atRest = false, onRefused = () => {} } = {}) {
   let answer;
   if (typeof SessionRecent !== 'undefined') SessionRecent.leave(sessionId);
-  try { answer = await window.api.stopSession(sessionId, { wait: true }); } catch { return false; }
+  try { answer = await window.api.stopSession(sessionId, { wait: true, ...(atRest && { atRest }) }); } catch { return false; }
   if (!answer) return false;
+  if (answer.error === 'not at rest') onRefused(answer.why);
   if (answer.ok === true) return answer.ended !== false;
   return answer.error === 'not running';
 }

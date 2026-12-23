@@ -909,9 +909,9 @@ test('stop answer: no file under public/ names stopSession outside the two stop 
   const WORD = /(?<![\w$])stopSession(?![\w$])/g;
 
   // The helpers stand inside the cut, plain first, and nothing but them names the word.
-  const helpers = cut('public/app.js', 'async function stopSessionPlain(sessionId) {', '// --- Terminal header controls ---');
+  const helpers = cut('public/app.js', 'async function stopSessionPlain(sessionId, {', '// --- Terminal header controls ---');
   assert.ok(STOP_FLOW.endsWith(helpers), 'both helpers stand between confirmAndStopSession and the header-controls comment');
-  assert.ok(helpers.includes('async function stopSessionForArchive(sessionId) {'), 'the waiting helper comes after the plain one');
+  assert.ok(helpers.includes('async function stopSessionForArchive(sessionId, {'), 'the waiting helper comes after the plain one');
   assert.ok(count(helpers, WORD) >= 2, 'the scan sees the two calls at all');
   const named = {};
   for (const file of fs.readdirSync(PUBLIC).filter((f) => /\.(js|html)$/.test(f))) {
