@@ -153,6 +153,24 @@ async function runChecks(run, out, results) {
     if (!appDir) await page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true }).then(() => 1)`, 20000);
   });
 
+  // The app types a line of its own into the shell at its start (launch-plan.js typeShim), so this profile drops what came before it asks.
+  if (!appDir && process.platform === 'linux') {
+    await check('a profile that asks for one key gets no letter of the command', async () => {
+      const profile = path.join(run.home, '.bash_profile'), answered = path.join(run.home, 'answered');
+      fs.writeFileSync(profile, `sleep 1; while read -r -t 0.1 -n 1000 _; do :; done; read -r -n 1 -p "Update now? [y/n] " a; echo "$a" > "${answered}"\n`);
+      try {
+        await page.eval(`window.RunInTerminal.putIntoNew(${JSON.stringify(run.harbor)}, 'yarn build').then(() => 1)`, WAIT_MS);
+        await page.waitFor('a note that says so', `document.body.textContent.includes('it asks something first')`);
+        const id = await page.eval(`${terminals}.at(-1).session.sessionId`);
+        await says(page, id, 'Update now?');
+        await sleep(500);
+        if (fs.existsSync(answered)) throw new Error(`it was answered with ${fs.readFileSync(answered, 'utf8')}`);
+        await picture();
+        await page.eval(`window.api.stopSession(${JSON.stringify(id)}, { wait: true }).then(() => 1)`, 20000);
+      } finally { fs.rmSync(profile, { force: true }); }
+    });
+  }
+
   await task('3 a message that was typed and never sent: is it found in the list', async () => {
     await go(wall);
     await page.typeLine('box');
