@@ -22,10 +22,13 @@ const measure = (session, withMarks) => `(() => {
   const item = document.querySelector(${JSON.stringify(row(session))}), sidebar = document.getElementById('sidebar'), was = sidebar.style.width, wrong = [];
   const name = item.querySelector('.session-summary'), line = item.querySelector('.session-row');
   const marks = item.querySelector('.session-marks'), had = [...marks.children], added = [];
+  let ownShared = null;
   if (${!!withMarks}) {
     added.push(buildMark('session-pin', '', ICONS.pin(12)), buildMark('session-mute', '', ICONS.speakerMuted(12)), buildMark('session-unopened', '', UNOPENED_MARK + '<span class="mark-label">failed to start</span>'));
     marks.replaceChildren(...added);
     const shared = Object.assign(document.createElement('span'), { className: 'session-shared', textContent: 'README-of-the-harbor.md' });
+    ownShared = item.querySelector('.session-shared'); // a row names one file, never two
+    ownShared?.remove();
     item.querySelector('.session-data').before(shared);
     added.push(shared);
   }
@@ -48,6 +51,7 @@ const measure = (session, withMarks) => `(() => {
   } finally {
     sidebar.style.width = was;
     for (const el of added) el.remove();
+    if (ownShared) item.querySelector('.session-data').before(ownShared);
     if (added.length) marks.replaceChildren(...had);
     showSessionState(item, stateForId(item.dataset.sessionId));
   }
