@@ -30,7 +30,7 @@ function setup(t, sizes, { limit = 100 * KB, name = 'sb-limit-' } = {}) {
   const dir = path.join(claudeDir, 'kept-sessions'), projectsDir = path.join(claudeDir, 'projects');
   fs.mkdirSync(path.join(projectsDir, '-w'), { recursive: true });
   const cached = new Map(), kept = new Map(), meta = new Map();
-  const s = { clock: Date.now(), timers: [], warned: [], errors: [], tells: 0, open: new Set(), elsewhere: new Set(), runs: 0, limit, claudeDir, projectsDir, dir, cached, kept, meta };
+  const s = { told: true, clock: Date.now(), timers: [], warned: [], errors: [], tells: 0, open: new Set(), elsewhere: new Set(), runs: 0, limit, claudeDir, projectsDir, dir, cached, kept, meta };
   s.fileOf = (id) => path.join(projectsDir, '-w', `${id}.jsonl`);
   s.write = (id, bytes, used) => {
     fs.writeFileSync(s.fileOf(id), `{"uuid":"${id}"}`.padEnd(bytes, '.'));
@@ -47,6 +47,7 @@ function setup(t, sizes, { limit = 100 * KB, name = 'sb-limit-' } = {}) {
   s.make = () => createSessionKeep({
     db: s.db, log: { info() {}, warn: (text) => s.warned.push(text), error: (...args) => s.errors.push(args.join(' ')) }, claudeDir, dir,
     limitGb: () => s.limit / 1e9, changed() {}, indexed() {}, now: () => s.clock, isOpen: (id) => s.open.has(id), openAnywhere: async () => s.elsewhere, tell: () => { s.tells++; },
+    isTold: () => s.told, setTold: () => { s.told = true; },
     setTimer: (fn, ms) => { const timer = { fn, ms, unref() {} }; s.timers.push(timer); return timer; }, clearTimer: (timer) => { s.timers = s.timers.filter((one) => one !== timer); },
     retention: async () => ({ days: 30, from: 'default', paused: false }),
     run: ({ projectsDir: from, copiesDir, jobs, limits }, told) => { s.runs++; return createSessionCopies({ projectsDir: from, copiesDir }).run(jobs, limits, told); },
@@ -80,6 +81,41 @@ test('over the limit at the start: the ones used longest ago go, until it is bel
   for (let i = 0; i < 2; i++) { s.keep = s.make(); await s.keep.start(); }
   assert.deepEqual([s.copies(), s.tells], [[C, D], 1]);
   assert.equal((await s.keep.info(B)).why, 'full');
+});
+
+test('after a version that deleted none for the limit, none goes before it was said that they will', async (t) => {
+  const s = setup(t, { [A]: 40 * KB, [B]: 40 * KB, [C]: 40 * KB, [D]: 40 * KB });
+  await s.full();
+  s.told = false;
+  s.keep = s.make();
+  await s.keep.start();
+  assert.deepEqual([s.copies(), s.tells, s.told], [[A, B, C, D], 1, false]);
+  s.keep = s.make(); // no window has said it yet
+  await s.keep.start();
+  assert.deepEqual([s.copies(), s.tells], [[A, B, C, D], 2]);
+  const note = s.keep.takeNote();
+  assert.equal(noteText({ ...note, limitGb: 2 }), 'Old copies of sessions will be deleted from the next start on: the space for them is full (2 GB).');
+  s.pin(A);
+  await s.keep.choiceChanged(A);
+  assert.deepEqual([s.copies(), s.told], [[A, B, C, D], true], 'nor later in this run');
+  assert.equal(s.keep.takeNote(), null);
+  s.keep = s.make();
+  await s.keep.start();
+  assert.deepEqual(s.copies(), [A, D]);
+});
+
+test('with room for all, or a limit the user has just set, nothing waits for that word', async (t) => {
+  const s = setup(t, { [A]: 40 * KB, [B]: 40 * KB, [C]: 40 * KB });
+  await s.full();
+  Object.assign(s, { told: false, limit: 200 * KB });
+  s.keep = s.make();
+  await s.keep.start();
+  assert.deepEqual([s.told, s.tells], [true, 0]);
+  Object.assign(s, { told: false, limit: 100 * KB });
+  s.keep = s.make();
+  s.keep.settingsSaved({ keepCopiesGb: s.limit / 1e9 });
+  await s.keep.start();
+  assert.deepEqual([s.copies(), s.told], [[B, C], true]);
 });
 
 test('one that is open in another program stays', async (t) => {

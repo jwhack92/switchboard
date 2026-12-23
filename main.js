@@ -1201,6 +1201,7 @@ const sessionKeep = require('./session-keep').createSessionKeep({
   indexed: (folder, id) => { searchStore.changed(folder, [id]); sessionCache.refreshFolder(folder, [id]); },
   isOpen: (id) => runsInTerminal(id), openAnywhere: () => sessionElsewhere.maybeOpen(),
   tell: () => registry.sendToOne('kept-copies-note'),
+  isTold: () => getSetting('keptCopiesTold') === true, setTold: () => setSetting('keptCopiesTold', true),
 });
 sessionKeep.registerIpc(ipcMain);
 app.on('will-quit', sessionKeep.close);

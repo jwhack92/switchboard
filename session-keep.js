@@ -101,9 +101,11 @@ function whenText(leftMs, days) {
  * isOpen(id)      it runs here
  * openAnywhere()  a promise of the set of those that any program has open
  * tell()          a window is to ask for the line about the limit
+ * isTold(), setTold()  whether a window has said that copies are deleted for the limit. An older version deleted
+ *                 none, so after it none goes before the start that follows that word
  */
 function createSessionKeep({
-  db, log, claudeDir, dir, limitGb, changed, indexed, isOpen = () => false, openAnywhere = async () => new Set(), tell = () => {},
+  db, log, claudeDir, dir, limitGb, changed, indexed, isOpen = () => false, openAnywhere = async () => new Set(), tell = () => {}, isTold = () => true, setTold = () => {},
   projectsDir = path.join(claudeDir, 'projects'), run = inWorker, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout, retention = readRetention,
 }) {
   const kept = new Map(db.listKept().map((one) => [one.sessionId, one]));
@@ -113,6 +115,8 @@ function createSessionKeep({
   const strays = new Map(); // id -> bytes of what is in the folder and nobody can name
   const evicted = new Set(); // those that went for the limit: not copied again before something about them changes
   let stuck = false; // there is no room, and none may go
+  let mayDelete = isTold();
+  let isAnnounced = false; // in this run
   let timer = null;
   let working = null; // the run of the worker that goes on
   let again = null;   // ids to look at after it, or 'all'
@@ -133,6 +137,19 @@ function createSessionKeep({
   const spare = (openIds) => (limitGb() > 0 ? db.unpinnedKept() : []).filter(({ sessionId: id }) => kept.get(id)?.bytes > 0 && !isOpen(id) && !openIds.has(id))
     .map((row) => ({ id: row.sessionId, folder: row.folder, bytes: kept.get(row.sessionId).bytes, usedMs: timeOf(row) }))
     .sort((a, b) => a.usedMs - b.usedMs);
+
+  /** After a run without the right to delete: a window says that it comes, or there was no need, and it is had from now on. */
+  function announce(openIds) {
+    const isShort = isOver() || (limitGb() > 0 && [...without].some(([id, why]) => why === 'full' && wanted.has(id)));
+    if (!isShort || !spare(openIds).length) { mayDelete = true; setTold(); return; }
+    if (!isAnnounced) news.ended({ count: 0, bytes: 0, isComing: true, limitGb: limitGb() });
+    isAnnounced = true;
+  }
+  function takeNote() {
+    const note = news.take();
+    if (note?.isComing) setTold();
+    return note;
+  }
 
   const rowOf = (row) => Object.fromEntries(ROW.map((key) => [key, row[key] ?? null]));
 
@@ -215,20 +232,22 @@ function createSessionKeep({
       const swept = sweeping;
       again = null;
       sweeping = false;
-      if (closed || (!jobs.length && !isOver() && !swept)) return;
+      if (closed) return;
+      if (!jobs.length && !isOver() && !swept) { if (!mayDelete) announce(new Set()); return; }
       const from = now(), states = {}, open = new Set(jobs.map(({ id }) => id));
       const gone = { count: 0, bytes: 0 };
       let failed = false; // something could not be deleted, now or in a while
       let error = 'the copying ended early';
+      let openIds = new Set();
       try {
-        const openIds = await openAnywhere();
+        openIds = await openAnywhere();
         await send(jobs, (answer) => {
           if (answer.state === 'evicted') { gone.count++; gone.bytes += answer.bytes; }
           else if (answer.state !== 'held') open.delete(answer.id);
           if (answer.state === 'held' || answer.state === 'failed' || answer.left) failed = true;
           took(answer);
           states[answer.state] = (states[answer.state] || 0) + 1;
-        }, { spare: spare(openIds) });
+        }, { spare: mayDelete ? spare(openIds) : [] });
       } catch (err) {
         error = err.message;
         failed = true;
@@ -237,7 +256,8 @@ function createSessionKeep({
         for (const id of open) took({ id, state: 'failed', error });
         if (!closed) {
           retry.ended(failed);
-          stuck = !failed && limitGb() > 0 && (isOver() || [...without].some(([id, why]) => why === 'full' && wanted.has(id) && db.getMeta(id)?.starred));
+          if (!mayDelete && !failed) announce(openIds);
+          stuck = mayDelete && !failed && limitGb() > 0 && (isOver() || [...without].some(([id, why]) => why === 'full' && wanted.has(id) && db.getMeta(id)?.starred));
           news.ended({ ...gone, stuck, limitGb: limitGb() });
         }
       }
@@ -394,7 +414,7 @@ function createSessionKeep({
     };
     ipcMain.handle('session-keep-info', safely(info));
     ipcMain.handle('session-keep-overview', safely(overview));
-    ipcMain.handle('take-kept-copies-note', () => news.take());
+    ipcMain.handle('take-kept-copies-note', () => takeNote());
     ipcMain.handle('set-keep-copy', safely(choose));
     ipcMain.handle('put-session-back', safely(putBack));
     ipcMain.handle('delete-session-copy', safely(deleteCopy));
@@ -402,10 +422,15 @@ function createSessionKeep({
 
   return {
     registerIpc, noteTranscript, choiceChanged, info, overview, choose, putBack, deleteCopy, sessionDeleted,
-    start, takeNote: news.take,
+    start, takeNote,
     /** When what goes on now has ended. */
     settled: () => Promise.resolve(working),
-    settingsSaved(patch) { if ('keepCopiesGb' in patch) look('all'); },
+    settingsSaved(patch) {
+      if (!('keepCopiesGb' in patch)) return;
+      mayDelete = true; // the settings ask before a limit deletes any
+      setTold();
+      look('all');
+    },
     /** The rows of the sessions of which only the copy is left. */
     goneRows: () => [...kept.keys()].filter(isGone).map((id) => ({ ...JSON.parse(kept.get(id).row), onlyCopy: true })),
     /** Where its transcript is, without ".jsonl", or null: beside it is the folder of its agents. */
