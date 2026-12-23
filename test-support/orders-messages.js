@@ -57,10 +57,12 @@ const listOf = (world, id) => {
 const call = async (page, ...args) => { const answer = await page.api.nextMessages(...args); if (answer?.error) page.failures.push(['next', answer.error]); return answer; };
 async function remove(world, page, id, item) {
   const one = world.texts.find((other) => other.text === item.text);
-  const was = one.isRemoved;
   one.isRemoved = true;
+  one.asked = (one.asked || 0) + 1; // another window can delete it at the same time, and only one of them is told that it did
   const answer = await call(page, 'remove', id, item.id);
-  one.isRemoved = answer.error ? was : true;
+  one.asked--;
+  if (!answer.error) one.isGone = true;
+  one.isRemoved = one.asked > 0 || !!one.isGone;
   return answer.error ? null : answer;
 }
 /** A key of the user. After an Enter of theirs, what the app had at the prompt can be sent, though it says that it did not do it. */
@@ -83,7 +85,7 @@ const DOES = {
     const answer = item && await remove(world, page, id(n), item);
     if (answer && isUndone && !(await call(page, 'add', id(n), item.text, answer.at)).error) {
       const one = world.texts.find((other) => other.text === item.text);
-      one.isRemoved = !listOf(world, id(n)).items.some((other) => other.text === item.text); // gone again by now
+      one.isRemoved = one.isGone = !listOf(world, id(n)).items.some((other) => other.text === item.text); // gone again by now
       one.isBack = world.hasEnter; // it can have been sent by hand while it was not in the list
     }
   }),
@@ -107,6 +109,7 @@ const DOES = {
     const one = text(world, 'prompt');
     const entry = scope.openSessions.get(id(n));
     if (!entry) { one.isRemoved = true; return; }
+    one.id = id(n);
     const target = { id: id(n), entry };
     const { PromptTyping } = page.names;
     const answer = await PromptTyping.typeText(target, one.text, { onScreen: false, keep: true });
@@ -143,7 +146,9 @@ function messageFault(world) {
       if (!any.length && !places.length && one.isAdded && !one.isRemoved && !wasSaid) return { kind: 'next: gone without a word', text: one.text };
       if (exact.length !== any.length && !world.hasEnter) return { kind: 'next: sent with something else', text: one.text, got: any };
     }
-    if (one.kind === 'prompt' && one.said?.isSent && !any.length) return { kind: 'prompt: said to be sent, and was not', text: one.text };
+    // Enter was pressed for it. Of a program that was stopped or ended in that moment nobody can say more.
+    const isOver = world.programs.some((program) => program.isOver && program.ids.includes(one.id));
+    if (one.kind === 'prompt' && one.said?.isSent && !any.length && !isOver) return { kind: 'prompt: said to be sent, and was not', text: one.text };
   }
   for (const message of main.messageAll.snapshot()) {
     for (const copy of message.copies) {

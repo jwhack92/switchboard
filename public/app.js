@@ -643,8 +643,12 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId);
   // Main answers before what it started or attached to can end. So this is the end of the one before, and its place is taken.
-  if (entry?.opening) { pollActiveSessions(); return; }
-  if (entry) entry.closed = true;
+  // Main is not told that it was heard: when nothing comes to run in that place, tellUnheard() has it.
+  if (entry?.opening) { entry.missedEnd = true; pollActiveSessions(); return; }
+  if (entry) {
+    entry.closed = true;
+    if (!entry.adopting) window.api.endHeard?.(sessionId); // else adoptSession shows it
+  } else if (ownerOf(sessionId) === myWindowId && myWindowId !== null) tellUnheard(sessionId, 'opening'); // it was to come here (showOwnSession)
 
   if (entry && startError) {
     sessionNotStarted(entry, startError);
@@ -857,8 +861,8 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
         return;
       }
 
-      // It has gone on to another window already, which shows it.
-      if (result?.openElsewhere) {
+      // It has gone on to another window already, which shows it. When it ended there main has no text of it for this one.
+      if (result?.openElsewhere || (result?.exited && result.wentOn)) {
         pendingSessions.delete(sessionId);
         dropUnopened(sessionId);
         return;
@@ -878,6 +882,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
           isPlainTerminal: isPlainTerminal || session.type === 'terminal',
           banner: entry.exitBanner,
         });
+        window.api.endHeard(sessionId);
         return;
       }
       try { entry.terminal.write(`\r\nThis session could not be shown here: ${result && result.error}. Click it in the list to try again.\r\n`); } catch {}
@@ -968,7 +973,7 @@ async function showOwnSession(sessionId) {
   const meta = await window.api.getSessionMeta(sessionId).catch(() => null);
   if (!meta || meta.exited || meta.sessionId !== sessionId || meta.ownerWindowId !== myWindowId || !isMissing()) return;
   openRestoredSession({ sessionId, projectPath: meta.projectPath, type: meta.isPlainTerminal ? 'terminal' : undefined, running: true })
-    .catch((err) => console.warn('[windows] a session of this window is not shown', err));
+    .catch((err) => { console.warn('[windows] a session of this window is not shown', err); return tellUnheard(sessionId, 'opening'); });
 }
 
 window.api.onWindowsChanged((windows) => {
@@ -1302,11 +1307,12 @@ async function runSearch() {
     if (only) hideSearchAlso(); else searchAlso(tab, query, searchTitlesOnly, { isHeld: true });   // asked for second, shown with the list
     answer = await asked;
     if (tab === 'memory') return;
+    if (mine !== searchVersion) return; // what else was found belongs to the next one by now, and waits for its list
     if (tab === 'sessions') await searchAlsoWithList();
   } catch (err) {
     console.error('[search] failed', err);
-    searchAlsoWithList();
     if (mine !== searchVersion) return;
+    searchAlsoWithList();
     searchShown = null;   // or the next draw puts the line of the last search back
     showSearchStatus('The search failed. Try again.');
     return;
@@ -2177,6 +2183,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
     result = await askForTerminal(sessionId, projectPath, false, options);
   }
   entry.opening = false;
+  if (entry.missedEnd && !result.ok && !options.adopt) tellUnheard(sessionId, 'opening');
   if (!result.reattached) historyOver(entry); // it did not run, or does not open: no history comes
   // Another one was clicked while this one was opening: that one stays on screen.
   const isWanted = focus && activeSessionId === sessionId;
@@ -2257,6 +2264,11 @@ async function openRestoredSession({ sessionId, projectPath, type, running, cols
   // worktree, which may be gone by now.
   const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : isTerminal ? { type } : { hasTranscript: true }, size: cols ? { cols, rows } : null });
   if (running && refused?.rekeyedTo) return followRestored({ sessionId, projectPath, type, running, cols, rows }, refused.rekeyedTo);
+  if (running && refused?.exited) { // no start that failed: tellUnheard() says that it has ended
+    const pending = pendingSessions.get(sessionId);
+    if (pending) pending.exited = true;
+    dropUnopened(sessionId);
+  }
   if (refused) throw new Error(refused.error);
   const opened = openSessions.get(sessionId);
   if (opened) opened.onNotStarted = notStarted;
@@ -2286,22 +2298,41 @@ async function reattachAfterCrash(list) {
   }
   if (list.sessions.some((s) => pendingSessions.has(s.sessionId))) loadProjects();
   if (list.ended) showEndedAway(list.ended, list.activeSessionId);
+  await tellUnheard(list.activeSessionId, list.crashed ? 'crashed' : 'loaded');
   if (!activeSessionId) setActiveSession(null);
 }
 
+/** Tells of the sessions of this window that ended while no page could show it (ended-unheard.js). activeId: the one to show, as in showEndedAway(). */
+async function tellUnheard(activeId, why) {
+  if (why === 'opening') await initialViewReady.catch(() => {}); // a page that has just loaded tells of all of them then
+  // One that is being opened here again is left out: that says itself what came of it.
+  const ended = (await window.api.endedUnheard()).filter(({ sessionId }) => openSessions.get(sessionId)?.closed !== false);
+  if (ended.length || why === 'crashed') showEndedAway(ended, activeId, why);
+  for (const { sessionId } of ended) window.api.endHeard(sessionId); // not before: a page that crashes until here has told nobody
+}
+
+// Why nobody saw them end: what the terminal says, and the one line in the status bar.
+const AWAY = {
+  closed: { while: 'while Switchboard was closed', line: (names) => `Ended while Switchboard was closed: ${names}` },
+  opening: { while: 'before it was shown here', line: (names) => `Ended before it was shown here: ${names}` },
+  loaded: { while: 'while this window was loading', line: (names) => `Ended while this window was loading: ${names}` },
+  crashed: { while: 'while this window was down', line: (names) => names ? `This window crashed. Ended meanwhile: ${names}` : `This window crashed and was loaded again.${openSessions.size ? ' Its sessions went on.' : ''}` },
+};
+
 /**
- * Sessions of this window that ended while Switchboard was closed. The one that was
- * on screen is there again with its last output, the others are marked in the list, and
- * the line of while-away.js counts them. It knows no terminals: those are named here.
+ * Sessions of this window that ended while no page could show it. The one that was
+ * on screen is there again with its last output, the others are marked in the list. After a start
+ * the line of while-away.js counts them. It knows no terminals: those are named here. After a crash
+ * one line names all of them, and that they ended is not said in the other (ended-unheard.js).
  */
-function showEndedAway(ended, activeId) {
+function showEndedAway(ended, activeId, why = 'closed') {
   const shown = ended.find((s) => s.sessionId === activeId);
   if (shown && !openSessions.has(activeSessionId) && terminalArea.style.display !== 'none') {
     const { exitCode, signal, cols, rows } = shown;
     const how = signal ? `signal ${signal}` : `code ${exitCode ?? 0}`;
     showAdoptedCorpse(shown.sessionId, {
-      history: shown.history, projectPath: shown.projectPath, isPlainTerminal: shown.type === 'terminal', size: { cols, rows },
-      banner: `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m\u2500\u2500 ended while Switchboard was closed (${how}) \u2500\u2500\x1b[0m\r\n`,
+      history: shown.history, rows: shown.lines, projectPath: shown.projectPath, isPlainTerminal: shown.type === 'terminal', size: cols ? { cols, rows } : null,
+      banner: `\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m\u2500\u2500 ended ${AWAY[why].while} (${how}) \u2500\u2500\x1b[0m\r\n`,
     });
   }
   const others = ended.filter(({ sessionId }) => sessionId !== shown?.sessionId);
@@ -2309,10 +2340,15 @@ function showEndedAway(ended, activeId) {
   for (const { sessionId } of sessions) markUnread(sessionId);
   // The list was drawn before: those with a mark stand above the older ones. Also when the pointer happens to lie on the list as the window comes.
   if (sessions.length) SidebarMotion.drawNow();
-  const names = others.filter(({ type }) => type === 'terminal').map(({ projectPath }) => `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`);
-  if (!names.length) return;
+  const nameOf = ({ sessionId, type, projectPath }) => {
+    if (type === 'terminal') return `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`;
+    const session = sessionMap.get(sessionId);
+    return (session && SessionChains.nameOf(session)) || 'New session';
+  };
+  const names = (why === 'closed' ? others.filter(({ type }) => type === 'terminal') : ended).map(nameOf);
+  if (!names.length && why !== 'crashed') return;
   const listed = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
-  showStatusNote({ key: 'ended-away', text: `Ended while Switchboard was closed: ${listed}` });
+  showStatusNote({ key: 'ended-away', text: AWAY[why].line(listed) });
 }
 
 /** Shows the session this window showed last time, unless the user is on something else by now. */

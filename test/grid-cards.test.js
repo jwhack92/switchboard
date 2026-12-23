@@ -21,8 +21,8 @@ function element() {
     classList: { add: (...names) => names.forEach((n) => classes.add(n)), remove: (...names) => names.forEach((n) => classes.delete(n)), contains: (n) => classes.has(n) },
     appendChild(child) { this.children.push(child); },
     insertBefore(child) { this.children.push(child); },
-    attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }, addEventListener: (type, fn) => { on[type] = fn; },
-    fire: (type, target) => { const e = { target, stopPropagation() {}, preventDefault() { e.defaultPrevented = true; } }; on[type](e); return e; },
+    attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }, addEventListener: (type, fn) => { (on[type] ||= []).push(fn); },
+    fire: (type, target, detail) => { const e = { target, detail, stopPropagation() {}, preventDefault() { e.defaultPrevented = true; } }; for (const fn of on[type]) fn(e); return e; },
     querySelectorAll: () => [], scrollIntoView() {}, remove() {},
   };
 }
@@ -91,6 +91,30 @@ test('a click on the header of a card leaves the keyboard in its terminal', () =
   assert.equal(log.at(-1), 'keyboard to the terminal of a');
 });
 
+test('a press on a button of a card slides nothing away from under the pointer; one on its name brings the card into view', () => {
+  const { page, log } = boot();
+  page.wrapInGridCard('a');
+  const card = page.terminalsEl.children.find((el) => el.className === 'grid-card');
+  let slides = 0;
+  card.scrollIntoView = () => { slides += 1; };
+  const [header] = card.children;
+  header.fire('mousedown', { closest: (selector) => (selector === 'button' ? {} : null) });
+  assert.equal(slides, 0, 'let go somewhere else, the button is not clicked');
+  assert.ok(log.includes('active a'), 'it is the chosen one all the same');
+  header.fire('mousedown', { closest: () => null });
+  assert.equal(slides, 1);
+});
+
+test('a double click on the header shows the card alone; one that began on an answer, which is gone by the second press, does not', () => {
+  const { page, log } = boot();
+  page.wrapInGridCard('a');
+  const [header] = page.terminalsEl.children.find((el) => el.className === 'grid-card').children;
+  const plain = { closest: () => null }, answer = { closest: (selector) => (/button/.test(selector) ? answer : null) };
+  const twice = (first, then) => { header.fire('mousedown', first, 1); header.fire('mousedown', then, 2); header.fire('dblclick', then); return log.filter((line) => line === 'alone a').length; };
+  assert.equal(twice(answer, plain), 0);
+  assert.equal(twice(plain, plain), 1);
+});
+
 test('a card is up to date when it is made: what waited for the slow timer is written, half a synchronized update is not', () => {
   const { page } = boot();
   const written = [];
@@ -133,6 +157,32 @@ test('a click in the find field of another card selects the card and leaves the 
   terminal.textarea = { tagName: 'TEXTAREA' };
   container.fire('focusin', terminal.textarea);
   assert.equal(log.filter((line) => line === 'active a').length, 2);
+});
+
+test('a press into the terminal of a card moves it only when the pointer has let go, and no second press has begun', async () => {
+  const { page, openSessions } = boot();
+  page.wrapInGridCard('b');
+  const { element: container, terminal } = openSessions.get('b');
+  let slides = 0, isDown = true, letGo;
+  peek(page, 'gridCards').get('b').scrollIntoView = () => { slides += 1; };
+  terminal.textarea = {};
+  container.matches = (selector) => selector === ':active' && isDown;
+  page.pressOver = () => new Promise((resolve) => { letGo = resolve; });
+  const waits = [];
+  page.setTimeout = (fn) => waits.push(fn);
+  const turn = () => new Promise(setImmediate);
+  container.fire('focusin', terminal.textarea);
+  assert.equal(slides, 0, 'what is marked would be other lines');
+  letGo(); await turn();
+  waits.shift()(); await turn(); // pressed again: a double click
+  assert.equal(slides, 0);
+  letGo(); isDown = false; await turn();
+  waits.shift()(); await turn();
+  assert.equal(slides, 1);
+  page.focusGridCard('a');
+  slides = 0;
+  container.fire('focusin', terminal.textarea);
+  assert.equal(slides, 1, 'with a key it comes at once');
 });
 
 test('going to a card puts away what lies over the grid before the marks of its session go', () => {

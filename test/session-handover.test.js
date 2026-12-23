@@ -53,6 +53,23 @@ test('a window that opens a session gets the snapshot and what came after it, th
   assert.equal(s.copy.text, 'TOLD', 'from then on it is that');
 });
 
+test('a page that has told nothing for long tells again: what main lets go of goes in one step', () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), pty: { position: 0 } };
+  h.starts(s);
+  const piece = 'x'.repeat(40);
+  const many = Math.floor(MOVING_MAX / piece.length);
+  for (let i = 0; i < many; i++) { s.pty.position += piece.length; h.note(s, piece); }
+  assert.equal(s.recentOutput.length, many);
+  let steps = 0;
+  for (const list of [s.recentOutput, s.recentEnds]) list.shift = function shift() { steps++; return Array.prototype.shift.call(this); };
+  assert.equal(h.copied(s, told(many)), true);
+  assert.equal(s.recentOutput.length, Math.floor(RECENT_MAX / piece.length));
+  assert.equal(s.recentSize, s.recentOutput.length * piece.length);
+  assert.deepEqual([s.recentEnds.length, s.recentEnds.at(-1)], [s.recentOutput.length, many * piece.length]);
+  assert.ok(steps < 10, `${steps} steps, and each moves all that is behind it`);
+});
+
 test('without a snapshot main replays its buffer, and only the last message carries the number', () => {
   const h = createSessionHandover();
   const s = { ...plainTerminal(), isPlainTerminal: false, altScreen: true };
@@ -191,7 +208,8 @@ test('the history of a session that ended on its way has no old copy in it, but 
   print(h, s, '\x1b]52;c;bmV3\x07c');
   s.exited = true;
   assert.deepEqual(h.lastOutput('s', 1), { history: 'ab\x1b]52;c;bmV3\x07c' });
-  assert.deepEqual(h.lastOutput('s', 1), { history: '' }, 'once');
+  assert.deepEqual(h.lastOutput('s', 1), { history: '', wentOn: true }, 'once');
+  assert.equal(h.lastOf(s).history, 'ab\x1b]52;c;bmV3\x07c', 'the page can crash with it: the next one asks for it like this');
 });
 
 test('the page of the new window is told when it has loaded, and again after a reload, until it opens the session', () => {
@@ -1560,4 +1578,19 @@ test('one that went on without the app: text cut at the front gets the switches 
   assert.ok(text.includes('line end') && !text.includes('c2VjcmV0') && !text.includes('\x1b[6n'));
   handover.resume(session, { older: 'whole', isWhole: true });
   assert.equal(handover.textOf(session), 'whole');
+});
+
+test('a session that ended while its page was down, or before that hung page did, has the lines the page had told of and all since', () => {
+  for (const isGone of [true, false]) {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), rendererAttached: true };
+    h.starts(s);
+    h.note(s, 'one ');
+    s.copy = { base: { text: 'one ', mark: 1, begun: '', isHalf: false }, mark: 1, sizes: [] };
+    h.note(s, 'two ');
+    if (isGone) h.pageGone(1, [s]);
+    h.note(s, 'three');
+    s.exited = true;
+    assert.deepEqual(h.lastOf(s), { history: 'one two three' });
+  }
 });

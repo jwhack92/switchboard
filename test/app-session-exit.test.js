@@ -58,12 +58,13 @@ const ids = (project) => Array.from(project.sessions, (s) => s.sessionId);
  *   pending   ids of sessions that have not written a transcript yet
  *   active    the session on screen
  *   grid      grid view is on
+ *   owner     the window that main has the sessions down for. This one is 1
  *   writeThrows   the terminal's write throws (a terminal already disposed)
  *   unwritten     { id: output } that arrived but was not written to the terminal yet
  */
-function bootExit({ rows = [], open = [], pending = [], active = null, grid = false, writeThrows = false, unwritten = {} } = {}) {
+function bootExit({ rows = [], open = [], pending = [], active = null, grid = false, writeThrows = false, unwritten = {}, owner = null } = {}) {
   const calls = {
-    destroyed: [], activeSet: [], gridCounts: 0, dots: 0, polls: 0, sidebar: 0, loads: 0,
+    untold: [], heard: [], destroyed: [], activeSet: [], gridCounts: 0, dots: 0, polls: 0, sidebar: 0, loads: 0,
     treesDropped: [], stateForgotten: [],
     order: [],   // 'destroy <id>' and 'show <id>' in the order they happened
   };
@@ -86,7 +87,8 @@ function bootExit({ rows = [], open = [], pending = [], active = null, grid = fa
   const ctx = load(EXIT_BLOCK, {
     file: APP,
     globals: {
-      window: { api: { onProcessExited: (cb) => { exited = cb; } }, ExitAdvice: { follow } },
+      window: { api: { onProcessExited: (cb) => { exited = cb; }, endHeard: (id) => { calls.heard.push(id); } }, ExitAdvice: { follow } },
+      myWindowId: 1, ownerOf: () => owner, tellUnheard: (id) => { calls.untold.push(id); },
       openSessions,
       sessionMap,
       pendingSessions,
@@ -224,9 +226,21 @@ test('app exit (pin): a Claude session that died keeps its terminal behind the e
     assert.deepEqual(pending.calls.destroyed, []);
     assertRowKept(pending, 'c1', 'pending');
 
+    // What is said to main: that its end is shown, but not while the terminal is still waiting for main's answer.
+    const heard = bootExit({ rows: [CLAUDE, OTHER], open: ['c1', 'c2'], active: 'c2', owner: 1 });
+    heard.entries.get('c2').opening = true;
+    for (const id of ['c1', 'c2']) heard.exit(id, DIED[0]);
+    assert.deepEqual([heard.calls.heard, heard.calls.untold], [['c1'], []]);
+    assert.equal(heard.entries.get('c2').closed, false, 'that was the end of the one before');
+    // It was to come to this window, and has no terminal here yet.
+    const own = bootExit({ rows: [CLAUDE], owner: 1 });
+    own.exit('c1', DIED[0]);
+    assert.deepEqual([own.calls.heard, own.calls.untold], [[], ['c1']]);
+
     // Not open in this window: there is no terminal to write to or to take down.
-    const elsewhere = bootExit({ rows: [CLAUDE, OTHER], open: ['c2'], active: 'c2' });
+    const elsewhere = bootExit({ rows: [CLAUDE, OTHER], open: ['c2'], active: 'c2', owner: 2 });
     elsewhere.exit('c1', DIED[0]);
+    assert.deepEqual(elsewhere.calls.untold, []);
     assert.deepEqual(elsewhere.entries.get('c2').writes, [], 'no other terminal gets the line');
     assert.equal(elsewhere.entries.get('c2').closed, false);
     assert.deepEqual(elsewhere.calls.destroyed, []);

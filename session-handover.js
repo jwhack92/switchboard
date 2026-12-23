@@ -61,12 +61,16 @@ const QUESTION = /\x1b(?:\[\??[0-9;]*n|\[[>=]?[0-9]*c|\[\??[0-9;]*\$p|\[>[0-9]*q
 function letGo(session) {
   const { recentOutput: recent = [], recentEnds: ends } = session;
   const max = session.move || session.given || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
-  while (session.recentSize > max && recent.length > 1) {
+  let gone = 0;
+  while (session.recentSize > max && recent.length - gone > 1) {
     // What the copy of the terminal does not have yet goes on from it: also up to MOVING_MAX.
-    if (session.copy && session.recentSize <= MOVING_MAX && session.outputMark - recent.length >= session.copy.mark) break;
-    session.recentSize -= recent.shift().length;
-    ends?.shift();
+    if (session.copy && session.recentSize <= MOVING_MAX && session.outputMark - recent.length + gone >= session.copy.mark) break;
+    session.recentSize -= recent[gone++].length;
   }
+  if (!gone) return;
+  // In one step: of a list this long each shift() moves all the others, and 90,000 took most of a second.
+  recent.splice(0, gone);
+  ends?.splice(0, gone);
 }
 
 /** Numbers and keeps one piece of output. Returns the number. */
@@ -374,7 +378,15 @@ function createSessionHandover({ platform = process.platform } = {}) {
   /** The lines of the snapshot that attach() has just given out, for before its messages: { …, moved }. Null when it has none. */
   const rowsOf = (snapshot) => (snapshot?.rows ? { ...snapshot.rows, moved: !!snapshot.moved } : null);
 
-  /** All a session printed that ended on its way to this window: { history, rows }, rows as in rowsOf(). Given once. */
+  /** The text of a session that has ended, for a page that did not hear of it: { history, rows }, as from lastOutput(). */
+  function lastOf(session) {
+    takeBack(session);
+    useCopy(session);
+    const rows = rowsOf(session.move?.snapshot);
+    return { history: textOf(session), ...(rows && { rows }) };
+  }
+
+  /** All a session printed that ended on its way to this window: { history, rows }, rows as in rowsOf(). Given once. wentOn: it was on its way to none, or has left this window since. */
   function lastOutput(sessionId, windowId) {
     for (const move of moves) {
       const { session } = move;
@@ -382,11 +394,10 @@ function createSessionHandover({ platform = process.platform } = {}) {
       if (move.sessionId !== sessionId && session.realSessionId !== sessionId) continue;
       const rows = rowsOf(move.snapshot);
       const last = { history: textOf(session), ...(rows && { rows }) };
-      moves.delete(move);
-      session.move = null;
+      moves.delete(move); // the session keeps it for lastOf(): this page can crash before it has shown it
       return last;
     }
-    return { history: '' };
+    return { history: '', wentOn: true };
   }
 
   /** The page of a window listens now. Returns the adopt-session messages it has yet to get. */
@@ -412,7 +423,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { sizeKey: SIZE_KEY, note, hold, isShown, isIn, starts, copied, hasAll, rowsOf, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { sizeKey: SIZE_KEY, note, hold, isShown, isIn, starts, copied, hasAll, rowsOf, leave, screenOf, resume, textOf, lastOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

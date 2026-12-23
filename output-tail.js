@@ -69,15 +69,27 @@ function keepSize(session, cols, rows) {
 const MOST_NOTED = 50; // as many as a window gets that is dragged for a while
 
 function noteWhere(session, cols, rows) {
-  const at = session.pty?.position;
-  if (at === undefined) return;
+  const position = session.pty?.position;
+  if (position === undefined) return;
   const had = session.sizesAt || [];
   const last = had.at(-1);
+  const at = Math.max(position, last?.[0] ?? 0); // while a new start reads the old output again, this is the newest all the same
   if (last && last[1] === cols && last[2] === rows) return;
   session.sizesAt = [...(last?.[0] === at ? had.slice(0, -1) : had), [at, cols, rows]].slice(-MOST_NOTED);
 }
 
 const isNoted = (one) => Array.isArray(one) && one.length === 3 && one.every((n) => Number.isInteger(n) && n >= 0) && one[1] > 0 && one[2] > 0;
+
+// What a title, a picture or a copy ends with (escape-tail.js). They can be long: letter by letter main stood still for seconds.
+const ENDS_STRING = /[\x07\x18\x1a\x80-\x9f]|\x1b\\?/; // eslint-disable-line no-control-regex
+
+/** So many bytes after `from` the sequence that `half` is the beginning of can be over. */
+function stepAfter(half, bytes, from) {
+  if (!/^\x1b[\]PX^_]/.test(half)) return 1; // eslint-disable-line no-control-regex
+  const rest = bytes.toString('utf8', from);
+  const end = ENDS_STRING.exec(rest);
+  return end ? Buffer.byteLength(rest.slice(0, end.index + end[0].length)) : Math.max(1, bytes.length - from);
+}
 
 /** The sizes of a note, for the output from the byte `from` on: { first, put }. first: the size it begins with, or null. */
 function notedSizes(sizesAt, from) {
@@ -96,7 +108,7 @@ function notedSizes(sizesAt, from) {
       const until = Math.max(done, at - start);
       const more = text + bytes.toString('utf8', done, until);
       const half = unfinishedEscape(before.slice(-MAX_BEGUN) + more); // the size would cut it in two
-      if (half.length > more.length) { next[0][0]++; continue; } // it began in the piece before: after it, then
+      if (half.length > more.length) { next[0][0] += stepAfter(half, bytes, until); continue; } // it began in the piece before: after it, then
       text = more.slice(0, more.length - half.length) + sizeMark(cols, rows) + half;
       done = until;
       next.shift();

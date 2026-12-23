@@ -170,6 +170,39 @@ test('one that prints without a pause is told of every four seconds, and one tha
   assert.deepEqual(at.slice(length), [101500]);
 });
 
+test('where one has scrolled to and what one has cleared is so after a crash too, in a terminal that prints nothing more', async (t) => {
+  const h = createSessionHandover();
+  const s = plain();
+  keepSize(s, 60, 8);
+  h.starts(s);
+  const one = open(t);
+  let sent = 0;
+  const page = pageOf(one, (message) => { sent++; assert.equal(h.copied(s, message), true); });
+  const text = Array.from({ length: 300 }, (_, i) => `crate ${i}\r\n`).join('');
+  one.outputMark = h.note(s, text);
+  await write(one, text);
+  settle();
+  await page.pass();
+  await page.pass();
+  assert.deepEqual([sent, page.timers.length], [1, 0], 'at rest nothing runs');
+  one.terminal.scrollLines(-120);
+  await page.pass();
+  const { ydisp } = normal(one);
+  h.pageGone(1, [s]);
+  const next = await after(t, h, s);
+  assert.equal(normal(next).ydisp, ydisp);
+  assert.ok(ydisp < normal(next).ybase);
+
+  const again = pageOf(next, (message) => assert.equal(h.copied(s, message), true));
+  await again.pass();
+  next.terminal.options.scrollback = 0; // as Clear the scrollback does it
+  next.terminal.options.scrollback = 400;
+  again.noteCleared(next);
+  await again.pass(1);
+  h.pageGone(1, [s]);
+  assert.equal(normal(await after(t, h, s)).ybase, 0, 'a moment after it');
+});
+
 test('a page waits with it in the middle of a frame, and a refused one is sent whole, later each time', async (t) => {
   const one = open(t);
   const sent = [];
@@ -348,7 +381,7 @@ test('what a page got as output is not asked or copied again after its crash, al
 test('the page and main.js are connected: only the page that shows a session tells of it', () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   assert.match(read('public/terminal-manager.js'), /window\.CrashCopy\?\.attach\(entry\);/);
-  assert.match(read('public/terminal-menu.js'), /window\.CrashCopy\?\.noteChange\(entry\);/);
+  assert.match(read('public/terminal-menu.js'), /window\.CrashCopy\?\.noteCleared\(entry\);/);
   assert.ok(read('public/index.html').indexOf('session-snapshot.js"') < read('public/index.html').indexOf('crash-copy.js"'));
   assert.match(read('main.js'), /'copy-terminal'[\s\S]{0,200}registry\.isOwner\(id, registry\.windowIdOf\(event\)\) && !sessionHandover\.copied/);
 });

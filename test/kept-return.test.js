@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('events');
 const { createKeptReturn, LIMIT_MS, GIVE_UP_MS, AGAIN_MS, CLICK_MS } = require('../kept-return');
 const { createSessionHandover } = require('../session-handover');
-const { keepOutput, sizeMark } = require('../output-tail');
+const { keepOutput, sizeMark, notedSizes } = require('../output-tail');
 const { noteSize } = require('../resize-redraw');
 const { noteOf } = require('../kept-note');
 const { handTimers, quiet } = require('../test-support/holder-parts');
@@ -150,6 +150,29 @@ test('the sizes of a terminal that outlives the app are in its note, with where 
   const other = { outputBuffer: [], outputBufferSize: 0, pty: {} };
   noteSize(other, 80, 24);
   assert.equal(other.sizesAt, undefined, 'one that ends with the app has no note');
+});
+
+test('killed twice, and the size changed just before the first time: the one it has now comes after those in the note', async () => {
+  const p = parts();
+  p.leave('s', { before: 'one ', after: 'two ', session: { sizesAt: [[0, 80, 24], [4, 120, 40]] } }); // it has 100 x 30
+  await come(p);
+  const { sizesAt } = p.sessions.get('s');
+  const again = notedSizes(sizesAt, 0);
+  again.put('one ', 4);
+  assert.equal(again.put('two ', 8, 'one ') + again.put('three', 13, 'two '), `${sizeMark(100, 30)}two three`);
+});
+
+test('coming back after a new size in a long copy: the size comes after it, and it is read at once', () => {
+  const begun = 'text \x1b]52;c;';
+  for (const end of ['\x07', '\x1b\\']) {
+    const letters = 'A'.repeat(100_000);
+    const sizes = notedSizes([[0, 80, 24], [begun.length + 10, 100, 30]], 0);
+    const all = begun.length + letters.length + end.length + 4;
+    const began = performance.now();
+    const text = sizes.put(begun, begun.length) + sizes.put(`${letters}${end}\u6e2fx`, all, begun);
+    assert.ok(performance.now() - began < 1000, 'main stands still meanwhile');
+    assert.equal(text, `${begun}${letters}${end}${sizeMark(100, 30)}\u6e2fx`);
+  }
 });
 
 test('coming back: a terminal that printed nothing meanwhile is there without a word of it', async () => {

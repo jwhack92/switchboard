@@ -168,4 +168,12 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, choose, rowMenu, viewMessages, openDetails, closeDetails, openGitHistory, newWindow, closeMenu, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };
+/** Runs in the page: what the user clears in the menu of a terminal. False when there is nothing to clear. */
+function clearScrollback(id) {
+  const rows = TerminalMenu.itemsFor(openSessions.get(id)).flat().find((item) => item?.label === 'More').submenu;
+  const item = rows.flat().find((one) => one?.label === 'Clear the scrollback');
+  item?.onClick();
+  return !!item;
+}
+
+module.exports = { row, shown, choose, rowMenu, viewMessages, openDetails, closeDetails, openGitHistory, newWindow, closeMenu, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, clearScrollback, says, hasKeyboard, watchSent, talk, createChecks };
