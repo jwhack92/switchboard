@@ -132,8 +132,9 @@ async function runChecks(run, out, results, part = numberAfter('--quarter', 0)) 
   };
   // Each quarter in an app of its own, so that all can run at the same time.
   const quarter = part;
+  const before = results.length; // with --all others were before
   const isIn = (n) => !quarter || quarter === n;
-  const step = async (n, name, body) => { if (isIn(n) && !results.some(({ outcome }) => outcome === 'FAIL')) await check(name, body); };
+  const step = async (n, name, body) => { if (isIn(n) && !results.slice(before).some(({ outcome }) => outcome === 'FAIL')) await check(name, body); };
   const refresh = () => page.eval(`GitPageMenu.actions().find((one) => one.id === 'git-refresh').run(); 1`);
   const isOver = '!document.querySelector(".gl-dialog, .wt-new, .attempts-dialog")';
 
@@ -239,7 +240,7 @@ async function runChecks(run, out, results, part = numberAfter('--quarter', 0)) 
     await page.eval(`setProjectGitView(${js(project)}, 'worktrees'); selectProject(${js(project)}, { tab: 'git' }); 1`);
     await page.waitFor('the list', `document.querySelectorAll('.wt-row').length === ${COUNT + 1}`, WAIT_MS);
     await quiet(Date.now());
-    await measure('New worktree: the dialog', () => press('New worktree'), { sees: `!!document.querySelector('.wt-new')`, right: `!!document.querySelector('.wt-new option')` });
+    await measure('New worktree: the dialog', () => press('New worktree'), { sees: `!!document.querySelector('.wt-new')`, right: `!!document.querySelector('.wt-new option[value^="refs/"]')` });
     await page.eval(`(() => { const [name] = document.querySelectorAll('.wt-new input[type=text]'); name.value = 'new-berth'; name.oninput(); document.querySelector('.wt-new input[type=checkbox]').checked = false; })()`);
     await measure('New worktree', () => press('Create'), { sees: isOver, right: `document.querySelectorAll('.wt-row').length === ${COUNT + 2}` });
     await measure('Several attempts: the dialog', () => page.eval(`AttemptsStart.open({ projectPath: ${js(first)}, projectName: 'tree' }); 1`), { sees: `!!document.querySelector('.attempts-dialog')`, right: `!!document.querySelector('.attempts-dialog option[value^="refs/heads/"]')` });
@@ -248,7 +249,7 @@ async function runChecks(run, out, results, part = numberAfter('--quarter', 0)) 
     await picture();
   });
 
-  if (quarter === MENUS) await check('a menu that is opened before git has answered says so, and then what came of it, in the same line', async () => {
+  if (quarter === MENUS) await step(MENUS, 'a menu that is opened before git has answered says so, and then what came of it, in the same line', async () => {
     run.git(first, 'fetch', '-q', 'origin');
     gits.on();
     await page.click('.sidebar-tab[data-tab="sessions"]', 'the Sessions tab');
@@ -278,7 +279,7 @@ async function runChecks(run, out, results, part = numberAfter('--quarter', 0)) 
     } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
   });
 
-  if (quarter === MENUS) await check('the dialog for a new worktree says that it reads the branches, and then has them', async () => {
+  if (quarter === MENUS) await step(MENUS, 'the dialog for a new worktree says that it reads the branches, and then has them', async () => {
     await page.eval(`setProjectGitView(${js(project)}, 'worktrees'); 1`);
     await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
     await page.eval(`selectProject(${js(project)}, { tab: 'git' }); 1`);
