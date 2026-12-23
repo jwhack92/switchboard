@@ -200,7 +200,7 @@ const historyJump = (() => {
       el.prepend(...buttons.map(([, button]) => button));
       el.scrollTop = top + el.scrollHeight - height;
     }
-    const count = `${HISTORY_NUMBER.format(items.size)} ${items.size === 1 ? 'message' : 'messages'}`;
+    const count = `${historyNumber(items.size)} ${items.size === 1 ? 'message' : 'messages'}`;
     note.textContent = page?.failed ? `${count}. Earlier ones could not be loaded`
       : page?.loading ? 'Loading earlier messages\u2026' : items.size ? count : 'No message of yours is in this conversation';
   }

@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const { decodeText } = require('./text-file');
 const { readLinks, noteName, noteTitle, skillOf } = require('./public/note-markup');
-const { own } = require('./link-index');
+const { own, slices } = require('./link-index');
 const { walkFolder, createHandoffScan, isNote, isPassedOver, MAX_BYTES } = require('./knowledge-scan');
 
 const READERS = 2;            // as in memory-index.js
@@ -26,6 +26,7 @@ const OVERLAP = 200;
 const QUIET_MS = 2000;        // the watch, as for memory files (projects-watcher.js)
 const LONGEST_MS = 15000;
 const NAMES_FIRST = 50;       // files to read, from which on the page gets their names before their titles
+const MOST_KEPT_KEYS = 5000;  // of one note, as link-index.js takes them
 const RETRY_MS = 60000;       // is a missing folder back, can one be watched now
 const HEAD = 8000;            // of a file: with a NUL in it, it is no text, as git sees it
 const MOST_WATCHED = 2000;    // folders, where each needs a watch of its own
@@ -41,11 +42,13 @@ const folderName = (dir) => path.basename(dir) || dir;
  * folders()                      the knowledge folders, as the user chose them
  * projectName(slug)              the name of the project behind a folder of ~/.claude/projects
  * entryIds(type)                 the ids in the search index; deleteRows(type, ids), writeRows(rows)
+ * reads                          what earlier runs of the app read: { all(), put(read), keep(isKept) } (note-reads-db.js)
  * reachable(paths)               those whose drive or share answers; answers(path): the same for one the user asked for
  * changed({ memory })            something the page shows is different now; memory: the memory files too
  */
 function createKnowledgeIndex({
   links, handoffsDir, plansDir, folders, projectName, entryIds, deleteRows, writeRows, changed, log,
+  reads = { all: () => [], put() {}, keep() {} },
   reachable = async (paths) => paths, answers = async () => true, watch = fs.watch, platform = process.platform,
 }) {
   const scanHandoffs = createHandoffScan({ dir: handoffsDir });
@@ -56,6 +59,7 @@ function createKnowledgeIndex({
   const readable = new Map();    // path → { kind, real } of every file the page may read
   let reading = true;
   let memoryChanged = false;
+  let isRecalled = false;        // what an earlier run read was looked at
   let closed = false;
   let removals = 0;              // counts foldersChanged(), to end a pass that began before
   let last = Promise.resolve();
@@ -180,7 +184,33 @@ function createKnowledgeIndex({
       }
     }
     known.written = true;
+    // After its search rows: a stop in between only means that it is read again.
+    try {
+      const keys = [...new Set(step.value.map((link) => link.key))].slice(0, MOST_KEPT_KEYS);
+      reads.put({ path: file.path, kind, mtimeMs: known.mtimeMs, size: known.size, title: known.title, name: noteName(content), parts: known.parts, keys: JSON.stringify(keys) });
+    } catch (err) { log.warn('[knowledge] the next start reads this note again: ' + err.message); }
     return true;
+  }
+
+  /**
+   * The first pass of a run: a note that an earlier run read, that is the same file since, and whose
+   * search rows are all there, is not read again. What it links to is known from then.
+   */
+  async function recall(wanted, isOver) {
+    const known = new Map(reads.all().map((r) => [`${r.kind}\0${r.path}`, r]));
+    if (!known.size) return;
+    const rows = { kb: new Set(entryIds('kb')), handoff: new Set(entryIds('handoff')) };
+    const pause = slices();
+    for (const { kind, file, where, group } of wanted) {
+      await pause();
+      if (isOver()) return;
+      const r = known.get(`${kind}\0${file.path}`);
+      if (!r || texts.has(file.path) || r.mtimeMs !== file.mtimeMs || r.size !== file.size) continue;
+      if (!Array.from({ length: r.parts }, (_, i) => partId(file.path, i)).every((id) => rows[kind].has(id))) continue;
+      const found = JSON.parse(r.keys).map((key) => ({ key }));
+      texts.set(file.path, { kind, mtimeMs: r.mtimeMs, size: r.size, title: r.title, parts: r.parts, error: '', written: true });
+      links.set(kind, file.path, { found, name: r.name, title: titleOf(file), where, group });
+    }
   }
 
   async function dropRows(isOver) {
@@ -233,6 +263,12 @@ function createKnowledgeIndex({
     setReadable();
     watchAll();
 
+    if (!isRecalled) {
+      try { await recall(wanted, isOver); } catch (err) { log.warn('[knowledge] all notes are read again: ' + err.message); }
+      if (isOver()) return;
+      isRecalled = true;
+    }
+
     const left = wanted.filter(({ file, kind }) => {
       const known = texts.get(file.path);
       // One that failed is tried again: it may have been locked by another program, and looks the same after.
@@ -250,7 +286,10 @@ function createKnowledgeIndex({
     };
     await Promise.all(Array.from({ length: READERS }, reader));
     if (isOver()) return;
-    try { await dropRows(isOver); } catch (err) { log.error('[knowledge] index failed:', err.message); }
+    try {
+      await dropRows(isOver);
+      if (!isOver()) reads.keep((kind, file) => texts.get(file)?.kind === kind);
+    } catch (err) { log.error('[knowledge] index failed:', err.message); }
     if (isOver()) return;
     if (!isNew && !isRead && !reading) return;
     const count = [...await links.deadLinks()];

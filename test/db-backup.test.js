@@ -102,6 +102,7 @@ test('db-backup: every table of the database is backed up, or can be made again'
   const again = {
     session_cache: 'read out of the transcripts', cache_meta: 'the same', search_map: 'the same', search_fts: 'the same',
     schedule_runs: 'what happened; nothing depends on it (schedule-runs-db.js)', schedule_watch: 'the same',
+    note_reads: 'read out of the notes (note-reads-db.js)',
   };
   const tables = await withDb(dir, `const raw = new Database(FILE, { readonly: true });
     out(raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").pluck().all()); raw.close(); db.closeDb();`);

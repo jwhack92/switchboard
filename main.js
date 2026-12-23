@@ -2,6 +2,19 @@ const { app, BrowserWindow, clipboard: electronClipboard, dialog, globalShortcut
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+
+// SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
+// db.js puts switchboard.db under it, and pointing userData there gives the
+// instance its own single-instance lock (requestSingleInstanceLock keys on
+// userData), so both can run side by side. A start from a git worktree gets a
+// folder of its own when none is named (worktree-data-dir.js).
+const worktreeData = require('./worktree-data-dir').useOwnDataDir({ appDir: __dirname });
+if (process.env.SWITCHBOARD_DATA_DIR) {
+  app.setPath('userData', path.resolve(process.env.SWITCHBOARD_DATA_DIR, 'electron'));
+}
+// Before the other files are loaded, and after the place of the data is known.
+require('./compile-cache').useCompileCache(app.getPath('userData'));
+
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
 const { startMcpServer, takeBackMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
@@ -22,16 +35,6 @@ const sessionHandover = createSessionHandover();
 // they are more than the 10 at which Node says that something leaks. A leak still passes 30.
 app.setMaxListeners(30);
 app.on('web-contents-created', (_event, contents) => contents.setMaxListeners(30));
-
-// SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
-// db.js puts switchboard.db under it, and pointing userData there gives the
-// instance its own single-instance lock (requestSingleInstanceLock keys on
-// userData), so both can run side by side. A start from a git worktree gets a
-// folder of its own when none is named (worktree-data-dir.js).
-const worktreeData = require('./worktree-data-dir').useOwnDataDir({ appDir: __dirname });
-if (process.env.SWITCHBOARD_DATA_DIR) {
-  app.setPath('userData', path.resolve(process.env.SWITCHBOARD_DATA_DIR, 'electron'));
-}
 
 log.transports.file.level = app.isPackaged ? 'info' : 'debug';
 log.transports.console.level = app.isPackaged ? 'info' : 'debug';
@@ -1832,7 +1835,7 @@ ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.roots
 // previewType off readPreviewFile's result instead (public/file-panel.js:313,
 // :648). Wanting it back means exporting previewType from project-files.js.
 const MAX_BROWSER_ENTRIES = 2000;
-const BROWSER_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+let browserCollator = null; // made for the first folder that is shown
 
 async function listProjectDirectoryAsync(projectPath, relativePath) {
   const fsp = fs.promises;
@@ -1856,7 +1859,8 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
   // this machine, 2,000 entries 105ms, 20,000 entries 1.5s, 100,000 entries
   // 11.0s — as bad as the synchronous lstat loop it replaced. One shared
   // collator gives byte-identical ordering at 6ms / 84ms / 530ms.
-  const byName = (a, b) => BROWSER_COLLATOR.compare(a, b);
+  browserCollator ||= new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const byName = (a, b) => browserCollator.compare(a, b);
   dirents.sort((a, b) => {
     const aDir = a.isDirectory(), bDir = b.isDirectory();
     if (aDir !== bDir) return aDir ? -1 : 1;
@@ -2430,6 +2434,7 @@ const knowledge = registerKnowledgeIpc({
   searchMemory: (query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, 'memory', query, titleOnly),
   deleteRows: dbModule.deleteSearchEntries,
   writeRows: upsertSearchEntries,
+  reads: require('./note-reads').noteReads(dbModule),
 });
 
 // --- IPC: get-memories ---
@@ -4408,6 +4413,8 @@ function startScheduleTicker() {
 }
 
 // --- App lifecycle ---
+const MEMORY_AFTER_LIST_MS = 1000; // the page draws the list in that time
+
 // Prevent a second Electron instance from killing active PTY sessions.
 // This happens when the user replaces the AppImage while Switchboard is running:
 // the OS spawns the new binary, which would otherwise initialise a second process
@@ -4539,8 +4546,8 @@ if (!gotSingleInstanceLock) {
 
     // Memory written while the app was closed would otherwise stay out of
     // search until someone opened the Memory tab. This pass reads every file, so
-    // it waits until the first window is there.
-    firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);
+    // it waits until the first window has its list. The Memory tab does not wait for it: it begins a pass itself.
+    firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed().then(() => { setTimeout(memoryIndex.refresh, MEMORY_AFTER_LIST_MS); }));
     // The first time it reads every conversation, some gigabytes: after the windows, the resumed
     // sessions and the token store have started.
     setTimeout(searchStore.start, 15000);
