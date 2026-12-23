@@ -266,6 +266,8 @@ test('every question is awaited: a Promise is truthy, so one that is not would g
 //     (the sidebar's archive and hide buttons, the settings panel, the
 //     session menu), Cancel did the thing and every other test still passed.
 const QUESTIONS = {
+  // A dialog with fields that were changed: a new session, one resumed with options, a scheduled task.
+  'dialogs.js': ["if (!isChanged() || await confirmDialog(…, { confirm: 'Discard', danger: true })) close();"],
   'git-discard.js': ["if (!await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
   'git-stage.js': ["if (only.length && !await confirmDialog(…, { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
   'app.js': [

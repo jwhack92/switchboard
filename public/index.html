@@ -301,6 +301,8 @@
   <script defer src="editor-load.js"></script>
   <!-- Early: its key listener has to come before every other one on the window. -->
   <script defer src="app-keys.js"></script>
+  <!-- Early too, for the same reason: it hears a press before the boxes do. -->
+  <script defer src="layer-press.js"></script>
   <script defer src="full-screen-key.js"></script>
   <script defer src="keyboard-keys.js"></script>
   <script defer src="at-rest.js"></script>

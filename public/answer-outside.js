@@ -247,13 +247,17 @@
     if (tasks) make('div', 'ao-where', names, tasks);
     const openButton = make('button', 'ao-btn ao-open', top, 'Open');
     openButton.setAttribute('aria-label', `Open ${name}`);
-    openButton.addEventListener('click', () => {
+    const openIt = () => {
       // The Enter may still be down, and the session's terminal is next.
       ignoreHeldKey();
       shown.close({ focus: false });
       const session = sessionMap.get(row.sessionId) || { sessionId: row.sessionId, projectPath: row.projectPath };
       goToSession({ session, running: true });
-    });
+    };
+    openButton.addEventListener('click', openIt);
+    // Everywhere else a click on the name of a session leads to it.
+    names.title = 'Open the session';
+    names.addEventListener('click', openIt);
     if (row.text) make('div', 'ao-text', el, row.text);
     if (row.more) make('div', 'ao-hint', el, `${row.more} more line${row.more === 1 ? '' : 's'}`);
 

@@ -2,7 +2,7 @@
 
 ## Put a text you use often at the prompt
 
-`Ctrl+Shift+E`, or **Saved prompts** in the status bar, lists texts you use often. `Enter` puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. Without a Claude session on screen the list to edit opens instead.
+`Ctrl+Shift+E`, or **Saved prompts** in the status bar, lists texts you use often. `Enter` or a click puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. Without a Claude session on screen the list to edit opens instead.
 
 - **Edit list…** is where you add, sort, import and export them, for all folders or for one.
 - `{project}`, `{folder}`, `{branch}`, `{date}` and `{clipboard}` are filled in. `{?Which file?}` asks you first.

@@ -693,6 +693,8 @@ async function runChecks(run, out, results) {
     await make('Pier', 'Look at the pier.\nThen {?What next?} in {folder}.');
     await make('Tide', 'low tide');
     await page.escape();
+    await page.waitFor('the list it was opened from', '!!document.querySelector(".sp-list .sp-row")');
+    await page.escape();
     await hasKeyboard(page, id, 'after the list to edit');
 
     await list('tide');

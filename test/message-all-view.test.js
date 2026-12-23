@@ -109,6 +109,23 @@ test('with no Claude session it says so and cannot send', () => {
   assert.deepEqual(h.sent(), []);
 });
 
+test('the list comes into view when the chip opens the box and when a message was taken, not when the box is opened to write', async () => {
+  const h = boot();
+  let seen = 0;
+  h.open();
+  Object.getPrototypeOf(h.one('message-all-list')).scrollIntoView = function () { if (this.className === 'message-all-list') seen++; };
+  assert.equal(seen, 0);
+  h.type('carry on');
+  h.send().click();
+  await h.settle();
+  assert.equal(seen, 1);
+  assert.equal(h.document.activeElement, h.field(), 'the keyboard stays in the field');
+  h.press('Escape');
+  h.chip.click();
+  assert.ok(h.isOpen());
+  assert.equal(seen, 2);
+});
+
 test('unticked sessions get nothing', async () => {
   const h = boot();
   h.open();
