@@ -104,3 +104,18 @@ test('a program whose output nobody reads tells its end, also when it is ended i
   child.kill('SIGKILL');
   try { assert.deepEqual(await Promise.race([closed, pause(5000)]), [null, 'SIGKILL']); } finally { child.stdout.resume(); } // or it would hold this process for good
 });
+
+test('the registry is loaded before the program starts: an app that is killed while it loads would leave one that nobody knows', (t) => {
+  const dir = folder(t);
+  const order = path.join(dir, 'order');
+  const look = path.join(dir, 'look.js');
+  fs.writeFileSync(look, `const Module = require('module'), cp = require('child_process'), fs = require('fs');
+    const say = (text) => fs.appendFileSync(${JSON.stringify(order)}, text + '\\n');
+    if (!require('worker_threads').isMainThread) {
+      const load = Module._load, spawn = cp.spawn;
+      Module._load = function (name, ...rest) { if (name.endsWith('driver-custody')) say('registry'); return load.call(this, name, ...rest); };
+      cp.spawn = (...args) => { say('program'); return spawn(...args); };
+    }`);
+  childProcess.spawnSync(NODE, ['--require', look, '-e', `require(${MODULE}).spawn(process.execPath, ['-e', ''], { record: { dir: ${JSON.stringify(dir)}, tag: 'x' } })`], { timeout: 30000 });
+  assert.deepEqual(fs.readFileSync(order, 'utf8').trim().split('\n'), ['registry', 'program']);
+});
