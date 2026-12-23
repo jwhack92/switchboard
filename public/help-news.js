@@ -27,6 +27,11 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 08:00', entries: [
+    { id: 'asked-last', group: 'sessions', text: 'See what you asked a session last, what it said, and what it does right now and for how long.', where: 'Details, in the menu of a session and in that of the terminal header', also: 'stuck hang frozen working on topic remember' },
+    { id: 'not-sent', group: 'alerts', text: 'See in the list when a message stands at the prompt of a session and was never sent.', where: 'By itself: “not sent” in the row, until you look at the session', also: 'draft unsent forgotten typed enter' },
+    { id: 'new-terminal', group: 'terminal', text: 'Put a command that Claude shows into a new terminal in the folder of the session, where Enter runs it.', where: 'Select it, then right click: Put into a new terminal', key: 'terminal-menu', also: 'shell execute copy bash powershell' },
+  ] },
   { title: '22 December 2026, 22:00', entries: [
     { id: 'limit-why', group: 'alerts', text: 'See what used a limit of your plan: the sessions by their share, hour by hour, and how much was not from this computer.', where: 'Click the usage in the status bar, then What used it on a limit. Settings: Note when a limit rises fast', show: 'action:plan-use', also: 'quota expensive jump tokens cost why spent agents week' },
     { id: 'answer-box', group: 'alerts', text: 'Answer what waits in a small window over any program, one session after the other, without leaving your work.', where: 'Settings: Key for a small answer window. It is off at first. Also in the menu of the icon beside the clock', show: 'setting:sv-answerKey', also: 'global hotkey reply question popup' },

@@ -1,0 +1,116 @@
+'use strict';
+// public/unsent-text.js: which text at a prompt counts as not sent, and when a session is
+// looked at. The reading of the screen itself is in prompt-screen.test.js.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { load } = require('../test-support/source-cut');
+const PromptScreen = require('../public/prompt-screen');
+
+const FILE = 'public/unsent-text.js';
+const RULE = '\u2500'.repeat(40);
+
+function boot(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const heard = {}, on = {}, reports = [], boxes = {}, typed = {}, seen = { id: null }, focus = { is: true };
+  const signals = new Map();
+  const entryOf = (id, more) => ({ session: { sessionId: id }, closed: false, ...more });
+  const openSessions = new Map(['a', 'b'].map((id) => [id, entryOf(id)]));
+  const window = {
+    addEventListener: (type, fn) => { heard[type] = fn; },
+    sessionAlerts: { isSeen: (id) => focus.is && seen.id === id },
+    PromptScreen: { ...PromptScreen, promptBox: (read) => (read === null ? null : PromptScreen.promptBox(read)) },
+    PromptTyping: { typedAt: (entry) => typed[entry.session.sessionId] || 0 },
+    api: {
+      reportUnsentText: async (id, unsent) => { reports.push([id, unsent]); signals.set(id, { ...signals.get(id), unsent }); },
+      onSessionSignals: (fn) => { on.signals = fn; },
+    },
+  };
+  load(fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8'), {
+    file: FILE,
+    globals: {
+      window, document: { hasFocus: () => focus.is }, setTimeout, openSessions, sessionSignals: signals, isOwnedElsewhere: () => false,
+      handoffScreenRead: (id) => (boxes[id] === undefined ? null : { rows: ['', RULE, `\u276f ${boxes[id]}`, RULE, ''], cursorY: 2, cursorX: boxes.cursorX ?? 2 + boxes[id].length }),
+    },
+  });
+  const show = (id) => { seen.id = id; window.UnsentText.screenChanged(id); };
+  const signal = (id, more) => { signals.set(id, { ...signals.get(id), ...more }); on.signals(id, signals.get(id)); };
+  return { show, signal, reports, boxes, typed, focus, heard, openSessions, window, entryOf, wait: (ms = 6000) => t.mock.timers.tick(ms) };
+}
+
+test('text that stands at the prompt of a session one leaves is not sent, and it is seen on the way back', (t) => {
+  const page = boot(t);
+  page.show('a');
+  page.boxes.a = 'half a message';
+  page.typed.a = 50;
+  page.wait();
+  assert.deepEqual(page.reports, [], 'while it is on screen, nothing');
+  page.show('b');
+  page.wait();
+  assert.deepEqual(page.reports, [['a', true]]);
+  page.show('a');
+  assert.deepEqual(page.reports, [['a', true], ['a', false]]);
+});
+
+test('another program in front counts as leaving, a look back within the moment does not', (t) => {
+  const page = boot(t);
+  page.show('a');
+  page.boxes.a = 'half'; page.typed.a = 50;
+  page.focus.is = false; page.heard.blur();
+  page.focus.is = true; page.heard.focus();
+  page.wait();
+  assert.deepEqual(page.reports, []);
+  page.focus.is = false; page.heard.blur();
+  page.wait();
+  assert.deepEqual(page.reports, [['a', true]]);
+  page.focus.is = true; page.heard.focus();
+  assert.deepEqual(page.reports.at(-1), ['a', false]);
+});
+
+test('an empty box, a suggestion of the program and a session nobody typed into say nothing', (t) => {
+  const page = boot(t);
+  page.show('a');
+  page.boxes.a = 'run the tests';
+  page.show('b'); page.wait();
+  assert.deepEqual(page.reports, [], 'nobody typed');
+  // As on Windows 10: the suggestion looks like typed text, but was drawn after the turn that the user's Enter began.
+  page.typed.a = 50;
+  page.signal('a', { busy: true, busySinceMs: 60 });
+  page.signal('a', { busy: false });
+  page.show('a'); page.show('b'); page.wait();
+  assert.deepEqual(page.reports, []);
+  page.typed.a = 70; page.boxes.cursorX = 2;
+  page.show('a'); page.show('b'); page.wait();
+  assert.deepEqual(page.reports, [], 'the cursor stands before it');
+  page.boxes.a = ''; page.boxes.cursorX = undefined;
+  page.show('a'); page.show('b'); page.wait();
+  assert.deepEqual(page.reports, []);
+});
+
+test('text typed while it works is looked at when the turn has ended', (t) => {
+  const page = boot(t);
+  page.show('a');
+  page.signal('a', { busy: true, busySinceMs: 40 });
+  page.boxes.a = 'and then the fence'; page.typed.a = 50;
+  page.show('b'); page.wait();
+  assert.deepEqual(page.reports, []);
+  page.signal('a', { busy: false });
+  page.wait();
+  assert.deepEqual(page.reports, [['a', true]]);
+});
+
+test('a terminal that ended, was moved or is a plain one is let alone', (t) => {
+  const page = boot(t);
+  for (const more of [{ closed: true }, { session: { sessionId: 'a', type: 'terminal' } }]) {
+    page.openSessions.set('a', page.entryOf('a', more));
+    page.boxes.a = 'half'; page.typed.a = 50;
+    page.show('a'); page.show('b'); page.wait();
+  }
+  page.openSessions.set('a', page.entryOf('a'));
+  page.show('a'); page.show('b');
+  page.openSessions.delete('a');
+  page.wait();
+  assert.deepEqual(page.reports, []);
+});

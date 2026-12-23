@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --more, --first-start, --random: one of those alone. The others go by their names in main() below.
 // --quits <n> [--boxes]: not part of --all. Starts and closes the app n times with sessions running, and counts how it ended (quits.js).
@@ -34,6 +34,10 @@
 //   npm run smoke -- --ways [--app <dir>] [--size 1920x1080] [--light] [--out <dir>]
 //
 // A day with 18 sessions in three windows: the clicks, keys and seconds of six ways between them (ways.js).
+//
+//   npm run smoke -- --three-wishes [--app <dir>] [--out <dir>]
+//
+// What a session was asked and does now, a command in a terminal of its own, and a message that was not sent (three-wishes.js).
 //
 //   npm run smoke -- --page-speed [--out <dir>]
 //
@@ -99,6 +103,7 @@ const longDay = require('./long-day');
 const day = require('./day');
 const busy = require('./busy');
 const ways = require('./ways');
+const threeWishes = require('./three-wishes');
 const keepRunning = require('./keep-running');
 const pageSpeed = require('./page-speed');
 const tour = require('./tour');
@@ -922,6 +927,7 @@ async function main() {
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--busy')) await runSet(busy, out, results);
   else if (process.argv.includes('--ways')) await runSet(ways, out, results);
+  else if (process.argv.includes('--three-wishes')) await runSet(threeWishes, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (process.argv.includes('--more')) await runSet(SETS.more, out, results);
   else if (process.argv.includes('--first-start')) await runSet(SETS.firstStart, out, results);
@@ -968,6 +974,7 @@ async function main() {
     await runSet(SETS.smallGets5, out, results);
     await runSet(SETS.asExpected, out, results);
     await runSet(ways, out, results);
+    await runSet(threeWishes, out, results);
     await runSet(SETS.textKept, out, results);
     await runSet(SETS.pullMake, out, results);
     await runSet(SETS.catchUp, out, results);

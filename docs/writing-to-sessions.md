@@ -54,6 +54,8 @@ When Claude suggests a command such as `! gcloud auth login`, it is a link in th
 
 **Put the suggested command at the prompt** in the quick switcher does the same with the keyboard. In the message history, code blocks of a shell language have a **Put at the prompt** button. A command with several lines or hidden characters is refused, and a note says why.
 
+For any other command in an answer, or one that has to run beside the session, select it, right-click and choose **Put into a new terminal**. A terminal opens in the folder of the session with the command at its prompt; `Enter` runs it. The entry is there only for one line without hidden characters. For a suggested `!` command under the pointer you need not select anything.
+
 ## Copy, paste and search in a terminal
 
 A right-click, or `Shift+F10`, offers what can be done now: copy, copy without the line breaks a program made at the edge, paste, find, search the selection in all sessions, open the link or file under the pointer, put the selection at the prompt of another session in this window, select all, scroll to the end, save a report on the display, and clear the scrollback.

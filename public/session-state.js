@@ -78,7 +78,7 @@
   /** The state in words: "Working", "Error: exited 1". */
   function stateText(st) {
     if (st.state === 'aside') return `Set aside ${st.aside.untilMs === null ? 'until it does something new' : st.asideText}`;
-    return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '') + (st.errorText ? `. ${st.errorText}` : '') + (st.limitText ? ` · stopped, ${st.limitText}` : '');
+    return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '') + (st.errorText ? `. ${st.errorText}` : '') + (st.limitText ? ` · stopped, ${st.limitText}` : '') + (st.unsent ? ' · text at its prompt was not sent' : '');
   }
 
   function sessionStateOf({ signals, alive, responseReady, nowMs }) {
@@ -123,6 +123,7 @@
       limitText: alive && sig.limit && ['attention', 'ready', 'idle'].includes(state) ? limitText(sig.limit, nowMs) : '',
       ...(word === 'turn failed' && { errorText: sig.failed }),
       ...(alive && sig.limit?.goOn && { goesOn: true }),
+      ...(alive && sig.unsent && (state === 'ready' || state === 'idle') && { unsent: true }),    // not beside what is more urgent
       behind: state === 'running' && !running,    // only the agents work
       work: sig.work || null,
     };
@@ -133,6 +134,7 @@
     if (st.limitText) return { kind: 'limit', text: st.limitText, ...(st.goesOn && { goesOn: true }) };
     if (st.state === 'attention') return { kind: 'attention', text: 'needs you' };
     if (st.state === 'aside') return { kind: 'aside', text: st.asideText };
+    if (st.unsent) return { kind: 'unsent', text: 'not sent' };
     if (st.state === 'long') return { kind: 'long', text: `long turn ${st.longMinutes}m` };
     const wf = st.workflows;
     if (wf && wf.count > 0) return { kind: 'workflow', text: `wf ${wf.finished}/${wf.started}` };

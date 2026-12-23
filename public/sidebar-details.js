@@ -58,15 +58,29 @@
     return n ? `${n} ${n === 1 ? 'file' : 'files'} in ${turn.state === 'open' ? 'this turn' : 'the last turn'}` : '';
   }
 
+  const QUOTED = (text) => `\u201c${text}\u201d`;
+  /** What the user asked last: '10:42 AM: \u201cPaint the gate\u201d', and a word like "yes" after it on a line of its own. last: session-asked-read.js. */
+  const askedText = (last, timeOf) => [last?.asked, last?.then].filter(Boolean).map(({ text, ms }) => (ms ? `${timeOf(ms)}: ` : '') + QUOTED(text)).join('\n');
+
+  /** What a turn that runs is at, and for how long: whether it is stuck. A call can take long; without one, a line comes every few minutes. */
+  function nowText(last, nowMs) {
+    const { doing, lastMs } = last || {};
+    if (doing) return `${doing.text} · for ${lengthText(nowMs - doing.ms)}${doing.more ? `, and ${doing.more} more` : ''}`;
+    return lastMs ? `Thinks or writes · last sign ${lengthText(nowMs - lastMs)} ago` : '';
+  }
+
+  /** A turn of its own runs. Then its state says for how long. */
+  const turnRuns = (st) => ['running', 'long'].includes(st.state) && !st.behind;
+
   /**
    * [label, value] for each line that has something to say. The value is a text,
    * or for links a list of { text, title, run, row }; with row each has a line of its own.
    * agents: [{ id, line }], their names as such links (runAgent).
    */
-  function detailsLines(session, { st, name, tokens, tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, shared = '', keepLines = [], nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, shared = '', keepLines = [], last = null, sinceMs = null, timeOf = timeText, nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
-      st.longMinutes === null ? '' : `${st.longMinutes}m`,
+      turnRuns(st) && sinceMs ? `for ${lengthText(nowMs - sinceMs)}` : st.longMinutes === null ? '' : `${st.longMinutes}m`,
       st.waiting ? 'waiting on workflows' : '',
       st.behind ? 'its own turn has ended' : '',
     ];
@@ -74,11 +88,14 @@
     const workflows = (st.workflows?.list || []).map((wf) => `${wf.id} ${wf.finished}/${wf.started}`);
     return [
       ['Name', name],
+      ['State', state.filter(Boolean).join(' · ')],
+      ['Now', turnRuns(st) ? nowText(last, nowMs) : ''],
+      ['You asked', askedText(last, timeOf)],
+      ['It said', last?.said || ''],
       ['Folder', session.projectPath],
       ['Works in', worksIn],
       ['Labels', (session.labels || []).join(', ')],
       ['Branch', branchText(place)],
-      ['State', state.filter(Boolean).join(' · ')],
       ['Tasks', tasks],
       ['Agents', agents || workLines(st, 'agent', nowMs).join('\n')],
       ['Shells', workLines(st, 'shell', nowMs).join('\n')],
@@ -100,7 +117,7 @@
     ].filter(([, value]) => value?.length);
   }
 
-  const api = { timeText, nameText, detailsLines, lengthText, branchText, changedText, worksInText, memoryText };
+  const api = { timeText, nameText, detailsLines, lengthText, branchText, changedText, worksInText, memoryText, askedText, nowText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -127,7 +144,8 @@
   let keys = null;       // of dialog-keys.js, while it is open
   let timer = null;
   let drawn = new Map(); // label -> { says, els }: only a line that says something else is replaced
-  let asked = {};        // what main answered for this card: { place, folderNow, memory, turn, keep, used, contextEnd }
+  let shownState = '';   // its state when main was asked last
+  let asked = {};        // what main answered for this card: { place, folderNow, memory, turn, keep, used, contextEnd, last }
   const hasEnded = (id) => !isSessionRunning(id) && !elsewhereTitle(id);
 
   /**
@@ -165,6 +183,8 @@
     askMain();
     timer = setInterval(() => { if (!document.hidden) { show(); askMain(); } }, AGAIN_MS);
   }
+  /** '10:42 AM', with the day when that is not today. */
+  const clock = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? ScheduleRunText.clockTime(new Date(ms)) : ScheduleRunText.runTime(ms, Date.now()));
   const toCard = () => card.focus({ preventScroll: true });
 
   function close({ focus = true } = {}) {
@@ -185,20 +205,28 @@
     return row.contains(document.activeElement);
   }
 
+  async function ask(what, question) {
+    const mine = asked;
+    let answer = null;
+    try { answer = await question; } catch {}
+    if (asked !== mine || !answer || answer.error) return;
+    mine[what] = answer;
+    show();
+  }
+
+  /** What it was asked and does now: again when a turn begins or ends. */
+  function askLast() {
+    shownState = stateForSession(sessionMap.get(shownId)).state;
+    ask('last', window.api?.sessionAsked?.(shownId));
+  }
+
   /** A git for the branch, the end of the transcript for the files, the folder and the context, and the list of processes. */
   function askMain() {
     const session = sessionMap.get(shownId);
     if (!session) return;
-    const mine = asked;
-    const ask = async (what, question) => {
-      let answer = null;
-      try { answer = await question; } catch {}
-      if (asked !== mine || !answer || answer.error) return;
-      mine[what] = answer;
-      show();
-    };
     ask('memory', window.api?.sessionMemoryOf?.(session.sessionId));
     if (session.type === 'terminal') return;
+    askLast();
     ask('folderNow', window.api?.sessionFolderNow?.(session.sessionId));
     ask('place', window.api?.sessionBranch(session.sessionId));
     ask('turn', window.api?.sessionTurnFiles(session.sessionId));
@@ -237,7 +265,7 @@
       id: agent.id, text: agent.line, title: 'Show what this agent does', row: true, run: () => window.AgentsPage.open(id, { task: agent.id }),
     }));
     const lines = detailsLines(session, {
-      st, nowMs, agents, name,
+      st, nowMs, agents, name, timeOf: clock, sinceMs: SessionState.turnOf(sessionSignals.get(session.sessionId)).sinceMs,
       tokens: handoffContextFill(session.sessionId)?.tokens,
       tokensAtEnd: hasEnded(session.sessionId) ? asked.contextEnd : 0,
       scheduleName: scheduleById(session.scheduleId)?.name,
@@ -309,7 +337,12 @@
   /** After a render: a card that is open says what is true now. */
   api.refresh = () => { if (!card.hidden) show(); };
   /** Main says something new about a session. */
-  api.signalled = (sessionId) => { if (sessionId === shownId) api.refresh(); };
+  api.signalled = (sessionId) => {
+    if (sessionId !== shownId) return;
+    api.refresh();
+    const session = sessionMap.get(shownId);
+    if (session && session.type !== 'terminal' && stateForSession(session).state !== shownState) askLast();    // a turn has begun or ended: it is about something else
+  };
 
   box.addEventListener('click', (e) => {
     const part = sessionMap.get(e.target.closest('.details-part')?.dataset.part);

@@ -8,7 +8,8 @@
 // PICONS (projects-view.js), ICONS (icons.js), AppKeys (app-keys.js), showJsonlViewer
 // (jsonl-viewer.js), openSessionWork (work-page.js), AgentsPage (agents-page.js),
 // NextMessages (next-messages.js), openSessionHistory (git-graph-panel.js), handoffMenuItems
-// (ctx-handoff.js), ideEmulationItems (file-panel.js), copyText (copy-text.js).
+// (ctx-handoff.js), ideEmulationItems (file-panel.js), copyText (copy-text.js),
+// SidebarDetails (sidebar-details.js), SidebarMenu (sidebar-menu.js).
 (function () {
   'use strict';
 
@@ -21,6 +22,7 @@
     const id = { label: 'Copy session ID', icon: icons.copy, onClick: act.copyId };
     if (isTerminal) return [git, id];
     return [
+      { label: 'Details', icon: icons.details, onClick: act.details },
       { label: 'Message history', icon: icons.messages, onClick: act.messages },
       { label: 'Work of this session', icon: icons.work, onClick: act.work },
       git,
@@ -50,6 +52,10 @@
     const session = sessionOf(id);
     if (!session) return;
     showContextMenu(headerMoreItems({
+      details: () => {
+        const { left, bottom } = button.getBoundingClientRect();
+        window.SidebarDetails.open(id, { x: left, y: bottom });
+      },
       messages: () => showJsonlViewer(session),
       work: () => openSessionWork(id),
       agents: () => window.AgentsPage.open(id),
@@ -60,7 +66,7 @@
       next: window.NextMessages.menuItems(session),
       handoff: handoffMenuItems(id),
       ide: ideEmulationItems(id),
-      icons: { messages: PICONS.messages(14), work: ICONS.work(14), agents: ICONS.agents(14), git: ICONS.gitGraph(14), copy: ICONS.copy(14) },
+      icons: { details: window.SidebarMenu.DETAILS_ICON, messages: PICONS.messages(14), work: ICONS.work(14), agents: ICONS.agents(14), git: ICONS.gitGraph(14), copy: ICONS.copy(14) },
       agentsKey: AppKeys.label('agents'),
     }), { anchor: button });
   });
