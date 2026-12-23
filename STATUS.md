@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 22:15
+Last round: 2026-12-22 22:18
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 22:18 Found: with many sessions open the window can freeze for seconds. The repair is being tested and goes into this update if no text is lost.
 - 2026-12-22 22:15 Waiting for two small repairs, then the final check. The next search for confusing clicks starts for the update after.
 - 2026-12-22 21:47 The calmer header and the last of today's click repairs are merged. Only four small things are still missing for the next update.
 - 2026-12-22 21:34 Whole suite clean on the new version (8,150 tests). The repairs for a very slow computer are delivered and under review, for the update after.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 11:07 11:14: eleven more branches joined and pushed (f17229c9), whole test run is going, at most 10 cloud sessions from now on
 - 2026-12-22 10:46 10:46: preview 21c3035c pushed, whole test run on it is going, 16 cloud jobs started, report at 11:00
 - 2026-12-22 10:18 10:20: 7005 tests, 2 test-only failures repaired; npm run try; 10 cloud jobs run, 16 wait for 11:03
-- 2026-12-22 09:48 09:50: features line has 25 more branches; 14 jobs wait for 11:02; week 95%
