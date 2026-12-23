@@ -58,6 +58,7 @@
   // --- Which sessions are on top ---
 
   let drawnIds = new Set();   // the cards as last drawn
+  let isSettled = false;      // the places of those that did not come back after the start were given up
   let staysId = null;         // the card of one that is not active any more, but on screen
 
   function isActive(session) {
@@ -91,7 +92,9 @@
   function build(active, pinned, resort) {
     const byId = new Map([...active.keys()].map((session) => [session.sessionId, session]));
     const before = readList(ORDER_KEY);
-    const { kept, order } = Model.orderOf({ kept: before, active: [...byId.keys()], settled: performance.now() > STARTS_MS, priorOf: ListHand.priorIds });
+    const settled = performance.now() > STARTS_MS;
+    const { kept, order } = Model.orderOf({ kept: before, active: [...byId.keys()], settled, priorOf: ListHand.priorIds, drawn: settled && !isSettled ? null : [...drawnIds] });
+    isSettled = settled;
     if (kept.join() !== before.join()) localStorage.setItem(ORDER_KEY, JSON.stringify(kept));
     drawnIds = new Set(order);
     const paths = new Set([...active.values(), ...pinned.values()]);

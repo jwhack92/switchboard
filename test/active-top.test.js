@@ -148,3 +148,16 @@ test('turned off it is the list as before, and all windows know', () => {
   page.context.ActiveTop.toggle();
   assert.deepEqual([page.cards(), stored.activeOnTop], [['run', 'a'], '1']);
 });
+
+test('one that is unread in another window only does not make the two write the order in turns', () => {
+  const stored = {};
+  const options = { stored, performance: { now: () => 60000 } };
+  const [one, two] = [boot(options), boot({ ...options, responseReadySessions: new Set(['x']) })];
+  assert.deepEqual(two.cards(), ['run', 'a', 'x']);
+  const written = stored.activeOrder;
+  for (const page of [one, two, one, two]) {
+    page.draw();
+    assert.equal(stored.activeOrder, written);
+  }
+  assert.deepEqual([one.cards(), two.cards()], [['run', 'a'], ['run', 'a', 'x']]);
+});

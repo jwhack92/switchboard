@@ -109,3 +109,15 @@ test('five workflows are one line, and a line for each', () => {
   assert.equal(agentsText({ agents: 1 }), '1 agent');
   assert.equal(agentsText({ agents: 0 }), '');
 });
+
+test('two windows that do not have the same cards leave each other alone, and no card loses its place', () => {
+  // One is marked as unread in the second window only: the first one never drew it.
+  const second = orderOf({ kept: ['a', 'b'], active: ['a', 'x', 'b'], drawn: ['a', 'b'] });
+  assert.deepEqual(second.kept, ['a', 'b', 'x']);
+  assert.deepEqual(orderOf({ kept: second.kept, active: ['a', 'b'], drawn: ['a', 'b'] }), { kept: ['a', 'b', 'x'], order: ['a', 'b'] });
+  // The first window drops one that the second still has, which puts it back where it stands there.
+  const { kept } = orderOf({ kept: ['a', 'b', 'c'], active: ['b', 'c'], drawn: ['a', 'b', 'c'] });
+  assert.deepEqual(kept, ['b', 'c']);
+  assert.deepEqual(orderOf({ kept, active: ['a', 'b', 'c'], drawn: ['a', 'b', 'c'] }).kept, ['a', 'b', 'c']);
+  assert.deepEqual(orderOf({ kept: ['a', 'c'], active: ['c', 'b', 'a'], drawn: ['a', 'b', 'c'] }).kept, ['a', 'b', 'c']);
+});
