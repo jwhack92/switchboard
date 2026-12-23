@@ -142,7 +142,7 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     if (!focus || (document.activeElement && document.activeElement !== document.body)) return;
     ignoreHeldKey();
     // Back to the button, also beside a terminal: another item may be next.
-    if (withKey && previous.isConnected) previous.focus({ preventScroll: true });
+    if (withKey && previous.isConnected && previous.getClientRects?.().length !== 0) previous.focus({ preventScroll: true });
     else restoreFocusAfterAppDialog(previous);
   }
 
