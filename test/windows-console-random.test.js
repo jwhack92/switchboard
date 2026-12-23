@@ -32,6 +32,8 @@ for (const [what, { builds = [10, 11], ...plan }] of Object.entries({
   'a program clears the screen and prints on before the console has the new size': { cols: 120, rows: 30, steps: [print(40), read, { size: [120, 40] }, { box: {} }, print(60, 50), told, read] },
   // On Windows 10 only: what comes back on Windows 11 is a guess of the model.
   'less is closed before the console has the new size': { builds: [10], cols: 120, rows: 30, steps: [print(12), read, { aside: {} }, read, { size: [100, 24] }, { back: {} }, told, read] },
+  'a screen is cleared, and the terminal goes to a narrower window': { cols: 120, rows: 30, steps: [print(60), { key: { length: 20 } }, read, { cls: {} }, { key: { length: 9 } }, read, { move: [90, 30] }, told, read] },
+  'the same with a taller window': { cols: 120, rows: 30, steps: [print(60), read, { cls: {} }, { key: { length: 9 } }, read, { move: [90, 45] }, told, read] },
 })) {
   test(what, async () => { for (const build of builds) assert.equal(await faultOf({ build, ...plan }), null, `Windows ${build}`); });
 }

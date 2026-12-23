@@ -513,9 +513,34 @@
   const stateOf = (terminal) => followed.get(terminal)?.stateOf() || null;
   /** After the lines are in. state: from stateOf(), or null: the console has this size and draws nothing. linkOf: the number here of a link. */
   const resume = (terminal, state, linkOf) => { followed.get(terminal)?.resume(state, linkOf); };
+  /**
+   * The row that was on top is on top again. The text ends with its last line: where empty rows stood below
+   * that, as after a clear, older lines were on the screen now, and the console drew over them.
+   * before: { wrapped, ybase, y, cols } of the terminal it was in.
+   */
+  function keepTop(terminal, { wrapped, ybase, y, cols }) {
+    const { _bufferService: service, _inputHandler: input } = terminal._core;
+    const { normal } = service.buffers;
+    if (service.buffer !== normal || normal.scrollTop > 0 || normal.scrollBottom < service.rows - 1) return;
+    let lines = 0; // that begin below that row, down to the cursor
+    for (let i = ybase + 1; i <= ybase + y; i++) if (!wrapped[i]) lines++;
+    let top = normal.ybase + normal.y;
+    for (;; top--) {
+      while (top > 0 && normal.lines.get(top).isWrapped) top--;
+      if (!lines-- || !top) break;
+    }
+    let first = ybase; // it can be in the middle of a line, which has other rows here
+    while (first > 0 && wrapped[first]) first--;
+    top += Math.floor((ybase - first) * cols / service.cols);
+    for (let more = Math.min(top - normal.ybase, normal.y); more > 0; more--) {
+      service.scroll(input._eraseAttrData());
+      normal.y--;
+    }
+  }
   /** After they are in as text, where a drawing that is half done ends as xterm makes it, in a terminal of another width: the console prints on at the size of before until it hears of this one. */
-  const resumeElsewhere = (terminal, state) => {
+  const resumeElsewhere = (terminal, state, before = null) => {
     if (!state) return;
+    if (before && followed.has(terminal)) keepTop(terminal, before);
     const { cols, rows, buffer: { active: { cursorX: x, cursorY: y } } } = terminal;
     const due = { cols, rows, row: 0, isSure: false, isKnown: false, isProven: false };
     const isOnly = state.sizes.length === 1; // it has no other
