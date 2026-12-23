@@ -45,8 +45,8 @@ test('without a snapshot main replays its buffer, and only the last message carr
   print(h, s, '1', '2');
   h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
   const sent = h.attach(s);
-  assert.deepEqual(texts(sent), ['\x1b[?1049h', '1', '2', '\x1b[?25l']);
-  assert.deepEqual(marks(sent), [undefined, undefined, undefined, 2]);
+  assert.deepEqual(texts(sent), ['\x1b[?1049h', '1', '2']);
+  assert.deepEqual(marks(sent), [undefined, undefined, 2]);
 });
 
 test('a snapshot that is not one of this terminal is not used', () => {
@@ -76,7 +76,7 @@ test('an old copy (OSC 52) is not replayed, one printed during the move is', () 
   assert.deepEqual(replay(['a' + OLD, 'b'], ['c', NEW + 'd']), ['abc' + NEW + 'd', 'abcdlive'], 'and the next time that one is old too');
   assert.deepEqual(replay(['a\x1b]5', '2;c;b2', 'xk\x1b', '\\b'], [NEW]), ['ab' + NEW, 'ablive'], 'spread over chunks');
   assert.deepEqual(replay(['a' + OLD + NEW.slice(0, 9)], [NEW.slice(9), 'b']), ['a' + NEW + 'b', 'ablive'], 'one that the move cut in two was never made');
-  assert.deepEqual(replay([OLD + 'a'], [NEW], null, { isPlainTerminal: false, altScreen: true })[0], '\x1b[?1049ha' + NEW + '\x1b[?25l');
+  assert.deepEqual(replay([OLD + 'a'], [NEW], null, { isPlainTerminal: false, altScreen: true })[0], '\x1b[?1049ha' + NEW);
   // With one: all that came after it is news to the new window.
   assert.equal(replay([OLD + 'a', NEW], ['b' + NEW], { text: 'TEXT', mark: 1 })[0], 'TEXT' + NEW + 'b' + NEW);
 });
@@ -305,7 +305,7 @@ test('a snapshot has everything that has arrived in it, and says how far it reac
   p.context.flushTerminalBuffer('s');
   const snapshot = await taking;
   assert.equal(snapshot.mark, 2);
-  assert.match(snapshot.text, /first\r\nLAST CHUNK$/);
+  assert.match(snapshot.text, /first\r\nLAST CHUNK\x1b\[11G$/);
   assert.equal(entry.outputMark, 3);
 });
 
@@ -416,12 +416,78 @@ test('a snapshot that ends inside an escape sequence: the new window gets the wh
   }
 });
 
+test('a page that gets all of a session has its cursor as it was, shown or hidden, on both screens', async () => {
+  for (const alt of [false, true]) for (const hidden of [false, true]) for (const moved of [false, true]) {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), isPlainTerminal: false, altScreen: alt };
+    const from = page();
+    from.open('s');
+    const printed = `${alt ? '\x1b[?1049h' : ''}\x1b[?25l> box\x1b[2D${hidden ? '' : '\x1b[?25h'}`;
+    print(h, s, printed);
+    from.receive('s', printed, 1);
+    const snapshot = moved ? await from.context.snapshotSession('s') : null;
+    h.begin(s, { sessionId: 's', windowId: 2, snapshot });
+    assert.equal(h.hasAll(s), true);
+    const to = page();
+    const { terminal } = to.open('s');
+    for (const [data, mark] of h.attach(s)) to.receive('s', data, mark);
+    assert.deepEqual(await to.lines('s'), ['> box']);
+    const { active } = terminal.buffer;
+    assert.deepEqual([terminal._core.coreService.isCursorHidden, active.type, active.cursorX], [hidden, alt ? 'alternate' : 'normal', 3], JSON.stringify({ alt, hidden, moved }));
+  }
+});
+
+test('a page that takes a session over in the middle of a frame ends with the screen of one that had it all along', async () => {
+  const talk = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\r\n');
+  const box = (text) => `${'\u2500'.repeat(60)}\r\n> ${text}\r\n${'\u2500'.repeat(60)}`;
+  const FRAMES = [
+    [`${talk}\r\n${box('one')}`, `\x1b[?2026h\x1b[?25l\r\x1b[2A\x1b[J\x1b[1manswer\x1b[22m\r\n${box('two')}\x1b[1A\x1b[6G\x1b[?25h\x1b[?2026l`],
+    [`\x1b[?1049h\x1b[H${box('one')}`, `\x1b[?25l\x1b[H\x1b[2J${box('two')}\x1b[7m status \x1b[0m\x1b[2;6H\x1b[?25h`],
+    // What a snapshot has no words for: the program is asked to draw all of it again.
+    [talk, '\x1b[?25l\x1b[1;7r\x1b[7;1Hone\r\ntwo\x1b[r\x1b[9;5H\x1b[?25h', true],
+    [talk, '\x1b7\x1b[1;1Hone\x1b8 two', true],
+    [talk, '\x1b(0lqqk\x1b(B two', true],
+  ];
+  for (const [before, frame, lacks] of FRAMES) for (const moved of [false, true]) for (let at = 0; at <= frame.length; at += 7) {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), isPlainTerminal: false };
+    const from = page({ cols: 60, rows: 12 });
+    const to = page({ cols: 60, rows: 12 });
+    const live = from.open('s').terminal;
+    for (const piece of [before, frame.slice(0, at)]) { noteScreen(s, piece); print(h, s, piece); from.receive('s', piece, s.outputMark); }
+    h.begin(s, { sessionId: 's', windowId: 2, snapshot: moved ? await from.context.snapshotSession('s') : null });
+    const hasAll = h.hasAll(s);
+    const { terminal } = to.open('s');
+    for (const [data, mark] of h.attach(s)) to.receive('s', data, mark);
+    for (const each of [from, to]) { each.receive('s', frame.slice(at), 3); await each.lines('s'); }
+    const screen = ({ buffer: { active }, _core }) => [textOf({ buffer: { active } }), active.type, active.cursorX, active.cursorY, _core.coreService.isCursorHidden];
+    if (hasAll) assert.deepEqual(screen(terminal), screen(live), JSON.stringify([moved, frame.slice(0, at)]));
+    else assert.ok(moved && lacks, JSON.stringify([moved, frame.slice(0, at)]));
+  }
+});
+
+test('a page gets less than all when main has dropped output, or when nobody knows the sizes it was made for', () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), isPlainTerminal: false };
+  print(h, s, 'end');
+  s.outputDropped = true;
+  assert.equal(h.hasAll(s), false);
+  assert.equal(texts(h.attach(s)).at(-1), '\x1b[?25l', 'the program draws itself again and shows the cursor where it is');
+  h.begin(s, { sessionId: 's', windowId: 2, snapshot: { text: 'all of it', mark: 1 } });
+  assert.equal(h.hasAll(s), true, 'the page it comes from had all');
+  const back = { ...plainTerminal(), isPlainTerminal: false }; // a session that went on without the app
+  h.resume(back, { screen: 'SCREEN', isWhole: true });
+  assert.equal(h.hasAll(back), false);
+  h.attach(back);
+  assert.equal(h.hasAll(back), false, 'nor has a page that is loaded again');
+});
+
 test('a Claude session opened while a sequence is half printed: the hidden cursor does not cut it in two', async () => {
   for (const moved of [true, false]) {
     const h = createSessionHandover();
-    const s = { ...plainTerminal(), isPlainTerminal: false };
+    const s = { ...plainTerminal(), isPlainTerminal: false, outputDropped: true };
     print(h, s, 'ok ');
-    if (moved) h.begin(s, { sessionId: 's', windowId: 2, snapshot: { text: 'ok ', mark: 1 } });
+    if (moved) h.begin(s, { sessionId: 's', windowId: 2, snapshot: { text: 'ok ', mark: 1, sizesUnknown: true } });
     print(h, s, '\x1b', '[3');
     const to = page();
     to.open('s');

@@ -3334,7 +3334,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       return { ok: false, openElsewhere: true, error: 'session is open in another window' };
     }
     const session = activeSessions.get(sessionId);
-    session.firstResize = !session.isPlainTerminal;
+    // Asked to draw itself again without need, it leaves rows of its screen twice above it in a Windows console.
+    session.firstResize = !session.isPlainTerminal && !sessionHandover.hasAll(session);
 
     // Claim it for the asking window. If another window was showing it, that
     // window is told to drop its view — this is what makes a session visible in
@@ -3957,6 +3958,7 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   // whatever the guard answers, so prompt redraws do not pile up in the
   // reattach replay (resize-redraw.js: anything else is kept).
   if (session.isPlainTerminal) session._suppressBuffer = true;
+  const asked = session.askedSize = `${cols}x${rows}`;
   if (ptyGuard.resize(session, cols, rows)) noteSize(session, cols, rows);
   if (session.isPlainTerminal) {
     setTimeout(() => { session._suppressBuffer = false; }, 200);
@@ -3965,9 +3967,11 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   // First resize: nudge to force TUI redraw on reattach (skip for plain terminals — causes duplicate prompts)
   if (session.firstResize && !session.isPlainTerminal) {
     session.firstResize = false;
+    // Not over a size that came meanwhile: that one makes it draw as well, and has to stay.
+    const nudge = (width) => { if (session.askedSize === asked) ptyGuard.resize(session, width, rows); };
     setTimeout(() => {
-      ptyGuard.resize(session, cols + 1, rows);
-      setTimeout(() => { ptyGuard.resize(session, cols, rows); }, 50);
+      nudge(cols + 1);
+      setTimeout(() => nudge(cols), 50);
     }, 50);
   }
 });
