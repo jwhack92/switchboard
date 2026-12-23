@@ -24,6 +24,38 @@ function writeFolded(run) {
   }
 }
 
+/**
+ * After a filter the same row is in view, where it was. The list is made low, so that it can be
+ * scrolled on every screen. And it is looked at after it was painted: a folder that was just made
+ * counts with a height that is a guess, and a list of these takes a place that it does not have.
+ */
+async function checkPlace(page) {
+  const look = async () => {
+    await page.eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(0))))');
+    await page.waitFor('the list to stand still', '!sidebarContent.getAnimations({ subtree: true }).some((a) => a.effect.getTiming().iterations !== Infinity)');
+    return page.eval(`(() => {
+      const { top } = sidebarContent.getBoundingClientRect();
+      const line = [...sidebarContent.querySelectorAll('.session-item, .older-folder > .sessions-more-toggle')].find((el) => el.checkVisibility() && el.getBoundingClientRect().top >= top);
+      return { id: line?.id, at: line ? line.getBoundingClientRect().top - top : 0, scrollTop: sidebarContent.scrollTop, scrollHeight: sidebarContent.scrollHeight, clientHeight: sidebarContent.clientHeight };
+    })()`);
+  };
+  // A row that waits for the pointer to leave would move at the first filter: the list is another one then.
+  await page.eval('SidebarMotion.letGo(), SidebarMotion.flush(), 0');
+  await page.eval(`Object.assign(sidebarContent.style, { flex: 'none', height: '200px' })`);
+  try {
+    await look();
+    await page.eval('sidebarContent.scrollTop = 40');
+    const was = await look();
+    if (was.scrollTop !== 40) throw new Error(`the list cannot be scrolled to 40: ${JSON.stringify(was)}`);
+    await toggleFilter(page, 'Pinned');
+    await toggleFilter(page, 'Pinned');
+    const now = await look();
+    if (now.id !== was.id || Math.abs(now.at - was.at) >= 1) throw new Error(`the list is not where it was before the filter: ${JSON.stringify(was)}, and now ${JSON.stringify(now)}`);
+  } finally {
+    await page.eval(`sidebarContent.scrollTop = 0, sidebarContent.style.flex = sidebarContent.style.height = '', 0`);
+  }
+}
+
 async function checkFolded({ run, page, tab, picture }) {
   const has = (session) => `!!document.querySelector(${JSON.stringify(row(session))})`;
   const expect = async (what, expression) => { if (!await page.eval(expression)) throw new Error(what); };
@@ -62,11 +94,7 @@ async function checkFolded({ run, page, tab, picture }) {
   await page.waitFor('the fold to open', `!!document.querySelector('${line}')`);
   const by = before - await top('.older-fold-head');
   if (by < 0 || by > 161) throw new Error(`the line of the older ones went up by ${by} pixels when it was clicked`);
-  const place = await page.eval('sidebarContent.scrollTop = 40, sidebarContent.scrollTop');
-  await toggleFilter(page, 'Pinned');
-  await toggleFilter(page, 'Pinned');
-  await expect('the list is not where it was before the filter', `Math.abs(sidebarContent.scrollTop - ${place}) < 1`);
-  await page.eval('sidebarContent.scrollTop = 0');
+  await checkPlace(page);
 
   await page.fill('#search-input', 'old lamps 2', 'the search box');
   await page.waitFor('the hit that was folded away', shown(row(OLD[1])));
