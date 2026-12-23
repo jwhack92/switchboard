@@ -902,11 +902,12 @@ test('a page that is never told that all has been sent gives the terminal its ow
   });
   const entry = p.open('s');
   let ended = 0;
+  const sizes = [];
   const open = async () => {
     entry.history = {};
     p.begins('s');
     p.receive('s', `${sizeMark(100, 30)}text`, 1);
-    p.context.endHistory(entry, () => { ended++; });
+    p.context.endHistory(entry, (hasSize) => { ended++; sizes.push(hasSize); });
     await p.lines('s');
   };
   await open();
@@ -918,6 +919,7 @@ test('a page that is never told that all has been sent gives the terminal its ow
   p.allSent('s');
   await p.lines('s');
   assert.deepEqual([ended, limits], [2, []]);
+  assert.deepEqual(sizes, [false, true], 'what came of it can end at a size of long ago');
 });
 
 test('a session that opens behind another tells its size once its fit is over, if it is still there', (t) => {
