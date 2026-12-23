@@ -10,6 +10,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { createSessionElsewhere, askClaude, isSameProcess, backgroundId } = require('../session-elsewhere');
 const { cut, load } = require('../test-support/source-cut');
+const { HISTORY_OVER } = require('../test-support/open-failure');
 const { buildAttachArgs } = require('../harnesses/claude');
 
 const NOW = 1_800_000_000_000;
@@ -174,7 +175,7 @@ test('the mark in the row: what it says, and nothing twice for one that is open 
 function page(answers, found = null) {
   const calls = [];
   const ctx = load(fs.readFileSync(path.join(__dirname, '..', 'public', 'session-elsewhere.js'), 'utf8')
-    + cut('public/open-failure.js', 'async function askForTerminal(', 'function openFailureReason(')
+    + cut('public/open-failure.js', 'async function askForTerminal(', 'function openFailureReason(') + HISTORY_OVER
     + cut('public/app.js', '/** Takes away the terminal of a session main did not open.', '// --- The sessions of the last run ---'), {
     file: 'page',
     globals: {

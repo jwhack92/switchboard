@@ -821,13 +821,13 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
 
     // Shown and fitted first: the history must not arrive in a terminal of 80 columns.
     const entry = createTerminalEntry(session);
+    entry.history = {}; // so main hears of that size once the history is in
     const { cols, rows } = entry.terminal;
     showSession(sessionId);
     fitForHistory(entry);
 
     // adopt:true: attach to what is running. For a session that has ended
     // main answers `exited` and never starts a new process.
-    entry.history = {};
     let result = null;
     try {
       result = await window.api.openTerminal(sessionId, session.projectPath, false, { adopt: true });
@@ -2111,7 +2111,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
     result = await askForTerminal(sessionId, projectPath, false, options);
   }
   entry.opening = false;
-  if (!result.reattached) entry.history = null; // it did not run, or does not open: no history comes
+  if (!result.reattached) historyOver(entry); // it did not run, or does not open: no history comes
   // Another one was clicked while this one was opening: that one stays on screen.
   const isWanted = focus && activeSessionId === sessionId;
   if (result.elsewhere) {

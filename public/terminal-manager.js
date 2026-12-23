@@ -534,14 +534,34 @@ function keepSizeUnseen(entry) {
 
 // What a running session printed before this page showed it comes with the sizes
 // its terminal had (output-tail.js), and each part is written at its own.
-//   entry.history   { sizeKey, sized, sent, finish }, from the question to main until
+//   entry.history   { sizeKey, sized, untold, sent, finish }, from the question to main until
 //                   the text is in. sizeKey: the number in each size that is main's.
 //                   sized: the terminal has a size from there now, not its own.
+//                   untold: it got a size that main has not heard of (tellSize).
 //                   sent: main has sent all of it. round: what to tell main once it is in.
 const MOST_CELLS = 1000; // in a row or a column
 // All of it is sent before main answers. Should the word for that ever be lost, the
 // terminal would keep a size of long ago for good.
 const SENT_LIMIT_MS = 5000;
+
+/**
+ * The terminal has another size, and so has its console now. Not while its text is on the way: one
+ * that is on screen for a moment meanwhile got the size of then. Its console drew the screen for
+ * that, over lines that came only after it, and kept that size while the terminal got back its own.
+ */
+function tellSize(entry) {
+  if (entry.history) entry.history.untold = true;
+  else window.api.resizeTerminal(entry.session.sessionId, entry.terminal.cols, entry.terminal.rows);
+}
+
+/** All of the text is in, or none comes. One on screen gets its own size first, so that only that is told. */
+function historyOver(entry, isShown = false) {
+  const { history } = entry;
+  entry.history = null;
+  if (isShown) safeFit(entry);
+  // With a size from main it has the one of its console.
+  if (history?.untold && !history.sized && !entry.closed) tellSize(entry);
+}
 
 /** The size of the terminal the text was in, until endHistory() gives it its own. */
 function takeOldSize(entry, cols, rows) {
@@ -569,11 +589,10 @@ function endHistory(entry, done) {
     clearTimeout(limit);
     flushTerminalBuffer(entry.session.sessionId);
     entry.terminal.write('', () => {
-      entry.history = null;
       const { sessionId } = entry.session;
       if (history.round) window.api.historyIn(sessionId, history.round); // main has kept it until now
-      if (openSessions.get(sessionId) !== entry) return;
-      if (isPaneShown(sessionId)) safeFit(entry);
+      if (openSessions.get(sessionId) !== entry) { entry.history = null; return; }
+      historyOver(entry, isPaneShown(sessionId));
       done(!!(history.sent && history.sized));
     });
   };
@@ -1307,10 +1326,7 @@ function createTerminalEntry(session) {
   window.SessionPaste.attach(entry);
   window.TerminalMenu?.attach(entry);
   takeHistorySizes(entry);
-  terminal.onResize(({ cols, rows }) => {
-    if (entry.history?.sized) return; // the program has long had that size
-    window.api.resizeTerminal(entry.session.sessionId, cols, rows);
-  });
+  terminal.onResize(() => tellSize(entry));
   terminal.onTitleChange(title => {
     entry.ptyTitle = title;
     if (activeSessionId === entry.session.sessionId) updatePtyTitle();

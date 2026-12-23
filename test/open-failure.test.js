@@ -7,9 +7,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load, peek } = require('../test-support/source-cut');
+const { HISTORY_OVER } = require('../test-support/open-failure');
 const RelaunchOptions = require('../public/relaunch-options');
 
-const OPEN_SESSION = cut('public/app.js', 'async function openSession(session, customOptions', '// --- The sessions of the last run ---');
+const OPEN_SESSION = HISTORY_OVER + cut('public/app.js', 'async function openSession(session, customOptions', '// --- The sessions of the last run ---');
 const MODULES = ['public/view-turn.js', 'public/status-note.js', 'public/open-failure.js', 'public/archive-undo.js'];
 
 class El {

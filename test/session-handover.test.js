@@ -272,11 +272,11 @@ function page({ cols = 150, rows = 30, carry = false, redraw = false } = {}) {
       document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {}, noteOutputForCheck() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
-      window: { api: { onTerminalData: (fn) => { onData = fn; }, onHistoryBegins: (fn) => { onBegins = fn; }, onHistorySent: (fn) => { onSent = fn; }, onHistoryRows: (fn) => { onRows = fn; }, historyIn: (id, round) => p.isIn(round), holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
+      window: { api: { onTerminalData: (fn) => { onData = fn; }, onHistoryBegins: (fn) => { onBegins = fn; }, onHistorySent: (fn) => { onSent = fn; }, onHistoryRows: (fn) => { onRows = fn; }, resizeTerminal: (...args) => p.told.push(args), historyIn: (id, round) => p.isIn(round), holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
     } },
   );
   const p = {
-    context, sessions, asked: [], answer: async () => ({ ok: true }), hold() {}, isIn() {},
+    context, sessions, asked: [], told: [], answer: async () => ({ ok: true }), hold() {}, isIn() {},
     open(id) {
       const terminal = new Terminal({ cols, rows, scrollback: 10000, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
       const serializeAddon = new SerializeAddon();
@@ -286,6 +286,7 @@ function page({ cols = 150, rows = 30, carry = false, redraw = false } = {}) {
       const entry = { session: { sessionId: id }, terminal, serializeAddon, closed: false };
       sessions.set(id, entry);
       context.takeHistorySizes(entry);
+      terminal.onResize(() => context.tellSize(entry));
       return entry;
     },
     /** What teardownSessionView does: the view goes, and the output not yet written with it. */
@@ -904,6 +905,50 @@ test('Windows: a page that goes between a new size and the drawing of the consol
       assert.deepEqual(await stateOf(p), wanted, `${name}, after step ${at}`);
     }
   }
+});
+
+/** What the console of Windows sends after a new size: its whole screen, from the first cell on. */
+const consoleDraws = (lines, rows) => `\x1b[?25l\x1b[H${[...lines.slice(-(rows - 1)), ''].map((line) => `${line}\x1b[K`).join('\r\n')}\x1b[?25h`;
+
+test('Windows: main hears of a size only when the lines of a terminal are in, and what the console draws for it takes none away', async () => {
+  const lines = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`);
+  for (const isShown of [false, true]) {
+    const from = page({ cols: 146, rows: 54, carry: true, redraw: true });
+    from.open('s');
+    from.receive('s', `${lines.join('\r\n')}\r\n`, 1);
+    await from.lines('s');
+    const { rows, text } = structuredClone(from.context.toHandOver(from.sessions.get('s')));
+    const to = page({ cols: 80, rows: 24, carry: true, redraw: true });
+    Object.assign(to.context, { isPaneShown: () => isShown, safeFit: (one) => one.terminal.resize(89, 38) });
+    const entry = Object.assign(to.open('s'), { history: {} });
+    entry.terminal.resize(89, 38); // it was on screen for a moment, before its lines came
+    assert.deepEqual(to.told, []);
+    to.begins('s');
+    to.rows('s', rows);
+    to.receive('s', sizeMark(146, 54) + text, 1);
+    to.allSent('s', 1);
+    await new Promise((done) => { to.context.endHistory(entry, done); });
+    assert.deepEqual(to.told, isShown ? [['s', 89, 38]] : [], 'behind the others it keeps the size of its console');
+    if (isShown) to.receive('s', consoleDraws(lines, 38), 2);
+    assert.deepEqual(await to.lines('s'), lines);
+  }
+});
+
+test('a size that was not told while the text was on the way is told when no text with a size came', async () => {
+  const p = page({ cols: 80, rows: 24 });
+  const entry = Object.assign(p.open('s'), { history: {} });
+  entry.terminal.resize(130, 40);
+  p.receive('s', 'text', 1);
+  p.allSent('s');
+  await new Promise((done) => { p.context.endHistory(entry, done); });
+  assert.deepEqual(p.told, [['s', 130, 40]]);
+  // It did not run: main starts it, and there is nothing to wait for.
+  const other = Object.assign(p.open('new'), { history: {} });
+  other.terminal.resize(130, 40);
+  p.context.historyOver(other);
+  assert.deepEqual([p.told.at(-1), other.history], [['new', 130, 40], null]);
+  p.context.historyOver(other);
+  assert.equal(p.told.length, 2);
 });
 
 test('Windows: a terminal that comes as text has nothing under way, however it came to its size', async () => {
