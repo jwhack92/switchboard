@@ -24,13 +24,14 @@ const JUST_TYPED_MS = 2000;
 /**
  * Whether archiving this running session is asked first. Not when it rests at an empty prompt, seen in
  * this window: nothing is cut off, its conversation stays, and the line below has Undo.
+ * typed: false for who looks once more after a question.
  */
-function archiveAsks({ sessionId }) {
+function archiveAsks({ sessionId }, { typed = true } = {}) {
   const signals = sessionSignals.get(sessionId);
   const isAtRest = !!signals?.live && !signals.needsYou && sessionBusyState.get(sessionId) !== true && !SessionState.turnOf(signals).running
     && !signals.workflows?.count && !signals.work?.more && !signals.work?.list.some((task) => task.endMs === null) && !signals.isTerminal && !signals.limit?.goOn;
   if (!isAtRest) return true;
-  const entry = openSessions.get(sessionId);
+  const entry = typed && openSessions.get(sessionId);
   if (entry && Date.now() - (window.PromptTyping?.typedAt(entry) || 0) < JUST_TYPED_MS) return true;
   try { return window.PromptScreen.promptScreen(handoffScreenRead(sessionId)).state !== 'empty'; } catch { return true; }
 }
