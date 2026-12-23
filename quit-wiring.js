@@ -22,11 +22,11 @@ function askBeforeQuit({
     runs: () => custody.running({ mine: true }).map((run) => run.label),
   });
   /** What public/quit-question.js shows, for when no page can. */
-  async function askNatively({ title, intro, sessions: named, more, lines, goesOn: rest, back, confirm, keep }) {
+  async function askNatively({ title, intro, sessions: named, more, lines, goesOn: rest, back, confirm, keep }, signal) {
     const rows = ({ sessions: some = [], more: left = 0, lines: others = [] }) => [...some.map((one) => `${one.name}: ${one.does}`), ...(left ? [`and ${left} more`] : []), ...others];
-    const detail = [...(rest ? [rest.intro, ...rows(rest), ''] : []), intro, ...rows({ sessions: named, more, lines }), '', back, 'The windows are slow to answer now, so text that is not saved may not be named here.'].join('\n').trim();
+    const detail = [...(rest ? [rest.intro, ...rows(rest), ''] : []), intro, ...rows({ sessions: named, more, lines }), '', back, 'The windows do not answer now, so text that is not saved may not be named here.'].join('\n').trim();
     const choices = [...(keep ? [[keep, 'keep']] : []), ...(confirm ? [[confirm, 'stop']] : []), ['Cancel', null]];
-    const { response } = await dialog.showMessageBox({ type: 'question', title: 'Switchboard', message: title, detail, buttons: choices.map(([text]) => text), defaultId: choices.length - 1, cancelId: choices.length - 1, noLink: true });
+    const { response } = await dialog.showMessageBox({ type: 'question', title: 'Switchboard', message: title, detail, buttons: choices.map(([text]) => text), defaultId: choices.length - 1, cancelId: choices.length - 1, noLink: true, signal });
     return choices[response]?.[1] ?? null;
   }
 
