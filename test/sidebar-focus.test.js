@@ -74,8 +74,8 @@ test('the answer of a search waits while a name is typed in a row, and is anothe
   // Drawn at once, it took the row away: the rest of the name went into the session on screen.
   const block = cut('public/sidebar.js', '  // A row that moves takes the keyboard from the name being typed in it', '  if (hold) SidebarMotion.holdList(');
   const document = { activeElement: { matches: (selector) => selector === '.session-rename-input' } };
-  const page = load(`let shownView = 'all'; function draw(view) { ${block}\n return { hold, sameView }; }`, {
-    file: 'public/sidebar.js', globals: { document, sidebarContent: { querySelector: () => ({}) }, SidebarMotion: { isHeld: () => false } },
+  const page = load(`let shownView = 'all', listBegun = true; const projects = []; function draw(view) { ${block}\n return { hold, sameView }; }`, {
+    file: 'public/sidebar.js', globals: { document, SidebarMotion: { isHeld: () => false } },
   });
   const draw = (view) => ({ ...page.draw(view) });
   assert.deepEqual(draw('found'), { hold: true, sameView: true });
@@ -84,19 +84,16 @@ test('the answer of a search waits while a name is typed in a row, and is anothe
   assert.deepEqual(draw('found'), { hold: false, sameView: true });
 });
 
-test('the first list is drawn whole while the pointer is over the sidebar, also below a count line that came before it', () => {
-  // Held to what was there, the count line alone, it stayed without a folder until the pointer left.
+test('the first list is drawn whole while the pointer is over the sidebar, and every later one is held', () => {
+  // Held to what came before it, the count line alone, it stayed without a folder until the pointer left.
   const block = cut('public/sidebar.js', '  // A row that moves takes the keyboard from the name being typed in it', '  if (hold) SidebarMotion.holdList(');
-  let there = ['#sidebar-countline', '.edge-chips', '#rowless-alarms', '.session-item'];
-  const page = load(`let shownView = 'all'; function draw(view) { ${block}\n return hold; }`, {
-    file: 'public/sidebar.js', globals: {
-      document: { activeElement: null }, SidebarMotion: { isHeld: () => true },
-      sidebarContent: { firstElementChild: {}, querySelector: (list) => (list.split(', ').some((one) => there.includes(one)) ? {} : null) },
-    },
+  const page = load(`let shownView = null, listBegun = false; function draw(projects) { const view = 'all'; ${block}\n return hold; }`, {
+    file: 'public/sidebar.js', globals: { document: { activeElement: null }, SidebarMotion: { isHeld: () => true } },
   });
-  assert.equal(page.draw('all'), false, 'nor does the row of an alarm that is in no list');
-  for (const block of ['.session-item:not(.rowless)', '.project-group', '.folder-group', '#older-fold']) {
-    there = ['#sidebar-countline', block];
-    assert.equal(page.draw('all'), true, `${block} keeps its place`);
-  }
+  assert.equal(page.draw([]), false);
+  assert.equal(page.draw([]), false, 'the count line again, before the lists are there');
+  assert.equal(page.draw([{}]), false, 'the first list');
+  assert.equal(page.draw([{}]), true);
+  assert.equal(page.draw([]), true, 'a list that has lost its last folder');
+  assert.equal(page.draw([{}]), true, 'and what comes back into it: nothing goes under the pointer');
 });

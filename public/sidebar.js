@@ -291,6 +291,7 @@ function buildOlderFolder({ path, name, project, sessions, preview, total }) {
 const boundRows = new WeakMap();    // row -> the session its clicks are for
 
 let shownView = null;    // the filters and the search the list on screen was drawn for
+let listBegun = false;   // a list with a folder was drawn. The count line and an alarm without a row can come before it
 
 function renderProjects(projects, resort) {
   SidebarMotion.drawn();
@@ -505,9 +506,8 @@ function renderProjects(projects, resort) {
   // is there so far would be saved, and the rest typed into the session on screen.
   // startRename() draws what waited for it, also the answer of a search.
   const isRenaming = !!document.activeElement?.matches('.session-rename-input');
-  // The count line and an alarm without a row can be there before the lists are: they hold no folder back.
-  const hasBlocks = !!sidebarContent.querySelector('.session-item:not(.rowless), .project-group, .folder-group, #older-fold');
-  const sameView = (isRenaming || view === shownView) && hasBlocks;
+  const sameView = (isRenaming || view === shownView) && listBegun;
+  listBegun ||= projects.length > 0;
   if (!isRenaming) shownView = view;
   const hold = sameView && (SidebarMotion.isHeld() || isRenaming);
   if (hold) SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals));
