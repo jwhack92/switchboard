@@ -836,7 +836,8 @@ function populateCacheViaWorker() {
     }
     answered = true;
 
-    const found = `Indexed ${results.reduce((sum, { sessions }) => sum + sessions.length, 0)} sessions across ${results.length} projects`;
+    const counted = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+    const found = `Indexed ${counted(results.reduce((sum, { sessions }) => sum + sessions.length, 0), 'session')} in ${counted(results.length, 'folder')}`;
     try {
       await inSlices(writeRows(results), { stopped: () => closed });
     } catch (err) {
