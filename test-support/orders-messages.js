@@ -136,7 +136,8 @@ function messageFault(world) {
     const exact = received.filter((got) => got.text === one.text);
     const any = received.filter((got) => got.text.includes(one.text));
     if (one.kind === 'all') continue;
-    if (any.length > 1) return { kind: `${one.kind}: sent twice`, text: one.text, got: any };
+    // Sent by hand while it was not in the list, and then brought back: that is what was asked for.
+    if (any.length > (one.isBack ? 2 : 1)) return { kind: `${one.kind}: sent twice`, text: one.text, got: any };
     const places = isIn(one);
     if (one.kind === 'next') {
       if (places.length > 1) return { kind: 'next: in two lists', text: one.text };
