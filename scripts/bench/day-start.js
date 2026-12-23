@@ -11,13 +11,14 @@
 //   --app <dir>       the later one (default: this folder)
 //   --data <file>     where the data folder is noted. It is made when the file is not there, and used
 //                     again when it is: making it takes a minute. Without it, it is deleted at the end.
+//   --visit           --app opens the made data once more before it is measured: after a change of what it keeps between two starts
 //   --only <part>     start, idle, press; several with commas
 //   --runs 3          of each part and version, in turn, so that a computer that gets slower slows all
 //   --idle-seconds 60 how long nothing is done after the list stands
 //   --presses 10      of each kind
 //   --only-press <names>  some of the presses, with a ; between them
 //   --stacks          the idle part once, and who set each timer, read each file and started each program
-//   --profile <dir>   processor profiles of main and of the first window, for each press
+//   --profile <dir>   processor profiles: of main for start and idle, of the first window for each press
 //   --json <file>     all numbers
 //
 // The data is that of real-data.js: 3,000 sessions in 60 folders and projects, 20 schedules,
@@ -46,11 +47,11 @@ const PARTS = ['start', 'idle', 'press'];
 const NOTES = 2000;
 
 function parse(argv) {
-  const options = { against: [], app: REPO, data: null, only: PARTS.join(), runs: 3, 'idle-seconds': 60, presses: 10, 'only-press': null, stacks: false, profile: null, json: null };
+  const options = { against: [], app: REPO, data: null, visit: false, only: PARTS.join(), runs: 3, 'idle-seconds': 60, presses: 10, 'only-press': null, stacks: false, profile: null, json: null };
   for (let i = 0; i < argv.length; i++) {
     const name = argv[i].replace(/^--/, '');
     if (!(name in options)) throw new Error(`unknown option ${argv[i]}`);
-    if (name === 'stacks') { options.stacks = true; continue; }
+    if (['stacks', 'visit'].includes(name)) { options[name] = true; continue; }
     const value = argv[++i];
     if (value === undefined) throw new Error(`--${name} needs a value`);
     if (name === 'against') options.against.push(path.resolve(value));
@@ -145,11 +146,11 @@ async function firstVisit(run, dir, label) {
 
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
-async function launch(run, version, { click, stacks = false, idleMs = 60000 }) {
+async function launch(run, version, { click, profile = null, stacks = false, idleMs = 60000 }) {
   putBack(run, version.label);
   const file = path.join(run.root, 'start.json');
   fs.rmSync(file, { force: true });
-  const env = { ...run.env, BENCH_START_FILE: file, BENCH_IDLE_MS: String(idleMs), ...(click && { BENCH_CLICK: '1' }), ...(stacks && { BENCH_STACKS: '1' }) };
+  const env = { ...run.env, BENCH_START_FILE: file, BENCH_IDLE_MS: String(idleMs), ...(profile && { BENCH_PROFILE: profile }), ...(click && { BENCH_CLICK: '1' }), ...(stacks && { BENCH_STACKS: '1' }) };
   const startedAt = Date.now();
   const app = run.app = new App({ env, userData: run.userData, appDir: version.dir, logFile: path.join(run.root, 'app.log'), extraArgs: ['--require', path.join(__dirname, 'day-start-probe.js')] });
   const until = async (name, ms) => {
@@ -174,8 +175,15 @@ async function endApp(run, app) {
   await sleep(300);
 }
 
-async function measureStart(run, version, add) {
-  const { app, until, startedAt } = await launch(run, version, { click: true });
+/** Where the profile of main goes, with --profile. */
+function profileOf(options, version, name) {
+  if (!options.profile) return null;
+  fs.mkdirSync(options.profile, { recursive: true });
+  return path.join(options.profile, `${version.label}-${name}-main.cpuprofile`);
+}
+
+async function measureStart(run, version, add, options) {
+  const { app, until, startedAt } = await launch(run, version, { click: true, profile: profileOf(options, version, 'start') });
   const marks = await until('drawn', 40000);
   await sleep(200);
   const { looks: { drawn } } = marks;
@@ -188,13 +196,14 @@ async function measureStart(run, version, add) {
   add('start', 'main, own memory then', 'MB', sum(used(drawn, 'Browser').map((p) => p.ownMb)));
   add('start', 'first window, processor until then', 'ms', sum(used(drawn, 'Tab').map((p) => p.cpuMs)));
   add('start', 'first window, own memory then', 'MB', sum(used(drawn, 'Tab').map((p) => p.ownMb)));
+  for (const [name, ms] of Object.entries(drawn.threads)) if (ms > 20) add('start', `threads of main: ${name}`, 'ms', ms);
   add('start', 'main stands still, together', 'ms', sum(drawn.pauses.map((p) => p.ms)));
   add('start', 'main stands still, longest', 'ms', Math.max(0, ...drawn.pauses.map((p) => p.ms)));
   await endApp(run, app);
 }
 
 async function measureIdle(run, version, add, options) {
-  const { app, until, startedAt } = await launch(run, version, { click: false, stacks: options.stacks, idleMs: options['idle-seconds'] * 1000 });
+  const { app, until, startedAt } = await launch(run, version, { click: false, profile: profileOf(options, version, 'idle'), stacks: options.stacks, idleMs: options['idle-seconds'] * 1000 });
   const marks = await until('minute', options['idle-seconds'] * 1000 + 40000);
   const { looks: { list, minute } } = marks;
   add('start', 'the list stands, without a click', 'ms', marks.list - startedAt);
@@ -215,7 +224,7 @@ async function measureIdle(run, version, add, options) {
   add('idle', 'questions of the page', '', total('asked'));
   add('idle', 'messages to the page', '', total('told'));
   add('idle', 'programs started, from the start on', '', sum(Object.values(minute.counts.programs)));
-  version.idle = { list, minute, startedAt };
+  version.idle = { list, minute, startedAt, loaded: marks.loaded };
   await endApp(run, app);
 }
 
@@ -363,6 +372,7 @@ async function main() {
       await makeData(run);
     }
     run.visited ||= [];
+    if (options.visit) run.visited = run.visited.filter((dir) => dir !== options.app);
     for (const v of versions) if (!run.visited.includes(v.dir)) { await firstVisit(run, v.dir, v.label); run.visited.push(v.dir); (run.labels ||= {})[v.dir] = v.label; }
     for (const v of versions) if (run.labels[v.dir] !== v.label) v.label = run.labels[v.dir]; // a later commit of the same folder
     if (options.data) fs.writeFileSync(options.data, JSON.stringify({ ...run, app: null }));
@@ -377,7 +387,7 @@ async function main() {
           (round.numbers[key] ||= []).push(value);
         };
         say(`${v.label}: run ${i + 1}, load of the computer ${round.load.toFixed(1)}`);
-        if (options.only.includes('start')) await measureStart(run, v, add);
+        if (options.only.includes('start')) await measureStart(run, v, add, options);
         if (options.only.includes('idle')) await measureIdle(run, v, add, options);
         if (options.only.includes('press')) await measurePress(run, v, add, options);
       }

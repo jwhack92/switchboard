@@ -15,6 +15,16 @@ const { app, session, ipcMain } = require('electron');
 
 const file = process.env.BENCH_START_FILE;
 const stacks = !!process.env.BENCH_STACKS;
+// BENCH_PROFILE: a file for the processor profile of the main thread, from its first line on.
+let endProfile = () => {};
+if (process.env.BENCH_PROFILE) {
+  const inspector = new (require('inspector').Session)();
+  inspector.connect();
+  inspector.post('Profiler.enable');
+  inspector.post('Profiler.setSamplingInterval', { interval: 500 });
+  inspector.post('Profiler.start');
+  endProfile = () => inspector.post('Profiler.stop', (_err, { profile } = {}) => { if (profile) writeFileSync(process.env.BENCH_PROFILE, JSON.stringify(profile)); });
+}
 const writeFileSync = fs.writeFileSync;
 const readFileSync = fs.readFileSync;
 const marks = { mainBegins: Date.now(), looks: {} };
@@ -52,7 +62,26 @@ for (const name of ['spawn', 'execFile', 'exec', 'fork', 'spawnSync', 'execFileS
     return Reflect.apply(real, this, [program, ...rest]);
   };
 }
+// Threads: when each began and ended, and what one that still runs has used.
+const workerThreads = require('worker_threads');
+const workers = [];
+workerThreads.Worker = class extends workerThreads.Worker {
+  constructor(program, options) {
+    super(program, options);
+    const one = { name: path.basename(String(program)), from: Date.now(), to: null };
+    workers.push(one);
+    this.on('exit', () => { one.to = Date.now(); });
+  }
+};
 if (stacks) {
+  // What each file of the app costs to load, with what it loads itself.
+  const Module = require('module');
+  const load = Module._load;
+  marks.loaded = [];
+  Module._load = function (request, ...rest) {
+    const began = performance.now();
+    try { return Reflect.apply(load, this, [request, ...rest]); } finally { const ms = performance.now() - began; if (ms > 2) marks.loaded.push([request, Math.round(ms * 10) / 10]); }
+  };
   for (const name of ['setTimeout', 'setInterval', 'setImmediate']) {
     const real = global[name];
     const wrapped = function (fn, ...rest) {
@@ -115,7 +144,7 @@ function look(name) {
   marks.looks[name] = {
     at: Date.now(), threads: threads(), io: ioNow(), pauses: pauses.map((p) => ({ ...p })),
     processes: app.getAppMetrics().map(({ pid, type, cpu, memory }) => ({ pid, type, cpuMs: cpu.cumulativeCPUUsage * 1000, ownMb: ownMb(pid) ?? memory.workingSetSize / 1024 })),
-    counts: structuredClone(counts),
+    counts: structuredClone(counts), workers: workers.map((w) => ({ ...w })),
   };
   writeFileSync(file, JSON.stringify(marks));
 }
@@ -132,7 +161,7 @@ const realSetTimeout = setTimeout;
 ipcMain.on('bench-mark', (_event, name, at) => {
   if (marks[name]) return;
   marks[name] = at;
-  if (name === 'list' && !process.env.BENCH_CLICK) { look('list'); realSetTimeout(() => look('minute'), Number(process.env.BENCH_IDLE_MS) || 60000); }
-  if (name === 'drawn') look('drawn');
+  if (name === 'list' && !process.env.BENCH_CLICK) { look('list'); realSetTimeout(() => { endProfile(); look('minute'); }, Number(process.env.BENCH_IDLE_MS) || 60000); }
+  if (name === 'drawn') { endProfile(); look('drawn'); }
   writeFileSync(file, JSON.stringify(marks));
 });
