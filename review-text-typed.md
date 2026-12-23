@@ -1,0 +1,10 @@
+# review-text-typed: is what somebody typed there again, once, in the right place, and nowhere else?
+
+Start from `origin/integ/features-after`. "claude/text-gone-2" brought one store for everything typed and not sent (public/typed-drafts.js) and uses it in the fields for a new session, several attempts, cloud sessions, next messages, the message to all, the small window for answers, saved prompts, schedules, todos, merge messages, pull requests, new projects and unsaved files. You did not write it: break it.
+1. For every field: type, then reload; close the window; quit; end the app by force one second and ten seconds after the last key; two windows with the same field open; the same field in a window that was moved; a session that got another id, was archived or deleted, a project that was removed. Afterwards the text is there exactly once, in the field it was typed in. Then send or save it: it is gone everywhere, and never comes back, also not after a kill in that very moment.
+2. Text must never come up where it was not typed, be sent by an Enter that somebody presses without having seen it, or replace something that was written meanwhile. A field that opens with a kept text shows that it does.
+3. The disk: what looks like a password or a key must not be on it, in no file of the page's store, also not the version from two keys earlier. Look into the files themselves. What of long texts, a full store (the page has about 5 MB for everything), and one that cannot be read?
+4. Grows it without end? Places of sessions and projects that are long gone; a hundred closed windows; texts nobody asks for again. Say after how long and by what they are cleaned up; if by nothing, add the simplest rule that never deletes something from the last 30 days.
+5. The questions before a stop, an archive, a delete and a quit: do they name what is lost and only that? The merge joined two versions of public/stop-words.js.
+6. Typing must not get slower: measure a key in each field with 200 kept texts and with a file of 1 MB open.
+Repair what you can show, with a test that fails without it; the smallest change. Suite and `npm run smoke -- --all` at the end.
