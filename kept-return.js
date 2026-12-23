@@ -15,7 +15,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { recordOf } = require('./kept-note');
 const { noteScreen } = require('./screen-switch');
-const { keepOutput, keepSize } = require('./output-tail');
+const { keepOutput, keepSize, notedSizes } = require('./output-tail');
 
 /** The first window waits this long. What comes later appears in the list. */
 const LIMIT_MS = 2500;
@@ -163,6 +163,7 @@ function createKeptReturn({
     // A start can be broken off before a window has shown it. Then the next one has it again.
     if (info.exit) terminal.keepEnd();
     const older = [];
+    const sizes = notedSizes(info.note?.sizesAt, from);
     let isLive = false;
     let done;
     returning.set(id, new Promise((resolve) => { done = resolve; }));
@@ -170,7 +171,7 @@ function createKeptReturn({
     function goLive() {
       isLive = true;
       // A window that did not wait any longer has been given all of it as it came.
-      if (!session.rendererAttached) handover.resume(session, { screen: screen?.data, older: older.join(''), isWhole: !gap && (!!screen || from === 0) });
+      if (!session.rendererAttached) handover.resume(session, { screen: screen?.data, older: older.join(''), isWhole: !gap && (!!screen || from === 0), size: sizes.first });
       if (!info.exit) ready(); // else its end is on the way
     }
 
@@ -182,7 +183,7 @@ function createKeptReturn({
     listenTo(id, session, {
       onData: (tell) => terminal.onData((data) => {
         if (isLive) { tell(data); return; }
-        older.push(data);
+        older.push(sizes.put(data, terminal.position, older.at(-1)));
         if (terminal.position <= readBefore) {
           noteScreen(session, data);
           keepOutput(session, data, maxBuffer);

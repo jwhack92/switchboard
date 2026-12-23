@@ -251,8 +251,9 @@ function createSessionHandover({ platform = process.platform } = {}) {
    * opens it first gets its screen of then and what it printed since.
    *   older     what was printed without anybody to see it, or after the screen
    *   isWhole   nothing is missing before `older`
+   *   size      the one it had where that begins, when it is known. Those since are in `older`
    */
-  function resume(session, { screen = '', older = '', isWhole }) {
+  function resume(session, { screen = '', older = '', isWhole, size = null }) {
     session.sizesUnknown = true; // nobody has kept those since the screen was stored
     // Done or answered at the time, or too late now: see replayed().
     let text = screen + older.replace(COPY, '').replace(QUESTION, '');
@@ -261,7 +262,7 @@ function createSessionHandover({ platform = process.platform } = {}) {
       if (!session.isPlainTerminal && beginsOnAlternate(text, session.altScreen)) text = ALT_SCREEN + text;
       text = text.slice(0, text.length - begun.length) + inputModes(session) + begun;
     }
-    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: session.lastSize, sizesUnknown: true }, unseen: 0 };
+    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: size || session.lastSize, sizesUnknown: true }, unseen: 0 };
     session.rendererAttached = false;
   }
 
