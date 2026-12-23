@@ -547,6 +547,8 @@ contextBridge.exposeInMainWorld('api', {
   sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
   // { asked, then, said, doing, lastMs } of session-asked-read.js, or null.
   sessionAsked: (sessionId) => ipcRenderer.invoke('session-asked', sessionId),
+  // The message it began with: { text, hasPicture, isTooLong } of session-first-read.js, or null.
+  sessionFirstAsked: (sessionId) => ipcRenderer.invoke('session-first-asked', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),

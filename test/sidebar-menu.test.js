@@ -56,6 +56,11 @@ test('what does nothing just now but keeps its place is gray and says why', () =
   for (const facts of Object.values(STATES)) for (const item of M.sessionItems(s, facts, { ...act, deleteForGood() {} })) if (item.disabled) assert.ok(item.title, item.label);
 });
 
+test('a session can be started again with its first message, a terminal cannot', () => {
+  const has = (facts) => labels(more(M.sessionItems(s, { ...live, ...facts }, { ...act, startAgain() {} }))).includes('New session with its first message…');
+  assert.deepEqual([has({}), has({ alive: false }), has({ isTerminal: true })], [true, true, false]);
+});
+
 test('the model is changed only where a program runs that takes it', () => {
   const has = (facts) => labels(more(M.sessionItems(s, { ...live, ...facts }, { ...act, model() {} }))).includes('Model and effort\u2026');
   assert.deepEqual([has({}), has({ alive: false }), has({ isTerminal: true })], [true, false, false]);
