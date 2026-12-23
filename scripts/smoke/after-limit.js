@@ -49,6 +49,7 @@ async function checkAfterLimit({ page, second, open, picture, stopped }) {
   await page.eval('statusNotes.slice().forEach(dropStatusNote)');
   try {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 2, mobile: false });
+    await page.waitFor('the notice after the lines before it', visible);
     for (const line of ['', 'Archived “A session with a rather long name”.', '']) {
       if (line) await page.eval(`showStatusNote({ key: 'smoke', text: ${JSON.stringify(line)}, ms: 60000, action: { label: 'Undo', run() {} } })`);
       else if (await page.eval(`clearStatusNote('smoke')`)) {
