@@ -53,9 +53,9 @@ function historyPieces(text, most = HISTORY_PIECE_CHARS) {
   for (let from = 0; from < text.length;) {
     let to = text.length;
     if (to - from > most) {
-      const nl = text.lastIndexOf('\n', from + most - 1);
-      to = nl >= from ? nl + 1 : from + most;
-      if (nl < from && /[\ud800-\udbff]/.test(text[to - 1])) to++; // not inside a character
+      const nl = text.slice(from, from + most).lastIndexOf('\n'); // not in the text itself: it would look back to its start
+      to = from + (nl === -1 ? most : nl + 1);
+      if (nl === -1 && /[\ud800-\udbff]/.test(text[to - 1])) to++; // not inside a character
     }
     pieces.push(text.slice(from, to));
     from = to;

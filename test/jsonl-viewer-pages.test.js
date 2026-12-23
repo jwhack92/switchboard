@@ -597,3 +597,11 @@ test('a place that comes after the reader has gone to another conversation leave
   await v.settled();
   assert.deepEqual([v.body.scrollTop, v.shown()[0]], [at, 'o0']);
 });
+
+test('a line of 20 MB, as of a picture, is cut into pieces without going over it again and again', () => {
+  const context = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'history-read.js'), 'utf8'), context);
+  const from = process.hrtime.bigint();
+  assert.equal(context.historyPieces('x'.repeat(20 * MB)).length, Math.ceil(20 * MB / 20000));
+  assert.ok(Number(process.hrtime.bigint() - from) / 1e6 < 500);
+});
