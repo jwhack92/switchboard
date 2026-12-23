@@ -68,8 +68,9 @@ const KINDS = new Set(['main', 'subagent', 'workflow']);
 const OFF_REASON = 'disabled by ' + OFF_FILE;
 
 // The query worker (workers/query-tokens.js).
-const QUERY_TIMEOUT_MS = 30000;         // no answer by then: { error: 'query timed out' }, worker replaced
-const QW_HELLO_MS = 10000;              // no hello by then: the worker cannot start, queries run inline
+const QUERY_TIMEOUT_MS = 30000;         // no answer by then: { error }. The worker goes on, and who asks the same again gets its answer
+const QUERY_STUCK_MS = 5 * 60 * 1000;   // a worker that has answered nothing for this long hangs: it is replaced
+const QW_HELLO_MS = 10000;              // no hello by then: said in the log. On a busy computer a thread starts late, and a query on this one would stop every window
 const QW_CLOSE_WAIT_MS = 5000;          // longest wait for "my connection is closed" before a delete or rename
 // Shorter than the scanner's: a query that waits for the respawn has 30 s in all.
 const QW_RESPAWN_DELAYS_MS = [1000, 5000, 15000];
@@ -346,8 +347,9 @@ function logOnce(level, msg) {
 }
 
 function isCorruptCode(code) {
+  // Of the disk errors only this one is damage: the file is shorter than it says. The others pass (isBusy).
   return typeof code === 'string'
-    && (code.startsWith('SQLITE_CORRUPT') || code.startsWith('SQLITE_NOTADB') || code.startsWith('SQLITE_IOERR'));
+    && (code.startsWith('SQLITE_CORRUPT') || code.startsWith('SQLITE_NOTADB') || code === 'SQLITE_IOERR_SHORT_READ');
 }
 
 function isCorrupt(err) {
@@ -355,7 +357,9 @@ function isCorrupt(err) {
 }
 
 function isBusy(err) {
-  return !!err && typeof err.code === 'string' && (err.code.startsWith('SQLITE_BUSY') || err.code.startsWith('SQLITE_LOCKED'));
+  // On Windows a scanner that holds the file gives SQLITE_IOERR_READ, _LOCK and the like.
+  return !!err && typeof err.code === 'string' && (err.code.startsWith('SQLITE_BUSY') || err.code.startsWith('SQLITE_LOCKED')
+    || (err.code.startsWith('SQLITE_IOERR') && !isCorrupt(err)));
 }
 
 /**
@@ -1197,6 +1201,11 @@ function workerAnswer(name, res) {
   return withScan(out, name, 'worker');
 }
 
+/** One text for the same question. */
+function queryKey(name, q) {
+  try { return name + JSON.stringify(wire(q)); } catch { return name; }
+}
+
 function wire(q) {
   const mod = require('./token-usage-queries');
   return typeof mod.wireRequest === 'function' ? mod.wireRequest(q) : q;
@@ -1236,7 +1245,7 @@ function closeQueryWorker() {
   qw = null;
   // Whatever was sent is asked again of the next worker, or answered by
   // pumpQueries once the caller has settled what state the store is in.
-  for (const entry of waiting.values()) entry.sentTo = null;
+  for (const entry of waiting.values()) { entry.sentTo = null; entry.joined = 0; }
   if (!cur) return true;
   cancel(cur.helloTimer);
   cur.helloTimer = null;
@@ -1277,14 +1286,15 @@ function startQueryWorker() {
       w = new Worker(workerPath, { workerData: data });
     }
     if (!w || typeof w.on !== 'function' || typeof w.postMessage !== 'function') throw new Error('no worker was created');
-    const cur = { worker: w, signal, ready: false, helloTimer: null };
+    // late: queries nobody waits for any more, still at work: key -> their entry. heardMs: its last answer.
+    const cur = { worker: w, signal, ready: false, helloTimer: null, late: new Map(), heardMs: clock.now() };
     qw = cur;
     w.on('message', (m) => reading('query worker message', () => onQueryWorkerMessage(cur, m)));
     w.on('error', (e) => reading('query worker error', () => onQueryWorkerGone(cur, 'error: ' + errMsg(e))));
     w.on('exit', (code) => reading('query worker exit', () => onQueryWorkerGone(cur, 'exit code ' + code)));
     cur.helloTimer = laterReading(QW_HELLO_MS, 'query worker hello', () => {
       cur.helloTimer = null;
-      if (qw === cur && !cur.ready) queryWorkerCannotStart(cur, 'no hello within ' + (QW_HELLO_MS / 1000) + ' s');
+      if (qw === cur && !cur.ready) logAt('warn', '[token-usage] the query worker has not begun after ' + (QW_HELLO_MS / 1000) + ' s, waiting for it');
     });
     return true;
   } catch (err) {
@@ -1321,11 +1331,22 @@ function onQueryWorkerMessage(cur, msg) {
     cancel(cur.helloTimer);
     cur.helloTimer = null;
     cur.ready = true;
+    cur.heardMs = clock.now();
     logAt('info', '[token-usage] query worker ready');
     pumpQueries();
     return;
   }
   if (msg.type === 'result') {
+    cur.heardMs = clock.now();
+    for (const [key, id] of cur.late) {
+      if (id !== msg.id) continue;
+      cur.late.delete(key);
+      for (const other of Array.from(waiting.values())) {
+        if (other.joined === id) settle(other, workerAnswer(other.name, msg.result));
+      }
+      recoverIfCorrupt(msg.result);
+      return;
+    }
     const entry = waiting.get(msg.id);
     if (!entry || entry.sentTo !== cur) return;
     settle(entry, workerAnswer(entry.name, msg.result));
@@ -1354,15 +1375,16 @@ function onQueryWorkerGone(cur, why) {
 
 // Backoff, at most 3 respawns in any hour. Past that the queries run inline
 // until the next init or Rebuild.
-function scheduleQueryRespawn() {
+// isSlow: it hung. What takes minutes in a thread would stop every window for as long, so never here.
+function scheduleQueryRespawn({ isSlow = false } = {}) {
   if (qw || qwRespawnTimer !== null || stopped || state !== 'ok' || queryInline) return;
   const now = clock.now();
   qwRespawnTimes = qwRespawnTimes.filter((t) => now - t < RESPAWN_WINDOW_MS);
-  if (qwRespawnTimes.length >= RESPAWN_MAX) {
+  if (qwRespawnTimes.length >= RESPAWN_MAX && !isSlow) {
     fallBackInline('it stopped more than ' + RESPAWN_MAX + ' times in an hour');
     return;
   }
-  const delay = QW_RESPAWN_DELAYS_MS[qwRespawnTimes.length];
+  const delay = QW_RESPAWN_DELAYS_MS[qwRespawnTimes.length] || QUERY_STUCK_MS;
   qwRespawnTimes.push(now);
   qwRespawnTimer = laterReading(delay, 'query worker respawn', () => {
     qwRespawnTimer = null;
@@ -1375,16 +1397,27 @@ function onQueryTimeout(entry) {
   entry.timer = null;
   if (!waiting.has(entry.id)) return;
   const cur = entry.sentTo;
-  settle(entry, withScan({ error: 'query timed out' }, entry.name));
+  settle(entry, withScan({ error: 'the computer is busy, and this takes longer than usual. It is still being counted' }, entry.name));
+  // A thread that never began.
+  if (!cur && qw && !qw.ready && clock.now() - qw.heardMs >= QUERY_STUCK_MS) {
+    dropQueryWorker(qw);
+    scheduleQueryRespawn({ isSlow: true });
+    return;
+  }
   if (!cur || qw !== cur) return;
-  // The worker has been inside one query for 30 s: replace it. Everything else
+  if (clock.now() - cur.heardMs < QUERY_STUCK_MS) {
+    // Ended now, the same would begin anew at the next look and take as long again.
+    if (!entry.joined) cur.late.set(entry.key, entry.id);
+    return;
+  }
+  // The worker has been inside one query for minutes: replace it. Everything else
   // it was sent sits behind that query and has no answer either.
-  logAt('warn', '[token-usage] a ' + entry.name + ' query had no answer after ' + (QUERY_TIMEOUT_MS / 1000) + ' s: replacing the query worker');
+  logAt('warn', '[token-usage] a ' + entry.name + ' query had no answer after ' + (QUERY_STUCK_MS / 1000) + ' s: replacing the query worker');
   dropQueryWorker(cur);
   for (const other of Array.from(waiting.values())) {
     if (other.sentTo === cur) settle(other, withScan({ error: 'query worker replaced after a timeout' }, other.name, 'worker'));
   }
-  scheduleQueryRespawn();
+  scheduleQueryRespawn({ isSlow: true });
   pumpQueries();
 }
 
@@ -1411,6 +1444,10 @@ function pumpQueries() {
   const cur = qw;
   for (const entry of Array.from(waiting.values())) {
     if (entry.sentTo !== null) continue;
+    // The same is still being worked out for one who gave up: its answer is for this one too.
+    if (cur.late.has(entry.key)) { entry.joined = cur.late.get(entry.key); entry.sentTo = cur; continue; }
+    // One that had nothing to do has not been silent.
+    if (!cur.late.size && !Array.from(waiting.values()).some((other) => other.sentTo === cur)) cur.heardMs = clock.now();
     try {
       cur.worker.postMessage({ type: 'query', id: entry.id, name: entry.name, q: wire(entry.q), now: clock.now() });
       entry.sentTo = cur;
@@ -2415,7 +2452,7 @@ function runQuery(name, q) {
   }
   qwUsed = true;
   return new Promise((resolve) => {
-    const entry = { id: ++querySeq, name, q, resolve, timer: null, sentTo: null };
+    const entry = { id: ++querySeq, key: queryKey(name, q), name, q, resolve, timer: null, sentTo: null, joined: 0 };
     waiting.set(entry.id, entry);
     try {
       entry.timer = laterReading(QUERY_TIMEOUT_MS, 'query timeout', () => onQueryTimeout(entry));

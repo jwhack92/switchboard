@@ -892,14 +892,28 @@ const SCENARIOS = {
     assert.equal(w1.terminated, false);
     clock.advance(1);
     const r1 = await p1;
-    assert.equal(r1.error, 'query timed out');
+    assert.match(r1.error, /^the computer is busy/);
     assert.equal(r1.scan.state, 'ok');
+    assert.equal(w1.terminated, false, 'it is only slow: what it has done is not thrown away');
+    // The same question again waits for the answer that is on its way, and is not worked out twice.
+    const again = t.summary({ from: '2026-01-01', to: '2026-01-31' });
+    assert.equal(w1.queries().length, 3);
+    w1.answer(w1.queries()[0].id, { totals: { responses: 7 } });
+    assert.equal((await again).totals.responses, 7);
+    clock.advance(20000);
+    assert.match((await p3).error, /^the computer is busy/);
+
+    // One that says nothing for five minutes hangs.
+    for (let i = 0; i < 10; i++) {
+      const p = t.models({ from: '2026-01-0' + (i % 9 + 1), to: '2026-01-31' });
+      if (w1.terminated) { p.catch(() => {}); break; }
+      clock.advance(30000);
+      await p;
+    }
     assert.equal(w1.terminated, true, 'the stuck worker is terminated');
     assert.equal(Atomics.load(w1.signal, 0), 1, 'and told to close its connection instead of starting another query');
-    const r3 = await p3;
-    assert.equal(r3.error, 'query worker replaced after a timeout', 'what sat behind the stuck query has no answer either');
     // A late answer from the replaced worker is ignored.
-    assert.doesNotThrow(() => w1.answer(w1.queries()[0].id, { totals: {} }));
+    assert.doesNotThrow(() => w1.answer(w1.queries()[2].id, { totals: {} }));
     assert.doesNotThrow(() => w1.emit('exit', 1));
 
     // Replaced after the backoff; a query asked meanwhile waits for it.
@@ -1019,7 +1033,7 @@ const SCENARIOS = {
     assert.ok(ctx.logs.some((l) => l.includes('unable to open database file')));
     t.close();
 
-    // (d) no hello within 10 s.
+    // (d) no hello within 10 s: the thread starts late, and nothing runs on this one meanwhile.
     stubs = stubQueryWorkers();
     clock = fakeClock();
     ctx = H.ctx({ createQueryWorker: stubs.create, clock });
@@ -1028,10 +1042,11 @@ const SCENARIOS = {
     clock.advance(9999);
     assert.equal(await settled(p), false, 'not before 10 s');
     clock.advance(1);
-    await check('no hello within 10 s', ctx, clock, p);
-    assert.equal(stubs.last.terminated, true);
-    assert.doesNotThrow(() => stubs.last.hello(), 'a hello that arrives too late is ignored');
-    assert.equal(t.status().queryMode, 'inline');
+    assert.equal(await settled(p), false, 'nor then');
+    assert.deepEqual([stubs.last.terminated, t.status().queryMode], [false, 'worker']);
+    stubs.last.hello();
+    stubs.last.answer(stubs.last.queries()[0].id, { range: {}, total: 0, rows: [] });
+    assert.equal((await p).scan.queryMode, 'worker');
     t.close();
 
     // (e) the worker exits before its hello.
@@ -1197,7 +1212,7 @@ function parentMain() {
     realDuringBackfill: 'queries asked while a backfill is being written resolve, each seeing a committed state',
     realGarbage: 'nothing rejects for garbage arguments, and each answer equals the inline answer',
     realDirect: 'the worker itself: hello, answers, read-only, close confirmed in shared memory, errors in the hello',
-    stubTimeout: 'no answer after 30 s resolves to "query timed out" and the worker is replaced; 3 respawns an hour, then inline',
+    stubTimeout: 'no answer after 30 s says so and the worker goes on; one that hangs is replaced; 3 respawns an hour, then inline',
     stubCannotStart: 'a query worker that cannot start (throws, hello with an error, no hello in 10 s, exit) gives queryMode inline and correct results',
   };
   for (const name of Object.keys(titles)) {
