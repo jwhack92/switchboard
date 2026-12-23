@@ -84,4 +84,5 @@ test('what was typed into a file is on the disk, or in a window', () => {
   const marks = new Map([['markax', '/work/a.md'], ['markbx', '/work/a.md'], ['markcx', '/work/b.md']]);
   assert.deepEqual(rules(judgeMarks(marks, ['saved markax'], ['still markbx here'])), ['what was typed is gone']);
   assert.deepEqual([...marks.keys()], ['markbx', 'markcx'], 'a saved one is not looked for again: others write that file too');
+  assert.deepEqual(judgeMarks(marks, [], ['still markbx here'], (file) => file === '/work/b.md'), [], 'it went to the bin with its file, as the question said');
 });

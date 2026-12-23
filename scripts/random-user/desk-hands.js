@@ -42,10 +42,11 @@ function judgeEditors(window, editors, read) {
   return found;
 }
 
-/** marks: Map of a word that was typed into a file -> the file. One that has come to the disk is taken out: it is saved. texts: of the disk. unsaved: of all windows. */
-function judgeMarks(marks, texts, unsaved) {
-  for (const mark of [...marks.keys()]) if (texts.some((text) => text.includes(mark))) marks.delete(mark);
-  return [...marks].filter(([mark]) => !unsaved.some((text) => text.includes(mark)))
+/** marks: Map of a word that was typed into a file -> the file. One that has come to the disk is taken out: it is saved. texts: of the disk. unsaved: of all windows. isBinned(file): it went to the bin, and the question before said that its unsaved text goes too. */
+function judgeMarks(marks, texts, unsaved, isBinned = () => false) {
+  const isThere = (mark) => unsaved.some((text) => text.includes(mark));
+  for (const [mark, file] of [...marks]) if (texts.some((text) => text.includes(mark)) || (!isThere(mark) && isBinned(file))) marks.delete(mark);
+  return [...marks].filter(([mark]) => !isThere(mark))
     .map(([mark, file]) => ({ rule: 'what was typed is gone', text: `"${mark}" was typed into ${path.basename(file)}, and is neither on the disk nor in a window` }));
 }
 

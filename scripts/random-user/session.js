@@ -305,6 +305,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       const before = (crashes.get(id) || []).filter((at) => Date.now() - at < 125000);
       if (before.length >= 2) return page;
       crashes.set(id, [...before, Date.now()]);
+      if (watch.promised.marks.size) await sleep(700); // the words of the last moment may go with it (typed-drafts.js)
       app.expects = /the page of window \d+ crashed/;
       const next = await app.crash(page);
       await next.waitFor('the page after a crash', READY, 20000);
@@ -396,7 +397,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         } else if (Date.now() - asked.get(pid) > GONE_MS * slower.times && !deaf.has(pid)) differs.push({ rule: 'what was ended still runs', text: `${short(id)} was stopped, and its program ${pid} runs` });
       }
       const { marks } = watch.promised;
-      if (marks.size) differs.push(...judgeMarks(marks, watch.projectTexts(), unsavedTexts));
+      if (marks.size) differs.push(...judgeMarks(marks, watch.projectTexts(), unsavedTexts, (file) => watch.promised.bins && !fs.existsSync(file)));
       return { looks, found: [...judge(looks), ...differs, ...repo.look(), ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
