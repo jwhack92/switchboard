@@ -4,7 +4,7 @@
 // ones: only of one that has nothing to lose. Each of the others looks like it in the window that shows it,
 // and has something: a command in the background that only its status file tells of, text it has not
 // drawn yet, a message that is about to go, a turn that began in this moment. Then Undo of one that
-// can not start, and the files of the ended ones while a repository does not answer. Part of `--all`.
+// can not start, and a line for a session that asks something or has text at its prompt. Part of `--all`.
 
 const fs = require('fs');
 const path = require('path');
@@ -125,6 +125,38 @@ async function runChecks(run, out, results) {
     await page.eval(`window.api.nextMessages('add', ${js(one.id)}, 'then paint the gate')`);
     await stop(one);
     await mustAsk(one, 'message');
+  });
+
+  await check('Undo of one whose folder is gone says so, and works once the folder is back', async () => {
+    const one = free.pop();
+    await stop(one);
+    if (await outcome(one) !== 'stopped') throw new Error('it was asked about');
+    const away = `${run[one.project]}-away`;
+    fs.renameSync(run[one.project], away);
+    try {
+      await page.eval(`StopUndo.undo(${js(one.id)})`);
+      await page.waitFor('the reason', `document.body.innerText.includes(${js(`“${one.title}” did not start again`)})`);
+    } finally { fs.renameSync(away, run[one.project]); }
+    await page.eval(`StopUndo.undo(${js(one.id)})`);
+    await page.waitFor('it to run', lives(one), WAIT_MS);
+  });
+
+  await check('a line goes neither into a question that is not drawn yet nor over text that is there', async () => {
+    const tell = async (one) => {
+      const file = path.join(run[one.project], "the gate's $HOME `x`.js");
+      await page.eval(`TellSession.items([${js(one.id)}], ${js(file)}, { first: 3, last: 3, gone: false })[0].onClick()`, 20000);
+    };
+    const boxText = ({ id }) => `window.PromptScreen.promptBox(handoffScreenRead(${js(id)}))`;
+    const [asks, works] = [free.pop(), free.pop()];
+    status(asks, 'waiting');
+    await page.waitFor('the question to be known', `sessionSignals.get(${js(asks.id)}).needsYou`);
+    await tell(asks);
+    await page.waitFor('why not', `document.querySelector('.copy-note')?.textContent.includes('asking you something')`);
+    if (await page.eval(boxText(asks)) !== '') throw new Error('it was typed into a question');
+    await type(works, 'half a word');
+    status(works, 'busy');
+    await tell(works);
+    await page.waitFor('both', `(${boxText(works)} || '').startsWith('halfaword') && ${boxText(works)}.endsWith('line3:')`);
   });
 }
 
