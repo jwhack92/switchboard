@@ -2887,6 +2887,11 @@ ipcMain.handle('report-prompt-screen', (event, sessionId, state) => {
   sessionSignals.noteScreen(sessionId, state);
   return { ok: true };
 });
+ipcMain.handle('report-unsent-text', (event, sessionId, unsent) => {
+  if (!registry.isOwner(sessionId, registry.windowIdOf(event))) return { ok: false };
+  sessionSignals.noteUnsent(sessionId, unsent === true);
+  return { ok: true };
+});
 remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals, fileKnows: cliStatus.knowsRemote });
 
 // --- IPC: get-active-sessions ---

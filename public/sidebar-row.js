@@ -13,6 +13,7 @@ const PILL_TITLES = {
   limit: 'Stopped at a limit of your plan. Plan usage has more: click the usage in the status bar',
   goesOn: 'Goes on by itself when the limit is over. Click to take that back',
   agents: 'Agents that work in the background',
+  unsent: 'Text stands at its prompt and was not sent',
   workflow: 'Agents finished / started in its running workflows',
 };
 

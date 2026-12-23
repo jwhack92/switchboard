@@ -288,3 +288,12 @@ test('agents that go on after the turn has ended: working, one pill, and in the 
   // With a workflow the row still has one pill.
   assert.equal(S.pillFor(st({ work, workflows: { count: 1, started: 8, finished: 3 } })).kind, 'workflow');
 });
+
+test('text that was not sent shows while the session rests, and nowhere beside something more urgent', () => {
+  const st = (signals, more) => S.sessionStateOf({ signals: { unsent: true, ...signals }, alive: true, responseReady: false, nowMs: NOW, ...more });
+  assert.deepEqual(S.pillFor(st({})), { kind: 'unsent', text: 'not sent' });
+  assert.deepEqual(S.pillFor(st({}, { responseReady: true })), { kind: 'unsent', text: 'not sent' });
+  assert.equal(S.stateText(st({})), 'Idle · text at its prompt was not sent');
+  for (const signals of [{ busy: true, busySinceMs: NOW }, { needsYou: true }, { aside: { untilMs: null } }, { faultId: 'f1' }]) assert.equal(st(signals).unsent, undefined, JSON.stringify(signals));
+  assert.equal(st({}, { alive: false }).unsent, undefined);
+});

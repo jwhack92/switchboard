@@ -174,6 +174,7 @@ function createSessionSignals({
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
       ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs, ...(sig.limit.goOn && { goOn: true }) } }),
       ...(sig.failed && !session.exited && { failed: sig.failed }),
+      ...(sig.unsent && !session.exited && { unsent: true }),
       ...(sig.needsYou && !session.exited && { title: titleOf(key, session.projectPath), needsYouSinceMs: sig.needsYouSinceMs }),
     };
   }
@@ -308,6 +309,7 @@ function createSessionSignals({
       session._asked = null;
       sig.limit = null; // it goes on
       sig.failed = null;
+      sig.unsent = false;
       answered(session);
     }
     if (readable(session)) refreshTurn(sessionId, session);
@@ -396,6 +398,16 @@ function createSessionSignals({
     changed(sessionId);
   }
 
+  /** Text stands at its prompt that was not sent, and nobody looks at it (public/unsent-text.js). Ends when it works. */
+  function noteUnsent(sessionId, unsent) {
+    const session = activeSessions.get(sessionId);
+    if (!session || !readable(session)) return;
+    const sig = sigOf(session);
+    if (!!sig.unsent === unsent || (unsent && sig.busy)) return;
+    sig.unsent = unsent;
+    changed(sessionId);
+  }
+
   /**
    * What the user typed. A key that answers ends needs-you at once, unless the
    * status file decides, which says at once what the key did; when it only
@@ -449,7 +461,7 @@ function createSessionSignals({
   }
 
   return {
-    noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteFailed, noteInput, noteExit, dismissExit, waitingIds,
+    noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteFailed, noteUnsent, noteInput, noteExit, dismissExit, waitingIds,
     refreshTurns, refreshDueTurns, noteMarkers, changed, entry, snapshot,
   };
 }

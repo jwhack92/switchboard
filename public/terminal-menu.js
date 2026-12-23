@@ -15,7 +15,7 @@
 // searchBar, searchTitlesOnly, searchTitlesToggle, runSearch (app.js), settleScroll,
 // isAtBottom (terminal-manager.js), clickTab (view-history.js), showContextMenu
 // (projects-view.js), copyText, showCopyNote (copy-text.js), PromptTyping,
-// RunInTerminal (run-in-terminal.js).
+// RunInTerminal (run-in-terminal.js), UnsentText (unsent-text.js).
 
 (function () {
   'use strict';
@@ -153,6 +153,7 @@
       showCopyNote(`Something went wrong. Look at the prompt of “${name}” before you press Enter there.`);
       return;
     }
+    if (result.typed) window.UnsentText?.leave(target.entry.session.sessionId);
     showCopyNote(result.typed ? `At the prompt of “${name}”, not sent yet.` : `Nothing was typed into “${name}”. ${result.why}`);
   }
 
