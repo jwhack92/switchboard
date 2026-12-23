@@ -63,8 +63,10 @@
 }
 
 /* The buttons take the room of the word there: "n…" says nothing, so its symbol stands for it. What is
-   no call goes: the sign of the row and the details say it. A limit has its own symbol and its cross. */
+   no call goes: the sign of the row and the details say it. A limit has its own symbol and its cross.
+   A shared file has no room left either, and its gap pushed the last button out of the row. */
 @container sidebar (min-width: 200.1px) and (max-width: 300px) {
+  #sidebar-content .session-item:is(:hover, .has-keyboard) .session-shared,
   #sidebar-content .session-item:is(:hover, .has-keyboard) .session-pill:not(.error, .attention, .limit),
   #sidebar-content .session-item:is(:hover, .has-keyboard) .session-pill:is(.error, .attention) .pill-text { display: none; }
   #sidebar-content .session-item:is(:hover, .has-keyboard) .session-pill:is(.error, .attention) .pill-sym { display: block; }
