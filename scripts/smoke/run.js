@@ -139,6 +139,7 @@ const calmScreen = require('./calm');
 const calmProjects = require('./calm-projects');
 const calmList = require('./calm-list');
 const calmGrid = require('./calm-grid');
+const activeTop = require('./active-top');
 const calmMenus = require('./calm-menus');
 const movedThings = require('./moved-things');
 const calmSettings = require('./calm-settings');
@@ -916,6 +917,7 @@ const SETS = {
   calmProjects,
   calmList,
   calmGrid,
+  activeTop,
   calmMenus,
   movedThings,
   calmSettings,
@@ -1056,6 +1058,7 @@ async function main() {
   else if (process.argv.includes('--calm-projects')) await runSet(SETS.calmProjects, out, results);
   else if (process.argv.includes('--calm-list')) await runSet(SETS.calmList, out, results);
   else if (process.argv.includes('--calm-grid')) await runSet(SETS.calmGrid, out, results);
+  else if (process.argv.includes('--active-top')) await runSet(SETS.activeTop, out, results);
   else if (process.argv.includes('--moved-things')) await runSet(SETS.movedThings, out, results);
   else if (process.argv.includes('--calm-menus')) await runSet(SETS.calmMenus, out, results);
   else if (process.argv.includes('--calm-settings')) await runSet(SETS.calmSettings, out, results);
@@ -1100,6 +1103,7 @@ async function main() {
     await part(SETS.calmProjects);
     await part(SETS.calmList);
     await part(SETS.calmGrid);
+    await part(SETS.activeTop);
     await part(SETS.calmMenus);
     await part(SETS.movedThings);
     await part(SETS.calmSettings);

@@ -59,6 +59,7 @@ function setActiveSession(id) {
   if (typeof showWindowTitle === 'function') showWindowTitle();
   window.ListViews?.screenChanged();
   window.ListStays?.screenChanged();
+  window.ActiveTop?.screenChanged();
   window.UnsentText?.screenChanged(id);
   window.LeftOff?.screenChanged(id);
   window.SidebarStrip?.draw();
@@ -1132,6 +1133,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   // One row for work that went on in a new session. What is found in an earlier part is found in that row.
   const folded = SessionChains.fold(projects, cachedAllProjects, searchMatchIds);
   projects = folded.projects;
+  const all = projects;    // what a search leaves out too: the active ones stay on top
 
   if (searchMatchIds === null) window.SearchOrder?.set(null);
   else {
@@ -1151,7 +1153,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
     }).filter(Boolean);
   }
 
-  renderProjects(projects, resort);
+  renderProjects(projects, resort, all);
   if (typeof nameGridCards === 'function') nameGridCards(); // a row can be called something else now
   showSessionsFound(); // a filter button draws the list again and changes what the line has to say
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
@@ -1688,6 +1690,7 @@ whileVisible(() => {
     const text = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
     if (timeEl.textContent !== text) timeEl.textContent = text;
   }
+  window.ActiveTop?.tick();
 }, 30000);
 
 // Shared session map so all caches reference the same objects

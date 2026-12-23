@@ -286,5 +286,5 @@
     setTimeout(() => { owed = false; if (projectsLoadedOnce) refreshSidebar({ reason: 'sessions' }); });
   }
 
-  Object.assign(api, { now, choose, forget, knowWindow, windowsChanged, sorted, build, refold, foldersByName, screenChanged });
+  Object.assign(api, { now, choose, forget, knowWindow, windowsChanged, sorted, rowWithFolder, build, refold, foldersByName, screenChanged });
 })();
