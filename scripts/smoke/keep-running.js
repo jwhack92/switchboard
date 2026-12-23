@@ -37,7 +37,7 @@ async function runChecks(run, out, results) {
   const start = async (windows) => {
     if (run.over) throw new Error('the run is over');
     app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'keep.log'), inspect: true });
-    await app.windows(windows);
+    await app.windows(windows, { pointer: false }); // over a session it says that somebody has seen what stands there
     for (const one of app.pages) await openOlder(one);
     // By what they show: the debugging port lists them in any order.
     if (windows === 1) { [page] = app.pages; return; }

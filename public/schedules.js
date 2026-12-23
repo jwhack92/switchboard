@@ -127,9 +127,9 @@ async function toggleScheduleEnabled(schedule) {
   else await refreshSchedules();
 }
 
-/** Undo has all of it, but not what is typed in its box and not saved (isChanged), so only that is asked about. Answers whether it is gone. */
+/** Asked, though it has Undo: its prompt is nowhere else, and Undo ends with this window. isChanged: something is typed in its box. Answers whether it is gone. */
 async function deleteScheduleFlow(schedule, { isChanged = false } = {}) {
-  if (isChanged && !await confirmDialog('What you changed here is lost. The task as it was saved can be brought back with Undo.', { title: `Delete the scheduled task “${schedule.name}”?`, confirm: 'Delete', danger: true })) return false;
+  if (!await confirmDialog(`${isChanged ? 'What you changed here is lost. ' : ''}Undo brings the task back as it was saved, until this window closes.`, { title: `Delete the scheduled task “${schedule.name}”?`, confirm: 'Delete', danger: true })) return false;
   const result = await window.api.deleteSchedule(schedule.id);
   if (result?.error) sayFailure(`The scheduled task “${schedule.name}” is still there`, result.error, TRY_AGAIN);
   else {
@@ -171,7 +171,7 @@ function scheduleMenuItems(schedules, place, project = null) {
           { label: s.enabled ? 'Turn off' : 'Turn on', icon: PICONS.check(13), onClick: () => toggleScheduleEnabled(s) },
           { label: 'Last runs', icon: PICONS.clock(13), onClick: () => window.SchedulesPage.open(s.id) },
           { sep: true },
-          { label: 'Delete', icon: PICONS.trash(13), danger: true, onClick: () => deleteScheduleFlow(s) },
+          { label: 'Delete…', icon: PICONS.trash(13), danger: true, onClick: () => deleteScheduleFlow(s) },
         ],
       });
     }

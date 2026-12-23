@@ -55,6 +55,12 @@ test('one that says so is not kept', () => {
   assert.deepEqual(UndoList.actions(), []);
 });
 
+test('in the list it can be called otherwise than in the line', () => {
+  const { UndoList, show } = bootNotes();
+  show({ text: '“Morning” is saved', ms: 6000, action: { label: 'Undo', run() {}, what: 'Replaced the start set “Morning”' } });
+  assert.deepEqual(UndoList.actions().map(({ name }) => name), ['Undo: Replaced the start set “Morning”']);
+});
+
 test('taken back in one place it is gone in the other', () => {
   const { bar, UndoList, show } = bootNotes();
   let done = 0;
@@ -71,8 +77,8 @@ test('one with nothing left to take back is not listed, and one that goes on to 
   const UndoList = bootList();
   let archived = true;
   UndoList.add({ text: 'Archived', run() {}, still: () => archived });
-  UndoList.add({ text: 'first line', run() {}, one: 'taken' });
-  UndoList.add({ text: 'second line', run() {}, one: 'taken' });
+  UndoList.add({ text: 'first line', run() {}, one: 'taken', still: null });
+  UndoList.add({ text: 'second line', run() {}, one: 'taken', still: null });
   assert.deepEqual(UndoList.actions().map(({ name }) => name), ['Undo: second line', 'Undo: Archived']);
   archived = false;
   assert.deepEqual(UndoList.actions().map(({ name }) => name), ['Undo: second line']);
@@ -94,17 +100,18 @@ test('after a reload there are those that main keeps, and no others', () => {
   assert.deepEqual(bootList({ stored: new Map([['undoList', '{"a":']]) }).actions(), []);
 });
 
-function bootChange() {
+function bootChange({ reload = () => {} } = {}) {
   const seen = { notes: [], api: [], alerts: [] };
   const answers = {};
   const call = (name) => async (...args) => { seen.api.push([name, ...args]); return answers[name]; };
   const sessionMap = new Map();
+  const tree = { projects: [] };
   const page = load(read('change-undo.js'), { file: 'public/change-undo.js', globals: {
-    sessionMap, loadProjects: async () => {}, refreshSidebar() {}, archivedName: ({ name, aiTitle }) => name || aiTitle,
-    showStatusNote: (note) => seen.notes.push(note), alertDialog: async (text) => { seen.alerts.push(text); },
-    window: { api: { renameSession: call('rename'), setSessionAssignment: call('assign'), setSessionLabels: call('labels') } },
+    sessionMap, loadProjects: async () => reload(), refreshSidebar() {}, archivedName: ({ name, aiTitle }) => name || aiTitle, whereName: (projectId) => projectId || '',
+    cachedProjectTreeAll: tree, showStatusNote: (note) => seen.notes.push(note), alertDialog: async (text) => { seen.alerts.push(text); },
+    window: { api: { renameSession: call('rename'), setSessionAssignment: call('assign'), setSessionLabels: call('labels'), updateProject: call('project'), updateTrack: call('track'), editPlanItem: call('line') } },
   } });
-  return { page, seen, answers, sessionMap };
+  return { page, seen, answers, sessionMap, tree };
 }
 
 test('a name comes back, also under another id, and the automatic one as the automatic one', async () => {
@@ -116,13 +123,51 @@ test('a name comes back, also under another id, and the automatic one as the aut
   assert.equal(text, 'Renamed “Mend the gate” to “typed by mistake”');
   assert.equal(action.still(), true);
   session.sessionId = 'b';
+  sessionMap.set('b', session);
   await action.run();
   assert.deepEqual([seen.api, session.name, action.still()], [[['rename', 'b', null]], null, false]);
+  // The Undo was a slip itself.
+  assert.equal(seen.notes[1].text, 'Renamed “typed by mistake” to “Mend the gate”');
+  await seen.notes[1].action.run();
+  assert.equal(session.name, 'typed by mistake');
+});
+
+test('what another window changed since is read first, and stays', async () => {
+  const session = { sessionId: 'a', name: 'slip', projectId: 'q', trackId: null };
+  const { page, seen, sessionMap, tree } = bootChange({ reload: () => {
+    sessionMap.set('a', { ...session, name: 'newer', projectId: 'r' });
+    tree.projects = [{ id: 'p', name: 'Newer', tracks: [{ id: 't', name: 'Newer' }] }];
+  } });
+  sessionMap.set('a', session);
+  tree.projects = [{ id: 'p', name: 'Slip', tracks: [{ id: 't', name: 'Slip' }] }];
+  page.noteRenamed(session, null);
+  page.noteSessionMoved(session, { projectId: null, trackId: null }, 'Quay');
+  page.noteProjectRenamed('p', 'Harbor', 'Slip');
+  page.noteTrackRenamed('t', 'Build', 'Slip');
+  for (const { action } of [...seen.notes]) {
+    assert.equal(action.still(), true);
+    session.name = 'slip';
+    await action.run();
+    assert.equal(action.still(), false);
+    sessionMap.set('a', session);
+    tree.projects = [{ id: 'p', name: 'Slip', tracks: [{ id: 't', name: 'Slip' }] }];
+  }
+  assert.deepEqual([seen.api, seen.alerts.length, seen.notes.length], [[], 4, 4]);
+});
+
+test('a session that is gone is not offered', () => {
+  const { page, seen, sessionMap } = bootChange();
+  const session = { sessionId: 'a', name: 'slip' };
+  sessionMap.set('a', session);
+  page.noteRenamed(session, null);
+  sessionMap.delete('a');
+  assert.equal(seen.notes[0].action.still(), false);
 });
 
 test('a moved session goes back to its track; when that is gone it is said, and can be tried again', async () => {
-  const { page, seen, answers } = bootChange();
+  const { page, seen, answers, sessionMap } = bootChange();
   const session = { sessionId: 'a', name: 'A', projectId: 'q', trackId: null };
+  sessionMap.set('a', session);
   page.noteSessionMoved(session, { projectId: 'p', trackId: 't' }, 'Quay, General');
   assert.equal(seen.notes[0].text, 'Moved “A” to Quay, General');
   answers.assign = { error: 'This track is not there any more.' };
@@ -132,13 +177,31 @@ test('a moved session goes back to its track; when that is gone it is said, and 
   await seen.notes[1].action.run();
   assert.deepEqual([seen.api.at(-1), session.projectId, session.trackId], [['assign', 'a', 'p', 't'], 'p', 't']);
   assert.equal(seen.notes[1].action.still(), false, 'moved on since: not offered');
+  assert.equal(seen.notes[2].text, 'Moved “A” to p', 'the Undo can be a slip too');
 });
 
-test('labels that were taken off come back; one that was only added says nothing', async () => {
-  const { page, seen } = bootChange();
-  page.noteLabels({ sessionId: 'a', name: 'A' }, ['red'], ['red', 'blue']);
+test('labels that were taken off come back; one that was only added says nothing, and one that came since does not matter', async () => {
+  const { page, seen, answers, sessionMap } = bootChange();
+  const session = { sessionId: 'a', name: 'A', labels: ['red', 'blue'] };
+  sessionMap.set('a', session);
+  page.noteLabels(session, ['red'], ['red', 'blue']);
   assert.equal(seen.notes.length, 0);
-  page.noteLabels({ sessionId: 'a', name: 'A' }, ['red', 'blue'], []);
+  session.labels = ['new'];
+  page.noteLabels(session, ['red', 'blue'], []);
+  assert.equal(seen.notes[0].action.still(), true);
+  answers.labels = { ok: false, error: 'disk full' };
   await seen.notes[0].action.run();
-  assert.deepEqual(seen.api, [['labels', 'a', ['red', 'blue'], []]]);
+  assert.deepEqual([seen.api, seen.alerts], [[['labels', 'a', ['red', 'blue'], []]], ['disk full']]);
+  session.labels = ['new', 'blue', 'red'];
+  assert.equal(seen.notes[0].action.still(), false);
+});
+
+test('a corrected line goes back by the place and the key main gave, there and back again', async () => {
+  const { page, seen, answers } = bootChange();
+  page.noteLineChanged('p', 'todos', 'a', 'better', { line: 3, key: '- better' });
+  assert.equal(seen.notes[0].text, 'Changed the line “a”');
+  answers.line = { ok: true, line: 4, key: '- a' };
+  await seen.notes[0].action.run();
+  await seen.notes[1].action.run();
+  assert.deepEqual(seen.api, [['line', 'p', 'todos', 3, 'a', '- better'], ['line', 'p', 'todos', 4, 'better', '- a']]);
 });

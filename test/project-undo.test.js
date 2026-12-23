@@ -116,6 +116,51 @@ test('a deleted track comes back under its sessions and tasks; what was archived
   }
 });
 
+test('of a track deleted with its sessions, one that was taken out of the archive since is not put back into it', async () => {
+  const { sessions } = await run(`
+    const { undo } = projects.deleteTrack('t', { archiveSessions: true });
+    db.setArchived('two', 0);
+    await projects.undoRemoval(undo);
+    return all();`);
+  assert.deepEqual(sessions.map(({ trackId, archived }) => [trackId, archived]), [['t', 0], ['t', 0], [null, 0]]);
+});
+
+test('a session that went on under another id while its track, project or task was gone comes back into it', async () => {
+  const removals = { track: "projects.deleteTrack('t')", project: "projects.deleteProject('p')", task: "projects.deleteSchedule('s')" };
+  for (const [what, remove] of Object.entries(removals)) {
+    const { row, task, links } = await run(`
+      db.recordScheduleRun('s', 'one', at);
+      const { undo } = ${remove};
+      db.copySessionAssignment('one', 'next'); db.rekeyPlanLinks('one', 'next'); db.rekeyScheduleSession('one', 'next'); projects.sessionGoesOn('one', 'next');
+      await projects.undoRemoval(undo);
+      return { row: db.getMeta('next'), task: db.getSchedule('s'), links: db.listPlanLinks('p') };`);
+    assert.deepEqual([row?.projectId, row?.trackId], ['p', 't'], what);
+    if (what !== 'track') assert.equal(task.lastSessionId, 'next', what);
+    if (what === 'task') assert.equal(row.scheduleId, 's');
+    assert.deepEqual(links.map(({ sessionId }) => sessionId), ['next'], what);
+  }
+});
+
+test('a track and one of its tasks, both deleted, are together again whichever comes back first', async () => {
+  for (const [first, second] of [['Track', 'Schedule'], ['Schedule', 'Track']]) {
+    for (const undos of ['[a, b]', '[b, a]']) {
+      const { schedules } = await run(`
+        const [a, b] = [projects.delete${first}('${first[0].toLowerCase()}').undo, projects.delete${second}('${second[0].toLowerCase()}').undo];
+        for (const undo of ${undos}) await projects.undoRemoval(undo);
+        return all();`);
+      assert.deepEqual(schedules.map(({ trackId }) => trackId), ['t'], `${first}, ${second}, undone ${undos}`);
+    }
+  }
+});
+
+test('what one window deleted can still be undone after another one deleted twenty things', async () => {
+  const { ok } = await run(`
+    const { undo } = projects.deleteTrack('t');
+    for (let i = 0; i < 25; i++) { db.insertTrack({ id: 'x' + i, projectId: 'p', name: 'x', status: 'active', sortOrder: 9, created: at }); projects.deleteTrack('x' + i); }
+    return projects.undoRemoval(undo);`);
+  assert.equal(ok, true);
+});
+
 test('a detached folder comes back, with the places sessions started in unless they were set again', async () => {
   const { before, gone, after, kept } = await run(`
     const before = all();

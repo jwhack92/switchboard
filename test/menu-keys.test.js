@@ -14,6 +14,7 @@ const MENUS = cut('public/projects-view.js', 'function closeContextMenu()', '/**
 function boot({ later = (cb) => cb(), restore = (previous) => previous.focus() } = {}) {
   const page = keyPage();
   const calls = [];
+  const elsewhere = [];
   // The label of a row is all of its markup that counts here.
   const createElement = page.document.createElement;
   page.document.createElement = (tag) => {
@@ -30,7 +31,7 @@ function boot({ later = (cb) => cb(), restore = (previous) => previous.focus() }
       escapeHtml: String,
       PICONS: { chevronRight: () => '' },
       ignoreHeldKey: () => {},
-      restoreFocusAfterAppDialog: restore,
+      restoreFocusAfterAppDialog: (previous) => { elsewhere.push(previous); restore(previous); },
     },
   });
   const button = page.make('button', { className: 'more', attrs: { ':focus-visible': '' } });
@@ -42,7 +43,7 @@ function boot({ later = (cb) => cb(), restore = (previous) => previous.focus() }
     { label: 'New session', submenu: [does('Claude'), does('Terminal')] }, does('Remove'),
   ], { anchor: button });
   const at = () => page.document.activeElement.textContent;
-  return { ...page, app, calls, button, open, at };
+  return { ...page, app, calls, elsewhere, button, open, at };
 }
 
 test('opened with a key it starts at the first item, and the arrows go round past what cannot be chosen', () => {
@@ -125,6 +126,17 @@ test('Enter and Space choose, close the menu and give the keyboard back', () => 
     assert.equal(document.querySelector('.ctx-menu'), null);
     assert.equal(document.activeElement, button);
   }
+});
+
+test('the button is out of sight when the menu closes: the keyboard goes where it goes after a dialog, and not nowhere', () => {
+  const { button, open, press, elsewhere } = boot();
+  for (const isSeen of [true, false]) {
+    button.focus();
+    open();
+    button.getClientRects = () => (isSeen ? [{}] : []); // its session went to another window, and the header with it
+    press('Escape');
+  }
+  assert.deepEqual(elsewhere, [button], 'once, for the one that is not seen');
 });
 
 test('the Enter that opened the menu and is still down chooses nothing', () => {

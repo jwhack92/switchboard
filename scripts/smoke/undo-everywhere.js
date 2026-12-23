@@ -76,7 +76,7 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
-  await check('a scheduled task is deleted without a question, and comes back after a reload, in both windows', async () => {
+  await check('a scheduled task that is deleted comes back after a reload, in both windows', async () => {
     const prompts = (where) => where.eval(`window.api.listSchedules().then((list) => JSON.stringify((list.schedules || list).map(({ name, prompt, projectId, atHour }) => [name, prompt, projectId, atHour])))`);
     const before = await prompts(page);
     if (!before.includes('twice')) throw new Error(`no task to delete: ${before}`);
@@ -85,7 +85,10 @@ async function runChecks(run, out, results) {
     // The menu of the clock, at its place: which header has the clock is not what is looked at here.
     await page.eval(`showContextMenu(scheduleMenuItems(schedulesForProject({ id: ${js(harbor)} }), { projectId: ${js(harbor)} }), { x: 300, y: 200 })`);
     await page.eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.textContent.includes('Morning'))._openSub()`);
-    await choose(page, 'Delete');
+    await choose(page, 'Delete…');
+    await page.waitFor('the question', shown('.app-dialog-danger'));
+    await sleep(800); // clicks in the first moment do not count (dialogs.js)
+    await page.click('.app-dialog-danger', 'Delete');
     await noteSays('Deleted the scheduled task “Morning”');
     if (await prompts(page) !== '[]') throw new Error('it is still there');
     await picture();

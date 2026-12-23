@@ -15,7 +15,7 @@
 (function () {
   'use strict';
 
-  const MOST = 20;       // as many as main keeps (projects.js)
+  const MOST = 20;       // main keeps more, for all windows (projects.js)
   // Its text has any word: a deleted task "Stats" would else be the first hit for "stats", and Enter would bring it back.
   const ASKED = 'undo take back restore revert bring back';
   const KEY = 'undoList';
@@ -35,7 +35,7 @@
     }
   }
 
-  function add({ text, run, still = () => true, one = null, main = null }) {
+  function add({ text, run, still = null, one = null, main = null }) {
     const entry = { text, run, still, one, main, at: Date.now(), taken: null };
     entries = [...entries.filter((other) => !one || other.one !== one), entry].slice(-MOST);
     keep();
@@ -56,7 +56,7 @@
   }
 
   function actions() {
-    return entries.filter(({ still = () => true }) => still()).reverse().map((entry, i) => ({
+    return entries.filter(({ still }) => !still || still()).reverse().map((entry, i) => ({
       id: `undo-${i}`, name: `Undo: ${entry.text}`, where: formatDate(new Date(entry.at)), also: ASKED, asked: ASKED, run: () => take(entry),
     }));
   }

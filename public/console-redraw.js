@@ -334,11 +334,11 @@
       drawn.ended = 0;
       if (drawn.counts.length > MOST_ROWS) drawn = null; // no drawing: a program prints on
     }
-    /** So many characters since the row began, where the console has the size of this terminal. */
+    /** So many characters since the row began, where the console has the size of this terminal. Above the screen is none of the drawing: its first row can go on from there. */
     function countHere() {
       const { lines, ybase, x, y } = buffers.normal;
       let from = ybase + y;
-      while (from > 0 && lines.get(from).isWrapped) from--;
+      while (from > ybase && lines.get(from).isWrapped) from--;
       return (ybase + y - from) * service.cols + x;
     }
     /** It is complete. The console draws once for sizes that come close together: its rows say for which of them. */
@@ -351,11 +351,13 @@
       const all = [...counts, Number.isNaN(ended) ? 0 : ended];
       const isFor = (one) => all.reduce((sum, count) => sum + Math.max(1, Math.ceil(count / one.cols)), 0) === one.rows;
       const at = sizes.findIndex(isFor);
+      // For the size of before, when a program has cleared the screen or comes back to it: the new one is waited for still.
+      if (at < 0 && dropped && isFor(dropped)) sizes.unshift({ ...dropped, row: Math.min(sizes[0].row, dropped.rows - 1), isSure: sizes[0].isSure, isKnown: true, isProven: true });
       if (at < 0) return;
       if (at > 0) { sizes.splice(0, at); sizes[0].isKnown = true; }
       // A program that clears the screen makes it draw as well, for the size it has had all along.
       const [{ cols, rows }] = sizes;
-      sizes[0].isProven = [dropped, ...sizes].every((one) => !isFor(one) || (one.cols === cols && one.rows === rows));
+      sizes[0].isProven = [dropped || sizes[0], ...sizes].every((one) => !isFor(one) || (one.cols === cols && one.rows === rows));
     }
 
     const { resize } = buffers;
@@ -418,6 +420,7 @@
           // The first of all, not the one for the size. But one that drew as many empty rows as a size has was for that.
           const at = sizes.findIndex((one, i) => i > 0 && one.rows === emptyRows);
           if (at > 0) sizes.splice(0, at);
+          drawn = isHidden ? { counts: [], dropped: null } : null; // its rows say it here too
           return false;
         }
         const dropped = sizes.shift();
@@ -502,6 +505,10 @@
         begin();
         last = '';
         due(cols, rows);
+        // Main says it for a size it has from here, a column more, and back. A size that this terminal got since is on
+        // its way there still: the console draws for that one later.
+        const at = sizes.slice(0, -1).findLastIndex((one) => one.rows === rows && Math.abs(one.cols - cols) <= 1);
+        sizes.splice(Math.max(at, 0) + 1, 0, sizes.pop());
       },
       stateOf: () => {
         if (!isOther()) lookNow();
@@ -524,9 +531,34 @@
   const stateOf = (terminal) => followed.get(terminal)?.stateOf() || null;
   /** After the lines are in. state: from stateOf(), or null: the console has this size and draws nothing. linkOf: the number here of a link. */
   const resume = (terminal, state, linkOf) => { followed.get(terminal)?.resume(state, linkOf); };
+  /**
+   * The row that was on top is on top again. The text ends with its last line: where empty rows stood below
+   * that, as after a clear, older lines were on the screen now, and the console drew over them.
+   * before: { wrapped, ybase, y, cols } of the terminal it was in.
+   */
+  function keepTop(terminal, { wrapped, ybase, y, cols }) {
+    const { _bufferService: service, _inputHandler: input } = terminal._core;
+    const { normal } = service.buffers;
+    if (service.buffer !== normal || normal.scrollTop > 0 || normal.scrollBottom < service.rows - 1) return;
+    let lines = 0; // that begin below that row, down to the cursor
+    for (let i = ybase + 1; i <= ybase + y; i++) if (!wrapped[i]) lines++;
+    let top = normal.ybase + normal.y;
+    for (;; top--) {
+      while (top > 0 && normal.lines.get(top).isWrapped) top--;
+      if (!lines-- || !top) break;
+    }
+    let first = ybase; // it can be in the middle of a line, which has other rows here
+    while (first > 0 && wrapped[first]) first--;
+    top += Math.floor((ybase - first) * cols / service.cols);
+    for (let more = Math.min(top - normal.ybase, normal.y); more > 0; more--) {
+      service.scroll(input._eraseAttrData());
+      normal.y--;
+    }
+  }
   /** After they are in as text, where a drawing that is half done ends as xterm makes it, in a terminal of another width: the console prints on at the size of before until it hears of this one. */
-  const resumeElsewhere = (terminal, state) => {
+  const resumeElsewhere = (terminal, state, before = null) => {
     if (!state) return;
+    if (before && followed.has(terminal)) keepTop(terminal, before);
     const { cols, rows, buffer: { active: { cursorX: x, cursorY: y } } } = terminal;
     const due = { cols, rows, row: 0, isSure: false, isKnown: false, isProven: false };
     const isOnly = state.sizes.length === 1; // it has no other
