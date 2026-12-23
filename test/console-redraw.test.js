@@ -358,6 +358,31 @@ test('a program that goes to a row by its number itself: that stays as it is', a
   await bothOf(`\x1b[?1049h\x1b[Hthe other screen\x1b[?1049l${further}\x1b[8;1Hover it`, [60, 14], printed(30, [60, 8]));
 });
 
+test('a prompt drawn again by the number of its row, after a move to a window of another size: no line above it is gone', async (t) => {
+  // PowerShell does that with each key. The console has the size of the other window still.
+  const long = `line 29 ${'of crates on the quay '.repeat(4)}end`; // two rows there, three in 40 columns
+  const talk = [...lines(1, 28), long, 'line 30 of the talk'];
+  const wanted = [...talk, '> node numbered.js', ...lines(31, 45)].join('').replace(/\s/g, '');
+  for (const [name, here, sizes] of [
+    ['more rows here', { cols: 50, rows: 14 }, [[60, 8]]], ['fewer rows here', { cols: 40, rows: 6 }, [[60, 8]]],
+    ['one drawing for two sizes', { cols: 50, rows: 14 }, [[60, 8], [70, 11], [60, 9]]],
+  ]) {
+    const before = open(t, { cols: sizes[0][0], rows: sizes[0][1] });
+    await write(before, lines(1, 28).join('\r\n'));
+    for (const [cols, rows] of sizes.slice(1)) before.resize(cols, rows);
+    const [, rows] = sizes.at(-1);
+    if (sizes.length > 1) await write(before, drawing(lines(28 - rows + 1, 28), rows));
+    await write(before, `\r\n${long}\r\nline 30 of the talk\r\n> n`);
+
+    const after = open(t, here);
+    await write(after, [...talk, '> n'].join('\r\n'));
+    ConsoleRedraw.resumeElsewhere(after, ConsoleRedraw.stateOf(before));
+    await write(after, `\x1b[?25l\x1b[${rows};1H> node\x1b[K\x1b[?25h`);
+    await write(after, `\x1b[${rows};1H> node numbered.js\x1b[K\r\n${lines(31, 45).join('\r\n')}`);
+    assert.equal(textOf(after).join('').replace(/\s/g, ''), wanted, name);
+  }
+});
+
 test('an empty screen with the rows of the new size is the drawing for it: from there on nothing is taken for the old one', async (t) => {
   const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];
   t.after(() => both[1].dispose());

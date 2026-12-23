@@ -182,6 +182,35 @@
     }
 
     /**
+     * Where row `row` of the console stands here, counted up from the one it is in: with other
+     * rows here, or lines that take more or fewer of them, it has another number. Only for a
+     * size it surely has, else null.
+     */
+    function rowAbove(one, row, to) {
+      if (!one.isKnown || !isCertain(one) || row >= one.rows || to >= one.cols || (!row && !to)) return null;
+      const { lines, ybase, x, y } = buffers.normal;
+      const more = Math.floor(Math.max(col - 1, 0) / one.cols); // rows it filled since it began one
+      let up = Math.min(one.row + more, one.rows - 1) - row;
+      if (Number.isNaN(col) || up < 0) return null;
+      let end = ybase + y;
+      let first = end;
+      const toStart = () => { while (first > 0 && lines.get(first).isWrapped) first--; };
+      toStart();
+      let at = Math.max(0, (end - first) * service.cols + (behind || x) - col + more * one.cols); // in the characters of the line
+      for (; up > 0; up--) {
+        if (at > 0) { at = Math.max(0, at - one.cols); continue; }
+        end = first -= 1;
+        if (first < 0) return null;
+        toStart();
+        const count = (end - first) * service.cols + lines.get(end).getTrimmedLength();
+        at = Math.floor(Math.max(count - 1, 0) / one.cols) * one.cols;
+      }
+      const down = Math.min(Math.floor((at + to) / service.cols), end - first);
+      const place = { x: Math.min(at + to - down * service.cols, service.cols), y: first + down - ybase };
+      return place.y < 0 ? null : place;
+    }
+
+    /**
      * The console goes to a row by its number. When that is the one it is in, with all of it
      * printed, or the end of the one it filled before a new line, the cursor goes there: true.
      */
@@ -199,6 +228,7 @@
         return col > 0 && col % one.cols === 0 && row === Math.min(one.row + col / one.cols - 1, one.rows - 1) && (to === 0 || (!behind && normal.x >= back));
       });
       isBack = at >= 0 && to > 0 && !filled?.isOver;
+      const place = at < 0 ? rowAbove(sizes[0], row, to) : null;
       if (at < 0) {
         last = '';
         for (const one of sizes) {
@@ -206,7 +236,8 @@
           Object.assign(one, { row: Math.min(row, one.rows - 1), isSure: true });
         }
         empty = row || to ? NaN : 1;
-        saw({ x: Math.min(to, service.cols - 1), y: Math.min(row, service.rows - 1) });
+        if (place) Object.assign(normal, place);
+        saw(place || { x: Math.min(to, service.cols - 1), y: Math.min(row, service.rows - 1) });
       } else {
         const { cols } = sizes[at];
         sizes.splice(0, at); // it is past those before
@@ -225,7 +256,7 @@
       col = to;
       behind = last ? filled.x - 1 : 0;
       filled = null;
-      return at >= 0;
+      return at >= 0 || !!place;
     }
 
     /** Where the cursor is now, for a console that has the size of this terminal: nothing was followed until here. */
@@ -254,6 +285,14 @@
       if (sizes.length > MOST_SIZES) sizes.shift();
       sizes.push({ cols, rows, row: 0, isSure: false, isKnown: false });
     };
+
+    let drawnRows = 0; // of the drawing under way, by its new lines
+    /** It is complete. The console draws once for sizes that come close together: its rows say for which of them. */
+    function reveal() {
+      const at = drawnRows > 1 && sizes[0].rows !== drawnRows ? sizes.findIndex((one) => one.rows === drawnRows) : 0;
+      drawnRows = 0;
+      if (at > 0) { sizes.splice(0, at); sizes[0].isKnown = true; }
+    }
 
     const { resize } = buffers;
     buffers.resize = function (cols, rows) {
@@ -306,6 +345,7 @@
         return false;
       }
       const drawn = empty;
+      reveal();
       if (goTo(Math.max(row, 1) - 1, Math.max(col, 1) - 1)) return true;
       if (row <= 1 && col <= 1 && sizes.length > 1) {
         const from = Math.max(0, normal.ybase - 2 * terminal.rows);
@@ -317,6 +357,7 @@
         }
         sizes.shift();
         sizes[0].isKnown = true;
+        drawnRows = 1;
         before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())), ends: isOther() ? [] : null };
       }
       return false;
@@ -373,11 +414,12 @@
       for (const one of sizes) down(one, 1);
       isBack = false;
       empty++;
+      if (drawnRows) drawnRows++;
       const result = lineFeed.call(this);
       saw();
       return result;
     };
-    terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) settle(); return false; });
+    terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) { settle(); reveal(); } return false; });
 
     followed.set(terminal, {
       expect(cols, rows) {
@@ -413,9 +455,10 @@
     if (!state) return;
     const { cols, rows, buffer: { active: { cursorX: x, cursorY: y } } } = terminal;
     const due = { cols, rows, row: 0, isSure: false, isKnown: false };
+    const sizes = state.sizes.map((one, i, { length }) => ({ ...one, isKnown: one.isKnown || length === 1 })); // it has no other
     // The end of a full row is where that row ends here: its text takes several.
     const filled = state.filled && { ...state.filled, x: ((state.filled.x - 1) % cols) + 1 };
-    resume(terminal, { ...state, sizes: [...state.sizes, due], seen: { x, y }, filled, behind: 0, last: '' });
+    resume(terminal, { ...state, sizes: [...sizes, due], seen: { x, y }, filled, behind: 0, last: '' });
   };
 
   /** Main gives the console a size that this terminal does not get: it draws for that one too. */
