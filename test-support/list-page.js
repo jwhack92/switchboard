@@ -8,6 +8,7 @@
 //   page.lines()          what one sees from top to bottom, two spaces for each level
 //   page.click('ph-…')    the element with that id
 //   page.scrolls          how often anything asked to be scrolled to
+//   page.shownUnder       the ids of the lines that asked for a row under them to be in view
 //   page.show('id')       another session comes on screen; the list is drawn when that asks for it
 
 const fs = require('fs');
@@ -22,7 +23,7 @@ const kebab = (name) => 'data-' + name.replace(/[A-Z]/g, (c) => '-' + c.toLowerC
 function listPage({ projects, storage = {}, ...globals }) {
   const page = keyPage();
   const { document } = page;
-  const state = { projects, scrolls: 0 };
+  const state = { projects, scrolls: 0, shownUnder: [] };
 
   const createElement = document.createElement;
   /** What sidebar.js needs of an element beyond what keys do. */
@@ -92,7 +93,7 @@ function listPage({ projects, storage = {}, ...globals }) {
       visibleSessionCount: 3, sessionMaxAgeDays: 3, responseReadySessions: new Set(), projectOrder: projects.map((p) => p.projectPath),
       ICONS: { archive: () => '' }, runsElsewhere: () => false, isSessionSetAside: () => false, stateForSession: () => ({ state: '' }), stateForId: () => ({ state: '' }), showSessionState: nothing,
       escapeHtml: (s) => s, stampHtml: nothing, folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
-      ListPlace: { showUnder: () => { state.scrolls += 1; } }, projectsLoadedOnce: true,
+      ListPlace: { showUnder: (line, enough) => { if (enough) state.shownUnder.push(line.id); else state.scrolls += 1; }, keepAt: (_id, change) => change() }, projectsLoadedOnce: true,
       nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH, ProjectStars: { has: () => false, first: (paths) => paths },
       ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [] },
       FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat: nothing, foldAll: nothing },

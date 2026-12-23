@@ -1051,6 +1051,8 @@ body { display: flex; flex-direction: column; }
 .here-label,
 .older-folder-empty { flex-shrink: 0; font-size: 11.5px; color: var(--c-quiet-69d); }
 .sessions-more-toggle:is(.here-more, :has(.sessions-more-label)) { cursor: pointer; }
+/* It belongs to the sessions above it, and stands where their names do. */
+.here-line { padding-left: 34px; border-top: 0; }
 .sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label),
 .here-more:hover .here-label { color: var(--c-accent-82); }
 .sessions-more-toggle.expanded .sessions-more-label,

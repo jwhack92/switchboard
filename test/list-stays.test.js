@@ -217,6 +217,20 @@ test('what the Older line opens begins in view, and the line stays near the poin
   assert.equal(list.scrollTop, 648, 'there is room under it');
   ListPlace.showUnder(line(500, 50));
   assert.equal(list.scrollTop, 698, 'not further than what there is');
+  ListPlace.showUnder(line(460, 9000), 32);
+  assert.equal(list.scrollTop, 698, 'a row of it is in view, and that is enough');
+  ListPlace.showUnder(line(480, 9000), 32);
+  assert.equal(list.scrollTop, 698 + 140, 'not one is');
+});
+
+test('a line with fewer rows above it stays under the pointer', () => {
+  const { list, page, ListPlace } = place();
+  let at = 400;
+  page.document = { ...page.document, getElementById: (id) => (id === 'line' && at !== null ? { getBoundingClientRect: () => ({ top: at }) } : null) };
+  const change = (to) => { list.scrollTop = 900; ListPlace.keepAt('line', () => { at = to; }); return list.scrollTop; };
+  assert.equal(change(-300), 200, 'seven hundred px went from above it');
+  assert.equal(change(600), 900, 'what came above it moves nothing');
+  assert.equal(change(null), 900, 'it went');
 });
 
 test('the session that comes on screen after a Stop does not move the list, also not later', () => {

@@ -48,11 +48,23 @@ const ListPlace = (() => {
   const stay = (id) => { followed = id; };
 
   const UNDER_PX = 160;
-  /** What a line in the list has opened under it begins in view. No more than that: the line itself stays near the pointer. */
-  function showUnder(line) {
+  /**
+   * What a line in the list has opened under it begins in view. No more than that: the line itself stays near the pointer.
+   * enough: with so much of it in view already nothing moves.
+   */
+  function showUnder(line, enough = UNDER_PX) {
     const room = sidebarContent.getBoundingClientRect().bottom - line.getBoundingClientRect().bottom;
     const wanted = Math.min(UNDER_PX, line.nextElementSibling?.offsetHeight || 0);
-    if (room < wanted) sidebarContent.scrollTop += wanted - room;
+    if (room < Math.min(enough, wanted)) sidebarContent.scrollTop += wanted - room;
+  }
+
+  /** A line that was clicked and has fewer rows above it now stays under the pointer: it can take them away and bring them back. */
+  function keepAt(id, change) {
+    const top = () => document.getElementById(id)?.getBoundingClientRect().top;
+    const was = top();
+    change();
+    const now = top();
+    if (now < was) sidebarContent.scrollTop += now - was;
   }
 
   const placeNow = () => ({ top: sidebarContent.scrollTop, activeId: activeSessionId, text: null });
@@ -113,7 +125,7 @@ const ListPlace = (() => {
     if (top) sidebarContent.scrollTop = top;
   }
 
-  return { shift, follow, stay, showUnder, filter, searchBegins, searchEnded, keepQuery, queryOf: (tab) => queries.get(tab) || '', save, restore, filters: () => kept().filters || {} };
+  return { shift, follow, stay, showUnder, keepAt, filter, searchBegins, searchEnded, keepQuery, queryOf: (tab) => queries.get(tab) || '', save, restore, filters: () => kept().filters || {} };
 })();
 
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', () => ListPlace.save());
