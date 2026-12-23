@@ -18,6 +18,7 @@
 //   --work 0          no crash: every second session goes on printing for so many seconds, and what the
 //                       copies for a crash cost the page meanwhile (public/crash-copy.js) is measured, and how
 //                       long 60,000 lines at once take. --slow 1: how many times the page is slowed for that
+//                     or hang: the page stands still for 5 s, in which the plain terminal prints 500 lines more, and is ended
 //   --json <file>     all numbers
 //
 // first and all: ms from the crash until the session on screen has its text, and until every one has.
@@ -179,8 +180,21 @@ async function measure(run, options, sessions) {
   const was = await page.eval(`(${numbers})()`, WAIT_MS);
   const kept = { mb: Math.round((await memory(main) - before0) * 10) / 10 };
   const active = await page.eval('activeSessionId');
+  if (options.how === 'hang') {
+    await page.eval(`window.api.sendInput(${q(plain)}, ${q(`sleep 2; node "${__filename}" --print plain 500 ${options.lines + 1}\r`)})`);
+    await sleep(500);
+    page.eval('setTimeout(() => { for (;;); }); 1').catch(() => {});
+    await sleep(5000);
+  }
   const from = Date.now();
-  if (options.how === 'kill') {
+  if (options.how === 'hang') {
+    main.value('BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(); 1').catch(() => {});
+    await waitFor('the hung page to end', () => page.closed || page.ws.readyState !== 1, 3000).catch(() => {});
+    page.ws.terminate();
+    app.pages.length = 0;
+    await sleep(1000);
+    [page] = await app.windows(1);
+  } else if (options.how === 'kill') {
     await app.kill();
     ({ app, main, page } = await start());
   } else page = await app.crash(page);
@@ -194,8 +208,9 @@ async function measure(run, options, sessions) {
   const is = await page.eval(`(${numbers})()`, WAIT_MS);
   const rows = [...names].map(([id, kind]) => {
     const [a, b] = [was[id], is[id] || { count: 0, sums: {} }];
-    const same = Object.keys(b.sums).filter((n) => a.sums[n] === b.sums[n]).length;
-    return { kind, before: a.count, after: b.count, faults: b.faults || 0, sameLooks: Object.keys(b.sums).length ? Math.round(100 * same / Object.keys(b.sums).length) : 0 };
+    const known = Object.keys(b.sums).filter((n) => n in a.sums); // not those printed while the page hung
+    const same = known.filter((n) => a.sums[n] === b.sums[n]).length;
+    return { kind, before: a.count, after: b.count, faults: b.faults || 0, sameLooks: known.length ? Math.round(100 * same / known.length) : 0 };
   });
   main.ws.terminate();
   return { first, all, mainMb: kept.mb, rows };
