@@ -22,7 +22,7 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const { withFilterArgs } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
-const { worktreePlace } = require('./git-place');
+const { worktreePlace, headStamp, indexStamp } = require('./git-place');
 const { fileKey } = require('./file-identity');
 const networkLink = require('./network-link');
 const { withoutFolders } = require('./log-detail');
@@ -507,13 +507,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return { path: entry.path, branch: entry.branch, head: entry.head, sessions: entry.sessions?.count || 0, ...asked(await checkEntry(entry, entries, by, goOn)) };
   }
 
-  /** Throws unless it can go now, with nothing more than the user was told of. */
+  /** Throws unless it can go now, with nothing more than the user was told of. Answers what throws when one of these names is more. */
   async function agreedTo(entry, entries, seen, by, goOn) {
     if (!seen || entry.branch !== seen.branch || entry.head !== seen.head) throw new Error('It has another branch or commit now than a moment ago. Look at it again.');
     const { stays, goes } = await checkEntry(entry, entries, by, goOn);
     if (stays.length) throw new Error(stays.join('\n'));
     const agreed = questions.get(seen.question);
-    if (!agreed || [...goes].some((one) => !agreed.has(one))) throw new Error('More would go with it now than a moment ago. Look at it again.');
+    const mustBeAll = (names) => { if (!agreed || names.some((one) => !agreed.has(one))) throw new Error('More would go with it now than a moment ago. Look at it again.'); };
+    mustBeAll([...goes]);
+    return mustBeAll;
   }
 
   // One after the other: two at once would each look at what the other is changing.
@@ -573,7 +575,17 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   const remove = (folder, target, seen) => inTurn(async () => {
     const entries = await entriesOf(folder);
     const entry = entryIn(entries, target);
-    await agreedTo(entry, entries, seen, null); // a view that closes does not stop this
+    const own = await worktreePlace(entry.path);
+    const stampsNow = () => (own ? Promise.all([headStamp(own), indexStamp({ root: entry.path, ...own })]) : ['', '']);
+    const before = await stampsNow();
+    const mustBeAll = await agreedTo(entry, entries, seen, null); // a view that closes does not stop this
+    // Once more and last: the look at every folder takes its time, and git says nothing of a file it was told to ignore.
+    const { names, ignoredAll } = await filesOf(entry.path, { ignored: true });
+    mustBeAll([...names, ...ignoredAll]);
+    // A commit on no branch goes too, and a change that git was told since not to look for. Mostly no git for that: it would leave a gap of its own.
+    const [head, index] = await stampsNow();
+    if (index !== before[1] && (await unwatchedFiles(entry.path)).length) throw new Error('Git was told just now not to look for changes in some of its files. Look at it again.');
+    if (head !== before[0]) throw new Error('Something was committed or checked out in it just now. Look at it again.');
     // A session can have started during the look.
     addSessions(entries);
     const now = reasonsToStay(entry, { only: 0 });
