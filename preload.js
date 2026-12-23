@@ -437,7 +437,7 @@ contextBridge.exposeInMainWorld('api', {
     // `round`: only with the terminal of another page in it, for historyIn().
     ipcRenderer.on('history-sent', (_event, sessionId, round) => callback(sessionId, round));
   },
-  /** The lines of the terminal it was in before (terminal-carry.js). The text comes after them. */
+  /** The lines of the terminal it was in before (terminal-carry.js), and the text that comes right after them. */
   onHistoryRows: (callback) => {
     ipcRenderer.on('history-rows', (_event, sessionId, rows) => callback(sessionId, rows));
   },

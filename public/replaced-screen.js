@@ -119,19 +119,19 @@
       expect() { resizes++; },
       stateOf() {
         const screens = replaced.map((one) => ({ resizes: one.resizes, isDrawn: one.isDrawn, rows: pack.collect(one.lines) }));
-        return { cols: terminal.cols, rows: terminal.rows, resizes, drawnAt, screens: screens.filter(({ rows }) => rows) };
+        return { cols: terminal.cols, rows: terminal.rows, resizes, drawnAt, begins, before: before && pack.collect(before.lines), screens: screens.filter(({ rows }) => rows) };
       },
-      resume(state) {
-        begins = false;
-        before = null;
+      resume(state, linkOf) {
         const isOther = state.cols !== terminal.cols || state.rows !== terminal.rows;
+        // A drawing that is half done goes on, but not where its first half has other rows.
+        begins = !isOther && state.begins;
+        const under = isOther ? null : pack.remembered(terminal, state.before, linkOf);
+        before = under && { lines: under, ...textOf(under) };
         resizes = state.resizes + (isOther ? 1 : 0);
         drawnAt = isOther ? -1 : state.drawnAt;
-        const Extended = terminal._core._inputHandler?._curAttrData?.extended?.constructor;
-        // The number of a link is another one in each terminal: the rows come back without theirs.
         replaced.length = 0;
         for (const one of state.screens) {
-          const lines = Extended && pack.restore(terminal, one.rows, 0, (ext) => new Extended(ext, 0));
+          const lines = pack.remembered(terminal, one.rows, linkOf);
           if (lines) replaced.push({ resizes: one.resizes, isDrawn: one.isDrawn, lines, ...textOf(lines) });
         }
       },
@@ -142,7 +142,7 @@
   // For a page that takes the session over (session-snapshot.js): plain data, only ever in
   // memory. What is kept on the disk has none of it, the user can have cleared it on purpose.
   const stateOf = (terminal) => known.get(terminal)?.stateOf() || null;
-  const resume = (terminal, state) => { if (state) known.get(terminal)?.resume(state); };
+  const resume = (terminal, state, linkOf) => { if (state) known.get(terminal)?.resume(state, linkOf); };
 
   /** Main gives the console a size that this terminal does not get. */
   const expect = (terminal) => { known.get(terminal)?.expect(); };
