@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { sizeMark } = require('../output-tail');
 const { keepPiece, noteSize, settleRedraw, withoutRedraw } = require('../resize-redraw');
 
 const MAX = 1000;
@@ -45,7 +46,7 @@ test('each size stays where it was, also when the next one comes before the draw
   for (const cols of [100, 90]) { t.resize(); noteSize(t.session, cols, 40); t.print('\r\x1b[K', '$ '); }
   t.print('line 1\r\n');
   t.later();
-  assert.equal(t.kept(), '$ \x1b[=40;90t\r\x1b[K$ line 1\r\n');
+  assert.equal(t.kept(), `$ ${sizeMark(90, 40)}\r\x1b[K$ line 1\r\n`);
 });
 
 test('the screen that an older Windows draws again goes, and what was printed after it stays', () => {

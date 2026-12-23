@@ -446,6 +446,11 @@ function forgetActivity(sessionId) {
 
 // --- IPC listeners from main process ---
 
+window.api.onHistoryBegins((sessionId, sizeKey) => {
+  const history = openSessions.get(sessionId)?.history;
+  if (history) history.sizeKey = sizeKey;
+});
+
 window.api.onHistorySent((sessionId) => {
   const history = openSessions.get(sessionId)?.history;
   if (!history) return;
@@ -2122,9 +2127,9 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (pending) pending.exited = false;
   if (pending?.launch) RelaunchOptions.started(pending.launch);
 
-  const place = () => placeOpened(entry, false); // shown at the click: not again, the user may be somewhere else by now
-  if (result.reattached) endHistory(entry, place);
-  else place();
+  // Shown at the click: not again, the user may be somewhere else by now.
+  if (result.reattached) endHistory(entry, () => placeOpened(entry, false));
+  else placeOpened(entry, false);
   pollActiveSessions();
 }
 

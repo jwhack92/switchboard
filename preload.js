@@ -388,6 +388,10 @@ contextBridge.exposeInMainWorld('api', {
   closeTerminal: (id) => ipcRenderer.send('close-terminal', id),
 
   // Listeners (main → renderer)
+  /** What a running session has printed so far comes next. `sizeKey`: the number in the sizes main has put into it (output-tail.js). */
+  onHistoryBegins: (callback) => {
+    ipcRenderer.on('history-begins', (_event, sessionId, sizeKey) => callback(sessionId, sizeKey));
+  },
   /** All a running session has printed so far has been sent. The answer to openTerminal can come before it. */
   onHistorySent: (callback) => {
     ipcRenderer.on('history-sent', (_event, sessionId) => callback(sessionId));

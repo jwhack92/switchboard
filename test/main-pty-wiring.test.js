@@ -55,6 +55,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 const { createSessionHandover } = require('../session-handover');
+const { SIZE_KEY } = require('../output-tail');
 const { peek } = require('../test-support/source-cut');
 
 /** The blocks, each cut by two marker strings that are in the file once. No line numbers. */
@@ -338,7 +339,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
 /** A session's pty calls of one kind, in order. */
 const ptyCalls = (session, op) => session.pty.calls.filter((c) => c.op === op);
 /** What is kept for a replay, without the sizes between it (test/output-tail.test.js). */
-const printed = (session) => [...session.outputBuffer].filter((piece) => !/^\x1b\[=\d+;\d+t$/.test(piece));
+const printed = (session) => [...session.outputBuffer].filter((piece) => !/^\x1b\[=\d+;\d+;\d+t$/.test(piece));
 /** [cols, rows, at] of every resize that reached the pty. */
 const resizes = (session) => ptyCalls(session, 'resize').map((c) => [c.cols, c.rows, c.at]);
 /** The data of every write that reached the pty. */
@@ -2303,7 +2304,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.equal(answer.reattached, true);
     assert.equal(h.registry.ownerId('s1'), b.id);
     assert.deepEqual(a.sent, [['release-session', 's1'], ownerIs('s1', b)]);
-    assert.deepEqual(b.sent, [...data('s1', 'one', 'two', 'three', HIDE_CURSOR), ['history-sent', 's1'], ownerIs('s1', b)]);
+    assert.deepEqual(b.sent, [['history-begins', 's1', SIZE_KEY], ...data('s1', 'one', 'two', 'three', HIDE_CURSOR), ['history-sent', 's1'], ownerIs('s1', b)]);
     assert.deepEqual(c.sent, [ownerIs('s1', b)], 'a third window gets neither the release nor the replay');
   });
 
@@ -2353,7 +2354,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     h.session('t1', { owner: a, isPlainTerminal: true, outputBuffer: ['$ ls\r\n', 'a.txt\r\n', '$ '] });
     const answer = await reattach(h, b, 't1', { type: 'terminal' });
     assert.equal(answer.reattached, true);
-    assert.deepEqual(b.sent, [...data('t1', '$ ls\r\n', 'a.txt\r\n', '$ '), ['history-sent', 't1'], ownerIs('t1', b)]);
+    assert.deepEqual(b.sent, [['history-begins', 't1', SIZE_KEY], ...data('t1', '$ ls\r\n', 'a.txt\r\n', '$ '), ['history-sent', 't1'], ownerIs('t1', b)]);
     assert.deepEqual(a.sent, [['release-session', 't1'], ownerIs('t1', b)]);
   });
 

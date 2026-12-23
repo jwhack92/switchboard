@@ -22,6 +22,7 @@
 const { unfinishedEscape } = require('./escape-tail');
 const { beginsOnAlternate, inputModes } = require('./screen-switch');
 const { settleRedraw } = require('./resize-redraw');
+const { SIZE_KEY } = require('./output-tail');
 
 // Output kept while a session is shown. Before a page takes a snapshot it waits
 // for hold(), and by the answer it has got all that was printed until then: this
@@ -255,7 +256,7 @@ function createSessionHandover() {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { note, hold, hasLess, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { sizeKey: SIZE_KEY, note, hold, hasLess, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

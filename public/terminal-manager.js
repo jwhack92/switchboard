@@ -478,14 +478,15 @@ function fitUnseen(entry) {
 
 // What a running session printed before this page showed it comes with the sizes
 // its terminal had (output-tail.js), and each part is written at its own.
-//   entry.history   { sized, sent, finish }, from the question to main until the
-//                   text is in. sized: the terminal has a size from there now,
-//                   not its own. sent: main has sent all of it.
+//   entry.history   { sizeKey, sized, sent, finish }, from the question to main until
+//                   the text is in. sizeKey: the number in each size that is main's.
+//                   sized: the terminal has a size from there now, not its own.
+//                   sent: main has sent all of it.
 const MOST_CELLS = 1000; // in a row or a column
 
 function takeHistorySizes(entry) {
-  entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols]) => {
-    if (entry.history && cols > 1 && rows > 1 && cols <= MOST_CELLS && rows <= MOST_CELLS) {
+  entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols, key]) => {
+    if (key && key === entry.history?.sizeKey && cols > 1 && rows > 1 && cols <= MOST_CELLS && rows <= MOST_CELLS) {
       entry.history.sized = true;
       entry.terminal.resize(cols, rows);
     }
