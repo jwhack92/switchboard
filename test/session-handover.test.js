@@ -582,17 +582,19 @@ test('a move that is never asked for: the session goes back to keeping little', 
 
 test('main.js keeps more output from the moment a page says it will take a snapshot', () => {
   const s = plainTerminal();
-  const held = [], isIn = [];
+  const held = [], isIn = [], flushed = [];
   let ask = null, say = null;
   load(cut('main.js', "ipcMain.handle('hold-output'", '// A page goes, by a reload'), { file: 'main.js', globals: {
     ipcMain: { handle: (_channel, fn) => { ask = fn; }, on: (_channel, fn) => { say = fn; } },
     registry: { windowIdOf: (event) => event.window, isOwner: (_id, window) => window === 1 },
     resolveLiveSession: (id) => ({ id, session: id === 's' ? s : null }),
+    sessionOutput: { flush: (session) => { if (!held.includes(session)) flushed.push(session); } },
     sessionHandover: { hold: (session) => held.push(session), isIn: (session, round) => isIn.push([session, round]) },
   } });
   ask({}, 's');
   ask({}, 'gone');
   assert.deepEqual(held, [s]);
+  assert.deepEqual(flushed, [s], 'what waits for a bundle goes to the page first: its snapshot has to have it');
   say({ window: 2 }, 's', 4); // it has gone to another window meanwhile
   say({ window: 1 }, 'gone', 5);
   say({ window: 1 }, 's', 6);

@@ -220,6 +220,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     setMcpWindow: (id, win) => { mcpWindows.push([id, win]); },
     panelPaths: { watchWindow: (win) => win },
     sessionHandover: createSessionHandover(),
+    sessionOutput: { printed: (session, id, data, mark) => { if (session.rendererAttached) registry.sendToOwner(id, 'terminal-data', id, data, mark); }, flush() {}, flushAll() {}, drop() {} }, // test/session-output.test.js
     sessionAnswer: { output() {} }, // test/session-answer.test.js
     TERMINAL_REPLY: require('../public/prompt-text').TERMINAL_REPLY,
     mainFaults,
