@@ -364,7 +364,9 @@ test('the cards of a grid that opens are measured in one layout, and only then g
   const frames = [];
   global.requestAnimationFrame = (fn) => frames.push(fn);
   try {
-    fitAllAndScroll(cards.map(({ entry }) => entry));
+    // One is closed before the frame comes, and is no longer there to be measured.
+    const closed = { terminal: makeEntry().entry.terminal, element: { isConnected: false } };
+    fitAllAndScroll([closed, ...cards.map(({ entry }) => entry)]);
     assert.equal(frames.length, 1);
     frames.shift()();
   } finally { global.requestAnimationFrame = original; }

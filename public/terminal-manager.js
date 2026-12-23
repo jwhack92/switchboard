@@ -467,16 +467,18 @@ function fitAndScroll(entry) {
 // Several at once, all the cards of a grid that opens. Each step for all of them before
 // the next one: where a terminal was measured after the one before had got its size, the
 // browser laid out the whole grid again for every card, twice.
-function fitAllAndScroll(entries) {
-  const wereAtBottom = entries.map((entry) => isAtBottom(entry.terminal));
+function fitAllAndScroll(all) {
+  const wereAtBottom = new Map(all.map((entry) => [entry, isAtBottom(entry.terminal)]));
   requestAnimationFrame(() => {
+    // One that was closed since is gone from the page, and must not keep the others from their sizes.
+    const entries = all.filter((entry) => entry.element?.isConnected !== false);
     const open = entries.filter((entry) => !entry.history?.sized);
     if (terminalFont) for (const entry of open) terminalFont.sync(entry);
     if (webglPool) webglPool.reveal(...open);
     const fits = open.map(measureFit);
     open.forEach((entry, i) => applyFit(entry, fits[i]));
-    entries.forEach((entry, i) => {
-      settleScroll(entry, wereAtBottom[i]);
+    entries.forEach((entry) => {
+      settleScroll(entry, wereAtBottom.get(entry));
       // A pane that was display:none has no painted rows to damage-track against,
       // so whatever the renderer last drew can survive into the new view.
       forceRepaint(entry);
