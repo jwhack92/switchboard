@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { safeFit, rowsThatActuallyFit } = require('../public/terminal-manager');
+const { safeFit, fitAllAndScroll, rowsThatActuallyFit } = require('../public/terminal-manager');
 
 // FitAddon.proposeDimensions() overshoots for `.terminal-container`: the element
 // has 8px of vertical padding and sits 5px above its parent via a negative top
@@ -340,4 +340,39 @@ test('a terminal shown with fewer rows ends at the bottom, once xterm has drawn 
 
 test('one that was scrolled up stays where it was, and the frames end', () => {
   assert.deepEqual(settle({ toBottom: false, drawnAtFrame: 1 }), { viewportY: 146, frame: 5 });
+});
+
+test('the cards of a grid that opens are measured in one layout, and only then given their sizes', () => {
+  const cards = Array.from({ length: 14 }, () => makeEntry({ rows: 20 }));
+  // As the browser does it: a question after a change lays out the page.
+  let layouts = 0;
+  let isDirty = true;
+  const asks = (owner, name) => {
+    const real = owner[name];
+    owner[name] = function (...args) { if (isDirty) { layouts++; isDirty = false; } return real.apply(this, args); };
+  };
+  for (const { entry } of cards) {
+    const { terminal } = entry;
+    asks(terminal.element.querySelector('.xterm-screen'), 'getBoundingClientRect');
+    asks(entry.fitAddon, 'proposeDimensions');
+    const { resize } = terminal;
+    terminal.resize = function (...args) { isDirty = true; resize.apply(this, args); };
+    terminal.scrollToBottom = () => {};
+    terminal.refresh = () => {};
+  }
+  const original = global.requestAnimationFrame;
+  const frames = [];
+  global.requestAnimationFrame = (fn) => frames.push(fn);
+  try {
+    // One is closed before the frame comes, and is no longer there to be measured.
+    const closed = { terminal: makeEntry().entry.terminal, element: { isConnected: false } };
+    fitAllAndScroll([closed, ...cards.map(({ entry }) => entry)]);
+    assert.equal(frames.length, 1);
+    frames.shift()();
+  } finally { global.requestAnimationFrame = original; }
+  assert.equal(layouts, 1);
+  // Each has the size it gets alone.
+  const alone = makeEntry({ rows: 20 });
+  withRaf(() => safeFit(alone.entry));
+  for (const { resizes } of cards) assert.deepEqual(resizes, alone.resizes);
 });

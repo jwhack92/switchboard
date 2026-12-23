@@ -46,6 +46,7 @@
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
+// With SMOKE_FULL set, a number, it begins with so many lines in many colors (full-text.js).
 
 const fs = require('fs');
 const os = require('os');
@@ -135,6 +136,8 @@ if (isStats) {
 } else if (process.env.SMOKE_LIVE) {
   require('./claude-live').live({ word, sessionId, remember, tellStatus });
 } else {
+  const full = Number(process.env.SMOKE_FULL || 0);
+  if (full) process.stdout.write(Array.from({ length: full }, (_, i) => require('./full-text').coloredLine(i + 1) + '\r\n').join(''));
   process.stdout.write(`\x1b]0;\u2733 Stand-in\x07stand-in ready ${word}\r\n> `);
   if (args[0] === '--teleport') whenLetGo(() => { remember('from the cloud'); fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true }); tellStatus('idle'); });
   // A prompt it was started with is a turn, and the transcript begins with it.
