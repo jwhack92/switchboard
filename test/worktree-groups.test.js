@@ -87,6 +87,8 @@ class El {
   before() {}
   setAttribute() {}
   set innerHTML(html) { this.html = html; }
+  get firstElementChild() { return new El(); }
+  get lastElementChild() { return new El(); }
   querySelectorAll() { return []; }
   querySelector() { return new El(); }
 }
@@ -101,7 +103,7 @@ function render(projects, globals = {}) {
       sortedOrder: [], searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
       projectOrder: [], isScratchFolder: () => false, activeSessionId: null, activePtyIds: new Set(), sidebarContent: { dataset: {} }, sessionSignals: new Map(),
       isSessionRunning: () => false, isListedAbove: () => true, stateForSession: () => ({ state: '' }),
-      escapeHtml: (s) => s, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
+      escapeHtml: (s) => s, stampHtml: (el, html) => { el.innerHTML = html; }, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
       buildSessionItem: (s) => Object.assign(new El(), { id: 'si-' + s.sessionId, row: s.sessionId }),
       buildCountLine: () => new El(), buildRollup: () => new El(), buildRowlessGroup: () => null, buildOlderFold: () => null, openedHere: () => new Map(), addHeaderButtons() {},
       ProjectStars: { has: () => false, first: (list) => list },

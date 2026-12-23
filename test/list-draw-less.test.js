@@ -38,6 +38,18 @@ test('with the keyboard nowhere the terminal gets it, but not from a dialog', ()
   }
 });
 
+test('a folder with signs of html in its name is called so, and its html is that of all others', () => {
+  const name = '/w/<img src=x onerror=1>';
+  const stamped = [];
+  const page = listPage({ projects: [shop, { ...shop, projectPath: name, sessions: [{ sessionId: 'b', modified: shop.sessions[0].modified }] }], activePtyIds: new Set(['a', 'b']),
+    folderDisplayName: (path) => path.slice(3), shortProjectPath: (path) => path.slice(3) });
+  const { stampHtml } = page.context;
+  page.context.stampHtml = (el, html) => { stamped.push(html); stampHtml(el, html); };
+  page.draw();
+  assert.ok(page.lines().includes('<img src=x onerror=1>'), page.lines().join('|'));
+  assert.equal(stamped.some((html) => html.includes('img')), false, 'what is stamped is kept for good');
+});
+
 test('the button of the tasks is parsed once, and says of each folder what is so there', () => {
   const FILE = 'public/task-runner.js';
   const parsed = [];
