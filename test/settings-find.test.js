@@ -27,7 +27,8 @@ function inTheForm() {
     const group = /settings-section-title">([^<]+)</.exec(section)[1];
     return section.split(/<div class="settings-field(?: settings-field-wide)?">/).slice(1).flatMap((row) => {
       const label = /settings-label"[^>]*>([^<]+)</.exec(row)?.[1];
-      return label ? [{ id: /settings-field-control">[^]*?\bid="([^"]+)"/.exec(row)[1], label, group }] : [];
+      const control = /settings-field-control">[^]*?\bid="([^"]+)"/.exec(row) || /settings-description" id="([^"]+)"/.exec(row); // a line that only says something
+      return label ? [{ id: control[1], label, group }] : [];
     });
   });
 }

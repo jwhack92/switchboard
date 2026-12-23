@@ -176,7 +176,7 @@ test('main.js: the databases are closed when the quit goes on, not while it is h
     file: 'main.js',
     globals: {
       app: { on: (_name, fn) => { willQuit = fn; } }, quitWait: { holding: () => held },
-      closeDb: () => closed.push('db'), tokenUsage: { close: () => closed.push('tokens') },
+      dataFolder: { packLists: () => closed.push('packed') }, closeDb: () => closed.push('db'), tokenUsage: { close: () => closed.push('tokens') },
       folderAccess: { end: () => closed.push('looks at folders') },
     },
   });
@@ -184,7 +184,7 @@ test('main.js: the databases are closed when the quit goes on, not while it is h
   assert.deepEqual(closed, []);
   held = false;
   willQuit();
-  assert.deepEqual(closed, ['db', 'tokens', 'looks at folders']);
+  assert.deepEqual(closed, ['packed', 'db', 'tokens', 'looks at folders']);
 });
 
 test('main.js: a second launch asks the wait first, before it makes a window', () => {
@@ -212,8 +212,9 @@ test('main.js: a second launch asks the wait first, before it makes a window', (
 
 test('main.js: the wait listens before the handler that closes the databases, and both know of it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => keptSessions.leaving() });");
-  const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  closeDb();");
+  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving() });");
+  assert.ok(src.includes('const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);'));
+  const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  dataFolder.packLists();\n  closeDb();");
   assert.ok(made > 0 && willQuit > made);
   assert.ok(src.includes("app.on('before-quit', (event) => {\n  if (event?.defaultPrevented || quitWait.begun()) return;\n"));
 });

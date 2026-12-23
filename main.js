@@ -154,7 +154,12 @@ const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node
 // A login shell that is stopped before it is ready starts nothing any more (late-start.js).
 const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
 const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
-const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => keptSessions.leaving() });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving() });
+/** What a quit waits for besides the terminals: a promise, or null. The second is a process that has the token store open. */
+function leaving() {
+  const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);
+  return all.length ? Promise.all(all) : null;
+}
 // With "Keep sessions running when Switchboard closes" the terminals of sessions are started by another process.
 const keptSessions = require('./kept-sessions').createKeptSessions({
   dir: path.join(app.getPath('userData'), 'terminals'), stopsDir: path.join(app.getPath('userData'), 'stopped-starts'), log,
@@ -346,6 +351,8 @@ const {
   copySessionAssignment, rekeyPlanLinks,
   closeDb,
 } = dbModule;
+const dataFolder = require('./data-folder').createDataFolder({ dir: DB_DIR, db: dbModule, log });
+ipcMain.handle('data-folder', () => dataFolder.state());
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
 const PLANS_DIR = path.join(os.homedir(), '.claude', 'plans');
@@ -2516,6 +2523,7 @@ const goneTitles = () => sessionKeep.goneRows().map((row) => (
 const { asWritten } = require('./search-rows');
 const searchedRows = asWritten(getWriteCount, () => getAllCached().map(({ sessionId, folder, created, modified, projectPath }) => ({ sessionId, folder, created, modified, projectPath })));
 const searchedTitles = asWritten(getWriteCount, () => dbModule.getSearchTitles('session'));
+const sessionStarts = require('./session-starts').createSessionStarts({ titles: () => searchedTitles(), textsAfter: dbModule.getTextsAfter });
 const conversationSearch = require('./conversation-search').createConversationSearch({
   sessions: () => {
     const isHidden = hiddenTest(visibleHiddenSet((getSetting('global') || {}).hiddenProjects));
@@ -2525,7 +2533,7 @@ const conversationSearch = require('./conversation-search').createConversationSe
   index: searchStore,
   // Of a session of which only the copy is left, the title is searched and not the conversation.
   titles: () => [...searchedTitles(), ...goneTitles()],
-  searchStart: (words, options) => [...searchByType('session', words, options),
+  searchStart: async (words, signal) => [...await sessionStarts(words, signal) || [],
     ...goneTitles().filter(({ title }) => words.every((word) => fold(title).includes(word))).map(({ id }) => id)],
   labels: () => new Map([...getAllMeta()].filter(([, meta]) => meta.labels).map(([id, meta]) => [id, readLabels(meta.labels)])),
 });
@@ -4530,6 +4538,7 @@ if (!gotSingleInstanceLock) {
           log,
           broadcast: registry.broadcast,
           projectsDir: PROJECTS_DIR,
+          tidied: dataFolder.tokensTidied,
           appVersion: app.getVersion(),
           watching: () => !!projectsWatcher?.running(),
           workerPath: path.join(__dirname, 'workers', 'scan-tokens.js'),
@@ -4838,6 +4847,7 @@ process.on('exit', () => pty.letGo());
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
   if (quitWait.holding()) return;
+  dataFolder.packLists();
   closeDb();
   try { tokenUsage.close(); } catch {}
   folderAccess.end();

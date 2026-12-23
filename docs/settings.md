@@ -53,6 +53,10 @@ When the program is replaced in another way while it runs (a package manager, a 
 
 A copy that runs from a source folder: [Changing the version, and going back](upgrade.md).
 
+## How large the data gets
+
+**Global settings**, **Updates and log**, names the data folder with its size, its largest parts and what the app did last to make it smaller. That happens by itself, at most once a month. The token numbers are made smaller at a start, in a process of their own; new numbers wait until it is done. The list of sessions is made smaller when you quit, in two parts, one at each of two quits: with 6,000 sessions each took less than a second on a fast disk, and the first about two when the file was not in memory. On a slow disk it can be several seconds. No session, name, setting or number goes with it. Token numbers from before a rebuild are kept too, as `token-usage.db.before-rebuild-…`: the app does not read that file. Delete it only if you do not need the numbers of conversations that are no longer on disk.
+
 ## When something goes wrong: the log
 
 **Global settings**, **Updates and log**, says how large the log is, up to 8 MB, and shows its file. **Write more detail until the app closes** holds at once in every window and is off again after a restart: use it before you repeat a fault.

@@ -61,6 +61,7 @@
     { id: 'sv-carry-import', group: 'Another computer', label: 'Import from a file', words: 'restore load file sync transfer move laptop second copy', only: 'global' },
     { id: 'sv-carry-undo', group: 'Another computer', label: 'Undo the last import', words: 'revert back restore before', only: 'global' },
     { id: 'sv-check-updates-btn', group: 'Updates and log', label: 'Version', words: 'updates upgrade update release about autoupdate new latest', only: 'global' },
+    { id: 'sv-data-folder', group: 'Updates and log', label: 'Data folder', words: 'size disk space large database storage where', only: 'global' },
     { id: 'sv-log-show', group: 'Updates and log', label: 'Log', words: 'logs file folder size debug error report crash problem bug', only: 'global' },
     { id: 'sv-log-detail', group: 'Updates and log', label: 'Write more detail until the app closes', words: 'log verbose debug trace diagnose', only: 'global' },
   ];

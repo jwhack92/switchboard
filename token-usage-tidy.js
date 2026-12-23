@@ -1,0 +1,135 @@
+'use strict';
+// token-usage-tidy.js: makes token-usage.db smaller, at a start and at most once a month.
+//
+// What goes, and why nothing that a page shows goes with it:
+//   - sightings that only say "the owner of this answer has it". The answer's own row says that.
+//     Only the others are read (cascade() in token-usage.js).
+//   - two indexes: no query asks by model, and a range of days is found by the time.
+// Then VACUUM, when more than a quarter of the file would come back.
+// No row of `responses` is changed or removed: for transcripts that are gone they are the only record.
+//
+// All of it runs in a process of its own: a VACUUM cannot be interrupted, but the process can be ended,
+// and at any moment that leaves a whole file. Until the process is gone it can hold the file, so
+// whoever wants to move or close it waits for the promise of stop(). token-usage.js starts it and
+// writes nothing meanwhile. This file is both sides.
+
+const { fork } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const EVERY_MS = 30 * DAY_MS;
+const FREE_SHARE = 0.25;
+// No end by then: it is ended. A million answers take 3 s on a fast computer. What was done by then stays
+// done, and last_tidy is written before the longest part, so that a slow computer does not do it at every start.
+const LIMIT_MS = 10 * 60 * 1000;
+const UNUSED_INDEXES = ['idx_resp_model', 'idx_resp_day_slug'];
+
+/** lastTidy: what meta says, a time in ISO form or nothing. One from the future was written by a wrong clock. */
+function isDue(lastTidy, nowMs) {
+  const at = Date.parse(lastTidy || '');
+  return !(at <= nowMs && nowMs - at < EVERY_MS);
+}
+
+function dropOwnSightings(db) {
+  const own = 'EXISTS (SELECT 1 FROM responses r WHERE r.message_id = s.message_id AND r.file_id = s.file_id)';
+  if (!db.prepare(`SELECT 1 FROM sightings s WHERE ${own} LIMIT 1`).get()) return;
+  // Written anew and not deleted from: of a million rows some thousand stay.
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE sightings_left (message_id TEXT NOT NULL, file_id INTEGER NOT NULL, PRIMARY KEY (message_id, file_id)) WITHOUT ROWID;
+      INSERT INTO sightings_left SELECT s.message_id, s.file_id FROM sightings s WHERE NOT ${own};
+      DROP TABLE sightings;
+      ALTER TABLE sightings_left RENAME TO sightings;
+      CREATE INDEX idx_sight_file ON sightings (file_id);`);
+  })();
+}
+
+const sizeOf = (file) => { try { return fs.statSync(file).size; } catch { return 0; } };
+function freeOnDisk(file) {
+  try { const { bavail, bsize } = fs.statfsSync(path.dirname(file)); return bavail * bsize; } catch { return 0; }
+}
+
+/**
+ * Gives the free pages back to the disk when that is worth it: more than a quarter of the file, and
+ * there is room for the new file beside the old one and for the journal it goes through. True: done.
+ */
+function pack(db, file, freeBytes = freeOnDisk) {
+  const pages = db.pragma('page_count', { simple: true });
+  const free = db.pragma('freelist_count', { simple: true });
+  if (!pages || free / pages <= FREE_SHARE) return false;
+  const needed = (pages - free) * db.pragma('page_size', { simple: true });
+  // SQLite writes the new file into the folder for temporary files first, which can be on another disk.
+  if (freeBytes(file) < 2 * needed || freeBytes(path.join(os.tmpdir(), 'new')) < needed) return false;
+  db.exec('VACUUM');
+  return true;
+}
+
+/** Everything, on a connection that may write. { before, after }: the bytes of the file. */
+function tidy(db, file, nowMs) {
+  const before = sizeOf(file);
+  dropOwnSightings(db);
+  for (const name of UNUSED_INDEXES) db.exec(`DROP INDEX IF EXISTS ${name}`);
+  // Before the longest part: when that fails, for want of space for example, it is not tried at every start.
+  db.prepare("INSERT INTO meta (key, value) VALUES ('last_tidy', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(new Date(nowMs).toISOString());
+  pack(db, file);
+  db.pragma('wal_checkpoint(TRUNCATE)');
+  return { before, after: sizeOf(file) };
+}
+
+/**
+ * Runs it in a process of its own. ended(error, result) is called once, when the process is gone, but not after stop().
+ * Returns { stop }: ends the process, and gives a promise that resolves when it is gone.
+ */
+function startTidy({ file, nowMs, ended, start = (args) => fork(__filename, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }) }) {
+  const child = start([file, String(nowMs)]);
+  let said = null;
+  let failed = null;
+  let stopped = false;
+  let gone;
+  const exit = new Promise((resolve) => { gone = resolve; });
+  const limit = setTimeout(() => { failed = new Error('no end after 10 minutes'); child.kill(); }, LIMIT_MS);
+  limit.unref?.();
+  let over = false;
+  function end(why) {
+    if (over) return;
+    over = true;
+    clearTimeout(limit);
+    gone();
+    if (stopped) return;
+    if (said?.result) ended(null, said.result);
+    else ended(failed || new Error(said?.error || why));
+  }
+  child.on('message', (message) => { said = message; });
+  // Without a pid it never began. Any other error (a kill that was refused) says nothing about its end.
+  child.on('error', (err) => { failed = failed || err; if (child.pid === undefined) end(err.message); });
+  child.on('exit', (code) => end(`it ended with ${code}`));
+  child.unref?.();
+  child.channel?.unref?.();
+  return {
+    stop() {
+      stopped = true;
+      if (!over) child.kill();
+      return exit;
+    },
+  };
+}
+
+if (require.main === module && process.send) {
+  try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* then as fast as the rest */ }
+  const [file, nowMs] = process.argv.slice(2);
+  let answer;
+  try {
+    const db = new (require('better-sqlite3'))(file, { fileMustExist: true });
+    db.pragma('synchronous = NORMAL');
+    db.pragma('busy_timeout = 1000');
+    answer = { result: tidy(db, file, Number(nowMs)) };
+    db.close();
+  } catch (err) {
+    answer = { error: err.message };
+  }
+  process.send(answer, () => process.exit(0));
+}
+
+module.exports = { isDue, tidy, pack, freeOnDisk, startTidy, EVERY_MS };

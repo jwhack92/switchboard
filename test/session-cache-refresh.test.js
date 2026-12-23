@@ -155,7 +155,8 @@ test('a changed session\'s search row is not deleted first: the database compare
   h.append('F', 's2', user('/p'));
   h.refresh('F');
   assert.deepEqual(h.searchDeletes, []);
-  assert.equal(h.search.get('s1').body, 'hello\n');
+  assert.equal(h.search.get('s1').body, '', 'the text is in the row of the session');
+  assert.equal(h.cache.get('s1').textContent, 'hello\n');
   fs.rmSync(path.join(h.root, 'F', 's1.jsonl'));
   h.refresh('F');
   assert.deepEqual(h.searchDeletes, ['s1'], 'a deleted transcript still loses its row');
