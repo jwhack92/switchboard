@@ -69,7 +69,7 @@ function pageOf(entry, send) {
   copies.attach(entry);
   return {
     ...copies, timers,
-    async pass(ms = 1600) {
+    async pass(ms = 4100) {
       time += ms;
       for (const one of timers.splice(0)) if (one.at <= time) one.fn(); else timers.push(one);
       await write(entry, '');
@@ -151,6 +151,22 @@ test('only what is new goes to main, also in a full terminal, in one that is rea
   assert.equal(lines(), 0);
   assert.deepEqual(sent.at(-1).lengths, [[90, 5000]]);
   assert.equal(page.timers.length, 0, 'and nothing runs when nothing is printed');
+});
+
+test('one that prints without a pause is told of every four seconds, and one that was quiet after 1.5', async (t) => {
+  const one = open(t);
+  const at = [];
+  let time = 0;
+  const page = pageOf(one, () => at.push(time));
+  const print = async () => { one.outputMark++; await write(one, 'x\r\n'); time += 500; await page.pass(500); };
+  for (let i = 0; i < 30; i++) await print();
+  assert.deepEqual(at.slice(0, 3), [1500, 5500, 9500]);
+  await page.pass(20000); // the last of it
+  await page.pass(20000);
+  const { length } = at;
+  time = 100000;
+  for (let i = 0; i < 4; i++) await print();
+  assert.deepEqual(at.slice(length), [101500]);
 });
 
 test('a page waits with it in the middle of a frame, and a refused one is sent whole, later each time', async (t) => {

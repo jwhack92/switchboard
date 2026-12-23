@@ -27,6 +27,8 @@
 //   - a size that main gave the console and not the terminal, so that a program draws itself again:
 //     the page does not wait for that drawing (public/console-redraw.js expect()).
 // The random terminals of test-support/carried-terminals.js leave out these four, and nothing else.
+// And when more than 4 MB were printed since its last word (a flood, or a page that hung), only the
+// last 4 MB of them are there, below the lines of then. The program draws its screen again then.
 //
 // The lines are deflated on another thread, one piece at a time. That makes a third or less of them.
 

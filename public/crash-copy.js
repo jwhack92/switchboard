@@ -31,6 +31,8 @@
 }) {
   // By then the lines are packed (PACK_AFTER_MS). Main keeps the output until then, up to 4 MB.
   const AFTER_MS = 1500;
+  // One that prints without a pause is not told of more often: each time costs about a millisecond, with twenty terminals.
+  const BETWEEN_MS = 4000;
   // In the middle of a frame.
   const AGAIN_MS = 100;
   // A flood leaves more lines than this unpacked. They are packed first, some at a time.
@@ -41,7 +43,7 @@
   const PIECE_LINES = 500;
   const MOST_REFUSED = 6;
 
-  const states = new WeakMap(); // entry → { signs, isNew, refused, mark }, what main has. None: it is not looked after
+  const states = new WeakMap(); // entry → { signs, isNew, refused, mark, at }, what main has, and since when. None: it is not looked after
   const due = new Map();        // entry → when it is its turn
   let timer = 0;
   let timerAt = 0;
@@ -56,7 +58,7 @@
   }
 
   function noteChange(entry) {
-    if (states.has(entry)) later(entry, AFTER_MS);
+    if (states.has(entry)) later(entry, Math.max(AFTER_MS, states.get(entry).at + BETWEEN_MS - now()));
   }
 
   function later(entry, ms = AGAIN_MS) {
@@ -121,7 +123,7 @@
       const { length } = lines.get(i);
       if (lengths.at(-1)?.[0] === length) lengths.at(-1)[1]++; else lengths.push([length, 1]);
     }
-    states.set(entry, { ...state, signs, isNew: false, mark, since: 0 });
+    states.set(entry, { ...state, signs, isNew: false, mark, since: 0, at: now() });
     send(entry.session.sessionId, { isNew: state.isNew, had: state.signs.length, gone, same, pieces, lengths, ...taken, mark });
   }
 
@@ -129,12 +131,12 @@
   function again(entry) {
     if (!entry || !states.has(entry)) return;
     const refused = Math.min(states.get(entry).refused + 1, MOST_REFUSED);
-    states.set(entry, { signs: [], isNew: true, refused, mark: 0 });
+    states.set(entry, { signs: [], isNew: true, refused, mark: 0, at: -Infinity });
     later(entry, AFTER_MS * 2 ** (refused - 1));
   }
 
   function attach(entry) {
-    states.set(entry, { signs: [], isNew: true, refused: 0, mark: 0 });
+    states.set(entry, { signs: [], isNew: true, refused: 0, mark: 0, at: -Infinity });
     const { terminal } = entry;
     const note = () => noteChange(entry);
     // Also after the empty write of copy(), which brings nothing new.
