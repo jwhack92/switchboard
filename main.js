@@ -4121,7 +4121,7 @@ function startProjectsWatcher() {
       sessionLinks.changed(sessionIds, getCachedSession);
       return changed;
     }),
-    notify: notifyRendererProjectsChanged,
+    notify: (reason) => (reason === 'activity' ? sessionCache.notifyActivity() : notifyRendererProjectsChanged(reason)),
     reindexMemory: memoryIndex.refresh,
     recover: mainStall.named('watcher recovery', () => {
       workflowScanner.noteChanged(null);

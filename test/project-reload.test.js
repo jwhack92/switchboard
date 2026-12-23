@@ -183,3 +183,12 @@ test('the More menu of an open page is made from the project as last loaded', ()
   more.onclick({});
   assert.deepEqual(shown.map((p) => p.sessions), [['new'], []]);
 });
+
+test('that sessions were used says the least: any other reason in a batch wins over it', () => {
+  for (const [reasons, wanted] of [[['activity', 'activity'], 'activity'], [['activity', 'sessions'], 'sessions'], [['sessions', 'activity'], 'sessions'], [['project', 'activity'], 'project'], [['activity', undefined], 'project']]) {
+    const h = boot();
+    for (const reason of reasons) h.reload.changed(reason);
+    h.advance(300);
+    assert.deepEqual(h.asked(), [[false, wanted]], reasons.join());
+  }
+});

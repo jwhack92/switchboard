@@ -22,7 +22,8 @@ const REPORT_AT_FAILURE = 3;       // one failed watch is replaced within a seco
 /**
  * hasProjectPath(folder)         whether the project of the folder is known
  * noteTranscript(filename)       any transcript changed, subagents' included
- * refresh(folder, sessionIds)    index the folder again; null ids: look at all of it. True: the list changed
+ * refresh(folder, sessionIds)    index the folder again; null ids: look at all of it. True: the list changed;
+ *                                'activity': only when sessions were used, and notify is told that
  * recover()                      changes were missed: check everything. True: the list changed
  */
 function watchProjects({
@@ -60,6 +61,7 @@ function watchProjects({
   let batch = [];
   let batchTimer = null;
   let changed = false;
+  let active = false;
   const transcripts = burst(TRANSCRIPTS_MS, () => {
     batch.push(...pending);
     pending.clear();
@@ -72,7 +74,9 @@ function watchProjects({
     while (batch.length) {
       const [folder, ids] = batch.shift();
       try {
-        if (refresh(folder, ids)) changed = true;
+        const how = refresh(folder, ids);
+        if (how === 'activity') active = true;
+        else if (how) changed = true;
       } catch (err) {
         // Looked at whole with the next change: how far it got is not known.
         pending.set(folder, null);
@@ -85,7 +89,8 @@ function watchProjects({
       }
     }
     if (changed) notify('sessions');
-    changed = false;
+    else if (active) notify('activity');
+    changed = active = false;
   }
 
   const memory = burst(MEMORY_MS, () => {

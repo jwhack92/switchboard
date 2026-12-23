@@ -389,3 +389,13 @@ test('a change the watch did not tell of goes the same way, and nothing does aft
   h.watcher.missed(at('F', 'a.jsonl'));
   assert.equal(h.of('noteTranscript').length, 1);
 });
+
+test('sessions that were only used: the windows are told that, unless a list changed in the same burst', () => {
+  for (const [answers, wanted] of [[{ F: 'activity', G: false }, 'activity'], [{ F: 'activity', G: true }, 'sessions'], [{ F: true, G: 'activity' }, 'sessions']]) {
+    const h = boot({ refresh: (folder) => answers[folder] });
+    h.send(at('F', 's1.jsonl'));
+    h.send(at('G', 's2.jsonl'));
+    h.advance(600);
+    assert.deepEqual(h.of('notify'), [['notify', wanted]]);
+  }
+});
