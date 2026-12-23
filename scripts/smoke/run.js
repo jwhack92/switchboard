@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --quits <n> [--boxes]: not part of --all. Starts and closes the app n times with sessions running, and counts how it ended (quits.js).
 // --keep: only the sessions that go on while the app is closed (keep-running.js), which --all has too.
@@ -25,6 +25,10 @@
 //   npm run smoke -- --day [--out <dir>]
 //
 // A day with 30 sessions, and how long each click took (day.js).
+//
+//   npm run smoke -- --ways [--app <dir>] [--size 1920x1080] [--light] [--out <dir>]
+//
+// A day with 18 sessions in three windows: the clicks, keys and seconds of six ways between them (ways.js).
 //
 //   npm run smoke -- --page-speed [--out <dir>]
 //
@@ -81,6 +85,7 @@ const endurance = require('./endurance');
 const rounds = require('./rounds');
 const longDay = require('./long-day');
 const day = require('./day');
+const ways = require('./ways');
 const keepRunning = require('./keep-running');
 const pageSpeed = require('./page-speed');
 const tour = require('./tour');
@@ -895,6 +900,7 @@ async function main() {
     const quits = require('./quits');
     await runSet({ ...quits, totalMs: (count * 25 + 60) * 1000 }, out, results, { quits: count, boxes: process.argv.includes('--boxes') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (process.argv.includes('--ways')) await runSet(ways, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
   else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
@@ -926,6 +932,7 @@ async function main() {
     await runSet(SETS.staysOld, out, results);
     await runSet(SETS.twoWindows, out, results);
     await runSet(SETS.smallGets5, out, results);
+    await runSet(ways, out, results);
     await runSet(SETS.textKept, out, results);
     await runSet(SETS.pullMake, out, results);
     await runSet(SETS.catchUp, out, results);

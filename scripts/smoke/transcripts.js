@@ -123,8 +123,8 @@ function appendEdit(home, projects, session, file, id) {
     + line('user', { type: 'tool_result', tool_use_id: id, content: 'The file has been updated.' }));
 }
 
-/** Appends a whole turn in which a session has edited these files. how: 'done' or 'interrupted'. */
-function appendTurn(home, projects, session, files, id, how = 'done', words = 'It is painted.') {
+/** Appends a whole turn in which a session has edited these files. how: 'done' or 'interrupted'. todos: its list of tasks (TodoWrite). */
+function appendTurn(home, projects, session, files, id, how = 'done', words = 'It is painted.', todos = null) {
   const cwd = projects[session.project];
   const file = path.join(home, '.claude', 'projects', encodeProjectPath(cwd), session.id + '.jsonl');
   const say = (type, content) => fs.appendFileSync(file, JSON.stringify({
@@ -132,6 +132,10 @@ function appendTurn(home, projects, session, files, id, how = 'done', words = 'I
   }) + '\n');
   say('user', 'Paint the gate');
   files.forEach((name, i) => appendEdit(home, projects, session, name, `${id}_${i}`));
+  if (todos) {
+    say('assistant', [{ type: 'tool_use', id: `${id}_todos`, name: 'TodoWrite', input: { todos } }]);
+    say('user', [{ type: 'tool_result', tool_use_id: `${id}_todos`, content: 'Todos have been modified successfully.' }]);
+  }
   if (how === 'interrupted') say('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
   else say('assistant', [{ type: 'text', text: words }]);
 }
