@@ -11,21 +11,21 @@ const { ELEMENTS } = require('../test-support/page-elements');
 
 const read = (name) => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
 
-const ACTS = ['messages', 'work', 'git', 'agents', 'copyId'];
+const ACTS = ['details', 'messages', 'work', 'git', 'agents', 'copyId'];
 
 test('each entry does its own thing, and what left the header stands below the pages', () => {
   const did = [];
   const act = Object.fromEntries(ACTS.map((name) => [name, () => did.push(name)]));
   const one = (label) => [{ label, onClick: () => did.push(label) }];
   const items = headerMoreItems(act, { next: one('Next messages…'), handoff: one('Hand off'), ide: one('IDE emulation'), agentsKey: 'Ctrl+Shift+X' });
-  assert.deepEqual(items.map((item) => item.label || '-'), ['Message history', 'Work of this session', 'Git history', 'Agents', 'Next messages…', '-', 'Hand off', '-', 'IDE emulation', 'Copy session ID']);
+  assert.deepEqual(items.map((item) => item.label || '-'), ['Details', 'Message history', 'Work of this session', 'Git history', 'Agents', 'Next messages…', '-', 'Hand off', '-', 'IDE emulation', 'Copy session ID']);
   for (const item of items) item.onClick?.();
-  assert.deepEqual(did, ['messages', 'work', 'git', 'agents', 'Next messages…', 'Hand off', 'IDE emulation', 'copyId']);
-  assert.equal(items[3].hint, 'Ctrl+Shift+X');
+  assert.deepEqual(did, ['details', 'messages', 'work', 'git', 'agents', 'Next messages…', 'Hand off', 'IDE emulation', 'copyId']);
+  assert.equal(items[4].hint, 'Ctrl+Shift+X');
 });
 
 test('without the hook and the emulation there is no gap where they would be, and a terminal has a folder and an ID', () => {
-  assert.deepEqual(headerMoreItems({}).map((item) => item.label || '-'), ['Message history', 'Work of this session', 'Git history', 'Agents', '-', 'Copy session ID']);
+  assert.deepEqual(headerMoreItems({}).map((item) => item.label || '-'), ['Details', 'Message history', 'Work of this session', 'Git history', 'Agents', '-', 'Copy session ID']);
   assert.deepEqual(headerMoreItems({}, { isTerminal: true }).map((item) => item.label), ['Git history', 'Copy session ID']);
 });
 

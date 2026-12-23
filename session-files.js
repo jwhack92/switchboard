@@ -227,6 +227,12 @@ function createSessionFiles({
     return dir ? ask({ type: 'context-end', id: sessionId, dir }) : Promise.resolve(null);
   }
 
+  /** What the user asked a session last, what it said to that and does now (session-asked-read.js), or null. */
+  function lastAsked(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'asked', id: sessionId, dir }) : Promise.resolve(null);
+  }
+
   /**
    * The Changes view of a window, or null when it is closed.
    *   ids, outside  the sessions its answer came from, and those known to belong elsewhere
@@ -260,6 +266,7 @@ function createSessionFiles({
     ipcMain.handle('session-files-list', (_event, sessionId) => (typeof sessionId === 'string' ? list(sessionId) : { files: [] }));
     ipcMain.handle('session-files-watch', (event, sessionId, visible) => watch(event, sessionId, visible));
     ipcMain.handle('session-files-overlaps', () => overlaps);
+    ipcMain.handle('session-asked', (_event, sessionId) => (typeof sessionId === 'string' ? lastAsked(sessionId) : null));
     ipcMain.handle('session-context-end', (_event, sessionId) => (typeof sessionId === 'string' ? contextEnd(sessionId) : null));
   }
 
