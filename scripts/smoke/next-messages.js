@@ -4,6 +4,7 @@
 // that gets them, with two windows and the real keyboard. Every rule by itself is
 // in test/next-messages.test.js.
 
+const { sleep } = require('./app');
 const { rowMenu, says, screenOf, hasKeyboard } = require('./checks');
 
 const badge = (text) => `document.querySelector('#next-messages-btn .nm-count').textContent === ${JSON.stringify(text)}`;
@@ -72,7 +73,10 @@ async function checkTurns(page, id) {
 async function checkOwnKey(page, id) {
   const at = JSON.stringify(id);
   const target = `{ id: ${at}, entry: openSessions.get(${at}) }`;
-  const typed = await page.eval(`window.PromptTyping.typeText(${target}, 'with a key ', { onScreen: false, atEmpty: true, keep: true }).then((one) => { window.ownKey = one; return one.typed || one.why; })`);
+  const type = () => page.eval(`window.PromptTyping.typeText(${target}, 'with a key ', { onScreen: false, atEmpty: true, keep: true }).then((one) => { window.ownKey = one; return one.typed || one.why; })`);
+  // It can still be at the message before: its turn is seen to begin only a moment after its text is.
+  let typed = await type();
+  for (const until = Date.now() + 10000; typed === 'Session is working' && Date.now() < until; typed = await type()) await sleep(200);
   if (typed !== true) throw new Error(`nothing was typed: ${typed}`);
   const may = () => page.eval(`window.PromptTyping.mayEnter(openSessions.get(${at}))`);
   if (await may() !== 'yes') throw new Error('the text alone keeps its Enter back');
