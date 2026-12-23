@@ -108,7 +108,8 @@ async function runChecks(run, out, results) {
 
   await check('over the grid all cards are marked as read, with Undo, and stopped after one question', async () => {
     await page.eval('toggleGridView()');
-    await page.waitFor('three cards', 'gridCards.size === 3');
+    // The active card gets the keyboard a frame later, and with it loses its mark, as one the user looks at.
+    await page.waitFor('three cards, and the keyboard at one', `gridCards.size === 3 && gridCards.get(${JSON.stringify(first.id)})?.classList.contains('focused')`);
     await page.eval(`for (const id of ${JSON.stringify([last.id, first.id])}) markUnread(id)`);
     const before = await unread();
     await page.click('#grid-read-btn', 'Mark all as read');
