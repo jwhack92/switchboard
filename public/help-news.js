@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 20:00', entries: [
+    { id: 'calm-pages', group: 'look', text: 'See twice as many plans and agent files at once, and read a page again with F5 without losing your place.', where: 'Plans, Agent files, Stats and the message history. Refresh is also in the menu … of a page', key: 'page-refresh', also: 'reload update new messages calm short list' },
+  ] },
   { title: '23 December 2026, 18:00', entries: [
     { id: 'calm-panel', group: 'git', text: 'See less at once in the Git tab and in files: what is rare is in the menu … of each page.', where: 'Git tab of a project, and a file or a diff beside the terminal: …', key: 'git-refresh', show: 'git-changes', also: 'refresh reload clean up open outside' },
   ] },
@@ -66,7 +69,7 @@ const HELP_NEWS = [
     { id: 'limit-why', group: 'alerts', text: 'See what used a limit of your plan: the sessions by their share, hour by hour, and how much was not from this computer.', where: 'Click the usage in the status bar, then What used it on a limit. Settings: Note when a limit rises fast', show: 'action:plan-use', also: 'quota expensive jump tokens cost why spent agents week' },
     { id: 'answer-box', group: 'alerts', text: 'Answer what waits in a small window over any program, one session after the other, without leaving your work.', where: 'Settings: Key for a small answer window. It is off at first. Also in the menu of the icon beside the clock', show: 'setting:sv-answerKey', also: 'global hotkey reply question popup' },
     { id: 'knowledge', group: 'files', text: 'Read your own folders of notes, and the handoffs of your sessions, beside the agent files, with links you can follow.', where: 'The Agent files tab. Choose the folders under Knowledge folders in Global settings', key: 'note-row', show: 'setting:sv-knowledge', also: 'markdown wiki obsidian vault backlinks documentation' },
-    { id: 'note-graph', group: 'files', text: 'See your notes and the links between them as a picture, or as a list.', where: 'Graph, over the list of the Agent files tab', key: 'graph-dot', also: 'map network connections orphan' },
+    { id: 'note-graph', group: 'files', text: 'See your notes and the links between them as a picture, or as a list.', where: 'The button beside the search of the Agent files tab', key: 'graph-dot', also: 'map network connections orphan' },
     { id: 'search-also', group: 'search', text: 'Find your knowledge folders and your sessions with one search: what matches of the other kind stands above the list.', where: 'The search box over the Sessions list and the Agent files', also: 'memory both together' },
     { id: 'pull-make', group: 'git', text: 'Make a pull request on GitHub for the branch of a session: see first what goes and what is pushed.', where: 'Git tab of a project, Changes, and More in the menu of a session. It needs gh, the program of GitHub', show: 'git-changes', also: 'pr push publish draft' },
     { id: 'pull-log', group: 'git', text: 'Read what a failed check of a pull request said, and hand that part of its log to the session.', where: 'Show the log, in the menu of a pull request whose check failed', show: 'setting:sv-pullChecks', also: 'ci actions build error repair' },

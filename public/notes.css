@@ -55,7 +55,7 @@
 #memory-content .project-header .arrow { visibility: visible; }
 
 /* Only the rows in view are laid out: a folder can hold thousands of notes. */
-#memory-content .memory-item { content-visibility: auto; contain-intrinsic-size: auto 71px; }
+#memory-content .memory-item { content-visibility: auto; contain-intrinsic-size: auto 33px; }
 
 /* The list is used with the arrow keys, so the row that has them must show. */
 #memory-content [data-row]:focus { outline: none; }

@@ -99,7 +99,7 @@ const historyGrow = (() => {
     }
   }
 
-  return { more };
+  return { more, append };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { historyJoinResults, historyGrow };

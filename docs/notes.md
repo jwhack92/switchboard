@@ -34,7 +34,7 @@ Under a note stands which notes link to it, and which of its own links lead nowh
 
 ## The graph
 
-**Graph** over the list draws the notes as dots and the links as lines. Each folder has a color.
+**Graph**, the button beside the search, draws the notes as dots and the links as lines. Each folder has a color.
 
 - **This note** shows the open note and what is up to three links away. **Everything** shows all notes, and is there first when no note is on screen.
 - **Filter** dims all but the notes whose title or folder has the words.
