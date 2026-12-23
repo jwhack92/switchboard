@@ -33,6 +33,10 @@
 //
 // A day on a computer that is very slow, with a git that sleeps: whether all that is said is true (busy.js). Linux only.
 //
+//   npm run smoke -- --slow-git [--rest <seconds>] [--calls] [--out <dir>]
+//
+// All that asks Git, where each start of it takes most of a second: how many, and how long until it is right (slow-git.js). Linux only.
+//
 //   npm run smoke -- --ways [--app <dir>] [--size 1920x1080] [--light] [--out <dir>]
 //
 // A day with 18 sessions in three windows: the clicks, keys and seconds of six ways between them (ways.js).
@@ -1019,6 +1023,7 @@ async function main() {
     await runSet({ ...quits, totalMs: (count * 25 + 60) * 1000 }, out, results, { quits: count, boxes: process.argv.includes('--boxes') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--busy')) await runSet(busy, out, results);
+  else if (process.argv.includes('--slow-git')) await runSet(require('./slow-git'), out, results);
   else if (process.argv.includes('--ways')) await runSet(ways, out, results);
   else if (process.argv.includes('--three-wishes')) await runSet(threeWishes, out, results);
   else if (process.argv.includes('--late-comers')) await runSet(lateComers, out, results);
