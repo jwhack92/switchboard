@@ -2896,6 +2896,7 @@ ipcMain.on('task-resize', (_event, projectPath, label, cols, rows) => taskManage
 
 // --- IPC: message all sessions ---
 ipcMain.handle('message-all-create', (_event, text, sessionIds) => messageAll.create(text, sessionIds));
+ipcMain.handle('message-all-go-on', (_event, text, sessionIds) => messageAll.goOn(text, sessionIds));
 ipcMain.handle('message-all-cancel', (_event, messageId, copyId) => messageAll.cancel(messageId, copyId));
 ipcMain.handle('message-all-list', () => messageAll.snapshot());
 ipcMain.handle('message-all-offer', (event, sessionId, screen, mark) => messageAll.offer(registry.windowIdOf(event), sessionId, screen, mark));
@@ -3795,8 +3796,7 @@ ipcMain.handle('get-window-info', (event) => {
 ipcMain.handle('list-windows', () => registry.describeWindows());
 
 // A message for the prompt of a session that another window shows: only that one types into it (public/take-back.js).
-ipcMain.handle('pass-message', (_event, sessionId, text, about) => (
-  typeof text === 'string' && registry.sendToOwner(resolveLiveSession(sessionId).id, 'message-passed', resolveLiveSession(sessionId).id, text, String(about || ''))));
+require('./message-pass').createMessagePass({ ipcMain, registry, liveId: (id) => resolveLiveSession(id).id });
 
 // Go to a session another window is showing, without moving it (quick-switcher.js).
 ipcMain.handle('focus-session', (_event, sessionId) => ({ ok: registry.focusSession(resolveLiveSession(sessionId).id) }));

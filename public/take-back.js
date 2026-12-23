@@ -8,8 +8,9 @@
 //
 // The entry says "Stop, and take ..." when the turn that runs began with that message. Only then
 // the turn is stopped (StopTurn, stop-turn.js in the root), and only if the transcript says the
-// same: a message typed while Claude was at something else must not end that. What was done
-// already stays done, and the message stays in the conversation there.
+// same: a message typed while Claude was at something else must not end that. It is stopped last,
+// once the message stands at the other prompt: when that cannot be, the turn goes on. What was
+// done already stays done, and the message stays in the conversation there.
 //
 // Reads when called: openSessions, sessionMap, isOwnedElsewhere, sessionNameOf (app.js), sessionSignals
 // (signals-client.js), goToSession, openSessionHere, ignoreHeldKey (quick-switcher.js), SessionRecent
@@ -22,6 +23,10 @@
   const TOGETHER_MS = 5000;
   // The Enter itself is typed a moment before the turn is known.
   const KEY_MS = 2000;
+  // The line of the message can be written a moment after the turn began.
+  const WRITTEN_MS = 400;
+  const WRITTEN_TRIES = 3;
+  const PASTE_MAX = 500000;    // TEXT_MAX in session-last-read.js
 
   const nameOf = (id) => sessionNameOf(id) || 'New session';
 
@@ -33,21 +38,48 @@
   }
 
   const isThatTurn = (got, sinceMs) => got.how === 'turn' && Math.abs(got.atMs - sinceMs) <= TOGETHER_MS;
+  /** Of a message from before the turn that runs: that one began with something else, or its line is not written yet. */
+  const isOlder = (got, sinceMs) => (got.how === 'turn' || got.how === 'over') && got.atMs < sinceMs - TOGETHER_MS;
 
-  /** In the window that shows the session: on screen, and with the text at its prompt. about: what is said before the rest. */
-  async function receive(id, text, about) {
+  const readLast = (id) => window.api.sessionLastTyped(id).catch((err) => ({ error: err.message }));
+
+  /** In the window that shows the session: on screen, and with the text at its prompt. { ok, said } */
+  async function receive(id, text) {
     let why = '', before = '';
     try {
       const target = openSessions.get(id) && window.PromptTyping.targetOnScreen();
       if (target?.entry.session.sessionId !== id) why = 'The session did not come on screen.';
-      else ({ why, before = '' } = await window.PromptTyping.typeText(target, text));
+      else ({ why, before = '' } = await window.PromptTyping.typeText(target, text, { most: PASTE_MAX }));
     } catch (err) {
       console.warn('[take-back]', err);
       why = 'Something went wrong.';
     }
-    if (!why) { showCopyNote([`At the prompt of \u201c${nameOf(id)}\u201d, not sent yet.`, before && 'It stands behind what you had typed there.', about].filter(Boolean).join(' ')); return; }
-    const isCopied = await copyText(text);
-    showCopyNote([`Nothing was typed. ${why}`, isCopied && 'The message is in the clipboard instead.', about].filter(Boolean).join(' '));
+    if (!why) return { ok: true, said: [`At the prompt of \u201c${nameOf(id)}\u201d, not sent yet.`, before && 'It stands behind what you had typed there.'].filter(Boolean).join(' ') };
+    return { ok: false, said: [`Nothing was typed. ${why}`, await copyText(text) && 'The message is in the clipboard instead.'].filter(Boolean).join(' ') };
+  }
+
+  /** The other session comes on screen and gets it. { ok, said }, and isFar: the user looks at another window now. */
+  async function deliver(to, text) {
+    const go = (session) => goToSession({ session, running: true }).catch((err) => console.warn('[take-back]', err));    // receive() sees that it is not there
+    if (!isOwnedElsewhere(to)) {
+      await go(sessionMap.get(to) || openSessions.get(to)?.session);
+      return receive(to, text);
+    }
+    await go(sessionMap.get(to) || { sessionId: to });
+    if (!isOwnedElsewhere(to)) return receive(to, text);
+    const answer = await window.api.passMessage(to, text).catch(() => null);
+    if (answer && !answer.isLate) return { ...answer, isFar: true };
+    const why = answer ? `The window of \u201c${nameOf(to)}\u201d does not answer.` : `No window shows \u201c${nameOf(to)}\u201d now.`;
+    return { ok: false, isFar: !!answer, said: [why, await copyText(text) && 'The message is in the clipboard.'].filter(Boolean).join(' ') };
+  }
+
+  /** Stops the turn that began with it, and no other one. Why it was not stopped, or ''. */
+  async function stopIt(from, got, sinceMs) {
+    if (!sinceMs) return 'the turn is over already.';
+    if (!isThatTurn(got, sinceMs)) return 'what it does did not begin with the message.';
+    const now = await readLast(from);    // it had time to go on
+    if (now?.how !== 'turn' || now.atMs !== got.atMs || now.text !== got.text) return 'that turn is over, or you sent it something else.';
+    return window.StopTurn.send(from, sinceMs);
   }
 
   async function take(entry, to, stops) {
@@ -55,30 +87,28 @@
     const name = nameOf(from);
     ignoreHeldKey();    // the Enter that chose it may still be down, and the prompt is next
     const sinceMs = sessionSignals.get(from)?.busySinceMs;
-    const got = await window.api.sessionLastTyped(from).catch((err) => ({ error: err.message }));
-    if (!got || got.error || got.isTooLong) {
-      showCopyNote(got?.isTooLong ? 'The message is too long to be typed. It is in the message history.'
-        : got ? `Your last message cannot be read. ${got.error}` : `No message of yours was found in \u201c${name}\u201d.`);
-      return;
+    let got = await readLast(from);
+    for (let i = 0; i < WRITTEN_TRIES && stops && got && !got.error && isOlder(got, sinceMs); i++) {
+      await new Promise((resolve) => setTimeout(resolve, WRITTEN_MS));
+      got = await readLast(from);
     }
-    const about = [];
+    const no = !got ? `No message of yours was found in \u201c${name}\u201d.`
+      : got.error ? `Your last message cannot be read. ${got.error}`
+        : got.isPicture ? 'Your last message is a picture without words. It cannot be taken along.'
+          : got.isTooLong ? 'The message is too long to be typed. It is in the message history.'
+            : stops && isOlder(got, sinceMs) ? `What \u201c${name}\u201d does now began with something that cannot be taken along.` : '';
+    if (no) { showCopyNote(stops ? `${no} Nothing was stopped.` : no); return; }
+    const { ok, said, isFar } = await deliver(to, got.text);
+    const about = [said];
     if (got.hasPicture) about.push('Its picture is not in it.');
+    if (got.how === 'waiting') about.push(`It still waits in \u201c${name}\u201d too: take it back there.`);
+    // Last: when it did not arrive, the work on it goes on.
     if (stops) {
-      const isStopped = isThatTurn(got, sinceMs) && (await window.api.stopTurn(from).catch(() => null))?.ok;
-      about.push(isStopped ? `\u201c${name}\u201d was told to stop.` : `\u201c${name}\u201d was not stopped: look at what it does.`);
-    } else if (got.how === 'waiting') about.push(`It still waits in \u201c${name}\u201d too: take it back there.`);
-    const said = about.join(' ');
-    const go = (session) => goToSession({ session, running: true }).catch((err) => console.warn('[take-back]', err));    // receive() sees that it is not there
-    if (isOwnedElsewhere(to)) {
-      await go(sessionMap.get(to) || { sessionId: to });
-      if (isOwnedElsewhere(to)) {
-        if (await window.api.passMessage(to, got.text, said).catch(() => false)) return;
-        const isCopied = await copyText(got.text);
-        showCopyNote(`No window shows \u201c${nameOf(to)}\u201d now.${isCopied ? ' The message is in the clipboard.' : ''}`);
-        return;
-      }
-    } else await go(sessionMap.get(to) || openSessions.get(to)?.session);
-    await receive(to, got.text, said);
+      const why = ok ? await stopIt(from, got, sinceMs) : '';
+      about.push(!ok ? `\u201c${name}\u201d was not stopped.` : why ? `\u201c${name}\u201d was not stopped: ${why}` : `\u201c${name}\u201d was told to stop.`);
+    }
+    const text = about.join(' ');
+    if (!isFar || !await window.api.passNote(to, text).catch(() => false)) showCopyNote(text);
   }
 
   /** The running Claude sessions of all windows, the one that was on screen last first. */
@@ -99,11 +129,12 @@
   const api = { item, isThatTurn };
   if (typeof window !== 'undefined') {
     window.TakeBack = api;
-    window.api?.onMessagePassed?.(async (id, text, about) => {
+    window.api?.onMessagePassed?.(async (id, text) => {
       ignoreHeldKey();
-      if (sessionMap.has(id)) await openSessionHere(sessionMap.get(id));
-      await receive(id, text, about);
+      if (sessionMap.has(id)) await openSessionHere(sessionMap.get(id)).catch((err) => console.warn('[take-back]', err));
+      return receive(id, text);
     });
+    window.api?.onNotePassed?.((text) => showCopyNote(text));
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

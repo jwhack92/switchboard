@@ -179,15 +179,15 @@
    * Pastes the text at the prompt; what is there stays. wanted(): asked last,
    * whether the user still wants it. onScreen: false for a session that was
    * chosen by its name and need not be the one on screen. atEmpty: only at an
-   * empty prompt. inTurn, keep: as for takingTurn. → { typed, why, before }
+   * empty prompt. most: so many characters
+   * at most. inTurn, keep: as for takingTurn. → { typed, why, before }
    */
   const typeText = (target, text, how = {}) => takingTurn(target, how, (isOld) => pasteText(target, text, how, isOld));
 
-  async function pasteText(target, text, { wanted = () => true, onScreen = true, atEmpty = false }, isOld) {
+  async function pasteText(target, text, { wanted = () => true, onScreen = true, atEmpty = false, most = window.PromptText.LIMITS.text }, isOld) {
     const still = await (atEmpty ? atRest(target) : settled(target));
     if (!wanted()) return { typed: false, why: '' };
     if (!text.trim()) return { typed: false, why: 'The text is empty.' };
-    const { text: most } = window.PromptText.LIMITS;
     if (text.length > most) return { typed: false, why: `The text can have ${most} characters. With its values it has ${text.length}.` };
     const why = isOld() ? TOO_LATE : still ? whyNot(target, { onScreen }) : 'The screen of the session does not come to rest.';
     if (why) return { typed: false, why };

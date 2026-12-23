@@ -113,6 +113,7 @@ if (args[0] === '--cloud') {
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 // Windows tells nobody when a console is killed (the end of a process tree). Claude Code sees it within a second and ends.
 if (process.platform === 'win32' && process.stdout.isTTY) setInterval(() => { if (process.stdout._handle?.getWindowSize([0, 0])) process.exit(0); }, 1000).unref();
+process.stdin.setEncoding('utf8'); // a long paste comes in pieces, and one can end within a letter
 const startedAt = Date.now() - Math.round(process.uptime() * 1000);
 let told = null;  // the id its status file named last
 let since = null; // when it went on to that one
@@ -321,7 +322,12 @@ function drawBox(ended) {
   const done = (rest) => { process.stdout.off('resize', draw); ended(rest); };
   process.stdout.write('\x1b[?2004h');
   draw();
-  return (input) => {
+  let held = ''; // the first part of a long paste, which comes in pieces
+  return (piece) => {
+    const input = held + piece;
+    const start = input.lastIndexOf('\x1b[200~');
+    held = start !== -1 && !input.includes('\x1b[201~', start) ? input : '';
+    if (held) return;
     if (menu) {
       menu = false;
       if (waits) tellStatus('idle');

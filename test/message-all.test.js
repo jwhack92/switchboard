@@ -685,3 +685,35 @@ test('the computer slept after the text went in: no Enter hours later, though th
   assert.equal(r.writes.length, 1);
   assert.deepEqual([r.one().state, r.one().reason], ['dropped', 'unsent']);
 });
+
+const failure = (atMs) => ({ failed: 'API Error: Connection error.', failedAtMs: atMs });
+
+test('to go on goes to those whose turn failed and that rest, and once, from two windows too', () => {
+  const r = rig();
+  r.a.sig = failure(5);
+  r.b.sig = {};
+  const others = { question: { needsYou: true }, limit: { limit: { untilMs: null } }, text: { unsent: true }, busy: { busy: true } };
+  for (const [id, more] of Object.entries(others)) r.add(id, { sig: { ...failure(5), ...more } });
+  r.add('told', { sig: failure(5) });
+  r.send('another one', ['told']);
+  assert.deepEqual(r.all.goOn('continue', ['a', 'b', 'told', 'gone', ...Object.keys(others)]).ids, ['a']);
+  assert.deepEqual(r.all.goOn('continue', ['a']), { ok: true, ids: [] }, 'it waits already');
+  const { copyId } = r.offer('a');
+  r.enter(copyId);
+  r.all.done(1, copyId, 'sent');
+  assert.deepEqual(r.all.goOn('continue', ['a']), { ok: true, ids: [] }, 'sent, and its turn has not begun yet');
+  r.a.sig = failure(9);
+  assert.deepEqual(r.all.goOn('continue', ['a']).ids, ['a'], 'it failed again');
+  assert.equal(r.all.goOn('', ['a']).ok, false);
+});
+
+test('one that the user went on with by hand gets no word to go on after it, also when that failed too', () => {
+  for (const sig of [{ failed: null, failedAtMs: 5 }, failure(9)]) {
+    const r = rig();
+    r.a.sig = failure(5);
+    r.all.goOn('continue', ['a']);
+    assert.equal(r.offer('a', 'draft').reason, 'draft');
+    r.a.sig = sig;
+    assert.deepEqual([r.offer().typed, r.writes, r.states()], [false, [], ['canceled']]);
+  }
+});

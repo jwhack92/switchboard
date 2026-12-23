@@ -9,14 +9,14 @@ const fs = require('fs');
 const path = require('path');
 const { cut, load, peek } = require('../test-support/source-cut');
 
-const CHANNELS = ['message-all-create', 'message-all-cancel', 'message-all-list', 'message-all-offer', 'message-all-enter', 'message-all-done', 'message-all-wait'];
+const CHANNELS = ['message-all-create', 'message-all-go-on', 'message-all-cancel', 'message-all-list', 'message-all-offer', 'message-all-enter', 'message-all-done', 'message-all-wait'];
 
 /** The handlers of main.js, over a queue that only notes its calls. */
 function handlers() {
   const calls = [];
   const timers = [];
   const handled = new Map();
-  const messageAll = Object.fromEntries(['create', 'cancel', 'snapshot', 'offer', 'enter', 'done']
+  const messageAll = Object.fromEntries(['create', 'goOn', 'cancel', 'snapshot', 'offer', 'enter', 'done']
     .map((name) => [name, (...args) => { calls.push([name, ...args]); return `${name} answered`; }]));
   load(cut('main.js', '// --- IPC: message all sessions ---', '// --- IPC: session signals ---'), {
     file: 'main.js',
@@ -32,12 +32,13 @@ test("each call of a window reaches the queue, with the sender's window where it
   const h = handlers();
   assert.deepEqual([...h.handled.keys()].sort(), [...CHANNELS].sort());
   assert.equal(h.call('message-all-create', 'carry on', ['a']), 'create answered');
+  h.call('message-all-go-on', 'carry on', ['a']);
   h.call('message-all-cancel', 1, null);
   h.call('message-all-list');
   assert.equal(h.call('message-all-offer', 'a', 'empty', 5), 'offer answered');
   assert.equal(h.call('message-all-enter', 2, 6), 'enter answered');
   h.call('message-all-done', 2, 'sent', 'Set model to Opus');
-  assert.deepEqual(h.calls, [['create', 'carry on', ['a']], ['cancel', 1, null], ['snapshot'],
+  assert.deepEqual(h.calls, [['create', 'carry on', ['a']], ['goOn', 'carry on', ['a']], ['cancel', 1, null], ['snapshot'],
     ['offer', 7, 'a', 'empty', 5], ['enter', 7, 2, 6], ['done', 7, 2, 'sent', 'Set model to Opus']]);
 });
 

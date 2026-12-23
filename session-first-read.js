@@ -17,11 +17,11 @@ const BYTES_MAX = 32 * 1024 * 1024;     // a first message is near the start; be
 const TASK = /^<scheduled-task\b[^>]*>\s*|\s*<\/scheduled-task>\s*$/g;   // what Claude Code puts around the text of a scheduled one
 const HIDDEN = /[^\P{C}\n\t\u200c\u200d]/gu;   // what cannot be seen in the field is not sent from it. The two join letters and emoji
 
-/** The message of an entry as it goes into a field or to a prompt, { text, hasPicture, isTooLong }, or null for a picture alone. typed: of historyTyped(). */
-function messageOf(entry, typed) {
-  const text = typed.replace(/\r\n?/g, '\n').replace(TASK, '').replace(HIDDEN, '').trim();
+/** The message of an entry as it goes into a field or to a prompt, { text, hasPicture, isTooLong }, or null for a picture alone. typed: of historyTyped(). hidden: what is taken out. */
+function messageOf(entry, typed, { most = TEXT_MAX, hidden = HIDDEN } = {}) {
+  const text = typed.replace(/\r\n?/g, '\n').replace(TASK, '').replace(hidden, '').trim();
   const hasPicture = historyBlocks(entry).some((block) => block.type === 'image');
-  return text && !(hasPicture && text === '[Image]') ? { text: text.slice(0, TEXT_MAX), hasPicture, isTooLong: text.length > TEXT_MAX } : null;
+  return text && !(hasPicture && text === '[Image]') ? { text: text.slice(0, most), hasPicture, isTooLong: text.length > most } : null;
 }
 
 /**

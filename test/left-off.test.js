@@ -161,3 +161,27 @@ test('the place in a session that has ended is not taken for one in the session 
   h.after(5 * MIN).touch();
   assert.equal(h.go('b')[5], 'b 251', 'where the user was in it, not the line that "a" was at');
 });
+
+test('after a reset of the terminal the old place is no place in the new text', async () => {
+  const h = boot();
+  await h.print('a', 50);
+  h.show('a').after(MIN).show('b');
+  await h.raw('a', '\x1bc');
+  await h.print('a', 200);
+  assert.equal(h.show('a').item('a'), null);
+  h.after(MIN).touch().after(SEC).show('b');
+  await h.print('a', 100);
+  assert.ok(h.after(MIN).show('a').item('a'), 'a new one is taken');
+});
+
+test('a place in the middle of a long line stays when the terminal gets wider', async () => {
+  const h = boot();
+  await h.raw('a', `${'long '.repeat(24)}\r\n`.repeat(30));
+  const { terminal } = h.openSessions.get('a');
+  h.show('a');
+  terminal.scrollLines(1 - terminal.buffer.active.viewportY);
+  h.after(MIN).show('b');
+  terminal.resize(100, 20);
+  await h.print('a', 100);
+  assert.ok(h.show('a').item('a'));
+});

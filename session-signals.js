@@ -394,7 +394,9 @@ function createSessionSignals({
   /** The service ended its turn, and not at a limit (plan-use.js looks). text: what Claude Code said of it. Ends when it works again. */
   function noteFailed(session, sessionId, text) {
     if (!readable(session)) return;
-    sigOf(session).failed = text;
+    const sig = sigOf(session);
+    if (!sig.failed) sig.failedAtMs = now();   // which failure it is (message-all.js)
+    sig.failed = text;
     changed(sessionId);
   }
 
