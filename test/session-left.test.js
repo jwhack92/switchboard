@@ -93,3 +93,34 @@ test('three windows that ask at once are one question, and each repository is as
   assert.equal(looks, 1);
   assert.equal(answers[0], answers[2]);
 });
+
+test('of those that ended: the last days only, none that runs here or elsewhere, no scripted run, and only what is open', async (t) => {
+  const root = repository(t);
+  const at = (name) => path.join(root, name);
+  fs.writeFileSync(at('a.js'), 'new\n');
+  fs.writeFileSync(at('b.js'), 'new\n');
+  const now = Date.now();
+  const all = (id, daysAgo, more) => ({ sessionId: id, modified: new Date(now - daysAgo * 86400000).toISOString(), ...more });
+  const file = { files: [changed(at('a.js'))] };
+  const asked = [];
+  const left = createSessionLeft({
+    git, log, runningSessions: () => [{ key: 'shown-as', id: 'runs' }], elsewhereIds: () => ['elsewhere'],
+    allSessions: () => [all('older', 2), all('last', 1), all('clean', 1), all('broken', 3), all('runs', 0), all('elsewhere', 0), all('script', 1, { scripted: 1 }), all('long-ago', 9)],
+    sessionFiles: { list: async (id) => { asked.push(id); return { older: { files: [changed(at('a.js')), changed(at('b.js'))] }, clean: { files: [] }, broken: { error: 'no' } }[id] || file; } },
+  });
+  const [first, second] = [left.lookEnded(now), left.lookEnded(now)];
+  assert.equal(first, second, 'three windows can ask the same');
+  assert.deepEqual(await first, { list: [{ id: 'last', count: 1, names: ['a.js'] }, { id: 'older', count: 2, names: ['a.js', 'b.js'] }], looked: 4, unknown: 1, more: 0, days: 7 });
+  assert.deepEqual(asked.sort(), ['broken', 'clean', 'last', 'older']);
+});
+
+test('only the hundred that ended last are read, a few at a time, and the rest is counted', async () => {
+  const now = Date.now();
+  let busy = 0, most = 0;
+  const left = createSessionLeft({
+    git, log, runningSessions: () => [], allSessions: () => Array.from({ length: 130 }, (_, i) => ({ sessionId: `s${i}`, modified: new Date(now - i * 60000).toISOString() })),
+    sessionFiles: { list: async () => { most = Math.max(most, ++busy); await new Promise((done) => setImmediate(done)); busy--; return { files: [] }; } },
+  });
+  const { looked, more } = await left.lookEnded(now);
+  assert.deepEqual([looked, more, most], [100, 30, 4]);
+});

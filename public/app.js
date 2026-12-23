@@ -1369,18 +1369,21 @@ async function confirmAndStopSession(sessionId) {
   const currentId = () => (held && held.session && held.session.sessionId) || sessionId;
   // Named, for the row under the pointer may have moved just before the click.
   const name = stopQuestionName(sessionMap.get(sessionId) || held?.session, sessionId);
+  let unasked = false;
   if (globalThis.StopTurn?.works(currentId())) {
     const what = await StopTurn.ask(name, currentId()); // stop-turn.js
     if (what === 'other') StopTurn.stop(currentId());
     if (what !== true) return;
   } else {
     const session = sessionMap.get(sessionId) || held?.session;
+    unasked = !!globalThis.StopUndo?.mayStop(session, currentId()); // stop-undo.js
     const loses = StopWords.loses(session, currentId());
-    if (!await confirmDialog(StopWords.ofOne(session, currentId()), { title: `Stop ${name}?`, confirm: 'Stop', danger: loses })) return;
+    if (!unasked && !await confirmDialog(StopWords.ofOne(session, currentId()), { title: `Stop ${name}?`, confirm: 'Stop', danger: loses })) return;
     // It began something while the question said that nothing is lost: that was not agreed to.
-    if (!loses && activePtyIds.has(currentId()) && StopWords.loses(session, currentId())) return confirmAndStopSession(currentId());
+    if (!unasked && !loses && activePtyIds.has(currentId()) && StopWords.loses(session, currentId())) return confirmAndStopSession(currentId());
   }
   const stopping = currentId();
+  const wasShown = !gridViewActive && activeSessionId === stopping; // it can end before main answers
   noteStopping(stopping, true);
   const stopped = await stopSessionPlain(stopping);
   noteStopping(stopping, false);
@@ -1400,6 +1403,7 @@ async function confirmAndStopSession(sessionId) {
     openSessions.get(id)?.element.classList.remove('visible');
     if (typeof SessionRecent !== 'undefined') SessionRecent.fill(id);
   }
+  if (unasked) StopUndo.stopped(id, wasShown);
   refreshSidebar();
 }
 

@@ -1,7 +1,8 @@
 'use strict';
-// session-left.js: what the running sessions still have open in files: those a session
-// changed and that are not committed. For the column "Still open" of Processes
-// (public/process-left.js), so that nobody opens the page of each session in the evening.
+// session-left.js: what sessions still have open in files: those a session changed and that
+// are not committed. Of the running ones for the column "Still open" of Processes
+// (public/process-left.js), so that nobody opens the page of each session in the evening, and
+// of those that ended in the last days for the line below it (public/ended-left.js).
 //
 // Read when a page asks, and never by itself: the transcripts by the thread of
 // session-files.js, and one `git status` for each repository the files are in, however many
@@ -20,6 +21,9 @@ const REPOSITORIES_AT_ONCE = 3;
 const REPOSITORY_MS = 20000;   // a folder on a share that is gone holds up no other
 const SECOND_MS = 1000;        // git gives whole seconds
 const NAMED = 10;
+const ENDED_DAYS = 7;
+const ENDED_MAX = 100;         // the ones used last
+const ENDED_AT_ONCE = 4;       // transcripts: the thread that reads them has other questions too
 const NO_ANSWER = 'git does not answer';
 const isShare = (name) => /^[\\/]{2}/.test(name); // never asked: it is only a name in a transcript
 
@@ -36,9 +40,11 @@ async function each(list, lanes, act) {
  *   sessionFiles       list(id) of session-files.js
  *   git                { changedFiles(top), lastCommits(top, names, sinceMs) }, of git.js
  *   runningSessions()  [{ key, id }]: the name main has for it, and that of its transcript. Without the terminals
+ *   allSessions()      [{ sessionId, modified, scripted }] of all transcripts; elsewhereIds(): those that run in another program
  */
-function createSessionLeft({ sessionFiles, git, runningSessions, log, repositoryMs = REPOSITORY_MS, findTop = topOf, keyOf = fileKey }) {
+function createSessionLeft({ sessionFiles, git, runningSessions, allSessions = () => [], elsewhereIds = () => [], log, repositoryMs = REPOSITORY_MS, findTop = topOf, keyOf = fileKey }) {
   let asking = null; // three windows can ask the same
+  let askingEnded = null;
 
   const within = (promise, ms) => {
     let timer;
@@ -54,12 +60,11 @@ function createSessionLeft({ sessionFiles, git, runningSessions, log, repository
   }
 
   /** { key: { count, names } }, or { key: null } where it is not known. */
-  async function read() {
-    const sessions = runningSessions();
+  async function read(sessions, atOnce = sessions.length) {
     const left = Object.fromEntries(sessions.map(({ key }) => [key, { count: 0, names: [] }]));
     const known = new Map(); // folder -> the top of its repository
     const tops = new Map();  // top -> [{ key of the session, path, ms }]
-    await Promise.all(sessions.map(async ({ key, id }) => {
+    await each(sessions, atOnce, async ({ key, id }) => {
       const got = await sessionFiles.list(id);
       if (got.error) { left[key] = null; return; }
       const changed = got.files.filter((file) => file.changed).sort((a, b) => b.changedMs - a.changedMs).slice(0, FILES_MAX);
@@ -70,7 +75,7 @@ function createSessionLeft({ sessionFiles, git, runningSessions, log, repository
         if (!tops.has(top)) tops.set(top, []);
         tops.get(top).push({ key, path: file.path, ms: file.changedMs });
       }
-    }));
+    });
     await each(tops, REPOSITORIES_AT_ONCE, async ([top, files]) => {
       try {
         const open = await within(openIn(top, new Set(files.map((file) => path.basename(file.path)))), repositoryMs);
@@ -96,18 +101,42 @@ function createSessionLeft({ sessionFiles, git, runningSessions, log, repository
   }
 
   function look() {
-    asking ||= read().finally(() => { asking = null; });
+    asking ||= read(runningSessions()).finally(() => { asking = null; });
     return asking;
   }
 
+  /** { list: [{ id, count, names }], looked, unknown, more, days }: of the sessions that ended in the last days, the last one first. */
+  async function readEnded(now) {
+    const runs = new Set([...runningSessions().flatMap(({ key, id }) => [key, id]), ...elsewhereIds()]);
+    const since = now - ENDED_DAYS * 86400000;
+    const all = allSessions().map(({ sessionId, modified, scripted }) => ({ id: sessionId, ms: Date.parse(modified), scripted }))
+      .filter(({ id, ms, scripted }) => id && ms >= since && !scripted && !runs.has(id)).sort((a, b) => b.ms - a.ms);
+    const ended = all.slice(0, ENDED_MAX);
+    const left = await read(ended.map(({ id }) => ({ key: id, id })), ENDED_AT_ONCE);
+    return {
+      list: ended.flatMap(({ id }) => (left[id]?.count ? [{ id, ...left[id] }] : [])),
+      looked: ended.length, unknown: ended.filter(({ id }) => !left[id]).length, more: all.length - ended.length, days: ENDED_DAYS,
+    };
+  }
+
+  function lookEnded(now = Date.now()) {
+    askingEnded ||= readEnded(now).finally(() => { askingEnded = null; });
+    return askingEnded;
+  }
+
   function registerIpc(ipcMain) {
+    const ended = () => lookEnded().catch((err) => {
+      log.warn(`[session-left] ${withoutFolders(err.message)}`);
+      return null;
+    });
+    ipcMain.handle('sessions-left-ended', ended);
     ipcMain.handle('sessions-left', () => look().catch((err) => {
       log.warn(`[session-left] ${withoutFolders(err.message)}`);
       return null;
     }));
   }
 
-  return { look, registerIpc };
+  return { look, lookEnded, registerIpc };
 }
 
 module.exports = { createSessionLeft };

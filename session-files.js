@@ -162,11 +162,9 @@ function createSessionFiles({
     const folder = folderOf(sessionId) || runningSessions().find((session) => session.id === sessionId)?.folder;
     if (!folder) return Promise.resolve({ files: [] });
     if (!start()) return Promise.resolve({ error: 'The files could not be read. Restart Switchboard to try again.' });
-    update();
-    // Its panel was closed in the meantime.
-    if (!worker) return Promise.resolve({ files: [] });
     return new Promise((resolve) => {
       asked.set(++asks, resolve);
+      update(); // with the question noted: else the thread stops when nothing else needs it, and nobody has changed a file
       worker.postMessage({ type: 'list', ask: asks, id: sessionId, dir: path.join(projectsDir, folder, sessionId) });
     });
   }

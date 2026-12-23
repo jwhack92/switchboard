@@ -271,7 +271,7 @@ const QUESTIONS = {
   'git-discard.js': ["if (!await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
   'git-stage.js': ["if (only.length && !await confirmDialog(…, { title, confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
   'app.js': [
-    "if (!await confirmDialog(…, { title, confirm: 'Stop', danger: loses })) return;",   // stop a session: red unless it was seen to rest
+    "if (!unasked && !await confirmDialog(…, { title, confirm: 'Stop', danger: loses })) return;",   // stop a session: red unless it was seen to rest
     "if (!await confirmDialog(…, { title, confirm: 'Resume' })) return;",                             // let scheduled tasks run again
   ],
   'keys-settings.js': ["if (!await confirmDialog(…, { title, confirm: 'Set all', danger: true })) return;"], // every key of the app gets its default
