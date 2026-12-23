@@ -1,0 +1,8 @@
+# quick-reload: a reload and a moved session, without a wait and without a loss
+
+Start from `origin/integ/features-after`; if `origin/claude/freeze-hunt` is not in it, merge that first (it made both faster, and has scripts/bench/stops.js to measure them). With 14 full terminals in a window a reload still stops the page for 1.6 s, 2.1 s on a computer four times slower, and has 1.5 s to hand over the text of all sessions (public/leave-text.js); what does not fit is lost above the last 256 KB. A session that moves to another window and back stops the page for 0.3 to 0.8 s.
+1. Measure where the time goes, step by step, with 1, 5, 14 and 20 sessions, short and full scrollbacks, slowed 1x, 4x and 8x: reading, sending, keeping in main, reading back, writing into the new terminal, drawing. Count lost lines each time.
+2. Make it faster where it costs most. Think about: text handed over in the background before it is asked for, only what changed since then at the end; the one on screen first and the others when the page is there, none of them in one piece; writing back in parts between which keys and clicks work.
+3. Nothing may be lost, doubled or out of order, also when the program prints all the time, when the page is reloaded twice at once, when a window closes meanwhile, when main is busy or the page crashes. The text on screen after it is the same as before, also the place one had scrolled to, a selection's session and an unsent line.
+4. No permanent cost: idle sessions must not use the processor or memory for this. Say what it costs.
+Tests that fail without your change, a check in the smoke set for the loss, and the table before and after in your report. Suite and `npm run smoke -- --all` at the end.

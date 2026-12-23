@@ -1,0 +1,9 @@
+# review-freeze-hunt: is the text of a terminal still whole, whoever reads it?
+
+Start from `origin/integ/features-after`; if `origin/claude/freeze-hunt` is not in it, merge that first. It brought a new reader of the text of a terminal (public/terminal-text.js), one store of character widths for all terminals (public/terminal-widths.js), drawing only what is seen (public/terminal-draw.js) and the grid that measures all cards at once. Losing or changing the user's text is the worst that can happen here. You did not write it: try to break it.
+1. The reader against xterm's own addon, letter by letter, over a great many made-up screens: every style and mix of styles, 16, 256 and full colors, underline styles and colors, links, wide and combined characters, emoji with joiners, halves of characters, right-to-left text, tabs, wrapped lines of all lengths, sizes changed in between, the alternate screen, scroll regions, packed lines, an empty terminal, one row, 500 columns, a scrollback that is full and turns over. Print seeds; a difference becomes a test and is repaired.
+2. Write the text into a new terminal and compare the screens, not only the strings. Do it for a reload, a move to another window and back, a window that closes, and "Copy all", while the program prints.
+3. Widths: another font, size, line height, zoom, display scale, a font that loads late, bold and italic, a theme change, a monitor with another scale. Is a kept width ever wrong afterwards? Does the cursor and a selection stand where the character is?
+4. Is something ever not drawn that is seen? A card that scrolls in, a window that comes to the front, a session that gets the screen, minimized and back, a lost WebGL context, a graphics card that is reset.
+5. What does it cost in memory with 20 terminals, and is it given back?
+Repair what you can show, with a test that fails without it; the smallest change. Suite and `npm run smoke -- --all` at the end.
