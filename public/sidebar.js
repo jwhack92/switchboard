@@ -22,7 +22,7 @@
 // WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
 // buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
 // dropUnopened (open-failure.js, app.js), noteArchived (archive-undo.js),
-// toggleArchiveSession, copyIdItems (projects-view.js), askSessionName (switcher-actions.js),
+// toggleArchiveSession, moreOfSession (projects-view.js), askSessionName (switcher-actions.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
 // showNewSessionPopover, openSettingsViewer, showResumeSessionDialog,
 // showJsonlViewer, forkSession, openSession, loadProjects, markUnread,
@@ -999,7 +999,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     toggleArchive: () => toggleArchiveSession(session),
     deleteForGood: () => deleteSessionForGood(session),    // session-delete.js
   }, {
-    copyItems: copyIdItems(session),
+    more: moreOfSession(session),
     parts: SessionChains.menuItems(session),
     moves: { label: projectForSession(session) ? 'Move to track or project' : 'Move to project', items: moves },
   });
@@ -1018,7 +1018,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
   const box = anchor ? anchor.getBoundingClientRect() : new DOMRect(x, y, 0, 0);
   // Whether the menu was opened with a key: the list of tasks then takes the keyboard.
   const byKey = !!document.activeElement?.matches?.('#sidebar-content :focus-visible');
-  const items = SidebarMenu.headerItems(project, {
+  const act = {
     start: {
       claude: async () => launchNewSession(project, await resolveDefaultSessionOptions(project)),
       options: () => showNewSessionDialog(project),
@@ -1040,8 +1040,8 @@ function openHeaderMenu(project, { anchor, x, y }) {
     // The branch that is checked out there: git-land.js.
     merge: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.merge(project.projectPath) : null,
     removeTree: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.remove(project.projectPath) : null, // worktree-remove.js
-  });
-  showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
+  };
+  showFolderMenu(project.projectPath, (place) => SidebarMenu.headerItems(project, act, place), anchor ? { anchor } : { x, y }); // repo-link.js
 }
 
 async function archiveSessionList(sessions) {

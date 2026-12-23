@@ -47,6 +47,7 @@ const READS_ONLY = {
   'from-anywhere': [/getModifierState\?\.\('AltGraph'\)/, /that types “/], // any key: the user chooses one
   'keys-settings': [/e\.code \|\| e\.key/],                 // any key: it is the new one
   'help-view': [/HELP_SEEN_KEY/],                         // a storage event
+  'menu-keys': [/toLetters\(e, /, /\+ e\.key\.toLowerCase\(\)/],                    // any letter: that of an entry
   speech: [/STORE_ENABLED|STORE_MUTED/],                  // storage events
   'terminal-diagnostics': [/^key: e\.key,/, /^code: e\.code,/],
   'terminal-manager': [/const typed = /, /typed\.length === 1/], // isLetterKey

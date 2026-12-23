@@ -9,7 +9,7 @@
 //   bind(project, list, before)  the list of the tab, drawn anew; the two buttons
 //                                go in front of `before`
 //   markRow(row, project)        for each row that is drawn
-//   menuRows(entry)              rows for the menu of a file (file-actions.js)
+//   menuRows(entry)              { change, end }: rows for the menu of a file (file-actions.js)
 //   busy()                       a name is being typed or a row dragged: nothing
 //                                may draw the list anew under it
 //
@@ -405,13 +405,15 @@
     const rel = entry.relativePath;
     const folder = entry.type === 'directory' ? rel : folderOf(rel);
     const ctrl = mac ? 'Cmd' : 'Ctrl';
-    return [
-      ...newRows(folder), { sep: true },
-      { label: 'Rename', icon: PICONS.pencil(14), hint: 'F2', onClick: () => startRename(rel) },
-      { label: 'Cut', hint: `${ctrl}+X`, onClick: () => cutRow(rel) },
-      ...pasteRows(folder),
-      { label: `Move to ${bin}…`, icon: PICONS.trash(14), hint: mac ? 'Cmd+Backspace' : 'Delete', danger: true, onClick: () => toBin(project, rel) },
-    ];
+    return {
+      change: [
+        { label: 'Rename', icon: PICONS.pencil(14), hint: 'F2', onClick: () => startRename(rel) },
+        { label: 'Cut', hint: `${ctrl}+X`, onClick: () => cutRow(rel) },
+        ...pasteRows(folder),
+        ...newRows(folder),
+      ],
+      end: [{ label: `Move to ${bin}…`, icon: PICONS.trash(14), hint: mac ? 'Cmd+Backspace' : 'Delete', danger: true, onClick: () => toBin(project, rel) }],
+    };
   }
   const newRows = (folder) => [
     { label: 'New file', icon: PICONS.file(14), onClick: () => startNew('file', folder) },

@@ -80,10 +80,10 @@ const ROW = 'Open repository in the browser';
 
 test('the menu of a folder has the row, and it opens the page', async () => {
   const p = page(async () => 'https://github.com/owner/name');
-  const open = (position) => p.context.showFolderMenu('/work/name', { first: [{ label: 'Tasks…' }, { sep: true }], last: [{ label: 'Archive' }] }, position);
+  const open = (position) => p.context.showFolderMenu('/work/name', ({ open: ways, web, copy }) => [{ label: 'Tasks…' }, ...ways, ...web, { sep: true }, ...copy], position);
   open({ x: 3, y: 4 });
   await settled();
-  assert.deepEqual(p.menus[0].labels, ['Tasks…', '-', ROW, 'Open folder', 'Copy path', '-', 'Archive']);
+  assert.deepEqual(p.menus[0].labels, ['Tasks…', 'Open folder', ROW, '-', 'Copy path']);
   assert.deepEqual({ ...p.menus[0].position }, { x: 3, y: 4 });
   p.menus[0].items[2].onClick();
   assert.deepEqual(p.opened, ['https://github.com/owner/name']);
@@ -93,7 +93,7 @@ test('the menu of a folder has the row, and it opens the page', async () => {
   assert.equal(p.menus.length, 2, 'at once');
   await settled();
   open({ x: 0, y: 0 });
-  assert.deepEqual(p.menus[2].labels, ['Tasks…', '-', 'Open folder', 'Copy path', '-', 'Archive']);
+  assert.deepEqual(p.menus[2].labels, ['Tasks…', 'Open folder', '-', 'Copy path']);
 });
 
 test('a slow git does not hold the menu up; of two quick clicks one menu comes', async () => {

@@ -274,9 +274,9 @@ function createPanelToolbar(extra) {
 /** The menu of the "..." button, for the file or the folder on screen. */
 function showPanelMenu(anchor, before = []) {
   const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
-  const recent = { label: 'Recent files…', hint: AppKeys.label('recent-files'),
+  const recent = { label: 'Recent files…', isRare: true, hint: AppKeys.label('recent-files'),
     onClick: () => window.RecentFiles.toggle() };
-  if (tab) return showTabMenu(tab, { anchor }, before, [recent]);
+  if (tab) return showTabMenu(tab, { anchor }, [...before, recent]);
 }
 
 function showTabMenu(tab, position, before = [], after = []) {
@@ -285,9 +285,11 @@ function showTabMenu(tab, position, before = [], after = []) {
   if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, beside: window.FileToPrompt.items(currentPanelSessionId, tab.filePath, onScreen && tab.type === 'file' && !tab.dirty ? fpViewerPanel : null), after, line: onScreen ? fpViewerPanel.lineInView() : null });
   const folder = tab.path ? below(tab.root, tab.path) : tab.root;
   return showContextMenu([
+    ...before,
     { label: 'Open folder', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
+    ...window.FileToPrompt.items(currentPanelSessionId, folder),
     { sep: true },
-    ...window.FileMenu.copyItems(folder, roots), ...window.FileToPrompt.items(currentPanelSessionId, folder),
+    ...window.FileMenu.copyItems(folder, roots),
     after.length ? { sep: true } : null, ...after,
   ], position);
 }

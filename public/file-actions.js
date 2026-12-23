@@ -92,14 +92,12 @@ function fileEntryMenuItems(root, entry, open) {
       icon: PICONS.file(14), disabled: entry.type !== 'file', onClick: open,
     });
   }
+  const byHand = canManage ? window.FilesByHand.menuRows(entry) : { change: [], end: [] };
+  rows.push(...byHand.change, { sep: true });
   if (canManage) rows.push({ label: 'Show in folder', icon: PICONS.open(14), onClick: run('reveal') });
-  rows.push({ sep: true });
   rows.push({ label: 'Copy path', onClick: () => copyText(projectEntryPath(root, entry.relativePath)) });
   rows.push({ label: 'Copy relative path', onClick: () => copyText(entry.relativePath) });
-  if (canManage) {
-    rows.push({ sep: true });
-    rows.push(...window.FilesByHand.menuRows(entry));
-  }
+  if (byHand.end.length) rows.push({ sep: true }, ...byHand.end);
   return rows;
 }
 

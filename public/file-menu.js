@@ -98,28 +98,35 @@
   }
 
   /**
-   * The menu of a file. `before`, `beside` (the path) and `after` are rows of the caller. `position`
-   * is showContextMenu's: { anchor } or { x, y }.
+   * The menu of a file: what is done in the viewer, where the file goes, what is copied. `before` are rows
+   * of the viewer, those with isRare are behind "More". `beside`, `copies` and `after` are rows of the caller
+   * too: with the ways out, before what is copied, and at the end. `position` is showContextMenu's:
+   * { anchor } or { x, y }.
    */
-  async function showFileMenu(filePath, position, { roots = [], before = [], beside = [], after = [], line = null } = {}) {
+  async function showFileMenu(filePath, position, { roots = [], before = [], beside = [], copies = [], after = [], line = null } = {}) {
     const [opens, known] = await Promise.all([canOpen(filePath), findEditors()]);
     const found = known || NO_EDITORS;
     // The tab or the toolbar can be gone by now.
     if (position.anchor?.isConnected === false) return null;
+    const rare = before.filter((row) => row.isRare);
+    const isOne = rare.length === 1; // needs no menu of its own
     return showContextMenu([
-      ...before, before.length ? { sep: true } : null,
-      opens !== false ? { label: OPEN, icon: root.ICONS.outside(14), onClick: () => open(filePath) } : null,
-      { label: SHOW, icon: root.ICONS.folder(14), onClick: () => show(filePath) },
-      ...editorItems(found, filePath, line, 'Open in'),
-      { sep: true },
-      ...copyItems(filePath, roots), ...beside,
-      after.length ? { sep: true } : null, ...after,
-    ], position);
+      before.filter((row) => isOne || !row.isRare),
+      [
+        opens !== false ? { label: OPEN, icon: root.ICONS.outside(14), onClick: () => open(filePath) } : null,
+        { label: SHOW, icon: root.ICONS.folder(14), onClick: () => show(filePath) },
+        ...editorItems(found, filePath, line, 'Open in'),
+        ...beside,
+        rare.length > 1 ? { label: 'More', icon: root.ICONS.more(14), submenu: rare } : null,
+      ],
+      [...copies, ...copyItems(filePath, roots)],
+      after,
+    ].filter((group) => group.length).flatMap((group, i) => (i ? [{ sep: true }, ...group] : group)), position);
   }
 
   /** Behind "…" of a page that shows one text: a plan or a note (app.js). panel: its ViewerPanel. */
   const showTextMenu = (anchor, before, panel) => showFileMenu(panel.filePath, { anchor }, {
-    before: [...before, { label: 'Copy the text', icon: root.ICONS.copy(14), onClick: () => copyText(panel.getContent()) }], line: panel.lineInView(),
+    before, copies: [{ label: 'Copy the text', icon: root.ICONS.copy(14), onClick: () => copyText(panel.getContent()) }], line: panel.lineInView(),
   });
 
   /** The same for a file the viewer has no preview of: two buttons, the first when main allows it. */

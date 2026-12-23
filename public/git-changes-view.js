@@ -187,11 +187,11 @@ function createGitChangesView(firstProject, firstRepo) {
     return [
       !files && canOpen(file) && { label: 'Open file', hint: 'O', onClick: () => openFile(file) },
       !files && canOpen(file) && { label: 'Open outside Switchboard…', onClick: () => openOutside(file) },
-      { label: `Stage${files}`, disabled: !stageable.length, onClick: () => stage.run(stageable, true) },
-      { label: `Unstage${files}`, disabled: !staged.length, onClick: () => stage.run(staged, false) },
+      { label: `Stage${files}`, disabled: !stageable.length, title: stageable.length ? '' : 'Nothing is left to stage', onClick: () => stage.run(stageable, true) },
+      { label: `Unstage${files}`, disabled: !staged.length, title: staged.length ? '' : 'Nothing is staged', onClick: () => stage.run(staged, false) },
       !files && changes[0].status === 'untracked' && { label: 'Add to .gitignore', onClick: () => addGitIgnore(project, repo, changes[0]) },
       { sep: true },
-      { label: files ? `Discard changes of${files}…` : 'Discard changes…', danger: true, disabled: !undoable.length, onClick: () => discard.discard(undoable) },
+      { label: files ? `Discard changes of${files}…` : 'Discard changes…', danger: true, disabled: !undoable.length, title: undoable.length ? '' : 'Not possible for a conflict or a folder', onClick: () => discard.discard(undoable) },
     ];
   }
 

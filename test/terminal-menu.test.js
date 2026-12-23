@@ -40,6 +40,7 @@ async function setup(text = '', { cols = 40, rows = 10, mac = false } = {}) {
     settleScroll: () => {}, isAtBottom: (t) => t.buffer.active.viewportY >= t.buffer.active.baseY,
     showContextMenu: (items, at) => { seen.menus.push({ items, at }); return { querySelector: () => null }; },
     window: {
+      SidebarMenu: require('../public/sidebar-menu'),
       api: { platform: 'linux', pasteHere: () => { seen.pasted++; } },
       PromptTyping: { whyNot: (target) => why[target.id] || '', typeText: async (...args) => { seen.typed.push(args); return seen.answer || { typed: true, why: '' }; } },
     },
@@ -52,17 +53,21 @@ async function setup(text = '', { cols = 40, rows = 10, mac = false } = {}) {
   // Out of the page's realm, or deepEqual takes no list of it.
   const items = (...args) => Array.from(api.itemsFor(entry, ...args));
   const labels = (...args) => items(...args).map((one) => (one.sep ? '-' : one.label));
-  const press = (label, ...args) => items(...args).find((one) => one.label === label).onClick();
+  /** With those behind "More". */
+  const all = (...args) => items(...args).flatMap((one) => (one.label === 'More' ? Array.from(one.submenu) : [one]));
+  const behind = () => Array.from(items().at(-1).submenu, (one) => (one.sep ? '-' : one.label));
+  const press = (label, ...args) => all(...args).find((one) => one.label === label).onClick();
   const add = (id, more) => ctx.openSessions.set(id, session(id, more));
-  return { seen, ctx, why, terminal, entry, listeners, api, select, whole, items, labels, press, add };
+  return { seen, ctx, why, terminal, entry, listeners, api, select, whole, items, all, behind, labels, press, add };
 }
 const lines = (...rows) => rows.join('\r\n');
 
 test('only what makes sense now is offered', async () => {
   const page = await setup('hello');
-  assert.deepEqual(page.labels(), ['Paste', 'Select all', '-', 'Find', '-', 'Repaint and save a report']);
+  assert.deepEqual(page.labels(), ['Paste', '-', 'Find', 'More']);
+  assert.deepEqual(page.behind(), ['Select all', 'Repaint and save a report']);
   page.select('hello');
-  assert.deepEqual(page.labels(), ['Copy', 'Paste', 'Select all', '-', 'Find', 'Search the selection in all sessions', '-', 'Repaint and save a report']);
+  assert.deepEqual(page.labels(), ['Copy', 'Paste', '-', 'Find', 'Search the selection in all sessions', 'More']);
   page.select(' \n ');
   assert.ok(!page.labels().includes('Search the selection in all sessions'), 'blanks are no words');
   page.select('long '.repeat(80));
@@ -73,7 +78,7 @@ test('only what makes sense now is offered', async () => {
 
 test('the report has the key it has now, not the one it had at first', async () => {
   const page = await setup('hello');
-  const hint = () => page.items().find((one) => one.label === 'Repaint and save a report').hint;
+  const hint = () => page.all().find((one) => one.label === 'Repaint and save a report').hint;
   assert.equal(hint(), 'Ctrl+Shift+D');
   page.ctx.AppKeys.use({ 'terminal-report': 'F9' });
   assert.equal(hint(), 'F9');
@@ -83,14 +88,14 @@ test('the report has the key it has now, not the one it had at first', async () 
 
 test('to the end, and clear the scrollback: the screen and the size of the scrollback stay', async () => {
   const page = await setup(Array.from({ length: 30 }, (_, i) => `row ${i}`).join('\r\n'));
-  assert.deepEqual(page.labels().slice(-1), ['Clear the scrollback']);
+  assert.deepEqual(page.behind(), ['Select all', 'Repaint and save a report', '-', 'Clear the scrollback'], 'what takes something away is the last one, behind a line');
   page.terminal.scrollLines(-5);
-  assert.deepEqual(page.labels().slice(-3), ['Scroll to the end', 'Repaint and save a report', 'Clear the scrollback']);
+  assert.deepEqual(page.labels().slice(-2), ['Scroll to the end', 'More']);
   page.press('Clear the scrollback');
   const { active } = page.terminal.buffer;
   assert.deepEqual([active.baseY, active.length, active.getLine(0).translateToString(true), active.getLine(9).translateToString(true)], [0, 10, 'row 20', 'row 29']);
   assert.equal(page.terminal.options.scrollback, 100);
-  assert.deepEqual(page.labels(), ['Paste', 'Select all', '-', 'Find', '-', 'Repaint and save a report']);
+  assert.deepEqual([page.labels(), page.behind()], [['Paste', '-', 'Find', 'More'], ['Select all', 'Repaint and save a report']]);
 });
 
 test('a copy takes the selection away as Ctrl+C does, except on a Mac; a paste goes the way of Ctrl+V', async () => {

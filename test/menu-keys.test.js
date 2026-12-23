@@ -63,6 +63,23 @@ test('opened with a key it starts at the first item, and the arrows go round pas
   assert.equal(at(), 'Remove');
 });
 
+test('letters go to the entry that begins with them, one again and again to the next, and nothing behind hears them', () => {
+  let timeStamp = 0;
+  const { app, button, press, at, document } = boot();
+  const heard = [];
+  document.addEventListener('keydown', (e) => heard.push(e.key));
+  button.focus();
+  app.showContextMenu([{ label: 'Pin' }, { label: 'Mark as unread' }, { label: 'Move away', disabled: true }, { label: 'Message history' }, { label: 'More', submenu: [{ label: 'Mute' }] }], { anchor: button });
+  const type = (keys) => { timeStamp += 1000; return [...keys].map((key) => { press(key, { timeStamp: timeStamp += 100 }); return at(); }); };
+  assert.deepEqual(type('mmmm'), ['Mark as unread', 'Message history', 'More', 'Mark as unread']);
+  assert.deepEqual(type('mes'), ['Message history', 'Message history', 'Message history']);
+  assert.deepEqual(type('Mo'), ['More', 'More'], 'not the one that cannot be chosen');
+  assert.deepEqual(type('x'), ['More'], 'none begins with it');
+  press('ArrowRight');
+  assert.deepEqual(type('pm'), ['Mute', 'Mute'], 'in the submenu that has the keyboard');
+  assert.deepEqual(heard, []);
+});
+
 test('Enter and Space choose, close the menu and give the keyboard back', () => {
   for (const key of ['Enter', ' ']) {
     const { button, open, press, calls, document } = boot();

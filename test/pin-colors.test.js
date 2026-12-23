@@ -97,11 +97,11 @@ test('the menu: the eight and none, the one in use is ticked, and a click hands 
   item.submenu[0].onClick(); item.submenu[1].onClick();
   assert.deepEqual(picked, [null, 'red']);
   assert.deepEqual(Pin.menuItem(null, () => {}).submenu.filter((one) => one.checked).map((one) => one.label), ['None']);
-  // Where it stands: behind "More" for a session, in the menu of a folder.
+  // Where it stands: behind "More", for a session and for a folder.
   const act = new Proxy({}, { get: () => () => {} });
   const more = M.sessionItems({}, { alive: true, starred: true, color: item }, act).find((one) => one.label === 'More').submenu;
   assert.ok(more.includes(item));
-  assert.ok(M.headerItems({ sessions: [] }, { color: item, start: {} }).first.includes(item));
+  assert.ok(M.headerItems({ sessions: [] }, { color: item, start: {} }).find((one) => one.label === 'More').submenu.includes(item));
 });
 
 /** The page's part, with a list of folders from main. */
