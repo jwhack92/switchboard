@@ -2,7 +2,7 @@
 
 ## Find a setting
 
-The gear above the session list opens **Global settings**. `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The names of the groups lead to them. `Esc` empties the filter, then closes the page.
+The gear above the session list opens **Global settings** and closes them again. `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The names of the groups lead to them. `Esc` empties the filter, then closes the page.
 
 A setting that differs from its default says so, and **Reset** puts it back; it counts once you save. In **Folder settings**, a ticked **Use global default** shows the global value, and what the folder has of its own is marked.
 
