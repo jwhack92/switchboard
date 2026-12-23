@@ -118,6 +118,12 @@ async function runChecks(run, out, results) {
     if (!fs.existsSync(off)) throw new Error('the hook is not told');
     if (/off/i.test(await words())) throw new Error(`the header says what is off: ${await words()}`);
     await hasKeyboard(page, pay.id, 'after the menu');
+    await page.eval(`setSessionMcpActive('${pay.id}', true)`);
+    await page.click('#header-more-btn', 'More in the header');
+    await choose(page, 'IDE emulation');
+    await page.waitFor('its setting', `viewOnScreen()?.kind === 'settings' && ${shown('#sv-mcp-emulation ~ .settings-toggle-slider')}`);
+    await page.click('.sidebar-tab[data-tab="sessions"]', 'Sessions');
+    await hasKeyboard(page, pay.id, 'after the setting');
     // Near the limit it is a button.
     await context(420000);
     await page.waitFor('Hand off in the header', shown('#handoff-primary-btn'));

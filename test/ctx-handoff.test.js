@@ -6700,6 +6700,7 @@ test('browser: a request shows until the handoff is there, then the way on is of
   written.setState(writtenVmState(written));
   await written.refresh();
   assert.deepEqual(headerWords(written), ['Context 412K of 1M', 'Continue in new session']);
+  assert.match(written.byId['handoff-meter'].getAttribute('title'), /\nHandoff written .+: .*handoff.*$/i, 'when, and where it is');
   assert.deepEqual(menuLabels(written).slice(0, 2).map(([label]) => label), ['Continue in new session', 'Write the handoff again']);
 });
 

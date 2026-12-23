@@ -1914,11 +1914,11 @@ function handoffControls(id) {
   const meter = meterModel(input.sidecar, input.limits);
   const ultra = ultracodeModel(input);
   const model = buttonModel(input);
-  const isDue = handoffInfo(input.state, input.handoffReadable).status === 'due';
+  const info = handoffInfo(input.state, input.handoffReadable);
   return {
-    input, meter, ultra, model,
+    input, info, meter, ultra, model,
     auto: autoHandoffModel({ ...input, headerOff: false, off: input.autoOff, env: input.autoEnv, saving: input.autoSaving }),
-    shows: headerShows({ meter, ultra, model, isDue }),
+    shows: headerShows({ meter, ultra, model, isDue: info.status === 'due' }),
   };
 }
 
@@ -1958,7 +1958,7 @@ function handoffRenderHeader() {
     return;
   }
 
-  const { input, meter, ultra, model, shows } = handoffControls(id);
+  const { input, info, meter, ultra, model, shows } = handoffControls(id);
 
   handoffShow(els.meter, !!meter);
   handoffSetText(els.meterText, meter ? meter.text : '');
@@ -1977,6 +1977,7 @@ function handoffRenderHeader() {
   let meterTitle = '';
   if (stale) meterTitle = staleTitle(handoffClock(stale.sinceTs));
   else if (meter) meterTitle = meterTitleOf(meter, input.limits, meter.ts !== null ? handoffClock(meter.ts) : '');
+  if (info.status === 'written') meterTitle += '\nHandoff written ' + new Date(info.writtenAt * 1000).toLocaleString() + ': ' + info.path;
   handoffSetTitle(els.meter, meterTitle);
 
   handoffSetButton(els.ultracode, {
