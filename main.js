@@ -591,6 +591,7 @@ const answerBox = require('./answer-box').createAnswerBox({
   lastWords: async (id, since) => (await sessionFiles.away(id, since))?.text || '',
   seen: (id) => whileAway.mark([id], Date.now()),
   show: (id) => fromAnywhere.show(id),
+  hasKey: () => !!settingsNow().answerKey,
   ground: () => appLook.ground(), textSize: () => settingsNow().uiScale,
   ending: () => sessionRestore.isFrozen(),
 });
@@ -2604,6 +2605,7 @@ function globalSettingsSaved(now, value) {
   sessionKeep.settingsSaved(now);
   appLook.settingsSaved(now);
   fromAnywhere.settingsSaved(now);
+  if ('answerKey' in now) answerBox.keepReady();
   planUse.settingsSaved(now);
   pullChecks.settingsSaved(now);
   if (Object.keys(now).length) registry.broadcast('settings-changed', now);
@@ -4573,7 +4575,7 @@ if (!gotSingleInstanceLock) {
     // Memory written while the app was closed would otherwise stay out of
     // search until someone opened the Memory tab. This pass reads every file, so
     // it waits until the first window has its list. The Memory tab does not wait for it: it begins a pass itself.
-    firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed().then(() => { setTimeout(memoryIndex.refresh, MEMORY_AFTER_LIST_MS); }));
+    firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed().then(() => { setTimeout(memoryIndex.refresh, MEMORY_AFTER_LIST_MS); answerBox.keepReady(); }));
     // The first time it reads every conversation, some gigabytes: after the windows, the resumed
     // sessions and the token store have started.
     setTimeout(searchStore.start, 15000);

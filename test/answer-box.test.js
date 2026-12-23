@@ -5,14 +5,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createAnswerBox, placeOn, grownAt, WIDTH, CHANGED_MS, LATE_MS } = require('../answer-box');
+const { createAnswerBox, placeOn, grownAt, WIDTH, CHANGED_MS, READY_MS, LATE_MS } = require('../answer-box');
 
 const LEFT = { workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
 const RIGHT = { workArea: { x: 1920, y: 200, width: 960, height: 520 } }; // 1920 by 1080 at 200 percent
 const tick = async () => { for (let i = 0; i < 20; i += 1) await null; };
 
 function boot({ platform = 'win32' } = {}) {
-  const h = { made: [], did: [], display: LEFT, waiting: ['b', 'a'], done: [], timers: [], ending: false, tell: null, calls: [] };
+  const h = { made: [], did: [], display: LEFT, waiting: ['b', 'a'], done: [], timers: [], ending: false, key: '', tell: null, calls: [] };
   const since = { a: 1000, b: 3000 };
   class BrowserWindow {
     constructor(options) {
@@ -50,7 +50,7 @@ function boot({ platform = 'win32' } = {}) {
     send: async (...args) => { h.calls.push(['send', ...args]); return { sent: true, why: '' }; },
     lastWords: async (...args) => { h.calls.push(['words', ...args]); return 'done'; },
     seen: (id) => h.calls.push(['seen', id]), show: (id) => h.did.push(`session ${id}`),
-    ground: () => '#111118', textSize: () => h.size, ending: () => h.ending,
+    hasKey: () => !!h.key, ground: () => '#111118', textSize: () => h.size, ending: () => h.ending,
     setTimer: (fn, ms) => { const timer = { fn, ms }; h.timers.push(timer); return timer; },
     clearTimer: (timer) => { h.timers = h.timers.filter((one) => one !== timer); },
   });
@@ -78,6 +78,56 @@ test('it is made at the first use, shown when its page has drawn, and used again
   h.box.toggle();
   h.say('height', 300);
   assert.deepEqual([h.made.length, win.visible], [1, true]);
+});
+
+test('with a key it is made ready some time after the start, hidden, and the first opening is as quick as the next', () => {
+  const h = boot();
+  h.box.keepReady();
+  h.run(READY_MS);
+  assert.equal(h.made.length, 0, 'nothing is made for who has no key');
+  h.key = 'Ctrl+Alt+K';
+  h.box.keepReady();
+  assert.equal(h.made.length, 0, 'not in the middle of the start');
+  h.run(READY_MS);
+  assert.equal(h.made.length, 1);
+  const [win] = h.made;
+  h.say('ready');
+  h.box.changed();
+  assert.deepEqual([win.sent, h.did, h.calls], [[], [], []], 'it is not shown, and neither told nor asked anything');
+  h.box.toggle();
+  assert.deepEqual(win.sent.map(([what]) => what), ['open'], 'at once: its page listens already');
+  h.say('height', 300);
+  assert.deepEqual([h.made.length, h.did], [1, ['show', 'focus']]);
+  h.box.keepReady();
+  h.run(READY_MS);
+  assert.equal(h.made.length, 1);
+  h.box.toggle();
+  h.key = '';
+  h.box.keepReady();
+  assert.equal(win.gone, true, 'the key was taken away');
+});
+
+test('main.js asks for it when the list is there, and when the key changes', () => {
+  const main = require('fs').readFileSync(require('path').join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /sessionCache\.whenListed\(\)\.then\(\(\) => \{[^\n]*answerBox\.keepReady\(\)/);
+  assert.match(main, /if \('answerKey' in now\) answerBox\.keepReady\(\);/);
+});
+
+test('it is not made ready for an app that ends, nor when the key went or the box was opened meanwhile', () => {
+  for (const change of [(h) => { h.ending = true; }, (h) => { h.key = ''; }, (h) => h.box.destroy()]) {
+    const h = boot();
+    h.key = 'K';
+    h.box.keepReady();
+    change(h);
+    h.run(READY_MS);
+    assert.equal(h.made.length, 0);
+  }
+  const h = boot();
+  h.key = 'K';
+  h.box.keepReady();
+  h.opened();
+  h.run(READY_MS);
+  assert.equal(h.made.length, 1);
 });
 
 test('the key brings it back in front when another program is there, and does not close it', () => {
