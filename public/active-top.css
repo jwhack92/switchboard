@@ -148,6 +148,9 @@
 
 @media (forced-colors: active) {
   #sidebar-content .active-cards .card.active { outline: 2px solid Highlight; outline-offset: -2px; }
-  .card-meter { outline: 1px solid CanvasText; }
+  /* Filled, as every chosen row (forced-colors.css): its words have the color for that. */
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active { background: Highlight; }
+  .card-meter { outline: 1px solid; }
   .card-context .card-fill.card-fill { background: Highlight; }    /* also of one that is nearly full */
+  .card.active .card-context .card-fill.card-fill { background: HighlightText; }
 }

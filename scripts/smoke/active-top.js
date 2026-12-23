@@ -162,8 +162,17 @@ async function runChecks(run, out, results) {
       await wide('345px');
       await page.eval(`stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72 }); refreshSidebar(); 0`);
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
-      const [bar, behind] = await page.eval(`[${partOf(two, '.card-fill')}, document.body].map((el) => getComputedStyle(el).backgroundColor)`);
-      if (bar === behind) throw new Error(`the bar has the color of what is behind it: ${bar}`);
+      // The card on screen is filled as every chosen row is, and its bar has the color of its words.
+      const wrong = await page.eval(`(() => {
+        const color = (name) => { const el = document.body.appendChild(document.createElement('i')); el.style.cssText = 'forced-color-adjust: none; color: ' + name; const is = getComputedStyle(el).color; el.remove(); return is; };
+        const [fill, words] = [color('Highlight'), color('HighlightText')];
+        return ${CARDS}.flatMap((el) => {
+          const of = (part, what) => getComputedStyle(part ? el.querySelector(part) : el)[what];
+          const isOn = el.classList.contains('active');
+          return [...(of('.card-fill', 'backgroundColor') === (isOn ? words : fill) ? [] : ['the bar']), ...(!isOn || (of('', 'backgroundColor') === fill && of('.card-says', 'color') === words) ? [] : ['the words on screen'])];
+        });
+      })()`);
+      if (wrong.length) throw new Error(`not to be read in high contrast: ${wrong}`);
       await picture();
     } finally {
       await page.send('Emulation.setEmulatedMedia', { features: [] });
