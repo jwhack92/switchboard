@@ -1,0 +1,8 @@
+# review-crash-keeps-all: a crash takes no line, and costs nothing meanwhile
+
+Start from `origin/integ/features-later` (not features-after: that one is frozen; where common.md says features-after, take features-later). Somebody else built claude/crash-keeps-all, and another joined it with the reading before a new size and the quick reload (claude/join-crash-keeps-all). The page tells main while it works what is new in each terminal, so that all is there after a crash. Believe neither the messages nor the tests.
+1. Crash the page and kill the app at random moments, thousands of times without the app and many times in it: in the middle of a sequence, a letter of four bytes, a synchronized update, a new size, a bundle that is held back (public output goes in bundles since claude/calm-grid), a move to another window, a reload, a clear, the other screen, while twenty print. Afterwards compare with a terminal that never went anywhere: text, colors, links, wrapped lines, the cursor, the marks, where one had scrolled to.
+2. What if main's copy and the page do not agree: which one wins, is a line there twice, is an old one put over a new one?
+3. The price, with 20 full terminals of which 8 print: processor time of page and main, memory of main after two hours, the time from a key to its letter while the copies are made. Terminals that rest cost nothing.
+4. A page that hangs instead of ending; two crashes one after the other; a crash while it starts; a session that ended meanwhile. The user is told once, in one line, and nothing is asked.
+Repair what you can show, the smallest change, each with a test that fails without it. Before you push: merge the newest origin/integ/features-later, then the whole suite and `npm run smoke -- --all`.
