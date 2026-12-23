@@ -431,10 +431,12 @@ const terminalFont = typeof TerminalFont === 'undefined' ? null : TerminalFont.c
 // cut off at the right or missing until something else changed the size.
 function onScalingChange(refit) {
   matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
-    .addEventListener('change', () => { refit(); onScalingChange(refit); }, { once: true });
+    .addEventListener('change', () => { onScalingChange(refit); refit(); }, { once: true });
 }
 if (typeof matchMedia === 'function') {
   onScalingChange(() => {
+    // It can come while the page is still read: later files make the two lists, so there is no terminal yet.
+    if (typeof openSessions === 'undefined' || typeof taskLogViews === 'undefined') return;
     // The others are fitted when they are shown.
     for (const entry of [...openSessions.values(), ...taskLogViews.values()]) {
       if (entry.element.getClientRects().length) fitWhenSettled(entry);
