@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 13:18
+Last round: 2026-12-23 13:37
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 13:37 3671ec12 is ready to install. The version after it: all known Windows faults repaired, third round runs.
 - 2026-12-23 13:18 3671ec12 is ready to install. The version after it is in its second full round.
 - 2026-12-23 13:05 Version 3671ec12 is published and ready to install.
 - 2026-12-23 12:53 A one-line repair for the published version is being tested. The commands stay the same.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 20:17 Nothing opens any more when the pointer rests on a session: being built, goes into the next update.
 - 2026-12-22 20:15 Preview 2a3a5e67: about 25 clicks that surprised are repaired. Suite runs; three cloud runs to come.
 - 2026-12-22 19:54 Projects open in place: in the preview 594e1d56. Whole suite runs; six cloud runs.
-- 2026-12-22 19:44 Preview 69d1bbe6; projects that open in place are built and under review; five cloud runs.
