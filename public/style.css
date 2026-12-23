@@ -7625,7 +7625,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 .token-btn:hover { background: rgb(var(--c-veil) / 0.08); color: var(--c-text-92f); }
 .token-btn:disabled { opacity: 0.45; cursor: default; }
-.token-btn-quiet { background: transparent; border-color: transparent; color: var(--tok-muted); }
 .token-progress {
   max-width: 900px;
   height: 3px;
@@ -7650,16 +7649,11 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .token-section .stats-refresh-error { margin-bottom: 0; }
 .token-section .stats-spinner { padding: 12px 0; }
 .token-empty { padding: 20px; text-align: left; }
-.token-subtitle { font-size: 11px; color: var(--tok-muted); margin: 16px 0 0; }
 
 /* Headline cards */
 .token-headline { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); margin-top: 0; }
 .token-card-weighted { border-color: rgb(var(--c-accent-tint6) / 0.35); }
-.token-card-narrow .stat-card-value { font-size: 18px; line-height: 29px; }
 .token-card-note { font-size: 11px; color: var(--tok-compaction); }
-.token-types { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.token-types .stat-card { padding: 10px 14px; }
-.token-types .stat-card-value { font-size: 18px; }
 
 /* Stacked columns: one common scale, 2px surface gaps between segments */
 .token-daily { margin-bottom: 0; }

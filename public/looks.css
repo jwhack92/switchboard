@@ -63,7 +63,7 @@ button, input, select, textarea { font-family: inherit; }
 .add-project-cancel-btn, .add-project-browse-btn, .new-session-cancel-btn, .settings-cancel-btn, .settings-check-updates-btn,
 .first-start-btn:not(.first-start-btn--main), .open-failure-actions button:not(.open-failure-retry),
 .gg-btn, .sp-btn, .ks-btn, .message-all-btn:not(.message-all-send), .sa-btn:not(.sa-btn--main), .process-view-close, .process-view-end,
-#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn {
+#history-find-btn, #history-mine-btn, #history-marks-btn, #history-more-btn, #history-back-btn {
   background: var(--plain-bg);
   border: 1px solid var(--plain-line);
   color: var(--plain-text);
@@ -71,7 +71,7 @@ button, input, select, textarea { font-family: inherit; }
 .add-project-cancel-btn:hover, .add-project-browse-btn:hover, .new-session-cancel-btn:hover, .settings-cancel-btn:hover, .settings-check-updates-btn:hover,
 .first-start-btn:not(.first-start-btn--main):hover, .open-failure-actions button:not(.open-failure-retry):hover:not(:disabled),
 .gg-btn:hover:not(:disabled), .sp-btn:hover:not([aria-disabled="true"]), .ks-btn:hover:not([aria-disabled="true"]), .message-all-btn:not(.message-all-send):hover:not(:disabled), .sa-btn:not(.sa-btn--main):hover, .process-view-close:hover,
-:is(#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn):hover {
+:is(#history-find-btn, #history-mine-btn, #history-marks-btn, #history-more-btn, #history-back-btn):hover {
   background: var(--plain-bg-hover);
   border-color: rgb(var(--c-veil) / 0.2);
   color: var(--c-text-92b);
@@ -156,7 +156,6 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 .token-share-pct { display: inline-block; margin-left: 6px; }
 .token-share { white-space: nowrap; }
 .token-table th, .token-table td { padding-inline: 7px; }
-.token-card-narrow .stat-card-value { font-size: inherit; }
 /* Too wide for the page: these scroll by themselves, and the page does not. */
 .heatmap-container, .token-block:has(> .token-table) { overflow-x: auto; }
 
