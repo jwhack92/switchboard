@@ -11,7 +11,15 @@
   const GAP_PX = 8;
   const AGAIN_MS = 60000;    // what main told is asked for anew, for the card may stay open for long
 
-  const timeText = (iso) => (iso ? new Date(iso).toLocaleString() : '');
+  /** As the list of the parts writes it (session-chains.js): 'Dec 12, 2026, 09:10 AM'. */
+  const timeText = (at) => (at ? new Date(at).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+
+  const SUMMARY_CHARS = 120;    // harnesses/claude.js keeps no more of the first message
+  /** title: titleOf of session-chains.js. When that is the beginning of a first message, and no more was kept of it, it ends in "…". */
+  const nameText = (title, session, clean) => {
+    const isCut = title?.length === SUMMARY_CHARS && title !== session.name && title !== session.aiTitle;
+    return isCut ? `${clean(title)}…` : clean(title);
+  };
 
   /** '40s', '12m', '2h 5m'. */
   function lengthText(ms) {
@@ -92,7 +100,7 @@
     ].filter(([, value]) => value?.length);
   }
 
-  const api = { detailsLines, lengthText, branchText, changedText, worksInText, memoryText };
+  const api = { timeText, nameText, detailsLines, lengthText, branchText, changedText, worksInText, memoryText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -132,7 +140,12 @@
     shownId = sessionId;
     drawn = new Map();
     back = from;
-    corner = { x: Math.max(at.x, document.getElementById('sidebar').getBoundingClientRect().right + GAP_PX), y: at.y };
+    // Not over the header of the terminal, which says more of the same session. It has no size in the grid.
+    const head = document.getElementById('terminal-header')?.getBoundingClientRect();
+    corner = {
+      x: Math.max(at.x, document.getElementById('sidebar').getBoundingClientRect().right + GAP_PX),
+      y: head?.height ? Math.max(at.y, head.bottom + GAP_PX) : at.y,
+    };
     document.body.append(card);    // the last one on the page lies on top (dialog-keys.js)
     card.hidden = false;
     card.scrollTop = 0;
@@ -218,7 +231,7 @@
     if (!isSessionRunning(session.sessionId)) delete asked.memory;
     const nowMs = Date.now(), st = stateForSession(session);
     const id = shownId;
-    const name = cleanDisplayName(window.SessionChains ? window.SessionChains.titleOf(session) : session.name || session.aiTitle || session.summary);
+    const name = nameText(window.SessionChains ? window.SessionChains.titleOf(session) : session.name || session.aiTitle || session.summary, session, cleanDisplayName);
     // A name leads to the agent.
     const agents = workOf(st, 'agent', nowMs).map((agent) => ({
       id: agent.id, text: agent.line, title: 'Show what this agent does', row: true, run: () => window.AgentsPage.open(id, { task: agent.id }),
@@ -231,7 +244,7 @@
       tasks: window.TaskList?.cardText(session.sessionId),
       ...asked,
       shared: window.SharedFiles?.cardText(session.sessionId),
-      keepLines: window.SessionKeep?.keepLines(asked.keep),
+      keepLines: window.SessionKeep?.keepLines(asked.keep, { timeText }),
       worksIn: asked.folderNow ? worksInText(asked.folderNow, session.projectPath, samePathKey) : '',
       memoryUsed: asked.memory ? memoryText(asked.memory, formatProcessMemory) : '',
       tokensUsed: window.SessionChains?.tokensOf(session, asked.used),

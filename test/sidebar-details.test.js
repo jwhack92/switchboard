@@ -14,7 +14,7 @@ const SessionState = require('../public/session-state.js');
 const { samePathKey } = require('../public/worktree-groups.js');
 
 const FILE = 'public/sidebar-details.js';
-const at = (iso) => new Date(iso).toLocaleString();
+const at = D.timeText;
 const session = {
   sessionId: '0a1b2c3d-1111', projectPath: 'C:/work/apps/storefront', messageCount: 212,
   modified: '2026-12-01T10:30:00.000Z', created: '2026-12-01T08:00:00.000Z',
@@ -42,6 +42,18 @@ test('details: every line for a long turn with context, workflows and a schedule
     ['Scheduled task', 'Nightly audit'],
     ['Marks', 'Pinned, Ultracode'],
   ]);
+});
+
+test('details: a time is written as in the list of the parts, and a name that was cut says so', () => {
+  const { created } = session;
+  const { whenText } = require('../public/session-chains.js');
+  assert.equal(D.timeText(created), whenText({ created }));
+  const same = (name) => name, long = 'Hang the lamp '.repeat(20);
+  const { summary } = { summary: long.slice(0, 120) };    // harnesses/claude.js
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'harnesses', 'claude.js'), 'utf8'), /text\.slice\(0, 120\)/);
+  assert.equal(D.nameText(summary, { summary }, same), `${summary}…`);
+  assert.equal(D.nameText('Hang the lamp', { summary: 'Hang the lamp' }, same), 'Hang the lamp');
+  assert.equal(D.nameText(summary, { name: summary, summary }, same), summary, 'a name given by hand is whole');
 });
 
 test('details: for a session that does not run, the context is that of its end', () => {
@@ -243,6 +255,14 @@ test('details: it is beside the sidebar, or where the menu was, and wholly in th
   assert.deepEqual(page.place(), ['348px', '300px']);
   page.open('a', { x: 700, y: 590 });    // the header of a terminal; the window is 600 high
   assert.deepEqual(page.place(), ['700px', '392px']);
+  const head = page.make('div', { id: 'terminal-header' });
+  head.getBoundingClientRect = () => ({ height: 40, bottom: 76 });
+  page.open('a', { x: 700, y: 50 });
+  assert.deepEqual(page.place(), ['700px', '84px'], 'not over the header of the terminal');
+  head.getBoundingClientRect = () => ({ height: 0, bottom: 0 });    // the grid has none
+  page.open('a', { x: 700, y: 50 });
+  assert.deepEqual(page.place(), ['700px', '50px']);
+  page.open('a', { x: 700, y: 590 });
   page.card.offsetHeight = 300;    // main has answered
   page.details.refresh();
   assert.deepEqual(page.place(), ['700px', '292px']);
