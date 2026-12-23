@@ -5,7 +5,7 @@
 // shows one folder at a time, so there is nothing to fold.)
 //
 // Reads when called: sidebarContent, refreshSidebar (app.js), isOlderFoldOpen,
-// OLDER_FOLD_KEY (sidebar.js), FolderGroupsView, SidebarMotion, listProjectDir, renderFileTree
+// OLDER_FOLD_KEY, OPEN_HERE_KEY (sidebar.js), FolderGroupsView, SidebarMotion, listProjectDir, renderFileTree
 // (projects-view.js), FileBrowser, showCopyNote (copy-text.js)
 
 (function () {
@@ -13,13 +13,14 @@
 
   const MOST_FOLDERS = 100; // of a tree, each one a look at the disk
 
-  // A closed project has no rows of its own: its sessions are in the Older fold. Around several there can be a group of folders.
+  // A closed project has no rows of its own, but those opened in place. Around several there can be a group of folders.
   const headers = () => [...sidebarContent.querySelectorAll('.folder-group-header, .project-group:not(.closed) > .project-header, .worktree-group:not(.closed) > .worktree-header')];
 
   /** Whether there is a group to fold, and one to unfold. */
   function groups() {
     const folded = headers().map((header) => header.classList.contains('collapsed'));
     if (sidebarContent.querySelector('.older-fold-head')) folded.push(!isOlderFoldOpen());
+    if (sidebarContent.querySelector('.closed.in-place')) folded.push(false);
     return { open: folded.includes(false), folded: folded.includes(true) };
   }
 
@@ -27,6 +28,7 @@
     for (const header of headers()) header.classList.toggle('collapsed', fold);
     FolderGroupsView.foldAll(fold);
     sessionStorage.setItem(OLDER_FOLD_KEY, fold ? '0' : '1');
+    if (fold) sessionStorage.removeItem(OPEN_HERE_KEY);
     SidebarMotion.letGo();    // the pointer is over the sidebar
     refreshSidebar({ reason: 'sessions' });
   }

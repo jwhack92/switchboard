@@ -987,10 +987,10 @@ body { display: flex; flex-direction: column; }
 }
 .project-group.drop-before::after { top: 0; }
 .project-group.drop-after::after { bottom: 0; }
-/* A project with nothing open: a header alone, whose click goes to its older sessions. */
+/* A project with nothing open: a header alone, whose click shows its newest sessions under it. */
 #sidebar-content .closed > .project-header { background: none; font-weight: 500; color: var(--c-quiet-72c); }
 #sidebar-content .closed > .project-header:hover { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-89c); }
-.closed > .project-header .arrow { transform: rotate(-90deg); }
+.closed:not(.in-place) > .project-header .arrow { transform: rotate(-90deg); }
 /* Found by a search for its name alone: there is nothing under it to open. */
 .project-header:has(+ .project-sessions:empty) .arrow { visibility: hidden; }
 #sidebar-content .closed > .worktree-header { font-weight: 500; color: var(--c-quiet-72c); }
@@ -1018,7 +1018,6 @@ body { display: flex; flex-direction: column; }
 .older-fold-head.collapsed .arrow { transform: rotate(-90deg); }
 .fold-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #older-fold { scroll-margin-top: 22px; }
-.older-folder { scroll-margin-top: 47px; }    /* the count line and the head of the fold */
 
 .sessions-more-toggle {
   display: flex;
@@ -1047,9 +1046,11 @@ body { display: flex; flex-direction: column; }
 .older-folder-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .sessions-more-label,
 .sessions-fewer-label,
+.here-label,
 .older-folder-empty { flex-shrink: 0; font-size: 11.5px; color: var(--c-quiet-69d); }
-.sessions-more-toggle:has(.sessions-more-label) { cursor: pointer; }
-.sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label) { color: var(--c-accent-82); }
+.sessions-more-toggle:is(.here-more, :has(.sessions-more-label)) { cursor: pointer; }
+.sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label),
+.here-more:hover .here-label { color: var(--c-accent-82); }
 .sessions-more-toggle.expanded .sessions-more-label,
 .sessions-more-toggle:not(.expanded) .sessions-fewer-label,
 .sessions-more-toggle:not(.expanded) + .sessions-older > .older-rest { display: none; }
@@ -1167,8 +1168,7 @@ body { display: flex; flex-direction: column; }
 .edge-chip:hover { filter: brightness(1.12); }
 
 /* The row a jump went to, for a moment. */
-#sidebar-content .session-item.jumped .session-row,
-.sessions-more-toggle.jumped { box-shadow: inset 0 0 0 1px var(--c-accent-82); }
+#sidebar-content .session-item.jumped .session-row { box-shadow: inset 0 0 0 1px var(--c-accent-82); }
 
 /* The state: a shape, a color, and a word in its tooltip. Needs you pulses three
    times and stands still then: a session can wait for hours, and an endless

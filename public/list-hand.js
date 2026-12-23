@@ -102,7 +102,8 @@
   }
 
   const list = document.getElementById('sidebar-content');
-  const shownIds = () => [...list.querySelectorAll(ROW)].filter((row) => !row.closest('#older-fold')).map((row) => row.dataset.sessionId);
+  const OLDER = '#older-fold, .older-here';    // the newest first, whatever the order
+  const shownIds = () => [...list.querySelectorAll(ROW)].filter((row) => !row.closest(OLDER)).map((row) => row.dataset.sessionId);
 
   /** The order is chosen: it begins with what is on screen. */
   const begin = () => save(withShown(take(read()), shownIds(), priorIds));
@@ -118,7 +119,7 @@
   let drop = null;    // { row, after }
 
   const isOn = () => window.ListViews.now().order === 'hand';
-  const canPlace = (row) => isOn() && !!row?.matches(ROW) && list.contains(row) && !row.closest('#older-fold');
+  const canPlace = (row) => isOn() && !!row?.matches(ROW) && list.contains(row) && !row.closest(OLDER);
 
   /** Marks where it would go. A session stays in its group: no other folder or state can be given to it. */
   function over(id, x, y) {

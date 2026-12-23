@@ -72,7 +72,7 @@ test('a click where no row is leaves the keyboard where it is, and ends the typi
 
 test('the answer of a search waits while a name is typed in a row, and is another list right after it', () => {
   // Drawn at once, it took the row away: the rest of the name went into the session on screen.
-  const block = cut('public/sidebar.js', '  // A row that moves takes the keyboard from the name being typed in it', '  if (hold) SidebarMotion.holdList(');
+  const block = cut('public/sidebar.js', '  // A row that moves takes the keyboard from the name being typed in it', '  if (hold) {');
   const document = { activeElement: { matches: (selector) => selector === '.session-rename-input' } };
   const page = load(`let shownView = 'all', listBegun = true; const projects = []; function draw(view) { ${block}\n return { hold, sameView }; }`, {
     file: 'public/sidebar.js', globals: { document, SidebarMotion: { isHeld: () => false } },
@@ -86,7 +86,7 @@ test('the answer of a search waits while a name is typed in a row, and is anothe
 
 test('the first list is drawn whole while the pointer is over the sidebar, and every later one is held', () => {
   // Held to what came before it, the count line alone, it stayed without a folder until the pointer left.
-  const block = cut('public/sidebar.js', '  // A row that moves takes the keyboard from the name being typed in it', '  if (hold) SidebarMotion.holdList(');
+  const block = cut('public/sidebar.js', '  // A row that moves takes the keyboard from the name being typed in it', '  if (hold) {');
   const page = load(`let shownView = null, listBegun = false; function draw(projects) { const view = 'all'; ${block}\n return hold; }`, {
     file: 'public/sidebar.js', globals: { document: { activeElement: null }, SidebarMotion: { isHeld: () => true } },
   });

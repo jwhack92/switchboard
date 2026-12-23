@@ -696,9 +696,13 @@
         px(CLOSED + ' .project-header', 'height', 25), px(CLOSED, 'height', 25),
         count(CLOSED + ' .session-item', 0),
         text('.fold-label', 'Older · 5 sessions in 5 folders'),
-        // Its click goes to its folder in the fold, though the pointer is over the list.
-        ...[count('.older-folder', 6), visible(`#older-${folderKey(3)}.jumped`, { equals: 1 }), count(CLOSED, 3), count('.project-header.collapsed', 0)]
+        // Its click shows its session under it, though the pointer is over the list, and the next one closes it.
+        ...[visible(`#${folderKey(3)} .older-here > #si-${sid(22)}`, { equals: 1 }), count('.older-folder', 0), count(CLOSED, 3), count('.project-header.collapsed', 0),
+          text('.fold-label', 'Older · 4 sessions in 4 folders')]
           .map((check) => ({ ...check, before: [{ action: 'click', selector: header(3) }] })),
+        { ...count('.older-here', 0), before: [{ action: 'click', selector: header(3) }, { action: 'click', selector: header(3) }] },
+        // With the fold open too no session has two rows.
+        { ...count(`#si-${sid(22)}`, 1), before: [{ action: 'inject', code: FOLD }, { action: 'click', selector: header(3) }] },
         // Not innerText: a folder out of view is not laid out, and has none.
         after(FOLD + say("[...[...document.querySelectorAll('.older-folder .sessions-more-toggle')].at(-1).children].map((el) => el.textContent).join(' ')"), text('#said', 'work/never-used no sessions')),
         { ...visible(header(3) + ' button', { equals: 2 }), before: [{ action: 'hover', selector: header(3) }] },
