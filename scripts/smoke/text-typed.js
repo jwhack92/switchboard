@@ -300,6 +300,73 @@ async function runChecks(run, out, results) {
     }
   });
 
+  await check('a text that was sent is gone, also when the app is killed at that moment or the box is closed', async () => {
+    const field = KEPT.find(({ name }) => name === 'Next messages');
+    const add = (more = '') => stage.page.eval(`document.querySelector('.nm-foot .new-session-start-btn').click()${more}`);
+    const isListed = (text) => `[...document.querySelectorAll('.nm-text')].some((one) => one.textContent === ${js(text)})`;
+    await stage.open(field);
+    await stage.type(field, 'Paint it blue');
+    await add(`, document.querySelector('.nm-foot .new-session-cancel-btn').click()`);
+    await sleep(500);
+    let now = await stage.open(field);
+    if (now) throw new Error(`after the box was closed it has: ${now}`);
+    await stage.page.waitFor('it in the list', isListed('Paint it blue'));
+    await stage.type(field, 'Paint it green');
+    await sleep(1200);
+    await add();
+    await stage.page.waitFor('it in the list', isListed('Paint it green'));
+    await sleep(50);
+    await stage.app.kill();
+    await stage.start();
+    await forgetKill();
+    now = await stage.open(field);
+    if (now) throw new Error(`after the kill it has: ${now}`);
+    await stage.leave(field);
+  });
+
+  await check('a file that was edited is there after a kill one second after the last key', async () => {
+    const field = KEPT.find(({ name }) => name === 'File');
+    await stage.open(field);
+    await stage.type(field, 'The last words');
+    await stage.kill(1000);
+    await forgetKill();
+    const now = await stage.open(field);
+    if (!now.includes('The last words')) throw new Error(`it has: ${now.slice(0, 40)}`);
+  });
+
+  await check('a field with a text from before says so, and a second quick Enter does not send it', async () => {
+    const { page } = stage;
+    const field = KEPT.find(({ name }) => name === 'New session from one field');
+    const rows = `document.querySelectorAll('.session-item').length`;
+    await stage.open(field);
+    await stage.type(field, 'Read this first');
+    await page.escape();
+    await stage.reload();
+    const before = await page.eval(rows);
+    await page.eval('window.StartBox.open(), 1');
+    await page.enter();
+    await page.waitFor('the line', `document.querySelector('.start-box-text:focus')?.parentElement.querySelector('.typed-kept')?.textContent === 'You typed this before and did not send it.'`);
+    await picture();
+    await sleep(700);
+    if (await page.eval(`document.activeElement.value`) !== 'Read this first' || await page.eval(rows) !== before) throw new Error('it was sent');
+    await page.send('Input.insertText', { text: '.' });
+    await page.waitFor('the line to go', `!document.activeElement.parentElement.querySelector('.typed-kept')`);
+    await page.escape();
+  });
+
+  await check('two windows that ask at the same time do not both get what a closed one left', async () => {
+    await stage.page.eval('window.api.newWindow()');
+    const pages = [...await stage.app.windows(2)];
+    await stage.page.eval(`(() => { for (let i = 0; i < 100; i++) localStorage.setItem('typed|gone|smoke' + i, JSON.stringify({ at: Date.now(), value: 'x' })); })()`);
+    await pages.find((one) => one !== stage.page).waitFor('the texts', `!!localStorage.getItem('typed|gone|smoke99') && typeof TypedDrafts !== 'undefined'`);
+    const at = await stage.page.eval('Date.now() + 300');
+    const got = await Promise.all(pages.map((page) => page.eval(`(() => { while (Date.now() < ${at}); return Array.from({ length: 100 }, (_, i) => i).filter((i) => TypedDrafts.take('smoke' + i)); })()`)));
+    const both = got[0].filter((i) => got[1].includes(i));
+    if (both.length || got.flat().length !== 100) throw new Error(`${got[0].length} and ${got[1].length} of 100, ${both.length} of them twice`);
+    for (const page of pages) await page.eval(`(() => { for (let i = 0; i < 100; i++) TypedDrafts.drop('smoke' + i); })()`);
+    await stage.app.closeWindow(pages.find((one) => one !== stage.page));
+  });
+
   await check('the values for a saved prompt and an unfinished project are not lost by Escape', async () => {
     const { page } = stage;
     await page.eval(`window.api.savedPrompts('save', { name: 'Asks', text: 'look at {?Which wall?}', projectPath: null })`);
@@ -338,13 +405,19 @@ async function runChecks(run, out, results) {
     const { page } = stage;
     const field = KEPT.find(({ name }) => name === 'New session from one field');
     await stage.open(field);
-    await stage.type(field, 'log in with password: swordfish42');
+    await stage.type(field, 'log in');
+    // Letter by letter: what is taken out of the store again stays in its files.
+    for (const letter of ' with password: swordfish42') { await page.send('Input.insertText', { text: letter }); await sleep(30); }
     await sleep(1500);
-    const store = path.join(await inMain('return app.getPath("sessionData")'), 'Local Storage', 'leveldb');
-    const isIn = (word) => fs.readdirSync(store).some((file) => ['latin1', 'utf16le'].some((how) => fs.readFileSync(path.join(store, file)).toString(how).includes(word)));
-    if (!isIn('Mend the harbor wall')) throw new Error('the other texts are not found there, so this proves nothing');
-    if (isIn('swordfish42')) throw new Error('it is there');
     await stage.reload();
+    await sleep(1500);
+    const data = await inMain('return app.getPath("sessionData")');
+    // Both stores of a page are files.
+    const files = [path.join(data, 'Local Storage', 'leveldb'), path.join(data, 'Session Storage')].flatMap((dir) => fs.readdirSync(dir).map((name) => path.join(dir, name)));
+    const whereIs = (word) => files.filter((file) => { const bytes = fs.readFileSync(file); return [bytes.toString('latin1'), bytes.toString('utf16le'), bytes.subarray(1).toString('utf16le')].some((text) => text.includes(word)); });
+    if (!whereIs('Mend the harbor wall').length) throw new Error('the other texts are not found there, so this proves nothing');
+    const found = whereIs('swordf');
+    if (found.length) throw new Error(`it is in ${found.join(' and ')}`);
     if (await stage.open(field) !== 'log in with password: swordfish42') throw new Error('a reload lost it');
     await inMain('setImmediate(() => app.quit())');
     const list = await page.waitFor('the question', `document.querySelector('.quit-question-list')?.textContent`);
@@ -353,6 +426,7 @@ async function runChecks(run, out, results) {
     await sleep(400);
     await page.escape();
     await page.waitFor('it to close', `!document.querySelector('.quit-question')`);
+    await page.escape(); // the field too: the next check types into a session
   });
 
   await check('text at the prompt of a session is named before the session is stopped, and before a quit', async () => {
@@ -379,4 +453,4 @@ async function runChecks(run, out, results) {
   });
 }
 
-module.exports = { projects: { harbor: 'harbor' }, totalMs: 6 * 60 * 1000, fill, runChecks };
+module.exports = { projects: { harbor: 'harbor' }, totalMs: 8 * 60 * 1000, fill, runChecks };

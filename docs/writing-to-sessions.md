@@ -82,15 +82,15 @@ Newer versions of Claude Code say themselves that they are connected. With an ol
 
 ## What you typed and did not send
 
-A text that you typed and did not send or save is there again when you open its place again: after `Escape`, a reload, a closed window, a quit or a power failure, which costs at most the last second or two. That goes for
+A text that you typed and did not send or save is there again when you open its place again: after `Escape`, a reload, a closed window, a quit or a power failure, which costs at most the last second. The field says that you typed it before. That goes for
 
 - the first message of a new session, several attempts and a cloud session, next messages, **Message all**, and the small window for answers
 - a saved prompt and the values you fill into one, a scheduled task, and a new todo
 - the message of a commit or a merge, and the title and text of a pull request
-- a file you edited and did not save: open it again. The file on the disk stays as it was until you save.
+- a file you edited and did not save: open it again. The file on the disk stays as it was until you save. One of more than about 250,000 letters is kept over a reload, not over a quit.
 
-It is kept on this computer only, and goes when the text is sent or saved, or when you choose **Discard**. Each window has its own; what a closed window had, the next one that opens the place gets.
+It is kept on this computer only, and goes when the text is sent or saved, or when you choose **Discard**. Each window has its own; what a closed window had, the next one that opens the place gets. What nobody opened again in 90 days is deleted.
 
-A text with what looks like a password or a key is not written to the disk, and neither is a file such as `.env`. It outlives a reload, not a quit: the question before a quit names it. What you change in **Settings** and in **New project** is kept nowhere, so the question names these too.
+A text with what looks like a password or a key is not written to the disk, and neither is a file such as `.env`. It outlives a reload and its window, not a quit: the question before a quit names it. What you change in **Settings** and in **New project** is kept nowhere, so the question names these too.
 
 A text at the prompt of a session belongs to Claude Code, and ends with the session. **Stop** and the question before a quit say so when there is one.
