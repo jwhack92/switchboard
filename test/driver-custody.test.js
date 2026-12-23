@@ -264,7 +264,7 @@ test('endChild does not stand still until the child is gone, also for one that i
     const ended = once(child, 'exit');
     const waits = quickWaits(t, [3000]);
     custody.endChild(child);
-    assert.deepEqual(waits, [3000], 'so long it has for its own end');
+    assert.deepEqual(waits, process.platform === 'win32' ? [] : [3000], 'so long it has for its own end; Windows has no signal to ask with');
     assert.deepEqual(custody.list().map(({ pid }) => pid), [child.pid], 'a quit still knows of it');
     await ended;
     assert.deepEqual(custody.list(), []);

@@ -36,7 +36,7 @@ test('at origin is what the user pushed, and each pull request was asked for', (
 test('a real repository: what goes is seen, and what a commit has is not lost', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'random-repo-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const repo = createRepo({ dir, env: { ...process.env, GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' } });
+  const repo = createRepo({ dir, env: { ...process.env, GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
   const write = (name, text) => fs.writeFileSync(path.join(dir, name), text);
   repo.git('init', '-q', '-b', 'master');
   write('a.txt', 'one\n');
