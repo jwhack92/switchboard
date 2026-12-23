@@ -116,6 +116,14 @@ test('a switch is saved when it is turned, alone, and nothing is written by open
   assert.equal(p.patches.length, 1);
 });
 
+test('"Not saved" goes when the number is right again, also when it is the one from before', async () => {
+  const p = await openPanel({});
+  await p.set('sv-visible-count', '0');
+  assert.equal(p.said(), 'Not saved');
+  await p.set('sv-visible-count', '10');
+  assert.deepEqual([p.said(), p.patches], ['', []]);
+});
+
 test('typed text is saved when the field is left, with "change" or without, and when the page closes', async () => {
   const p = await openPanel({});
   p.type('sv-project-base', '/work');

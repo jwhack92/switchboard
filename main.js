@@ -2054,12 +2054,15 @@ const projectLists = require('./project-lists').createProjectLists({
   stamp: sessionCache.listStamp,
   buildLists: sessionCache.buildProjectLists,
   buildTrees: projects.buildProjectTrees,
+  isOver: () => isDbClosed,
 });
 // As text: the bridge to the page copies an object value by value, which held the page up for 30 ms
 // with 3,000 sessions. Windows that ask at the same time get the same text.
 let listsSent = null; // { lists, oneRow, text }
+let isDbClosed = false; // the app ends: a window can have asked just before
 ipcMain.handle('get-project-lists', async () => {
   const lists = await projectLists.read();
+  if (isDbClosed) return null;
   sessionLinks.listsRead(sessionCache.hasScanned());
   const oneRow = isOneRow();
   if (listsSent?.lists !== lists || listsSent.oneRow !== oneRow) listsSent = { lists, oneRow, text: JSON.stringify({ ...lists, oneRow }) };
@@ -4931,6 +4934,7 @@ process.on('exit', () => pty.letGo());
 app.on('will-quit', () => {
   if (quitWait.holding()) return;
   closeDb();
+  isDbClosed = true;
   try { tokenUsage.close(); } catch {}
   folderAccess.end();
 });

@@ -19,8 +19,11 @@ const START_MS = 20000; // a program with a first message, beside other copies
 /** What the app writes first and then gives the name of the file (write-whole.js, replace-in-files-disk.js). It is there for a moment. */
 const HALF_WRITTEN = /\.\d+(-\d+)?\.tmp$/;
 
+/** The briefs of a project: the app writes its name and its folders into them (projects.js). */
+const BRIEF = '<!-- switchboard:managed -->';
+
 /** "Replace in files" changes only this word for that one and back (newest.js). */
-const nameOfText = (text) => text.replaceAll('ship', 'boat');
+const nameOfText = (text) => (text.includes(BRIEF) ? BRIEF : text.replaceAll('ship', 'boat'));
 
 /** Every file below the folder: [{ file, id }]. id: its text, or for an empty one its place on the disk. */
 function filesBelow(dir, found = []) {

@@ -65,7 +65,9 @@ const SCREEN = `(() => {
   let lost = '';
   if (at && at !== document.body && !at.closest('.xterm, .cm-editor')) {
     const box = at.getBoundingClientRect();
-    if (!at.checkVisibility({ opacityProperty: true, visibilityProperty: true })) lost = nameOf(at) + ' cannot be seen';
+    // A switch is drawn by what stands beside its box, which itself has no look.
+    const drawn = at.matches('input[type="checkbox"]') && at.nextElementSibling?.closest('label')?.contains(at) ? at.nextElementSibling : at;
+    if (!drawn.checkVisibility({ opacityProperty: true, visibilityProperty: true })) lost = nameOf(at) + ' cannot be seen';
     else if ((box.right <= 0 || box.left >= innerWidth || box.bottom <= 0 || box.top >= innerHeight) && !canScroll(at)) lost = nameOf(at) + ' is out of the window';
   }
 
@@ -80,6 +82,7 @@ const SCREEN = `(() => {
     }
     const shape = [...sidebarContent.querySelectorAll('.session-item[id], .project-header, .sessions-more-toggle')].map((el) => el.id).join();
     list = { shape, top: Math.round(sidebarContent.scrollTop), most: sidebarContent.scrollHeight - sidebarContent.clientHeight, rows, room: sidebarContent.clientHeight, active: activeSessionId,
+      moves: sidebarContent.getAnimations({ subtree: true }).some(({ effect }) => effect.getKeyframes().some((one) => 'transform' in one && one.transform !== 'none' && /translateY/.test(one.transform))),
       held: SidebarMotion.isHeld(), drawn: [showStarredOnly, showRunningOnly, showTodayOnly, showArchived, searchInput.value, sidebarContent.style.getPropertyValue('--row-h')].join() };
   }
   return { width: innerWidth, header, under: [...new Set(under)], outside: [...new Set(outside)], lost, list };
@@ -112,7 +115,8 @@ const HALF_A_ROW_PX = 16;
  */
 function listMoved(before, after) {
   // held: a move that the user made is still to come, when the pointer leaves the list (sidebar-motion.js).
-  if (!before || !after || before.held || before.active !== after.active || before.drawn !== after.drawn || before.room !== after.room) return 0;
+  // moves: its rows still slid to their places when it was looked at.
+  if (!before || !after || before.held || before.moves || after.moves || before.active !== after.active || before.drawn !== after.drawn || before.room !== after.room) return 0;
   // At its end a list that got shorter has nowhere to stay.
   if (after.top >= after.most - 1 || !before.top) return 0;
   const both = Object.keys(before.rows).filter((id) => id in after.rows);

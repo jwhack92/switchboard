@@ -482,7 +482,7 @@ function bootLists(h) {
   const src = require('../test-support/source-cut').cut('main.js', "const projectLists = require('./project-lists').createProjectLists({", '});\n// As text: the bridge') + '});';
   const count = { scans: 0 };
   const lists = new Function('require', 'log', 'isCachePopulated', 'isSearchIndexPopulated', 'populateCacheViaWorker',
-    'reconcileCacheFromFilesystem', 'projectsWatcher', 'sessionCache', 'projects', src + '\nreturn projectLists;')(
+    'reconcileCacheFromFilesystem', 'projectsWatcher', 'sessionCache', 'projects', 'const isDbClosed = false;\n' + src + '\nreturn projectLists;')(
     () => ({ createProjectLists }), { error: (...a) => assert.fail(a.join(' ')) }, () => h.cache.size > 0, () => h.search.size > 0,
     () => { count.scans++; sessionCache.populateCacheViaWorker(); }, sessionCache.reconcileCacheFromFilesystem, { running: () => true },
     sessionCache, { buildProjectTrees: (all) => all.map(() => ({ projects: [] })) });

@@ -74,6 +74,10 @@ const ENDS = ['Enter', 'Enter', 'Enter', 'Escape', 'nothing'];
 const NAMES = ['own', 'own', 'own', 'notes.md', 'docs', 'a/b.md'];
 const OWN = ['switcher', 'grid', 'start', 'message-all', 'answers', 'prompts']; // actions of app-keys.js
 
+// Of kept.js: the settings it changes, and the places where it types something that is not sent.
+const SETS = ['worktree', 'chrome', 'sidebarStrip', 'questionSound', 'planNotice', 'permissionMode', 'uiScale', 'terminalTheme', 'restoreOnStartup', 'terminalFontSize', 'readingSize', 'visibleSessionCount', 'worktreeName', 'addDirs', 'projectBaseDir'];
+const PLACES = ['new session', 'start', 'attempts', 'cloud', 'next message', 'message all', 'saved prompt', 'schedule', 'todo', 'commit', 'merge', 'project name', 'branch', 'folder setting', 'set name', 'search'];
+
 const COLORS = ['None', 'Red', 'Green', 'Blue'];
 /** What stands in the menu of the model button, and the line it types. */
 const MODELS = [['Opus', '/model opus'], ['Haiku', '/model haiku'], ['Low', '/effort low'], ['High', '/effort high']];
@@ -164,6 +168,17 @@ const KINDS = [
   [4, 'stopOther', (r) => ({ s: r.below(COUNT), answer: r.one(['yes', 'yes', 'no']) })],
   [1, 'quit', (r) => ({ answer: r.one(['Escape', 'Cancel', 'session', 'stop', 'stop']), restore: r.one(['auto', 'auto', 'ask', 'off']) })],
   [2, 'secondStart', () => ({})],
+  // What kept.js does.
+  [9, 'setting', (r) => ({ set: r.one(SETS), n: r.below(6), p: r.chance(0.5) ? r.below(PROJECTS.length) : null, end: r.one(['Enter', 'Enter', 'Escape', 'click', 'reload']), undo: r.chance(0.6) })],
+  [9, 'typed', (r) => ({ field: r.one(PLACES), by: r.one(['Escape', 'Escape', 'view', 'view', 'reload', 'reload', 'crash', 'window']), keep: r.chance(0.5) })],
+  [3, 'archiveAll', (r) => ({ p: r.below(PROJECTS.length), answer: r.one(['yes', 'yes', 'yes', 'Enter', 'Escape']), undo: r.chance(0.8) })],
+  [3, 'enterIsNo', (r) => ({ s: r.below(COUNT) })],
+  [5, 'menu', (r) => ({ which: r.one(['row', 'row', 'folder', 'folder', 'view', 'header', 'new']), s: r.below(COUNT), down: 1 + r.below(14) })],
+  [4, 'firstMessage', (r) => ({ s: r.below(COUNT), end: r.one(['Enter', 'Enter', 'Escape', 'nothing']) })],
+  [3, 'changedBy', (r) => ({ n: r.below(6) })],
+  [2, 'weekday', (r) => ({ day: r.below(7) })],
+  [4, 'halfStarted', (r) => ({ s: r.below(COUNT), ms: r.one([0, 30, 100, 300, 800]) })],
+  [1, 'crash', () => ({})],
   [1, 'pause', (r) => ({ ms: 200 + 100 * r.below(14) })],
 ];
 const OFTEN = 8;
@@ -209,4 +224,4 @@ async function shortest(steps, fails, atOnce = 4) {
   return steps;
 }
 
-module.exports = { OWN, PROJECTS, SESSIONS, KEYS, KINDS, createRandom, makeSteps, parseKey, shortest, word };
+module.exports = { OWN, SETS, PLACES, PROJECTS, SESSIONS, KEYS, KINDS, createRandom, makeSteps, parseKey, shortest, word };

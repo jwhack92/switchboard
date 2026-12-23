@@ -25,6 +25,11 @@
 #settings-close:hover { background: var(--plain-bg-hover); color: var(--c-text-92b); }
 :is(#settings-undo, #settings-close):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 
+/* The page of a project stays as it is behind the settings. But the line and the sessions of one that is worked in, and the lines that
+   stand still over its changed files, lay over them: all of it is out of sight while the settings are there, for the Tab key too.
+   It looks at the page before them and not from #main with :has(), as in first-start.css. */
+#settings-viewer:not([style*="display: none"], [style*="display:none"]) ~ :is(#project-viewer, #project-strip, #project-panes, #pane-resize-handle) { visibility: hidden; }
+
 #settings-viewer-main { flex: 1; min-height: 0; display: flex; }
 #settings-viewer-main [hidden] { display: none !important; }
 

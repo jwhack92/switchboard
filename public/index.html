@@ -219,15 +219,7 @@
     </div>
     <div id="memory-viewer" style="display:none;"></div>
     <div id="plan-viewer" style="display:none;"></div>
-    <!-- Project View's own surfaces. projects-view.js:270-272 reads the first
-         and the last two into top-level consts as it loads, so they have to be
-         in the document before that script runs; the script tags at the foot of
-         <body> guarantee it. #pane-resize-handle is the one optional element —
-         its drag block is if (handle)-guarded (projects-view.js:1199). -->
-    <div id="project-viewer" style="display:none;"></div>
-    <div id="project-strip" style="display:none;"></div>
-    <div id="pane-resize-handle" title="Drag to resize"></div>
-    <div id="project-panes" style="display:none;"></div>
+    <!-- Before the parts of a project, which are out of sight while it is open (settings-pages.css). -->
     <div id="settings-viewer" style="display:none;">
       <div id="settings-viewer-header">
         <span id="settings-viewer-title">Settings</span>
@@ -242,6 +234,15 @@
         <div id="settings-viewer-body"></div>
       </div>
     </div>
+    <!-- Project View's own surfaces. projects-view.js:270-272 reads the first
+         and the last two into top-level consts as it loads, so they have to be
+         in the document before that script runs; the script tags at the foot of
+         <body> guarantee it. #pane-resize-handle is the one optional element —
+         its drag block is if (handle)-guarded (projects-view.js:1199). -->
+    <div id="project-viewer" style="display:none;"></div>
+    <div id="project-strip" style="display:none;"></div>
+    <div id="pane-resize-handle" title="Drag to resize"></div>
+    <div id="project-panes" style="display:none;"></div>
     <div id="jsonl-viewer" style="display:none;">
       <div id="jsonl-viewer-header">
         <span id="jsonl-viewer-title">Message history</span>

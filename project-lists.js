@@ -25,8 +25,9 @@ const empty = () => ({ projects: [], allProjects: [], tree: { projects: [] }, tr
  * stamp()         moves with everything the lists are built from
  * buildLists()    { projects, allProjects }: without and with the archived sessions
  * buildTrees(l)   one project tree for each list in l
+ * isOver()        the app ends and its database is closed: who still asks gets the last answer
  */
-function createProjectLists({ indexed, populate, reconcile, recheck, checkedAt, watching, stamp, buildLists, buildTrees, log, now = () => performance.now(), waitMs = CHECK_WAIT_MS }) {
+function createProjectLists({ indexed, populate, reconcile, recheck, checkedAt, watching, stamp, buildLists, buildTrees, isOver = () => false, log, now = () => performance.now(), waitMs = CHECK_WAIT_MS }) {
   let last = null; // { at, stamp, answer }
   let late = false; // a check took longer than anybody waits
 
@@ -47,6 +48,7 @@ function createProjectLists({ indexed, populate, reconcile, recheck, checkedAt, 
 
   /** Never rejects: a read that fails answers what the last one did. A window changes only its own copy of the answer: every reply is a copy. */
   async function read() {
+    if (isOver()) return last ? last.answer : empty();
     try {
       if (!indexed()) {
         populate();
@@ -57,6 +59,7 @@ function createProjectLists({ indexed, populate, reconcile, recheck, checkedAt, 
         // The first answer has to be right. Later the check is a safety net, and nobody waits for it.
         if (late || (isWatched && checkedAt() > -Infinity)) recheck();
         else await checkFirst();
+        if (isOver()) return last ? last.answer : empty();
       }
       if (last && last.stamp === stamp() && now() - last.at < SHARE_MS) return last.answer;
       const { projects, allProjects } = buildLists();

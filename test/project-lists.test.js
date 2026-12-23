@@ -297,6 +297,18 @@ test('a session without pull requests and without a source says so: a window lay
   assert.deepEqual([plain.pulls, plain.forkedFrom], [null, null]);
 });
 
+test('a window that asks while the app ends gets what was there last, and the closed database is left alone', async () => {
+  let isOver = false;
+  const h = boot({ isOver: () => isOver, reconcile: async () => { isOver = h.closes; } });
+  const first = await h.read();
+  h.ms = 40000;
+  h.watching = false;
+  h.closes = true; // while its folders are checked
+  assert.equal(await h.read(), first);
+  assert.equal(await h.read(), first);
+  assert.deepEqual([h.calls, h.errors], [[], []]);
+});
+
 test('the handler in main.js answers the lists as text, written once for all windows', async () => {
   const { cut, load } = require('../test-support/source-cut');
   const seen = [];

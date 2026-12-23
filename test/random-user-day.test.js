@@ -91,3 +91,26 @@ test('the lasting check has twenty seeds and the ways to the faults found, sprea
     assert.ok(all.flat().every(({ kind, from }) => kinds.has(kind) && from));
   }
 });
+
+// --- What is kept (scripts/random-user/kept.js) ---
+
+const { judgeArchived, SETTINGS, FIELDS, WAYS, MENUS } = require('../scripts/random-user/kept');
+const { SETS, PLACES, makeSteps } = require('../scripts/random-user/steps');
+
+test('"Archive all" takes the sessions of its folder, as many as the question says, and no other', () => {
+  const inFolder = ['a', 'b'];
+  assert.equal(judgeArchived({ before: ['x'], after: ['x', 'a', 'b'], inFolder, said: 2 }), '');
+  assert.match(judgeArchived({ before: [], after: ['a', 'b', 'c'], inFolder, said: 2 }), /c went to the archive and is not in the folder/);
+  assert.match(judgeArchived({ before: [], after: ['a'], inFolder, said: 2 }), /b of the folder did not go/);
+  assert.match(judgeArchived({ before: [], after: ['a', 'b'], inFolder, said: 3 }), /named 3 sessions, and 2 went/);
+});
+
+test('the steps name only settings, places, ways and menus that there are', () => {
+  assert.deepEqual([SETS, PLACES], [Object.keys(SETTINGS), Object.keys(FIELDS)]);
+  const { settingsOf } = require('../public/settings-list');
+  const ids = settingsOf(false).map(({ id, key }) => `${id} ${key}`);
+  for (const [key, { id }] of Object.entries(SETTINGS)) assert.ok(ids.includes(`${id} ${key}`), key);
+  const steps = makeSteps(3, 4000);
+  for (const { by } of steps.filter(({ kind }) => kind === 'typed')) assert.ok(WAYS.includes(by), by);
+  for (const { which } of steps.filter(({ kind }) => kind === 'menu')) assert.ok(which in MENUS, which);
+});
