@@ -232,12 +232,13 @@ test('a change of the terminal theme reaches every window, and the task logs too
   merge(null, 'global', { terminalTheme: 'nord' });
   assert.deepEqual(sent, [['settings-changed', { terminalTheme: 'nord' }]]);
 
-  const entry = () => ({ terminal: { options: {} }, element: { style: {} } });
+  const entry = () => ({ terminal: { options: {} }, element: { style: {}, getClientRects: () => [1] } });
   const session = entry(), log = entry();
   const window = {};
   load(cut('public/app.js', 'window._applyTerminalTheme = ', '/** Global settings at startup'), { file: 'public/app.js', globals: {
     window, currentThemeName: '', TERMINAL_THEME: null, getTerminalTheme: () => ({ background: '#123456' }),
-    openSessions: new Map([['s', session]]), taskLogViews: new Map([['t', log]]),
+    openSessions: new Map([['s', session]]), taskLogViews: new Map([['t', log]]), activeSessionId: 's',
+    recolorTerminals: (list, theme, first) => require('../public/look-change').recolorTerminals(list, theme, first, { later: (run) => run() }),
   } });
   window._applyTerminalTheme('nord');
   for (const { terminal, element } of [session, log]) {

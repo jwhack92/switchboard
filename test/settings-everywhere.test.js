@@ -10,6 +10,8 @@ const vm = require('vm');
 
 const { ROOT, cut, load } = require('../test-support/source-cut');
 
+const { recolorTerminals } = require('../public/look-change');
+
 const DEFAULTS = cut('main.js', 'const SETTING_DEFAULTS = {', '// The settings panel needs the app') + 'this.defaults = SETTING_DEFAULTS;';
 
 /** The state useSettings works on, as the page declares it. */
@@ -17,7 +19,7 @@ function page() {
   const zoom = [];
   const drawn = [];
   const window = { api: { setZoomFactor: (f) => { if (!(f > 0)) throw new Error('bad zoom'); zoom.push(f); } } };
-  const context = vm.createContext({ window, taskLogViews: new Map(), openSessions: new Map([['a', { terminal: { options: {} }, element: { style: {} } }]]), refreshSidebar: () => drawn.push(1) });
+  const context = vm.createContext({ window, taskLogViews: new Map(), activeSessionId: 'a', recolorTerminals, openSessions: new Map([['a', { terminal: { options: {} }, element: { style: {}, getClientRects: () => [1] } }]]), refreshSidebar: () => drawn.push(1) });
   vm.runInContext(cut('public/terminal-themes.js', '// --- Terminal themes ---', null), context);
   vm.runInContext(cut('public/app.js', 'let visibleSessionCount = ', 'const pendingSessions'), context);
   vm.runInContext(cut('public/app.js', '// Bridge functions for settings-panel.js', 'let searchMatchIds'), context);
