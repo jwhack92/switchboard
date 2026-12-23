@@ -36,21 +36,25 @@
     return { text, starts };
   }
 
-  /** Where in `before` the drawing begins, or -1. At two places with the same words it is the one that goes on the longest. */
+  /**
+   * Where in `before` the drawing begins: { at, same, isOnly }, same being for how many
+   * characters it goes on like that. Null when it is nowhere, or when another place is
+   * about as good: a program can print the same lines twice.
+   */
   function placeOf(before, drawn) {
-    if (drawn.length < LEAST) return -1;
+    if (drawn.length < LEAST) return null;
     const first = drawn.slice(0, LEAST);
-    let found = -1;
-    let longest = 0;
+    let best = null;
+    let second = 0;
     for (let at = before.indexOf(first); at >= 0; at = before.indexOf(first, at + 1)) {
       const most = Math.min(before.length - at, drawn.length);
       let same = LEAST;
       while (same < most && before[at + same] === drawn[same]) same++;
-      if (same < Math.min(most, ENOUGH) || same < longest) continue;
-      found = same === longest ? -1 : at;
-      longest = same;
+      if (same < Math.min(most, ENOUGH)) continue;
+      if (!best || same > best.same) { second = best ? best.same : 0; best = { at, same }; } else second = Math.max(second, same);
     }
-    return found;
+    if (!best || (second && best.same < second + ENOUGH)) return null;
+    return { ...best, isOnly: !second };
   }
 
   /** A line with only its first `count` characters. */
@@ -70,7 +74,7 @@
     const buffers = service?.buffers;
     const line = buffers?.normal?.lines?.get?.(0);
     if (typeof buffers?.resize !== 'function' || typeof service.scroll !== 'function' || typeof buffers.normal.lines.splice !== 'function'
-      || typeof line?.clone !== 'function' || typeof line.replaceCells !== 'function' || typeof core._inputHandler?._eraseAttrData !== 'function') return false;
+      || typeof line?.clone !== 'function' || typeof line.replaceCells !== 'function' || typeof core._inputHandler?._eraseAttrData !== 'function' || typeof core._inputHandler.backspace !== 'function') return false;
 
     let sizes = 0;     // for which the console has yet to draw
     let before = null; // the lines before the drawing that is under way; above: so many of them were above the screen
@@ -86,14 +90,17 @@
       if (service.buffer !== normal) return;
       const was = textOf(old);
       const now = textOf(linesFrom(normal, normal.ybase));
-      const at = placeOf(was.text, now.text);
-      if (at < 0) return;
+      const place = placeOf(was.text, now.text);
+      if (!place) return;
+      const { at } = place;
       let row = was.starts.findLastIndex((start) => start <= at);
       // It begins in the middle of a line that is wrapped another way now: the beginning stays above.
       const begun = at > was.starts[row] ? [cut(old[row], at - was.starts[row], normal.getNullCell())] : [];
       for (let y = 0; now.starts[y + 1] === 0 && row > 0 && was.starts[row - 1] === at; y++) row--; // rows without text on top
       if (row < above) {
-        if (!now.text.startsWith(was.text.slice(at, was.starts[above]))) return;
+        // Only what the drawing has as well, with some of the screen after it, and what is there once.
+        const gone = was.starts[above] - at;
+        if (!place.isOnly || place.same < Math.min(gone + ENOUGH, was.text.length - at)) return;
         drop(normal, above - row);
       }
       add(normal, [...old.slice(above, row), ...begun]);
@@ -134,6 +141,17 @@
       }
       return false;
     });
+    // The console writes a blank into the last column, goes one back, and writes there what
+    // belongs there. xterm stands on that column still, so one back was the one before it: a
+    // letter there was written over, and the last column stayed blank.
+    const input = core._inputHandler;
+    const { backspace } = input;
+    input.backspace = function () {
+      const { buffer, cols } = service;
+      if (buffer.x < cols || buffer.lines.get(buffer.ybase + buffer.y).getString(cols - 1).trim()) return backspace.call(this);
+      buffer.x = cols - 1;
+      return true;
+    };
     terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) settle(); return false; });
     return true;
   }

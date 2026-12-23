@@ -1103,7 +1103,7 @@ function createTerminalEntry(session) {
   terminal.unicode.activeVersion = '15';
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
   if (typeof LineEnds !== 'undefined') LineEnds.attach(terminal);
-  if (typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.attach(terminal);
+  if (typeof ConsoleRedraw !== 'undefined' && window.api.platform === 'win32') ConsoleRedraw.attach(terminal);
   terminal.open(container);
   if (typeof TerminalDraw !== 'undefined') TerminalDraw.attach(terminal);
   container.style.backgroundColor = TERMINAL_THEME.background;

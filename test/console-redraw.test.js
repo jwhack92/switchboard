@@ -57,6 +57,34 @@ test('a console that begins further up: no line is there twice', async (t) => {
   assert.equal(normal.length, normal.baseY + 12);
 });
 
+test('lines that a program printed twice on purpose stay, whichever of them the console begins with', async (t) => {
+  // The end of the screen is another one by the time it is drawn, as with a line that counts
+  // seconds: by its characters alone it goes on a little longer from the first of the two.
+  const block = lines(1, 7);
+  const terminal = open(t);
+  await write(terminal, [...lines(20, 30), ...block, ...block, 'waiting'].join('\r\n'));
+  terminal.resize(60, 9);
+  await write(terminal, drawing([...block, 'line 9 of the talk'], 9));
+  assert.deepEqual(textOf(terminal), [...lines(20, 30), ...block, ...block, 'line 9 of the talk']);
+  const same = open(t);
+  const talk = [...lines(20, 30), ...Array(24).fill('the same line again'), ...lines(40, 42)];
+  await write(same, talk.join('\r\n'));
+  same.resize(60, 12);
+  await write(same, drawing(talk.slice(-8), 12));
+  assert.deepEqual(textOf(same), talk);
+});
+
+test('nothing is held back while the drawing comes in, also when it never says that it is over', async (t) => {
+  const terminal = open(t);
+  await write(terminal, lines(1, 30).join('\r\n'));
+  terminal.resize(60, 11);
+  await write(terminal, `\r\n${lines(31, 33).join('\r\n')}\x1b[?25l\x1b[Hline 26 of the talk\x1b[K\r\nline 27`);
+  const { active } = terminal.buffer;
+  assert.deepEqual([0, 1].map((y) => active.getLine(active.baseY + y).translateToString(true).slice(0, 7)), ['line 26', 'line 27']);
+  await write(terminal, ` of the talk\x1b[K\r\n${lines(28, 33).join('\x1b[K\r\n')}\x1b[J\r\n${lines(34, 40).join('\r\n')}`);
+  assert.deepEqual(textOf(terminal), lines(1, 40));
+});
+
 test('it holds when the terminal is full, and leaves a user who has scrolled up at the place', async (t) => {
   const terminal = open(t, { scrollback: 20 });
   await write(terminal, lines(1, 50).join('\r\n'));
@@ -71,6 +99,12 @@ test('it holds when the terminal is full, and leaves a user who has scrolled up 
   await write(other, `\r\n${lines(51, 53).join('\r\n')}${drawing(lines(46, 53), 11)}`);
   assert.equal(other.buffer.normal.viewportY, 10);
   assert.deepEqual(textOf(other), lines(1, 53));
+});
+
+test('a blank in the last column and one back, as the console begins a character there: the letter before it stays', async (t) => {
+  const terminal = open(t);
+  await write(terminal, `${'x'.repeat(58)}u \bn\r\nloads\r\n${'x'.repeat(60)}\bY\r\nab\bc`);
+  assert.deepEqual(textOf(terminal), [`${'x'.repeat(58)}un`, 'loads', `${'x'.repeat(58)}Yx`, 'ac']);
 });
 
 test('everything stays as it is without a new size, for another text, for one that is there twice, and on the other screen', async (t) => {
