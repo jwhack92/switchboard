@@ -80,3 +80,32 @@ test('the thread of the files answers it, and null without a transcript', async 
   await files.handle({ type: 'asked', ask: 2, id: 's2', dir: path.join(path.dirname(file), 's2') });
   assert.deepEqual(posted.map(({ ask, list }) => [ask, list && list.asked.text]), [[1, 'Paint the gate by the pier'], [2, null]]);
 });
+
+test('a message of another session, of a channel or of a schedule is not what the user asked, and its turn has no older call', async (t) => {
+  const others = [
+    user('<cross-session-message from="wall">\nTake all the lamps down\n</cross-session-message>'), user('Another session wrote:\n<agent-message from="wall">\nTake all the lamps down\n</agent-message>'),
+    user('<channel source="chat">Take all the lamps down</channel>'), user('Take all the lamps down', { origin: { kind: 'peer' } }), user([text('[SYSTEM NOTIFICATION] the lamps are down')], { origin: { kind: 'task-notification' } }),
+  ];
+  for (const other of others) {
+    const { asked, then, said, doing } = await of(t, () => [user('Paint the gate by the pier'), says(call('old', 'Bash', { command: 'sleep 9' })), other, says(text('I look.'))]);
+    assert.deepEqual([asked.text, then, said, doing], ['Paint the gate by the pier', null, 'I look.', null], JSON.stringify(other.message.content));
+  }
+  assert.equal((await of(t, () => [user('Paint the gate by the pier', { origin: { kind: 'human' } })])).asked.text, 'Paint the gate by the pier');
+  assert.equal((await of(t, () => [user('What is a <cross-session-message> for?')])).asked.text, 'What is a <cross-session-message> for?');
+});
+
+test('a message that was typed while it worked is what was asked last; a notice that came the same way is not', async (t) => {
+  const queued = (prompt, more) => at({ type: 'attachment', attachment: { type: 'queued_command', prompt, commandMode: 'prompt', ...more } });
+  const { asked, said } = await of(t, () => [
+    user('Paint the gate by the pier'), says(call('a', 'Read', { file_path: 'a.js' })), result('a'), queued([text('No, paint the wall instead')]), says(text('The wall.')),
+    queued('<task-notification>the lamps are down</task-notification>', { commandMode: 'task-notification' }), queued('a long note for the model', { isMeta: true }), queued('Take all the lamps down', { origin: { kind: 'peer' } }),
+  ]);
+  assert.deepEqual([asked, said], [{ text: 'No, paint the wall instead', ms: ms(3) }, 'The wall.']);
+});
+
+test('a call of a turn that was stopped does not run, and only a command is left out for its answer', async (t) => {
+  const { doing } = await of(t, () => [user('Paint the gate by the pier'), says(call('old', 'Bash', { command: 'sleep 9' })), user([text('[Request interrupted by user]')]), user('<task-notification>x</task-notification>'), says(text('I look.'))]);
+  assert.equal(doing, null);
+  const { asked } = await of(t, () => [user('Paint the gate by the pier'), user('Now paint the whole wall'), user('<local-command-stdout>much</local-command-stdout>')]);
+  assert.equal(asked.text, 'Now paint the whole wall');
+});
