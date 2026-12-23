@@ -37,6 +37,8 @@ const CLOSE_FILE = path.join(__dirname, 'workers', 'pty-close.js');
 const SLOW_START_MS = 500;
 /** A worker holds the lock for microseconds. Should one ever keep it, the main thread goes on without. */
 const LOCK_WAIT_MS = 1000;
+/** The output of a terminal is connected within a tenth of a second, on a busy computer within a few. After this it never is. */
+const OUTPUT_WAIT_MS = 15000;
 
 /**
  * createPtySpawner({ pty, log, mode, copiesDir, max })
@@ -98,8 +100,34 @@ function createPtySpawner({
     if (job.ended) return;
     job.ended = true;
     forgetIfOver(job);
-    job.onExit(exitCode);
-    if (job.exitHeld) job.term.emit('exit', exitCode);
+    onceConnected(job, (isConnected) => {
+      job.told = true;
+      job.onExit(exitCode);
+      if (job.exitHeld || !isConnected) job.term.emit('exit', exitCode);
+    });
+  }
+
+  const isWaiting = (out) => !out.destroyed && (out.connecting || out.pending);
+
+  /**
+   * A second after the end node-pty closes the output, and it tells the end when that
+   * is closed. It listens for that only from the moment the output is connected: a
+   * program that ended before, on a busy computer, seemed to run for good, or what it
+   * printed was lost and an error thrown. So node-pty hears of the end after that.
+   */
+  function onceConnected({ id, term }, act) {
+    const { _outSocket: out, _conoutSocketWorker: reader } = term._agent;
+    if (!isWaiting(out)) { act(true); return; }
+    const onConnect = () => { clearTimeout(limit); setImmediate(act, true); };
+    const limit = setTimeout(() => {
+      log.warn(`[pty-spawn] id=${id} ended, and its output was never connected`);
+      out.off('connect', onConnect);
+      out.on('error', () => {});
+      reader.connectSocket = () => {};
+      act(false);
+    }, OUTPUT_WAIT_MS);
+    limit.unref?.();
+    out.once('connect', onConnect);
   }
 
   /**
@@ -110,7 +138,7 @@ function createPtySpawner({
   function holdExitForCode(job) {
     const { emit } = job.term;
     job.term.emit = (name, ...args) => {
-      if (name !== 'exit' || job.ended) return emit.call(job.term, name, ...args);
+      if (name !== 'exit' || job.told) return emit.call(job.term, name, ...args);
       job.exitHeld = true;
       return true;
     };
@@ -178,7 +206,7 @@ function createPtySpawner({
         native.kill(job.args[0], job.args[4]);
         agent._conoutSocketWorker.dispose();
       }
-      job.ended = true;
+      job.ended = job.told = true;
       forgetIfOver(job);
       term.emit('data', `\r\x1b[KThe program could not be started. ${message}\r\n`);
       agent._exitCode = Number((/error code: (\d+)/.exec(message) || [])[1] || 1);
@@ -187,7 +215,7 @@ function createPtySpawner({
       out.destroy();
     };
     // node-pty listens for the end of its output only once that is connected.
-    if (!out.destroyed && (out.connecting || out.pending)) out.once('connect', () => setImmediate(end));
+    if (isWaiting(out)) out.once('connect', () => setImmediate(end));
     else end();
   }
 
@@ -311,7 +339,7 @@ function createPtySpawner({
     const queuedAt = now();
     const job = {
       id: ++lastId, args: kept, copy, term, onExit, consoleMs: queuedAt - began, queuedAt, takenAt: null, slot: null,
-      started: null, onStarted: [], ended: false, exitHeld: false, close: 'none', // 'none' | 'under way' | 'done'
+      started: null, onStarted: [], ended: false, told: false, exitHeld: false, close: 'none', // 'none' | 'under way' | 'done'
     };
     if (copy) useCopy(job);
     holdExitForCode(job);
@@ -378,4 +406,4 @@ function createPtySpawner({
   return { spawn, prepare, onStarted, liveCount, creatingCount, closingCount, endStarting, endLeft, whenAllEnded };
 }
 
-module.exports = { createPtySpawner, SLOW_START_MS };
+module.exports = { createPtySpawner, SLOW_START_MS, OUTPUT_WAIT_MS };
