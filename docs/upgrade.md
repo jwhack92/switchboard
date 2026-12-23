@@ -59,6 +59,15 @@ Meanwhile this needs free room: beside `token-usage.db` and in the folder for te
 
 `integ/features-after` was tried in the same way from `4184f0d5`, with the same result.
 
+## From `912ecf4c` to `integ/features-after`, and back
+
+`912ecf4c` is `integ/features` of 23 December. The steps are those above, and no package is different here either. It was tried with 3,000 sessions, there, back and there again. Nothing was lost or changed either way, and the first start asks for nothing but whether to reopen the last sessions. The list is there as fast as before, the app is as busy after the start as before, and no file is made anew. The dot at **Help** says that there is something new to read.
+
+- You can start the new version while the old one still closes, also twice: one app comes up, with all sessions to reopen. If it is ended while it reopens them, the next start offers all of them again, and says that the app did not close normally.
+- With no room at all on the disk it waits for room. Nothing is lost.
+- **Back**, `912ecf4c` does not show texts you typed and did not send in the new version. They are kept, and are there again when you come forward, for 90 days. The message of a commit is there in both.
+- While you use `912ecf4c`, how the limits of your plan rise is not written down. What used a limit has a gap there.
+
 ## The first day with `integ/features`
 
 Names, pins, archived sessions, projects, scheduled tasks and all settings are as they were. Nothing you had turned off is on. New things to know:
@@ -104,4 +113,4 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 
 `integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks`, `kept_sessions`, `session_links` (which session goes on from which), `limit_readings` in `token-usage.db` (how the limits of the plan rose) and `note_reads` (what was read of the notes in knowledge folders), the columns `scripted`, `pulls`, `forkedFrom` and `cloud` in the session list, the columns `labels`, `keepCopy`, `startOptions` and `color` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folders `pasted-pictures`, `compiled` (the program as the computer runs it; it can be deleted and is made again) and, for sessions that go on over a quit, `terminals` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it. Its first start reads all transcripts once more, also after `integ/next`. The older versions list runs of `claude -p` among the sessions, as they always did.
 
-`scripts/upgrade/run.js` tries all of this with the real apps, `scripts/upgrade/real.js` with 3,000 sessions, 60 projects, 20 scheduled tasks and 5 windows, `scripts/upgrade/due.js` that no scheduled task runs twice, and `scripts/upgrade/day.js` the way from `4184f0d5` with the data of a whole day. How to start them stands at their top.
+`scripts/upgrade/run.js` tries all of this with the real apps, `scripts/upgrade/real.js` with 3,000 sessions, 60 projects, 20 scheduled tasks and 5 windows, `scripts/upgrade/due.js` that no scheduled task runs twice, and `scripts/upgrade/day.js` the way from a version of the last days with the data of a whole day; its parts `texts`, `atonce`, `full` and `time` change the version as a user does, with texts that were not sent, while the old one still closes, and on a full disk. How to start them stands at their top.
