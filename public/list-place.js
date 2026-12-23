@@ -8,12 +8,13 @@
 //                    searchEnded() goes back to the place, or to the session
 //                    that was opened meanwhile
 //   filter(...)      the same for the filters of the View menu
+//   keepStill(...)   after a draw that nobody asked for the rows in view stand where they stood
 //   keepQuery(tab)   what was typed there, for when the tab is back: queryOf(tab)
 //   restore()        after a reload of the page (Ctrl+R, a crash is not one):
 //                    the filters, the folded folders and the place
 //
 // Depends on globals: sidebarContent, activeSessionId, showStarredOnly,
-// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived (app.js), ListStays (list-stays.js)
+// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived (app.js), ListStays (list-stays.js), fitRows (sidebar-layout.js)
 
 const ListPlace = (() => {
   const KEY = 'listPlace';
@@ -83,6 +84,25 @@ const ListPlace = (() => {
     return found;
   }
 
+  const STILL_PX = 1;
+  /**
+   * After a draw that nobody asked for: when rows above those in view came or went, and all in view went with
+   * them, the list is scrolled along, and they stand where they stood. With one of them still in its place it is
+   * not touched. The browser does this only while the elements stay the same ones (scroll anchoring).
+   *   lines    linesInView() before the draw
+   *   places   SidebarMotion.places() before it: what did not move on screen does not slide either
+   */
+  function keepStill(lines, places) {
+    const { top } = sidebarContent.getBoundingClientRect();
+    const by = lines.map(({ id, at }) => ({ at, el: document.getElementById(id) })).filter(({ el }) => el?.getClientRects().length)
+      .map(({ at, el }) => el.getBoundingClientRect().top - top - at);
+    if (!by.length || !(by.every((px) => px > STILL_PX) || by.every((px) => px < -STILL_PX))) return;
+    const was = sidebarContent.scrollTop;
+    sidebarContent.scrollTop += by.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
+    const went = sidebarContent.scrollTop - was;
+    for (const place of places.values()) if (!place.around) place.top += went;
+  }
+
   const placeNow = () => ({ top: sidebarContent.scrollTop, rows: linesInView(), activeId: activeSessionId, text: null });
 
   /** Around a change of the filters. filtered: whether one is on afterwards. With the last one off the list is where it was. */
@@ -103,6 +123,8 @@ const ListPlace = (() => {
    * The one in the middle of what they say decides: a session that was used meanwhile stands elsewhere.
    */
   function goBack(was) {
+    // The height the rows are about to get: with the pointer on the sidebar it was that of the shorter list until it left.
+    if (typeof fitRows === 'function') fitRows();
     sidebarContent.scrollTop = was.top;
     const lines = was.rows.map(({ id, at }) => ({ at, el: document.getElementById(id) })).filter(({ el }) => el?.getClientRects().length);
     // Those about to be in view get their real height now, or they would shrink right after this.
@@ -154,7 +176,7 @@ const ListPlace = (() => {
     if (top) sidebarContent.scrollTop = top;
   }
 
-  return { shift, follow, stay, showUnder, keepAt, filter, searchBegins, searchEnded, keepQuery, queryOf: (tab) => queries.get(tab) || '', save, restore, filters: () => kept().filters || {} };
+  return { shift, follow, stay, showUnder, keepAt, linesInView, keepStill, filter, searchBegins, searchEnded, keepQuery, queryOf: (tab) => queries.get(tab) || '', save, restore, filters: () => kept().filters || {} };
 })();
 
 if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', () => ListPlace.save());
