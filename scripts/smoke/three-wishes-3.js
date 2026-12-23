@@ -170,6 +170,44 @@ async function runChecks(run, out, results) {
     });
   }
 
+  if (!appDir) {
+    await check('a long answer with the keyboard alone, at 150 percent: the focus stays in view, and code grows with the text', async () => {
+      await go(here);
+      for (const one of finished) { await type(one, 'work\r'); await page.waitFor('it to work', `sessionSignals.get(${js(one.id)})?.busy`); }
+      await sleep(1100);
+      for (const one of finished) await type(one, 'rest\r');
+      for (const one of finished) {
+        await page.waitFor('it to be done', `!sessionSignals.get(${js(one.id)})?.busy`);
+        appendTurn(run.home, run, one, [], `toolu_k${one.id.slice(0, 3)}`, 'done', `${answerOf(one)}\n\n\`\`\`\n${'the tide\n'.repeat(200)}\`\`\``);
+      }
+      await page.key(...AWAY);
+      await page.waitFor('three', `${listed} && document.querySelectorAll('.wa-more:not([hidden])').length === 3`);
+      const seen = (sel) => `(() => { const box = document.querySelector('.wa-list').getBoundingClientRect(), el = document.activeElement.getBoundingClientRect(); return document.activeElement.matches(${js(sel)}) && el.top >= box.top - 1 && el.bottom <= box.bottom + 1; })()`;
+      const lineHeight = `document.querySelector('.wa-whole pre').getBoundingClientRect().height`;
+      for (let i = 1; i <= 3; i++) {
+        await page.eval(`document.querySelector('.wa-item:nth-child(${i}) .wa-more').focus()`);
+        await page.enter();
+        await page.waitFor('the whole of it', `!document.querySelector('.wa-item:nth-child(${i}) .wa-whole').hidden`);
+      }
+      const small = await page.eval(lineHeight);
+      await page.eval(`document.documentElement.style.setProperty('--read-scale', '1.5')`);
+      const ratio = await page.eval(lineHeight) / small;
+      await page.screenshot(path.join(out, 'wish3-answer-150.png'));
+      if (Math.abs(ratio - 1.5) > 0.1) throw new Error(`the code grew ${ratio} times`);
+      for (const n of [2, 1]) {
+        await page.key('ArrowUp', { keyCode: 38 });
+        await page.waitFor(`the name of block ${n} in view`, `document.activeElement.closest('.wa-item:nth-child(${n})') && ${seen('.wa-open')}`);
+      }
+      await page.eval(`document.querySelector('.wa-item:nth-child(1) .wa-more').focus()`);
+      for (let i = 0; i < 3; i++) await page.key('PageDown', { keyCode: 34 });
+      await page.enter();
+      await page.waitFor('the button in view after Less', seen('.wa-more'));
+      await page.eval(`document.documentElement.style.removeProperty('--read-scale')`);
+      await page.escape();
+      await hasKeyboard(page, here.id, 'after the panel');
+    });
+  }
+
   const brief = () => fs.readFileSync(path.join(run.harbor, 'CLAUDE.md'), 'utf8');
   const wanted = `${BRIEF}\r\n${DECISION}\r\n`;
   await task('2 a decision that holds for all sessions to come', async () => {

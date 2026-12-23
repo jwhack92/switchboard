@@ -368,6 +368,7 @@
         const to = at < 0 ? 0 : Math.max(0, Math.min(all.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
         all[to].querySelector('.wa-open').focus({ preventScroll: true });
         all[to].scrollIntoView({ block: 'nearest' });
+        all[to].querySelector('.wa-open').scrollIntoView({ block: 'nearest' }); // a block with its whole answer can be higher than the list
       }
     }
 
