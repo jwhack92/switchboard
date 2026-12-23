@@ -7,12 +7,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/xterm');
 const { SerializeAddon } = require('@xterm/addon-serialize');
-const { UnicodeGraphemesAddon } = require('@xterm/addon-unicode-graphemes');
+const { UnicodeGraphemesAddon } = require('../test-support/graphemes');
 
 const { seededRandom } = require('../scripts/bench/data');
 const pack = require('../public/scrollback-pack');
 const LineEnds = require('../public/line-ends');
 const { attach } = require('../public/terminal-text');
+const { load } = require('../test-support/source-cut');
 
 function open(t, { cols = 40, rows = 8, scrollback = 300, packed = false, asAddon = false } = {}) {
   const terminal = new Terminal({ cols, rows, scrollback, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } });
@@ -102,7 +103,15 @@ test('nobody sees a gap: it is not underlined, and what comes after it still is'
   assert.equal(other.buffer.active.cursorX, 5);
 });
 
+test('an emoji takes two cells here too, as in a page', async (t) => {
+  const { terminal } = open(t);
+  await write(terminal, '\u{1f6a2}');
+  assert.equal(terminal.buffer.active.cursorX, 2);
+});
+
 test('whatever was printed, no character is missing in a window of any width', async (t) => {
+  // As a page hands it on: what the addon writes where a line goes on fits only a window of the same width.
+  const { textToHandOver } = load(require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/session-snapshot.js'), 'utf8'), { file: 'public/session-snapshot.js', globals: { console, window: { api: {} } } });
   const random = seededRandom(11);
   const pick = (n) => Math.floor(random() * n);
   const printed = PIECES.filter((piece) => !/[\ud83d\udea2]$|\u200d$/.test(piece)); // half a character has nowhere to go
@@ -111,7 +120,7 @@ test('whatever was printed, no character is missing in a window of any width', a
     let text = '';
     for (let i = 5 + pick(100); i > 0; i--) text += printed[pick(printed.length)].repeat(1 + pick(2)) + (pick(4) ? '' : '\r\n');
     await write(terminal, text);
-    for (const cols of [terminal.cols, 33, 60]) assert.equal(joined(await seenIn(t, own.serialize(), cols)), joined(terminal), `screen ${n} in ${cols} columns`);
+    for (const cols of [terminal.cols, 33, 60]) assert.equal(joined(await seenIn(t, textToHandOver({ terminal, serializeAddon: own }), cols)), joined(terminal), `screen ${n} in ${cols} columns`);
   }
 });
 
