@@ -15,7 +15,7 @@
 // searchBar, searchTitlesOnly, searchTitlesToggle, runSearch (app.js), settleScroll,
 // isAtBottom (terminal-manager.js), clickTab (view-history.js), showContextMenu
 // (projects-view.js), copyText, showCopyNote (copy-text.js), PromptTyping,
-// RunInTerminal (run-in-terminal.js), UnsentText (unsent-text.js).
+// RunInTerminal (run-in-terminal.js), KeepIn (keep-in.js), UnsentText (unsent-text.js).
 
 (function () {
   'use strict';
@@ -184,6 +184,7 @@
     const others = words ? otherSessions(entry, text) : [];
     // Of a session, not of a terminal: there it is at a prompt already.
     const command = entry.session.type === 'terminal' ? '' : window.RunInTerminal?.commandIn(words ? whole ?? text : link?.kind === 'command' ? link.text : '');
+    const keep = words ? window.KeepIn?.items(entry, whole ?? text) || [] : [];
     // The place is for the list of files with one name. fromMenu: the selection was not made by this click.
     const at = event && { clientX: event.clientX, clientY: event.clientY, target: event.target, fromMenu: true };
     const groups = [
@@ -198,6 +199,7 @@
         { label: 'Find', hint: key('F'), onClick: () => entry.openSearchBar() },
         words && words.length <= MAX_SEARCH && { label: 'Search the selection in all sessions', onClick: () => searchAll(words) },
         others.length > 0 && { label: 'Put at the prompt of', submenu: others },
+        keep.length > 0 && { label: 'Keep in', submenu: keep },
         command && { label: 'Put into a new terminal', onClick: () => window.RunInTerminal.putIntoNew(entry.session.projectPath, command) },
       ],
       [

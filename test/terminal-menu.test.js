@@ -254,3 +254,16 @@ test('text put at the prompt of a session that is not on screen is marked there 
   await target.onClick();
   assert.deepEqual(left, ['other']);
 });
+
+test('"Keep in" has what keep-in.js offers for the text with whole lines, and is not there without any', async () => {
+  const page = await setup('hello');
+  const asked = [];
+  let rows = [{ label: 'CLAUDE.md of this folder' }];
+  page.ctx.window.KeepIn = { items: (entry, text) => { asked.push([entry === page.entry, text]); return rows; } };
+  assert.ok(!page.labels().includes('Keep in'), 'nothing is selected');
+  page.select('hello');
+  assert.deepEqual(page.items().find(({ label }) => label === 'Keep in').submenu, rows);
+  assert.deepEqual(asked, [[true, 'hello']]);
+  rows = [];
+  assert.ok(!page.labels().includes('Keep in'));
+});
