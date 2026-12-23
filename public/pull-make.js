@@ -269,12 +269,13 @@
     if (!list || session.type === 'terminal' || !session.projectPath) return entries;
     const item = { label: LABEL, icon: PICONS.branch(14), onClick: () => open({ place: { session: id }, sessions: [id] }) };
     const settle = SidebarMenu.addWhenKnown(list, known.has(id) ? known.get(id) && item : undefined, { label: LABEL, icon: item.icon });
-    const put = (applies) => settle(applies ? item : null);
+    const put = (applies, why) => settle(applies ? item : null, why);
     window.api.pullMake('facts', { session: id }).then((answer) => {
-      const applies = !!answer.ok && answer.applies && !hasOne(id, answer.repo);
+      if (!answer.ok) { put(known.get(id), 'no answer'); return; }
+      const applies = answer.applies && !hasOne(id, answer.repo);
       known.set(id, applies);
       put(applies);
-    }, () => put(false));
+    }, () => put(known.get(id), 'no answer'));
     return entries;
   }
 

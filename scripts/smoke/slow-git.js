@@ -6,7 +6,8 @@
 // Goes through all that asks git, and prints for each how many gits that took, how many of them one after the
 // other, how long until there was something to see, until it was right, and until the last git had ended. The times say something about the
 // app and not about the computer: with a git that sleeps, nearly all of it is waiting for git.
-// Not a part of --all: how long it takes is the point of it.
+// Not a part of --all: how long it takes is the point of it. Only `menus` is, what a menu says that is
+// opened before git has answered: that hangs on the wiring of four files.
 //
 //   --quarter   only 1: the start and what looks, 2: commit, fetch and bring in, 3: merges, or 4: new worktrees
 //   --rest      how long the list is watched at rest (20)
@@ -27,6 +28,7 @@ const COUNT = 12;
 const TREES = Array.from({ length: COUNT }, (_, i) => `tree${String(i + 1).padStart(2, '0')}`);
 const SESSIONS = TREES.map((project, i) => ({ id: `5c${String(i).padStart(2, '0')}1111-1111-4111-8111-111111111111`, project, title: `Berth ${i + 1}` }));
 const WAIT_MS = 25_000;
+const MENUS = 5;
 const QUIET_MS = 1500; // so long no git runs and none starts: it is over
 const numberAfter = (name, otherwise) => (process.argv.includes(name) ? Number(process.argv[process.argv.indexOf(name) + 1]) : otherwise);
 
@@ -76,7 +78,7 @@ function fill(run) {
   Object.assign(run.env, run.gits.env);
 }
 
-async function runChecks(run, out, results) {
+async function runChecks(run, out, results, part = numberAfter('--quarter', 0)) {
   let app = null;
   let page = null;
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
@@ -129,17 +131,17 @@ async function runChecks(run, out, results) {
     [page] = await app.windows(1);
   };
   // Each quarter in an app of its own, so that all can run at the same time.
-  const quarter = numberAfter('--quarter', 0);
+  const quarter = part;
   const isIn = (n) => !quarter || quarter === n;
   const step = async (n, name, body) => { if (isIn(n) && !results.some(({ outcome }) => outcome === 'FAIL')) await check(name, body); };
   const refresh = () => page.eval(`GitPageMenu.actions().find((one) => one.id === 'git-refresh').run(); 1`);
   const isOver = '!document.querySelector(".gl-dialog, .wt-new, .attempts-dialog")';
 
-  await step(quarter, 'twelve sessions run in worktrees', async () => {
+  await step(quarter, quarter === MENUS ? 'the app starts for a slow git' : 'twelve sessions run in worktrees', async () => {
     await start();
     await page.eval('window.api.mergeSetting("global", { keepSessionsRunning: true })');
     await openOlder(page);
-    for (const session of SESSIONS) {
+    for (const session of quarter === MENUS ? [] : SESSIONS) {
       await page.click(`${row(session)} .session-summary`, session.title);
       await says(page, session.id, 'stand-in ready', 25000);
     }
@@ -246,7 +248,27 @@ async function runChecks(run, out, results) {
     await picture();
   });
 
+  if (quarter === MENUS) await check('a menu that is opened before git has answered says so, and then what came of it, in the same line', async () => {
+    run.git(first, 'fetch', '-q', 'origin');
+    gits.on();
+    await page.click('.sidebar-tab[data-tab="sessions"]', 'the Sessions tab');
+    await page.click(`${row(SESSIONS[1])} .session-more-btn`, 'the menu of the row');
+    await page.eval(`[...document.querySelectorAll('.ctx-menu .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'More')._openSub()`);
+    const lineOf = (label) => page.eval(`(() => { const el = [...document.querySelectorAll('.ctx-submenu .ctx-item')].find((one) => one.querySelector('.ctx-label').textContent === ${js(label)}); return el && { top: el.getBoundingClientRect().top, hint: el.querySelector('.ctx-hint')?.textContent, off: el.getAttribute('aria-disabled') }; })()`);
+    const early = await lineOf('Bring in the main branch…');
+    if (early?.hint !== 'looking…' || early.off !== 'true') throw new Error(`before the answer it says ${js(early)}`);
+    await page.screenshot(path.join(out, 'slow-git-menu-early.png'));
+    const late = await waitFor('the answer in the open menu', () => lineOf('Bring in main…'), WAIT_MS);
+    if (late.hint !== '1 behind' || late.off || late.top !== early.top) throw new Error(`after it ${js(late)}, and before ${js(early)}`);
+    await page.screenshot(path.join(out, 'slow-git-menu-late.png'));
+    await page.eval(`[...document.querySelectorAll('.ctx-submenu .ctx-item')].find((one) => one.querySelector('.ctx-label').textContent === 'Bring in main…').click()`);
+    await page.waitFor('its dialog', text('.gl-verdict', 'Fits'), WAIT_MS);
+    await picture();
+    await page.escape();
+  });
+
   gits.off();
+  if (!rows.length) return;
   fs.writeFileSync(path.join(out, 'slow-git.json'), JSON.stringify(rows, null, 1));
   console.log(`\n${'each git waits first'.padEnd(36)}${'gits'.padStart(6)}${'in a row'.padStart(10)}${'at once'.padStart(9)}${'sees, s'.padStart(9)}${'right, s'.padStart(10)}${'over, s'.padStart(9)}`);
   for (const one of rows) {
@@ -256,4 +278,8 @@ async function runChecks(run, out, results) {
   console.log('');
 }
 
-module.exports = { projects: { harbor: 'harbor', origin: 'origin.git', far: 'far', ...Object.fromEntries(TREES.map((name) => [name, name])) }, fill, runChecks, totalMs: 900_000 };
+const projects = { harbor: 'harbor', origin: 'origin.git', far: 'far', ...Object.fromEntries(TREES.map((name) => [name, name])) };
+module.exports = {
+  projects, fill, runChecks, totalMs: 900_000,
+  menus: { projects, fill, runChecks: (run, out, results) => runChecks(run, out, results, MENUS), totalMs: 120_000 },
+};

@@ -63,15 +63,16 @@
    * An entry about which main has to be asked, in the first group. Opened before main has answered, the menu says
    * that it is being looked for, and then what came of it, in the same line: nothing under the pointer moves.
    * known: the entry as it was the last time, null when there was none, undefined when nobody has asked yet.
-   * waiting: { label, icon } for that time. Answers settle(entry), to be called with the entry or with null.
+   * waiting: { label, icon } for that time. Answers settle(entry, why), to be called with the entry, or with
+   * null and why there is none.
    */
   function addWhenKnown(items, known, waiting) {
     let write = null; // once it is on the screen
     const onRow = (change) => { write = change; };
     let item = known === undefined ? { ...waiting, disabled: true, hint: LOOKING, onRow } : known && { ...known, onRow };
     if (item) addToFirst(items, item);
-    return (found) => {
-      if (write) { write(found ? { disabled: false, hint: '', title: '', ...found } : { disabled: true, hint: 'not needed now' }); return; }
+    return (found, why = 'does not apply') => {
+      if (write) { write(found ? { disabled: false, hint: '', title: '', ...found } : { disabled: true, hint: why }); return; }
       const at = items.indexOf(item);
       if (at >= 0) items.splice(at, 1);
       item = found && { ...found, onRow };

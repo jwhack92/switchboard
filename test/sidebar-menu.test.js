@@ -220,7 +220,7 @@ test('an entry main still has to say something about is there at once, and only 
   M.addWhenKnown(gone, undefined, waiting)(null);
   assert.deepEqual(names(gone), ['Fork']);
   // On the screen already.
-  for (const [found, wanted] of [[{ label: 'Bring in main…', hint: '2 behind' }, ['Bring in main…', '2 behind', false]], [null, [undefined, 'not needed now', true]]]) {
+  for (const [found, wanted] of [[{ label: 'Bring in main…', hint: '2 behind' }, ['Bring in main…', '2 behind', false]], [null, [undefined, 'does not apply', true]]]) {
     const open = [{ label: 'Fork' }];
     const settle = M.addWhenKnown(open, undefined, waiting);
     assert.deepEqual([names(open), open[1].disabled, open[1].hint], [['Fork', 'Bring in the main branch…'], true, 'looking…']);

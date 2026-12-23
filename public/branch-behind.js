@@ -244,7 +244,7 @@
     const entryFor = (found) => found && { label: bringLabel(found.main), hint: `${found.n} behind`, icon: PICONS.branch(14), onClick: () => root.GitLand.open({ place: { session: id }, bring: true }) };
     const settle = SidebarMenu.addWhenKnown(list, entryFor(known.get(id)), { label: 'Bring in the main branch…', icon: PICONS.branch(14) });
     ask('behind', { session: id }).then((answer) => {
-      if (!answer.ok && answer.error) { if (!known.get(id)) settle(null); return; } // no answer: what it said before stays
+      if (!answer.ok && answer.error) { if (!known.get(id)) settle(null, /not a git repository/i.test(answer.error) ? undefined : 'no answer'); return; } // no answer: what it said before stays
       const n = answer.ok ? answer.counts[answer.branch] : 0;
       const found = n ? { main: answer.main, n } : null;
       known.set(id, found);

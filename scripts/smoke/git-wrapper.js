@@ -89,7 +89,9 @@ function whoAsked(stack) {
   for (const line of stack.split('\n').slice(1)) {
     const [, name = '', file] = /at (?:async )?(?:(\S+).*?\()?(?:file:\/\/)?(\/[^():]+\.js):\d+/.exec(line) || [];
     if (!file || file.includes('node_modules') || BETWEEN.test(file)) continue;
-    const text = `${path.basename(file, '.js')}:${name.replace(/^(?:Object|async)\.?/, '') || '-'}`;
+    const own = name.replace(/^(?:Object|async)\.?/, '');
+    if (!own || ['read', 'text', '<anonymous>'].includes(own)) continue; // on the way, too
+    const text = `${path.basename(file, '.js')}:${own}`;
     if (found.at(-1) !== text) found.push(text);
     if (found.length === 3) break;
   }
