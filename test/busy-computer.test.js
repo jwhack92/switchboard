@@ -410,6 +410,7 @@ test('the stop that a start wrote is lifted by the next start too, when the app 
   assert.equal(start({ survivors: [], kept: [] }), false);
   store.halt('stopped from the status bar');
   assert.equal(start({ survivors: [], kept: [] }), true);
+});
 
 test('voices that come late are there for the next one who asks, and nobody waits for them twice', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
