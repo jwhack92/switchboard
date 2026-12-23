@@ -14,20 +14,20 @@ test('which commands run tests, and whether the exit code is theirs', () => {
   for (const command of [
     'npm test', 'npm run test:unit -- --watch=false', 'pnpm -s test', 'yarn test', 'cd app && npm test', 'CI=1 npx jest src', 'python -m pytest -q', '.venv/bin/pytest tests',
     'node --test test/a.test.js', 'cargo test --all', 'go test ./...', 'dotnet test App.sln', './gradlew :app:test', '.\\gradlew.bat test', 'mvn -q verify', 'timeout 60 make -j4 test',
-    'npm test 2>&1', 'npm test && echo "all good"', 'npm test;', 'npm \\\n  test', '(npm test)', 'uv run pytest',
+    'npm test 2>&1', 'npm test && echo "all good"', 'npm test;', 'npm \\\n  test', '(npm test)', 'uv run pytest', 'npm --prefix app test', 'pnpm --filter web run test',
   ]) assert.deepEqual(testsIn(command), { isLast: true }, command);
-  for (const command of ['npm test | tail -5', 'npm test 2>&1 | grep fail', 'npm test; echo done', 'npm test || true', 'npm test\nls', 'npm test &', `npm test # ${'x'.repeat(10000)}`]) {
+  for (const command of ['npm test | tail -5', 'npm test 2>&1 | grep fail', 'npm test; echo done', 'npm test || true', 'npm test\nls', 'npm test &', 'if npm test; then echo ok; fi', 'for i in 1 2; do npm test; done', '! npm test', `npm test # ${'x'.repeat(10000)}`]) {
     assert.deepEqual(testsIn(command), { isLast: false }, command.slice(0, 40));
   }
   for (const command of [
     'npm run build', 'npm install jest', 'cat test/a.js', 'grep -rn "npm test" docs', "git commit -m 'run; npm test'", 'cat <<EOF > run.sh\nnpm test\nEOF', 'ls && echo npm test',
-    'npm run testing-server-off | cat', 'node build.js --test', 'pytest --collect-only', 'test -f a', 'git checkout test', '', undefined, 7,
-  ].filter((one) => !/testing-server/.test(one))) assert.equal(testsIn(command), null, String(command));
+    'node build.js --test', 'pytest --collect-only', 'test -f a', 'git checkout test', '', undefined, 7,
+  ]) assert.equal(testsIn(command), null, String(command));
 });
 
 test('a command made to be slow to read is read at once', () => {
   const from = Date.now();
-  for (const command of ['mvn ' + 'a: '.repeat(40000), '<<a\n'.repeat(40000), 'gradle ' + ':'.repeat(100000), "'".repeat(99999), 'timeout ' + '-a '.repeat(40000)]) testsIn(command);
+  for (const command of ['mvn ' + 'a: '.repeat(40000), '<<a\n'.repeat(40000), 'gradle ' + ':'.repeat(100000), "'".repeat(99999), 'timeout ' + '-a '.repeat(40000), 'npm ' + '-w '.repeat(40000), 'if '.repeat(40000)]) testsIn(command);
   summaryOf('1 pass '.repeat(100000));
   assert.ok(Date.now() - from < 2000, `${Date.now() - from} ms`);
 });

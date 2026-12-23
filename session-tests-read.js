@@ -25,9 +25,9 @@ const RESULT_ID = /"tool_use_id":"([^"\\]+)"/g;
 const SHELLS = ['Bash', 'PowerShell'];
 
 // What may stand before the program: a value for it, and programs that start another one.
-const BEFORE = /^(?:[A-Za-z_]\w*=\S*|sudo|time|env|npx|bunx|xvfb-run|-a|cross-env|timeout(?:\s+-\S+)*\s+\d+[smh]?|(?:pnpm|yarn|bundle)\s+exec|(?:uv|poetry|pipenv)\s+run|python\S*\s+-m|py\s+-m)\s+/;
+const BEFORE = /^(?:!|if|while|until|then|else|do|[A-Za-z_]\w*=\S*|sudo|time|env|npx|bunx|xvfb-run|-a|cross-env|timeout(?:\s+-\S+)*\s+\d+[smh]?|(?:pnpm|yarn|bundle)\s+exec|(?:uv|poetry|pipenv)\s+run|python\S*\s+-m|py\s+-m)\s+/;
 const TESTS = new RegExp(`^(?:${[
-  '(?:npm|pnpm|yarn|bun)(?:\\.cmd)?(?:\\s+-\\S+)*(?:\\s+run)?\\s+(?:t|test[\\w:.-]*)',
+  '(?:npm|pnpm|yarn|bun)(?:\\.cmd)?(?:\\s+(?:(?:--prefix|--filter|--workspace|--cwd|-w|-C|-F)\\s+\\S+|-(?!(?:-prefix|-filter|-workspace|-cwd|w|C|F)\\s)\\S+))*(?:\\s+run)?\\s+(?:t|test[\\w:.-]*)',
   'node(?:\\s+-\\S+)*?\\s+--test',
   '(?:\\S*[\\\\/])?(?:pytest|jest|vitest(?!\\s+(?:watch|dev))|mocha|ava|phpunit|rspec|ctest|unittest|nosetests|tox|vstest\\.console(?:\\.exe)?|Invoke-Pester)',
   '(?:cargo|go|deno|dotnet|mix|swift|flutter|dart|rake|playwright|bazel|make|zig\\s+build)(?:\\s+-\\S+)*\\s+(?:test|nextest)',
@@ -49,12 +49,13 @@ function testsIn(command) {
   let found = null;
   for (let i = 0; i < parts.length; i += 2) {
     let part = parts[i].trim().replace(/^[({]\s*/, '').replace(/\s*[)}]$/, '');
+    const isTurned = part.startsWith('! ');
     for (let more = part.replace(BEFORE, ''); more !== part; more = part.replace(BEFORE, '')) part = more;
     if (!TESTS.test(part) || NO_RUN.test(part)) continue;
     // After "&&" the next one runs only when they passed. A ";" at the very end changes nothing.
     const rest = parts.slice(i + 1);
     const isEnd = (n) => /[;\n]/.test(rest[n]) && !rest.slice(n + 1).some((text) => /[^;\s]/.test(text));
-    found = { isLast: isWhole && rest.every((sign, n) => n % 2 || sign === '&&' || isEnd(n)) };
+    found = { isLast: isWhole && !isTurned && rest.every((sign, n) => n % 2 || sign === '&&' || isEnd(n)) };
   }
   return found;
 }
