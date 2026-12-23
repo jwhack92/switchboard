@@ -226,7 +226,7 @@
   window.addEventListener('storage', ({ key }) => {
     if (key !== KEY) return;
     take(read());
-    if (isOn()) refreshSidebar({ reason: 'sessions' });
+    if (isOn() && typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' }); // app.js may not have run yet, and draws it then
   });
 
   Object.assign(api, { places, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder });
