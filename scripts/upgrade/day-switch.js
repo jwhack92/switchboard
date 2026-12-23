@@ -331,6 +331,8 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
     for (const id of working) await typeIn(at.app, id, 'work');
     await sleep(2000);
     await quitAll(at);
+    // A pinned one that worked gets a newer copy.
+    const others = (lines) => lines.filter((line) => !(/^(kept_sessions|copies) > /.test(line) && working.some((id) => line.includes(id))));
     const before = held(run);
     keep(run, 'old');
     putVersion(newDir, app);
@@ -344,8 +346,7 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
       await quitAll(again); // not answered: the next start has to offer them once more
       const windows = held(run).rows.settings.sessionRestore.value.windows.map((w) => w.sessions.map((one) => one.sessionId).sort().join()).sort();
       say(`moments: killed after ${ms} ms, all is there and the twenty are offered`, [...(/20 sessions/.test(asks) ? [] : [`it asks: ${asks}`]), ...(count >= data.COUNT * 0.9 ? [] : [`${count} sessions in the list`]), ...errors,
-        ...kept(before, left).map((line) => `right after it: ${line}`), // A pinned one that worked gets a newer copy.
-        ...kept(before, held(run)).filter((line) => !(/^(kept_sessions|copies) > /.test(line) && working.some((id) => line.includes(id)))), ...differences(day.WINDOWS.map((ids) => [...ids].sort().join()).sort(), windows)]);
+        ...others(kept(before, left)).map((line) => `right after it: ${line}`), ...others(kept(before, held(run))), ...differences(day.WINDOWS.map((ids) => [...ids].sort().join()).sort(), windows)]);
     }
   }
 
