@@ -14,6 +14,10 @@
 //   goon     sessions that go on without the app, over the change
 //   kills    this version is killed at eleven moments while it makes the databases smaller
 //   disk     how much room that takes, and what happens without it (Linux, as root)
+//   texts    texts not sent, sizes of terminals, limits and the store of the pages, there, back and there (day-switch.js)
+//   full     the first start on a full disk with Chromium's files on it too, and then with room (Linux, as root)
+//   time     the first start against one of the older version, with the same data: the list, how long it works, and what is on screen (Linux)
+//   atonce   this version is started twice while the older one still quits, and killed while it reopens the sessions (Linux)
 // --tokens: a token-usage.db made before, which saves a minute: ELECTRON_RUN_AS_NODE=1 SWITCHBOARD_DATA_DIR=<dir>
 //   <electron> scripts/data-size.js --data-dir <dir> --make --app <older version> --older --sessions 1 --messages 800000
 //
@@ -36,7 +40,7 @@ const { REPO, ASKED, start, keep, putBack, makeRun, unexpected, quit, settled } 
 
 const args = process.argv.slice(2);
 const option = (name, or) => (args.includes(name) ? args[args.indexOf(name) + 1] : or);
-const PARTS = ['starts', 'due', 'killed', 'goon', 'kills', 'disk'];
+const PARTS = ['starts', 'due', 'killed', 'goon', 'kills', 'disk', 'texts', 'atonce', 'full', 'time'];
 const oldDir = path.resolve(args[0] || '');
 const newDir = path.resolve(option('--to', REPO));
 const only = option('--only', PARTS.join(',')).split(',');
@@ -192,7 +196,7 @@ async function starts(run) {
   for (let n = 1; n <= 3; n++) {
     const one = await firstStart(run, `start ${n}`, old, { reopen: n === 1 });
     const errors = [...one.errors, ...one.at.app.takeErrors()];
-    if (n === 2) await waitFor('the token use to be smaller, which the first close has cut', () => /tidied/.test(logText()), 60000);
+    if (n === 2 && !before.rows.settings.dataTidied?.value.tokens) await waitFor('the token use to be smaller, which the first close has cut', () => /tidied/.test(logText()), 60000);
     say(`start ${n}: no error, nothing asked but whether to reopen`, errors);
     if (n === 3) { await sleep(8000); const finds = await findable(one.at); say(`start ${n}: the search finds as many as before`, finds === old.finds ? [] : [`${old.finds} is now ${finds}`]); }
     const sized = sizes(run);
@@ -408,7 +412,8 @@ async function disk(run) {
 
 (async () => {
   fs.mkdirSync(out, { recursive: true });
-  for (const [name, part] of Object.entries({ starts, due, killed, goon, kills, disk })) {
+  const { texts, atonce, full, time } = require('./day-switch').partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, sizes });
+  for (const [name, part] of Object.entries({ starts, due, killed, goon, kills, disk, texts, atonce, full, time })) {
     if (!only.includes(name)) continue;
     const run = makeRun(data.FOLDERS);
     try { await part(run); } catch (err) { say(`the part "${name}"`, [err.stack]); } finally { await cleanUp(run); }
