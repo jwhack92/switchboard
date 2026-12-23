@@ -91,7 +91,7 @@ test('while no page shows it, more is kept: nobody else has it', () => {
   session.rendererAttached = true;
   keepPiece(session, 'y', 1000, 5000);
   assert.ok(session.outputBufferSize <= 1000);
-  assert.equal(session.outputDropped, true, 'the page that shows it has more now');
+  assert.ok(session.outputDropped, 'the page that shows it has more now');
 });
 
 test('what came since a move began is left as it is: its pieces are counted', () => {
