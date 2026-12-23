@@ -1421,7 +1421,8 @@ function teardownSessionView(sessionId, { notifyMain }) {
   }
 
   if (notifyMain) {
-    window.api.closeTerminal(sessionId);
+    // Of one that has ended main knows. Told of it now, it could take the close for a program that has the id since (/resume).
+    if (!entry.closed) window.api.closeTerminal(sessionId);
     window.speech?.hush?.(sessionId); // it is closed, and its reply is not read on
   }
 

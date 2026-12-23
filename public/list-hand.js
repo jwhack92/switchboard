@@ -166,8 +166,10 @@
 
   const placesNow = () => JSON.parse(JSON.stringify({ groups: FolderGroups.all(), order: projectOrder }));
 
-  /** before: placesNow(); wasBy: the order of the list then. */
-  function sayMovedFolder(name, before, wasBy) {
+  /** answer: of main, with what stood there before: another window can have moved one that this one did not know of yet. wasBy: the order of the list then. */
+  function sayMovedFolder(name, answer, wasBy) {
+    if (!answer) return; // nothing was moved
+    const { before } = answer;
     const after = placesNow();
     // As main compares them (folder-groups.js in the root): what came since does not count.
     const placesOf = ({ groups, order }) => JSON.stringify([groups.map(({ id, name, folders }) => [id, name, folders]), order.filter((path) => after.order.includes(path))]);
@@ -224,23 +226,23 @@
     // and main moves only what it knows.
     const name = movesGroup ? FolderGroups.byId(own)?.name : listedFolderName(path);
     await syncProjects(cachedAllProjects);
-    const [before, wasBy] = [placesNow(), window.ListViews.now().order];
+    const wasBy = window.ListViews.now().order;
     if (mark === 'into') {
-      await (id ? FolderGroups.put([path], { id }) : FolderGroupsView.pair(over, path));
-      if (byDrag) sayMovedFolder(name, before, wasBy);
+      const answer = await (id ? FolderGroups.put([path], { id }) : FolderGroupsView.pair(over, path));
+      if (byDrag) sayMovedFolder(name, answer, wasBy);
       return;
     }
-    if (movesGroup) await FolderGroups.move(own, next);
-    else if (overGroup) await FolderGroups.put([path], null, next);
-    else if (own !== id) await FolderGroups.put([path], id && { id }, next);
-    else takeProjectOrder(await window.api.moveProject(path, SidebarModel.dropBefore(projectOrder, path, over, next.after)));
+    const answer = await (movesGroup ? FolderGroups.move(own, next)
+      : overGroup ? FolderGroups.put([path], null, next)
+        : own !== id ? FolderGroups.put([path], id && { id }, next)
+          : FolderGroups.order(path, SidebarModel.dropBefore(projectOrder, path, over, next.after)));
     // By name it would go right back.
     if (window.ListViews.now().order === 'name') {
       window.ListViews.choose({ order: 'hand' });
       if (!byDrag) showStatusNote({ key: 'list-order', text: 'The list is now in the order made by hand. View has the other orders.', ms: 8000 });
     }
     SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
-    if (byDrag) sayMovedFolder(name, before, wasBy);
+    if (byDrag) sayMovedFolder(name, answer, wasBy);
   }
 
   list.addEventListener('keydown', (e) => {

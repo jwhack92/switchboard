@@ -274,7 +274,7 @@ const FolderGroupsView = (() => {
   async function pair(over, dropped) {
     const names = [over, dropped].map((path) => listedFolderName(repositoryOf(path)));
     const name = await showPromptDialog({ title: `Group ${names.join(' and ')}`, label: 'Name of the group', value: FolderGroups.suggestName(...names), confirm: 'Make the group' });
-    if (name) await FolderGroups.put([over, dropped], { name });
+    return name ? FolderGroups.put([over, dropped], { name }) : null;
   }
 
   return { folderBlocks, projectBlocks, seat, opened, foldAll, choose, pair };

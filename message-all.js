@@ -364,7 +364,10 @@ function createMessageAll({
     if (all.length) changed();
   }
 
-  return { create, goOn, choose, cancel, offer, enter, done, pageGone, typed, ended, left, goesTo, snapshot };
+  /** It goes on under another id: the lists of the windows name it by the one it has. */
+  const rekeyed = (session) => { if (copiesOf(session).length) changed(); };
+
+  return { create, goOn, choose, cancel, offer, enter, done, pageGone, typed, ended, left, rekeyed, goesTo, snapshot };
 }
 
 module.exports = { createMessageAll, holdReason, checkText, keysFor, NOTICE_MS, ODD_IDLE_MS, LOOK_EVERY_MS, MISSED_LOOKS, SENDING_MS, KEPT };

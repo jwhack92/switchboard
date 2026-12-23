@@ -29,7 +29,7 @@ function holdBack(pids, times) {
   try {
     for (const pid of pids) {
       const dir = path.join(ROOT, NAME + pid);
-      fs.mkdirSync(dir);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir); // one from before is there while a thread is in it
       made.push({ dir, pid });
       fs.writeFileSync(path.join(dir, 'cpu.cfs_period_us'), String(period));
       fs.writeFileSync(path.join(dir, 'cpu.cfs_quota_us'), String(Math.floor(period / times)));
