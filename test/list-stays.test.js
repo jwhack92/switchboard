@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const vm = require('node:vm');
 const { listPage } = require('../test-support/list-page');
 const { ROOT, cut, load } = require('../test-support/source-cut');
 const { createFolds, createStays } = require('../public/list-stays');
@@ -87,6 +88,36 @@ test('a session that ends while it is on screen keeps its row until another one 
   assert.ok(!seen(page).includes('run'));
 });
 
+test('one that has gone where it belongs stays there when it is shown again: with no session on screen between, too', async () => {
+  const page = boot();
+  page.click(head('/w/docs'));
+  await page.show('y');
+  page.context.activePtyIds.add('y');
+  page.draw();
+  await page.show(null);    // the log of a task, the page of a project
+  const before = page.lines();
+  assert.deepEqual(before.map((line) => line.trim()).slice(3, 6), ['docs', 'y', 'x']);
+  await page.show('y');
+  page.draw();
+  assert.deepEqual(page.lines(), before);
+});
+
+test('newer ones do not push the row of the session on screen behind "more" or "show all"', async () => {
+  for (const storage of [{ openHere: '[["/w/shop","newest"]]' }, { olderFoldOpen: '1' }]) {
+    const page = listPage({ projects: [project('/w/live', ['run'], 0), project('/w/shop', ['new', 'a', 'b', 'c'], 10)], activePtyIds: new Set(['run', 'new']), storage });
+    await page.show('c');
+    page.context.activePtyIds.add('c');
+    page.draw();
+    page.context.activePtyIds.delete('new');
+    for (let draw = 0; draw < 2; draw++) {
+      page.draw();
+      const row = page.byId('si-c');
+      assert.ok(row && row.getClientRects().length && !row.classList.contains('older-rest'), `draw ${draw}: ${page.lines().join()}`);
+      assert.ok(row.closest('#older-fold, .older-here'));
+    }
+  }
+});
+
 test('an archived one goes at once', () => {
   let id = 'a';
   const stays = createStays({ activeId: () => id, placeOf: () => 'above', usedMs: () => 1 });
@@ -123,6 +154,34 @@ test('a search shows what it found in a folded project, and folds it again at it
   page.context.searchMatchIds = null;
   page.draw();
   assert.deepEqual([folded('/w/live'), folded('/w/docs')], [true, true]);
+});
+
+test('folders that were folded are folded again after a search during which the list was grouped otherwise', () => {
+  const page = boot({ localStorage: { getItem: () => null, setItem() {} }, ListHand: { places: () => () => undefined }, sessionOnScreen: () => null, stampHtml: (el, html) => { el.innerHTML = html; } });
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/list-views.js'), 'utf8'), page.context);
+  Object.assign(page.context, { buildSessionItem: ({ sessionId }) => {
+    const row = Object.assign(page.page.document.createElement('div'), { id: 'si-' + sessionId, className: 'session-item' });
+    row.append(Object.assign(page.page.document.createElement('span'), { className: 'session-summary' }));
+    row.dataset.sessionId = sessionId;
+    return row;
+  } });
+  const folded = () => page.byId(head('/w/live')).classList.contains('collapsed');
+  const search = (ids) => { page.context.searchMatchIds = ids && new Set(ids); page.draw(); };
+  const group = (by) => page.context.window.ListViews.choose({ group: by });
+  page.draw();
+  page.click(head('/w/live'));
+  assert.equal(folded(), true);
+  search(['run']);
+  group('state');
+  search(null);
+  group('folder');
+  assert.equal(folded(), true, 'the search ended in the other grouping');
+  search(['run']);
+  group('state');
+  group('folder');
+  assert.equal(folded(), false, 'what was found is seen');
+  search(null);
+  assert.equal(folded(), true);
 });
 
 test('a reload while a filter is on keeps how the folders were without it', () => {

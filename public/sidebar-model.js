@@ -98,16 +98,16 @@
    * newest session first. preview: the ones shown until all are asked for - the
    * recent ones, or in a folder with none of those simply its newest.
    * Folders with no session come last: they stand nowhere else, and are not counted.
-   * closed: only its line is drawn, so nothing is put in order. usedAt: list-stays.js
+   * closed: only its line is drawn, so nothing is put in order. usedAt, isKept: list-stays.js
    */
-  function olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs, closed = false, usedAt = usedMs }) {
+  function olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs, closed = false, usedAt = usedMs, isKept = () => false }) {
     const oldest = nowMs - sessionMaxAgeDays * DAY;
     const listed = closed ? folders.map((folder) => ({ ...folder, total: folder.sessions.length })) : folders.map((folder) => {
       const { sessions } = folder;
       const newestFirst = [...sessions].sort((a, b) => usedAt(b) - usedAt(a));
       const newest = newestFirst.slice(0, visibleSessionCount);
       const recent = newest.filter((session) => usedMs(session) >= oldest);
-      return { ...folder, lastUsedMs: newest.length ? usedAt(newest[0]) : 0, sessions: newestFirst, preview: recent.length ? recent : newest, total: sessions.length };
+      return { ...folder, lastUsedMs: newest.length ? usedAt(newest[0]) : 0, sessions: newestFirst, preview: [...(recent.length ? recent : newest), ...newestFirst.filter(isKept)], total: sessions.length };
     });
     return {
       sessionCount: listed.reduce((sum, folder) => sum + folder.total, 0),
@@ -120,10 +120,10 @@
    * The older sessions that stand under the name of a project opened in place, its worktrees' among
    * them: the newest ones, or all. rows: Map path -> its sessions, the newest first; more: how many are left out.
    */
-  function openHere(folders, { visibleSessionCount, all = false, usedAt = usedMs }) {
+  function openHere(folders, { visibleSessionCount, all = false, usedAt = usedMs, isKept = () => false }) {
     const newestFirst = folders.flatMap(({ path, sessions }) => sessions.map((session) => ({ path, session })))
       .sort((a, b) => usedAt(b.session) - usedAt(a.session));
-    const shown = all ? newestFirst : newestFirst.slice(0, visibleSessionCount);
+    const shown = all ? newestFirst : newestFirst.filter(({ session }, i) => i < visibleSessionCount || isKept(session));
     const rows = new Map([...Map.groupBy(shown, ({ path }) => path)].map(([path, own]) => [path, own.map(({ session }) => session)]));
     return { rows, more: newestFirst.length - shown.length };
   }
