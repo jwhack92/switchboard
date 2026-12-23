@@ -6,10 +6,11 @@
 // page is closed: scrolling and typing are all that starts something.
 //
 //   SettingsFind.arrange()                   the groups of a form just written get their order
-//   SettingsFind.attach({ project, leave })  a new form is on the page. leave(): Escape was pressed
+//   SettingsFind.attach({ project, leave, isEdited })  a new form is on the page. leave(): Escape was pressed
 //   SettingsFind.search(query)               as typed into the filter
 //   SettingsFind.clear()                     every setting is shown again
 //   SettingsFind.show(id)                    opens the global settings at this control
+//   SettingsFind.press()                     the gear: opens the global settings, and closes them again
 //
 // The first functions are pure. The rest reads these when it is called:
 //   settings-list.js: SettingsList; settings-panel.js: openSettingsViewer, returnToSettings
@@ -65,7 +66,7 @@ function settingsKey(e, { mac, typing }) {
     body.querySelector('.settings-foot').before(...[...body.querySelectorAll('.settings-section')].sort((a, b) => place(a) - place(b)));
   }
 
-  function attach({ project = false, leave }) {
+  function attach({ project = false, leave, isEdited = () => false }) {
     const groups = [...body.querySelectorAll('.settings-section')].filter((el) => el.style.display !== 'none').map((el) => {
       const title = el.querySelector('.settings-section-title');
       title.tabIndex = -1;
@@ -84,7 +85,7 @@ function settingsKey(e, { mac, typing }) {
     nothing.hidden = true;
     body.querySelector('.settings-foot').before(nothing);
     nav.replaceChildren(...groups.map((group) => group.button));
-    form = { project, leave, groups, nothing };
+    form = { project, leave, isEdited, groups, nothing };
     chosen = null;
     input.value = typed = '';
     filter();
@@ -236,7 +237,17 @@ function settingsKey(e, { mac, typing }) {
     (el.matches('input, select, button, textarea') ? el : control(row) || el).focus({ preventScroll: true });
   }
 
-  window.SettingsFind = { arrange, attach, search, clear, show };
+  /** As Escape does, it asks before typed text goes. What was typed and left for a look at something else is there again. */
+  async function press() {
+    const wasGlobal = !form?.project;
+    if (form && viewer.style.display !== 'none') {
+      await form.leave();
+      if (wasGlobal || viewer.style.display !== 'none') return;
+    }
+    if (!(form?.isEdited() && returnToSettings('global'))) await openSettingsViewer('global');
+  }
+
+  window.SettingsFind = { arrange, attach, search, clear, show, press };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { settingsGroupAt, settingsKey };

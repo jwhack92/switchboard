@@ -10,8 +10,9 @@
   let covered = null;
   const displayOf = (id) => document.getElementById(id).style.display;
 
-  function closeSettingsViewer() {
-    window._settingsOf = null; // what the form holds is done with
+  /** isKept: only out of sight. What was typed is there again with the gear (settings-find.js) and with Back. */
+  function closeSettingsViewer({ isKept = false } = {}) {
+    if (!isKept) window._settingsOf = null; // what the form holds is done with
     // Save closes a moment later: by then the user may have opened something else.
     if (settingsViewer.style.display === 'none') return;
     settingsViewer.style.display = 'none';
@@ -1090,7 +1091,7 @@
       if (isEdited && !await confirmDialog('Close the settings? What you changed is not saved.', { confirm: 'Discard', danger: true })) return;
       closeSettingsViewer();
     }
-    window.SettingsFind?.attach({ project: isProject, leave });
+    window.SettingsFind?.attach({ project: isProject, leave, isEdited: hasEdits });
 
     // Remove project button
     const removeBtn = settingsViewerBody.querySelector('#sv-remove-btn');

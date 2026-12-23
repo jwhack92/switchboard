@@ -1118,9 +1118,7 @@ window.ViewMenu?.paint();
 
 // --- Global settings gear button ---
 globalSettingsBtn.innerHTML = ICONS.gear(18);
-globalSettingsBtn.addEventListener('click', () => {
-  openSettingsViewer('global');
-});
+globalSettingsBtn.addEventListener('click', (e) => { if (e.detail < 2) SettingsFind.press(); }); // not for the second click of a double click: that would close them
 
 // --- Search (debounced, per-tab FTS) ---
 let searchDebounceTimer = null;
@@ -2242,10 +2240,29 @@ window.addEventListener('resize', () => {
 // --- Tab switching ---
 // The Sessions list still has the rows and the order of a search that a tab switch cleared.
 let listWasSearched = false;
+/** The sessions in the main area, with nothing over them. */
+function showSessionsArea() {
+  hideAllViewers();
+  if (gridViewActive) {
+    // Grid is still set up — just re-show it and refit
+    placeholder.style.display = 'none';
+    terminalHeader.style.display = 'none';
+    gridViewer.style.display = 'block';
+    for (const entry of openSessions.values()) {
+      if (!entry.closed) fitAndScroll(entry);
+    }
+    markGridCardAgain();
+  } else if (activeSessionId && openSessions.has(activeSessionId)) {
+    showSession(activeSessionId);
+  } else if (activeTaskView || !SessionRecent.fill(null)) { // the one from before the project; a task log stays
+    placeholder.style.display = '';
+  }
+}
 document.querySelectorAll('.sidebar-tab').forEach(tab => {
   tab.addEventListener('click', () => {
     const tabName = tab.dataset.tab;
-    if (!tabName || tabName === activeTab) return;
+    if (!tabName) return;
+    if (tabName === activeTab) { showTabAgain(tabName); return; } // tab-again.js
     // Leaving the Projects tab takes its page, strip and pane with it —
     // otherwise the project chrome stays on screen under the next viewer.
     if (activeTab === 'projects' && typeof leaveProjectViews === 'function') leaveProjectViews();
@@ -2276,22 +2293,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       searchBar.style.display = '';
       searchInput.placeholder = SEARCH_SESSIONS;
       sidebarContent.style.display = '';
-      // Restore terminal area
-      hideAllViewers();
-      if (gridViewActive) {
-        // Grid is still set up — just re-show it and refit
-        placeholder.style.display = 'none';
-        terminalHeader.style.display = 'none';
-        gridViewer.style.display = 'block';
-        for (const entry of openSessions.values()) {
-          if (!entry.closed) fitAndScroll(entry);
-        }
-        markGridCardAgain();
-      } else if (activeSessionId && openSessions.has(activeSessionId)) {
-        showSession(activeSessionId);
-      } else if (activeTaskView || !SessionRecent.fill(null)) { // the one from before the project; a task log stays
-        placeholder.style.display = '';
-      }
+      showSessionsArea();
       // Catch up on changes that happened while on another tab
       SidebarMotion.seenAgain();
       if (projectReload.pending()) loadProjects({ resort: listWasSearched });
