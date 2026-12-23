@@ -34,11 +34,11 @@ const HELP_MORE = [
   { id: 'tasks-json', group: 'files', text: 'Run the tasks of .vscode/tasks.json, and keep their output.', where: 'Tasks…, in the menu of a folder, and behind … on the page of a project', also: 'build script npm' },
   { id: 'repository', group: 'git', text: 'Open the repository of a folder in the browser.', where: 'More in the menu of a folder or project, with an origin on GitHub, GitLab or Bitbucket', also: 'remote web url' },
 
-  { id: 'settings', group: 'look', text: 'Change how the app works, and find a setting by a word.', where: 'The gear over the list of sessions. Folder settings…, under More in the menu of a folder', show: 'settings', also: 'preferences options configuration customize defaults' },
+  { id: 'settings', group: 'look', text: 'Change how the app works, and find a setting by a word.', where: 'The gear over the list of sessions. The rare ones are under More. Folder settings…, under More in the menu of a folder', show: 'settings', also: 'preferences options configuration customize defaults' },
   { id: 'terminal-look', group: 'look', text: 'Choose the colors and the font of the terminals.', where: 'Settings: Terminal theme, Terminal font', show: 'setting:sv-terminal-theme', key: 'font-size', also: 'colours scheme size typeface zoom dark' },
   { id: 'shell', group: 'terminal', text: 'Choose the shell for terminals and commands.', where: 'Settings: Shell', show: 'setting:sv-shell-profile', also: 'bash zsh powershell pwsh cmd wsl git' },
-  { id: 'updates', group: 'safety', text: 'See which version runs, and look for a new one.', where: 'Settings: Updates and log', show: 'setting:sv-check-updates-btn', also: 'upgrade update release about' },
-  { id: 'log', group: 'safety', text: 'Read the log of the app, and have more written into it before you repeat a fault.', where: 'Settings: Updates and log', show: 'setting:sv-log-show', also: 'debug error bug problem crash report verbose' },
+  { id: 'updates', group: 'safety', text: 'See which version runs, and look for a new one.', where: 'Settings: Updates and data', show: 'setting:sv-check-updates-btn', also: 'upgrade update release about' },
+  { id: 'log', group: 'safety', text: 'Read the log of the app, and have more written into it before you repeat a fault.', where: 'Settings: Updates and data', show: 'setting:sv-log-show', also: 'debug error bug problem crash report verbose' },
 ];
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { HELP_MORE };

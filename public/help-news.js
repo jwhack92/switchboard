@@ -31,6 +31,7 @@ const HELP_NEWS = [
     { id: 'whole-answer', group: 'alerts', text: 'Read the whole last answer of each finished session in one list, without going to the sessions.', where: 'Whole answer, at each session in Since you were away', key: 'away', show: 'action:away', also: 'full unread expand summary catch up' },
     { id: 'keep-claude', group: 'terminal', text: 'Put a decision from an answer at the end of CLAUDE.md, for all later sessions of the folder; you read it and save it.', where: 'Select it in the terminal, then right click: Keep in, CLAUDE.md of this folder', key: 'terminal-menu', also: 'memory rule instructions remember agent' },
     { id: 'keep-todos', group: 'terminal', text: 'Put the open points of an answer into the todos of the project, each point as one.', where: 'Select them in the terminal, then right click: Keep in, Todos of the project', key: 'terminal-menu', also: 'tomorrow later task list next steps' },
+    { id: 'calm-settings', group: 'look', text: 'Change a setting without Save: each counts and is kept as you make it, and Undo takes the last one back.', where: 'The gear over the list of sessions. The rare ones are under More in each group, and the search finds all of them', show: 'settings', also: 'preferences options find reset default short' },
     { id: 'calm-menus', group: 'keyboard', text: 'Use every menu in one order, with what stops or deletes at its end, and type a letter to go to an entry.', where: 'A right click on a session, a folder, a project, a file or in a terminal. What is rare is under More', key: 'submenu', also: 'context short tidy place' },
   ] },
   { title: '23 December 2026, 11:00', entries: [
@@ -135,7 +136,7 @@ const HELP_NEWS = [
     { id: 'back', group: 'keyboard', text: 'Go back to the session or page you looked at before, and forward again.', where: 'The side buttons of the mouse, or More in the View menu', key: 'back', also: 'previous history navigate' },
     { id: 'all-keys', group: 'keyboard', text: 'Look up any key, and use every list, menu and dialog without the mouse.', where: 'Help, All keys', key: 'help-keys', show: 'keys', also: 'shortcuts hotkeys keyboard' },
     { id: 'own-keys', group: 'keyboard', text: 'Give the actions of the app the keys you want, or none.', where: 'Settings: Keys of the app', show: 'setting:sv-keys', also: 'shortcuts hotkeys remap bindings customize' },
-    { id: 'everywhere', group: 'keyboard', text: 'Come from any program to the next session that needs you, with a key you choose or an icon beside the clock.', where: 'Settings: From other programs. Both are off at first', show: 'setting:sv-everywhereKey', also: 'global hotkey tray shortcut background' },
+    { id: 'everywhere', group: 'keyboard', text: 'Come from any program to the next session that needs you, with a key you choose or an icon beside the clock.', where: 'Settings: Key that works everywhere. Both are off at first', show: 'setting:sv-everywhereKey', also: 'global hotkey tray shortcut background' },
 
     { id: 'light', group: 'look', text: 'Use the app in light colors, or as the system is set.', where: 'Settings: Look', show: 'setting:sv-look', also: 'theme dark mode white colours appearance' },
     { id: 'reading-size', group: 'look', text: 'Make the text of files, previews and messages larger or smaller, on its own.', where: 'With the pointer over it, or in Settings: Text size in files and messages', key: 'reading-size', show: 'setting:sv-reading-size', also: 'zoom font bigger' },
@@ -144,7 +145,7 @@ const HELP_NEWS = [
     { id: 'processes', group: 'safety', text: 'See what is still open in each running session, and its memory and CPU, and stop one there.', where: 'Processes in the status bar', show: 'action:processes', also: 'uncommitted close evening ram kill slow task manager performance' },
     { id: 'elsewhere', group: 'safety', text: 'See which sessions run in another program, and be asked before one is opened a second time.', where: 'The mark “elsewhere” or “background” in its row', also: 'vscode editor twice duplicate' },
     { id: 'awake', group: 'safety', text: 'Keep the computer awake while a session works.', where: 'Settings: Keep the computer awake while a session works. It is off at first', show: 'setting:sv-keep-awake', also: 'sleep standby laptop' },
-    { id: 'carry', group: 'safety', text: 'Take settings, keys, saved prompts and groups to another computer in one file.', where: 'Settings: Another computer', show: 'setting:sv-carry-export', also: 'export import backup sync transfer' },
+    { id: 'carry', group: 'safety', text: 'Take settings, keys, saved prompts and groups to another computer in one file.', where: 'Settings: Export to a file', show: 'setting:sv-carry-export', also: 'import backup sync transfer' },
   ] },
 ];
 
