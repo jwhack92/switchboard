@@ -169,7 +169,9 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
       const sid = entry.session.sessionId;
       if (gridViewActive && gridFocusedSessionId !== sid) {
         // The keyboard is in the card already. In its find field it stays there.
-        focusGridCard(sid, { focus: e.target === entry.terminal.textarea });
+        const isPressed = !!entry.element.matches?.(':active');
+        focusGridCard(sid, { focus: e.target === entry.terminal.textarea, scroll: !isPressed });
+        if (isPressed) slideWhenLetGo(entry);
       }
     });
   }
@@ -207,6 +209,19 @@ function uncoverGrid() {
   if (activeTab === 'projects') hideProjectChrome();
 }
 
+const slideIntoView = (card) => card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+
+const NEXT_PRESS_MS = 500;
+/** The text under the pointer stays there until it is marked, also with a double click: else other lines than those were. */
+async function slideWhenLetGo(entry) {
+  do {
+    await pressOver(); // projects-view.js
+    await new Promise((resolve) => setTimeout(resolve, NEXT_PRESS_MS));
+  } while (entry.element.matches(':active'));
+  const id = entry.session.sessionId;
+  if (gridViewActive && gridFocusedSessionId === id && gridCards.has(id)) slideIntoView(gridCards.get(id));
+}
+
 /** scroll: false for a press on one of its buttons: that would slide away before the pointer lets go, and nothing was clicked. */
 function focusGridCard(sessionId, { focus = true, scroll = true } = {}) {
   // The user goes to this session now and its marks go: he has to see it.
@@ -224,7 +239,7 @@ function focusGridCard(sessionId, { focus = true, scroll = true } = {}) {
   const card = gridCards.get(sessionId);
   if (card) {
     card.classList.add('focused');
-    if (scroll) card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+    if (scroll) slideIntoView(card);
   }
   const entry = openSessions.get(sessionId);
   if (entry && focus) focusSessionView(entry);

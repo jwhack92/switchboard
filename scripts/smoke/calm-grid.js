@@ -195,6 +195,24 @@ async function runChecks(run, out, results) {
     await settle();
   });
 
+  await check('text that is marked in a card at the edge of the view is the text under the pointer', async () => {
+    const id = order.at(-1);
+    await page.click(`${card(order[0])} .grid-card-name`, 'the first card');
+    await settle();
+    await page.eval(`terminalsEl.scrollTo({ top: terminalsEl.scrollTop + gridCards.get(${q(id)}).getBoundingClientRect().top - terminalsEl.getBoundingClientRect().bottom + 200, behavior: 'instant' })`);
+    await settle();
+    const at = await page.eval(`(() => { const { terminal } = openSessions.get(${q(id)}), box = terminal.element.querySelector('.xterm-screen').getBoundingClientRect(), { active } = terminal.buffer;
+      const line = (y) => active.getLine(active.viewportY + y).translateToString(true);
+      return { x: box.left + 2, y: box.top + 2.5 * box.height / terminal.rows, row: box.height / terminal.rows, wide: box.width, text: [2, 3, 4].map(line).join('\\n').trimEnd() }; })()`);
+    const point = (part) => ({ x: at.x + part * (at.wide - 6), y: at.y + part * 2 * at.row, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point(0) });
+    for (const part of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]) { await sleep(30); await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point(part), buttons: 1 }); }
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point(1) });
+    same('marked', (await page.eval(`openSessions.get(${q(id)}).terminal.getSelection()`)).replace(/\r/g, '').trimEnd(), at.text);
+    await page.waitFor('the card whole in view', `gridCards.get(${q(id)}).getBoundingClientRect().bottom <= terminalsEl.getBoundingClientRect().bottom + 1`);
+    await page.eval(`openSessions.get(${q(id)}).terminal.clearSelection()`);
+  });
+
   await check('a double click on an answer sends it, and the grid stays', async () => {
     const id = order[1];
     await page.click(`${card(order[0])} .grid-card-name`, 'the first card');

@@ -159,6 +159,32 @@ test('a click in the find field of another card selects the card and leaves the 
   assert.equal(log.filter((line) => line === 'active a').length, 2);
 });
 
+test('a press into the terminal of a card moves it only when the pointer has let go, and no second press has begun', async () => {
+  const { page, openSessions } = boot();
+  page.wrapInGridCard('b');
+  const { element: container, terminal } = openSessions.get('b');
+  let slides = 0, isDown = true, letGo;
+  peek(page, 'gridCards').get('b').scrollIntoView = () => { slides += 1; };
+  terminal.textarea = {};
+  container.matches = (selector) => selector === ':active' && isDown;
+  page.pressOver = () => new Promise((resolve) => { letGo = resolve; });
+  const waits = [];
+  page.setTimeout = (fn) => waits.push(fn);
+  const turn = () => new Promise(setImmediate);
+  container.fire('focusin', terminal.textarea);
+  assert.equal(slides, 0, 'what is marked would be other lines');
+  letGo(); await turn();
+  waits.shift()(); await turn(); // pressed again: a double click
+  assert.equal(slides, 0);
+  letGo(); isDown = false; await turn();
+  waits.shift()(); await turn();
+  assert.equal(slides, 1);
+  page.focusGridCard('a');
+  slides = 0;
+  container.fire('focusin', terminal.textarea);
+  assert.equal(slides, 1, 'with a key it comes at once');
+});
+
 test('going to a card puts away what lies over the grid before the marks of its session go', () => {
   const { page, log } = boot();
   page.focusGridCard('a');
