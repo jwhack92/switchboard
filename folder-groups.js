@@ -60,11 +60,12 @@ function moveTogether(order, moved, at) {
 
 /**
  * projectOrder: { get, set, merge } of project-order.js.
- * change(action) answers { groups, order }, or { taken: true, ... } for a name that another group has. The actions:
+ * change(action) answers { groups, order, before }, before being both as they were in that moment: a window can be behind. Or { taken: true, ... } for a name that another group has. The actions:
  *   { type: 'place', folders, group, next }   puts folders into a group: { id }, { name } for a new one or the
  *                                             one with that name, null for none. next: { path } or { group: id },
  *                                             and after: beside what they go. Without it at the end of the group
  *   { type: 'move', id, next }                the whole group beside something
+ *   { type: 'order', path, before }           one folder in front of another one, or to the end with null, as project-order.js moves it
  *   { type: 'rename', id, name }
  *   { type: 'fold', ids, folded }              one or several
  *   { type: 'dissolve', id }                  its folders stay where they are
@@ -158,6 +159,7 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
       return { groups: save(all) };
     }
     if (action.type === 'back') return putBack(groups, action);
+    if (action.type === 'order') { projectOrder.move(action.path, action.before); return { groups }; }
     if (action.type === 'fold') {
       for (const one of groups) if (Array.isArray(action.ids) && action.ids.includes(one.id)) one.folded = action.folded === true;
       return { groups: save(groups) };
@@ -173,7 +175,10 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
     return { groups: save(groups) };
   }
 
-  const change = (action) => ({ ...changed(action || {}), order: projectOrder.get() });
+  function change(action) {
+    const before = { groups: get(), order: projectOrder.get() };
+    return { ...changed(action || {}), order: projectOrder.get(), before };
+  }
 
   return { get, change };
 }

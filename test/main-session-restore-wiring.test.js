@@ -446,7 +446,7 @@ test('a session gets a new id while the page of its window is down: it is still 
   const real = require('../session-transitions');
   run('transitions', {
     ...h.shared, PROJECTS_DIR: root,
-    sessionTransitions: { init: real.init }, nextMessages: { rekey() {} },
+    sessionTransitions: { init: real.init }, nextMessages: { rekey() {} }, messageAll: { ...h.shared.messageAll, rekeyed() {} },
     sessionSignals: { changed() {} }, keptSessions: { saveNote() {} }, readCtxJson: () => ({ value: null }), CTX_ID_RE: /^$/,
     claudeCtxDir: () => root,
     rekeyMcpServer() {}, copySessionAssignment() {}, rekeyPlanLinks() {}, dbModule: {},

@@ -98,6 +98,9 @@ const FolderGroups = (() => {
   /** group: { id }, { name } for a new one, or null for none. next: beside what it goes, see there. */
   const put = (folders, group, next) => change({ type: 'place', folders, group, next });
 
+  /** One folder in front of another one, or to the end. */
+  const order = (path, before) => change({ type: 'order', path, before });
+
   /** A move undone (list-hand.js). before, after: { groups, order }. Answers whether it was. */
   const putBack = async (before, after) => (await change({ type: 'back', before, after }))?.stale === false;
 
@@ -129,7 +132,7 @@ const FolderGroups = (() => {
     window.api.getFolderGroups?.().then(taken, (err) => console.error('[groups] not read:', err));
   }
 
-  return { all: () => groups, byId, groupOf, nameOf, take, arrange, suggestName, dropMark, put, move: (id, next) => change({ type: 'move', id, next }), putBack, rename, dissolve, fold, start };
+  return { all: () => groups, byId, groupOf, nameOf, take, arrange, suggestName, dropMark, put, order, move: (id, next) => change({ type: 'move', id, next }), putBack, rename, dissolve, fold, start };
 })();
 
 if (typeof window !== 'undefined' && window.api) FolderGroups.start();

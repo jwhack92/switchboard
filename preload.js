@@ -146,7 +146,7 @@ contextBridge.exposeInMainWorld('api', {
   setSessionLabels: (id, labels, before) => ipcRenderer.invoke('set-session-labels', id, labels, before),
   toggleStar: (id) => ipcRenderer.invoke('toggle-star', id),
   setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
-  renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
+  renameSession: (id, name, was) => ipcRenderer.invoke('rename-session', id, name, was),
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
   tellWorkNames: (names) => ipcRenderer.send('work-names', names),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
@@ -202,7 +202,6 @@ contextBridge.exposeInMainWorld('api', {
   getSetting: (key) => ipcRenderer.invoke('get-setting', key),
   setSetting: (key, value) => ipcRenderer.invoke('set-setting', key, value),
   syncProjectOrder: (folders) => ipcRenderer.invoke('sync-project-order', folders),
-  moveProject: (projectPath, beforePath) => ipcRenderer.invoke('move-project', projectPath, beforePath),
   getProjectStars: () => ipcRenderer.invoke('get-project-stars'),
   setProjectStar: (folder, on) => ipcRenderer.invoke('set-project-star', folder, on),
   getFolderColors: () => ipcRenderer.invoke('get-folder-colors'),
@@ -226,7 +225,7 @@ contextBridge.exposeInMainWorld('api', {
   // Atomic merge — use this, not setSetting, for any partial update, or a
   // concurrent save from another window silently reverts your keys.
   // `unset`: keys to remove in the same write.
-  mergeSetting: (key, patch, unset) => ipcRenderer.invoke('merge-setting', key, patch, unset),
+  mergeSetting: (key, patch, unset, was) => ipcRenderer.invoke('merge-setting', key, patch, unset, was),
   // The same paste as with the keyboard: it goes to what has the focus, with files and pictures (session-paste.js).
   pasteHere: () => ipcRenderer.send('paste-here'),
   // The computer is kept awake because a session works (keep-awake.js).

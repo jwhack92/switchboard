@@ -445,7 +445,12 @@ function forgetActivity(sessionId) {
 // --- IPC listeners from main process ---
 
 window.api.onHistoryBegins((sessionId, sizeKey) => {
-  const history = openSessions.get(sessionId)?.history;
+  const entry = openSessions.get(sessionId);
+  if (!entry) return;
+  const { history } = entry;
+  // Main sends all of the text once more: the session came, went on and came back at once, or its program went to this
+  // conversation (/resume) while that was opened.
+  if (!history || history.sizeKey !== undefined) { flushTerminalBuffer(sessionId); entry.terminal.write('\x1bc'); }
   if (history) history.sizeKey = sizeKey;
 });
 
@@ -546,7 +551,8 @@ function rekeySessionMaps(oldId, newId) {
 
 window.api.onSessionForked((oldId, newId, reason, info) => {
   const entry = openSessions.get(oldId);
-  if (!entry) return;
+  // One that is opening is not attached yet: main told this before it came to that, and answers for the old id.
+  if (!entry || entry.opening || entry.adopting) return;
   let clearName = null;
   if (reason === 'clear') {
     try {
@@ -636,6 +642,8 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
 window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError, endReason) => {
   const entry = openSessions.get(sessionId);
   const session = sessionMap.get(sessionId);
+  // Main answers before what it started or attached to can end. So this is the end of the one before, and its place is taken.
+  if (entry?.opening) { pollActiveSessions(); return; }
   if (entry) entry.closed = true;
 
   if (entry && startError) {
@@ -793,7 +801,8 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
       // point — the terminal entry, the attach, the ownership — has to use
       // the new id or it binds to a key nothing else uses.
       if (meta && meta.rekeyedFrom) sessionId = meta.sessionId;
-      session = {
+      const listed = sessionMap.get(sessionId); // the lists can have come meanwhile
+      session = listed || {
         sessionId,
         projectPath: (meta && meta.projectPath) || projectPath || '',
         type: (meta ? meta.isPlainTerminal : isPlainTerminal) ? 'terminal' : undefined,
@@ -803,7 +812,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
       sessionMap.set(sessionId, session);
       // Without a transcript yet, only the window it comes from has a row for
       // it (as in openRestoredSession). loadProjects drops this one when there is one.
-      if (meta && !meta.exited && session.type !== 'terminal') {
+      if (!listed && meta && !meta.exited && session.type !== 'terminal') {
         session.summary = 'New session';
         pendingSessions.set(sessionId, { session, projectPath: session.projectPath, folder: encodeProjectPath(session.projectPath) });
       }
@@ -829,9 +838,11 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     // adopt:true: attach to what is running. For a session that has ended
     // main answers `exited` and never starts a new process.
     let result = null;
+    entry.adopting = true;
     try {
       result = await window.api.openTerminal(sessionId, session.projectPath, false, { adopt: true });
     } finally {
+      entry.adopting = false;
       if (!result?.ok) entry.history = null;
     }
     if (!result || !result.ok) {
@@ -843,6 +854,13 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
         releaseSessionView(sessionId);
         pendingSessions.delete(sessionId); // nothing runs under that id any more
         await adoptSession({ sessionId: result.rekeyedTo, projectPath, isPlainTerminal }, depth + 1);
+        return;
+      }
+
+      // It has gone on to another window already, which shows it.
+      if (result?.openElsewhere) {
+        pendingSessions.delete(sessionId);
+        dropUnopened(sessionId);
         return;
       }
 
@@ -926,6 +944,7 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
     sessionOwners.delete(sessionId);
     listReleasedSession(sessionId);
   } else sessionOwners.set(sessionId, windowId);
+  if (windowId !== null && windowId === myWindowId && !openSessions.has(sessionId)) setTimeout(showOwnSession, OWN_SESSION_MS, sessionId);
   // Opened there, so read and answered there: nothing would take the marks away here.
   if (isOwnedElsewhere(sessionId)) clearNotifications(sessionId);
   // The row's "open in another window" mark. A window that closes changes many at once.
@@ -937,6 +956,20 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
   checkSessionsSoon();
   sessionRestore.check();
 });
+
+const OWN_SESSION_MS = 1000;
+/**
+ * Main has a session down for this window, and it has no terminal here: the page was loaded again while main
+ * started it, or it got its new id then. Every other window says that it is open here. Nothing changes on the screen.
+ */
+async function showOwnSession(sessionId) {
+  const isMissing = () => ownerOf(sessionId) === myWindowId && !openSessions.has(sessionId);
+  if (!isMissing()) return;
+  const meta = await window.api.getSessionMeta(sessionId).catch(() => null);
+  if (!meta || meta.exited || meta.sessionId !== sessionId || meta.ownerWindowId !== myWindowId || !isMissing()) return;
+  openRestoredSession({ sessionId, projectPath: meta.projectPath, type: meta.isPlainTerminal ? 'terminal' : undefined, running: true })
+    .catch((err) => console.warn('[windows] a session of this window is not shown', err));
+}
 
 window.api.onWindowsChanged((windows) => {
   knownWindows = Array.isArray(windows) ? windows : [];
@@ -2138,6 +2171,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   const options = await sessionStartOptions(sessionId, projectPath, customOptions);
   let result = await askForTerminal(sessionId, projectPath, false, restored?.hasTranscript ? { ...options, unlessOpenElsewhere: true } : options);
   if (result.openElsewhere) {
+    if (options.adopt) { dropUnopened(sessionId); return; } // it was to be shown again, and another window has it by now
     if (activeSessionId !== sessionId) { entry.history = null; releaseSessionView(sessionId); return; }
     // Clicked here as well while it was opening: that moves it here.
     result = await askForTerminal(sessionId, projectPath, false, options);
@@ -2222,11 +2256,21 @@ async function openRestoredSession({ sessionId, projectPath, type, running, cols
   // The recorded directory, not the row's: the row follows a session into a
   // worktree, which may be gone by now.
   const refused = await openSession(sessionMap.get(sessionId), options, { focus: false, projectPath, restored: running ? {} : isTerminal ? { type } : { hasTranscript: true }, size: cols ? { cols, rows } : null });
+  if (running && refused?.rekeyedTo) return followRestored({ sessionId, projectPath, type, running, cols, rows }, refused.rekeyedTo);
   if (refused) throw new Error(refused.error);
   const opened = openSessions.get(sessionId);
   if (opened) opened.onNotStarted = notStarted;
   // It is in no list on disk: main lists it, with its name, from now on.
   if (isTerminal) loadProjects();
+}
+
+/** It got another id (/clear, a fork) after main had named it to this page. Nothing runs under the one it had. */
+async function followRestored(one, newId) {
+  const isShown = activeSessionId === one.sessionId;
+  destroySession(one.sessionId);
+  pendingSessions.delete(one.sessionId);
+  await openRestoredSession({ ...one, sessionId: newId });
+  if (isShown) showRestoredSession(newId);
 }
 
 /** After a crash of this window's page, or at a start: attaches to the sessions it showed, which kept running. */

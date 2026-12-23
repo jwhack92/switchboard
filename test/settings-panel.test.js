@@ -438,6 +438,19 @@ test('a refusal is said in plain words', async () => {
   assert.deepEqual(p.wrong, [['sv-chrome', 'Not saved. The data of Switchboard is in use by another program, such as a backup. Try again in a moment.']]);
 });
 
+test('Undo as another window saves the same: main refuses it, and what counts now is shown', async () => {
+  const asked = [];
+  const p = await openPanel({ global: { terminalFontSize: 14 } }, { api: { mergeSetting: async (_key, patch, _unset, was) => {
+    asked.push(was && { ...was });
+    return was ? { ok: false, now: { terminalFontSize: 20 }, error: 'Not undone: another window has changed it since.' } : { ok: true, value: patch };
+  } } });
+  await p.set('sv-terminal-font-size', '16');
+  await p.undo();
+  assert.deepEqual(asked, [null, { terminalFontSize: 16 }]);
+  assert.deepEqual([p.el('sv-terminal-font-size').value, p.said(), p.canUndo(), p.isEdited()], ['20', 'Not undone: another window has changed it since.', false, false]);
+  assert.deepEqual(p.wrong.filter(([, text]) => text), [], 'nothing is wrong with the value');
+});
+
 test('Undo is not offered over what another window has saved since, nor for copies that are deleted', async () => {
   const p = await openPanel({ global: { terminalFontSize: 14, keepCopiesGb: 5 } }, { yes: true, api: { sessionKeepOverview: async () => ({ bytes: 3e9 }) } });
   await p.set('sv-terminal-font-size', '16');
