@@ -275,6 +275,60 @@ test('Rebuild: a process that does not end, a file that is held, a reader, no ro
   assert.deepEqual(out.said.map(([error]) => /not ended|another program|not a database/.exec(error)?.[0]), ['not ended', 'another program', 'another program', 'another program', 'not a database']);
 });
 
+test('Rebuild of a store whose first read has not ended, while another program writes to it: it says so, and opens again by itself as it was', async () => {
+  const out = await run(`${BY_HAND}
+    store.init({ ...ctx, startTidy: () => ({ stop() {} }) });
+    hello();
+    store._handle().prepare("UPDATE meta SET value = '' WHERE key = 'backfill_done'").run();
+    const rows = count();
+    const other = new Database(file);
+    other.exec('BEGIN IMMEDIATE');
+    const said = store.rescan().error;
+    const off = [store.status().reasonCode, store.status().reason];
+    other.exec('COMMIT');
+    other.close();
+    run(15000);
+    hello();
+    const back = [store.status().state, count() === rows, store.rescan()];
+    store.close();
+    return { said, off, back, errors: logs.filter((l) => l.startsWith('error')) };`);
+  assert.match(out.said, /another program is using .* tried again by itself/);
+  assert.equal(out.off[0], 'failure', 'the page has its Try again');
+  assert.match(out.off[1], /another program/);
+  assert.deepEqual([out.back, out.errors], [['ok', true, { ok: true }], []]);
+});
+
+test('another version of the store or of the parser while another program has the file: tried again by itself, and then rebuilt', async () => {
+  const out = await run(`${BY_HAND}
+    const { renameSync } = fs, said = [];
+    for (const [key, value] of [['schema_version', '0'], ['parse_version', '0']]) {
+      { const db = new Database(file); if (!said.length) said.push(db.prepare('SELECT COUNT(*) FROM responses').pluck().get()); db.prepare('INSERT OR REPLACE INTO meta VALUES (?, ?)').run(key, value); db.prepare("UPDATE meta SET value = 'x' WHERE key = 'backfill_done'").run(); db.close(); }
+      fs.renameSync = () => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); };
+      store.init(ctx);
+      if (store.status().state === 'ok') hello();
+      const off = [store.status().state, store.status().reason, copies().length];
+      run(15000);                    // still held
+      if (store.status().state === 'ok') hello();
+      const still = store.status().state;
+      fs.renameSync = renameSync;
+      run(15000);
+      hello();
+      const kept = new Database(path.join(dir, copies()[0]), { readonly: true });
+      said.push([off, still, store.status().state, kept.prepare('SELECT COUNT(*) FROM responses').pluck().get()]);
+      kept.close();
+      hello();
+      if (key === 'schema_version') say('chunk', chunk('p/' + S2 + '.jsonl', 'new1'));
+      store.close();
+    }
+    return said;`);
+  const [rows, ...both] = out;
+  for (const [i, [off, still, end, kept]] of both.entries()) {
+    assert.match(off[1], /another program is using .* tried again by itself/);
+    assert.deepEqual([off[0], still, end, kept], ['disabled', 'disabled', 'ok', i ? 1 : rows]);
+  }
+  assert.deepEqual(both.map(([off]) => off[2]), [0, 1]);
+});
+
 test('a store that another program writes to is not turned off: what is new waits, and an open is tried again', async () => {
   const out = await run(`${BY_HAND}
     store.init(ctx);

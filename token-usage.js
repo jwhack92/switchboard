@@ -598,12 +598,14 @@ function quarantine() {
 // token-usage.db.before-rebuild-<epoch ms>, and only the latest one is kept.
 // When it cannot be set aside there is no rebuild.
 
+const IN_USE = 'another program is using it';
+
 /** Moves the closed store aside. { name }, or { why } when it is where it was. */
 function setAside() {
   try {
     // A log that is still there with bytes in it belongs to this file: another
     // program has it open. Without it the file would be kept incomplete.
-    if (fs.statSync(dbPath + '-wal').size > 0) return { why: 'another program is using it' };
+    if (fs.statSync(dbPath + '-wal').size > 0) return { why: IN_USE };
   } catch { /* no log left: what a clean close leaves */ }
   const name = DB_FILE + KEPT_MARK + Date.now();
   try {
@@ -612,7 +614,7 @@ function setAside() {
   } catch (err) {
     if (!HELD.has(err.code)) return { why: errMsg(err) };
     logAt('warn', '[token-usage] rebuild: ' + errMsg(err));       // with the path, which says too much for the page
-    return { why: 'another program is using it' };
+    return { why: IN_USE };
   }
 }
 
@@ -625,12 +627,15 @@ function dropOlderCopies(name) {
   } catch { /* the folder could not be listed: an older copy stays until the next rebuild */ }
 }
 
+// In one transaction: ended in the middle it could leave the list of files without their answers.
 function openEmpty() {
   openFile();
-  db.exec(DROP_SQL);
-  createSchema(db);
-  prepareMeta();
-  stampFresh();
+  db.transaction(() => {
+    db.exec(DROP_SQL);
+    createSchema(db);
+    prepareMeta();
+    stampFresh();
+  }).immediate();
 }
 
 // Set aside and start empty (schema or parser change, Rebuild). Returns null, or
@@ -653,20 +658,20 @@ function wipeAndReopen() {
   if (unfinished) {
     closeDbQuiet();
     gen++;
-    logAt('info', '[token-usage] rebuild: the store being replaced had not finished its first backfill; it is deleted, not kept');
     removeDbFiles();        // what cannot be deleted is emptied by openEmpty
     openEmpty();
+    logAt('info', '[token-usage] rebuild: the store being replaced had not finished its first backfill; it is deleted, not kept');
     return null;
   }
   if (!readerClosed) return refuse('a query is still reading it');
   let folded = false;
-  let why = 'another program is using it';
+  let why = IN_USE;
   try {
     const r = db.pragma('wal_checkpoint(TRUNCATE)');
     folded = Array.isArray(r) && r.length > 0 && r[0].busy === 0;
   } catch (err) {
     if (isCorrupt(err)) throw err;
-    why = errMsg(err);      // no room on the disk, for example
+    if (!isBusy(err)) why = errMsg(err);      // no room on the disk, for example
   }
   if (!folded) return refuse(why);
   closeDbQuiet();
@@ -701,7 +706,8 @@ function openOnce() {
   } else if (version !== String(SCHEMA_VERSION)) {
     logAt('info', '[token-usage] schema ' + version + ' -> ' + SCHEMA_VERSION + ': rebuilding the store');
     const refused = wipeAndReopen();
-    if (refused) throw new Error(refused);          // rows of another version cannot be used: off, with the reason
+    // Rows of another version cannot be used: off, with the reason, or tried again as a store in use (initImpl).
+    if (refused) throw Object.assign(new Error(refused), refused.includes(IN_USE) ? { code: 'SQLITE_BUSY' } : {});
   }
   if (ctx && ctx.appVersion !== undefined && ctx.appVersion !== null) written(() => setMeta('app_version', String(ctx.appVersion)));
   const zone = getMeta('tz');
@@ -1040,8 +1046,15 @@ function rescanNow() {
   if (rescanRunning) return { error: 'rescan already running' };
   gen++;
   dropInFlight();
-  const refused = wipeAndReopen();
-  prepareAll();
+  let refused;
+  try {
+    refused = wipeAndReopen();
+    prepareAll();
+  } catch (err) {
+    if (!isBusy(err)) throw err;
+    openWhenFree();         // as it was: nothing was dropped yet
+    return unavailable();
+  }
   lastWalkMs = -Infinity;
   walkWanted = true;
   if (!refused) tzPending = false;
@@ -1580,7 +1593,10 @@ function onHello(msg) {
       const { error } = rescanNow();      // the file is not taken: a hello waits until then
       // Rows of two parsers cannot stand side by side, and the scanner's next
       // hello would end here again. So it is off, with the reason and Try again.
-      if (error && state === 'ok') disableWith(error);
+      if (error && state === 'ok') {
+        if (error.includes(IN_USE)) openWhenFree();
+        else disableWith(error);
+      }
       return;
     }
     if (stored !== String(pv)) setMeta('parse_version', String(pv));

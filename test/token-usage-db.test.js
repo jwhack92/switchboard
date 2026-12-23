@@ -1956,13 +1956,13 @@ const SCENARIOS = {
     H.apply(H.chunk(H.mainRow(SID_C), [H.cand('f2', H.mainRow(SID_C))]));
     assert.equal(H.n('responses'), 2);
 
-    // 5. Another parser version and the file is held: off with the reason, no loop, and nothing is lost.
+    // 5. Another parser version and the file is held: off until it is tried again, no loop, and nothing is lost.
     t.close();
     t.init(ctx);
     const made = workers.made.length;
     refusing(() => H.hello(workers.last, 3));
     assert.equal(t.status().state, 'disabled');
-    assert.match(t.status().reason, /could not be kept aside/);
+    assert.match(t.status().reason, /another program is using .* tried again by itself/);
     assert.ok(workers.made.length <= made + 1);
     assert.deepEqual(t.enable(), { ok: true, state: 'ok' });
     assert.equal(H.n('responses'), 2);
