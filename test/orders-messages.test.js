@@ -1,0 +1,23 @@
+'use strict';
+// Messages that wait, in a random order with questions, ends of a turn, stops, keys of the user, /clear, moves and
+// reloads (test-support/orders-messages.js). None is sent twice, none is gone without a word, what is said of one is
+// true, and all windows say the same. The seeds are always the same.
+// More of them: ORDERS_ROUNDS=20000 node --test test/orders-messages.test.js
+
+const test = require('node:test');
+const { check } = require('../test-support/orders-plans');
+
+const enter = [{ next: [1, 1] }, { rest: 1000 }, { ms: 9000 }, { enter: [1, 1] }];
+const tests = check(require('../test-support/orders-messages'), {
+  count: 350,
+  orders: { // each of these was wrong
+    'the user presses Enter where the app did not: the list says that it may have been sent': enter,
+    'the same after Go on: it does not go a second time': [{ next: [1, 1] }, { rest: 1000 }, { ms: 9000 }, { let: ['p1', 1] }, { goOn: [2, 1] }, { enter: [1, 1] }],
+    'the same as Go on is pressed: that was for another reason': [{ next: [2, 1] }, { rest: 1000 }, { ms: 9000 }, { enter: [1, 1] }, { goOn: [1, 1] }, { answers: [1, 1] }],
+    'the same, and then Pause: the reason stays': [...enter, { rest: 1000 }, { rest: 1000 }, { pause: [1, 1] }],
+    'the same after it was deleted and brought back': [{ next: [1, 1] }, { rest: 1000 }, { ms: 20 }, { types: [1, 1] }, { rest: 1000 }, { remove: [1, 1, 1] }, { rest: 1000 }, { enter: [1, 1] }],
+    'Claude asks while the text is on its way: it is not typed into the question': [{ next: [1, 1] }, { rest: 1000 }, { begins: 1 }, { asks: 1 }],
+    'a fork after a message to all: every window names the session by the same id': [{ all: 2 }, { ms: 9000 }, { rest: 1000 }, { rest: 1000 }, { rest: 1000 }, { endsTurn: [1, 'done'] }, { fork: 1 }],
+  },
+});
+for (const [about, run] of Object.entries(tests)) test(about, run);
