@@ -81,7 +81,7 @@ const anywhereSettings = {
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label" id="sv-trayIcon-label">Icon in the notification area</span>
-            <div class="settings-description" id="sv-trayIcon-text">An icon ${isMac ? 'in the menu bar' : 'beside the clock'} that says how many sessions need you. A click does what the key does in another program, and its menu lists the sessions that need you or work and opens the small answer window.${window.api.platform === 'win32' ? ' Windows may put it behind the arrow there: drag it out to keep it in view.' : ''} ${isMac ? 'After its last window is closed the app goes on running without a window, as before. Quit in the menu ends it.' : 'Closing the last window still quits.'}</div>
+            <div class="settings-description" id="sv-trayIcon-text">An icon ${isMac ? 'in the menu bar' : 'beside the clock'} that says how many sessions need you. A click leads to the one that has waited longest, or to the window used last, and its menu lists the sessions that need you or work and opens the small answer window.${window.api.platform === 'win32' ? ' Windows may put it behind the arrow there: drag it out to keep it in view.' : ''} ${isMac ? 'After its last window is closed the app goes on running without a window, as before. Quit in the menu ends it.' : 'Closing the last window still quits.'}</div>
           </div>
           <div class="settings-field-control">
             <label class="settings-toggle"><input type="checkbox" id="sv-trayIcon" aria-labelledby="sv-trayIcon-label" aria-describedby="sv-trayIcon-text"${trayIcon ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>

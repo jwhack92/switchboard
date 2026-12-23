@@ -197,7 +197,7 @@ test('main.js: a second launch asks the wait first, before it makes a window', (
     file: 'main.js',
     globals: {
       app: { on: (name, fn) => { handlers[name] = fn; } }, quitWait: { startAgain: () => held }, keptReturn: { isBusy: () => returning },
-      registry: { allWindows: () => [], windowCount: () => 0 }, createWindow: () => made.push('window'),
+      registry: { lastUsed: () => null, windowCount: () => 0 }, createWindow: () => made.push('window'),
     },
   });
   handlers['second-instance']();

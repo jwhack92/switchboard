@@ -136,6 +136,14 @@ function createFromAnywhere({
     if (next) show(next); else comeAnd('from-anywhere', 'switcher');
   }
 
+  /** The icon: to the session that waits longest. Without one the app comes to the front, and nothing opens in it. */
+  function clicked() {
+    if (over || ending()) return;
+    if (askingIds(snapshot(), now()).length) { come(); return; }
+    if (platform === 'darwin') app.focus({ steal: true });
+    comeToFront();
+  }
+
   /**
    * The keyboard goes back to the program from before, and the window stays where
    * it is. On Windows blur() puts the next window below in front. That is
@@ -255,7 +263,7 @@ function createFromAnywhere({
     if (!wanted) { tray.destroy(); tray = null; menuKey = ''; return; }
     tray = new Tray(picture());
     tray.setToolTip(trayWords(mark, name));
-    tray.on('click', come);
+    tray.on('click', clicked);
     if (platform !== 'linux') tray.on('right-click', () => tray.popUpContextMenu(Menu.buildFromTemplate(template())));
     giveMenu();
   }
