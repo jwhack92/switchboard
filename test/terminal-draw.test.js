@@ -75,7 +75,7 @@ test('a terminal that nobody sees is drawn when it is seen, also with a renderer
   const t = terminal();
   const drawn = [];
   const dom = () => ({ _widthCache: {}, renderRows(...rows) { drawn.push([this === t.now, ...rows]); } });
-  const render = Object.assign(t._core._renderService, { _renderer: { value: dom() }, setRenderer(next) { this._renderer.value = next; } });
+  const render = Object.assign(t._core._renderService, { _renderer: { value: dom() }, setRenderer(next) { this._renderer.value = next; }, _renderRows(...rows) { this._renderer.value.renderRows(...rows); } });
   let seen = false;
   t.element = { checkVisibility: () => seen };
   attach(t);
@@ -92,4 +92,39 @@ test('a terminal that nobody sees is drawn when it is seen, also with a renderer
   const { renderRows } = webgl;
   render.setRenderer(webgl);
   assert.equal(webgl.renderRows, renderRows, 'the one with WebGL measures nothing');
+});
+
+test('in the usual drawing the first terminal of a frame asks for all, before one of them has changed the page', (t) => {
+  t.after(() => { delete globalThis.document; });
+  const clock = globalThis.document = { timeline: { currentTime: 1 } };
+  const said = [];
+  const make = (name) => {
+    const one = terminal();
+    one.isHidden = false;
+    one.element = { isConnected: true, checkVisibility: () => { said.push(`${name} asked`); return !one.isHidden; } };
+    const renderer = { _widthCache: {}, renderRows() { said.push(`${name} drawn`); } };
+    Object.assign(one._core._renderService, { _renderer: { value: renderer }, setRenderer() {}, _renderRows(...rows) { renderer.renderRows(...rows); } });
+    attach(one);
+    return one;
+  };
+  const [a, b] = [make('a'), make('b')];
+  const frame = (at) => {
+    said.length = 0;
+    clock.timeline.currentTime = at;
+    for (const one of [a, b]) one._core._renderService._renderRows(0, 5);
+    return said.join(', ');
+  };
+  frame(2);
+  assert.equal(frame(3), 'a asked, b asked, a drawn, b drawn');
+  b.isHidden = true; // xterm does not know it yet
+  b.calls.length = 0;
+  assert.equal(frame(4), 'a asked, b asked, a drawn');
+  assert.deepEqual(b.calls, [['rows', 0, 23]], 'it is drawn when it is seen again');
+  b.isHidden = false;
+  assert.equal(frame(5), 'a asked, b asked, a drawn, b drawn');
+  b.element.isConnected = false; // closed: it is not kept
+  said.length = 0;
+  clock.timeline.currentTime = 6;
+  a._core._renderService._renderRows(0, 5);
+  assert.deepEqual(said, ['a asked', 'a drawn']);
 });

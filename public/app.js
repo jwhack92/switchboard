@@ -1677,20 +1677,13 @@ const projectReload = ProjectReload.create({
 function loadProjects(options) {
   return projectReload.load(options);
 }
+const activityPatch = SessionActivity.create({
+  sessions: sessionMap,
+  lists: () => ({ folders: [cachedProjects, cachedAllProjects], trees: [cachedProjectTree, cachedProjectTreeAll] }),
+});
 
-async function loadProjectsNow({ resort, reason }) {
-  const wasEmpty = cachedProjects.length === 0;
-  if (wasEmpty) {
-    loadingStatus.textContent = 'Loading\u2026';
-    loadingStatus.className = 'active';
-    loadingStatus.style.display = '';
-  }
-  const [answer] = await Promise.all([
-    window.api.getProjectLists(),
-    // Scheduled tasks ride along: the folder clocks and the session chips read
-    // the cache it fills, and both are rebuilt by the refreshSidebar below.
-    typeof loadSchedules === 'function' ? loadSchedules().catch(() => null) : null,
-  ]);
+/** The lists as main sent them become those of this window. */
+function takeProjectLists(answer) {
   const { projects: defaultProjects, allProjects, tree, treeAll, oneRow } = typeof answer === 'string' ? JSON.parse(answer) : answer;
   cachedProjects = defaultProjects;
   cachedAllProjects = allProjects;
@@ -1735,6 +1728,29 @@ async function loadProjectsNow({ resort, reason }) {
       // vanishes from that project's pane on the very next refresh.
       if (typeof injectPendingIntoTree === 'function') injectPendingIntoTree(pending.session);
     }
+  }
+}
+
+async function loadProjectsNow({ resort, reason }) {
+  const wasEmpty = cachedProjects.length === 0;
+  if (wasEmpty) {
+    loadingStatus.textContent = 'Loading\u2026';
+    loadingStatus.className = 'active';
+    loadingStatus.style.display = '';
+  }
+  // When sessions were only used, the lists that are here are right but for that.
+  const isPatched = reason === 'activity' && activityPatch.apply();
+  if (!isPatched) activityPatch.reading();
+  if (reason === 'activity') reason = 'sessions'; // what is drawn knows no other word for it
+  const [answer] = await Promise.all([
+    isPatched ? null : window.api.getProjectLists(),
+    // Scheduled tasks ride along: the folder clocks and the session chips read
+    // the cache it fills, and both are rebuilt by the refreshSidebar below.
+    typeof loadSchedules === 'function' ? loadSchedules().catch(() => null) : null,
+  ]);
+  if (!isPatched) {
+    takeProjectLists(answer);
+    activityPatch.read();
   }
 
   // Track active plain terminals in pendingSessions/sessionMap (data now comes from backend)
@@ -2537,7 +2553,10 @@ const sessionRestore = startSessionRestore({
 });
 
 // Live-reload sidebar when filesystem changes are detected
-window.api.onProjectsChanged(projectReload.changed);
+window.api.onProjectsChanged((reason, sessions) => {
+  activityPatch.note(sessions);
+  projectReload.changed(reason);
+});
 document.addEventListener('visibilitychange', projectReload.resume);
 
 // Status bar

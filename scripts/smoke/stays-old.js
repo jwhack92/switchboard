@@ -45,6 +45,7 @@ const WRONG = `(async () => {
     same(name + ' is in another window', item.classList.contains('owned-elsewhere'), owners[id] != null && owners[id] !== me);
     const s = saved.get(id);
     if (s) {
+      same(name + ' messages', sessionMap.get(id).messageCount, s.messageCount);
       same(name + ' name', item.querySelector('.session-summary').textContent, cleanDisplayName(SessionChains.titleOf(s)));
       const ago = SidebarModel.ageText(new Date(s.modified).getTime(), nowMs), was = SidebarModel.ageText(new Date(s.modified).getTime(), nowMs - 31000);
       if (![ago, was].includes(item.querySelector('.session-time').textContent)) same(name + ' last use', item.querySelector('.session-time').textContent, ago);
@@ -54,6 +55,9 @@ const WRONG = `(async () => {
       if (meters.get(id)) same(name + ' context number', !!item.querySelector('.handoff-chip')?.textContent, true);
     }
   }
+  // Put into the lists here, not read again, when sessions were only used (session-activity.js).
+  const order = (projects) => projects.map((p) => [p.projectPath, ...p.sessions.map((s) => s.sessionId).filter((id) => saved.has(id))].join(' ')).join('; ');
+  same('the order of the lists', order(cachedAllProjects), order((typeof answer === 'string' ? JSON.parse(answer) : answer).allProjects));
   for (const id of active) {
     if (!signals[id]?.isTerminal && saved.has(id) && !document.getElementById('si-' + id)) wrong.push(id.slice(0, 4) + ' runs and has no row');
     same(id.slice(0, 4) + ' tasks', JSON.stringify(sessionSignals.get(id)?.tasks ?? null), JSON.stringify(signals[id]?.tasks ?? null));
@@ -278,6 +282,23 @@ async function runChecks(run, out, results) {
     await rightWithin(5000 * PATIENCE);
   });
   if (results.at(-1).outcome !== 'PASS') return;
+
+  await check('a session that is used changes the lists of every window, and none reads all of them for it', async () => {
+    const { id } = SESSIONS[1];
+    for (const page of pages) await page.eval('Promise.resolve(loadProjects()).then(() => { window.smokeLists = cachedAllProjects; })');
+    write(id, { type: 'user', message: { role: 'user', content: 'One more plank' } });
+    const count = await waitFor('main to have read it', async () => {
+      const n = await ask(`Promise.resolve(api.getProjectLists()).then((a) => JSON.parse(a).allProjects.flatMap((p) => p.sessions).find((s) => s.sessionId === ${js(id)}).messageCount)`);
+      const had = await ask(`smokeLists.flatMap((p) => p.sessions).find((s) => s.sessionId === ${js(id)}).messageCount`);
+      return (n > (run.hadMessages ??= had)) && n;
+    });
+    for (const page of pages) {
+      await page.waitFor('the number of messages', `sessionMap.get(${js(id)}).messageCount === ${count}`, 5000);
+      if (!await page.eval('smokeLists === cachedAllProjects')) throw new Error('the lists were read again');
+      await page.waitFor('it on top', `cachedAllProjects[0].sessions[0].sessionId === ${js(id)}`, 1000);
+    }
+    await rightWithin(5000 * PATIENCE);
+  });
 
   const seed = after('--seed', 7);
   const count = after('--steps', 40);

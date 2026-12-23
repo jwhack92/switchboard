@@ -286,7 +286,8 @@ test('preload hands the reason of a change on to the page', () => {
   const got = [];
   api.onProjectsChanged((...args) => got.push(args));
   listeners.get('projects-changed')({}, 'sessions');
-  assert.deepEqual(got, [['sessions']]);
+  listeners.get('projects-changed')({}, 'activity', [{ sessionId: 'a' }]);
+  assert.deepEqual(got, [['sessions', undefined], ['activity', [{ sessionId: 'a' }]]]);
 });
 
 test('a session without pull requests and without a source says so: a window lays the answer over what it has', (t) => {

@@ -13,6 +13,7 @@
    *   pending()   a change has not been loaded yet
    *   isOnScreen()  whether somebody can see the lists
    * reason 'sessions' says that only sessions moved; any other reason in a batch wins over it.
+   * 'activity' says less: only when they were used (session-activity.js). 'sessions' wins over that.
    */
   const STUCK_MS = 15000; // a load that got no answer for this long holds nobody up any more
 
@@ -25,7 +26,7 @@
     let waiting = null; // the reason of the changes not loaded yet
     let quiet = null, longest = null;
 
-    const strongest = (a, b) => (a === 'sessions' && b === 'sessions' ? 'sessions' : 'project');
+    const strongest = (a, b) => (a === 'activity' && b === 'activity' ? a : [a, b].every((one) => one === 'sessions' || one === 'activity') ? 'sessions' : 'project');
     const both = (a, b) => ({ resort: a.resort || b.resort, reason: strongest(a.reason, b.reason) });
 
     function start(options) {

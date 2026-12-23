@@ -34,7 +34,7 @@ function boot(t, more = {}) {
   let onBroadcast = () => {}, onSearchRows = () => {}, onRows = () => {};
   const start = () => sessionCache.init({
     PROJECTS_DIR: root, activeSessions: new Map(), log: { info() {}, warn() {}, error() {} },
-    broadcast: (channel, text) => { if (channel === 'status-update' && text) statuses.push(text); onBroadcast(channel); },
+    broadcast: (channel, text, ...rest) => { if (channel === 'status-update' && text) statuses.push(text); onBroadcast(channel, text, ...rest); },
     ...more,
     db: {
       deleteCachedFolder(folder) { for (const [id, s] of cache) if (s.folder === folder) cache.delete(id); meta.delete(folder); for (const [id, e] of search) if (e.folder === folder) search.delete(id); },
@@ -72,6 +72,7 @@ function boot(t, more = {}) {
     slowSearch(fn) { onSearchRows = fn; },
     slowRows(fn) { onRows = fn; },
     wanted: () => settings.get('sessionScanWanted'),
+    onBroadcast(fn) { onBroadcast = (...args) => fn(args.filter((a) => a !== undefined)); },
     onlyIfTold(fn) { onBroadcast = (channel) => { if (channel === 'projects-changed') fn(); }; },
     /** The next time the windows are told of a change. */
     announced: () => new Promise((resolve) => {
@@ -219,11 +220,38 @@ test('only the reported transcripts are looked at', (t) => {
   const h = bootChecked(t);
   h.append('F', 's1', h.later());
   h.append('F', 's2', h.later());
-  assert.equal(h.report('s1'), true);
+  assert.equal(h.report('s1'), 'activity');
   assert.deepEqual([h.cache.get('s1').messageCount, h.cache.get('s2').messageCount], [2, 1]);
   assert.equal(h.report('s1'), false, 'the same report again: the file has not changed');
-  assert.equal(h.report('s2', 'never-there'), true);
+  assert.equal(h.report('s2', 'never-there'), 'activity');
   assert.equal(h.cache.get('s2').messageCount, 2);
+});
+
+test('sessions that were only used are told by themselves, the latest of each, and not after the lists were', (t) => {
+  const h = bootChecked(t);
+  const told = [];
+  h.onBroadcast((args) => told.push(args));
+  h.append('F', 's1', h.later());
+  h.report('s1');
+  h.append('F', 's1', h.later({ timestamp: '2026-01-03T00:00:00Z' }));
+  h.append('F', 's2', h.later());
+  h.report('s1', 's2');
+  sessionCache.notifyActivity();
+  sessionCache.notifyActivity();
+  const row = (id) => { const { sessionId, modified, messageCount } = h.cache.get(id); return { sessionId, modified, messageCount }; };
+  assert.deepEqual(told, [['projects-changed', 'activity', [row('s1'), row('s2')]]]);
+  assert.equal(told[0][2][0].messageCount, 3);
+  h.append('F', 's1', h.later());
+  h.report('s1');
+  sessionCache.notifyRendererProjectsChanged('sessions');
+  sessionCache.notifyActivity();
+  assert.deepEqual(told.slice(1), [['projects-changed', 'sessions']]);
+});
+
+test('a title beside the activity is more than activity', (t) => {
+  const h = bootChecked(t);
+  h.append('F', 's1', h.later() + line({ type: 'ai-title', aiTitle: 'Harbor', sessionId: 's1' }));
+  assert.equal(h.report('s1'), true);
 });
 
 test('a reported transcript can be new or gone', (t) => {
@@ -428,7 +456,7 @@ test('one changed transcript is the only one opened, whatever else is in its fol
   const opened = new Set();
   const { openSync } = fs;
   t.mock.method(fs, 'openSync', (file, ...rest) => { opened.add(path.basename(String(file))); return openSync(file, ...rest); });
-  assert.equal(sessionCache.refreshFolder('F', new Set(['s7'])), true);
+  assert.equal(sessionCache.refreshFolder('F', new Set(['s7'])), 'activity');
   assert.deepEqual([...opened], ['s7.jsonl']);
   opened.clear();
   sessionCache.reconcileCacheFromFilesystem();
