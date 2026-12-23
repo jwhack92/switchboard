@@ -18,7 +18,7 @@
 //
 // Reads when called: openSessions, sessionMap, unreadByHand, clearNotifications
 // (app.js), sessionAlerts (session-alerts.js), quickSwitchItems, goToSession,
-// closeCoveringViews, showTerminalArea, ignoreHeldKey (quick-switcher.js),
+// closeCoveringViews, showTerminalArea, ignoreHeldKey (quick-switcher.js), initialViewReady (app.js),
 // closeOpenMenus (open-menus.js), openPanelOver, historyPanel (git-graph-panel.js),
 // showStatusNote, clearStatusNote (status-note.js), reviewChanges (changed-by.js),
 // openSessionFiles (session-files.js), showJsonlViewer (jsonl-viewer.js),
@@ -87,8 +87,9 @@
    * seen(ids, at)    they were in front of the user then
    * back()           the user is here again after AWAY_MS
    * paused()         the panel lies over the sessions: what was on screen before stays as it is
+   * isReady()        the page has its sessions. A window gets the keyboard sooner: what came on screen after that was taken as looked at
    */
-  function createPresence({ onScreen, seen, back, paused, hasFocus, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms) }) {
+  function createPresence({ onScreen, seen, back, paused, hasFocus, isReady = () => true, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms) }) {
     let front = [];
     let lastHere = -Infinity; // a start is a return: what finished without the app is not seen because its window comes up in front
     let lookedAt = -Infinity;
@@ -119,7 +120,7 @@
     return {
       /** A key, a click, a move, or the window got the keyboard. typed: into a session. */
       here({ typed = false, focus = false } = {}) {
-        if (!hasFocus()) return;
+        if (!hasFocus() || !isReady()) return;
         const at = now();
         const wasAway = at - lastHere > AWAY_MS;
         const release = typed && heldSince !== null;
@@ -155,7 +156,9 @@
   let view = null;
   const isOpen = () => !!panel && historyPanel === panel;
 
+  let isReady = false;
   const presence = createPresence({
+    isReady: () => isReady,
     onScreen: () => [...openSessions.keys()].filter((id) => window.sessionAlerts.isSeen(id)),
     seen: (ids, at) => window.api.awaySeen(ids, at),
     back: offer, paused: isOpen, hasFocus: () => document.hasFocus(),
@@ -176,6 +179,9 @@
       typed: !e.ctrlKey && !e.metaKey && !e.altKey && !!e.target.classList?.contains('xterm-helper-textarea'),
     }), true);
     window.addEventListener('focus', () => presence.here({ focus: true }));
+    // The sessions that were here last time are there, or could not be had. Before, nobody knows either which ones are muted.
+    const ready = () => { isReady = true; presence.here({ focus: true }); };
+    initialViewReady.then(ready, ready);
     window.addEventListener('blur', () => { if (!document.hasFocus()) presence.left(); }); // not when a preview in the page takes it
   });
   window.api.onAwayNoteOver(() => clearStatusNote(NOTE));
