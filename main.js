@@ -1068,7 +1068,7 @@ function createWindow(opts = {}) {
     if (process.platform !== 'darwin' && !registry.windowCount()) answerBox.destroy();
     windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id, released.map((id) => activeSessions.get(id)));
-    sessionRestore.windowGone(win.id);
+    sessionRestore.windowGone(win.id, lastPlace);
     releaseFileWatchers(win.id);
     messageAll.pageGone(win.id);
     pageTurns.pageGone(win.id);
@@ -3204,7 +3204,7 @@ function listenTo(sessionId, session, ptyProcess) {
     if (session.cloud) cloudSessions.ended(session);
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
-    if (lost) sessionRestore.noteLost(inRecord(session.realSessionId || sessionId, session)); // before its window lets go of it
+    if (lost) sessionRestore.noteLost(inRecord(session.realSessionId || sessionId, session), windowReturn.placeOf(session.realSessionId || sessionId)); // before its window lets go of it
     sessionRestore.schedule();
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;

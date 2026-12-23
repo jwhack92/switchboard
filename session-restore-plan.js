@@ -30,8 +30,8 @@ const toEntry = ({ sessionId, projectPath, projectFolder, type }) => ({ sessionI
  * windows   [{ id, bounds, activeSessionId }], in creation order
  * sessions  [{ id, projectPath, projectFolder, ownerWindowId, isPlainTerminal, keptTerminal, exited, stopRequested, isKept }]
  *           isKept: it goes on without the app (kept-sessions.js). Then its window is recorded, whatever it is
- * pending   [{ windowIndex, sessionId, projectPath, projectFolder, isKept }]: sessions of the last run that
- *           are still waiting to be reopened. They stay in the record, or a quit partway through a
+ * pending   [{ windowIndex, closedIndex, sessionId, projectPath, projectFolder, isKept }]: sessions of the last
+ *           run that are still waiting to be reopened. closedIndex: in one of the closed windows instead. They stay in the record, or a quit partway through a
  *           restore would lose them. One that is live already is listed where it lives.
  * closed    see placeOfClosed. They come last, so that windowIndex still counts the others.
  */
@@ -57,8 +57,9 @@ function buildSnapshot({ windows, sessions, pending, closed = [], nowIso }) {
     if (seen.has(entry.sessionId)) continue;
     seen.add(entry.sessionId);
     while (saved.length <= entry.windowIndex) saved.push({ bounds: null, activeSessionId: null, sessions: [] });
-    saved[entry.windowIndex].sessions.push(toEntry(entry));
-    if (entry.isKept) (saved[entry.windowIndex].kept ||= []).push(entry.sessionId);
+    const place = gone[entry.closedIndex] || saved[entry.windowIndex];
+    place.sessions.push(toEntry(entry));
+    if (entry.isKept) (place.kept ||= []).push(entry.sessionId);
   }
 
   return {
