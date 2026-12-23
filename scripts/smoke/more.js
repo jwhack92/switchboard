@@ -1070,7 +1070,12 @@ async function runChecks(run, out, results) {
     for (const id of [shownId, behindId]) await type(id, 'run');
     await sleep(800);
     for (const id of [shownId, behindId]) await type(id, 'halt');
-    for (const id of [shownId, behindId]) { await ended(id); await page.waitFor('the last lines on its card', isRight(id)); }
+    for (const id of [shownId, behindId]) {
+      await ended(id);
+      // One that is out of view is drawn once it is seen.
+      await page.eval(`gridCards.get(${JSON.stringify(id)}).scrollIntoView({ block: 'nearest', behavior: 'instant' })`);
+      await page.waitFor('the last lines on its card', isRight(id), 8000).catch(async (err) => { throw new Error(`${err.message}, ${await page.eval(`JSON.stringify([GridCards.isOut(${JSON.stringify(id)}), isCardSeen(gridCards.get(${JSON.stringify(id)}))])`)}`); });
+    }
     await picture();
     await page.eval('toggleGridView()');
   });
