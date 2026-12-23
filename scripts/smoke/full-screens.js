@@ -171,7 +171,12 @@ async function runChecks(run, out, results) {
     await sleep(500); // for some frames it goes to its end
     const PLACES = `[${q(shown.id)}, ${q(behind.id)}].map((id) => { const { terminal } = openSessions.get(id), { active } = terminal.buffer; return [active.baseY - active.viewportY, active.getLine(active.viewportY).translateToString(true), terminal.getSelection()]; })`;
     await page.value(`void (openSessions.get(${q(shown.id)}).terminal.scrollLines(-1200), openSessions.get(${q(behind.id)}).terminal.scrollLines(-700))`, WAIT_MS);
-    await page.value(`(() => { const { terminal } = openSessions.get(${q(shown.id)}); terminal.select(3, terminal.buffer.active.viewportY + 2, 40); })()`, WAIT_MS);
+    await page.value(`(() => {
+      const { terminal } = openSessions.get(${q(shown.id)}), { active } = terminal.buffer;
+      let y = active.viewportY; // some rows are empty
+      while (y < active.baseY && active.getLine(y).translateToString(true).trim().length < 43) y++;
+      terminal.select(3, y, 40);
+    })()`, WAIT_MS);
     await sleep(300);
     const places = await page.value(PLACES, WAIT_MS);
     if (places[0][0] < 1000 || places[1][0] < 500 || !places[0][2]) throw new Error(`the terminals were not scrolled: ${JSON.stringify(places)}`);
