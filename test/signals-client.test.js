@@ -488,3 +488,21 @@ test('a question that waits in an unknown form is told to main once, when it has
   await check(3000);
   assert.equal(told.length, 1, 'never the same for 5 s');
 });
+
+test('a question in the form that is known is not told as an unknown one: the reader gets the width of the terminal', async () => {
+  const edge = '\u2500'.repeat(80);
+  const box = [' Bash command', '', '   npm test', '', ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Esc to cancel \u00b7 Tab to amend'];
+  const h = bootScreens({ a: { rows: [edge, ...box] }, b: { rows: box } });
+  h.ctx.window._openSessions = new Map(['a', 'b'].map((id) => [id, { closed: false, terminal: { cols: 80 } }]));
+  h.ctx.window.PromptScreen = { promptScreen: () => ({ state: 'question' }) };
+  h.ctx.window.QuestionScreen = require('../public/question-screen');
+  h.ctx.checkSessionsSoon = () => {};
+  const told = [];
+  h.api.reportUnknownQuestion = (...args) => { told.push(args); };
+  h.api.snapshot = { a: sig({ live: true, needsYou: true }), b: sig({ live: true, needsYou: true }) };
+  for (const now of [NOW, NOW + 6000]) {
+    h.ctx.Date.now = () => now;
+    await h.ctx.refreshSessionSignals();
+  }
+  assert.deepEqual(told, [['b', 'top']], 'only the box without its first line');
+});
