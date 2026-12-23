@@ -104,12 +104,15 @@ function shownFor(row) {
   return row.closest('.slug-group')?.firstElementChild || row;
 }
 
-/** Each alarm row, or what is shown for it, by its place in the list. */
-function alarmItems() {
+const ALARM_ROWS = '.session-item[data-state="error"], .session-item[data-state="attention"]';
+const SHARED_ROWS = '.session-item:has(.session-shared)'; // shared-files.js
+
+/** Each alarm row, or what is shown for it, by its place in the list. The same for the rows of another kind. */
+function alarmItems(rows = ALARM_ROWS, kindOf = (row) => row.dataset.state) {
   const origin = sidebarList.getBoundingClientRect().top - sidebarList.scrollTop;
   const items = [];
-  for (const row of SidebarMotion.outline(sidebarList, '.session-item[data-state="error"], .session-item[data-state="attention"]')) {
-    const kind = row.dataset.state;
+  for (const row of SidebarMotion.outline(sidebarList, rows)) {
+    const kind = kindOf(row);
     const shown = shownFor(row);
     const same = items.find((item) => item.shown === shown && item.kind === kind);
     if (same) { same.count += 1; continue; }
@@ -149,7 +152,7 @@ function updateEdgeChips() {
 /** A chip goes to the nearest alarm past its edge; the count line to the next one after the last jump. */
 function jumpToAlarm(kind, edge) {
   SidebarMotion.flush();    // the count line counts a session whose row still waits
-  const items = alarmItems();
+  const items = kind === 'shared' ? alarmItems(SHARED_ROWS, () => kind) : alarmItems();
   const view = listView();
   let at;
   if (edge === 'top') {

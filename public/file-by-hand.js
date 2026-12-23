@@ -80,7 +80,7 @@
   function goTo(project, rel) {
     if (shown?.project.id !== project.id || !shown.list.isConnected) return;
     const at = document.activeElement;
-    if (at && at !== document.body && !shown.list.parentElement.contains(at)) return;
+    if (!keyboardIsFree() && !shown.list.parentElement.contains(at)) return; // the list was drawn anew behind a question: its row was gone
     // A copy ends when it ends: a name may be half typed by then, or something in the find field.
     if (at?.matches('input, textarea')) return;
     let row = rowOf(rel);

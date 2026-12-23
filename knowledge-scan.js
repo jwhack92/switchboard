@@ -24,7 +24,7 @@ const problem = (err) => (err.code === 'ENOENT' ? { state: 'missing', error: '' 
  * The notes in a folder, those near its top first:
  *   state     'ok', 'missing' or 'failed' with an `error`
  *   real      where the folder is once every link in its own path is followed
- *   files     { path, rel (with "/"), mtimeMs, size }
+ *   files     { path, rel (with "/"), mtimeMs, ctimeMs, size }; ctimeMs: when the disk last saw a change, which no program can set back
  *   folders   every folder that was looked into, for the watch
  *   leftOut   more: over a limit, of files or of bytes; large, links, unread: how many
  * without(dir): a folder that is one of the knowledge folders itself.
@@ -61,11 +61,11 @@ async function walkFolder(root, { maxFiles = MAX_FILES, maxBytes = MAX_BYTES, ma
         if (files.length >= maxFiles) { leftOut.more = true; break; }
         const file = path.join(root, at);
         try {
-          const { mtimeMs, size } = await fs.promises.stat(file);
+          const { mtimeMs, ctimeMs, size } = await fs.promises.stat(file);
           if (size > maxBytes) { leftOut.large++; continue; }
           if (total + size > maxTotal) { leftOut.more = true; break; }
           total += size;
-          files.push({ path: file, rel: at, mtimeMs, size });
+          files.push({ path: file, rel: at, mtimeMs, ctimeMs, size });
         } catch { leftOut.unread++; }
       }
     }
@@ -152,9 +152,9 @@ function createHandoffScan({ dir, most = MOST_HANDOFFS }) {
         if (!entry.isFile() || !isNote(entry.name)) continue;
         const file = path.join(dir, entry.name);
         try {
-          const { mtimeMs, size } = await fs.promises.stat(file);
+          const { mtimeMs, ctimeMs, size } = await fs.promises.stat(file);
           if (size > MAX_BYTES) large++;
-          else files.push({ path: file, rel: entry.name, mtimeMs, size });
+          else files.push({ path: file, rel: entry.name, mtimeMs, ctimeMs, size });
         } catch {}
       }
     } catch (err) {

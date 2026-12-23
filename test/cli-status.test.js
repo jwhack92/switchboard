@@ -78,6 +78,9 @@ test('what the file says at this moment, before its event has come', async (t) =
   s.status.stop();
   await quiet();
   s.put(700, 'A', 'busy', { startedAt: same.startedAt + 1 });
+  // Read at once, as the event can come while the disk is slow, and the new program is known then.
+  const text = fs.readFileSync(path.join(s.dir, '700.json'), 'utf8');
+  t.mock.method(fs.promises, 'readFile', async () => text, { times: 1 });
   assert.equal(await s.status.statusNow(a), null, 'another program with the same number');
 });
 

@@ -171,6 +171,7 @@ function loadMemories() {
 }
 
 window.api.onNotesChanged?.((what) => {
+  if (typeof activeTab === 'undefined') return; // app.js has not run yet: this window shows nothing that could be old
   if (activeTab === 'memory') {
     if (what.memory) loadMemoryFiles();
     loadNotes(false);

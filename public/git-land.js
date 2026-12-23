@@ -43,11 +43,16 @@
 
   /** What did not go well, or ''. asked: the branches in their order. */
   function troubleOf({ done = [], failed, hookFailed }, asked) {
-    if (!done.length) return failed && asked.length > 1 ? `“${failed.branch}” came first and did not go in, so the rest was not tried. ${failed.why}` : failed?.why || '';
+    if (!done.length) {
+      if (!failed || asked.length < 2) return failed?.why || '';
+      if (failed.isUnsure) return `Nobody can say whether “${failed.branch}” is merged, and the rest was not tried. ${failed.why}`;
+      // Where the target is in no folder all of them go in, or none.
+      return failed.branch === asked[0] ? `“${failed.branch}” came first and did not go in, so the rest was not tried. ${failed.why}` : `“${failed.branch}” did not go in, so none of them did. ${failed.why}`;
+    }
     const rest = asked.filter((name) => name !== failed?.branch && !done.includes(name));
     const untried = rest.length ? `${quoted(rest)} ${rest.length === 1 ? 'was' : 'were'} not tried` : '';
     if (!failed) return [untried && `${untried}.`, hookFailed?.why].filter(Boolean).join(' ');
-    return `“${failed.branch}” was not merged${untried && `, and ${untried}`}. ${failed.why}`;
+    return `${failed.isUnsure ? `Nobody can say whether “${failed.branch}” is merged` : `“${failed.branch}” was not merged`}${untried && `, and ${untried}`}. ${failed.why}`;
   }
 
   /** What became of each of several: [{ branch, text, kind }]. sources: all that were looked at; asked: the names of those that were to go in. */
@@ -56,7 +61,7 @@
       const { branch } = source;
       if (!asked.includes(branch)) return { branch, text: `Left out. ${verdictOf(source, into)[0]}`, kind: source.already ? '' : 'no' };
       if (done.includes(branch)) return hookFailed && branch === done.at(-1) ? { branch, text: 'Merged, but a hook that runs after it did not end well.', kind: 'no' } : { branch, text: 'Merged.', kind: 'ok' };
-      return branch === failed?.branch ? { branch, text: 'Not merged.', kind: 'no' } : { branch, text: 'Not tried.', kind: '' };
+      return branch === failed?.branch ? { branch, text: failed.isUnsure ? 'Not known whether it is merged.' : 'Not merged.', kind: 'no' } : { branch, text: 'Not tried.', kind: '' };
     });
   }
 
@@ -278,9 +283,12 @@
     };
 
     /** Moves a branch by one place, or takes it out. The keyboard stays where it was. */
-    function change(at, by) {
-      const [name] = chosen.splice(at, 1);
-      if (by) chosen.splice(at + by, 0, name);
+    function change(name, by) {
+      // By its name: until the look has ended the buttons are those of the list before this press.
+      const at = chosen.indexOf(name);
+      if (at < 0 || chosen.length < 2) return;
+      chosen.splice(at, 1);
+      if (by) chosen.splice(Math.max(0, at + by), 0, name);
       look().then(() => { (body.querySelector(`[data-key="${by}-${CSS.escape(name)}"]:not(:disabled)`) || target).focus(); });
     }
 
@@ -291,7 +299,7 @@
       const head = el('div', 'gl-head');
       head.append(el('span', 'gl-name mono', chosen.length > 1 ? `${at + 1}. ${name}` : name));
       if (chosen.length > 1) {
-        const [up, down, out] = [small('↑', `Merge ${name} earlier`, () => change(at, -1)), small('↓', `Merge ${name} later`, () => change(at, 1)), small('Leave out', `Leave ${name} out`, () => change(at, 0))];
+        const [up, down, out] = [small('↑', `Merge ${name} earlier`, () => change(name, -1)), small('↓', `Merge ${name} later`, () => change(name, 1)), small('Leave out', `Leave ${name} out`, () => change(name, 0))];
         [up, down, out].forEach((button, i) => { button.dataset.key = `${[-1, 1, 0][i]}-${name}`; });
         up.disabled = at === 0;
         down.disabled = at === chosen.length - 1;

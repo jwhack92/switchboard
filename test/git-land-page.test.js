@@ -57,10 +57,15 @@ test('after a refusal the branches that were not tried are named', () => {
   const failed = { branch: 'two', why: 'This is what Git and the hooks said:' };
   assert.equal(troubleOf({ done: ['one'], failed }, ['one', 'two', 'three', 'four']), '“two” was not merged, and “three”, “four” were not tried. This is what Git and the hooks said:');
   assert.equal(troubleOf({ done: ['one'], failed }, ['one', 'two']), '“two” was not merged. This is what Git and the hooks said:');
-  assert.equal(troubleOf({ done: ['one'], hookFailed: { why: 'It is merged, but' } }, ['one', 'two']), '“two” was not tried. It is merged, but');
+  assert.equal(troubleOf({ done: ['one'], hookFailed: { why: '“one” is merged, but' } }, ['one', 'two']), '“two” was not tried. “one” is merged, but');
   assert.equal(troubleOf({ done: [], failed: { branch: 'two', why: 'Nothing was merged.' } }, ['two']), 'Nothing was merged.');
   assert.equal(troubleOf({ done: [], failed: { branch: 'two', why: 'Nothing was merged.' } }, ['two', 'three']), '“two” came first and did not go in, so the rest was not tried. Nothing was merged.');
   assert.equal(troubleOf({ done: ['one'] }, ['one']), '');
+  // Without a folder all of them go in or none, and the one that failed need not be the first.
+  assert.equal(troubleOf({ done: [], failed: { branch: 'two', why: 'The signature could not be made.' } }, ['one', 'two', 'three']), '“two” did not go in, so none of them did. The signature could not be made.');
+  const isUnsure = { branch: 'two', why: 'x', isUnsure: true };
+  assert.equal(troubleOf({ done: ['one'], failed: isUnsure }, ['one', 'two', 'three']), 'Nobody can say whether “two” is merged, and “three” was not tried. x');
+  assert.equal(troubleOf({ done: [], failed: isUnsure }, ['two', 'three']), 'Nobody can say whether “two” is merged, and the rest was not tried. x');
 });
 
 test('at the end each of several has its line: merged, not merged, not tried, or left out and why', () => {
@@ -71,6 +76,7 @@ test('at the end each of several has its line: merged, not merged, not tried, or
     'odd: Left out. Does not fit with “main”. 1 file would have a conflict. (no)', 'three: Not tried. ()', 'in: Left out. All of its commits are in “main” already. ()']);
   assert.match(of({ done: ['one', 'two'], hookFailed: { why: 'x' } })[1], /^two: Merged, but a hook .* \(no\)$/);
   assert.equal(of({ done: ['one', 'two'], hookFailed: { why: 'x' } })[0], 'one: Merged. (ok)');
+  assert.equal(of({ done: ['one'], failed: { branch: 'two', why: 'x', isUnsure: true } })[1], 'two: Not known whether it is merged. (no)');
 });
 
 /** The dialog on a faked page, where a button that is disabled loses the keyboard as in Chromium. answers: action → what main says. */
@@ -154,6 +160,26 @@ test('several branches are looked at and merged in their order by one question e
   assert.deepEqual(list.children.map((row) => row.children.map((part) => part.textContent).join(' ')), ['b Merged.', 'odd Left out. Does not fit with “main”. 1 file would have a conflict.', 'a Not merged.']);
   assert.ok(button('Undo'));
   assert.equal(isClosed, false);
+});
+
+test('a second press before the look has ended is for the branch on its button, not for the one that took its place', async () => {
+  const one = looked().sources[0];
+  const answers = [];
+  const { dialog, settle } = openDialog({
+    look: ({ branches }) => new Promise((resolve) => { answers.push(() => resolve({ ...looked(), sources: branches.map((branch) => ({ ...one, branch })) })); }),
+  }, { open: { branches: ['a', 'b', 'c', 'd'] } });
+  const names = () => dialog.querySelectorAll('.gl-name').map((name) => name.textContent);
+  const press = (label) => dialog.all().find((part) => part.attributes['aria-label'] === label).onclick();
+  const end = async () => { for (const answer of answers.splice(0)) answer(); await settle(); };
+  await end();
+  press('Leave b out');
+  press('Leave b out'); // a double click
+  await end();
+  assert.deepEqual(names(), ['1. a', '2. c', '3. d']);
+  press('Leave a out');
+  press('Leave d out');
+  await end();
+  assert.deepEqual(names(), ['c']);
 });
 
 test('what gets the keyboard scrolls clear of the buttons that stay at the bottom', () => {

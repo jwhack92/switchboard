@@ -73,7 +73,7 @@ A narrow strip shows a sign for each open session, with its state and the first 
 
 `Ctrl+Shift+P` lists the sessions, up to 60 at a time. Archived ones are there only while they run, or when you type their ID or pull request. Type part of a name, folder or project and press `Enter`. If another window shows the session, that window comes to the front.
 
-Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
+Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. Sessions in whose conversation the words are come last, up to 10, with the line. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
 
 ### Back and forward
 
