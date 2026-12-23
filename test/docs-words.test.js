@@ -36,7 +36,7 @@ const anchors = (text) => [...text.matchAll(/^#+ (.+)$/gm)]
 
 test('a setting that the text names is in Global settings under that name', () => {
   // A button of the form counts too: "Check for updates" stands beside the version.
-  const buttons = [...read('public/settings-panel.js').matchAll(/<button[^>]*>([^<$]+)<\/button>/g)].map(([, label]) => label);
+  const buttons = SETTINGS.map((one) => one.button).filter(Boolean);
   const known = new Set([...SETTINGS.filter((one) => one.only !== 'project').map((one) => one.label), ...buttons]);
   const named = FILES.flatMap((file) => namedSettings(prose(read(file))).map((name) => ({ file, name })));
   assert.ok(named.length >= 8, `only ${named.length} were read`);

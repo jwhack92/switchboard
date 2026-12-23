@@ -7,7 +7,7 @@
 // (session-labels-ipc.js, conversation-search.js).
 //
 // Reads when called: cachedAllProjects, sessionMap, searchInput, runSearch,
-// jsonlViewerTitle (app.js), cleanDisplayName (utils.js), holdDialogKeys
+// jsonlViewerTitle (app.js), SessionChains (session-chains.js), holdDialogKeys
 // (dialog-keys.js), alertDialog (dialogs.js).
 
 (function () {
@@ -111,7 +111,7 @@
     const overlay = make('div', 'modal-overlay sa-overlay');
     const box = make('div', 'sa-box', overlay);
     make('h3', 'sa-title', box, 'Labels');
-    make('div', 'sa-name', box, cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session');
+    make('div', 'sa-name', box, SessionChains.nameOf(session) || 'New session');
 
     const label = make('label', 'label-field', box, 'Labels, with commas between them');
     const input = make('input', 'sa-time', label);
@@ -158,7 +158,7 @@
       if (typed.some((one) => Array.from(one).length > LABEL_LENGTH)) { wrong.textContent = `A label has at most ${LABEL_LENGTH} characters.`; input.focus(); return; }
       close();
       const { ok, error } = await window.api.setSessionLabels(id, cleanLabels(input.value), before).catch((err) => ({ ok: false, error: err.message }));
-      if (!ok) { await alertDialog(`The labels were not saved. ${error}`); return; }
+      if (!ok) { await alertDialog(error, { title: 'The labels were not saved' }); return; }
       if (labelQuery(searchInput.value).labels.length) runSearch();
     }
 

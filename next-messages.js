@@ -29,6 +29,8 @@ const MAX_TEXT = 20000;
 const SENT_KEPT = 3;
 const QUIET_MS = 1000;       // the end of a turn shows in several places, one after the other
 const NO_TURN_MS = 5000;     // after this without a turn, none was begun
+const LATE_TURN_MS = 120000; // a turn that begins so late is still that of the message
+const OPEN_LOOKS = 5;        // the last lines of a turn can come seconds after it on a busy computer: 2, 4, 8, 16 s
 const JOB_MS = 90000;        // the timers of a hidden window can be slow, not this slow
 const RETRY_MS = [2000, 5000, 15000]; // what holds the window up can end without a sign
 const KEEP_SENT_MS = 30 * 24 * 60 * 60 * 1000; // a list with nothing left to send
@@ -115,7 +117,7 @@ function createNextMessages({
     stop: null,       // { key, atMs }: Esc, pressed while a turn ran
     waits: '',        // why the window could not type
     looks: 0,         // counts what makes an older look worthless
-    retries: 0, openSeen: false, timer: null, turnTimer: null, jobTimer: null,
+    retries: 0, openSeen: 0, timer: null, turnTimer: null, jobTimer: null,
   });
 
   // --- Kept over a restart ---
@@ -193,7 +195,8 @@ function createNextMessages({
   function pause(id, list, why) {
     rest(list);
     clearTimer(list.turnTimer);
-    Object.assign(list, { paused: true, why, turn: null, stop: null, waits: '', openSeen: false });
+    const lateTurn = why === WHY.noTurn ? list.turn : null;
+    Object.assign(list, { paused: true, why, turn: null, lateTurn, stop: null, waits: '', openSeen: 0 });
     keep(id, list);
     log.info(`[next-messages] session=${id} paused, ${list.items.length} left: ${why}`);
     tell(id, list);
@@ -228,13 +231,13 @@ function createNextMessages({
     const isUnknown = !!turn && !!list.turn?.began && !list.turn.command && turn.atMs < list.turn.atMs;
     if (isUnknown || (turn && turn.atMs > list.fromMs && turn.end !== 'done')) {
       // The program may be writing its answer still: one more look.
-      if ((isUnknown || turn.end === 'open') && !list.openSeen) { list.openSeen = true; look(id, list, 2 * QUIET_MS); return; }
+      if ((isUnknown || turn.end === 'open') && (list.openSeen || 0) < OPEN_LOOKS - 1) { list.openSeen = (list.openSeen || 0) + 1; look(id, list, 2 ** list.openSeen * QUIET_MS); return; }
       if (isUnknown) { pause(id, list, WHY.unknown); return; }
       const said = turn.text ? `: “${hideSecrets(turn.text)}”` : '.';
       pause(id, list, { limit: `The last turn ended at a usage limit${said}`, error: `The last turn ended with an error${said}` }[turn.end] || WHY[turn.end]);
       return;
     }
-    list.openSeen = false;
+    list.openSeen = 0;
     hand(id, list, list.items[0]);
   }
 
@@ -248,6 +251,7 @@ function createNextMessages({
     const job = { no: ++jobs, itemId: item.id, text: item.text, owner: registry.ownerId(id), session, before: list.turn, resolve };
     list.job = job;
     list.waits = '';
+    list.lateTurn = null; // the next turn is that of this message
     list.turn = { atMs: now(), began: false, command: /^\s*\//.test(item.text) };
     if (!registry.sendTo(job.owner, 'next-message-send', { no: job.no, sessionId: id, text: item.text, untilMs: now() + JOB_MS - 5000 })) {
       done(job.no, job.owner, { outcome: 'not', why: 'No window shows the session.' });
@@ -432,7 +436,7 @@ function createNextMessages({
     goOn(anyId) {
       const { id, session, list } = listFor(anyId);
       if (list.items.length && !isLive(session)) throw new Refusal('The session is not running. Open it first.');
-      Object.assign(list, { fromMs: now(), stop: null, waits: '', retries: 0, openSeen: false, turn: list.turn?.began ? null : list.turn });
+      Object.assign(list, { fromMs: now(), stop: null, waits: '', retries: 0, openSeen: 0, turn: list.turn?.began ? null : list.turn });
       commit(id, list, { paused: false, why: '' });
     },
     /** One message at once, also out of a list that is paused, which it stays. */
@@ -505,13 +509,20 @@ function createNextMessages({
       if (!isLive(findSession(id).session) && list.items.length && !list.paused) pause(id, list, WHY.ended);
       return;
     }
+    // The turn that did not begin in time has begun: nobody has to look at the terminal for it.
+    const { lateTurn } = list;
+    if (list.paused && list.why === WHY.noTurn && lateTurn && now() - lateTurn.atMs < LATE_TURN_MS && turnOf(entry).running) {
+      Object.assign(list, { paused: false, why: '', turn: lateTurn, lateTurn: null });
+      keep(id, list);
+      log.info(`[next-messages] session=${id}: the turn began late, the list goes on`);
+    }
     if (list.turn && !list.turn.began && (turnOf(entry).running || entry.needsYou)) {
       list.turn.began = true;
       clearTimer(list.turnTimer);
     }
     list.retries = 0;
     list.waits = '';
-    list.openSeen = false;
+    list.openSeen = 0;
     look(id, list);
     if (list.items.length) tell(id, list);
   }
@@ -549,6 +560,8 @@ function createNextMessages({
       look(id, list);
       if (list.items.length) tell(id, list);
     },
+    /** One is typed now, or goes by itself once the session rests. */
+    goesOn: (id) => { const list = lists.get(id); return !!list && (!!list.job || (list.items.length > 0 && !list.paused)); },
     /**
      * What goes into a session, from the user and from the window that types a
      * message. A key that stops its turn stops the list. False: it must not reach
@@ -557,6 +570,8 @@ function createNextMessages({
     typed(id, data) {
       const list = lists.get(id);
       const job = list?.job;
+      // The user writes something, or takes an earlier message with the arrows: the next turn is theirs, and not a sign that the list may go on.
+      if (list?.lateTurn && /^(?:[^\x00-\x1f\x7f]|\x1b\[200~|\x1b[[O][AB]$)/.test(data)) list.lateTurn = null;
       if (job && !job.entered) {
         if (job.pasted && STOP_KEYS[data]) job.held = true;
         const isPaste = data === bracketedPaste(job.text); // not one of the user

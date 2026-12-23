@@ -9,7 +9,7 @@
 // Depends on globals, when called: openSessions, activeSessionId (app.js),
 // focusSessionView (terminal-manager.js), sessionSignals (signals-client.js),
 // SessionState, PromptScreen, handoffScreenRead (ctx-handoff.js),
-// confirmDialog (dialogs.js), showStatusNote (status-note.js), window.api.
+// StopWords (stop-words.js), confirmDialog (dialogs.js), showStatusNote (status-note.js), window.api.
 
 (function () {
   'use strict';
@@ -35,19 +35,25 @@
   const isAsked = (id) => window.PromptScreen?.promptScreen(handoffScreenRead(id)).state === 'question';
 
   /** true: the session, 'other': only the turn, false: nothing. */
-  async function ask(name) {
-    const text = `Stop ${name}?\n\nIt is working. Stop ends the session: what it is doing stays unfinished, and its conversation stays.\n\n“Only this turn” presses Esc in it: Claude leaves off, and the session waits for your next message.\n\nFiles that it has changed stay changed either way.`;
-    return await confirmDialog(text, { confirm: 'Stop', other: 'Only this turn', danger: true });
+  async function ask(name, id) {
+    const isView = StopWords.isOnlyView(id);
+    const text = isView ? StopWords.ofOne(null, id) : [StopWords.working, StopWords.lost([{ sessionId: id }])].filter(Boolean).join(' ');
+    return await confirmDialog(text, { title: `Stop ${name}?`, confirm: 'Stop', other: 'Only this turn', danger: !isView });
+  }
+
+  /** Why the Esc was not sent, or ''. sinceMs: only the turn that began then. */
+  async function send(id, sinceMs) {
+    let answer;
+    try { answer = isAsked(id) ? { ok: false, why: 'asks' } : await window.api.stopTurn(id, sinceMs); } catch (err) { answer = { ok: false, error: err.message }; }
+    return answer.ok ? '' : WHY[answer.why] || answer.error;
   }
 
   async function stop(id) {
     if (activeSessionId === id && openSessions.has(id)) focusSessionView(openSessions.get(id));
-    let answer;
-    try { answer = isAsked(id) ? { ok: false, why: 'asks' } : await window.api.stopTurn(id); } catch (err) { answer = { ok: false, error: err.message }; }
-    const text = answer.ok ? 'Esc was sent to stop the turn. If it goes on, press Esc in the session.'
-      : `Nothing was sent: ${WHY[answer.why] || answer.error}`;
+    const why = await send(id);
+    const text = why ? `Nothing was sent: ${why}` : 'Esc was sent to stop the turn. If it goes on, press Esc in the session.';
     showStatusNote({ key: 'stop-turn', ms: 12000, text });
   }
 
-  window.StopTurn = { works, ask, stop };
+  window.StopTurn = { works, ask, stop, send };
 })();

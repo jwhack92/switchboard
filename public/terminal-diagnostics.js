@@ -337,6 +337,7 @@
       try {
         const { cols, rows } = term;
         if (cols > 2) {
+          if (typeof readBeforeSize === 'function') readBeforeSize(entry); // its console hears of both sizes, and draws for them
           term.resize(cols - 1, rows);
           term.resize(cols, rows);
           steps.push({ step: 'column-nudge', cols, cleared: cleared() });
@@ -466,7 +467,7 @@
     const s = document.createElement('style');
     s.textContent = `
 .diag-toast {
-  position: fixed; right: 16px; bottom: 16px; z-index: 100000;
+  position: fixed; right: 16px; bottom: 40px; z-index: 100000; /* above the status bar, whose buttons it would cover */
   max-width: 420px; padding: 12px 14px;
   font: 12px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   color: var(--c-text-93b); background: var(--c-raised-26d);

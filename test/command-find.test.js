@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/xterm');
-const { UnicodeGraphemesAddon } = require('@xterm/addon-unicode-graphemes');
+const { UnicodeGraphemesAddon } = require('../test-support/graphemes');
 const { problemOf, looksLikeCommand, commandsAt, lastCommand, commandInBlock } = require('../public/command-find');
 
 const CODE = (text) => `\x1b[38;5;147m${text}\x1b[39m`;

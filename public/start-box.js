@@ -9,8 +9,7 @@
 //
 // It starts what the + of that folder starts: the same target and settings, and
 // launchNewSession. The text goes along as a first message does (saved-prompts.js).
-// What is typed stays in this window until a session has started with it, and is
-// in no file: relaunch-options.js has the same rule.
+// What is typed stays until a session has started with it (typed-drafts.js).
 //
 // The functions down to foldersByLastStart are pure. The rest reads when called:
 // switcherProjects, readPicks, rememberPick, launchInView (switcher-actions.js),
@@ -55,7 +54,11 @@
   const MAX_ROWS = 60;
   const NOTE_MS = 6000;
 
-  const draft = { text: '', key: null }; // key: the folder it is for, once there is a text or one was chosen
+  const draft = { text: '', key: null, ...window.TypedDrafts?.take('start') }; // key: the folder it is for, once there is a text or one was chosen
+  // A text that somebody else put there (openWith): { text, says, key }, key: the folder chosen before. Until it is changed it is no draft, and goes with the field.
+  let given = null;
+  const isGiven = () => !!given && draft.text === given.text;
+  const keepDraft = () => !isGiven() && window.TypedDrafts?.keep('start', draft.text ? { ...draft } : null);
   let inlineBox = null; // the one of the empty page: made once, so that it keeps its text and its cursor
   let layer = null;     // { close, refresh } while the field lies over the page
   let boxes = 0;
@@ -94,10 +97,11 @@
       'aria-expanded': 'false', 'aria-controls': `${id}-folders`, 'aria-autocomplete': 'list',
     });
     const listEl = el('div', 'start-box-folders', { id: `${id}-folders`, role: 'listbox', 'aria-label': 'Folders', hidden: true });
-    const startBtn = el('button', 'new-session-start-btn start-box-start', { type: 'button', textContent: 'Start', onclick: (e) => start(e.ctrlKey || e.metaKey) });
+    const startBtn = el('button', 'new-session-start-btn start-box-start', { type: 'button', textContent: 'Start', title: 'Starts the session and sends the text (Enter)', onclick: (e) => start(e.ctrlKey || e.metaKey) });
     const unsentBtn = el('button', 'new-session-cancel-btn start-box-start', { type: 'button', textContent: 'Start without sending', title: `Starts the session with the text at its prompt, for you to send (${isMac ? 'Option' : 'Alt'}+Enter)`, onclick: (e) => start(e.ctrlKey || e.metaKey, false) });
     const problem = el('div', 'start-box-problem', { role: 'alert' });
-    const hint = el('div', 'start-box-hint', { id: `${id}-hint`, textContent: `Enter starts it · ${isMac ? 'Option' : 'Alt'}+Enter: starts it without sending · ${mod}+Enter: starts it, stays here · Shift+Enter: new line` });
+    // Enter and Alt+Enter are what the two buttons do, and stand in their titles.
+    const hint = el('div', 'start-box-hint', { id: `${id}-hint`, textContent: `${mod}+Enter: starts it in the background · Shift+Enter: new line` });
     const foot = el('div', 'start-box-foot', {}, hint);
     const root = el('div', 'start-box', { role: 'group', 'aria-label': 'New session' },
       field,
@@ -119,7 +123,7 @@
     function refresh() {
       if (busy || rows) return;
       items = folders();
-      if (field.value !== draft.text) field.value = draft.text;
+      if (field.value !== draft.text) { field.value = draft.text; window.KeptText?.mark(field, isGiven() ? { says: given.says } : {}); }
       const used = root.contains(document.activeElement) && chosen;
       const wanted = draft.key || used?.key;
       choose(wanted ? items.find((item) => item.key === wanted) : items[0]);
@@ -162,6 +166,7 @@
     function pick(item, { stay = false } = {}) {
       choose(item);
       draft.key = item.key;
+      keepDraft();
       problem.textContent = '';
       closeList();
       if (!stay) field.focus();
@@ -203,6 +208,7 @@
     field.addEventListener('input', () => {
       draft.text = field.value;
       if (chosen) draft.key = chosen.key;
+      keepDraft();
       problem.textContent = '';
     });
 
@@ -245,8 +251,11 @@
         const there = !!stillWanted?.();
         // Nobody could type meanwhile, but a text that no session took can have come back below this one (keepUnsent).
         const rest = draft.text.startsWith(text) ? draft.text.slice(text.length).trimStart() : '';
+        given = null;
         Object.assign(draft, { text: rest, key: rest ? draft.key : null });
+        keepDraft();
         field.value = rest;
+        window.KeptText?.mark(field);
         rememberPick(localStorage, item.key, Date.now());
         onStart(there);
         launch(item, options, text, there, send);
@@ -257,13 +266,13 @@
       if (!left) refresh();
     }
 
-    return { root, field, refresh, leave: () => { left = true; } };
+    return { root, field, refresh, tell: (text) => { problem.textContent = text; }, leave: () => { left = true; } };
   }
 
   /** The text of a session that did not start is in the field again, unless there is a new one. Says whether it is. */
   function keep(text, key) {
     const isFree = !draft.text;
-    if (isFree) Object.assign(draft, { text, key });
+    if (isFree) { Object.assign(draft, { text, key }); keepDraft(); }
     inlineBox?.refresh();
     layer?.refresh();
     return isFree;
@@ -295,6 +304,7 @@
   function keepUnsent(text, key) {
     if (keep(text, key)) return 'again';
     draft.text += `\n\n${text}`;
+    keepDraft();
     inlineBox?.refresh();
     layer?.refresh();
     return 'below your new one';
@@ -325,12 +335,13 @@
     return true;
   }
 
-  function open() {
+  function open({ isOver = false } = {}) {
     ignoreHeldKey();
-    if (isInlineShown() && !document.querySelector(KEY_LAYERS)) { inlineBox.field.focus(); return; }
+    if (!isOver && isInlineShown() && !document.querySelector(KEY_LAYERS)) { inlineBox.field.focus(); return; }
     if (layer) return;
     // new-session-overlay: one of the classes by which the app knows a dialog.
     const overlay = el('div', 'new-session-overlay start-box-overlay');
+    if (!draft.text) Object.assign(draft, window.TypedDrafts?.take('start')); // of a window that was closed meanwhile
     const box = build({ onStart: (there) => close({ focus: !there }) });
     box.root.setAttribute('role', 'dialog');
     overlay.append(box.root);
@@ -347,9 +358,12 @@
     const keys = holdDialogKeys(overlay);
     layer = {
       refresh: box.refresh,
+      tell: box.tell,
       close(back) {
         layer = null;
         box.leave();
+        if (given && (isGiven() || !draft.text.trim())) Object.assign(draft, { text: '', key: given.key }); // emptied: its folder goes too
+        given = null;
         overlay.remove();
         keys.release(back);
         refreshInline();
@@ -360,5 +374,25 @@
     box.field.setSelectionRange(box.field.value.length, box.field.value.length);
   }
 
-  window.StartBox = { open, close, inline, refresh: refreshInline };
+  /**
+   * The field over the page with a text and the folder of a session in it, for the user to read, change
+   * and send. says: where it is from. A text that was typed there and not sent stays, and the field says why.
+   */
+  function openWith({ text, projectPath, says }) {
+    if (layer) return;
+    if (!draft.text) Object.assign(draft, window.TypedDrafts?.take('start'));
+    if (draft.text.trim()) {
+      open({ isOver: true });
+      layer.tell('The other message was not put here. Start or empty this one, then choose the entry in the menu again.');
+      return;
+    }
+    // As with any start: one from a worktree goes to its project.
+    const wanted = promptProjectKey(projectPath);
+    const item = folders().find(({ target }) => !IS_WORKTREE.test(target.projectPath) && promptProjectKey(target.projectPath) === wanted);
+    given = { text, says, key: draft.key };
+    Object.assign(draft, { text, key: item ? item.key : `folder:${projectPath}` }); // one that is not listed: none is chosen, and not another
+    open({ isOver: true });
+  }
+
+  window.StartBox = { open, openWith, close, inline, refresh: refreshInline };
 })();

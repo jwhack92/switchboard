@@ -61,7 +61,7 @@
 .process-view-head { overflow-y: hidden; scrollbar-gutter: stable; }
 .process-view-list, .process-view-head { scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
 .process-view-item + .process-view-item { border-top: 1px solid rgb(var(--c-veil) / 0.05); }
-.process-view-item.is-ended { opacity: 0.55; }
+.process-view-item.is-ended .process-view-row > :not(.can-undo) { opacity: 0.55; }
 
 .process-view-toggle {
   position: relative;

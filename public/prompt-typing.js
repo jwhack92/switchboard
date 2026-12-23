@@ -29,7 +29,8 @@
 
   // When the box is looked at after the paste. In one write with the text the
   // program takes the Enter as part of the paste.
-  const LOOK_MS = [250, 150, 200, 400, 500];
+  // On a busy computer the program draws it seconds later; a key of the user ends the wait (mayEnter).
+  const LOOK_MS = [250, 150, 200, 400, 500, 1000, 2000, 4000];
   const SETTLE_TRIES = 5;
   const SETTLE_MS = 400;
   // The time Hand off and Ultracode have for their Enter (ctx-handoff.js).
@@ -93,6 +94,9 @@
     if (!data || window.PromptText.TERMINAL_REPLY.test(data)) return;
     keys.set(entry, { count: countOf(entry) + 1, atMs: Date.now() });
   }
+
+  /** When the user or the app last put text or a key into it, or 0. */
+  const typedAt = (entry) => Math.max(keys.get(entry)?.atMs || 0, pasted.get(entry)?.atMs || 0);
 
   const countOf = (entry) => keys.get(entry)?.count || 0;
   const asks = (entry) => typeof sessionSignals !== 'undefined' && !!sessionSignals.get(entry.session.sessionId)?.needsYou;
@@ -175,15 +179,15 @@
    * Pastes the text at the prompt; what is there stays. wanted(): asked last,
    * whether the user still wants it. onScreen: false for a session that was
    * chosen by its name and need not be the one on screen. atEmpty: only at an
-   * empty prompt. inTurn, keep: as for takingTurn. → { typed, why, before }
+   * empty prompt. most: so many characters
+   * at most. inTurn, keep: as for takingTurn. → { typed, why, before }
    */
   const typeText = (target, text, how = {}) => takingTurn(target, how, (isOld) => pasteText(target, text, how, isOld));
 
-  async function pasteText(target, text, { wanted = () => true, onScreen = true, atEmpty = false }, isOld) {
+  async function pasteText(target, text, { wanted = () => true, onScreen = true, atEmpty = false, most = window.PromptText.LIMITS.text }, isOld) {
     const still = await (atEmpty ? atRest(target) : settled(target));
     if (!wanted()) return { typed: false, why: '' };
     if (!text.trim()) return { typed: false, why: 'The text is empty.' };
-    const { text: most } = window.PromptText.LIMITS;
     if (text.length > most) return { typed: false, why: `The text can have ${most} characters. With its values it has ${text.length}.` };
     const why = isOld() ? TOO_LATE : still ? whyNot(target, { onScreen }) : 'The screen of the session does not come to rest.';
     if (why) return { typed: false, why };
@@ -306,7 +310,7 @@
     return false;
   }
 
-  const api = { noteKey, isTyping, atRest, notePaste, mayEnter, settled, targetOnScreen, whyNot, check, typeText, typeWhenReady, send, typeCommand, typeSlashCommand, sendCommand };
+  const api = { noteKey, typedAt, isTyping, atRest, notePaste, mayEnter, settled, targetOnScreen, whyNot, check, typeText, typeWhenReady, send, typeCommand, typeSlashCommand, sendCommand };
   if (typeof window !== 'undefined') window.PromptTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

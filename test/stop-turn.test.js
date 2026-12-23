@@ -13,23 +13,24 @@ const PAGE = fs.readFileSync(path.join(__dirname, '../public/stop-turn.js'), 'ut
   + cut('public/app.js', 'async function confirmAndStopSession(sessionId) {', '// --- Terminal header controls ---');
 
 /** answer: of the box. main: what main answers. screen: what is drawn in the terminal. */
-function page({ signals = {}, answer = 'other', open = true, main = { ok: true }, screen = 'working' } = {}) {
+function page({ signals = {}, answer = 'other', open = true, main = { ok: true }, screen = 'working', words = require('../public/stop-words') } = {}) {
   const did = [];
+  const asked = [];
   const now = { live: true, busy: true, needsYou: false, isTerminal: false, ...signals };
   const context = load(PAGE, {
     file: 'public/stop-turn.js',
     globals: {
       openSessions: new Map(open ? [['a', { session: { sessionId: 'a' }, element: { classList: { remove() {} } } }]] : []),
-      sessionSignals: new Map([['a', now]]), sessionMap: new Map([['a', { name: 'Fix it' }]]), cleanDisplayName: (name) => name,
+      sessionSignals: new Map([['a', now]]), sessionMap: new Map([['a', { name: 'Fix it' }]]), SessionChains: require('../test-support/no-session-chains'), StopWords: words,
       activeSessionId: 'a', gridViewActive: true, activePtyIds: new Set(['a']), SessionState, refreshSidebar() {},
       focusSessionView: () => did.push('keyboard'), showStatusNote: ({ text }) => did.push(text),
-      confirmDialog: async (text, { other }) => { did.push(other || 'plain question'); return answer; },
+      confirmDialog: async (text, { other }) => { asked.push(text); did.push(other || 'plain question'); return answer; },
       handoffScreenRead: () => ({}),
       window: { PromptScreen: { promptScreen: () => ({ state: screen }) }, api: { stopTurn: async (id) => { did.push(['turn', id]); return main; }, stopSession: async () => { did.push('stopped'); return { ok: true }; } } },
     },
   });
   context.StopTurn = context.window.StopTurn;
-  return { did, stop: async () => { await context.confirmAndStopSession('a'); await new Promise(setImmediate); } };
+  return { did, asked, stop: async () => { await context.confirmAndStopSession('a'); await new Promise(setImmediate); } };
 }
 
 test('a working session: main is asked to stop only its turn, after the terminal got the keyboard: what that reports goes first', async () => {
@@ -69,4 +70,30 @@ test('one that rests, asks, is a plain terminal or in another window gets the qu
     await stop();
     assert.deepEqual(did, ['plain question']);
   }
+});
+
+test('the stop question names an earlier part as one: the row of the whole work can have the same name', async () => {
+  const context = load(cut('public/app.js', 'function stopQuestionName(session, sessionId) {', '// The two functions below'), {
+    file: 'public/app.js', globals: { SessionChains: { nameOf: (session) => session.name, partText: ({ sessionId }) => (sessionId === 'a' ? ' (part 1 of 3)' : '') } },
+  });
+  assert.equal(context.stopQuestionName({ sessionId: 'a', name: 'Lamp' }, 'a'), '“Lamp (part 1 of 3)”');
+  assert.equal(context.stopQuestionName({ sessionId: 'c', name: 'Lamp' }, 'c'), '“Lamp”');
+  assert.match(context.stopQuestionName({ sessionId: 'a', name: 'x'.repeat(300) }, 'a'), /^“x{80}… \(part 1 of 3\)”$/);
+});
+
+test('the question names the text at its prompt that is lost', async () => {
+  const { asked, stop } = page({ answer: false });
+  await stop();
+  assert.doesNotMatch(asked[0], /is lost/);
+  globalThis.UnsentText = { holds: (id) => id === 'a' };
+  try { await stop(); } finally { delete globalThis.UnsentText; }
+  assert.match(asked[1], /The text at its prompt is lost\./);
+});
+
+test('a session that begins something while the question says that nothing is lost is asked about again', async () => {
+  let looks = 0;
+  const words = { ...require('../public/stop-words'), loses: () => ++looks > 1 };
+  const { did, stop } = page({ signals: { busy: false }, answer: true, words });
+  await stop();
+  assert.deepEqual(did, ['plain question', 'plain question', 'stopped']);
 });

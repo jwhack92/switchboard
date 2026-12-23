@@ -13,7 +13,7 @@ test('Save pressed again while the first one is under way creates one schedule',
   const errors = [];
   let answer;
   const field = { value: 'x', checked: true };
-  const context = load(cut(FILE, '  let saving = false;', "  dialog.querySelector('.new-session-cancel-btn').onclick = close;"), {
+  const context = load(cut(FILE, '  let saving = false;', "  dialog.querySelector('.new-session-cancel-btn').onclick = leave;"), {
     file: FILE,
     globals: {
       configRequest: null, configReady: true, configs: {}, editing: false, isProject: false, projectId: null, cwd: '/p', schedule: null,
@@ -39,11 +39,12 @@ test('Save pressed again while the first one is under way creates one schedule',
 
 /** The launch half of the file. `launched` is what launchNewSession does. */
 function page(launched) {
-  const h = { asked: [], said: [], reported: [], due: null, entry: {} };
+  const h = { asked: [], said: [], reported: [], notes: [], went: [], due: null, entry: {} };
   const context = load(cut(FILE, '// --- Launching ---', 'async function toggleScheduleEnabled(schedule) {') + cut(FILE, '// --- Wiring ---'), {
     file: FILE,
     globals: {
       SessionConfig: { resolveOptions: () => ({}) }, launchNewSession: async () => launched(), openSessions: new Map([['session-id', h.entry]]), sayFailure: (what, err) => h.said.push(`${what}. ${err.message}`), console: { error() {} },
+      showStatusNote: (note) => h.notes.push(note), clearStatusNote: (key) => { h.notes = h.notes.filter((note) => note.key !== key); }, sessionMap: new Map([['session-id', { sessionId: 'session-id' }]]), goToSession: (to) => h.went.push(to.session.sessionId),
       window: { api: {
         getEffectiveSettings: async () => ({}), startScheduleRun: async (...args) => { h.asked.push(args); return LAUNCH; },
         onScheduleDue: (fn) => { h.due = fn; }, reportScheduleNotStarted: (...args) => h.reported.push(args),
@@ -84,29 +85,31 @@ test('Run now says so when the terminal did not open', async () => {
   assert.match(h.said[0], /Digest.*terminal could not be opened/);
 });
 
+test('Run now says that it started and leads to its session; a run that was due says nothing', async () => {
+  const h = page(() => 'session-id');
+  await h.runNow();
+  assert.deepEqual(h.notes.map(({ text, action }) => [text, action.label]), [['“Digest” started.', 'Show']]);
+  h.notes[0].action.run();
+  assert.deepEqual(h.went, ['session-id']);
+  h.entry.onNotStarted();
+  assert.deepEqual(h.notes, [], 'it did not start after all');
+  const due = page(() => 'session-id');
+  due.due(LAUNCH);
+  await settle();
+  assert.deepEqual(due.notes, []);
+});
+
 test('the menu of a project lists every task under its track, whatever it is called, and ends with the page of all', () => {
-  let shown;
   const context = load(cut(FILE, 'const allSchedulesItem = ', '/** Tint and badge for a clock button'), {
     file: FILE,
     globals: {
       PICONS: { clock() {}, pencil() {}, play() {}, check() {}, trash() {}, plus() {} }, window: {},
       schedulePauseLabel: () => '', scheduleNextRunLabel: () => '', describeTiming: () => '',
-      schedulesForProject: (project) => project.schedules, schedulesForFolder: () => [], showContextMenu: (items) => { shown = items; },
+      schedulesForProject: (project) => project.schedules, schedulesForFolder: () => [],
     },
   });
   const task = (name, trackId = null) => ({ id: name, name, trackId, enabled: true });
-  context.showProjectScheduleMenu({ id: 'p', tracks: [{ id: 't', name: 'Lamps' }], schedules: [task('All scheduled backups'), task('New scheduled thing', 't')] });
+  const shown = context.projectScheduleItems({ id: 'p', tracks: [{ id: 't', name: 'Lamps' }], schedules: [task('All scheduled backups'), task('New scheduled thing', 't')] });
   assert.deepEqual(Array.from(shown, (item) => item.head || item.label || '-'),
     ['General', 'All scheduled backups', 'Lamps', 'New scheduled thing', '-', 'New scheduled task…', 'All scheduled tasks']);
-});
-
-test('the button "Scheduled tasks" of a project opens its menu, also when there is none yet', () => {
-  let shown = null;
-  let dialogs = 0;
-  const context = load(cut(FILE, 'const allSchedulesItem = ', '/** Tint and badge for a clock button'), {
-    file: FILE,
-    globals: { PICONS: { clock() {}, plus() {} }, window: {}, schedulesForProject: () => [], showContextMenu: (items) => { shown = items; }, showScheduleDialog: () => { dialogs++; } },
-  });
-  context.showProjectScheduleMenu({ id: 'p', tracks: [] });
-  assert.deepEqual([Array.from(shown, (item) => item.label || '-'), dialogs], [['New scheduled task…', 'All scheduled tasks'], 0]);
 });

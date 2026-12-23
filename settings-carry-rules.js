@@ -36,7 +36,7 @@ const isLine = (value, max) => typeof value === 'string' && value.length <= max 
 
 const onOff = (label) => ({ label, ok: (value) => typeof value === 'boolean', say: (value) => (value ? 'On' : 'Off') });
 const oneOf = (label, names) => ({ label, ok: (value) => typeof value === 'string' && Object.hasOwn(names, value), say: (value) => names[value] });
-const number = (label, min, max, whole = true) => ({ label, ok: (value) => typeof value === 'number' && value >= min && value <= max && (!whole || Number.isInteger(value)), say: String });
+const number = (label, min, max, whole = true, unit = '') => ({ label, ok: (value) => typeof value === 'number' && value >= min && value <= max && (!whole || Number.isInteger(value)), say: (value) => `${value}${unit}` });
 const line = (label, max, more) => ({ label, ok: (value) => isLine(value, max), say: (value) => value || 'empty', ...more });
 
 // --- What takes away a protection. risk(value, here): a sentence, or null ---
@@ -85,6 +85,7 @@ const SETTINGS = {
   questionSound: onOff('Sound when a session needs you'),
   taskbarCount: onOff('Count on the taskbar button'),
   planNotice: onOff('Note when a limit will be met early'),
+  riseNotice: onOff('Note when a limit rises fast'),
   pullChecks: { ...onOff('State of pull requests'), risk: (on) => (on ? 'GitHub is asked about the pull requests of your sessions, with your own sign-in.' : null) },
   everywhereKey: line('Key that works everywhere', 60, KEY),
   answerKey: line('Key for a small answer window', 60, KEY),
@@ -93,27 +94,27 @@ const SETTINGS = {
   speakAlerts: onOff('Speak alerts'),
   speechVoice: line('Voice', 200, { say: (value) => value || 'System default' }),
   speechRate: number('Speech speed', 0.5, 3, false),
-  speechWindowSec: number('Longest spoken reply (seconds)', 5, 300),
+  speechWindowSec: number('Longest spoken reply', 5, 300, true, ' seconds'),
   restoreOnStartup: oneOf('Reopen last sessions at startup', { ask: 'Ask', auto: 'Automatically', off: 'Off' }),
   askBeforeQuit: { ...onOff('Ask before quitting'), risk: (on) => (on ? null : 'Quitting stops running work without a question.') },
   goOnAfterLimit: { ...onOff('Go on by itself after a usage limit'), risk: (on) => (on ? 'Sessions that a usage limit stopped go on without you.' : null) },
   keepAwake: onOff('Keep the computer awake while a session works'),
   visibleSessionCount: number('Sessions shown for each folder', 1, 100),
-  sessionMaxAgeDays: number('Days a session is shown', 1, 365),
+  sessionMaxAgeDays: number('Days a session is shown', 1, 365, true, ' days'),
   sidebarStrip: onOff('Open sessions in the closed sidebar'),
-  keepCopiesGb: { ...number('Space for copies of sessions (GB)', 0.5, 50, false), ok: (gb) => gb === 0 || (typeof gb === 'number' && gb >= 0.5 && gb <= 50), risk: (gb, here) => (gb === 0 ? 'No new copies of sessions are made.' : gb < here ? 'Fewer copies of sessions are kept: the oldest are deleted.' : null) },
+  keepCopiesGb: { ...number('Space for copies of sessions', 0.5, 50, false, ' GB'), ok: (gb) => gb === 0 || (typeof gb === 'number' && gb >= 0.5 && gb <= 50), risk: (gb, here) => (gb === 0 ? 'No new copies of sessions are made.' : gb < here ? 'Fewer copies of sessions are kept: the oldest are deleted.' : null) },
   shellProfile: line('Shell', 100, { say: (value) => (value === 'auto' ? 'Auto' : value) }),
 };
 const LOOKS = {
   look: oneOf('Look', { dark: 'Dark', light: 'Light', system: 'As the system says' }),
   uiScale: number('Text size', 0.5, 3, false),
-  readingSize: number('Text size in files and messages', 60, 250),
+  readingSize: number('Text size in files and messages', 60, 250, true, '%'),
   // The list of public/terminal-themes.js. The page ignores any other, and a restart shows a third one.
   terminalTheme: oneOf('Terminal theme', {
     switchboard: 'Switchboard', switchboardNeutral: 'Switchboard Neutral', switchboardLight: 'Switchboard Light', ghostty: 'Ghostty', tokyoNight: 'Tokyo Night',
     catppuccinMocha: 'Catppuccin Mocha', dracula: 'Dracula', nord: 'Nord', solarizedDark: 'Solarized Dark',
   }),
-  terminalFontSize: number('Terminal font size', 8, 32),
+  terminalFontSize: number('Terminal font size', 8, 32, true, ' px'),
   terminalLineHeight: number('Terminal line height', 1, 1.6, false),
   terminalFontFamily: line('Terminal font', 500, { say: (value) => value || 'the built-in list' }),
 };

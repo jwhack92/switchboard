@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, BUSY_WAIT_MS } = require('../quit-wait');
+const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, BUSY_WAIT_MS, LAST_WAIT_MS } = require('../quit-wait');
 
 const settle = async () => { for (let i = 0; i < 2; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
@@ -16,14 +16,15 @@ const settle = async () => { for (let i = 0; i < 2; i++) await new Promise((reso
  * out of one of them does nothing, also one that comes out of a promise they began:
  * Electron runs those before it has come back from the event.
  */
-function setUp({ live = 0, leaving } = {}) {
+function setUp({ live = 0, leaving, last } = {}) {
   const s = { live, creating: 0, closing: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
   const handlers = [];
   let inTick = false; // Electron does nothing for a quit() in the tick of a will-quit
   const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { if (!inTick) s.quits++; }, relaunch: () => { s.relaunches++; } };
   const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
   s.hold = holdQuitForTerminals({
-    app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving,
+    app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving, last,
+    setTimer: (run, ms) => { s.timer = { run, ms }; return s.timer; }, clearTimer: (timer) => { if (s.timer === timer) s.timer = null; },
     launches: {
       liveCount: () => s.live,
       creatingCount: () => s.creating,
@@ -73,6 +74,63 @@ test('sessions that have been handed over before the windows were closed: the qu
   await settle();
   assert.equal(s.quits, 1);
   assert.equal(s.willQuit(), false);
+});
+
+test('the last work comes when nothing writes any more, once, and the databases are closed after it', async () => {
+  for (const live of [0, 2]) {
+    let over;
+    let begun = 0;
+    const s = setUp({ live, last: () => { begun++; return new Promise((resolve) => { over = resolve; }); } });
+    assert.equal(s.willQuit(), true);
+    if (live) {
+      assert.equal(begun, 0, 'an ending terminal still writes');
+      s.live = 0;
+      s.answer(true);
+      await settle();
+    }
+    assert.equal(s.willQuit(), true, 'a second quit meanwhile');
+    assert.equal(s.hold.startAgain(), true, 'a second launch waits for it');
+    assert.deepEqual([begun, s.quits, s.steps.includes('close databases')], [1, 0, false]);
+    over();
+    await settle();
+    assert.equal(s.quits, 1);
+    assert.equal(s.willQuit(), false);
+    assert.deepEqual([begun, s.steps.at(-1)], [1, 'close databases']);
+  }
+  const none = setUp({ live: 1, last: () => null });
+  none.willQuit();
+  none.answer(true);
+  await settle();
+  assert.equal(none.quits, 1, 'nothing to do');
+});
+
+test('last work that never ends holds the quit for a limited time, and the process is ended then', async () => {
+  for (const live of [0, 1]) {
+    const s = setUp({ live, last: () => new Promise(() => {}) });
+    s.willQuit();
+    if (live) { s.answer(true); await settle(); }
+    assert.equal(s.timer.ms, LAST_WAIT_MS);
+    assert.deepEqual([s.quits, s.hold.isLeft()], [0, false]);
+    s.timer.run();
+    await settle();
+    assert.deepEqual([s.quits, s.hold.isLeft(), s.willQuit()], [1, true, false]);
+  }
+  const quick = setUp({ last: () => Promise.resolve() });
+  quick.willQuit();
+  await settle();
+  assert.deepEqual([quick.quits, quick.timer, quick.hold.isLeft()], [1, null, false]);
+});
+
+test('main.js: a thread that is left is ended with the process, for an exit waits for it', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  for (const left of [false, true]) {
+    const did = [];
+    load(cut('main.js', "app.on('quit', () => pty.endLeft());", "process.on('exit'"), {
+      file: 'main.js',
+      globals: { app: { on: (_name, run) => run() }, pty: { endLeft: () => did.push('terminals') }, quitWait: { isLeft: () => left }, process: { pid: 7, kill: (...how) => did.push(how.join(' ')) } },
+    });
+    assert.deepEqual(did, left ? ['terminals', '7 SIGKILL'] : ['terminals']);
+  }
 });
 
 test('live terminals: held once, the databases stay open, and the quit goes on after the last end', async () => {
@@ -176,7 +234,7 @@ test('main.js: the databases are closed when the quit goes on, not while it is h
     file: 'main.js',
     globals: {
       app: { on: (_name, fn) => { willQuit = fn; } }, quitWait: { holding: () => held },
-      dataFolder: { packLists: () => closed.push('packed') }, closeDb: () => closed.push('db'), tokenUsage: { close: () => closed.push('tokens') },
+      closeDb: () => closed.push('db'), tokenUsage: { close: () => closed.push('tokens') },
       folderAccess: { end: () => closed.push('looks at folders') },
     },
   });
@@ -184,7 +242,7 @@ test('main.js: the databases are closed when the quit goes on, not while it is h
   assert.deepEqual(closed, []);
   held = false;
   willQuit();
-  assert.deepEqual(closed, ['packed', 'db', 'tokens', 'looks at folders']);
+  assert.deepEqual(closed, ['db', 'tokens', 'looks at folders']);
 });
 
 test('main.js: a second launch asks the wait first, before it makes a window', () => {
@@ -210,11 +268,30 @@ test('main.js: a second launch asks the wait first, before it makes a window', (
   assert.deepEqual(made, ['window']);
 });
 
+test('main.js: a second launch does not make the database smaller, which the app that runs has open', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const packed = [];
+  const lastOf = (isFirst) => {
+    let last;
+    load(cut('main.js', 'const quitWait = ', '/** What a quit waits for besides the terminals'), {
+      file: 'main.js',
+      globals: {
+        require: () => ({ holdQuitForTerminals: (parts) => { last = parts.last; } }), app: {}, ptyLaunches: {}, log: {}, leaving: () => null,
+        gotSingleInstanceLock: isFirst, dataFolder: { packLists: () => { packed.push(isFirst); return 'packing'; } },
+      },
+    });
+    return last();
+  };
+  assert.equal(lastOf(false), null);
+  assert.deepEqual(packed, []);
+  assert.equal(lastOf(true), 'packing');
+});
+
 test('main.js: the wait listens before the handler that closes the databases, and both know of it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving() });");
+  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving(), last: () => (gotSingleInstanceLock ? dataFolder.packLists() : null) });");
   assert.ok(src.includes('const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);'));
-  const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  dataFolder.packLists();\n  closeDb();");
+  const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  closeDb();");
   assert.ok(made > 0 && willQuit > made);
   assert.ok(src.includes("app.on('before-quit', (event) => {\n  if (event?.defaultPrevented || quitWait.begun()) return;\n"));
 });

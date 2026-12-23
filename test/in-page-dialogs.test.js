@@ -258,7 +258,7 @@ test('every question is awaited: a Promise is truthy, so one that is not would g
 //
 // Two things are pinned by each entry:
 //   - the options. The label is the action's own verb, and the button is red
-//     where the action stops or destroys something: the box's two buttons are
+//     where it cannot be undone, and Enter alone then does nothing: the box's two buttons are
 //     all that says which answer does what, so a label that changes here
 //     changes what a click means.
 //   - what is done with the answer. Found in review: with the `!` dropped, or
@@ -266,91 +266,119 @@ test('every question is awaited: a Promise is truthy, so one that is not would g
 //     (the sidebar's archive and hide buttons, the settings panel, the
 //     session menu), Cancel did the thing and every other test still passed.
 const QUESTIONS = {
+  // A dialog with fields that were changed: a new session, one resumed with options, a scheduled task, a new project.
+  'dialogs.js': ["if (isChanged() && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
   'git-discard.js': ["if (!await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
-  'git-stage.js': ["if (only.length && !await confirmDialog(…, { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
+  'git-stage.js': ["if (only.length && !await confirmDialog(…, { title, confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
   'app.js': [
-    "} else if (!await confirmDialog(…, { confirm: 'Stop', danger: true })) return;",          // stop a session
-    "if (!await confirmDialog(…, { confirm: 'Resume' })) return;",                             // let scheduled tasks run again
+    "if (!unasked && !await confirmDialog(…, { title, confirm: 'Stop', danger: loses })) return;",   // stop a session: red unless it was seen to rest
+    "if (!await confirmDialog(…, { title, confirm: 'Resume' })) return;",                             // let scheduled tasks run again
   ],
-  'keys-settings.js': ["if (!await confirmDialog(…, { confirm: 'Set all' })) return;"], // every key of the app gets its default
+  'keys-settings.js': ["if (!await confirmDialog(…, { title, confirm: 'Set all', danger: true })) return;"], // every key of the app gets its default
   // An explicit true, or it is a no (the line before it checks the dialog is there).
   'ctx-handoff.js': [
-    "&& (await confirmDialog(…, { confirm: 'Type it anyway' })) === true;",      // Hand off, Update and Ultracode: the one box
+    "&& (await confirmDialog(…, { title, confirm: 'Type it anyway', danger: true })) === true;",      // Hand off, Update and Ultracode: the one box
   ],
   // A diff saved or accepted over a newer file. The third button shows the two against each other.
-  'diff-follow.js': ["const answer = await confirmDialog(…, { title: 'File changed', confirm: 'Replace the file', other: 'Compare first', danger: true });"],
+  'diff-follow.js': ["const answer = await confirmDialog(…, { title, confirm: 'Replace the file', other: 'Compare first', danger: true });"],
   'file-panel.js': [
-    "if (!await confirmDialog(…, { title: 'Unsaved text', confirm: 'Close the file' })) return;",   // a file's tab
+    "if (!await confirmDialog(…, { title, confirm: 'Close the file' })) return;",   // a file's tab
   ],
-  'folder-moved.js': ["if (!await confirmDialog(…, { title: 'Was this folder moved?', confirm: 'Yes, use the new folder' })) return;"],
+  'folder-moved.js': ["if (!await confirmDialog(…, { title, confirm: 'Use the new folder', danger: true })) return;"],
   'git-file-viewer.js': [
-    "const answer = await confirmDialog(…, { title: 'Unsaved text', confirm: 'Save', other: 'Go back without saving' });",   // a file opened from its diff
+    "const answer = await confirmDialog(…, { title, confirm: 'Save', other: 'Go back without saving' });",   // a file opened from its diff
   ],
-  // One task for several sessions. Red when keeping one stops the others.
+  // One task for several sessions. Neither can be undone.
   'attempts.js': [
-    "if (!await confirmDialog(…, { title, confirm: 'Take apart' })) return;",
-    "if (!await confirmDialog(…, { title, confirm: 'Keep this one', danger: now.length > 0 })) return false;",
+    "if (!await confirmDialog(…, { title, confirm: 'Take apart', danger: true })) return;",
+    "if (!await confirmDialog(…, { title, confirm: 'Keep this one', danger: true })) return false;",
   ],
   // Undo of a change that was taken back, in a file that is another one by now.
-  'git-edit.js': ["if (await confirmDialog(…, { title: 'Not undone', confirm: 'Copy the lines' })) await copyText(lines);"],
+  'git-edit.js': ["if (await confirmDialog(…, { title, confirm: 'Copy the lines' })) await copyText(lines);"],
   'git-worktrees-view.js': [
     "if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;",         // a worktree's folder
     "if (!await confirmDialog(…, { title, confirm: 'Take off the list', danger: true })) return;",   // those whose folder is gone
   ],
   'kept-notice.js': [
-    "const sure = await confirmDialog(…, { title: 'End the sessions of the older version?', confirm: 'End them', danger: true });",
+    "const sure = await confirmDialog(…, { title, confirm: 'Stop', danger: true });",
   ],
   'projects-view.js': [
-    "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
-    "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
-    "if (!await confirmDialog(…, { confirm: 'Delete worktree', danger: true })) return;",       // the folder of a worktree
-    "if (!await confirmDialog(…, { confirm: 'Delete anyway', danger: true })) return;",         // with uncommitted changes
-    "if (question.danger && !await confirmDialog(…, { confirm: 'Delete and archive', danger: true })) return;",   // a track with running sessions
-    "if (!await confirmDialog(…, { confirm: 'Delete', cancel: 'Keep on disk', danger: true })) return;",   // a done project's worktrees
-    "if (result?.dirty && await confirmDialog(…, { confirm: 'Delete anyway', danger: true })) {",   // with uncommitted changes
-    "if (paused.length && !await confirmDialog(…, { confirm: 'Mark as done' })) return;",      // a track with scheduled tasks
-    "if (goes.length && !await confirmDialog(…, { confirm: 'Remove', danger: true })) return;", // the project itself, when something is lost
+    'if (!await confirmDialog(…, question)) return;',       // a running session, from its row on either tab
+    'if (!await confirmDialog(…, question)) return;',       // the same, when main found something to lose
+    "const isSure = await confirmDialog(…, { title, confirm: 'Discard', danger: true });",             // Escape in a line of the plan that was changed
+    "if (!await confirmDialog(…, { title, confirm: 'Remove' })) return;",                             // a session out of its project
+    "if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;",                // the folder of a worktree
+    "if (!await confirmDialog(…, { title, confirm: 'Remove anyway', danger: true })) return;",         // with uncommitted changes
+    "if (question.asks && !await confirmDialog(…, { ...question, confirm: 'Stop, delete and archive', danger: true })) return;",   // a track with running sessions
+    "if (!await confirmDialog(…, { title, confirm: 'Remove', cancel: 'Keep on disk', danger: true })) return;",   // a done project's worktrees
+    "if (result?.dirty && await confirmDialog(…, { title, confirm: 'Remove anyway', danger: true })) {",   // with uncommitted changes
+    'return await confirmDialog(…, { title, confirm, danger: !!what });',                       // stop all, and a project that is done
+    "if (paused.length && !await confirmDialog(…, { title, confirm: 'Mark as done' })) return;",      // a track with scheduled tasks
+    "if (goes.length && !await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;", // the project itself, when something is lost
   ],
   // Files by hand: a name that is taken, moving and copying, and the recycle bin.
   'file-by-hand.js': [
-    "const again = await confirmDialog(…, { title: 'The name is taken', confirm: 'Move with a number', cancel: 'Leave it' });",
-    "if (!await confirmDialog(…, { confirm: moveToBin, danger: true })) return;",
-    "const again = await confirmDialog(…, { title: 'The name is taken', confirm: 'Copy with a number', cancel: 'Leave out' });",
+    "const again = await confirmDialog(…, { title, confirm: 'Move with a number' });",
+    "if (!await confirmDialog(…, { title, confirm: moveToBin, danger: true })) return;",
+    "const again = await confirmDialog(…, { title, confirm: 'Copy with a number', cancel: 'Leave out' });",
   ],
   // The question has the numbers; Undo is beside it, so it is not red.
-  'replace-in-files.js': ["if (!await confirmDialog(…, { title: 'Replace in files', confirm: 'Replace' })) return;"],
-  'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
-  'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return false;"],   // its dialog stays open then
-  'session-keep.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],   // the last copy of a session
-  'session-delete.js': ["if (!await confirmDialog(…, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;"],
+  'replace-in-files.js': ["if (!await confirmDialog(…, { title, confirm: 'Replace' })) return;"],
+  'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
+  'schedules.js': ["if (!await confirmDialog(…, { title, confirm: 'Delete', danger: true })) return false;"],   // its dialog stays open then
+  'session-keep.js': ["if (!await confirmDialog(…, { title, confirm: 'Delete', danger: true })) return;"],   // the last copy of a session
+  'session-delete.js': ["if (!await confirmDialog(…, { title, confirm: 'Delete', danger: true })) return;"],
   // A session that runs in another program. The third button is the one that opens it twice.
   'session-elsewhere.js': [
-    "const answer = await confirmDialog(…, { title: 'This session may still run', confirm: 'Message history', other: 'Open here anyway' });",
+    "const answer = await confirmDialog(…, { title, confirm: 'Message history', other: 'Open here anyway' });",
     "const answer = await confirmDialog(…, { title, confirm: 'Attach', other: 'Message history' });",
     "if (!await confirmDialog(…, { title, confirm: 'Message history' })) return null;",
     "const answer = await confirmDialog(…, { title, confirm: 'Message history', other: 'Open here anyway' });",
   ],
   'next-messages.js': [
-    "if (editing?.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;",
-    "if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;",
+    "if (editing?.isChanged() && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;",
+    "if (editing.isChanged() && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;",
   ],
   'settings-panel.js': [
-    "if (isEdited && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;",   // Escape, after something was changed
+    "if (!await confirmDialog(…, { title, confirm: 'Allow', danger: true })) return false;",    // a permission mode that asks nothing any more
+    "if (!await confirmDialog(…, { title, confirm: 'Delete', danger: true })) return false;",   // less space for the copies than they use
   ],
   'sidebar.js': [
-    // Red when running sessions are stopped first: archiveQuestion, tested below.
-    "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
-    "if (question.danger && !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",   // a group: asked only when something runs
-    "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
+    // Asked only when running sessions are stopped first: archiveQuestion, tested below.
+    'if (question.asks && !await confirmDialog(…, question)) return;',
+    'if (question.asks && !await confirmDialog(…, question)) return;',
+    'if (question.asks && !await confirmDialog(…, question)) return;',
   ],
-  'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm, danger: true })) return;"],   // the folder of a worktree, from the list: "Remove", or "Stop it and remove"
+  'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm, danger: true })) return;"],   // the folder of a worktree, from the list: "Remove", or "Stop and remove"
   'review-place.js': ["if (!await confirmDialog(…, { title, confirm: 'Make the project' })) return null;"],
   // Stop a session that works. The third button stops only its turn.
-  'stop-turn.js': ["return await confirmDialog(…, { confirm: 'Stop', other: 'Only this turn', danger: true });"],
-  'tidy-sessions.js': ["if (!await confirmDialog(…, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;"],
+  'stop-turn.js': ["return await confirmDialog(…, { title, confirm: 'Stop', other: 'Only this turn', danger: !isView });"],
+  'tidy-sessions.js': ["if (!await confirmDialog(…, { title, confirm: 'Delete', danger: true })) return;"],
   // tokConfirm hands its label on, and answers yes for an explicit true only.
-  'token-stats-view.js': ["try { return typeof confirmDialog === 'function' ? (await confirmDialog(…, { confirm })) === true : false; } catch { return false; }"],
+  'token-stats-view.js': ["try { return typeof confirmDialog === 'function' ? (await confirmDialog(…, { title, confirm, danger })) === true : false; } catch { return false; }"],
 };
+
+/** What stands between the commas from `from` to the bracket that closes it, and where that is: texts and templates have commas and brackets of their own. */
+function argumentsOf(text, from, close = ')') {
+  const args = [];
+  const open = [close];
+  let start = from;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    const inside = open.at(-1);
+    if (inside === "'" || inside === '`') {
+      if (c === '\\') i++;
+      else if (c === inside) open.pop();
+      else if (inside === '`' && c === '$' && text[i + 1] === '{') { open.push('}'); i++; }
+    } else if (c === inside) {
+      open.pop();
+      if (!open.length) return { args: [...args, text.slice(start, i).trim()], end: i };
+    } else if (c === "'" || c === '`') open.push(c);
+    else if ('([{'.includes(c)) open.push({ '(': ')', '[': ']', '{': '}' }[c]);
+    else if (c === ',' && open.length === 1) { args.push(text.slice(start, i).trim()); start = i + 1; }
+  }
+  return { args, end: text.length };
+}
 
 test('each question names its action on the confirm button, is red where the action stops or destroys, and goes on only for a yes', () => {
   const found = {};
@@ -358,32 +386,44 @@ test('each question names its action on the confirm button, is red where the act
     const [file, line] = where.split(':');
     const text = fs.readFileSync(path.join(PUBLIC, file), 'utf8').split('\n')[Number(line) - 1].trim();
     // The options are the last argument and stand on the call's own line.
-    const m = /^(.*?\bawait confirmDialog\()(.*),\s*(\{[^{}]*\}\).*)$/.exec(text);
-    assert.ok(m, `${where}: this confirmDialog call has no options this test can read (a label, on the call's own line)`);
-    (found[file] = found[file] || []).push(`${m[1]}…, ${m[3]}`);
+    const from = text.indexOf('await confirmDialog(') + 'await confirmDialog('.length;
+    const { args, end } = argumentsOf(text, from);
+    assert.equal(args.length, 2, `${where}: this confirmDialog call has no options this test can read (a label, on the call's own line)`);
+    const isWhole = args[1] === 'question'; // one of the functions that make a whole question
+    assert.ok(isWhole || /^\{ (?:\.\.\.question, )?title\b|^\{ \.\.\.question,/.test(args[1]), `${where}: a question has a title, which says what will happen`);
+    // The words of a title are pinned by the tests of each file.
+    const options = isWhole ? 'question' : `{ ${argumentsOf(args[1], 2, '}').args.map((one) => (one.startsWith('title:') ? 'title' : one)).join(', ')} }`;
+    (found[file] = found[file] || []).push(`${text.slice(0, from)}…, ${options}${text.slice(end)}`);
   }
   assert.deepEqual(found, QUESTIONS);
 });
 
-test('the archive question says how many running sessions will be stopped, and is red only when there are any', () => {
+test('the archive question says how many running sessions are stopped, and is red only when there are any', () => {
   const code = cut('sidebar.js', 'function archiveQuestion(sessions, lead) {', 'function rebindSidebarEvents(projects) {');
-  const ask = (running, lead = 'Archive all 3 sessions in tools?', busy = []) => {
-    const ctx = { activePtyIds: new Set(running), sessionBusyState: new Map(busy.map((id) => [id, true])) };
+  const ask = (running, lead = 'Archive all 3 sessions in tools?', busy = [], sessionsElsewhere = {}) => {
+    const ctx = { sessionsElsewhere, activePtyIds: new Set(running), sessionBusyState: new Map(busy.map((id) => [id, true])) };
     vm.createContext(ctx);
+    require('../test-support/stop-words-in')(ctx);
     vm.runInContext(code, ctx, { filename: path.join(PUBLIC, 'sidebar.js') });
     const { asked, ...question } = plain(ctx.archiveQuestion([{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }], lead));
     assert.deepEqual(asked.map((session) => session.sessionId), ['a', 'b', 'c']);
     return question;
   };
-  assert.deepEqual(ask([]), { message: 'Archive all 3 sessions in tools?', danger: false });
+  const title = 'Archive all 3 sessions in tools?';
+  assert.deepEqual(ask([]), { message: '', title, confirm: 'Archive', danger: false, asks: false });
   // A session of some other project is running: not one of these.
-  assert.deepEqual(ask(['z']), { message: 'Archive all 3 sessions in tools?', danger: false });
-  assert.deepEqual(ask(['b', 'z']), { message: 'Archive all 3 sessions in tools?\n\n1 running session will be stopped first.', danger: true });
-  assert.deepEqual(ask(['a', 'c'], 'Archive all 3 older sessions?'), { message: 'Archive all 3 older sessions?\n\n2 running sessions will be stopped first.', danger: true });
+  assert.deepEqual(ask(['z']), { message: '', title, confirm: 'Archive', danger: false, asks: false });
+  assert.deepEqual(ask(['b', 'z']), { message: '1 of them is stopped first.', title, confirm: 'Stop and archive', danger: true, asks: true });
+  assert.deepEqual(ask(['a', 'c'], 'Archive all 3 older sessions?'), { message: '2 of them are stopped first.', title: 'Archive all 3 older sessions?', confirm: 'Stop and archive', danger: true, asks: true });
+  assert.equal(ask(['a', 'b', 'c']).message, 'All of them are stopped first.');
   assert.deepEqual(ask(['a', 'b', 'c']).danger, true);
   // One in the middle of a turn is named: Undo cannot bring that turn back.
-  assert.equal(ask(['a', 'c'], 'Archive?', ['c', 'b']).message, 'Archive?\n\n2 running sessions will be stopped first. 1 of them is working right now, and what it is doing ends unfinished.');
-  assert.equal(ask(['a', 'c'], 'Archive?', ['a', 'c']).message, 'Archive?\n\n2 running sessions will be stopped first. 2 of them are working right now, and what they are doing ends unfinished.');
+  assert.equal(ask(['a', 'c'], 'Archive?', ['c', 'b']).message, '2 of them are stopped first. 1 session is working. What it is doing ends unfinished.');
+  assert.equal(ask(['a', 'c'], 'Archive?', ['a', 'c']).message, '2 of them are stopped first. 2 sessions are working. What they are doing ends unfinished.');
+  // Of those the background service runs only the view is closed: they are not among the stopped.
+  assert.equal(ask(['a', 'c'], 'Archive?', ['a'], { a: { background: true } }).message, '1 of them is stopped first. 1 of them goes on in the background.');
+  const view = ask(['a'], 'Archive?', ['a'], { a: { background: true } });
+  assert.deepEqual([view.message, view.danger, view.asks], ['Only its view closes: it goes on in the background.', false, true]);
   // Both buttons ask through it, with their own first line.
   const sidebar = fs.readFileSync(path.join(PUBLIC, 'sidebar.js'), 'utf8');
   assert.equal(sidebar.split('const question = archiveQuestion(sessions, `Archive all ${sessions.length} ').length - 1, 2);
@@ -411,6 +451,7 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // Nor a folder that was not hidden or not shown again, nor an Undo in the Projects tab that did not work,
   // nor a stop, a delete, a move or an attach (failure-note.js).
   // Nor a color that was not saved.
+  // Nor a folder that git could not look at in time, before it is attached.
   // Nor the reasons why a part of a start set is not open.
   // Nor a change that was not taken back, or whose Undo found another file.
   // The Worktrees view reads its list again after four of its six.
@@ -419,7 +460,7 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // Nor a pull request that was not made, when its dialog was closed meanwhile.
   // Nor how several branches were brought up to date, when that dialog was closed meanwhile.
   // Of several attempts at one task: worktrees that were not made, and four on the way to keeping one.
-  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'branch-behind.js', 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'pull-make.js', 'review-place.js', 'review-place.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'worktree-remove.js', 'worktree-remove.js']);
+  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'branch-behind.js', 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(5).fill('projects-view.js'), 'pull-make.js', 'review-place.js', 'review-place.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'worktree-remove.js', 'worktree-remove.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
@@ -691,7 +732,7 @@ test('a confirm resolves true for its button and for Enter, false for Cancel, Es
   };
   for (const [name, [act, want]] of Object.entries(ways)) {
     const app = boot();
-    const answer = app.confirm('Stop this session?', { confirm: 'Stop', danger: true });
+    const answer = app.confirm('Stop this session?', { confirm: 'Stop' });
     app.wait();
     const sent = act(app, app.box());
     if (sent && sent.type === 'keydown') assert.equal(sent.defaultPrevented, true, name + ': the answering key is used up');
@@ -699,6 +740,38 @@ test('a confirm resolves true for its button and for Enter, false for Cancel, Es
     assert.equal(app.box(), null, `${name}: the box is gone`);
     assert.equal(app.boxListeners(), 0, `${name}: its key listeners are gone`);
   }
+});
+
+test('what cannot be undone is never what Enter does by itself: the keyboard begins on Cancel, and comes back there', async () => {
+  const ways = {
+    'Enter': [(app) => app.key('Enter'), false],
+    'Space': [(app) => app.key(' '), false],
+    'the button': [(app, box) => box.confirm.fire('click'), true],
+    'Tab, Enter': [(app) => { app.key('Tab'); app.key('Enter'); }, true],
+    'Enter with the keyboard behind the box, twice': [(app) => { app.dom.active = app.dom.body.appendChild(new app.dom.El('textarea')); app.key('Enter'); app.key('Enter'); }, false],
+    'Enter after a click on the text, twice': [(app) => { app.dom.active = app.dom.body; app.key('Enter'); app.key('Enter'); }, false],
+    'Enter after code behind the box took the keyboard': [(app) => { app.focusFrom(app.dom.body.appendChild(new app.dom.El('textarea'))); app.key('Enter'); }, false],
+  };
+  for (const [name, [act, want]] of Object.entries(ways)) {
+    const app = boot();
+    const answer = app.confirm('', { title: 'Delete “Tide”?', confirm: 'Delete', danger: true, other: 'Read it' });
+    app.wait();
+    const box = app.box();
+    assert.deepEqual(box.labels, ['Cancel', 'Read it', 'Delete']);
+    assert.equal(app.dom.active, box.cancel);
+    if (name.startsWith('Tab')) app.key('Tab');
+    act(app, box);
+    assert.equal(await peek(answer), want, name);
+  }
+});
+
+test('a title alone is a whole question: no empty text under it, and nothing that a screen reader is sent to in vain', () => {
+  const app = boot();
+  app.confirm('', { title: 'Discard your changes to this line?', confirm: 'Discard', danger: true });
+  const { dialog, message } = app.box();
+  assert.equal(message, null);
+  assert.equal(dialog.attrs['aria-labelledby'], 'app-dialog-title');
+  assert.equal(dialog.attrs['aria-describedby'], undefined);
 });
 
 test('a click inside the box that is not on a button answers nothing', async () => {
@@ -906,10 +979,10 @@ test('a box answers once: a late click on one that has closed opens nothing and 
 
 test('a key pressed as a box appears is not its answer: the next box in the queue, and one that opens while the user types', async () => {
   // Found in review. The Enter that closes one box is followed by the next
-  // box in the same tick, with the focus on its confirm button.
+  // box in the same tick, and must not answer that too.
   const app = boot();
   app.alertBox('C:\\wt\\api: the folder is in use');
-  const answer = app.confirm('C:\\wt\\web has uncommitted changes.\n\nRemove it anyway and lose them?', { confirm: 'Remove anyway', danger: true });
+  const answer = app.confirm('C:\\wt\\web has uncommitted changes.\n\nRemove it anyway and lose them?', { confirm: 'Remove anyway' });
   app.key('Enter');
   assert.deepEqual(app.box().labels, ['Cancel', 'Remove anyway'], 'the alert is closed and the question is up');
   const again = app.key('Enter');
@@ -967,7 +1040,7 @@ test('a key pressed as a box appears is not its answer: the next box in the queu
   // Tab is not an answer and is not held back.
   const tabbing = boot();
   tabbing.key('y');
-  tabbing.confirm('Stop this session?', { confirm: 'Stop', danger: true });
+  tabbing.confirm('Stop this session?', { confirm: 'Stop' });
   tabbing.key('Tab');
   assert.equal(tabbing.dom.active, tabbing.box().cancel);
 
@@ -975,9 +1048,32 @@ test('a key pressed as a box appears is not its answer: the next box in the queu
   const paused = boot();
   paused.key('y');
   paused.wait(paused.guardMs);
-  const stop = paused.confirm('Stop this session?', { confirm: 'Stop', danger: true });
+  const stop = paused.confirm('Stop this session?', { confirm: 'Stop' });
   paused.key('Enter');
   assert.equal(await peek(stop), true);
+});
+
+test('a box that comes by itself does not take the Enter that was meant for the terminal, also after a pause; one asked for with the mouse takes the first', async () => {
+  for (const [byMouse, expected] of [[false, PENDING], [true, true]]) {
+    const app = boot();
+    const terminal = app.dom.body.appendChild(new app.dom.El('textarea'));
+    terminal.focus();
+    app.key('y');
+    app.wait(5000);
+    if (byMouse) app.event('pointerdown');
+    const answer = app.confirm('', { title: 'Go on?' });
+    app.key('Enter');
+    assert.equal(await peek(answer), expected);
+    app.wait(app.guardMs);
+    app.key('Enter');
+    assert.equal(await peek(answer), true);
+  }
+});
+
+test('a name in the title cannot turn the words around it', () => {
+  const app = boot();
+  app.confirm('', { title: 'Delete “\u202Egnp.a\u2066”?' });
+  assert.equal(app.box().heading.textContent, 'Delete “gnp.a”?');
 });
 
 test('the focus goes back to where it was, if that is still on the page', async () => {
@@ -998,6 +1094,7 @@ test('the focus goes back to where it was, if that is still on the page', async 
   app.wait();
   app.confirm('one?');
   app.win.alert('two');
+  app.wait();
   app.key('Escape');
   assert.equal(app.dom.active, app.box().confirm);
   app.wait();
@@ -1065,7 +1162,7 @@ test('no key reaches the page behind while a box is up, and the diagnostics reco
 test('when something behind the box takes the focus, a key neither types there nor answers the box', async () => {
   const app = boot();
   const terminal = app.dom.body.appendChild(new app.dom.El('textarea'));
-  const answer = app.confirm('Remove the project?', { confirm: 'Remove', danger: true });
+  const answer = app.confirm('Remove the project?', { confirm: 'Remove' });
   const box = app.box();
   terminal.focus();   // showSession() on an event from main, say
 
@@ -1098,7 +1195,7 @@ test('code behind the box that takes the focus loses it again at once, so one En
   const app = boot();
   const terminal = app.dom.body.appendChild(new app.dom.El('textarea'));
   terminal.focus();
-  const answer = app.confirm('Stop this session?', { confirm: 'Stop', danger: true });
+  const answer = app.confirm('Stop this session?', { confirm: 'Stop' });
   const box = app.box();
   assert.equal(app.docListeners.filter((l) => l.type === 'focusin' && l.useCapture === true).length, 1, 'the box listens for the focus leaving it');
 
@@ -1159,7 +1256,7 @@ test('a box opened from a button hands the keyboard to the terminal on screen, n
 
 test('with the focus on no button, Enter puts it back on the confirm button and answers on the next press', async () => {
   const app = boot();
-  const answer = app.confirm('Delete the scheduled task?', { confirm: 'Delete', danger: true });
+  const answer = app.confirm('Delete the scheduled task?', { confirm: 'Delete' });
   const box = app.box();
   app.dom.active = app.dom.body;   // a click on the message text
   const copy = app.key('c', { ctrlKey: true });
@@ -1326,8 +1423,8 @@ function bootFlow(code, file, { answers = [], api = {}, alertGate = null, global
       assert.ok(answers.length, `a question the test did not expect: ${message}`);
       return answers.shift();
     },
-    alertDialog: async (message) => {
-      calls.alerts.push(message);
+    alertDialog: async (message, options) => {
+      calls.alerts.push([options?.title, message].filter(Boolean).join('\n'));
       if (alertGate) await alertGate.promise;
     },
     alert: (message) => { calls.alerts.push(message); },
@@ -1347,8 +1444,9 @@ function bootFlow(code, file, { answers = [], api = {}, alertGate = null, global
 }
 
 const DETACH_FLOW = cut('projects-view.js', 'async function detachFolderFlow(project, folder) {', 'async function deleteTrackFlow(');
-const OFFER_FLOW = cut('projects-view.js', 'async function offerWorktreeRemoval(project, worktrees) {', 'function runningWorkInProject(project) {');
-const REMOVE_PROJECT_FLOW = cut('projects-view.js', 'async function removeProjectFlow(project) {', '// --- "Sessions start in" select');
+const NAMES = cut('projects-view.js', 'const pausesText = (count)', '/**\n * Asks before a project\'s running work');
+const OFFER_FLOW = `const WORKTREE_CHANGES = 'These changes are lost.';\n${NAMES}` + cut('projects-view.js', 'async function offerWorktreeRemoval(project, worktrees) {', 'function runningWorkInProject(project) {');
+const REMOVE_PROJECT_FLOW = NAMES + cut('projects-view.js', 'async function removeProjectFlow(project) {', '// --- "Sessions start in" select');
 const DELETE_SCHEDULE_FLOW = cut('schedules.js', 'async function deleteScheduleFlow(schedule) {', '/** Reload the list');
 const STOP_FLOW = cut('app.js', 'async function confirmAndStopSession(sessionId) {', '// --- Terminal header controls ---');
 
@@ -1370,23 +1468,23 @@ test('detaching asks nothing, changes nothing on disk, and has Undo', async () =
   }
 });
 
-test('the checkout of a worktree goes only for "Delete worktree", and what is lost with it is said', async () => {
+test('the checkout of a worktree goes only for "Remove", and what is lost with it is said', async () => {
   for (const yes of [false, true]) {
     const flow = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [yes], api: { detachProjectFolder: () => ({ ok: true }) } });
     await flow.ctx.removeCheckoutFlow(BUILD, WORKTREE);
-    assert.match(flow.calls.asked[0].message, /The folder is deleted\. Files that Git does not keep, such as \.env, are lost\. The branch “build” and its commits stay\./);
-    assert.deepEqual(flow.calls.asked[0].options, { confirm: 'Delete worktree', danger: true });
+    assert.equal(flow.calls.asked[0].message, 'Its folder is deleted for good: C:\\wt\\api\nFiles that Git does not keep, such as .env, go with it.');
+    assert.deepEqual(flow.calls.asked[0].options, { title: 'Remove the worktree “api”?', confirm: 'Remove', danger: true });
     assert.deepEqual(flow.calls.api, yes ? [['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true }]] : []);
     assert.equal(flow.calls.reloads, yes ? 1 : 0);
   }
 });
 
-test('a checkout with uncommitted changes: forced only for "Delete anyway"', async () => {
+test('a checkout with uncommitted changes: forced only for "Remove anyway"', async () => {
   const dirty = (id, folderPath, opts) => (opts.force ? { ok: true } : { dirty: true, error: ' M src/api.js' });
   const forced = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [true, true], api: { detachProjectFolder: dirty } });
   await forced.ctx.removeCheckoutFlow(BUILD, WORKTREE);
-  assert.match(forced.calls.asked[1].message, /not committed, so it is still there\.\n\n M src\/api\.js\n\nDelete it anyway\? These changes are lost\./);
-  assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Delete anyway', danger: true });
+  assert.match(forced.calls.asked[1].message, /These changes and its new files are lost with it\./);
+  assert.deepEqual(forced.calls.asked[1].options, { title: 'Remove “api” with changes that are not committed?', confirm: 'Remove anyway', danger: true });
   assert.deepEqual(forced.calls.api[1], ['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true, force: true }]);
   assert.deepEqual(forced.calls.alerts, []);
   assert.equal(forced.calls.reloads, 1);
@@ -1402,8 +1500,8 @@ test('removing a done project\'s worktrees: nothing without a yes, and one failu
   const refused = bootFlow(OFFER_FLOW, 'projects-view.js', { answers: [false], api: { detachProjectFolder: () => ({ ok: true }) } });
   await refused.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api', 'C:\\wt\\web']);
   assert.deepEqual(refused.calls.api, []);
-  assert.match(refused.calls.asked[0].message, /^Delete the 2 worktrees of Build\?\n\nC:\\wt\\api\nC:\\wt\\web\n\n/);
-  assert.deepEqual(refused.calls.asked[0].options, { confirm: 'Delete', cancel: 'Keep on disk', danger: true });
+  assert.equal(refused.calls.asked[0].message, 'Their folders are deleted for good, with files that Git does not keep, such as .env:\nC:\\wt\\api\nC:\\wt\\web');
+  assert.deepEqual(refused.calls.asked[0].options, { title: 'Remove the 2 worktrees of Build?', confirm: 'Remove', cancel: 'Keep on disk', danger: true });
 
   // The native alert held the loop until OK. The in-page one does not, so the
   // loop awaits it: the second checkout waits for the first message to go.
@@ -1416,26 +1514,25 @@ test('removing a done project\'s worktrees: nothing without a yes, and one failu
   const done = flow.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api', 'C:\\wt\\web']);
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
   assert.equal(flow.calls.alerts.length, 1);
-  assert.match(flow.calls.alerts[0], /^C:\\wt\\api is still there\. C:\\wt\\api: the folder is in use\n\n.*under Folders\.$/);
+  assert.match(flow.calls.alerts[0], /^“api” was not removed\nC:\\wt\\api: the folder is in use\n\n.*under Folders\.$/);
   assert.deepEqual(flow.calls.api, [['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true }]], 'the message is up and the second worktree has not been touched');
   alertGate.resolve();
   await done;
   assert.deepEqual(flow.calls.api.map((call) => call[2]), ['C:\\wt\\api', 'C:\\wt\\web']);
 });
 
-test('removing a done project\'s worktrees: a dirty one is forced only for "Delete anyway"', async () => {
+test('removing a done project\'s worktrees: a dirty one is forced only for "Remove anyway"', async () => {
   const dirty = (id, p, opts) => (opts.force ? { ok: true } : { dirty: true, error: ' M notes.md' });
   const forced = bootFlow(OFFER_FLOW, 'projects-view.js', { answers: [true, true], api: { detachProjectFolder: dirty } });
   await forced.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api']);
-  assert.match(forced.calls.asked[1].message, /not committed, so it is still there: C:\\wt\\api\n/);
-  assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Delete anyway', danger: true });
+  assert.deepEqual(forced.calls.asked[1].options, { title: 'Remove “api” with changes that are not committed?', confirm: 'Remove anyway', danger: true });
   assert.deepEqual(forced.calls.api[1], ['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true, force: true }]);
   assert.deepEqual(forced.calls.alerts, []);
 
   const kept = bootFlow(OFFER_FLOW, 'projects-view.js', { answers: [true, false], api: { detachProjectFolder: dirty } });
   await kept.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api']);
   assert.equal(kept.calls.api.length, 1, 'no forced removal');
-  assert.match(kept.calls.alerts[0], /is still there\.  M notes\.md/);
+  assert.match(kept.calls.alerts[0], /^“api” was not removed\n M notes\.md/);
 });
 
 test('deleting a scheduled task, removing a project and stopping a session each do nothing without a yes', async () => {
@@ -1444,7 +1541,7 @@ test('deleting a scheduled task, removing a project and stopping a session each 
       code: DELETE_SCHEDULE_FLOW, file: 'schedules.js',
       api: 'deleteSchedule', globals: (calls) => ({ refreshSchedules: async () => { calls.reloads++; } }),
       run: (ctx) => ctx.deleteScheduleFlow({ id: 's1', name: 'Nightly' }),
-      asks: /^Delete the scheduled task “Nightly”\?/, options: { confirm: 'Delete', danger: true }, call: ['deleteSchedule', 's1'],
+      asks: /^Its prompt and its times are lost\.$/, options: { title: 'Delete the scheduled task “Nightly”?', confirm: 'Delete', danger: true }, call: ['deleteSchedule', 's1'],
     },
     'remove a project': {
       code: REMOVE_PROJECT_FLOW, file: 'projects-view.js',
@@ -1454,18 +1551,18 @@ test('deleting a scheduled task, removing a project and stopping a session each 
         unsavedProjectFiles: () => [], schedulesForProject: () => [{}], noteRemoved() {},
       }),
       run: (ctx) => ctx.removeProjectFlow(BUILD),
-      asks: /^Remove Build from Switchboard\?/, options: { confirm: 'Remove', danger: true }, call: ['deleteProject', 'p1'],
+      asks: /^Its scheduled task is deleted\.$/, options: { title: 'Remove “Build” from Switchboard?', confirm: 'Remove', danger: true }, call: ['deleteProject', 'p1'],
     },
     'stop a session': {
       code: STOP_FLOW, file: 'app.js',
       api: 'stopSession', globals: (calls) => ({
         activePtyIds: new Set(['sess1']), gridViewActive: true, activeSessionId: 'sess1',
-        sessionMap: new Map([['sess1', { name: 'Fix login' }]]), cleanDisplayName: (name) => name,
+        sessionMap: new Map([['sess1', { name: 'Fix login' }]]), StopWords: require('../public/stop-words'), SessionChains: require('../test-support/no-session-chains'),
         setActiveSession() {}, terminalHeader: { style: {} }, placeholder: { style: {} },
         refreshSidebar: () => { calls.reloads++; },
       }),
       run: (ctx) => ctx.confirmAndStopSession('sess1'),
-      asks: /^Stop "Fix login"\?$/, options: { confirm: 'Stop', danger: true }, call: ['stopSession', 'sess1', { wait: true }],
+      asks: /^$/, options: { title: 'Stop “Fix login”?', confirm: 'Stop', danger: true }, call: ['stopSession', 'sess1', { wait: true }],
     },
   };
   for (const [name, flow] of Object.entries(flows)) {
@@ -1484,7 +1581,7 @@ test('deleting a scheduled task, removing a project and stopping a session each 
 });
 
 const CLEAR_STOP_FLOW = cut('app.js', 'async function clearStop() {', 'async function refreshStopState(');
-const TRACK_DONE_FLOW = cut('projects-view.js', 'async function toggleTrackDone(project, track, patch) {', 'async function toggleProjectDone(project) {');
+const TRACK_DONE_FLOW = NAMES + cut('projects-view.js', 'async function toggleTrackDone(project, track, patch) {', 'async function toggleProjectDone(project) {');
 const EDIT_ITEM_FLOW = cut('projects-view.js', 'function editItemInline(project, kind, item, textEl, afterSave) {', 'async function toggleFileLine(');
 
 test('lifting the scheduler stop: scheduled tasks run again for "Resume" and for nothing else', async () => {
@@ -1504,8 +1601,8 @@ test('lifting the scheduler stop: scheduled tasks run again for "Resume" and for
     });
     await flow.ctx.clearStop();
     assert.deepEqual(flow.calls.asked, [{
-      message: 'Let scheduled tasks run again?\n\nThey were stopped because:\na runaway nightly\n\n2 of the processes stopped last time may still be running.',
-      options: { confirm: 'Resume' },
+      message: 'Why they were stopped: a runaway nightly\n2 of the processes stopped last time may still run.',
+      options: { title: 'Let scheduled tasks run again?', confirm: 'Resume' },
     }]);
     assert.deepEqual(flow.calls.api, answer ? [['clearDriverHalt']] : [], `answered ${answer}`);
     assert.deepEqual(outcomes, answer ? [['scheduled tasks may run again', 'ok']] : [], `answered ${answer}`);
@@ -1526,14 +1623,14 @@ test('marking a track done: its scheduled tasks pause only for "Mark as done", a
   };
   const refused = await run({ id: 't1', name: 'Release', status: 'active' }, [false]);
   assert.deepEqual(refused.asked, [{
-    message: 'Mark “Release” as done?\n\n2 scheduled tasks in it will pause until the track is reopened.',
-    options: { confirm: 'Mark as done' },
+    message: 'Its 2 scheduled tasks pause until you reopen it.',
+    options: { title: 'Mark “Release” as done?', confirm: 'Mark as done' },
   }]);
   assert.deepEqual(refused.patches, [], 'Cancel leaves the track as it was');
   assert.deepEqual((await run({ id: 't1', name: 'Release', status: 'active' }, [true])).patches, [{ status: 'done' }]);
 
   // One task, in the singular; none, and reopening: nothing to ask.
-  assert.match((await run({ id: 't2', name: 'Docs', status: 'active' }, [true])).asked[0].message, /\n\n1 scheduled task in it will pause/);
+  assert.match((await run({ id: 't2', name: 'Docs', status: 'active' }, [true])).asked[0].message, /^Its scheduled task pauses until/);
   assert.deepEqual(await run({ id: 't3', name: 'Idle', status: 'active' }, []), { asked: [], patches: [{ status: 'done' }] });
   assert.deepEqual(await run({ id: 't1', name: 'Release', status: 'done' }, []), { asked: [], patches: [{ status: 'active' }] });
 });
@@ -1559,7 +1656,7 @@ test('a plan-item edit that fails: the field is given back, with the focus, only
   input.value = ' taken ';
   const failing = input.onkeydown({ key: 'Enter', preventDefault() {} });
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(flow.calls.alerts, ['todos.md changed on disk.\n\nYour text is still in the field.']);
+  assert.deepEqual(flow.calls.alerts, ['The change was not saved\ntodos.md changed on disk.\n\nYour text is still in the field.']);
   assert.equal(input.disabled, true, 'while the message is up the field is still out of use');
   assert.equal(input.focused, 1, 'and is not focused under the box');
   input.onblur();

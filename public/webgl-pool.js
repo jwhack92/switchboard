@@ -151,20 +151,24 @@
       },
 
       /**
-       * The caller has just shown this terminal: give it its context now rather
-       * than when the observer reports, one frame later. Does nothing when the
+       * The caller has just shown these terminals: give them their contexts now rather
+       * than when the observer reports, one frame later. Does nothing for one whose
        * element is not on screen (a grid card further down).
        */
-      reveal(owner) {
-        const item = items.get(owner.element);
-        if (!item || !onScreen(owner.element)) return;
-        item.visible = true;
-        item.seen = ++clock;
-        // onScreen() does not see clipping by a scroll container, and the
-        // observer only reports changes. Observing anew makes it report once
-        // more, which corrects a wrong guess.
-        observer?.unobserve(owner.element);
-        observer?.observe(owner.element);
+      reveal(...owners) {
+        // All are looked at first: a context changes the page, and the next look would lay it out again.
+        const shown = owners.filter((owner) => items.has(owner.element) && onScreen(owner.element));
+        if (!shown.length) return;
+        for (const { element } of shown) {
+          const item = items.get(element);
+          item.visible = true;
+          item.seen = ++clock;
+          // onScreen() does not see clipping by a scroll container, and the
+          // observer only reports changes. Observing anew makes it report once
+          // more, which corrects a wrong guess.
+          observer?.unobserve(element);
+          observer?.observe(element);
+        }
         rebalance();
       },
 

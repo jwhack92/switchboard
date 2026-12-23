@@ -78,13 +78,16 @@ async function launchScheduleCreator(project) {
   options.hasTranscript = true;
   options.appendSystemPrompt = result.systemPrompt;
   pendingSessions.get(result.sessionId).launch = RelaunchOptions.remember(options, () => resolveDefaultSessionOptions(project));
+  entry.opening = true;
+  if (stillWanted()) showSession(result.sessionId); // at once, as in openSession()
   const openResult = await askForTerminal(result.sessionId, project.projectPath, false, options);
+  entry.opening = false;
   if (!openResult.ok) {
     sessionOpenFailed(entry, openResult.error, { focus: stillWanted() });
     return;
   }
   if (typeof setSessionMcpActive === 'function') setSessionMcpActive(result.sessionId, !!openResult.mcpActive);
-  placeOpened(entry, stillWanted());
+  placeOpened(entry, false);
   pollActiveSessions();
 }
 
@@ -161,7 +164,7 @@ function showNewSessionPopover(project, anchorEl) {
   setTimeout(() => { if (popover.isConnected) document.addEventListener('mousedown', onClickOutside); }, 0);
 }
 
-/** cloud: the terminal is one for a cloud session, and runs claude (cloud-sessions.js). */
+/** Answers its ID, or nothing when it did not open. cloud: the terminal is one for a cloud session, and runs claude (cloud-sessions.js). */
 async function launchTerminalSession(project, { cloud = null } = {}) {
   const stillWanted = takeViewTurn();
   const sessionId = crypto.randomUUID();
@@ -199,15 +202,19 @@ async function launchTerminalSession(project, { cloud = null } = {}) {
   refreshSidebar();
 
   const entry = createTerminalEntry(session);
+  entry.opening = true;
+  showSession(sessionId); // at once, as in openSession(): its shell starts with the size it has there
 
   const result = await askForTerminal(sessionId, projectPath, true, cloud ? await window.CloudSessions.terminalOptions(session) : { type: 'terminal' });
+  entry.opening = false;
   if (!result.ok) {
     sessionOpenFailed(entry, result.error, { focus: stillWanted() });
     return;
   }
 
-  placeOpened(entry, stillWanted());
+  placeOpened(entry, false);
   pollActiveSessions();
+  return sessionId;
 }
 
 /**
@@ -258,8 +265,66 @@ function isDialogOpen() {
   return document.querySelector(QUICK_SWITCH_DIALOGS) !== null; // quick-switcher.js
 }
 
-/** launch(project, options): what Start does with the chosen options. firstMessage: what stands in its field for one. */
-async function showNewSessionDialog(project, { launch = launchNewSession, firstMessage = '' } = {}) {
+/**
+ * For a dialog with fields. The answer closes it: at once when they are as they were
+ * (isChanged() is false), else after a question. name: what the question before a quit
+ * calls them (quit-question.js), as long as the overlay is on the page.
+ * draft: of keepFields() for the texts among them. They are there again after a quit, so
+ * that question is only about the rest.
+ */
+function holdFields(overlay, name, isChanged, close, title = 'Close without saving?', draft = null) {
+  overlay.unsavedName = () => ((draft ? draft.isRestChanged() : isChanged()) ? name : null);
+  return async () => {
+    if (isChanged() && !await confirmDialog(LEAVE_LOSES, { title, confirm: 'Discard', danger: true })) return;
+    draft?.drop();
+    close();
+  };
+}
+
+/**
+ * The texts of a dialog outlive its page, its window and the app (typed-drafts.js), until
+ * drop(): it was sent or saved, or thrown away.
+ * texts(): { name: text } as they stand now. put(texts): writes them. rest(): the other
+ * fields, as text to compare. Call it when the dialog is filled. overlay: what holds the
+ * fields, or the list of them. field: under it stands that there is a text from before
+ * (typed-kept.js); verb: what is done with it. isThere: what is changed here exists
+ * already, and somebody can change it while the text waits.
+ */
+function keepFields(overlay, place, { texts, put, rest = () => '', field = null, verb = 'send', isThere = false }) {
+  const atStart = JSON.stringify(texts());
+  const base = [...atStart].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) | 0, 7); // a number is enough to see whether it changed
+  const restAtStart = rest();
+  const kept = window.TypedDrafts?.take(place) || null;
+  if (kept) {
+    put(kept);
+    if (field) window.KeptText?.mark(field, { verb, isChanged: isThere && kept.was !== undefined && kept.was !== base });
+  }
+  const keep = () => {
+    const now = texts();
+    if (JSON.stringify(now) === atStart) window.TypedDrafts?.drop(place);
+    else window.TypedDrafts?.keep(place, { ...now, was: kept?.was ?? base });
+  };
+  for (const at of [overlay].flat()) at.addEventListener('input', keep);
+  return { wasKept: !!kept, isRestChanged: () => rest() !== restAtStart, drop: () => window.TypedDrafts?.drop(place) };
+}
+const LEAVE_START = 'Close without starting the session?';
+const LEAVE_LOSES = 'What you typed and chose here is lost.';
+
+/** What stands in the form, as text to compare. A value that is not allowed is one too. */
+function shownConfig(form) {
+  try { return JSON.stringify(form?.getOptions()); } catch (err) { return err.message; }
+}
+
+/** The field for more instructions, the one long text among the options. */
+const instructionsIn = (dialog) => dialog.querySelector('[data-config-field="appendSystemPrompt"] [data-config-input]');
+/** The options without it. */
+function restOfConfig(form) {
+  try { return JSON.stringify({ ...form?.getOptions(), appendSystemPrompt: null }); } catch (err) { return err.message; }
+}
+
+/** launch(project, options): what Start does with the chosen options. firstMessage: what stands in its field for one.
+ *  isTyped: the user filled in a part of it, which is nowhere else. */
+async function showNewSessionDialog(project, { launch = launchNewSession, firstMessage = '', isTyped = false } = {}) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
 
   const overlay = document.createElement('div');
@@ -302,20 +367,42 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
     // mcpEmulation:false; main.js and buildLaunchArgs each guard on
     // truthiness, so the falsy ones emit no flag. Filtering here would only
     // put back the "missing or merely falsy?" ambiguity the registry removed.
+    draft?.drop();
     close({ focus: false });
     launch(project, options);
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = () => close();
+  const shown = () => shownConfig(form) + (first?.text() || '');
+  const atStart = isTyped ? null : shown();
+  // With a text of its own the dialog leaves the one that waits for the next time alone.
+  const place = `new-session:${project.projectPath}`;
+  // Only when they were changed here: those of the folder can be others by then.
+  const ofFolder = instructionsIn(dialog)?.value || '';
+  const ownInstructions = () => { const now = instructionsIn(dialog)?.value || ''; return now === ofFolder ? '' : now; };
+  const draft = first && !(firstMessage && window.TypedDrafts?.take(place)) ? keepFields(overlay, place, {
+    field: dialog.querySelector('.sp-first-message'),
+    texts: () => ({ first: first.text(), instructions: ownInstructions() }),
+    put(kept) {
+      if (!firstMessage) first.setText(kept.first || '');
+      const field = instructionsIn(dialog);
+      if (field && kept.instructions) { field.value = kept.instructions; field.dispatchEvent(new Event('input', { bubbles: true })); }
+    },
+    rest: () => restOfConfig(form),
+  }) : null;
+  if (draft && isTyped) window.TypedDrafts?.keep(place, { first: firstMessage });
+  const leave = holdFields(overlay, 'what you typed for a new session', () => shown() !== atStart, close, LEAVE_START, draft);
+
+  dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = start;
   // The button is always in view; scrolling to it would hide the first field.
-  dialog.querySelector('.new-session-start-btn').focus({ preventScroll: true });
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  // With a text that was kept the field has it: Enter must not send what nobody has read.
+  (draft?.wasKept ? dialog.querySelector('.sp-first-message') : dialog.querySelector('.new-session-start-btn')).focus({ preventScroll: true });
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) leave(); });
 
   // Keyboard support
   function onKey(e) {
     if (!isTopLayer(overlay)) return;
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') leave();
     // textarea is new here: Additional system prompt is multi-line, and Enter
     // inside it must insert a newline rather than launch the session. On a
     // button the browser presses that button: Cancel cancels.
@@ -333,7 +420,7 @@ async function showResumeSessionDialog(session) {
   const dialog = document.createElement('div');
   dialog.className = 'new-session-dialog';
 
-  const sessionName = session.name || session.aiTitle || session.summary || session.sessionId.slice(0, 8);
+  const sessionName = SessionChains.titleOf(session) || session.sessionId.slice(0, 8);
 
   dialog.innerHTML = `
     <h3>Resume session — ${escapeHtml(sessionName)}</h3>
@@ -380,14 +467,17 @@ async function showResumeSessionDialog(session) {
     openSession(session, options);
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = () => close();
+  const atStart = shownConfig(form);
+  const leave = holdFields(overlay, 'the options to resume a session with', () => shownConfig(form) !== atStart, close, LEAVE_START);
+
+  dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = resume;
   dialog.querySelector('.new-session-start-btn').focus();
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) leave(); });
 
   function onKey(e) {
     if (!isTopLayer(overlay)) return;
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') leave();
     if (e.key === 'Enter' && !e.target.matches('input, textarea, select, button')) resume();
   }
   document.addEventListener('keydown', onKey);
@@ -575,12 +665,12 @@ let appDialogShowing = false;
 // to be under the pointer, before the box has even been seen.
 //
 // Keys are held back for as long only when a key went down just before the box
-// opened. That is a box the user did not see coming: the next one in the
+// opened, or was the last thing the user did and the keyboard is in a terminal or a field. That is a box the user did not see coming: the next one in the
 // queue, opened by the Enter that answered the one before it, or one that
 // appeared by itself (a reply came back) while they were typing in a terminal.
-// Its focus is on the confirm button, which may be "Remove anyway". A box
+// Its focus may be on the button that does it. A box
 // opened with the mouse answers its first key: "click Stop, press Enter" is
-// meant to be fast.
+// meant to be fast, where nothing is lost by it.
 const APP_DIALOG_GUARD_MS = 350;
 
 // Nor is a click this soon after the last box was answered. Two boxes that
@@ -597,15 +687,21 @@ let appDialogLastAnswerAt = -Infinity;
 
 /** When a key last went down anywhere in the window, box or no box. */
 let appDialogLastKeyAt = -Infinity;
+/** When the mouse was last pressed: a box that opens after a key and no click since came by itself, and the next key can be meant for the terminal. */
+let appDialogLastPressAt = -Infinity;
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', () => { appDialogLastKeyAt = performance.now(); keyboardPut = null; }, true);
+  window.addEventListener('pointerdown', () => { appDialogLastPressAt = performance.now(); }, true);
 }
 
 /**
  * Ask a yes/no question in the page. Resolves true for the confirm button,
  * false for Cancel, Escape and a click on the backdrop.
+ *   message   one or two short sentences with what is lost by it, or ''. Never what stays as it is
+ *   title     what will happen, as a question with the name of the thing
  *   confirm   the confirm button's label: the action's own verb ('Stop')
- *   danger    true where the action destroys or stops something
+ *   danger    true where it cannot be undone: the button is red, and the
+ *             keyboard is on Cancel, so that Enter alone never does it
  *   other     the label of a third button, between the two. It resolves 'other'.
  */
 function confirmDialog(message, { title, confirm = 'OK', cancel = 'Cancel', danger = false, other = null } = {}) {
@@ -678,7 +774,8 @@ function restoreFocusAfterAppDialog(previous) {
     try {
       // app.js globals; absent or not yet set up, this falls through.
       const entry = activeSessionId ? openSessions.get(activeSessionId) : null;
-      if (entry && entry.terminal && entry.element && entry.element.offsetParent !== null) {
+      // Behind the graph of the notes it is there, but takes no keyboard (note-graph-view.js).
+      if (entry && entry.terminal && entry.element && entry.element.offsetParent !== null && !entry.element.closest?.('[inert]')) {
         focusSessionView(entry);
         return;
       }
@@ -722,13 +819,15 @@ function openAppDialog(request, done) {
   dialog.setAttribute('aria-modal', 'true');
   // The heading is its name and the text what it says; without one the text is both, and said once.
   dialog.setAttribute('aria-labelledby', request.title ? 'app-dialog-title' : 'app-dialog-message');
-  if (request.title) dialog.setAttribute('aria-describedby', 'app-dialog-message');
+  const hasText = !request.title || !!request.message;
+  if (request.title && hasText) dialog.setAttribute('aria-describedby', 'app-dialog-message');
 
   // Text, never markup: messages carry session, project and file names.
   if (request.title) {
     const heading = document.createElement('h3');
     heading.id = 'app-dialog-title';
-    heading.textContent = String(request.title);
+    // What turns the direction of writing in a name would turn the question around it too.
+    heading.textContent = String(request.title).replace(/[\u202A-\u202E\u2066-\u2069]/g, '');
     dialog.appendChild(heading);
   }
   const text = document.createElement('div');
@@ -737,7 +836,7 @@ function openAppDialog(request, done) {
   // What Node, SQLite or Git said in plain words, and behind "Details" as it was.
   const said = (!request.asIs && globalThis.plainWords?.(request.message)) || { text: String(request.message), raw: '' };
   text.textContent = said.text;
-  dialog.appendChild(text);
+  if (hasText) dialog.appendChild(text);
   const raw = request.raw || said.raw;
   const rawText = raw ? document.createElement('div') : null;
   if (raw) {
@@ -767,6 +866,8 @@ function openAppDialog(request, done) {
   const otherBtn = request.other ? makeButton('add-project-cancel-btn', request.other) : null;
   const confirmBtn = makeButton('add-project-add-btn' + (request.danger ? ' app-dialog-danger' : ''), request.confirm);
   const buttons = [detailsBtn, cancelBtn, otherBtn, confirmBtn].filter(Boolean);
+  // The one Enter presses.
+  const firstBtn = request.danger && cancelBtn ? cancelBtn : confirmBtn;
   const answerOf = (btn) => (btn === otherBtn ? 'other' : btn === confirmBtn);
   dialog.appendChild(actions);
   overlay.appendChild(dialog);
@@ -777,7 +878,8 @@ function openAppDialog(request, done) {
   const openedAt = performance.now();
   const tooSoon = () => performance.now() - openedAt < APP_DIALOG_GUARD_MS;
   const tooSoonToClick = () => tooSoon() || performance.now() - appDialogLastAnswerAt < APP_DIALOG_AFTER_ANSWER_MS;
-  const openedWhileTyping = openedAt - appDialogLastKeyAt < APP_DIALOG_GUARD_MS;
+  const openedWhileTyping = openedAt - appDialogLastKeyAt < APP_DIALOG_GUARD_MS
+    || (appDialogLastKeyAt > appDialogLastPressAt && !!previous && (previous.tagName === 'INPUT' || previous.tagName === 'TEXTAREA' || previous.isContentEditable === true));
   const KEY_EVENTS = ['keydown', 'keypress', 'keyup'];
   let finished = false;
   // Which of the box's buttons had the focus last, for taking it back below.
@@ -815,7 +917,7 @@ function openAppDialog(request, done) {
       // default would still type or paste into it. Take the focus back, and
       // do not let this key answer the box either.
       e.preventDefault();
-      confirmBtn.focus();
+      firstBtn.focus();
       if (e.key !== 'Escape') return;
     }
     // Alt+Space is the window menu; a Ctrl or Meta chord is somebody's shortcut.
@@ -844,7 +946,7 @@ function openAppDialog(request, done) {
       // puts the ring back and the second one answers.
       const pressed = buttons.find((btn) => btn === document.activeElement);
       if (pressed) press(pressed);
-      else confirmBtn.focus();
+      else firstBtn.focus();
     }
   }
 
@@ -859,7 +961,7 @@ function openAppDialog(request, done) {
   overlay.addEventListener('mousedown', (e) => { pressedOnBackdrop = e.target === overlay; });
   overlay.addEventListener('click', (e) => { if (pressedOnBackdrop && e.target === overlay && !tooSoonToClick()) finish(false); });
 
-  const take = () => { try { (lastInBox || confirmBtn).focus(); } catch {} };
+  const take = () => { try { (lastInBox || firstBtn).focus(); } catch {} };
 
   // The box first: if it cannot be put on the page, no key listener is left
   // behind to swallow every key in the window.
@@ -869,8 +971,7 @@ function openAppDialog(request, done) {
   // Code behind the box can still move the focus while it is up: a sidebar
   // repaint used to hand it to the terminal, and showSession() on an event
   // from main does. A native box owned the keyboard; this one has to take the
-  // focus straight back, so that the next key is its own and ONE Enter
-  // answers it ("click Stop, press Enter"). The check at the top of onKey
+  // focus straight back, so that the next key is its own. The check at the top of onKey
   // stays, for a focus change that reported no event.
   function onFocusIn(e) {
     if (finished) return;
@@ -878,8 +979,7 @@ function openAppDialog(request, done) {
     if (mayTakeKeyboard(overlay)) take(); // dialog-keys.js
   }
   if (typeof document.addEventListener === 'function') document.addEventListener('focusin', onFocusIn, true);
-  // On the confirm button, as in the native box.
-  confirmBtn.focus();
+  firstBtn.focus();
 }
 
 // alert() from anywhere in the renderer, including a caller nobody has listed,

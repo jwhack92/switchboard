@@ -60,6 +60,8 @@ class Page {
         onError(`log: ${params.entry.text} ${params.entry.url || ''}`);
       } else if (method === 'Network.requestWillBeSent') {
         this.requests.push(params.request.url);
+      } else if (method === 'Page.loadEventFired') {
+        void this.pointerAway(); // a page that is loaded again finds the pointer of the computer again
       } else if (method === 'Page.javascriptDialogOpening') {
         onError(`dialog: ${params.message}`);
         this.send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
@@ -146,6 +148,13 @@ class Page {
     }).catch((err) => { throw new Error(`${err.message}: ${over || 'it does not come to rest'}`); });
   }
 
+  /**
+   * Off the list of sessions, by itself in each new window and after each load. The pointer of the
+   * computer can rest where a window opens, and while one is on the list, that waits with new rows.
+   * A window that does not show gives no answer.
+   */
+  pointerAway() { return this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 400 }, 2000).catch(() => {}); }
+
   /** modifiers: 2 Ctrl, 8 Shift. text is what the key types, if anything. */
   async key(key, { code = key, keyCode, text, modifiers = 0 } = {}) {
     const event = { key, code, windowsVirtualKeyCode: keyCode, modifiers };
@@ -181,6 +190,12 @@ class Page {
 
   enter() { return this.key('Enter', { keyCode: 13, text: '\r' }); }
   escape() { return this.key('Escape', { keyCode: 27 }); }
+
+  /** Yes to the question that is open, with the keyboard. Enter alone is Cancel where something cannot be undone (dialogs.js). */
+  async sayYes() {
+    await this.eval(`document.querySelector('.app-dialog .add-project-actions button:last-child').focus()`);
+    await this.enter();
+  }
 
   async screenshot(file) {
     const { data } = await this.send('Page.captureScreenshot', { format: 'png' });
@@ -291,7 +306,9 @@ class App {
     }, 15000);
     for (const target of targets) {
       if (this.pages.some((page) => page.targetId === target.id)) continue;
-      this.pages.push(await new Page(target, (text) => this.errors.push(text)).open());
+      const page = await new Page(target, (text) => this.errors.push(text)).open();
+      this.pages.push(page);
+      await page.pointerAway();
     }
     return this.pages;
   }
@@ -311,6 +328,7 @@ class App {
       try { return await attempt.open(2000); } catch { attempt.ws.terminate(); return null; }
     }, 20000);
     this.pages[this.pages.indexOf(page)] = next;
+    await next.pointerAway();
     return next;
   }
 

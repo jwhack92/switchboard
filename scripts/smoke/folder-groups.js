@@ -40,7 +40,7 @@ async function checkFolderGroups({ page, second, open, picture, headerOf, folder
 
   await page.eval(`document.querySelector('${HEAD}').focus({ focusVisible: true })`);
   await page.key('F10', { keyCode: 121, modifiers: 8 });
-  await choose(page, 'Dissolve the group');
+  await choose(page, 'Take the group apart');
   await both(page, second, 'no group, and the folders still there', `!document.querySelector('${GROUP}') && (${shown(row(asks))}) && (${shown(row(quiet))})`);
   await page.click('#status-bar-note button', 'Undo');
   await both(page, second, 'the group again', `(${holds(2)}) && document.querySelector('${HEAD}').classList.contains('collapsed')`);

@@ -9,6 +9,7 @@ const path = require('node:path');
 const { load } = require('../test-support/source-cut');
 const { chainsOf, foldParts, workName, whenText, tokensText } = require('../public/session-chains');
 const { createStore } = require('../public/continue-name');
+const { createWorkNames } = require('../work-names');
 
 /** A session that began on day n of December and was used until an hour later. */
 const part = (sessionId, n, from, more) => ({
@@ -109,7 +110,7 @@ test('when a part was used, and what the tokens say', () => {
 });
 
 /** The page's part, on sessions that main has linked. above: ids that isListedAbove() names. */
-function bootPage(sessions, { above = [], open = [], active = null } = {}) {
+function bootPage(sessions, { above = [], open = [], active = null, running = [] } = {}) {
   const calls = [];
   const storage = new Map();
   const names = createStore({ getItem: (key) => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) });
@@ -118,12 +119,12 @@ function bootPage(sessions, { above = [], open = [], active = null } = {}) {
     append(...els) { this.children.push(...els); }, prepend(...els) { this.children.unshift(...els); },
     setAttribute(name, value) { this.attributes[name] = value; },
   });
-  const window = { api: { setOneRow: (on) => calls.push(['set', on]), sessionTokens: (asked) => { calls.push(['tokens', ...asked]); } } };
+  const window = { api: { tellWorkNames: (all) => calls.push(['names', { ...all }]), setOneRow: (on) => calls.push(['set', on]), sessionTokens: (asked) => { calls.push(['tokens', ...asked]); } } };
   load(fs.readFileSync(path.join(__dirname, '..', 'public', 'session-chains.js'), 'utf8'), {
     file: 'public/session-chains.js',
     globals: {
       window, document: { createElement: element },
-      sessionMap: new Map(sessions.map((one) => [one.sessionId, one])), openSessions: new Map(open.map((id) => [id, {}])), activeSessionId: active,
+      sessionMap: new Map(sessions.map((one) => [one.sessionId, one])), openSessions: new Map(open.map((id) => [id, {}])), activePtyIds: new Set(running), activeSessionId: active,
       isListedAbove: ({ sessionId, starred }) => !!starred || above.includes(sessionId),
       showContextMenu: (items, position) => calls.push(['menu', items.map((item) => item.label), position]),
       showJsonlViewer: (one) => calls.push(['read', one.sessionId]),
@@ -154,6 +155,70 @@ test('page: one row, called after the work, with the number of its parts', () =>
   assert.deepEqual([...calls.at(-1)[1]], ['3. Ship', '2. Lamp 2', '1. Lamp']);
   chains.menuItems(sessions[2]).at(-1).onClick();
   assert.deepEqual(calls.at(-1), ['read', 'a']);
+});
+
+test('page: main is told what the rows of running work are called, once, and again when that changes', () => {
+  const sessions = three();
+  const page = bootPage(sessions, { running: ['c'] });
+  const told = () => page.calls.filter(([what]) => what === 'names').map(([, all]) => all);
+  page.names.remember('b', 'Lamp 2');
+  page.names.remember('c', 'Lamp 3');
+  page.fold();
+  page.fold();
+  assert.deepEqual(told(), [{ c: 'Lamp' }]);
+  sessions[2].name = 'Ship';
+  page.fold();
+  assert.deepEqual(told().at(-1), { c: 'Ship' });
+  page.chains.setOn(false);
+  page.fold();
+  assert.deepEqual(told().at(-1), {}, 'each session has its own row and name');
+  const resting = bootPage(three());
+  resting.fold();
+  assert.deepEqual(resting.calls.filter(([what]) => what === 'names'), [['names', {}]], 'what does not run is in none of them');
+});
+
+test('main takes only names, and forgets the ones it is not told again', () => {
+  let tell;
+  const names = createWorkNames({ ipcMain: { on: (_channel, run) => { tell = (told) => run({}, told); } } });
+  assert.equal(names.of('c'), '');
+  tell({ c: 'Lamp', d: 7, e: '' });
+  assert.deepEqual(['c', 'd', 'e', 'toString'].map(names.of), ['Lamp', '', '', '']);
+  for (const wrong of [undefined, null, 42, 'x']) tell(wrong);
+  assert.equal(names.of('c'), 'Lamp');
+  tell({});
+  assert.equal(names.of('c'), '');
+});
+
+test('a new name counts at once in main, also while no page tells it: a window that is not seen reads no list', () => {
+  let tell;
+  const given = { c: 'Lamp 3' };
+  const names = createWorkNames({ ipcMain: { on: (_channel, run) => { tell = (told) => run({}, told); } }, givenOf: (id) => given[id] || '' });
+  tell({ c: 'Lamp' });
+  assert.equal(names.of('c'), 'Lamp');
+  given.c = 'Ship';
+  assert.equal(names.of('c'), '', 'then main says the name it has itself');
+  tell({ c: 'Ship' });
+  assert.equal(names.of('c'), 'Ship');
+});
+
+test('page: main is told again when the session gets a name and its row keeps the same one', () => {
+  const sessions = three({ c: { name: '' } });
+  const page = bootPage(sessions, { running: ['c'] });
+  page.names.remember('b', 'Lamp 2');
+  page.names.remember('c', 'Lamp 3');
+  page.fold();
+  sessions[2].name = 'Lamp 3';
+  page.fold();
+  assert.deepEqual(page.calls.filter(([what]) => what === 'names'), [['names', { c: 'Lamp' }], ['names', { c: 'Lamp' }]]);
+});
+
+test('no page names a session past its row: the same one would have two names', () => {
+  // A part of a longer work by itself, the reading of names, and what shows both.
+  const own = ['session-chains.js', 'history-parts.js', 'quick-switcher.js', 'ctx-handoff.js', 'main-fault-notice.js', 'archive-undo.js', 'window-title.js', 'sidebar-details.js'];
+  const dir = path.join(__dirname, '..', 'public');
+  const found = fs.readdirSync(dir).filter((name) => name.endsWith('.js') && !name.endsWith('-bundle.js') && !own.includes(name)
+    && /\.name \|\| \w+\??\.aiTitle/.test(fs.readFileSync(path.join(dir, name), 'utf8')));
+  assert.deepEqual(found, [], 'SessionChains.nameOf(session) is what the list says');
 });
 
 test('page: the name of a row is let go of when the row is gone: the page stays open for days', () => {
@@ -205,11 +270,17 @@ test('page: what has a row of its own is told to main, which archives a row with
   assert.deepEqual([...all.chains.ownRows('c')], []);
 });
 
-test('page: a part without a row of its own says which part it is, where sessions are listed one by one', () => {
+test('page: an earlier part says which part it is, with a row of its own or not: the row of the work can have the same name', () => {
   const sessions = three();
   const page = bootPage(sessions, { open: ['a'] });
+  page.names.remember('b', 'Lamp 2');
+  page.names.remember('c', 'Lamp 3');
   page.rows();
-  assert.deepEqual(Array.from(sessions, page.chains.partText), ['', ' (part 2 of 3)', '']);
+  assert.deepEqual(Array.from(sessions, page.chains.partText), [' (part 1 of 3)', ' (part 2 of 3)', '']);
+  assert.deepEqual([sessions[0], sessions[2]].map(page.chains.titleOf), ['Lamp', 'Lamp'], 'two rows with one name');
+  page.chains.setOn(false);
+  page.fold();
+  assert.deepEqual(Array.from(sessions, page.chains.partText), ['', '', '']);
 });
 
 test('page: switched off, every session has its row and its own name, and the parts are still listed', () => {

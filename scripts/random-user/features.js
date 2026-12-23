@@ -87,11 +87,12 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
   }
 
   return {
+    tools: { comes, isThere, insert, all, button }, // for day.js
     async group(page, { act: what, p, n, end: how, at }) {
       if (what === 'fold') return clickNth(page, '.folder-group-header .folder-group-name', n);
-      if (what === 'undo') return await page.value('/^Dissolved/.test(document.querySelector("#status-bar-note")?.textContent)') && click(page, '#status-bar-note button');
+      if (what === 'undo') return await page.value('/^Took the group/.test(document.querySelector("#status-bar-note")?.textContent)') && click(page, '#status-bar-note button');
       if (what === 'rename' || what === 'dissolve') {
-        if (!await group.menu(page, n, what === 'rename' ? 'Rename' : 'Dissolve')) return false;
+        if (!await group.menu(page, n, what === 'rename' ? 'Rename' : 'Take the group')) return false;
         if (what === 'rename' && await comes(page, '.ws-prompt input')) { await all(page); await insert(page, `Group ${word(at)}`); await end(page, how); }
         return true;
       }
@@ -137,7 +138,7 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
       if (what === 'sort') return clickNth(page, '.ts-sort', n);
       await rows();
       if (what === 'choose') return true;
-      if (!await button(page, '.ts-view', { archive: 'Archive', back: 'Take out of the archive', delete: 'Delete for good' }[what])) return true;
+      if (!await button(page, '.ts-view', { archive: 'Archive', back: 'Unarchive', delete: 'Delete for good' }[what])) return true;
       if (what === 'delete') await answerQuestion(page, answer);
       return true;
     },
@@ -145,17 +146,17 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
     async worktree(page, { act: what, n, answer, at }) {
       if (what === 'session' && await countOpen() >= MOST_OPEN) return false;
       if (!await onWorktrees(page)) return false;
-      if (what === 'look') return button(page, '.wt', 'Read again');
-      if (what === 'size') return button(page, '.wt', 'Size of', n);
+      if (what === 'look') return await button(page, '.wt', 'More for the worktrees') && pick(page, 'Refresh');
+      if (what === 'size') return await button(page, '.wt', 'More of', n) && pick(page, 'Size on disk');
       if (what === 'session') return button(page, '.wt', 'Start a session in', n);
       if (what === 'remove') {
-        if (!await button(page, '.wt', 'Remove ', n)) return false;
+        if (!await button(page, '.wt', 'More of', n) || !await pick(page, 'Remove')) return false;
         for (let i = 0; i < 40 && !await isThere(page, DIALOG); i++) await sleep(50);
         await answerQuestion(page, answer);
         return true;
       }
       if (what === 'clean') {
-        if (!await button(page, '.wt', 'Clean up')) return false;
+        if (!await button(page, '.wt', 'More for the worktrees') || !await pick(page, 'Clean up')) return false;
         if (answer === 'later') return true;
         if (await comes(page, '.wt-clean-row input', 60) && answer === 'yes') {
           await click(page, '.wt-clean-row input');
@@ -258,9 +259,9 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
     },
 
     async look(page, { look }) {
-      if (!await click(page, '#global-settings-btn') || !await comes(page, '#sv-save-btn')) return false;
+      if (!await click(page, '#global-settings-btn') || !await comes(page, '#sv-look')) return false;
       await page.value(`(() => { const el = document.getElementById('sv-look'); el.value = ${JSON.stringify(look)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-      return click(page, '#sv-save-btn');
+      return click(page, '#settings-close');
     },
 
     /** The buttons of a question on its card, or in "Needs you". */

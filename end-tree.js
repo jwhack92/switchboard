@@ -10,7 +10,7 @@
 const path = require('path');
 
 /** pid may be a list. done(error) is called with null, or with the reason nothing was ended. */
-function endTree(pid, done, { execFile = require('child_process').execFile, env = process.env } = {}) {
+function endTree(pid, done, { execFile = require('./spawn-off-main').execFile, env = process.env } = {}) {
   const taskkill = path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
   execFile(taskkill, [...[].concat(pid).flatMap((each) => ['/pid', String(each)]), '/t', '/f'], { windowsHide: true }, (error) => done(error || null));
 }

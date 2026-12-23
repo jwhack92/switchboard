@@ -59,3 +59,6 @@
 /* A picture that is not there says so. */
 .markdown-preview img.image-missing { display: inline-block; padding: 2px 6px; border: 1px dashed rgb(var(--c-veil) / 0.16); border-radius: 4px; font-size: 11px; color: var(--c-quiet-79); }
 .markdown-preview img.image-missing::after { content: " (picture not found)"; }
+
+/* A text that is as the file has it needs no Save. While the button has the keyboard it stays. */
+.viewer-toolbar .fp-save-btn.nothing-to-save:not(:focus) { display: none; }

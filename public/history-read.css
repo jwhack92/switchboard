@@ -3,8 +3,8 @@
 /* --- The header: the title gives way first, the buttons never do --- */
 #jsonl-viewer-title { flex: 0 1 auto; min-width: 60px; }
 #jsonl-viewer-session-id { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn { flex-shrink: 0; white-space: nowrap; cursor: pointer; }
-#history-mine-btn, #history-save-btn {
+#history-find-btn, #history-mine-btn, #history-marks-btn, #history-more-btn { flex-shrink: 0; white-space: nowrap; cursor: pointer; }
+#history-mine-btn, #history-more-btn {
   padding: 3px 10px;
   font-size: 11px;
   color: var(--c-quiet-79);
@@ -13,8 +13,8 @@
   border-radius: 4px;
   cursor: pointer;
 }
-#history-mine-btn:hover, #history-save-btn:hover,
-#history-mine-btn[aria-expanded="true"], #history-save-btn[aria-expanded="true"] { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-86); }
+#history-mine-btn:hover, #history-more-btn:hover,
+#history-mine-btn[aria-expanded="true"], #history-more-btn[aria-expanded="true"] { background: rgb(var(--c-veil) / 0.06); color: var(--c-text-86); }
 
 #jsonl-viewer button:focus-visible,
 #jsonl-viewer-body:focus-visible,
@@ -89,6 +89,12 @@
 button.jsonl-toggle { width: 100%; border: none; font-family: inherit; text-align: left; }
 .jsonl-long .jsonl-tool-body { max-height: 70vh; }
 .jsonl-long.jsonl-folded .jsonl-tool-body { max-height: calc(6 * 1.4em + 6px); padding-bottom: 0; overflow: hidden; }
+/* Of a very long text only what is in view is laid out (historyFill in history-read.js). */
+.jsonl-piece { display: block; content-visibility: auto; }
+.jsonl-folded .jsonl-piece + .jsonl-piece { display: none; }
+#history-find .terminal-search-count.is-long { min-width: 112px; }
+/* What is missing below, while it is read (history-later.js). */
+.jsonl-earlier.jsonl-later { position: static; }
 .jsonl-fold-btn {
   display: block;
   width: 100%;

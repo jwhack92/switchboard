@@ -93,16 +93,16 @@ function applySessionsElsewhere(list) {
     && typeof projectsLoadedOnce !== 'undefined' && projectsLoadedOnce) refreshSidebar({ reason: 'sessions' });
 }
 
-const ELSEWHERE_ATTACH = 'Claude Code runs it in its background service. Attach shows it here. Stop then only closes the view: the session goes on.';
+const ELSEWHERE_ATTACH = 'It runs in the background service of Claude Code. Stop then only closes the view here.';
 // Claude Code refuses to resume it while it runs, so there is nothing to open.
-const ELSEWHERE_LOST = 'It cannot be opened here: Claude Code did not say how to reach it. Run "claude agents" in a terminal to find it.';
-const ELSEWHERE_TWICE = 'Opened here as well, two programs write into one conversation. Messages can get lost or mixed up, and both can change the same files. Close it there first.';
+const ELSEWHERE_LOST = 'It runs in the background, and Claude Code did not say how to reach it. “claude agents” in a terminal finds it.';
+const ELSEWHERE_TWICE = 'Two programs would write into one conversation, and messages can get lost.';
 
 // One that went on without Switchboard, and that this one does not reach (kept-return.js in the root).
 const ELSEWHERE_KEPT = {
-  'in-use': 'It went on when Switchboard closed, and another Switchboard has it now.',
-  'other-version': 'It went on when Switchboard closed, in an older version that cannot show it here. The status bar can end it.',
-  other: 'It went on when Switchboard closed, and the part that keeps it running does not answer now. When it does, the session comes back by itself.',
+  'in-use': 'Another Switchboard has it now.',
+  'other-version': 'It may still run in an older version, which cannot show it here. The status bar can stop it.',
+  other: 'It may still run: what keeps it running does not answer now. When it does, the session comes back by itself.',
 };
 
 /**
@@ -110,27 +110,26 @@ const ELSEWHERE_KEPT = {
  * Resolves to 'open', 'attach', 'messages' or null.
  */
 async function askAboutElsewhere(name, { background, canAttach, kept }) {
+  const twice = `Open “${name}” here too?`;
   if (kept) {
-    const text = `${name}\n\n${ELSEWHERE_KEPT[kept] || ELSEWHERE_KEPT.other}\n\n${ELSEWHERE_TWICE.replace(' Close it there first.', '')}`;
-    const answer = await confirmDialog(text, { title: 'This session may still run', confirm: 'Message history', other: 'Open here anyway' });
+    const answer = await confirmDialog(`${ELSEWHERE_KEPT[kept] || ELSEWHERE_KEPT.other} ${ELSEWHERE_TWICE}`, { title: twice, confirm: 'Message history', other: 'Open here anyway' });
     return answer === 'other' ? 'open' : answer ? 'messages' : null;
   }
-  const title = background ? 'This session runs in the background' : 'This session runs in another program';
   if (canAttach) {
-    const answer = await confirmDialog(`${name}\n\n${ELSEWHERE_ATTACH}`, { title, confirm: 'Attach', other: 'Message history' });
+    const answer = await confirmDialog(ELSEWHERE_ATTACH, { title: `Attach “${name}”?`, confirm: 'Attach', other: 'Message history' });
     return answer === 'other' ? 'messages' : answer ? 'attach' : null;
   }
   if (background) {
-    if (!await confirmDialog(`${name}\n\n${ELSEWHERE_LOST}`, { title, confirm: 'Message history' })) return null;
+    if (!await confirmDialog(ELSEWHERE_LOST, { title: `“${name}” cannot be opened here`, confirm: 'Message history' })) return null;
     return 'messages';
   }
   // Enter gives the harmless one: opening it is what can do damage.
-  const answer = await confirmDialog(`${name}\n\n${ELSEWHERE_TWICE}`, { title, confirm: 'Message history', other: 'Open here anyway' });
+  const answer = await confirmDialog(`It runs in another program. ${ELSEWHERE_TWICE}`, { title: twice, confirm: 'Message history', other: 'Open here anyway' });
   return answer === 'other' ? 'open' : answer ? 'messages' : null;
 }
 
 const elsewhereName = (session) => {
-  const name = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'Session';
+  const name = SessionChains.nameOf(session) || 'Session';
   return name.length > 120 ? `${name.slice(0, 120).trim()}…` : name;
 };
 

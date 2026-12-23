@@ -86,7 +86,7 @@ test('a new session, a new terminal and a schedule made by hand stay behind what
         StartOptions: require('../public/start-options'), RelaunchOptions: { remember: () => ({}), started() {} }, resolveDefaultSessionOptions: async () => ({}),
         window: { api: { createScheduleSession: async () => ({ sessionId: 'n' }) } },
         createTerminalEntry: (session) => ({ session }),
-        askForTerminal: () => new Promise((resolve) => { ready = () => resolve({ ok: true }); }),
+        askForTerminal: () => new Promise((resolve) => { assert.ok(shownAtOnce, `${start} on screen, or its console would start with the size of another`); ready = () => resolve({ ok: true }); }),
         placeOpened: (entry, show) => placed.push(show),
         showSession: () => { shownAtOnce = true; },
       }, [cut(file, start, end)]);

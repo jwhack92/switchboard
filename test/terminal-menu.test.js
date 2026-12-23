@@ -40,6 +40,7 @@ async function setup(text = '', { cols = 40, rows = 10, mac = false } = {}) {
     settleScroll: () => {}, isAtBottom: (t) => t.buffer.active.viewportY >= t.buffer.active.baseY,
     showContextMenu: (items, at) => { seen.menus.push({ items, at }); return { querySelector: () => null }; },
     window: {
+      SidebarMenu: require('../public/sidebar-menu'),
       api: { platform: 'linux', pasteHere: () => { seen.pasted++; } },
       PromptTyping: { whyNot: (target) => why[target.id] || '', typeText: async (...args) => { seen.typed.push(args); return seen.answer || { typed: true, why: '' }; } },
     },
@@ -52,17 +53,21 @@ async function setup(text = '', { cols = 40, rows = 10, mac = false } = {}) {
   // Out of the page's realm, or deepEqual takes no list of it.
   const items = (...args) => Array.from(api.itemsFor(entry, ...args));
   const labels = (...args) => items(...args).map((one) => (one.sep ? '-' : one.label));
-  const press = (label, ...args) => items(...args).find((one) => one.label === label).onClick();
+  /** With those behind "More". */
+  const all = (...args) => items(...args).flatMap((one) => (one.label === 'More' ? Array.from(one.submenu) : [one]));
+  const behind = () => Array.from(items().at(-1).submenu, (one) => (one.sep ? '-' : one.label));
+  const press = (label, ...args) => all(...args).find((one) => one.label === label).onClick();
   const add = (id, more) => ctx.openSessions.set(id, session(id, more));
-  return { seen, ctx, why, terminal, entry, listeners, api, select, whole, items, labels, press, add };
+  return { seen, ctx, why, terminal, entry, listeners, api, select, whole, items, all, behind, labels, press, add };
 }
 const lines = (...rows) => rows.join('\r\n');
 
 test('only what makes sense now is offered', async () => {
   const page = await setup('hello');
-  assert.deepEqual(page.labels(), ['Paste', 'Select all', '-', 'Find', '-', 'Repaint and save a report']);
+  assert.deepEqual(page.labels(), ['Paste', '-', 'Find', 'More']);
+  assert.deepEqual(page.behind(), ['Select all', 'Repaint and save a report']);
   page.select('hello');
-  assert.deepEqual(page.labels(), ['Copy', 'Paste', 'Select all', '-', 'Find', 'Search the selection in all sessions', '-', 'Repaint and save a report']);
+  assert.deepEqual(page.labels(), ['Copy', 'Paste', '-', 'Find', 'Search the selection in all sessions', 'More']);
   page.select(' \n ');
   assert.ok(!page.labels().includes('Search the selection in all sessions'), 'blanks are no words');
   page.select('long '.repeat(80));
@@ -73,7 +78,7 @@ test('only what makes sense now is offered', async () => {
 
 test('the report has the key it has now, not the one it had at first', async () => {
   const page = await setup('hello');
-  const hint = () => page.items().find((one) => one.label === 'Repaint and save a report').hint;
+  const hint = () => page.all().find((one) => one.label === 'Repaint and save a report').hint;
   assert.equal(hint(), 'Ctrl+Shift+D');
   page.ctx.AppKeys.use({ 'terminal-report': 'F9' });
   assert.equal(hint(), 'F9');
@@ -83,14 +88,14 @@ test('the report has the key it has now, not the one it had at first', async () 
 
 test('to the end, and clear the scrollback: the screen and the size of the scrollback stay', async () => {
   const page = await setup(Array.from({ length: 30 }, (_, i) => `row ${i}`).join('\r\n'));
-  assert.deepEqual(page.labels().slice(-1), ['Clear the scrollback']);
+  assert.deepEqual(page.behind(), ['Select all', 'Repaint and save a report', '-', 'Clear the scrollback'], 'what takes something away is the last one, behind a line');
   page.terminal.scrollLines(-5);
-  assert.deepEqual(page.labels().slice(-3), ['Scroll to the end', 'Repaint and save a report', 'Clear the scrollback']);
+  assert.deepEqual(page.labels().slice(-2), ['Scroll to the end', 'More']);
   page.press('Clear the scrollback');
   const { active } = page.terminal.buffer;
   assert.deepEqual([active.baseY, active.length, active.getLine(0).translateToString(true), active.getLine(9).translateToString(true)], [0, 10, 'row 20', 'row 29']);
   assert.equal(page.terminal.options.scrollback, 100);
-  assert.deepEqual(page.labels(), ['Paste', 'Select all', '-', 'Find', '-', 'Repaint and save a report']);
+  assert.deepEqual([page.labels(), page.behind()], [['Paste', '-', 'Find', 'More'], ['Select all', 'Repaint and save a report']]);
 });
 
 test('a copy takes the selection away as Ctrl+C does, except on a Mac; a paste goes the way of Ctrl+V', async () => {
@@ -216,4 +221,54 @@ test('the Menu key and Shift+F10 open it once, and the program gets neither', ()
   assert.equal(press('F10'), true);
   assert.equal(press('F10', { shiftKey: true, ctrlKey: true }), true);
   assert.equal(opened.length, 2);
+});
+
+test('a selected command goes into a new terminal of the folder: whole, only of a session, and only when it is one line', async () => {
+  const page = await setup(lines('  npm run build -- --mode', '  production'), { cols: 30 });
+  const put = [];
+  page.ctx.window.RunInTerminal = { commandIn: (text) => (text.includes('\n') ? '' : text.trim()), putIntoNew: (...args) => put.push(args) };
+  page.entry.session.projectPath = '/work/harbor';
+  const has = (...args) => page.labels(...args).includes('Put into a new terminal');
+  assert.equal(has(), false, 'nothing is selected');
+  page.select('npm test');
+  page.press('Put into a new terminal');
+  page.select('one\ntwo', { start: { x: 0, y: 5 }, end: { x: 3, y: 6 } });
+  assert.equal(has(), false);
+  page.select('npm run build -- --mode\n  production', { start: { x: 2, y: 0 }, end: { x: 12, y: 1 } });
+  page.press('Put into a new terminal');
+  assert.deepEqual(put, [['/work/harbor', 'npm test'], ['/work/harbor', 'npm run build -- --mode production']]);
+  // The suggested command under the pointer needs no selection.
+  page.ctx.window.RunInTerminal.commandIn = (text) => text;
+  page.terminal.clearSelection();
+  assert.equal(has({ link: { kind: 'command', text: 'lamp on' } }), true);
+  assert.equal(has({ link: { kind: 'file', text: 'lamp.js' } }), false);
+  page.entry.session.type = 'terminal';
+  page.select('npm test');
+  assert.equal(has(), false);
+});
+
+test('text put at the prompt of a session that is not on screen is marked there as not sent', async () => {
+  const page = await setup('hello');
+  const left = [];
+  page.ctx.window.UnsentText = { leave: (id) => left.push(id) };
+  page.add('other');
+  page.select('hello');
+  const target = page.items().find((one) => one.label === 'Put at the prompt of').submenu[0];
+  await target.onClick();
+  page.seen.answer = { typed: false, why: 'x' };
+  await target.onClick();
+  assert.deepEqual(left, ['other']);
+});
+
+test('"Keep in" has what keep-in.js offers for the text with whole lines, and is not there without any', async () => {
+  const page = await setup('hello');
+  const asked = [];
+  let rows = [{ label: 'CLAUDE.md of this folder' }];
+  page.ctx.window.KeepIn = { items: (entry, text) => { asked.push([entry === page.entry, text]); return rows; } };
+  assert.ok(!page.labels().includes('Keep in'), 'nothing is selected');
+  page.select('hello');
+  assert.deepEqual(page.items().find(({ label }) => label === 'Keep in').submenu, rows);
+  assert.deepEqual(asked, [[true, 'hello']]);
+  rows = [];
+  assert.ok(!page.labels().includes('Keep in'));
 });

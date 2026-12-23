@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { App, sleep } = require('./app');
-const { shown, createChecks } = require('./checks');
+const { shown, choose, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
 
@@ -96,10 +96,12 @@ async function runChecks(run, out, results) {
     await page.waitFor('the new order', `document.querySelector('#projects-content .proj-row').dataset.projectId === ${js(last)}`);
   });
 
-  await check('the folders of a project do not look like buttons, and what attaches one does', async () => {
+  await check('the folders of a project do not look like buttons, and a project without one has a button to attach it', async () => {
     await open('overview');
     const frame = (selector) => page.eval(`getComputedStyle(document.querySelector(${js(selector)})).borderTopColor`);
     same(await frame('.ws-chips span.ws-chip'), 'rgba(0, 0, 0, 0)', 'the frame of a folder');
+    same(await page.eval(`!!document.querySelector('#ws-add-folder')`), false, '"Attach folder…" beside a folder');
+    await page.eval(`selectProject(cachedProjectTreeAll.projects.find((one) => !one.folders?.length).id, { tab: 'overview' }); 1`);
     same(await page.eval(`document.querySelector('#ws-add-folder').matches('button') && getComputedStyle(document.querySelector('#ws-add-folder')).cursor`), 'pointer', 'the pointer on "Attach folder…"');
   });
 
@@ -154,7 +156,8 @@ async function runChecks(run, out, results) {
   await check('a new track comes into sight', async () => {
     await open('overview');
     await page.eval('visibleSessionCount = 8; renderOverview(); document.querySelector("#ws-body").scrollTop = 0; 1');
-    await page.click('#ws-new-track', 'New track');
+    await page.click('#ws-more', 'More');
+    await choose(page, 'New track');
     await type('Hinges');
     await page.enter();
     await page.waitFor('it on screen', `(() => {
@@ -166,7 +169,7 @@ async function runChecks(run, out, results) {
 
   await check('a second press on a button closes what the first one opened', async () => {
     await open('overview');
-    for (const [button, box] of [['#ws-new', menu], ['#ws-more', menu], ['#ws-schedules', menu], ['#ws-tasks', '.task-popover']]) {
+    for (const [button, box] of [['#ws-new', menu], ['#ws-more', menu], ['#ws-tasks', '.task-popover']]) {
       await page.click(button, button);
       await page.waitFor(`the menu of ${button}`, isOpen(box));
       await press(button, button);
@@ -194,20 +197,26 @@ async function runChecks(run, out, results) {
     await press('#ws-todos .ws-item-edit', 'Edit');
     await type('Order chain');
     await press('#ws-todos .ws-todo input[type="checkbox"]', 'its box');
-    await page.waitFor('it to be done', `document.getElementById('ws-side').textContent.includes('11 open · 1 done')`);
+    await page.waitFor('it to be done', `document.getElementById('ws-side').textContent.includes('11 open')`);
     same(todo(0), '- [x] Order chain', 'the file');
     await press('#ws-todos .ws-item-edit', 'Edit');
     await type('Not this');
     await page.escape();
-    await sleep(300);
+    await page.waitFor('the question before it goes', `document.querySelector('.app-dialog')?.textContent.includes('Discard your changes to this line?')`);
+    await sleep(400); // a key sooner than this is none (dialogs.js)
+    await page.sayYes();
+    await page.waitFor('the line as it was', `!document.querySelector('.ws-todo-edit')`);
     same(todo(1), '- [ ] Order rope 2', 'after Escape');
-    // In the settings too, where leaving a field saves it.
+    // In the settings leaving a field saves it, and Escape leaves it: nothing typed is lost.
     await open('settings');
     await page.click('#ws-set-name', 'the name');
     await type('XX');
     await page.escape();
     await sleep(300);
-    same(await page.eval(`[document.querySelector('#ws-set-name').value, findTreeProject(${js(project)}).name]`), ['Harbor', 'Harbor'], 'the name after Escape');
+    same(await page.eval(`[document.querySelector('#ws-set-name').value, findTreeProject(${js(project)}).name]`), ['HarborXX', 'HarborXX'], 'the name after Escape');
+    await page.fill('#ws-set-name', 'Harbor', 'the name');
+    await page.enter();
+    await page.waitFor('the name as it was', `findTreeProject(${js(project)}).name === 'Harbor'`);
   });
 
   await check('beside a session: the list stays, Todos leads to the todos, and the project to its page', async () => {

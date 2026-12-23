@@ -17,7 +17,8 @@ function gitFileParts() {
   host.setAttribute('role', 'region');
   host.setAttribute('aria-label', 'File');
   const panel = new ViewerPanel(host, {
-    copyPath: true, copyContent: true, language: 'auto',
+    fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
+    language: 'auto',
     onSave: async (filePath, content, base) => {
       const result = await window.api.saveFileForPanel(filePath, content, base);
       if (result.ok) gitFileWritten(gitFile.project);
@@ -93,8 +94,8 @@ async function closeGitFile() {
   await panel.saveDone(); // Ctrl+S and then Escape: that text is not unsaved
   if (!gitFile.open) return;
   if (panel.isDirty()) {
-    const question = 'This file has unsaved text. Without a save the text comes back when you open the file here again, but only until this window is closed.';
-    const answer = await confirmDialog(question, { title: 'Unsaved text', confirm: 'Save', other: 'Go back without saving' });
+    const question = 'Without a save the text is there when you open the file here again, until this window is closed.';
+    const answer = await confirmDialog(question, { title: `Save “${String(panel.filePath).split(/[\\/]/).pop()}”?`, confirm: 'Save', other: 'Go back without saving' });
     if (!answer) return;
     if (answer !== 'other') {
       await panel._save();

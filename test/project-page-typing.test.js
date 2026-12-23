@@ -29,6 +29,27 @@ test('a name typed on the Settings tab keeps the page from being drawn again, an
   assert.equal(page.editingInPage(), false, 'a switch holds nothing that is typed');
 });
 
+test('a name that is typed is kept until its field is left, and saved when the page that had it is gone', () => {
+  const kept = new Map();
+  const TypedDrafts = { keep: (place, text) => kept.set(place, text), take: (place) => kept.get(place) ?? null, drop: (place) => kept.delete(place) };
+  const { saveWhenLeft } = load(cut(VIEW, 'function saveWhenLeft(', '/** Show a "Saved" mark for a moment.'), { file: VIEW, globals: { TypedDrafts } });
+  const saved = [];
+  const draw = () => {
+    const input = Object.assign(new El('input'), { value: 'Harbor' });
+    saveWhenLeft(input, 'project-name:p1', () => saved.push(input.value));
+    return input;
+  };
+  const type = (input, text) => { input.value = text; input.fire('input'); };
+  let input = draw();
+  type(input, 'Pier');
+  assert.deepEqual([...kept], [['project-name:p1', 'Pier']]);
+  input = draw(); // the page has crashed, and is there again
+  assert.deepEqual([input.value, saved, kept.size], ['Pier', ['Pier'], 0]);
+  type(input, 'Quay');
+  input.onblur();
+  assert.deepEqual([draw().value, saved], ['Harbor', ['Pier', 'Quay']]);
+});
+
 test('a session that writes the todos has only what shows them drawn again', async () => {
   const drawn = [];
   let tab;
@@ -88,7 +109,7 @@ function todoPage(append) {
   page.draw = () => {
     const list = new El();
     list.prepend = (el) => list.insertBefore(el, list.firstChild);
-    if (peek(page, 'todoDrafts').get('p1')) page.openTodoField(project, list, () => { page.added = true; }, { focus: false });
+    if (peek(page, 'todoDrafts').isOpen('p1')) page.openTodoField(project, list, () => { page.added = true; }, { focus: false });
     return list;
   };
   page.open = (list) => page.openTodoField(project, list, () => { page.added = true; });
@@ -97,7 +118,7 @@ function todoPage(append) {
   return page;
 }
 
-test('a typed todo comes back when the list is drawn again; Escape gives it up', () => {
+test('a typed todo comes back when the list is drawn again; after Escape with the button, and still has its text', () => {
   const page = todoPage();
   const list = page.draw();
   page.open(list);
@@ -105,7 +126,10 @@ test('a typed todo comes back when the list is drawn again; Escape gives it up',
   const again = page.draw();
   assert.equal(page.field(again).value, 'buy rope');
   page.field(again).onkeydown({ key: 'Escape' });
-  assert.equal(page.field(page.draw()), null);
+  const last = page.draw();
+  assert.equal(page.field(last), null);
+  page.open(last);
+  assert.equal(page.field(last).value, 'buy rope');
 });
 
 test('a todo that could not be written stays in the field, and can be sent again', async () => {
@@ -123,6 +147,22 @@ test('a todo that could not be written stays in the field, and can be sent again
   assert.equal(page.added, true);
   assert.equal(page.field(page.draw()), null);
   assert.deepEqual(sent, ['buy rope', 'buy rope']);
+});
+
+test('a todo that could not be written does not take the place of one that was begun meanwhile', async () => {
+  let fail;
+  const page = todoPage(() => new Promise((done) => { fail = () => done(false); }));
+  const list = page.draw();
+  page.open(list);
+  page.write(list, 'buy rope');
+  const first = page.field(list).onkeydown({ key: 'Enter' });
+  const other = page.draw();
+  page.open(other);
+  page.write(other, 'mend the wall');
+  fail();
+  await first;
+  assert.equal(page.field(other).value, 'buy rope mend the wall');
+  assert.equal(page.field(page.draw()).value, 'buy rope mend the wall');
 });
 
 // --- An edit in place ---
@@ -146,6 +186,8 @@ test('an edit in place stays while another program has the focus, and ends when 
 test('an edit in place that is left is saved, once the click that left it is over; Escape puts the text back', async () => {
   const sent = [];
   const heard = {};
+  const asked = [];
+  let isSure = false;
   let pressed = null;
   const document = {
     createElement: (tag) => Object.assign(new El(tag), { select() {} }), activeElement: null,
@@ -153,7 +195,7 @@ test('an edit in place that is left is saved, once the click that left it is ove
   };
   const page = load(cut(VIEW, 'const pressOver = ', 'async function toggleFileLine('), {
     file: VIEW,
-    globals: { document, setTimeout: setImmediate, window: { api: { editPlanItem: async (_id, _kind, line, text) => { sent.push(text); return { line, key: `- ${text}` }; } } } },
+    globals: { document, confirmDialog: async (text) => { asked.push(text); return isSure; }, setTimeout: setImmediate, window: { api: { editPlanItem: async (_id, _kind, line, text) => { sent.push(text); return { line, key: `- ${text}` }; } } } },
   });
   const edit = (item, words) => {
     const row = new El();
@@ -175,14 +217,19 @@ test('an edit in place that is left is saved, once the click that left it is ove
   assert.deepEqual(Object.keys(heard), []);
 
   pressed = null;
+  const escape = async (one) => { one.input.onkeydown({ key: 'Escape', preventDefault() {} }); one.input.onblur(); await settled(); };
   const other = edit({ text: 'three', line: 5, key: '- three' }, 'not this');
-  other.input.onkeydown({ key: 'Escape', preventDefault() {} });
-  other.input.onblur();
-  await settled();
-  assert.deepEqual([sent, other.row.contains(other.text)], [['two'], true]);
+  await escape(other);
+  assert.deepEqual([asked.length, sent, other.row.contains(other.input), other.input.disabled], [1, ['two'], true, false], 'Cancel: the text is still there');
+  isSure = true;
+  await escape(other);
+  assert.deepEqual([asked.length, sent, other.row.contains(other.text)], [2, ['two'], true]);
+  const same = edit({ text: 'four', line: 6, key: '- four' }, 'four');
+  await escape(same);
+  assert.deepEqual([asked.length, same.row.contains(same.text)], [2, true], 'nothing typed, nothing asked');
 });
 
-test('Enter leaves a field of the settings, which saves it; Escape puts back what was there before', () => {
+test('Enter leaves a field of the settings, which saves it, and so does Escape: what was typed is not lost', () => {
   const { settingsFieldKeys } = load(cut(VIEW, 'function settingsFieldKeys(e) {', '/** Show a "Saved" mark'), { file: VIEW });
   const press = (key) => {
     const target = { value: 'Harb', defaultValue: 'Harbor', left: 0, blur() { this.left++; } };
@@ -190,6 +237,6 @@ test('Enter leaves a field of the settings, which saves it; Escape puts back wha
     return [target.value, target.left];
   };
   assert.deepEqual(press('Enter'), ['Harb', 1]);
-  assert.deepEqual(press('Escape'), ['Harbor', 1]);
+  assert.deepEqual(press('Escape'), ['Harb', 1]);
   assert.deepEqual(press('a'), ['Harb', 0]);
 });

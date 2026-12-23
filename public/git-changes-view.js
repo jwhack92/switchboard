@@ -25,8 +25,8 @@
 // is changed-by.js's: `files` are all changes, `listed` those that are shown.
 // The tree of folders is git-file-tree.js's, staging git-stage.js's, and
 // lines that do not wrap git-diff-wrap.js's. Several files at once and the menu of
-// one are git-picked.js's, the box for a commit git-commit.js's, and to take changes
-// back git-discard.js's.
+// one are git-picked.js's, the signs of what is chosen in a menu view-menu.js's, the box for a commit git-commit.js's, and to take changes
+// back git-discard.js's. What goes from a line to the session that changed it is tell-session.js's.
 
 const GIT_LAYOUT_KEY = 'gitDiffLayout'; // 'unified' | 'split'
 const GIT_SCOPE_KEY = 'gitDiffScope';   // 'one' | 'all'
@@ -112,16 +112,10 @@ function createGitChangesView(firstProject, firstRepo) {
   const el = gitEl('div', 'gd');
   const bar = gitEl('div', 'gd-bar');
   const count = gitEl('span', 'gd-count');
-  const scopeSwitch = switchOf('Files shown', [['one', 'One file'], ['all', 'All files']], () => scope, setScope);
-  const layoutSwitch = switchOf('Layout of the diff', [['unified', 'Inline'], ['split', 'Side by side']], () => layout, setLayout);
-  const groupSwitch = switchOf('Groups of the list', [['kind', 'By kind'], ['session', 'By session'], ['folder', 'By folder']], () => groups, setGroups);
-  const wrapSwitch = gitButton('gd-switch-btn', 'Wrap lines', 'Long lines go on below. Off: each stays on one line, and all move sideways');
-  wrapSwitch.onclick = () => { setGitWraps(!gitWraps()); applyWrap(); };
-  const wrapGroup = gitEl('span', 'gd-switch');
-  wrapGroup.append(wrapSwitch);
   const whose = gitEl('span', 'gd-whose');
   let whoseSwitch = null;
   const narrow = gitEl('span', 'gd-narrow', 'Too narrow for side by side');
+  narrow.hidden = true; // until the width is known
   const previous = gitButton('gd-btn', 'Previous ', 'Previous change (P)');
   const next = gitButton('gd-btn', 'Next ', 'Next change (N)');
   previous.append(gitEl('kbd', '', 'P'));
@@ -132,12 +126,17 @@ function createGitChangesView(firstProject, firstRepo) {
   next.setAttribute('aria-keyshortcuts', 'N');
   previous.onclick = () => goChange(-1);
   next.onclick = () => goChange(1);
+  // Chosen once and then kept: not in the bar, where they were ten buttons.
+  const how = gitButton('gd-btn gd-more', '⋯', 'More: how the changes are shown, fetch, refresh');
+  how.setAttribute('aria-label', 'More for the changes');
+  how.setAttribute('aria-haspopup', 'menu');
+  how.onclick = () => showContextMenu(howItems().filter(Boolean), { anchor: how });
   const place = gitEl('span', 'gd-place');
   const spoken = gitEl('span', 'gd-spoken');
   spoken.setAttribute('role', 'status');
   const steps = gitEl('span', 'gd-steps');
-  steps.append(place, previous, next);
-  bar.append(gitEl('span', 'gd-title', 'Changes'), count, scopeSwitch.el, groupSwitch.el, layoutSwitch.el, wrapGroup, whose, narrow, steps, spoken);
+  steps.append(place, previous, next, how);
+  bar.append(count, whose, narrow, steps, spoken);
   const main = gitEl('div', 'gd-main');
   const list = gitEl('div', 'git-file-list');
   list.id = 'git-file-list';
@@ -162,26 +161,84 @@ function createGitChangesView(firstProject, firstRepo) {
   main.append(side, pane);
   const who = createChangedBy({ projectId: project.id, folderPath: repo.path, onChange: whoChanged });
   const paintWrap = () => {
-    wrapSwitch.setAttribute('aria-pressed', String(gitWraps()));
     el.classList.toggle('nowrap', !gitWraps());
   };
   paintWrap();
   const unfolded = new Set(); // paths whose other sessions are shown
   el.append(bar, main);
 
+  function howItems() {
+    const choice = (label, value, now, choose, title) => ({ ...window.ViewMenu.dot(label, value === now, () => choose(value)), title });
+    return [
+      { head: 'Diffs' }, choice('One file', 'one', scope, setScope), choice('All files', 'all', scope, setScope),
+      { sep: true },
+      choice('Inline', 'unified', layout, setLayout), choice('Side by side', 'split', layout, setLayout),
+      { sep: true },
+      { ...window.ViewMenu.tick('Wrap lines', gitWraps(), () => { setGitWraps(!gitWraps()); applyWrap(); }), title: 'Long lines go on below. Off: each stays on one line, and all move sideways' },
+      { sep: true },
+      { head: 'List of files' }, choice('By kind', 'kind', groups, setGroups), choice('By session', 'session', groups, setGroups, CHANGED_BY_HINT), choice('By folder', 'folder', groups, setGroups),
+      { sep: true },
+      ...gitPageItems(project),
+    ];
+  }
+
   /** The menu of one file, or of those that are selected. */
   function menuItems(changes) {
     const files = changes.length === 1 ? '' : ` ${changes.length} files`;
     const file = byPath.get(changes[0].path);
+    const tell = files ? [] : tellItems(file);
     const [stageable, staged, undoable] = [gitCanStage, gitCanUnstage, gitCanDiscard].map(can => changes.filter(can));
     return [
-      !files && canOpen(file) && { label: 'Open file', onClick: () => openFile(file) },
-      { label: `Stage${files}`, disabled: !stageable.length, onClick: () => stage.run(stageable, true) },
-      { label: `Unstage${files}`, disabled: !staged.length, onClick: () => stage.run(staged, false) },
+      !files && canOpen(file) && { label: 'Open file', hint: 'O', onClick: () => openFile(file) },
+      !files && canOpen(file) && { label: 'Open outside Switchboard…', onClick: () => openOutside(file) },
+      ...tell,
+      !files && { label: 'Copy path', onClick: () => copyText(gitPathOf(repo, file.path)) },
+      { label: `Stage${files}`, disabled: !stageable.length, title: stageable.length ? '' : 'Nothing is left to stage', onClick: () => stage.run(stageable, true) },
+      { label: `Unstage${files}`, disabled: !staged.length, title: staged.length ? '' : 'Nothing is staged', onClick: () => stage.run(staged, false) },
+      !files && changes[0].status === 'untracked' && { label: 'Add to .gitignore', onClick: () => addGitIgnore(project, repo, changes[0]) },
       { sep: true },
-      { label: files ? `Discard changes of${files}…` : 'Discard changes…', danger: true, disabled: !undoable.length, onClick: () => discard.discard(undoable) },
+      { label: files ? `Discard changes of${files}…` : 'Discard changes…', danger: true, disabled: !undoable.length, title: undoable.length ? '' : 'Not possible for a conflict or a folder', onClick: () => discard.discard(undoable) },
     ];
   }
+
+  /** For the prompt of the session that changed it: the one whose changes are shown, else each that did (tell-session.js). */
+  function tellItems(file) {
+    const ids = (who.known?.get(file.path) || []).map((one) => one.sessionId);
+    const sessions = ids.includes(review?.sessionId) ? [review.sessionId] : ids;
+    const lines = linesMeant(file);
+    const { diff } = file;
+    const spanNow = async () => {
+      const now = await window.api.getProjectGitDiff(project.id, repo.path, file.path);
+      if (!now?.ok) return null;
+      return now.diff === diff ? window.TellSession.lineSpan(lines) : window.TellSession.movedSpan(lines, parseGitDiff(now.diff || '').hunks.flatMap((hunk) => hunk.lines));
+    };
+    return window.TellSession?.items(sessions, `${repo.root || repo.path}/${file.path}`, window.TellSession.lineSpan(lines), spanNow) || [];
+  }
+
+  /** What is selected in the diff of this file, and nowhere else on the page, or null. */
+  function selectedIn(file) {
+    const selection = getSelection();
+    const range = selection.isCollapsed || !selection.rangeCount ? null : selection.getRangeAt(0);
+    return range && file.body.contains(range.commonAncestorContainer) ? range : null;
+  }
+
+  /** The lines that are selected in its diff, else the one clicked last, else those of the change gone to. None that is not in sight. */
+  function linesMeant(file) {
+    if (!file.el || file.folded || !file.rows) return [];
+    const range = selectedIn(file);
+    if (range) {
+      const side = split && (el.classList.contains('from-old') ? 'old' : 'new');
+      return [...file.body.querySelectorAll('.gd-code')].filter((code) => range.intersectsNode(code) && (!side || code.closest('.gd-half').classList.contains(side))
+        && !(range.endOffset === 0 && code.contains(range.endContainer))).map((code) => code._line);
+    }
+    const at = pointedInSight();
+    if (at?.file === file) return [at.line];
+    const change = current?.file === file && file.changes[current.index];
+    if (!change || !inSight(rowsBox(file, change))) return [];
+    return file.rows.slice(change.from, change.to).flatMap((row) => [row.line, row.left, row.right]).filter(Boolean);
+  }
+
+  const openOutside = (file) => window.FileMenu.showOpenMenu(`${repo.root || repo.path}/${file.path}`, rows.get(file.path) || file.parts.more, file.el ? lineInView(file) : null);
 
   function switchOf(label, choices, chosen, choose) {
     const group = gitEl('span', 'gd-switch');
@@ -289,7 +346,7 @@ function createGitChangesView(firstProject, firstRepo) {
       const key = change.stamp && repo.head ? [repo.head, change.code, change.oldPath, change.stamp].join('\n') : null;
       let file = byPath.get(change.path);
       if (!file) byPath.set(change.path, file = { path: change.path, diff: null, error: '', hash: '', model: null, stale: true, folded: false, changedSince: false, near: false, mark: null, el: null });
-      if (!key || key !== file.key) file.stale = true;
+      if (!key || key !== file.key || file.late) file.stale = true;
       if (file.change && file.change.code !== change.code) file.renew = true; // its header says another thing
       file.key = key;
       file.change = change;
@@ -345,7 +402,6 @@ function createGitChangesView(firstProject, firstRepo) {
   function setGroups(value) {
     groups = value;
     localStorage.setItem(GIT_GROUP_KEY, value);
-    groupSwitch.paint();
     whoChanged();
   }
 
@@ -392,7 +448,7 @@ function createGitChangesView(firstProject, firstRepo) {
       if (near) near.observe(file.el);
     }
     if (!listed.length && files.length) pane.append(gitEl('div', 'gd-note', nothingText()));
-    if (wanted.length < listed.length && scope === 'all') pane.append(gitEl('div', 'gd-note', `The first ${GIT_FILES_AT_MOST} of ${listed.length} files. Pick any other one in the list with "One file".`));
+    if (wanted.length < listed.length && scope === 'all') pane.append(gitEl('div', 'gd-note', `The first ${GIT_FILES_AT_MOST} of ${listed.length} files. Pick any other one in the list with "One file", behind ⋯ above.`));
   }
 
   function makeSection(file) {
@@ -432,24 +488,19 @@ function createGitChangesView(firstProject, firstRepo) {
       box.onchange = () => setReviewed(file, box.checked);
       reviewed.append(box, gitEl('span', '', 'Reviewed'));
       reviewed.title = 'Folds the file until it changes again (R)';
-      const open = gitButton('gd-btn', 'Open here', 'Open the file in the app, at this change (O)');
-      open.onclick = () => openFile(file);
       const edit = gitButton('gd-btn', 'Edit', 'Edit the file in its diff, at the line you point at (E). A double click on a line does it too');
       edit.onclick = () => editFile(file);
-      const outside = gitButton('gd-btn', 'Open\u2026', 'Open the file outside Switchboard');
-      outside.setAttribute('aria-haspopup', 'menu');
-      outside.onclick = () => window.FileMenu.showOpenMenu(`${repo.root || repo.path}/${file.path}`, outside, lineInView(file));
       const by = gitEl('span', 'gd-head-by');
       const staging = stage.buttons(change);
-      const more = gitButton('gd-btn gd-more', '⋯', 'More: Discard changes…');
+      const more = gitButton('gd-btn gd-more', '⋯', 'More: open it, discard its changes…');
       more.setAttribute('aria-label', `More for ${file.path}`);
       more.setAttribute('aria-haspopup', 'menu');
       more.onclick = () => showContextMenu(menuItems([file.change]), { anchor: more });
-      file.parts = { fold, code, path, since, lines, box, edit, open, outside, by, stage: staging };
-      file.head.append(fold, by, since, lines, reviewed, staging.stage, staging.unstage, edit, open, outside, more);
+      file.parts = { fold, code, path, since, lines, box, edit, more, by, stage: staging };
+      file.head.append(fold, by, since, lines, reviewed, staging.stage, staging.unstage, edit, more);
       paintBy(file);
     }
-    const { fold, code, path, since, lines, box, edit, open, outside } = file.parts;
+    const { fold, code, path, since, lines, box, edit } = file.parts;
     fold.title = name;
     fold.setAttribute('aria-expanded', String(!file.folded));
     code.className = `git-file-code ${change.status}`;
@@ -472,12 +523,8 @@ function createGitChangesView(firstProject, firstRepo) {
     box.disabled = !file.hash; // nobody has seen it yet
     box.setAttribute('aria-label', `Reviewed: ${file.path}`);
     file.parts.stage.paint(change);
-    open.hidden = !canOpen(file);
-    open.setAttribute('aria-label', `Open ${file.path}`);
     edit.hidden = !canEdit(file);
     edit.setAttribute('aria-label', `Edit ${file.path}`);
-    outside.hidden = open.hidden;
-    outside.setAttribute('aria-label', `Open ${file.path} outside Switchboard`);
     file.el.classList.toggle('folded', file.folded);
   }
 
@@ -526,6 +573,7 @@ function createGitChangesView(firstProject, firstRepo) {
     for (const text of model.notes) if (!pictures || text !== GIT_NO_TEXT) note(text);
     if (pictures) parts.push(pictures);
     file.plain = model.lines > GIT_COLOR_LINES || model.chars > GIT_COLOR_CHARS;
+    if (file.lateNote) note('This file could not be read again just now, so this may be an older diff.');
     if (model.clipped) note(`This diff is too long to show all of it. These are its first ${model.lines.toLocaleString('en-US')} lines.`);
     if (file.plain) note('Shown without colors: this diff is too large for them.');
     const rows = rowsOf(file);
@@ -576,7 +624,7 @@ function createGitChangesView(firstProject, firstRepo) {
   function numberEl(line, value, open) {
     if (value === null || !open) return gitEl('span', 'gd-no', value === null ? '' : value);
     const button = gitButton('gd-no', value, `Open the file at line ${line.at}`);
-    button.tabIndex = -1; // "Open here" and O are the way for the keyboard
+    button.tabIndex = -1; // O, and "Open file" in its menu, are the way for the keyboard
     button.setAttribute('aria-label', `Open the file at line ${line.at}`);
     button._line = line;
     return button;
@@ -744,9 +792,21 @@ function createGitChangesView(firstProject, firstRepo) {
         if (destroyed || byPath.get(file.path) !== file) return;
         // It changed again meanwhile, or nothing says whether it did.
         if (file.key !== key) file.stale = true;
-        const text = error || diff;
+        // No answer in time says nothing about the file: what was read of it stays, and so does its mark.
+        // The next reading of the list asks again.
+        if (error) {
+          file.late = /timed out/.test(error);
+          file.lateNote = file.late && !!file.model && !file.error;
+          if (!file.lateNote) Object.assign(file, { error, hash: '', diff: '', model: parseGitDiff(''), rows: null });
+          paintBody(file);
+          paintHead(file);
+          pump();
+          return;
+        }
+        const wasLate = file.lateNote;
+        file.late = file.lateNote = false;
         const same = file.model && file.diff === diff && file.error === error;
-        file.hash = gitDiffHash(text);
+        file.hash = gitDiffHash(diff);
         file.hashKey = key;
         file.seenStamp = stamp;
         if (!same) {
@@ -760,7 +820,10 @@ function createGitChangesView(firstProject, firstRepo) {
           settleMark(file);
           paintBody(file);
           keep?.();
-        } else settleMark(file);
+        } else {
+          settleMark(file);
+          if (wasLate) paintBody(file);
+        }
         paintHead(file);
         pump();
       });
@@ -825,7 +888,7 @@ function createGitChangesView(firstProject, firstRepo) {
 
   function paintCounts() {
     const reviewed = listed.filter(file => file.mark).length;
-    count.textContent = `${reviewed} of ${listed.length} reviewed`;
+    count.textContent = reviewed ? `${reviewed} of ${listed.length} reviewed` : `${listed.length} changed ${listed.length === 1 ? 'file' : 'files'}`;
     stage.paintAll();
     gitCommit.place(commitSlot, project, repo, gitStaged(listed.map(file => file.change)).length);
     for (const [path, row] of rows) row.classList.toggle('reviewed', !!byPath.get(path)?.mark);
@@ -859,10 +922,8 @@ function createGitChangesView(firstProject, firstRepo) {
   function paintList() {
     const { known } = who;
     hint.textContent = known ? who.hint : 'Reading which session changed what…';
-    // How it is known is of use where the sessions are the order, or when something is missing.
-    hint.hidden = groups !== 'session' && (!known || who.hint === CHANGED_BY_HINT);
-    // "No session known" says something only beside a file that has one.
-    const some = !!known && listed.some(({ change }) => known.get(change.path)?.length);
+    // How it is known is of use where the sessions are the order, or when it could not be found out.
+    hint.hidden = groups !== 'session' && !who.error;
     const names = new Map(); // a renamed session, or one that can be opened now, is written anew
     const nameOf = (id) => { if (!names.has(id)) names.set(id, [sessionFilesName(id), sessionMap.has(id)]); return names.get(id); };
     const key = JSON.stringify([!!known, groups, !!parts, groups === 'folder' && [...closed], listed.map(({ change }) => [change.path, change.oldPath, change.code, (known?.get(change.path) || []).map(one => [one.sessionId, nameOf(one.sessionId)])])]);
@@ -877,9 +938,8 @@ function createGitChangesView(firstProject, firstRepo) {
       paintGitFileList(list, listed.map(file => file.change), {
         tree: groups === 'folder' ? { closed, onFold: foldFolder } : null,
         groups: parts?.map(([id, changes]) => [changedByHeading(id), changes]),
-        by: (change) => some && changedByLine(change, known.get(change.path), { grouped: !!parts, unfolded }),
+        by: (change) => known && changedByLine(change, known.get(change.path), { grouped: !!parts, unfolded }),
         onPick: (change) => pick(byPath.get(change.path)),
-        onIgnore: (change, button) => addGitIgnore(project, repo, change, button),
       });
       rows = new Map([...list.querySelectorAll('.git-file-row')].map(row => [row._path, row]));
       hold();
@@ -1001,7 +1061,6 @@ function createGitChangesView(firstProject, firstRepo) {
   function setLayout(value) {
     layout = value;
     localStorage.setItem(GIT_LAYOUT_KEY, value);
-    layoutSwitch.paint();
     applyLayout();
   }
 
@@ -1036,7 +1095,6 @@ function createGitChangesView(firstProject, firstRepo) {
     const file = topFile() || selected;
     scope = value;
     localStorage.setItem(GIT_SCOPE_KEY, value);
-    scopeSwitch.paint();
     selected = file;
     step += 1;
     showFiles();
@@ -1258,6 +1316,16 @@ function createGitChangesView(firstProject, firstRepo) {
     if (take) takeBack(take._take.file, take._take.change);
     const code = e.target.closest('.gd-code');
     if (code) pointed = { file: code.closest('.gd-file')._file, line: code._line };
+  });
+  // Where the eye is when something is wrong: the menu of the file, for the lines that are selected or this one.
+  pane.addEventListener('contextmenu', (e) => {
+    const file = e.target.closest('.gd-file')?._file;
+    if (!file) return;
+    e.preventDefault();
+    const code = (e.target.closest('.gd-half') || e.target.closest('.gd-row'))?.querySelector('.gd-code');
+    const text = selectedIn(file) ? getSelection().toString() : '';
+    if (code && !text) pointed = { file, line: code._line };
+    showContextMenu([...(text ? [{ label: 'Copy', onClick: () => copyText(text) }, { sep: true }] : []), ...menuItems([file.change])], { x: e.clientX, y: e.clientY });
   });
   pane.addEventListener('dblclick', (e) => {
     const code = e.target.closest('.gd-code');

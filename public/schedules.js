@@ -14,7 +14,8 @@
 //
 // Depends on globals: launchNewSession, openSessions, showContextMenu, loadProjects,
 // escapeHtml, formatDate, shortProjectPath, PICONS, SessionConfig,
-// SessionConfigForm, WEEKDAYS/PRESETS/describeTiming/nextDueAt/describeNextRun
+// SessionConfigForm, holdFields (dialogs.js), showStatusNote, clearStatusNote (status-note.js),
+// goToSession (quick-switcher.js), sessionMap (app.js), WEEKDAYS/PRESETS/describeTiming/nextDueAt/describeNextRun
 // (public/schedule-time.js).
 
 let cachedSchedules = [];
@@ -24,8 +25,8 @@ async function loadSchedules() {
   try {
     const list = await window.api.listSchedules();
     schedulesRead = Array.isArray(list);
-    cachedSchedules = schedulesRead ? list : [];
-  } catch { cachedSchedules = []; schedulesRead = false; }
+    if (schedulesRead) cachedSchedules = list; // no answer: the last list stays
+  } catch { schedulesRead = false; }
   if (typeof schedulesToStopChanged === 'function') schedulesToStopChanged();
   window.SchedulesPage?.schedulesChanged();
   return cachedSchedules;
@@ -76,7 +77,7 @@ function scheduleLastRunLabel(schedule) {
 
 // --- Launching ---
 
-/** Start the session for a schedule main says is due. Never steals focus. Throws when it did not start. */
+/** Start the session for a schedule main says is due, and answer its id. Never steals focus. Throws when it did not start. */
 async function launchScheduledSession(launch) {
   if (!launch || launch.error || !launch.schedule || !launch.target) return;
   const { schedule, target, runtime } = launch;
@@ -91,14 +92,30 @@ async function launchScheduledSession(launch) {
   const notOpened = 'Its terminal could not be opened. The new row in the session list shows why.';
   if (!sessionId) throw new Error(notOpened);
   const entry = openSessions.get(sessionId);
-  if (entry) entry.onNotStarted = () => window.api.reportScheduleNotStarted(schedule.name, notOpened, launch.runId);
+  if (entry) entry.onNotStarted = () => {
+    clearStatusNote(runNoteKey(schedule.id));
+    window.api.reportScheduleNotStarted(schedule.name, notOpened, launch.runId);
+  };
+  return sessionId;
+}
+
+const runNoteKey = (scheduleId) => `schedule-run ${scheduleId}`;
+
+/** Its session starts behind what is on screen, and its row can be far down the list: without a word the click seemed to do nothing. */
+function sayRunStarted(schedule, sessionId) {
+  if (window.SchedulesPage?.isOpen()) return; // the page says it itself
+  showStatusNote({ key: runNoteKey(schedule.id), text: `“${schedule.name}” started.`, ms: 10000,
+    action: { label: 'Show', run: () => goToSession({ session: sessionMap.get(sessionId) || { sessionId }, running: true }) } });
 }
 
 /** makesUp: the missed run this one makes up for, if it does. */
 async function runScheduleNow(schedule, makesUp) {
   const launch = await window.api.startScheduleRun(schedule.id, makesUp);
   if (launch?.error) { sayFailure(`“${schedule.name}” was not started`, launch.error, ''); return; }
-  try { await launchScheduledSession(launch); } catch (err) {
+  try {
+    const sessionId = await launchScheduledSession(launch);
+    if (sessionId) sayRunStarted(schedule, sessionId);
+  } catch (err) {
     window.api.reportScheduleNotStarted(schedule.name, err.message, launch.runId, true);
     sayFailure(`“${schedule.name}” was not started`, err, '');
   }
@@ -112,7 +129,7 @@ async function toggleScheduleEnabled(schedule) {
 
 /** Answers whether it is gone. */
 async function deleteScheduleFlow(schedule) {
-  if (!await confirmDialog(`Delete the scheduled task “${schedule.name}”?\n\nIts prompt and its times are lost. Sessions it already started are kept.`, { confirm: 'Delete', danger: true })) return false;
+  if (!await confirmDialog('Its prompt and its times are lost.', { title: `Delete the scheduled task “${schedule.name}”?`, confirm: 'Delete', danger: true })) return false;
   const result = await window.api.deleteSchedule(schedule.id);
   if (result?.error) sayFailure(`The scheduled task “${schedule.name}” is still there`, result.error, TRY_AGAIN);
   else await refreshSchedules();
@@ -148,8 +165,8 @@ function scheduleMenuItems(schedules, place, project = null) {
           { head: describeTiming(s) },
           { label: 'Edit…', icon: PICONS.pencil(13), onClick: () => showScheduleDialog({ schedule: s, project }) },
           { label: 'Run now', icon: PICONS.play(13), onClick: () => runScheduleNow(s) },
-          { label: 'Last runs', icon: PICONS.clock(13), onClick: () => window.SchedulesPage.open(s.id) },
           { label: s.enabled ? 'Turn off' : 'Turn on', icon: PICONS.check(13), onClick: () => toggleScheduleEnabled(s) },
+          { label: 'Last runs', icon: PICONS.clock(13), onClick: () => window.SchedulesPage.open(s.id) },
           { sep: true },
           { label: 'Delete…', icon: PICONS.trash(13), danger: true, onClick: () => deleteScheduleFlow(s) },
         ],
@@ -169,8 +186,8 @@ function showFolderScheduleMenu(projectPath, anchor) {
   showContextMenu(scheduleMenuItems(schedules, { cwd: projectPath }), { anchor });
 }
 
-/** The project view's Scheduled tasks button: a menu also when there are none, rows grouped by track. */
-function showProjectScheduleMenu(project, anchor) {
+/** Behind "Scheduled tasks" in the menu of a project: its tasks by track, a new one, and the page of all. */
+function projectScheduleItems(project) {
   const schedules = schedulesForProject(project);
   const items = [];
   const groups = [{ track: null, list: schedules.filter(s => !s.trackId) }];
@@ -185,7 +202,7 @@ function showProjectScheduleMenu(project, anchor) {
   if (items.length) items.push({ sep: true });
   items.push({ label: 'New scheduled task…', icon: PICONS.plus(13), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) });
   items.push(allSchedulesItem());
-  showContextMenu(items, { anchor });
+  return items;
 }
 
 /** Tint and badge for a clock button, from how many schedules it has. */
@@ -269,7 +286,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     </div>
     ${isProject ? `
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">Track</span><div class="settings-description">Sessions it starts land here and run where the track's sessions start</div></div>
+      <div class="settings-field-info"><span class="settings-label">Track</span><div class="settings-description">Its sessions start here</div></div>
       <div class="settings-field-control">
         <select class="settings-select" id="sd-track" aria-label="Track">
           <option value="">General</option>
@@ -289,7 +306,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       </div>
     </div>
     <div class="settings-field settings-field-wide">
-      <div class="settings-field-info"><span class="settings-label">Prompt</span><div class="settings-description">${fromFile ? 'Imported from a schedule file. The file stays the source of truth; this prompt only points at it.' : 'Sent as the first message of each session it starts. It runs without any history, so say everything.'}</div></div>
+      <div class="settings-field-info"><span class="settings-label">Prompt</span><div class="settings-description">${fromFile ? 'Imported from a schedule file. The file stays the source of truth; this prompt only points at it.' : 'The first message of each session. It knows nothing of the others.'}</div></div>
       <div class="settings-field-control"><textarea class="settings-input sd-prompt" id="sd-prompt" aria-label="Prompt" rows="6" placeholder="What should the session do?">${escapeHtml(schedule?.prompt || '')}</textarea></div>
     </div>
     <div class="settings-field">
@@ -299,18 +316,18 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       </div>
     </div>
     <div class="settings-field settings-field-wide">
-      <div class="settings-field-info"><span class="settings-label">Session settings</span><div class="settings-description" id="sd-defaults-folder">Loading folder defaults…</div></div>
+      <div class="settings-field-info"><span class="settings-label">Session settings</span><div class="settings-description settings-late" id="sd-defaults-folder">Loading folder defaults…</div></div>
       <div class="settings-field-control"><select class="settings-select" id="sd-config-mode" aria-label="Session settings" disabled>
         <option value="defaults">Use folder defaults</option><option value="custom">Customize</option>
       </select></div>
     </div>
     <div class="session-config-fields" id="sd-config-fields" hidden></div>
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">On</span><div class="settings-description">Off keeps it here, but it does not run</div></div>
+      <div class="settings-field-info"><span class="settings-label">On</span><div class="settings-description">Off keeps it, but it does not run</div></div>
       <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-enabled" aria-label="On" ${schedule ? (schedule.enabled ? 'checked' : '') : 'checked'}><span class="settings-toggle-slider"></span></label></div>
     </div>
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">Catch up on missed runs</span><div class="settings-description">If it was due while Switchboard was closed or the computer slept, run once afterwards</div></div>
+      <div class="settings-field-info"><span class="settings-label">Catch up on missed runs</span><div class="settings-description">Once afterwards, if Switchboard was closed or the computer slept.</div></div>
       <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-catchup" aria-label="Catch up on missed runs" ${schedule?.catchUp ? 'checked' : ''}><span class="settings-toggle-slider"></span></label></div>
     </div>
     ${editing ? `<div class="sd-runs mono">Last run: ${escapeHtml(scheduleLastRunLabel(schedule))} · Next run: <span id="sd-next"></span></div>` : ''}
@@ -490,6 +507,18 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   function close() { configVersion++; overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); }
   function showError(msg) { tellIn(errorEl, msg); errorEl.hidden = false; }
 
+  /** What stands in the fields, as text to compare. */
+  const shown = () => JSON.stringify([currentTiming(), configs, ...['name', 'prompt', 'cli', 'track'].map(id => dialog.querySelector('#sd-' + id)?.value),
+    ...['enabled', 'catchup'].map(id => dialog.querySelector('#sd-' + id).checked)]);
+  const atStart = shown();
+  const draft = keepFields(overlay, `schedule:${schedule?.id || trackId || projectId || cwd}`, { // dialogs.js
+    field: dialog.querySelector('#sd-prompt'), verb: 'save', isThere: editing,
+    texts: () => ({ name: dialog.querySelector('#sd-name').value, prompt: dialog.querySelector('#sd-prompt').value }),
+    put(kept) { dialog.querySelector('#sd-name').value = kept.name || ''; dialog.querySelector('#sd-prompt').value = kept.prompt || ''; },
+    rest: () => JSON.stringify([currentTiming(), configs, ...['cli', 'track'].map(id => dialog.querySelector('#sd-' + id)?.value), ...['enabled', 'catchup'].map(id => dialog.querySelector('#sd-' + id).checked)]),
+  });
+  const leave = holdFields(overlay, 'a scheduled task', () => shown() !== atStart, close, undefined, draft);
+
   let saving = false;
   async function save() {
     // Ctrl+Enter repeats while it is held, and each one would create a schedule.
@@ -517,22 +546,23 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     if (editing) result = await window.api.updateSchedule(schedule.id, patch);
     else result = await window.api.createSchedule(isProject ? { ...patch, projectId } : { ...patch, cwd });
     if (result?.error) { showError(result.error); return; }
+    draft.drop();
     close();
     await refreshSchedules();
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = close;
+  dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = save;
   const del = dialog.querySelector('.sd-delete-btn');
-  if (del) del.onclick = async () => { if (await deleteScheduleFlow(schedule)) close(); }; // what was typed stays until then
+  if (del) del.onclick = async () => { if (await deleteScheduleFlow(schedule)) { draft.drop(); close(); } }; // what was typed stays until then
 
   function onKey(e) {
     if (!isTopLayer(overlay)) return;
-    if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    if (e.key === 'Escape') { e.stopPropagation(); leave(); }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save();
   }
   document.addEventListener('keydown', onKey);
-  setTimeout(() => dialog.querySelector('#sd-name').focus(), 0);
+  dialog.querySelector('#sd-name').focus(); // at once: until then a key goes to the terminal behind, an Escape too
 }
 
 // --- Wiring ---

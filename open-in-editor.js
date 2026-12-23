@@ -12,7 +12,7 @@
 
 const nodeFs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn } = require('./spawn-off-main');
 const { isLocalFolder } = require('./terminal-file-links');
 const { buildPtyEnv } = require('./pty-env');
 

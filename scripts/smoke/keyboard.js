@@ -3,7 +3,7 @@
 // key, and closes with Escape without the session hearing it. The small page of
 // the unit tests has no layout and no Tab of its own; Chromium has both.
 
-const { watchSent } = require('./checks');
+const { watchSent, choose } = require('./checks');
 
 /** Every layer that a session can be behind: [what, how it opens, its box]. */
 const layersOf = (folder) => [
@@ -48,10 +48,11 @@ async function checkLayers({ page, folder, id, session, history, hasKeyboard }) 
 
   // The lists of the message history: Tab stays in them too, and Escape goes back to the button.
   await page.eval(`void showJsonlViewer(sessionMap.get(${JSON.stringify(history)}))`);
-  for (const [button, what] of [['#history-mine-btn', 'the list of your messages'], ['#history-save-btn', 'the export']]) {
+  for (const [button, what] of [['#history-mine-btn', 'the list of your messages'], ['#history-more-btn', 'the export']]) {
     await page.waitFor(`the button of ${what}`, `!!document.querySelector(${JSON.stringify(button)})?.offsetParent && !!document.querySelector('.jsonl-page')`);
     await page.eval(`document.querySelector(${JSON.stringify(button)}).click()`);
-    await goRound(what, '.history-panel');
+    if (button === '#history-more-btn') await choose(page, 'Export');
+    await goRound(what, '.history-panel:not([hidden])');
     await page.escape();
     await page.waitFor(`its button to have the keyboard after ${what}`, `document.activeElement.matches(${JSON.stringify(button)})`);
   }

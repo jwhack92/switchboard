@@ -89,7 +89,7 @@ function gaps({ run, SESSIONS, tab, open, sleep, page: now }) {
       await page.click('#ws-set-remove', 'Remove project');
       await page.waitFor('what is lost', `document.querySelector('.app-dialog')?.textContent.includes('Its track is deleted')`);
       await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
-      await page.enter();
+      await page.sayYes();
       await page.waitFor('it to be gone', `!(${ids}).includes(${JSON.stringify(id)})`);
       await picture();
       await undo(page, 'Removed');
@@ -121,13 +121,13 @@ function gaps({ run, SESSIONS, tab, open, sleep, page: now }) {
       await open(SESSIONS.main);
       await page.eval(`openFileInPanel(activeSessionId, ${JSON.stringify(file)}, { line: 150 })`);
       await page.waitFor('line 150 in view', 'fpViewerPanel.lineInView() === 150');
-      await page.click('#file-panel-viewer .viewer-open-btn', 'Open\u2026');
-      await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('In its usual program')`);
+      await page.click('#file-panel-viewer .viewer-more-btn', 'More');
+      await page.waitFor('its menu', `document.querySelector('.ctx-menu')?.textContent.includes('Show in folder')`);
       await picture();
       if (process.platform !== 'win32') {
         // With more than one on this computer they stand behind one row.
-        if (!await page.eval(`[...document.querySelectorAll('.ctx-item')].some((el) => el.textContent.startsWith('In VS Code'))`)) await choose(page, 'In an editor');
-        await page.click(await page.eval(`(() => { const el = [...document.querySelectorAll('.ctx-item')].find((one) => /^(In )?VS Code$/.test(one.textContent)); el.id = 'smoke-editor'; return '#smoke-editor'; })()`), 'VS Code');
+        if (!await page.eval(`[...document.querySelectorAll('.ctx-item')].some((el) => el.textContent.startsWith('Open in VS Code'))`)) await choose(page, 'Open in an editor');
+        await page.click(await page.eval(`(() => { const el = [...document.querySelectorAll('.ctx-item')].find((one) => /^(Open in )?VS Code$/.test(one.textContent)); el.id = 'smoke-editor'; return '#smoke-editor'; })()`), 'VS Code');
         const args = await waitFor('the editor to be started', () => fs.existsSync(told) && fs.readFileSync(told, 'utf8').trim().split('\n'));
         if (args.join('|') !== `--goto|${file}:150`) throw new Error(`started with ${args.join('|')}`);
         fs.unlinkSync(path.join(run.bin, 'code'));

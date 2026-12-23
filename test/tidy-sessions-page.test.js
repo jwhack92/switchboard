@@ -42,7 +42,7 @@ async function openPage(names, { archived = true, ...more } = {}) {
     FileBrowser: { formatBytes: (n) => `${n} B` }, formatDate: String, shortProjectPath: (folder) => folder, cleanDisplayName: (name) => name,
     recycleBin: () => 'Trash', dismissAlarm() {}, dropUnopened() {}, closeOpenMenus() {}, closeCoveringViews() {},
     showStatusNote: (note) => seen.notes.push(note),
-    confirmDialog: async (question) => { seen.asked.push(question.split('\n')[0]); return seen.confirm(); },
+    confirmDialog: async (_text, { title }) => { seen.asked.push(title); return seen.confirm(); },
   });
   context.openPanelOver = ({ view }) => { context.view = view(); context.historyPanel = {}; context.view.mount(doc); };
   vm.runInContext(source('tidy-sessions-model.js'), context);
@@ -110,7 +110,7 @@ test('an Undo that is stopped, or closed over, can be gone on with', async () =>
   const { archiveSessions } = page.api;
   page.api.archiveSessions = async (...args) => { page.button('Stop').click(); return archiveSessions(...args); };
   await page.press('Undo');
-  assert.equal(page.result(), 'Took out of the archive: 50 sessions. Stopped: 70 not tried.');
+  assert.equal(page.result(), 'Unarchived 50 sessions. Stopped: 70 not tried.');
   page.api.archiveSessions = async (...args) => { page.close(); return archiveSessions(...args); };
   await page.press('Undo');
   assert.equal(inTheArchive(), 20);

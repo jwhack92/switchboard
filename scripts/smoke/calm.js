@@ -87,9 +87,30 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
+  await check('the list says who works in one line, its names begin at one place, and nothing is said of what is off', async () => {
+    const list = await page.eval(`(() => {
+      const line = document.getElementById('sidebar-countline'), names = [...document.querySelectorAll('#sidebar-content .session-item .session-summary')].filter((el) => el.checkVisibility());
+      return { line: line.textContent, totals: line.title.split('\\n').at(-1), lefts: new Set(names.map((el) => Math.round(el.getBoundingClientRect().left))).size, names: names.length };
+    })()`);
+    if (!/^\d+ (idle|working|finished)/.test(list.line) || !/^2 running · \d+ sessions · \d+ folders?/.test(list.totals)) throw new Error(JSON.stringify(list));
+    same('where the names begin', [list.names, list.lefts], [2, 1]);
+    const context = `document.querySelector('#si-${pay.id} .handoff-chip').checkVisibility()`;
+    same('the context in the row, far from a handoff', await page.eval(context), false);
+    same('the switch for titles while nothing is searched', await page.eval(`getComputedStyle(document.getElementById('search-titles-toggle')).opacity`), '0');
+    await page.click('#search-input', 'the search box');
+    await page.key('Tab');
+    same('the next stop of the keyboard', await page.eval(`document.activeElement.id`), 'search-titles-toggle');
+    await picture();
+    await page.click(`${row(pay)} .session-summary`, pay.title);
+    await hasKeyboard(page, pay.id);
+  });
+
   await check('whatever comes and goes in the header, the terminal keeps its lines', async () => {
-    for (const [width, scale] of [[800, 1], [1280, 1], [1280, 1.5], [1920, 1], [1920, 1.5], [2560, 1.5]]) {
+    const isClosed = () => page.eval(`document.getElementById('sidebar').classList.contains('collapsed')`);
+    // closed: the list is a strip, and the header has between 660 and 760 pixels.
+    for (const [width, scale, closed = false] of [[800, 1], [800, 1, true], [1280, 1], [1280, 1.5], [1920, 1], [1920, 1.5], [2560, 1.5]]) {
       await size(width, scale);
+      if (await isClosed() !== closed) await page.eval(`document.getElementById('${closed ? 'sidebar-collapse-btn' : 'sidebar-expand-btn'}').click()`);
       await crowd(false);
       await context(100000);
       await sleep(300); // the terminal takes its new size
@@ -105,6 +126,22 @@ async function runChecks(run, out, results) {
     }
     await crowd(false);
     await size(1280);
+  });
+
+  await check('Stop and the buttons behind it stay under the pointer when the name of the model comes, also in a narrow window', async () => {
+    const places = `['terminal-stop-btn', 'header-more-btn'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().left))`;
+    const model = `document.querySelector('#model-btn')`;
+    const was = await page.eval(`(() => { const el = ${model}, was = [el.innerHTML, el.hidden]; el.hidden = false; return was; })()`);
+    try {
+      for (const width of [1280, 1024, 900]) {
+        await size(width);
+        await sleep(300);
+        const at = {};
+        for (const name of ['Model', 'a longer model']) at[name] = await page.eval(`(() => { ${model}.textContent = ${JSON.stringify(name)}; return [${places}, ${shown('#model-btn')}]; })()`);
+        same(`the model is in the header at ${width}`, at.Model[1], true);
+        same(`Stop and the dots at ${width}`, at['a longer model'][0], at.Model[0]);
+      }
+    } finally { await page.eval(`void ([${model}.innerHTML, ${model}.hidden] = ${JSON.stringify(was)})`); }
   });
 
   await check('what is not in the header is behind its dots, and works from there', async () => {
@@ -155,6 +192,49 @@ async function runChecks(run, out, results) {
     await page.click('#status-bar-note button', 'Show');
     await page.waitFor('the file', `document.getElementById('file-panel').classList.contains('open') && fpViewerPanel.getContent().includes('Crane')`);
     await page.click('.fp-files-btn', 'Files');
+  });
+
+  await check('what left the pages is behind their dots, and works from there', async () => {
+    /** With what is behind "More". */
+    const menu = () => page.eval(`[...document.querySelectorAll('.ctx-menu .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'More')?._openSub(); [...document.querySelectorAll('.ctx-menu .ctx-label')].map((el) => el.textContent)`);
+    const has = async (button, wanted) => {
+      await page.click(button, button);
+      await page.waitFor('the menu', `!!document.querySelector('.ctx-menu')`);
+      const labels = await menu();
+      for (const label of wanted) if (!labels.includes(label)) throw new Error(`no "${label}" behind ${button}: ${labels}`);
+    };
+    await page.eval(`void showJsonlViewer(sessionMap.get('${pay.id}'))`);
+    await page.waitFor('the messages', `!!document.querySelector('.jsonl-entry')`);
+    if (await page.eval(shown('#history-marks-btn'))) throw new Error('a button for bookmarks there are none of');
+    await has('#history-more-btn', ['Export\u2026', 'Bookmarks', 'Copy session ID']);
+    await picture();
+    for (const [label, box] of [['Export', '.history-save-go'], ['Bookmarks', '.history-marks-list']]) {
+      if (label === 'Bookmarks') await page.click('#history-more-btn', 'More of this conversation');
+      await choose(page, label);
+      await page.waitFor(`the box of ${label}`, `!!document.querySelector('.history-panel:not([hidden]) ${box}') && document.activeElement.closest('.history-panel') !== null`);
+      await page.escape();
+      await page.waitFor(`the dots to have the keyboard after ${label}`, `document.activeElement.id === 'history-more-btn' && !document.querySelector('.history-panel:not([hidden])')`);
+    }
+    fs.mkdirSync(path.join(run.home, '.claude', 'plans'), { recursive: true });
+    fs.writeFileSync(path.join(run.home, '.claude', 'plans', 'quay.md'), '# Quay\n\nMend it.\n');
+    await page.click('.sidebar-tab[data-tab="plans"]', 'Plans');
+    await page.click('#plans-content .plan-item', 'the plan');
+    await page.waitFor('it', `(${shown('#plan-viewer')}) && planPanel.getContent().includes('Mend it.')`);
+    await has('#plan-viewer .viewer-more-btn', ['Find', 'Go to symbol', 'Go to line', 'Copy the text', 'Copy path']);
+    await choose(page, 'Go to symbol');
+    await page.waitFor('the symbols', `document.activeElement.matches('.symbol-input')`);
+    await page.escape();
+    await page.click('.sidebar-tab[data-tab="stats"]', 'Stats');
+    await page.click('.stats-subtab[data-subtab="tokens"]', 'Tokens');
+    await page.waitFor('the menu button', shown('.token-menu-btn'), 20000);
+    await has('.token-menu-btn', ['Count again\u2026', 'Turn off\u2026']);
+    await choose(page, 'Turn off');
+    await page.waitFor('the question', shown('.app-dialog'));
+    await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
+    await page.escape();
+    await page.waitFor('it to close', `!document.querySelector('.app-dialog')`);
+    await page.click('.stats-subtab[data-subtab="activity"]', 'Activity');
+    await page.click('.sidebar-tab[data-tab="sessions"]', 'Sessions');
   });
 
   await check('a click in the search box and a pointer that rests on a session of a project lay nothing over the lists', async () => {

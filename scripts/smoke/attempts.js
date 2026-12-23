@@ -146,7 +146,7 @@ async function runChecks(run, out, results) {
     await says('the question', '.app-dialog-message', '2 sessions of the other attempts are stopped.');
     await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
     await picture();
-    await page.enter();
+    await page.sayYes();
     await waitFor('the others to end', () => !isAlive(second.pid) && !isAlive(third.pid));
     await page.waitFor('what can go and what stays', `document.querySelectorAll('.wt-clean-row').length === 1 && document.querySelector('.wt-clean-stay')?.textContent.includes('1 file is not committed: net.js')`, 20000);
     await page.waitFor('its style sheet', `getComputedStyle(document.querySelector('.wt-clean-row')).display === 'grid'`);

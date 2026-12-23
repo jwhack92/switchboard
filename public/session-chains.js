@@ -12,7 +12,7 @@
 // last one of a folder that would have no row.
 //
 // The plain functions are for main and for tests too. The page part is at the end.
-// Depends on: sessionMap, openSessions, activeSessionId, loadProjects (app.js),
+// Depends on: sessionMap, openSessions, activeSessionId, activePtyIds, loadProjects (app.js),
 // isListedAbove (sidebar.js), showContextMenu (projects-view.js), showJsonlViewer
 // (jsonl-viewer.js), handoffNameStore (ctx-handoff.js), cleanDisplayName
 // (utils.js), buildSearchPassage (search-view.js), formatTokens (token-stats-view.js)
@@ -157,12 +157,23 @@
       || isListedAbove({ ...part, starred: 0 });
   }
 
+  let told = null;
+  /** Main names running sessions too: in the menu of the icon, in the small window for answers, before a quit (work-names.js). */
+  function tellNames() {
+    const rows = [...shown.behind.keys()].filter((id) => activePtyIds.has(id) && sessionMap.has(id)).sort().map((id) => sessionMap.get(id));
+    const all = Object.fromEntries(rows.map((session) => [session.sessionId, api.nameOf(session) || '']));
+    const text = JSON.stringify([all, rows.map((session) => session.name)]); // main takes a name for the one the session had then
+    if (text !== told) window.api.tellWorkNames(all);
+    told = text;
+  }
+
   /** The list as it is drawn. hits: the ids a search found, or null; back come the ids of their rows. */
   api.fold = (projects, all, hits) => {
     chains = chainsOf(all.flatMap((project) => project.sessions));
     const folded = on ? foldParts(projects, chains, keepsRow) : { projects, rowOf: new Map(), behind: new Map() };
     shown = folded;
     for (const id of names.keys()) if (!shown.behind.has(id)) names.delete(id); // deleted, or a part of a longer piece of work now
+    tellNames();
     return { projects: folded.projects, rowOf: (id) => folded.rowOf.get(id) || id, hits: hits && new Set([...hits].map((id) => folded.rowOf.get(id) || id)) };
   };
 
@@ -191,11 +202,14 @@
     return held.name || own;
   };
 
-  /** ' (part 1 of 3)' for one that another row stands for: its name can be that of the row. */
+  /** The same as one line without tags, for every place that names a session; '' or undefined when it has no name. */
+  api.nameOf = (session) => cleanDisplayName(api.titleOf(session));
+
+  /** ' (part 1 of 3)' for an earlier part, with a row of its own or not: the row of the work can have the same name. */
   api.partText = (session) => {
-    if (!shown.rowOf.has(session.sessionId)) return '';
-    const parts = api.partsOf(session);
-    return ` (part ${parts.findIndex((part) => part.sessionId === session.sessionId) + 1} of ${parts.length})`;
+    const parts = on ? api.partsOf(session) : [];
+    const at = parts.findIndex((part) => part.sessionId === session.sessionId) + 1;
+    return at === parts.length || shown.behind.has(session.sessionId) ? '' : ` (part ${at} of ${parts.length})`;
   };
 
   const titleOfPart = (part) => cleanDisplayName(part.name || part.aiTitle || part.summary);

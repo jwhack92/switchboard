@@ -27,7 +27,7 @@ const ANSWER = {
 function setup({ open = null, answer = ANSWER, still = false } = {}) {
   const heard = {};
   const frames = [];
-  const page = { answer, opened: [], workers: [], drawn: 0, observers: [], asked: 0, moves: 0 };
+  const page = { answer, opened: [], workers: [], drawn: 0, observers: [], asked: 0, moves: 0, faults: 0 };
   const document = {
     hidden: false, activeElement: null,
     createElement: (tag) => new PageEl(tag),
@@ -62,7 +62,7 @@ function setup({ open = null, answer = ANSWER, still = false } = {}) {
     disconnect() { this.on = false; }
   }
   const globals = {
-    document, console: { error() {} }, Event: class { constructor(type) { this.type = type; } },
+    document, console: { error() { page.faults++; } }, Event: class { constructor(type) { this.type = type; } },
     api: { getNotesGraph: async () => { page.asked++; if (page.answer instanceof Error) throw page.answer; return structuredClone(page.answer); }, onNotesChanged: (fn) => { page.notesChanged = fn; } },
     matchMedia: () => ({ matches: still }),
     requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: () => { frames.length = 0; },
@@ -72,7 +72,7 @@ function setup({ open = null, answer = ANSWER, still = false } = {}) {
       postMessage(message) { this.got.push(message); }
       terminate() { this.ended = true; }
     },
-    openedNote: open, viewHistory: { changed() { page.moves++; } },
+    noteOnScreen: () => (open ? { note: open } : null), viewHistory: { changed() { page.moves++; } },
     openNote: (note, options) => { page.opened.push([note.path, note.kind, options.focus]); globals.closeNoteGraph({ focus: false }); },
   };
   globals.window = globals;
@@ -286,8 +286,12 @@ test('it says why there is no picture', async () => {
   const failed = setup({ answer: new Error('gone') });
   await failed.open();
   assert.match(words(failed), /could not be read/);
+  // One that is in no picture, as a plan that no note links to: all the others come, not an empty picture.
   const alone = setup({ open: { path: '/x.md' } });
   await alone.open();
+  assert.equal(alone.places().layout.count, 4);
+  assert.equal(button(alone, 'Everything').attributes['aria-pressed'], 'true');
+  button(alone, 'This note').click();
   alone.places();
   assert.match(words(alone), /has no links/);
   const broken = setup();
@@ -295,6 +299,14 @@ test('it says why there is no picture', async () => {
   broken.workers[0].onerror({ message: 'x', preventDefault() {} });
   assert.match(broken.find('.note-graph-count').textContent, /list has the same notes/);
   assert.equal(broken.find('.note-graph-list').hidden, false);
+});
+
+test('closed while the worker still loads: that it could not is no fault', async () => {
+  const page = setup();
+  await page.open();
+  page.press('Escape');
+  page.workers[0].onerror({ message: 'x', preventDefault() {} });
+  assert.equal(page.faults, 0);
 });
 
 test('the list has the notes and links of the range, and only what the filter leaves', async () => {
@@ -329,4 +341,28 @@ test('the wiring: the button belongs to the tab, and what takes the main area cl
   const page = setup();
   page.globals.showNoteGraphButton(false);
   assert.equal(page.tools.style.display, 'none');
+});
+
+test('a session that comes on screen behind it closes it and has the keyboard, which it could not take before', async () => {
+  const page = setup();
+  const given = [];
+  page.globals.restoreFocusAfterAppDialog = (previous) => given.push(previous);
+  page.document.body = page.body;
+  await page.open();
+  page.document.activeElement = page.body; // as the browser does it when the graph goes
+  page.settings.style.display = '';
+  page.observers.at(-1).fn();
+  assert.equal(page.graph(), null);
+  assert.deepEqual(given, [null]);
+});
+
+test('what took the keyboard itself keeps it when the graph closes for it', async () => {
+  const page = setup();
+  page.globals.restoreFocusAfterAppDialog = () => assert.fail('it has it already');
+  page.document.body = page.body;
+  await page.open();
+  page.button.focus();
+  page.settings.style.display = '';
+  page.observers.at(-1).fn();
+  assert.equal(page.graph(), null);
 });

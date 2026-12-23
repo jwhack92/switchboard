@@ -39,7 +39,7 @@ async function checkTerminalMenu({ page, session, other, sleep, picture }) {
   const rowOf = (label) => `[...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ${JSON.stringify(label)})`;
   const choose = async (label) => {
     await page.waitFor(`"${label}" in the menu`, `!!(${rowOf(label)})`);
-    await page.eval(`(${rowOf(label)}).id = 'smoke-choice'; 0`);
+    await page.eval(`document.getElementById('smoke-choice')?.removeAttribute('id'); (${rowOf(label)}).id = 'smoke-choice'; 0`);
     await page.click('#smoke-choice', label);
   };
   const noMenu = async (why) => { await sleep(200); if (await page.eval('!!document.querySelector(".ctx-menu")')) throw new Error(`a menu ${why}`); };
@@ -117,6 +117,8 @@ async function checkTerminalMenu({ page, session, other, sleep, picture }) {
   const before = await page.eval(screen);
   at = await placeOf('the run ended');
   await rightClick({ x: at.x, y: at.y });
+  await page.waitFor('More in the menu', `!!(${rowOf('More')})`);
+  await choose('More');
   await choose('Clear the scrollback');
   await page.waitFor('it to be gone', `${terminalOf(other.id)}.buffer.active.baseY === 0`);
   if (await page.eval(screen) !== before) throw new Error('the screen changed too');
@@ -136,7 +138,7 @@ async function checkKeepAwake({ page, session, waitFor, picture, last }) {
   const wordShown = shown('#keep-awake-btn');
   const setting = '#sv-keep-awake + .settings-toggle-slider';
   const save = async () => {
-    await page.click('#sv-save-btn', 'Save');
+    await page.click('#settings-close', 'Close');
     await page.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
   };
   await openOlder(page);

@@ -443,11 +443,13 @@ test('a session that gets another id does not take the list to its row when the 
   }
 });
 
-/** 60 folders of one row, 100 px each. One that was just made counts with 240 px until it comes into view. */
-function guessedList() {
+/** 60 folders of one row, 100 px each. One that was just made counts with 240 px, the guess, until it comes into view. */
+function guessedList({ guess = 240 } = {}) {
   const { list, page, ListPlace } = place();
   const folders = Array.from({ length: 60 }, (_, n) => ({ n, laidOut: false, style: {}, removeAttribute() { this.style = {}; } }));
-  const heightOf = (folder) => (folder.laidOut || folder.style.contentVisibility === 'visible' ? 100 : 240);
+  let frames = [];
+  page.requestAnimationFrame = (run) => frames.push(run);
+  const heightOf = (folder) => (folder.laidOut || folder.style.contentVisibility === 'visible' ? 100 : guess);
   const topOf = (folder) => folders.slice(0, folders.indexOf(folder)).reduce((sum, one) => sum + heightOf(one), 0) - list.scrollTop;
   const rows = folders.map((folder) => ({
     id: `si-${folder.n}`, closest: () => folder, getClientRects: () => [1], checkVisibility: () => folder.laidOut,
@@ -458,10 +460,12 @@ function guessedList() {
   return {
     list, ListPlace, rows,
     layOut: () => folders.forEach((folder) => { folder.laidOut = true; }),
-    /** What the browser does next: those in view get their real height. */
+    /** What the browser does next: no list is scrolled past its end, and those in view get their real height. And the two frames after it. */
     paint() {
+      list.scrollTop = Math.min(list.scrollTop, folders.reduce((sum, one) => sum + heightOf(one), 0) - list.clientHeight);
       const next = () => folders.find((folder) => !folder.laidOut && topOf(folder) < 500 && topOf(folder) + heightOf(folder) > 0);
       for (let folder = next(); folder; folder = next()) folder.laidOut = true;
+      for (let i = 0; i < 2; i++) { const now = frames; frames = []; now.forEach((run) => run()); }
     },
     /** They are made anew. used: this one stands first by now. */
     draw(used) {
@@ -485,12 +489,23 @@ for (const [how, leaveAndReturn] of [
     list.scrollTop = 3010;
     assert.equal(at(30), 20);
     leaveAndReturn(ListPlace, draw);
-    assert.equal(styled(), 0, 'the browser may leave them out again');
     paint();
+    assert.equal(styled(), 0, 'the browser may leave them out again');
     assert.equal(at(30), 20);
     assert.equal(at(33), 320);
   });
 }
+
+test('near the end of the list the place is there too, when the folders count with less than they take', () => {
+  const { list, ListPlace, layOut, paint, draw, at } = guessedList({ guess: 40 });
+  layOut();
+  list.scrollTop = 5410;
+  assert.equal(at(54), 20);
+  ListPlace.filter(false, true, () => {});
+  ListPlace.filter(true, false, draw);
+  paint();
+  assert.equal(at(54), 20);
+});
 
 test('a session that was used meanwhile does not take the list along to where it stands now', () => {
   const { list, ListPlace, layOut, paint, draw, at } = guessedList();
@@ -500,6 +515,63 @@ test('a session that was used meanwhile does not take the list along to where it
   ListPlace.filter(true, false, () => draw(30));
   paint();
   assert.equal(at(32), 220);
+});
+
+for (const [how, leaveAndReturn] of [
+  ['a filter', (ListPlace) => { ListPlace.filter(false, true, () => {}); ListPlace.filter(true, false, () => {}); }],
+  ['a search', (ListPlace) => { ListPlace.searchBegins('pier'); ListPlace.searchEnded(); }],
+]) {
+  test(`after ${how} the rows have their own height before the place is looked for, also while the pointer holds the list`, () => {
+    let height = 30;
+    const { list, page, ListPlace } = place();
+    const rows = Array.from({ length: 60 }, (_, n) => ({
+      id: `si-${n}`, closest: () => null, checkVisibility: () => true, getClientRects: () => [1],
+      getBoundingClientRect: () => ({ top: n * height - list.scrollTop, bottom: (n + 1) * height - list.scrollTop }),
+    }));
+    list.querySelectorAll = () => rows;
+    page.document = { getElementById: (id) => rows.find((row) => row.id === id) || null };
+    page.fitRows = () => { height = 30; };
+    list.scrollTop = 600;
+    const { filter, searchBegins } = ListPlace;
+    // The shorter list has taller rows.
+    ListPlace.filter = (was, is, change) => filter(was, is, () => { change(); height = 31; });
+    ListPlace.searchBegins = (text) => { searchBegins(text); height = 31; };
+    leaveAndReturn(ListPlace);
+    page.fitRows(); // the pointer leaves
+    assert.equal(list.scrollTop, 600);
+  });
+}
+
+/** Rows of 30 px, by their names from top to bottom. */
+function drawn(names, scrollTop) {
+  const { list, page, ListPlace } = place();
+  let order = names;
+  const row = (name) => ({ id: `si-${name}`, checkVisibility: () => true, getClientRects: () => [1], getBoundingClientRect: () => ({ top: order.indexOf(name) * 30 - list.scrollTop, bottom: (order.indexOf(name) + 1) * 30 - list.scrollTop }) });
+  list.querySelectorAll = () => order.map(row);
+  page.document = { getElementById: (id) => (order.includes(id.slice(3)) ? row(id.slice(3)) : null) };
+  list.scrollTop = scrollTop;
+  return { list, ListPlace, draw: (next) => { order = next; } };
+}
+const NAMES = Array.from({ length: 60 }, (_, n) => `r${n}`);
+
+test('rows that come or go above those in view do not move them', () => {
+  for (const [next, top] of [[['new', 'newer', ...NAMES], 660], [NAMES.slice(3), 510]]) {
+    const { list, ListPlace, draw } = drawn(NAMES, 600);
+    const lines = ListPlace.linesInView();
+    draw(next);
+    const places = new Map([['a group', { around: null, top: 0 }], ['a row in it', { around: {}, top: 0 }]]);
+    ListPlace.keepStill(lines, places);
+    assert.equal(list.scrollTop, top);
+    assert.deepEqual([...places.values()].map((one) => one.top), [top - 600, 0], 'what stands still on screen does not slide');
+  }
+});
+
+test('a row in view that goes elsewhere moves those behind it, and the list stays', () => {
+  const { list, ListPlace, draw } = drawn(NAMES, 600);
+  const lines = ListPlace.linesInView();
+  draw(['r25', ...NAMES.filter((name) => name !== 'r25')]);
+  ListPlace.keepStill(lines, new Map());
+  assert.equal(list.scrollTop, 600);
 });
 
 test('at its top the list goes back to its top', () => {
@@ -577,4 +649,12 @@ test('the second click of a double click opens nothing that came under the point
   // A chip that went when it was pressed is no such thing.
   press('click', { closest: () => null, matches: () => false }, 1);
   assert.equal(press('click', on('si-a'), 2), false);
+});
+
+test('a new row above and one in view that goes up at the same time: the others stay', () => {
+  const { list, ListPlace, draw } = drawn(NAMES, 600);
+  const lines = ListPlace.linesInView();
+  draw(['r25', 'new', ...NAMES.filter((name) => name !== 'r25')]);
+  ListPlace.keepStill(lines, new Map());
+  assert.equal(list.scrollTop, 630);
 });

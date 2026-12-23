@@ -9,6 +9,8 @@
 // Pure functions: no Electron, no file system, no clock. When to save and when
 // to stop saving is session-restore.js.
 
+const { isUsable } = require('./start-size');
+
 const VERSION = 1;
 
 /** Whether the user made something of a plain terminal that would be lost with it. meta: its row in the database. */
@@ -24,11 +26,12 @@ const isRecorded = (session) => !((session.isPlainTerminal && !session.keptTermi
  */
 const placeOfClosed = (closed) => new Map(closed.flatMap((w, index) => w.sessions.map((id) => [id, index])));
 
-const toEntry = ({ sessionId, projectPath, projectFolder, type }) => ({ sessionId, projectPath, projectFolder, ...(type === 'terminal' && { type }) });
+// cols, rows: the size its terminal had. The next one starts with it.
+const toEntry = ({ sessionId, projectPath, projectFolder, type, cols, rows }) => ({ sessionId, projectPath, projectFolder, ...(type === 'terminal' && { type }), ...(isUsable({ cols, rows }) && { cols, rows }) });
 
 /**
  * windows   [{ id, bounds, activeSessionId }], in creation order
- * sessions  [{ id, projectPath, projectFolder, ownerWindowId, isPlainTerminal, keptTerminal, exited, stopRequested, isKept }]
+ * sessions  [{ id, projectPath, projectFolder, cols, rows, ownerWindowId, isPlainTerminal, keptTerminal, exited, stopRequested, isKept }]
  *           isKept: it goes on without the app (kept-sessions.js). Then its window is recorded, whatever it is
  * pending   [{ windowIndex, closedIndex, sessionId, projectPath, projectFolder, isKept }]: sessions of the last
  *           run that are still waiting to be reopened. They stay in the record, or a quit partway through a

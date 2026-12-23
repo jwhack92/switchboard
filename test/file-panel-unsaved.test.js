@@ -44,7 +44,7 @@ async function panelPage() {
   page.close = async () => { page.eval("closeTab(getSessionState('s1').tabs.active)"); await page.settle(); };
   page.asked = [];
   page.answer = true;   // what the user says to a question
-  page.window.confirmDialog = async (message) => { page.asked.push(message); return page.answer; };
+  page.window.confirmDialog = async (message, { title }) => { page.asked.push(title); return page.answer; };
   page.answers = [];
   page.api.mcpDiffResponse = (...args) => page.answers.push(args);
   await page.go('s1');
@@ -602,7 +602,7 @@ test('what was changed in a diff is still there after a look at another tab, and
   assert.deepEqual(page.answers, [], 'it still waits');
   page.eval('activateTab')(diff);
   assert.equal(diff.editorView.b.state.doc.toString(), 'new\nx\n');
-  page.eval('handleDiffModeToggle')();
+  page.eval('setDiffMode')('inline');
   assert.deepEqual(drafts, [['s1', 'd1', 'new\nx\n']]);
   await page.eval('handleDiffAction')(diff, 'accept');
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', 'new\r\nx\r\n']]);

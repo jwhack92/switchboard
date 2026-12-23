@@ -389,3 +389,20 @@ test('only a folder attached to the project, and both ends offer the calls', nee
     assert.match(read('preload.js'), new RegExp(`projectGit${name}: \\(id, folderPath[^)]*\\) => ipcRenderer\\.invoke\\('project-git-${channel}', id, folderPath`));
   }
 });
+
+test('the list on screen is from before the branch was changed: nothing is committed on the other one', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  const { branch } = await git.snapshot(repo);
+  write(repo, 'a.txt', 'one\n');
+  gitIn(repo, 'add', 'a.txt');
+  const seen = await seenIn(repo);
+  gitIn(repo, 'checkout', '-q', '-b', 'other');
+  const before = headOf(repo);
+  assert.equal((await commit(repo, { message: 'm', seen, branch })).stale, true);
+  assert.equal(headOf(repo), before);
+  assert.ok((await commit(repo, { message: 'm', seen, branch: 'other' })).made);
+  write(repo, 'a.txt', 'two\n');
+  gitIn(repo, 'checkout', '-q', '--detach');
+  gitIn(repo, 'add', 'a.txt');
+  assert.ok((await commit(repo, { message: 'm', seen: await seenIn(repo), branch: '' })).made, 'on no branch');
+});

@@ -14,7 +14,9 @@
 // Reads when called: openSessions, isMac, sessionNameOf, isOwnedElsewhere, searchInput,
 // searchBar, searchTitlesOnly, searchTitlesToggle, runSearch (app.js), settleScroll,
 // isAtBottom (terminal-manager.js), clickTab (view-history.js), showContextMenu
-// (projects-view.js), copyText, showCopyNote (copy-text.js), PromptTyping.
+// (projects-view.js), copyText, showCopyNote (copy-text.js), PromptTyping,
+// RunInTerminal (run-in-terminal.js), KeepIn (keep-in.js), UnsentText (unsent-text.js),
+// TakeBack (take-back.js), LeftOff (left-off.js), SidebarMenu (sidebar-menu.js).
 
 (function () {
   'use strict';
@@ -141,7 +143,7 @@
     const { scrollback } = terminal.options;
     terminal.options.scrollback = 0;
     terminal.options.scrollback = scrollback;
-    settleScroll(entry, true);
+    settleScroll(entry, true, entry.placed);
   }
 
   /** Nothing is sent: the user goes there and presses Enter. */
@@ -152,6 +154,7 @@
       showCopyNote(`Something went wrong. Look at the prompt of “${name}” before you press Enter there.`);
       return;
     }
+    if (result.typed) window.UnsentText?.leave(target.entry.session.sessionId);
     showCopyNote(result.typed ? `At the prompt of “${name}”, not sent yet.` : `Nothing was typed into “${name}”. ${result.why}`);
   }
 
@@ -180,6 +183,9 @@
     const whole = text ? unwrapped(terminal, window.api.platform === 'win32' ? '\r\n' : '\n') : null;
     const words = searchable(text);
     const others = words ? otherSessions(entry, text) : [];
+    // Of a session, not of a terminal: there it is at a prompt already.
+    const command = entry.session.type === 'terminal' ? '' : window.RunInTerminal?.commandIn(words ? whole ?? text : link?.kind === 'command' ? link.text : '');
+    const keep = words ? window.KeepIn?.items(entry, whole ?? text) || [] : [];
     // The place is for the list of files with one name. fromMenu: the selection was not made by this click.
     const at = event && { clientX: event.clientX, clientY: event.clientY, target: event.target, fromMenu: true };
     const groups = [
@@ -188,20 +194,25 @@
         text && { label: 'Copy', hint: key('C'), onClick: () => copy(entry, text) },
         whole !== null && { label: 'Copy without line breaks', onClick: () => copy(entry, whole) },
         !entry.closed && { label: 'Paste', hint: key('V'), onClick: () => paste(entry) },
-        { label: 'Select all', onClick: () => terminal.selectAll() },
+        others.length > 0 && { label: 'Put at the prompt of', submenu: others },
+        !text && window.TakeBack?.item(entry),
+        keep.length > 0 && { label: 'Keep in', submenu: keep },
+        command && { label: 'Put into a new terminal', onClick: () => window.RunInTerminal.putIntoNew(entry.session.projectPath, command) },
       ],
       [
         { label: 'Find', hint: key('F'), onClick: () => entry.openSearchBar() },
         words && words.length <= MAX_SEARCH && { label: 'Search the selection in all sessions', onClick: () => searchAll(words) },
-        others.length > 0 && { label: 'Put at the prompt of', submenu: others },
-      ],
-      [
+        window.LeftOff?.item(entry),
         !isAtBottom(terminal) && { label: 'Scroll to the end', onClick: () => terminal.scrollToBottom() },
-        { label: 'Repaint and save a report', hint: AppKeys.label('terminal-report'), onClick: () => window.TermDiag?.reportAndRepair() },
-        terminal.buffer.active.baseY > 0 && { label: 'Clear the scrollback', onClick: () => clearScrollback(entry) },
+        { label: 'More', submenu: window.SidebarMenu.inGroups([[
+          { label: 'Select all', onClick: () => terminal.selectAll() },
+          { label: 'Repaint and save a report', hint: AppKeys.label('terminal-report'), onClick: () => window.TermDiag?.reportAndRepair() },
+        ], [
+          terminal.buffer.active.baseY > 0 && { label: 'Clear the scrollback', onClick: () => clearScrollback(entry) },
+        ]]) },
       ],
-    ].map((group) => group.filter(Boolean)).filter((group) => group.length);
-    return groups.flatMap((group, i) => (i ? [{ sep: true }, ...group] : group));
+    ];
+    return window.SidebarMenu.inGroups(groups);
   }
 
   /** Below the cursor, or at the nearest edge when it is scrolled out of view. */

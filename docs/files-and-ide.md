@@ -6,8 +6,11 @@
 
 - **Find** — The field above the list finds files by a few letters of their name, and words in the files of the whole folder. Ignored files are left out in a Git repository.
 - **Replace** — The arrows beside it (`Ctrl+H`) open a second field that replaces what was found: one match, all of a file, or all, each shown with the new text beside the old one. A file that changed since the search is left as it is and named, text that is not saved is changed in its editor, and **Undo** takes a replace back.
-- **Go to symbol** — In an open file, `Ctrl+J` lists its functions, classes and headings to go to.
+- **Go to symbol** — In an open file, `Ctrl+J` lists its functions, classes and headings to go to. It is also behind **…**, with **Go to line**, **Wrap lines**, **Copy path** and the ways to open the file in another program.
+- **Sessions that changed it…** — In the menu of a file, also in the **Files** tab of a project: the sessions that changed it, the last one first, also long ago and in another worktree. A click shows the change in the message history. Only sessions that ran in that repository or run now are looked at. What a shell command changed, or what the file was called before, is not known; the menu says so, and how many sessions it left out.
 - **Files you had open** — `Ctrl+Shift+L` lists the files you last opened in the session.
+
+**Save** is there once you have typed something, and `Ctrl+S` does the same.
 
 ## Change files by hand
 
@@ -29,6 +32,6 @@ Nothing there replaces a file: when a name is taken you are told, and choose. No
 
 ![IDE emulation](../build/screenshot-ide.png)
 
-A file change that Claude proposes appears as a diff that you can edit, accept or reject. **Side by side** and **Inline** switch between two views; in the inline one you can accept or reject single chunks, then accept the result. When the file changes on disk meanwhile, a bar above the diff says so.
+A file change that Claude proposes appears as a diff that you can edit, accept or reject. **Inline** and **Side by side**, behind **…**, are two views; in the inline one you can accept or reject single chunks, then accept the result. When the file changes on disk meanwhile, a bar above the diff says so.
 
 This is off by default: turn on **IDE emulation** in **Global settings**. It applies to sessions started after that. A file that Claude only opens gets a tab, and a line in the status bar offers **Show**: the panel does not open by itself for it. Leave it off to let Claude use your own editor, such as VS Code or Cursor.

@@ -68,7 +68,7 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       await page.eval(`document.getElementById('waiting-count-btn').blur(); document.activeElement.blur(); 1`);
       await key('F6', SHIFT);
       await page.waitFor('the settings to have the keyboard', `!!document.activeElement.closest('#settings-viewer')`);
-      await page.click('#sv-cancel-btn', 'Cancel');
+      await page.click('#settings-close', 'Close');
       await hasKeyboard(page, main.id, 'after the settings');
       const sent = await page.eval('window.smokeSent');
       if (sent.length) throw new Error(`the session got ${JSON.stringify(sent)}`);
@@ -106,8 +106,9 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       const before = await page.eval(rows);
       const set = async (value) => {
         await page.eval(`openSettingsViewer('global')`);
+        await page.eval(`SettingsFind.reveal('sv-terminal-line-height'); 0`);
         await page.fill('#sv-terminal-line-height', value, 'the line height');
-        await page.click('#sv-save-btn', 'Save');
+        await page.click('#settings-close', 'Close');
       };
       await set('1.5');
       await page.waitFor('fewer rows', `${rows} < ${Math.ceil(before * 0.8)}`);
@@ -138,14 +139,16 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       await away();
       await menu('Stop all sessions…');
       // A session that a schedule started may run there as well.
-      const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0])`;
+      const named = `(document.querySelector('.app-dialog-message')?.textContent.split('\\n') || []).map((line) => line.split(' · ')[0])`;
       await page.waitFor('the question with both names', `${JSON.stringify(both.map((one) => one.title))}.every((title) => ${named}.includes(title)) && !${named}.includes(${JSON.stringify(dashed.title)})`);
       await picture();
       await page.escape();
       await sleep(300);
       if (running(run).filter((one) => both.some(({ id }) => id === one.sessionId)).length !== 2) throw new Error('stopped without a yes');
       await menu('Stop all sessions…');
-      await page.click('.ws-prompt .add-project-add-btn', 'Stop all');
+      await page.waitFor('the question again', `!!document.querySelector('.app-dialog')`);
+      await sleep(750); // a click sooner than this is taken for a slip (dialogs.js)
+      await page.click('.app-dialog .add-project-add-btn', 'Stop all');
       await waitFor('both programs to end', () => !running(run).some((one) => both.some(({ id }) => id === one.sessionId)));
       if (!running(run).some((one) => one.sessionId === dashed.id)) throw new Error('a session of another folder was stopped');
       await page.waitFor('the rows to know', both.map(({ id }) => `!isSessionRunning(${JSON.stringify(id)})`).join(' && '));

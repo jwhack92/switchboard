@@ -20,7 +20,7 @@
 //   run, halt         prints numbered lines, and stops
 //   lines <count> <ms>   prints so many lines that are known again (numbered.js), a piece every so many ms
 //   aside, back       goes to the alternate screen and prints there, and comes back
-//   sized             prints what looks like the sizes main keeps, and a long line; says so when it gets a new size, once
+//   sized             prints what looks like the sizes main keeps, and a long line
 //   wipe              clears the screen and all above it, as /clear does
 //   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
 //   /clear, /resume   goes on under a new id, or under the one it was started with, and says so in its
@@ -33,7 +33,8 @@
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
 //           "/model <name>" and "/effort <level>" are answered as Claude Code does, and written to
-//           the transcript; "busy" and "idle" say so in the status file.
+//           the transcript; "busy" and "idle" say so in the status file. "until esc" begins a turn that
+//           an Esc ends.
 //           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
 //           that is over in an hour; the next line after it is a turn that works.
 //           After "turns" each message is a turn: it works for a moment and writes it down;
@@ -45,7 +46,9 @@
 // yet, and one with -p goes on.
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
+// With SMOKE_SAID set all it prints is also in <run folder>/<pid>.said (scripts/random-user/terminals.js).
 // With SMOKE_LIVE set it works on its own instead (claude-live.js).
+// With SMOKE_FULL set, a number, it begins with so many lines in many colors (full-text.js).
 
 const fs = require('fs');
 const os = require('os');
@@ -90,6 +93,12 @@ const record = path.join(runDir, `${process.pid}.json`);
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
 
+if (process.env.SMOKE_SAID) {
+  const write = process.stdout.write.bind(process.stdout);
+  const said = fs.openSync(path.join(runDir, `${process.pid}.said`), 'a'); // open once: it does not make the file anew when the run cleans up
+  process.stdout.write = (text, ...more) => { fs.writeSync(said, text); return write(text, ...more); };
+}
+
 if (args[0] === '--cloud') {
   const id = /^session_\w+$/.test(args[1]) ? args[1] : null;
   if (!id) {
@@ -102,6 +111,9 @@ if (args[0] === '--cloud') {
 }
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
+// Windows tells nobody when a console is killed (the end of a process tree). Claude Code sees it within a second and ends.
+if (process.platform === 'win32' && process.stdout.isTTY) setInterval(() => { if (process.stdout._handle?.getWindowSize([0, 0])) process.exit(0); }, 1000).unref();
+process.stdin.setEncoding('utf8'); // a long paste comes in pieces, and one can end within a letter
 const startedAt = Date.now() - Math.round(process.uptime() * 1000);
 let told = null;  // the id its status file named last
 let since = null; // when it went on to that one
@@ -135,6 +147,8 @@ if (isStats) {
 } else if (process.env.SMOKE_LIVE) {
   require('./claude-live').live({ word, sessionId, remember, tellStatus });
 } else {
+  const full = Number(process.env.SMOKE_FULL || 0);
+  if (full) process.stdout.write(Array.from({ length: full }, (_, i) => require('./full-text').coloredLine(i + 1) + '\r\n').join(''));
   process.stdout.write(`\x1b]0;\u2733 Stand-in\x07stand-in ready ${word}\r\n> `);
   if (args[0] === '--teleport') whenLetGo(() => { remember('from the cloud'); fs.mkdirSync(path.join(os.homedir(), '.claude', 'sessions'), { recursive: true }); tellStatus('idle'); });
   // A prompt it was started with is a turn, and the transcript begins with it.
@@ -159,6 +173,8 @@ if (isStats) {
       if (typed) remember(typed); // the real one takes no empty prompt
       // Like a program that will not go: then the app has to end it, not only close its terminal.
       if (typed === 'stay') { process.on('SIGHUP', () => note('', { told: 'to end' })); process.stdin.on('error', () => {}); setInterval(() => {}, 1000); }
+      // As on a computer that is very busy: for 6 s it neither reads nor draws.
+      if (typed === 'stuck') setTimeout(() => { for (const until = Date.now() + 6000; Date.now() < until;); }, 300);
       if (typed === 'work' || typed === 'rest') tellStatus(typed === 'work' ? 'busy' : 'idle');
       if (typed === 'ask') tellStatus('waiting', 'permission prompt');
       else if (asked) tellStatus('idle'); // whatever was typed is the answer
@@ -172,11 +188,10 @@ if (isStats) {
       const counted = /^lines (\d+) (\d+)$/.exec(typed);
       if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
       if (typed === 'aside') process.stdout.write(`\x1b[?1049h\x1b[2J\x1b[H${'the tide comes in\r\n'.repeat(80)}on the other screen`);
-      if (typed === 'back') process.stdout.write('\x1b[?1049lback again\r\n');
-      if (typed === 'sized') {
-        process.stdout.write(`${'\x1b[=40;5t'.repeat(20)}${'the mast stands above the quay '.repeat(12)}\r\n`);
-        process.stdout.once('resize', () => process.stdout.write('drawn again\r\n'));
-      }
+      // Below all that stands there: when a window got narrower meanwhile, the console of Windows 11 comes back with the
+      // cursor on an older line, and what a program prints then lies over it. It does so without this app too.
+      if (typed === 'back') process.stdout.write(`\x1b[?1049l${process.platform === 'win32' ? '\x1b[999;1H\r\n' : ''}back again\r\n`);
+      if (typed === 'sized') process.stdout.write(`${'\x1b[=40;5t'.repeat(20)}${'the mast stands above the quay '.repeat(12)}\r\n`);
       if (typed === 'wipe') process.stdout.write('\x1b[2J\x1b[3J\x1b[Hwiped\r\n');
       if (typed === 'box') box = drawBox((rest) => { box = null; take(rest); });
       if (typed.startsWith('permit')) box = askPermission(typed.slice(6).trim(), () => { box = null; });
@@ -194,6 +209,7 @@ function goOn(id) {
   tellStatus('idle'); // the app knows it by the session it is on
   const from = sessionId;
   sessionId = id || randomUUID();
+  note('', { from });
   setTimeout(() => {
     tellStatus('idle');
     if (!id) {
@@ -288,6 +304,7 @@ function drawBox(ended) {
   let remote = '';
   let turns = false;
   let stopped = false; // at a limit
+  let untilEsc = false;
   const draw = () => {
     // JSON leaves Backspace and the controls after it as they are.
     const shown = (text) => JSON.stringify(text).replace(/[\x7f-\x9f]/g, (ch) => `\\u00${ch.charCodeAt(0).toString(16)}`);
@@ -307,7 +324,12 @@ function drawBox(ended) {
   const done = (rest) => { process.stdout.off('resize', draw); ended(rest); };
   process.stdout.write('\x1b[?2004h');
   draw();
-  return (input) => {
+  let held = ''; // the first part of a long paste, which comes in pieces
+  return (piece) => {
+    const input = held + piece;
+    const start = input.lastIndexOf('\x1b[200~');
+    held = start !== -1 && !input.includes('\x1b[201~', start) ? input : '';
+    if (held) return;
     if (menu) {
       menu = false;
       if (waits) tellStatus('idle');
@@ -316,6 +338,7 @@ function drawBox(ended) {
       draw();
       return;
     }
+    if (untilEsc && input === '\x1b') { untilEsc = false; answer = ['  \u23bf  Interrupted by user']; tellStatus('idle'); draw(); return; }
     // A paste goes into the box whole, its line ends too. Else Enter sends.
     const parts = input.split(/(\x1b\[200~[^]*?\x1b\[201~)/);
     for (const [at, part] of parts.entries()) {
@@ -335,6 +358,7 @@ function drawBox(ended) {
         else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
         else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
         else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
+        else if (draft === 'until esc') { untilEsc = true; tellStatus('busy'); }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
         if (turns || (stopped && !/^(?:limit|busy$|idle$|\/)/.test(draft))) { takeTurn(draft); stopped = false; }

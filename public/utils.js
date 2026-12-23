@@ -53,6 +53,8 @@ function cleanDisplayName(name) {
   if (name.startsWith(prefix)) name = name.slice(prefix.length).trim();
   // Strip XML/HTML-like tags (e.g. <command>, </message>, <system-reminder>)
   name = name.replace(/<\/?[a-zA-Z][a-zA-Z0-9_-]*(?:\s[^>]*)?\/?>/g, ' ');
+  // What turns the direction of writing would turn the words around the name too
+  name = name.replace(/[\u202A-\u202E\u2066-\u2069]/g, '');
   // Collapse multiple spaces and trim
   name = name.replace(/\s+/g, ' ').trim();
   return name;
@@ -105,11 +107,11 @@ function makeWith(tag, className, props = {}, ...children) {
 }
 
 /** The row at `index` is the chosen one of a list, for the eye and for a screen reader, and in view. */
-function markChosen(rows, index) {
+function markChosen(rows, index, scroll = true) {
   [...rows].forEach((row, i) => {
     row.classList.toggle('selected', i === index);
     row.setAttribute('aria-selected', String(i === index));
-    if (i === index) row.scrollIntoView({ block: 'nearest' });
+    if (i === index && scroll) row.scrollIntoView({ block: 'nearest' });
   });
 }
 

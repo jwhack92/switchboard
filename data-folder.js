@@ -42,16 +42,16 @@ function createDataFolder({ dir, db, log }) {
     db.setSetting('dataTidied', { ...db.getSetting('dataTidied'), tokens: { at: Date.now(), before, after } });
   }
 
-  /** The last thing before the database is closed. */
+  /** The last thing before the database is closed: a promise that is always kept, or null when there is nothing to do. */
   function packLists() {
     const from = Date.now();
-    try {
-      const done = db.packIfDue();
+    const failed = (err) => log.warn(`[data] switchboard.db could not be made smaller: ${err.message}`);
+    let packing;
+    try { packing = db.packIfDue(); } catch (err) { failed(err); return null; }
+    return packing && packing.then((done) => {
       const what = { index: 'the search index was made anew without the texts of sessions; the file is made smaller at the next quit', file: `${done?.before} -> ${done?.after} bytes` };
       if (done) log.info(`[data] switchboard.db: ${what[done.step]}, in ${Date.now() - from} ms`);
-    } catch (err) {
-      log.warn(`[data] switchboard.db could not be made smaller: ${err.message}`);
-    }
+    }).catch(failed);
   }
 
   return { state, tokensTidied, packLists };

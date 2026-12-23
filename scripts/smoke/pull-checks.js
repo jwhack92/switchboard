@@ -48,10 +48,10 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
   if (looks().length) throw new Error('gh was asked before it was turned on');
 
   await set(true);
-  const line = 'document.getElementById("sv-pullChecks-trouble")';
+  const line = `document.querySelector('.settings-field:has(#sv-pullChecks) .settings-answer')`;
   await waitFor('gh to be asked', () => looks().length === 1);
   await settings('the line that says what is wrong', `${line}?.textContent.startsWith('gh is not signed in')`);
-  await page.eval(`${line}.scrollIntoView({ block: 'center' })`);
+  await page.eval(`SettingsFind.reveal('sv-pullChecks'); 0`);
   await page.screenshot(path.join(out, 'pull-checks-settings.png'));
   await page.escape();
   await waitFor('one more try, for the settings were opened', () => looks().length === 2);
@@ -59,7 +59,7 @@ async function checkPullChecks({ page, run, out, session, waitFor, picture }) {
   await sleep(500);
   await settings('the switch', 'document.getElementById("sv-pullChecks")?.checked === true');
   await isMarked('failed');
-  await page.waitFor('the line to go', `${line}.textContent === ''`);
+  await page.waitFor('the line to go', `!${line}?.textContent`);
   await page.escape();
   if (!looks().includes('41 --repo github.com/acme/harbor')) throw new Error(`gh was asked for: ${looks().join(', ')}`);
   try {

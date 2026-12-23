@@ -298,8 +298,8 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
       createTerminalEntry: (session) => { const made = { session, closed: false, element: panelElement(), terminal: { write: (text) => calls.texts.push(text) } }; openSessions.set(session.sessionId, made); return made; },
       showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; }, takeViewTurn: () => () => true,
       setActiveSession: (id) => { calls.push('active ' + id); ctx.activeSessionId = id; },
-      fitUnseen() {}, pollActiveSessions() {}, fitForHistory: (entry, size) => { if (size) calls.push(`${entry.session.sessionId} ${size.cols}x${size.rows}`); }, endHistory: (_entry, done) => done(), sessionOwners: new Map(), myWindowId: 1,
-      markUnread: (id) => calls.push('unread ' + id), showStatusNote: ({ text }) => calls.push(text), cleanDisplayName: (name) => name || '',
+      sizeToStartWith: () => null, takeStartSize() {}, fitUnseen() {}, pollActiveSessions() {}, fitForHistory: (entry, size) => { if (size) calls.push(`${entry.session.sessionId} ${size.cols}x${size.rows}`); }, endHistory: (_entry, done) => done(), sessionOwners: new Map(), myWindowId: 1,
+      markUnread: (id) => calls.push('unread ' + id), showStatusNote: ({ text }) => calls.push(text), SessionChains: require('../test-support/no-session-chains'),
       window: { api: {
         resizeTerminal() {},
         restoreAfterCrash: async () => crashed,
@@ -317,9 +317,9 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
 }
 const running = (sessionId) => ({ sessionId, projectPath: '/work/' + sessionId, running: true });
 
-test('after a crash the page attaches to every session it showed, starts none, and shows the active one', async () => {
+test('after a crash the page attaches to every session it showed, starts none, and the active one is there first', async () => {
   const h = await page({ crashed: { sessions: [running('a'), running('b'), { ...running('t'), type: 'terminal' }], activeSessionId: 'a' }, remembered: 'a' });
-  assert.deepEqual(h.calls, [['open', 'a', { adopt: true }], ['open', 'b', { adopt: true }], ['open', 't', { adopt: true }], 'show a']);
+  assert.deepEqual(h.calls, [['open', 'a', { adopt: true }], 'show a', ['open', 'b', { adopt: true }], ['open', 't', { adopt: true }]]);
   assert.equal(h.openSessions.get('t').session.type, 'terminal');
 });
 

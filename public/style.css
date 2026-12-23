@@ -64,16 +64,6 @@ body { display: flex; flex-direction: column; }
   z-index: 100;
 }
 
-#status-bar-info {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* In a narrow window the note gets the place of the counts: a button alone says nothing. */
-@media (max-width: 1000px) {
-  #status-bar-info:has(+ #status-bar-note:not(:empty)) { display: none; }
-}
 #status-bar-note {
   display: flex;
   align-items: center;
@@ -1028,7 +1018,7 @@ body { display: flex; flex-direction: column; }
 #sidebar-content .session-data {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-shrink: 0;
 }
 /* The bolt is always in there and empty when it does not apply. */
@@ -1052,7 +1042,7 @@ body { display: flex; flex-direction: column; }
   #sidebar-content .session-marks { flex-shrink: 1; min-width: 12px; overflow-x: clip; }
   #sidebar-content .session-marks:has(> :nth-child(2 of :not(:empty))) { min-width: 29px; }    /* no symbol over another one */
   #sidebar-content .session-marks:has(> :nth-child(3 of :not(:empty))) { min-width: 46px; }
-  #sidebar-content .session-marks:has(> :nth-child(3 of :not(:empty))) ~ :is(.session-summary, .session-rename-input) { min-width: clamp(32px, 100% - 170px, 72px); }
+  #sidebar-content :is(.session-summary, .session-rename-input):has(~ .session-marks > :nth-child(3 of :not(:empty))) { min-width: clamp(32px, 100% - 170px, 72px); }
   #sidebar-content .session-marks > :has(.mark-label) { flex-shrink: 1; min-width: 12px; }
 }
 #sidebar-content .session-rename-input { margin: 0; }
@@ -1143,8 +1133,7 @@ body { display: flex; flex-direction: column; }
 .pill-sym svg { display: block; }
 #sidebar-content [data-state="error"] .session-state { color: var(--c-failed-63); }
 #sidebar-content [data-state="attention"] .session-state { color: var(--c-waiting-77); animation: pulse-dot 1.8s ease-in-out 3; }
-#sidebar-content [data-state="long"] .session-state { color: var(--c-waiting-77); }
-#sidebar-content [data-state="running"] .session-state { color: var(--c-busy-77); }
+#sidebar-content :is([data-state="long"], [data-state="running"]) .session-state { color: var(--c-busy-77); }
 #sidebar-content [data-state="ready"] .session-state { color: var(--c-text-100); }
 #sidebar-content [data-state="ready"] .session-summary { color: var(--c-text-100); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) {
@@ -1168,8 +1157,6 @@ body { display: flex; flex-direction: column; }
 .session-pill .pill-sym svg { width: 9px; height: 9px; }
 .session-pill.error { background: var(--c-failed-fill-56); color: var(--c-text-100); }
 .session-pill.attention { background: var(--c-waiting-fill-77); color: var(--c-on-bright-19b); }
-.session-pill.long { border-color: var(--c-waiting-77); color: var(--c-waiting-77); }
-.session-pill:is(.workflow, .agents) { background: rgb(var(--c-accent-tint11) / 0.16); color: var(--c-accent-83c); }
 
 /* ---- Details of a session, from its menu (sidebar-details.js) ---- */
 #sidebar-details-card {
@@ -1217,24 +1204,19 @@ body { display: flex; flex-direction: column; }
 
 /* ---- Sidebar at its narrowest: about 250 to 270 px on screen at a UI scale of 135% ----
    What the rows and headers can spare makes room for the names. An alarm pill
-   keeps its color and shape, its word is in the tooltip; a long turn keeps its
-   minutes. */
+   keeps its color and shape, its word is in the tooltip; one that works for
+   long keeps its minutes. */
 @container sidebar (max-width: 200px) {
   /* Under the pointer the buttons of a folder take the place of its count. */
   #sidebar-content .sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label, .older-folder-empty),
   #sidebar-content .project-parent,
-  #sidebar-content .ctx-bar,
   #sidebar-content .session-archive-btn,
-  #sidebar-content .session-pill.error .pill-text,
-  #sidebar-content .session-pill.attention .pill-text,
-  #sidebar-content .session-pill.workflow .pill-sym,    /* its text begins with 'wf' */
+  #sidebar-content .session-pill:is(.error, .attention) .pill-text,
   #sidebar-content .pill-word { display: none; }
-  #sidebar-content .session-data:has(.ctx-bar.over) .handoff-chip { color: var(--c-waiting-62b); }
   #sidebar-header { padding-left: 10px; padding-right: 10px; }
   #sidebar-tools { padding-left: 8px; padding-right: 8px; }
   #sidebar-content .session-row { gap: 4px; }
   #sidebar-content .session-summary { min-width: 32px; }
-  #sidebar-content .session-pill { padding: 0 4px; }
   #sidebar-content .session-time { min-width: 0; }
 }
 /* The name goes first. A mark that no longer fits beside it wraps out of
@@ -1569,17 +1551,19 @@ body { display: flex; flex-direction: column; }
 @container terminal-header (max-width: 1000px) {
   .header-btn-label { display: none; }
 }
+/* All of them at once, a pull request, two notes and a handoff that is due, were 15 px too many
+   for a window 800 wide with its list closed, and lay over the name. */
 @container terminal-header (max-width: 760px) {
   .handoff-meter-word { display: none; }
+  #terminal-header-controls > :is(#model-btn, #elsewhere-note, #handoff-note, #handoff-primary-btn, .sf-note, .mcp-toggle) { min-width: 30px; }
+  #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) .handoff-meter-track { display: none; }
 }
 @container terminal-header (max-width: 1120px) {
   #terminal-header-controls:has(> :is(.sf-note, #header-pull):not([hidden])) :is(.header-btn-label, .handoff-meter-word, .remote-word) { display: none; }
 }
 /* Two lines: what the row in the list says too goes first. */
 @container terminal-header (max-width: 660px) {
-  #terminal-header-controls > :is(#model-btn, #elsewhere-note, #handoff-note, #handoff-primary-btn, .sf-note, .mcp-toggle) { min-width: 30px; }
   #terminal-header-controls > .sf-note:not(.tf-note) { display: none; }
-  #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) .handoff-meter-track { display: none; }
   .of-session #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) #terminal-header-status.running { font-size: 0; gap: 0; }
 }
 /* A long note gives way first, its title has the whole text: the button beside it keeps its word. */
@@ -2362,6 +2346,10 @@ body { display: flex; flex-direction: column; }
   color: var(--c-text-81);
   font-size: 13px;
 }
+#stats-viewer-header .stats-spinner { min-width: 0; margin-left: auto; padding: 0; font-size: 12px; }
+#stats-viewer-header .stats-spinner span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#stats-viewer-header .stats-spinner-icon { width: 12px; height: 12px; flex-shrink: 0; }
+#stats-viewer-header.shows-tokens .stats-spinner { display: none; }
 .stats-spinner-icon {
   width: 16px;
   height: 16px;
@@ -3329,7 +3317,8 @@ body { display: flex; flex-direction: column; }
    it stayed below it in this file. */
 .add-project-overlay.app-dialog-overlay { z-index: 99000; }
 
-.app-dialog h3 { margin-bottom: 10px; }
+/* A name can be a whole first prompt: the buttons stay in view under it. */
+.app-dialog h3 { margin-bottom: 10px; line-height: 1.4; overflow-wrap: anywhere; max-height: 25vh; overflow-y: auto; }
 
 /* pre-wrap: the messages are written with \n\n between the question and its
    detail, and list paths one to a line. A path has nowhere to break, hence
@@ -3522,13 +3511,6 @@ body { display: flex; flex-direction: column; }
   min-width: 0;
 }
 
-.settings-field-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 0;
-}
-
 .settings-label {
   font-size: 13.5px;
   color: var(--c-text-91c);
@@ -3548,23 +3530,6 @@ body { display: flex; flex-direction: column; }
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-/* --- Hint (below control area, full-width) --- */
-/* --- Use-global checkbox --- */
-.settings-use-global {
-  font-size: 11px;
-  color: var(--c-text-80c);
-  display: flex;
-  align-items: center;
-  margin-left: 12px;
-  gap: 4px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.settings-use-global input {
-  accent-color: var(--c-accent-82);
 }
 
 /* --- Toggle switch --- */
@@ -3692,56 +3657,6 @@ body { display: flex; flex-direction: column; }
 }
 
 /* --- Buttons --- */
-.settings-btn-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-top: 8px;
-}
-
-.settings-cancel-btn {
-  background: transparent;
-  border: 1px solid rgb(var(--c-veil) / 0.12);
-  color: var(--c-text-82b);
-  font-size: 13px;
-  padding: 8px 24px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-family: inherit;
-  font-weight: 500;
-  transition: all 0.15s;
-}
-
-.settings-cancel-btn:hover {
-  background: rgb(var(--c-veil) / 0.06);
-  border-color: rgb(var(--c-veil) / 0.2);
-  color: var(--c-text-87b);
-}
-
-.settings-save-btn {
-  background: rgb(var(--c-accent-tint2) / 0.12);
-  border: 1px solid rgb(var(--c-accent-tint2) / 0.3);
-  color: var(--c-accent-82);
-  font-size: 13px;
-  padding: 8px 24px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-family: inherit;
-  font-weight: 500;
-  transition: all 0.15s;
-}
-
-.settings-save-btn:hover {
-  background: rgb(var(--c-accent-tint2) / 0.2);
-  border-color: rgb(var(--c-accent-tint2) / 0.5);
-}
-
-.settings-save-btn.saved {
-  background: rgb(var(--c-running-tint4) / 0.12);
-  border-color: rgb(var(--c-running-tint4) / 0.3);
-  color: var(--c-running-84);
-}
-
 .settings-remove-btn {
   background: rgb(var(--c-failed-tint6) / 0.08);
   border: 1px solid rgb(var(--c-failed-tint6) / 0.2);
@@ -4267,9 +4182,6 @@ body { display: flex; flex-direction: column; }
   opacity: .45;
   background: rgb(var(--c-brand-tint) / .10);
 }
-
-/* ---- A session that is open in a different window ---- */
-.session-item.owned-elsewhere .session-summary { opacity: .8; }
 
 /* ---- While a drag is in flight ---- */
 /* The ghost that follows the cursor is a separate always-on-top window
@@ -5333,7 +5245,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   line-height: 1;
 }
 
-.proj-mark--lg { border-radius: 9px; }
 .proj-mark--sm { border-radius: 5px; }
 
 .proj-text {
@@ -5482,14 +5393,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   gap: 14px;
 }
 
-.ws-title-text {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  flex: 1;
-}
-
 .ws-title-line {
   display: flex;
   align-items: center;
@@ -5634,20 +5537,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-
-.ws-section-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.ws-section-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--c-quiet-66);
 }
 
 .ws-flex { flex: 1; }
@@ -6020,24 +5909,12 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   font-size: 11.5px;
 }
 
-.git-summary,
 .git-section {
   border: 1px solid rgb(var(--c-veil) / 0.065);
   border-radius: 10px;
   background: var(--c-raised-21);
   overflow: hidden;
 }
-
-.git-summary { padding: 14px 16px; }
-
-.git-summary-top,
-.git-summary-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.git-summary-top { justify-content: space-between; }
 
 .git-branch {
   display: inline-flex;
@@ -6051,37 +5928,10 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .git-branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-branch svg { color: var(--c-running-78b); flex-shrink: 0; }
 
-.git-clean-state {
-  flex-shrink: 0;
-  border-radius: 5px;
-  padding: 3px 7px;
-  font-size: 10.5px;
-  font-weight: 650;
-}
-
-.git-clean-state.clean { color: var(--c-running-78); background: rgb(var(--c-running-tint7) / 0.1); }
-.git-clean-state.changed { color: var(--c-waiting-77b); background: rgb(var(--c-waiting-tint4) / 0.1); }
-
-.git-summary-meta {
-  margin: 7px 0 13px 21px;
-  color: var(--c-quiet-67);
-  font-size: 11px;
-}
-
 .git-stat { display: inline-flex; gap: 6px; font-family: 'SF Mono', 'Fira Code', Menlo, monospace; }
 .git-plus { color: var(--c-running-76); }
 .git-minus { color: var(--c-failed-69); }
 
-.git-latest {
-  display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid rgb(var(--c-veil) / 0.055);
-}
-
-.git-kicker,
 .git-section-heading {
   color: var(--c-quiet-67);
   font-size: 10.5px;
@@ -6089,24 +5939,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-
-.git-latest-subject {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--c-text-84b);
-  font-size: 12px;
-}
-
-.git-latest-meta {
-  color: var(--c-quiet-66);
-  font-size: 10.5px;
-  white-space: nowrap;
-}
-
-.git-latest-meta .mono { color: var(--c-quiet-64f); }
-.git-empty-inline { color: var(--c-quiet-66); font-size: 11.5px; }
 
 .git-section-heading {
   display: flex;
@@ -6116,13 +5948,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   min-height: 38px;
   padding: 0 14px;
   border-bottom: 1px solid rgb(var(--c-veil) / 0.055);
-}
-
-.git-section-meta {
-  color: var(--c-quiet-66);
-  font-weight: 550;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .git-file-list {
@@ -6159,26 +5984,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 
 /* The button covers the end of the row's name, so it shows only when needed. */
 .git-file-line { position: relative; }
-.git-file-ignore {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  padding: 3px 7px;
-  border: 1px solid rgb(var(--c-veil) / 0.12);
-  border-radius: 5px;
-  background: var(--c-raised-26b);
-  color: var(--c-text-80b);
-  font-family: inherit;
-  font-size: 10px;
-  cursor: pointer;
-  opacity: 0;
-}
-.git-file-line:hover .git-file-ignore,
-.git-file-ignore:focus-visible,
-.git-file-ignore:disabled { opacity: 1; }
-.git-file-ignore:hover { background: var(--c-raised-31); }
-.git-file-ignore:disabled { color: var(--c-quiet-51b); cursor: default; }
-
 .git-file-code {
   width: 17px;
   flex: 0 0 17px;
@@ -6224,11 +6029,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .git-loading { flex-direction: row; }
 .git-loading-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c-accent-fill-65); animation: git-loading-pulse 1.2s ease-in-out infinite; }
 @keyframes git-loading-pulse { 50% { opacity: 0.3; transform: scale(0.8); } }
-
-@container (max-width: 720px) {
-  .git-latest { grid-template-columns: 1fr; gap: 4px; }
-  .git-latest-meta { white-space: normal; }
-}
 
 /* ---- Working mode: strip + pane beside the terminal ---- */
 #project-strip {
@@ -6469,8 +6269,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   max-width: 120px;
 }
 
-.pane-sep { color: var(--c-quiet-43); }
-
 .pane-more {
   display: block;
   background: none;
@@ -6571,9 +6369,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 
 .ws-prompt { width: 420px; }
-/* The running-work list in "mark as done": long titles stay inside the dialog. */
-.done-running-list { max-height: 150px; overflow-y: auto; }
-.done-running-list .np-tree-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-prompt .folder-input-row input { width: 100%; }
 
 /* Thin scrollbars on the project pages, matching the sidebar. */
@@ -7310,10 +7105,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   min-width: 8px;
 }
 /* The project header's button: a plain ws-btn, tinted while any schedule is on. */
-.ws-btn.ws-schedule-btn.has-schedules { color: var(--c-waiting-79b); border-color: rgb(var(--c-waiting-tint13) / 0.4); background: rgb(var(--c-waiting-tint13) / 0.1); }
-.ws-btn.ws-schedule-btn.has-schedules.all-off { color: var(--c-quiet-69); border-color: rgb(var(--c-veil) / 0.12); background: rgb(var(--c-veil) / 0.04); }
-.ws-btn.ws-schedule-btn:hover { background: rgb(var(--c-waiting-tint13) / 0.18); color: var(--c-waiting-82); }
-
 /* The chip on a session row: clock, schedule name, time it fired. */
 .pane-tag--schedule {
   display: inline-flex;
@@ -7376,39 +7167,15 @@ body.session-drop-target #session-drop-overlay { display: flex; }
    400K and for a handoff that is due, green for one that is written. */
 
 /* ---- Token chip on a Sessions-sidebar row ----
-   Always in the row, empty unless the session is running and has a reading. */
+   Always in the row, empty unless the session is running and has a reading, and
+   shown once a handoff is near, as the button in the header is. It stays gray:
+   on a row, amber and red are for a session that needs the user. */
 .handoff-chip {
   flex-shrink: 0;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.handoff-chip:empty { display: none; }
-
-/* ---- Bar beside the chip ----
-   Full at 1M tokens, with a tick at the handoff limit; what is over it is
-   orange. The number stays gray at every level: on a row, amber and red are for
-   a session that needs the user. */
-.ctx-bar {
-  position: relative;
-  flex-shrink: 0;
-  width: 24px;
-  height: 3px;
-  background: linear-gradient(to right, var(--c-quiet-64g) calc(var(--ctx-fill) * 100%), rgb(var(--c-veil) / 0.14) 0);
-}
-.ctx-bar.over {
-  background: linear-gradient(to right, var(--c-quiet-64g) calc(var(--ctx-tick) * 100%), var(--c-waiting-fill-62) 0 calc(var(--ctx-fill) * 100%), rgb(var(--c-veil) / 0.14) 0);
-}
-.ctx-bar::after {
-  content: '';
-  position: absolute;
-  left: calc(var(--ctx-tick) * 100%);
-  top: -2px;
-  bottom: -2px;
-  width: 1px;
-  background: rgb(var(--c-veil) / 0.4);
-}
-.handoff-chip:empty + .ctx-bar { display: none; }
-.handoff-chip.handoff-stale + .ctx-bar { opacity: 0.45; }
+.handoff-chip:is(:empty, :not(.handoff-warn, .handoff-danger, .handoff-due, .handoff-written)) { display: none; }
 
 /* A reading that is no longer being updated (ctx-handoff.js staleReading; the
    visible case is a session after /clear). The number stays, dimmed, and the
@@ -7652,7 +7419,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 .token-btn:hover { background: rgb(var(--c-veil) / 0.08); color: var(--c-text-92f); }
 .token-btn:disabled { opacity: 0.45; cursor: default; }
-.token-btn-quiet { background: transparent; border-color: transparent; color: var(--tok-muted); }
 .token-progress {
   max-width: 900px;
   height: 3px;
@@ -7677,16 +7443,11 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .token-section .stats-refresh-error { margin-bottom: 0; }
 .token-section .stats-spinner { padding: 12px 0; }
 .token-empty { padding: 20px; text-align: left; }
-.token-subtitle { font-size: 11px; color: var(--tok-muted); margin: 16px 0 0; }
 
 /* Headline cards */
 .token-headline { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); margin-top: 0; }
 .token-card-weighted { border-color: rgb(var(--c-accent-tint6) / 0.35); }
-.token-card-narrow .stat-card-value { font-size: 18px; line-height: 29px; }
 .token-card-note { font-size: 11px; color: var(--tok-compaction); }
-.token-types { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.token-types .stat-card { padding: 10px 14px; }
-.token-types .stat-card-value { font-size: 18px; }
 
 /* Stacked columns: one common scale, 2px surface gaps between segments */
 .token-daily { margin-bottom: 0; }

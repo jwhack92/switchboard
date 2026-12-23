@@ -1,6 +1,7 @@
 /* What stands where there is nothing to show yet (first-start.js). */
 /* A session that ends shows it, also behind a page that is open: there Tab went through buttons that nobody sees. */
-#main:has(> :is(#stats-viewer, #memory-viewer, #plan-viewer, #project-viewer, #settings-viewer, #jsonl-viewer):not([style*="display: none"], [style*="display:none"])) > #placeholder { visibility: hidden; }
+/* It looks at the pages before it and not from #main with :has(). With that each line a terminal draws had the whole window styled anew. */
+:is(#stats-viewer, #memory-viewer, #plan-viewer, #project-viewer, #settings-viewer, #jsonl-viewer):not([style*="display: none"], [style*="display:none"]) ~ #placeholder { visibility: hidden; }
 .first-start { max-width: 460px; padding: 24px; text-align: center; line-height: 1.55; }
 .first-start h2 { margin-bottom: 8px; color: var(--c-text-92b); font-size: 17px; font-weight: 600; }
 .first-start p { color: var(--c-quiet-79); font-size: 13.5px; }

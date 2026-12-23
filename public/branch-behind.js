@@ -13,10 +13,11 @@
 //
 // Depends on globals: makeEl, formatDate (utils.js), tellIn (plain-words.js), GitLand
 // (git-land.js), WorktreeDialogs (git-worktrees-dialogs.js), alertDialog (dialogs.js),
-// PICONS (projects-view.js), window.api.
+// PICONS (projects-view.js), SidebarMenu (sidebar-menu.js), window.api.
 
 (function (root) {
   const FRESH_MS = 3000; // the Git tab is drawn twice at each change of a session
+  const SAID_MS = 60_000; // so long what came of a fetch stays when the page is written anew
   const FILES_TOLD = 5;
   const OUTPUT_TOLD = 1500;
 
@@ -59,97 +60,162 @@
 
   // --- Fetch ---
 
-  /** { button, said }. busy(on): it has begun or ended. done(): there may be something new. */
-  function fetcher({ place, done }) {
+  /** { button, said, isActive(), forMenu(state), forget(isOther) }. changed(): it has begun or ended. done(): there may be something new. */
+  function fetcher({ place, done, changed = () => {} }) {
     const button = el('button', 'wt-btn', 'Fetch');
     const said = el('div', 'bb-said');
     said.setAttribute('role', 'status');
     let isBusy = false;
+    let endedAt = 0;
     const name = (text, label, title) => { button.textContent = text; button.setAttribute('aria-label', label); button.title = title; };
     const rest = () => name('Fetch', 'Fetch from origin', 'Ask origin what is new. No file and no branch of yours changes');
     rest();
-    button.onclick = async (e) => {
-      if (e?.detail > 1) return; // the second click of a double click would stop it
+    async function run() {
       if (isBusy) { ask('stop-fetch', place); return; }
       isBusy = true;
       name('Stop', 'Stop fetching', '');
       said.className = 'bb-said';
       said.textContent = 'Asking origin what is new…';
+      changed();
       const answer = await ask('fetch', place);
       isBusy = false;
+      endedAt = Date.now();
       rest();
       if (!answer.ok) {
         said.className = 'bb-said bad';
         if (answer.output) said.textContent = `${answer.error}\n${answer.output.slice(-OUTPUT_TOLD)}`; // as git wrote it
         else tellIn(said, answer.error);
         if (answer.partly) done();
+        changed();
         return;
       }
       said.textContent = 'Fetched.';
       done();
-    };
-    return { button, said };
+      changed();
+    }
+    button.onclick = (e) => { if (!(e?.detail > 1)) run(); }; // the second click of a double click would stop it
+    /** state: main's answer to 'behind'. For the entry in a menu (git-page-menu.js). */
+    const forMenu = (state) => ({ canFetch: !!state?.canFetch, since: state?.main ? sinceText(state) : '', isBusy, run });
+    // What it says stays until the page is another one: it is the answer to a click.
+    /** The page is drawn anew. isOther: another one was there meanwhile. */
+    function forget(isOther) {
+      if (!isBusy && (isOther || Date.now() - endedAt > SAID_MS)) said.textContent = '';
+    }
+    return { button, said, forMenu, forget, isBusy: () => isBusy, isActive: () => isBusy || !!said.textContent };
   }
 
   // --- One branch ---
 
   /**
    * leave(): the dialog it stands in closes before another one opens. done(): something was merged,
-   * undone or fetched. Answers { root, load }: load() asks main again.
+   * undone or fetched. onlyBehind: nothing is there while it has all of the main branch; "Fetch" is in the menu of the page then. Answers { root, load }: load() asks main again.
    */
-  function strip({ place, leave = () => {}, done = () => {} }) {
+  function strip({ place, leave = () => {}, done = () => {}, onlyBehind = false }) {
     const line = el('div', 'bb-line');
     line.hidden = true;
     const text = el('span', 'bb-text');
     const bring = el('button', 'wt-btn');
     bring.dataset.key = 'bring-in';
-    const { button, said } = fetcher({ place, done: () => { load(); done(); } });
+    const fetching = fetcher({ place, done: () => { load(); done(); }, changed: () => { if (last) paint(last); } });
+    const { button, said } = fetching;
+    let last = null; // main's last answer
+    let answered = null; // the branch on the page when main last said something, also that it does not know
     button.dataset.key = 'fetch';
     line.append(text, bring, button, said);
-    let request = 0;
-
-    function paint({ branch, main, counts, canFetch, at }) {
+    let wanted = null; // the branch the page shows, when it says so
+    let painted = null;
+    /** What is said of another branch goes at once: the answer for this one can take long, or not come. */
+    function showsBranch(branch) {
+      wanted = branch;
+      if (painted !== null && painted !== branch) line.hidden = true;
+    }
+    function paint(answer) {
+      const { branch, main, counts, canFetch, at } = answer;
+      if (wanted !== null && branch !== wanted) return; // from before or after the list that is on screen: that one asks for itself
+      painted = branch;
+      last = answer;
       const n = counts[branch];
-      line.hidden = n === undefined;
+      line.hidden = onlyBehind ? !n && !fetching.isActive() : n === undefined;
       if (line.hidden) return;
       const had = document.activeElement === bring;
-      text.textContent = [behindText(n, main), sinceText({ main, at })].filter(Boolean).join(', ');
+      const hadStop = document.activeElement === button;
+      const since = sinceText({ main, at });
+      text.textContent = onlyBehind && !n ? since.replace(/^./, (first) => first.toUpperCase()) : [behindText(n, main), since].filter(Boolean).join(', ');
       text.classList.toggle('behind', n > 0);
       text.title = main.remote ? `As far as this computer knows${at ? `, by the fetch of ${new Date(at).toLocaleString()}` : ''}. Nothing is fetched by itself.` : '';
       bring.hidden = !n;
       bring.textContent = bringLabel(main);
       bring.setAttribute('aria-label', `Bring ${main.branch} into ${branch}`);
       bring.onclick = () => { leave(); root.GitLand.open({ place, branch, bring: true, done: () => { load(); done(); } }); };
-      button.hidden = !canFetch;
-      if (had && bring.hidden && canFetch) button.focus();
+      // In the Git tab it is in the menu; here is the way to stop it, for as long as it runs.
+      button.hidden = !canFetch || (onlyBehind && !fetching.isBusy());
+      if (!text.textContent && !canFetch) line.hidden = true;
+      if (had && bring.hidden && !button.hidden) button.focus();
+      // The keyboard was on Stop, and the fetch is over.
+      if (hadStop && button.hidden) (bring.hidden ? line.closest('.git-workspace-view')?.querySelector('.gd-steps .gd-more, .gp-more') : bring)?.focus();
     }
 
-    async function load() {
-      const mine = ++request;
-      const answer = await ask('behind', place);
-      if (mine !== request) return;
-      if (answer.ok && answer.main) paint(answer); else line.hidden = true;
+    /** One question at a time, and one more after it: the next change can come before the answer. */
+    let asking = null;
+    let again = false;
+    function load() {
+      if (asking) again = true;
+      else asking = read().finally(() => { asking = null; if (again) { again = false; load(); } });
+      return asking;
     }
-    return { root: line, load };
+    async function read() {
+      const about = wanted;
+      const answer = await ask('behind', place);
+      answered = about;
+      // Without an answer what it said before stays.
+      if (answer.ok) { if (answer.main) paint(answer); else { last = null; line.hidden = true; } }
+    }
+    /** The page is written anew: what came of a fetch long ago, or before another page, goes. */
+    function anew(isOther) { fetching.forget(isOther); if (last) paint(last); }
+    return { root: line, load, showsBranch, anew, isKnown: (branch) => answered === branch, fetchState: () => (last && (wanted === null || last.branch === wanted) ? fetching.forMenu(last) : null) };
   }
 
   // --- The Git tab ---
 
   let shown = null; // { key, at, line }
+  const lines = new Map(); // project and repository → the same, so that nothing comes late a second time
+
+  function lineOf(project, repo) {
+    const key = `${project.id}\n${repo.path}`;
+    if (!lines.has(key)) lines.set(key, { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path }, onlyBehind: true }) });
+    return lines.get(key);
+  }
+
+  /** The question to main, unless it was asked just now. Resolves when that is answered. */
+  function askFor(mine, repo) {
+    mine.line.showsBranch(repo.branch);
+    const state = JSON.stringify([repo.branch, repo.commits[0]?.hash]);
+    if (state === mine.state && Date.now() - mine.at < FRESH_MS) return mine.answer;
+    Object.assign(mine, { state, at: Infinity }); // from its answer on, not from the question
+    return mine.answer = mine.line.load().then(() => { mine.at = Date.now(); });
+  }
+
+  /** Before the page is drawn for the first time: what stands above the list is known then, and does not push it down. */
+  const ready = (project, repo) => askFor(lineOf(project, repo), repo);
+  /** Whether main has answered that for this branch. */
+  const isKnown = (project, repo) => lineOf(project, repo).line.isKnown(repo.branch);
+  /** For the menu of the page: { canFetch, since, isBusy, run }, or null, also while another repository is still read. */
+  const fetchState = () => (shown?.line.root.isConnected ? shown.line.fetchState() : null);
 
   /** After PullMake.place(), whose button stays next to the branch. */
   function place(body, project, { repositories = [], selectedRepo }) {
     const repo = repositories.find((one) => one.path === selectedRepo);
     const overview = body.querySelector('#git-overview');
     if (!repo?.git || !overview) return;
-    const key = `${project.id}\n${repo.path}`;
-    if (shown?.key !== key) shown = { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path } }) };
+    const isOther = !!shown && shown !== lineOf(project, repo);
+    shown = lineOf(project, repo);
+    for (const { line } of lines.values()) if (line !== shown.line && body.contains?.(line.root)) line.root.remove();
     const before = overview.nextElementSibling?.classList.contains('pm-slot') ? overview.nextElementSibling : overview;
-    if (before.nextElementSibling !== shown.line.root) before.after(shown.line.root);
-    const state = JSON.stringify([repo.branch, repo.commits[0]?.hash]);
-    if (state === shown.state && Date.now() - shown.at < FRESH_MS) return;
-    Object.assign(shown, { state, at: Date.now() });
-    shown.line.load();
+    if (before.nextElementSibling !== shown.line.root) {
+      before.after(shown.line.root);
+      shown.line.anew(isOther);
+    }
+    askFor(shown, repo);
   }
 
   // --- The menu of a session ---
@@ -167,10 +233,11 @@
       if (at >= 0) list.splice(at, 1);
       if (!found) return;
       item = { label: bringLabel(found.main), hint: `${found.n} behind`, icon: PICONS.branch(14), onClick: () => root.GitLand.open({ place: { session: id }, bring: true }) };
-      list.splice(list.findLastIndex((one) => /^Copy (?:session ID|resume command)$/.test(one.label)) + 1, 0, item);
+      SidebarMenu.addToFirst(list, item);
     };
     put(known.get(id));
     ask('behind', { session: id }).then((answer) => {
+      if (!answer.ok && answer.error) return;
       const n = answer.ok ? answer.counts[answer.branch] : 0;
       const found = n ? { main: answer.main, n } : null;
       if (found) known.set(id, found); else known.delete(id);
@@ -260,7 +327,7 @@
     };
   }
 
-  const api = { strip, place, addTo, fetcher, several, behindText, sinceText, bringLabel, outcomeOf, endText };
+  const api = { strip, place, ready, isKnown, fetchState, addTo, fetcher, several, behindText, sinceText, bringLabel, outcomeOf, endText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BranchBehind = api;
 })(typeof window !== 'undefined' ? window : globalThis);

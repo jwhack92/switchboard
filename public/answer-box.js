@@ -39,7 +39,7 @@
   let items = [];
   let card = null;         // { row, looks, el, busy, sentAt, movedAt, field, status, text, isLeft }: what stands here. isLeft: only for the text in its field
   const handled = new Map(); // id → what was answered or read here, until main says something newer
-  const drafts = new Map();  // id → a text not sent yet
+  const draftOf = (id) => `answer:${id}`; // a text not sent yet (typed-drafts.js)
   let quietFrom = 0;
   let isAwake = false;     // keys count
   let reading = false;
@@ -180,8 +180,9 @@
     field.rows = 1;
     field.maxLength = 20000; // MAX_TEXT of next-messages.js
     field.placeholder = 'Next message';
-    field.value = drafts.get(row.sessionId) || '';
-    field.addEventListener('input', measure);
+    field.value = window.TypedDrafts?.take(draftOf(row.sessionId)) || '';
+    window.KeptText?.mark(field, { after: write });
+    field.addEventListener('input', () => { keepDraft(); measure(); });
     makeIn('button', 'ab-btn', write, 'Send').addEventListener('click', send);
   }
 
@@ -198,8 +199,7 @@
 
   function keepDraft() {
     if (!card?.field) return;
-    if (card.field.value.trim()) drafts.set(card.row.sessionId, card.field.value);
-    else drafts.delete(card.row.sessionId);
+    window.TypedDrafts?.keep(draftOf(card.row.sessionId), card.field.value);
   }
 
   function say(text, isRefused = false) {
@@ -257,7 +257,7 @@
     mine.field.readOnly = false;
     const id = mine.row.sessionId;
     if (sent || no.kept) {
-      drafts.delete(id);
+      window.TypedDrafts?.drop(draftOf(id));
       mine.field.value = '';
       // Closed and opened again meanwhile: the same text stands in its field once more.
       if (card?.field && card.row.sessionId === id && card.field.value === text) card.field.value = '';

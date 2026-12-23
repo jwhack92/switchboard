@@ -408,3 +408,59 @@ test('files are offered from the folder that is chosen now', () => {
   at.press('Enter');
   assert.equal(at.page.completes(), '/w/pier');
 });
+
+test('a text from a session stands in the field with its folder, and Enter starts it', async () => {
+  const at = boot();
+  at.box.openWith({ text: 'write the notes', projectPath: '/w/pier/.claude/worktrees/x', says: 'The first message.' });
+  assert.deepEqual([at.text(), at.find('.start-box-folder-name').value], ['write the notes', 'pier'], 'not in the worktree');
+  assert.equal(at.launches().length, 0);
+  at.press('Enter');
+  await settle();
+  assert.deepEqual([at.launches()[0][1], at.launches()[0][2].initialPrompt], ['/w/pier', 'write the notes']);
+  at.box.open();
+  assert.equal(at.text(), '');
+});
+
+test('one that was not changed goes with the field; a changed one stays, as anything typed', () => {
+  const at = boot();
+  const put = () => at.box.openWith({ text: 'write the notes', projectPath: '/w/pier', says: '' });
+  put();
+  at.box.close();
+  at.box.open();
+  assert.deepEqual([at.text(), at.find('.start-box-folder-name').value], ['', 'harbor']);
+  at.box.close();
+  put();
+  at.type('write the notes of May');
+  at.box.close();
+  at.box.open();
+  assert.equal(at.text(), 'write the notes of May');
+});
+
+test('one that was emptied leaves no folder behind for the next session', () => {
+  const at = boot();
+  at.box.openWith({ text: 'write the notes', projectPath: '/w/pier', says: '' });
+  at.type('');
+  at.box.close();
+  at.box.open();
+  assert.deepEqual([at.text(), at.find('.start-box-folder-name').value], ['', 'harbor']);
+});
+
+test('a text that was typed there before is not replaced', () => {
+  const at = boot();
+  at.box.open();
+  at.type('mine');
+  at.box.close();
+  at.box.openWith({ text: 'write the notes', projectPath: '/w/pier', says: '' });
+  assert.equal(at.text(), 'mine');
+  assert.match(at.problem(), /was not put here/);
+});
+
+test('a folder that is not listed is not exchanged for another one', async () => {
+  const at = boot();
+  at.box.openWith({ text: 'write the notes', projectPath: '/w/gone', says: '' });
+  assert.equal(at.find('.start-box-folder-name').value, '');
+  at.press('Enter');
+  await settle();
+  assert.equal(at.problem(), 'Choose a folder.');
+  assert.equal(at.launches().length, 0);
+});

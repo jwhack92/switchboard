@@ -75,6 +75,7 @@ async function checkSettingsCarry({ page, second, folders, outsideDir, picture, 
   if (after.skip || after.task?.enabled !== false) throw new Error(`more was written than was ticked: ${JSON.stringify(after)}`);
   await look('imported');
 
+  await page.eval(`SettingsFind.reveal('sv-carry-undo'); 0`);
   await page.click('#sv-carry-undo', 'Undo');
   await says('that it was undone', 'Everything is as it was before');
   await everywhere('no group', `![...document.querySelectorAll('#sidebar-content .folder-group-name')].some((el) => el.textContent === 'From there')`);
@@ -88,7 +89,7 @@ async function checkSettingsCarry({ page, second, folders, outsideDir, picture, 
   await says('why not', 'from a newer Switchboard');
   for (const name of ['save', 'folder']) fs.unlinkSync(path.join(outsideDir, name));
   await page.eval(`window.api.savedPrompts('list').then((all) => Promise.all(all.filter((one) => ['Stays here', 'Has a secret'].includes(one.name)).map((one) => window.api.savedPrompts('remove', one.id))))`);
-  await page.click('#sv-cancel-btn', 'Cancel');
+  await page.click('#settings-close', 'Close');
   await page.waitFor('the settings to close', `!(${shown('#settings-viewer')})`);
 }
 

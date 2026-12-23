@@ -8,7 +8,7 @@
 
   /** "0.3 MB"; what is less than that is said too. */
   const megabytes = (bytes) => (bytes < 1024 * 1024 / 10 ? 'less than 0.1 MB' : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
-  const sizeText = ({ bytes, most }) => `Now ${megabytes(bytes)}. It never gets larger than ${Math.round(most / 1024 / 1024)} MB: the oldest part goes first.`;
+  const sizeText = ({ bytes, most }) => `Now ${megabytes(bytes)}, ${Math.round(most / 1024 / 1024)} MB at most.`;
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { sizeText };
   if (typeof document === 'undefined') return;

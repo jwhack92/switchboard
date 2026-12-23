@@ -31,19 +31,22 @@ const HISTORY_ENTRY_PX = 80; // about the height of one, for slices not laid out
  *
  * goOn({ total, more }, head): once all is written, something is wanted in front
  * of it after all. As after earlier(), render(i) is about that from then on.
+ *
+ * behind: messages are missing below too (history-later.js). page.behind is that until
+ * complete() says that they are written. whenBegun(fn) waits only for what is above, page.begun says that it ran.
  */
 function createHistoryPage({
   total, render, beforeAdd, isTall, dress = () => {},
-  earlier = null, more = !!earlier, near = () => false, all = () => false, head = null, written = () => {},
+  earlier = null, more = !!earlier, near = () => false, all = () => false, head = null, written = () => {}, behind = false,
   make = () => document.createElement('div'), now = () => performance.now(), later = (fn) => setTimeout(fn, 0),
   // The browser corrects the scroll offset with the next frame.
   afterFrame = (fn) => requestAnimationFrame(() => setTimeout(fn, 0)),
 }) {
-  const waiting = [];
+  const waiting = [], beginning = [];
   let next = total - 1;
   let writing = true, reading = false, full = false;
   let stopped = false;
-  const page = { el: make(), count: 0, loading: true, whenDone, stop, start, readOn, goOn };
+  const page = { el: make(), count: 0, loading: true, behind, begun: false, whenDone, whenBegun, complete, stop, start, readOn, goOn };
   page.el.className = 'jsonl-page';
   if (head) page.el.append(head);
 
@@ -52,9 +55,24 @@ function createHistoryPage({
     if (page.loading) waiting.push(fn); else fn();
   }
 
+  const isBegun = () => !writing && !more;
+
+  function whenBegun(fn) {
+    if (stopped) return;
+    if (isBegun()) fn(); else beginning.push(fn);
+  }
+
+  /** What was missing below is there. */
+  function complete() {
+    page.behind = false;
+    if (stopped || !isBegun() || !page.loading) return;
+    page.loading = false;
+    for (const fn of waiting.splice(0)) fn();
+  }
+
   function stop() {
-    stopped = true;
-    waiting.length = 0;
+    page.stopped = stopped = true;
+    waiting.length = beginning.length = 0;
   }
 
   /** One slice, or less when its time is over. */
@@ -91,17 +109,20 @@ function createHistoryPage({
       return;
     }
     writing = false;
-    if (!more) page.loading = false;
+    if (!more && !page.behind) page.loading = false;
     written();
     if (more) {
       if (all()) readOn(); else afterFrame(readOn);
       return;
     }
-    for (const fn of waiting.splice(0)) fn();
+    page.begun = true;
+    for (const fn of beginning.splice(0)) fn();
+    if (!page.loading) for (const fn of waiting.splice(0)) fn();
   }
 
   /** Reads the page in front, if there is one and it is wanted now. */
   async function readOn() {
+    if (page.behind) page.later?.readOn();
     if (stopped || writing || reading || !more || !(all() || near())) return;
     reading = true;
     const got = await earlier();
@@ -113,12 +134,13 @@ function createHistoryPage({
   }
 
   function goOn(got, top = null) {
-    if (stopped || page.loading) return;
+    if (stopped || !isBegun()) return;
     head = top;
     if (head) page.el.prepend(head);
     next = got.total - 1;
     more = got.more;
     page.loading = writing = true;
+    page.begun = false;
     later(turn);
   }
 
@@ -150,15 +172,12 @@ function historyResults(entries, loose = new Map()) {
       }
     }
   }
-  for (const id of calls.keys()) if (loose.has(id)) {
-    results.set(id, loose.get(id).data);
-    times.set(id, loose.get(id).at);
-  }
+  // Asked each time: below, one can be shown by itself while this page is written (history-later.js).
   return {
-    has: (call) => calls.get(call.id) === call && results.has(call.id),
-    of: (call) => results.get(call.id),
+    has: (call) => calls.get(call.id) === call && (loose.has(call.id) || times.has(call.id)),
+    of: (call) => (loose.get(call.id) || { data: results.get(call.id) }).data,
     /** When the result came: a timestamp, or undefined. */
-    at: (call) => times.get(call.id),
+    at: (call) => (loose.get(call.id) || { at: times.get(call.id) }).at,
     shownWithCall: (result) => calls.has(result.tool_use_id),
     shownAlone(result, el) {
       const id = result.tool_use_id;
@@ -168,15 +187,22 @@ function historyResults(entries, loose = new Map()) {
     },
     /** The result is under its call now, and no longer by itself. */
     joined(call) {
-      for (const el of loose.get(call.id)?.els || []) {
-        const entry = el.parentElement;
-        el.remove();
-        // A time alone says nothing.
-        if (entry && [...entry.children].every((c) => /\bjsonl-ts\b/.test(c.className))) entry.remove();
-      }
-      loose.delete(call.id);
+      if (loose.has(call.id)) times.set(call.id, loose.get(call.id).at); // asked for once more, by the reader
+      historyTakeLoose(loose, call.id);
     },
   };
+}
+
+/** A result that stood by itself goes away. */
+function historyTakeLoose(loose, id) {
+  for (const el of loose.get(id)?.els || []) {
+    const entry = el.parentElement;
+    historyTouched(el);
+    el.remove();
+    // A time alone says nothing.
+    if (entry && [...entry.children].every((c) => /\bjsonl-ts\b/.test(c.className))) entry.remove();
+  }
+  loose.delete(id);
 }
 
 // --- Keys ---
@@ -200,6 +226,12 @@ function historyIsCovered() {
 }
 
 // --- Places ---
+
+const historyChanged = new WeakSet(); // the slices whose text is another one than the search has read (history-find.js)
+function historyTouched(el) {
+  const slice = el.closest('.jsonl-slice');
+  if (slice) historyChanged.add(slice);
+}
 
 /** Has the slices around a node laid out, for a position that can be relied on. */
 function historyLayOut(node) {

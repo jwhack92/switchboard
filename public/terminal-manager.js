@@ -257,13 +257,21 @@ function safeFit(entry, _isRetry) {
   // a session is shown, because the file panel's own fit runs before that one.
   if (terminalFont) terminalFont.sync(entry);
   if (webglPool) webglPool.reveal(entry);
+  applyFit(entry, measureFit(entry), _isRetry);
+}
+
+/** What safeFit() reads from the page, and nothing that changes it. */
+function measureFit(entry) {
   const dims = entry.fitAddon.proposeDimensions();
-  if (!dims || !(dims.rows > 1)) {
+  return dims?.rows > 1 ? { dims, ...measurePaneRows(entry, dims.rows) } : null;
+}
+
+function applyFit(entry, fit, _isRetry) {
+  if (!fit) {
     entry.fitAddon.fit();
     return;
   }
-
-  const { rows, measured } = measurePaneRows(entry, dims.rows);
+  const { dims, rows, measured } = fit;
 
   if (!measured) {
     // We cannot see the pane, so we do not know what fits — and applying
@@ -280,6 +288,10 @@ function safeFit(entry, _isRetry) {
   entry.fitted = true;
   // xterm no-ops a resize to identical dimensions, so a fit that changes nothing
   // costs nothing — no PTY resize, no SIGWINCH, no repaint.
+  if (dims.cols !== entry.terminal.cols || rows !== entry.terminal.rows) {
+    readBeforeSize(entry);
+    if (entry.history?.sized) return; // that was its history, which has a size of its own: endHistory() does it
+  }
   resizeInPlace(entry.terminal, dims.cols, rows);
 }
 
@@ -422,10 +434,12 @@ const terminalFont = typeof TerminalFont === 'undefined' ? null : TerminalFont.c
 // cut off at the right or missing until something else changed the size.
 function onScalingChange(refit) {
   matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
-    .addEventListener('change', () => { refit(); onScalingChange(refit); }, { once: true });
+    .addEventListener('change', () => { onScalingChange(refit); refit(); }, { once: true });
 }
 if (typeof matchMedia === 'function') {
   onScalingChange(() => {
+    // It can come while the page is still read: later files make the two lists, so there is no terminal yet.
+    if (typeof openSessions === 'undefined' || typeof taskLogViews === 'undefined') return;
     // The others are fitted when they are shown.
     for (const entry of [...openSessions.values(), ...taskLogViews.values()]) {
       if (entry.element.getClientRects().length) fitWhenSettled(entry);
@@ -441,25 +455,43 @@ if (typeof matchMedia === 'function') {
 // there is no public one.
 const SCROLL_SETTLE_FRAMES = 5;
 
-function settleScroll(entry, toBottom, frames = SCROLL_SETTLE_FRAMES) {
+// placed: entry.placed of the moment in which toBottom was found out.
+function settleScroll(entry, toBottom, placed, frames = SCROLL_SETTLE_FRAMES) {
   // Throws when the terminal was disposed in the meantime.
   try {
     entry.terminal._core?._viewport?.queueSync?.();
-    if (toBottom && !isAtBottom(entry.terminal)) entry.terminal.scrollToBottom();
+    // Not when it has got its old place since (terminal-carry.js).
+    if (toBottom && placed === entry.placed && !isAtBottom(entry.terminal)) entry.terminal.scrollToBottom();
   } catch { return; }
-  if (frames > 0) requestAnimationFrame(() => settleScroll(entry, toBottom, frames - 1));
+  if (frames > 0) requestAnimationFrame(() => settleScroll(entry, toBottom, placed, frames - 1));
 }
 
 // Fit a terminal that just became visible (from display:none or reparent).
 // Defers to requestAnimationFrame so the container has dimensions.
 function fitAndScroll(entry) {
-  const wasAtBottom = isAtBottom(entry.terminal);
+  fitAllAndScroll([entry]);
+}
+
+// Several at once, all the cards of a grid that opens. Each step for all of them before
+// the next one: where a terminal was measured after the one before had got its size, the
+// browser laid out the whole grid again for every card, twice.
+function fitAllAndScroll(all) {
+  const wereAtBottom = new Map(all.map((entry) => [entry, isAtBottom(entry.terminal)]));
+  const places = new Map(all.map((entry) => [entry, entry.placed]));
   requestAnimationFrame(() => {
-    safeFit(entry);
-    settleScroll(entry, wasAtBottom);
-    // A pane that was display:none has no painted rows to damage-track against,
-    // so whatever the renderer last drew can survive into the new view.
-    forceRepaint(entry);
+    // One that was closed since is gone from the page, and must not keep the others from their sizes.
+    const entries = all.filter((entry) => entry.element?.isConnected !== false);
+    const open = entries.filter((entry) => !entry.history?.sized);
+    if (terminalFont) for (const entry of open) terminalFont.sync(entry);
+    if (webglPool) webglPool.reveal(...open);
+    const fits = open.map(measureFit);
+    open.forEach((entry, i) => applyFit(entry, fits[i]));
+    entries.forEach((entry) => {
+      settleScroll(entry, wereAtBottom.get(entry), places.get(entry));
+      // A pane that was display:none has no painted rows to damage-track against,
+      // so whatever the renderer last drew can survive into the new view.
+      forceRepaint(entry);
+    });
   });
 }
 
@@ -476,41 +508,100 @@ function fitUnseen(entry) {
   setTimeout(() => entry.element.classList.remove('laid-out'), UNSEEN_FIT_MS);
 }
 
+/**
+ * The size for the console of a session that is about to start, or null when nobody here knows
+ * one. On screen it is measured now: with its header, and with the cells it is drawn with. One
+ * behind the others gets what they have.
+ */
+function sizeToStartWith(entry) {
+  const isShown = ({ session }) => isPaneShown(session.sessionId);
+  if (isShown(entry)) safeFit(entry);
+  const others = [...openSessions.values()].filter((e) => e !== entry && e.fitted);
+  const from = entry.fitted && isShown(entry) ? entry : others.find(isShown) || (entry.lastSize ? null : others.at(-1));
+  return from ? { cols: from.terminal.cols, rows: from.terminal.rows } : entry.lastSize || null;
+}
+
+/** Its console has started with this size. A terminal that nobody sees takes it before the first text comes, and keeps it. */
+function takeStartSize(entry, { cols, rows, isKnown }) {
+  if (entry.closed || (entry.fitted && isPaneShown(entry.session.sessionId))) return;
+  entry.terminal.resize(cols, rows);
+  if (isKnown) keepSizeUnseen(entry);
+}
+
+/**
+ * One that ran on while its page was loaded again keeps the size its program has until it
+ * is shown, as it does when the window gets another size. Measured now it got a wrong one
+ * first: two rows more, as no header is there yet, and from about the 13th session on five
+ * columns less.
+ */
+function keepSizeUnseen(entry) {
+  entry.fitted = true; // a new one that can't be measured takes it over, as from any other here
+}
+
 // What a running session printed before this page showed it comes with the sizes
 // its terminal had (output-tail.js), and each part is written at its own.
-//   entry.history   { sizeKey, sized, sent, finish }, from the question to main until
+//   entry.history   { sizeKey, sized, untold, sent, finish }, from the question to main until
 //                   the text is in. sizeKey: the number in each size that is main's.
 //                   sized: the terminal has a size from there now, not its own.
-//                   sent: main has sent all of it.
+//                   untold: it got a size that main has not heard of (tellSize).
+//                   sent: main has sent all of it. round: what to tell main once it is in.
 const MOST_CELLS = 1000; // in a row or a column
 // All of it is sent before main answers. Should the word for that ever be lost, the
 // terminal would keep a size of long ago for good.
 const SENT_LIMIT_MS = 5000;
 
+/**
+ * The terminal has another size, and so has its console now. Not while its text is on the way: one
+ * that is on screen for a moment meanwhile got the size of then. Its console drew the screen for
+ * that, over lines that came only after it, and kept that size while the terminal got back its own.
+ */
+function tellSize(entry) {
+  if (entry.history) entry.history.untold = true;
+  else window.api.resizeTerminal(entry.session.sessionId, entry.terminal.cols, entry.terminal.rows);
+}
+
+/** All of the text is in, or none comes. One on screen gets its own size first, so that only that is told. */
+function historyOver(entry, isShown = false) {
+  const { history } = entry;
+  entry.history = null;
+  if (isShown) safeFit(entry);
+  // With a size from main it has the one of its console.
+  if (history?.untold && !history.sized && !entry.closed) tellSize(entry);
+}
+
+/** The size of the terminal the text was in, until endHistory() gives it its own. */
+function takeOldSize(entry, cols, rows) {
+  if (entry.history) entry.history.sized = true;
+  entry.terminal.resize(cols, rows);
+}
+
 function takeHistorySizes(entry) {
   entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols, key]) => {
     if (key && key === entry.history?.sizeKey && cols > 1 && rows > 1 && cols <= MOST_CELLS && rows <= MOST_CELLS) {
-      entry.history.sized = true;
-      entry.terminal.resize(cols, rows);
+      takeOldSize(entry, cols, rows);
     }
     return true;
   });
 }
 
-/** After main's answer. `done` runs when the text is written and a terminal on screen has its own size. */
+/**
+ * After main's answer. `done` runs when the text is written and a terminal on screen has
+ * its own size. It gets true when the terminal now has the size its program has.
+ */
 function endHistory(entry, done) {
   const { history } = entry;
   const limit = setTimeout(() => history.finish(), SENT_LIMIT_MS);
   history.finish = () => {
     clearTimeout(limit);
     flushTerminalBuffer(entry.session.sessionId);
-    entry.terminal.write('', () => {
-      entry.history = null;
+    // Behind it can stand what came meanwhile, printed for the size of the history too: that is read before the new one.
+    entry.terminal.write('', () => whenRead(entry.terminal, () => {
       const { sessionId } = entry.session;
-      if (openSessions.get(sessionId) !== entry) return;
-      if (isPaneShown(sessionId)) safeFit(entry);
-      done();
-    });
+      if (history.round) window.api.historyIn(sessionId, history.round); // main has kept it until now
+      if (openSessions.get(sessionId) !== entry) { entry.history = null; return; }
+      historyOver(entry, isPaneShown(sessionId));
+      done(!!(history.sent && history.sized));
+    }));
   };
   if (history.sent) history.finish();
 }
@@ -538,7 +629,7 @@ function askForRedraw(entry) {
 function fitForHistory(entry, size = null) {
   if (size?.cols && size?.rows) { entry.terminal.resize(size.cols, size.rows); return; }
   safeFit(entry);
-  if (entry.fitted) return;
+  if (entry.fitted || entry.history?.sized) return; // the rest of its history is for the size it has
   // Behind another view it can't be measured. The others here have the size it will get.
   const other = [...openSessions.values()].find((e) => e.fitted);
   if (other) entry.terminal.resize(other.terminal.cols, other.terminal.rows);
@@ -730,6 +821,23 @@ function flushTerminalBuffer(sessionId) {
   });
 }
 
+const READ_MS = 100; // some MB: with more than that waiting, the size does not wait for all of it
+
+/**
+ * What came until now was printed for the size of now (terminal-queue.js). Also half a synchronized
+ * update: xterm draws nothing of it until the other half is there, and read at another size it stays wrong.
+ */
+function readBeforeSize(entry) {
+  if (typeof TerminalQueue === 'undefined' || TerminalQueue.isReading(entry.terminal)) return;
+  flushTerminalBuffer(entry.session?.sessionId);
+  TerminalQueue.readAll(entry.terminal, Date.now() + READ_MS);
+}
+
+/** Out of the callback of a write no other part can be read: `does` runs when that is over, and at once anywhere else. */
+function whenRead(terminal, does) {
+  if (typeof TerminalQueue === 'undefined') does(); else TerminalQueue.whenRead(terminal, does);
+}
+
 /**
  * Call it before a write, and what it returns once the write is parsed. xterm
  * follows the output, or holds the text the user has scrolled up to, on its
@@ -741,13 +849,19 @@ function flushTerminalBuffer(sessionId) {
  *     text there and drawn it again.
  */
 function keepView(terminal) {
+  // xterm draws the whole screen for a scroll, also for one that goes nowhere. That was twice
+  // for each write, however little it changed.
+  const place = terminal._core?._bufferService;
   if (isAtBottom(terminal)) {
-    terminal.scrollToBottom(); // takes xterm's mark "scrolled up by the user" away
+    // Takes xterm's mark "scrolled up by the user" away. Not scrollToBottom(): in a page that moves the
+    // scrollbar, which stands there already, and the mark stayed.
+    if (!place) terminal.scrollToBottom();
+    else if (place.isUserScrolling) place.scrollLines(0);
     return (shown) => {
-      if (shown && !terminal._core?._bufferService?.isUserScrolling) terminal.scrollToBottom();
+      if (shown && !place?.isUserScrolling && !(place && isAtBottom(terminal))) terminal.scrollToBottom();
     };
   }
-  const top = terminal.buffer.active.viewportY;
+  const { viewportY: top, baseY: base } = terminal.buffer.active;
   const marker = markTopLine(terminal);
   return (shown) => {
     const cleared = !marker || marker.isDisposed;
@@ -756,6 +870,9 @@ function keepView(terminal) {
     // In a full terminal the text has gone out at the top: there is nothing to go back to.
     const isFull = active.length >= terminal.options.scrollback + terminal.rows;
     if (shown && cleared && !isFull) moveView(terminal, top - active.viewportY);
+    // xterm asks only for the rows of the screen: not for a line that was changed and then left it, into
+    // what the reader sees of the text above, nor for what he sees once that text is cleared.
+    if (shown && (cleared || top + terminal.rows > base)) terminal.refresh(0, terminal.rows - 1);
   };
 }
 
@@ -1099,10 +1216,14 @@ function createTerminalEntry(session) {
   // visibly truncate history on every move.
   const serializeAddon = new SerializeAddon.SerializeAddon();
   terminal.loadAddon(serializeAddon);
+  if (typeof TerminalText !== 'undefined') TerminalText.attach(serializeAddon);
   terminal.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   terminal.unicode.activeVersion = '15';
+  if (typeof TerminalQueue !== 'undefined') TerminalQueue.attach(terminal);
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
   if (typeof LineEnds !== 'undefined') LineEnds.attach(terminal);
+  if (typeof ReplacedScreen !== 'undefined' && window.api.platform === 'win32') ReplacedScreen.attach(terminal); // first, so that it is asked last
+  if (typeof ConsoleRedraw !== 'undefined' && window.api.platform === 'win32') ConsoleRedraw.attach(terminal);
   terminal.open(container);
   if (typeof TerminalDraw !== 'undefined') TerminalDraw.attach(terminal);
   container.style.backgroundColor = TERMINAL_THEME.background;
@@ -1240,10 +1361,7 @@ function createTerminalEntry(session) {
   window.SessionPaste.attach(entry);
   window.TerminalMenu?.attach(entry);
   takeHistorySizes(entry);
-  terminal.onResize(({ cols, rows }) => {
-    if (entry.history?.sized) return; // the program has long had that size
-    window.api.resizeTerminal(entry.session.sessionId, cols, rows);
-  });
+  terminal.onResize(() => tellSize(entry));
   terminal.onTitleChange(title => {
     entry.ptyTitle = title;
     if (activeSessionId === entry.session.sessionId) updatePtyTitle();
@@ -1439,7 +1557,7 @@ function setupDragAndDrop(container, entry) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { wasIntentionalExit, osc7Folder, watchTerminalFolder, linkContext,
     shouldSendSpaceDirectly, modifiedEnterSequence, setupTerminalKeyBindings, decodeOsc52Payload,
-    safeFit, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS,
+    safeFit, fitAllAndScroll, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS,
     forceRepaint, scheduleSettledRepaint, SETTLE_REPAINT_MS, MAX_REPAINT_WAIT_MS,
     applySyncMarkers, ESC_SYNC_START, ESC_SYNC_END };
 }

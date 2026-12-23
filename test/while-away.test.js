@@ -26,7 +26,7 @@ function setUp() {
   away = createWhileAway({
     activeSessions: sessions, findSession, waitingIds: () => h.waiting, isAside: (id) => h.aside.has(id), now: () => h.now,
     registry: { ownerId: () => 1, windowIdOf: (event) => event.window, sendTo: (...args) => h.sent.push(args), broadcast: (...args) => h.sent.push(['all', ...args]) },
-    readAway: async (...args) => { h.read.push(args); return null; },
+    readAway: async (...args) => { h.read.push(args); return null; }, readAnswer: async (...args) => ({ text: args.join() }),
   });
   return Object.assign(h, {
     away, sessions, signals,
@@ -254,6 +254,8 @@ test('odd words from a page do nothing', async () => {
   handlers['away-seen']({}, ['a', 7, null], 'x');
   handlers['away-mark']({}, 'a', NaN);
   assert.equal(await handlers['away-read']({}, { a: 1 }, 5), null);
+  assert.equal(await handlers['away-answer']({}, { a: 1 }, 5), null);
+  assert.deepEqual(await handlers['away-answer']({}, 'a', 'x'), { text: 'a,0' });
   assert.deepEqual(h.read, []);
   assert.deepEqual(h.states(), { a: 'done' });
 });

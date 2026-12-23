@@ -724,13 +724,16 @@ function bootProjectsTab({ reply, tree = [], name = 'Alpha', alertGate = null } 
     showProjectOverview: () => calls.order.push('overview'),
     // dialogs.js's in-page alert. Unlike the native box it does not block,
     // so create() awaits it.
-    alertDialog: async (text) => {
+    alertDialog: async (message, { title }) => {
+      const text = `${title}\n${message}`;
       calls.order.push('alert');
       calls.alerts.push(text);
       if (alertGate) await alertGate.promise;
       calls.order.push('dismissed');
     },
     ...require('../public/plain-words'),
+    // dialogs.js: nothing is typed here, so it closes at once.
+    overlay: {}, folders: [], branchInput: { value: '' }, holdFields: (_overlay, _name, _isChanged, close) => close,
     openFirstSession: async (target, opts) => {
       calls.order.push('open');
       calls.opened.push({ target: { ...target }, opts: { ...opts } });
@@ -774,7 +777,7 @@ test('New project on the Projects tab: worktree errors are shown, then the sessi
   });
   await app.ctx.create();
   assert.equal(app.calls.alerts.length, 1);
-  assert.match(app.calls.alerts[0], /not all of its worktrees/);
+  assert.match(app.calls.alerts[0], /Some worktrees are missing/);
   assert.match(app.calls.alerts[0], /branch already exists/);
   assert.deepEqual(app.calls.order, ['create', 'load', 'overview', 'alert', 'dismissed', 'open'], 'after the alert');
   assert.deepEqual(app.calls.opened, [{ target: TARGET, opts: { runtime: 'claude' } }]);
@@ -876,8 +879,8 @@ test('New project on the Projects tab: Enter does not skip the question what to 
 test('New project on the Projects tab, dismissed while the request is out: the list is reloaded, nothing opens, a failure is said', async () => {
   for (const [answer, alerts] of [
     [{ ok: true, project: PROJECT, errors: [] }, []],
-    [{ ok: true, project: PROJECT, errors: ['repo: no'] }, [/Alpha: the project was made, but some worktrees were not\.\n\nrepo: no/]],
-    [{ error: 'disk full' }, [/Alpha: the project was not made\.\n\ndisk full/]],
+    [{ ok: true, project: PROJECT, errors: ['repo: no'] }, [/“Alpha” was made without some of its worktrees\nrepo: no/]],
+    [{ error: 'disk full' }, [/“Alpha” was not made\ndisk full/]],
   ]) {
     const reply = deferred();
     const app = bootProjectsTab({ reply: () => reply.promise, tree: [PROJECT] });

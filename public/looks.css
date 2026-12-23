@@ -48,36 +48,36 @@ button, input, select, textarea { font-family: inherit; }
 }
 
 /* ---- Buttons ---- */
-.add-project-add-btn:not(.app-dialog-danger), .new-session-start-btn, .settings-save-btn:not(.saved),
+.add-project-add-btn:not(.app-dialog-danger), .new-session-start-btn,
 .first-start-btn--main, .open-failure-actions .open-failure-retry, #update-restart-btn, .proj-new-btn, .ws-btn--primary, .message-all-send, .sa-btn--main {
   background: var(--main-bg);
   border: 1px solid var(--main-line);
   color: var(--main-text);
 }
-.add-project-add-btn:not(.app-dialog-danger):hover:not(:disabled), .new-session-start-btn:hover:not(:disabled), .settings-save-btn:not(.saved):hover,
+.add-project-add-btn:not(.app-dialog-danger):hover:not(:disabled), .new-session-start-btn:hover:not(:disabled),
 .first-start-btn--main:hover, .open-failure-actions .open-failure-retry:hover:not(:disabled), #update-restart-btn:hover, .proj-new-btn:hover, .ws-btn--primary:hover, .message-all-send:hover:not(:disabled), .sa-btn--main:hover {
   background: var(--main-bg-hover);
   border-color: var(--main-line);
   color: var(--main-text);
 }
-.add-project-cancel-btn, .add-project-browse-btn, .new-session-cancel-btn, .settings-cancel-btn, .settings-check-updates-btn,
+.add-project-cancel-btn, .add-project-browse-btn, .new-session-cancel-btn, .settings-check-updates-btn,
 .first-start-btn:not(.first-start-btn--main), .open-failure-actions button:not(.open-failure-retry),
 .gg-btn, .sp-btn, .ks-btn, .message-all-btn:not(.message-all-send), .sa-btn:not(.sa-btn--main), .process-view-close, .process-view-end,
-#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn {
+#history-find-btn, #history-mine-btn, #history-marks-btn, #history-more-btn, #history-back-btn {
   background: var(--plain-bg);
   border: 1px solid var(--plain-line);
   color: var(--plain-text);
 }
-.add-project-cancel-btn:hover, .add-project-browse-btn:hover, .new-session-cancel-btn:hover, .settings-cancel-btn:hover, .settings-check-updates-btn:hover,
+.add-project-cancel-btn:hover, .add-project-browse-btn:hover, .new-session-cancel-btn:hover, .settings-check-updates-btn:hover,
 .first-start-btn:not(.first-start-btn--main):hover, .open-failure-actions button:not(.open-failure-retry):hover:not(:disabled),
 .gg-btn:hover:not(:disabled), .sp-btn:hover:not([aria-disabled="true"]), .ks-btn:hover:not([aria-disabled="true"]), .message-all-btn:not(.message-all-send):hover:not(:disabled), .sa-btn:not(.sa-btn--main):hover, .process-view-close:hover,
-:is(#history-find-btn, #history-mine-btn, #history-marks-btn, #history-save-btn, #history-back-btn):hover {
+:is(#history-find-btn, #history-mine-btn, #history-marks-btn, #history-more-btn, #history-back-btn):hover {
   background: var(--plain-bg-hover);
   border-color: rgb(var(--c-veil) / 0.2);
   color: var(--c-text-92b);
 }
 /* The buttons at the foot of a dialog or a page, and those of an empty view. */
-.add-project-dialog .add-project-actions button, .add-project-browse-btn, .new-session-actions > button, .settings-btn-row > button,
+.add-project-dialog .add-project-actions button, .add-project-browse-btn, .new-session-actions > button,
 .first-start-btn, .open-failure-actions button {
   padding: 7px 16px;
   border-radius: var(--button-radius);
@@ -144,7 +144,6 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 .settings-form { flex: 0 1 680px; min-width: 0; height: max-content; padding-bottom: 32px; }
 
 /* ---- Project pages ---- */
-.git-latest { grid-template-columns: max-content minmax(0, 1fr) auto; }
 .tcard-name { display: block; flex-shrink: 0; max-width: 60%; }
 /* "Saved" stands on the end of the field, which is as wide without it. */
 .ws-row-v { position: relative; }
@@ -156,7 +155,6 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 .token-share-pct { display: inline-block; margin-left: 6px; }
 .token-share { white-space: nowrap; }
 .token-table th, .token-table td { padding-inline: 7px; }
-.token-card-narrow .stat-card-value { font-size: inherit; }
 /* Too wide for the page: these scroll by themselves, and the page does not. */
 .heatmap-container, .token-block:has(> .token-table) { overflow-x: auto; }
 
@@ -172,8 +170,6 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
   .settings-field:not(:has(> .settings-field-control > .settings-toggle)) > .settings-field-info { flex: none; }
   .settings-field:not(.settings-field-wide) > .settings-field-control:has(> .settings-select) { max-width: 100%; }
   .settings-field-control > .settings-input:not(.settings-input-compact), .settings-field-control > .settings-select { flex: 1; width: 100% !important; min-width: 0; }
-  .settings-field-header, .settings-btn-row { flex-wrap: wrap; }
-  .settings-use-global { margin-left: 0; }
 }
 
 /* No room for the terminal and a file: the file lies over the terminal until it is closed. */
@@ -186,11 +182,12 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
    that comes and goes in it moves the terminal. */
 @container terminal-header (max-width: 660px) {
   #terminal-header-info, #terminal-header-controls { flex: 1 1 100%; max-width: 100%; }
-  #terminal-header-controls { justify-content: flex-start; }
+  /* From the right, as in a wide one: the name of the model comes late, and Stop went away from under the pointer. */
+  #terminal-header-controls { justify-content: safe flex-end; }
   #terminal-header-controls .header-icon-btn { padding-inline: 7px; }
   #terminal-header-id, #terminal-header-pty-title { display: none !important; }
   /* "…" stands on the line of the name: at the end of the buttons it was the first to run out. */
-  #terminal-header.of-session #terminal-header-info { max-width: calc(100% - 34px); }
+  #terminal-header.of-session #terminal-header-info { min-width: 0; max-width: calc(100% - 34px); } /* with a least width a long name went on under "…" */
   #terminal-header #header-more-btn { position: absolute; right: 16px; top: 6px; }
   .of-session #terminal-header-controls { min-height: 23px; } /* as high without Hand off as with it: the terminal does not move */
 }

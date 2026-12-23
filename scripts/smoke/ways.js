@@ -162,7 +162,7 @@ async function runChecks(run, out, results) {
         await where.click('#global-settings-btn', 'Settings');
         await where.waitFor('the settings', shown('#sv-look'));
         await where.eval(`(() => { const el = document.getElementById('sv-look'); el.value = 'light'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-        await where.click('#sv-save-btn', 'Save');
+        await where.eval(`(document.getElementById('sv-save-btn') || document.getElementById('settings-close')).click()`); // also with --app, an older one
         await where.waitFor('them to close', `!(${shown('#settings-viewer')})`);
       }
       await where.eval(`document.querySelector('.older-fold-head.collapsed')?.click(); document.querySelectorAll('.sessions-more-toggle:not(.expanded)').forEach((el) => el.click())`);
@@ -333,6 +333,7 @@ async function runChecks(run, out, results) {
     hands.look();
     await hands.click(page, '#process-view-btn', 'Processes', `document.querySelectorAll('.process-view-item').length === 18`);
     await sleep(1500);
+    await page.waitFor('what is left of each to be known', `![...document.querySelectorAll('.process-view-left')].some((el) => el.textContent.startsWith('Looking'))`, 30000); // a slow Git
     await shoot('6-processes');
     if (await page.eval(`!!document.querySelector('.process-view-item .process-view-left')`)) {
       const open = await page.eval(`Object.fromEntries([...document.querySelectorAll('.process-view-item')].map((el) => [el.querySelector('.process-view-name').textContent, el.querySelector('.process-view-left').textContent]))`);

@@ -16,11 +16,11 @@ const text = (value) => ({ length: value.length, toString: () => value });
 const snapshot = (filePath, base, now) => ({ filePath, doc: { base }, state: { doc: text(now) }, options: {} });
 
 /** A page with these panels, and one session with these tabs. */
-function names({ panels = [], reloaded = [], tabs = [] } = {}) {
+function names({ panels = [], reloaded = [], tabs = [], dialogs = [], more = {} } = {}) {
   let ask;
   const replies = [];
   const window = {
-    console, addEventListener() {}, document: {}, showStatusNote() {},
+    console, addEventListener() {}, document: { querySelectorAll: () => dialogs }, showStatusNote() {},
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     api: { onQuitQuestion: (heard) => { ask = heard; }, replyQuitQuestion: (step, _token, value) => replies.push([step, [...value]]) },
     ViewerPanel: { all: new Set(panels), reloaded: new Map(reloaded) },
@@ -38,7 +38,9 @@ function names({ panels = [], reloaded = [], tabs = [] } = {}) {
       if (tab.type === 'diff') tabs.openDiff(tab); else Object.assign(tabs.openFile(tab.filePath, {}), tab);
     }`, window);
   runInContext(read('public/unsaved-reload.js'), window);
+  Object.assign(window, more);
   ask('look', 1);
+  if (more.settingsAnswered) return replies;
   assert.equal(replies.length, 1);
   assert.equal(replies[0][0], 'look');
   return replies[0][1].sort();
@@ -70,4 +72,26 @@ test('a diff that was changed, in front or behind; not one that is answered, sav
     { type: 'diff', filePath: '/w/as-it-came.js' },
     { type: 'diff', filePath: '/w/typing.js', lookForDraft() { this.draft = 'the last keys'; } },
   ] }), ['changed.js (diff)', 'typing.js (diff)']);
+});
+
+test('what is kept for the next start is not lost, so it is not named; what is only in this window is', () => {
+  const kept = { keepUnsavedTexts() {}, isTextKept: (file) => file !== '/w/.env' };
+  const open = { ...panel, _drafts: new Map([['/w/draft.md', { text: 'is', doc }], ['/w/.env', { text: 'is', doc }]]), _aside: new Map(), _back: [], filePath: '/w/open.md' };
+  assert.deepEqual(names({ panels: [open], more: kept }), ['.env']);
+  assert.deepEqual(names({ more: { TypedDrafts: { looseNames: () => ['a text with what looks like a password'], places: () => [], adopt: () => [] }, settingsUnsaved: () => true } }), ['a text with what looks like a password', 'the settings']);
+});
+
+test('what was typed in a dialog, and not one with nothing in it', () => {
+  assert.deepEqual(names({ dialogs: [{}, { unsavedName: () => null }, { unsavedName: () => 'a scheduled task' }] }), ['a scheduled task']);
+});
+
+test('the answer waits for what the settings are saving, for that can be refused', async () => {
+  let refused;
+  let isWrong = false;
+  const replies = names({ more: { settingsAnswered: () => new Promise((resolve) => { refused = resolve; }), settingsUnsaved: () => isWrong } });
+  assert.equal(replies.length, 0);
+  isWrong = true;
+  refused();
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual(replies, [['look', ['the settings']]]);
 });

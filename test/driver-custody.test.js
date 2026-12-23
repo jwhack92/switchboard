@@ -316,3 +316,34 @@ test('the question before a quit is about the runs of this Switchboard only', ()
     assert.deepEqual(custody.running().map((run) => run.label), ['mine', 'theirs'], 'a worktree is in use by either');
   } finally { h.cleanup(); }
 });
+
+test('on Linux and macOS too a number that was given to the Claude of somebody else is not ended', () => {
+  for (const [began, killed] of [[Date.now() - 3600000, false], [Date.now(), true]]) {
+    const h = harness();
+    const child = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' });
+    try {
+      const said = new Date(began).toString().replace(/^(\w+ \w+ \d+) (\d+) ([\d:]+).*$/, '$1 $3 $2');
+      custody.init({ platform: 'linux', log: { error() {} }, execFileSync: () => `${said} claude -p go\n` });
+      custody.register({ pid: child.pid, startedAtMs: Date.now(), cmdlineNeedle: 'claude' });
+      const seen = custody.verify(custody.list()[0]);
+      assert.deepEqual([seen.ok, seen.reason], killed ? [true, undefined] : [false, 'pid_reused']);
+      assert.equal(seen.live.commandLine, 'claude -p go');
+    } finally { child.kill('SIGKILL'); h.cleanup(); }
+  }
+});
+
+test('a registry that is held is not an empty one: a stop says that it ended nothing', () => {
+  let isHeld = false;
+  const h = harness({ storeOverrides: { fs: { ...fs, readFileSync: (file, ...rest) => {
+    if (isHeld && String(file).endsWith('children.json')) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return fs.readFileSync(file, ...rest);
+  } } } });
+  try {
+    custody.register({ pid: DEAD, tag: 'nightly' });
+    isHeld = true;
+    assert.equal(custody.reap().error, 'EBUSY');
+    isHeld = false;
+    assert.equal(custody.list().length, 1);
+    assert.equal(custody.reap().error, undefined);
+  } finally { h.cleanup(); }
+});

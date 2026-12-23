@@ -182,7 +182,9 @@ function clipDiff(text, truncated) {
 
 // --- The service ---
 
-function createGitGraphService({ git = require('./git') } = {}) {
+const PLAIN_FOR_MS = 10 * 60_000;
+
+function createGitGraphService({ git = require('./git'), now = () => performance.now() } = {}) {
   // Clicking down a list starts several children per commit: hold the rest back.
   let running = 0;
   const waiting = [];
@@ -198,7 +200,8 @@ function createGitGraphService({ git = require('./git') } = {}) {
     }
   }
   const text = async (args, cwd, options) => (await read(args, cwd, options)).stdout.trim();
-  const textOr = (args, cwd, fallback) => text(args, cwd).catch(() => fallback);
+  /** The fallback is for a git that says no, not for one that gave no answer in time. */
+  const textOr = (args, cwd, fallback) => text(args, cwd).catch((err) => { if (err.timedOut) throw err; return fallback; });
 
   /** Where the repository of a folder is, or { state, problem } when there is none. */
   async function locate(folder) {
@@ -224,8 +227,10 @@ function createGitGraphService({ git = require('./git') } = {}) {
     return repo;
   }
 
-  // Repositories whose history was too large to sort by date in time.
-  const plainOrder = new Set();
+  // Repositories whose history could not be sorted by date in time, and when. Too large, or the computer was
+  // busy: after a while it is tried again.
+  const plainOrder = new Map();
+  const isPlain = (root) => now() - (plainOrder.get(root) ?? -Infinity) < PLAIN_FOR_MS;
 
   async function commitsOf(root, revspec, skip, limit) {
     // --ignore-missing: newer versions of git show nothing at all when one branch points
@@ -234,14 +239,14 @@ function createGitGraphService({ git = require('./git') } = {}) {
       ...(skip ? [`--skip=${skip}`] : []), `--max-count=${limit + 1}`,
       `--pretty=tformat:${LOG_FIELDS.join('%x00')}`, ...revspec, '--'], root, { timeout, maxBytes: 8 * MB });
     let out;
-    if (!plainOrder.has(root)) {
+    if (!isPlain(root)) {
       try {
         // Children before parents, whatever the clocks said. git has to walk
         // the whole history for this first (unless it has a commit-graph file).
         out = await run(['--date-order'], 8_000);
       } catch (err) {
         if (!err.timedOut) throw err;
-        plainOrder.add(root);
+        plainOrder.set(root, now());
       }
     }
     if (!out) out = await run([], 20_000);
@@ -253,7 +258,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     // Not "stash list": its stash@{n} becomes a date under log.date. The list
     // is a reflog, newest first, so the place in it is the number.
     const out = await read(['log', '-g', '-z', '--no-color', '--no-show-signature', `--max-count=${LIMITS.stashes}`,
-      '--pretty=tformat:%H%x00%P%x00%aI%x00%<(400,trunc)%gs', 'refs/stash', '--'], root).catch(() => ({ stdout: '' })); // no stash, no ref
+      '--pretty=tformat:%H%x00%P%x00%aI%x00%<(400,trunc)%gs', 'refs/stash', '--'], root).catch((err) => { if (err.timedOut) throw err; return { stdout: '' }; }); // no stash, no ref
     return records(out.stdout, 4).map(([hash, parents, date, message], index) => ({
       hash, index, date, baseHash: parents.split(' ')[0] || null, message: message.trimEnd(),
     }));
@@ -321,10 +326,11 @@ function createGitGraphService({ git = require('./git') } = {}) {
     const nothing = !revspec.length || (without && without.refs && !without.refs.length && !without.unknown);
 
     let statusUnknown = false;
+    let stashesUnknown = false;
     const [{ refs, truncated: refsTruncated, unknown: refsUnknown = false }, page, stashes, uncommitted] = await Promise.all([
       naming,
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
-      more ? [] : naming.then(({ hasStash }) => (hasStash ? stashesOf(root) : [])),
+      more ? [] : naming.then(({ hasStash }) => (hasStash ? stashesOf(root).catch(() => { stashesUnknown = true; return []; }) : [])),
       // The commits wait for this one, so it gets less time than elsewhere.
       more || !repo.worktree ? null : filterArgs((args, cwd, options) => read(args, cwd, { ...options, timeout: 5_000 }), root, repo).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
@@ -344,6 +350,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
       stashes,
       uncommitted,
       statusUnknown,
+      stashesUnknown,
       refMissing,
     };
   }
@@ -362,7 +369,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
     return [EMPTY_TREE[64]];
   }
 
-  /** Files git does not know. All of them, or per folder where that is too many. */
+  /** Files git does not know: all of them, or per folder where that is too many. Null when git did not say. */
   async function untracked(root, off) {
     for (const mode of ['all', 'normal']) {
       const out = await status(root, off, mode, { timeout: 8_000, maxBytes: 2 * MB }).catch(() => null);
@@ -370,7 +377,7 @@ function createGitGraphService({ git = require('./git') } = {}) {
       return parsePorcelain(out.stdout).filter(change => change.status === 'untracked')
         .map(change => ({ path: change.path, oldPath: null, status: 'untracked', insertions: 0, deletions: 0 }));
     }
-    return [];
+    return null;
   }
 
   const switchedOff = async (root) => filterArgs(read, root, await places.placeOf(read, root));
@@ -385,8 +392,8 @@ function createGitGraphService({ git = require('./git') } = {}) {
       read([...off, ...DIFF_ARGS, '--numstat', '-z', ...revs, '--'], root).catch(() => null), // only the numbers
       to == null ? untracked(root, off) : [],
     ]);
-    const files = [...parseChanges(names.stdout, numbers && !numbers.truncated ? numbers.stdout : null), ...extra];
-    return { files: files.slice(0, LIMITS.files), fileCount: files.length, filesCut: names.truncated };
+    const files = [...parseChanges(names.stdout, numbers && !numbers.truncated ? numbers.stdout : null), ...(extra || [])];
+    return { files: files.slice(0, LIMITS.files), fileCount: files.length, filesCut: names.truncated, ...(extra ? {} : { newUnknown: true }) };
   }
 
   /**

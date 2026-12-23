@@ -31,15 +31,13 @@ test('a field, and the check box of a switch without a word of its own, get the 
   assert.notEqual(theme.label.id, chrome.label.id);
 });
 
-test('a name of its own stays, and "Use global default" says of which field', () => {
+test('a name of its own stays', () => {
   const page = keyPage();
   const form = page.make('form');
-  const { el, label } = row(page, form, 'Chrome');
+  const { el } = row(page, form, 'Chrome');
   const named = page.make('input', { parent: el, attrs: { 'aria-label': 'Port' } });
   const timed = page.make('input', { parent: page.make('label', { parent: el, text: 'at' }) });
-  const global = page.make('input', { parent: page.make('label', { parent: el, text: 'Use global default' }), className: 'use-global-cb' });
   nameFields(form);
   assert.equal(named.getAttribute('aria-labelledby'), null);
   assert.deepEqual([timed.getAttribute('aria-labelledby'), timed.getAttribute('aria-describedby')], [null, null]);
-  assert.deepEqual([global.getAttribute('aria-labelledby'), global.getAttribute('aria-describedby')], [null, label.id]);
 });

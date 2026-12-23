@@ -42,12 +42,13 @@ test('splitFolderLabel: the parent and the folder, for a path and for a folder o
   assert.deepEqual(M.splitFolderLabel('Shop'), { parent: '', leaf: 'Shop' });
 });
 
-test('every state and every pill has a symbol of its own', () => {
-  const symbols = S.STATE_ORDER.map((state) => M.stateSymbol(state));
+test('every kind of state has a symbol of its own, and a long turn is one that works', () => {
+  assert.equal(M.stateSymbol('long'), M.stateSymbol('running'));
+  const symbols = S.STATE_ORDER.filter((state) => state !== 'long').map((state) => M.stateSymbol(state));
   assert.ok(symbols.every(Boolean));
   assert.equal(new Set(symbols).size, symbols.length);
   assert.equal(M.stateSymbol(''), '', 'a session that does not run has none');
-  for (const kind of ['error', 'attention', 'long', 'workflow']) assert.ok(M.pillSymbol(kind), kind);
+  for (const kind of ['error', 'attention', 'limit']) assert.ok(M.pillSymbol(kind), kind);
 });
 
 test('edgeChips: an alarm row above the view and one below; a collapsed header counts its alarms; a row partly in view counts as in view; nothing out of view gives no chips', () => {
@@ -195,7 +196,7 @@ function bootRow(states, counted = Object.values(states)) {
   const ctx = load(read('public/sidebar-row.js'), {
     file: 'public/sidebar-row.js',
     globals: {
-      SidebarModel: M, SessionState: S, isMac: false, window: {}, stampHtml: (el, html) => { el.innerHTML = html; },
+      SidebarModel: M, SessionState: S, totalsText: () => '3 running · 9 sessions', isMac: false, window: {}, stampHtml: (el, html) => { el.innerHTML = html; },
       stateForId: (id) => states[id],
       countedStates: () => counted.map((st, i) => ({ id: String(i), st })),
       document: {
@@ -223,7 +224,7 @@ test('a row carries its state as a data attribute, a symbol, a word and a pill',
     asks: st({ needsYou: true }),
     died: st({ exit: { code: 1, signal: 0 } }, { alive: false }),
     long: st({ busy: true, busySinceMs: 59 * 60000 }),
-    wf: st({ workflows: { count: 1, started: 8, finished: 3 } }),
+    wf: st({ turn: { promptAtMs: 1000, stopAtMs: 2000, readAtMs: 3000 }, workflows: { count: 1, started: 8, finished: 3 } }),
     idle: st({}),
     closed: st({}, { alive: false }),
   };
@@ -235,8 +236,8 @@ test('a row carries its state as a data attribute, a symbol, a word and a pill',
   assert.deepEqual(seen, {
     asks: ['attention', 'Needs you', 'session-pill attention', 'needs you'],
     died: ['error', 'Error: exited 1', 'session-pill error', 'exited 1'],
-    long: ['long', 'Long turn', 'session-pill long', 'long turn 41m'],
-    wf: ['idle', 'Idle', 'session-pill workflow', 'wf 3/8'],
+    long: ['long', 'Long turn', 'session-pill long', 'working 41m'],
+    wf: ['running', 'Working', 'session-pill workflow', '3 of 8 agents'],
     idle: ['idle', 'Idle', 'session-pill', null],
     closed: ['', 'Not running', 'session-pill', null],
   });
@@ -274,7 +275,7 @@ test('the count line counts what main knows, one part per state, and says so whe
   assert.equal(line.id, 'sidebar-countline');
   assert.deepEqual(line.children.map((kid) => [kid.dataset?.part ?? null, kid.textContent]),
     [['attention', '2 need you'], [null, ' · '], ['running', '1 working']]);
-  assert.equal(line.title, '2 need you · 1 working');
+  assert.equal(line.title, '2 need you · 1 working\n3 running · 9 sessions');
   assert.deepEqual(line.children.map((kid) => kid.tag), ['button', undefined, 'span'], 'an alarm can be clicked');
   assert.equal(line.children[0].title, 'Show the next one in the list. Ctrl+Shift+J opens it');
   assert.equal(bootRow({}).ctx.buildCountLine().children[0].textContent, 'Nothing running');
@@ -285,11 +286,13 @@ test('an alarm pill says its word on hover, where a narrow row shows only its sy
   assert.equal(page.row('died').pill.title, 'Error: exited 1');
 });
 
-test('a long-turn pill has its word apart from its minutes, so that a narrow row can drop the word', () => {
+test('a pill with a number has its word apart, so that a narrow row can drop the word', () => {
   const { pill } = bootRow({ long: st({ busy: true, busySinceMs: 59 * 60000 }) }).row('long');
   const text = pill.children[1];
-  assert.deepEqual([text.textContent, text.querySelector('.pill-word').textContent], ['long turn 41m', 'long turn ']);
-  assert.match(pill.title, /^Long turn/, 'the tooltip has it');
+  assert.deepEqual([text.textContent, text.querySelector('.pill-word').textContent], ['working 41m', 'working ']);
+  assert.match(pill.title, /^How long it has been working/, 'the tooltip has it');
+  const flow = bootRow({ wf: st({ workflows: { count: 1, started: 8, finished: 3 } }) }).row('wf').pill.children[1];
+  assert.deepEqual([flow.textContent, flow.querySelector('.pill-word').textContent], ['3 of 8 agents', ' agents']);
 });
 
 // --- alarms with no row in this window (public/sidebar-layout.js) ---
@@ -306,7 +309,7 @@ function bootAlarms({ signals, sessions = [] }) {
       sessionSignals: new Map(Object.entries(signals)),
       sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
       countedStates: () => Object.entries(states).map(([id, state]) => ({ id, st: state })),
-      cleanDisplayName: (name) => name,
+      cleanDisplayName: (name) => name, SessionChains: require('../test-support/no-session-chains'),
       shortProjectPath: (folder) => folder.split('/').slice(-2).join('/'),
       window: { api: { dismissSessionExit: (id) => calls.push(['exit', id]), dismissMainFault: (id) => calls.push(['fault', id]) } },
       document: { createElement: fakeElement, getElementById: () => ({ addEventListener() {} }) },

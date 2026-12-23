@@ -259,6 +259,8 @@ function buildMemoryGroup(group, section, words) {
   header.setAttribute('role', 'button');
   header.tabIndex = -1;
   if (group.tooltip) header.title = group.tooltip;
+  // The same path on every row says nothing: it is said where it tells two files apart.
+  const hasPlaces = !!memorySearch || new Set(group.files.map((file) => file.displayPath)).size > 1;
 
   const arrow = document.createElement('span');
   arrow.className = 'arrow';
@@ -287,7 +289,7 @@ function buildMemoryGroup(group, section, words) {
     if (!isOpen || filesList.firstChild) return;
     if (group.words) filesList.appendChild(words(group.words));
     for (const file of group.files) {
-      const item = section.kind === 'memory' ? buildMemoryItem(file) : buildNoteItem(file, section);
+      const item = section.kind === 'memory' ? buildMemoryItem(file, hasPlaces) : buildNoteItem(file, section);
       filesList.appendChild(memorySearch ? withSearchLine(item, memorySearch.lines[item.dataset.filepath], memorySearch.words) : item);
     }
     for (const inner of group.groups) filesList.appendChild(buildMemoryGroup(inner, section, words));
@@ -306,7 +308,9 @@ function buildMemoryGroup(group, section, words) {
 
 // --- The keyboard in the list: one row takes Tab, the arrow keys go from row to row ---
 
-const memoryRows = () => [...memoryContent.querySelectorAll('[data-row]')].filter((row) => row.offsetParent !== null);
+// Those of a closed group are left out by where they are. Asked whether it is seen (offsetParent), each row out of
+// view is laid out for the answer, one after the other: with 300 files the page stood still for 0.2 s, and on a slow computer for 1.4.
+const memoryRows = () => [...memoryContent.querySelectorAll('[data-row]:not(.project-group.collapsed .project-sessions *)')];
 
 function focusMemoryRow(row) {
   if (!row) return;
@@ -383,7 +387,7 @@ function buildNoteRow(path, title, below, modified) {
   const dead = memoryDeadLinks.get(path);
   metaEl.textContent = formatDate(new Date(modified)) + (dead ? ` \u00b7 ${window.NoteList.plural(dead, 'link leads', 'links lead')} nowhere` : '');
 
-  info.append(titleEl, pathEl, metaEl);
+  info.append(titleEl, ...(below ? [pathEl] : []), metaEl);
   row.appendChild(info);
   item.appendChild(row);
   return { item, row, metaEl };
@@ -408,8 +412,9 @@ function buildNoteItem(file, { kind, source }) {
   return item;
 }
 
-function buildMemoryItem(file) {
-  const { item, row, metaEl } = buildNoteRow(file.filePath, file.name || file.filename, file.displayPath, file.modified);
+function buildMemoryItem(file, hasPlace) {
+  const { item, row, metaEl } = buildNoteRow(file.filePath, file.name || file.filename, hasPlace ? file.displayPath : '', file.modified);
+  item.title = file.filePath;
   addSourceBadge(metaEl, 'Agent file');
 
   // Icon: schedule clock for schedule-*.md files, brain for everything else

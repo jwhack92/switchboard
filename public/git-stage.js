@@ -69,8 +69,9 @@ function createGitStage({ ask, listed, seen = (change) => change.stamp, done }) 
     paintAll();
     let answer;
     const only = changes.filter(gitOnlyInIndex).map(change => change.path);
-    const lost = `${gitNamesText(only)}\n${only.length === 1 ? 'This file is' : 'These files are'} deleted on disk. What was staged of ${only.length === 1 ? 'it' : 'them'} is the only copy, and it goes when you go on.`;
-    if (only.length && !await confirmDialog(lost, { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {
+    const one = only.length === 1;
+    const lost = `${one ? 'The file is' : `${gitNamesText(only)}\n\nThese files are`} deleted on disk: what was staged is the only copy, and is lost.`;
+    if (only.length && !await confirmDialog(lost, { title: one ? `Lose the staged text of “${only[0]}”?` : `Lose the staged text of ${only.length} files?`, confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {
       busy = false;
       paintAll();
       return;

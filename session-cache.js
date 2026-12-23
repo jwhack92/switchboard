@@ -136,14 +136,19 @@ const holdsGone = (folder) => getCachedByFolder(folder)
   .some(({ sessionId }) => !fs.existsSync(path.join(PROJECTS_DIR, folder, sessionId + '.jsonl')));
 
 /** What the sidebar shows of a cached row. */
-const SHOWN = ['projectPath', 'summary', 'firstPrompt', 'created', 'modified', 'messageCount', 'slug', 'aiTitle', 'scripted', 'pulls', 'forkedFrom'];
-const looksDifferent = (a, b) => SHOWN.some((field) => (a[field] || null) !== (b[field] || null));
+const SHOWN = ['projectPath', 'summary', 'firstPrompt', 'created', 'slug', 'aiTitle', 'scripted', 'pulls', 'forkedFrom'];
+const ACTIVITY = ['modified', 'messageCount'];
+const differIn = (fields, a, b) => fields.some((field) => (a[field] || null) !== (b[field] || null));
+const looksDifferent = (a, b) => differIn(SHOWN, a, b);
+/** Only that changed in these, and no window was told of it: { sessionId, modified, messageCount } by id. */
+const used = new Map();
 
 /**
  * Refresh a single folder incrementally: only re-read changed/new .jsonl files.
  * changedIds: the session ids the watcher reported, so that only those files are looked at. Without
  * them, or when the folder has not been checked whole in this run, every file is.
- * Answers whether the project list may look different now.
+ * Answers whether the project list may look different now: 'activity' when only the times and the
+ * numbers of messages do, which notifyActivity() tells the windows.
  */
 function refreshFolder(folder, changedIds = null) {
   // The scan worker is reading every folder. Until it is done the cache holds
@@ -283,6 +288,10 @@ function refreshNow(folder, changedIds = null) {
       });
       if (typedTitle) namesToSet.push({ id: s.sessionId, name: typedTitle });
       if (!prev || typedTitle || looksDifferent(prev, s)) changed = true;
+      else if (differIn(ACTIVITY, prev, s)) {
+        used.set(sessionId, { sessionId, modified: s.modified, messageCount: s.messageCount || 0 });
+        changed ||= 'activity';
+      }
     } else {
       const emptyPath = emptyProjectPath(path.join(folderPath, sessionId + '.jsonl'), folder, pick);
       if (emptyPath) emptyPaths.add(emptyPath);
@@ -609,7 +618,15 @@ function listStamp() {
 /** reason 'sessions': only sessions moved, so an open project page is patched and not built again. */
 function notifyRendererProjectsChanged(reason = 'project') {
   announced++;
+  used.clear(); // every window reads the lists again
   broadcast('projects-changed', reason);
+}
+
+/** Some sessions were used and nothing else changed: the windows need not read all lists for that (public/session-activity.js). */
+function notifyActivity() {
+  const sessions = [...used.values()];
+  used.clear();
+  if (sessions.length) broadcast('projects-changed', 'activity', sessions);
 }
 
 function sendStatus(text, type) {
@@ -836,7 +853,8 @@ function populateCacheViaWorker() {
     }
     answered = true;
 
-    const found = `Indexed ${results.reduce((sum, { sessions }) => sum + sessions.length, 0)} sessions across ${results.length} projects`;
+    const counted = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+    const found = `Indexed ${counted(results.reduce((sum, { sessions }) => sum + sessions.length, 0), 'session')} in ${counted(results.length, 'folder')}`;
     try {
       await inSlices(writeRows(results), { stopped: () => closed });
     } catch (err) {
@@ -885,6 +903,7 @@ module.exports = {
   buildProjectsFromCache,
   listStamp,
   notifyRendererProjectsChanged,
+  notifyActivity,
   sendStatus,
   populateCacheViaWorker,
   startIndexing,

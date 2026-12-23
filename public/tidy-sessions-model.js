@@ -214,18 +214,17 @@
     if (marked) lines.push(`${count(marked)} of them ${marked === 1 ? 'has' : 'have'} a mark, such as pinned or named by another session.`);
     if (notArchived) lines.push(`${sessions(notArchived)} you chose ${notArchived === 1 ? 'is' : 'are'} not archived and will stay.`);
     if (missing) lines.push(`${sessions(missing)} you chose ${missing === 1 ? 'has' : 'have'} no transcript any more and will stay.`);
-    return `Delete ${sessions(list.length)}?\n\n${lines.join('\n')}\n\n`
-      + `The conversations, those of their agents and what Claude Code keeps to undo their changes go to the ${bin}. The files of your projects stay as they are.`;
+    return { title: `Delete ${sessions(list.length)}?`, message: [...lines, `${list.length === 1 ? 'It goes' : 'They go'} to the ${bin}.`].join('\n') };
   }
 
-  const DONE = { archive: 'Archived', unarchive: 'Took out of the archive:', delete: 'Deleted' };
+  const DONE = { archive: 'Archived', unarchive: 'Unarchived', delete: 'Deleted' };
 
   /** What a run did, in one line. left: how many were not done; partly: of how many a part is still there; stopped: how many were to come. */
   function resultText(kind, { done, bytes = 0, left = 0, partly = 0, stopped = 0, sizeText = String, bin = '' }) {
     const parts = [done ? `${DONE[kind]} ${sessions(done)}${kind === 'delete' ? `, ${sizeText(bytes)}` : ''}.` : 'Nothing was changed.'];
     if (done && bin) parts.push(`${done === 1 ? 'It is' : 'They are'} in the ${bin}.`);
     if (partly) parts.push(`Of ${count(partly)} a part is still there.`);
-    if (left) parts.push(`${count(left)} could not be ${{ archive: 'archived', unarchive: 'taken out', delete: 'deleted' }[kind]}.`);
+    if (left) parts.push(`${count(left)} could not be ${{ archive: 'archived', unarchive: 'unarchived', delete: 'deleted' }[kind]}.`);
     if (stopped) parts.push(`Stopped: ${count(stopped)} not tried.`);
     return parts.join(' ');
   }

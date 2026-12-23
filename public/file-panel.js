@@ -41,10 +41,9 @@ let messageToolbar = null;
 let messageBodyEl = null;
 
 // Diff-specific DOM
-let diffToolbarEl = null;
+let diffToolbar = null;
 let diffBodyEl = null;
 let diffActionsEl = null;
-let diffToggleBtn = null;
 let diffFollow = null;
 
 // Project file browser DOM
@@ -189,52 +188,9 @@ function initFilePanel() {
   diffContainer.style.display = 'none';
   filePanelContentEl.appendChild(diffContainer);
 
-  // Diff toolbar
-  diffToolbarEl = document.createElement('div');
-  diffToolbarEl.className = 'viewer-toolbar';
-
-  const diffInfo = document.createElement('div');
-  diffInfo.className = 'viewer-toolbar-info';
-  diffInfo.innerHTML = '<span class="viewer-toolbar-title" id="diff-title"></span><span class="viewer-toolbar-path" id="diff-path"></span>';
-  diffToolbarEl.appendChild(diffInfo);
-
-  const diffControls = document.createElement('div');
-  diffControls.className = 'viewer-toolbar-controls';
-
-  diffToggleBtn = document.createElement('button');
-  diffToggleBtn.className = 'fp-toolbar-btn';
-  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side by side' : 'Inline';
-  diffToggleBtn.title = diffMode === 'inline' ? 'Show the diff side by side' : 'Show the diff in one column';
-  diffToggleBtn.addEventListener('click', handleDiffModeToggle);
-  diffControls.appendChild(diffToggleBtn);
-
-  const diffOpenBtn = document.createElement('button');
-  diffOpenBtn.className = 'fp-toolbar-btn viewer-open-btn';
-  diffOpenBtn.textContent = 'Open\u2026';
-  diffOpenBtn.title = 'Open the file outside Switchboard';
-  diffOpenBtn.setAttribute('aria-haspopup', 'menu');
-  diffOpenBtn.addEventListener('click', () => {
-    const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
-    if (tab?.filePath) window.FileMenu.showOpenMenu(tab.filePath, diffOpenBtn, window.FileMenu.lineInView(tab.editorView?.b || tab.editorView));
-  });
-  diffControls.appendChild(diffOpenBtn);
-
-  const diffSaveBtn = document.createElement('button');
-  diffSaveBtn.className = 'fp-toolbar-btn fp-save-btn fp-icon-btn';
-  KeyTitles.put(diffSaveBtn, 'Save changes', 'save');
-  diffSaveBtn.innerHTML = window.ICONS.save(14);
-  diffSaveBtn.addEventListener('click', handleDiffSave);
-  diffControls.appendChild(diffSaveBtn);
-
-  const diffCloseBtn = document.createElement('button');
-  diffCloseBtn.className = 'fp-toolbar-btn fp-close-btn fp-icon-btn';
-  diffCloseBtn.innerHTML = window.ICONS.close(14);
-  diffCloseBtn.title = 'Close panel';
-  diffCloseBtn.addEventListener('click', handleClose);
-  diffControls.appendChild(diffCloseBtn);
-
-  diffToolbarEl.appendChild(diffControls);
-  diffContainer.appendChild(diffToolbarEl);
+  // The toolbar of the other two views; what only a diff has is in its menu (diffItems).
+  diffToolbar = createPanelToolbar();
+  diffContainer.appendChild(diffToolbar.el);
 
   diffFollow = createDiffFollow({ redraw: (tab) => { dropDiffView(tab); renderPanel(); } });
   diffContainer.appendChild(diffFollow.el);
@@ -255,7 +211,7 @@ function initFilePanel() {
   setupPanelResizeHandle();
   setupHistoryInput();
   setupFindInput();
-  watchCrumbWidths(fpViewerPanel.toolbar, messageToolbar, browserToolbar);
+  watchCrumbWidths(fpViewerPanel.toolbar, messageToolbar, browserToolbar, diffToolbar);
   addMcpToggle();
 }
 
@@ -274,17 +230,28 @@ function createPanelToolbar(extra) {
 /** The menu of the "..." button, for the file or the folder on screen. */
 function showPanelMenu(anchor, before = []) {
   const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
-  const recent = { label: 'Recent files…', hint: AppKeys.label('recent-files'),
+  const recent = { label: 'Recent files…', isRare: true, hint: AppKeys.label('recent-files'),
     onClick: () => window.RecentFiles.toggle() };
-  if (tab) return showTabMenu(tab, { anchor }, before, [recent]);
+  if (tab?.type === 'diff' && !tab.filePath) return showContextMenu(diffItems(tab), { anchor });
+  if (tab) return showTabMenu(tab, { anchor }, [...(tab.type === 'diff' ? diffItems(tab) : before), recent]);
 }
+
+/** In the words and the order of the Changes view (git-changes-view.js). */
+const diffItems = (tab) => [
+  window.ViewMenu.dot('Inline', diffMode === 'inline', () => setDiffMode('inline')),
+  window.ViewMenu.dot('Side by side', diffMode !== 'inline', () => setDiffMode('side-by-side')),
+  ...(tab.filePath && tab.editorView ? [{ label: 'Save changes', icon: window.ICONS.save(14), title: 'Write the text of this diff into the file, without an answer to the session', onClick: handleDiffSave }] : []),
+];
 
 function showTabMenu(tab, position, before = [], after = []) {
   const roots = sessionRoots(currentPanelSessionId);
-  if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, after, line: tab === filePanelState.get(currentPanelSessionId).tabs.active ? fpViewerPanel.lineInView() : null });
+  const onScreen = tab === filePanelState.get(currentPanelSessionId).tabs.active;
+  if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, beside: window.FileToPrompt.items(currentPanelSessionId, tab.filePath, onScreen && tab.type === 'file' && !tab.dirty ? fpViewerPanel : null).concat(window.FileSessions.item(tab.filePath, position)), after, line: !onScreen ? null : tab.type === 'diff' ? window.FileMenu.lineInView(tab.editorView?.b || tab.editorView) : fpViewerPanel.lineInView() });
   const folder = tab.path ? below(tab.root, tab.path) : tab.root;
   return showContextMenu([
+    ...before,
     { label: 'Open folder', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
+    ...window.FileToPrompt.items(currentPanelSessionId, folder),
     { sep: true },
     ...window.FileMenu.copyItems(folder, roots),
     after.length ? { sep: true } : null, ...after,
@@ -342,8 +309,9 @@ async function closeTab(tab) {
   if (!state) return;
   markShown();
   if (tab.type === 'file' && tab.dirty) {
-    const question = `${basename(tab.filePath)} has unsaved text. Close it? The text comes back when you open the file here again, but only until this window is closed.`;
-    if (!await confirmDialog(question, { title: 'Unsaved text', confirm: 'Close the file' })) return;
+    window.keepUnsavedTexts?.();
+    const question = `The text is there when you open the file here again${window.isTextKept?.(tab.filePath) ? '' : ', until this window is closed'}.`;
+    if (!await confirmDialog(question, { title: `Close “${basename(tab.filePath)}” without saving?`, confirm: 'Close the file' })) return;
   }
   if (!state.tabs.tabs.includes(tab)) return;
   if (isUnanswered(tab)) answerDiff(tab, 'reject');
@@ -530,6 +498,7 @@ function redrawPaths() {
   if (shownTab === tab) fpViewerPanel.showPath();
   else if (tab.type === 'folder') showFolderPath(tab);
   else if (tab.type === 'file') showPath(messageToolbar, tab.filePath);
+  else if (tab.type === 'diff' && tab.filePath) showPath(diffToolbar, tab.filePath);
 }
 
 function watchCrumbWidths(...toolbars) {
@@ -629,15 +598,13 @@ async function handleDiffSave() {
     return;
   }
   tab.savedContent = content;
-  const btn = diffToolbarEl.querySelector('.fp-save-btn');
-  if (btn) flashButtonText(btn, 'Saved');
+  showStatusNote({ key: 'diff-saved', ms: 5000, text: `${basename(tab.filePath)} is saved.` });
 }
 
-function handleDiffModeToggle() {
-  diffMode = diffMode === 'inline' ? 'side-by-side' : 'inline';
+function setDiffMode(mode) {
+  if (diffMode === mode) return;
+  diffMode = mode;
   localStorage.setItem(DIFF_MODE_KEY, diffMode);
-  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side by side' : 'Inline';
-  diffToggleBtn.title = diffMode === 'inline' ? 'Show the diff side by side' : 'Show the diff in one column';
   renderPanel();
 }
 
@@ -881,6 +848,17 @@ function openFile(sessionId, filePath, { target, read, asText, fromFinder = fals
   if (currentPanelSessionId === sessionId) renderPanel();
   loadRoots(sessionId);
   return tab.loading ? tab.pending : undefined;
+}
+
+/**
+ * Shows a file of the session on screen with text added at its end, not saved, and the keyboard
+ * behind it. Answers whether it is there: not when the file cannot be edited, or the user has
+ * gone on to something else meanwhile.
+ */
+async function openFileToAdd(sessionId, filePath, text) {
+  await openFile(sessionId, filePath, { target: { line: 1 }, asText: true });
+  const isShown = currentPanelSessionId === sessionId && shownTab && fpViewerPanel.filePath === filePath;
+  return !!isShown && fpViewerPanel.addAtEnd(text);
 }
 
 function takeTarget(tab) {
@@ -1368,10 +1346,10 @@ function renderDiffContent(tab) {
   }
 
   // Update diff toolbar info
-  const titleEl = diffToolbarEl.querySelector('#diff-title');
-  const pathEl = diffToolbarEl.querySelector('#diff-path');
-  if (titleEl) titleEl.textContent = tab.label;
-  if (pathEl) pathEl.textContent = tab.filePath || '';
+  diffToolbar.setTitle(tab.label);
+  if (tab.filePath) showPath(diffToolbar, tab.filePath);
+  else diffToolbar.setPath('');
+  diffToolbar.setNav(historyState());
 
   if (!tab.editorView) {
     const content = tab.draft ?? tab.newContent;

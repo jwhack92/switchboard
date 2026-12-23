@@ -7,8 +7,9 @@
 // session-answer.js and a message through next-messages.js, with all their care.
 //
 // It is no window of the app: window-registry.js does not know it, so it is in no
-// list, not saved and gets no broadcasts. It is made at the first use and
-// hidden afterwards, for the next one to be quick. main.js destroys it when the
+// list, not saved and gets no broadcasts. It is made once and hidden between its
+// uses, for them to be quick: some time after the start for who has a key for it,
+// else at the first use (its line in the menu of the icon). main.js destroys it when the
 // last window has closed and at the quit: a hidden window would keep the app alive.
 //
 // Nothing polls, and nothing is read or sent while it is hidden.
@@ -19,6 +20,7 @@ const { plainLine } = require('./session-notify');
 const WIDTH = 560;
 const FIRST_HEIGHT = 220;  // until the page has measured itself
 const CHANGED_MS = 300;    // changes come in groups: one word to the page for all of them
+const READY_MS = 30000;    // after the list is there: the sessions of the last run and the search have begun by then
 const LATE_MS = 1500;      // a page that does not draw in this time is shown as it is
 
 /**
@@ -51,10 +53,11 @@ function grownAt(bounds, workArea, height, scale = 1) {
  * lastWords(id, since) what the session said last, as plain text
  * seen(id)             the user has read it
  * show(id)             the session, in its window in front
+ * hasKey()             the user has set a key for it
  * textSize()           the text size of the app: 1 is 100 percent
  */
 function createAnswerBox({
-  electron: { BrowserWindow, screen }, log, waitingIds, finished, findSession, titleOf, questions, answer, send, lastWords, seen, show,
+  electron: { BrowserWindow, screen }, log, waitingIds, finished, findSession, titleOf, questions, answer, send, lastWords, seen, show, hasKey,
   ground, textSize, ending, platform = process.platform, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let win = null;
@@ -65,6 +68,7 @@ function createAnswerBox({
   let scale = 1;        // what its page was told
   let late = null;
   let timer = null;
+  let coming = null;    // the timer to make it ready
   let known = '';       // what the page was told last
 
   /** The page zooms by it, as the windows of the app do. */
@@ -140,6 +144,7 @@ function createAnswerBox({
     page.ipc.on('answer-box-ready', () => { ready = true; if (wanted) fill(); });
     page.ipc.on('answer-box-height', (_event, height) => { if (wanted && Number.isFinite(height) && height > 0) fit(height); });
     page.ipc.on('answer-box-close', () => close());
+    page.ipc.on('answer-box-flush', () => page.session.flushStorageData()); // public/typed-drafts.js
     page.ipc.on('answer-box-show', (_event, id) => {
       if (typeof id !== 'string') return;
       show(id); // first, or another program is in front for a moment
@@ -199,13 +204,32 @@ function createAnswerBox({
     soon(); // what changed since the page was told
   }
 
+  const displayHere = () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+
+  /** At the start, and when the key is set or taken away. Without a key there is no window that nobody asked for. */
+  function keepReady() {
+    clearTimer(coming);
+    coming = null;
+    if (!hasKey()) {
+      if (!wanted) destroy();
+      return;
+    }
+    if (isThere()) return;
+    coming = setTimer(() => {
+      coming = null;
+      if (isThere() || ending() || !hasKey()) return;
+      display = displayHere();
+      make();
+    }, READY_MS);
+  }
+
   function open() {
     if (ending()) return;
     if (isShown()) { win.focus(); return; }
     if (wanted && isThere()) return; // on its way
     wanted = true;
     placed = null;
-    display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    display = displayHere();
     if (!isThere()) make();
     else {
       win.setBackgroundColor(ground());
@@ -240,12 +264,14 @@ function createAnswerBox({
 
   function destroy() {
     const gone = win;
+    clearTimer(coming);
+    coming = null;
     forget();
     if (gone && !gone.isDestroyed()) gone.destroy();
   }
 
   return {
-    open, destroy,
+    open, destroy, keepReady,
     /** The key: opens it, brings it to the front again, and closes it when it is there. */
     toggle() { if (isShown() && win.isFocused()) close(); else open(); },
     /** The signals of a session may have changed. */
@@ -253,4 +279,4 @@ function createAnswerBox({
   };
 }
 
-module.exports = { createAnswerBox, placeOn, grownAt, WIDTH, CHANGED_MS, LATE_MS };
+module.exports = { createAnswerBox, placeOn, grownAt, WIDTH, CHANGED_MS, READY_MS, LATE_MS };

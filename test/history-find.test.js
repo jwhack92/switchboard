@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf, historySpan, historyReplaceNodes, historyBlockOf } = require('../public/history-find');
+const { historyTextIndex, historyMatches, historyMatchFrom, historyMatchNo, historyNodesOf, historySpan, historyReplaceNodes, historyBlockOf } = require('../public/history-find');
 
 /** Text nodes; a string with '|' in front starts a new block. */
 const index = (...parts) => {
@@ -76,13 +76,17 @@ test('nothing typed, or only spaces, finds nothing', () => {
   for (const q of ['', '  ', '\n']) assert.deepEqual(found(index('a b'), q), []);
 });
 
-test('the search starts where the reader is, and goes back up when there is nothing below', () => {
-  const m = { starts: [10, 50, 90], ends: [12, 52, 92] };
-  assert.equal(historyMatchAt(m, 0), 0);
-  assert.equal(historyMatchAt(m, 50), 1);
-  assert.equal(historyMatchAt(m, 51), 2);
-  assert.equal(historyMatchAt(m, 500), 2, 'the last one, not the first of the page');
-  assert.equal(historyMatchAt({ starts: [], ends: [] }, 5), -1);
+test('the search starts where the reader is, over all slices, and goes back up when there is nothing below', () => {
+  const slices = [[10, 50, 90], [], [5, 7]].map((starts, i) => ({ before: [0, 3, 3][i], matches: { starts } }));
+  assert.equal(historyMatchFrom(slices, 0, 0), 0);
+  assert.equal(historyMatchFrom(slices, 0, 50), 1);
+  assert.equal(historyMatchFrom(slices, 0, 51), 2);
+  assert.equal(historyMatchFrom(slices, 0, 500), 3, 'the first one of the next slice that has any');
+  assert.equal(historyMatchFrom(slices, 1, 0), 3);
+  assert.equal(historyMatchFrom(slices, 2, 500), 4, 'the last one, not the first of the page');
+  assert.equal(historyMatchFrom([], 0, 5), -1);
+  assert.equal(historyMatchFrom([{ before: 0, matches: { starts: [] } }], 0, 5), -1);
+  assert.deepEqual([0, 2, 3, 4].map((no) => { const { slice, i } = historyMatchNo(slices, no); return [slices.indexOf(slice), i]; }), [[0, 0], [0, 2], [2, 0], [2, 1]]);
 });
 
 test('a match leads back to its nodes, also over several and at their edges', () => {
@@ -116,7 +120,7 @@ test('historySpan: the text of one message', () => {
 test('a match before the message a search result names is not taken', () => {
   const ix = index('an x', '|nothing', '|the x again', '|x');
   const span = historySpan(ix, oneOf('the x again'));
-  assert.equal(historyMatchAt(historyMatches(ix, 'x'), span.from), 1);
+  assert.equal(historyMatchFrom([{ before: 0, matches: historyMatches(ix, 'x') }], 0, span.from), 1);
 });
 
 test('a code block that is colored after the search was built keeps its matches', () => {

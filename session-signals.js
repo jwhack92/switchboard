@@ -174,6 +174,7 @@ function createSessionSignals({
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
       ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs, ...(sig.limit.goOn && { goOn: true }) } }),
       ...(sig.failed && !session.exited && { failed: sig.failed }),
+      ...(sig.unsent && !session.exited && { unsent: true }),
       ...(sig.needsYou && !session.exited && { title: titleOf(key, session.projectPath), needsYouSinceMs: sig.needsYouSinceMs }),
     };
   }
@@ -308,6 +309,7 @@ function createSessionSignals({
       session._asked = null;
       sig.limit = null; // it goes on
       sig.failed = null;
+      sig.unsent = false;
       answered(session);
     }
     if (readable(session)) refreshTurn(sessionId, session);
@@ -392,7 +394,22 @@ function createSessionSignals({
   /** The service ended its turn, and not at a limit (plan-use.js looks). text: what Claude Code said of it. Ends when it works again. */
   function noteFailed(session, sessionId, text) {
     if (!readable(session)) return;
-    sigOf(session).failed = text;
+    const sig = sigOf(session);
+    if (!sig.failed) sig.failedAtMs = now();   // which failure it is (message-all.js)
+    sig.failed = text;
+    changed(sessionId);
+  }
+
+  /**
+   * Text stands at its prompt that was not sent, and nobody looks at it (public/unsent-text.js). Ends when it works.
+   * isLeft: its page goes, so also what was typed while it works: the next page knows of no keys.
+   */
+  function noteUnsent(sessionId, unsent, isLeft = false) {
+    const session = activeSessions.get(sessionId);
+    if (!session || !readable(session)) return;
+    const sig = sigOf(session);
+    if (!!sig.unsent === unsent || (unsent && sig.busy && !isLeft)) return;
+    sig.unsent = unsent;
     changed(sessionId);
   }
 
@@ -449,7 +466,7 @@ function createSessionSignals({
   }
 
   return {
-    noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteFailed, noteInput, noteExit, dismissExit, waitingIds,
+    noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteFailed, noteUnsent, noteInput, noteExit, dismissExit, waitingIds,
     refreshTurns, refreshDueTurns, noteMarkers, changed, entry, snapshot,
   };
 }

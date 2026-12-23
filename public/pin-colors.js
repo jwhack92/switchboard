@@ -59,7 +59,7 @@
 
   async function save(what, question) {
     const answer = await question.catch((err) => ({ ok: false, error: err.message }));
-    if (!answer?.ok) await alertDialog(`The color of the ${what} was not saved. ${answer?.error || ''}`.trim());
+    if (!answer?.ok) await alertDialog(answer?.error || 'Try it again.', { title: `The color of the ${what} was not saved` });
     return !!answer?.ok;
   }
 

@@ -32,7 +32,7 @@ const { PARTS, NEVER } = require('./settings-carry-rules');
 const { buildFile, readFile, Refusal, MAX_BYTES } = require('./settings-carry-file');
 const { foldersOf, compareFile, changesFor } = require('./settings-carry-compare');
 const { guessFolders, isFolder } = require('./settings-carry-folders');
-const { HELD, RETRY_AFTER_MS } = require('./write-whole');
+const { tryWhileHeld } = require('./write-whole');
 
 const FILTERS = [{ name: 'Settings of Switchboard', extensions: ['json'] }];
 const megabytes = (bytes) => Math.max(1, Math.round(bytes / 1024 / 1024));
@@ -57,12 +57,7 @@ async function writeText(file, text, fsp = fs.promises) {
   const end = unfinished.begin([path.resolve(made)]);
   try {
     await fsp.writeFile(made, text);
-    for (let tries = 0; ; tries++) {
-      try { await fsp.rename(made, file); break; } catch (err) {
-        if (!HELD.has(err.code) || tries === RETRY_AFTER_MS.length) throw err;
-        await new Promise((resolve) => { setTimeout(resolve, RETRY_AFTER_MS[tries]); });
-      }
-    }
+    await tryWhileHeld(() => fsp.rename(made, file));
   } catch (err) {
     await fsp.unlink(made).catch(() => {});
     throw err;
@@ -169,8 +164,11 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
       // The user chose this one, so it may be on a server.
       const known = one.map.get(samePathKey(from));
       if (!path.isAbsolute(typed)) wrong[from] = 'Type the full path of a folder.';
-      else if (typed !== known && !await isFolder(typed, fsp)) wrong[from] = 'There is no folder at this path.';
-      else next.set(samePathKey(from), typed === known ? known : path.resolve(typed));
+      else if (typed !== known) {
+        const isThere = await isFolder(typed, fsp);
+        if (isThere) next.set(samePathKey(from), path.resolve(typed));
+        else wrong[from] = isThere === null ? 'This folder has not answered yet. Try it again in a moment.' : 'There is no folder at this path.';
+      } else next.set(samePathKey(from), typed === known ? known : path.resolve(typed));
     }));
     one.map = next;
     return wrong;
@@ -208,6 +206,10 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
     const wrote = (key) => changes.some((change) => change.key === key);
     const now = Object.fromEntries(changes.filter((change) => change.key === 'global').map(({ name, to }) => [name, to ? to.value : defaults[name]]));
     if (Object.keys(now).length) attempt(() => globalSettingsSaved(now, settings.global || {}));
+    for (const key of new Set(changes.map((change) => change.key).filter((key) => key?.startsWith('project:')))) {
+      const mine = changes.filter((change) => change.key === key && change.kind === 'field');
+      attempt(() => registry.broadcast('folder-settings-changed', key, Object.fromEntries(mine.filter(({ to }) => to).map(({ name, to }) => [name, to.value])), mine.filter(({ to }) => !to).map(({ name }) => name)));
+    }
     if (wrote('appKeys')) attempt(() => registry.broadcast('app-keys-changed', settings.appKeys || {}));
     if (wrote('sidebarProjectOrder')) attempt(() => registry.broadcast('project-order', settings.sidebarProjectOrder?.order || []));
     if (wrote(STARS_KEY)) attempt(() => registry.broadcast('project-stars', settings[STARS_KEY] || []));

@@ -59,7 +59,7 @@
   /** What one more line says about a worktree that is about to go. */
   function ignoredText({ ignored, ignoredNames }) {
     if (!ignored) return '';
-    return `Files that Git ignores are deleted with it: ${more(ignored, ignoredNames)}.`;
+    return `Files that Git ignores go with it: ${more(ignored, ignoredNames)}.`;
   }
 
   function cleanUp({ ask, title, words = {} }) {
@@ -168,11 +168,13 @@
     return control;
   }
 
+  let nameLeft = ''; // typed when the dialog was closed without a worktree: it is there the next time
+
   function create({ ask }) {
     return new Promise((resolve) => {
       let made = null;
       let busy = false;
-      const box = openDialog('New worktree', 'wt-new', () => resolve(made));
+      const box = openDialog('New worktree', 'wt-new', () => { nameLeft = made ? '' : name.value; resolve(made); });
       const { dialog, actions } = box;
       dialog.append(el('div', 'add-project-hint', 'A folder of its own with a new branch, so that a session there does not touch the files of another.'));
 
@@ -195,7 +197,9 @@
       go.disabled = true;
       actions.append(cancel, go);
       dialog.append(problem, startLabel, actions);
+      name.value = nameLeft;
       name.focus();
+      name.select();
 
       let base = '';
       let typed = false; // the folder is the user's own

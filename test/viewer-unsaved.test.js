@@ -485,6 +485,28 @@ test('the plan editor starts with the text it is given', () => {
   assert.ok(config.extensions.some((e) => e?.readOnly === true));
 });
 
+// --- The Save button ---
+
+test('Save is there exactly while there is something to save, also for kept text of a file that changed meanwhile', async () => {
+  const { page, panel } = opened();
+  page.disk.set(B, 'two\n');
+  const isThere = () => !panel.toolbar.saveBtn.classList.contains('nothing-to-save');
+  assert.equal(isThere(), false);
+  type(panel, 'MINE');
+  assert.equal(isThere(), true);
+  panel.open('b.md', B, 'two\n');
+  assert.equal(isThere(), false, 'another file, with nothing typed');
+  page.disk.set(A, 'agent\n');
+  panel.open('a.md', A, 'agent\n');
+  assert.ok(panel.getContent().includes('MINE'));
+  assert.equal(notice(panel), 'changed');
+  assert.equal(isThere(), true, 'the text that was kept');
+  panel.open('b.md', B, 'two\n');
+  type(panel, 'x');
+  await panel._save();
+  assert.equal(isThere(), false, 'saved');
+});
+
 // --- A file that is not UTF-8 ---
 
 test('a file that is not UTF-8 is shown, and can be neither edited nor saved', async () => {
@@ -712,4 +734,28 @@ test('an editor beside the text before is as safe as the other one, and keeps th
   assert.equal(panel.editorView.original, 'one\n');
   assert.equal(panel.getContent(), 'agent\nAGAIN');
   assert.equal(panel.isDirty(), true);
+});
+
+// --- Text that is added from a terminal ---
+
+test('added text goes behind what is on the disk now, and can be saved', async () => {
+  const { page, panel } = opened('one');
+  page.disk.set(A, 'one\nof another window\n');    // no word of the watcher: another file was on screen
+  assert.equal(await panel.addAtEnd('Cents.'), true);
+  assert.equal(panel.getContent(), 'one\nof another window\n\nCents.\n');
+  assert.deepEqual([notice(panel), panel.isDirty()], [null, true]);
+  assert.equal(await panel.addAtEnd('Metres.'), true);
+  assert.equal(panel.getContent(), 'one\nof another window\n\nCents.\n\nMetres.\n', 'the first is not saved yet');
+});
+
+test('added text is shown from its beginning, and never lands in the file that is opened meanwhile', async () => {
+  const { page, panel } = opened('one\n');
+  const places = [];
+  page.window.CMEditorView.scrollIntoView = (at) => { places.push(at); return []; };
+  await panel.addAtEnd('Cents.\n'.repeat(80).trim());
+  assert.equal(places.at(-1), 'one\n\n'.length);
+  const adding = panel.addAtEnd('Late.');
+  panel.open('b.md', 'C:\\w\\b.md', 'b\n');
+  assert.equal(await adding, false);
+  assert.equal(panel.getContent(), 'b\n');
 });

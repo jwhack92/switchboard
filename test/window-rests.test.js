@@ -115,17 +115,6 @@ test('a grid card writes Running or Stopped when it differs', () => {
   drawnOnlyWhenDifferent(text, page.updateRunningIndicators, () => running.clear(), ['Running', 'Stopped']);
 });
 
-test('the status bar writes its line when it differs', () => {
-  const info = element();
-  const running = new Set(['a']);
-  const page = load(cut(FILE, 'function renderDefaultStatus() {', 'window.api.onStatusUpdate('), {
-    file: FILE,
-    globals: { cachedAllProjects: [{ sessions: [1, 2] }], cachedProjectTreeAll: null, activePtyIds: running, statusBarInfo: info },
-  });
-  drawnOnlyWhenDifferent(info, page.renderDefaultStatus, () => running.clear(),
-    ['1 running \u00b7 2 sessions \u00b7 1 folder', '2 sessions \u00b7 1 folder']);
-});
-
 test('usage: at the start, and every 5 minutes while the window can be seen, or a session uses the plan or waits for it', () => {
   const page = clocks();
   let asks = 0;
@@ -179,16 +168,17 @@ test('stop state: looked at each minute and on every return of the window, drawn
   assert.equal(drawn, before + 1);
 });
 
-test('a session main says runs is counted and shown at once, without a question to main', () => {
+test('a session main says runs is shown at once, without a question to main', () => {
   const shown = [];
   const running = new Set(['a']);
   const page = load(cut(FILE, 'function showWhoRuns() {', 'async function pollActiveSessions('), {
     file: FILE,
     globals: {
       activePtyIds: running, projectsLoadedOnce: true, updateRunningIndicators: () => shown.push('rows'),
-      updateTerminalHeader: () => shown.push('header'), renderDefaultStatus: () => shown.push(`${running.size} running`),
+      updateTerminalHeader: () => shown.push('header'),
     },
   });
   page.noteRunning('b');
-  assert.deepEqual(shown, ['rows', 'header', '2 running']);
+  assert.deepEqual(shown, ['rows', 'header']);
+  assert.ok(running.has('b'));
 });

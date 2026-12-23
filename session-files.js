@@ -162,11 +162,9 @@ function createSessionFiles({
     const folder = folderOf(sessionId) || runningSessions().find((session) => session.id === sessionId)?.folder;
     if (!folder) return Promise.resolve({ files: [] });
     if (!start()) return Promise.resolve({ error: 'The files could not be read. Restart Switchboard to try again.' });
-    update();
-    // Its panel was closed in the meantime.
-    if (!worker) return Promise.resolve({ files: [] });
     return new Promise((resolve) => {
       asked.set(++asks, resolve);
+      update(); // with the question noted: else the thread stops when nothing else needs it, and nobody has changed a file
       worker.postMessage({ type: 'list', ask: asks, id: sessionId, dir: path.join(projectsDir, folder, sessionId) });
     });
   }
@@ -197,6 +195,12 @@ function createSessionFiles({
     return dir ? ask({ type: 'away', id: sessionId, dir, since }) : Promise.resolve(null);
   }
 
+  /** The whole answer the text of away() is from: { text, isCut }, or null. */
+  function awayAnswer(sessionId, since) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'away-answer', id: sessionId, dir, since }) : Promise.resolve(null);
+  }
+
   /** How the transcript of a session ends, as to the limits of the plan: { limit, atMs } of session-limit.js, or null. */
   function limit(sessionId) {
     const dir = dirOf(sessionId);
@@ -225,6 +229,24 @@ function createSessionFiles({
   function contextEnd(sessionId) {
     const dir = dirOf(sessionId);
     return dir ? ask({ type: 'context-end', id: sessionId, dir }) : Promise.resolve(null);
+  }
+
+  /** What the user asked a session last, what it said to that and does now (session-asked-read.js), or null. */
+  function lastAsked(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'asked', id: sessionId, dir }) : Promise.resolve(null);
+  }
+
+  /** The message a session began with: { text, hasPicture, isTooLong } of session-first-read.js, or null. */
+  function firstAsked(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'first-asked', dir }) : Promise.resolve(null);
+  }
+
+  /** The message the user sent a session last: { text, hasPicture, isTooLong, atMs, how } of session-last-read.js, or null. */
+  function lastTyped(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'last-typed', dir }) : Promise.resolve(null);
   }
 
   /**
@@ -260,11 +282,14 @@ function createSessionFiles({
     ipcMain.handle('session-files-list', (_event, sessionId) => (typeof sessionId === 'string' ? list(sessionId) : { files: [] }));
     ipcMain.handle('session-files-watch', (event, sessionId, visible) => watch(event, sessionId, visible));
     ipcMain.handle('session-files-overlaps', () => overlaps);
+    ipcMain.handle('session-asked', (_event, sessionId) => (typeof sessionId === 'string' ? lastAsked(sessionId) : null));
+    ipcMain.handle('session-first-asked', (_event, sessionId) => (typeof sessionId === 'string' ? firstAsked(sessionId) : null));
+    ipcMain.handle('session-last-typed', (_event, sessionId) => (typeof sessionId === 'string' ? lastTyped(sessionId) : null));
     ipcMain.handle('session-context-end', (_event, sessionId) => (typeof sessionId === 'string' ? contextEnd(sessionId) : null));
   }
 
   return {
-    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, limit, attempt, lastDone, pushed, setRepoView,
+    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, awayAnswer, limit, attempt, lastDone, pushed, setRepoView,
     runningChanged: update,
     shutdown() { closed = true; stop(); },
   };

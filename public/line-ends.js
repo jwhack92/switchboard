@@ -15,6 +15,12 @@
 // What a program erases up to the edge goes also behind the edge, or it would come back
 // with a wider window. Not when the cursor itself stood behind it: all there was printed.
 //
+// A row that is printed anew from its first column to the edge goes on in the next one, so
+// what an older text left behind the edge goes too. The console of Windows wraps its lines
+// anew at another width and draws them so, a full row without an erase: with a wider window,
+// in a copy and for the search the old text stood in the middle of the new. A border or a
+// counter printed at the edge alone leaves the row as it is.
+//
 // There is no public way to do this in xterm: when it looks other than expected, it is
 // left as it is. The alternate screen is left alone too: its program draws it again.
 //
@@ -25,6 +31,7 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LineEnds = api;
 })(typeof window !== 'undefined' ? window : globalThis, function () {
+  const known = new WeakMap(); // terminal → { stateOf, resume }
   const keep = () => false; // in place of a line's resize(): no memory to clean up
 
   /** False when the xterm of this terminal is another one than expected. */
@@ -34,11 +41,13 @@
     const input = core?._inputHandler;
     if (typeof buffers?.resize !== 'function' || typeof buffers.normal?.lines?.get !== 'function'
       || typeof buffers.normal.lines.get(0)?.replaceCells !== 'function' || typeof input?._eraseInBufferLine !== 'function'
-      || typeof input.eraseChars !== 'function') return false;
+      || typeof input.eraseChars !== 'function' || typeof input.print !== 'function') return false;
 
     // A line the cursor stood in when the edge went to the left of it: the column where it stood.
     const stood = new WeakMap();
     let edge = core._bufferService.cols; // that of the terminal is the new one already when the buffers are told
+    // The row that is being printed from its first column on, and how far. Colours cut it into several prints.
+    let anew = {};
     const isBehindEdge = (line, x) => x >= edge && stood.get(line) > x;
 
     const { resize } = buffers;
@@ -54,6 +63,7 @@
       try { return resize.call(this, cols, rows); } finally {
         for (const one of long) delete one.resize;
         edge = cols;
+        anew = {};
         this.normal.x = Math.min(at, cols);
         if (at > cols && line) stood.set(line, at);
       }
@@ -76,8 +86,44 @@
       const { buffer, cols } = core._bufferService;
       return (buffer === buffers.normal && buffer.x >= cols) || eraseChars.call(this, params);
     };
+    const { print } = input;
+    input.print = function (data, start, end) {
+      const { buffer, cols } = core._bufferService;
+      const { x } = buffer;
+      const first = buffer.lines.get(buffer.ybase + buffer.y);
+      // At the edge, or behind it, this goes on in the next row, and the first is left alone.
+      const isAnew = x < cols && (x === 0 || (first === anew.line && x === anew.x));
+      print.call(this, data, start, end);
+      if (buffer !== buffers.normal || end <= start) return;
+      const last = buffer.lines.get(buffer.ybase + buffer.y);
+      if (last !== first || isAnew) anew = { line: last, x: buffer.x };
+      // Up from the cursor to the row it began in. All but the last are full.
+      for (let y = buffer.ybase + buffer.y, isFull = buffer.x >= cols; y >= 0; y--, isFull = true) {
+        const line = buffer.lines.get(y);
+        if (isFull && line.length > cols && (line !== first || isAnew)) line.resize(cols, buffer.getNullCell());
+        if (line === first || !line.isWrapped) return;
+      }
+    };
+    known.set(terminal, {
+      stateOf() {
+        const { lines } = buffers.normal;
+        const rows = Array.from({ length: lines.length }, (_, y) => lines.get(y));
+        return { stood: rows.flatMap((line, y) => (stood.has(line) ? [[y, stood.get(line)]] : [])), anew: anew.line ? { y: rows.indexOf(anew.line), x: anew.x } : null };
+      },
+      resume(state, gone) {
+        const { lines } = buffers.normal;
+        for (const [y, at] of state.stood) if (y >= gone) stood.set(lines.get(y - gone), at);
+        anew = state.anew && state.anew.y >= gone ? { line: lines.get(state.anew.y - gone), x: state.anew.x } : {};
+      },
+    });
     return true;
   }
 
-  return { attach };
+  // For a terminal whose lines go to another page as they are (terminal-carry.js). A window that
+  // gets wider there puts the cursor back to where it stood, and that must not be over the text.
+  const stateOf = (terminal) => known.get(terminal)?.stateOf() || null;
+  /** After the lines are in. gone: so many of the first are not among them. */
+  const resume = (terminal, state, gone = 0) => { if (state) known.get(terminal)?.resume(state, gone); };
+
+  return { attach, stateOf, resume };
 });

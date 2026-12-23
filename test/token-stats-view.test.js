@@ -263,6 +263,12 @@ function findAll(root, pred, out = []) {
 }
 const byClass = (root, cls) => findAll(root, n => n.classList.contains(cls));
 const byTag = (root, tag) => findAll(root, n => n.tagName === tag);
+/** An entry of the menu behind "…": Count again and Turn off are there. */
+const inMenu = (app, label) => {
+  byClass(app.tokensBody, 'token-menu-btn')[0].fire('click');
+  const item = app.menus.pop().find((one) => one.label.startsWith(label));
+  return { ...item, disabled: !!item.disabled, fire: () => item.onClick() };
+};
 const button = (root, label) => byTag(root, 'button').find(b => b.textContent.startsWith(label));
 
 // ── fixtures (the response shapes of design section 4) ──────────────────────
@@ -337,11 +343,13 @@ function boot(opts = {}) {
   // then fire into a discarded DOM), and a test moves time with app.tick(ms).
   // `new Date()` in the view stays real, so the day ranges are today's.
   const clock = { now: Date.now(), timers: [], seq: 0 };
+  const menus = [];
   const context = vm.createContext({
     window: { api, innerWidth: 1200 },
+    showContextMenu: (items) => menus.push(items),
     // dialogs.js's in-page confirm: it answers through a Promise, where the
     // native box this stood for returned a boolean.
-    confirmDialog: async (m, options) => { confirms.push(m); confirmOptions.push(options); return knobs.confirm; },
+    confirmDialog: async (m, { title, ...options }) => { confirms.push(`${title}\n${m}`); confirmOptions.push(options); return knobs.confirm; },
     document: dom.document,
     console: { error: (...a) => errors.push(a.map(String).join(' ')), log() {} },
     statsViewerBody: dom.activityBody,
@@ -372,7 +380,7 @@ function boot(opts = {}) {
     await flush();
   };
   const args = (name) => calls.filter(c => c[0] === name).map(c => plain(c[1] === undefined ? null : c[1]));
-  return { ...dom, run, calls, count, args, confirms, confirmOptions, errors, listeners, knobs, api, clock, tick };
+  return { ...dom, run, calls, count, args, confirms, confirmOptions, errors, listeners, knobs, api, clock, tick, menus };
 }
 
 async function openTokens(app) {
@@ -453,7 +461,8 @@ test('an Activity refresh still pending when Tokens is clicked lands in its own 
 
 const cachedStats = (date, messages) => ({ lastComputedDate: date, dailyActivity: [{ date, messageCount: messages, sessionCount: 1, toolCallCount: 2 }],
   dailyModelTokens: [], totalSessions: 3, totalMessages: messages, modelUsage: {} });
-const updating = (app) => byClass(app.activityBody, 'stats-spinner').map(n => n.textContent).join('');
+const notesOf = (app) => byClass(app.document.getElementById('stats-viewer-header'), 'stats-spinner');
+const updating = (app) => [...notesOf(app), ...byClass(app.activityBody, 'stats-spinner')].map(n => n.textContent).join('');
 const shownDate = (app) => byClass(app.activityBody, 'stats-notice').map(n => (/up to ([\d-]+)/.exec(n.textContent) || [])[1]).join();
 
 test('Activity: the cached numbers show at once with a note, the finished refresh replaces them, and the scroll position stays', async () => {
@@ -467,7 +476,8 @@ test('Activity: the cached numbers show at once with a note, the finished refres
   assert.equal(updating(app), '', 'no note yet: a refresh with nothing to do answers at once');
   await app.tick(300);
   assert.match(updating(app), /^Updating stats… The numbers below go up to 2026-12-06\./);
-  assert.ok(app.activityBody.children[0].classList.contains('stats-spinner'), 'the note is on top');
+  assert.equal(notesOf(app).length, 1, 'in the header: over the numbers it would push them down');
+  assert.equal(byClass(app.activityBody, 'stats-spinner').length, 0);
   app.activityBody.scrollTop = 70;
   release({ stats: cachedStats('2026-12-20', 9), statsError: null });
   await flush();
@@ -501,7 +511,7 @@ test('Activity: opened again while a refresh runs, the page is drawn once by the
   app.run('loadStats()');
   await flush();
   await app.tick(300);
-  assert.equal(byClass(app.activityBody, 'stats-spinner').length, 1);
+  assert.equal(notesOf(app).length, 1);
   waiting[0]({ stats: cachedStats('2026-12-19', 5) });
   await flush();
   assert.equal(shownDate(app), '2026-12-06', 'the first opening no longer writes');
@@ -567,14 +577,14 @@ test('ok: toolbar, cards, chart, tables and footer; transcript text stays text',
   assert.equal(sq.limit, 200);
   assert.equal(button(app.tokensBody, '30d').classList.contains('active'), true);
 
-  assert.match(text, /3,017 conversations read \u00b7 updated 14:02/);
+  assert.match(text, /Updated 14:02/);
   const cards = byClass(app.tokensBody, 'token-headline')[0].children;
   assert.deepEqual(cards.map(c => c.children[1].textContent),
-    ['Input', 'Output', 'Cache write', 'Cache read', 'Weighted (est.)', 'Responses counted']);
+    ['Input', 'Output', 'Cache write', 'Cache read', 'Weighted (est.)']);
   assert.equal(cards[4].children[0].textContent, '2.5M');
   assert.match(cards[4].title, /Not a bill\.\nAbout \$12\.50 at list prices\./);
   assert.equal(cards[4].textContent.includes('$'), false, 'dollars belong in the tooltip only');
-  assert.match(cards[5].textContent, /1,234.*2 not finalised/);
+  assert.match(cards[3].textContent, /94\.0% of all$/, 'its share is in its card');
 
   // Stacked columns on one common scale: 400 of 800 is half height.
   const stacks = byClass(app.tokensBody, 'token-stack');
@@ -588,7 +598,6 @@ test('ok: toolbar, cards, chart, tables and footer; transcript text stays text',
   assert.match(text, /Opus 5\.5/);
   assert.match(text, /All models/);
   assert.match(byClass(app.tokensBody, 'token-share-pct')[0].textContent, /^75\.0%$/);
-  assert.match(byClass(app.tokensBody, 'token-types')[0].textContent, /94\.0%Cache read/);
 
   // Untrusted title: present as the literal string, never parsed.
   assert.ok(text.includes('Fix the <img src=x onerror=alert(1)> bug'));
@@ -673,7 +682,7 @@ test('disabled: the whole tab is one notice; Enable only for the kill switch, wi
   button(app.tokensBody, 'Turn on').fire('click');
   await flush();
   assert.equal(app.confirms.length, 1);
-  assert.deepEqual({ ...app.confirmOptions[0] }, { confirm: 'Turn on' });
+  assert.deepEqual({ ...app.confirmOptions[0] }, { confirm: 'Turn on', danger: false });
   assert.equal(app.count('enableTokenStats'), 0, 'a declined confirm must not enable');
 
   app.knobs.confirm = true;
@@ -878,17 +887,16 @@ test('"N conversations read" uses scan.files when it is a number, else scan.tota
   // After a launch: the last walk found nothing, the store holds 3,017 files.
   const app = boot({ respond: (name) => okData({ scan: { done: 0, total: 0, files: 3017 } })[METHODS[name]] });
   await openTokens(app);
-  assert.match(app.tokensBody.textContent, /3,017 conversations read \u00b7 updated 14:02/);
   assert.match(app.tokensBody.textContent, /3,017 conversations read, last update Oct 3 14:02\./);
 
   // A change event carries no files field: the count from the last answer stays.
   app.listeners[0]({ phase: 'idle', done: 4, total: 4 });
-  assert.match(byClass(app.tokensBody, 'token-status')[0].textContent, /^3,017 conversations read/);
+  app.run('tokRenderFooter(tokUi.footer, { kind: "ok", data: {} })');
+  assert.match(app.tokensBody.textContent, /3,017 conversations read, last update/);
 
   // An older main process (no scan.files, or null while the store is closed).
   const old = boot({ respond: (name) => okData({ scan: { total: 42, files: null } })[METHODS[name]] });
   await openTokens(old);
-  assert.match(old.tokensBody.textContent, /42 conversations read \u00b7 updated/);
   assert.match(old.tokensBody.textContent, /42 conversations read, last update/);
 });
 
@@ -896,38 +904,38 @@ test('Disable and Rebuild ask first; Rebuild is disabled while a scan runs', asy
   const app = boot({ respond: (name) => (METHODS[name] ? okData()[METHODS[name]] : { ok: true }) });
   await openTokens(app);
   app.knobs.confirm = false;
-  button(app.tokensBody, 'Count again').fire('click');
-  button(app.tokensBody, 'Turn off').fire('click');
+  inMenu(app, 'Count again').fire('click');
+  inMenu(app, 'Turn off').fire('click');
   await flush();
   assert.equal(app.confirms.length, 2);
   // Each button of the question is the action's own verb.
-  assert.deepEqual(app.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Count again' }, { confirm: 'Turn off' }]);
+  assert.deepEqual(app.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Count again', danger: true }, { confirm: 'Turn off', danger: false }]);
   assert.equal(app.count('rescanTokenStats') + app.count('disableTokenStats'), 0);
   // The in-page confirm answers through a Promise, and a Promise is truthy:
   // only an awaited `true` may go ahead.
   for (const notYes of [undefined, 'yes', 1, {}]) {
     app.knobs.confirm = notYes;
-    button(app.tokensBody, 'Count again').fire('click');
-    button(app.tokensBody, 'Turn off').fire('click');
+    inMenu(app, 'Count again').fire('click');
+    inMenu(app, 'Turn off').fire('click');
     await flush();
   }
   app.run('__saved = confirmDialog; confirmDialog = () => Promise.reject(new Error("dialog failed"))');
-  button(app.tokensBody, 'Count again').fire('click');
+  inMenu(app, 'Count again').fire('click');
   await flush();
   app.run('confirmDialog = undefined');
-  button(app.tokensBody, 'Turn off').fire('click');
+  inMenu(app, 'Turn off').fire('click');
   await flush();
   assert.equal(app.count('rescanTokenStats') + app.count('disableTokenStats'), 0, 'anything but true is a no; so is a failing or missing dialog');
   app.run('confirmDialog = __saved');
   app.knobs.confirm = true;
-  button(app.tokensBody, 'Count again').fire('click');
+  inMenu(app, 'Count again').fire('click');
   await flush();
   assert.equal(app.count('rescanTokenStats'), 1);
   assert.equal(app.count('getTokenStatsSummary'), 2, 'the tab reloads after a rebuild is accepted');
 
   const scanning = boot({ respond: (name) => okData({ scan: { phase: 'backfill', done: 412, total: 3017 } })[METHODS[name]] });
   await openTokens(scanning);
-  assert.equal(button(scanning.tokensBody, 'Count again').disabled, true);
+  assert.equal(inMenu(scanning, 'Count again').disabled, true);
   const text = scanning.tokensBody.textContent;
   assert.match(text, /Reading the conversations\u2026 412 \/ 3,017/);
   assert.match(text, /Reading the conversations \(412 \/ 3,017\)\. The numbers are not complete until all are read\./);
@@ -936,7 +944,7 @@ test('Disable and Rebuild ask first; Rebuild is disabled while a scan runs', asy
   // A rejected action is reported, not thrown.
   const dead = boot({ respond: (name) => (METHODS[name] ? okData()[METHODS[name]] : Promise.reject(new Error('No handler registered'))) });
   await openTokens(dead);
-  button(dead.tokensBody, 'Count again').fire('click');
+  inMenu(dead, 'Count again').fire('click');
   await flush();
   assert.equal(byClass(dead.tokensBody, 'token-status')[0].textContent, TOK_NEEDS_RESTART);
   assert.deepEqual(dead.errors, []);
@@ -1014,7 +1022,7 @@ test('change events: one 5 s floor for every phase, one trailing timer, never wh
   assert.equal(app.count('getTokenStatsSummary'), 1, 'an idle event inside 5 s must not re-query');
   assert.equal(byClass(app.tokensBody, 'token-session-row')[0], firstRow, 'the rows were rebuilt inside the floor');
   assert.equal(app.clock.timers.length, 1, 'one trailing timer for all of them');
-  assert.match(byClass(app.tokensBody, 'token-status')[0].textContent, /conversations read/, 'the status line still follows every event');
+  assert.match(byClass(app.tokensBody, 'token-status')[0].textContent, /^Updated/, 'the status line still follows every event');
 
   await app.tick(4999);
   assert.equal(app.count('getTokenStatsSummary'), 1);
@@ -1100,6 +1108,15 @@ test('sort and Show more re-query sessions only', async () => {
   const sorted = findAll(app.tokensBody, n => n.attrs['aria-sort'] === 'descending');
   assert.equal(sorted.length, 1);
   assert.match(sorted[0].textContent, /^Peak ctx/);
+
+  // The same heading again: the other way round, and back. Another heading begins with the largest.
+  for (const [label, sort, dir] of [['Peak ctx', 'peak_ctx', 'asc'], ['Peak ctx', 'peak_ctx', 'desc'], ['Peak ctx', 'peak_ctx', 'asc'], ['Weighted', 'weighted', 'desc'], ['Peak ctx', 'peak_ctx', 'desc']]) {
+    byClass(app.tokensBody, 'token-sort').find(b => b.textContent.startsWith(label)).fire('click');
+    await flush();
+    const asked = app.calls.filter(c => c[0] === 'getTokenStatsSessions').pop()[1];
+    assert.deepEqual([asked.sort, asked.dir], [sort, dir]);
+    assert.equal(findAll(app.tokensBody, n => n.attrs['aria-sort'] === (dir === 'asc' ? 'ascending' : 'descending')).length, 1);
+  }
 
   button(app.tokensBody, 'Show more').fire('click');
   await flush();
@@ -1407,7 +1424,7 @@ test('R-8: opened: true goes with the opening and with what the user asked for, 
   button(app.tokensBody, '90d').fire('click');
   await flush();
   assert.equal(last().opened, true, 'a range change');
-  button(app.tokensBody, 'Count again').fire('click');
+  inMenu(app, 'Count again').fire('click');
   await flush();
   assert.equal(app.count('rescanTokenStats'), 1);
   assert.equal(last().opened, true, 'Count again');
@@ -1681,7 +1698,7 @@ test('R-12: queries running in the main process are named in the status line', a
   const app = boot({ respond: (name) => okData({ scan: { queryMode: 'inline' } })[METHODS[name]] });
   await openTokens(app);
   const status = () => byClass(app.tokensBody, 'token-status')[0].textContent;
-  assert.equal(status(), '3,017 conversations read · updated 14:02' + NOTE);
+  assert.equal(status(), 'Updated 14:02' + NOTE);
   // A change event carries no queryMode: the note stays while a scan runs too.
   app.listeners[0]({ phase: 'catchup', done: 3, total: 9 });
   assert.equal(status(), 'Reading the conversations… 3 / 9' + NOTE);
@@ -1689,7 +1706,7 @@ test('R-12: queries running in the main process are named in the status line', a
   for (const mode of ['worker', undefined, null, 'INLINE']) {
     const fine = boot({ respond: (name) => okData({ scan: { queryMode: mode } })[METHODS[name]] });
     await openTokens(fine);
-    assert.equal(byClass(fine.tokensBody, 'token-status')[0].textContent, '3,017 conversations read · updated 14:02', String(mode));
+    assert.equal(byClass(fine.tokensBody, 'token-status')[0].textContent, 'Updated 14:02', String(mode));
   }
 });
 
@@ -1697,23 +1714,23 @@ test('R-13: the Rebuild confirm says the old store is kept aside, and what leave
   const app = boot({ respond: (name) => (METHODS[name] ? okData()[METHODS[name]] : { ok: true }) });
   await openTokens(app);
   app.knobs.confirm = false;
-  button(app.tokensBody, 'Count again').fire('click');
+  inMenu(app, 'Count again').fire('click');
   await flush();
   assert.equal(app.confirms.length, 1);
   assert.match(app.confirms[0], /^Count all tokens again\?/);
   assert.match(app.confirms[0], /The old numbers are kept in the file token-usage\.db\.before-rebuild-<time>/);
-  assert.match(app.confirms[0], /and none is changed\./);
+  assert.match(app.confirms[0], /The history of your limits in Plan usage is lost\./);
   assert.equal(/no longer on disk/.test(app.confirms[0]), false, 'nothing is missing, so nothing is said about it');
   assert.equal(app.count('rescanTokenStats'), 0);
-  assert.equal(/throw away/i.test(button(app.tokensBody, 'Count again').title), false, 'the button no longer says the store is thrown away');
+  assert.equal(/throw away/i.test(inMenu(app, 'Count again').title), false, 'the button no longer says the store is thrown away');
 
-  for (const [n, want] of [[7, /The history of 7 conversations that are no longer on disk goes\b/],
-    [1, /The history of 1 conversation that is no longer on disk goes\b/],
-    [1234, /The history of 1,234 conversations that are no longer on disk goes\b/]]) {
+  for (const [n, want] of [[7, /So are the numbers of 7 conversations that are no longer on disk\./],
+    [1, /So are the numbers of 1 conversation that is no longer on disk\./],
+    [1234, /So are the numbers of 1,234 conversations that are no longer on disk\./]]) {
     const gone = boot({ respond: (name) => (METHODS[name] ? okData({ scan: { filesMissing: n } })[METHODS[name]] : { ok: true }) });
     await openTokens(gone);
     gone.knobs.confirm = false;
-    button(gone.tokensBody, 'Count again').fire('click');
+    inMenu(gone, 'Count again').fire('click');
     await flush();
     assert.match(gone.confirms[0], want);
     assert.match(gone.confirms[0], /token-usage\.db\.before-rebuild-<time>/);

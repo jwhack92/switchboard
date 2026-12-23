@@ -64,6 +64,12 @@ async function runChecks(run, out, results) {
     await page.eval(`${find}.focus()`);
     await page.enter();
   };
+  /** Behind the dots of the view, with the keyboard. */
+  const fetchNow = async (view) => {
+    await press(`More for the ${view}`);
+    await page.waitFor('Fetch, with when that was last', `(() => { const row = [...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'Fetch'); row?.focus(); return /last fetched/.test(row?.textContent); })()`);
+    await page.enter();
+  };
   const hasGone = () => page.waitFor('the dialog to close', `!document.querySelector('.gl-dialog')`);
   const pictures = async (name) => {
     try {
@@ -103,7 +109,7 @@ async function runChecks(run, out, results) {
       gitIn(run, run.far, 'push', '-q', 'origin', 'main');
       const was = head('pier');
       await showGit(project);
-      await press('Fetch from origin');
+      await fetchNow('changes');
       await saysIn('how far it is behind', '.bb-text', '1 commit behind origin/main');
       await press(`Bring origin/main into ${BRANCHES.pier}`);
       await saysIn('which Git it takes', '.gl-dialog *', `takes Git 2.38 or newer. This computer has: git version ${major}.${minor}`);
@@ -122,9 +128,10 @@ async function runChecks(run, out, results) {
     gitIn(run, run.far, 'push', '-q', 'origin', 'main');
     const was = head('pier');
     await showGit(project);
-    await saysIn('that nothing is known yet', '.bb-text', 'Has all of origin/main');
+    await page.waitFor('the page', `!!document.querySelector('[aria-label="More for the changes"]')?.offsetParent`, 20000);
+    if (await page.eval(`!!document.querySelector('.bb-line')?.offsetParent`)) throw new Error('there is a line that says nothing');
     if (await page.eval(`[...document.querySelectorAll('.bb-line button')].some((one) => one.offsetParent && one.textContent.startsWith('Bring'))`)) throw new Error('it offers to bring in nothing');
-    await press('Fetch from origin');
+    await fetchNow('changes');
     await saysIn('how far it is behind', '.bb-text', '2 commits behind origin/main, last fetched just now');
     await pictures('git-tab');
     await press(`Bring origin/main into ${BRANCHES.pier}`);
@@ -144,7 +151,7 @@ async function runChecks(run, out, results) {
     await hasGone();
     await saysIn('that it is behind again', '.bb-text', '2 commits behind origin/main');
     gitIn(run, run.harbor, 'remote', 'set-url', 'origin', path.join(run.harbor, 'nowhere'));
-    await press('Fetch from origin');
+    await fetchNow('changes');
     await saysIn('why not', '.bb-said', 'The remote “origin” could not be read.');
     await pictures('no-answer');
     gitIn(run, run.harbor, 'remote', 'set-url', 'origin', run.origin);

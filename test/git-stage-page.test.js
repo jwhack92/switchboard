@@ -15,7 +15,7 @@ function page(t, changes, answer, options = {}) {
   Object.assign(globalThis, {
     document: { createElement: element, activeElement: null },
     alertDialog: async (text, { title }) => { said.alerts.push([title, text]); },
-    confirmDialog: async (text) => { said.questions.push(text); return said.yes; },
+    confirmDialog: async (text, { title }) => { said.questions.push(title); return said.yes; },
   });
   const stage = createGitStage({ listed: () => changes, done: (now, text) => said.done.push(text), ask: async (files, on) => { said.asked.push([files, on]); return answer; }, ...options });
   return { stage, said };
@@ -54,7 +54,7 @@ test('a file that is staged and gone from the disk: its only copy goes after a q
     await new Promise(setImmediate);
     assert.equal(said.asked.length, 0, 'the answer was no');
     assert.equal(said.questions.length, 2);
-    assert.match(said.questions[0], /^gone\n/);
+    assert.match(said.questions[0], /“gone”/);
     said.yes = true;
     await stage.toggle(one);
     assert.equal(said.asked.length, 1);

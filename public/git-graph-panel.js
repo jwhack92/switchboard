@@ -8,7 +8,7 @@
 //   openPanelOver(...)                  the panel itself, for session-files.js too
 //
 // Depends on globals: createGitGraphView (git-graph-view.js), activeSessionId,
-// sessionMap, openSessions (app.js), cleanDisplayName (utils.js),
+// sessionMap, openSessions (app.js), SessionChains (session-chains.js),
 // sessionOnScreenSeen (app.js), handleQuickSwitchKey, ignoreHeldKey
 // (quick-switcher.js), handleViewHistoryKey (view-history.js), takeViewTurn
 // (view-turn.js), holdDialogKeys, isTopLayer (dialog-keys.js).
@@ -25,7 +25,7 @@ let historyPanel = null; // the one panel over the window, whatever is in it: { 
 function openPanelOver({ sessionId, title, view: makeView }) {
   if (historyPanel) historyPanel.close();
   const session = sessionMap.get(sessionId) || openSessions.get(sessionId)?.session;
-  const name = session ? cleanDisplayName(session.name || session.aiTitle || session.summary) : '';
+  const name = session ? SessionChains.nameOf(session) : '';
   let behind = activeSessionId; // the panel can be about another session than the one on screen
 
   const overlay = makeEl('div', 'gg-overlay');
@@ -116,3 +116,6 @@ function renderProjectGitHistory(project, body, folderPath) {
   }
   projectHistory.view.mount(body);
 }
+
+/** F5 on that page (git-page-menu.js). */
+function refreshProjectHistory() { projectHistory?.view.refresh(); }

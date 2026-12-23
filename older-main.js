@@ -9,7 +9,7 @@
 
 const nodeFs = require('fs');
 const path = require('path');
-const { execFile: nodeExecFile } = require('child_process');
+const { execFile: execOffMain } = require('./spawn-off-main');
 
 const FILE = 'main-runs.json';
 const LOOK_AFTER_MS = 20000;
@@ -40,7 +40,7 @@ function startedAt(pid, execFile) {
  * Records this run and, LOOK_AFTER_MS later, logs each earlier one whose process
  * is still there. Never throws.
  */
-function watchForOlderMain({ dir, log, pid = process.pid, now = Date.now, alive = isAlive, fs = nodeFs, execFile = nodeExecFile, setTimer = setTimeout } = {}) {
+function watchForOlderMain({ dir, log, pid = process.pid, now = Date.now, alive = isAlive, fs = nodeFs, execFile = execOffMain, setTimer = setTimeout } = {}) {
   try {
     const file = path.join(dir, FILE);
     let runs = [];

@@ -21,6 +21,8 @@ async function refreshSessionSignals() {
   if (!snapshot || typeof snapshot !== 'object') return;
   sessionSignals.clear();
   for (const [id, entry] of Object.entries(snapshot)) sessionSignals.set(id, entry);
+  // A page that was loaded again has its terminal on screen before it knows of any mark.
+  if (!signalsRead) window.UnsentText?.seen();
   signalsRead = true;
   beginSessionNews();
   checkOwnedScreens();
@@ -94,7 +96,7 @@ function signalsStateKey(nowMs = Date.now()) {
   return [...ending.sort(), ...[...sessionSignals.keys()].sort().map((id) => {
     const st = stateForId(id, nowMs);
     const wf = st.workflows;
-    return [id, st.state, st.word, st.longMinutes, st.waiting, st.asideText, st.limitText, wf ? `${wf.count}:${wf.finished}/${wf.started}` : '', sessionSignals.get(id).remote ? 'remote' : '', st.agents].join(',');
+    return [id, st.state, st.word, st.longMinutes, st.waiting, st.asideText, st.limitText, st.unsent ? 'unsent' : '', wf ? `${wf.count}:${wf.finished}/${wf.started}` : '', sessionSignals.get(id).remote ? 'remote' : '', st.agents].join(',');
   })].join('|');
 }
 

@@ -848,6 +848,21 @@ test('an action chosen after the session got a new id is done to the session as 
   }
 });
 
+test('the voice is turned on and off by its name, where there is one', () => {
+  const h = here();
+  const voice = () => h.switcherActions('fix the tools').find((a) => a.key === 'action:voice');
+  assert.equal(voice(), undefined);
+  let on = false;
+  h.window.speech = { isEnabled: () => on, isMuted: () => false };
+  h.window.tts = { isAvailable: () => true };
+  h.switchVoice = () => { on = !on; };
+  assert.equal(voice().name, 'Voice: turn it on');
+  voice().run();
+  assert.equal(voice().name, 'Voice: turn it off');
+  h.window.tts.isAvailable = () => false;
+  assert.equal(voice(), undefined, 'nothing to turn on');
+});
+
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
   assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'keys', 'window']);
@@ -946,6 +961,22 @@ test('words no name has are looked for in the conversations, once typing rests, 
   assert.deepEqual(h.calls, [['search', 'session', 'foghorn', false, 'switcher']]);
   assert.deepEqual(h.names(), ['Old pier']);
   assert.match(h.byClass('quick-switch-where')[0].textContent, /the foghorn is green$/);
+});
+
+test('that the conversations are searched is said when it takes a while, and does not flicker when it does not', async () => {
+  const waiting = [];
+  const h = byId({ search: () => ({ ids: [] }) });
+  h.setTimeout = (run, ms, more) => { waiting.push({ run, ms, more }); return waiting.length; };
+  h.press('KeyP');
+  h.typeText('foghorn');
+  waiting[0].run(waiting[0].more);
+  const footer = () => h.byClass('quick-switch-footer')[0].textContent;
+  assert.equal(footer(), 'Nothing matches');
+  assert.equal(waiting[1].ms, 400);
+  waiting[1].run();
+  assert.match(footer(), /^Searching the conversations/);
+  await settled();
+  assert.equal(footer(), 'Nothing matches');
 });
 
 test('where a name has the word too, the sessions that only said it come behind all others, and what is chosen stays', async () => {

@@ -10,6 +10,7 @@
 //       --sessions <n>   sessions in switchboard.db (default 1500)
 //       --days <n>       over how many days they are spread (default 90)
 //       --older          as versions left it that did not make the two smaller
+//       --app <folder>   with the code of the app in that folder, for example an older version
 //   --json               one JSON object instead of the tables
 //
 // better-sqlite3 is built for Electron, hence Electron as Node. --make wants a folder that has no
@@ -25,15 +26,16 @@ const DATABASES = ['switchboard.db', 'token-usage.db'];
 const KEPT_DAYS = 30;
 
 function parseArgs(argv) {
-  const out = { dataDir: null, make: false, messages: 200000, sessions: 1500, days: 90, json: false, older: false };
-  const names = { '--data-dir': 'dataDir', '--messages': 'messages', '--sessions': 'sessions', '--days': 'days' };
+  const out = { dataDir: null, make: false, messages: 200000, sessions: 1500, days: 90, json: false, older: false, app: path.join(__dirname, '..') };
+  const names = { '--data-dir': 'dataDir', '--messages': 'messages', '--sessions': 'sessions', '--days': 'days', '--app': 'app' };
   for (let i = 0; i < argv.length; i++) {
     if (['--make', '--json', '--older'].includes(argv[i])) { out[argv[i].slice(2)] = true; continue; }
     const key = names[argv[i]];
     const value = argv[++i];
     if (!key || value === undefined) throw new Error(`unknown option or no value: ${argv[i - 1]}`);
-    out[key] = key === 'dataDir' ? path.resolve(value) : Number(value);
-    if (key !== 'dataDir' && !(Number.isInteger(out[key]) && out[key] > 0)) throw new Error(`${argv[i - 1]} needs a whole number`);
+    const isFolder = key === 'dataDir' || key === 'app';
+    out[key] = isFolder ? path.resolve(value) : Number(value);
+    if (!isFolder && !(Number.isInteger(out[key]) && out[key] > 0)) throw new Error(`${argv[i - 1]} needs a whole number`);
   }
   if (!out.dataDir) throw new Error('--data-dir is needed');
   return out;
@@ -145,7 +147,7 @@ function fileRow(file, answers) {
 
 /** token-usage.db by the store itself: the first tenth as the first read of everything does it, the rest piece by piece as the days bring it. */
 function makeTokens(options, nowMs) {
-  const store = require('../token-usage');
+  const store = require(path.join(options.app, 'token-usage'));
   const random = seeded(7);
   const never = () => 0;
   const started = store.init({ projectsDir: path.join(options.dataDir, 'no-projects'), dataDir: options.dataDir, clock: { now: () => nowMs, setTimeout: never, clearTimeout: never } });
@@ -185,7 +187,7 @@ function makeTokens(options, nowMs) {
 
 /** switchboard.db by db.js: each session is written several times, as it is while it goes on. The text is that of this program's own documents and code. */
 function makeSessions(options, nowMs) {
-  const db = require('../db');
+  const db = require(path.join(options.app, 'db'));
   const random = seeded(11);
   const root = path.join(__dirname, '..');
   const from = [...fs.readdirSync(path.join(root, 'docs')).filter((f) => f.endsWith('.md')).map((f) => path.join(root, 'docs', f)),
@@ -221,7 +223,7 @@ function makeSessions(options, nowMs) {
 }
 
 function make(options) {
-  const real = (p) => fs.realpathSync(p);
+  const real = (p) => fs.realpathSync.native(p); // the native one knows the short names of Windows (RUNNER~1)
   fs.mkdirSync(options.dataDir, { recursive: true });
   if (!real(options.dataDir).startsWith(real(os.tmpdir()) + path.sep)) throw new Error(`--make writes only below ${os.tmpdir()}`);
   if (path.resolve(process.env.SWITCHBOARD_DATA_DIR || '.') !== options.dataDir) throw new Error('SWITCHBOARD_DATA_DIR has to name the same folder');
@@ -234,7 +236,7 @@ if (require.main === module) {
   try {
     const options = parseArgs(process.argv.slice(2));
     const made = options.make ? make(options) : null;
-    const Database = require('better-sqlite3');
+    const Database = require(require.resolve('better-sqlite3', { paths: [options.app] }));
     const looks = DATABASES.map((name) => path.join(options.dataDir, name)).filter((file) => fs.existsSync(file)).map((file) => lookAt(file, Database));
     if (options.json) console.log(JSON.stringify({ made, looks }));
     else console.log([made && `made: ${JSON.stringify(made)}`, ...looks.map(asText)].filter(Boolean).join('\n\n'));

@@ -6,9 +6,9 @@
 
 - The folder beside the field is the one you started in last. Type a few letters there to find another.
 - It starts with the settings that **+** uses.
-- `Ctrl+Enter` starts it and leaves the view as it is. `Alt+Enter` starts it with the text at its prompt, not sent. `Shift+Enter` makes a new line.
+- `Ctrl+Enter` starts it in the background and leaves the view as it is. `Alt+Enter` starts it with the text at its prompt, not sent. `Shift+Enter` makes a new line.
 - A pasted picture becomes a file, and its path is in the text. `@` lists files, `/` commands.
-- The text stays in the window until a session has started with it.
+- The text stays until a session has started with it, also when you close the window or the computer goes off.
 
 ## Start one with options
 
@@ -16,7 +16,7 @@
 
 **Claude with options…** sets the permission mode, worktree, Chrome, model, effort, allowed tools, additional system prompt, additional folders and a pre-launch command. In a folder that is not in a git repository a session starts without the worktree, and the status bar says so. With a `WorktreeCreate` hook in the settings of Claude Code it keeps the worktree.
 
-Defaults for some of these are in **Global settings**, and for one folder in **Folder settings…** in its menu.
+Defaults for some of these are in **Global settings**, and for one folder in **Folder settings…**, under **More** in its menu.
 
 **Shell** in **Global settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command. With Windows PowerShell 5.1 chosen, that command runs in Git Bash if you have it.
 
@@ -28,15 +28,21 @@ Defaults for some of these are in **Global settings**, and for one folder in **F
 
 ## Go on with an old one
 
-A click on a session that does not run resumes it. What you chose for it in the start dialog, such as the permission mode, the model or more folders, is used again. **Started with** in its menu shows it, and **Resume with options…** changes it. Everything you did not choose follows the settings. **Resume with options…** has the same fields as **Claude with options…**, without the worktree.
+A click on a session that does not run resumes it. What you chose for it in the start dialog, such as the permission mode, the model or more folders, is used again. **Started with**, under **More** in its menu, shows it, and **Resume with options…** changes it. Everything you did not choose follows the settings. **Resume with options…** has the same fields as **Claude with options…**, without the worktree.
 
 A session that failed while you were elsewhere is different: the first click shows what it printed, and the next one starts it again.
 
-**Fork** in the menu of a session starts a new session that continues from the old one. The old one stays as it is.
+**New session with its first message…**, under **More** in the menu of a session, is for doing the same again: it opens the field for a new session with that message and its folder. Change what is different this time, then press `Enter`. It starts with the settings that **+** uses, and pictures do not come along.
+
+**Fork**, under **More** in the menu of a session, starts a new session that continues from the old one. The old one stays as it is.
 
 ### When it goes the wrong way
 
 `Esc` in the session stops what Claude is doing, and `Esc` twice at an empty prompt lists your messages, to go back to before one and say it differently. **Stop** ends the whole session; while it works, its question also offers **Only this turn**, which is that `Esc`. It is sent only while the session still works: when the turn is over by then, the session asks something, or it is in another window, nothing is sent, and a line in the status bar says so.
+
+A session that rests at an empty prompt in this window is stopped without a question, for its conversation stays: **Undo** in the status bar starts it again. One that works, asks, has text at its prompt or is in another window is asked about first.
+
+A question about something that cannot be undone, such as the stop of a session that works, starts on **Cancel**, so `Enter` alone changes nothing. `Tab` goes to its other buttons.
 
 ### When the context is full
 

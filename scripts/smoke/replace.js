@@ -5,7 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { shown } = require('./checks');
+const { shown, choose } = require('./checks');
 const { waitFor, sleep } = require('./app');
 
 const CTRL = 2;
@@ -59,7 +59,7 @@ async function checkReplace({ page, tab, picture }) {
     await said('Replaced 1 match in 1 file.');
     // All the others, after the question.
     await enter(MOD);
-    await page.waitFor('the question', `document.querySelector('.app-dialog-message')?.textContent.startsWith('Replace 4 matches in 3 files?')`);
+    await page.waitFor('the question', `document.querySelector('.app-dialog h3')?.textContent.startsWith('Replace 4 matches in 3 files?')`);
     await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
     await page.enter();
     await said('Replaced 4 matches in 3 files.');
@@ -91,7 +91,8 @@ async function checkReplace({ page, tab, picture }) {
     await page.waitFor('the text to go along', `${line}.includes('open()')`);
     await page.escape();
     await page.waitFor('the place from before', `${line} === ${JSON.stringify(before)} && !document.querySelector('.symbol-picker') && !!document.activeElement.closest('.cm-editor')`);
-    await page.click('#ws-editor .viewer-symbol-btn', 'Go to symbol');
+    await page.click('#ws-editor .viewer-more-btn', 'More');
+    await choose(page, 'Go to symbol');
     await page.send('Input.insertText', { text: 'dock' });
     await page.enter();
     await page.waitFor('the class to have the cursor', `${line}.includes('class Dock') && !!document.activeElement.closest('.cm-editor')`);

@@ -45,6 +45,42 @@ function historySetFold(box, folded) {
   button.textContent = folded ? `Show all: ${button.dataset.size}` : 'Show less';
 }
 
+const HISTORY_PIECE_CHARS = 20000; // of a text longer than two of these the browser lays out only the pieces in view
+
+/** Where pieces of a long text end: after a line, or in one that is longer than a piece. */
+function historyPieces(text, most = HISTORY_PIECE_CHARS) {
+  const pieces = [];
+  for (let from = 0; from < text.length;) {
+    let to = text.length;
+    if (to - from > most) {
+      const nl = text.slice(from, from + most).lastIndexOf('\n'); // not in the text itself: it would look back to its start
+      to = from + (nl === -1 ? most : nl + 1);
+      if (nl === -1 && /[\ud800-\udbff]/.test(text[to - 1])) to++; // not inside a character
+    }
+    pieces.push(text.slice(from, to));
+    from = to;
+  }
+  return pieces;
+}
+
+/** Puts a tool's output or input into its <pre>. Answers it as text. */
+function historyFill(pre, content) {
+  let text = content;
+  if (typeof text !== 'string') try { text = JSON.stringify(content, null, 2); } catch { text = String(content); }
+  text ??= '';
+  if (text.length <= 2 * HISTORY_PIECE_CHARS) { pre.textContent = text; return text; }
+  // The first one is what a folded output shows, and all that is laid out of it.
+  const first = historyPieces(text.slice(0, HISTORY_PIECE_CHARS), HISTORY_PIECE_CHARS / 5)[0];
+  for (const piece of [first, ...historyPieces(text.slice(first.length))]) {
+    const el = document.createElement('span');
+    el.className = 'jsonl-piece';
+    el.style.containIntrinsicHeight = `auto ${(piece.split('\n').length - 1 || 1) * 1.4}em`;
+    el.textContent = piece;
+    pre.append(el);
+  }
+  return text;
+}
+
 /** box holds a <pre> with the text. A long one shows its first lines and its size. */
 function historyFold(box, text) {
   const size = historySize(text);
@@ -64,11 +100,22 @@ function historyUnfold(node) {
   if (box) historySetFold(box, false);
 }
 
-/** The writer of one history. Its entries come newest first, also the ones that show nothing. */
-function createHistoryReader() {
+/**
+ * The writer of one history. Its entries come newest first, also the ones that show nothing.
+ * replies: message.id -> the usage of that answer, for all of its entries on the page. isLater: what comes now is newer than what is there.
+ */
+function createHistoryReader({ replies = new Map(), isLater = false } = {}) {
   let next = null;    // the assistant's message whose step began with the entry that comes now
   let day = null, dayMs = 0; // of the oldest message so far
-  let reply = null, usage = null; // one answer of the model can be several entries, the last one has its whole count
+
+  /** One answer of the model can be several entries, the last one has its whole count. They share it, so that it can still come. */
+  function usageOf({ id, usage } = {}) {
+    if (!usage || typeof usage !== 'object' || !id) return usage;
+    const known = replies.get(id);
+    if (!known) replies.set(id, { ...usage });
+    else if (isLater) Object.assign(known, usage);
+    return replies.get(id);
+  }
 
   /** The elements for an entry: el, and in front of what follows it the line of a new day. */
   function take(entry, el, results) {
@@ -85,8 +132,7 @@ function createHistoryReader() {
       el.ariaLabel = facts.typed && !entry.isSidechain ? 'You' : role === 'assistant' || el.className.includes('jsonl-assistant') ? 'Claude' : 'To Claude';
     }
     if (role === 'assistant') {
-      if (entry.message?.usage && (!reply || reply !== entry.message.id)) { reply = entry.message.id; usage = entry.message.usage; }
-      facts.usage = entry.message?.usage && usage;
+      facts.usage = usageOf(entry.message);
       const call = historyBlocks(entry).findLast((block) => block.type === 'tool_use');
       const answered = call && results.has(call) ? Date.parse(results.at(call)) : NaN;
       if (answered) { facts.from = ms; facts.to = answered; } else if (!call) { facts.to = ms; next = facts; }
@@ -98,7 +144,10 @@ function createHistoryReader() {
     return line ? [el, line] : el;
   }
 
-  return { take, firstDay: () => (day === null ? null : historyDayLine(dayMs)) };
+  /** Of a page that has shown nothing yet: the first message that stands below it. */
+  function follow(ms) { if (day === null) { day = historyDay(ms); dayMs = ms; } }
+
+  return { take, follow, firstDay: () => (day === null ? null : historyDayLine(dayMs)) };
 }
 
 function historyDayLine(ms) {

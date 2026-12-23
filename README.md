@@ -111,7 +111,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Esc`, or hold `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
 | `Ctrl+mouse wheel` | same | Font size of the terminals | Over a terminal |
 | `Ctrl+F` | | Find. In a list of files: in all files of the folder | Terminal, editors, diffs, files, message history |
-| `Ctrl+F`, `/` | `Cmd+F`, `/` | Find a setting. `Enter` goes to the first one found | Settings |
+| `Ctrl+F`, `/` | `Cmd+F`, `/` | Find a setting. `Enter` goes to the first one found, and saves what is typed into a field | Settings |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
 | `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
 | `B` | same | Bookmark the message, or take the bookmark off | Message history |
@@ -165,6 +165,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
 | `Ctrl+click`, `F12` | `Cmd+click`, `F12` | Open the file that is named there, or at the cursor | Editors |
 | `Ctrl+J` | | Go to symbol: a function, class or heading of the file. `Esc` goes back | Editors, previews |
+| `F5` | same | Read the changes, the history or the worktrees again | Git tab of a project, and the Git history of a session |
 | `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
 | `F7`, `Shift+F7` | same | Next, previous change | A diff that a session shows next to its terminal |
 | `O` | same | Open the file at this change | Changes, on the Git tab of a project |
@@ -180,7 +181,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Home`, `End` | same | First, last loaded commit | Git history |
 | `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare, Go to symbol |
 | `Home`, `End` | same | First, last row | Menus, My messages, Bookmarks |
-| `Right`, `Left` | same | Open, close a submenu | Menus |
+| `Right`, `Left` | same | Open, close a submenu. Typed letters go to an entry | Menus |
 | `Shift+Enter` | same | Turn the filter round: all but those. With the mouse: `Shift`+click | Running, Pinned, Today and From a schedule in the View menu |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus, the small window for answers |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; Go to symbol; dialogs; name fields |
@@ -203,7 +204,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its buttons | Needs you, Since you were away |
 | `1` to `9` | same | Go to the choice with that number. `Enter` sends it | Needs you, the small window for answers |
 | `Up`, `Down`, `Page Up`, `Page Down` | same | Previous, next answer or button; previous, next session that waits | The small window for answers |
-| `Left`, `Right`, `Home`, `End` | same | Previous, next, first, last value of the line | Plan usage |
+| `Left`, `Right`, `Home`, `End` | same | Previous, next, first, last value of the line or the bars | Plan usage |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |

@@ -65,7 +65,7 @@
     ] },
     { place: 'Find', keys: [
       { id: 'find', key: '`Ctrl+F`', mac: '', what: 'Find. In a list of files: in all files of the folder', where: 'Terminal, editors, diffs, files, message history', from: ['find-in-files: f', 'terminal-manager: f', 'history-find: f', 'codemirror-setup: f Mod-f', 'find-in-view: f', 'file-panel: f', 'viewer-panel: f'] },
-      { id: 'find-setting', key: '`Ctrl+F`, `/`', mac: '`Cmd+F`, `/`', what: 'Find a setting. `Enter` goes to the first one found', where: 'Settings', from: ['settings-find: f / Enter'] },
+      { id: 'find-setting', key: '`Ctrl+F`, `/`', mac: '`Cmd+F`, `/`', what: 'Find a setting. `Enter` goes to the first one found, and saves what is typed into a field', where: 'Settings', from: ['settings-find: f / Enter', 'settings-save: Enter'] },
       { id: 'find-next', key: '`Enter`, `Shift+Enter`', mac: 'same', what: 'Next, previous match', where: 'Find fields', from: ['terminal-manager: Enter', 'history-find: Enter', 'codemirror-setup: Enter', 'git-graph-view: Enter', 'find-in-view: Enter'] },
     ] },
     { place: 'Message history', keys: [
@@ -135,6 +135,7 @@
       { id: 'go-to-symbol', key: '`Ctrl+J`', mac: '', what: 'Go to symbol: a function, class or heading of the file. `Esc` goes back', where: 'Editors, previews', from: ['viewer-panel: j'] },
     ] },
     { place: 'Git', keys: [
+      { id: 'git-refresh', key: '`F5`', mac: 'same', what: 'Read the changes, the history or the worktrees again', where: 'Git tab of a project, and the Git history of a session', from: ['git-page-menu: F5', 'git-graph-view: F5'] },
       { id: 'next-change', key: '`N`, `P`', mac: 'same', what: 'Next, previous change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: n p'] },
       { id: 'panel-change', key: '`F7`, `Shift+F7`', mac: 'same', what: 'Next, previous change', where: 'A diff that a session shows next to its terminal', from: ['file-panel: F7'] },
       { id: 'open-change', key: '`O`', mac: 'same', what: 'Open the file at this change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: o'] },
@@ -152,7 +153,7 @@
     { place: 'Lists and dialogs', keys: [
       { id: 'choose', key: '`Up`, `Down`', mac: 'same', what: 'Choose a row', where: 'Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare, Go to symbol', from: ['history-marks: ArrowUp ArrowDown', 'set-aside: ArrowUp ArrowDown', 'start-box: ArrowUp ArrowDown', 'quick-switcher: ArrowUp ArrowDown', 'saved-prompts: ArrowUp ArrowDown', 'menu-keys: ArrowUp ArrowDown', 'file-refs: ArrowUp ArrowDown', 'history-jump: ArrowUp ArrowDown', 'quit-question: ArrowUp ArrowDown', 'recent-files: ArrowUp ArrowDown', 'attempts-compare: ArrowUp ArrowDown', 'symbol-picker: ArrowUp ArrowDown PageUp PageDown'] },
       { id: 'first-last', key: '`Home`, `End`', mac: 'same', what: 'First, last row', where: 'Menus, My messages, Bookmarks', from: ['history-marks: Home End', 'menu-keys: Home End', 'history-jump: Home End'] },
-      { id: 'submenu', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a submenu', where: 'Menus', from: ['menu-keys: ArrowRight ArrowLeft'] },
+      { id: 'submenu', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a submenu. Typed letters go to an entry', where: 'Menus', from: ['menu-keys: ArrowRight ArrowLeft'] },
       { id: 'filter-turn', key: '`Shift+Enter`', mac: 'same', what: 'Turn the filter round: all but those. With the mouse: `Shift`+click', where: 'Running, Pinned, Today and From a schedule in the View menu', from: ['menu-keys: Enter'] },
       { id: 'press', key: '`Enter`, `Space`', mac: 'same', what: 'Press what has the keyboard', where: 'Rows, tabs, buttons, menus, the small window for answers', from: ['answer-box: Enter Space', 'message-all-view: Enter Space', 'set-aside: Enter Space', 'answer-outside: Enter Space', 'press-keys: Enter Space', 'menu-keys: Enter Space', 'file-refs: Enter Space', 'file-panel: Enter Space', 'viewer-panel: Enter Space', 'dialogs: Enter Space', 'task-runner: Enter Space', 'quit-question: Enter Space', 'session-labels: Enter Space', 'grid-answers: Enter Space', 'next-messages: Enter Space', 'after-limit: Space'] },
       { id: 'open-row', key: '`Enter`', mac: 'same', what: 'Open or run the chosen row; confirm; save a name', where: 'Quick switcher; recent files; Go to symbol; dialogs; name fields', from: ['set-aside: Enter', 'quick-switcher: Enter', 'projects-view: Enter', 'sidebar: Enter', 'codemirror-setup: Enter', 'recent-files: Enter', 'history-marks: Enter', 'session-labels: Enter', 'git-worktrees-dialogs: Enter', 'file-by-hand: Enter', 'symbol-picker: Enter', 'after-limit: Enter'] },
@@ -175,7 +176,7 @@
       { id: 'answer-row', key: '`Up`, `Down`', mac: 'same', what: 'Previous, next session. `Tab` goes to its buttons', where: 'Needs you, Since you were away', from: ['answer-outside: ArrowUp ArrowDown', 'while-away: ArrowUp ArrowDown'] },
       { id: 'answer-choice', key: '`1` to `9`', mac: 'same', what: 'Go to the choice with that number. `Enter` sends it', where: 'Needs you, the small window for answers', from: ['answer-box: 1 2 3 4 5 6 7 8 9', 'answer-outside: 1 2 3 4 5 6 7 8 9'] },
       { id: 'answer-box-move', key: '`Up`, `Down`, `Page Up`, `Page Down`', mac: 'same', what: 'Previous, next answer or button; previous, next session that waits', where: 'The small window for answers', from: ['answer-box: ArrowUp ArrowDown PageUp PageDown'] },
-      { id: 'plan-line', key: '`Left`, `Right`, `Home`, `End`', mac: 'same', what: 'Previous, next, first, last value of the line', where: 'Plan usage', from: ['plan-use: ArrowLeft ArrowRight Home End'] },
+      { id: 'plan-line', key: '`Left`, `Right`, `Home`, `End`', mac: 'same', what: 'Previous, next, first, last value of the line or the bars', where: 'Plan usage', from: ['plan-use: ArrowLeft ArrowRight Home End', 'limit-why: ArrowLeft ArrowRight Home End'] },
       { id: 'next-field', key: '`Tab`, `Shift+Tab`', mac: 'same', what: 'Next, previous button or field', where: 'Dialogs, pages', from: ['keys-settings: Tab', 'dialogs: Tab', 'dialog-keys: Tab', 'quit-question: Tab', 'quick-switcher: Tab', 'menu-keys: Tab', 'recent-files: Tab', 'start-box: Tab'] },
       { id: 'clear-search', key: '`Esc`', mac: 'same', what: 'Clear the search. In the empty box: go to the terminal', where: 'Search box of the lists', from: ['app: Escape'] },
       { id: 'search-in', key: '`Backspace`', mac: 'same', what: 'Search all sessions again, not one folder or project', where: 'The empty search box over the Sessions list', from: ['search-in: Backspace'] },
@@ -220,7 +221,7 @@
       ...KEY_GROUPS.flatMap(({ keys }) => keys.map(({ key, mac, what, where }) => row([key, mac, what, where])))];
   }
 
-  const api = { KEY_GROUPS, keysFor, keyTable };
+  const api = { NOT_OVER_A_DIALOG, KEY_GROUPS, keysFor, keyTable };
   if (typeof window !== 'undefined') window.KeyboardKeys = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

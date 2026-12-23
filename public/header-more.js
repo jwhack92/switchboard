@@ -1,14 +1,15 @@
 // "…" at the end of the terminal header: what belongs to the session on screen and is
 // not needed all the time. The buttons beside it are for what is used every hour, and for
-// what goes on just now. The entries have the words they have in the menu of the session's
-// row (sidebar-menu.js).
+// what goes on just now. The entries have the words and the order they have in the menu of
+// the session's row (sidebar-menu.js).
 //
 // Reads when called: activeSessionId, sessionMap, openSessions, terminalHeaderName,
 // terminalHeaderPtyTitle (app.js), showContextMenu,
 // PICONS (projects-view.js), ICONS (icons.js), AppKeys (app-keys.js), showJsonlViewer
 // (jsonl-viewer.js), openSessionWork (work-page.js), AgentsPage (agents-page.js),
 // NextMessages (next-messages.js), openSessionHistory (git-graph-panel.js), handoffMenuItems
-// (ctx-handoff.js), ideEmulationItems (file-panel.js), copyText (copy-text.js).
+// (ctx-handoff.js), ideEmulationItems (file-panel.js), copyText (copy-text.js),
+// SidebarDetails (sidebar-details.js), SidebarMenu (sidebar-menu.js).
 (function () {
   'use strict';
 
@@ -20,15 +21,17 @@
     const git = { label: 'Git history', icon: icons.git, onClick: act.git };
     const id = { label: 'Copy session ID', icon: icons.copy, onClick: act.copyId };
     if (isTerminal) return [git, id];
+    const does = [...next, ...handoff];
     return [
+      ...does,
+      ...(does.length ? [{ sep: true }] : []),
       { label: 'Message history', icon: icons.messages, onClick: act.messages },
+      { label: 'Details', icon: icons.details, onClick: act.details },
+      { label: 'Agents', icon: icons.agents, hint: agentsKey, onClick: act.agents },
       { label: 'Work of this session', icon: icons.work, onClick: act.work },
       git,
-      { label: 'Agents', icon: icons.agents, hint: agentsKey, onClick: act.agents },
-      ...next,
-      ...(handoff.length ? [{ sep: true }, ...handoff] : []),
-      { sep: true },
       ...ide,
+      { sep: true },
       id,
     ];
   }
@@ -50,6 +53,10 @@
     const session = sessionOf(id);
     if (!session) return;
     showContextMenu(headerMoreItems({
+      details: () => {
+        const { left, bottom } = button.getBoundingClientRect();
+        window.SidebarDetails.open(id, { x: left, y: bottom });
+      },
       messages: () => showJsonlViewer(session),
       work: () => openSessionWork(id),
       agents: () => window.AgentsPage.open(id),
@@ -60,7 +67,7 @@
       next: window.NextMessages.menuItems(session),
       handoff: handoffMenuItems(id),
       ide: ideEmulationItems(id),
-      icons: { messages: PICONS.messages(14), work: ICONS.work(14), agents: ICONS.agents(14), git: ICONS.gitGraph(14), copy: ICONS.copy(14) },
+      icons: { details: window.SidebarMenu.DETAILS_ICON, messages: PICONS.messages(14), work: ICONS.work(14), agents: ICONS.agents(14), git: ICONS.gitGraph(14), copy: ICONS.copy(14) },
       agentsKey: AppKeys.label('agents'),
     }), { anchor: button });
   });

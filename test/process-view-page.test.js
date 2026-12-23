@@ -94,7 +94,7 @@ function setup({ answer = null, names = {}, signals = {}, left = async () => ({}
   const ctx = vm.createContext({
     document, console, setTimeout: () => 0,
     sessionMap: new Map(Object.entries(names).map(([id, name]) => [id, { name }])),
-    cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
+    SessionChains: require('../test-support/no-session-chains'), shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
     confirmAndStopSession: async (id) => { calls.push(['stop', id]); },
     restoreFocusAfterAppDialog: () => { calls.push(['focus back']); terminal.focus(); },
     handleQuickSwitchKey: (e) => e.code === 'KeyP' && !!calls.push(['switcher']), handleViewHistoryKey: (e) => e.altKey === true && !!calls.push(['back']),
@@ -346,7 +346,7 @@ test('index.html: the button in the status bar, the script after the dialogs and
 test('opened while the page still loads, a session has its id for a name until app.js is there', () => {
   const src = read('public/process-view.js');
   const cut = src.slice(src.indexOf('function processViewName('), src.indexOf('function processViewNote('));
-  const page = vm.createContext({ cleanDisplayName: (name) => name });
+  const page = vm.createContext({ SessionChains: require('../test-support/no-session-chains'), });
   vm.runInContext(cut, page);
   assert.equal(vm.runInContext("processViewName({ sessionId: 'f0000000-1' })", page), 'Session f0000000');
   vm.runInContext("var sessionMap = new Map([['f0000000-1', { name: 'Boat' }]])", page);
@@ -372,4 +372,22 @@ test('the column says what is open in each; main is asked when it opens and when
   assert.equal(t.asked.length, 2);
   t.push(list([item('b', 4)]));
   assert.deepEqual(cells(), ['Works']);
+});
+
+test('one that was stopped without a question keeps its row, with Undo in the place of Stop', () => {
+  const t = setup({ names: { a: 'A', b: 'B' } });
+  const undone = [];
+  const kept = new Set();
+  t.ctx.window.StopUndo = { has: (id) => kept.has(id), undo: (id) => { undone.push(id); kept.delete(id); } };
+  t.open();
+  t.push(list([item('a', 5), item('b', 4)]));
+  kept.add('a');
+  t.push(list([item('b', 4)]));
+  assert.deepEqual([t.names(), t.end(0).textContent, t.end(0).disabled, t.end(1).textContent], [['A', 'B'], 'Undo', false, 'Stop']);
+  t.end(0).click();
+  assert.deepEqual([undone, t.calls.filter(([what]) => what === 'stop')], [['a'], []]);
+  t.push(list([item('b', 4), item('a', 5)]));
+  assert.equal(t.end(1).textContent, 'Stop', 'it runs again');
+  t.push(list([item('b', 4)]));
+  assert.deepEqual(t.names(), ['B'], 'ended otherwise');
 });

@@ -15,9 +15,10 @@ const TAGS = {
   'agents': { state: 'running', agents: 12 },
   'an error': { state: 'error', word: 'exited sig SIGTERM' },
   'a question': { state: 'attention' },
+  'text not sent': { state: 'idle', unsent: true },
 };
 
-/** What is wrong with the room in a row, at each width and with each tag: texts. The pointer is on the row or not, as it is. withMarks: three symbols before the name, and a file it shares. */
+/** What is wrong with the room in a row, at each width and with each tag: texts. The pointer is on the row or not, as it is. withMarks: three symbols behind the name, and a file it shares. */
 const measure = (session, withMarks) => `(() => {
   const item = document.querySelector(${JSON.stringify(row(session))}), sidebar = document.getElementById('sidebar'), was = sidebar.style.width, wrong = [];
   const name = item.querySelector('.session-summary'), line = item.querySelector('.session-row');
@@ -44,9 +45,11 @@ const measure = (session, withMarks) => `(() => {
         // The buttons have room of their own around them: at the narrowest the last one stands 2 over the edge.
         if (box.width && box.right > right + 2.5) wrong.push(width + ' wide, ' + what + ': ' + (el.title || el.className) + ' stands ' + Math.round(box.right - right) + ' out of the row');
       }
+      const pill = line.querySelector('.session-pill'), word = pill.querySelector('.pill-text'), { borderLeftColor: edge, borderLeftWidth: frame } = getComputedStyle(pill);
+      if (word?.getClientRects().length && parseFloat(frame) && !/, 0\\)$|^transparent$/.test(edge) && word.getBoundingClientRect().left - pill.getBoundingClientRect().left < 4) wrong.push(width + ' wide, ' + what + ': the word touches the edge of its tag');
       // Those that wrapped out of sight stand below the row's line.
       const symbols = [...marks.querySelectorAll('svg')].map((el) => el.getBoundingClientRect()).filter((box) => box.width && box.top < marks.getBoundingClientRect().bottom);
-      [...symbols, name.getBoundingClientRect()].forEach((box, i, all) => { if (i && box.left < all[i - 1].right - 0.5) wrong.push(width + ' wide, ' + what + ': symbol ' + i + ' lies under what follows'); });
+      [name.getBoundingClientRect(), ...symbols].forEach((box, i, all) => { if (i && box.left < all[i - 1].right - 0.5) wrong.push(width + ' wide, ' + what + ': symbol ' + i + ' lies under what follows'); });
     }
   } finally {
     sidebar.style.width = was;

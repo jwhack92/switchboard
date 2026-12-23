@@ -24,7 +24,8 @@
 const fsDefault = require('fs');
 const path = require('path');
 const os = require('os');
-const { writeWhole, pauseThread } = require('./write-whole');
+const { REASON: PASSING_REASON } = require('./halt-lift');
+const { writeWhole, pauseThread, HELD, RETRY_AFTER_MS } = require('./write-whole');
 
 const UNREADABLE_LOCK_MS = 60 * 1000;
 // The lock of a list is held for some milliseconds.
@@ -110,7 +111,8 @@ function isHalted() {
 function halt(reason, { overwrite = false } = {}) {
   const p = paths().halt;
   const existing = isHalted();
-  if (existing.halted && !overwrite) return existing;
+  // One that is lifted by itself (halt-lift.js) gives way: the stop of the user would be lifted with it.
+  if (existing.halted && !overwrite && existing.reason !== PASSING_REASON) return existing;
   const body = `${String(reason || 'halted').split('\n')[0]}\n${new Date(_now()).toISOString()}\n`;
   _fs.writeFileSync(p, body, 'utf8');
   appendEvent('HALT', { reason });
@@ -170,10 +172,24 @@ function changeList(file, change) {
     }
   }
   try {
-    const list = readJson(file, []);
+    const list = readList(file);
     writeJsonAtomic(file, change(Array.isArray(list) ? list : []));
   } finally {
     if (held) try { _fs.unlinkSync(lock); } catch {}
+  }
+}
+
+/** A list that is held for a moment is not an empty one: written back as that, the programs in it could never be stopped. Throws then. */
+function readList(file) {
+  for (let tries = 0; ; tries++) {
+    let text;
+    try { text = _fs.readFileSync(file, 'utf8'); } catch (err) {
+      if (!HELD.has(err?.code)) return [];
+      if (tries === RETRY_AFTER_MS.length) throw err;
+      pauseThread(RETRY_AFTER_MS[tries]);
+      continue;
+    }
+    try { return JSON.parse(text); } catch { return []; }
   }
 }
 
@@ -238,12 +254,13 @@ function acquireLock(isPidAlive) {
     } finally { _fs.closeSync(fd); }
     return { ok: true, held: true };
   } catch (err) {
-    if (!err || err.code !== 'EEXIST') return { ok: false, reason: err && err.message };
+    // stale: it says nothing about who has it, so it is tried again before anybody is told.
+    if (!err || err.code !== 'EEXIST') return { ok: false, reason: err && err.message, ...(HELD.has(err?.code) ? { stale: true } : {}) };
   }
   let raw = '';
   try { raw = _fs.readFileSync(p, 'utf8'); } catch (err) {
     // A scanner holds it for a moment: that says nothing about whose it is.
-    if (err.code !== 'ENOENT') return { ok: false, reason: err.message };
+    if (err.code !== 'ENOENT') return { ok: false, reason: err.message, ...(HELD.has(err.code) ? { stale: true } : {}) };
   }
   let existing = null;
   try { existing = JSON.parse(raw); } catch { /* cut short, or being written */ }
@@ -300,6 +317,7 @@ module.exports = {
   writeJsonAtomic,
   readJson,
   changeList,
+  readList,
   appendEvent,
   readEvents,
   acquireLock,

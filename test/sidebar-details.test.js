@@ -31,8 +31,8 @@ test('details: every line for a long turn with context, workflows and a schedule
     st: st({ state: 'long', longMinutes: 34, workflows }), name: 'Fix the total', tokens: 412345, scheduleName: 'Nightly audit', marks: ['Pinned', 'Ultracode'],
   }), [
     ['Name', 'Fix the total'],
-    ['Folder', 'C:/work/apps/storefront'],
     ['State', 'Long turn · 34m'],
+    ['Folder', 'C:/work/apps/storefront'],
     ['Context', '412,345 tokens'],
     ['Last activity', at('2026-12-01T10:30:00.000Z')],
     ['Started', at('2026-12-01T08:00:00.000Z')],
@@ -65,15 +65,37 @@ test('details: for a session that does not run, the context is that of its end',
 test('details: a line with nothing to say is left out', () => {
   const bare = { sessionId: 's1', projectPath: 'C:/work', messageCount: 0, modified: '2026-12-01T10:30:00.000Z' };
   assert.deepEqual(D.detailsLines(bare, { st: st({ state: '' }), name: 'Terminal' }).map(([label]) => label),
-    ['Name', 'Folder', 'State', 'Last activity', 'Session ID']);
+    ['Name', 'State', 'Folder', 'Last activity', 'Session ID']);
 });
 
 test('details: the state in words, with why it is an error and that it waits for its workflows', () => {
   assert.equal(stateLine({}), 'Idle');
   assert.equal(stateLine({ state: '' }), 'Not running');
   assert.equal(stateLine({ state: 'error', word: 'exited 1' }), 'Error: exited 1');
-  assert.equal(stateLine({ waiting: true, workflows }), 'Idle · waiting on workflows');
-  assert.equal(stateLine({ state: 'ready', waiting: true, workflows }), 'Finished, not read yet · waiting on workflows');
+  assert.equal(stateLine({ waiting: true, workflows }), 'Working · its own turn has ended');
+  assert.equal(stateLine({ state: 'ready', waiting: true, workflows }), 'Working · its own turn has ended');
+});
+
+test('details: what was asked, and a word like "yes" after it, each with its time', () => {
+  const lines = (last, state = 'idle') => new Map(D.detailsLines(session, { st: st({ state }), name: 'x', last, timeOf: (ms) => `at ${ms}`, nowMs: 600000 }));
+  const last = { asked: { text: 'Paint the gate', ms: 1 }, then: { text: 'yes', ms: 2 }, said: 'It is red.', doing: null, lastMs: 420000 };
+  assert.equal(lines(last).get('You asked'), 'at 1: \u201cPaint the gate\u201d\nat 2: \u201cyes\u201d');
+  assert.equal(lines(last).get('It said'), 'It is red.');
+  const nothing = lines({ asked: null, then: null, said: '', doing: null, lastMs: 0 }, 'running');
+  assert.deepEqual(['You asked', 'It said', 'Now'].map((label) => nothing.has(label)), [false, false, false]);
+});
+
+test('details: what a turn does now and for how long, so that one sees whether it is stuck', () => {
+  const nowMs = 100 * 60000;
+  const line = (last, state) => new Map(D.detailsLines(session, { st: st(state), name: 'x', last, nowMs, sinceMs: nowMs - 12 * 60000 }));
+  const runs = { doing: { text: 'Runs npm test', ms: nowMs - 8 * 60000, more: 0 }, lastMs: nowMs - 1000 };
+  assert.equal(line(runs, { state: 'running' }).get('Now'), 'Runs npm test · for 8m');
+  assert.equal(line(runs, { state: 'running' }).get('State'), 'Working · for 12m');
+  assert.equal(line({ ...runs, doing: { ...runs.doing, more: 2 } }, { state: 'long', longMinutes: 12 }).get('Now'), 'Runs npm test · for 8m, and 2 more');
+  assert.equal(line(runs, { state: 'long', longMinutes: 12 }).get('State'), 'Long turn · for 12m');
+  assert.equal(line({ doing: null, lastMs: nowMs - 3 * 60000 }, { state: 'running' }).get('Now'), 'Thinks or writes · last sign 3m ago');
+  // The call of a turn that is over, or waits for an answer, is nothing it does.
+  for (const state of [{ state: 'idle' }, { state: 'attention' }, { state: '' }, { state: 'running', behind: true }]) assert.equal(line(runs, state).has('Now'), false, state.state);
 });
 
 /** The page with a list of two sessions, a terminal that has the keyboard, and the layers of the app as they are. */
@@ -95,12 +117,12 @@ function bootCard(t) {
   const terminal = make('textarea', { parent: make('div', { id: 'terminals' }), className: 'xterm-helper-textarea' });
   terminal.focus();
 
-  const answers = { place: [], turn: [], keep: [], contextEnd: [] };    // the questions to main, answered by hand
+  const answers = { place: [], turn: [], keep: [], contextEnd: [], last: [] };    // the questions to main, answered by hand
   const ask = (what) => (id) => new Promise((resolve, reject) => { answers[what].push({ id, resolve, reject }); });
   const now = { running: true, tokens: 5000, elsewhere: '' };
   const states = { a: st({}), b: st({}) };
   const read = [];
-  Object.assign(window, { SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn'), sessionKeepInfo: ask('keep'), sessionContextEnd: ask('contextEnd') } });
+  Object.assign(window, { SessionState, api: { sessionBranch: ask('place'), sessionTurnFiles: ask('turn'), sessionKeepInfo: ask('keep'), sessionContextEnd: ask('contextEnd'), sessionAsked: ask('last') } });
   const ctx = load([
     cut('public/dialog-keys.js', '/** What can lie over the page.'),
     cut('public/dialogs.js', 'function restoreFocusAfterAppDialog(', '/**\n * What had the keyboard is gone'),
@@ -112,8 +134,9 @@ function bootCard(t) {
       ...page.globals, setTimeout, clearTimeout, setInterval, clearInterval, console, ignoreHeldKey() {},
       activeSessionId: 'on screen', openSessions: new Map([['on screen', { terminal: {}, element: { offsetParent: {} } }]]), focusSessionView: () => terminal.focus(),
       sessionMap: new Map([['a', { ...session, sessionId: 'a', name: 'Fix the total' }], ['b', { ...session, sessionId: 'b', name: 'Look at the tide' }]]),
-      stateForSession: ({ sessionId }) => states[sessionId],
-      handoffContextFill: () => (now.tokens ? { tokens: now.tokens } : null), isSessionRunning: () => now.running,
+      stateForSession: ({ sessionId }) => states[sessionId], sessionSignals: new Map(),
+      ScheduleRunText: { clockTime: () => '10:42 AM', runTime: () => 'Dec 1, 10:42 AM' },
+      handoffContextTokens: () => now.tokens || null, isSessionRunning: () => now.running,
       handoffBoltState: () => null,
       unreadByHand: new Set(), didNotOpen: () => false, elsewhereTitle: () => now.elsewhere,
       scheduleById: () => null,
@@ -342,7 +365,7 @@ test('details: an open card says what is true now, and only a line that says som
   assert.equal(page.cellAfter('Session ID'), id, 'the text selected in it stays selected');
   page.answers.place[0].resolve({ branch: 'main', detached: false, worktree: false });
   await settle();
-  assert.deepEqual([page.after('Branch'), page.lines().indexOf('Branch') < page.lines().indexOf('State')], ['main', true]);
+  assert.deepEqual([page.after('Branch'), page.lines().indexOf('Branch') < page.lines().indexOf('Context')], ['main', true]);
   assert.equal(page.cellAfter('Session ID'), id);
 });
 
@@ -568,7 +591,7 @@ function detailsEntry(session, position, had) {
     window: { SessionKeep: { items: (_session, details) => [{ label: 'Details', onClick: details }] }, SetAside: { factsOf: () => ({}), actionsOf: () => ({}) } },
     document: { activeElement: had }, SidebarDetails: { open: (...args) => opened.push(args) }, SidebarMenu: require('../public/sidebar-menu.js'),
     SessionChains: { menuItems: () => [] }, sessionMap: new Map(), responseReadySessions: new Set(),
-    isSessionRunning: () => true, isRowDismissible: () => false, copyIdItems: () => [], projectForSession: () => null, forkRow() {},
+    isSessionRunning: () => true, isRowDismissible: () => false, moreOfSession: () => ({}), projectForSession: () => null, forkRow() {},
   } });
   const entries = sidebar.sessionMenuEntries(session, position);
   sidebar.document.activeElement = null;    // the menu has the keyboard by now
@@ -584,4 +607,24 @@ test('details: every menu of a session opens them where it stands, and tells wha
   assert.deepEqual(detailsEntry({ sessionId: 'a' }, at, had('row', true)), ['a', at, 'row']);
   assert.deepEqual(detailsEntry({ sessionId: 'a', type: 'terminal' }, { anchor }, had('button', true)), ['a', { x: 200, y: 90 }, 'button']);
   assert.deepEqual(detailsEntry({ sessionId: 'a', onlyCopy: true }, at, had('textarea', true)), ['a', at, null], 'a terminal gets it back anyway');
+});
+
+test('details: when the turn ends, main is asked anew what it said, and an old answer does not stay beside it', async (t) => {
+  const page = bootCard(t);
+  page.states.a = st({ state: 'running' });
+  page.open();
+  assert.equal(page.answers.last.length, 1);
+  page.answers.last[0].resolve({ asked: { text: '<b>Paint</b> the gate', ms: 5 }, then: null, said: '', doing: { text: 'Runs npm test', ms: Date.now(), more: 0 }, lastMs: 1 });
+  await settle();
+  assert.match(page.after('You asked'), /\u201c<b>Paint<\/b> the gate\u201d$/, 'as text');
+  assert.match(page.after('Now'), /^Runs npm test/);
+  page.details.signalled('a');
+  assert.equal(page.answers.last.length, 1, 'still the same turn');
+  page.states.a = st({ state: 'ready' });
+  page.details.signalled('a');
+  assert.ok(!page.lines().includes('Now'));
+  assert.equal(page.answers.last.length, 2);
+  page.answers.last[1].resolve({ asked: { text: 'Paint the gate', ms: 5 }, then: null, said: 'It is red.', doing: null, lastMs: 2 });
+  await settle();
+  assert.equal(page.after('It said'), 'It is red.');
 });

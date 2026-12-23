@@ -182,12 +182,12 @@ async function runChecks(run, out, results) {
   await check('a file that came while the question was open: nothing is stopped and nothing removed', async () => {
     const pid = await start(TREES.news);
     await remove(TREES.news.folder);
-    await dialog('It is stopped first');
+    await dialog('is stopped first');
     if (!(await boxText()).includes(TREES.news.title)) throw new Error(`the session is not named: ${await boxText()}`);
     await picture();
     await sizes('remove');
     fs.writeFileSync(path.join(TREES.news.folder, 'new.txt'), 'mine\n');
-    await press('Stop it and remove');
+    await press('Stop and remove');
     await dialog('was not removed');
     if (!(await boxText()).includes('new.txt')) throw new Error(`the box says ${await boxText()}`);
     await press('OK');
@@ -197,9 +197,9 @@ async function runChecks(run, out, results) {
   await check('a session that began while the question was open is not stopped unasked', async () => {
     const pid = await start(TREES.joined);
     await remove(TREES.joined.folder);
-    await dialog('It is stopped first');
+    await dialog('is stopped first');
     const second = await start(SECOND);
-    await press('Stop it and remove');
+    await press('Stop and remove');
     await dialog('was not removed');
     await press('OK');
     if (!isAlive(second)) throw new Error('the session that nobody was asked about was stopped');
@@ -240,7 +240,7 @@ async function runChecks(run, out, results) {
     if (wanted !== `${NAMES.length},${MANY}`) throw new Error(`the list has ${wanted}`);
     const same = path.join(`${run.lighthouse}-worktrees`, 'good');
     await remove(same);
-    await dialog('This folder is deleted');
+    await dialog('is deleted for good');
     const text = await boxText();
     if (!text.includes(same) || text.includes(TREES.good.folder)) throw new Error(`the question names ${text}`);
     await press('Remove');
@@ -248,7 +248,7 @@ async function runChecks(run, out, results) {
     if (fs.existsSync(same) || !fs.existsSync(TREES.good.folder)) throw new Error('the wrong one went');
     const byHand = path.join(run.lighthouse, '.claude', 'worktrees', 'by-hand');
     await remove(byHand);
-    await dialog('This folder is deleted');
+    await dialog('is deleted for good');
     await press('Remove');
     await note('Removed the worktree “by-hand”');
     if (fs.existsSync(byHand)) throw new Error('the one in .claude/worktrees is still there');
@@ -269,8 +269,8 @@ async function runChecks(run, out, results) {
     await send(TREES.stays.id, 'idle\r');
     await page.waitFor('its empty prompt', `!archiveAsks({ sessionId: ${JSON.stringify(TREES.stays.id)} })`, 15000);
     await remove(TREES.stays.folder);
-    await dialog('It is stopped first');
-    await press('Stop it and remove');
+    await dialog('is stopped first');
+    await press('Stop and remove');
     const end = await page.waitFor('what came of it', `document.querySelector('.app-dialog')?.innerText || (document.getElementById('status-bar-note')?.textContent.includes('Removed the worktree “stays”') && 'removed')`, 20000);
     if (end === 'removed' ? isAlive(pid) : !end.includes(TREES.stays.title)) throw new Error(`the program ${isAlive(pid) ? 'runs' : 'has ended'}, and the app says ${end}`);
     if (end !== 'removed') {
@@ -284,8 +284,8 @@ async function runChecks(run, out, results) {
   await check('a session that rests is named, stopped, and its worktree goes', async () => {
     const pid = await start(TREES.good);
     await remove(TREES.good.folder);
-    await dialog('It is stopped first');
-    await press('Stop it and remove');
+    await dialog('is stopped first');
+    await press('Stop and remove');
     await note('Removed the worktree “good”');
     if (isAlive(pid) || fs.existsSync(TREES.good.folder)) throw new Error('it is still there');
     if (!git(run, run.harbor, 'branch', '--list', 'good').trim()) throw new Error('its branch is gone');

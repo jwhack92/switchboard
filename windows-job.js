@@ -6,7 +6,7 @@
 // program ends. What the app starts is in that job too, and no way of starting it
 // leads out. It is asked once, by a PowerShell of its own.
 
-const { spawn: spawnChild } = require('child_process');
+const { spawn: spawnChild } = require('./spawn-off-main');
 
 const TIMEOUT_MS = 30 * 1000;
 const EXTENDED_LIMITS = 9;     // JobObjectExtendedLimitInformation

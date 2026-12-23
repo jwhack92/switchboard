@@ -155,6 +155,30 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     return { ok: true, by: commits.filter(({ hash }) => madeBy.has(hash)).map(({ hash }) => [hash, madeBy.get(hash)]) };
   }
 
+  /**
+   * The sessions that changed a file, whenever that was: { ok, sessions, left, elsewhere, unread } of session-file-changes.js.
+   * page: who asks. Its next question ends this one.
+   * The page names the file, but it is only compared: what is read are the transcripts.
+   */
+  async function sessionsOfFile(file, page) {
+    if (!isPath(file) || !path.isAbsolute(file)) throw new Error('No file is named');
+    const top = await topOf(file, new Map());
+    let roots = [];
+    if (top) {
+      try { ({ roots } = await git.worktrees(top)); } catch (err) {
+        log.warn(`[changed-by] the worktrees are not known: ${withoutFolders(err.message)}`);
+        roots = [top]; // then only this checkout counts
+      }
+    }
+    const running = new Set(runningIds());
+    const sessions = allSessions().filter(({ sessionId, folder }) => sessionId && folder).map(({ sessionId, folder, projectPath, modified }) => ({
+      id: sessionId, dir: path.join(projectsDir, folder, sessionId), cwd: projectPath || null, modified: Date.parse(modified) || 0, running: running.has(sessionId),
+    }));
+    const got = await sessionFiles.ask({ type: 'file-changes', page, file, roots, sessions });
+    if (got.error) throw new Error(got.error);
+    return { ok: true, ...got };
+  }
+
   /** What the page says about its view: 'hidden' with its window, or 'closed'. */
   function setView(event, state) {
     const windowId = registry.windowIdOf(event);
@@ -212,12 +236,13 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     handle('changed-by', ask);
     handle('changed-by-view', setView);
     handle('committed-by', (_event, ...args) => committedBy(...args));
+    handle('file-sessions', (event, file) => sessionsOfFile(file, registry.windowIdOf(event)));
     handle('session-turn-files', (_event, sessionId) => (typeof sessionId === 'string' ? sessionFiles.turn(sessionId) : null));
     handle('session-review-place', (_event, sessionId, paths) => (typeof sessionId === 'string' ? placeOf(sessionId, paths) : null));
     handle('session-review-repo', (_event, paths) => repoOf(paths));
   }
 
-  return { ask, setView, placeOf, repoOf, committedBy, registerIpc };
+  return { ask, sessionsOfFile, setView, placeOf, repoOf, committedBy, registerIpc };
 }
 
 module.exports = { createChangedBy, topOf };

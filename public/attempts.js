@@ -161,9 +161,9 @@ const Attempts = (() => {
   async function dissolve(id) {
     const task = byId(id);
     if (!task) return;
-    const text = 'All of them stay as they are, each an ordinary session in its worktree. They cannot be compared here any more.';
+    const text = 'Its sessions go on, but can no longer be compared here.';
     const title = `Take “${task.name}” apart?`;
-    if (!await confirmDialog(text, { title, confirm: 'Take apart' })) return;
+    if (!await confirmDialog(text, { title, confirm: 'Take apart', danger: true })) return;
     SidebarMotion.letGo(); // asked for just now: it does not wait for the pointer to leave the list
     const done = await ask('forget', id);
     if (!done.ok) await alertDialog(done.error, { title: 'The group is still together' });
@@ -190,18 +190,17 @@ const Attempts = (() => {
     let rest = task.attempts.filter((attempt) => attempt.n !== n);
     const running = () => rest.flatMap(sessionsOf).filter((session) => isSessionRunning(session.sessionId));
     const now = running();
-    const busy = now.filter((session) => ['running', 'long'].includes(stateForSession(session).state)).length;
     const text = [
-      now.length ? `${plural(now.length, 'session')} of the other attempts ${now.length === 1 ? 'is' : 'are'} stopped.${busy ? ` ${busy} of them ${busy === 1 ? 'is' : 'are'} working right now, and that ends unfinished.` : ''}` : '',
-      `Attempt ${n} goes on as an ordinary session, on the branch “${task.attempts.find((attempt) => attempt.n === n).branch}”. Nothing is merged or pushed.`,
-      rest.length ? 'Next you can choose which worktrees of the others are removed, where nothing would be lost.' : '',
-    ].filter(Boolean).join('\n\n');
+      now.length ? `${plural(now.length, 'session')} of the other attempts ${now.length === 1 ? 'is' : 'are'} stopped. ${StopWords.unfinishedOf(now)}`.trimEnd() : '',
+      StopWords.lost(now),
+      rest.length ? 'Then you choose which of their worktrees are removed.' : '',
+    ].filter(Boolean).join(' ');
     const title = `Keep attempt ${n} of “${task.name}”?`;
-    if (!await confirmDialog(text, { title, confirm: 'Keep this one', danger: now.length > 0 })) return false;
+    if (!await confirmDialog(text, { title, confirm: 'Keep this one', danger: true })) return false;
     // Another window can have decided meanwhile, and the one that was kept there must not be stopped.
     const still = byId(id);
     if (!still?.attempts.some((attempt) => attempt.n === n)) {
-      await alertDialog('Another window has decided about these attempts meanwhile. Nothing was stopped here.', { title: 'Keep this one' });
+      await alertDialog('Nothing was stopped here.', { title: 'Another window has decided about these attempts' });
       return false;
     }
     rest = still.attempts.filter((attempt) => attempt.n !== n);

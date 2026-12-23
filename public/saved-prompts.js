@@ -15,7 +15,7 @@
 // cachedProjectTreeAll, launchNewSession (app.js), ignoreHeldKey
 // (quick-switcher.js), holdDialogKeys (dialog-keys.js), confirmDialog,
 // resolveDefaultSessionOptions, showNewSessionDialog (dialogs.js),
-// cleanDisplayName, shortProjectPath (utils.js), pathBasename (projects-view.js),
+// SessionChains (session-chains.js), shortProjectPath (utils.js), pathBasename (projects-view.js),
 // CompletePaths (complete-paths.js), FieldFiles (field-files.js).
 
 (function () {
@@ -108,15 +108,16 @@
 
   /**
    * place: { folder, name } it is used in. hint: what the keys do.
-   * use({ text, left, names, second, wanted }): puts the text where it belongs,
+   * use({ text, left, names, second, wanted, isTyped }): puts the text where it belongs,
    * and is called with the list still open; the list closes after it, then
-   * calls what it returned. second: it was Ctrl+Enter. wanted(): false once
+   * calls what it returned. second: it was Ctrl+Enter. isTyped: the user filled in values. wanted(): false once
    * the user has closed the list.
    * check(): why it could not be used now, or ''. Asked when the list opens and
    * again before any question is asked.
    * commands(): the commands, skills and agents to list too. useCommand(command, { wanted }): puts one of them.
    */
-  function openList({ title, place, hint, target = null, second = false, check = async () => '', use, commands = null, useCommand }) {
+  function openList(options) {
+    const { title, place, hint, target = null, second = false, check = async () => '', use, commands = null, useCommand } = options;
     if (shown) shown.close();
     let prompts = null;
     let known = [];   // the commands
@@ -136,7 +137,7 @@
     const preview = el('pre', 'sp-preview', { tabIndex: 0, role: 'region', 'aria-label': 'Text of the chosen prompt' });
     const status = el('div', 'sp-status', { role: 'status' });
     const hintEl = el('span', 'sp-hint', { textContent: hint });
-    const edit = button('sp-btn', 'Edit list…', () => { close(); openEditor(place); });
+    const edit = button('sp-btn', 'Edit list…', () => { close(); openEditor(place, () => openList(options)); });
     const main = el('div', 'sp-main', {}, listEl, preview);
     const footer = el('div', 'sp-footer', {}, hintEl, edit);
     layer.box.append(el('div', 'sp-title', { textContent: title }), input, main, status, footer);
@@ -147,9 +148,10 @@
       layer.close();
     }
 
-    function select(index) {
+    /** scroll: false for the pointer, under which the list must not move. */
+    function select(index, scroll = true) {
       selected = index;
-      markChosen(listEl.querySelectorAll('.sp-row'), index);
+      markChosen(listEl.querySelectorAll('.sp-row'), index, scroll);
       if (rows[index]) input.setAttribute('aria-activedescendant', 'sp-row-' + index);
       else input.removeAttribute('aria-activedescendant');
       const row = rows[index];
@@ -173,7 +175,9 @@
           el('div', 'sp-name', { textContent: prompt.kind ? prompt.text : prompt.name }),
           el('div', 'sp-for', { textContent: prompt.kind ? prompt.what : prompt.projectPath ? 'This folder' : 'All folders' }));
         row.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the keyboard
-        row.addEventListener('click', () => { if (i === selected) choose(false); else select(i); });
+        // As in every list of this kind a click takes it. What it says is beside the list while the pointer is on it.
+        row.addEventListener('mousemove', (e) => { if (i !== selected && (e.movementX || e.movementY)) select(i, false); });
+        row.addEventListener('click', () => { select(i); choose(false); });
         if (!commands || (i > 0 && headingOf(rows[i - 1]) === headingOf(prompt))) return [row];
         return [el('div', 'sp-heading', { role: 'presentation', textContent: headingOf(prompt) }), row];
       }));
@@ -204,7 +208,10 @@
     /** One field for each question, in place of the list. → Map, or null for Back. */
     function askValues(prompt, questions, doIt) {
       return new Promise((resolve) => {
-        const fields = questions.map((question) => el('input', 'settings-input', { type: 'text', spellcheck: false }));
+        // By the question, so that they are there after the prompt was edited (typed-drafts.js).
+        const kept = window.TypedDrafts?.take(valuesOf(prompt)) || {};
+        const fields = questions.map((question) => el('input', 'settings-input', { type: 'text', spellcheck: false, value: kept[question] || '' }));
+        const valuesNow = () => Object.fromEntries(questions.map((question, i) => [question, fields[i].value]));
         const problem = el('div', 'sp-error', { role: 'alert' });
         const done = (value) => { form = null; body.remove(); for (const part of [input, main, footer]) part.hidden = false; resolve(value); };
         const submit = () => {
@@ -212,7 +219,9 @@
           if (empty) { problem.textContent = 'Fill in every field.'; empty.focus(); return; }
           done(new Map(questions.map((question, i) => [question, fields[i].value])));
         };
-        const body = el('form', 'sp-form', { onsubmit: (e) => { e.preventDefault(); submit(); } },
+        const body = el('form', 'sp-form', {
+          onsubmit: (e) => { e.preventDefault(); submit(); }, oninput: () => window.TypedDrafts?.keep(valuesOf(prompt), valuesNow()),
+        },
           el('div', 'sp-form-name', { textContent: prompt.name }),
           ...questions.map((question, i) => el('label', 'sp-field', {}, el('span', 'settings-label', { textContent: question }), fields[i])),
           problem,
@@ -231,6 +240,8 @@
         for (const part of [input, main, footer]) part.hidden = true;
         layer.box.insertBefore(body, status);
         form = { back: () => done(null) };
+        const filled = fields.find((field) => field.value);
+        if (filled) window.KeptText?.mark(filled);
         fields[0].focus();
       });
     }
@@ -254,6 +265,7 @@
     }
 
     const STAY = {};
+    const valuesOf = (prompt) => `prompt-values:${prompt.id}`;
     /** What to do once the list is closed, or null; STAY: the user went back to the list. */
     async function choosePrompt(prompt, withSecond) {
       const { names, questions } = T.placeholdersIn(prompt.text);
@@ -266,7 +278,8 @@
       if (!answers) return STAY;
       const { text, left } = await fill(prompt, place, answers);
       if (!open) return null;
-      return use({ text, left, names, second: withSecond, wanted: () => open });
+      window.TypedDrafts?.drop(valuesOf(prompt)); // in the text now
+      return use({ text, left, names, second: withSecond, wanted: () => open, isTyped: answers.size > 0 });
     }
 
     /** They come a moment after the prompts, and move no chosen one. */
@@ -317,7 +330,7 @@
     const target = typing.targetOnScreen();
     if (!target || target.entry.session.type === 'terminal') { openEditor(null); return; }
     const session = sessionMap.get(target.id) || target.entry.session;
-    const title = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
+    const title = SessionChains.nameOf(session) || 'New session';
     openList({
       title: `For the prompt of “${title}”`,
       place: placeOf(session),
@@ -388,9 +401,9 @@
       place: { folder: project.projectPath, name: placeOf(project).name },
       hint: `Enter starts Claude with it · ${mac() ? 'Cmd' : 'Ctrl'}+Enter shows the options first · Esc closes`,
       second: true,
-      async use({ text, left, second, wanted }) {
+      async use({ text, left, second, wanted, isTyped }) {
         // Something to look at first: nobody sees the message before it is sent.
-        if (second || left.length || firstMessageProblem(text)) return () => showNewSessionDialog(project, { firstMessage: text });
+        if (second || left.length || firstMessageProblem(text)) return () => showNewSessionDialog(project, { firstMessage: text, isTyped });
         const options = await resolveDefaultSessionOptions(project);
         if (!wanted()) return null;
         options.initialPrompt = text;
@@ -440,7 +453,7 @@
 
   /**
    * The field "First message" of the New Session dialog. addTo(options) puts
-   * it into them, and answers what is wrong with it, or ''.
+   * it into them, and answers what is wrong with it, or ''. text(): what stands there.
    */
   function addFirstMessage(dialog, project, text = '') {
     const field = el('textarea', 'settings-input sp-first-message', { rows: 3, 'aria-label': 'First message' });
@@ -453,6 +466,8 @@
     addButton(field, { place: () => ({ folder: project.projectPath, name: placeOf(project).name }) });
     const files = takesPaths(field, () => project.projectPath);
     return {
+      text: () => field.value,
+      setText: (value) => { field.value = value; },
       addTo: (options) => (files.isBusy() ? 'A file is still being put into the first message. Try again.' : putFirstMessage(options, field.value)),
     };
   }
@@ -471,7 +486,8 @@
     return [...folders.values()].sort((a, b) => forLabel(a).localeCompare(forLabel(b)));
   }
 
-  function openEditor(place) {
+  /** back(): what comes when the user closes it, for one that was opened from a list. */
+  function openEditor(place, back = null) {
     if (shown) shown.close();
     let prompts = [];
     let editing = null; // { isChanged, leave, save } while one prompt is open
@@ -479,7 +495,7 @@
 
     const layer = openLayer({
       className: 'sp-editor', label: 'Saved prompts', onKey,
-      onBackdrop: () => { if (!editing) close(); },
+      onBackdrop: () => { if (!editing) leave(); },
     });
     const problem = el('div', 'sp-error', { role: 'alert' });
     const notice = el('div', 'sp-notice', { role: 'status' });
@@ -492,9 +508,12 @@
       layer.close();
     }
 
+    /** The user is done with it. Closed for something else that opens, it leads nowhere. */
+    function leave() { close(); back?.(); }
+
     function onKey(e) {
       if (isListKey(e)) return true;
-      if (e.key === 'Escape') { ignoreHeldKey(); if (editing) editing.leave(); else close(); return true; }
+      if (e.key === 'Escape') { ignoreHeldKey(); if (editing) editing.leave(); else leave(); return true; }
       if (editing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { if (!e.repeat) editing.save(); return true; }
       return false;
     }
@@ -547,10 +566,10 @@
         el('div', 'sp-toolbar', {},
           button('sp-btn sp-new', 'New prompt', () => openForm(null), { 'data-action': 'new' }),
           button('sp-btn', 'Import…', () => act(importFile), { 'data-action': 'import' }),
-          button('sp-btn', 'Export…', () => act(exportFile), { 'data-action': 'export' })),
+          button('sp-btn', 'Export…', () => act(exportFile), { 'data-action': 'export', hidden: !prompts.length })),
         problem, notice,
         el('div', 'sp-items', {}, ...items),
-        el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Close', close, { 'data-action': 'close' })));
+        el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Close', leave, { 'data-action': 'close' })));
       body.querySelector('.sp-items').scrollTop = scroll;
       if (!had) return;
       if (had.id) focusOn(had.id, had.action);
@@ -616,6 +635,7 @@
       let saving = false;
 
       const back = (id) => {
+        draft.drop();
         editing = null;
         renderList();
         if (id) focusOn(id, 'edit');
@@ -624,7 +644,7 @@
       editing = {
         isChanged: () => [name.value, scope.value, text.value].some((value, i) => value !== start[i]),
         async leave() {
-          if (editing.isChanged() && !await confirmDialog('Close without saving your changes?', { confirm: 'Discard', danger: true })) return;
+          if (editing.isChanged() && !await confirmDialog('What you changed is lost.', { title: 'Close without saving the prompt?', confirm: 'Discard', danger: true })) return;
           problem.textContent = '';
           if (open) back(prompt?.id);
         },
@@ -635,6 +655,7 @@
           try {
             if (files.isBusy() && !await files.done()) return;
             const { id } = await call('save', { id: prompt?.id, was: prompt?.modified, name: name.value, text: text.value, projectPath: scope.value || null });
+            draft.drop();
             prompts = await call('list');
             if (open) back(id);
           } catch (err) {
@@ -650,10 +671,19 @@
         field('Text', text, 'Filled in when you use it: {project} {folder} {branch} {date} {clipboard}. {?Which file?} asks you for a value first.'),
         problem,
         el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Cancel', () => editing.leave()), saveBtn));
+      const draft = keepFields([name, text, scope], `prompt:${prompt?.id || 'new'}`, { // dialogs.js
+        field: text, verb: 'save', isThere: !!prompt,
+        texts: () => ({ name: name.value, text: text.value, scope: scope.value }),
+        put(kept) {
+          name.value = kept.name || '';
+          text.value = kept.text || '';
+          if ([...scope.options].some((one) => one.value === kept.scope)) scope.value = kept.scope;
+        },
+      });
       name.focus();
     }
 
-    shown = { close, refresh, isChanged: () => !!editing?.isChanged() };
+    shown = { close, refresh };
     renderList();
     body.querySelector('.sp-new').focus();
     refresh();
@@ -663,5 +693,5 @@
   const openButton = document.getElementById('saved-prompts-btn');
   openButton?.addEventListener('click', openForSession);
 
-  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, firstMessageOf, needsUser, insertIntoField };
+  window.SavedPrompts = { openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, firstMessageOf, needsUser, insertIntoField };
 })();

@@ -36,6 +36,12 @@ const PAGE = [OWNERS, ACTIVITY, CLEAN_NAME, SPOKEN_NAME, NOTIFICATION, BUSY_LIST
 const QUEUE_FILE = cut('public/voice-queue.js', '// One voice for all windows');
 const SPEECH_FILE = cut(SPEECH, '// Decides what gets said, and for which session.');
 
+test('a name cannot turn the words around it: what changes the direction of writing is taken out, other writing stays', () => {
+  const { cleanDisplayName } = load(CLEAN_NAME, { file: 'public/utils.js' });
+  assert.equal(cleanDisplayName('\u202Egnp.x\u2066 a'), 'gnp.x a');
+  assert.equal(cleanDisplayName('שלום \u{1F468}\u200D\u{1F469} & "b"'), 'שלום \u{1F468}\u200D\u{1F469} & "b"');
+});
+
 const T0 = 1800000000000;   // the fake clock; no test reads the real one
 
 // The four messages the CLI sends when it wants something, and what the real

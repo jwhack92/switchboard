@@ -8,7 +8,7 @@ const path = require('path');
 const { keyPage } = require('../test-support/key-page');
 const { ROOT, load } = require('../test-support/source-cut');
 
-function boot() {
+function boot(more = {}) {
   const page = keyPage();
   const { document } = page;
   document.getSelection = () => ({ isCollapsed: true });
@@ -18,7 +18,7 @@ function boot() {
   const field = page.make('textarea', { parent: container, className: 'xterm-helper-textarea' });
   const list = page.make('div', { id: 'sidebar-content' });
   const stop = (className) => page.make('div', { parent: list, className, attrs: { role: 'treeitem', tabindex: '-1' } });
-  const globals = { ...page.globals, activeSessionId: null };
+  const globals = { ...page.globals, activeSessionId: null, ...more };
   load(fs.readFileSync(path.join(ROOT, 'public/keyboard-stays.js'), 'utf8'), { file: 'public/keyboard-stays.js', globals });
   /** As a browser does it: the button that goes down takes the keyboard there. */
   const press = (el) => {
@@ -46,4 +46,18 @@ test('who walks through the list with the keys keeps the keyboard there, and a b
   field.focus();
   const button = page.make('button', { parent: head });
   assert.equal(press(button), button);
+});
+
+test('a notice of the status bar that goes with its button leaves the keyboard somewhere', () => {
+  const given = [];
+  const { page, press } = boot({ restoreFocusAfterAppDialog: (previous) => given.push(previous) });
+  const bar = page.make('div', { id: 'status-bar' });
+  const later = page.make('button', { parent: bar });
+  press(later);
+  assert.deepEqual(given, [], 'the button is still there and has it');
+  later.addEventListener('click', () => { later.remove(); page.document.activeElement = page.document.body; });
+  press(later);
+  assert.deepEqual(given, [null]);
+  press(page.make('div', { id: 'elsewhere' }));
+  assert.equal(given.length, 1, 'only there');
 });

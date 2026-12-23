@@ -8,7 +8,7 @@
 // rest of the conversation is read, as for "My messages" (history-jump.js).
 //
 // Depends on globals: jsonlViewerBody (app.js), historyPage, formatEntryTime
-// (jsonl-viewer.js), createHistoryPanel, HISTORY_JUMP_TOP (history-jump.js),
+// and showHistoryPlace (jsonl-viewer.js), createHistoryPanel, HISTORY_JUMP_TOP (history-jump.js),
 // historyFacts, historySay (history-read.js), historyAgents (history-agents.js),
 // historyFirstInView, historyGoTo, historyKeyPlace, historyIsCovered
 // (history-page.js).
@@ -69,6 +69,7 @@ const HistoryMarks = (() => {
   function count() {
     const n = own().length;
     listButton.textContent = n ? `Bookmarks (${n})` : 'Bookmarks';
+    listButton.hidden = !n; // the empty list, which says how to mark a message, is behind the dots (history-more.js)
   }
 
   // --- On a message ---
@@ -207,13 +208,23 @@ const HistoryMarks = (() => {
     requestAnimationFrame(() => { if (document.activeElement === el) historyGoTo(place); });
   }
 
-  function goTo(mark) {
-    const page = historyPage;
+  async function goTo(mark) {
+    let page = historyPage;
     if (!page) return;
-    const el = elementOf(page, mark.messageId);
+    let el = elementOf(page, mark.messageId);
     if (el) { show(el); return; }
-    seeking = { page, id: mark.messageId };
+    const mine = seeking = { page, id: mark.messageId };
     historySay('Loading earlier messages\u2026');
+    if (page.isFar?.()) {
+      const moved = await showHistoryPlace(page, { uuid: mark.messageId });
+      if (seeking !== mine) return;
+      if (moved && historyPage) {
+        page = historyPage;
+        el = elementOf(page, mark.messageId);
+        if (el) { seeking = null; historySay(''); show(el); return; }
+        seeking = { page, id: mark.messageId };
+      }
+    }
     page.readOn();
     page.whenDone(() => {
       if (seeking?.page !== page) return;
@@ -349,7 +360,10 @@ const HistoryMarks = (() => {
     to?.focus();
   });
 
-  return { load, dress, needs };
+  /** The history is closed: what a mark waited for would keep the whole page. */
+  function forget() { seeking = turning = null; }
+
+  return { load, dress, needs, forget, openList: panel.open };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { historyMarkIds, historyMarkOrder, historyNextMark };

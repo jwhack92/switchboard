@@ -88,6 +88,7 @@ contextBridge.exposeInMainWorld('api', {
   getStopStates: () => ipcRenderer.invoke('get-stop-states'),
   getSessionSignals: () => ipcRenderer.invoke('get-session-signals'),
   reportPromptScreen: (id, state) => ipcRenderer.invoke('report-prompt-screen', id, state),
+  reportUnsentText: (id, unsent, isLeft) => ipcRenderer.invoke('report-unsent-text', id, unsent, isLeft),
   // part: 'hints', 'top' or 'choices' (question-screen.js)
   reportUnknownQuestion: (id, part) => ipcRenderer.send('unknown-question', id, part),
   // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort', value }
@@ -118,6 +119,7 @@ contextBridge.exposeInMainWorld('api', {
   dismissSessionExit: (id) => ipcRenderer.invoke('dismiss-session-exit', id),
   // "Message all sessions": message-all.js decides and types; the window that shows a session reads its screen.
   messageAllCreate: (text, sessionIds) => ipcRenderer.invoke('message-all-create', text, sessionIds),
+  messageAllGoOn: (text, sessionIds) => ipcRenderer.invoke('message-all-go-on', text, sessionIds),
   messageAllCancel: (messageId, copyId) => ipcRenderer.invoke('message-all-cancel', messageId, copyId),
   messageAllList: () => ipcRenderer.invoke('message-all-list'),
   // mark: the last piece of output on the screen that was read (terminal-data)
@@ -145,6 +147,7 @@ contextBridge.exposeInMainWorld('api', {
   setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
+  tellWorkNames: (names) => ipcRenderer.send('work-names', names),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
   sessionTokens: (ids) => ipcRenderer.invoke('session-tokens', ids),
   // What was chosen for a session when it was started, over the settings (start-options.js).
@@ -168,7 +171,7 @@ contextBridge.exposeInMainWorld('api', {
   archiveSessions: (ids, archived) => ipcRenderer.invoke('tidy-sessions-archive', ids, archived),
   closeTidySessions: () => ipcRenderer.invoke('tidy-sessions-close'),
   // Never rejects: every caller shows a refusal, and none of them an error that was thrown.
-  openTerminal: (id, projectPath, isNew, sessionOptions) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions)
+  openTerminal: (id, projectPath, isNew, sessionOptions, size) => ipcRenderer.invoke('open-terminal', id, projectPath, isNew, sessionOptions, size)
     .catch((err) => ({ ok: false, error: err.message })),
   // { ids, shown, words, ... }: every match, and how many of them to show (conversation-search.js).
   // only: the ids of the sessions that may be found, or null for all. page: 'switcher', or nothing for the search box.
@@ -182,7 +185,11 @@ contextBridge.exposeInMainWorld('api', {
   // { ready, behind, failed, done, files }: how far the conversations are read for the search.
   onSearchState: (cb) => ipcRenderer.on('search-state', (_e, state) => cb(state)),
   // One page, { entries, start }: the last one, or the one in front of it with `before` = its start.
-  readSessionJsonl: (sessionId, before) => ipcRenderer.invoke('read-session-jsonl', sessionId, before),
+  // size: that of the page behind it. The file has become shorter since: it is another conversation, which is said.
+  readSessionJsonl: (sessionId, before, size) => ipcRenderer.invoke('read-session-jsonl', sessionId, before, size),
+  // place: { uuid }, { call } or { first: true }, far from the end; readSessionOn goes on from the `end` of the answer.
+  readSessionPlace: (sessionId, place) => ipcRenderer.invoke('read-session-place', sessionId, place),
+  readSessionOn: (sessionId, from, upTo) => ipcRenderer.invoke('read-session-on', sessionId, from, upTo),
   // The agents of a session; `key` is one of the list's. Pages as above.
   listSessionAgents: (sessionId) => ipcRenderer.invoke('list-session-agents', sessionId),
   readSessionAgent: (sessionId, key, before) => ipcRenderer.invoke('read-session-agent', sessionId, key, before),
@@ -235,6 +242,7 @@ contextBridge.exposeInMainWorld('api', {
   getAppKeys: () => ipcRenderer.invoke('app-keys-get'),
   setAppKey: (id, key) => ipcRenderer.invoke('app-keys-set', id, key),
   onAppKeysChanged: (cb) => ipcRenderer.on('app-keys-changed', (_e, changes) => cb(changes)),
+  onFolderSettingsChanged: (cb) => ipcRenderer.on('folder-settings-changed', (_e, key, patch, unset) => cb(key, patch, unset)),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
@@ -413,7 +421,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),
-  stopTurn: (id) => ipcRenderer.invoke('stop-turn', id),
+  stopTurn: (id, sinceMs) => ipcRenderer.invoke('stop-turn', id, sinceMs),
   // Before a window types by itself, and after it (typing-turns-page.js): one part of the app at a time.
   takeTypingTurn: (id) => ipcRenderer.invoke('typing-turn-take', id),
   giveTypingTurn: (token, typed) => ipcRenderer.send('typing-turn-give', token, typed),
@@ -427,8 +435,18 @@ contextBridge.exposeInMainWorld('api', {
   },
   /** All a running session has printed so far has been sent. The answer to openTerminal can come before it. */
   onHistorySent: (callback) => {
-    ipcRenderer.on('history-sent', (_event, sessionId) => callback(sessionId));
+    // `round`: only with the terminal of another page in it, for historyIn().
+    ipcRenderer.on('history-sent', (_event, sessionId, round) => callback(sessionId, round));
   },
+  /** The lines of the terminal it was in before (terminal-carry.js), and the text that comes right after them. */
+  onHistoryRows: (callback) => {
+    ipcRenderer.on('history-rows', (_event, sessionId, rows) => callback(sessionId, rows));
+  },
+  /** The console of a session has got a size that its terminal here does not get. */
+  onConsoleSize: (callback) => {
+    ipcRenderer.on('console-size', (_event, sessionId, cols, rows) => callback(sessionId, cols, rows));
+  },
+  historyIn: (sessionId, round) => ipcRenderer.send('history-in', sessionId, round),
   onTerminalData: (callback) => {
     // `mark`: the number of the last piece of output in it (session-handover.js).
     ipcRenderer.on('terminal-data', (_event, sessionId, data, mark) => callback(sessionId, data, mark));
@@ -453,17 +471,19 @@ contextBridge.exposeInMainWorld('api', {
   },
   // "Since you were away" (while-away.js). seen: these were on screen at that time, with the user there; mark: all
   // of these are seen, in every window; back: the user is in this window again, and gets what no window has told of
-  // yet; read: { text, files } of one session.
+  // yet; read: { text, more, files } of one session, answer: { text, isCut }, all of what the text is from.
   awaySeen: (ids, at) => ipcRenderer.send('away-seen', ids, at),
   awayMark: (ids, at) => ipcRenderer.send('away-mark', ids, at),
   awayBack: () => ipcRenderer.invoke('away-back'),
   awayList: () => ipcRenderer.invoke('away-list'),
   awayRead: (sessionId, since) => ipcRenderer.invoke('away-read', sessionId, since),
+  awayAnswer: (sessionId, since) => ipcRenderer.invoke('away-answer', sessionId, since),
   onAwayMarked: (callback) => ipcRenderer.on('away-marked', (_event, ids) => callback(ids)),
   // "Plan usage" (plan-use.js). planUse: the limits, their readings and the sessions that stopped at one; planUseSessions:
-  // who used the tokens ('five' or 'week'); onPlanGoOn: main wants a message typed into a session, planWentOn is the answer.
+  // who used the tokens of a limit ('hour', 'today', 'five', 'week' or { fromMs, toMs }), planUseLimit: how it rose then; onPlanGoOn: main wants a message typed into a session, planWentOn is the answer.
   planUse: () => ipcRenderer.invoke('plan-use'),
-  planUseSessions: (range) => ipcRenderer.invoke('plan-use-sessions', range),
+  planUseSessions: (range, key) => ipcRenderer.invoke('plan-use-sessions', range, key),
+  planUseLimit: (range, key) => ipcRenderer.invoke('plan-use-limit', range, key),
   planUseGoOn: (sessionId, on) => ipcRenderer.invoke('plan-use-go-on', sessionId, on),
   planUseWords: (text) => ipcRenderer.invoke('plan-use-words', text),
   planUseHideHint: (kind) => ipcRenderer.invoke('plan-use-hide-hint', kind),
@@ -471,6 +491,7 @@ contextBridge.exposeInMainWorld('api', {
   onPlanGoOn: (callback) => ipcRenderer.on('plan-go-on', (_event, request, sessionId, text, untilMs) => callback(request, sessionId, text, untilMs)),
   onPlanUseChanged: (callback) => ipcRenderer.on('plan-use-changed', () => callback()),
   onPlanUseEarly: (callback) => ipcRenderer.on('plan-use-early', (_event, early) => callback(early)),
+  onPlanUseRise: (callback) => ipcRenderer.on('plan-use-rise', (_event, rise) => callback(rise)),
   // The notice when a limit is over (public/after-limit.js): { kind, count, ... } or null, the same in every window.
   afterLimit: () => ipcRenderer.invoke('after-limit'),
   afterLimitList: () => ipcRenderer.invoke('after-limit-list'),
@@ -492,7 +513,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-forked', (_event, oldId, newId, reason, info) => callback(oldId, newId, reason, info));
   },
   onProjectsChanged: (callback) => {
-    ipcRenderer.on('projects-changed', (_event, reason) => callback(reason));
+    ipcRenderer.on('projects-changed', (_event, reason, sessions) => callback(reason, sessions));
   },
   onStatusUpdate: (callback) => {
     ipcRenderer.on('status-update', (_event, text, type) => callback(text, type));
@@ -504,6 +525,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('session-memory', (_event, memory) => callback(memory));
   },
   sessionsLeft: () => ipcRenderer.invoke('sessions-left'),
+  endedSessionsLeft: () => ipcRenderer.invoke('sessions-left-ended'),
   watchProcessView: (mode) => ipcRenderer.invoke('process-view-watch', mode),
   onProcessView: (callback) => {
     ipcRenderer.on('process-view', (_event, list) => callback(list));
@@ -534,12 +556,25 @@ contextBridge.exposeInMainWorld('api', {
   // view says when it is 'hidden' or 'closed'. The files of a session's last turn, and where they can be reviewed.
   changedBy: (projectId, folderPath, ask) => ipcRenderer.invoke('changed-by', projectId, folderPath, ask),
   changedByView: (state) => ipcRenderer.invoke('changed-by-view', state),
+  // The sessions that changed a file, whenever that was: { ok, sessions: [{ sessionId, ms, event, tree }], left, elsewhere, unread } or { error }.
+  fileSessions: (filePath) => ipcRenderer.invoke('file-sessions', filePath),
   onChangedByTouched: (callback) => ipcRenderer.on('changed-by-touched', (_event, more) => callback(more)),
   sessionBranch: (sessionId) => ipcRenderer.invoke('session-branch', sessionId),
   sessionFolderNow: (sessionId) => ipcRenderer.invoke('session-folder-now', sessionId),
   sessionMemoryOf: (sessionId) => ipcRenderer.invoke('session-memory-of', sessionId),
   // Tokens, or null: for one that does not run.
   sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
+  // { asked, then, said, doing, lastMs } of session-asked-read.js, or null.
+  sessionAsked: (sessionId) => ipcRenderer.invoke('session-asked', sessionId),
+  // The message it began with: { text, hasPicture, isTooLong } of session-first-read.js, or null.
+  sessionFirstAsked: (sessionId) => ipcRenderer.invoke('session-first-asked', sessionId),
+  // The message sent last: { text, hasPicture, isTooLong, atMs, how } of session-last-read.js, or null.
+  sessionLastTyped: (sessionId) => ipcRenderer.invoke('session-last-typed', sessionId),
+  // It goes to the prompt of a session that another window shows (message-pass.js): how that went, or null when none does.
+  passMessage: (sessionId, text) => ipcRenderer.invoke('pass-message', sessionId, text),
+  onMessagePassed: (callback) => ipcRenderer.on('message-passed', async (_event, number, sessionId, text) => ipcRenderer.send('message-arrived', number, await callback(sessionId, text))),
+  passNote: (sessionId, text) => ipcRenderer.invoke('pass-note', sessionId, text),
+  onNotePassed: (callback) => ipcRenderer.on('note-passed', (_event, text) => callback(text)),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),
@@ -595,9 +630,18 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Asked before the snapshot for a move is taken: main keeps more output from then on.
   holdOutput: (sessionId) => ipcRenderer.invoke('hold-output', sessionId),
-  // Both wait for the answer: the page is going, and nothing it only sends is sure to arrive (leave-text.js).
+  // The page is going, and nothing it only sends is sure to arrive. But what it sends arrives in its order, so
+  // one question at the end that waits for its answer is enough for all before it (leave-text.js).
   textWanted: () => ipcRenderer.sendSync('text-wanted'),
-  leaveText: (sessionId, snapshot) => ipcRenderer.sendSync('leave-text', sessionId, snapshot),
+  leaveText: (sessionId, snapshot) => ipcRenderer.send('leave-text', sessionId, snapshot),
+  textLeft: () => ipcRenderer.sendSync('text-left'),
+  leaveUnsent: (sessionIds) => ipcRenderer.sendSync('leave-unsent', sessionIds),
+  // Which window this is and which there are; and its store is to be written to the disk (typed-drafts.js).
+  // claimTyped: whether what a closed window left is this one's. keepLoose: what may not be on the disk, null: it is gone.
+  typedOwners: () => ipcRenderer.sendSync('typed-owners'),
+  claimTyped: (key) => ipcRenderer.sendSync('typed-claim', key),
+  keepLoose: (key, text) => ipcRenderer.send('typed-loose', key, text),
+  flushTyped: (isLeaving = false) => (isLeaving ? ipcRenderer.sendSync('flush-typed') : ipcRenderer.send('flush-typed')),
   // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
   moveSession: (sessionId, targetWindowId, snapshot, point) =>
     ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),

@@ -1,0 +1,26 @@
+/* What comes late takes no place from what is there already: a click presses what was seen.
+   The check is scripts/smoke/late-comers.js. */
+
+/* ---- The status bar ----
+   The gap takes all the room there is. Before it stands what is always there, after it what
+   comes and goes: a note, a notice, the sessions that wait. */
+#status-bar > #status-bar-gap { display: block; flex: 1 1 0; }
+#status-bar > #status-bar-quota { margin-left: 0; }
+/* "1 needs you" keeps its place while a notice is there: else its coming and going would bring Restart under a click on Later. */
+#waiting-count-btn { box-sizing: border-box; min-width: 78px; }
+#status-bar:has(.bar-notice:not(.hidden, :empty, [hidden])) > #waiting-count-btn[hidden] { display: block; visibility: hidden; }
+
+/* ---- The terminal header, when its buttons have a line of their own ----
+   Stop and what follows it stand at the right end. The notes about files come in front of them. */
+@container terminal-header (max-width: 660px) {
+  #terminal-header-controls > #terminal-stop-btn { margin-left: auto; }
+}
+
+/* ---- The box for a commit ----
+   Who else works in the folder is said under the button, on a line that is always there while the box is
+   (without changes there is only one line of it: calm-projects.css). */
+.gd-commit .gd-commit-sessions { order: 1; min-height: 1.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gd-commit:not(.gd-commit--rest) .gd-commit-sessions[hidden] { display: block; }
+
+/* ---- The Git history ---- The branches come later than the list for them. */
+.gg-bar > .gg-ref { width: 240px; }

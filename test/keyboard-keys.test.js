@@ -31,6 +31,7 @@ const NOT_LISTED = {
   'answer-box': { Control: 'a held key', Shift: 'a held key', Alt: 'a held key', Meta: 'a held key', AltGraph: 'a held key' },
   'editor-load': { Space: 'a letter that is kept, unless it presses a button' },
   'focus-watch': { Process: 'an input method', Dead: 'an accent that waits for its letter' },
+  'typed-kept': { Enter: 'one that comes with a field is held back for a moment' },
   'quick-switcher': { Control: 'a held key', Shift: 'a held key', Alt: 'a held key', Meta: 'a held key' },
 };
 // Lines that handle a key without asking for one of their own.
@@ -46,6 +47,7 @@ const READS_ONLY = {
   'from-anywhere': [/getModifierState\?\.\('AltGraph'\)/, /that types “/], // any key: the user chooses one
   'keys-settings': [/e\.code \|\| e\.key/],                 // any key: it is the new one
   'help-view': [/HELP_SEEN_KEY/],                         // a storage event
+  'menu-keys': [/const isLetter = \[\.\.\.e\.key\]/, /plain\(e\.key\)/],                    // any letter: that of an entry
   speech: [/STORE_ENABLED|STORE_MUTED/],                  // storage events
   'terminal-diagnostics': [/^key: e\.key,/, /^code: e\.code,/],
   'terminal-manager': [/const typed = /, /typed\.length === 1/], // isLetterKey

@@ -212,12 +212,14 @@
     const update = (n = count) => {
       count = n;
       go.textContent = n === 1 ? 'Change it in 1 session' : `Change it in ${n} sessions`;
-      go.disabled = !n || !list.value;
+      go.disabled = !n;
+      go.hidden = !list.value; // nothing is chosen yet
     };
     list.addEventListener('change', () => update());
     go.addEventListener('click', () => {
       const [what, value] = list.value.split(' ');
       list.value = '';
+      list.focus(); // the button goes with the choice
       send({ what, value });
     });
     el.append(list, go);

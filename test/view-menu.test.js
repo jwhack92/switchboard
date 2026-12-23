@@ -22,7 +22,7 @@ test('View menu: four checkboxes, how the list is put together, the grid and the
   const calls = [];
   const keys = { grid: 'Ctrl+Shift+G', window: 'Ctrl+Shift+N', switcher: 'Ctrl+Shift+P', answers: 'Ctrl+Shift+A', away: 'Ctrl+Shift+S', back: 'Alt+Left', forward: 'Alt+Right' };
   const items = V.items(OFF, act(calls), { keys });
-  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', '-', 'Group and order', '-', 'Session grid', 'New window', '-', 'Quick switcher', 'Needs you', 'Since you were away', 'More']);
+  assert.deepEqual(labels(items), ['Running', 'Pinned', 'Today', 'Archived', 'Group and order', '-', 'Session grid', 'New window', 'Quick switcher', 'Needs you', 'Since you were away', 'More']);
   assert.deepEqual(items.filter((item) => item.hint).map((item) => item.hint), ['Folder, last used', 'Ctrl+Shift+G', 'Ctrl+Shift+N', 'Ctrl+Shift+P', 'Ctrl+Shift+A', 'Ctrl+Shift+S']);
   assert.deepEqual(V.items({ ...OFF, today: true }, act([])).slice(0, 6).map((item) => item.checked), [false, false, true, false, undefined, undefined]);
   assert.deepEqual(labels(behind(items, 'Group and order')), ['Group by', 'Folder', 'State', 'Nothing', 'Order', 'Last used', 'Name', 'By hand', '-', 'One row for work that goes on in a new session',
@@ -59,6 +59,16 @@ test('a filter goes on, off and round, and only two that leave nothing together 
   assert.deepEqual(V.toggle({ ...OFF, running: 'not' }, 'running'), OFF);
   assert.deepEqual(V.toggle({ ...OFF, running: 'not' }, 'pinned'), { ...OFF, running: 'not', pinned: true });
   assert.deepEqual(V.turn({ ...OFF, running: true }, 'pinned'), { ...OFF, running: true, pinned: 'not' });
+});
+
+test('View menu: the voice stands behind "More", ticked while it is on, and cannot be pressed where the computer has none', () => {
+  const calls = [];
+  const line = (voice) => behind(V.items(OFF, act(calls), { voice }), 'More').at(-1);
+  assert.deepEqual([line({ on: true, available: true }).checked, line({ on: false, available: true }).checked], [true, false]);
+  line({ on: false, available: true }).onClick();
+  assert.deepEqual(calls, ['voice']);
+  assert.equal(line({ on: false, available: false }).disabled, true);
+  assert.equal(line(null).label, 'Tidy up sessions…');
 });
 
 test('View menu: no more than ten entries come before "More", also with labels and scripted runs', () => {
@@ -118,7 +128,7 @@ test('plus menu: a session with a first message, in a folder, a terminal; then a
   const sets = [{ label: 'Save as a set…' }];
   const items = V.plusItems(act(calls), { keys: { start: 'Ctrl+Shift+B', messageAll: 'Ctrl+Shift+Y' }, sets });
   assert.equal(items.find((item) => item.label === 'Start sets').submenu, sets);
-  assert.deepEqual(labels(items), ['New session with a first message…', 'New session in a folder…', 'Several attempts…', 'New cloud session…', 'New terminal', '-', 'Start sets', '-', 'Add folder…', '-', 'Message all sessions…']);
+  assert.deepEqual(labels(items), ['New session with a first message…', 'New session in a folder…', 'Several attempts…', 'New cloud session…', 'New terminal', 'Start sets', '-', 'Add folder…', 'Message all sessions…']);
   assert.deepEqual([items[0].hint, items.at(-1).hint], ['Ctrl+Shift+B', 'Ctrl+Shift+Y']);
   for (const item of items) item.onClick?.();
   assert.deepEqual(calls, ['startField', 'pickFolder', 'attempts', 'cloudSession', 'terminal', 'addFolder', 'messageAll']);

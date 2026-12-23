@@ -463,3 +463,42 @@ test('the real process does it while the store has the file open; ended at any m
   assert.deepEqual([out.rows, out.same], [true, true]);
   assert.equal(out.due, '2026-12-20T12:00:00.000Z');
 });
+
+test('ended in the middle it is due again at the next start, but not more than three times in a month', async () => {
+  const out = await run(`
+    const db = olderStore();
+    everyCase(db);
+    // Ended in the longest part: what comes after it is not reached.
+    const { isDue } = require('./token-usage-tidy');
+    const cut = { pragma: (...a) => db.pragma(...a), prepare: (...a) => db.prepare(...a), transaction: (...a) => db.transaction(...a),
+      exec(sql) { if (sql === 'VACUUM') throw new Error('ended'); return db.exec(sql); } };
+    const meta = (key) => db.prepare('SELECT value FROM meta WHERE key = ?').pluck().get(key) ?? null;
+    for (let id = 10; id < 14; id++) add(db, id, {}, some('f' + id + '-', NOW - DAY, 900));
+    db.exec('DELETE FROM responses WHERE file_id > 9');
+    const start = (on, at) => { try { tidy(on, file, at); return 'done'; } catch (err) { return err.message; } };
+    const due = [];
+    for (let i = 0; i < 3; i++) due.push(start(cut, NOW + i), isDue(meta('last_tidy'), NOW + i));
+    // A month later there are three more, and one that comes to its end is enough.
+    const month = NOW + 31 * DAY;
+    due.push(start(cut, month), isDue(meta('last_tidy'), month), start(db, month + 1), isDue(meta('last_tidy'), month + 1));
+    return { due, tries: meta('tidy_tries') };`);
+  assert.deepEqual(out.due, ['ended', true, 'ended', true, 'ended', false, 'ended', true, 'done', false]);
+  assert.equal(out.tries, null);
+});
+
+test('answers that an older version left with a file it took away go to the file that has them too', async () => {
+  // 4184f0d5 moves what a renamed folder had by the sightings of its owner, which are gone here, and takes the row of the old file away.
+  const out = await run(`
+    const db = olderStore();
+    add(db, 1, { gone: 1 }, some('m', NOW - DAY, 5));
+    add(db, 2, { session: S2 }, some('other', NOW - DAY, 3));
+    db.prepare("INSERT INTO files (id, rel_path, kind, slug, session_id, size, mtime_ms, birthtime_ms, head_hash, indexed_bytes) VALUES (9, 'new/s.jsonl', 'main', 'new', ?, 9, 9, 9, 'v1:1', 9)").run(S1);
+    db.exec("DELETE FROM sightings WHERE file_id = 1; DELETE FROM files WHERE id = 1; INSERT INTO sightings SELECT message_id, 9 FROM responses WHERE file_id = 1 AND message_id <> 'm004'");
+    const total = () => db.prepare('SELECT COUNT(*) AS n, SUM(output) AS output FROM responses').get();
+    const before = total();
+    tidy(db, file, NOW);
+    return { before, after: total(), of: db.prepare('SELECT message_id AS id, file_id AS file, slug FROM responses ORDER BY 1').all().map((r) => r.id + ' ' + r.file + ' ' + r.slug), sightings: db.prepare('SELECT COUNT(*) FROM sightings').pluck().get() };`);
+  assert.deepEqual(out.after, out.before);
+  assert.deepEqual(out.of, ['m000 9 new', 'm001 9 new', 'm002 9 new', 'm003 9 new', 'm004 1 p', 'other000 2 p', 'other001 2 p', 'other002 2 p']);
+  assert.equal(out.sightings, 0);
+});

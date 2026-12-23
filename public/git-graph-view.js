@@ -15,7 +15,7 @@
 // It asks main to watch the repository only while it can be seen: not hidden,
 // not on another tab, not in a minimized or covered window.
 //
-// Depends on: git-graph-layout.js, git-graph-render.js, window.api.
+// Depends on: git-graph-layout.js, git-graph-render.js, git-page-menu.js, view-menu.js, window.api.
 
 (function (root) {
   const FIRST_PAGE = 300;
@@ -114,20 +114,12 @@
     refSelect.id = `gg-ref-${id}`;
     refSelect.title = 'Which history to show';
     refSelect.addEventListener('change', () => { show.ref = refSelect.value; load('first'); });
-    const check = (key, label) => {
-      const box = el('input');
-      box.type = 'checkbox';
-      box.checked = show[key];
-      box.id = `gg-${key}-${id}`;
-      box.addEventListener('change', () => {
-        show[key] = box.checked;
-        savePrefs({ remotes: show.remotes, tags: show.tags });
-        load('names');
-      });
-      const wrap = el('label', 'gg-check');
-      wrap.append(box, el('span', '', label));
-      return wrap;
-    };
+    // Chosen once and then kept: behind the dots, as in the other views of the Git tab.
+    const tick = (key, label) => root.ViewMenu.tick(label, show[key], () => {
+      show[key] = !show[key];
+      savePrefs({ remotes: show.remotes, tags: show.tags });
+      load('names');
+    });
     const find = el('input', 'gg-find');
     find.type = 'text';
     find.id = `gg-find-${id}`;
@@ -139,8 +131,15 @@
       if (e.key === 'Escape' && find.value) { e.preventDefault(); e.stopPropagation(); find.value = ''; search(0); }
     });
     const findCount = el('span', 'gg-find-count');
-    const refresh = button('gg-btn', 'Refresh', 'Read the repository again', () => load('refresh'));
-    bar.append(refSelect, check('remotes', 'Remote branches'), check('tags', 'Tags'), find, findCount, refresh);
+    const more = root.GitPageMenu.button('More for the history', 'More: which names are shown, refresh', () => [
+      { head: 'Names at the commits' }, tick('remotes', 'Remote branches'), tick('tags', 'Tags'), { sep: true }, root.GitPageMenu.refresh(() => load('refresh')),
+    ]);
+    bar.append(refSelect, find, findCount, more);
+    rootEl.addEventListener('keydown', (e) => {
+      if (e.key !== 'F5' || e.repeat || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
+      e.preventDefault();
+      load('refresh');
+    });
 
     const where = el('div', 'gg-where');
     const note = el('div', 'gg-note');
@@ -204,14 +203,14 @@
       const seq = ++loadSeq;
       loading = mode;
       again = false;
-      refresh.classList.toggle('gg-busy', true);
+      rootEl.setAttribute('aria-busy', 'true');
       const have = data ? data.commits.length : 0;
       const current = () => !destroyed && seq === loadSeq;
       const result = mode === 'more' ? await ask({ limit: NEXT_PAGE, skip: have, more: true })
         : mode === 'first' ? await ask({ limit: FIRST_PAGE }) : await askAgain(have, current);
       if (!current()) return;
       loading = null;
-      refresh.classList.toggle('gg-busy', false);
+      rootEl.setAttribute('aria-busy', 'false');
       if (!result.ok) failed(mode, result.error);
       else if (mode === 'more') addPage(result);
       else setData(result, mode);
@@ -251,7 +250,7 @@
 
     /** Two answers with the same signature look the same in the list. */
     const signatureOf = (answer) => JSON.stringify([answer.repo, answer.head, answer.commits.map(commit => commit.hash),
-      answer.hasMore, answer.refs, answer.stashes, answer.uncommitted, answer.statusUnknown, answer.refsUnknown, answer.refsTruncated]);
+      answer.hasMore, answer.refs, answer.stashes, answer.uncommitted, answer.statusUnknown, answer.stashesUnknown, answer.refsUnknown, answer.refsTruncated]);
 
     /** The lines above the list: `first`, and what the answer leaves out. */
     function paintNote(answer, first = '') {
@@ -402,17 +401,17 @@
       return line;
     }
 
-    let more = null;
+    let older = null;
     function paintMore() {
-      const held = !!more && document.activeElement === more;
-      if (more) more.remove();
-      more = null;
+      const held = !!older && document.activeElement === older;
+      if (older) older.remove();
+      older = null;
       if (held) focus();
       if (!data || !data.hasMore) return;
-      more = data.commits.length < MAX_ROWS
+      older = data.commits.length < MAX_ROWS
         ? button('gg-more', 'Load older commits', '', loadMore)
         : el('div', 'gg-more', `These are the newest ${MAX_ROWS.toLocaleString('en-US')} commits. Choose one branch or tag above to see an older part.`);
-      list.append(more);
+      list.append(older);
     }
 
     function paintList() {
@@ -551,6 +550,7 @@
         result = { ok: false, error: err.message };
       }
       if (destroyed || seq !== paneSeq) return;
+      if (sameAgain && diffEl && !result?.ok) { note.textContent = `What is open could not be read again: ${result?.error || 'no answer'}`; return; }
       if (!result || !result.ok) { paneText(`This could not be read: ${(result && result.error) || 'no answer'}`); return; }
       const sides = single ? { from: result.commit.parents[0] || null, to: result.commit.hash } : { from: what.from, to: what.to };
       const head = single ? commitHead(result.commit) : compareHead(what);
@@ -616,8 +616,9 @@
 
     function fileList(result, sides, diff, seq, keep) {
       const box = el('div', 'gg-files');
-      const { files, fileCount, filesCut } = result;
-      let heading = files.length ? `${fileCount} file${fileCount === 1 ? '' : 's'}` + (filesCut ? ' and more' : '') : 'No file changed';
+      const { files, fileCount, filesCut, newUnknown } = result;
+      let heading = files.length ? `${fileCount} file${fileCount === 1 ? '' : 's'}` + (filesCut ? ' and more' : '') : newUnknown ? 'No tracked file changed' : 'No file changed';
+      if (newUnknown) heading += '. New files are not shown: git took too long to list them';
       if (fileCount > files.length) heading += `, the first ${files.length} shown`;
       box.append(el('div', 'gg-files-title', heading));
       let current = null;
@@ -650,6 +651,7 @@
         }
         const seen = gitPicturesEl(file.path, await pictures);
         if (destroyed || seq !== paneSeq || mine !== diffSeq) return;
+        if (quiet && !answer?.ok) { note.textContent = `The diff of ${file.path} could not be read again: ${answer?.error || 'no answer'}`; return; }
         paintDiff(diff, file, answer, seen);
       }
       const kept = keep ? files.findIndex(file => file.path === keep) : -1;
@@ -659,6 +661,9 @@
       return box;
     }
 
+    /** The head of a diff names the file four times, and it stands above it. What else is in it, a new mode or name, is said. */
+    const isSaid = ({ kind, text }) => kind !== 'header' || !/^(diff --|index |--- |\+\+\+ )/.test(text);
+
     function paintDiff(diff, file, answer, pictures) {
       const title = el('div', 'gg-diff-title', file.path);
       // Of a binary file the diff only says that it is one.
@@ -666,7 +671,7 @@
       if (!answer || !answer.ok) { diff.replaceChildren(title, el('div', 'gg-pane-text', `This diff could not be read: ${(answer && answer.error) || 'no answer'}`)); return; }
       if (!answer.diff) { diff.replaceChildren(title, el('div', 'gg-pane-text', 'There is no text to compare.')); return; }
       const text = el('div', 'gg-lines');
-      for (const { kind, text: line } of gitGraphDiffLines(answer.diff)) text.append(el('div', `gg-line${kind ? ` gg-line-${kind}` : ''}`, line || ' '));
+      for (const { kind, text: line } of gitGraphDiffLines(answer.diff).filter(isSaid)) text.append(el('div', `gg-line${kind ? ` gg-line-${kind}` : ''}`, line || ' '));
       diff.replaceChildren(title, ...(pictures ? [pictures] : []), text);
       if (answer.truncated) diff.append(el('div', 'gg-hint', 'This diff is too large to show in full.'));
     }
@@ -705,6 +710,7 @@
         pane.scrollTop = side;
       },
       focus,
+      refresh: () => load('refresh'),
       destroy() {
         if (destroyed) return;
         destroyed = true;

@@ -11,8 +11,8 @@ const { ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { spawn } = require('child_process');
 const { StringDecoder } = require('string_decoder');
+const { spawn } = require('./spawn-off-main');
 const { scanLines } = require('./jsonl-scan');
 const speechText = require('./public/speech-text');
 
@@ -153,6 +153,8 @@ const RETRY_AFTER_MS = 10 * 60_000;
 class WarmSummarizer {
   constructor() {
     this.child = null;
+    this.starting = null;             // the promise of start(), until there is a child or a reason
+    this.unwanted = null;             // why the one that is being started is to be ended at once
     this.turns = 0;
     this.buf = '';
     this.pending = null;              // { resolve, timer, text }
@@ -164,8 +166,10 @@ class WarmSummarizer {
 
   isRunning() { return !!this.child; }
 
+  /** { ok } or { ok: false, error }, or a promise of it: nothing waits here while the program is started. */
   start() {
     if (this.child) return { ok: true };
+    if (this.starting) { this.unwanted = null; return this.starting; }
 
     const gate = driverStore.isHalted();
     if (gate.halted) {
@@ -174,8 +178,6 @@ class WarmSummarizer {
       return { ok: false, error: 'halted', reason: gate.reason };
     }
 
-    const startedAtMs = Date.now();
-    let child;
     let plan = { file: resolveClaudeBin(), args: WARM_ARGS };
     // On Windows npm installs a claude.cmd, which cannot be started as a program.
     if (plan.file === 'claude' && planClaude) plan = planClaude(WARM_ARGS);
@@ -184,38 +186,44 @@ class WarmSummarizer {
       log.error('[speech] warm summarizer could not start:', plan.error);
       return { ok: false, error: 'spawn-failed', detail: plan.error };
     }
-    try {
-      child = spawn(plan.file, plan.args, {
-        windowsVerbatimArguments: !!plan.verbatim,
-        cwd: os.homedir(),
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...cleanEnv, FORCE_COLOR: '0' },
-        windowsHide: true,
+    const child = spawn(plan.file, plan.args, {
+      windowsVerbatimArguments: !!plan.verbatim,
+      cwd: os.homedir(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...cleanEnv, FORCE_COLOR: '0' },
+      windowsHide: true,
+      // A long-lived child that is not in the registry cannot be reaped or halted, which would
+      // make the kill switch cosmetic for this feature. One that cannot be recorded is ended.
+      record: { dir: driverStore.paths().dir, cwd: os.homedir(), tag: 'speech-summary-warm', cmdlineNeedle: 'claude' },
+    });
+    this.unwanted = null;
+    this.starting = new Promise((resolve) => {
+      const over = (answer) => { this.starting = null; resolve(answer); };
+      const failed = (err) => {
+        this.failures++;
+        log.error('[speech] warm summarizer could not start:', err.message);
+        over({ ok: false, error: err.code === 'NOT_RECORDED' ? 'custody-failed' : 'spawn-failed' });
+      };
+      // Before 'spawn' it says that there is no process.
+      child.once('error', failed);
+      child.once('spawn', () => {
+        child.off('error', failed);
+        over(this._begun(child));
       });
-    } catch (err) {
-      return { ok: false, error: 'spawn-failed', detail: String(err && err.message || err) };
-    }
+    });
+    return this.starting;
+  }
 
-    // Not started: there is no process to take custody of, and an 'error' event
-    // nobody hears would end the app.
-    if (child.pid === undefined) {
-      this.failures++;
-      child.once('error', (err) => log.error('[speech] warm summarizer could not start:', err.message));
-      return { ok: false, error: 'spawn-failed' };
-    }
-
-    // Custody before anything else, as runScheduleCommand does. A long-lived
-    // child that is not in the registry cannot be reaped or halted, which would
-    // make the kill switch cosmetic for this feature.
-    try {
-      custody.register({
-        pid: child.pid, startedAtMs, cwd: os.homedir(),
-        tag: 'speech-summary-warm', cmdlineNeedle: 'claude',
-      });
-    } catch (err) {
-      log.error(`[speech] could not take custody of pid ${child.pid}; killing it:`, err.message);
-      try { custody.killTree(child.pid); } catch {}
-      return { ok: false, error: 'custody-failed' };
+  /** It runs. */
+  _begun(child) {
+    // Stopped while it was being started. The global stop did not find it in the registry then.
+    const gate = driverStore.isHalted();
+    if (this.unwanted || gate.halted) {
+      log.info(`[speech] warm summarizer not wanted any more (${this.unwanted || 'halted'}), pid ${child.pid}`);
+      child.on('error', () => {});
+      child.stdin.on('error', () => {});
+      custody.endChild(child);
+      return gate.halted ? { ok: false, error: 'halted', reason: gate.reason } : { ok: false, error: 'stopped', detail: this.unwanted };
     }
 
     this.child = child;
@@ -245,6 +253,7 @@ class WarmSummarizer {
   stop(reason) {
     clearTimeout(this.idleTimer);
     this.idleTimer = null;
+    if (this.starting) this.unwanted = reason;
     const child = this.child;
     this.child = null;
     this.buf = '';
@@ -316,21 +325,23 @@ class WarmSummarizer {
     }
   }
 
-  _turn(prompt) {
-    return new Promise((resolve) => {
-      // Recycle before the turn, so the restart cost lands on a request that was
-      // going to pay startup anyway rather than delaying the following one.
-      if (this.child && this.turns >= RECYCLE_AFTER) this.stop('recycle');
+  async _turn(prompt) {
+    // Recycle before the turn, so the restart cost lands on a request that was
+    // going to pay startup anyway rather than delaying the following one.
+    if (this.child && this.turns >= RECYCLE_AFTER) this.stop('recycle');
 
-      if (!this.child) {
-        const started = this.start();
-        if (!started.ok) {
-          return resolve(started.error === 'halted'
-            ? { error: 'halted', reason: started.reason }
-            : { error: started.error, detail: started.detail });
-        }
+    if (!this.child) {
+      const started = await this.start();
+      if (!started.ok) {
+        return started.error === 'halted'
+          ? { error: 'halted', reason: started.reason }
+          : { error: started.error, detail: started.detail };
       }
+      // It has ended again, or was stopped, before this went on.
+      if (!this.child) return { error: 'process-died', detail: 'ended at once' };
+    }
 
+    return new Promise((resolve) => {
       // A halt between spawn and request must still refuse.
       const gate = driverStore.isHalted();
       if (gate.halted) {

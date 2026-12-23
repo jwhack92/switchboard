@@ -45,19 +45,19 @@ test('a window that comes later asks, the others are told, and the computer is a
 function page({ first = null, sure = true } = {}) {
   const p = { shown: [], questions: [], ended: 0 };
   load(cut('public/kept-notice.js', '(function () {', '}());', { includeEnd: true }), { file: 'public/kept-notice.js', globals: {
-    showStatusNote: (note) => p.shown.push(note), clearStatusNote: (key) => p.shown.push(`clear ${key}`),
-    confirmDialog: async (text, options) => { p.questions.push([text, options.confirm]); return sure; },
+    StopWords: require('../public/stop-words'), showStatusNote: (note) => p.shown.push(note), clearStatusNote: (key) => p.shown.push(`clear ${key}`),
+    confirmDialog: async (text, options) => { p.questions.push([options.title, options.confirm]); return sure; },
     window: { api: { onKeptNotice: (fn) => { p.tell = fn; }, getKeptNotice: async () => first, endOlderSessions: async () => { p.ended++; } } },
   } });
   return p;
 }
 
-test('the window shows the line, and ends the sessions of an older version only after a question', async () => {
+test('the window shows the line, and stops the sessions of an older version only after a question', async () => {
   const p = page({ first: noticeOf({ state: 'other-version', count: 2 }) });
   await settle();
-  assert.equal(p.shown[0].action.label, 'End them\u2026');
+  assert.equal(p.shown[0].action.label, 'Stop them\u2026');
   await p.shown[0].action.run();
-  assert.match(p.questions[0][0], /^These 2 sessions are stopped/);
+  assert.match(p.questions[0][0], /^Stop 2 sessions of the older version/);
   assert.equal(p.ended, 1);
   p.tell(null);
   assert.equal(p.shown.at(-1), 'clear kept-sessions');

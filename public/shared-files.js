@@ -8,21 +8,28 @@
 //
 // Names and paths come from transcripts: only ever set as text.
 //
-// Reads when called: sessionFilesOverlaps, sessionFilesName (session-files.js), SidebarMotion.
+// Reads when called: sessionFilesOverlaps, sessionFilesName (session-files.js), SidebarMotion,
+// sessionMap (app.js), goToSession and showQuickSwitchNote (quick-switcher.js).
 (function () {
   'use strict';
 
   const fileName = (path) => path.split(/[\\/]/).pop();
   const quoted = (names) => names.map((name) => `\u201c${name}\u201d`).join(', ');
 
-  /** [{ path, others }] of one session -> { text, title, lines }, or null. */
+  /** [{ path, others }] of one session -> { text, title, card }, or null. card: [{ text, id }], with an id the name of that session. */
   function sharedWords(shared, nameOf) {
     if (!shared?.length) return null;
     const lines = shared.map(({ path, others }) => `${fileName(path)}: also ${quoted(others.map((other) => nameOf(other.sessionId)))}`);
     return {
       text: fileName(shared[0].path) + (shared.length > 1 ? ` +${shared.length - 1}` : ''),
       title: `Changed in the last hour by this session and by another one\n${lines.slice(0, 10).join('\n')}${lines.length > 10 ? `\nand ${lines.length - 10} more` : ''}`,
-      card: lines.slice(0, 3).join('\n') + (lines.length > 3 ? `\nand ${lines.length - 3} more` : ''),
+      card: [
+        ...shared.slice(0, 3).flatMap(({ path, others }, i) => [
+          { text: `${i ? '\n' : ''}${fileName(path)}: also ` },
+          ...others.flatMap(({ sessionId }, n) => [...(n ? [{ text: ', ' }] : []), { text: quoted([nameOf(sessionId)]), id: sessionId }]),
+        ]),
+        ...(lines.length > 3 ? [{ text: `\nand ${lines.length - 3} more` }] : []),
+      ],
     };
   }
 
@@ -62,9 +69,20 @@
     return button;
   }
 
+  /** Asked again at the click, for the list may have been read anew. */
+  function goTo(id) {
+    const session = sessionMap.get(id);
+    return session ? goToSession({ session, running: true }) : showQuickSwitchNote('That session is not in the list any more');
+  }
+
   window.SharedFiles = {
     buildMark, buildCount,
-    cardText: (id) => wordsOf(id)?.card || '',
+    /**
+     * For the details card: the names lead there, to the window that shows it. All of them ran when main
+     * said this: one that has ended since is not started again, nor one that has got a new id.
+     */
+    cardLinks: (id) => (wordsOf(id)?.card || []).map((part) => (sessionMap.has(part.id)
+      ? { ...part, title: 'Go to this session', run: () => goTo(part.id) } : part)),
     /** No row gets another height or place for it, so it needs no pointer to leave the list. */
     changed() { if (typeof projectsLoadedOnce !== 'undefined' && projectsLoadedOnce) window.SidebarMotion?.drawSoon({ atOnce: false }); },
   };

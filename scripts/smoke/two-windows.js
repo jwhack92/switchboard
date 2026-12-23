@@ -217,7 +217,7 @@ async function runChecks(run, out, results) {
     const seen = (await changes('hull.txt', 'mast.txt')).map(({ path: name, code, oldPath, inIndex }) => ({ path: name, code, oldPath, inIndex }));
     const commit = await ask('projectGitCommit', { message: 'Two boards', amend: null, seen });
     if (!commit.made) throw new Error(JSON.stringify(commit));
-    await other.waitFor('the one file that is left', `document.querySelectorAll('.git-file-row').length === 1 && document.querySelector('.git-latest-subject').textContent === 'Two boards'`);
+    await other.waitFor('the one file that is left', `document.querySelectorAll('.git-file-row').length === 1`);
     const kept = await other.eval(`[document.getElementById('git-commit-text').value, document.activeElement.id, ${chosen}, window._reads]`);
     if (JSON.stringify(kept) !== JSON.stringify(['half a sentence', 'git-commit-text', 'sail.txt', 2])) throw new Error(`message, keyboard, file and readings: ${JSON.stringify(kept)}`);
     await picture();

@@ -7,9 +7,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load, peek } = require('../test-support/source-cut');
+const { HISTORY_OVER } = require('../test-support/open-failure');
 const RelaunchOptions = require('../public/relaunch-options');
 
-const OPEN_SESSION = cut('public/app.js', 'async function openSession(session, customOptions', '// --- The sessions of the last run ---');
+const OPEN_SESSION = HISTORY_OVER + cut('public/app.js', 'async function openSession(session, customOptions', '// --- The sessions of the last run ---');
 const MODULES = ['public/view-turn.js', 'public/status-note.js', 'public/open-failure.js', 'public/archive-undo.js'];
 
 class El {
@@ -42,11 +43,12 @@ class El {
 function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
   const info = new El('span');
   const timers = [];
-  const calls = { resized: [], opens: [], shown: [], destroyed: [], archived: [], dialogs: [], messages: [], polls: 0, reloads: 0 };
+  const calls = { sizes: [], started: [], resized: [], opens: [], shown: [], destroyed: [], archived: [], dialogs: [], messages: [], polls: 0, reloads: 0 };
   const openSessions = new Map();
   const page = { calls, info, timers, openSessions };
   const globals = {
     document: { createElement: (tag) => new El(tag), getElementById: () => info, get activeElement() { return El.focused; }, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] },
+    sizeToStartWith: (entry) => ({ cols: entry.terminal.cols, rows: entry.terminal.rows }), takeStartSize: (entry, size) => { calls.started.push([entry.session.sessionId, size]); },
     flushTerminalBuffer: () => {},
     pathBasename: load(cut('public/projects-view.js', 'function pathBasename(', 'function isPathInside('), { file: 'public/projects-view.js' }).pathBasename,
     setTimeout: (fn, ms) => timers.push({ fn, ms }),
@@ -54,6 +56,7 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
     console: { error() {} },
     window: { api: {
       openTerminal: async (...args) => {
+        calls.sizes.push(args.pop());
         calls.opens.push(JSON.parse(JSON.stringify(args)));
         const answer = answers.length > 1 ? answers.shift() : answers[0];
         return typeof answer === 'function' ? answer() : answer;
@@ -65,7 +68,7 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
     sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
     pendingSessions: new Map(Object.entries(pending)),
     StartOptions: require('../public/start-options'), RelaunchOptions, gridCards: new Map(),
-    sessionBusyState: new Map(),
+    StopWords: require('../public/stop-words'), sessionBusyState: new Map(),
     activePtyIds: new Set(),
     activeSessionId: null,
     gridViewActive: false,
@@ -113,6 +116,32 @@ test('open failure: a session that does not open is shown with the reason, Try a
   await page.press(panel.button('Change settings…'));
   await page.press(panel.button('Message history'));
   assert.deepEqual([page.calls.dialogs, page.calls.messages], [['s1'], ['s1']]);
+});
+
+test('the console of a session is asked for with the size of its terminal, and the terminal is told what it started with', async () => {
+  const size = { cols: 97, rows: 41, isKnown: true };
+  const page = boot({ answers: [{ ok: true, size }] });
+  await page.ctx.openSession(S1);
+  assert.deepEqual({ ...page.calls.sizes[0] }, { cols: 97, rows: 41 });
+  assert.deepEqual(page.calls.started, [['s1', size]]);
+  const running = boot({ answers: [{ ok: true, reattached: true }] });
+  running.ctx.createTerminalEntry(S1);
+  await running.ctx.askForTerminal('s1', 'C:\\work\\alpha', false, null);
+  assert.deepEqual(running.calls.started, [], 'one that ran already has its own');
+});
+
+test('the size of a terminal that is on screen before its lines are there is told after them', async () => {
+  for (const reattached of [true, false]) {
+    let told = null;
+    const page = boot({ answers: [() => { told = page.calls.resized.length; return { ok: true, reattached }; }] });
+    const { showSession } = page.ctx;
+    page.ctx.showSession = (id) => { showSession(id); const entry = page.openSessions.get(id); entry.terminal.cols = 120; page.ctx.tellSize(entry); };
+    page.ctx.endHistory = () => {};
+    await page.ctx.openSession(S1);
+    assert.equal(told, 0, 'its console would draw the screen at a size that the lines on their way do not have');
+    if (reattached) assert.equal(page.openSessions.get('s1').history.untold, true, 'endHistory() tells it');
+    else assert.deepEqual(page.calls.resized[0].slice(0, 3), ['s1', 120, 41], 'none come');
+  }
 });
 
 test('a session that main has started without the worktree of the settings: one line says so', async () => {
@@ -333,7 +362,7 @@ test('archive undo: the line says what was archived and stopped, and Undo takes 
   assert.match(page.note().textContent, /^Archived “Beta”Undo$/);
   assert.equal(page.timers.at(-1).ms, 6000);
   page.ctx.noteArchived([row, other], { stopped: [row], shown: row });
-  assert.match(page.note().textContent, /^Archived 2 sessions, 1 of them stoppedUndo$/);
+  assert.match(page.note().textContent, /^Archived 2 sessions\. 1 of them was stoppedUndo$/);
   await page.press(page.note().button('Undo'));
   assert.deepEqual(page.calls.archived, [['s1', 0], ['s2', 0]]);
   assert.deepEqual([row.archived, other.archived], [0, 0]);
@@ -346,16 +375,25 @@ test('archive undo: a stopped session with no transcript has lost its row and is
   page.ctx.noteArchived([]);
   assert.equal(page.note(), null);
   page.ctx.noteArchived([S1], { stopped: [S1], shown: S1 });
-  assert.match(page.note().textContent, /^Archived “Alpha” and stopped it/);
+  assert.match(page.note().textContent, /^Stopped and archived “Alpha”/);
   await page.press(page.note().button('Undo'));
   assert.equal(page.calls.opens.length, 0);
 });
 
 test('archive undo: the question for one running session says that a turn under way ends', () => {
   const page = boot();
-  assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nIt is running and will be stopped first.');
+  require('../test-support/stop-words-in')(page.ctx);
+  const asked = () => ({ ...page.ctx.archiveRunningQuestion(S1) });
+  assert.deepEqual(asked(), { message: '', title: 'Stop and archive “Alpha”?', confirm: 'Stop and archive', danger: true });
   page.ctx.sessionBusyState.set('s1', true);
-  assert.match(page.ctx.archiveRunningQuestion(S1), /working right now, and what it is doing ends unfinished\.$/);
+  assert.equal(asked().message, 'It is working, and that ends unfinished.');
+  // Claude Code runs it, and here is a view of it: nothing is stopped.
+  page.ctx.sessionsElsewhere = { s1: { background: true } };
+  page.ctx.activePtyIds = new Set(['s1']);
+  assert.deepEqual(asked(), { message: 'Only this view closes. The session goes on in the background.', title: 'Archive “Alpha”?', confirm: 'Archive', danger: false });
+  page.ctx.sessionsElsewhere = {};
+  page.ctx.SessionChains = { titleOf: (session) => session.name, partText: () => ' (part 1 of 3)' };
+  assert.match(asked().title, /archive “.+ \(part 1 of 3\)”\?/, 'another part can have the same name');
 });
 
 test('only a session that was running already waits for its history, in every way out', async () => {
@@ -451,4 +489,19 @@ test('a session that fails to open late says so in its own place, and one that w
   ready();
   await first;
   assert.equal(El.focused, twice.panel('s1'), 'the panel has the keyboard, not the dead terminal');
+});
+
+test('archive undo: many at once keep their Undo behind the line of the next archive, and what did not come back is said', async () => {
+  const rows = ['a', 'b', 'c', 'd', 'e'].map((sessionId) => ({ sessionId, projectPath: 'C:\\work\\beta', name: sessionId, archived: 1 }));
+  const page = boot({ sessions: rows });
+  page.ctx.noteArchived(rows.slice(0, 2));
+  page.ctx.noteArchived(rows.slice(2, 4));
+  page.ctx.noteArchived(rows.slice(4));
+  await page.press(page.note().button('Undo'));
+  assert.match(page.note().textContent, /^Archived 2 sessions/);
+  page.timers.at(-1).fn();
+  assert.match(page.note().textContent, /^Archived 2 sessions/, 'the first one has its time once it is in front');
+  await page.press(page.note().button('Undo'));
+  assert.equal(page.note(), null);
+  assert.deepEqual(page.calls.archived.map(([id]) => id), ['e', 'a', 'b']);
 });

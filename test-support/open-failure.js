@@ -4,7 +4,9 @@
 // the block; panelElement() stands in for the elements of the panel it draws.
 const { cut } = require('./source-cut');
 
-const OPEN_FAILURE = cut('public/open-failure.js', '// open-failure.js: what the window shows') + '\n';
+/** What the page tells main of the size of a terminal: public/terminal-manager.js. */
+const HISTORY_OVER = cut('public/terminal-manager.js', 'function tellSize(entry) {', '/** The size of the terminal the text was in') + '\n';
+const OPEN_FAILURE = cut('public/open-failure.js', '// open-failure.js: what the window shows') + '\n' + HISTORY_OVER;
 
 function panelElement() {
   const element = {
@@ -16,4 +18,4 @@ function panelElement() {
   return element;
 }
 
-module.exports = { OPEN_FAILURE, panelElement };
+module.exports = { OPEN_FAILURE, HISTORY_OVER, panelElement };

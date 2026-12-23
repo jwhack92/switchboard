@@ -16,6 +16,7 @@ const path = require('path');
 const { workIn } = require('./work-page-git');
 const { withoutFolders } = require('./log-detail');
 
+const LOST_MS = 10 * 60000; // every git in it has a limit of its own: after this one it hangs
 const FOLDER_MS = 4000;    // a folder that does not answer in this time is on a share that is gone
 const REPOSITORY_MS = 30000;
 const READING_MS = 60000;  // the transcripts, with the places of the files they name
@@ -38,6 +39,8 @@ function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, 
   const asking = new Map();  // question -> the answer on its way: three windows can ask the same
   const stats = new Map();   // folder -> its stat while that is on its way: one that hangs is not asked twice
   const madeBy = new Map();  // commit -> the session git answered with it, or null
+
+  const working = new Map(); // session and repository -> git at work
 
   const once = (key, start) => {
     if (!asking.has(key)) asking.set(key, start().finally(() => asking.delete(key)));
@@ -135,8 +138,16 @@ function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, 
       const own = await whose(found.commits, others);
       return { ok: true, ...found, commits: own, otherCommits: (await whose(found.otherCommits, others)).length };
     };
-    const answer = await within(work(), repositoryMs, null);
-    if (!answer) throw new Error('Git does not answer for this folder.');
+    // One that is late goes on, and who asks meanwhile gets its answer: a second one beside it would only make both slower.
+    const key = `${id}\n${root}`;
+    if (!(Date.now() - working.get(key)?.at < LOST_MS)) {
+      const run = { at: Date.now(), answer: null };
+      run.answer = work().finally(() => { if (working.get(key) === run) working.delete(key); });
+      run.answer.catch(() => {}); // when nobody waits for it any more
+      working.set(key, run);
+    }
+    const answer = await within(working.get(key).answer, repositoryMs, null);
+    if (!answer) throw Object.assign(new Error('Git is still looking at this folder. It takes longer than usual.'), { late: true });
     return answer;
   }
 
@@ -145,7 +156,7 @@ function createWorkPage({ projectsDir, sessionFiles, log, folderOf, cachedPath, 
       if (typeof id !== 'string') return { error: 'No session given' };
       try { return await once(`${channel}\n${id}\n${root || ''}`, () => answer(id, root)); } catch (err) {
         log.info(`[work-page] ${channel}: ${withoutFolders(err.message)}`);
-        return { error: err.message };
+        return { error: err.message, ...(err.late ? { late: true } : {}) };
       }
     });
     handle('session-work', facts);

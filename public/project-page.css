@@ -14,7 +14,7 @@
 /* No room beside the name: the two that are pressed less keep their sign, and their words for a screen reader. */
 .ws-header { container: project-head / inline-size; }
 @container project-head (max-width: 620px) {
-  :is(#ws-tasks, #ws-schedules) > span:not(.ws-badge), #ws-add-folder > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #ws-tasks > span:not(.ws-badge), #ws-add-folder > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ws-header .ws-tabs { gap: 14px; }
 }
 
@@ -53,6 +53,3 @@
 .git-tab-shell { margin-inline: 0; }
 .git-tab-top { flex-direction: column; gap: 0; }
 .git-workspace-subnav { padding-bottom: 0; border-bottom: 0; }
-/* 40 worktrees with six buttons each: the buttons are words until the pointer is on them. */
-.wt-actions { margin-left: -9px; }
-.wt-actions .wt-btn:not(:hover) { border-color: transparent; background: none; }

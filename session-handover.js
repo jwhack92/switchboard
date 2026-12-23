@@ -12,9 +12,15 @@
 //            snapshot, the text of its terminal, and the number of the last
 //            piece in it. From here on no window is sent any output.
 //   leave()  a page goes, by a reload or because its window closes: it hands over
-//            the text of a terminal of which main has not kept all.
+//            its terminals.
 //   attach() a window opened the session: it gets the snapshot, then every
 //            piece after it, in one message, and the live output from then on.
+//   isIn()   that window has it all in its terminal. Until then the snapshot stays
+//            here: a page that goes sooner has nothing to hand over.
+//
+// A snapshot is { text, mark, isHalf, rows }. isHalf: a frame was half drawn
+// (public/session-snapshot.js). rows: the lines of the terminal as the page keeps them
+// (public/terminal-carry.js), and the text is empty. Without rows all of it is in the text.
 //
 // Whoever opens the session gets that, so nothing is lost or doubled when the
 // new window loads slowly, reloads, or is closed before it was ready.
@@ -22,7 +28,7 @@
 const { unfinishedEscape } = require('./escape-tail');
 const { beginsOnAlternate, inputModes } = require('./screen-switch');
 const { settleRedraw } = require('./resize-redraw');
-const { SIZE_KEY } = require('./output-tail');
+const { SIZE_KEY, sizeMark } = require('./output-tail');
 
 // Output kept while a session is shown. Before a page takes a snapshot it waits
 // for hold(), and by the answer it has got all that was printed until then: this
@@ -59,12 +65,18 @@ function note(session, data) {
   const ends = session.pty?.position === undefined ? null : (session.recentEnds ||= []);
   ends?.push(session.pty.position);
   session.recentSize = (session.recentSize || 0) + data.length;
-  const max = session.move || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
+  letGo(session);
+  return session.outputMark;
+}
+
+/** What nobody needs any more of the pieces that note() keeps. */
+function letGo(session) {
+  const { recentOutput: recent = [], recentEnds: ends } = session;
+  const max = session.move || session.given || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
   while (session.recentSize > max && recent.length > 1) {
     session.recentSize -= recent.shift().length;
     ends?.shift();
   }
-  return session.outputMark;
 }
 
 /** A page takes a snapshot next. What is printed until the move begins has to be there still. */
@@ -106,6 +118,17 @@ function movedText(session) {
 }
 
 /**
+ * Whether a page that opens the session now gets all of its text, each part at the size
+ * it was made for. Else the program has to draw itself again (firstResize in main.js).
+ */
+function hasAll(session) {
+  // What another page got and has not said to be in goes to the next one: takeBack().
+  const { snapshot } = session.move || (session.given?.isRaw ? {} : session.given) || {};
+  if (!snapshot) return !session.outputDropped && !session.sizesUnknown;
+  return !snapshot.sizesUnknown && !snapshot.isHalf && indexAfter(session, snapshot.mark) >= 0;
+}
+
+/**
  * Main's buffer, for a page that gets no snapshot, without what was done when it
  * was printed. A copy made again would replace what is on the clipboard now, and
  * a question answered again types the answer into the program as if the user had.
@@ -113,19 +136,46 @@ function movedText(session) {
  * since the move began reached no page and stays as it is, and so does a
  * sequence that is only half there: what comes next completes it.
  */
-function replayed(session) {
+function replayed(session, platform) {
   settleRedraw(session);
   const chunks = session.outputBuffer;
   const from = Math.max(0, chunks.length - (session.move ? session.move.unseen : 0));
   const seen = chunks.slice(0, from).join('');
   const told = seen.replace(COPY, '').replace(QUESTION, '');
   const all = told === seen ? chunks : [told, ...chunks.slice(from)];
-  return session.sizeBefore ? [session.sizeBefore, ...all] : all;
+  return session.sizeBefore ? [session.sizeBefore, ...(platform === 'win32' ? lastRow(session.sizeBefore) : []), ...all] : all;
 }
 
-function createSessionHandover() {
+/**
+ * The beginning of the output is gone, and its console was in the last row by then. That of Windows
+ * goes to rows by their number: from the first row on, a long line was written over the ones after it.
+ */
+const lastRow = (sizeMark) => [`\x1b[${/\d+/.exec(sizeMark)[0]};1H`];
+
+function createSessionHandover({ platform = process.platform } = {}) {
   const readyPages = new Set(); // ids of the windows whose page listens
   const moves = new Set();      // the moves a window has yet to answer
+  let rounds = 0;
+
+  /** The page that got the snapshot is gone, or another one takes the session, before it was in a terminal: it is there for the next one. */
+  function takeBack(session) {
+    const { given } = session;
+    session.given = null;
+    if (!given || session.move) return;
+    let { snapshot } = given;
+    if (given.isRaw) {
+      if (given.dropped === session.outputDropped) return; // main has all of it itself: replayed()
+      snapshot = { ...snapshot, text: snapshot.text.replace(COPY, '').replace(QUESTION, '') };
+    }
+    session.move = { session, windowId: null, snapshot, unseen: 0 };
+  }
+
+  /** The page has all of it in its terminal. round: what attach() gave the session. */
+  function isIn(session, round) {
+    if (session.given?.round !== round) return;
+    session.given = null;
+    letGo(session); // also of one that prints nothing more
+  }
 
   /** What a page needs to take a session over. The id is the one it has now. */
   const adoptMessage = ({ session, sessionId, projectPath, isPlainTerminal }) => ({
@@ -137,6 +187,7 @@ function createSessionHandover() {
    * send now, or null while that page is loading: pageLoaded gives it then.
    */
   function begin(session, { sessionId, windowId, snapshot }) {
+    takeBack(session);
     const before = session.move;
     if (before) moves.delete(before);
     session.move = {
@@ -144,7 +195,7 @@ function createSessionHandover() {
       projectPath: session.projectPath,
       isPlainTerminal: !!session.isPlainTerminal,
       // Moved on before anyone opened it: the snapshot of the first move holds.
-      snapshot: isUsable(session, snapshot) ? { ...snapshot, begun: begunSequence(session, snapshot.mark) } : (before ? before.snapshot : null),
+      snapshot: isUsable(session, snapshot) ? { ...snapshot, moved: true, begun: begunSequence(session, snapshot.mark) } : (before ? before.snapshot : null),
       unseen: before ? before.unseen : 0, // pieces in main's buffer that no page was sent
     };
     moves.add(session.move);
@@ -152,17 +203,20 @@ function createSessionHandover() {
     return readyPages.has(windowId) ? adoptMessage(session.move) : null;
   }
 
-  /** Whether main has less of the output than the page that shows it. More is kept from now on, for leave(). */
-  function hasLess(session) {
-    if (!session.outputDropped || session.exited || session.move || !session.rendererAttached) return false;
+  /** Whether the page that shows it has a terminal to hand over. More is kept from now on, for leave(). */
+  function isShown(session) {
+    if (session.exited || session.move || session.given || !session.rendererAttached) return false;
     hold(session);
     return true;
   }
 
-  /** The page that shows the session goes. Whoever opens it next gets this snapshot and what came after it. */
+  /**
+   * The page that shows the session goes. Whoever opens it next gets this snapshot and what
+   * came after it, at the size the program has: no page gives it another one meanwhile.
+   */
   function leave(session, snapshot) {
     if (session.move || !isUsable(session, snapshot)) return false;
-    session.move = { session, windowId: null, snapshot: { ...snapshot, begun: begunSequence(session, snapshot.mark) }, unseen: 0 };
+    session.move = { session, windowId: null, snapshot: { ...snapshot, begun: begunSequence(session, snapshot.mark), size: session.lastSize }, unseen: 0 };
     session.rendererAttached = false;
     return true;
   }
@@ -173,21 +227,25 @@ function createSessionHandover() {
    * so a snapshot taken half way through does not claim to have all of it.
    */
   function attach(session) {
+    takeBack(session);
     const moved = movedText(session);
+    const isAll = hasAll(session);
     let chunks = [];
     let last = ''; // what the text itself may lack, after it
     if (moved !== null) {
       // Raw output, and not only the text of a terminal: it goes on where it was drawn (output-tail.js).
-      if (session.move.snapshot.size) chunks.push(session.move.snapshot.size);
+      // Lines have their size with them, and a sequence behind them parts a character that is half printed.
+      const { size, rows } = session.move.snapshot;
+      if (size && !(rows && size === sizeMark(rows.cols, rows.rows))) chunks.push(size);
       chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
-      chunks.push(...replayed(session));
+      chunks.push(...replayed(session, platform));
       // Main keeps the end of the output, and that can begin after the switch.
       if (!session.isPlainTerminal && beginsOnAlternate(chunks.join(''), session.altScreen)) chunks.unshift(ALT_SCREEN);
       last = inputModes(session);
     }
-    // The live output or the resize nudge shows it again at the right place.
-    if (!session.isPlainTerminal) last += HIDE_CURSOR;
+    // The program draws itself again, and shows it at the right place.
+    if (!session.isPlainTerminal && !isAll) last += HIDE_CURSOR;
     // Before a sequence that is only half there: its other half comes next.
     if (last) {
       const text = chunks.join('');
@@ -196,6 +254,11 @@ function createSessionHandover() {
       else chunks.push(last);
     }
     if (session.move) moves.delete(session.move);
+    let snapshot = session.move?.snapshot;
+    // Main keeps less from now on than while nobody saw it: a page that goes before it has this can have had the only one.
+    const isRaw = !snapshot && !!session.outputMark;
+    if (isRaw) snapshot = { text: chunks.join(''), mark: session.outputMark, begun: '', sizesUnknown: !isAll };
+    session.given = snapshot ? { snapshot, round: ++rounds, isRaw, dropped: session.outputDropped } : null;
     session.move = null;
     session.heldUntil = 0; // the next piece brings it back to RECENT_MAX
     session.rendererAttached = true;
@@ -210,6 +273,7 @@ function createSessionHandover() {
    *   isWhole   nothing is missing before `older`
    */
   function resume(session, { screen = '', older = '', isWhole }) {
+    session.sizesUnknown = true; // nobody has kept those since the screen was stored
     // Done or answered at the time, or too late now: see replayed().
     let text = screen + older.replace(COPY, '').replace(QUESTION, '');
     if (!isWhole) {
@@ -217,25 +281,29 @@ function createSessionHandover() {
       if (!session.isPlainTerminal && beginsOnAlternate(text, session.altScreen)) text = ALT_SCREEN + text;
       text = text.slice(0, text.length - begun.length) + inputModes(session) + begun;
     }
-    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: session.lastSize }, unseen: 0 };
+    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: session.lastSize, sizesUnknown: true }, unseen: 0 };
     session.rendererAttached = false;
   }
 
   /** What a window would show of a session now. */
-  const textOf = (session) => movedText(session) ?? replayed(session).join('');
+  const textOf = (session) => movedText(session) ?? replayed(session, platform).join('');
 
-  /** All a session printed that ended on its way to this window; '' when there is none. Given once. */
+  /** The lines of the snapshot that attach() has just given out, for before its messages: { …, moved }. Null when it has none. */
+  const rowsOf = (snapshot) => (snapshot?.rows ? { ...snapshot.rows, moved: !!snapshot.moved } : null);
+
+  /** All a session printed that ended on its way to this window: { history, rows }, rows as in rowsOf(). Given once. */
   function lastOutput(sessionId, windowId) {
     for (const move of moves) {
       const { session } = move;
       if (move.windowId !== windowId || !session.exited) continue;
       if (move.sessionId !== sessionId && session.realSessionId !== sessionId) continue;
-      const text = textOf(session);
+      const rows = rowsOf(move.snapshot);
+      const last = { history: textOf(session), ...(rows && { rows }) };
       moves.delete(move);
       session.move = null;
-      return text;
+      return last;
     }
-    return '';
+    return { history: '' };
   }
 
   /** The page of a window listens now. Returns the adopt-session messages it has yet to get. */
@@ -247,7 +315,11 @@ function createSessionHandover() {
   /** The page is gone, by a reload or a crash. The sessions it showed get no output until they are opened again. */
   function pageGone(windowId, sessions = []) {
     readyPages.delete(windowId);
-    for (const session of sessions) if (session) session.rendererAttached = false;
+    for (const session of sessions) {
+      if (!session) continue;
+      takeBack(session);
+      session.rendererAttached = false;
+    }
   }
 
   /** The window is gone. A session on its way there keeps its snapshot for the next one that opens it. */
@@ -256,7 +328,7 @@ function createSessionHandover() {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { sizeKey: SIZE_KEY, note, hold, hasLess, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { sizeKey: SIZE_KEY, note, hold, isShown, isIn, hasAll, rowsOf, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

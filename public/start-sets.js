@@ -150,8 +150,8 @@
 
   // --- The boxes ---
 
-  /** A box over the page. onKey(e) sees each key first; true: it is done with it. */
-  function openBox(name, onKey = () => false) {
+  /** A box over the page. onKey(e) sees each key first; true: it is done with it. isIdle(): nothing is typed in it, so a click beside it closes it. */
+  function openBox(name, onKey = () => false, isIdle = () => false) {
     shown?.close();
     // new-session-overlay: one of the classes by which the app knows a dialog.
     const overlay = el('div', 'new-session-overlay');
@@ -170,6 +170,7 @@
       if (onKey(e)) { e.preventDefault(); return; }
       if (e.key === 'Escape') { e.preventDefault(); ignoreHeldKey(); close(); }
     });
+    overlay.addEventListener('click', (e) => { if (e.target === overlay && isIdle()) close(); });
     document.body.append(overlay);
     const keys = holdDialogKeys(overlay);
     function close() {
@@ -213,13 +214,21 @@
 
   // --- Save as a set ---
 
-  async function save() {
+  /** fromList: it was opened there, and Cancel and Escape lead back. */
+  const NAME_PLACE = 'set-name'; // what is typed there outlives Escape, the page and the window (typed-drafts.js)
+  async function save({ fromList = false } = {}) {
     let open;
     try { open = await call('counts'); } catch (err) { failed(err); return; }
-    const view = openBox('Save as a set');
+    const leave = () => { view.close(); if (fromList) openSets(); };
+    const view = openBox('Save as a set', (e) => {
+      if (e.key !== 'Escape') return false;
+      ignoreHeldKey();
+      leave();
+      return true;
+    });
     const label = el('label', 'sp-field');
     const name = el('input', 'settings-input');
-    Object.assign(name, { type: 'text', maxLength: 60, spellcheck: false, placeholder: 'Morning' });
+    Object.assign(name, { type: 'text', maxLength: 60, spellcheck: false, placeholder: 'Morning', value: window.TypedDrafts?.take(NAME_PLACE) || '' });
     label.append(el('span', 'settings-label', 'Name'), name);
 
     const choices = el('div', 'start-sets-choices');
@@ -250,6 +259,7 @@
         view.problem.textContent = `There is a set “${wanted}”. Press Replace to save over it, or choose another name.`;
         return;
       }
+      window.TypedDrafts?.drop(NAME_PLACE);
       view.close();
       showStatusNote({
         key: 'start-set', ms: NOTE_MS, text: `“${wanted}” is saved. It is under Start sets, beside the +.`,
@@ -257,11 +267,12 @@
       });
     });
     if (!open.all) go.setAttribute('aria-disabled', 'true');
+    name.addEventListener('input', () => { window.TypedDrafts?.keep(NAME_PLACE, name.value); });
     name.addEventListener('input', () => { if (replace !== null) { replace = null; go.textContent = 'Save'; view.problem.textContent = ''; } });
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!e.repeat) { ignoreHeldKey(); go.click(); } } });
     view.body.append(label, choices,
       el('p', 'settings-description', 'The set keeps the folder, the options, the window and the order of each session. Plain terminals are not part of it.'),
-      actions(button('new-session-cancel-btn', 'Cancel', view.close), go));
+      actions(button('new-session-cancel-btn', 'Cancel', leave), go));
     if (!open.all) view.problem.textContent = 'No Claude session is open. Open the ones you want in the set first.';
     name.focus();
   }
@@ -280,7 +291,7 @@
       ignoreHeldKey();
       if (adding) { adding = false; draw('[data-do="add-new"]'); } else back();
       return true;
-    });
+    }, () => !editing);
 
     const setNow = () => sets.find((set) => set.id === editing);
 
@@ -320,7 +331,7 @@
       }
       if (!sets.length) rows.append(el('div', 'start-sets-empty', 'No set yet. Open the sessions you start your day with, then save them as a set.'));
       view.body.replaceChildren(rows, actions(
-        button('new-session-cancel-btn', 'Save as a set…', save, { 'data-do': 'save' }),
+        button('new-session-cancel-btn', 'Save as a set…', () => save({ fromList: true }), { 'data-do': 'save' }),
         button('new-session-cancel-btn', 'Close', view.close, { 'data-do': 'close' })));
     }
 
@@ -477,7 +488,7 @@
   const menuItems = () => [
     ...sets.map((set) => ({ label: set.name, hint: count(set.entries.length, 'session'), title: `Start: ${sizeOf(set)}`, disabled: !set.entries.length, onClick: () => start(set.id) })),
     ...(sets.length ? [{ sep: true }] : []),
-    { label: 'Save as a set…', onClick: save },
+    { label: 'Save as a set…', onClick: () => save() },
     ...(sets.length ? [{ label: 'Edit sets…', onClick: () => openSets() }] : []),
   ];
 

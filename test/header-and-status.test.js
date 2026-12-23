@@ -1,10 +1,10 @@
 'use strict';
-// Pin tests (relaunch work, Phase 1b): the terminal header, the status bar
-// text and the running check of public/app.js, as they are today, so that a
+// Pin tests (relaunch work, Phase 1b): the terminal header, the totals
+// and the running check of public/app.js, as they are today, so that a
 // later fix cannot change them unnoticed.
 //
 //   21  the header's Running or Stopped and its Stop button
-//   22  the wording of the status bar's left text
+//   22  the wording of the totals behind the line above the list
 //   23  the running check: a new Set, the dots, the header, the re-arm
 //   24  the header TITLE of a session started with a typed name
 //
@@ -36,8 +36,8 @@ const SessionCheck = require('../public/session-check');
 const HEADER_STATUS = cut(APP, 'function updateTerminalHeader() {',
   "const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');");
 
-// The status bar's left text.
-const STATUS_TEXT = cut(APP, 'function renderDefaultStatus() {', 'window.api.onStatusUpdate((text, type) => {');
+// The totals.
+const STATUS_TEXT = cut(APP, 'function totalsText() {', 'window.api.onStatusUpdate((text, type) => {');
 
 // The session map, dedup, loadProjects, launchNewSession and showTerminalHeader.
 const LIST_AND_HEADER_TITLE = cut(APP, '// Shared session map so all caches reference the same objects',
@@ -218,29 +218,15 @@ const folders = (...counts) => counts.map((n, f) => ({
 /** A project tree with one project per status given. */
 const tree = (...statuses) => ({ projects: statuses.map((status, i) => ({ id: 'p' + i, status })) });
 
-/**
- * renderDefaultStatus in a page of its own. Answers the text it wrote, and
- * every property it set on the status bar's info element.
- */
+/** totalsText in a page of its own. */
 function statusText({ running = [], all = [], projectTree = { projects: [] } } = {}) {
-  const written = [];
-  const statusBarInfo = new Proxy({ textContent: '(never written)' }, {
-    set(target, key, value) { written.push(key); target[key] = value; return true; },
-  });
   const ctx = load(STATUS_TEXT, {
-    file: APP,
-    globals: {
-      cachedAllProjects: all,
-      cachedProjectTreeAll: projectTree,
-      activePtyIds: new Set(running),
-      statusBarInfo,
-    },
+    file: APP, globals: { cachedAllProjects: all, cachedProjectTreeAll: projectTree, activePtyIds: new Set(running) },
   });
-  ctx.renderDefaultStatus();
-  return { text: statusBarInfo.textContent, written };
+  return { text: ctx.totalsText() };
 }
 
-test('header-and-status (pin): the status bar wording for 0 and 2 running and for 0, 1 and 3 projects', async (t) => {
+test('header-and-status (pin): the wording of the totals for 0 and 2 running and for 0, 1 and 3 projects', async (t) => {
   await t.test('0 running: the running part is left out', () => {
     assert.equal(statusText({ running: [], all: folders(3, 2) }).text, '5 sessions' + DOT + '2 folders');
   });
@@ -293,10 +279,6 @@ test('header-and-status (pin): the status bar wording for 0 and 2 running and fo
     for (const noTree of [null, undefined, {}, { projects: null }]) {
       assert.equal(statusText({ all: folders(2), projectTree: noTree }).text, '2 sessions' + DOT + '1 folder', JSON.stringify(noTree));
     }
-  });
-
-  await t.test('it writes the text of the info element and nothing else of it', () => {
-    assert.deepEqual(statusText({ running: ['a'], all: folders(2), projectTree: tree('active') }).written, ['textContent']);
   });
 });
 
@@ -361,9 +343,6 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,
       updatePtyTitle: () => { seen.ptyTitles++; },
-      // Not called by today's check. The approved "N running keeps up" fix
-      // redraws the status bar from here; pin 22 covers that text.
-      renderDefaultStatus: () => {},
     },
   });
   return page;
@@ -690,6 +669,7 @@ function bootTypedName() {
         },
       },
       ProjectReload: require('../public/project-reload'),
+      SessionActivity: require('../public/session-activity'),
       scriptedRuns: { leftOut: [], leaveOut() {} }, SessionChains: require('../test-support/no-session-chains'),
       // The page's own state (declared above these blocks in public/app.js).
       cachedProjects: [],
@@ -727,7 +707,6 @@ function bootTypedName() {
       cleanDisplayName: helpers.cleanDisplayName,
       updatePtyTitle: () => {},
       refreshSidebar: () => { page.redraws++; },
-      renderDefaultStatus: () => {},
       createTerminalEntry: (session) => {
         const entry = { session, closed: false, terminal: { write() {}, focus() {} }, element: { classList: classes() } };
         openSessions.set(session.sessionId, entry);
@@ -1075,107 +1054,6 @@ test('header-and-status: a reload of the list redraws the corner notice once, af
 // say so (corrected with this commit). No assertion of pin 24 changed and it
 // still passes: with a typed name the row's title IS the typed name, so the
 // sync has nothing to write.
-
-/**
- * The running check with the REAL status bar text behind it.
- *   loaded    has the sidebar loaded once (the flag the check asks)
- *   running   the running set before the check
- *   all       the folders the status bar counts
- *   info      the status bar's info element, when the test wants its own
- */
-function bootStatusCheck({ loaded = true, running = [], all = [], info } = {}) {
-  const clock = fakeTimers();
-  const header = fakeHeader();
-  const bar = info || { textContent: '(not drawn yet)' };
-  const page = { clock, header, bar, answer: async () => [] };
-  page.ctx = load(RUNNING_CHECK + '\n' + STATUS_TEXT, {
-    file: APP,
-    globals: {
-      setTimeout: clock.setTimeout,
-      clearTimeout: clock.clearTimeout,
-      window: { api: { getActiveSessions: () => page.answer() } },
-      activePtyIds: new Set(running),
-      activeSessionId: 'row-a',
-      document: { querySelectorAll: () => [] },
-      attentionSessions: new Set(),
-      responseReadySessions: new Set(),
-      sessionBusyState: new Map(),
-      finishedAway: new Set(),
-      unreadByHand: new Set(),
-      openSessions: new Map(),
-      dropEndedMarks,
-      SessionCheck,
-      gridCards: new Map(),
-      terminalHeaderStatus: header.status,
-      terminalStopBtn: header.stop,
-      updatePtyTitle: () => {},
-      cachedAllProjects: all,
-      cachedProjectTreeAll: { projects: [] },
-      statusBarInfo: bar,
-    },
-  });
-  if (loaded) peek(page.ctx, 'projectsLoadedOnce = true');
-  return page;
-}
-
-test('header-and-status: the status bar loses \'running\' after the check sees no sessions', async () => {
-  const page = bootStatusCheck({ running: ['f0-s0'], all: folders(2) });
-  page.bar.textContent = '1 running' + DOT + '2 sessions' + DOT + '1 folder';
-  page.answer = async () => [];
-  await page.ctx.pollActiveSessions();
-  assert.equal(page.bar.textContent, '2 sessions' + DOT + '1 folder');
-
-  // And it comes back with the next check that sees sessions.
-  page.answer = async () => ['f0-s0', 'f0-s1'];
-  await page.ctx.pollActiveSessions();
-  assert.equal(page.bar.textContent, '2 running' + DOT + '2 sessions' + DOT + '1 folder');
-});
-
-test('header-and-status: a check before the first sidebar load leaves the status bar alone', async () => {
-  const written = [];
-  const info = new Proxy({ textContent: '(not drawn yet)' }, {
-    set(target, key, value) { written.push(key); target[key] = value; return true; },
-  });
-  const page = bootStatusCheck({ loaded: false, running: [], all: [], info });
-  page.answer = async () => ['row-a'];
-  await page.ctx.pollActiveSessions();
-  assert.deepEqual(written, [], 'nothing of the bar was written');
-  assert.equal(info.textContent, '(not drawn yet)');
-  assert.deepEqual(headerState(page.header), HEADER_RUNNING, 'the rest of the check ran');
-
-  // The same page once the sidebar has loaded: the next check draws.
-  peek(page.ctx, 'projectsLoadedOnce = true');
-  await page.ctx.pollActiveSessions();
-  assert.equal(info.textContent, '1 running' + DOT + '0 sessions' + DOT + '0 folders');
-});
-
-test('header-and-status: the first sidebar load switches the redraw on, and from then on every check redraws', async () => {
-  const page = bootTypedName();
-  let redraws = 0;
-  page.app.renderDefaultStatus = () => { redraws++; };
-  await page.app.pollActiveSessions();
-  assert.equal(redraws, 0, 'a check before the first load does not draw');
-  await page.reload();
-  assert.equal(redraws, 1, 'the load draws once itself; the check inside that first load does not');
-  await page.app.pollActiveSessions();
-  assert.equal(redraws, 2, 'a check after the first load draws');
-  await page.reload();
-  assert.equal(redraws, 4, 'a later load: once from its check, once itself');
-});
-
-test('header-and-status: the check is re-armed even if the status bar throws', async () => {
-  let tries = 0;
-  const info = { get textContent() { return ''; }, set textContent(value) { tries++; throw new Error('the status bar broke'); } };
-  const page = bootStatusCheck({ running: [], all: folders(1), info });
-  page.answer = async () => ['row-a'];
-  await assert.doesNotReject(page.ctx.pollActiveSessions());
-  assert.equal(tries, 1, 'the bar was tried once');
-  assert.deepEqual(headerState(page.header), HEADER_RUNNING, 'the header was drawn before the bar was tried');
-  const timers = armed(page);
-  assert.equal(timers.length, 1, 'the check is armed again');
-  assert.equal(timers[0].fn, page.ctx.pollActiveSessions);
-  assert.equal(timers[0].ms, 3000);
-});
 
 test('header-and-status: the header takes the row\'s automatic title after a sidebar reload', async () => {
   const page = bootTypedName();
@@ -1593,18 +1471,14 @@ test('header-and-status: a fork or a plan-accept of the session on screen, throu
 
 test('header-and-status: a window reload with a restored session: nothing is drawn before the first load, and that load writes the row\'s title', async () => {
   const page = bootTypedName();
-  let bar = 0;
-  page.app.renderDefaultStatus = () => { bar++; };
   // The script starts with the id the window kept (sessionStorage). No terminal is open yet and no list is loaded.
   page.app.activeSessionId = 'restored-1';
   await page.app.pollActiveSessions();
-  assert.equal(bar, 0, 'a check before the first load leaves the status bar alone');
   assert.doesNotThrow(() => page.app.syncTerminalHeaderName(), 'neither the list nor an open terminal has the id yet');
   assert.deepEqual(page.titles, [], 'and nothing is written');
 
   page.rows = () => realRow('restored-1', { aiTitle: 'Restored title' });
   await page.reload();
-  assert.equal(bar, 1, 'the first load draws the status bar, once');
   assert.deepEqual(page.titles, ['Restored title'], 'the row\'s title, written once');
   assert.equal(page.headerBox.style.display, 'none', 'the sync shows nothing: showing the header is the first draw\'s');
 

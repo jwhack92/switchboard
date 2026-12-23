@@ -21,9 +21,10 @@ function boot() {
     child.stdin = Object.assign(new EventEmitter(), { write: (d) => { child.written.push(d); } });
     child.out = (data) => child.stdout.emit('data', Buffer.from(data));
     children.push(child);
+    process.nextTick(() => child.emit('spawn'));
     return child;
   };
-  const stand = { child_process: { ...require('child_process'), spawn }, electron: { ipcMain: { handle() {} } } };
+  const stand = { '../spawn-off-main': { spawn }, electron: { ipcMain: { handle() {} } } };
   const file = require.resolve('../speech-ipc');
   const kept = Object.keys(stand).map((name) => [require.resolve(name), require.cache[require.resolve(name)]]);
   for (const [name, exports] of Object.entries(stand)) require.cache[require.resolve(name)] = { id: name, filename: name, loaded: true, exports };
@@ -33,8 +34,8 @@ function boot() {
   const unregistered = [];
   mod.init({
     log: { info() {}, warn() {}, error() {} }, cleanEnv: {}, PROJECTS_DIR: __dirname, getCachedFolder: () => null,
-    driverStore: { isHalted: () => ({ halted: false }), appendEvent() {} },
-    custody: { register() {}, unregister: (pid) => unregistered.push(pid), killTree: (pid) => killed.push(pid), endChild: ({ pid }) => { killed.push(pid); unregistered.push(pid); } },
+    driverStore: { isHalted: () => ({ halted: false }), appendEvent() {}, paths: () => ({ dir: 'none' }) },
+    custody: { unregister: (pid) => unregistered.push(pid), killTree: (pid) => killed.push(pid), endChild: ({ pid }) => { killed.push(pid); unregistered.push(pid); } },
   });
   return { mod, children, killed, unregistered };
 }

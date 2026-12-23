@@ -22,7 +22,7 @@ function field({ answers = [], yes = true } = {}) {
     undoReplaceInFiles: (id) => { page.undone.push(id); return Promise.resolve(answers.shift()); },
     stopReplaceInFiles: (id) => page.stopped.push(id),
   });
-  globalThis.confirmDialog = async (text) => { page.questions.push(text); return yes; };
+  globalThis.confirmDialog = async (text, { title }) => { page.questions.push(`${title}\n${text}`); return yes; };
   const body = new Element('body');
   const document = {
     body, hidden: false, get activeElement() { return page.focused || body; },
@@ -140,8 +140,8 @@ test('all, and all of a file, only after a question with the numbers', async () 
   page.list();
   page.key('Enter', { ctrlKey: true });
   await tick();
-  assert.deepEqual([page.questions, page.sent], [['Replace 3 matches in 2 files?\n\n“old” becomes “new”.'], []]);
-  globalThis.confirmDialog = async (text) => { page.questions.push(text); return true; };
+  assert.deepEqual([page.questions, page.sent], [['Replace 3 matches in 2 files?\n“old” becomes “new”.'], []]);
+  globalThis.confirmDialog = async (_text, { title }) => { page.questions.push(title); return true; };
   api.replaceInFiles = async (request) => { page.sent.push(request); return { files: [done('b.txt', 1)], undo: 3 }; };
   page.key('PageDown');
   page.key('PageDown');
@@ -228,8 +228,8 @@ test('the field keeps the keyboard when the page around it is drawn anew', () =>
 });
 
 test('the sentences', () => {
-  assert.equal(question({ words: 'a', by: '', matches: 2001, files: 1, listed: 2000, editors: 1, late: true }),
-    'Replace 2,001 matches in 1 file?\n\n“a” is removed.\n1 match is not in the list, and replaced too.\n1 file has text that is not saved: there it is changed in the editor.\nThe search was stopped after 20 seconds, so only what it found is replaced.');
+  assert.deepEqual(question({ words: 'a', by: '', matches: 2001, files: 1, listed: 2000, editors: 1, late: true }),
+    { title: 'Replace 2,001 matches in 1 file?', message: '“a” is removed.\n1 match is not in the list, and replaced too.\n1 file has text that is not saved: there it is changed in the editor.\nThe search was stopped after 20 seconds, so only what it found is replaced.' });
   const gone = ['a', 'b', 'c', 'd', 'e'].map((path) => ({ path, state: 'gone' }));
   assert.equal(outcome({ files: gone }).text, 'Nothing was replaced. Left as it is: a, b, c, d and 1 more (not there any more).');
   assert.match(outcome({ files: gone }).all, /a, b, c, d, e \(/);

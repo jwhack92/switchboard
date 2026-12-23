@@ -421,3 +421,10 @@ test('the words of that line in the conversation make no question of an empty pr
   const talk = { 17: '\u25cf Press enter to confirm, or esc to cancel.' };
   assert.equal(promptScreen(screen({ ...BANNER, ...TURN_1, ...talk, ...BOX, ...STATUS }, 51)).state, 'empty');
 });
+
+test('an empty box says when it shows an example, and when a draft was put aside', () => {
+  const read = (box, below = '') => ({ rows: ['done', '', RULE, box, RULE, below, ''], cursorY: 3, cursorX: 2 });
+  assert.deepEqual([promptScreen(read('\u276f ')).isShown, promptScreen(read('\u276f Try "mend the lamp"')).isShown], [undefined, true]);
+  assert.equal(promptScreen(read('\u276f ', '  \u203a Stashed (auto-restores after submit)')).isPutAside, true);
+  assert.equal(promptScreen(read('\u276f ', '  ? for shortcuts')).isPutAside, undefined);
+});

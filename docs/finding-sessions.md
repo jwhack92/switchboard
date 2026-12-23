@@ -12,10 +12,12 @@ Under **Older** a folder shows its newest sessions, and **show all** the rest. *
 
 - **View** above the list filters it, and opens the session grid, a new window, the quick switcher and other lists.
 - **+** starts a session in the Scratch folder, which belongs to no project. The arrow beside it has the other ways to start one, and **Add folder…**.
-- A right-click on a session or a folder, or **⋯**, has everything else.
+- A right-click on a session or a folder, or **⋯**, has everything else. All menus have one order: go there, do something with it, look at it, copy, put it away, and last what stops or deletes it. What is rarely wanted is under **More**, and a typed letter goes to the entry that begins with it.
 - With the keyboard: `F6` goes from the terminal to the list and back, `Up` and `Down` go through it. With the file panel open, `F6` goes there first, and `Shift+F6` straight to the list.
 
-**Details** in the menu of a session shows what its row has no room for: its session ID, its branch, its agents, its pull requests, the memory its programs use, and the folder it works in, when that is another one than it stands under. For a session that does not run, it says how full its context was at the end. The text can be selected and copied, and `Esc` or a click elsewhere closes it.
+A row shows how full the context of a session is once a handoff is near, such as `312K`. The small signs behind a name say what is special: pinned, muted, started by a schedule, open in another window. Rest the pointer on one for its meaning.
+
+**Details** in the menu of a session, or behind **…** in the terminal header, shows what its row has no room for: what you asked it last and what it said, what it does now and for how long, the last tests it ran, its context, its session ID, its branch, its agents, its pull requests, the memory its programs use, and the folder it works in, when that is another one than it stands under. The line **Last tests** has the last call of a test program by the session itself, with the line of its output that has the numbers. How they ended is the exit code. Of `npm test | tail` that is the one of `tail`, so there the line has only the numbers, or says that it is not known. When something else ran before the tests or after them, as in `npm run lint && npm test`, an error may be of that, and is not said of the tests. Tests that an agent ran, or a script with a name of its own, are not seen, and files that a shell command or another session changed are not counted. For a session that does not run, it says how full its context was at the end. The text can be selected and copied, and `Esc` or a click elsewhere closes it.
 
 ### Filters
 
@@ -41,9 +43,9 @@ Each window has its own choice. The session on screen, and the list while the mo
 
 ### Groups of folders
 
-**Group…** in the menu of a folder puts it into a group with a name of your own. So does dragging its header onto another folder.
+**Group…**, under **More** in the menu of a folder, puts it into a group with a name of your own. So does dragging its header onto another folder.
 
-- The header of a group says how many sessions run or need you in it. A click folds it, and its menu renames or dissolves it.
+- The header of a group says how many sessions run or need you in it. A click folds it, and its menu renames it or takes it apart; the folders stay.
 - Drag folders and groups into the order you want, or press `Alt+Up` and `Alt+Down`. In the order by name a group stands at its own name, and a star on one of its folders keeps it at the top; moving one there changes the order to **By hand**.
 - Grouped by state or not at all, the list shows no groups.
 - Groups are the same in every window, folded or not. They show in the Projects tab too, and the quick switcher finds folders by the name of their group.
@@ -51,7 +53,7 @@ Each window has its own choice. The session on screen, and the list while the mo
 
 ### All sessions of a folder
 
-The menu of a folder has **Stop all sessions…** while some run there, which names them and asks once, and **Archive all sessions…**. With the filter **Archived** in the View menu it also has **Unarchive all sessions**, with **Undo** afterwards. A worktree has a menu of its own: its sessions go on, and the question says how many.
+The menu of a folder has **Stop all sessions…** while some run there, which names them and asks once, and **Archive all sessions…**, which asks only when one of them runs. With the filter **Archived** in the View menu it also has **Unarchive all sessions**, under **More**, with **Undo** afterwards. A worktree has a menu of its own: its sessions go on, and the question says how many.
 
 To bring back only some, choose them in [Tidy up sessions](#tidy-up-many-old-sessions).
 
@@ -85,13 +87,13 @@ The side buttons of the mouse, `Alt+Left` and `Alt+Right`, or **More** in the Vi
 
 ### Search
 
-The box above the list finds words anywhere in your conversations, in any order, and shows the lines. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt** searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
+The box above the list finds words anywhere in your conversations, in any order, and shows the lines. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` or `Tuesday`, which is the last one before today, and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt**, in the box while you search, searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
 
 ## Tell sessions apart
 
 - **Names** — Names given in Claude Code are picked up. **Rename…** in the menu of a session changes its name, and so does a double-click on it, which also opens the session.
 - **Labels** — **Labels…** under **More** in the menu of a session gives it up to 5 short words. `label:word` in the search box finds them, and so does **Labels** under **More** in the View menu.
-- **Colors** — **Color** under **More** in the menu of a pinned session, and in the menu of a folder, gives it one of eight colors. The color of a folder shows in the list. For a session, a thin mark shows it in the list, the grid, the terminal header and the quick switcher, and a colored circle stands in front of the title of the window. Its name is in the tooltip. The color goes where the pin goes.
+- **Colors** — **Color**, under **More** in the menu of a pinned session or a folder, gives it one of eight colors. The color of a folder shows in the list. For a session, a thin mark shows it in the list, the grid, the terminal header and the quick switcher, and a colored circle stands in front of the title of the window. Its name is in the tooltip. The color goes where the pin goes.
 
 - **Unread** — **Mark as unread** in the menu of a session puts it among those you have not read, to come back to it. **Mark as read** takes that off.
 - **The ID** — **Copy session ID** and **Copy resume command**, under **More** in the menu, are for going on in another terminal.
@@ -109,7 +111,7 @@ The field above finds them by words of their name. The filters show only archive
 
 **Choose** rows with a click, `Shift` and a click, or `Space` and the arrow keys. `Ctrl+A` chooses all that are shown. A session has a mark when it is pinned, has a label, or when a project, a scheduled task or the history of another session points to it. `Ctrl+A` and `Shift` leave it out: choose it by its own row. For links, only the beginning of each history is read.
 
-**Archive** and **Take out of the archive** can be undone with one click. A session that rests at an empty prompt is stopped and archived at once; one that works, asks, or has text at its prompt is asked about first.
+**Archive** and **Unarchive** can be undone with one click. A session that rests at an empty prompt is stopped and archived at once; one that works, asks, or has text at its prompt is asked about first.
 
 **Delete for good…** takes only archived sessions, asks once for all of them, and moves them to the recycle bin. A session that was used, pinned or labeled in the meantime, or runs again, stays.
 

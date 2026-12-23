@@ -39,7 +39,7 @@ test('which sessions work in the folder: Windows paths too, not one in a worktre
     ['//nas/share/app', '\\\\nas\\share\\app\\x', true], ['/w/app', '', false], [undefined, '/w', false],
   ]) assert.equal(gitWorksIn(root, folder), yes, `${root} ${folder}`);
   assert.equal(gitSessionsText([]), '');
-  assert.match(gitSessionsText(['Lamp']), /^“Lamp” is working/);
+  assert.match(gitSessionsText(['Lamp']), /^A session is working .*: “Lamp”$/);
   assert.match(gitSessionsText(['a', 'b']), /^2 sessions/);
 });
 
@@ -49,10 +49,11 @@ test('the question says what becomes of each file', () => {
   assert.equal(gitDiscardKind(change('R ', 'n', 'o')), 'renamed');
   assert.equal(gitCanDiscard(change('??', 'inner/')), false);
   const text = gitDiscardText([change(' M', 'plain'), change('MM', 'half'), change('M ', 'all'), change('R ', 'new', 'old'), change('??', 'fresh')], 'Recycle Bin');
-  assert.equal(text, ['Back to the last commit:\nplain', 'Back to what is staged:\nhalf', 'Back to the last commit, and what is staged goes too:\nall',
+  assert.equal(text, ['Back to the last commit:\nplain', 'Back to what is staged:\nhalf', 'Back to the last commit, also what is staged:\nall',
     'Back to the old name, as in the last commit:\nnew → old', 'New, to the Recycle Bin:\nfresh', 'What the files hold now goes to the Recycle Bin first.'].join('\n\n'));
   assert.doesNotMatch(gitDiscardText([change(' D')], 'Trash'), /holds/, 'it holds nothing');
-  assert.match(gitDiscardText(Array.from({ length: 12 }, (_, i) => change(' M', `f${i}`)), 'Trash'), /f7\nand 4 more/);
+  assert.equal(gitDiscardText([change(' M', 'plain')], 'Trash'), 'Back to the last commit. What the file holds now goes to the Trash first.', 'the title has its name');
+  assert.match(gitDiscardText(Array.from({ length: 12 }, (_, i) => change(' M', `f${i}`)), 'Trash'), /f5\nand 6 more/);
 });
 
 test('nothing is asked of main before a yes, and what was on screen is what it is told', async (t) => {

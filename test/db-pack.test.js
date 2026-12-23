@@ -51,14 +51,14 @@ test('only the texts of sessions leave the index: every row, title and other tex
     db.setSetting('global', { fontSize: 14 });
     const kept = ['session_cache', 'session_meta', 'search_map'];
     const before = kept.map(all), entries = search();
-    const packed = [db.packIfDue(NOW), db.packIfDue(NOW)]; // two quits
+    const packed = [await db.packIfDue(NOW), await db.packIfDue(NOW)]; // two quits
     const same = kept.map((table, i) => JSON.stringify(all(table)) === JSON.stringify(before[i]));
     const wanted = entries.map((e) => (e.type === 'session-title' ? { ...e, body: '' } : e));
     db.upsertSearchEntries([{ id: 'new', type: 'session', folder: 'f', title: 'after it', body: '' }]);
     const starts = require('./session-starts').createSessionStarts({ titles: () => db.getSearchTitles('session'), textsAfter: db.getTextsAfter });
     return { packed, same, entries: JSON.stringify(search().filter((e) => e.id !== 'new')) === JSON.stringify(wanted), global: db.getSetting('global'),
       found: [db.searchByType('plan', ['rope']), db.searchByType('memory', ['noon']), db.searchByType('session', ['title 7']), db.searchByType('session', ['after']), await starts(['lighthouse']), await starts(['keeper', 'title 60'])],
-      whole: raw.pragma('integrity_check', { simple: true }), again: db.packIfDue(NOW + DAY), nextMonth: db.packIfDue(NOW + 31 * DAY), noted: db.getSetting('dataTidied') };`);
+      whole: raw.pragma('integrity_check', { simple: true }), again: await db.packIfDue(NOW + DAY), nextMonth: await db.packIfDue(NOW + 31 * DAY), noted: db.getSetting('dataTidied') };`);
   assert.deepEqual(out.same, [true, true, true]);
   assert.equal(out.entries, true);
   assert.deepEqual(out.global, { fontSize: 14 });
@@ -70,14 +70,40 @@ test('only the texts of sessions leave the index: every row, title and other tex
   assert.deepEqual(out.noted, { lists: { at: Date.parse('2026-12-20T12:00:00Z'), before: out.packed[0].before, after: out.packed[1].after } });
 });
 
+test('who packs goes on meanwhile: it is done in a thread, which has let go of the file at the end; nothing is begun when nothing is due', async () => {
+  const out = await inDb(`
+    for (let n = 0; n < 200; n++) session(n);
+    const turns = [];
+    for (let quit = 0; quit < 2; quit++) {
+      let on = true, count = 0;
+      const packing = db.packIfDue(NOW).then((done) => { on = false; return done; });
+      while (on) { count++; await new Promise((resolve) => setTimeout(resolve, 1)); }
+      turns.push([(await packing).step, count > 3]);
+      db.setSetting('mine', quit); // nobody has the file any more
+    }
+    return { turns, mine: db.getSetting('mine'), third: db.packIfDue(NOW) };`);
+  assert.deepEqual(out, { turns: [['index', true], ['file', true]], mine: 1, third: null });
+});
+
+test('a step that fails in the thread says why', async () => {
+  const out = await inDb(`
+    for (let n = 0; n < 30; n++) session(n);
+    const own = new (require('better-sqlite3'))(file);
+    own.exec('BEGIN IMMEDIATE'); // another program has the file
+    const why = await db.packIfDue(NOW).catch((err) => err.message);
+    own.close();
+    return why;`);
+  assert.equal(out, 'database is locked (SQLITE_BUSY)');
+});
+
 test('an older version that wrote texts again: once a month, not at every quit; and a file that is too large is left alone', async () => {
   const out = await inDb(`
     for (let n = 0; n < 30; n++) session(n);
-    db.packIfDue(NOW);
-    db.packIfDue(NOW);
+    await db.packIfDue(NOW);
+    await db.packIfDue(NOW);
     for (let n = 0; n < 30; n++) session(n, text(n + 100));
-    const soon = db.packIfDue(NOW + DAY);
-    const later = db.packIfDue(NOW + 31 * DAY);
+    const soon = await db.packIfDue(NOW + DAY);
+    const later = await db.packIfDue(NOW + 31 * DAY);
     session(1, text(500));
     const own = new (require('better-sqlite3'))(file);
     let started = 0;
@@ -128,8 +154,8 @@ test('an older version finds its index empty and fills it; back again, every ses
     for (let n = 0; n < 30; n++) session(n);
     db.upsertSearchEntries([{ id: 'plan.md', type: 'plan', title: 'Pier plan', body: 'wood and rope' }]);
     const notPacked = populated();
-    db.packIfDue(NOW);
-    db.packIfDue(NOW);
+    await db.packIfDue(NOW);
+    await db.packIfDue(NOW);
     const packed = populated();
     for (let n = 0; n < 20; n++) asOlder('s' + n, 'title ' + n + ' older', text(n));
     const filled = populated();
@@ -138,7 +164,7 @@ test('an older version finds its index empty and fills it; back again, every ses
     const { takeOverSessionRows } = require('./db-pack');
     takeOverSessionRows(own);
     const listed = db.getSearchTitles('session').map((row) => row.id + ' ' + row.title).sort();
-    const again = db.packIfDue(NOW + 31 * DAY)?.step;
+    const again = (await db.packIfDue(NOW + 31 * DAY))?.step;
     const left = own.prepare('SELECT (SELECT COUNT(*) FROM search_fts_docsize) = (SELECT COUNT(*) FROM search_map)').pluck().get();
     const answer = { notPacked, packed, filled, count: listed.length, one: listed.find((l) => l.startsWith('s3 ')), gone: listed.some((l) => l.startsWith('s4 ')), kept: listed.find((l) => l.startsWith('s25 ')), again, left,
       found: [db.searchByType('session', ['title 7']), db.searchByType('plan', ['rope'])], populated: db.isSearchIndexPopulated() };
@@ -147,31 +173,48 @@ test('an older version finds its index empty and fills it; back again, every ses
   assert.deepEqual(out, { notPacked: false, packed: false, filled: true, count: 29, one: 's3 title 3 older', gone: false, kept: 's25 title 25', again: 'index', left: 1, found: [['s7'], ['plan.md']], populated: true });
 });
 
-test('killed at any moment of either step: every name, title and text is still there, and the next quit is a quit', async (t) => {
+test('killed at ten moments of the two steps: every name, title and text is still there, and the next quits finish them', async (t) => {
   const { spawn } = require('child_process');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-db-kill-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
-  const env = { ...ENV, SWITCHBOARD_DATA_DIR: dir };
-  const node = (code) => new Promise((resolve) => {
-    const child = spawn(require('electron'), ['-e', code], { cwd: APP_DIR, env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-db-kill-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  /**
+   * Runs code in a process of its own. killAt: so many ms after it began. It ends itself, as hard as
+   * anybody else would: on Windows this process stands still for a second while it starts another one.
+   */
+  const node = (dir, code, killAt = null) => new Promise((resolve) => {
+    if (killAt !== null) code = code.replace("console.log('begin');", `setTimeout(() => process.kill(process.pid, 'SIGKILL'), ${killAt});`);
+    const child = spawn(require('electron'), ['-e', `(async () => { ${code} })()`], { cwd: APP_DIR, env: { ...ENV, SWITCHBOARD_DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'inherit'] });
     let out = '';
-    child.stdout.on('data', (part) => { out += part; if (/kill in (\d+)/.test(out)) setTimeout(() => child.kill('SIGKILL'), Number(RegExp.$1)); });
-    child.on('close', () => resolve(out));
+    child.stdout.on('data', (part) => { out += part; });
+    child.on('close', () => resolve(out.trim()));
   });
   const LOOK = `const raw = new (require('better-sqlite3'))(process.env.SWITCHBOARD_DATA_DIR + '/switchboard.db');
-    const rows = ['SELECT * FROM session_meta', 'SELECT sessionId, textContent FROM session_cache', 'SELECT m.id, f.title FROM search_map m JOIN search_fts f ON f.rowid = m.rowid'];
+    const rows = ["SELECT * FROM session_meta", "SELECT sessionId, textContent FROM session_cache", "SELECT m.id, f.title FROM search_map m JOIN search_fts f ON f.rowid = m.rowid", "SELECT * FROM settings WHERE key = 'global'"];
     const hash = require('crypto').createHash('sha1').update(JSON.stringify(rows.map((sql) => raw.prepare(sql + ' ORDER BY 1').all()))).digest('hex');
     console.log(hash + ' ' + raw.pragma('integrity_check', { simple: true }));`;
-  await node(`const db = require('./db'); for (let n = 0; n < 400; n++) { const body = Array.from({ length: 900 }, (_, i) => (n * 7919 + i * 104729).toString(36)).join(' ');
+  const TWO_QUITS = `const db = require('./db'); const from = Date.now(); console.log('begin'); const steps = [await db.packIfDue(), await db.packIfDue()].map((done) => done?.step); console.log('took ' + (Date.now() - from) + ' ' + steps); db.closeDb();`;
+  const full = path.join(root, 'full');
+  await node(full, `const db = require('./db'); for (let n = 0; n < 400; n++) { const body = Array.from({ length: 900 }, (_, i) => (n * 7919 + i * 104729).toString(36)).join(' ');
     db.upsertCachedSessions([{ sessionId: 's' + n, folder: 'f', projectPath: '/p', summary: 'title ' + n, firstPrompt: 'x', textContent: body, headHash: 'v5:x', indexedBytes: 5 }]);
-    db.upsertSearchEntries([{ id: 's' + n, type: 'session', folder: 'f', title: 'title ' + n, body }]); db.setName('s' + n, 'name ' + n); } db.closeDb();`);
-  const was = await node(LOOK);
-  assert.match(was, /^[0-9a-f]{40} ok/);
-  // A month passes between two, so that each tries it anew.
-  for (const [month, ms] of [0, 4, 8, 15, 25, 40].entries()) {
-    await node(`const db = require('./db'); const at = Date.parse('2026-01-01') + ${month} * 31 * 86400000; console.log('kill in ${ms}'); db.packIfDue(at); db.packIfDue(at);`);
-    assert.equal(await node(LOOK), was, `killed after ${ms} ms`);
-  }
+    db.upsertSearchEntries([{ id: 's' + n, type: 'session', folder: 'f', title: 'title ' + n, body }]); db.setName('s' + n, 'name ' + n); } db.setSetting('global', { fontSize: 14 }); db.closeDb();`);
+  const was = await node(full, LOOK);
+  assert.match(was, /^[0-9a-f]{40} ok$/);
+  // Each from the same file as it was before.
+  const again = (name) => { const dir = path.join(root, name); fs.cpSync(full, dir, { recursive: true }); return dir; };
+  let took = Number(/took (\d+) index,file$/.exec(await node(again('whole'), TWO_QUITS))[1]);
+  let cut = 0;
+  await Promise.all([0, 5].map(async (first) => {
+    for (let n = first; n < first + 5; n++) {
+      const dir = again('cut-' + n), ms = Math.round(took * (n + 0.5) / 10);
+      const end = /took (\d+)/.exec(await node(dir, TWO_QUITS, ms));
+      if (!end) cut++;
+      else took = Math.min(took, end[1]); // the first one can be the slowest by far: the next are ended sooner
+      assert.equal(await node(dir, LOOK), was, `killed after ${ms} of ${took} ms`);
+      assert.match(await node(dir, TWO_QUITS), /took/, 'the next quit is a quit');
+      assert.equal(await node(dir, LOOK), was, `killed after ${ms} of ${took} ms, and finished`);
+    }
+  }));
+  assert.ok(cut >= 5, `only ${cut} of 10 were in the middle`);
 });
 
 test('the start of a text: every word in it or in the title, in any writing; an ended search answers nothing', async () => {
@@ -205,7 +248,7 @@ test('what the settings say of it', () => {
   const at = new Date(2026, 11, 22).getTime();
   const on = new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
   const state = { dir: 'C:\\Data', bytes: 1.5e9, parts: { lists: 289e6, tokens: 811e6, search: 350e6, other: 1e6 }, tidied: {} };
-  assert.equal(folderText(state), 'C:\\Data has 1.5 GB: token numbers 811 MB, search 350 MB, list of sessions 289 MB.');
+  assert.equal(folderText(state), '1.5 GB: token numbers 811 MB, search 350 MB, list of sessions 289 MB.');
   assert.equal(folderText({ ...state, tidied: { lists: { at: 5, before: 289e6, after: 56e6 }, tokens: { at, before: 811e6, after: 430e6 } } }).split('. ')[1],
     `Last made smaller on ${on}: token numbers from 811 MB to 430 MB, list of sessions from 289 MB to 56 MB.`);
 });

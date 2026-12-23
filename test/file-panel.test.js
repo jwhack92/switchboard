@@ -148,6 +148,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('icons.js');
   context.ICONS = window.ICONS;
   run('viewer-toolbar.js');
+  window.ViewMenu = require('../public/view-menu');
   context.toggleMarkdownPreview = window.toggleMarkdownPreview;
   run('text-base.js');
   run('text-changes.js');
@@ -164,6 +165,8 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('file-browser.js');
   run('find-in-files.js');
   run('file-menu.js');
+  run('file-to-prompt.js');
+  run('file-sessions.js');
   run('recent-files.js');
   run('file-panel.js');
   context.initFilePanel();
@@ -602,6 +605,8 @@ test('the tab strip shows from two tabs on, and equal names show their folder', 
 
 const rowsOf = page => Array.from(page.menus.at(-1).items).filter(item => item && !item.sep);
 const labelsOf = page => rowsOf(page).map(item => item.label);
+/** Behind "More". */
+const rareOf = page => Array.from(rowsOf(page).find(item => item.label === 'More').submenu, item => item.label);
 const choose = async (page, label) => { rowsOf(page).find(item => item.label === label).onClick(); await tick(); await tick(); };
 
 test('the menu of the toolbar: outside the app only what main allows, and both ways to copy the path', async () => {
@@ -611,8 +616,8 @@ test('the menu of the toolbar: outside the app only what main allows, and both w
   await page.open('A', file);
   const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
   await more();
-  assert.deepEqual(labelsOf(page), ['Find', 'Headings', 'Go to symbol', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path', 'Recent files…']
-    .map(label => (label === 'Wrap lines' ? 'Do not wrap lines' : label)));
+  assert.deepEqual(labelsOf(page), ['Find', 'Headings', 'Show in folder', 'Sessions that changed it…', 'More', 'Copy path', 'Copy relative path']);
+  assert.deepEqual(rareOf(page), ['Go to symbol', 'Go to line', 'Do not wrap lines', 'Recent files…']);
   await choose(page, 'Copy relative path');
   await choose(page, 'Copy path');
   assert.deepEqual(page.copied, ['docs\\a.md', file]);
@@ -632,7 +637,7 @@ test('Open… beside a file: its usual program, its folder, and the editor used 
   const page = panelPage({ files: { [A]: 'alpha' } });
   page.show('A');
   await page.open('A', A);
-  const press = async () => { page.viewer.toolbar.openBtn.click(); await tick(); await tick(); };
+  const press = async () => { page.context.window.FileMenu.showOpenMenu(A, page.viewer.toolbar.moreBtn, page.viewer.lineInView()); await tick(); await tick(); };
   await press();
   assert.deepEqual(rowsOf(page).map(row => [row.label, !!row.disabled]), [['In its usual program', true], ['Show in folder', false], ['In an editor', true]]);
 
@@ -664,6 +669,26 @@ test('the line in view: the one of the cursor, else the first that is whole', ()
   assert.equal(lineInView(view(410, 1)), 22);
   assert.equal(lineInView(view(400, 25)), 25);
   assert.equal(lineInView(null), null);
+});
+
+test('the file and the folder can go to the prompt of the terminal beside them, the selected lines only of a text that is saved', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  const asked = [];
+  page.context.window.FileToPrompt = { items: (...args) => { asked.push(args); return [{ label: 'Put at the prompt' }]; } };
+  const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
+  await page.open('A', A);
+  await more();
+  assert.deepEqual(labelsOf(page).slice(-5), ['Put at the prompt', 'Sessions that changed it…', 'More', 'Copy path', 'Copy relative path']);
+  page.type('mine ');
+  await more();
+  await page.open('A', B);
+  page.stripTabs()[0].emit('contextmenu', { clientX: 5, clientY: 5, preventDefault() {} });
+  await tick(); await tick();
+  await page.open('A', 'C:\\work\\app\\src', { directory: true });
+  page.context.document.getElementById('file-panel-browser').querySelector('.viewer-more-btn').click();
+  await tick();
+  assert.deepEqual(asked.map(([id, path, panel]) => [id, path, !!panel]), [['A', A, true], ['A', A, false], ['A', A, false], ['A', 'C:\\work\\app\\src', false]]);
 });
 
 test('the menu of a tab closes it, or the others that lose nothing', async () => {
@@ -726,7 +751,7 @@ test('closing a tab with edits asks first; the close button and the middle click
   await tick();
   assert.equal(page.tabs('A').length, 2);
   assert.equal(page.questions[0].confirm, 'Close the file');
-  assert.match(page.questions[0].message, /a\.md/);
+  assert.match(page.questions[0].title, /a\.md/);
 
   page.answer = true;
   page.stripTabs()[0].emit('auxclick', { button: 1 });
@@ -943,8 +968,10 @@ test('switching the diff layout keeps what was edited in it', async () => {
   page.diff('A', 'd1');
   const tab = page.tabs('A')[0];
   tab.editorView.b.dispatch({ changes: { from: 0, to: 0, insert: 'my ' } });
-  const toggle = page.panel.querySelector('#file-panel-diff').children[0].children[1].children[0];
-  toggle.click();
+  page.panel.querySelector('#file-panel-diff').querySelector('.viewer-more-btn').click();
+  await tick(); await tick();
+  assert.deepEqual(rowsOf(page).slice(0, 3).map((row) => [row.label, row.checked]), [['Inline', false], ['Side by side', true], ['Save changes', undefined]]);
+  await choose(page, 'Inline');
   assert.equal(tab.editorView.state.doc.toString(), 'my new');
   page.diffButton('accept').click();
   await tick();

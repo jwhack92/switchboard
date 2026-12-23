@@ -6,24 +6,27 @@
 //     Only the others are read (cascade() in token-usage.js).
 //   - two indexes: no query asks by model, and a range of days is found by the time.
 // Then VACUUM, when more than a quarter of the file would come back.
-// No row of `responses` is changed or removed: for transcripts that are gone they are the only record.
+// No row of `responses` is removed, and no number in it changed: for transcripts that are gone they are the only record.
 //
 // All of it runs in a process of its own: a VACUUM cannot be interrupted, but the process can be ended,
 // and at any moment that leaves a whole file. Until the process is gone it can hold the file, so
 // whoever wants to move or close it waits for the promise of stop(). token-usage.js starts it and
 // writes nothing meanwhile. This file is both sides.
 
-const { fork } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fork } = require('./spawn-off-main');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EVERY_MS = 30 * DAY_MS;
 const FREE_SHARE = 0.25;
-// No end by then: it is ended. A million answers take 3 s on a fast computer. What was done by then stays
-// done, and last_tidy is written before the longest part, so that a slow computer does not do it at every start.
+// No end by then: it is ended. A million answers take 3 s on a fast computer. What was done by then stays done.
 const LIMIT_MS = 10 * 60 * 1000;
+// An app that is closed or killed meanwhile ends it too, and then the file would stay large for a month. So the
+// next start tries it again, but only this often: a slow computer must not do it at every start.
+const MOST_TRIES = 3;
+const BEGIN = 'begin';
 const UNUSED_INDEXES = ['idx_resp_model', 'idx_resp_day_slug'];
 
 /** lastTidy: what meta says, a time in ISO form or nothing. One from the future was written by a wrong clock. */
@@ -44,6 +47,18 @@ function dropOwnSightings(db) {
       ALTER TABLE sightings_left RENAME TO sightings;
       CREATE INDEX idx_sight_file ON sightings (file_id);`);
   })();
+}
+
+/**
+ * A version before this one, used again for a while, moves the answers of a renamed folder by the sightings
+ * of their owner. Those are gone here, so it leaves the answers with a file that it takes away. They
+ * go to the one that has them too. Without one they stay as they are: they still count.
+ */
+function giveBackLeftBehind(db) {
+  const left = db.prepare('SELECT DISTINCT file_id FROM responses WHERE file_id NOT IN (SELECT id FROM files)').pluck().all();
+  const heir = '(SELECT f.id, f.slug FROM sightings s JOIN files f ON f.id = s.file_id WHERE s.message_id = responses.message_id ORDER BY f.id LIMIT 1)';
+  const give = db.prepare(`UPDATE responses SET (file_id, slug) = ${heir} WHERE file_id = ? AND EXISTS ${heir}`);
+  db.transaction(() => { for (const id of left) give.run(id); })();
 }
 
 const sizeOf = (file) => { try { return fs.statSync(file).size; } catch { return 0; } };
@@ -69,11 +84,19 @@ function pack(db, file, freeBytes = freeOnDisk) {
 /** Everything, on a connection that may write. { before, after }: the bytes of the file. */
 function tidy(db, file, nowMs) {
   const before = sizeOf(file);
+  const put = (key, value) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(value));
+  const over = () => db.transaction(() => {
+    put('last_tidy', new Date(nowMs).toISOString());
+    db.prepare("DELETE FROM meta WHERE key = 'tidy_tries'").run();
+  })();
+  // Noted before the work: ended in the middle, or failed for want of space, it says no more.
+  const tries = (Number(db.prepare("SELECT value FROM meta WHERE key = 'tidy_tries'").pluck().get()) || 0) + 1;
+  if (tries >= MOST_TRIES) over(); else put('tidy_tries', tries);
+  giveBackLeftBehind(db);
   dropOwnSightings(db);
   for (const name of UNUSED_INDEXES) db.exec(`DROP INDEX IF EXISTS ${name}`);
-  // Before the longest part: when that fails, for want of space for example, it is not tried at every start.
-  db.prepare("INSERT INTO meta (key, value) VALUES ('last_tidy', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(new Date(nowMs).toISOString());
   pack(db, file);
+  over();
   db.pragma('wal_checkpoint(TRUNCATE)');
   return { before, after: sizeOf(file) };
 }
@@ -101,6 +124,8 @@ function startTidy({ file, nowMs, ended, start = (args) => fork(__filename, args
     if (said?.result) ended(null, said.result);
     else ended(failed || new Error(said?.error || why));
   }
+  // It begins at this word: an app that is gone before it knows the process could not end it any more.
+  child.on('spawn', () => { if (!stopped) child.send(BEGIN); });
   child.on('message', (message) => { said = message; });
   // Without a pid it never began. Any other error (a kill that was refused) says nothing about its end.
   child.on('error', (err) => { failed = failed || err; if (child.pid === undefined) end(err.message); });
@@ -119,17 +144,20 @@ function startTidy({ file, nowMs, ended, start = (args) => fork(__filename, args
 if (require.main === module && process.send) {
   try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* then as fast as the rest */ }
   const [file, nowMs] = process.argv.slice(2);
-  let answer;
-  try {
-    const db = new (require('better-sqlite3'))(file, { fileMustExist: true });
-    db.pragma('synchronous = NORMAL');
-    db.pragma('busy_timeout = 1000');
-    answer = { result: tidy(db, file, Number(nowMs)) };
-    db.close();
-  } catch (err) {
-    answer = { error: err.message };
-  }
-  process.send(answer, () => process.exit(0));
+  process.on('disconnect', () => process.exit(0));
+  process.once('message', () => {
+    let answer;
+    try {
+      const db = new (require('better-sqlite3'))(file, { fileMustExist: true });
+      db.pragma('synchronous = NORMAL');
+      db.pragma('busy_timeout = 1000');
+      answer = { result: tidy(db, file, Number(nowMs)) };
+      db.close();
+    } catch (err) {
+      answer = { error: err.message };
+    }
+    process.send(answer, () => process.exit(0));
+  });
 }
 
 module.exports = { isDue, tidy, pack, freeOnDisk, startTidy, EVERY_MS };

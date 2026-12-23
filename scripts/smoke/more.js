@@ -367,7 +367,8 @@ async function runChecks(run, out, results) {
     const wanted = `Question 2 about the harbor\n\nAnswer 2.\n\nSo:\n\n$ mend lamp\n\nBash\n\ncount lamps\n\n${Array.from({ length: 40 }, (_, i) => `lamp ${i + 1}`).join('\n')}\n\nAnd now?`;
     if (text !== wanted) throw new Error(`the selection was copied as ${JSON.stringify(text)}`);
 
-    await page.click('#history-save-btn', 'Export');
+    await page.click('#history-more-btn', 'More of this conversation');
+    await choose(page, 'Export');
     await page.waitFor('the choice of the selected part', `${shown('.history-save-go')} && document.querySelector('.history-panel:not([hidden])').textContent.includes('The selected part (5 messages)')`);
     // The system's dialog cannot be answered here. A session that is not there gets no dialog.
     const refused = await page.eval('window.api.exportHistory("no such session", {})');
@@ -444,7 +445,9 @@ async function runChecks(run, out, results) {
     await page.waitFor('the word that changed to be marked', `document.querySelector('.gd-row.add .gd-word')?.textContent.includes('green')`);
     await page.waitFor('the colors of the language', `!!document.querySelector('.gd-code .tok-heading')`);
     await picture();
-    await page.click('.git-file-ignore', 'Add to .gitignore');
+    await page.click('.git-file-row[title="crew.log"]', 'the new file');
+    await page.click('.gd-file button[aria-label="More for crew.log"]', 'its menu');
+    await choose(page, 'Add to .gitignore');
     await page.waitFor('the ignored file to go from the list', `!document.querySelector('.git-file-row[title="crew.log"]') && !!document.querySelector('.git-file-row[title=".gitignore"]')`);
     await tab('sessions');
   });
@@ -476,7 +479,8 @@ async function runChecks(run, out, results) {
     const countIs = (text) => page.waitFor(`"${text}"`, `document.querySelector('.gd-count')?.textContent === ${JSON.stringify(text)}`);
     const readme = `[...document.querySelectorAll('.gd-file')].find((el) => el.getAttribute('aria-label') === 'README.md')`;
     await tab('projects');
-    await page.click('.gd-switch-btn:nth-child(2)', 'All files');
+    await page.click('.gd-steps [aria-label="More for the changes"]', 'How the changes are shown');
+    await choose(page, 'All files');
     await page.waitFor('both files below each other', `document.querySelectorAll('.gd-file').length === 2 && document.querySelectorAll('.gd-row.add').length === 2`);
     await press('n');
     await page.waitFor('the first change', `document.querySelector('.gd-row.current')?.closest('.gd-file') === ${readme}`);
@@ -485,7 +489,7 @@ async function runChecks(run, out, results) {
     await picture();
     await page.escape();
     await page.waitFor('the changes again', `!document.querySelector('.git-file-viewer')`);
-    await countIs('0 of 2 reviewed');
+    await countIs('2 changed files');
     await press('r');
     await countIs('1 of 2 reviewed');
     await page.waitFor('it to be folded', `${readme}.classList.contains('folded')`);
@@ -501,7 +505,7 @@ async function runChecks(run, out, results) {
     const inMain = (mark) => page.eval(`window.api.setProjectGitReviewed(selectedProject().id, gitTabState(selectedProject().id).selectedRepo, 'README.md', ${mark})`);
     await inMain('null');
     await readAgain();
-    await countIs('0 of 2 reviewed');
+    await countIs('2 changed files');
     await page.waitFor('it to be unfolded', `!!${readme}.querySelector('.gd-row.add')`);
     await inMain('window._smokeMark[1]');
     await readAgain();
@@ -509,7 +513,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('it to be folded again', `!${readme}.querySelector('.gd-row')`);
     fs.writeFileSync(path.join(run.harbor, 'README.md'), '# Harbor\n\nThe gate is blue.\n');
     await readAgain();
-    await countIs('0 of 2 reviewed');
+    await countIs('2 changed files');
     await page.waitFor('its new text', `${readme}.textContent.includes('The gate is blue.') && !${readme}.querySelector('.gd-since').hidden`);
     // The list is drawn again when a file comes or goes: the keyboard stays at its row, or goes to what is next.
     const rowOf = (name) => `[...document.querySelectorAll('.git-file-row')].find((el) => el.title === '${name}')`;
@@ -535,8 +539,8 @@ async function runChecks(run, out, results) {
     const by = (name) => `[...document.querySelectorAll('.git-file-line')].find((el) => el.firstChild.title === ${JSON.stringify(name)})?.querySelector('.gd-by')?.textContent`;
     await tab('projects');
     // Both changed it in the same moment: either can be the last.
-    await page.waitFor('both sessions at the file', `[${JSON.stringify(SESSIONS.spaced.title)}, ${JSON.stringify(SESSIONS.special.title)}].some((name) => ${by('README.md')} === 'Changed by' + name + '+1')`);
-    await page.waitFor('none at the other', `${by('.gitignore')} === 'No session known'`);
+    await page.waitFor('both sessions at the file', `[${JSON.stringify(SESSIONS.spaced.title)}, ${JSON.stringify(SESSIONS.special.title)}].some((name) => ${by('README.md')} === name + '+1')`);
+    await page.waitFor('none at the other', `${by('.gitignore')} === undefined`);
     await tab('sessions');
     // A turn of another session, as its program tells of it.
     const { pid } = await open(SESSIONS.main);
@@ -562,12 +566,13 @@ async function runChecks(run, out, results) {
     await picture();
     await page.click('.tf-review', 'Review');
     await listIs('only the file of the turn', 'README.md');
-    await page.waitFor('its session first', `${by('README.md')} === 'Changed by${SESSIONS.main.title}+2'`);
+    await page.waitFor('its session first', `${by('README.md')} === '${SESSIONS.main.title}+2'`);
     await button('All changes');
     await listIs('all files', 'README.md,.gitignore');
-    await button('By session');
+    const shown = async (name) => { await page.click('.gd-steps [aria-label="More for the changes"]', 'How the changes are shown'); await choose(page, name); };
+    await shown('By session');
     await page.waitFor('the groups', `[...document.querySelectorAll('.git-file-group')].map((el) => el.textContent).join() === '${SESSIONS.main.title},No session known'`);
-    await button('By kind');
+    await shown('By kind');
     await page.click('.gd-by .gd-by-name', 'the name of the session');
     await hasKeyboard(page, SESSIONS.main.id);
     fs.rmSync(status, { force: true });
@@ -645,13 +650,14 @@ async function runChecks(run, out, results) {
     const { id } = SESSIONS.main;
     const last = (what) => outside().filter((entry) => entry.what === what).at(-1);
     await page.click('#global-settings-btn', 'the Settings button');
+    await page.eval(`SettingsFind.reveal('sv-notify-example'); 0`);
     await page.click('#sv-notify-example', 'Show an example');
     await page.waitFor('the answer to it', 'document.getElementById("sv-notify-answer").textContent.startsWith("Shown.")');
     if (!last('shown')?.title.startsWith('Example')) throw new Error('no example was shown');
     await page.click('#sv-notifyNeedsYou + .settings-toggle-slider', 'the switch for the notifications');
     await page.eval('document.getElementById("sv-notify-example").scrollIntoView({ block: "center" })');
     await picture();
-    await page.click('#sv-save-btn', 'Save');
+    await page.click('#settings-close', 'Close');
     await page.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
     await open(SESSIONS.main);
     await talk(page, id, 'later');
@@ -693,6 +699,8 @@ async function runChecks(run, out, results) {
     await page.click('.sp-list .sp-footer .sp-btn', 'Edit list');
     await make('Pier', 'Look at the pier.\nThen {?What next?} in {folder}.');
     await make('Tide', 'low tide');
+    await page.escape();
+    await page.waitFor('the list it was opened from', '!!document.querySelector(".sp-list .sp-row")');
     await page.escape();
     await hasKeyboard(page, id, 'after the list to edit');
 
@@ -881,7 +889,9 @@ async function runChecks(run, out, results) {
     await open(SESSIONS.main);
     // This computer may have no voice: what the engine would get is written down.
     await page.eval(`window.said = []; speechSynthesis.speak = (u) => { said.push(u.text); setTimeout(() => u.onend(), 20); }; 0`);
-    await page.click(button, 'the voice button');
+    if (await page.eval(shown(button))) throw new Error('the status bar speaks of a voice that is off');
+    await page.click('#view-menu-btn', 'View');
+    await choose(page, 'Voice');
     await page.waitFor('the voice to say that it is on', `said.join() === 'Voice on.'`);
     await hasKeyboard(page, id).catch(() => page.click(`#terminals .terminal-container.visible`, 'the terminal'));
     await talk(page, id, 'work');
@@ -984,6 +994,34 @@ async function runChecks(run, out, results) {
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
   });
 
+  await check('a status line that is drawn anew changes its own lines on the screen, not all of them', async () => {
+    const { id } = SESSIONS.read;
+    await page.eval(`showSession(${JSON.stringify(id)})`);
+    await sleep(500);
+    // Written into the page, as text of a program is: what counts is which rows xterm draws for it.
+    const { rows, touched, wrong } = await page.eval(`(async () => {
+      const { terminal, element } = window._openSessions.get(${JSON.stringify(id)});
+      const write = (text) => new Promise((done) => terminal.write(text, () => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 20)))));
+      const status = (n) => '\\x1b[2A\\r\\x1b[Jworking ' + n + '\\r\\n---\\r\\n> ';
+      await write(Array.from({ length: terminal.rows + 5 }, (_, i) => 'pier ' + i + '\\r\\n').join('') + 'working\\r\\n---\\r\\n> ');
+      const lines = [...element.querySelectorAll('.xterm-rows > div')];
+      const touched = new Set();
+      const drawing = new MutationObserver((list) => { for (const { target } of list) touched.add(lines.indexOf(target)); });
+      for (const line of lines) drawing.observe(line, { childList: true });
+      for (let n = 0; n < 5; n++) await write('\\x1b[?2026h' + status(n) + '\\x1b[?2026l');
+      await write('\\x1b[?2026h\\x1b[2A\\r\\x1b[Jworking in');
+      await write(' two\\r\\n---\\r\\n> \\x1b[?2026l');
+      drawing.disconnect();
+      const { active } = terminal.buffer;
+      const plain = (text) => text.replaceAll('\u00a0', ' ').trimEnd();
+      const wrong = lines.findIndex((line, y) => plain(line.textContent) !== plain(active.getLine(active.viewportY + y).translateToString(true)));
+      return { rows: lines.length, touched: [...touched], wrong };
+    })()`);
+    if (!rows) return; // a graphics card draws it: there are no rows to look at
+    if (wrong >= 0) throw new Error(`line ${wrong} is not what was printed`);
+    if (!touched.length || touched.length > 4) throw new Error(`${touched.length} of ${rows} lines were drawn for a status line of three`);
+  });
+
   await check('a terminal nobody sees is not drawn, and what is shown is what was printed', async () => {
     const [shownId, behindId] = [SESSIONS.read.id, SESSIONS.special.id];
     const entry = (id) => `window._openSessions.get(${JSON.stringify(id)})`;
@@ -1009,14 +1047,18 @@ async function runChecks(run, out, results) {
     const times = await page.eval('smokeRows.disconnect(), smokeDrawn');
     if (times) throw new Error(`the rows of the terminal behind were changed ${times} times`);
     // Its WebGL context goes to another one, and it gets another size: still nothing to draw.
+    // Only what is new counts: without a graphics card the rows are still there from when it was seen.
     const { cells, size } = await page.eval(`(async () => {
       const e = ${entry(behindId)}, { cols, rows } = e.terminal;
+      let cells = 0;
+      const drawing = new MutationObserver((list) => { for (const { addedNodes, target } of list) if (target.closest('.xterm-rows')) cells += [...addedNodes].filter((el) => el.nodeName === 'SPAN').length; });
+      drawing.observe(e.element, { childList: true, subtree: true });
       webglPool.remove(e);
       // Without WebGL (Linux without a screen) the rows of when it was seen are still there.
       for (const line of e.element.querySelectorAll('.xterm-rows > div')) line.replaceChildren();
       e.terminal.resize(cols - 7, rows - 2);
       await new Promise((done) => setTimeout(done, 400));
-      const cells = e.element.querySelectorAll('.xterm-rows span').length;
+      drawing.disconnect();
       e.terminal.resize(cols, rows);
       webglPool.add(e);
       return { cells, size: cols + 'x' + rows };
@@ -1232,8 +1274,8 @@ async function runChecks(run, out, results) {
     await page.waitFor('the message history to close', `!(${shown('#jsonl-viewer')})`);
     await hasKeyboard(page, id, 'after the message history');
     await visit('#process-view-btn', 'the process view', '.process-view');
-    await visit('#global-settings-btn', 'Settings', '#settings-viewer #sv-save-btn', async () => {
-      await page.tabTo('#sv-cancel-btn', 'Cancel');
+    await visit('#global-settings-btn', 'Settings', '#settings-viewer #sv-perm-mode', async () => {
+      await page.tabTo('#settings-close', 'Close');
       await page.enter();
     });
     await page.enter(); // ends the line, with whatever Tab came too late for the button it was meant for
@@ -1259,7 +1301,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the question before a stop', shown('.app-dialog'));
     await picture();
     await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
-    await page.enter();
+    await page.sayYes();
     await waitFor('the program to end', () => !isAlive(program.pid));
   });
 
@@ -1314,7 +1356,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('Help over the settings', isOpen);
     await f1();
     await page.waitFor('it to close', `!(${isOpen})`);
-    await page.click('#sv-cancel-btn', 'Cancel');
+    await page.click('#settings-close', 'Close');
     await hasKeyboard(page, dashed.id, 'after the settings');
     // Over the recent files: two that both held the keyboard would never let go of it.
     await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
@@ -1338,7 +1380,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('Stats', shown('#stats-viewer'));
     await settled();
     await inSwitcher('open settings');
-    await page.waitFor('Settings', shown('#settings-viewer #sv-save-btn'));
+    await page.waitFor('Settings', shown('#settings-viewer #sv-perm-mode'));
     await settled();
     await page.eval('document.activeElement.blur()');
     await alt('ArrowLeft', 37);
@@ -1537,7 +1579,7 @@ async function runChecks(run, out, results) {
   await check('a setting changed in one window, a session set aside and a list of next messages are there after a quit and a new start', async () => {
     await second.click('#global-settings-btn', 'the Settings button');
     await second.fill('#sv-visible-count', '7', 'the number of sessions shown');
-    await second.click('#sv-save-btn', 'Save');
+    await second.click('#settings-close', 'Close');
     await second.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
     await asideOverQuit(page, SESSIONS.dashed);
     await nextOverQuit(page, SESSIONS.dashed);
@@ -1550,7 +1592,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the number in the form', 'document.querySelector("#sv-visible-count")?.value === "7"');
     await picture();
     if (await page.eval('visibleSessionCount') !== 7) throw new Error('it is saved but not used');
-    await page.click('#sv-cancel-btn', 'Cancel');
+    await page.click('#settings-close', 'Close');
   });
 
   await check('the tasks of a session are there again after a new start', async () => {
@@ -1678,7 +1720,7 @@ async function runChecks(run, out, results) {
     if (!isAlive(pid)) throw new Error('the session was stopped');
 
     await closeLast();
-    await page.click(`${question} .app-dialog-danger`, 'Stop them and quit');
+    await page.click(`${question} .app-dialog-danger`, 'Stop and quit');
     app.pages = [];
     await waitFor('the process of the app to end', () => app.exit, 15000);
     if (app.exit.code !== 0) throw new Error(`the app ended with code ${app.exit.code}, signal ${app.exit.signal}`);

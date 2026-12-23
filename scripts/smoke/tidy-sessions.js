@@ -83,7 +83,7 @@ async function checkTidySessions({ run, out, outside, outsideDir, page, picture 
   await page.waitFor('them to be archived', `${result} === 'Archived ${COUNT - 2} sessions.'`);
   await archivedInLists(COUNT - 2);
   await press('Undo');
-  await page.waitFor('it to be undone', `${result} === 'Took out of the archive: ${COUNT - 2} sessions.'`);
+  await page.waitFor('it to be undone', `${result} === 'Unarchived ${COUNT - 2} sessions.'`);
   await archivedInLists(0);
   // Undo outlives the page: then it is in the status bar.
   await press('Choose all');
@@ -123,7 +123,7 @@ async function checkTidySessions({ run, out, outside, outsideDir, page, picture 
   await isChosen(COUNT - 2);
   const ask = async () => {
     await press('Delete for good');
-    await page.waitFor('the question', `document.querySelector('.app-dialog-message')?.textContent.startsWith('Delete ${COUNT - 2} sessions?')`);
+    await page.waitFor('the question', `document.querySelector('.app-dialog h3')?.textContent.startsWith('Delete ${COUNT - 2} sessions?')`);
     await sleep(700); // a key sooner than this is no answer (dialogs.js)
   };
   await ask();
@@ -135,7 +135,7 @@ async function checkTidySessions({ run, out, outside, outsideDir, page, picture 
   if (outside().some((entry) => entry.what === 'binned' && entry.file.includes('7e57ab1e'))) throw new Error('it was deleted without a yes');
   await ask();
   fs.utimesSync(fileOf(USED), new Date(), new Date());
-  await page.enter();
+  await page.sayYes();
   await page.waitFor('the end of it', `${result}.startsWith('Deleted ${COUNT - 3} sessions, ')`, 30000);
   await press('Which and why');
   await page.waitFor('the one that stayed, and why', `document.querySelector('.ts-left').textContent.includes('used in the meantime') && document.querySelector('.ts-left').textContent.includes('Tidy rope ${USED}')`);

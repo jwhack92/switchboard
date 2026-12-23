@@ -1,4 +1,4 @@
-// data-folder-settings.js: the line about the data folder in the global settings: where it is, how
+// data-folder-settings.js: the two lines about the data folder in the global settings: where it is, and how
 // large, its biggest parts, and what the app did last to make it smaller (data-folder.js in main).
 //
 //   DataFolderSettings.attach(form)   a new form is on the page. The folder is measured then
@@ -12,10 +12,10 @@
   const SHOWN = 3;
 
   /** sizeOf(bytes): sizeText of session-keep.js. */
-  function folderText({ dir, bytes, parts, tidied }, sizeOf) {
+  function folderText({ bytes, parts, tidied }, sizeOf) {
     const sizeText = (count) => sizeOf(count).replace(' ', '\u00a0'); // no line ends between number and unit
     const largest = Object.entries(parts).sort((a, b) => b[1] - a[1]).slice(0, SHOWN).filter(([, size]) => size >= bytes / 100);
-    return `${dir} has ${sizeText(bytes)}${largest.length ? `: ${largest.map(([part, size]) => `${NAMES[part]} ${sizeText(size)}`).join(', ')}` : ''}.${tidiedText(tidied, sizeText)}`;
+    return `${sizeText(bytes)}${largest.length ? `: ${largest.map(([part, size]) => `${NAMES[part]} ${sizeText(size)}`).join(', ')}` : ''}.${tidiedText(tidied, sizeText)}`;
   }
 
   function tidiedText(tidied, sizeText) {
@@ -29,8 +29,10 @@
   if (typeof document === 'undefined') return;
 
   function attach(root) {
-    const text = root.querySelector('#sv-data-folder');
-    window.api.getDataFolder().then((state) => { text.textContent = folderText(state, window.SessionKeep.sizeText); }, (err) => { text.textContent = `The folder could not be measured: ${err.message}`; });
+    const [where, text] = ['#sv-data-folder', '#sv-data-parts'].map((id) => root.querySelector(id));
+    // Each has one line: what does not fit is in its title.
+    const put = (line, words) => { line.textContent = line.title = words; };
+    window.api.getDataFolder().then((state) => { put(where, state.dir); put(text, folderText(state, window.SessionKeep.sizeText)); }, (err) => { text.textContent = `The folder could not be measured: ${err.message}`; });
   }
   window.DataFolderSettings = { attach };
 })();

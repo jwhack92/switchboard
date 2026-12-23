@@ -13,6 +13,7 @@ const { ELEMENTS } = require('../test-support/page-elements');
 const read = (name) => fs.readFileSync(path.join(ROOT, 'public', name), 'utf8');
 const SOURCE = `${ELEMENTS}\n${read('question-card.js')}\n${read('answer-box.js')}`;
 const settle = async () => { for (let i = 0; i < 60; i += 1) await null; };
+const { typedDrafts } = require('../test-support/typed-drafts');
 const YES_NO = [{ n: 1, label: 'Yes' }, { n: 2, label: 'No' }];
 const asks = (sessionId, more = {}) => ({ sessionId, kind: 'asks', since: 5, name: `Name ${sessionId}`, project: 'harbor',
   question: { sessionId, text: `ask ${sessionId}`, more: 0, choices: YES_NO, rest: false, key: `k-${sessionId}`, asked: '5:0', answered: false, ...more } });
@@ -36,6 +37,7 @@ async function boot(rows, { reply = { ok: true }, sent = { sent: true, why: '' }
     answerQuestion: async ({ sessionId, key, n, asked }) => { at.calls.push(`answer ${sessionId} ${key} ${n} ${asked}`); return at.reply; },
     send: async (id, text, since) => { at.calls.push(`send ${id} ${text}`); at.sentFor = since; return at.sent; },
   };
+  window.TypedDrafts = typedDrafts();
   class Clock extends Date { static now() { return at.now; } }
   load(SOURCE, { file: 'public/answer-box.js', globals: {
     ...page.globals, console, Date: Clock, setTimeout: (fn, ms) => { const timer = { fn, ms }; at.timers.push(timer); return timer; },

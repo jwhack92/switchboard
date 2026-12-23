@@ -20,6 +20,7 @@ const { LOOK } = require('../scripts/smoke/growth');
 const { report } = require('../scripts/smoke/endurance');
 const { table } = require('../scripts/smoke/long-day');
 const { createLogErrors } = require('../scripts/smoke/log-errors');
+const { partOf } = require('../scripts/smoke/parts');
 
 const linux = realFolders({ HOME: '/home/someone' }, ['/home/someone'], 'linux');
 const refuse = (root, folders, real = linux) => refuseFolders(root, folders, real, 'linux');
@@ -176,4 +177,15 @@ test('the long day says how much came with every 20 rounds once the caches are f
   assert.deepEqual([rows.terminals.per20, rows.terminals.grows], [4, true]);
   assert.deepEqual([rows.open.per20, rows.open.grows], [0, false]);
   assert.deepEqual(rows.late.values, [0, 0, 0, 1, 1, 1], 'what was not there yet is none');
+});
+
+test('smoke parts: together they run each set once, and the first, long one is a part alone', () => {
+  const setsOf = (part) => { const isMine = partOf(['--second', '--part', part]); return Array.from({ length: 43 }, (_, i) => i).filter(() => isMine()); };
+  for (const parts of [2, 4, 6, 50]) {
+    const all = Array.from({ length: parts }, (_, i) => setsOf(`${i + 1}/${parts}`));
+    assert.deepEqual(all.flat().sort((a, b) => a - b), Array.from({ length: 43 }, (_, i) => i), `${parts} parts`);
+    assert.deepEqual(all[0], [0]);
+  }
+  assert.equal(partOf(['--second'])(), true);
+  for (const wrong of ['0/4', '5/4', '1/1', 'x', undefined]) assert.throws(() => partOf(['--part', wrong]), /--part needs/);
 });

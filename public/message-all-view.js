@@ -9,7 +9,7 @@
 //
 // Reads when called: messageAllList (message-all-delivery.js), ModelChoice
 // (model-choice.js), sessionSignals
-// (signals-client.js), sessionMap, isMac (app.js), cleanDisplayName,
+// (signals-client.js), sessionMap, isMac (app.js), SessionChains (session-chains.js),
 // shortProjectPath (utils.js), holdDialogKeys (dialog-keys.js), CompletePaths, FieldFiles.
 
 const MESSAGE_PRESETS = [
@@ -58,21 +58,15 @@ let messageAllError = '';      // what main said about it after the box was clos
 let messageAllSending = false; // of all boxes: one closed and opened again must not send the text twice
 let messageAllPainted = '';    // the list as the chip and the box last showed it
 
-// The store of this window, which a reload of its page leaves alone (as app.js does).
-try { messageAllDraft = sessionStorage.getItem('messageAllDraft') || ''; } catch { /* none: it starts empty */ }
-
 function keepMessageDraft(text) {
   messageAllDraft = text;
-  try {
-    if (text) sessionStorage.setItem('messageAllDraft', text);
-    else sessionStorage.removeItem('messageAllDraft');
-  } catch { /* full or off: kept until the page goes */ }
+  globalThis.TypedDrafts?.keep('message-all', text); // typed-drafts.js
 }
 
 function messageSessionName(sessionId) {
   const session = sessionMap.get(sessionId);
   return {
-    name: (session && cleanDisplayName(session.name || session.aiTitle || session.summary)) || 'New session',
+    name: (session && SessionChains.nameOf(session)) || 'New session',
     folder: session && session.projectPath ? shortProjectPath(session.projectPath) : '',
   };
 }
@@ -85,7 +79,8 @@ function messageRecipients() {
     .sort((a, b) => a.name.localeCompare(b.name) || a.folder.localeCompare(b.folder));
 }
 
-function openMessageAll() {
+/** atList: the chip was pressed, which says that it shows the list. */
+function openMessageAll({ atList = false } = {}) {
   if (messageAllBox) return;
   const make = (...args) => makeIn(...args); // utils.js
 
@@ -98,7 +93,8 @@ function openMessageAll() {
   field.rows = 4;
   field.placeholder = 'Sent to every ticked session, exactly as written';
   field.setAttribute('aria-label', 'Message');
-  field.value = messageAllDraft;
+  field.value = messageAllDraft ||= globalThis.TypedDrafts?.take('message-all') || '';
+  globalThis.KeptText?.mark(field);
 
   const presets = make('div', 'message-all-presets', box);
   for (const [label, text] of MESSAGE_PRESETS) {
@@ -210,9 +206,13 @@ function openMessageAll() {
     return gone === 1 ? 'One of the ticked sessions no longer runs.' : `${gone} of the ticked sessions no longer run.`;
   }
 
+  /** In a low window the list is below the edge of the box. The keyboard stays in the field. */
+  const showList = () => list.scrollIntoView({ block: 'nearest' });
+
   /** A message sent from this box or the one before has its answer. taken: its text, when main took it. */
   function settle(taken, words) {
-    if (taken !== null && field.value === taken) field.value = '';
+    if (taken !== null && field.value === taken) { field.value = ''; globalThis.KeptText?.clear(field); }
+    if (taken !== null) showList();
     update();
     error.textContent = words;
   }
@@ -294,6 +294,7 @@ function openMessageAll() {
   messageAllError = '';
   paint();
   start();
+  if (atList) showList();
 }
 
 /** The chip, and the list of the open box. Called with every list from main; an unchanged one draws nothing. */
@@ -311,7 +312,7 @@ function paintMessageAll() {
   messageAllBox?.paint();
 }
 
-if (typeof document !== 'undefined') document.getElementById('message-all-chip')?.addEventListener('click', () => openMessageAll());
+if (typeof document !== 'undefined') document.getElementById('message-all-chip')?.addEventListener('click', () => openMessageAll({ atList: true }));
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { messageCopyText, MESSAGE_PRESETS };

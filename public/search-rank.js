@@ -49,7 +49,12 @@
       best = Math.max(best, begins ? (ends ? 1 : 0.8) : 0.5);
       if (best === 1) return 1;
     }
-    return best >= 0.8 ? best : Math.max(best, (stems ? stems.has(stem(word)) : partsOf(text).some((part) => stem(part) === stem(word))) ? 0.9 : 0);
+    if (best >= 0.8) return best;
+    // A stem is the beginning of its word. So a text that has a word with this one for its stem has been found
+    // above, and needs no look at all of its words: with each letter in the quick switcher that was most of the work.
+    const root = stem(word);
+    if (root === word) return best;
+    return (stems ? stems.has(root) : partsOf(text).some((part) => stem(part) === root)) ? 0.9 : best;
   }
 
   const stemsOf = (text) => new Set(partsOf(text).map(stem));
@@ -111,23 +116,38 @@
 
   const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
   const MONTH = `(${MONTHS.map((m) => `${m}|${m.slice(0, 3)}`).join('|')}|sept)`;
-  const DATES = new RegExp(`(?<![\\w/.-])(?:(\\d{4})-(\\d{2})(?:-(\\d{2}))?|(\\d{1,2})(?:st|nd|rd|th)?\\.? ${MONTH}(?: (\\d{4}))?|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?|(yesterday|today))(?![\\w/-])`, 'gi');
+  const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const DATES = new RegExp(`(?<![\\p{L}\\p{N}_/\\\\.-])(?:(\\d{4})-(\\d{2})(?:-(\\d{2}))?|(\\d{1,2})(?:st|nd|rd|th)?\\.? ${MONTH}(?: (\\d{4}))?|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?|(yesterday|today)|(?:last )?(${WEEKDAYS.join('|')}))(?![\\p{L}\\p{N}_/\\\\-]|[.'\u2019][\\p{L}\\p{N}])(?:[?!,;.:]+(?=\\s|$))?`, 'giu');
+  /** The day of the week that a word with one wrong letter was meant to be, or null. */
+  const nearWeekday = (word) => WEEKDAYS.map((name) => name.toLowerCase()).find((name) => isNear(word, name)) ?? null;
+
+  const withoutEnd = (text) => text.replace(/[?!,;.:]+$/, ''); // "on Tuesday?"
 
   /**
    * The days in a query: { query, days }. Each stands in the query as one word then; days: Map of that
-   * word -> [from, to). A day without a year is the last one there was. What is in quotes is left alone.
+   * word -> [from, to). A day without a year is the last one there was, and a day of the week the last one
+   * before today, with its date as a third: whoever means today says so. What is in quotes is left alone.
    */
   function daysIn(query, nowMs) {
     const days = new Map();
     const now = new Date(nowMs);
-    const add = (text, year, month, day, isKnown = false) => {
+    const add = (typed, year, month, day, isKnown = false) => {
+      const text = withoutEnd(typed);
       const from = new Date(year, month, day ?? 1);
-      if (!isKnown && (from.getMonth() !== month || (day && from.getDate() !== day))) return text; // the 31st of June
+      if (!isKnown && (from.getMonth() !== month || (day && from.getDate() !== day))) return typed; // the 31st of June
       const to = day !== undefined ? new Date(year, month, day + 1) : new Date(year, month + 1, 1);
       days.set(plain(text), [from.getTime(), to.getTime()]);
       return `"${text}"`;
     };
-    const changed = query.split(/("[^"]*")/).map((piece) => (piece[0] === '"' ? piece : piece.replace(DATES, (text, y, m, d, d1, m1, y1, m2, d2, y2, word) => {
+    const changed = query.split(/("[^"]*")/).map((piece) => (piece[0] === '"' ? piece : piece.replace(DATES, (text, y, m, d, d1, m1, y1, m2, d2, y2, word, weekday) => {
+      if (weekday) {
+        const back = (now.getDay() - WEEKDAYS.findIndex((name) => name.toLowerCase() === weekday.toLowerCase()) + 7) % 7 || 7;
+        const on = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+        const said = add(text, on.getFullYear(), on.getMonth(), on.getDate(), true);
+        const month = MONTHS[on.getMonth()];
+        days.get(plain(withoutEnd(text))).push(`${WEEKDAYS[on.getDay()]}, ${on.getDate()} ${month[0].toUpperCase()}${month.slice(1)}`);
+        return said;
+      }
       if (word) return add(text, now.getFullYear(), now.getMonth(), now.getDate() - (word.toLowerCase() === 'today' ? 0 : 1), true);
       if (y) return add(text, +y, m - 1, d ? +d : undefined);
       const month = MONTHS.findIndex((name) => name.startsWith((m1 || m2).toLowerCase().slice(0, 3)));
@@ -150,12 +170,12 @@
 
   // Why a session answers a word that its text need not hold: { points, note }, or null.
 
-  /** day: [from, to) of daysIn(). */
-  function dayFact(word, [from, to], { created, modified }) {
+  /** day: [from, to) of daysIn(), and how it is written, if not as it was typed. */
+  function dayFact(word, [from, to, said = word], { created, modified }) {
     const begun = Date.parse(created || modified), last = Date.parse(modified);
     const isIn = (at) => at >= from && at < to;
-    if (isIn(begun) || isIn(last)) return { points: 45, note: `${isIn(begun) ? 'Started' : 'Last used'} ${word}` };
-    return begun < from && last >= to ? { points: 15, note: `In use ${word}` } : null;
+    if (isIn(begun) || isIn(last)) return { points: 45, note: `${isIn(begun) ? 'Started' : 'Last used'} ${said}` };
+    return begun < from && last >= to ? { points: 15, note: `In use ${said}` } : null;
   }
 
   /** place: folderNames() of its project, or null. The same for all sessions of a folder. */
@@ -169,7 +189,7 @@
     return name ? { points: 3, note: `In folder ${name}` } : null;
   }
 
-  const exported = { plain, unmarked, tellingWords, stem, stemsOf, fits, titlePoints, textPoints, WHOLE_TITLE, isNear, canBeWrong, nearestWord, daysIn, folderNames, dayFact, folderFact };
+  const exported = { plain, unmarked, tellingWords, stem, stemsOf, fits, titlePoints, textPoints, WHOLE_TITLE, isNear, canBeWrong, nearestWord, nearWeekday, daysIn, folderNames, dayFact, folderFact };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   else root.SearchRank = exported;
 })(typeof window !== 'undefined' ? window : globalThis);

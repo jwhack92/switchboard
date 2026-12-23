@@ -90,6 +90,59 @@ test('sizes in random order, while text is printed and while it is handed to ano
   }
 });
 
+test('a gap nobody wrote in, at the edge of a terminal that is narrower now, costs no character when it is handed on', async (t) => {
+  const { SerializeAddon } = require('@xterm/addon-serialize');
+  const { load } = require('../test-support/source-cut');
+  const { textToHandOver } = load(require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/session-snapshot.js'), 'utf8'),
+    { file: 'public/session-snapshot.js', globals: { console, window: { api: {} } } });
+  // The console of Windows moves the cursor over a gap. The colours change there, or go on.
+  const words = Array.from({ length: 14 }, (_, i) => `word${i}+${i * 7}`);
+  const line = words.map((word, i) => `\x1b[${['31;44', '4', '7', '38;2;4;7;9', '9;1', '0'][i % 6]}m${word}${i % 2 ? '\x1b[0m' : ''}\x1b[${1 + i % 3}C`).join('');
+  for (let cols = 30; cols < 100; cols++) {
+    const from = open(t);
+    await write(from, `${line}\x1b[0mEND\r\n`.repeat(12) + `${line}\x1b[0m\r\n\x1b[31mone\x1b[0m\x1b[3Ctwo\x1b[5D`);
+    from.resize(cols, 8);
+    const serializeAddon = new SerializeAddon();
+    from.loadAddon(serializeAddon);
+    assert.equal(require('../public/terminal-text').attach(serializeAddon), true);
+    const text = textToHandOver({ terminal: from, serializeAddon });
+    const to = new Terminal({ cols, rows: 8, scrollback: 400, allowProposedApi: true });
+    t.after(() => to.dispose());
+    await write(to, text);
+    const plain = (terminal) => textOf(terminal).join('').replace(/\s/g, '');
+    assert.equal(plain(to), plain(from), `${cols} columns`);
+    assert.equal(to.buffer.active.cursorX, from.buffer.active.cursorX, `the cursor at ${cols} columns`);
+    for (let y = 0; y < to.buffer.active.length; y++) {
+      const row = to.buffer.active.getLine(y);
+      for (let x = 0; x < cols; x++) {
+        const cell = row.getCell(x);
+        if (cell.getChars() === ' ') assert.ok(!cell.isUnderline() && !cell.isInverse() && !cell.isStrikethrough(), `a line or a color in the gap at ${x}, ${cols} columns`);
+      }
+    }
+  }
+});
+
+test('a line the terminal has become too narrow for is whole again after a reload, in two rows', async (t) => {
+  const { SerializeAddon } = require('@xterm/addon-serialize');
+  const { load } = require('../test-support/source-cut');
+  const { textToHandOver } = load(require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/session-snapshot.js'), 'utf8'),
+    { file: 'public/session-snapshot.js', globals: { console, window: { api: {} } } });
+  const from = open(t);
+  from.resize(40, 8);
+  await write(from, 'the crates are on the quay\r\nsecond');
+  from.resize(15, 8);
+  const seen = (terminal) => textOf(terminal).map((row) => row.slice(0, 15).trimEnd()).filter(Boolean);
+  assert.deepEqual(seen(from), ['the crates are', 'second']);
+  const serializeAddon = new SerializeAddon();
+  from.loadAddon(serializeAddon);
+  assert.equal(require('../public/terminal-text').attach(serializeAddon), true);
+  const to = open(t);
+  to.resize(15, 8);
+  await write(to, textToHandOver({ terminal: from, serializeAddon }));
+  assert.deepEqual(seen(to), ['the crates are', 'on the quay', 'second']);
+  assert.equal(to.buffer.normal.getLine(1).isWrapped, true, 'one line, also in a copy');
+});
+
 test('what is erased up to the edge does not come back with a wider window', async (t) => {
   const terminal = open(t);
   await write(terminal, `${LONG}\r\n${LONG}\r\n${LONG}`);
@@ -100,6 +153,37 @@ test('what is erased up to the edge does not come back with a wider window', asy
   assert.equal(first, 'new');
   assert.equal(second, '');
   assert.match(third, /^ {5}.*END$/, 'only its beginning was erased');
+});
+
+test('a row that is printed anew up to the edge has nothing of the old one behind it', async (t) => {
+  // The console of Windows wraps its lines anew and draws them, a full row without an erase,
+  // and in several pieces when it has colours.
+  const old = 'abcdefghij'.repeat(14);
+  for (const [how, between, piece] of [['on its own', '', 60], ['with a line end', '\r\n', 60], ['in colours', '\r\n', 7]]) {
+    const terminal = open(t);
+    await write(terminal, `${old}\r\n${old}\r\nlast`);
+    terminal.resize(60, 8);
+    const rows = ['A'.repeat(60), `${'B'.repeat(56)}\u6e2f\u6e2f`, 'C'.repeat(20)];
+    const drawn = rows.map((row) => row.replace(new RegExp(`.{1,${piece}}`, 'g'), '$&\x1b[1m\x1b[0m'));
+    await write(terminal, `\x1b[H${drawn.join(between)}`);
+    terminal.resize(150, 8);
+    const now = textOf(terminal);
+    assert.deepEqual(now.slice(0, 2), rows.slice(0, 2), how);
+    assert.equal(now[2], rows[2], `${how}: "last" is written over`);
+  }
+});
+
+test('a row that is printed over in part keeps its end', async (t) => {
+  // A border or a counter at the right edge fills the last column, but the row is the old one.
+  for (const [printed, wanted] of [['\x1b[Hnew\x1b[59G!', /^new.*!.*END$/], ['\x1b[60G\u2502', /^a crate.*\u2502.*END$/], ['\x1b[Hnew\x1b[56G12:45', /^new.*12:45.*END$/]]) {
+    const terminal = open(t);
+    await write(terminal, LONG);
+    terminal.resize(60, 8);
+    await write(terminal, printed);
+    await write(terminal, '\r\n');
+    terminal.resize(150, 8);
+    assert.match(textOf(terminal)[0], wanted);
+  }
 });
 
 test('an xterm that looks other than expected is left as it is', () => {

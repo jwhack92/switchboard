@@ -15,7 +15,7 @@
 // Depends on globals: makeEl, formatDate (utils.js), WorktreeDialogs
 // (git-worktrees-dialogs.js), PullRequests (pull-requests.js), alertDialog (dialogs.js),
 // tellIn (plain-words.js), sessionMap, activePtyIds (app.js), PICONS (projects-view.js),
-// GitLand (git-land.js), BranchBehind (branch-behind.js), openWebPage, showCopyNote (copy-text.js), window.api.
+// GitLand (git-land.js), BranchBehind (branch-behind.js), SidebarMenu (sidebar-menu.js), openWebPage, showCopyNote (copy-text.js), window.api.
 
 (function (root) {
   const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -93,8 +93,11 @@
     dialog.append(status, form, problem, actions);
 
     into.onchange = () => look(into.value);
-    title.oninput = () => { written.title = true; refresh(); };
-    text.oninput = () => { written.body = true; };
+    // What was written for this branch, also when the dialog was closed (typed-drafts.js).
+    let draftPlace = ''; // once main has said which branch it is; not from `seen`, which is gone while it looks again
+    const keepWritten = () => { if (draftPlace) root.TypedDrafts?.keep(draftPlace, { ...(written.title && { title: title.value }), ...(written.body && { body: text.value }) }); };
+    title.oninput = () => { written.title = true; keepWritten(); refresh(); };
+    text.oninput = () => { written.body = true; keepWritten(); };
     draft.onchange = refresh;
     again.onclick = () => look(into.value);
     cancel.onclick = () => {
@@ -155,6 +158,11 @@
       form.hidden = false;
       into.replaceChildren(...targets.map((name) => Object.assign(el('option', '', name), { value: name })));
       into.value = seen.into;
+      draftPlace = `pull:${repo}:${seen.branch}`;
+      const kept = first && root.TypedDrafts?.take(draftPlace);
+      if (typeof kept?.title === 'string') { written.title = true; title.value = kept.title; }
+      if (typeof kept?.body === 'string') { written.body = true; text.value = kept.body; }
+      if (kept) root.KeptText?.mark(kept.body ? text : title, { verb: 'use' });
       if (!written.title) title.value = seen.title;
       if (!written.body) text.value = seen.body;
       const parts = [];
@@ -207,6 +215,7 @@
       cancel.textContent = 'Cancel';
       for (const one of controls()) one.disabled = false;
       if (answer.pushed || answer.pull) done();
+      if (answer.pull) root.TypedDrafts?.drop(draftPlace);
       if (box.closed) {
         // Closed with Escape, which stops it as the button does: somebody has to hear how far it was.
         if (answer.pull) showCopyNote(`Pull request #${answer.pull.number} is made.`);
@@ -262,7 +271,7 @@
     const put = (applies) => {
       const at = list.indexOf(item);
       if (at >= 0) list.splice(at, 1);
-      if (applies) list.splice(list.findLastIndex((one) => /^Copy (?:session ID|resume command)$/.test(one.label)) + 1, 0, item);
+      if (applies) SidebarMenu.addToFirst(list, item);
     };
     put(known.get(id));
     window.api.pullMake('facts', { session: id }).then((answer) => {
@@ -275,9 +284,30 @@
 
   // --- The Git tab ---
 
+  const READY_MS = 3000; // the page is drawn that soon after ready(), or somebody went away before
   let slot = null;
-  let asked = '';
-  let facts = null;
+  let shown = null; // of allFacts: the branch on the page
+  const allFacts = new Map(); // project, repository and branch → { facts, asked }: the button does not come late a second time
+
+  function factsOf(project, repo) {
+    const key = JSON.stringify([project.id, repo.path, repo.branch]);
+    if (!allFacts.has(key)) allFacts.set(key, { facts: null, asked: '', readyAt: 0, isKnown: false, answer: Promise.resolve() });
+    return allFacts.get(key);
+  }
+
+  /** Asks main when something may be new. Resolves when it has answered. */
+  function look(project, repo) {
+    const mine = factsOf(project, repo);
+    const key = JSON.stringify([repo.commits[0]?.hash, repo.ahead, repo.behind]);
+    if (key === mine.asked) return mine.answer;
+    mine.asked = key;
+    return mine.answer = window.api.pullMake('facts', { projectId: project.id, folderPath: repo.path }).catch(() => ({ ok: false })).then((answer) => {
+      mine.isKnown = true;
+      if (mine.asked !== key) return;
+      if (answer.ok) mine.facts = answer;
+      else mine.asked = ''; // no answer: the next drawing asks again
+    });
+  }
 
   function place(body, project, { repositories = [], selectedRepo }) {
     const repo = repositories.find((one) => one.path === selectedRepo);
@@ -290,8 +320,14 @@
       slot.append(button);
     }
     if (slot.previousElementSibling !== overview) overview.after(slot);
-    const key = JSON.stringify([project.id, repo.path, repo.branch, repo.commits[0]?.hash, repo.ahead, repo.behind]);
+    const mine = factsOf(project, repo);
+    // Back from another repository: its state may be another one by now. Not when it was asked for this drawing.
+    if (shown !== mine && Date.now() - mine.readyAt > READY_MS) mine.asked = '';
+    mine.readyAt = 0;
+    shown = mine;
     const paint = () => {
+      if (shown !== mine) return;
+      const { facts } = mine;
       const button = slot.firstChild;
       slot.hidden = !facts?.applies;
       if (slot.hidden) return;
@@ -303,21 +339,19 @@
       button.onclick = isOpen ? () => openWebPage(link.url) : () => open({
         place: { projectId: project.id, folderPath: repo.path },
         sessions: sessionsOf(repo.root, sessionMap.values(), (session) => activePtyIds.has(session.sessionId)),
-        done: () => { asked = ''; if (slot.isConnected) place(body, project, { repositories, selectedRepo }); },
+        done: () => { mine.asked = ''; if (slot.isConnected) place(body, project, { repositories, selectedRepo }); },
       });
     };
-    if (key === asked) { paint(); return; }
-    asked = key;
-    facts = null;
-    paint();
-    window.api.pullMake('facts', { projectId: project.id, folderPath: repo.path }).then((answer) => {
-      if (asked !== key) return;
-      facts = answer.ok ? answer : null;
-      paint();
-    }, () => {});
+    paint(); // what is known stays until the answer: the same branch, with one commit more
+    look(project, repo).then(paint);
   }
 
-  const api = { open, addTo, place, pushText, goText, sessionsOf };
+  /** Before the page is drawn for the first time: the button is there then, and does not come late. */
+  const ready = (project, repo) => { factsOf(project, repo).readyAt = Date.now(); return look(project, repo); };
+  /** Whether main has answered that for this branch. */
+  const isKnown = (project, repo) => factsOf(project, repo).isKnown;
+
+  const api = { open, addTo, place, ready, isKnown, pushText, goText, sessionsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PullMake = api;
 })(typeof window !== 'undefined' ? window : globalThis);

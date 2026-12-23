@@ -571,3 +571,34 @@ test('sessions end after the database is closed when the app quits: they have no
   assert.deepEqual(h.s.snapshot().a.title, { name: '', projectPath: null });
   assert.equal(h.changes.length, 1);
 });
+
+test('text that was not sent: told once, gone when it works or was seen, and never of one that works', () => {
+  const h = rig();
+  h.s.noteUnsent('a', true);
+  h.s.noteUnsent('a', true);
+  assert.equal(h.s.entry('a').unsent, true);
+  assert.equal(h.changes.length, 1);
+  h.s.noteUnsent('a', false);
+  assert.equal('unsent' in h.s.entry('a'), false);
+  h.s.noteUnsent('a', true);
+  h.s.noteBusy(h.rec, 'a', true);
+  h.s.noteUnsent('a', true);
+  h.s.noteBusy(h.rec, 'a', false);
+  assert.equal('unsent' in h.s.entry('a'), false);
+  assert.doesNotThrow(() => h.s.noteUnsent('gone', true));
+});
+
+test('what was typed while it works is kept when its page goes: the next page knows of no keys', () => {
+  const h = rig();
+  h.s.noteBusy(h.rec, 'a', true);
+  h.s.noteUnsent('a', true, true);
+  h.s.noteBusy(h.rec, 'a', false);
+  assert.equal(h.s.entry('a').unsent, true, 'it still stands there when the turn has ended');
+  h.s.noteBusy(h.rec, 'a', true);
+  assert.equal('unsent' in h.s.entry('a'), false, 'and was sent now');
+});
+
+test('main.js takes that only from the window that has the session', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /ipcMain\.handle\('report-unsent-text', \(event, sessionId, unsent, isLeft\) => \{\n\s+if \(!registry\.isOwner\(sessionId, registry\.windowIdOf\(event\)\)\)/);
+});

@@ -68,7 +68,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
   registry.init({ log: quiet });
 
   const shared = {
-    registry, activeSessions, path, console,
+    registry, activeSessions, path, console, startSizes: { windowGone() {} },
     log: { ...quiet, error: (...args) => { errors.push(args.map(String).join(' ')); } },
     fs: {
       existsSync: (p) => files.has(p),
@@ -334,7 +334,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     projects: { stopPlanWatchers: noop },
     scheduleRuns: { quitting: () => h.steps.push('runs') },
     scheduleTickerStop: null,
-    custody: { reap: () => ({ degraded: false }) },
+    runsAreOver: false, finishStarts: () => true, custody: { reap: () => ({ degraded: false }) },
     driverStore: { releaseLock: noop },
     pty: { closeAll: () => h.steps.push('close the rest') },
     quitWait: { begun: () => false },

@@ -127,29 +127,27 @@ function changedByName(sessionId, className, what, title = '') {
 }
 
 /**
- * "Changed by <name> +2" for one file, or null when the heading says it all.
+ * "<name> +2" for one file: who changed it. Null when nobody is known, or the heading says it all.
  *   sessions  of createChangedBy().known; the first is the last one that changed it
  *   grouped   the row stands under the name of the first
  *   unfolded  Set of the paths whose other sessions are shown
  */
 function changedByLine(change, sessions, { grouped = false, unfolded = new Set() } = {}) {
-  if (grouped && !(sessions?.length > 1)) return null;
+  if (!sessions?.length || (grouped && sessions.length === 1)) return null;
   const line = document.createElement('div');
   line.className = 'gd-by';
-  if (!sessions?.length) {
-    line.textContent = CHANGED_BY_NONE;
-    line.classList.add('none');
-    line.title = CHANGED_BY_HINT;
-    return line;
-  }
   const [last, ...others] = sessions;
   // No session has a tool that deletes a file: a shell command did it, or somebody else.
   const what = change.status === 'deleted' ? 'Before that, changed by' : 'Changed by';
   if (!grouped) {
-    const said = document.createElement('span');
-    said.className = 'gd-by-what';
-    said.textContent = what;
-    line.append(said, changedByName(last.sessionId, 'gd-by-name', what, changedByAgo(last.ms)));
+    // A name below a changed file is of who changed it. Only the other case needs a word.
+    if (change.status === 'deleted') {
+      const said = document.createElement('span');
+      said.className = 'gd-by-what';
+      said.textContent = what;
+      line.append(said);
+    }
+    line.append(changedByName(last.sessionId, 'gd-by-name', what, changedByAgo(last.ms)));
   }
   if (!others.length) return line;
   const more = document.createElement('button');

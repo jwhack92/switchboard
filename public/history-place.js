@@ -6,8 +6,11 @@
 //
 // The pages in front are read until the message is there (history-page.js).
 //
+// And it stays at its place when the view gets another width. Every message has another
+// height then, and what was read was thousands of pixels away.
+//
 // Depends on globals: jsonlViewerBody (app.js), historyPage (jsonl-viewer.js),
-// historyAgents (history-agents.js), historyPlace, historyGoTo (history-page.js)
+// historyAgents (history-agents.js), historyPlace, historyGoTo, historyLayOut (history-page.js)
 
 const HistoryLeft = (() => {
   const jsonlViewer = document.getElementById('jsonl-viewer'); // app.js comes later
@@ -17,19 +20,53 @@ const HistoryLeft = (() => {
   const places = new Map(); // session id -> { uuid, from }
   let want = null; // { page, uuid, from } while it is looked for
   let timer = 0;
+  let standing = null; // where the reader stands: { entry, from, height }, or { isEnd }
+  let width = 0;       // that of the view when it was noted
 
   /** The page scrolled. Noted once it stands still: when the view is hidden it is too late to ask. */
   function scrolled() {
     clearTimeout(timer);
     timer = setTimeout(() => { if (jsonlViewerBody.clientHeight && !want) keep(); }, SETTLED_MS);
+    // Not when it is the new width that scrolled it: that comes to resized() in this frame.
+    if (jsonlViewerBody.clientHeight && (!width || width === jsonlViewerBody.clientWidth)) stand();
   }
+
+  // The lower edge of a part from far up is not the end (history-later.js).
+  const isAtEnd = () => !historyPage?.behind && jsonlViewerBody.scrollHeight - jsonlViewerBody.scrollTop - jsonlViewerBody.clientHeight <= AT_END_PX;
+
+  function stand() {
+    const place = isAtEnd() ? null : historyPlace();
+    standing = place ? { ...place, height: place.entry.getBoundingClientRect().height } : { isEnd: true };
+  }
+
+  function resized([{ target: body }]) { // app.js names it later
+    const { clientWidth, clientHeight } = body;
+    if (!clientHeight || clientWidth === width) return;
+    const isFirst = !width;
+    width = clientWidth;
+    if (isFirst || !standing) return;
+    const { entry, from, height, isEnd } = standing;
+    const page = historyPage;
+    const again = () => {
+      if (historyPage !== page) return;
+      if (isEnd) { body.scrollTop = body.scrollHeight; return; }
+      if (!entry.isConnected) return;
+      historyLayOut(entry);
+      // In the middle of a long message: as far down in it as before.
+      historyGoTo({ entry, from: from < 0 && height ? from * entry.getBoundingClientRect().height / height : from });
+    };
+    again();
+    // What was only an estimate of a height is right with the next frame.
+    requestAnimationFrame(() => { again(); });
+  }
+  new ResizeObserver(resized).observe(document.getElementById('jsonl-viewer-body'));
 
   function keep() {
     const { sessionId, agentKey } = historyAgents.shown();
     // The page of an agent has a way back of its own, and on the Agents page nothing is of the session itself.
     if (!sessionId || agentKey || window.AgentsPage?.isOpen()) return;
     places.delete(sessionId);
-    if (jsonlViewerBody.scrollHeight - jsonlViewerBody.scrollTop - jsonlViewerBody.clientHeight <= AT_END_PX) return;
+    if (isAtEnd()) return;
     const place = historyPlace();
     const uuid = place?.entry.dataset.uuid;
     if (!uuid) return;
@@ -38,7 +75,7 @@ const HistoryLeft = (() => {
   }
 
   function reset() {
-    want = null;
+    want = standing = null;
     clearTimeout(timer);
   }
 
@@ -55,7 +92,10 @@ const HistoryLeft = (() => {
     return false;
   }
 
-  /** The history of this session has just been written, at its end. */
+  /** The message this session's history was left at, or undefined when it was at its end. */
+  const uuidOf = (sessionId) => places.get(sessionId)?.uuid;
+
+  /** The history of this session has just been written, at its end or around that message. */
   function goBack(sessionId) {
     const place = places.get(sessionId);
     const page = historyPage;
@@ -69,5 +109,5 @@ const HistoryLeft = (() => {
   // The reader moves by himself: he is not taken elsewhere when the place is found.
   for (const type of ['wheel', 'pointerdown', 'keydown']) jsonlViewer.addEventListener(type, () => { want = null; }, { capture: true, passive: true });
 
-  return { scrolled, reset, needs, goBack };
+  return { scrolled, reset, needs, goBack, uuidOf };
 })();

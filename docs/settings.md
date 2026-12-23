@@ -2,19 +2,21 @@
 
 ## Find a setting
 
-The gear above the session list opens **Global settings** and closes them again. `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The names of the groups lead to them. `Esc` empties the filter, then closes the page.
+The gear above the session list opens **Global settings** and closes them again. `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The names of the groups lead to them. `Esc` empties the filter, then closes the page. The settings needed most come first in each group, the rare ones are behind **More** there; the filter finds those too.
 
-A setting that differs from its default says so, and **Reset** puts it back; it counts once you save. In **Folder settings**, a ticked **Use global default** shows the global value, and what the folder has of its own is marked.
+There is no Save. A switch or a list is saved when you change it, a field when you press `Enter` or leave it, also with `Esc`, by a click on something else or when the window closes. A look into another program saves nothing yet. What deletes copies of sessions or lets Claude work without asking is a question first. **Undo** beside **Saved** takes the last change back. What cannot be saved, a number that is too large for one, is said at its field and stays there until you correct it. Most changes count at once, in every window; what counts for new sessions only says so.
+
+A setting that differs from its default says so, and **Reset** puts it back. **Folder settings…**, under **More** in the menu of a folder, show the global value until you change it there; what is **Set for this folder** says so, and **Reset** gives it the global value again.
 
 ## Light or dark, and the text
 
-**Look** in **Global settings** is **Dark**, **Light** or **As the system says**. It changes all windows at once. Terminals with the theme **Switchboard Neutral** go along; any other **Terminal theme** stays as it is. **Terminal font**, its size and **Terminal line height** (1 to 1.6) stand beside it.
+**Look** in **Global settings** is **Dark**, **Light** or **As the system says**. It changes all windows at once. Terminals with the theme **Switchboard Neutral** go along; any other **Terminal theme** stays as it is. **Terminal font**, its size and **Terminal line height** (1 to 1.6) are in the same group.
 
 [Changing the colors](customizing-colors.md), in French, is about colors the settings do not offer.
 
 ## Keys
 
-You can change the keys that work everywhere in the app: **Global settings**, **Keys**. Click a row and press the new key; **Default** and **None** stand beside it.
+You can change the keys that work everywhere in the app: **Keys of the app** in **Global settings**. Click a row and press the new key; **Default** and **None** stand beside it.
 
 A key that another action, the terminal or the system needs is refused, with the name of who has it. One that Claude Code or an editor uses is only taken after a warning. A change works at once in every window, and Help, menus and tooltips show it. The [table of keys](../README.md#keyboard) has them as they are at first.
 
@@ -55,10 +57,10 @@ A copy that runs from a source folder: [Changing the version, and going back](up
 
 ## How large the data gets
 
-**Global settings**, **Updates and log**, names the data folder with its size, its largest parts and what the app did last to make it smaller. That happens by itself, at most once a month. The token numbers are made smaller at a start, in a process of their own; new numbers wait until it is done. The list of sessions is made smaller when you quit, in two parts, one at each of two quits: with 6,000 sessions each took less than a second on a fast disk, and the first about two when the file was not in memory. On a slow disk it can be several seconds. No session, name, setting or number goes with it. Token numbers from before a rebuild are kept too, as `token-usage.db.before-rebuild-…`: the app does not read that file. Delete it only if you do not need the numbers of conversations that are no longer on disk.
+**Global settings**, **Updates and data**, names the data folder under **More**, with its size, its largest parts and what the app did last to make it smaller. That happens by itself, at most once a month. The token numbers are made smaller at a start, in a process of their own; new numbers wait until it is done. The list of sessions is made smaller when you quit, in two parts, one at each of two quits: with 6,000 sessions each took less than a second on a fast disk, and the first about two when the file was not in memory. On a slow disk it can be several seconds. No session, name, setting or number goes with it. Token numbers from before a rebuild are kept too, as `token-usage.db.before-rebuild-…`: the app does not read that file. Delete it only if you do not need the numbers of conversations that are no longer on disk.
 
 ## When something goes wrong: the log
 
-**Global settings**, **Updates and log**, says how large the log is, up to 8 MB, and shows its file. **Write more detail until the app closes** holds at once in every window and is off again after a restart: use it before you repeat a fault.
+**Global settings**, **Updates and data**, says under **More** how large the log is, up to 8 MB, and shows its file. **Write more detail until the app closes** holds at once in every window and is off again after a restart: use it before you repeat a fault.
 
 The log has the names of files, folders and scheduled tasks in it, and not what you type or what a session prints. Only a scheduled run that failed without a window leaves its last words there.

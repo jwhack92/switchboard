@@ -71,10 +71,11 @@ test('a plain terminal counts only with a program in it, not with a shell in a s
   assert.equal(await make({ sessions: { idle: term(10) }, sample }).ask(), null);
 });
 
-test('without a process list a terminal alone asks nothing, but is told when the question comes anyway', async () => {
+test('without a process list a terminal alone is asked about too: a program may run in it', async () => {
   const sessions = { t: { isPlainTerminal: true, pty: { pid: 1 } }, s: {} };
   for (const more of [{ sample: new Error('no ps') }, { sampler: { sample: () => new Promise(() => {}), stop() {} }, setTimer: (fn) => { setImmediate(fn); }, clearTimer() {} }]) {
-    assert.equal(await make({ sessions, signals: { s: sig() }, ...more }).ask(), null);
+    const { lines, confirm } = await make({ sessions, signals: { s: sig() }, ...more }).ask();
+    assert.deepEqual([lines, confirm], [['1 plain terminal is open. Whether a program runs there could not be told in time'], 'Close them and quit']);
     assert.deepEqual((await make({ sessions, signals: { s: sig({ busy: true }) }, ...more }).ask()).lines, ['1 plain terminal is open']);
   }
 });
@@ -85,7 +86,7 @@ test('tasks, schedules and unsaved text have a line each, and what comes back is
   assert.deepEqual(question.lines, [
     '4 tasks running: one (harbor), two (harbor), three (harbor) and 1 more', 'Schedule running: Nightly', 'Text not saved: plan.md',
   ]);
-  assert.equal(question.back, 'The next start offers to reopen the Claude sessions with their conversations. Tasks and unsaved text do not come back.');
+  assert.equal(question.back, 'The next start offers to reopen the Claude sessions. Tasks and unsaved text do not come back.');
   assert.match((await h.ask({ restore: 'auto' })).back, /^The next start reopens /);
   assert.match((await h.ask({ restore: 'off' })).back, /do not reopen by themselves/);
 });
@@ -100,8 +101,8 @@ test('sessions that can go on come first, with the choice; what stops in any cas
   assert.equal(question.title, 'Close Switchboard?');
   assert.deepEqual(question.goesOn.sessions, [{ id: 'a', name: 'Paint the pier', does: 'works' }]);
   assert.deepEqual([question.intro, question.sessions.map((s) => s.id), question.lines], ['This stops in any case:', ['c'], ['Task running: one (harbor)']]);
-  assert.deepEqual([question.keep, question.confirm], ['Close, sessions go on', 'Close and end them']);
-  assert.match(question.back, /shows the sessions again.*keep their conversations.*Tasks do not come back\.$/);
+  assert.deepEqual([question.keep, question.confirm], ['Close, sessions go on', 'Close and stop them']);
+  assert.match(question.back, /^The next start shows the sessions again\. Tasks do not come back\.$/);
 
   const alone = await make({ goesOn, sessions: { a: { kept: true } }, signals: { a: sig({ needsYou: true }) } }).ask();
   assert.deepEqual([alone.intro, alone.sessions, alone.lines], ['', [], []]);
@@ -113,7 +114,7 @@ test('sessions that go on and rest are no reason to ask; before a restart none i
   assert.equal(await make({ ...kept, signals: { a: sig({ busy: true }) } }).ask({ what: 'restart' }), null);
   const tasks = [{ label: 'one', projectPath: '/work/harbor' }];
   const restart = await make({ ...kept, signals: { a: sig({ busy: true }) }, tasks }).ask({ what: 'restart' });
-  assert.deepEqual([restart.keep, restart.confirm, restart.goesOn, restart.sessions], ['Stop them and restart', null, undefined, []]);
+  assert.deepEqual([restart.keep, restart.confirm, restart.goesOn, restart.sessions], ['Stop and restart', null, undefined, []]);
   assert.match(restart.back, /^The other sessions go on\./);
   // One that only rests must not end with the task.
   assert.equal((await make({ ...kept, signals: { a: sig() }, tasks }).ask()).keep, 'Close, sessions go on');
@@ -121,8 +122,8 @@ test('sessions that go on and rest are no reason to ask; before a restart none i
 
 test('the button says what happens', async () => {
   const working = make({ sessions: { a: {} }, signals: { a: sig({ busy: true }) } });
-  assert.equal((await working.ask()).confirm, 'Stop them and quit');
-  assert.equal((await working.ask({ what: 'restart' })).confirm, 'Stop them and restart');
+  assert.equal((await working.ask()).confirm, 'Stop and quit');
+  assert.equal((await working.ask({ what: 'restart' })).confirm, 'Stop and restart');
   const text = await make().ask({}, ['plan.md']);
   assert.equal(text.confirm, 'Lose the text and quit');
   assert.equal(text.back, 'Unsaved text does not come back.');
@@ -138,4 +139,23 @@ test('a name is one line of limited length, and a source that fails hides no oth
   assert.equal(question.sessions[0].name.length, 120);
   assert.deepEqual(question.lines, ['Schedule running: Nightly']);
   assert.equal(h.warned.length, 1);
+});
+
+test('text at a prompt that was not sent is a reason to ask, unless its session goes on without the app', async () => {
+  const h = make({ sessions: { a: {}, b: {} }, signals: { a: sig({ unsent: true }), b: sig() }, titles: { a: 'Paint the pier' } });
+  assert.deepEqual((await h.ask()).sessions, [{ id: 'a', name: 'Paint the pier', does: 'has text at its prompt that was not sent' }]);
+  assert.match((await h.ask()).back, /Text that was not sent does not come back\.$/);
+  assert.match((await h.ask({}, ['plan.md'])).back, /Text that was not saved or not sent does not come back\.$/);
+  const on = make({ sessions: { a: {} }, signals: { a: sig({ unsent: true }) }, goesOn: () => true });
+  assert.equal(await on.ask(), null);
+});
+
+test('text that was not sent is said beside what the session does, and of those that only one of the two answers ends', async () => {
+  const h = make({ sessions: { a: {} }, signals: { a: sig({ unsent: true, work: { agents: 1, list: [] } }) } });
+  assert.equal((await h.ask()).sessions[0].does, 'works in the background, and has text at its prompt that was not sent');
+  const both = make({ sessions: { a: {}, b: {} }, signals: { a: sig({ unsent: true, needsYou: true }), b: sig({ busy: true }) } });
+  assert.deepEqual((await both.ask()).sessions.map((s) => s.id), ['b', 'a'], 'what waits comes last');
+  const kept = (unsent) => make({ sessions: { a: { claude: 1 }, b: {} }, signals: { a: sig({ busy: true }), b: sig({ unsent }) }, goesOn: () => true }).ask();
+  assert.match((await kept(true)).back, /Those that you stop lose text at a prompt that was not sent\.$/);
+  assert.equal((await kept(false)).back, 'The next start shows the sessions again.');
 });

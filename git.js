@@ -228,8 +228,12 @@ async function version() {
   try { return await ask(['--version']); } catch { return null; }
 }
 
+/** Rejects when git did not answer in time: that says nothing about the folder. */
 async function isGitRepo(dir) {
-  try { return (await placeOf(dir)).inside; } catch { return false; }
+  try { return (await placeOf(dir)).inside; } catch (err) {
+    if (err.timedOut) throw err;
+    return false;
+  }
 }
 
 /** Top-level directory of the checkout that contains dir. Rejects outside a repo. */
@@ -241,7 +245,8 @@ async function branchExists(repo, name) {
   try {
     await ask(['rev-parse', '--verify', '--quiet', `refs/heads/${name}`], repo);
     return true;
-  } catch {
+  } catch (err) {
+    if (err.timedOut) throw err;
     return false;
   }
 }
@@ -300,14 +305,14 @@ async function currentBranch(dir) {
  * neither the index nor the files. branch: '' when detached, and before the first commit.
  */
 async function folderBranch(dir) {
-  // Without a commit it prints the word HEAD, and fails before the folders.
-  const { stdout } = await read(['rev-parse', '--abbrev-ref', 'HEAD', '--git-dir', '--git-common-dir'], dir, { allowExitCodes: [128] });
+  // Without a commit it prints the word HEAD, and fails before the folders. Not --abbrev-ref: with a tag of the same name that says "heads/name".
+  const { stdout } = await read(['rev-parse', '--symbolic-full-name', 'HEAD', '--git-dir', '--git-common-dir'], dir, { allowExitCodes: [128] });
   const [head, gitDir, commonDir] = stdout.split(/\r?\n/);
   if (!head) return null;
   if (!commonDir) return { branch: '', detached: false, worktree: false };
   // The one of a worktree is <common>/worktrees/<name>. In a subfolder one of the two can be relative.
   const worktree = path.resolve(dir, gitDir) !== path.resolve(dir, commonDir) && /[\\/]worktrees[\\/][^\\/]+$/.test(gitDir);
-  return { branch: head === 'HEAD' ? '' : head, detached: head === 'HEAD', worktree };
+  return { branch: head === 'HEAD' ? '' : head.replace(/^refs\/heads\//, ''), detached: head === 'HEAD', worktree };
 }
 
 /** Branch ('HEAD' when detached), whether anything is modified or untracked, and ahead/behind upstream. */
@@ -364,17 +369,18 @@ function parseShortStat(output) {
 }
 
 /**
- * Lines in the untracked files, which no `git diff` counts. Async and capped:
+ * Lines in the untracked files, which no `git diff` counts: { insertions, partial }. Async and capped:
  * a repo with thousands of untracked files gives up a complete count rather
- * than the caller's thread. See FORK NOTE 4.
+ * than the caller's thread, and `partial` says so. See FORK NOTE 4.
  */
 async function countUntrackedInsertions(dir, changes) {
   let insertions = 0;
   let scanned = 0;
+  let partial = false;
   const deadline = Date.now() + UNTRACKED_STAT_BUDGET_MS;
   for (const change of changes) {
     if (change.status !== 'untracked') continue;
-    if (scanned >= MAX_UNTRACKED_STAT_FILES || Date.now() > deadline) break;
+    if (scanned >= MAX_UNTRACKED_STAT_FILES || Date.now() > deadline) { partial = true; break; }
     scanned += 1;
     const absolute = path.resolve(dir, change.path);
     const relative = path.relative(dir, absolute);
@@ -387,7 +393,7 @@ async function countUntrackedInsertions(dir, changes) {
       if (content.length) insertions += content.toString('utf8').split('\n').length - (content.at(-1) === 10 ? 1 : 0);
     } catch {}
   }
-  return insertions;
+  return { insertions, partial };
 }
 
 function parseCommits(output) {
@@ -438,7 +444,7 @@ async function snapshotNow(dir, { commitLimit = 20 } = {}) {
   const { root, place: own, checkout } = await openCheckout(dir, place);
   const [listed, logOutput, statOutput] = await Promise.all([
     look(dir, own, checkout),
-    readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, ''),
+    readOr(['log', `-${Math.max(1, Math.min(100, Number(commitLimit) || 20))}`, '--date=iso-strict', '--pretty=format:%H%x00%h%x00%an%x00%aI%x00%s%x1e'], dir, null),
     readOr([...checkout.off, ...DIFF_ARGS, '--ignore-submodules=none', ...checkout.submodules, '--shortstat', 'HEAD', '--'], dir, null),
   ]);
 
@@ -447,7 +453,9 @@ async function snapshotNow(dir, { commitLimit = 20 } = {}) {
   const stats = parseShortStat(statOutput);
   // Without a commit there is no HEAD to compare with, and that is no failure.
   if (statOutput === null && oid) stats.uncounted = true;
-  stats.insertions += await countUntrackedInsertions(dir, changes);
+  const untracked = await countUntrackedInsertions(dir, changes);
+  stats.insertions += untracked.insertions;
+  if (untracked.partial) stats.partial = true;
   // Without an answer nothing is said: the list itself is there.
   const off = await filtersOff(root, checkout, changes).catch(() => []);
 
@@ -457,6 +465,7 @@ async function snapshotNow(dir, { commitLimit = 20 } = {}) {
     branch: oid && !detached ? branch : '',
     detached,
     head: commits.find(commit => commit.hash === oid)?.shortHash || oid.slice(0, 7),
+    oid,
     dirty: changes.length > 0,
     ahead,
     behind,
@@ -465,6 +474,8 @@ async function snapshotNow(dir, { commitLimit = 20 } = {}) {
     filtersOff: off,
     stats,
     commits,
+    // Without an answer the page must not say that there is no commit.
+    ...(logOutput === null && oid ? { commitsUnknown: true } : {}),
   };
 }
 
@@ -566,7 +577,9 @@ async function checkoutArgs(root, place, options) {
       }
       folders = next;
     }
-  } catch {
+  } catch (err) {
+    // Left out, a submodule with open changes would be missing from the list without a word.
+    if (err.timedOut) { await own.catch(() => {}); throw err; }
     submodules = ['--ignore-submodules=dirty'];
   }
   const filters = await own;
@@ -659,6 +672,10 @@ async function changedFiles(dir, { all = false } = {}) {
   }
   const { root, place, checkout } = await openCheckout(dir, null, { fresh: true });
   const { changes, head } = await look(root, place, checkout);
+  return { root, place, head, changes, named: checkout.filters.named, ...withoutFilters(root, place, checkout) };
+}
+
+function withoutFilters(root, place, checkout) {
   const { filters } = checkout;
   const mustNameNoOther = async () => {
     if (filters.steady && await places.configStamp(place) === checkout.config) return;
@@ -667,7 +684,13 @@ async function changedFiles(dir, { all = false } = {}) {
     if (all(now) !== all(filters)) throw new Error('The config of this repository names other filters than a moment ago. Look at the list again first');
   };
   const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
-  return { root, place, head, changes, mustNameNoOther, named: filters.named, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+  return { mustNameNoOther, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+}
+
+/** { off, leftOff, ownFilters, mustNameNoOther } of changedFiles(), for who does not need the list: that one reads all files. fresh: as for filtersNow. */
+async function filtersLeftOff(dir, options) {
+  const { root, place, checkout } = await openCheckout(dir, null, options);
+  return withoutFilters(root, place, checkout);
 }
 
 /**
@@ -880,6 +903,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, filtersLeftOff, NO_REPOSITORY, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, listChanges, read, placeOf,
 };

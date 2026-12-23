@@ -1,3 +1,4 @@
+const vm = require('node:vm');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
@@ -67,8 +68,8 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
   const ctx = load(STOP_FLOW, {
     file: 'public/app.js',
     globals: {
-      confirmDialog: async (message) => {
-        seen.asked.push(message);
+      confirmDialog: async (_message, { title }) => {
+        seen.asked.push(title);
         seen.inSetAtAsk = activePtyIds.has('sess1');
         return yes;
       },
@@ -93,7 +94,7 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
       refreshSidebar: () => { seen.redraws++; seen.atRedraw.push({ inSet: activePtyIds.has('sess1'), shown: seen.shown.slice() }); },
       openSessions: new Map([['sess1', entry]]),
       sessionMap: new Map([['sess1', entry.session]]),
-      cleanDisplayName: (name) => name,
+      SessionChains: require('../test-support/no-session-chains'), StopWords: require('../public/stop-words'),
     },
   });
   return { ctx, seen, activePtyIds, terminalHeader, placeholder, terminalShown: () => classes.has('visible') };
@@ -197,10 +198,10 @@ test("stop answer (pin): after a yes the id leaves the running set, the pane cle
       await page.ctx.confirmAndStopSession('sess1');
       return page.seen.asked[0];
     };
-    assert.equal(await asks({ name: 'Fix login', aiTitle: 'no' }), 'Stop "Fix login"?');
-    assert.equal(await asks({ aiTitle: 'Add tests', summary: 'no' }), 'Stop "Add tests"?');
-    assert.equal(await asks({ summary: 'word '.repeat(40) }), `Stop "${'word '.repeat(16).trim()}\u2026"?`);
-    assert.equal(await asks({}), 'Stop session sess1?');
+    assert.equal(await asks({ name: 'Fix login', aiTitle: 'no' }), `Stop “Fix login”?`);
+    assert.equal(await asks({ aiTitle: 'Add tests', summary: 'no' }), `Stop “Add tests”?`);
+    assert.equal(await asks({ summary: 'word '.repeat(40) }), `Stop “${'word '.repeat(16).trim()}\u2026”?`);
+    assert.equal(await asks({}), `Stop session sess1?`);
   });
 
   await t.test('without a yes nothing is stopped, cleared or redrawn', async () => {
@@ -268,7 +269,7 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
   const activePtyIds = new Set(running);
   const globals = {
     sayFailure: (...words) => said.push(words),
-    archivedName: (session) => session.sessionId,
+    StopWords: require('../public/stop-words'), archivedName: (session) => session.sessionId,
     ARCHIVE_NEXT: '',
     dismissAlarm: (id) => { dismissed.push(id); },
     activePtyIds,
@@ -290,7 +291,7 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
     loadProjects: () => { log.push('reload'); },
     console: { calls: [], error(...args) { this.calls.push(args); } },
     activeSessionId: null,
-    archiveAsks: () => true, archiveRunningQuestion: () => 'Archive it?',
+    archiveAsks: () => true, archiveRunningQuestion: () => ({ message: '', title: 'Archive it?' }),
     noteArchived: (sessions, extra) => { notes.push({ archived: Array.from(sessions, (s) => s.sessionId), stopped: Array.from(extra.stopped, (s) => s.sessionId) }); },
   };
   // The real helper, cut out of public/app.js, on this world's window; undefined until the helper exists.
@@ -388,7 +389,7 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
     return button.onclick({ stopPropagation() {} });
   };
   const archiveAll = () => ctx.archiveProjectSessions({ projectPath: 'C:/work/tools', sessions: held.folder });
-  return { ...world, sessionMap, session: (id) => sessionMap.get(id), buttons, rowButtons, click, archiveAll };
+  return { ...world, ctx, sessionMap, session: (id) => sessionMap.get(id), buttons, rowButtons, click, archiveAll };
 }
 
 /** The Projects tab's archive function with the five sessions. */
@@ -588,8 +589,8 @@ test('stop answer: a session whose terminal moves to a new id while the Archive 
 //
 // Two cuts of public/projects-view.js run as one text: what counts as running
 // work and the loop that stops it, then the "Stop all" entry that calls both.
-// The box between them (confirmStopWork) builds its own dialog and is a fake.
-const STOP_WORK = cut('public/projects-view.js', 'function runningWorkInProject(project) {', 'function confirmStopWork(');
+// The box between them (confirmStopWork) is a fake.
+const STOP_WORK = cut('public/projects-view.js', 'function runningWorkInProject(project) {', 'const pausesText = (count)');
 const STOP_ALL = cut('public/projects-view.js', 'async function stopAllInProject(project) {', '// --- Snooze ---');
 
 /**
@@ -655,7 +656,7 @@ function bootStopWork({ running = [], busy = [], stop = () => ({ ok: true }), st
       projectSessionsAll: (project) => project.sessions,
       isSessionRunning: (id) => activePtyIds.has(id),
       taskPseudoProject: (project) => ({ tasks: project.tasks }),
-      sessionBusyState: new Map(busy.map((id) => [id, true])),
+      StopWords: require('../test-support/stop-words-in')(vm.createContext({ sessionBusyState: new Map(busy.map((id) => [id, true])) })),
     },
   });
   // The real helper, cut out of public/app.js, on this context's window; undefined until the helper exists.
@@ -908,9 +909,9 @@ test('stop answer: no file under public/ names stopSession outside the two stop 
   const WORD = /(?<![\w$])stopSession(?![\w$])/g;
 
   // The helpers stand inside the cut, plain first, and nothing but them names the word.
-  const helpers = cut('public/app.js', 'async function stopSessionPlain(sessionId) {', '// --- Terminal header controls ---');
+  const helpers = cut('public/app.js', 'async function stopSessionPlain(sessionId, {', '// --- Terminal header controls ---');
   assert.ok(STOP_FLOW.endsWith(helpers), 'both helpers stand between confirmAndStopSession and the header-controls comment');
-  assert.ok(helpers.includes('async function stopSessionForArchive(sessionId) {'), 'the waiting helper comes after the plain one');
+  assert.ok(helpers.includes('async function stopSessionForArchive(sessionId, {'), 'the waiting helper comes after the plain one');
   assert.ok(count(helpers, WORD) >= 2, 'the scan sees the two calls at all');
   const named = {};
   for (const file of fs.readdirSync(PUBLIC).filter((f) => /\.(js|html)$/.test(f))) {
@@ -1081,4 +1082,23 @@ test('a session that takes a while to end leaves the pane at once, and one that 
   const failed = bootStop({ answer: { ok: false, error: 'stop failed' } });
   await failed.ctx.confirmAndStopSession('sess1');
   assert.equal(failed.terminalShown(), true);
+});
+
+test('archive all: a session that began something after it was asked or clicked is neither stopped nor archived, and that is said', async () => {
+  let page = null;
+  page = bootSidebar({ yes: true, whileAsked: () => { page.activePtyIds.add('late'); } });
+  const late = { sessionId: 'late', archived: 0 };
+  page.sessionMap.set('late', late);
+  await page.archiveAll();
+  const { ctx } = page;
+  const before = page.stopCalls.length;
+  await ctx.archiveSessionList([{ ...late, agreed: 'ended' }]);
+  assert.equal(page.stopCalls.length, before);
+  assert.equal(late.archived, 0);
+  assert.match(page.said.at(-1)[0], /“late” was not archived, because it began something meanwhile/);
+  // It was seen to rest at the question, and loses something now (nobody can say that it rests).
+  await ctx.archiveSessionList([{ ...late, agreed: 'rests' }]);
+  assert.equal(page.stopCalls.length, before);
+  await ctx.archiveSessionList([{ ...late, agreed: 'loses' }]);
+  assert.equal(page.stopCalls.length, before + 1, 'that was agreed to');
 });

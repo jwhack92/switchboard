@@ -12,6 +12,8 @@
 //
 // Names, words and paths come from outside: only ever set as text.
 //
+// What used a limit, hour by hour, is drawn by limit-why.js.
+//
 // Reads when called: openPanelOver, historyPanel (git-graph-panel.js), goToSession,
 // closeCoveringViews (quick-switcher.js), closeOpenMenus (open-menus.js),
 // projectForSession, selectProject (projects-view.js), usageProblem, statsNextStep (stats-view.js),
@@ -125,7 +127,7 @@
   const isOpen = () => !!panel && historyPanel === panel;
   const nameOf = ({ sessionId, title }) => {
     const session = sessionMap.get(sessionId);
-    return cleanDisplayName(session?.name || title || session?.aiTitle || session?.summary) || 'A session';
+    return (session && SessionChains.nameOf(session)) || cleanDisplayName(title) || 'A session';
   };
 
   // --- The line of the last hours ---
@@ -191,7 +193,8 @@
 
   // --- The panel ---
 
-  function createView() {
+  /** start: { limit, pick: { fromMs, toMs } }: opened for that, not for today. */
+  function createView(start = null) {
     const root = el('div', 'pu-view');
     const limits = el('section', 'pu-limits');
     const chart = el('div', 'pu-chart-place');
@@ -202,6 +205,11 @@
 
     let state = null, answer = null;
     let range = 'today', by = 'sessions';
+    let limit = null;    // the key of the one that was clicked; null: that of the week
+    let pick = null;     // { fromMs, toMs } of the hour that was clicked
+    let rose = null;     // how the limit went up in the range, or null while it is asked for
+    let roseThen = null; // the same for the hour
+    let whole = null;    // the answer for the range: what stands out is of that, not of one hour
     let only = null; // { by, id, name }: only the sessions of this project or model
     let showAll = false;
     let gone = false, stale = false, timer = 0;
@@ -213,8 +221,11 @@
       const mine = ++loads;
       const next = await window.api.planUse().catch(() => null);
       if (gone || mine !== loads) return;
+      if (!next && state) return; // what was read before stays, with its time
       if (!next) { limits.replaceChildren(el('p', 'pu-quiet', 'The usage could not be read.')); return; }
+      const before = limitKey();
       state = next;
+      if (limitKey() !== before) loadUsed();
       drawLimits();
       drawStopped();
       drawHints();
@@ -225,12 +236,42 @@
       if (document.hidden) { stale = true; return; }
       const mine = ++asks;
       const began = performance.now();
-      const next = await window.api.planUseSessions(range).catch((err) => ({ error: err.message }));
+      const key = limitKey();
+      const failed = (err) => ({ error: err.message });
+      // All are asked for at once and answered one after the other: the list first.
+      const sessions = window.api.planUseSessions(pick || range, key).catch(failed);
+      const then = pick ? window.api.planUseLimit(pick, key).catch(failed) : null;
+      const hours = window.api.planUseLimit(range, key).catch(failed);
+      const isOld = () => gone || mine !== asks;
+      const next = await sessions;
       tookMs = performance.now() - began;
-      if (gone || mine !== asks) return;
-      answer = { range, ...next };
+      if (isOld()) return;
+      answer = { range, pick, ...next };
+      if (!pick) whole = answer;
       drawUsed();
       drawHints();
+      const [now, atPick] = await Promise.all([hours, then]);
+      if (isOld()) return;
+      rose = now;
+      roseThen = atPick;
+      drawUsed();
+    }
+
+    /** The limit it is about: the one that was clicked, else that of the week. */
+    const limitKey = () => limit ?? (state?.limits.some((one) => one.key === 'five') && !state.limits.some((one) => one.key === 'week') ? 'five' : 'week');
+    const limitName = () => window.LimitWhy.nameOf(limitKey(), state?.limits.find((one) => one.key === limitKey())?.name);
+
+    /** Another span, limit or hour. What is on the page stays until the answer is there. */
+    function look(next) {
+      const isOther = (next.range ?? range) !== range || (next.limit ?? limitKey()) !== limitKey();
+      ({ range = range, limit = limit, pick = null } = next);
+      if (isOther) rose = null;
+      roseThen = null;
+      showAll = false;
+      only = null;
+      if (state) drawLimits();
+      drawUsed();
+      loadUsed();
     }
 
     const refresh = () => { load(); loadUsed(); };
@@ -263,7 +304,9 @@
     function drawLimits() {
       const { nowMs } = state;
       const cards = state.limits.map((limit) => {
-        const card = el('div', `pu-limit${limit.percent >= 80 ? ' is-high' : limit.percent >= 60 ? ' is-mid' : ''}`);
+        const canAsk = window.LimitWhy.canSay(limit.key);
+        const isChosen = canAsk && limit.key === limitKey();
+        const card = el('div', `pu-limit${limit.percent >= 80 ? ' is-high' : limit.percent >= 60 ? ' is-mid' : ''}${canAsk ? ' can-ask' : ''}${isChosen ? ' is-chosen' : ''}`);
         const head = el('div', 'pu-limit-head');
         head.append(el('h3', '', limit.name), el('span', 'pu-percent', limit.percent === null ? '–' : `${limit.percent}%`));
         const track = el('div', 'pu-track');
@@ -279,6 +322,17 @@
             : `Begins anew ${T().runTime(toMinute(limit.resetsAtMs), nowMs)}.`));
         const words = isOver ? '' : paceText(limit.pace, nowMs);
         if (words) card.append(el('p', `pu-pace${limit.pace.kind === 'lasts' ? '' : ' is-short'}`, words));
+        if (canAsk) {
+          const ask = el('button', 'pu-link lw-ask', 'What used it');
+          ask.dataset.key = `limit ${limit.key}`;
+          ask.setAttribute('aria-label', `What used it: ${limit.name}`);
+          ask.setAttribute('aria-pressed', String(isChosen));
+          ask.addEventListener('click', () => {
+            look({ limit: limit.key, range: limit.key === 'five' ? 'five' : 'week' });
+            used.scrollIntoView({ block: 'nearest' });
+          });
+          card.append(ask);
+        }
         return card;
       });
       const row = el('div', 'pu-cards');
@@ -398,8 +452,9 @@
     const noteText = () => el('p', 'pu-quiet', 'Each gets the message once, a minute after its limit is over: one first, and the others when it works. Switchboard has to stay open until then, with the session in the same window. A session with text at its prompt, or with a question on its screen, gets none.');
 
     function drawHints() {
-      if (!state || !answer || answer.error) { put(hints); return; }
-      const all = answer.hints.filter((hint) => !hint.sessionId || rowOf(hint.sessionId)?.isRunning);
+      if (!state || !whole || whole.error) { put(hints); return; }
+      const rowOf = (id) => whole.sessions.find((one) => one.sessionId === id);
+      const all = whole.hints.filter((hint) => !hint.sessionId || rowOf(hint.sessionId)?.isRunning);
       const shown = all.filter((hint) => !state.hintsOff.includes(hint.kind));
       const list = el('ul', 'pu-list');
       for (const hint of shown) {
@@ -423,24 +478,19 @@
       put(hints, shown.length ? el('h3', '', 'What stands out') : null, shown.length ? list : null, back);
     }
 
-    const rowOf = (id) => answer.sessions.find((one) => one.sessionId === id);
-
     function drawUsed() {
       const head = el('div', 'pu-used-head');
       const choice = el('div', 'pu-range');
       choice.setAttribute('role', 'group');
       choice.setAttribute('aria-label', 'Span of time');
-      for (const [key, label] of [['today', 'Today'], ['five', 'Five hours'], ['week', 'Week']]) {
+      for (const [key, label] of [['hour', 'Last hour'], ['today', 'Today'], ['five', 'Five hours'], ['week', 'Week']]) {
         const button = el('button', 'pu-choice', label);
         button.dataset.key = `range ${key}`;
         button.setAttribute('aria-pressed', String(range === key));
         button.addEventListener('click', () => {
-          if (range === key) return;
-          range = key;
-          showAll = false;
-          only = null;
-          for (const other of choice.children) other.setAttribute('aria-pressed', String(other === button));
-          loadUsed();
+          if (range === key && !pick) return;
+          const own = limitKey();
+          look({ range: key, limit: key === 'five' ? 'five' : key === 'week' && own === 'five' ? 'week' : limit });
         });
         choice.append(button);
       }
@@ -460,9 +510,26 @@
         put(used, head, el('p', 'pu-quiet', answer ? 'The stored tokens could not be read. Stats, Tokens has more.' : 'Looking…'));
         return;
       }
-      const span = answer.range === 'today' ? 'Since midnight.' : answer.exact ? `Since ${timeText(toMinute(answer.fromMs), answer.toMs)}, when this limit began.` : `The last ${answer.range === 'week' ? 'seven days' : 'five hours'}.`;
-      const text = el('p', 'pu-quiet', `${span} Shares of what was used on this computer, by price, not of the plan.`);
-      if (!answer.sessions.length) { put(used, head, text, el('p', 'pu-quiet', 'Nothing was used here.')); return; }
+      const time = (ms) => timeText(toMinute(ms), Date.now());
+      const span = answer.pick ? `From ${time(answer.fromMs)} to ${time(answer.toMs)}.` : answer.range === 'today' ? 'Since midnight.' : answer.range === 'hour' ? 'The last hour.' : answer.exact ? `Since ${timeText(toMinute(answer.fromMs), answer.toMs)}, when this limit began.` : `The last ${answer.range === 'week' ? 'seven days' : 'five hours'}.`;
+      const text = el('p', 'pu-quiet', `${span} Shares of the use on this computer, estimated from the price of its tokens.`);
+      const family = window.LimitWhy.familyOf(limitKey());
+      const hours = !rose ? window.LimitWhy.waitingRow() : rose.error || !rose.bins.length ? null
+        : window.LimitWhy.hoursOf(rose, { picked: pick, time, onPick: (next) => look({ pick: next }) });
+      const lines = el('div', 'lw-lines');
+      const told = pick ? roseThen : rose;
+      if (family) lines.append(el('p', '', 'Only what these models used counts for this limit.'));
+      if (told && !told.error) lines.append(...window.LimitWhy.linesOf(told, limitName(), time).map((line) => el('p', '', line)));
+      const back = pick ? el('button', 'pu-link', 'Show the whole time again') : null;
+      if (back) {
+        back.dataset.key = 'whole time';
+        back.addEventListener('click', () => {
+          look({ pick: null });
+          used.querySelector('.lw-hour[tabindex="0"]')?.focus();
+        });
+      }
+      const above = [head, hours, lines, back, text];
+      if (!answer.sessions.length) { put(used, ...above, el('p', 'pu-quiet', 'Nothing was used here.')); return; }
       const list = el('ul', 'pu-list');
       const all = by !== 'sessions' ? answer[by].map((one) => groupRow(one))
         : answer.sessions.filter((one) => !only || (only.by === 'models' ? one.models.includes(only.id) : one.projectPath === only.id)).map((one) => sessionRow(one));
@@ -476,7 +543,7 @@
         const fill = el('span', 'pu-bar-fill');
         fill.style.width = `${(row.share / most) * 100}%`;
         bar.append(fill);
-        go.append(el('span', 'pu-row-name', row.name), el('span', 'pu-row-share', percent(row.share)), bar, el('span', 'pu-row-where', row.where));
+        go.append(el('span', 'pu-row-name', row.name), el('span', 'pu-row-share', [percent(row.share), window.LimitWhy.shareText(row.share, told?.here)].filter(Boolean).join(' · ')), bar, el('span', 'pu-row-where', row.where));
         go.addEventListener('click', row.run);
         item.append(go);
         list.append(item);
@@ -493,13 +560,13 @@
       }
       const guessed = answer.guessed.map(({ model, like }) => `The price of ${model} is not known here: it counts like ${like}.`).join(' ');
       const rest = by === 'sessions' && !left && answer.more ? el('p', 'pu-quiet', `${answer.more} more used less than each of these.`) : null;
-      put(used, head, text, only ? onlyLine() : null, list, more, rest, guessed ? el('p', 'pu-quiet', guessed) : null);
+      put(used, ...above, only ? onlyLine() : null, list, more, rest, guessed ? el('p', 'pu-quiet', guessed) : null);
     }
 
     const modelName = (id) => answer.models.find((one) => one.model === id)?.name || id;
 
     function sessionRow(one) {
-      const agents = one.agents ? `${one.agents} ${one.agents === 1 ? 'agent' : 'agents'}, ${percent(one.agentShare)} of it` : '';
+      const agents = one.agents ? `${one.agents} ${one.agents === 1 ? 'agent' : 'agents'}${one.workflows ? ` (${one.workflows} ${one.workflows === 1 ? 'workflow' : 'workflows'})` : ''}, ${percent(one.agentShare)} of it` : '';
       const where = [shortProjectPath(one.projectPath), one.models.map(modelName).join(', '), agents, one.isRunning ? '' : 'not running'].filter(Boolean).join(' · ');
       return { id: one.sessionId, name: nameOf(one), share: one.share, where, run: () => goTo(one, one.isRunning) };
     }
@@ -563,6 +630,7 @@
         document.addEventListener('visibilitychange', visible);
         root.addEventListener('pointerdown', press);
         for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, release);
+        if (start) ({ limit, pick, range } = start);
         drawUsed();
         refresh();
       },
@@ -574,6 +642,7 @@
         for (const type of ['pointerup', 'pointercancel', 'blur']) window.removeEventListener(type, release);
       },
       changed: load,
+      show: look,
       /** The sessions go on using tokens: a new answer now and then, not with each line. */
       tokensChanged() {
         if (timer) return;
@@ -582,11 +651,21 @@
     };
   }
 
+  /** What used the limit when it rose fast (limit-why.js in the root). */
+  function showRise({ key, fromMs, toMs }) {
+    const isToday = new Date(fromMs).toDateString() === new Date().toDateString();
+    const start = { limit: key, pick: { fromMs, toMs }, range: isToday ? 'today' : 'week' };
+    if (isOpen()) view.show(start); else openView(start);
+  }
+
   function open() {
-    if (isOpen()) return;
+    if (!isOpen()) openView(null);
+  }
+
+  function openView(start) {
     closeOpenMenus();
     closeCoveringViews({ focus: false });
-    openPanelOver({ sessionId: null, title: 'Plan usage', view: () => (view = createView()) });
+    openPanelOver({ sessionId: null, title: 'Plan usage', view: () => (view = createView(start)) });
     panel = historyPanel;
   }
 
@@ -624,6 +703,12 @@
       key: 'plan-early',
       text: `At this pace the limit of ${key === 'week' ? 'the week' : 'five hours'} is met about ${timeText(about(atMs), now)}. It begins anew ${T().runTime(toMinute(resetsAtMs), now)}.`,
       action: { label: 'Show', run: open },
+    });
+  });
+  window.api.onPlanUseRise?.((rise) => {
+    showStatusNote({
+      key: 'plan-rise', text: window.LimitWhy.riseText(rise, rise.session && (rise.session.title || sessionMap.has(rise.session.sessionId)) ? nameOf(rise.session) : ''),
+      action: { label: 'Show', run: () => showRise(rise) },
     });
   });
   window.api.onPlanUseChanged(() => { if (isOpen()) view.changed(); });

@@ -171,30 +171,27 @@
     return Math.min(maxPx, Math.max(minPx, fit));
   }
 
-  // Each state has a shape of its own, so that color is never all that tells
+  // Each kind has a shape of its own, so that color is never all that tells
   // them apart. currentColor: the stylesheet gives the color.
   const svg = (body) => `<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">${body}</svg>`;
   const TRIANGLE = svg('<path d="M6 1 11.5 11H.5z" fill="currentColor"/>');
   const DIAMOND = svg('<path d="M6 .5 11.5 6 6 11.5.5 6z" fill="currentColor"/>');
+  const RING = svg('<circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="19 6.1" stroke-linecap="round"/>');
   const HOURGLASS = svg('<path d="M3 1.2h6M3 10.8h6M3.6 1.2c0 3 4.8 6.6 4.8 9.6M8.4 1.2c0 3-4.8 6.6-4.8 9.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>');
   const CLOCK = svg('<circle cx="6" cy="6" r="5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 3.2V6l1.9 1.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>');
   const STATE_SYMBOLS = {
     error: TRIANGLE,
     attention: DIAMOND,
-    long: HOURGLASS,
-    // Open at one side; the finished ring is closed.
-    running: svg('<circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="19 6.1" stroke-linecap="round"/>'),
-    ready: svg('<circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2"/>'),
+    long: RING,    // it works too: for how long, its row says
+    running: RING,
+    ready: svg('<path d="M1.6 6.6 4.6 9.6 10.4 2.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'),
     idle: svg('<circle cx="6" cy="6" r="2.5" fill="currentColor"/>'),
     aside: CLOCK,
   };
   const PILL_SYMBOLS = {
     error: TRIANGLE,
     attention: DIAMOND,
-    long: HOURGLASS,
     limit: HOURGLASS,
-    agents: svg('<circle cx="6" cy="3.4" r="2.4" fill="currentColor"/><path d="M1.5 11.5c0-6 9-6 9 0z" fill="currentColor"/>'),
-    workflow: svg('<path d="M2.5 6h2.5l2.5-3.5h2M5 6l2.5 3.5h2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>'),
   };
 
   const api = {

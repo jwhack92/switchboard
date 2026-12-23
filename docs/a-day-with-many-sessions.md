@@ -21,7 +21,7 @@ Do you open the same sessions every morning? Open them once, choose **Start sets
 
 Pin the sessions you come back to all day with **Pin** in the menu of their row. They stay in the list when they do not run, and **View** above the list can show only them. **Color**, under **More** in the menu of a pinned one, tells them apart at a glance.
 
-**Details** in the menu of a row shows more of a session: its branch, its agents and its session ID, which you can select and copy. It also says which folder it works in, when that is not the one it stands under, and how much memory its processes use.
+**Details** in the menu of a row, or behind **…** in the terminal header, says what you asked the session last, what it said, and what it does now and for how long. So you see what it is about and whether it is stuck, without opening it. When it says that all tests pass, **Last tests** there has the last ones it ran, how they ended and how many files changed after them. It also has its branch, its agents and its session ID, which you can select and copy. It also says which folder it works in, when that is not the one it stands under, and how much memory its processes use.
 
 ## Go to a session
 
@@ -47,9 +47,12 @@ You do not have to look through the windows for questions:
 - The status bar shows how many sessions wait, in all windows. A click on the count, or `Ctrl+Shift+A`, opens **Needs you**: each question with its choices as buttons, the longest wait first. With the keyboard, `1` goes to the first choice and `Enter` sends it.
 - `Ctrl+Shift+J` goes to the next session that needs you.
 - A session that waits says **needs you** in its row until you answer.
+- One with text at its prompt that you never sent says **not sent**.
 - To answer without leaving another program, set **Key for a small answer window** in **Global settings**. [More about it](what-needs-you.md#while-you-are-in-another-program)
 
 If a question can wait, choose **Set aside…** in the menu of its row and until when. The session leaves the counts and comes back at that time, or sooner when it asks something new.
+
+Did a message go to the wrong session? Right-click there: **Take my last message to**. [More about it](writing-to-sessions.md#a-message-went-to-the-wrong-session)
 
 If one session is too loud, choose **Mute** under **More** in the menu of its row: no voice and no notifications from it.
 
@@ -61,15 +64,15 @@ Before a break or a restart, `Ctrl+Shift+Y` opens **Message all sessions**: writ
 
 When a turn has changed files, the terminal header says how many. A click lists them, and **Review** opens their diffs. **Changed files** in the header has everything the session changed or read, and the header says so when another running session changed one of the same files in the last hour.
 
-Before a commit, open the Git tab of the project and choose **By session** in **Changes**: the files are grouped by the session that changed them. `R` marks a file as reviewed. [More about it](reviewing-changes.md)
+Before a commit, open the Git tab of the project and choose **By session** behind **⋯** in **Changes**: the files are grouped by the session that changed them. `R` marks a file as reviewed. [More about it](reviewing-changes.md)
 
 ### Two sessions in the same file
 
-When two running sessions changed the same file in the last hour, its name stands in the row of each, and the line above the list counts them: **4 share files**. A click there goes to the next one. Rest the pointer on that name to see who the others are. A file that a shell command changed is not seen.
+When two running sessions changed the same file in the last hour, its name stands in the row of each, and the line above the list counts them: **4 share files**. A click there goes to the next one. **Details** says who the others are, and a click on a name there goes to that session. A file that a shell command changed is not seen.
 
 ## Let work start by itself
 
-**New scheduled task…** in the menu of a folder makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
+**New scheduled task…**, under **More** in the menu of a folder, makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
 
 ## When the computer gets slow
 
@@ -77,7 +80,11 @@ The status bar shows the memory of all sessions together. **Processes** beside i
 
 ## End the day
 
-**Processes** in the status bar shows for each running session of all windows what is **Still open**: whether it works or waits for you, how many files it changed that are not committed, and its open tasks. Rest the pointer on an entry for the names of the files. **Stop** beside it ends the session.
+What an answer leaves open goes to the todos of the project: select it, right-click, **Keep in**. [More about it](writing-to-sessions.md#keep-a-decision-or-what-is-left-for-tomorrow)
+
+**Processes** in the status bar shows for each running session of all windows what is **Still open**: whether it works or waits for you, how many files it changed that are not committed, and its open tasks. Rest the pointer on an entry for the names of the files. **Stop** beside it ends the session, at once when it rests at an empty prompt and nothing of it goes on or waits; **Undo** in its place starts it again.
+
+**Files not committed of ended sessions**, below that list, does the same for the sessions of the last seven days that do not run any more, in the evening or the next morning. **Show** opens the work of one. Nothing is read before you press it. A session whose folder is gone, or on a drive that does not answer, is counted as not known. And runs of `claude -p` are left out.
 
 **Nothing found** is not a promise: files that a shell command changed and commits that are not pushed are not looked at. **Work of this session**, under **…** at the end of the terminal header, has more about one session.
 

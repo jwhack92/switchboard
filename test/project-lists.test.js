@@ -286,7 +286,8 @@ test('preload hands the reason of a change on to the page', () => {
   const got = [];
   api.onProjectsChanged((...args) => got.push(args));
   listeners.get('projects-changed')({}, 'sessions');
-  assert.deepEqual(got, [['sessions']]);
+  listeners.get('projects-changed')({}, 'activity', [{ sessionId: 'a' }]);
+  assert.deepEqual(got, [['sessions', undefined], ['activity', [{ sessionId: 'a' }]]]);
 });
 
 test('a session without pull requests and without a source says so: a window lays the answer over what it has', (t) => {
@@ -294,6 +295,18 @@ test('a session without pull requests and without a source says so: a window lay
   const [{ sessions: [fork, plain] }] = sessionCache.buildProjectLists().projects;
   assert.deepEqual([fork.pulls, fork.forkedFrom], ['["x"]', 'plain']);
   assert.deepEqual([plain.pulls, plain.forkedFrom], [null, null]);
+});
+
+test('a window that asks while the app ends gets what was there last, and the closed database is left alone', async () => {
+  let isOver = false;
+  const h = boot({ isOver: () => isOver, reconcile: async () => { isOver = h.closes; } });
+  const first = await h.read();
+  h.ms = 40000;
+  h.watching = false;
+  h.closes = true; // while its folders are checked
+  assert.equal(await h.read(), first);
+  assert.equal(await h.read(), first);
+  assert.deepEqual([h.calls, h.errors], [[], []]);
 });
 
 test('the handler in main.js answers the lists as text, written once for all windows', async () => {

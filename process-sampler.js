@@ -15,7 +15,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const childProcess = require('child_process');
+const offMain = require('./spawn-off-main');
 const { parseWindowsSample, parsePsSample, linuxCpuMs } = require('./process-table');
 
 const ANSWER_TIMEOUT_MS = 20000;
@@ -50,7 +50,7 @@ const HELPER_SCRIPT = [
  */
 function createProcessSampler({
   platform = process.platform, env = process.env, now = Date.now,
-  spawn = childProcess.spawn, execFile = childProcess.execFile, readFile = fs.promises.readFile,
+  spawn = offMain.spawn, execFile = offMain.execFile, readFile = fs.promises.readFile,
   setTimer = setTimeout, clearTimer = clearTimeout, onHelperEnded = () => {},
 } = {}) {
   let helper = null;  // the running helper

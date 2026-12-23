@@ -34,6 +34,7 @@ const CHECKS_AT_ONCE = 2;    // each one reads a whole folder
 const CHANGE_TIMEOUT_MS = 10 * 60_000;
 const MB = 1024 * 1024;
 const MAX_INDEX_BYTES = 64 * MB;
+const MAX_LIST_BYTES = 64 * MB;
 const NAMED = 3;
 const IGNORED_NAMED = 10;
 const QUESTIONS_KEPT = 500;
@@ -542,7 +543,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   /** Every branch, the one used last first, and which is the main one: origin's first choice, or main, or master. ids: ref → its commit. */
   async function refsOf(cwd) {
-    const lines = (await text(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/heads', 'refs/remotes'], cwd)).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'));
+    const lines = (await text(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/heads', 'refs/remotes'], cwd, { maxBytes: MAX_LIST_BYTES })).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'));
     const own = lines.filter(([, symref]) => !symref);
     const refs = own.map(([ref]) => ref);
     const first = lines.find(([ref]) => ref === 'refs/remotes/origin/HEAD')?.[1].replace('refs/remotes/origin/', '');
@@ -600,7 +601,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const problem = branchNameProblem(name);
     if (problem) throw new Error(problem);
     // git has the last word on its own rules.
-    const same = await text(['check-ref-format', '--branch', name], folder).catch(() => '');
+    const same = await text(['check-ref-format', '--branch', name], folder).catch((err) => { if (err.timedOut) throw err; return ''; });
     if (same.replace(/\r?\n$/, '') !== name) throw new Error('Git does not take this name for a branch.');
     const { refs } = await refsOf(folder);
     if (refs.some((ref) => ref.toLowerCase() === `refs/heads/${name}`.toLowerCase())) throw new Error(`There is a branch “${name}” already.`);
@@ -683,7 +684,12 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       const entry = entries.find((one) => !one.foreign && fileKey(one.path) === made.key);
       isElsewhere = entries.length > (entry ? 1 : 0);
       if (!entry || entry.locked === null) return { entry, isWhole: !!entry && !entry.gone };
-      const gitDir = await text(['rev-parse', '--absolute-git-dir'], made.place).catch(() => '');
+      // No answer in time does not say that it is half made: then it stays, and the next start looks again.
+      const gitDir = await text(['rev-parse', '--absolute-git-dir'], made.place).catch((err) => {
+        // Nor does a git that could not be started: a full computer, a scanner. ENOENT: the folder is not there.
+        if (err.timedOut || (typeof err.code === 'string' && err.code !== 'ENOENT')) throw err;
+        return '';
+      });
       return { entry, isWhole: !!gitDir && !(await isMissing(path.join(gitDir.replace(/\r?\n$/, ''), 'index'))) };
     };
     let { entry, isWhole } = await find();

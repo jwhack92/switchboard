@@ -199,7 +199,7 @@ test('Esc that only closed a menu: the turn went on and ended well, and so does 
   assert.deepEqual(h.texts(), ['one']);
 });
 
-test('a turn without an answer gets a second look, then pauses', async () => {
+test('a turn without an answer is looked at again for half a minute, then pauses', async () => {
   const h = rig();
   h.busy(true);
   await h.add('one');
@@ -207,7 +207,9 @@ test('a turn without an answer gets a second look, then pauses', async () => {
   await h.turn('open');
   await h.pass(1100);
   assert.equal(await h.why(), '');
-  await h.pass(3000);
+  await h.pass(14000);
+  assert.equal(await h.why(), '', 'its last line can come late');
+  await h.pass(17000);
   assert.match(await h.why(), /without an answer/);
   assert.deepEqual(h.jobs, []);
 });
@@ -223,6 +225,47 @@ test('a command without a turn (/model) is not waited for; for any other message
   await h.pass(7000);
   assert.match(await h.why(), /No turn began/);
   assert.equal(h.jobs.length, 2);
+});
+
+test('a turn that begins late takes the pause back, and one of the user much later does not', async () => {
+  const late = rig();
+  await late.add('one', 'two');
+  await late.pass(1100);
+  late.done('sent');
+  await late.pass(7000);
+  assert.match(await late.why(), /No turn began/);
+  late.busy(true);
+  assert.equal(await late.why(), '');
+  await late.turn();
+  await late.pass(1100);
+  assert.deepEqual(late.texts(), ['one', 'two']);
+  const much = rig();
+  await much.add('one', 'two');
+  await much.pass(1100);
+  much.done('sent');
+  await much.pass(200000);
+  much.busy(true);
+  assert.match(await much.why(), /No turn began/);
+});
+
+test('a paused list stays so when the turn is of something else: of "Send now", or of what the user wrote', async () => {
+  for (const [begin, sent] of [
+    [async (h) => { h.call('sendNow', 'a', (await h.view()).items[0].id); await tick(); h.done('sent'); }, ['one', 'two']],
+    [async (h) => { h.next.typed('a', 'm'); h.next.typed('a', '\r'); }, ['one']],
+    [async (h) => { h.next.typed('a', '\x1b[A'); h.next.typed('a', '\r'); }, ['one']], // an earlier message, with the arrow
+  ]) {
+    const h = rig();
+    await h.add('one', 'two', 'three');
+    await h.pass(1100);
+    h.done('sent');
+    await h.pass(7000);
+    assert.match(await h.why(), /No turn began/);
+    await begin(h);
+    await h.turn();
+    await h.pass(3000);
+    assert.match(await h.why(), /No turn began/);
+    assert.deepEqual(h.texts(), sent);
+  }
 });
 
 test('the window could not type: it stays first, is tried a few times, and at once when the terminal changes', async () => {
@@ -526,7 +569,7 @@ test('a turn the transcript knows nothing of is not taken for a good one', async
   h.busy(false);
   await h.pass(1100);
   assert.equal(await h.why(), '', 'its last line may still be written: one more look');
-  await h.pass(3000);
+  await h.pass(31000);
   assert.match(await h.why(), /not known how the last turn ended/);
   assert.deepEqual(h.texts(), ['one']);
   await h.call('goOn', 'a');

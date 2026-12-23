@@ -23,7 +23,7 @@
 // showStatusNote, clearStatusNote (status-note.js), reviewChanges (changed-by.js),
 // openSessionFiles (session-files.js), showJsonlViewer (jsonl-viewer.js),
 // showSession (terminal-manager.js), ScheduleRunText (schedule-run-text.js),
-// shortProjectPath (utils.js), viewHistory (view-history.js), isMac, myWindowId.
+// AwayAnswer (away-answer.js), AwayGoOn (away-go-on.js), shortProjectPath (utils.js), viewHistory (view-history.js), isMac, myWindowId.
 
 (function () {
   'use strict';
@@ -199,7 +199,8 @@
     count.setAttribute('role', 'status');
     const markButton = el('button', 'gg-btn', 'Mark all as seen');
     markButton.hidden = true;
-    bar.append(count, markButton);
+    const goOn = AwayGoOn.create({ items: () => [...items.values()], sent: () => { for (const item of items.values()) fillState(item); sayCount(); }, rest: () => root.closest('.gg-panel').focus() });
+    bar.append(count, goOn.button, markButton);
     const list = el('ul', 'wa-list');
     root.append(bar, list);
 
@@ -244,7 +245,7 @@
         const key = `${row.state} ${row.at}`;
         item.row = row;
         fillHead(item, known.find(({ session }) => session.sessionId === row.sessionId));
-        if (item.key !== key) { item.key = key; fresh.push(item); }
+        if (item.key !== key) { item.key = key; item.toldWith = ''; fresh.push(item); }
       }
       sayCount();
       read(fresh);
@@ -252,22 +253,36 @@
 
     function sayCount(empty = 'No session did anything since you last looked at it.') {
       markButton.hidden = !items.size;
-      count.textContent = countAway([...items.values()].map((item) => item.row), ['waits', 'failed', 'done', 'works']) || empty;
+      const all = [...items.values()];
+      count.textContent = [countAway(all.filter((item) => !item.toldWith).map((item) => item.row), ['waits', 'failed', 'done', 'works']), AwayGoOn.toldText(all)].filter(Boolean).join(' \u00b7 ') || empty;
+      goOn.paint();
     }
 
     function makeItem() {
       const node = el('li', 'wa-item');
       const parts = {
         open: el('button', 'wa-open'), name: el('span', 'wa-name'), state: el('span', 'wa-state'), where: el('div', 'wa-where'), tasks: el('div', 'wa-where'),
-        question: el('div', 'wa-question'), text: el('div', 'wa-text'), files: el('button', 'wa-files'),
+        line: el('div', 'wa-line'), question: el('div', 'wa-question'), text: el('div', 'wa-text'), files: el('button', 'wa-files'),
       };
-      const item = { node, parts, row: null, key: '', name: '', files: [] };
+      const item = { node, parts, row: null, key: '', name: '', toldWith: '', files: [] };
       parts.open.append(parts.name, parts.state);
       parts.files.hidden = true;
+      let row = null;    // as it was when its answer was read: it can go on meanwhile
+      const answer = AwayAnswer.create({
+        short: parts.text, opened: () => readHere(row),
+        read: () => { row = item.row; return window.api.awayAnswer(row.sessionId, row.since); },
+      });
+      item.answer = answer;
+      parts.line.append(parts.where, answer.button);
       parts.open.addEventListener('click', () => go(item));
       parts.files.addEventListener('click', () => showFiles(item));
-      node.append(parts.open, parts.where, parts.tasks, parts.question, parts.text, parts.files);
+      node.append(parts.open, parts.line, parts.tasks, parts.question, parts.text, answer.whole, parts.files);
       return item;
+    }
+
+    /** Told to go on, it says so until it does something new. */
+    function fillState({ row, parts, toldWith }, state = describeAway(row, Date.now(), timeOf).state) {
+      parts.state.textContent = toldWith ? `${state} \u00b7 \u201c${toldWith}\u201d goes to it` : state;
     }
 
     function fillHead(item, known) {
@@ -276,11 +291,16 @@
       item.name = known?.name || 'New session';
       node.className = `wa-item is-${groupOf(row.state)}`;
       parts.name.textContent = item.name;
-      parts.state.textContent = state;
+      fillState(item, state);
       const place = known ? [known.project, known.folder] : [row.projectPath && shortProjectPath(row.projectPath)];
       parts.where.textContent = [took, ...place, row.windowId != null && row.windowId !== myWindowId ? 'Other window' : ''].filter(Boolean).join(' \u00b7 ');
       parts.tasks.textContent = window.TaskList?.lineOf(row.sessionId) || '';
       if (row.state !== 'waits') parts.question.textContent = '';
+    }
+
+    /** The whole of what a session that is done said was in front of the user: that is read. Its block stays until the panel closes. */
+    function readHere(row) {
+      if (groupOf(row.state) === 'done') window.api.awayMark([row.sessionId], row.at);
     }
 
     /** What they asked and said, and their files. All at once, so that the blocks move once. */
@@ -299,8 +319,9 @@
           const asked = questions.find((one) => one.sessionId === row.sessionId)?.text.replace(/\n\s*\n/g, '\n'); // the empty lines cost room
           parts.question.textContent = asked || 'Its question cannot be read from here: open the session.';
         }
-        const { text = '', files = [], error } = said[i] || {};
+        const { text = '', more = false, files = [], error } = said[i] || {};
         parts.text.textContent = error ? `What it said cannot be read: ${error}` : text;
+        item.answer.offer(more && !error, item.name);
         item.files = files;
         parts.files.hidden = !files.length;
         if (!files.length) return;
@@ -355,6 +376,7 @@
         const to = at < 0 ? 0 : Math.max(0, Math.min(all.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)));
         all[to].querySelector('.wa-open').focus({ preventScroll: true });
         all[to].scrollIntoView({ block: 'nearest' });
+        all[to].querySelector('.wa-open').scrollIntoView({ block: 'nearest' }); // a block with its whole answer can be higher than the list
       }
     }
 

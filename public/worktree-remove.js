@@ -22,13 +22,15 @@
   'use strict';
 
   const busy = new Set();
+  const MOST_NAMES = 5; // in one sentence
 
   const ask = async (action, known, tree, ...args) => {
     try { return await window.api.gitWorktrees(action, null, known, tree, ...args); } catch (err) { return { ok: false, error: err.message }; }
   };
 
   const quoted = (sessions) => {
-    const names = sessions.map((session) => `“${archivedName(session)}”`);
+    const names = sessions.slice(0, sessions.length > MOST_NAMES + 1 ? MOST_NAMES : undefined).map((session) => `“${archivedName(session)}”`);
+    if (names.length < sessions.length) names.push(`${sessions.length - names.length} more`);
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
   };
 
@@ -38,7 +40,7 @@
   }
 
   /** It works, asks, holds text at its prompt or cannot be seen here, or it goes on by itself once a limit of the plan is over. */
-  const isInTheWay = (session) => archiveAsks(session) || !!sessionSignals.get(session.sessionId)?.limit?.goOn;
+  const isInTheWay = (session) => archiveAsks(session, { typed: false }) || !!sessionSignals.get(session.sessionId)?.limit?.goOn;
 
   /** The sessions that run in it and rest: all of them, or none when another one runs there too. */
   function resting(folder) {
@@ -104,10 +106,10 @@
         return;
       }
       const one = those.length === 1;
-      const stops = those.length ? `${quoted(those)} ${one ? 'runs in it and rests at an empty prompt. It is stopped first.' : 'run in it and rest at an empty prompt. They are stopped first.'}` : '';
-      const question = [stops, GitWorktrees.questionFor(check)].filter(Boolean).join('\n\n');
+      const stops = those.length ? `${quoted(those)} ${one ? 'rests in it, and is' : 'rest in it, and are'} stopped first.` : '';
+      const question = [stops, GitWorktrees.questionFor(check)].filter(Boolean).join('\n');
       const title = `Remove the worktree “${name}”?`;
-      const confirm = one ? 'Stop it and remove' : those.length ? 'Stop them and remove' : 'Remove';
+      const confirm = those.length ? 'Stop and remove' : 'Remove';
       if (!await confirmDialog(question, { title, confirm, danger: true })) return;
       const seen = { branch: check.branch, head: check.head, question: check.question };
       const why = those.length ? await stopThose(those, folder, known, check, seen) : '';

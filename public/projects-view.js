@@ -13,7 +13,7 @@
 // FORK NOTE — one CLI. Upstream offers Claude or Codex wherever a session is
 // started or a track picks a CLI. This fork registers only the Claude harness
 // (harnesses/index.js:29), so every Codex branch is gone rather than carried
-// as a dead option: cliIcon, cliLabel, the pane row's is-codex class, the
+// as a dead option: cliIcon, the pane row's is-codex class, the
 // track card's CLI chip, the plan/todo Start rows, the New session menu and
 // the track menu's CLI submenu. What is KEPT is the shape — startItemRows and
 // newSessionItems still return a LIST of CLI rows, and `runtime` is still
@@ -38,7 +38,7 @@
 //   isDismissibleSession, dismissSession, clearUnread, markUnread,
 //   confirmAndStopSession, showJsonlViewer, showResumeSessionDialog,
 //   stopSessionForArchive, stopSessionPlain
-// utils.js: escapeHtml, formatDate, cleanDisplayName, shortProjectPath
+// session-chains.js: SessionChains; utils.js: escapeHtml, formatDate, shortProjectPath
 // icons.js: ICONS.claude, ICONS.terminal, ICONS.archive, ICONS.gear,
 //   ICONS.launchConfig, ICONS.markRead, ICONS.markUnread
 // sidebar.js: isSessionRunning
@@ -51,7 +51,7 @@
 // project-slug.js: ProjectSlug
 // snooze.js: projectSnoozed, projectWokeAt, nextWakeDelayMs,
 //   resolveSnoozePresets, snoozeWakeDescription, toLocalInputValue
-// schedules.js: schedulesForProject, showProjectScheduleMenu,
+// schedules.js: schedulesForProject, projectScheduleItems,
 //   showScheduleDialog, scheduleChipHtml
 // project-git-view.js: renderProjectGitWorkspace,
 //   renderProjectGitTab, projectGitView
@@ -406,12 +406,11 @@ function runningTasksFor(project) {
   return taskPseudoProject(project).tasks.filter(t => t.run?.running).length;
 }
 
-/** The header's Schedules button: a count of the project's scheduled tasks, tinted while any is on. */
-function scheduleButtonHtml(project, id, small = false) {
-  const schedules = typeof schedulesForProject === 'function' ? schedulesForProject(project) : [];
-  const on = schedules.filter(s => s.enabled).length;
-  const cls = schedules.length ? (on ? ' has-schedules' : ' has-schedules all-off') : '';
-  return `<button type="button" class="ws-btn${small ? ' ws-btn--sm' : ''} ws-schedule-btn${cls}" id="${id}" title="${schedules.length ? `${schedules.length} scheduled task${schedules.length === 1 ? '' : 's'}` : 'No scheduled tasks yet'}">${PICONS.clock(small ? 11 : 12)}<span>Scheduled tasks</span><span class="ws-badge" ${schedules.length ? '' : 'style="display:none"'}>${schedules.length || ''}</span></button>`;
+/** The button for the tasks of tasks.json: there while there are any, or one of the files cannot be read. */
+function taskButtonHtml(project, id, small = false) {
+  const { tasks, taskError, projectPaths } = taskPseudoProject(project);
+  const running = tasks.filter(t => t.run?.running).length;
+  return `<button type="button" class="ws-btn${small ? ' ws-btn--sm' : ''} project-task-btn" id="${id}" title="Tasks" data-project-id="${project.id}" data-project-path="${escapeHtml(project.root)}" data-project-paths="${escapeHtml(projectPaths.join('\n'))}" ${tasks.length || taskError ? '' : 'hidden'}>${PICONS.play(small ? 11 : 12)}<span>Tasks</span><span class="project-task-count ws-badge" ${running ? '' : 'style="display:none"'}>${running || ''}</span></button>`;
 }
 
 /** A track's +: straight to its CLI when it has one, else the shared Project View menu. */
@@ -465,13 +464,8 @@ function trackTagHtml(project, track) {
   return `<span class="pane-tag" style="color:${c.fg};background:${c.bg}">${escapeHtml(track ? track.name : 'General')}</span>`;
 }
 
-function cliLabel(session) {
-  if (session.type === 'terminal') return 'Terminal';
-  return 'Claude';
-}
-
 function sessionTitle(session) {
-  return cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
+  return (SessionChains.nameOf(session) || 'New session') + SessionChains.partText(session); // here every part has a row
 }
 
 /**
@@ -485,13 +479,23 @@ async function toggleArchiveSession(session) {
   // then neither stopped nor archived.
   const asked = { ...session };
   const id = asked.sessionId;
-  if (newVal && activePtyIds.has(id) && archiveAsks(asked)
-    && !await confirmDialog(archiveRunningQuestion(session), { confirm: 'Archive', danger: true })) return;
+  const asks = newVal && activePtyIds.has(id) && archiveAsks(asked);
+  if (asks) {
+    const question = archiveRunningQuestion(session);
+    if (!await confirmDialog(question.message, question)) return;
+  }
   const onScreen = activeSessionId === id;
   let stopped = false;
   // Asked again: it can have ended while the box was open.
   if (newVal && activePtyIds.has(id)) {
-    const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(id);
+    const stop = async (how) => typeof stopSessionForArchive === 'function' && await stopSessionForArchive(id, how);
+    let found = ''; // main knew of something to lose (stop-rest.js)
+    let mayArchive = await stop(asks ? {} : { atRest: true, onRefused: (why) => { found = why; } });
+    if (found) {
+      const question = archiveRunningQuestion(session, found);
+      if (!await confirmDialog(question.message, question)) return;
+      mayArchive = await stop();
+    }
     pollActiveSessions();
     if (!mayArchive) {
       globalThis.sayFailure?.(`“${archivedName(asked)}” was not archived, because it did not stop`, '', ARCHIVE_NEXT);
@@ -500,7 +504,7 @@ async function toggleArchiveSession(session) {
     stopped = true;
   }
   try { await window.api.archiveSession(id, newVal, window.SessionChains?.ownRows(id)); } catch (err) {
-    globalThis.sayFailure?.(`“${archivedName(asked)}” was not ${newVal ? 'archived' : 'taken out of the archive'}`, err, stopped ? 'It was stopped. Nothing of the conversation is lost. Archive it again.' : 'Try it again.');
+    globalThis.sayFailure?.(`“${archivedName(asked)}” was not ${newVal ? 'archived' : 'unarchived'}`, err, stopped ? 'It was stopped. Nothing of the conversation is lost. Archive it again.' : 'Try it again.');
     return;
   }
   // Else its error would come back at once under "Not listed here".
@@ -531,11 +535,11 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   parts.push(`<span class="session-status-dot pane-dot${state === 'running' ? ' running' : ''}${state === 'attention' ? ' needs-attention' : ''}${state === 'error' ? ' error' : ''}"></span>`);
   if (!track && session.formerTrackName) {
     parts.push(`<span class="pane-tag" title="Previously in a deleted track">Formerly: ${escapeHtml(session.formerTrackName)}</span>`);
-  } else if (showTrack) parts.push(trackTagHtml(project, track));
+  } else if (showTrack && track) parts.push(trackTagHtml(project, track));
   // Started by a scheduled task: which one, and when it fired.
   if (session.scheduleId && typeof scheduleChipHtml === 'function') parts.push(scheduleChipHtml(session));
-  // The CLI mark, same as the status bar: the logo says which CLI, no word needed.
-  parts.push(`<span class="pane-cli-icon${session.type === 'terminal' ? ' is-terminal' : ''}" title="${escapeHtml(cliLabel(session))}">${cliIcon(session, 12)}</span>`);
+  // Only what is no session of Claude has a mark: on every row it told nothing apart.
+  if (session.type === 'terminal') parts.push(`<span class="pane-cli-icon is-terminal" title="Terminal">${cliIcon(session, 12)}</span>`);
   // Ultracode on: the bolt the Sessions tab shows (ctx-handoff.js). Always in
   // the row and empty otherwise, so it can be filled in place between renders.
   const bolt = typeof handoffBoltState === 'function' ? handoffBoltState(id) : null;
@@ -543,7 +547,6 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   // The last message's time, the same as the Sessions tab. A session with no
   // transcript yet shows when it started.
   parts.push(`<span>${escapeHtml(formatDate(new Date(session.modified || sessionEventTime(session))))}</span>`);
-  if (session.messageCount) parts.push(`<span class="pane-sep">·</span><span>${session.messageCount} ${session.messageCount === 1 ? "message" : "messages"}</span>`);
   row.innerHTML = `<span class="pane-title">${escapeHtml(sessionTitle(session))}</span><span class="pane-meta">${parts.join('')}</span>`;
   row.querySelector('.pane-meta').append(buildElsewhereChip(id));
   // The title and not the row: the row holds a button of its own.
@@ -656,6 +659,16 @@ function projectStateText(sessions) {
   ].filter(Boolean).join(' · ');
 }
 
+/**
+ * Whether the pointer is on this list. What sessions do by themselves does not move their rows
+ * then, for a click has to hit the one that stood there. It is drawn when the pointer leaves.
+ */
+function waitsForPointer(list) {
+  if (!list?.matches?.(':hover')) return false;
+  list.onmouseleave = () => { list.onmouseleave = null; refreshProjectViews({ reason: 'sessions' }); };
+  return true;
+}
+
 /** Roll running / attention up onto every project row, card and session row. */
 function updateProjectStatusDots() {
   const applyState = (el, state) => {
@@ -673,6 +686,7 @@ function updateProjectStatusDots() {
     const subline = row.querySelector('.proj-sub');
     const text = projectSubline(project);
     if (subline && subline.textContent !== text) subline.textContent = text;
+    subline?.classList.toggle('needs-you', text === 'needs you');
   });
   document.querySelectorAll('.tcard[data-track-key]').forEach(el => {
     const project = findTreeProject(el.dataset.projectId);
@@ -682,7 +696,7 @@ function updateProjectStatusDots() {
     apply(el, sessions);
     // One behind "+ 3 more" comes out as soon as it waits for the user.
     const isListed = (s) => el.querySelector(`.tcard-session[data-session-id="${CSS.escape(s.sessionId)}"]`);
-    if (sessionsOfTrack(project, key).some(s => callsForUser(s) && !isListed(s))) {
+    if (sessionsOfTrack(project, key).some(s => callsForUser(s) && !isListed(s)) && !waitsForPointer(el)) {
       el.replaceWith(buildTrackCard(project, project.tracks.find(t => t.id === key) || null));
     }
   });
@@ -703,7 +717,7 @@ function updateProjectStatusDots() {
     const project = selectedProject();
     if (project) {
       const key = projectSessionsAll(project).map(s => s.sessionId + ':' + sessionState(s)).join('|');
-      if (key !== projectsUi.lastStateKey) {
+      if (key !== projectsUi.lastStateKey && !waitsForPointer(projectPanes.querySelector('.pane-scroll'))) {
         projectsUi.lastStateKey = key;
         renderPanes(project);
       }
@@ -733,19 +747,20 @@ function projectSortTime(project) {
   return Number.isFinite(t) ? t : 0;
 }
 
+/** Beside the name in the list: that it waits, until when it is away, or when something happened last. */
 function projectSubline(project) {
-  const sessions = projectSessionsAll(project);
-  const trackCount = (project.tracks || []).length;
-  const parts = [trackCount ? `${trackCount} track${trackCount === 1 ? '' : 's'}` : null];
-  parts.push(`${sessions.length} session${sessions.length === 1 ? '' : 's'}`);
-  if (groupHas(sessions, 'attention')) parts.push('needs you');
-  else if (projectSnoozed(project, Date.now())) parts.push(`set aside until ${snoozeWakeDescription(project.snoozedUntil)}`);
-  else if (projectWokeAt(project, Date.now())) parts.push(`back since ${formatDate(new Date(project.snoozedUntil))}`);
-  else {
-    const time = projectSortTime(project);
-    if (time) parts.push(formatDate(new Date(time)));
-  }
-  return parts.filter(Boolean).join(' · ');
+  if (groupHas(projectSessionsAll(project), 'attention')) return 'needs you';
+  if (projectSnoozed(project, Date.now())) return `until ${snoozeWakeDescription(project.snoozedUntil)}`;
+  if (projectWokeAt(project, Date.now())) return `back since ${formatDate(new Date(project.snoozedUntil))}`;
+  const time = projectSortTime(project);
+  return time ? formatDate(new Date(time)) : '';
+}
+
+/** What is in it, for who asks: the pointer that rests on its row, and a screen reader. */
+function projectContents(project) {
+  const of = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const tracks = (project.tracks || []).length;
+  return [tracks && of(tracks, 'track'), of(projectSessionsAll(project).length, 'session')].filter(Boolean).join(', ');
 }
 
 /** A separate badge for task processes, alongside the session status. */
@@ -773,15 +788,16 @@ function buildProjectRow(project) {
   row.className = 'proj-row' + (project.id === projectsUi.selectedProjectId ? ' selected' : '') + (project.status === 'done' ? ' done' : '') + (isProjectSnoozed(project) ? ' snoozed' : '');
   row.id = 'proj-' + project.id;
   row.dataset.projectId = project.id;
-  row.title = project.root;
+  row.title = `${project.name}\n${projectContents(project)}\n${project.root}`;
   const sessions = projectSessionsAll(project);
   const state = projectDotState(project);
   const runningCount = sessions.filter(s => isSessionRunning(s.sessionId)).length;
-  row.innerHTML = markHtml(project, 28) +
-    `<span class="proj-text"><span class="proj-name">${escapeHtml(project.name)}</span><span class="proj-sub">${escapeHtml(projectSubline(project))}</span></span>` +
+  const said = projectSubline(project);
+  row.innerHTML = markHtml(project, 24) +
+    `<span class="proj-text"><span class="proj-name">${escapeHtml(project.name)}</span><span class="proj-sub${said === 'needs you' ? ' needs-you' : ''}">${escapeHtml(said)}</span></span>` +
     `<span class="proj-status"><span class="proj-task-indicator" role="img">${PICONS.play(10)}<span class="proj-task-running-count"></span></span>${stateDot(state)}${runningCount ? `<span class="proj-count">${runningCount}</span>` : ''}</span>`;
   updateProjectTaskIndicator(row, project);
-  pressable(row, { label: `${project.name}, ${projectSubline(project)}` });
+  pressable(row, { label: [project.name, said, projectContents(project)].filter(Boolean).join(', ') });
   if (project.id === projectsUi.selectedProjectId) row.setAttribute('aria-current', 'true');
   return row;
 }
@@ -826,16 +842,11 @@ function renderProjectList() {
     const empty = document.createElement('div');
     empty.className = 'projects-empty';
     empty.id = 'projects-empty';
-    empty.innerHTML = `<div class="projects-empty-text">${searchMatchIds !== null ? 'No project matches.' : 'No projects yet. A project is a folder that holds a brief, a plan, and the sessions that work on it.'}</div>`;
+    empty.innerHTML = `<div class="projects-empty-text">${searchMatchIds !== null ? 'No project matches.' : !tree ? 'Reading the projects\u2026' : 'No projects yet. A project is a folder that holds a brief, a plan, and the sessions that work on it.'}</div>`;
     list.appendChild(empty);
   }
 
   if (active.length) {
-    const label = document.createElement('div');
-    label.className = 'proj-section';
-    label.id = 'proj-sec-active';
-    label.textContent = 'Active';
-    list.appendChild(label);
     list.append(...FolderGroupsView.projectBlocks(active, buildProjectRow, { filtered: searchMatchIds !== null }));
   }
 
@@ -995,7 +1006,7 @@ function refreshProjectViews({ reason = 'project' } = {}) {
     const project = info?.project || selectedProject();
     if (project) {
       renderStrip(project);
-      renderPanes(project);
+      if (reason !== 'sessions' || !waitsForPointer(projectPanes.querySelector('.pane-scroll'))) renderPanes(project);
       ensureWorkingTerminalVisible(project);
     } else leaveWorking();
   } else if (projectViewer && projectViewer.style.display !== 'none') {
@@ -1088,7 +1099,7 @@ function editingInPage() {
 /** What a track card is currently showing of its sessions. */
 function cardSessionKey(sessions) {
   return sessions.map(s => [s.sessionId, sessionState(s), sessionTitle(s),
-    formatDate(new Date(s.modified || sessionEventTime(s))), s.messageCount || 0].join(':')).join('|');
+    formatDate(new Date(s.modified || sessionEventTime(s)))].join(':')).join('|');
 }
 
 /**
@@ -1146,7 +1157,7 @@ function applySessionStatus(project) {
     const track = key === 'general' ? null : (project.tracks || []).find(t => t.id === key);
     if (key !== 'general' && !track) continue;
     const next = cardSessionKey(sessionsOfTrack(project, key));
-    if (next === card.dataset.sessionKey) continue;
+    if (next === card.dataset.sessionKey || waitsForPointer(card)) continue;
     card.replaceWith(buildTrackCard(project, track));
   }
 }
@@ -1301,8 +1312,7 @@ function folderBranch(project, folder) {
 
 function folderChipLabel(project, folder) {
   const g = folderGit(project, folder);
-  const more = g?.gone ? ['folder gone'] : [folderBranch(project, folder), g?.git && g.dirty && 'modified'];
-  return [pathBasename(folder.path), ...more].filter(Boolean).join(' · ');
+  return [pathBasename(folder.path), g?.gone ? 'folder gone' : folderBranch(project, folder)].filter(Boolean).join(' · ');
 }
 
 /** Settings row: branch and dirty marker, then where the folder came from or lives. */
@@ -1317,7 +1327,18 @@ function folderSettingsText(project, folder) {
 function folderChipHtml(project, folder) {
   const isWorktree = folder.mode === 'worktree';
   const icon = isWorktree ? PICONS.branch(12) : PICONS.folder(12);
-  return `<span class="ws-chip mono ${isWorktree ? 'ws-chip--worktree' : ''}" data-path="${escapeHtml(folder.path)}" title="${escapeHtml(folder.path)}">${icon}<span class="ws-chip-label">${escapeHtml(folderChipLabel(project, folder))}</span></span>`;
+  return `<span class="ws-chip mono ${isWorktree ? 'ws-chip--worktree' : ''}" data-path="${escapeHtml(folder.path)}" title="${escapeHtml(folderSettingsText(project, folder))}">${icon}<span class="ws-chip-label">${escapeHtml(folderChipLabel(project, folder))}</span></span>`;
+}
+
+const FOLDERS_IN_HEAD = 3;
+
+/** Where the project works, at the end of its tabs. Without a folder: the way to one, which is else in the menu and in Settings. */
+function foldersHtml(project) {
+  const folders = project.folders || [];
+  if (!folders.length) return `<button type="button" class="ws-chip ws-chip--add" id="ws-add-folder">${PICONS.plus(10)}<span>Attach folder…</span></button>`;
+  const rest = folders.slice(FOLDERS_IN_HEAD);
+  return folders.slice(0, FOLDERS_IN_HEAD).map(f => folderChipHtml(project, f)).join('') +
+    (rest.length ? `<span class="ws-chip mono ws-chips-rest" title="${escapeHtml(rest.map(f => f.path).join('\n'))}">+${rest.length}</span>` : '');
 }
 
 /** Fetch git state for the project's folders unless the cache is fresh and covers every folder. Resolves true when something changed. */
@@ -1337,7 +1358,7 @@ async function loadProjectGit(project, { force = false } = {}) {
 function applyGitStatus(project) {
   for (const folder of project.folders || []) {
     const sel = `[data-path="${CSS.escape(folder.path)}"]`;
-    projectViewer.querySelectorAll(`.ws-chip${sel} .ws-chip-label`).forEach(el => { el.textContent = folderChipLabel(project, folder); });
+    projectViewer.querySelectorAll(`.ws-chip${sel} .ws-chip-label`).forEach(el => { el.textContent = folderChipLabel(project, folder); el.parentElement.title = folderSettingsText(project, folder); });
     projectViewer.querySelectorAll(`.ws-frow${sel}[data-detail="settings"] .ws-frow-detail`).forEach(el => { el.textContent = folderSettingsText(project, folder); });
   }
 }
@@ -1362,7 +1383,6 @@ function renderOverview() {
   const project = selectedProject();
   if (!project || !projectViewer) return;
   const tabName = projectTab(project);
-  const running = runningTasksFor(project);
   const sessions = projectSessionsAll(project);
   const state = groupState(sessions);
   const back = rememberFocus(projectViewer);
@@ -1371,31 +1391,25 @@ function renderOverview() {
   projectViewer.innerHTML = `
     <div class="ws-header">
       <div class="ws-title-row">
-        ${markHtml(project, 38, 'proj-mark--lg')}
-        <div class="ws-title-text">
-          <div class="ws-title-line">
-            <span class="ws-title">${escapeHtml(project.name)}</span>
-            ${projectStatusChip(project)}
-            ${state ? stateDot(state, 'proj-dot--lg') : ''}<span class="ws-state">${projectStateText(sessions)}</span>
-          </div>
-          <div class="ws-chips">
-            ${(project.folders || []).map(f => folderChipHtml(project, f)).join('')}
-            <button type="button" class="ws-chip ws-chip--add" id="ws-add-folder" title="Attach folder…">${PICONS.plus(10)}<span>Attach folder…</span></button>
-          </div>
+        ${markHtml(project, 28)}
+        <div class="ws-title-line">
+          <span class="ws-title">${escapeHtml(project.name)}</span>
+          ${projectStatusChip(project)}
+          ${state ? stateDot(state, 'proj-dot--lg') : ''}<span class="ws-state">${projectStateText(sessions)}</span>
         </div>
         <div class="ws-actions">
-          <button type="button" class="ws-btn project-task-btn" id="ws-tasks" title="Tasks" data-project-id="${project.id}" data-project-path="${escapeHtml(project.root)}" data-project-paths="${escapeHtml(taskPseudoProject(project).projectPaths.join('\n'))}">${PICONS.play(12)}<span>Tasks</span><span class="project-task-count ws-badge" ${running ? '' : 'style="display:none"'}>${running || ''}</span></button>
-          ${scheduleButtonHtml(project, 'ws-schedules')}
+          ${taskButtonHtml(project, 'ws-tasks')}
           <button type="button" class="ws-btn ws-btn--primary" id="ws-new">${PICONS.plus(12)}<span>New session</span>${PICONS.chevronDown(11)}</button>
           <button type="button" class="ws-btn ws-btn--icon" id="ws-more" title="More">${PICONS.dots(14)}</button>
         </div>
       </div>
       <div class="ws-tabs">
         <button type="button" class="ws-tab ${tabName === 'overview' ? 'active' : ''}" ${tabName === 'overview' ? 'aria-current="page" ' : ''}data-tab="overview">Overview</button>
-        <button type="button" class="ws-tab ${tabName === 'plan' ? 'active' : ''}" ${tabName === 'plan' ? 'aria-current="page" ' : ''}data-tab="plan" title="Phases from plan-tracker.md and the todos, with the sessions that worked on them">Plan <span class="ws-tab-meta" id="ws-tab-plan-meta"></span></button>
-        <button type="button" class="ws-tab ${tabName === 'files' ? 'active' : ''}" ${tabName === 'files' ? 'aria-current="page" ' : ''}data-tab="files" title="The project folder: brief, plan, todos and anything else the project keeps">Files</button>
-        <button type="button" class="ws-tab ${tabName === 'git' ? 'active' : ''}" ${tabName === 'git' ? 'aria-current="page" ' : ''}data-tab="git" title="Working changes and history of the attached repositories">Git</button>
+        <button type="button" class="ws-tab ${tabName === 'plan' ? 'active' : ''}" ${tabName === 'plan' ? 'aria-current="page" ' : ''}data-tab="plan">Plan <span class="ws-tab-meta" id="ws-tab-plan-meta"></span></button>
+        <button type="button" class="ws-tab ${tabName === 'files' ? 'active' : ''}" ${tabName === 'files' ? 'aria-current="page" ' : ''}data-tab="files">Files</button>
+        <button type="button" class="ws-tab ${tabName === 'git' ? 'active' : ''}" ${tabName === 'git' ? 'aria-current="page" ' : ''}data-tab="git">Git</button>
         <button type="button" class="ws-tab ${tabName === 'settings' ? 'active' : ''}" ${tabName === 'settings' ? 'aria-current="page" ' : ''}data-tab="settings">Settings</button>
+        <div class="ws-chips">${foldersHtml(project)}</div>
       </div>
     </div>
     <div class="ws-body" id="ws-body"></div>`;
@@ -1411,10 +1425,9 @@ function renderOverview() {
     tab.onclick = () => { setProjectTab(project, tab.dataset.tab); renderOverview(); };
   });
   projectViewer.querySelector('#ws-new').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
-  projectViewer.querySelector('#ws-more').onclick = (e) => showProjectMenu(findTreeProject(project.id) || project, { anchor: e.currentTarget }, { fromPage: true });
+  projectViewer.querySelector('#ws-more').onclick = (e) => showProjectMenu(findTreeProject(project.id) || project, { anchor: e.currentTarget }, { beside: 'page' });
   projectViewer.querySelector('#ws-tasks').onclick = (e) => showTaskPopover(taskPseudoProject(project), e.currentTarget);
-  projectViewer.querySelector('#ws-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
-  projectViewer.querySelector('#ws-add-folder').onclick = () => attachFolderAsk(project);
+  projectViewer.querySelector('#ws-add-folder')?.addEventListener('click', () => attachFolderAsk(project));
   back();
   place();
   loadProjectFiles(project).then(() => { if (selectedProject()?.id === project.id) renderPlanMeta(project); });
@@ -1432,15 +1445,13 @@ function renderOverviewBody(project, body) {
   body.innerHTML = `
     <div class="ws-grid">
       <div class="ws-main">
-        <div class="ws-section-head"><span class="ws-section-title">${tracks.length ? 'Tracks' : 'Sessions'}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-new-track" title="A track keeps the sessions of one line of work together">${PICONS.plus(11)}<span>New track</span></button></div>
         <div class="ws-cards" id="ws-cards"></div>
       </div>
       <div class="ws-side" id="ws-side"></div>
     </div>`;
   const cards = body.querySelector('#ws-cards');
-  cards.appendChild(buildTrackCard(project, null));
-  for (const track of tracks) cards.appendChild(buildTrackCard(project, track));
-  body.querySelector('#ws-new-track').onclick = () => promptNewTrack(project);
+  // Those in no track come last, as in the list beside a session.
+  for (const track of [...tracks, null]) cards.appendChild(buildTrackCard(project, track));
   const side = body.querySelector('#ws-side');
   // The first look waits for the files: "No plan yet" for a moment would be wrong, and what comes after it would jump.
   if (projectsUi.files.has(fileKey(project, 'todos.md'))) renderSideCards(project, side);
@@ -1457,6 +1468,10 @@ function sessionsOfTrack(project, trackKey) {
   const list = trackKey === 'general' || !trackKey ? project.sessions : (project.tracks.find(t => t.id === trackKey)?.sessions || []);
   return list.filter(s => !s.archived).sort((a, b) => sessionEventTime(b) - sessionEventTime(a));
 }
+
+/** With tracks the page is a look at all of them, so a card has less of what is over. */
+const SESSIONS_IN_TRACK_CARD = 3;
+const cardSessionCount = (project) => (project.tracks?.length ? Math.min(visibleSessionCount, SESSIONS_IN_TRACK_CARD) : visibleSessionCount);
 
 function buildCardSessionRow(project, session) {
   return buildSessionRow(project, session, { showTrack: false, className: 'pane-session tcard-session' });
@@ -1480,18 +1495,19 @@ function buildTrackCard(project, track) {
   const colors = trackColors(project, track);
   head.innerHTML = stateDot(state) +
     `<span class="tcard-name" style="color:${colors.fg}">${escapeHtml(track ? track.name : 'General')}${track?.status === 'done' ? '<span class="project-done-chip">done</span>' : ''}</span>` +
-    `<span class="tcard-meta${track ? ' mono' : ''}">${track ? escapeHtml(cwdLabel) : 'not in a track'}</span>` +
+    `<span class="tcard-meta mono">${escapeHtml(cwdLabel)}</span>` +
     `<span class="ws-flex"></span>` +
     (track?.cli ? `<span class="ws-chip ws-chip--cli ${escapeHtml(track.cli)}" title="Claude">${ICONS.claude(12)}</span>` : '') +
-    `<button type="button" class="ws-ghost ws-ghost--sm tcard-new">${PICONS.plus(11)}<span>New session</span></button>` +
-    (track ? `<button type="button" class="tcard-more" title="Track menu">${PICONS.dots(13)}</button>` : '');
+    // The one for no track is at the top of the page.
+    (track ? `<button type="button" class="tcard-more tcard-new" title="New session in ${escapeHtml(track.name)}">${PICONS.plus(12)}</button>` +
+      `<button type="button" class="tcard-more tcard-menu" title="More of ${escapeHtml(track.name)}">${PICONS.dots(13)}</button>` : '');
   // Without tracks there is nothing to tell apart, and the button for a new session is at the top.
   if (track || project.tracks?.length) card.appendChild(head);
 
-  // One that waits for the user is never behind "+ 3 more".
+  // One that runs or waits for the user is never behind "+ 3 more".
   const listKey = trackListKey(project, key);
   const isUnfolded = !!projectsUi.expandedLists[listKey];
-  const shown = sessions.filter((s, i) => isUnfolded || i < visibleSessionCount || callsForUser(s));
+  const shown = sessions.filter((s, i) => isUnfolded || i < cardSessionCount(project) || callsForUser(s) || isSessionRunning(s.sessionId));
   for (const s of shown) card.appendChild(buildCardSessionRow(project, s));
   if (!sessions.length) {
     const none = document.createElement('div');
@@ -1504,7 +1520,7 @@ function buildTrackCard(project, track) {
   foot.className = 'tcard-f';
   const rest = sessions.length - shown.length;
   foot.innerHTML =
-    (rest || (isUnfolded && sessions.length > visibleSessionCount) ? `<button type="button" class="ws-ghost ws-ghost--muted tcard-more-sessions" aria-expanded="${!rest}">${rest ? `+ ${rest} more` : SHOW_FEWER}</button>` : '') +
+    (rest || (isUnfolded && sessions.length > cardSessionCount(project)) ? `<button type="button" class="ws-ghost ws-ghost--muted tcard-more-sessions" aria-expanded="${!rest}">${rest ? `+ ${rest} more` : SHOW_FEWER}</button>` : '') +
     `<span class="ws-flex"></span>`;
   card.appendChild(foot);
   // Archived sessions of this track sit under the foot, closed until asked for.
@@ -1535,12 +1551,12 @@ function buildTrackCard(project, track) {
 
   // Nothing left to show in the foot once New session moved up to the head.
   if (!foot.querySelector('button')) foot.remove();
-  head.querySelector('.tcard-new').onclick = (e) => launchFromTrack(project, track, e.currentTarget);
   const more = foot.querySelector('.tcard-more-sessions');
   if (more) more.onclick = () => { projectsUi.expandedLists[listKey] = !isUnfolded; redrawTrackCard(project, key); };
-  const moreBtn = head.querySelector('.tcard-more');
-  if (moreBtn) moreBtn.onclick = (e) => { e.stopPropagation(); showContextMenu(trackMenuItems(project, track), { anchor: e.currentTarget }); };
-  if (track) card.oncontextmenu = (e) => { e.preventDefault(); showContextMenu(trackMenuItems(project, track), { x: e.clientX, y: e.clientY }); };
+  if (!track) return card;
+  head.querySelector('.tcard-new').onclick = (e) => launchFromTrack(project, track, e.currentTarget);
+  head.querySelector('.tcard-menu').onclick = (e) => { e.stopPropagation(); showContextMenu(trackMenuItems(project, track), { anchor: e.currentTarget }); };
+  card.oncontextmenu = (e) => { e.preventDefault(); showContextMenu(trackMenuItems(project, track), { x: e.clientX, y: e.clientY }); };
   return card;
 }
 
@@ -1631,11 +1647,21 @@ function editItemInline(project, kind, item, textEl, afterSave) {
   let finished = false;
   const restore = () => { if (finished) return; finished = true; input.replaceWith(textEl); };
   input.onkeydown = async (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); restore(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); await leave(); return; }
     if (e.key !== 'Enter') return;
     e.preventDefault();
     await save();
   };
+  // Not at once when something was typed. The box takes the keyboard, which is no reason to save.
+  async function leave() {
+    if (input.value !== item.text) {
+      input.disabled = true;
+      const isSure = await confirmDialog('', { title: 'Discard your changes to this line?', confirm: 'Discard', danger: true });
+      input.disabled = false;
+      if (!isSure) { input.focus(); return; }
+    }
+    restore();
+  }
   async function save() {
     const text = input.value.trim();
     if (!text || text === item.text) { restore(); return; }
@@ -1678,14 +1704,36 @@ async function appendTodo(project, text) {
   return true;
 }
 
-// Text typed for a new todo, until it is added or given up with Escape. The
-// cards and the Plan tab are drawn again meanwhile (a tick on another todo, a
-// file a session wrote), and the field comes back with its text.
-const todoDrafts = new Map(); // projectId → text
+// Text typed for a new todo, until it is added (typed-drafts.js). The cards and
+// the Plan tab are drawn again meanwhile (a tick on another todo, a file a session
+// wrote), and the field comes back with its text. After Escape it only comes back
+// with "Add", and still has the text.
+const todosLeft = new Set(); // projectIds
+const todoPlace = (id) => `todo:${id}`;
+const todoDrafts = {
+  now: new Map(),
+  fields: new Map(), // project → the field that was drawn last
+  before: new Set(), // of these the text is from before, and not touched since (typed-kept.js)
+  get(id) {
+    if (!this.now.has(id)) {
+      this.now.set(id, globalThis.TypedDrafts?.take(todoPlace(id)) || '');
+      if (this.now.get(id)) this.before.add(id);
+    }
+    return this.now.get(id);
+  },
+  set(id, text) { this.now.set(id, text); this.before.delete(id); globalThis.TypedDrafts?.keep(todoPlace(id), text); },
+  delete(id) { this.set(id, ''); },
+  /** A window that was closed since may have left one. */
+  look(id) { if (!this.get(id)) this.now.delete(id); },
+  /** The field is drawn by itself. */
+  isOpen(id) { return !todosLeft.has(id) && !!this.get(id); },
+};
 
 /** The field for a new todo on top of `list`. `onAdded` draws the list again. */
 function openTodoField(project, list, onAdded, { focus = true } = {}) {
   if (list.querySelector('.ws-todo-input')) return;
+  todosLeft.delete(project.id);
+  if (focus) todoDrafts.look(project.id);
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'ws-input ws-todo-input';
@@ -1693,7 +1741,7 @@ function openTodoField(project, list, onAdded, { focus = true } = {}) {
   input.value = todoDrafts.get(project.id) || '';
   input.oninput = () => todoDrafts.set(project.id, input.value);
   input.onkeydown = async (e) => {
-    if (e.key === 'Escape') { todoDrafts.delete(project.id); input.remove(); return; }
+    if (e.key === 'Escape') { todosLeft.add(project.id); globalThis.KeptText?.clear(input); input.remove(); return; }
     if (e.key !== 'Enter') return;
     const text = input.value.trim();
     if (!text) return;
@@ -1701,10 +1749,16 @@ function openTodoField(project, list, onAdded, { focus = true } = {}) {
     // Gone while main writes it: a field drawn meanwhile would offer it a second time.
     todoDrafts.delete(project.id);
     if (await appendTodo(project, text)) { await onAdded(); return; }
-    todoDrafts.set(project.id, text);
+    // A field that was drawn meanwhile can have another text already: both stay.
+    const now = todoDrafts.get(project.id);
+    todoDrafts.set(project.id, now ? `${text} ${now}` : text);
+    const other = todoDrafts.fields.get(project.id);
+    if (other && other !== input) other.value = todoDrafts.get(project.id);
     input.disabled = false;
   };
+  todoDrafts.fields.set(project.id, input);
   list.prepend(input);
+  if (focus || todoDrafts.before.has(project.id)) globalThis.KeptText?.mark(input, { verb: 'save' });
   if (focus) input.focus();
 }
 
@@ -1752,8 +1806,9 @@ async function loadProjectPlan(project) {
   const state = planState(project);
   let result;
   try { result = await window.api.getProjectPlan(project.id); } catch (err) { result = { error: err.message }; }
-  state.data = result?.ok ? result : null;
-  state.error = result?.ok ? null : (result?.error || 'The plan could not be read. Open it on the Files tab.');
+  // The plan that was read before stays when this time there is no answer.
+  if (result?.ok || !state.data) state.data = result?.ok ? result : null;
+  state.error = state.data ? null : (result?.error || 'The plan could not be read. Open it on the Files tab.');
   return state;
 }
 
@@ -1892,7 +1947,7 @@ function renderPlanBody(project, body, state) {
       <div class="ws-card ws-plan-card">
         <div class="ws-card-h">
           <span class="ws-card-title">Todos</span>
-          <span class="ws-card-meta">${open.length ? `${open.length} open` : ''}${doneTodos.length ? ` · ${doneTodos.length} done` : ''}</span>
+          <span class="ws-card-meta">${open.length ? `${open.length} open` : ''}</span>
           <span class="ws-flex"></span>
           ${doneTodos.length ? `<button type="button" class="ws-ghost ws-ghost--sm ws-ghost--muted" id="plan-todo-done">${state.showDone ? 'Hide done' : `Show ${doneTodos.length} done`}</button>` : ''}
           <button type="button" class="ws-ghost ws-ghost--sm" id="plan-todo-add">${PICONS.plus(11)}<span>Add</span></button>
@@ -1926,7 +1981,7 @@ function renderPlanBody(project, body, state) {
   if (toggleDone) toggleDone.onclick = () => { state.showDone = !state.showDone; renderPlanBody(project, body, state); };
   const added = async () => { await loadProjectPlan(project); renderPlanBody(project, body, state); };
   body.querySelector('#plan-todo-add').onclick = () => openTodoField(project, todosEl, added);
-  if (todoDrafts.get(project.id)) openTodoField(project, todosEl, added, { focus: false });
+  if (todoDrafts.isOpen(project.id)) openTodoField(project, todosEl, added, { focus: false });
   back();
   if (state.atTodos && data) {
     state.atTodos = false;
@@ -2150,7 +2205,8 @@ function ensureProjectEditor() {
   const host = document.createElement('div');
   host.className = 'ws-editor-panel';
   const panel = new ViewerPanel(host, {
-    copyPath: true, copyContent: true, language: 'auto', storageKey: 'markdownPreviewMode',
+    fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
+    language: 'auto', storageKey: 'markdownPreviewMode',
     onSave: (filePath, content, base) => saveProjectEditorFile(filePath, content, base),
     openTarget: openProjectLink,
   });
@@ -2451,7 +2507,19 @@ function hasPlanText(content) {
   return stripped.length > 0;
 }
 
-const DROP_FILES = 'Drop files on this card to add them to the project.';
+const DROP_FILES = 'Drop them here: they are copied into added-files/ in the project folder.';
+
+// The words on the card are there while files are dragged over the window, not all the time.
+{
+  let last = 0;
+  const show = (on) => document.body?.classList.toggle('files-dragged', on);
+  document.addEventListener?.('dragover', (event) => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    show(true);
+    clearTimeout(last);
+    last = setTimeout(show, 400, false); // it comes several times a second, and nothing says that the files left the window
+  }, true);
+}
 
 function bindAddedFilesCard(project, side) {
   const dropZone = side.querySelector('#ws-added-files-drop');
@@ -2583,27 +2651,27 @@ function renderSideCards(project, side) {
   const planWritten = hasPlanText(fileContent(project, 'plan.md'));
   const todos = parseTodos(fileContent(project, 'todos.md'));
   const open = todos.filter(t => !t.done);
-  const doneTodos = todos.length - open.length;
   const allTodos = projectsUi.allTodos.has(project.id);
   const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
   const back = rememberFocus(side);
 
+  // Without a plan the tab Plan says how one comes about: on every project without one it was in the way.
   side.innerHTML = `
-    <div class="ws-card">
+    <div class="ws-card" ${plan.phases.length || planWritten ? '' : 'hidden'}>
       <div class="ws-card-h"><span class="ws-card-title">Plan</span><span class="ws-card-meta">${plan.phases.length ? `${plan.done} of ${plan.phases.length} phases` : ''}</span><span class="ws-flex"></span>${plan.phases.length ? '<button type="button" class="ws-ghost ws-ghost--sm" id="ws-plan-open" title="The phases and their items, on the tab Plan">All phases</button>' : ''}</div>
       ${plan.phases.length ? `
         <div class="ws-progress"><div class="ws-progress-fill" style="width:${pct}%"></div></div>
         <div class="ws-card-row"><span class="ws-card-strong">${plan.next ? `Next: ${escapeHtml(plan.next.title)}` : 'Every phase is done'}</span></div>`
-        : `<div class="ws-card-text muted">${planWritten ? 'A plan is written, but plan-tracker.md has no phases yet. Ask a session to keep the tracker up to date.' : 'No plan yet. Ask a session for one: it writes plan.md and keeps the phases in plan-tracker.md.'}</div>`}
+        : `<div class="ws-card-text muted">A plan is written, but plan-tracker.md has no phases yet. Ask a session to keep the tracker up to date.</div>`}
     </div>
     <div class="ws-card">
-      <div class="ws-card-h"><span class="ws-card-title">Todos</span><span class="ws-card-meta">${open.length ? `${open.length} open` : ''}${doneTodos ? ` · ${doneTodos} done` : ''}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-todo-add">${PICONS.plus(11)}<span>Add</span></button></div>
-      <div id="ws-todos">${open.length ? open.slice(0, allTodos ? open.length : TODOS_IN_CARD).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done" aria-label="${escapeHtml(t.text)}"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : '<div class="ws-card-text muted">Nothing open. Add one, or tell a session “add a todo: …”.</div>'}${open.length > TODOS_IN_CARD ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more" aria-expanded="${allTodos}">${allTodos ? SHOW_FEWER : `+ ${open.length - TODOS_IN_CARD} more`}</button>` : ''}</div>
+      <div class="ws-card-h"><span class="ws-card-title">Todos</span><span class="ws-card-meta">${open.length ? `${open.length} open` : ''}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-todo-add">${PICONS.plus(11)}<span>Add</span></button></div>
+      <div id="ws-todos">${open.length ? open.slice(0, allTodos ? open.length : TODOS_IN_CARD).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done" aria-label="${escapeHtml(t.text)}"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : ''}${open.length > TODOS_IN_CARD ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more" aria-expanded="${allTodos}">${allTodos ? SHOW_FEWER : `+ ${open.length - TODOS_IN_CARD} more`}</button>` : ''}</div>
     </div>
     <div class="ws-card ws-recent-files-card" id="ws-added-files-drop">
       <div class="ws-card-h"><span class="ws-card-title">Recent files</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-recent-files-all" title="Every file in the project folder">All files</button></div>
       <div class="ws-recent-list" id="ws-recent-files">${recentFilesHtml(project)}</div>
-      <div class="ws-card-hint ws-added-drop-label" title="They are copied into added-files/ in the project folder">${DROP_FILES}</div>
+      <div class="ws-card-hint ws-added-drop-label">${DROP_FILES}</div>
     </div>
     <div class="ws-card pb-card" id="ws-branches" hidden></div>`;
 
@@ -2647,7 +2715,7 @@ function renderSideCards(project, side) {
   const todoList = side.querySelector('#ws-todos');
   const added = () => renderSideCards(project, side);
   side.querySelector('#ws-todo-add').onclick = () => openTodoField(project, todoList, added);
-  if (todoDrafts.get(project.id)) openTodoField(project, todoList, added, { focus: false });
+  if (todoDrafts.isOpen(project.id)) openTodoField(project, todoList, added, { focus: false });
   back();
 }
 
@@ -2679,7 +2747,7 @@ function renderSettings(project, body) {
         <div class="ws-row" id="ws-set-branch-row">
           <div class="ws-row-k"><b>Worktree branch</b><span id="ws-set-branch-help"></span></div>
           <div class="ws-row-v">
-            <input type="text" class="ws-input mono" id="ws-set-branch" value="${escapeHtml(project.branchName || '')}" placeholder="${escapeHtml(project.slug)}" spellcheck="false" title="Enter or click away to save">
+            <input type="text" class="ws-input mono" id="ws-set-branch" value="${escapeHtml(project.branchName || '')}" placeholder="${escapeHtml(project.slug)}" spellcheck="false" title="Saved when you leave the field">
             <span class="ws-saved" id="ws-set-branch-saved">${PICONS.check(11)}<span>Saved</span></span>
             <label class="ws-check ws-check--switch"><input type="checkbox" class="ws-switch-input" id="ws-set-shared" ${shared ? 'checked' : ''}><span class="ws-switch"></span>Same in every repository</label>
           </div>
@@ -2712,7 +2780,7 @@ function renderSettings(project, body) {
     loadProjects();
   };
   nameInput.onkeydown = settingsFieldKeys;
-  nameInput.onblur = saveName;
+  saveWhenLeft(nameInput, `project-name:${project.id}`, saveName);
   q('#ws-set-open').onclick = () => window.FileMenu.openFolder(project.root);
 
   q('#ws-set-cwd').appendChild(buildCwdField(project, project.defaultCwd, `Project folder (${pathBasename(project.root)})`, [], async (defaultCwd) => {
@@ -2733,7 +2801,7 @@ function renderSettings(project, body) {
       `<span class="ws-frow-name">${escapeHtml(pathBasename(folder.path))}</span>` +
       `<span class="ws-card-meta mono ws-frow-detail">${escapeHtml(folderSettingsText(project, folder))}</span>` +
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-open" title="Open folder">${PICONS.open(11)}<span>Open</span></button>` +
-      (isWorktree ? `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-checkout" title="Delete the worktree…" aria-label="Delete the worktree…">${PICONS.trash(12)}</button>` : '') +
+      (isWorktree ? `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-checkout" title="Remove the worktree…" aria-label="Remove the worktree…">${PICONS.trash(12)}</button>` : '') +
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-detach" title="Detach. Nothing on disk changes">${PICONS.x(12)}</button>`;
     row.querySelector('.ws-item-open').onclick = () => window.FileMenu.openFolder(folder.path);
     row.querySelector('.ws-item-detach').onclick = () => detachFolderFlow(project, folder);
@@ -2763,7 +2831,7 @@ function renderSettings(project, body) {
     loadProjects();
   };
   branchInput.onkeydown = settingsFieldKeys;
-  branchInput.onblur = saveBranch;
+  saveWhenLeft(branchInput, `project-branch:${project.id}`, saveBranch);
   sharedBox.onchange = () => { renderBranchState(); saveBranch(); };
   renderBranchState();
 
@@ -2786,12 +2854,24 @@ function renderSettings(project, body) {
   }
 }
 
-/** Leaving a field saves it, so Enter leaves it, and Escape puts back what was there first. */
+/** Leaving a field saves it, and Enter and Escape leave it: what was typed is never thrown away by a key. */
 function settingsFieldKeys(e) {
   if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
   e.preventDefault();
-  if (e.key === 'Escape') { e.stopPropagation(); e.target.value = e.target.defaultValue; }
+  if (e.key === 'Escape') e.stopPropagation();
   e.target.blur();
+}
+
+/**
+ * Saves when the field is left. A page that crashes, or an app that is ended, leaves no field: what was
+ * typed is kept until then (typed-drafts.js), and saved when the field is there again.
+ */
+function saveWhenLeft(input, place, save) {
+  const leave = () => { globalThis.TypedDrafts?.drop(place); return save(); };
+  input.addEventListener('input', () => globalThis.TypedDrafts?.keep(place, input.value));
+  input.onblur = leave;
+  const left = globalThis.TypedDrafts?.take(place);
+  if (left) { input.value = left; leave(); }
 }
 
 /** Show a "Saved" mark for a moment. Remembered by id, since a save re-renders the tab. */
@@ -2819,7 +2899,7 @@ function buildTrackSettingsRow(project, track) {
   const colors = trackColors(project, track);
   row.innerHTML = `
     <span class="ws-trow-dot" style="background:${colors.fg}"></span>
-    <input type="text" class="ws-input ws-trow-name" aria-label="Name of the track" value="${escapeHtml(track.name)}" spellcheck="false" title="Rename (Enter or click away to save)">
+    <input type="text" class="ws-input ws-trow-name" aria-label="Name of the track" value="${escapeHtml(track.name)}" spellcheck="false" title="Rename. Saved when you leave the field">
     <span class="ws-trow-cwd"></span>
     <select class="ws-select ws-trow-cli" title="Program for new sessions"></select>
     <button type="button" class="ws-ghost ws-ghost--sm ws-trow-status">${track.status === 'done' ? 'Reopen' : 'Done'}</button>
@@ -2832,7 +2912,7 @@ function buildTrackSettingsRow(project, track) {
   };
   const nameInput = row.querySelector('.ws-trow-name');
   nameInput.onkeydown = settingsFieldKeys;
-  nameInput.onblur = () => { const name = nameInput.value.trim(); if (name && name !== track.name) patch({ name }); else nameInput.value = track.name; };
+  saveWhenLeft(nameInput, `track-name:${track.id}`, () => { const name = nameInput.value.trim(); if (name && name !== track.name) patch({ name }); else nameInput.value = track.name; });
 
   const inherited = project.defaultCwd || project.root;
   const cwdField = buildCwdField(project, track.cwd, `Project default (${pathBasename(inherited)})`,
@@ -2864,7 +2944,6 @@ function buildTrackSettingsRow(project, track) {
 // --- Working mode: strip + panes ---
 
 function renderStrip(project) {
-  const running = runningTasksFor(project);
   const branch = (project.folders || []).find(f => f.mode === 'worktree')?.branch;
   const back = rememberFocus(projectStrip);
   projectStrip.innerHTML = `
@@ -2873,15 +2952,13 @@ function renderStrip(project) {
     <span class="strip-name">${escapeHtml(project.name)}</span>
     ${branch ? `<span class="strip-branch mono">${PICONS.branch(11)}<span>${escapeHtml(branch)}</span></span>` : ''}
     <span class="ws-flex"></span>
-    <button type="button" class="ws-btn ws-btn--sm project-task-btn" id="strip-tasks" data-project-id="${project.id}" data-project-path="${escapeHtml(project.root)}" data-project-paths="${escapeHtml(taskPseudoProject(project).projectPaths.join('\n'))}">${PICONS.play(11)}<span>Tasks</span><span class="project-task-count ws-badge" ${running ? '' : 'style="display:none"'}>${running || ''}</span></button>
-    ${scheduleButtonHtml(project, 'strip-schedules', true)}
+    ${taskButtonHtml(project, 'strip-tasks', true)}
     <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" id="strip-new">${PICONS.plus(11)}<span>New session</span>${PICONS.chevronDown(10)}</button>
     <button type="button" class="ws-btn ws-btn--sm ws-btn--icon" id="strip-more" title="More">${PICONS.dots(13)}</button>`;
   projectStrip.querySelector('#strip-back').onclick = () => { setProjectTab(project, 'overview'); showProjectOverview(); };
   projectStrip.querySelector('#strip-tasks').onclick = (e) => showTaskPopover(taskPseudoProject(project), e.currentTarget);
-  projectStrip.querySelector('#strip-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
   projectStrip.querySelector('#strip-new').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
-  projectStrip.querySelector('#strip-more').onclick = (e) => showProjectMenu(project, { anchor: e.currentTarget }, { fromPage: true });
+  projectStrip.querySelector('#strip-more').onclick = (e) => showProjectMenu(project, { anchor: e.currentTarget }, { beside: 'strip' });
   back();
 }
 
@@ -3056,7 +3133,7 @@ function buildSessionPaneList(project) {
     none.className = 'pane-empty';
     none.textContent = searching
       ? (search.error ? 'Search failed. Try again.' : 'No matching sessions in this project.')
-      : 'No sessions yet. Start one from the + above.';
+      : 'No sessions yet. “New session” at the top starts one.';
     scroll.appendChild(none);
   }
   for (const group of groups) {
@@ -3105,6 +3182,18 @@ function buildSessionPaneList(project) {
   return scroll;
 }
 
+/** Below the list beside a session: how far the plan is and what is open. Neither, when there is none. */
+function paintPaneFoot(foot, plan, open) {
+  const [planRow, todoRow] = ['#pane-plan', '#pane-todos'].map((id) => foot.querySelector(id));
+  const total = plan.phases.length;
+  planRow.hidden = !total;
+  planRow.querySelector('.ws-progress-fill').style.width = `${total ? Math.round((plan.done / total) * 100) : 0}%`;
+  planRow.lastElementChild.textContent = `${plan.done}/${total}`;
+  todoRow.hidden = !open;
+  todoRow.querySelector('b').textContent = String(open);
+  foot.hidden = !total && !open;
+}
+
 function renderPanes(project) {
   const search = projectSessionSearch(project);
   const searching = !!search.query.trim();
@@ -3120,18 +3209,16 @@ function renderPanes(project) {
   const plan = parsePlan(fileContent(project, 'plan-tracker.md'));
   const todos = parseTodos(fileContent(project, 'todos.md'));
   const open = todos.filter(t => !t.done).length;
-  const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
   const back = rememberFocus(projectPanes);
 
   const pane = document.createElement('div');
   pane.className = 'pane';
-  pane.innerHTML = `<div class="pane-label"><span>Sessions</span><span class="ws-flex"></span>` +
-    `<span class="pane-seg">${GROUP_MODES.map(([m, label]) => `<button type="button" class="pane-seg-btn${m === mode ? ' on' : ''}" aria-pressed="${m === mode}" data-mode="${m}">${label}</button>`).join('')}</span>` +
-    `<button type="button" class="pane-icon-btn pane-icon-btn--primary" id="pane-new-session" title="New session in the project">${PICONS.plus(12)}</button></div>`;
+  // A project without tracks has nothing to group by them.
+  const modes = GROUP_MODES.filter(([m]) => m !== 'track' || m === mode || project.tracks?.length);
+  pane.innerHTML = `<div class="pane-label"><span class="pane-seg" role="group" aria-label="Group the sessions by">${modes.map(([m, label]) => `<button type="button" class="pane-seg-btn${m === mode ? ' on' : ''}" aria-pressed="${m === mode}" data-mode="${m}">${label}</button>`).join('')}</span></div>`;
   pane.querySelectorAll('.pane-seg-btn').forEach(btn => {
     btn.onclick = () => { projectsUi.groupBy[project.id] = btn.dataset.mode; saveProjectsUi(); renderPanes(project); };
   });
-  pane.querySelector('#pane-new-session').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
 
   const searchBar = document.createElement('div');
   searchBar.className = 'pane-search';
@@ -3160,8 +3247,9 @@ function renderPanes(project) {
   const foot = document.createElement('div');
   foot.className = 'pane-foot';
   foot.innerHTML = `
-    <div class="pane-foot-row" id="pane-plan" title="The phases, on the tab Plan"><span>Plan</span><div class="ws-progress ws-progress--sm"><div class="ws-progress-fill" style="width:${pct}%"></div></div><span>${plan.phases.length ? `${plan.done}/${plan.phases.length}` : '—'}</span></div>
-    <div class="pane-foot-row" id="pane-todos" title="The todos, on the tab Plan"><span>Todos</span><span class="ws-flex"></span><span><b>${open}</b> open</span></div>`;
+    <div class="pane-foot-row" id="pane-plan" title="The phases, on the tab Plan"><span>Plan</span><div class="ws-progress ws-progress--sm"><div class="ws-progress-fill"></div></div><span></span></div>
+    <div class="pane-foot-row" id="pane-todos" title="The todos, on the tab Plan"><span>Todos</span><span class="ws-flex"></span><span><b></b> open</span></div>`;
+  paintPaneFoot(foot, plan, open);
   pressable(foot.querySelector('#pane-plan'));
   pressable(foot.querySelector('#pane-todos'));
   foot.querySelector('#pane-plan').onclick = () => openPlanTab(project);
@@ -3191,13 +3279,8 @@ function renderPanes(project) {
     if (!projectsUi.working || selectedProject()?.id !== project.id) return;
     const p = parsePlan(fileContent(project, 'plan-tracker.md'));
     const t = parseTodos(fileContent(project, 'todos.md')).filter(x => !x.done).length;
-    const planRow = projectPanes.querySelector('#pane-plan');
-    const todoRow = projectPanes.querySelector('#pane-todos');
-    if (planRow) {
-      planRow.querySelector('.ws-progress-fill').style.width = `${p.phases.length ? Math.round((p.done / p.phases.length) * 100) : 0}%`;
-      planRow.lastElementChild.textContent = p.phases.length ? `${p.done}/${p.phases.length}` : '—';
-    }
-    if (todoRow) todoRow.querySelector('b').textContent = String(t);
+    const now = projectPanes.querySelector('.pane-foot');
+    if (now) paintPaneFoot(now, p, t);
   });
 }
 
@@ -3212,6 +3295,16 @@ function closeContextMenu() {
   openCtxMenu = null;
   _keys?.release();
   document.removeEventListener('pointerdown', onCtxPointerDown, true);
+  window.removeEventListener('resize', keepMenuInside);
+}
+
+/** The window has become smaller while a menu is open: it moves in, and is not built anew. Its submenus go with their rows. */
+function keepMenuInside() {
+  if (!openCtxMenu) return;
+  const { left, top, width, height } = openCtxMenu.getBoundingClientRect();
+  openCtxMenu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+  openCtxMenu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
+  for (const menu of [openCtxMenu, ...openCtxMenu._subs]) for (const row of menu.children) if (row._sub) placeSubmenu(row, row._sub);
 }
 
 function onCtxPointerDown(e) {
@@ -3237,6 +3330,9 @@ function placeMenu(menu, { x, y, anchor }) {
     // Too high for the room above and below: beside its button, or a second press would choose an entry.
     if (top < rect.bottom && top + h > rect.top) left = rect.right + 4 + w <= window.innerWidth - 8 ? rect.right + 4 : Math.max(8, rect.left - w - 4);
   }
+  // In the corner it would lie under the pointer, with its last entries, and those end or delete something.
+  const isInCorner = !anchor && left + w > window.innerWidth - 8 && top + h > window.innerHeight - 8;
+  if (isInCorner && x - w >= 8) left = x - w;
   if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
   if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);
   menu.style.left = `${left}px`;
@@ -3260,6 +3356,14 @@ function submenuPlace(row, width, height, view) {
   return { left, top: row.top - 2 - Math.min(height, above), height: above };
 }
 
+function placeSubmenu(row, sub) {
+  sub.style.maxHeight = ''; // as high as it wants to be
+  const place = submenuPlace(row.getBoundingClientRect(), sub.offsetWidth, sub.offsetHeight, window);
+  sub.style.left = `${place.left}px`;
+  sub.style.top = `${place.top}px`;
+  sub.style.maxHeight = `${place.height}px`;
+}
+
 function buildMenu(items, depth = 0) {
   const menu = document.createElement('div');
   menu.className = 'ctx-menu';
@@ -3271,7 +3375,7 @@ function buildMenu(items, depth = 0) {
   for (const item of items) {
     if (!item) continue;
     if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); continue; }
-    if (item.head) { const head = document.createElement('div'); head.className = 'ctx-head'; head.textContent = item.head; menu.appendChild(head); continue; }
+    if (item.head) { const head = document.createElement('div'); head.className = 'ctx-head' + (item.isPath ? ' ctx-head--path' : ''); head.textContent = item.head; menu.appendChild(head); continue; }
     const row = document.createElement('div');
     row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '');
     row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
@@ -3294,10 +3398,7 @@ function buildMenu(items, depth = 0) {
         sub.setAttribute('aria-label', item.label);
         document.body.appendChild(sub);
         sub.onmouseenter = () => clearTimeout(submenuTimer);
-        const place = submenuPlace(row.getBoundingClientRect(), sub.offsetWidth, sub.offsetHeight, window);
-        sub.style.left = `${place.left}px`;
-        sub.style.top = `${place.top}px`;
-        sub.style.maxHeight = `${place.height}px`;
+        placeSubmenu(row, sub);
         row.classList.add('open');
         row.setAttribute('aria-expanded', 'true');
         row._sub = sub;
@@ -3340,6 +3441,7 @@ function showContextMenu(items, position) {
     // off again.
     if (openCtxMenu !== menu) return;
     document.addEventListener('pointerdown', onCtxPointerDown, true);
+    window.addEventListener('resize', keepMenuInside);
   }, 0);
   return menu;
 }
@@ -3396,9 +3498,23 @@ async function attachFolderAsk(project) {
   if (!folder) return;
   let info = { git: false };
   try { info = await window.api.getFolderGitStatus(folder); } catch {}
+  // Attached "as it is" without a question would be wrong for a repository.
+  if (info?.unknown) {
+    await alertDialog('Git took too long to say whether this folder is a repository. Attach it again in a moment.', { title: 'Not attached yet' });
+    return;
+  }
   const mode = info?.git ? await askRepoMode(folder, info) : 'in-place';
   if (!mode) return;
   await attachFolderFlow(project, mode, folder);
+}
+
+/** What git says of a folder that was picked. While it takes too long to say, it is asked again: "checking" is true, "no repository" may not be. */
+async function folderGitWhenKnown(folderPath, isWanted) {
+  for (let tries = 0; tries < 10 && isWanted(); tries++) {
+    const info = await window.api.getFolderGitStatus(folderPath).catch(() => ({ git: false }));
+    if (!info?.unknown) return info || { git: false };
+  }
+  return null;
 }
 
 /** The repository question as a small dialog. Resolves 'in-place', 'worktree' or null. */
@@ -3450,33 +3566,46 @@ function showProjectMenu(project, position, options) {
   return showMenuWithRepo([project.root, ...(project.folders || []).map((f) => f.path)], (repo) => projectMenuItems(project, { ...options, repo }), position);
 }
 
-function projectMenuItems(project, { fromPage = false, repo = [] } = {}) {
+/**
+ * beside: 'page' or 'strip', where a button of the project stands that opens it. What is there already is not in it.
+ * The order is that of all menus (sidebar-menu.js). "Stop all…", which is not always there, is the last one.
+ */
+function projectMenuItems(project, { beside = '', repo = [] } = {}) {
   const isDone = project.status === 'done';
+  const schedules = schedulesForProject(project);
+  const hasTasks = () => { const { tasks, taskError } = taskPseudoProject(project); return tasks.length > 0 || !!taskError; };
+  const place = folderPlaceItems(project.root, repo);
   return SidebarMenu.inGroups([
     [
-      !fromPage && { label: 'Open overview', icon: PICONS.open(14), onClick: () => selectProject(project.id, { tab: 'overview' }) },
-      { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, null) },
+      !beside && { label: 'Open overview', icon: PICONS.open(14), onClick: () => selectProject(project.id, { tab: 'overview' }) },
+      !beside && { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, null) },
       { label: 'New track…', icon: PICONS.list(14), onClick: () => promptNewTrack(project) },
-      { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
+      beside && !hasTasks() && { label: 'Tasks…', icon: PICONS.play(12), onClick: () => showTaskPopover(taskPseudoProject(project), document.getElementById(beside === 'page' ? 'ws-more' : 'strip-more')) },
+      { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameProjectFlow(project) },
     ],
     [
       { label: 'Search in this project', icon: PICONS.search(14), onClick: () => window.SearchIn.project(project) },
-      { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameProjectFlow(project) },
-      ProjectStars.item(project.root),
-      { label: 'Group…', icon: SidebarMenu.GROUP_ICON, onClick: () => FolderGroupsView.choose(project.root) },
-      { label: 'Project settings', icon: ICONS.gear(14), onClick: () => selectProject(project.id, { tab: 'settings' }) },
+      ...place.open,
       { label: 'More', icon: PICONS.dots(14), submenu: SidebarMenu.inGroups([
-        [{ label: 'Attach folder…', icon: PICONS.folder(14), onClick: () => attachFolderAsk(project) }],
-        folderPlaceItems(project.root, repo),
+        [
+          schedules.length
+            ? { label: 'Scheduled tasks', icon: ICONS.schedule(14), hint: String(schedules.length), submenu: projectScheduleItems(project) }
+            : { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
+          { label: 'Attach folder…', icon: PICONS.folder(14), onClick: () => attachFolderAsk(project) },
+          canSnooze(project) && isProjectSnoozed(project) && { label: 'Set aside until another time', icon: PICONS.clock(14), submenu: snoozeSubmenu(project) },
+          ProjectStars.item(project.root),
+          { label: 'Group…', icon: SidebarMenu.GROUP_ICON, onClick: () => FolderGroupsView.choose(project.root) },
+          beside !== 'page' && { label: 'Project settings', icon: ICONS.gear(14), onClick: () => selectProject(project.id, { tab: 'settings' }) },
+        ],
+        place.web,
+        place.copy,
       ]) },
     ],
     [
-      ...snoozeMenuItems(project),
+      snoozeMenuItem(project),
       { label: isDone ? 'Reopen project' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleProjectDone(project) },
-    ],
-    [
-      ...stopAllMenuItems(project),
       { label: 'Remove project…', icon: PICONS.trash(14), danger: true, onClick: () => removeProjectFlow(project) },
+      ...stopAllMenuItems(project),
     ],
   ]);
 }
@@ -3488,26 +3617,33 @@ function trackMenuItems(project, track) {
   if (project.defaultCwd) cwdOptions.push({ value: project.root, label: `Project folder (${pathBasename(project.root)})` });
   for (const f of project.folders || []) cwdOptions.push({ value: f.path, label: pathBasename(f.path) });
   const patch = async (fields) => { const r = await window.api.updateTrack(track.id, fields); if (r?.error) sayFailure(`The track “${track.name}” was not changed`, r.error, ''); else loadProjects(); };
-  return [
-    sessions.length ? { label: 'Resume latest', icon: PICONS.play(13), onClick: () => openSession(sessions[0]) } : null,
-    { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, track) },
-    { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: track.id, project }) },
-    sessions.length > visibleSessionCount && !projectsUi.expandedLists[trackListKey(project, track.id)]
-      ? { label: 'Show all sessions', icon: PICONS.list(14), onClick: () => showAllOfTrack(project, track.id) } : null,
-    { sep: true },
-    { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameTrackFlow(project, track) },
-    { label: 'Sessions start in', icon: PICONS.folder(14), hint: track.cwd ? pathBasename(track.cwd) : 'default',
-      submenu: cwdOptions.map(o => ({ label: o.label, muted: (track.cwd || null) === o.value, hint: (track.cwd || null) === o.value ? 'current' : '', onClick: () => patch({ cwd: o.value }) })) },
-    { label: 'Program', icon: PICONS.terminal(14), hint: track.cli ? 'Claude' : 'ask',
-      submenu: [
-        { label: 'Ask each time', muted: !track.cli, onClick: () => patch({ cli: null }) },
-        { label: 'Claude', icon: ICONS.claude(14), muted: track.cli === 'claude', onClick: () => patch({ cli: 'claude' }) },
-      ] },
-    { sep: true },
-    { label: track.status === 'done' ? 'Reopen track' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleTrackDone(project, track, patch) },
-    { label: 'Delete track', icon: PICONS.trash(14), danger: true, onClick: () => deleteTrackFlow(project, track) },
-    sessions.length ? { label: 'Delete track and archive its sessions', icon: ICONS.archive(14), danger: true, onClick: () => deleteTrackAndArchiveFlow(project, track) } : null,
-  ].filter(Boolean);
+  // Nothing asks before a track is deleted. So what comes and goes in this menu is behind "More", or stays gray.
+  return SidebarMenu.inGroups([
+    [
+      { label: 'Resume latest', icon: PICONS.play(13), disabled: !sessions.length, title: sessions.length ? '' : 'This track has no session yet', onClick: () => openSession(sessions[0]) },
+      { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, track) },
+      { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameTrackFlow(project, track) },
+      { label: 'More', icon: PICONS.dots(14), submenu: SidebarMenu.inGroups([
+        [
+          { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: track.id, project }) },
+          { label: 'Sessions start in', icon: PICONS.folder(14), hint: track.cwd ? pathBasename(track.cwd) : 'default',
+            submenu: cwdOptions.map(o => ({ label: o.label, muted: (track.cwd || null) === o.value, hint: (track.cwd || null) === o.value ? 'current' : '', onClick: () => patch({ cwd: o.value }) })) },
+          { label: 'Program', icon: PICONS.terminal(14), hint: track.cli ? 'Claude' : 'ask',
+            submenu: [
+              { label: 'Ask each time', muted: !track.cli, onClick: () => patch({ cli: null }) },
+              { label: 'Claude', icon: ICONS.claude(14), muted: track.cli === 'claude', onClick: () => patch({ cli: 'claude' }) },
+            ] },
+        ],
+        [sessions.length > (projectsUi.working ? visibleSessionCount : cardSessionCount(project)) && !projectsUi.expandedLists[trackListKey(project, track.id)]
+          && { label: 'Show all sessions', icon: PICONS.list(14), onClick: () => showAllOfTrack(project, track.id) }],
+      ]) },
+    ],
+    [
+      { label: track.status === 'done' ? 'Reopen track' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleTrackDone(project, track, patch) },
+      { label: 'Delete track', icon: PICONS.trash(14), danger: true, onClick: () => deleteTrackFlow(project, track) },
+      sessions.length > 0 && { label: 'Delete track and archive its sessions', icon: ICONS.archive(14), danger: true, onClick: () => deleteTrackAndArchiveFlow(project, track) },
+    ],
+  ]);
 }
 
 /** Where a session can be moved, for the submenu of its menu: tracks of its project, other projects, or no project. */
@@ -3554,7 +3690,7 @@ function sessionMoveItems(session) {
     icon: PICONS.x(13),
     onClick: async () => {
       const name = project ? project.name : 'its project';
-      if (!await confirmDialog(`Remove ${sessionTitle(session)} from ${name}?\n\nThe session stays in the Sessions tab under its folder.`, { confirm: 'Remove' })) return;
+      if (!await confirmDialog('It stays in the Sessions tab.', { title: `Remove “${sessionTitle(session)}” from ${name}?`, confirm: 'Remove' })) return;
       move(null, null);
     },
   });
@@ -3567,14 +3703,21 @@ function sessionMoveItems(session) {
  * Offered for a plain id only: it is the name of a file, and the text goes into a shell.
  */
 const resumeCommand = (session) => `claude --resume ${session.sessionId}`;
-/** What both menus of a session have beside the rest: its ids, its pull requests (pull-requests.js), the way to what it was forked from (session-origin.js), and its Remote Control (remote-link.js). */
-const copyIdItems = (session) => [
-  { label: 'Copy session ID', onClick: () => copyText(session.sessionId) },
-  session.type !== 'terminal' && /^[\w-]+$/.test(session.sessionId) ? { label: 'Copy resume command', onClick: () => copyText(resumeCommand(session)) } : null,
-  ...(window.PullRequests?.menuItems(session.sessionId) || []),
-  ...(window.SessionOrigin?.menuItems(session.sessionId) || []),
-  ...(window.RemoteLink?.menuItems(session.sessionId) || []),
-].filter(Boolean);
+/** What the menu of a session has behind "More" beside the rest: its Remote Control (remote-link.js), its pull requests (pull-requests.js), the way to what it was forked from (session-origin.js), and its ids. */
+function moreOfSession(session) {
+  const id = session.sessionId;
+  const remote = window.RemoteLink?.menuItems(id) || [];
+  const isCopy = ({ label }) => label.startsWith('Copy');
+  return {
+    act: remote.filter((item) => !isCopy(item)),
+    look: [...(window.PullRequests?.menuItems(id) || []), ...(window.SessionOrigin?.menuItems(id) || [])],
+    copy: [
+      { label: 'Copy session ID', onClick: () => copyText(session.sessionId) },
+      ...(session.type !== 'terminal' && /^[\w-]+$/.test(id) ? [{ label: 'Copy resume command', onClick: () => copyText(resumeCommand(session)) }] : []),
+      ...remote.filter(isCopy),
+    ],
+  };
+}
 
 /** The menu of a session on the Projects tab: the one of its row (sidebar.js). */
 function sessionMenuItems(session, position) {
@@ -3592,8 +3735,12 @@ function sessionMenuItems(session, position) {
 // Dialog rule: a click on the backdrop does nothing. These hold typed work, and
 // a stray click used to throw it away. Escape and Cancel are the ways out.
 
+const promptLeft = new Map(); // title -> the new name that was typed when it was closed: it is there the next time
+
 /** A small modal with one text field. Resolves the trimmed value, or null on cancel. */
 function showPromptDialog({ title, label, value = '', placeholder = '', confirm = 'Save', help = '', type = 'text', min = '' }) {
+  const isNew = !value;
+  if (isNew) value = promptLeft.get(title) || '';
   return new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'add-project-overlay';
@@ -3612,7 +3759,10 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
     document.body.appendChild(overlay);
     const keys = holdDialogKeys(overlay);
     const input = dialog.querySelector('#ws-prompt-input');
-    const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(result); };
+    const finish = (result) => {
+      if (isNew) promptLeft.set(title, result === null ? input.value : '');
+      overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(result);
+    };
     const onKey = (e) => { if (!isTopLayer(overlay)) return; if (e.key === 'Escape') finish(null); if (e.key === 'Enter' && !e.target.matches('button')) finish(input.value.trim() || null); };
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
@@ -3671,16 +3821,18 @@ async function detachFolderFlow(project, folder) {
   noteRemoved(`Detached “${name}” from ${project.name}${folder.mode === 'worktree' ? '. The worktree stays on disk' : ''}`, result.undo);
 }
 
+const WORKTREE_CHANGES = 'It is still there. These changes and its new files are lost with it.';
+
 /** Detaches a worktree and deletes its checkout. What is only there is lost, so it is asked first. */
 async function removeCheckoutFlow(project, folder) {
   const name = pathBasename(folder.path);
-  if (!await confirmDialog(`Delete the worktree “${name}” of ${project.name}?\n\n${folder.path}\n\nThe folder is deleted. Files that Git does not keep, such as .env, are lost. The branch “${folder.branch}” and its commits stay.`, { confirm: 'Delete worktree', danger: true })) return;
+  if (!await confirmDialog(`Its folder is deleted for good: ${folder.path}\nFiles that Git does not keep, such as .env, go with it.`, { title: `Remove the worktree “${name}”?`, confirm: 'Remove', danger: true })) return;
   let result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true });
   if (result?.dirty) {
-    if (!await confirmDialog(`The worktree has changes that are not committed, so it is still there.\n\n${result.error}\n\nDelete it anyway? These changes are lost.`, { confirm: 'Delete anyway', danger: true })) return;
+    if (!await confirmDialog(WORKTREE_CHANGES, { title: `Remove “${name}” with changes that are not committed?`, confirm: 'Remove anyway', danger: true })) return;
     result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true, force: true });
   }
-  if (result?.error) { sayFailure('The worktree is still there', result.error, `Stop what runs in ${folder.path}, close the programs that have it open, and delete it again.`); return; }
+  if (result?.error) { sayFailure('The worktree is still there', result.error, `Stop what runs in ${folder.path}, close the programs that have it open, and remove it again.`); return; }
   loadProjects();
 }
 
@@ -3702,22 +3854,22 @@ async function deleteTrackFlow(project, track, { archiveSessions = false } = {})
 /** Asks only when some of them run: these are stopped, and Undo does not start them again. */
 async function deleteTrackAndArchiveFlow(project, track) {
   const question = archiveQuestion(sessionsOfTrack(project, track.id), `Delete the track “${track.name}” and archive its sessions?`);
-  if (question.danger && !await confirmDialog(question.message, { confirm: 'Delete and archive', danger: true })) return;
+  if (question.asks && !await confirmDialog(question.message, { ...question, confirm: 'Stop, delete and archive', danger: true })) return;
   await deleteTrackFlow(project, track, { archiveSessions: true });
 }
 
 /** After marking a project done: offer to remove its worktrees, one confirm each for dirty ones. */
 async function offerWorktreeRemoval(project, worktrees) {
   const n = worktrees.length;
-  if (!await confirmDialog(`Delete ${n === 1 ? 'the worktree' : `the ${n} worktrees`} of ${project.name}?\n\n${worktrees.join('\n')}\n\nThe folders are deleted. The branches and their commits stay.`, { confirm: 'Delete', cancel: 'Keep on disk', danger: true })) return;
+  if (!await confirmDialog(`${n === 1 ? 'Its folder is' : 'Their folders are'} deleted for good, with files that Git does not keep, such as .env:\n${firstNames(worktrees)}`, { title: `Remove ${n === 1 ? 'the worktree' : `the ${n} worktrees`} of ${project.name}?`, confirm: 'Remove', cancel: 'Keep on disk', danger: true })) return;
   for (const p of worktrees) {
     let result = await window.api.detachProjectFolder(project.id, p, { removeWorktree: true });
-    if (result?.dirty && await confirmDialog(`This worktree has changes that are not committed, so it is still there: ${p}\n\n${result.error}\n\nDelete it anyway? These changes are lost.`, { confirm: 'Delete anyway', danger: true })) {
+    if (result?.dirty && await confirmDialog(WORKTREE_CHANGES, { title: `Remove “${pathBasename(p)}” with changes that are not committed?`, confirm: 'Remove anyway', danger: true })) {
       result = await window.api.detachProjectFolder(project.id, p, { removeWorktree: true, force: true });
     }
     // Awaited, as the native box held the loop: one failure is read before
     // the next worktree is touched.
-    if (result?.error) await alertDialog(`${p} is still there. ${result.error}\n\nClose what has it open, then delete the worktree in the settings of the project, under Folders.`, { title: 'A worktree was not deleted' });
+    if (result?.error) await alertDialog(`${result.error}\n\nClose what has it open, then remove it in the settings of the project, under Folders.`, { title: `“${pathBasename(p)}” was not removed` });
   }
 }
 
@@ -3732,9 +3884,8 @@ function runningWorkInProject(project) {
   const sessions = projectSessionsAll(current).filter(s => isSessionRunning(s.sessionId));
   const pseudo = typeof taskPseudoProject === 'function' ? taskPseudoProject(project) : null;
   const tasks = (pseudo?.tasks || []).filter(t => t.run?.running);
-  // Mid-turn sessions are the ones where stopping interrupts real work, so
-  // they are called out separately from ones merely sitting at a prompt.
-  const busy = sessions.filter(s => typeof sessionBusyState !== 'undefined' && sessionBusyState.get(s.sessionId) === true);
+  // For the menu. In every window: sessionBusyState has only those of this one.
+  const busy = sessions.filter(s => StopWords.doing(s, s.sessionId) === 'working');
   return { sessions, tasks, busy };
 }
 
@@ -3760,69 +3911,34 @@ async function stopRunningWork(running) {
   if (failed.length) globalThis.sayFailure?.(`Not stopped: ${failed.join(', ')}`, why, 'Press Stop on the task itself, in the list of tasks of its folder.');
 }
 
+const pausesText = (count) => (count === 1 ? 'Its scheduled task pauses until you reopen it.' : `Its ${count} scheduled tasks pause until you reopen it.`);
+
+const QUESTION_NAMES = 6;
+/** The first names of a question, and how many more there are. */
+function firstNames(names, between = '\n') {
+  const shown = names.length > QUESTION_NAMES + 1 ? names.slice(0, QUESTION_NAMES) : names;
+  const more = names.length - shown.length;
+  return shown.join(between) + (more ? `${between === '\n' ? between : ' '}and ${more} more` : '');
+}
+
 /**
- * Warn before stopping a project's running work, either on its own ("Stop
- * all") or as part of marking the project done. Mid-turn sessions are called
- * out, since stopping those interrupts work in progress. Resolves true to go
- * ahead, false to leave everything as it is. goesOn: a sentence about what is
- * not stopped by it.
+ * Asks before a project's running work is stopped, on its own ("Stop all") or
+ * as part of marking the project done. It names what is stopped, those in the
+ * middle of something first. Resolves true to go ahead. goesOn: a sentence
+ * about what is not stopped by it.
  */
-function confirmStopWork(project, running, { schedules = [], markDone = false, goesOn = '' } = {}) {
-  const parts = [];
-  if (running.sessions.length) parts.push(`${running.sessions.length} running session${running.sessions.length === 1 ? '' : 's'}`);
-  if (running.tasks.length) parts.push(`${running.tasks.length} running task${running.tasks.length === 1 ? '' : 's'}`);
-  const stopping = parts.length > 0;
-  const busyIds = new Set((running.busy || []).map(s => s.sessionId));
+async function confirmStopWork(project, running, { schedules = [], markDone = false, goesOn = '' } = {}) {
+  const { sessions, tasks } = running;
+  const counted = (some, word) => (some.length ? `${some.length} ${word}${some.length === 1 ? '' : 's'}` : '');
+  const what = [counted(sessions, 'session'), counted(tasks, 'task')].filter(Boolean).join(' and ');
   // One that asks is in the middle of a turn too, though it does not work right now.
-  const askingIds = new Set(running.sessions.map(s => s.sessionId).filter(id => !busyIds.has(id) && sessionSignals.get(id)?.needsYou));
-  const all = [
-    ...running.sessions.map(s => sessionTitle(s) + (busyIds.has(s.sessionId) ? '  · working' : askingIds.has(s.sessionId) ? '  · needs you' : '')),
-    ...running.tasks.map(t => t.label),
-    ...schedules.map(s => `${s.name} (scheduled, will pause)`),
-  ];
-  const busyNote = busyIds.size
-    ? ` ${busyIds.size} session${busyIds.size === 1 ? ' is' : 's are'} working right now, and what ${busyIds.size === 1 ? 'it is' : 'they are'} doing ends unfinished.`
-    : '';
-  const askingNote = askingIds.size
-    ? ` ${askingIds.size} session${askingIds.size === 1 ? ' waits' : 's wait'} for your answer, and what ${askingIds.size === 1 ? 'it was' : 'they were'} doing ends unfinished.`
-    : '';
-  const scheduleNote = schedules.length
-    ? ` ${schedules.length} scheduled task${schedules.length === 1 ? '' : 's'} will pause until the project is reopened.`
-    : '';
-  const lead = markDone ? 'Marking the project done stops all of it.' : '';
-  const names = all.slice(0, 8);
-  const more = all.length - names.length;
-  const title = stopping
-    ? `Stop ${parts.join(' and ')} in ${project.name}?`
-    : `Mark ${project.name} as done?`;
-  const confirmLabel = markDone ? (stopping ? 'Stop and mark as done' : 'Mark as done') : 'Stop all';
-  globalThis.logShown?.(stopping ? 'question before something is stopped or lost' : 'question', shownPlace());
-  return new Promise(resolve => {
-    const overlay = document.createElement('div');
-    overlay.className = 'add-project-overlay';
-    const dialog = document.createElement('div');
-    dialog.className = 'add-project-dialog ws-prompt';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-labelledby', 'done-running-title');
-    dialog.innerHTML = `
-      <h3 id="done-running-title">${escapeHtml(title)}</h3>
-      <div class="add-project-hint">${escapeHtml(`${lead}${busyNote}${askingNote}${scheduleNote} ${goesOn}`.trim())}</div>
-      <div class="np-tree mono done-running-list">${names.map(n => `<span class="np-tree-item">${escapeHtml(n)}</span>`).join('')}${more > 0 ? `<span class="np-tree-item"><em>+ ${more} more</em></span>` : ''}</div>
-      <div class="add-project-actions">
-        <button class="add-project-cancel-btn" type="button">Cancel</button>
-        <button class="add-project-add-btn" type="button">${escapeHtml(confirmLabel)}</button>
-      </div>`;
-    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
-    const onKey = e => { if (e.key === 'Escape' && isTopLayer(overlay)) { e.stopPropagation(); finish(false); } };
-    dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(false);
-    dialog.querySelector('.add-project-add-btn').onclick = () => finish(true);
-    overlay.appendChild(dialog);
-    document.body.appendChild(overlay);
-    const keys = holdDialogKeys(overlay);
-    document.addEventListener('keydown', onKey);
-    dialog.querySelector('.add-project-cancel-btn').focus();
-  });
+  const does = { working: ' · working', asking: ' · needs you', behind: ' · works in the background' };
+  const lines = sessions.map(s => sessionTitle(s) + (does[StopWords.doing(s, s.sessionId)] || ''));
+  const names = [...lines.filter((line, i) => StopWords.doing(sessions[i], sessions[i].sessionId)), ...lines.filter((line, i) => !StopWords.doing(sessions[i], sessions[i].sessionId)), ...tasks.map(t => t.label)];
+  const said = [markDone && what && `This stops ${what}.`, StopWords.unfinishedOf(sessions), StopWords.lost(sessions), schedules.length && pausesText(schedules.length), goesOn];
+  const title = markDone ? `Mark “${project.name}” as done?` : `Stop ${what} in ${project.name}?`;
+  const confirm = !markDone ? 'Stop all' : what ? 'Stop and mark as done' : 'Mark as done';
+  return await confirmDialog([said.filter(Boolean).join(' '), firstNames(names)].filter(Boolean).join('\n\n'), { title, confirm, danger: !!what });
 }
 
 /**
@@ -3833,7 +3949,7 @@ async function toggleTrackDone(project, track, patch) {
   const toDone = track.status !== 'done';
   if (toDone) {
     const paused = schedulesForProject(project).filter(s => s.trackId === track.id && s.enabled);
-    if (paused.length && !await confirmDialog(`Mark “${track.name}” as done?\n\n${paused.length} scheduled task${paused.length === 1 ? '' : 's'} in it will pause until the track is reopened.`, { confirm: 'Mark as done' })) return;
+    if (paused.length && !await confirmDialog(pausesText(paused.length), { title: `Mark “${track.name}” as done?`, confirm: 'Mark as done' })) return;
   }
   await patch({ status: toDone ? 'done' : 'active' });
 }
@@ -3935,19 +4051,16 @@ function snoozeSubmenu(project) {
   return items;
 }
 
-/** The snooze rows of a project menu. A finished project has none; one that needs input cannot hide. */
-function snoozeMenuItems(project) {
-  if (project.status === 'done') return [];
-  if (groupHas(projectSessionsAll(project), 'attention')) {
-    return [{ label: 'Set aside', icon: PICONS.clock(14), disabled: true, hint: 'needs you' }];
-  }
-  if (isProjectSnoozed(project)) {
-    return [
-      { label: 'Bring back', icon: PICONS.clock(14), hint: `until ${snoozeWakeDescription(project.snoozedUntil)}`, onClick: () => wakeProject(project) },
-      { label: 'Set aside until another time', icon: PICONS.clock(14), submenu: snoozeSubmenu(project) },
-    ];
-  }
-  return [{ label: 'Set aside', icon: PICONS.clock(14), submenu: snoozeSubmenu(project) }];
+/** A finished project is not set aside, and one that needs the user cannot hide. */
+const canSnooze = (project) => project.status !== 'done' && !groupHas(projectSessionsAll(project), 'attention');
+
+/** For the menu of a project. Always one line: what is below it keeps its place. */
+function snoozeMenuItem(project) {
+  const item = { label: 'Set aside', icon: PICONS.clock(14) };
+  if (project.status === 'done') return { ...item, disabled: true, title: 'The project is done' };
+  if (!canSnooze(project)) return { ...item, disabled: true, hint: 'needs you', title: 'One of its sessions needs you: answer it first' };
+  if (isProjectSnoozed(project)) return { ...item, label: 'Bring back', hint: `until ${snoozeWakeDescription(project.snoozedUntil)}`, onClick: () => wakeProject(project) };
+  return { ...item, submenu: snoozeSubmenu(project) };
 }
 
 function projectStatusChip(project) {
@@ -3973,17 +4086,18 @@ function unsavedProjectFiles(project) {
   return [...new Set(paths)].map(pathBasename);
 }
 
+/** Asks where something can be lost: Undo has the tracks, the tasks and the list of folders only for a while, and never the text. */
 async function removeProjectFlow(project) {
   const goes = [];
   const unsaved = unsavedProjectFiles(project);
-  if (unsaved.length) goes.push(`Unsaved text in ${unsaved.join(', ')} is lost.`);
+  if (unsaved.length) goes.push(`Unsaved text in ${firstNames(unsaved, ', ')} is lost.`);
   const schedules = schedulesForProject(project).length;
   if (schedules) goes.push(`Its ${schedules === 1 ? 'scheduled task is' : `${schedules} scheduled tasks are`} deleted.`);
   const tracks = (project.tracks || []).length;
   if (tracks) goes.push(`Its ${tracks === 1 ? 'track is' : `${tracks} tracks are`} deleted.`);
   const folders = (project.folders || []).length;
-  if (folders) goes.push(folders === 1 ? 'Its attached folder is detached, and stays on disk.' : `Its ${folders} attached folders are detached, and stay on disk.`);
-  if (goes.length && !await confirmDialog([`Remove ${project.name} from Switchboard?`, goes.join('\n'), `The folder ${project.root} and all sessions stay on disk.`].join('\n\n'), { confirm: 'Remove', danger: true })) return;
+  if (folders) goes.push(folders === 1 ? 'Its attached folder is detached.' : `Its ${folders} attached folders are detached.`);
+  if (goes.length && !await confirmDialog(goes.join('\n'), { title: `Remove “${project.name}” from Switchboard?`, confirm: 'Remove', danger: true })) return;
   const result = await window.api.deleteProject(project.id);
   if (result?.error) { sayFailure(`“${project.name}” was not removed`, result.error, TRY_AGAIN); return; }
   projectsUi.navigationByProject.delete(project.id);
@@ -4315,13 +4429,13 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     // A worktree only gets the repository's tracked files, so ask the folder
     // what .env files it has at the same time as its git state.
     const [git, env] = await Promise.all([
-      window.api.getFolderGitStatus(folderPath).catch(() => ({ git: false })),
+      folderGitWhenKnown(folderPath, () => folders.includes(folder) && overlay.isConnected),
       window.api.listEnvFiles(folderPath).catch(() => null),
     ]);
-    folder.git = git || { git: false };
+    folder.git = git;
     folder.envFiles = env?.files || [];
     folder.copyEnv = new Set(env?.defaults || []);
-    if (!folder.git?.git && folder.mode === null) folder.mode = 'in-place';
+    if (git && !git.git && folder.mode === null) folder.mode = 'in-place';
     if (folders.includes(folder)) { renderFolders(); renderPreview(); }
   }
 
@@ -4337,6 +4451,9 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     dismissed = true;
     close();
   }
+  const typedNow = () => JSON.stringify([nameInput.value, branchInput.value, folders.map(f => [f.path, f.branch])]);
+  const typedAtStart = typedNow();
+  const leave = holdFields(overlay, 'a new project', () => !creating && typedNow() !== typedAtStart, dismiss, 'Close without making the project?');
 
   async function create() {
     if (creating) return;
@@ -4374,7 +4491,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     if (dismissed) {
       await loadProjects();
       const why = result?.error ? [result.error] : result?.errors || [];
-      if (why.length) await alertDialog(`${name}: ${result.error ? 'the project was not made' : 'the project was made, but some worktrees were not'}.\n\n${why.join('\n')}`);
+      if (why.length) await alertDialog(why.join('\n'), { title: result.error ? `“${name}” was not made` : `“${name}” was made without some of its worktrees` });
       return;
     }
     if (!result || result.error) { creating = false; showError(result?.error || 'The project was not made. Try again.'); return; }
@@ -4387,7 +4504,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     if (tab && activeTab !== 'projects') tab.click();
     else showProjectOverview();
     if (result.errors?.length) {
-      await alertDialog(`The project was made, but not all of its worktrees:\n\n${result.errors.join('\n')}\n\nAttach these folders again in the settings of the project, under Folders.`, { title: 'Some worktrees are missing' });
+      await alertDialog(`${result.errors.join('\n')}\n\nAttach these folders again in the settings of the project, under Folders.`, { title: 'Some worktrees are missing' });
     }
     // A new project opens with a session in it (dialogs.js openFirstSession):
     // the same launch as Claude on the project's + menu, shown in place of the
@@ -4406,7 +4523,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     try { window.TermDiag && window.TermDiag.focusMark('browse-folder'); } catch {}
     return addFolder(await window.api.browseFolder());
   };
-  q('.add-project-cancel-btn').onclick = dismiss;
+  q('.add-project-cancel-btn').onclick = leave;
   createBtn.onclick = create;
   nameInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
   branchInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
@@ -4414,7 +4531,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
 
   function onKey(e) {
     if (!isTopLayer(overlay)) return;
-    if (e.key === 'Escape') dismiss();
+    if (e.key === 'Escape') leave();
     if (e.key === 'Enter' && (document.activeElement === nameInput || document.activeElement === branchInput)) create();
   }
   document.addEventListener('keydown', onKey);
@@ -4423,13 +4540,13 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   renderPreview();
   for (const folder of folders) {
     Promise.all([
-      window.api.getFolderGitStatus(folder.path).catch(() => ({ git: false })),
+      folderGitWhenKnown(folder.path, () => folders.includes(folder) && overlay.isConnected),
       window.api.listEnvFiles(folder.path).catch(() => null),
     ]).then(([git, env]) => {
-      folder.git = git || { git: false };
+      folder.git = git;
       folder.envFiles = env?.files || [];
       folder.copyEnv = new Set(env?.defaults || []);
-      if (!folder.git?.git && folder.mode === null) folder.mode = 'in-place';
+      if (git && !git.git && folder.mode === null) folder.mode = 'in-place';
       renderFolders(); renderPreview();
     }).catch(() => {});
   }

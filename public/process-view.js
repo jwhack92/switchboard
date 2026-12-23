@@ -10,9 +10,10 @@
 // Whether a session can be stopped, and what is open in it: process-left.js.
 //
 // Depends on globals: ProcessLeft (process-left.js), sessionMap, confirmAndStopSession, sessionOnScreenSeen
-// (app.js), cleanDisplayName, shortProjectPath (utils.js),
+// (app.js), SessionChains (session-chains.js), shortProjectPath (utils.js),
 // handleQuickSwitchKey (quick-switcher.js), handleViewHistoryKey
-// (view-history.js), holdDialogKeys (dialog-keys.js)
+// (view-history.js), holdDialogKeys (dialog-keys.js), StopUndo (stop-undo.js),
+// EndedLeft (ended-left.js), openSessionWork (work-page.js)
 
 const NOT_KNOWN = '\u2013';
 
@@ -30,7 +31,7 @@ function formatProcessCpu(percent) {
 function processViewName(item) {
   // Opened while the page still loads: app.js, which has the sessions, comes later. The next reading has the names.
   const session = typeof sessionMap === 'undefined' ? null : sessionMap.get(item.sessionId);
-  const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const name = session && SessionChains.nameOf(session);
   return name || (item.isPlainTerminal ? 'Terminal' : 'Session ' + item.sessionId.slice(0, 8));
 }
 
@@ -75,7 +76,11 @@ function openProcessView() {
   make('process-view-cpu', head, 'span', 'CPU');
   make('process-view-count', head, 'span', 'Processes');
   const listEl = make('process-view-list', box);
+  const ended = window.EndedLeft?.createEndedLeft({ onOpen: (sessionId) => { close({ focus: false }); openSessionWork(sessionId); } });
+  if (ended) box.appendChild(ended.el);
   const footer = make('process-view-footer', box);
+  /** It was stopped without a question. Its row stays, for the Undo in the status bar lies behind this view. */
+  const canUndo = (sessionId) => !!window.StopUndo?.has(sessionId);
 
   function makeRow(sessionId) {
     const el = make('process-view-item');
@@ -96,12 +101,12 @@ function openProcessView() {
       children.hidden = !children.hidden;
       toggle.setAttribute('aria-expanded', String(!children.hidden));
     });
-    end.addEventListener('click', () => { confirmAndStopSession(sessionId); });
+    end.addEventListener('click', () => { if (canUndo(sessionId)) window.StopUndo.undo(sessionId); else confirmAndStopSession(sessionId); });
     return { el, name, folder, state, left, memory, cpu, count, end, children, processes: [] };
   }
 
   /** item is null for a session that has ended while its row stays. */
-  function fillRow(row, item) {
+  function fillRow(row, item, undo) {
     row.el.classList.toggle('is-ended', !item);
     const open = item ? left.of(item) : { text: '', title: '', kind: 'none' };
     row.left.textContent = open.text;
@@ -110,8 +115,10 @@ function openProcessView() {
     row.memory.textContent = formatProcessMemory(item && item.memoryBytes);
     row.cpu.textContent = formatProcessCpu(item && item.cpu);
     row.count.textContent = item && item.processCount ? String(item.processCount) : NOT_KNOWN;
-    row.end.textContent = !item ? 'Stopped' : item.stop === 'stopping' ? 'Stopping\u2026' : 'Stop';
-    row.end.disabled = !item || item.stop === 'stopping';
+    row.end.textContent = undo ? 'Undo' : !item ? 'Stopped' : item.stop === 'stopping' ? 'Stopping\u2026' : 'Stop';
+    row.end.disabled = !undo && (!item || item.stop === 'stopping');
+    row.end.classList.toggle('can-undo', undo);
+    row.end.title = undo ? 'Stopped. Start it again, where it was' : '';
     row.state.textContent = item && (item.stop === 'stalled' || item.stop === 'failed') ? 'Did not stop' : '';
     if (item) {
       row.name.textContent = processViewName(item);
@@ -145,7 +152,8 @@ function openProcessView() {
       + `CPU is a share of the whole computer: 100% is all ${list.cores} cores.`;
     const items = new Map(list.sessions.map((item) => [item.sessionId, item]));
     // Rows that move would put another session's End under the pointer.
-    const order = [...new Set([...(pointerInList ? rows.keys() : []), ...items.keys()])];
+    const stay = [...rows.keys()].filter((id) => pointerInList || items.has(id) || canUndo(id));
+    const order = [...new Set([...(pointerInList || stay.some((id) => !items.has(id)) ? stay : []), ...items.keys()])];
     const focused = document.activeElement;
     for (const [id, row] of rows) if (!order.includes(id)) row.el.remove();
     const old = new Map(rows);
@@ -153,7 +161,7 @@ function openProcessView() {
     order.forEach((id, i) => {
       const row = old.get(id) || makeRow(id);
       rows.set(id, row);
-      fillRow(row, items.get(id) || null);
+      fillRow(row, items.get(id) || null, !items.has(id) && canUndo(id));
       if (listEl.children[i] !== row.el) listEl.insertBefore(row.el, listEl.children[i] || null);
     });
     // Moving a row takes the focus off its button.
@@ -169,8 +177,10 @@ function openProcessView() {
   function tell() {
     const mine = processView;
     if (!document.hidden) left.ask();
+    const before = shown;
     window.api.watchProcessView(document.hidden ? 'hidden' : 'visible').then((list) => {
-      if (list && processView === mine) render(list);
+      // A later reading can be here before this answer: with the older one the rows would change their places.
+      if (list && processView === mine && shown === before) render(list);
     }, () => {
       note.textContent = 'The processes could not be read. Close this and open it again. If it stays so, restart Switchboard.';
     });
@@ -180,6 +190,7 @@ function openProcessView() {
   function close({ focus = true } = {}) {
     processView = null;
     left.close();
+    ended?.close();
     document.removeEventListener('visibilitychange', tell);
     overlay.remove();
     window.api.watchProcessView('closed').catch(() => {});

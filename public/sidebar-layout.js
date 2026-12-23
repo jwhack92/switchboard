@@ -58,7 +58,7 @@ function buildRowlessItem(sessionId, st) {
   const signals = sessionSignals.get(sessionId);
   const { name: given, projectPath } = signals?.title || {};
   const folder = projectPath && shortProjectPath(projectPath);
-  name.textContent = session ? cleanDisplayName(session.name || session.aiTitle || session.summary)
+  name.textContent = session ? SessionChains.nameOf(session)
     : given ? cleanDisplayName(given) : folder ? `New session in ${folder}` : sessionId.slice(0, 8);
   name.title = session?.projectPath || projectPath || sessionId;
   if (session && window.PinColors?.ofSession(session)) {

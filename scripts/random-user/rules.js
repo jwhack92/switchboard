@@ -7,9 +7,10 @@
 // the shortest list of steps looks for the same one again.
 
 const { OWN } = require('./steps');
+const { SCREEN, judgeScreen } = require('./screen');
 
 /** The dialogs of features. One is over at the latest when another one opens. */
-const DIALOGS = ['.nm-box', '.attempts-dialog', '.start-sets', '.cs-dialog', '.gl-dialog', '.wt-clean', '.carry-dialog', '.message-all', '.folder-group-dialog', '.quick-switch', '.app-dialog'];
+const DIALOGS = ['.nm-box', '.attempts-dialog', '.start-sets', '.cs-dialog', '.gl-dialog', '.wt-clean', '.carry-dialog', '.message-all', '.folder-group-dialog', '.al-box', '.quick-switch', '.app-dialog'];
 
 /** An expression for the page: what it shows, and where the keyboard is. Changes nothing. */
 const LOOK = `(() => {
@@ -28,6 +29,7 @@ const LOOK = `(() => {
   const box = placeholder.parentElement.getBoundingClientRect();
   const onTop = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).find((el) => placeholder.parentElement.contains(el));
   return {
+    screen: ${SCREEN},
     window: myWindowId, tab: activeTab, grid: gridViewActive, active, task: !!activeTaskView,
     focus: !at || at === document.body ? null : { name: nameOf(at), seen: seen(at), inert: !!at.closest('[inert]'), inTop: !!layers.length && layers.at(-1).contains(at) },
     layers: layers.map(nameOf), modal: !!layers.length && !layers.at(-1).matches('.history-panel, .ctx-menu, .new-session-popover, .session-move-menu'),
@@ -42,8 +44,8 @@ const LOOK = `(() => {
     keys: Object.fromEntries(${JSON.stringify(OWN)}.map((id) => [id, AppKeys.label(id)])),
     groups: FolderGroups.all().map(({ name, folded, folders }) => name + (folded ? ' (folded)' : '') + ': ' + [...folders].sort().join(', ')).sort(),
     sessions: Object.fromEntries([...sessionMap].filter(([id]) => !pendingSessions.has(id)).map(([id, s]) => [id, { name: cleanDisplayName(s.name || s.aiTitle || s.summary) || '', archived: !!s.archived, pinned: !!s.starred, labels: (s.labels || []).join(', '), color: PinColors.ofSession(s) }])),
-    rows: Object.fromEntries([...sidebarContent.querySelectorAll('.session-item')].filter((el) => el.closest('.project-group, #older-fold') && !el.querySelector('.session-rename-input')).map((el) => [el.dataset.sessionId, { name: el.querySelector('.session-summary')?.textContent, group: el.closest('.folder-group')?.querySelector('.folder-group-name').textContent || '', older: !!el.closest('#older-fold') }])),
-    name: session ? cleanDisplayName(session.name || session.aiTitle || session.summary) || '' : null,
+    rows: Object.fromEntries([...sidebarContent.querySelectorAll('.session-item')].filter((el) => el.closest('.project-group, #older-fold') && !el.querySelector('.session-rename-input')).map((el) => [el.dataset.sessionId, { name: el.querySelector('.session-summary')?.textContent, group: el.closest('.folder-group')?.querySelector('.folder-group-name').textContent || '', older: !!el.closest('#older-fold'), beside: SessionChains.ownRows(el.dataset.sessionId).join() }])),
+    name: session ? SessionChains.nameOf(session) || '' : null, // of the whole work, when its row stands for more than one session
     // An attempt stands there by its number, under the name of the task (attempts.js).
     row: summary && !row.closest('.attempts-group') && projectReload.isOnScreen() ? summary.textContent : null, rowActive: !!row && row.classList.contains('active'),
     activeRows: [...sidebarContent.querySelectorAll('.session-item.active')].map((el) => el.dataset.sessionId),
@@ -75,6 +77,7 @@ function judgeWindow(look) {
   const bad = (rule, text) => found.push({ rule, text: `window ${look.window}: ${text}` });
   const { focus, layers, views, open, active } = look;
   const shown = open.filter((s) => s.shown);
+  if (look.screen) found.push(...judgeScreen(look.window, look.screen));
 
   // Settings lie over the page of a project, which stays as it is (view-return.js).
   const both = views.includes('settings-viewer') ? views.filter((id) => id !== 'project-viewer') : views;
@@ -152,6 +155,8 @@ function judgeShared(first, other) {
       if (part === 'rows' && (!a || !b || first.tab !== 'sessions' || other.tab !== 'sessions')) continue; // a list that is not on screen is drawn when it comes
       // The Older fold has no groups, and what is in it hangs on what each window has open.
       if (part === 'rows' && a.older !== b.older) { if (a.name !== b.name) bad(`the row of ${short(id)} is "${a.name}" and "${b.name}"`); continue; }
+      // A part of the work that is not read yet in one window has a row of its own there, and the newest its own name.
+      if (part === 'rows' && a.beside !== b.beside) continue;
       if (first.begins.includes(id) || other.begins.includes(id)) continue;
       if (say(a) !== say(b)) bad(`${part === 'rows' ? 'the row of ' : ''}${short(id)} is ${say(a)} and ${say(b)}`);
     }
@@ -211,7 +216,8 @@ function judgeTyped(got, expected = {}, anything = [], maybe = {}) {
     // A key pressed there can stand between two lines, not in one.
     if (anything.includes(id) && inOrder(typed, (expected[id] || '').split(/(?<=\r)/))) continue;
     if (id in expected) {
-      if (maybe[id] && typed === expected[id] + maybe[id]) continue; // a question it asked for, and its answer
+      // A question it asked for, and its answer; or a session that was on its way to this window, and the end of what was typed.
+      if (maybe[id] && typed.length > expected[id].length && typed.startsWith(expected[id]) && maybe[id].endsWith(typed.slice(expected[id].length))) continue;
       const early = typed.endsWith(expected[id]) ? typed.slice(0, typed.length - expected[id].length) : null;
       if (early === null || !(maybe[id] || '').endsWith(early)) found.push({ rule: 'typed text is wrong', text: `${short(id)} got ${say(typed)} and not ${say(expected[id])}` });
     } else if (id in maybe) {

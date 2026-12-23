@@ -19,15 +19,21 @@ const RETRY_LONGEST_MS = 60000;
 const STEADY_MS = 60000;           // a watch that ran this long was working: its failure starts a new count
 const REPORT_AT_FAILURE = 3;       // one failed watch is replaced within a second, not worth a notice
 
+/** When something last came or went in a folder, or null. */
+function lastChange(dir) {
+  try { return fs.statSync(dir).mtimeMs; } catch { return null; }
+}
+
 /**
  * hasProjectPath(folder)         whether the project of the folder is known
  * noteTranscript(filename)       any transcript changed, subagents' included
- * refresh(folder, sessionIds)    index the folder again; null ids: look at all of it. True: the list changed
+ * refresh(folder, sessionIds)    index the folder again; null ids: look at all of it. True: the list changed;
+ *                                'activity': only when sessions were used, and notify is told that
  * recover()                      changes were missed: check everything. True: the list changed
  */
 function watchProjects({
   dir, log, report, hasProjectPath, noteTranscript, refresh, notify, reindexMemory, recover,
-  watch = fs.watch, exists = fs.existsSync, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
+  watch = fs.watch, exists = fs.existsSync, changedAt = lastChange, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let closed = false;
   let watcher = null;
@@ -36,6 +42,7 @@ function watchProjects({
   let reported = false;
   let retryTimer = null;
   const pending = new Map(); // folder → Set of session ids, or null for the whole folder
+  const unknown = new Map(); // folder without a known project → its lastChange when it was queued
 
   function burst([quietMs, longestMs], run) {
     let quiet = null, longest = null;
@@ -60,6 +67,7 @@ function watchProjects({
   let batch = [];
   let batchTimer = null;
   let changed = false;
+  let active = false;
   const transcripts = burst(TRANSCRIPTS_MS, () => {
     batch.push(...pending);
     pending.clear();
@@ -72,7 +80,9 @@ function watchProjects({
     while (batch.length) {
       const [folder, ids] = batch.shift();
       try {
-        if (refresh(folder, ids)) changed = true;
+        const how = refresh(folder, ids);
+        if (how === 'activity') active = true;
+        else if (how) changed = true;
       } catch (err) {
         // Looked at whole with the next change: how far it got is not known.
         pending.set(folder, null);
@@ -85,7 +95,8 @@ function watchProjects({
       }
     }
     if (changed) notify('sessions');
-    changed = false;
+    else if (active) notify('activity');
+    changed = active = false;
   }
 
   const memory = burst(MEMORY_MS, () => {
@@ -109,6 +120,18 @@ function watchProjects({
     try { return !!hasProjectPath(folder); } catch { return false; }
   }
 
+  /**
+   * Has something come or gone in a folder without a known project? Windows sends 'change' as
+   * well when the time of the last access is written, at most once an hour: the hourly walk of
+   * the token store lists every folder, and each was read again then.
+   */
+  function isNew(folder) {
+    const time = changedAt(path.join(dir, folder));
+    if (time !== null && unknown.get(folder) === time) return false;
+    unknown.set(folder, time);
+    return true;
+  }
+
   function queue(folder, sessionId) {
     if (sessionId === null) pending.set(folder, null);
     else if (!pending.has(folder)) pending.set(folder, new Set([sessionId]));
@@ -128,7 +151,7 @@ function watchProjects({
 
     if (parts.length === 1) {
       // 'change' on a folder means something in it came or went, and that has an event of its own.
-      if (eventType !== 'change' || !isKnown(folder)) queue(folder, null);
+      if (eventType !== 'change' || (!isKnown(folder) && isNew(folder))) queue(folder, null);
     } else if (name.endsWith('.jsonl')) {
       try { noteTranscript(filename); } catch {}
       if (parts.length === 2) queue(folder, name.slice(0, -'.jsonl'.length));

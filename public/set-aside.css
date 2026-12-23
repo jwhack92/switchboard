@@ -63,8 +63,6 @@
 
 #sidebar-content [data-state="aside"] .session-state { color: var(--c-quiet-69d); }
 #sidebar-content [data-state="aside"] .session-summary { color: var(--c-quiet-73); font-weight: 400; }
-.session-pill.aside { border-color: rgb(var(--c-veil) / 0.2); color: var(--c-quiet-78e); font-weight: 400; }
-.session-pill.aside .pill-sym { display: none; }    /* the row's own symbol is the same */
 .session-back-btn { color: var(--c-accent-79); }
 .session-back-btn:hover { color: var(--c-accent-82); background: rgb(var(--c-accent-tint2) / 0.1); }
 .is-aside .quick-switch-dot { background: transparent; box-shadow: 0 0 0 1px var(--c-quiet-64d); }

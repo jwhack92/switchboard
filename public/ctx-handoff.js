@@ -69,7 +69,6 @@
 // Called from outside: handoffChipState() by sidebar.js buildSessionItem,
 // onActiveSessionChanged() by app.js setActiveSession. Both are typeof-guarded
 // at the call site and checked once at load in app.js.
-// handoffFillBar() by sidebar.js buildSessionItem, typeof-guarded there.
 // handoffBoltState() by the row builders of both tabs (sidebar.js
 // buildSessionItem, projects-view.js buildSessionRow),
 // typeof-guarded at the call site too.
@@ -497,15 +496,14 @@ function gateText(gate, use, opts) {
     const lines = [];
     if (reason) lines.push(reason + '.');
     if (g.draft === true) lines.push("There is also text in this session's input box.");
-    lines.push('Type "' + o.line + '" into this session anyway?');
     if (g.draft === true || reason === "There is text in this session's input box") {
       lines.push(o.hold === true
-        ? 'If your own text is there, the line is typed after it and is not sent.'
-        : 'If your own text is there, it is sent together with this line.');
+        ? 'The line is typed after it, and is not sent.'
+        : 'It is sent together with the line.');
     } else {
-      lines.push('If the terminal is asking you something, cancel: the typed line could answer it.');
+      lines.push('If the terminal asks you something, the line could answer it.');
     }
-    return lines.join('\n\n');
+    return lines.join(' ');
   }
   if (use === 'note') return 'Not typed. ' + reason + '.' + (advice ? ' ' + advice : '');
   return '';
@@ -1429,35 +1427,9 @@ function handoffChipState(sessionId) {
   }
 }
 
-// What a full bar stands for, in tokens.
-const CTX_BAR_MAX = 1000000;
-
-/**
- * The bar beside the chip: { tokens, fraction, tick, over }, or null where the
- * chip shows nothing. The tick is the session's own handoff limit (400K unless
- * its project has another), so the bar and the header meter turn at one number.
- */
-function handoffContextFill(sessionId) {
-  try {
-    if (!handoffChipState(sessionId)) return null;
-    const entry = handoffRt.cache.get(sessionId);
-    const tokens = entry.sidecar.total_input_tokens;
-    const { limit } = handoffLimits(entry.state, handoffProjectLimits(sessionId, entry));
-    const part = (n) => Math.round(Math.min(n, CTX_BAR_MAX) / CTX_BAR_MAX * 1000) / 1000;
-    return { tokens, fraction: part(tokens), tick: part(limit), over: tokens >= limit };
-  } catch (err) {
-    handoffLogOnce('handoffContextFill failed', err);
-    return null;
-  }
-}
-
-/** Writes a session's bar, for sidebar.js's row builder and the painter below. */
-function handoffFillBar(bar, sessionId) {
-  const fill = handoffContextFill(sessionId);
-  handoffSetClass(bar, 'ctx-bar' + (fill && fill.over ? ' over' : ''));
-  for (const [name, value] of [['--ctx-fill', fill ? String(fill.fraction) : ''], ['--ctx-tick', fill ? String(fill.tick) : '']]) {
-    if (bar.style.getPropertyValue(name) !== value) bar.style.setProperty(name, value);
-  }
+/** The context in tokens, for the details card, or null where the chip shows nothing. */
+function handoffContextTokens(sessionId) {
+  return handoffChipState(sessionId) ? handoffRt.cache.get(sessionId).sidecar.total_input_tokens : null;
 }
 
 /**
@@ -1672,7 +1644,7 @@ async function handoffReadOff(id) {
     return null;
   }
   if (res && typeof res.off === 'boolean') return { off: res.off, env: res.env === true };
-  handoffLogOnce('readHandoffOff failed; the auto handoff switch stays hidden', res);
+  handoffLogOnce('readHandoffOff failed; the auto handoff switch stays hidden', JSON.stringify({ id, res }));
   return null;
 }
 
@@ -1795,7 +1767,6 @@ function handoffPaintChips(id) {
     handoffSetClass(el, className);
     handoffSetTitle(el, chip ? chip.title : '');
   });
-  document.querySelectorAll('.session-item[data-session-id="' + id + '"] .ctx-bar').forEach(el => handoffFillBar(el, id));
   // The ultracode bolt, in the same pass and under the same rule; these rows
   // are on the Projects tab as well. Whether there is one is compared, not the
   // markup: the browser hands innerHTML back re-spelled.
@@ -2327,7 +2298,7 @@ async function handoffConfirmTyping(gate, line) {
   try {
     const text = gateText(gate, 'box', { line, hold: ENTER_HOLD });
     return typeof confirmDialog === 'function'
-      && (await confirmDialog(text, { confirm: 'Type it anyway' })) === true;
+      && (await confirmDialog(text, { title: 'Type “' + line + '” anyway?', confirm: 'Type it anyway', danger: true })) === true;
   } catch { return false; }
 }
 
@@ -2851,6 +2822,6 @@ if (typeof module !== 'undefined' && module.exports) {
     parseStoredUltracode, staleReading, staleTitle,
     autoHandoffModel, AUTO_ON_TITLE, AUTO_OFF_TITLE, AUTO_ENV_TITLE, AUTO_FAILED_OFF, AUTO_FAILED_ON, AUTO_REKEYED,
     REARM_AT, WARN_BELOW, handoffLimits, autoOnTitle, parseLimitK,
-    handoffChipState, handoffContextFill, handoffBoltState, onActiveSessionChanged,
+    handoffChipState, handoffContextTokens, handoffBoltState, onActiveSessionChanged,
   };
 }

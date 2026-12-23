@@ -53,7 +53,7 @@ function gitWorksIn(root, folder) {
 
 function gitSessionsText(names) {
   if (!names.length) return '';
-  return names.length === 1 ? `“${names[0]}” is working in this folder, and may stage or commit too.` : `${names.length} sessions are working in this folder, and may stage or commit too.`;
+  return names.length === 1 ? `A session is working in this folder, and may stage or commit too: “${names[0]}”` : `${names.length} sessions are working in this folder, and may stage or commit too.`;
 }
 
 const gitCommit = (() => {
@@ -61,8 +61,9 @@ const gitCommit = (() => {
   let shown = null;         // { project, repo, listed, state }
   let parts = null;
 
+  const loosePlace = (root) => `commit:${root}`; // of a message that may not be on the disk (typed-drafts.js)
   function readDraft(root) {
-    try { return { text: '', amend: null, ...JSON.parse(localStorage.getItem(GIT_COMMIT_KEY + root)) }; } catch { return { text: '', amend: null }; }
+    try { return { text: '', amend: null, ...(globalThis.TypedDrafts?.take(loosePlace(root)) || JSON.parse(localStorage.getItem(GIT_COMMIT_KEY + root))) }; } catch { return { text: '', amend: null }; }
   }
 
   function stateOf(root) {
@@ -72,9 +73,14 @@ const gitCommit = (() => {
 
   function keep(state) {
     const { text, amend } = state.draft;
+    const drafts = globalThis.TypedDrafts;
+    const place = loosePlace(state.root);
+    const isSecret = !!drafts?.isSecret(place, [text, amend?.text].filter(Boolean).join('\n'));
+    if (isSecret) drafts.keepLoose(place, { text, amend }); else if (drafts?.has(place)) drafts.drop(place);
     try {
-      if (text || amend) localStorage.setItem(GIT_COMMIT_KEY + state.root, JSON.stringify({ text, amend }));
+      if ((text || amend) && !isSecret) localStorage.setItem(GIT_COMMIT_KEY + state.root, JSON.stringify({ text, amend }));
       else localStorage.removeItem(GIT_COMMIT_KEY + state.root);
+      drafts?.writeSoon(); // else a power failure takes it
     } catch { /* full: it stays in this window */ }
   }
 
@@ -190,6 +196,9 @@ const gitCommit = (() => {
       made.differs.length ? `\nOther than it was staged: ${gitNamesText(made.differs)}\nA hook, or another Git command, changed it meanwhile.` : ''].join('') : note);
     p.said.hidden = !made && !note;
     p.failed.hidden = !failed;
+    // Nothing has changed: then only the last commit can be changed, and that is one line.
+    const isRest = !repo.changes.length && !message && !amend && !state.busy && !made && !failed && !note && !p.el.contains(document.activeElement);
+    p.el.classList.toggle('gd-commit--rest', isRest);
     setText(p.failedWhy, failed?.why || '');
     p.output.hidden = !failed?.output;
     if (p.output.textContent !== (failed?.output || '')) {
@@ -203,6 +212,7 @@ const gitCommit = (() => {
       && ['running', 'long'].includes(stateForId(session.sessionId).state)).map((session) => session.sessionId);
     const text = gitSessionsText(ids.map(sessionFilesName));
     setText(parts.sessions, text);
+    parts.sessions.title = text; // it has one line
     parts.sessions.hidden = !text;
   }
 
@@ -224,8 +234,9 @@ const gitCommit = (() => {
     state.asked = now;
     const answer = await window.api.projectGitLastCommit(project.id, repo.path).catch(() => null);
     if (state.asked !== now) return;
-    state.last = answer?.commit || null;
-    if (!state.last) state.asked = ''; // before the first commit, or no answer: the next look asks again
+    const isKnown = !!answer && !answer.error;
+    if (isKnown || !state.draft?.amend) state.last = answer?.commit || null; // an amend stays one while git gives no answer
+    if (!isKnown || !state.last) state.asked = ''; // before the first commit, or no answer: the next look asks again
     if (answer && !answer.error && dropOldAmend(state)) keep(state);
     if (shown?.state === state) paint();
   }
@@ -255,7 +266,7 @@ const gitCommit = (() => {
     Object.assign(state, { busy: true, made: null, failed: null, note: '' });
     paint();
     let answer;
-    try { answer = await window.api.projectGitCommit(project.id, repo.path, { message, amend: amend?.id || null, seen }); } catch (err) { answer = { error: err?.message }; }
+    try { answer = await window.api.projectGitCommit(project.id, repo.path, { message, amend: amend?.id || null, seen, branch: repo.branch }); } catch (err) { answer = { error: err?.message }; }
     state.busy = false;
     state.asked = '';
     // Another window does not know of the commit, and what was written there meanwhile is newer.
@@ -274,7 +285,7 @@ const gitCommit = (() => {
       // What a hook changed stays until the next commit.
       if (!answer.made.differs.length) sayFor(state);
     }
-    if (answer?.stale) state.failed = { why: 'What is staged is not what was on screen any more, so nothing was committed. The list is new now: look at it, then commit again.', output: '', about: stagedNow(answer.changes) };
+    if (answer?.stale) state.failed = { why: 'What is staged, or the branch, is not what was on screen any more, so nothing was committed. The list is new now: look at it, then commit again.', output: '', about: stagedNow(answer.changes) };
     else if (answer?.failed) state.failed = answer.failed;
     else if (!answer?.made) state.failed = { why: answer?.error || 'Git gave no answer.', output: '' };
     if (shown?.state === state) paint();

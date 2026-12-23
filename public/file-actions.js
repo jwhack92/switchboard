@@ -52,7 +52,7 @@ function remapFileActionRelative(root, relativePath, change) {
   return mapped === original ? relativePath : mapped === null ? null : mapped.slice(projectEntryPath(root).length + 1);
 }
 
-function fileEntryMenuItems(root, entry, open) {
+function fileEntryMenuItems(root, entry, open, position) {
   const run = action => async () => {
     try {
       // Main opens an Explorer window: a marker for the focus watch, named by the action.
@@ -92,14 +92,13 @@ function fileEntryMenuItems(root, entry, open) {
       icon: PICONS.file(14), disabled: entry.type !== 'file', onClick: open,
     });
   }
+  const byHand = canManage ? window.FilesByHand.menuRows(entry) : { change: [], end: [] };
+  rows.push(...byHand.change, { sep: true });
   if (canManage) rows.push({ label: 'Show in folder', icon: PICONS.open(14), onClick: run('reveal') });
-  rows.push({ sep: true });
+  if (entry.type === 'file') rows.push(window.FileSessions.item(projectEntryPath(root, entry.relativePath), position));
   rows.push({ label: 'Copy path', onClick: () => copyText(projectEntryPath(root, entry.relativePath)) });
   rows.push({ label: 'Copy relative path', onClick: () => copyText(entry.relativePath) });
-  if (canManage) {
-    rows.push({ sep: true });
-    rows.push(...window.FilesByHand.menuRows(entry));
-  }
+  if (byHand.end.length) rows.push({ sep: true }, ...byHand.end);
   return rows;
 }
 
@@ -107,12 +106,13 @@ function bindFileEntryMenu(row, root, entry, open) {
   row.addEventListener('contextmenu', event => {
     event.preventDefault();
     event.stopPropagation();
-    showContextMenu(fileEntryMenuItems(root, entry, open), { x: event.clientX, y: event.clientY });
+    const position = { x: event.clientX, y: event.clientY };
+    showContextMenu(fileEntryMenuItems(root, entry, open, position), position);
   });
   row.addEventListener('keydown', event => {
     if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
     event.preventDefault();
     event.stopPropagation();
-    showContextMenu(fileEntryMenuItems(root, entry, open), { anchor: row });
+    showContextMenu(fileEntryMenuItems(root, entry, open, { anchor: row }), { anchor: row });
   });
 }

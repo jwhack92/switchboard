@@ -265,7 +265,7 @@ function createViewerToolbar(opts = {}) {
   const infoEl = document.createElement('div');
   infoEl.className = 'viewer-toolbar-info';
 
-  // In the order drawn: history and folder, path, view, then save and close.
+  // In the order drawn: history and folder, path, save and view, then the menu and close.
   const group = (parent, className) => {
     const element = document.createElement('div');
     element.className = `viewer-toolbar-group ${className}`;
@@ -379,7 +379,9 @@ function createViewerToolbar(opts = {}) {
     saveBtn.className = 'fp-toolbar-btn fp-save-btn fp-icon-btn';
     KeyTitles.put(saveBtn, 'Save changes', 'save');
     saveBtn.innerHTML = window.ICONS.save(14);
-    endEl.appendChild(saveBtn);
+    saveBtn.classList.add('nothing-to-save');
+    // First: it comes and goes, and moves none of the others.
+    viewEl.insertBefore(saveBtn, viewEl.firstChild);
   }
 
   let openBtn = null;

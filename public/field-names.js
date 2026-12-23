@@ -18,8 +18,7 @@ function nameFields(root) {
     for (const el of row.querySelectorAll('input, select, textarea')) {
       if (el.getAttribute('aria-label') || el.getAttribute('aria-labelledby')) continue;
       const own = el.closest('label');
-      // "Use global default" stands at every field: the label says of which.
-      if (own && own.textContent.trim()) { if (el.classList.contains('use-global-cb')) el.setAttribute('aria-describedby', idOf(label)); continue; }
+      if (own && own.textContent.trim()) continue;
       el.setAttribute('aria-labelledby', idOf(label));
       if (about) el.setAttribute('aria-describedby', idOf(about));
     }

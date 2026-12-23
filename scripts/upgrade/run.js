@@ -95,8 +95,6 @@ function meant(run, seen) {
   Object.assign(want.sessions[SESSIONS.tracked.id], { projectId: lamp.id, trackId: glass.id });
   lamp.sessions = [SESSIONS.assigned.id];
   glass.sessions = [SESSIONS.tracked.id];
-  // A project that skips the permissions says that this is its own choice.
-  want.projectForm['use global permissionMode'] = false;
   return want;
 }
 async function there(run, old) {
@@ -163,7 +161,8 @@ async function disk(run, old) {
       fs.rmSync(logFile, { force: true });
       const app = run.app = new App({ env: run.env, userData: run.userData, logFile, appDir: REPO, inspect: true });
       // Refused before a window is there, or told in the window: a word in either case.
-      const WORDS = /waiting for the database: \w+ \(\w+\)|kind=db-not-saved .*/;
+      // Or only in the log, when it is just the token use that has no room.
+      const WORDS = /waiting for the database: \w+ \(\w+\)|kind=db-not-saved .*|\[token-usage\].* full/;
       const told = await waitFor('a word about the disk', () => WORDS.exec(fs.readFileSync(logFile, 'utf8'))?.[0], 20000).catch((err) => { wrong.push(err.message); return ''; });
       const waits = told.startsWith('waiting');
       if (waits && (await app.targets()).length) wrong.push('it opened a window without its database');
@@ -257,14 +256,16 @@ async function back(run, old) {
   await sleep(1500);
   const seen = await see(run, at), errors = at.app.takeErrors();
   // One that has this setting too shows what was set meanwhile.
-  if ('terminalFontSize' in old.seen.settings.harbor) {
-    for (const settings of Object.values(old.seen.settings)) settings.terminalFontSize = 15;
-    old.seen.form['sv-terminal-font-size'] = '15';
+  const forms = { terminalFontSize: ['sv-terminal-font-size', 15, '15'], look: ['sv-look', 'light', 'light'], notifyFinished: ['sv-notifyFinished', true, true] };
+  for (const [key, [field, value, inForm]] of Object.entries(forms)) {
+    if (!(key in old.seen.settings.harbor)) continue;
+    for (const settings of Object.values(old.seen.settings)) settings[key] = value;
+    old.seen.form[field] = inForm;
   }
   // It lists "my-app" in its own way again, or still in ours.
   say('back: the older version starts, and shows what it showed', [...differences(old.seen, seen).filter((line) => !/^folders|> listedUnder/.test(line)), ...errors]);
   // A day's work in it: a form saved, a name, a session that went on, a new one.
-  await at.page.eval(`(async () => { await openSettingsViewer('global'); document.getElementById('sv-visible-count').value = '9'; document.getElementById('sv-save-btn').click(); })()`);
+  await at.page.eval(`(async () => { await openSettingsViewer('global'); document.getElementById('sv-visible-count').value = '9'; document.getElementById('sv-visible-count').dispatchEvent(new Event('change', { bubbles: true })); (document.getElementById('sv-save-btn') || document.getElementById('settings-close')).click(); })()`);
   await at.page.eval(`window.api.renameSession(${JSON.stringify(SESSIONS.dashed.id)}, 'Named in the older one').then(() => 0)`);
   writeSession(run, { ...SESSIONS.dashed, hoursAgo: 1 }, { turns: 5 });
   writeSession(run, { id: '00000077-0000-4000-8000-000000000000', project: 'dashed', title: 'Begun in the older one', hoursAgo: 0.5 });

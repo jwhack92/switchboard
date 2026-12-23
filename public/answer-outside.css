@@ -44,7 +44,8 @@
 }
 .ao-card:focus { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
 .ao-top { display: flex; align-items: flex-start; gap: 12px; }
-.ao-names { flex: 1; min-width: 0; }
+.ao-names { flex: 1; min-width: 0; cursor: pointer; }
+.ao-names:hover .ao-name { text-decoration: underline; }
 .ao-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
 .ao-where { color: var(--c-quiet-73); font-size: 11.5px; overflow-wrap: anywhere; }
 /* As on the terminal: every space counts, and nothing is cut off. */

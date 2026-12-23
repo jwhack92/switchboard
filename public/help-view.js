@@ -195,7 +195,8 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   function keyRow({ key, what, where }) {
     const row = el('li', 'help-row help-key-row');
     const text = el('div', 'help-text');
-    text.append(rich(el('div', 'help-what'), what), el('div', 'help-where', where));
+    text.append(rich(el('div', 'help-what'), what));
+    if (where !== window.KeyboardKeys.NOT_OVER_A_DIALOG) text.append(el('div', 'help-where', where)); // said once, over the first of them
     row.append(keyChips(key), text);
     return row;
   }
@@ -278,6 +279,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       if (entries.length) addGroup(more, 'h3', title, entries, (entry) => newsRow(entry, sessionId), helpEntryText);
     }
     const keys = part('keys', 'All keys');
+    keys.append(el('div', 'help-where', 'A key without a place works everywhere, but not over a dialog.'));
     const firstKey = rows.length;
     for (const group of keyGroups) addGroup(keys, 'h3', group.place, group.keys, keyRow);
     /** The user has changed a key, here or in another window. The rows are the same ones. */

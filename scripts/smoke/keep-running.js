@@ -227,7 +227,7 @@ async function runChecks(run, out, results) {
   await check('after a quit that ends them nothing is left running', async () => {
     const pids = [...Object.values(pidsOf()), heldBy(run)];
     if (pids.length < 5 || !pids.every(isAlive)) throw new Error(`they did not run: ${pids.join()}`);
-    await quit('Close and end them');
+    await quit('Close and stop them');
     await waitFor('every program to end', () => !pids.some(isAlive), 15000);
   });
 }

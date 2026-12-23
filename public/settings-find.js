@@ -5,11 +5,12 @@
 // then. The header, the list and the listeners are there once. Nothing runs while the
 // page is closed: scrolling and typing are all that starts something.
 //
-//   SettingsFind.arrange()                   the groups of a form just written get their order
-//   SettingsFind.attach({ project, leave, isEdited })  a new form is on the page. leave(): Escape was pressed
+//   SettingsFind.attach({ project, leave, isEdited, setOpen })  a new form is on the page. leave(): Escape was
+//                                            pressed; setOpen(group, isOpen): "More" of a group was
 //   SettingsFind.search(query)               as typed into the filter
 //   SettingsFind.clear()                     every setting is shown again
 //   SettingsFind.show(id)                    opens the global settings at this control
+//   SettingsFind.reveal(id)                  the same in the form that is on the page
 //   SettingsFind.press()                     the gear: opens the global settings, and closes them again
 //
 // The first functions are pure. The rest reads these when it is called:
@@ -57,16 +58,7 @@ function settingsKey(e, { mac, typing }) {
   const control = (row) => row.querySelector('.settings-field-control :is(input, select, button):not(:disabled)')
     || row.querySelector('input:not(:disabled)'); // a project that uses the global value
 
-  // What is changed most comes first, what is needed once in a long while last. A group that is not named here stays before the last.
-  const ORDER = ['claude', 'handoff', 'look', 'sessions', 'alerts', 'folders', 'keys', 'voice', 'anywhere', 'carry', 'help'];
-
-  /** Before anything in the new form has the keyboard: what is moved loses it. */
-  function arrange() {
-    const place = (el) => { const at = ORDER.indexOf(el.dataset.group); return at < 0 ? ORDER.length - 1.5 : at; };
-    body.querySelector('.settings-foot').before(...[...body.querySelectorAll('.settings-section')].sort((a, b) => place(a) - place(b)));
-  }
-
-  function attach({ project = false, leave, isEdited = () => false }) {
+  function attach({ project = false, leave, isEdited = () => false, setOpen = () => {} }) {
     const groups = [...body.querySelectorAll('.settings-section')].filter((el) => el.style.display !== 'none').map((el) => {
       const title = el.querySelector('.settings-section-title');
       title.tabIndex = -1;
@@ -76,22 +68,35 @@ function settingsKey(e, { mac, typing }) {
       button.type = 'button';
       button.className = 'settings-group-btn';
       button.textContent = title.textContent;
-      const group = { el, title, button, rows: [...el.querySelectorAll('.settings-field')] };
+      const more = el.querySelector('.settings-more-btn');
+      const group = { el, title, button, more, rare: more?.nextElementSibling, rows: [...el.querySelectorAll('.settings-field')] };
       button.addEventListener('click', () => goTo(group));
+      more?.addEventListener('click', () => { open(group, group.rare.hidden); showPlace(); });
+      group.setOpen = (isOpen) => setOpen(el.dataset.group, isOpen);
       return group;
     });
     const nothing = document.createElement('p');
     nothing.className = 'settings-nothing';
     nothing.hidden = true;
-    body.querySelector('.settings-foot').before(nothing);
+    body.querySelector('.settings-form').append(nothing);
     nav.replaceChildren(...groups.map((group) => group.button));
     form = { project, leave, isEdited, groups, nothing };
     chosen = null;
     input.value = typed = '';
+    // Looked at once: a line that came with the first change would push the field away from the hand.
+    document.getElementById('settings-about')?.classList.toggle('nothing-changed', !groups.some(({ title, rows }) => rows.some((row) => SettingsList.settingMatches(textOf(row, title.textContent), 'changed')))
+      && !window.KeysSettings?.has((text) => SettingsList.settingMatches(text, 'changed')));
     filter();
   }
 
   // --- The groups ---
+
+  function open(group, isOpen) {
+    if (!group.more) return;
+    group.rare.hidden = !isOpen;
+    group.more.setAttribute('aria-expanded', String(isOpen));
+    group.setOpen(isOpen);
+  }
 
   const topOf = (el) => el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop;
 
@@ -129,31 +134,34 @@ function settingsKey(e, { mac, typing }) {
 
   // --- The filter ---
 
-  /** Everything a row can be found by. The mark is in it: "changed" finds what differs from its default. */
+  /** Everything a row can be found by: what it says, its other names, and those it had before. "changed" finds what differs from its default. */
   function textOf(row, title) {
     const parts = [...row.querySelectorAll('.settings-label, .settings-description, .settings-mark-text, option')].map((el) => el.textContent);
     const known = SettingsList.SETTINGS.find(({ id }) => row.querySelector('#' + id));
-    return [title, ...parts, known?.words].join('\n');
+    return [title, ...parts, known && SettingsList.wordsFor(known), row.classList.contains('is-marked') ? 'changed' : ''].join('\n');
   }
 
   function filter() {
     const query = input.value.trim();
     let count = 0;
     let byKey = false; // only what is in the table of keys is found
-    for (const { el, title, button, rows } of form.groups) {
+    for (const { el, title, button, rows, more, rare } of form.groups) {
       let any = false;
+      // Whoever looks for one finds it at once, wherever it is.
+      if (more) {
+        more.hidden = !!query;
+        rare.hidden = !query && more.getAttribute('aria-expanded') !== 'true';
+      }
       for (const row of rows) {
         row.hidden = !SettingsList.settingMatches(textOf(row, title.textContent), query);
         if (row.hidden && row.querySelector('#sv-keys') && window.KeysSettings?.has((text) => SettingsList.settingMatches(text, query))) {
           row.hidden = false;
           byKey = true;
         }
-        if (row.hidden || !row.querySelector('.settings-label')) continue;
+        if (row.hidden) continue;
         any = true;
         count++;
       }
-      // A row without a name belongs to those above it.
-      for (const row of rows) if (!row.querySelector('.settings-label')) row.hidden = !any;
       el.hidden = button.hidden = !any;
     }
     window.KeysSettings?.search(byKey ? query : '');
@@ -161,7 +169,7 @@ function settingsKey(e, { mac, typing }) {
     form.nothing.hidden = count > 0;
     if (!count) {
       const elsewhere = form.project ? SettingsList.SETTINGS
-        .filter((one) => one.only === 'global' && SettingsList.settingMatches(`${one.group} ${one.label} ${one.words}`, query)).map((one) => one.label) : [];
+        .filter((one) => one.only === 'global' && SettingsList.settingMatches(`${one.place} ${one.label} ${SettingsList.wordsFor(one)}`, query)).map((one) => one.label) : [];
       form.nothing.textContent = elsewhere.length ? `Not in the settings of a folder. In Global settings: ${elsewhere.join(', ')}.` : !form.project && query.toLowerCase() === 'changed' ? 'Nothing is changed: every setting has its default.' : 'Nothing matches. Try another word, or look through the groups.';
     }
     const about = document.getElementById('settings-about');
@@ -180,6 +188,9 @@ function settingsKey(e, { mac, typing }) {
     if (!input.value) return;
     const row = body.contains(document.activeElement) && document.activeElement.closest('.ks-row, .settings-field');
     input.value = typed = '';
+    // Found behind "More", and in use: that stays open.
+    const group = row && form.groups.find(({ rare }) => rare?.contains(row));
+    if (group) open(group, true);
     filter();
     // Found and in use: it stays in view.
     if (row) row.scrollIntoView({ block: 'center' }); else body.scrollTop = before;
@@ -226,10 +237,17 @@ function settingsKey(e, { mac, typing }) {
   /** Opens the global settings at a control. What was typed there and not saved stays. */
   async function show(id) {
     if (!returnToSettings('global')) await openSettingsViewer('global');
+    reveal(id);
+  }
+
+  /** The form that is on the page, at a control: behind "More" too, and over a filter that hides it. */
+  function reveal(id) {
     const el = document.getElementById(id);
-    if (!el) return;
+    if (!el || !form) return;
     clear();
     const row = el.closest('.settings-field');
+    const group = form.groups.find(({ rare }) => rare?.contains(row));
+    if (group) open(group, true);
     row.scrollIntoView({ block: 'center' });
     row.classList.add('help-shown'); // help-view.css
     row.addEventListener('animationend', () => row.classList.remove('help-shown'), { once: true });
@@ -237,7 +255,7 @@ function settingsKey(e, { mac, typing }) {
     (el.matches('input, select, button, textarea') ? el : control(row) || el).focus({ preventScroll: true });
   }
 
-  /** As Escape does, it asks before typed text goes. What was typed and left for a look at something else is there again. */
+  /** As Escape does. What could not be saved and was left for a look at something else is there again. */
   async function press() {
     const wasGlobal = !form?.project;
     if (form && viewer.style.display !== 'none') {
@@ -247,7 +265,7 @@ function settingsKey(e, { mac, typing }) {
     if (!(form?.isEdited() && returnToSettings('global'))) await openSettingsViewer('global');
   }
 
-  window.SettingsFind = { arrange, attach, search, clear, show, press };
+  window.SettingsFind = { attach, search, clear, show, reveal, press };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { settingsGroupAt, settingsKey };

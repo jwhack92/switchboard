@@ -82,7 +82,7 @@ async function runChecks(run, out, results) {
     await view('session');
   });
 
-  await check('the gear pressed again closes the settings, and asks when something was changed', async () => {
+  await check('the gear pressed again closes the settings, and what was changed is kept without a question', async () => {
     await gear();
     await view('settings');
     await gear();
@@ -95,11 +95,13 @@ async function runChecks(run, out, results) {
     await gear();
     await view('settings');
     if (await page.eval(`${box}.checked`) !== was) throw new Error('what was changed is gone');
-    await gear();
-    await page.waitFor('the question', `!!document.querySelector('.app-dialog')`);
     await picture();
-    await sleep(500); // a question takes no press that comes too soon
-    await page.click('.app-dialog-danger', 'Discard');
+    await gear();
+    await view('session');
+    await gear();
+    await view('settings');
+    if (await page.eval(`(() => { const on = ${box}.checked; ${box}.click(); return on; })()`) !== was) throw new Error('what was changed was not saved');
+    await gear();
     await view('session');
   });
 
@@ -121,7 +123,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('a click on the header, the status bar or beside a panel leaves the keyboard in the terminal', async () => {
-    for (const place of ['#terminal-header-name', '#terminal-header-status', '#status-bar-info']) {
+    for (const place of ['#terminal-header-name', '#terminal-header-status', '#status-bar']) {
       await page.click(place);
       await hasKeyboard(page, gate.id, `after a click on ${place}`);
     }

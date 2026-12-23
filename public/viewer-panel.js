@@ -86,7 +86,7 @@ class ViewerPanel {
    * @param {Object}    opts.history      - { back, forward, folder, state } for an
    *                                        owner that keeps its own history; state()
    *                                        answers what toolbar.setNav() takes
-   * @param {Function}  opts.fileMenu     - (anchor, viewItems) => show the menu of the
+   * @param {Function}  opts.fileMenu     - (anchor, viewItems, panel) => show the menu of the
    *                                        file; with it there is a "..." button
    * @param {Function}  opts.onDirtyChange - (isDirty) => void
    * @param {Function}  opts.showPath     - (toolbar, filePath) draws the path its
@@ -123,16 +123,17 @@ class ViewerPanel {
       copyContent: !!opts.copyContent,
       preview: true,
       outline: true,
-      wrap: true,
-      gotoLine: true,
+      // In the menu too (viewItems), and with keys: where there is a menu they have no button beside it.
+      wrap: !opts.fileMenu,
+      gotoLine: !opts.fileMenu,
       find: true,
-      symbols: true,
+      symbols: !opts.fileMenu,
       save: !!opts.onSave,
       close: !!opts.onClose,
       back: true,
       forward: !!opts.history,
       folder: !!opts.history,
-      open: !!window.FileMenu,
+      open: !opts.fileMenu && !!window.FileMenu, // else its menu has the ways out
       more: !!opts.fileMenu,
     });
     container.insertBefore(this.toolbar.el, container.firstChild);
@@ -268,7 +269,7 @@ class ViewerPanel {
     toolbar.symbolBtn?.addEventListener('click', () => this.goToSymbol());
     // The field of the open list keeps the keyboard, so that the click can close it.
     toolbar.symbolBtn?.addEventListener('mousedown', (e) => e.preventDefault());
-    toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems()));
+    toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems(), this));
 
     if (toolbar.closeBtn && opts.onClose) {
       toolbar.closeBtn.addEventListener('click', () => opts.onClose());
@@ -384,6 +385,7 @@ class ViewerPanel {
       if ((draft.aside || !again) && !this.notice.kind && this.isDirty()) this.notice.show('restored');
       this._sayFailed();
     }
+    this._showSave(); // text that was kept, or a clean file after one that was not
     if (this._readOnly) this._standingNotice();
     this.editorEl.classList.toggle('only-tail', !!options.tail);
     if (options.tail && this.toolbar.gotoLineBtn) this.toolbar.gotoLineBtn.style.display = 'none';
@@ -443,19 +445,19 @@ class ViewerPanel {
     this._symbols = window.SymbolPicker?.open(this);
   }
 
-  /** The toolbar's buttons as rows of a menu: a narrow toolbar has no room for all of them. */
+  /** The toolbar's buttons as rows of a menu: a narrow toolbar has no room for all of them. isRare: behind "More" there (file-menu.js). */
   viewItems() {
     if (this._mediaMode || !this.editorView) return [];
     const mod = window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl';
     return [
       { label: 'Find', icon: window.ICONS.find(14), hint: `${mod}+F`, onClick: () => this.find() },
       ...(this._isMarkdown(this.filePath) ? [{ label: 'Headings', icon: window.ICONS.outline(14), onClick: () => this._openOutline(this.toolbar.moreBtn) }] : []),
-      { label: 'Go to symbol', icon: window.ICONS.symbol(14), hint: `${mod}+J`, onClick: () => this.goToSymbol() },
+      { label: 'Go to symbol', isRare: true, icon: window.ICONS.symbol(14), hint: `${mod}+J`, onClick: () => this.goToSymbol() },
       ...(this.previewMode ? [] : [
-        ...(this.editorRefs ? [{ label: 'Open the file named here', icon: window.ICONS.file(14), hint: 'F12', onClick: () => this.editorRefs.openAtCursor() }] : []),
-        ...(this._options.tail ? [] : [{ label: 'Go to line', icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
+        ...(this.editorRefs ? [{ label: 'Open the file named here', isRare: true, icon: window.ICONS.file(14), hint: 'F12', onClick: () => this.editorRefs.openAtCursor() }] : []),
+        ...(this._options.tail ? [] : [{ label: 'Go to line', isRare: true, icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
           onClick: () => window.cmOpenGotoLine?.(this.editorView) }]),
-        { label: this.wrapMode ? 'Do not wrap lines' : 'Wrap lines', icon: window.ICONS.wrap(14), onClick: () => this._toggleWrap() },
+        { label: this.wrapMode ? 'Do not wrap lines' : 'Wrap lines', isRare: true, icon: window.ICONS.wrap(14), onClick: () => this._toggleWrap() },
       ]),
     ];
   }
@@ -662,6 +664,29 @@ class ViewerPanel {
     this._select(selection, focus);
   }
 
+  /**
+   * Puts text behind that of the file, as a paragraph of its own and not saved, and shows it from
+   * its beginning. Answers whether it could.
+   */
+  async addAtEnd(text) {
+    // A tab that was open has the text it was read with. Added to that, it could not be saved
+    // without taking away what is in the file since.
+    const shown = this._shown;
+    await this._reloadFromDisk();
+    if (shown !== this._shown || !this.editorView || this._mediaMode || this._readOnly) return false;
+    if (this.previewMode) this._setPreview(false);
+    const { doc } = this.editorView.state;
+    const had = doc.toString();
+    const gap = !had.trim() || /\n[^\S\n]*\n$/.test(had) ? '' : had.endsWith('\n') ? '\n' : '\n\n';
+    this.editorView.dispatch({ changes: { from: doc.length, insert: `${gap}${text}\n` } });
+    const start = doc.length + gap.length;
+    this._select({ anchor: start + text.length });
+    // The user reads it before it is saved: a long one would have its beginning above the edge.
+    const centered = window.CMEditorView?.scrollIntoView;
+    if (centered) this.editorView.dispatch({ effects: centered(start, { y: 'center' }) });
+    return true;
+  }
+
   _select(selection, focus = true) {
     const centered = window.CMEditorView?.scrollIntoView;
     // Not under the hands of someone who types here: the next key would replace it.
@@ -808,7 +833,14 @@ class ViewerPanel {
   }
 
   _dirtyChanged() {
+    this._showSave();
     this.opts.onDirtyChange?.(this.isDirty());
+    window.unsavedTextChanged?.(); // unsaved-reload.js
+  }
+
+  /** Save is there while there is something to save. Its key works always. */
+  _showSave() {
+    this.toolbar.saveBtn?.classList.toggle('nothing-to-save', !this.isDirty());
   }
 
   /** The unsaved text of a snapshot that is not put back waits for the file instead. */
@@ -912,6 +944,7 @@ class ViewerPanel {
     // It is no longer unsaved when a save ended after the file was left.
     if (own && own.text !== own.doc.base) return own;
     if (again) return undefined;
+    window.takeKeptText?.(filePath); // unsaved-reload.js
     const reloaded = ViewerPanel.reloaded.get(filePath);
     if (reloaded?.length === 1) ViewerPanel.reloaded.delete(filePath);
     if (reloaded) return reloaded.pop();

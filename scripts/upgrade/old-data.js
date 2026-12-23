@@ -108,6 +108,12 @@ async function use(page, run) {
     await ok('limits', api.writeCtxLimits(run.harbor, 300000, 100000));
     const fingerprint = api.getTaskConfirmation && (await ok('task', api.getTaskConfirmation(run.harbor, 'build'))).fingerprint;
     if (fingerprint) await ok('trust', api.trustTask(run.harbor, 'build', fingerprint));
+    else {
+      // Later versions keep the answer to the question itself.
+      const asked = await ok('task', api.startTask(run.harbor, 'build', {}));
+      if (asked.needsConfirmation) await ok('allow', api.startTask(run.harbor, 'build', { confirmed: true, fingerprint: asked.confirmation.fingerprint }));
+      await new Promise((done) => setTimeout(done, 1500));
+    }
     await ok('no handoff', api.setHandoffOff(S.plain, true));
     for (const [key, value] of Object.entries(${JSON.stringify(KEPT_BY_PAGES)})) localStorage.setItem(key, value);
   })()`, 30000);

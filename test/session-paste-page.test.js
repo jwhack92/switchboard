@@ -18,7 +18,7 @@ function clipboard({ text = '', files = [], types = [] }) {
 }
 
 /** A page with one session in it. done: the paste has come to its end. */
-function page(t, { screen = BOX, settled = true, api = {} } = {}) {
+function page(t, { signals = {}, screen = BOX, settled = true, api = {} } = {}) {
   const seen = { typed: [], pasted: [], notes: [], calls: [] };
   const entry = {
     session: { sessionId: 's1' }, closed: false,
@@ -39,7 +39,7 @@ function page(t, { screen = BOX, settled = true, api = {} } = {}) {
       },
     },
     openSessions: new Map([['s1', entry]]),
-    handoffScreenRead: () => now.screen,
+    handoffScreenRead: () => now.screen, sessionSignals: new Map([['s1', signals]]),
     showCopyNote: (text) => seen.notes.push(text),
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -171,4 +171,28 @@ test('another part of the app types: a file waits for it, or a note says why it 
   await SessionPaste.pastePaths(entry, ['/x/d']);
   assert.equal(seen.pasted.length, 1);
   assert.match(seen.notes.at(-1), /stood still/);
+});
+
+test('a path put behind a word keeps apart from it, and one behind "=" does not', async (t) => {
+  const { entry, seen, now } = page(t);
+  const put = async (typed, options) => {
+    now.screen = { rows: ['', RULE, `\u276f ${typed}`.trimEnd(), RULE, ''], cursorX: 2 + typed.length, cursorY: 2 };
+    await SessionPaste.pastePaths(entry, ['/a'], '', options);
+    return seen.pasted.at(-1);
+  };
+  const isApart = true;
+  assert.equal(await put('look at', { isApart }), ' /a');
+  assert.equal(await put('look at ', { isApart }), '/a');
+  assert.equal(await put('', { isApart }), '/a');
+  assert.equal(await put('--file=', { isApart }), '/a');
+  assert.equal(await put('look at'), '/a', 'a file that is dropped goes where it is dropped');
+});
+
+test('a question that is announced and not drawn yet gets nothing typed into it', async (t) => {
+  const { entry, seen } = page(t, { signals: { needsYou: true } });
+  await SessionPaste.pastePaths(entry, ['/x/a.js'], 'line 3: ', { isApart: true });
+  assert.deepEqual([seen.pasted, seen.notes], [[], ['Not pasted: the session is asking you something. Answer it first.']]);
+  entry.session.type = 'terminal';
+  await SessionPaste.pastePaths(entry, ['/x/a.js']);
+  assert.equal(seen.pasted.length, 1);
 });

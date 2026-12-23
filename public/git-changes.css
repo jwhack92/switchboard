@@ -25,7 +25,6 @@
   color: var(--c-quiet-69b);
   font-size: 11px;
 }
-.gd-title { color: var(--c-text-84b); font-size: 12px; font-weight: 650; }
 .gd-count { font-variant-numeric: tabular-nums; }
 .gd-steps { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .gd-place { margin-right: 2px; font-variant-numeric: tabular-nums; }
@@ -80,7 +79,12 @@
 .git-file-reviewed { display: none; color: var(--c-running-78); }
 .git-file-row.reviewed .git-file-reviewed { display: inline; }
 
-.gd .git-file-row { content-visibility: auto; contain-intrinsic-height: auto 40px; }
+/* The height that is assumed until a row is drawn is the one it has then, or the rows move for a frame.
+   So its lines have a height of their own: that of the font differs with the computer and the scaling. */
+.gd .git-file-path { line-height: 14px; }
+.gd .git-file-meta { line-height: 12px; }
+.gd .git-file-row { content-visibility: auto; contain-intrinsic-height: auto 14px; }
+.gd .git-file-row:is(.reviewed, :has(.git-file-meta:not(.git-file-meta--none))) { contain-intrinsic-height: auto 28px; }
 
 .gd-files { min-width: 0; min-height: 200px; background: var(--c-raised-19); }
 .gd-file + .gd-file { border-top: 1px solid rgb(var(--c-veil) / 0.09); }
@@ -217,3 +221,8 @@ button.gd-no:hover { color: var(--c-text-90b); background: rgb(var(--c-accent-ti
 .git-file-viewer .viewer-toolbar-info { flex: 1; }
 .git-file-back { flex: none; }
 .git-file-viewer .viewer-panel-editor { min-height: 0; }
+
+/* ---- "Git is slow now" ---- */
+#git-late { margin-bottom: 10px; }
+.git-late-again { margin-left: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.git-late-again:disabled { opacity: 0.6; cursor: default; }

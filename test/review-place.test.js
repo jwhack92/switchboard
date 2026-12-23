@@ -19,7 +19,7 @@ function boot({ place = null, repo = null, yes = true, made = { ok: true, projec
       sessionReviewRepo: () => answer(repo),
       createProject: (spec) => { calls.push(['create', JSON.parse(JSON.stringify(spec))]); return answer(made); },
     } },
-    confirmDialog: async (text) => { calls.push(['ask', text]); return yes; },
+    confirmDialog: async (text, { title }) => { calls.push(['ask', title]); return yes; },
     alertDialog: async (text) => { calls.push(['say', text]); },
     loadProjects: async () => { calls.push(['reload']); },
   } });
@@ -37,7 +37,7 @@ test('a folder of a project is there without a word', async () => {
 test('one question makes the project, with the name of the folder', async () => {
   const page = boot({ repo: REPO });
   assert.deepEqual(await page.ask(), { projectId: 'p1', ...REPO });
-  assert.match(page.calls[0][1], /“web-shop” is in none yet/);
+  assert.match(page.calls[0][1], /^Make a project of “web-shop”\?$/);
   assert.deepEqual(page.calls.slice(1), [['create', { name: 'web-shop', folders: [{ path: '/code/web-shop', mode: 'in-place' }] }], ['reload']]);
   const windows = boot({ repo: { folderPath: 'C:\\code\\web-shop', inside: [] } });
   await windows.ask();

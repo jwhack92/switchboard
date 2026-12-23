@@ -22,7 +22,7 @@
 // WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
 // buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
 // dropUnopened (open-failure.js, app.js), noteArchived (archive-undo.js),
-// toggleArchiveSession, copyIdItems (projects-view.js), askSessionName (switcher-actions.js),
+// toggleArchiveSession, moreOfSession (projects-view.js), askSessionName (switcher-actions.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
 // showNewSessionPopover, openSettingsViewer, showResumeSessionDialog,
 // showJsonlViewer, forkSession, openSession, loadProjects, markUnread,
@@ -82,7 +82,7 @@ function buildSlugGroup(fId, slug, sessions) {
 
   const mostRecent = sessions.reduce((a, b) =>
     new Date(b.modified) > new Date(a.modified) ? b : a);
-  const displayName = cleanDisplayName(mostRecent.name || mostRecent.aiTitle || mostRecent.summary || slug);
+  const displayName = SessionChains.nameOf(mostRecent) || slug;
   const age = SidebarModel.ageText(new Date(mostRecent.modified).getTime(), Date.now());
 
   const header = document.createElement('div');
@@ -596,6 +596,9 @@ function renderProjects(projects, resort) {
   // Most redraws move nothing, and to ask 200 rows where they are takes long.
   const before = sameView && !SidebarMotion.sameBlocks(sidebarContent, newSidebar) ? SidebarMotion.places(sidebarContent) : new Map();
 
+  // What was asked for in the list itself may move it (keepAt, showUnder).
+  const lines = before.size && !askedId ? ListPlace.linesInView() : [];
+
   const keepTransient = (fromEl, toEl) => {
     for (const cls of ['dragging', 'drop-before', 'drop-after', 'drop-into', 'jumped']) {
       if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
@@ -645,6 +648,10 @@ function renderProjects(projects, resort) {
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(projects);
+  if (lines.length) {
+    fitRows({ hold });    // the height of the rows moves them too
+    ListPlace.keepStill(lines, before);
+  }
   layoutSidebar({ hold, before });
   SidebarDetails.refresh();
   window.PullChecks?.shown();
@@ -676,20 +683,19 @@ function renderProjects(projects, resort) {
 }
 
 /**
- * What the two "archive all" buttons ask. Their loops stop a running session
- * before archiving it: the question says so, and is a red one, only when
- * there is one to stop.
+ * What the two "archive all" buttons ask. Their loops stop the running ones first, and
+ * they ask only when there is one (asks): the rest has Undo, and nothing is lost by it.
  *   lead   the question itself ('Archive all 3 sessions in tools?')
- * asked: the sessions as they are now, for archiveSessionList. A record gets
+ * asked: the sessions as they are now, for archiveSessionList, each with what was known of it (agreed). A record gets
  * another id when its terminal moves on while the box is open.
  */
 function archiveQuestion(sessions, lead) {
-  const running = sessions.filter(s => activePtyIds.has(s.sessionId)).length;
-  const working = typeof sessionBusyState === 'undefined' ? 0
-    : sessions.filter(s => activePtyIds.has(s.sessionId) && sessionBusyState.get(s.sessionId) === true).length;
-  const stops = running ? `\n\n${running} running session${running > 1 ? 's' : ''} will be stopped first.`
-    + (working ? ` ${working} of them ${working > 1 ? 'are' : 'is'} working right now, and what ${working > 1 ? 'they are' : 'it is'} doing ends unfinished.` : '') : '';
-  return { message: lead + stops, danger: running > 0, asked: sessions.map((session) => ({ ...session })) };
+  const stopped = sessions.filter(s => activePtyIds.has(s.sessionId));
+  const running = stopped.length;
+  const ended = stopped.filter(s => !StopWords.isOnlyView(s.sessionId)).length;
+  const first = ended && (sessions.length === 1 ? 'It is stopped first.' : ended === sessions.length ? 'All of them are stopped first.' : `${ended} of them ${ended === 1 ? 'is' : 'are'} stopped first.`);
+  const message = [first, StopWords.unfinishedOf(stopped), StopWords.lost(stopped)].filter(Boolean).join(' ');
+  return { message, title: lead, confirm: running ? 'Stop and archive' : 'Archive', danger: stopped.some(s => StopWords.loses(s, s.sessionId)), asks: running > 0, asked: sessions.map((session) => ({ ...session, agreed: !activePtyIds.has(session.sessionId) ? 'ended' : StopWords.loses(session, session.sessionId) ? 'loses' : 'rests' })) };
 }
 
 async function archiveProjectSessions(project) {
@@ -697,7 +703,7 @@ async function archiveProjectSessions(project) {
   if (sessions.length === 0) return;
   const shortName = shortProjectPath(project.projectPath);
   const question = archiveQuestion(sessions, `Archive all ${sessions.length} session${sessions.length > 1 ? 's' : ''} in ${shortName}?`);
-  if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
+  if (question.asks && !await confirmDialog(question.message, question)) return;
   await archiveSessionList(question.asked);
 }
 
@@ -790,7 +796,7 @@ function rebindSidebarEvents(projects) {
           .filter((session) => session && !session.archived);
         // Asked only when something would be stopped; the rest has Undo.
         const question = archiveQuestion(sessions, `Archive the ${sessions.length} session${sessions.length > 1 ? 's' : ''} of this group?`);
-        if (question.danger && !await confirmDialog(question.message, { confirm: 'Archive', danger: true })) return;
+        if (question.asks && !await confirmDialog(question.message, question)) return;
         await archiveSessionList(question.asked);
       };
     }
@@ -829,7 +835,7 @@ function rebindSidebarEvents(projects) {
         const sessions = (olderSessions.get(olderList.id) || []).filter((session) => !session.archived);
         if (sessions.length === 0) return;
         const question = archiveQuestion(sessions, `Archive all ${sessions.length} older session${sessions.length > 1 ? 's' : ''}?`);
-        if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
+        if (question.asks && !await confirmDialog(question.message, question)) return;
         await archiveSessionList(question.asked);
       };
     }
@@ -982,6 +988,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     dismiss: () => dismissRow(session),
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
     fork,
+    startAgain: () => window.StartAgain.open(session),
     model: () => window.ModelChoice.open(session.sessionId, box ? { x: box.left, y: box.bottom } : position),
     messageHistory: () => showJsonlViewer(session),
     agents: () => window.AgentsPage.open(session.sessionId),
@@ -999,7 +1006,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     toggleArchive: () => toggleArchiveSession(session),
     deleteForGood: () => deleteSessionForGood(session),    // session-delete.js
   }, {
-    copyItems: copyIdItems(session),
+    more: moreOfSession(session),
     parts: SessionChains.menuItems(session),
     moves: { label: projectForSession(session) ? 'Move to track or project' : 'Move to project', items: moves },
   });
@@ -1018,7 +1025,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
   const box = anchor ? anchor.getBoundingClientRect() : new DOMRect(x, y, 0, 0);
   // Whether the menu was opened with a key: the list of tasks then takes the keyboard.
   const byKey = !!document.activeElement?.matches?.('#sidebar-content :focus-visible');
-  const items = SidebarMenu.headerItems(project, {
+  const act = {
     start: {
       claude: async () => launchNewSession(project, await resolveDefaultSessionOptions(project)),
       options: () => showNewSessionDialog(project),
@@ -1040,23 +1047,27 @@ function openHeaderMenu(project, { anchor, x, y }) {
     // The branch that is checked out there: git-land.js.
     merge: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.merge(project.projectPath) : null,
     removeTree: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.remove(project.projectPath) : null, // worktree-remove.js
-  });
-  showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
+  };
+  showFolderMenu(project.projectPath, (place) => SidebarMenu.headerItems(project, act, place), anchor ? { anchor } : { x, y }); // repo-link.js
 }
 
 async function archiveSessionList(sessions) {
   const done = [];
   const stopped = [];
   const kept = []; // did not stop
+  const begun = []; // began something after the click or the question, which nobody agreed to lose
   const failed = []; // main could not archive them
   let why = null;
   let shown = null;
   for (const session of sessions) {
     if (!session || session.archived) continue;
     if (activePtyIds.has(session.sessionId)) {
+      const { agreed } = session;
+      if (agreed === 'ended' || (agreed === 'rests' && StopWords.loses(session, session.sessionId))) { begun.push(session); continue; }
       const onScreen = activeSessionId === session.sessionId;
-      const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
-      if (!mayArchive) { kept.push(session); continue; }
+      let refused = false; // by main, which knew of something to lose
+      const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId, { atRest: agreed === 'rests', onRefused: () => { refused = true; } });
+      if (!mayArchive) { (refused ? begun : kept).push(session); continue; }
       stopped.push(session);
       if (onScreen) shown = session;
     }
@@ -1078,6 +1089,7 @@ async function archiveSessionList(sessions) {
   loadProjects();
   noteArchived(done, { stopped: stopped.filter((s) => done.includes(s)), shown: done.includes(shown) ? shown : null });
   if (failed.length) globalThis.sayFailure?.(`${failed.length === 1 ? `“${archivedName(failed[0])}” was` : `${failed.length} sessions were`} not archived`, why, failed.some((s) => stopped.includes(s)) ? 'What ran in there was stopped. Nothing of the conversation is lost. Archive it again.' : 'Archive it again.');
+  if (begun.length) globalThis.sayFailure?.(`${begun.length === 1 ? `“${archivedName(begun[0])}” was` : `${begun.length} sessions were`} not archived, because ${begun.length === 1 ? 'it' : 'they'} began something meanwhile`, '', 'Archive again to stop what runs.');
   if (kept.length) globalThis.sayFailure?.(`${kept.length === 1 ? `“${archivedName(kept[0])}” was` : `${kept.length} sessions were`} not archived, because ${kept.length === 1 ? 'it' : 'they'} did not stop`, '', ARCHIVE_NEXT);
 }
 
@@ -1150,7 +1162,7 @@ function buildRowShell(session, st) {
   stampHtml(dragHandle, '<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 2h0M6 2h0M2 7h0M6 7h0M2 12h0M6 12h0"/></svg>');
 
   const shell = make('div', 'session-item', make('div', 'session-row', dragHandle, buildStateSymbol(),
-    make('span', 'session-marks'), make('div', 'session-summary'), buildSessionPill(),
+    make('div', 'session-summary'), make('span', 'session-marks'), buildSessionPill(),
     make('span', 'session-data', make('span', 'session-time')), buildRowActions(shown, session.archived)));
   showSessionState(shell, st);
   // The pill is for what this one session says.
@@ -1163,7 +1175,7 @@ function buildRowShell(session, st) {
 function buildSessionItem(session) {
   const st = stateForSession(session);
   const item = buildRowShell(session, st);
-  const [, , marksEl, summaryEl, , dataEl] = item.firstChild.children;
+  const [, , summaryEl, marksEl, , dataEl] = item.firstChild.children;
   item.id = 'si-' + session.sessionId;
   if (session.type === 'terminal') item.classList.add('is-terminal');
   if (session.archived) item.classList.add('archived-item');
@@ -1175,7 +1187,7 @@ function buildSessionItem(session) {
 
   const displayName = cleanDisplayName(SessionChains.titleOf(session));
 
-  // What applies to the session, as small marks in front of its name. Asked of
+  // What applies to the session, as small marks behind its name. Asked of
   // speech here and not kept, because every render builds the row again.
   if (session.starred) marksEl.append(buildMark('session-pin', `${window.PinColors?.pinText(session) || 'Pinned'}: click to unpin`, ICONS.pin(12)));
   window.PinColors?.dressRow(item, session);
@@ -1207,10 +1219,10 @@ function buildSessionItem(session) {
   const timeEl = dataEl.firstChild;
   timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
 
-  // Context tokens of a running session, e.g. "412K", and a bar beside them
-  // (ctx-handoff.js). Both spans are always created, and the number is left
-  // empty when there is nothing to show (CSS hides both), so ctx-handoff.js can
-  // fill them in place between renders. Derived here on every render because
+  // Context tokens of a running session, e.g. "412K" (ctx-handoff.js). The span
+  // is always created, and left empty when there is nothing to show, so
+  // ctx-handoff.js can fill it in place between renders. The stylesheet shows it
+  // once a handoff is near. Derived here on every render because
   // morphdom rebuilds this element; guarded and wrapped because a missing or
   // broken meter must not cost the row.
   try {
@@ -1224,10 +1236,6 @@ function buildSessionItem(session) {
       handoffChip.title = chip.title;
     }
     dataEl.insertBefore(handoffChip, timeEl);
-    const ctxBar = document.createElement('span');
-    ctxBar.className = 'ctx-bar';
-    if (typeof handoffFillBar === 'function') handoffFillBar(ctxBar, session.sessionId);
-    dataEl.insertBefore(ctxBar, timeEl);
   } catch {}
 
   // Ultracode on: a bolt among the marks (ctx-handoff.js). Built, left empty

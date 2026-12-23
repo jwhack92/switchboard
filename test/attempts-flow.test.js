@@ -48,7 +48,7 @@ function openPage(answers = {}, more = {}) {
     stopSessionPlain: async (id) => { page.stopped.push(id); return true; }, pollActiveSessions() {}, refreshSidebar() {},
     stateForSession: ({ sessionId }) => ({ state: page.states[sessionId] || 'ready' }), SessionState: { stateText: ({ state }) => state },
     SidebarMotion: { letGo() { page.held = false; } }, WorktreeDialogs: { cleanUp: async () => { page.cleaned = true; return false; } }, GitWorktrees: { changed() {} },
-    confirmDialog: (...args) => page.confirm(...args), alertDialog: async (text) => { page.told.push(text); },
+    StopWords: require('../public/stop-words'), confirmDialog: (...args) => page.confirm(...args), alertDialog: async (text) => { page.told.push(text); },
     holdDialogKeys: () => ({ release() {} }), isTopLayer: () => true, isMac: false, KeyTitles: require('../test-support/key-titles').keyTitles(), shortProjectPath: (at) => at, switcherProjects: () => [],
     SessionConfig: { fieldsFor: () => [{ key: 'model', suggestions: [] }, { key: 'effort', choices: [{ value: '', label: '' }] }], normalizeOverrides: (_cli, how) => how },
     CompletePaths: { attach() {} }, FieldFiles: { attach: () => ({ isBusy: () => false, detach() {}, close() {}, keep() {} }) },
@@ -82,6 +82,17 @@ test('the question which one to keep is void when another window has decided mea
   assert.equal(await page.window.Attempts.keep('t', 1), false);
   assert.deepEqual(page.stopped, [], 'the one that was kept there goes on');
   assert.equal(page.told.length, 1);
+});
+
+test('the question which one to keep names those of the others that work and those that ask', async () => {
+  const page = openPage({}, { sessionSignals: new Map([['s2', { needsYou: true }], ['s3', { busy: true, busySinceMs: 5 }]]) });
+  page.window.SessionState = { ...page.window.SessionState, ...require('../public/session-state') };
+  require('../test-support/stop-words-in')(page.window);
+  page.tell([taskOf(1, 2, 3)]);
+  let text = '';
+  page.confirm = async (said) => { text = said; return false; };
+  await page.window.Attempts.keep('t', 1);
+  assert.match(text, /^2 sessions of the other attempts are stopped\. 1 session is working, 1 waits for your answer\. What they are doing ends unfinished\. /);
 });
 
 test('a box about the worktrees of the others comes only when one of them can go', async () => {

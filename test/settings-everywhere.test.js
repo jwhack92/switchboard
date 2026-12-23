@@ -10,6 +10,8 @@ const vm = require('vm');
 
 const { ROOT, cut, load } = require('../test-support/source-cut');
 
+const { recolorTerminals } = require('../public/look-change');
+
 const DEFAULTS = cut('main.js', 'const SETTING_DEFAULTS = {', '// The settings panel needs the app') + 'this.defaults = SETTING_DEFAULTS;';
 
 /** The state useSettings works on, as the page declares it. */
@@ -17,7 +19,7 @@ function page() {
   const zoom = [];
   const drawn = [];
   const window = { api: { setZoomFactor: (f) => { if (!(f > 0)) throw new Error('bad zoom'); zoom.push(f); } } };
-  const context = vm.createContext({ window, taskLogViews: new Map(), openSessions: new Map([['a', { terminal: { options: {} }, element: { style: {} } }]]), refreshSidebar: () => drawn.push(1) });
+  const context = vm.createContext({ window, taskLogViews: new Map(), activeSessionId: 'a', recolorTerminals, openSessions: new Map([['a', { terminal: { options: {} }, element: { style: {}, getClientRects: () => [1] } }]]), refreshSidebar: () => drawn.push(1) });
   vm.runInContext(cut('public/terminal-themes.js', '// --- Terminal themes ---', null), context);
   vm.runInContext(cut('public/app.js', 'let visibleSessionCount = ', 'const pendingSessions'), context);
   vm.runInContext(cut('public/app.js', '// Bridge functions for settings-panel.js', 'let searchMatchIds'), context);
@@ -40,8 +42,10 @@ test('main tells every window what was saved for all of them', () => {
     globals: { ipcMain: { handle: (name, cb) => handlers.set(name, cb) }, mergeSetting: (_key, patch) => patch, isOwnSetting: () => false, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, sessionKeep: { settingsSaved() {} }, appLook: { settingsSaved() {} }, fromAnywhere: { settingsSaved() {} }, planUse: { settingsSaved() {} }, pullChecks: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} }, SETTING_DEFAULTS: { uiScale: 1 } },
   });
   const merge = handlers.get('merge-setting');
-  merge(null, 'project:/p', { chrome: true });
+  merge(null, 'project:/p', { chrome: true }, ['worktree']);
+  assert.deepEqual(sent.splice(0), [['folder-settings-changed', 'project:/p', { chrome: true }, ['worktree']]], 'for the pages with the settings of that folder');
   merge(null, 'global', {});
+  merge(null, 'other', { a: 1 });
   assert.deepEqual(sent, []);
   merge(null, 'global', { uiScale: 1.2 });
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['settings-changed', { uiScale: 1.2 }]]);

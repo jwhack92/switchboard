@@ -5,9 +5,9 @@
 **Message history** in the menu of a session, or behind **…** in the terminal header, shows its conversation without starting it.
 
 - **Find** searches all of it. **My messages** lists what you wrote.
-- A button on each message and code block copies it. **Export** saves the conversation or the selected part as a Markdown file.
+- A button on each message and code block copies it. **Export** behind **…** saves the conversation or the selected part as a Markdown file. **Copy session ID** is there too.
 - A link at an agent call opens the conversation of that agent, and **Back** returns.
-- **B** sets a bookmark on a message, with a note if you want one; **Bookmarks** lists them.
+- **B** sets a bookmark on a message, with a note if you want one; **Bookmarks** lists them; the button is there once there is one.
 - Mermaid diagrams are drawn, here and in the preview of Markdown files.
 
 ## One session: Changed files
@@ -32,21 +32,22 @@ Files changed by a shell command are only counted, since nothing says whose they
 
 ## A whole repository: Changes
 
-The Git tab of a project has three views, **Changes**, **History** and **Worktrees**. **Changes** shows the branch, the changed files and their diffs: one file or all of them below each other, inline or side by side, in the colors of the language. A changed picture is shown before and after, with its sizes.
+The Git tab of a project has three views, **Changes**, **History** and **Worktrees**. **Changes** shows the branch, the changed files and their diffs: in the colors of the language. **⋯** above them has how they are shown: **One file** or **All files** below each other, **Inline** or **Side by side**. **Refresh** (`F5`) is behind the **⋯** of all three views; what changes on disk is read by itself. A changed picture is shown before and after, with its sizes.
 
 - `N` and `P` go to the next and previous change. `O`, or a click on a line number, opens the file there.
 - **Edit**, `E` or a double click on a line makes the diff an editor at that line, with the text of the last commit beside or above it. `Ctrl+S` saves; `Esc` or **Done** goes back to the same place. When a session has written the file meanwhile, nothing is overwritten and a bar asks what to do.
 - **Take back**, the arrow at the right of a change, or `T`, gives the file the lines it had before that change. **Undo** in the status bar puts the change back. What is staged stays as it is. A new file, one that is deleted, binary or a link, and a repository without a commit have no such buttons.
-- **Wrap lines** off keeps each line on one line. `N` and `P` then also move sideways to what changed in it.
+- **Wrap lines** off, behind the same **⋯**, keeps each line on one line. `N` and `P` then also move sideways to what changed in it.
+- **Put at the prompt of** a session, with a right-click on a line or on selected lines, or in the **⋯** of the file, puts the file and the numbers of those lines at the prompt of the session that changed it. Write there what is wrong and send it. When several sessions changed the file, you choose one. One that does not run is started for it. From the **⋯** it takes the lines you selected, clicked or went to with `N`.
 - `R` marks a file as reviewed. The mark goes when the file changes again, and when Switchboard ends.
-- Each file names the session that changed it last since its last commit, and how many more did. A click opens the session. This comes from what the sessions reported, so a file changed by a shell command has no session.
-- **By session** groups the list by session, **By folder** shows it as a tree of folders. When you come from the **Changed files** of a session, only its changes are shown.
+- Each file names the session that changed it last since its last commit, and how many more did. A click opens the session. This comes from what the sessions reported, so a file changed by a shell command names none.
+- **By session**, there too, groups the list by session, **By folder** shows it as a tree of folders. When you come from the **Changed files** of a session, only its changes are shown.
 - **Stage** and **Unstage**, or `S`, put a file into the index or take it out again; **Stage all** and **Unstage all** do it for the files in the list. A file with a conflict is left to you. While another Git command changes the repository, nothing is done.
 
 - **Commit**, below the list, commits what is staged. `Ctrl+Enter` in the message does the same. Your hooks and your signing run as in a terminal, and **Stop** ends them. When one refuses, you see what it printed. If the index is not what the list showed, nothing is committed.
 - A message you have not committed stays, also after a restart.
 - **Amend the last commit** is there while no remote branch has that commit.
-- **Discard changes…** is in the menu of a file: a right-click, or `⋯` beside its diff. Select several files with `Ctrl`+click or `Shift`+click. A changed file goes back to what is staged, or else to the last commit; a new file goes to the recycle bin. What a changed file held goes to the recycle bin first. If the bin does not take it, nothing is discarded.
+- **Discard changes…** is in the menu of a file: a right-click, or `⋯` beside its diff. **Open file**, **Open outside Switchboard…**, **Copy path** and, for a new file, **Add to .gitignore** are there too. Select several files with `Ctrl`+click or `Shift`+click. A changed file goes back to what is staged, or else to the last commit; a new file goes to the recycle bin. What a changed file held goes to the recycle bin first. If the bin does not take it, nothing is discarded.
 
 A few things need a terminal, or Claude: a key that asks for a passphrase, a merge or rebase in progress, and a repository that sets up a filter of its own together with a hook that runs before a commit.
 
@@ -54,19 +55,19 @@ Looking changes nothing in the repository. Staging, committing, discarding and m
 
 ## The commits: History
 
-**History** is another view of the Git tab, and **Git history** is behind **…** in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
+**History** is another view of the Git tab, and **Git history** is behind **…** in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two. **⋯** says whether the names of remote branches and tags are shown.
 
 ## Many folders of one repository: Worktrees
 
-**Worktrees**, in the Git tab of a project, lists the worktrees of the repository: the branch, the last commit, the sessions in each, how many files are not committed, and how many commits are on no other branch and not pushed. **Size** measures one when you ask. From each you can start a session or a terminal, see its changes, or open its folder.
+**Worktrees**, in the Git tab of a project, lists the worktrees of the repository: the branch, the last commit, the sessions in each, how many files are not committed, and how many commits are on no other branch and not pushed. What is not said of one is not so. From each you can start a session, see its changes or merge it. **⋯** or a right-click has the rest: its path to copy, a terminal, its folder, **Size on disk** and **Remove…**.
 
-- **Remove…** deletes the folder of one with `git worktree remove`, after a question. The branch always stays. A worktree cannot be removed while a session or a task runs in it, while it is locked, has files that are not committed or not tracked, holds commits that are on no branch or tag, is in the middle of a merge, a rebase or a series of cherry-picks, has submodules, or has another repository, another worktree, a mounted disk or a link that leads out of it. A scheduled task that starts in it has to be turned off first. The row or the answer to **Remove…** says which it is.
+- **Remove…** deletes the folder of one with `git worktree remove`, after a question. The branch always stays. A worktree cannot be removed while a session or a task runs in it, while it is locked, has files that are not committed or not tracked, holds commits that are on no branch or tag, is in the middle of a merge, a rebase or a series of cherry-picks, has submodules, or has another repository, another worktree, a mounted disk or a link that leads out of it. A scheduled task that starts in it has to be turned off first. The answer to **Remove…** says which it is.
 - Files that Git ignores, such as `.env` or `node_modules`, are deleted with the folder. The question names them, those that nobody can make again first.
 - Commits that only the history of that folder still has, such as one made on no branch before you changed to another, go with it too. The question names them.
 - It stays, too, while text that you typed into one of its files in Switchboard is not saved.
 - The folder does not go to the recycle bin. You can still read the conversations of the sessions that worked in it, but they can go on only when there is a folder at the same path again.
 - **Remove worktree…** in the menu of a worktree in the list of sessions does the same, also for a folder in no project. A session that rests in it at an empty prompt is stopped first: the question names it, and it is stopped only when nothing else is against removing the worktree. One that works, asks something, has text at its prompt, or is not open in this window keeps the worktree, and the answer says which it is.
-- **Clean up…** lists those that can go and whose branch is merged into the main one. Nothing is chosen at first. A branch that was squashed into the main one does not count as merged.
+- **Clean up…**, behind the **⋯** above the list, lists those that can go and whose branch is merged into the main one. Nothing is chosen at first. A branch that was squashed into the main one does not count as merged.
 - **New worktree…** makes a new branch and its folder, and starts a session in it.
 
 Nothing is removed unless you ask for it.
@@ -86,7 +87,7 @@ The sessions stand at the top of the list under the name of the task, with what 
 **Merge into…** is at each worktree in the Worktrees view, and in the menu of a worktree in the list of sessions. The main branch is chosen first. It takes Git 2.38 or newer.
 
 - Before anything is done you see the commits, the files with + and −, and whether the branch fits. This look changes nothing in the repository. **Add a branch…** takes more branches along, in the order you give them, and says which one does not fit with which. One that does not fit is left out.
-- For several, choose them in the Worktrees view and press **Merge several…** above the list. The same dialog opens with all of them, in the order of the list; the arrows change it. They are merged one after the other. If one fails, or you press **Stop**, the rest is not tried. At the end each branch has a line: merged, not merged, not tried, or left out and why.
+- For several, choose them in the Worktrees view and press **Merge…**, which is above the list then and says how many. The same dialog opens with all of them, in the order of the list; the arrows change it. They are merged one after the other. If one fails, or you press **Stop**, the rest is not tried. At the end each branch has a line: merged, not merged, not tried, or left out and why.
 - You choose between a merge commit, whose message you can edit, and a fast-forward where that is possible. Several branches get a merge commit each.
 - Where the target is checked out, the merge runs in that folder. Your hooks and your signing run as in a terminal, and **Stop** ends them. Nothing is merged while that folder has files that are not committed, while a session or a task works in it, or when a file that Git ignores would be written over. A session that rests at its prompt is not in the way. Switchboard cannot see what you do in a plain terminal there.
 - Where the target is checked out nowhere, no file on disk changes. Your signing is used, but the hooks do not run.
@@ -99,12 +100,12 @@ A merge never pushes, pulls or fetches, and touches no branch but the one you me
 
 ## Staying up to date: Bring in main…
 
-While your sessions work, the main branch goes on. Switchboard says how many commits a branch is behind, and when this computer last fetched: in the Worktrees view, under **Changes** in the Git tab, in **Work of this session**, and in the dialog that makes a pull request. The main branch of `origin` counts; without one, the local main branch.
+While your sessions work, the main branch goes on. Switchboard says how many commits a branch is behind, once it is, and when this computer last fetched: in the Worktrees view, under **Changes** in the Git tab, in **Work of this session**, and in the dialog that makes a pull request. The main branch of `origin` counts; without one, the local main branch.
 
-- Nothing is fetched by itself. **Fetch** asks `origin` what is new, and changes no file and no branch of yours, also where the settings of the repository would have it do that. A bare clone or a mirror keeps no branches of `origin` beside its own, so there it fetches nothing and says so. It says when there is no answer or the sign-in is refused. It cannot ask for a password; a terminal can.
-- **Bring in main…** is beside it, and behind **More** in the menu of a session whose branch is behind. It is **Merge into…** the other way round: the commits, the files, whether it fits, and **Undo** afterwards. A branch with commits of its own gets a merge commit, any other moves on without one. Nothing is rebased and nothing is pushed. There is no **Undo** for the main branch itself, which is then where `origin` is.
+- Nothing is fetched by itself. **Fetch** is behind the **⋯** of **Changes** and **Worktrees**, with the time of the last one. It asks `origin` what is new, and changes no file and no branch of yours, also where the settings of the repository would have it do that. A bare clone or a mirror keeps no branches of `origin` beside its own, so there it fetches nothing and says so. It says when there is no answer or the sign-in is refused. It cannot ask for a password; a terminal can.
+- **Bring in main…** is beside the number of commits, and behind **More** in the menu of a session whose branch is behind. It is **Merge into…** the other way round: the commits, the files, whether it fits, and **Undo** afterwards. A branch with commits of its own gets a merge commit, any other moves on without one. Nothing is rebased and nothing is pushed. There is no **Undo** for the main branch itself, which is then where `origin` is.
 - While a session works in the folder, or files there are not committed, nothing is merged. **Ask the session to do it** puts a message into its next messages, and it goes when no turn runs. When files would have a conflict, **Ask the session to solve it** names them in the message. When the session does not run, the list is paused until you open it and press **Go on**.
-- For several, choose them in the Worktrees view, or **Choose all**, then press the button beside it, which says into how many main is brought. They are done one after the other. Those that do not fit are left as they are and named at the end. **Undo** is above the list.
+- For several, choose them in the Worktrees view, or **Choose all**, then press the button that is beside it then and says into how many main is brought. They are done one after the other. Those that do not fit are left as they are and named at the end. **Undo** is above the list.
 
 ## Making a pull request
 

@@ -11,7 +11,7 @@
 // buildSessionItem, isSessionRunning, didNotOpen, listedFolderName (sidebar.js),
 // stateForSession (signals-client.js), runsElsewhere, elsewhereState
 // (session-elsewhere.js), buildRollup (sidebar-layout.js), sessionOnScreen
-// (quick-switcher.js), cleanDisplayName (utils.js), ListHand (list-hand.js), ListStays (list-stays.js).
+// (quick-switcher.js), SessionChains (session-chains.js), ListHand (list-hand.js), ListStays (list-stays.js).
 (function () {
   'use strict';
 
@@ -170,7 +170,7 @@
     const rows = sessions.map((session) => ({
       session, id: session.sessionId, usedMs: SidebarModel.usedMs(session),
       pri: (isSessionRunning(session.sessionId) ? 2 : 0) + (session.starred ? 1 : 0),
-      name: choice.order === 'name' ? cleanDisplayName(session.name || session.aiTitle || session.summary) || '' : '',
+      name: choice.order === 'name' ? SessionChains.nameOf(session) || '' : '',
     }));
     const before = olderOf.get(group) || [];
     const wasOlder = (id) => before.some((session) => session.sessionId === id);
@@ -181,7 +181,7 @@
   }
 
   const groupNow = (session) => stateGroupOf({
-    state: stateForSession(session).state,
+    state: SessionState.shownState(stateForSession(session)),
     unopened: didNotOpen(session.sessionId),
     elsewhere: runsElsewhere(session.sessionId) ? elsewhereState(session.sessionId) : null,
   });

@@ -103,7 +103,6 @@
 .gg-find { flex: 1 1 160px; min-width: 120px; max-width: 340px; }
 .gg-ref:focus, .gg-find:focus { outline: none; border-color: rgb(var(--c-accent-tint2) / 0.5); }
 .gg-find-count { min-width: 48px; color: var(--c-quiet-66b); }
-.gg-check { display: inline-flex; align-items: center; gap: 5px; color: var(--c-quiet-74); cursor: pointer; white-space: nowrap; }
 
 .gg-btn {
   margin-left: auto;
@@ -117,7 +116,6 @@
   cursor: pointer;
 }
 .gg-btn:hover { background: rgb(var(--c-veil) / 0.07); color: var(--c-text-91); }
-.gg-btn.gg-busy { opacity: 0.55; }
 
 .gg-where { display: flex; gap: 10px; min-width: 0; color: var(--c-quiet-64c); font-size: 11px; }
 .gg-root { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }

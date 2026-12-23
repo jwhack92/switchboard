@@ -158,10 +158,10 @@ test('a track card is built again when something it shows of a session moved', (
     file: 'public/projects-view.js',
     globals: { sessionState: () => '', sessionEventTime: () => 0, sessionTitle: (s) => s.name || s.aiTitle, formatDate: (d) => `minute ${d.getUTCMinutes()}` },
   });
-  const session = { sessionId: 's1', aiTitle: 'One', modified: '2026-01-01T00:01:10Z', messageCount: 2 };
+  const session = { sessionId: 's1', aiTitle: 'One', modified: '2026-01-01T00:01:10Z' };
   const key = page.cardSessionKey([session]);
   assert.equal(page.cardSessionKey([{ ...session, modified: '2026-01-01T00:01:50Z', slug: 'x' }]), key);
-  for (const change of [{ aiTitle: 'Two' }, { messageCount: 3 }, { modified: '2026-01-01T00:02:00Z' }]) {
+  for (const change of [{ aiTitle: 'Two' }, { modified: '2026-01-01T00:02:00Z' }]) {
     assert.notEqual(page.cardSessionKey([{ ...session, ...change }]), key, JSON.stringify(change));
   }
 });
@@ -182,4 +182,13 @@ test('the More menu of an open page is made from the project as last loaded', ()
   loaded = null;   // not in the lists any more
   more.onclick({});
   assert.deepEqual(shown.map((p) => p.sessions), [['new'], []]);
+});
+
+test('that sessions were used says the least: any other reason in a batch wins over it', () => {
+  for (const [reasons, wanted] of [[['activity', 'activity'], 'activity'], [['activity', 'sessions'], 'sessions'], [['sessions', 'activity'], 'sessions'], [['project', 'activity'], 'project'], [['activity', undefined], 'project']]) {
+    const h = boot();
+    for (const reason of reasons) h.reload.changed(reason);
+    h.advance(300);
+    assert.deepEqual(h.asked(), [[false, wanted]], reasons.join());
+  }
 });

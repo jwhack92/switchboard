@@ -168,10 +168,10 @@ test('the choice for several sessions needs a session and a choice', () => {
   const [list, go] = el.children;
   list.value = '';
   update(3);
-  assert.deepEqual([go.disabled, go.textContent], [true, 'Change it in 3 sessions']);
+  assert.deepEqual([go.hidden, go.textContent], [true, 'Change it in 3 sessions']);
   list.value = 'effort high';
   list.emit('change');
-  assert.equal(go.disabled, false);
+  assert.deepEqual([go.hidden, go.disabled], [false, false]);
   go.click();
   assert.deepEqual(sent, [['effort', 'high']]);
   update(0);

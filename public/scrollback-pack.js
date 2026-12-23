@@ -32,12 +32,23 @@
   const EMPTY = 1 << 22;     // the content of a cell nothing was written to: no character, one column wide
   const REPEAT_FROM = 8;
 
-  // What follows in a packed line. All but ATTRS have a count of two bytes after them.
+  // What follows in a packed line. All but ATTRS and AGAIN have a count of two bytes after them.
   const ATTRS = 0;           // the colours from here on, twice four bytes
   const BYTES = 1;           // characters of one column, one byte each
   const SHORTS = 2;          // the same with two bytes
   const CELLS = 3;           // anything else (wide, combined, emoji), four bytes each
   const REPEAT = 4;          // one cell, that many times
+  const AGAIN = 5;           // colours this line has had before, by their number in it, one byte: a few alternate in a line of code
+
+  // The colours of the line that is packed or unpacked right now, by their number. None at all are number 0.
+  const MOST_STYLES = 32; // each is compared with all of them: for a picture made of colored cells more would cost time and win nothing
+  const fgs = new Uint32Array(MOST_STYLES), bgs = new Uint32Array(MOST_STYLES);
+  let styles = 1;
+  const noteStyle = (fg, bg) => { if (styles < MOST_STYLES) { fgs[styles] = fg; bgs[styles++] = bg; } };
+  function styleNumber(fg, bg) {
+    for (let i = 0; i < styles; i++) if (fgs[i] === fg && bgs[i] === bg) return i;
+    return -1;
+  }
 
   let bytes = new Uint8Array(64 * 1024);
   let size = 0;
@@ -63,13 +74,18 @@
     put16(end);
     let fg = 0;
     let bg = 0;
+    styles = 1;
     for (let i = 0; i < end;) {
       if (cells[i * 3 + 1] !== fg || cells[i * 3 + 2] !== bg) {
         fg = cells[i * 3 + 1];
         bg = cells[i * 3 + 2];
-        bytes[size++] = ATTRS;
-        put32(fg);
-        put32(bg);
+        const known = styleNumber(fg, bg);
+        if (known >= 0) { bytes[size++] = AGAIN; bytes[size++] = known; } else {
+          bytes[size++] = ATTRS;
+          put32(fg);
+          put32(bg);
+          noteStyle(fg, bg);
+        }
       }
       const first = cells[i * 3];
       let kind = kindOf(first);
@@ -107,10 +123,12 @@
     let fg = 0;
     let bg = 0;
     let to = 0;
+    styles = 1;
     const cell = (content) => { cells[to++] = content; cells[to++] = fg; cells[to++] = bg; };
     while (to < end * 3) {
       const kind = from[at++];
-      if (kind === ATTRS) { fg = get32(from, at); bg = get32(from, at + 4); at += 8; continue; }
+      if (kind === ATTRS) { fg = get32(from, at); bg = get32(from, at + 4); at += 8; noteStyle(fg, bg); continue; }
+      if (kind === AGAIN) { fg = fgs[from[at]]; bg = bgs[from[at++]]; continue; }
       const count = get16(from, at);
       at += 2;
       if (kind === REPEAT) { const content = get32(from, at); at += 4; for (let n = 0; n < count; n++) cell(content); }
@@ -326,6 +344,97 @@
     return true;
   }
 
+  // --- Lines for the terminal of another page (terminal-carry.js) ---
+
+  /** Where the packed line that begins at `at` ends. */
+  function endOf(from, at) {
+    let left = get16(from, at);
+    at += 2;
+    while (left > 0) {
+      const kind = from[at++];
+      if (kind === ATTRS) { at += 8; continue; }
+      if (kind === AGAIN) { at++; continue; }
+      const count = get16(from, at);
+      left -= count;
+      at += 2 + (kind === REPEAT ? 4 : kind === BYTES ? count : kind === SHORTS ? count * 2 : count * 4);
+    }
+    return at;
+  }
+
+  const isAsleep = (line) => line instanceof PackedLine && !line._cells;
+  const MOST_KEPT_BYTES = 1024 * 1024;
+
+  /**
+   * These lines as numbers and text alone, or null when they are not xterm's as it was
+   * expected. at: where each begins in `bytes`; some, more: [line, { column: … }] of characters
+   * that are several, and of [style, link] of cells with a style of the underline or a link.
+   */
+  function collect(lines) {
+    if (!Line || !lines.every((line) => line instanceof Line)) return null;
+    const count = lines.length;
+    const at = new Uint32Array(count), lengths = new Uint32Array(count), wrapped = new Uint8Array(count);
+    const some = [], more = [];
+    size = 0;
+    for (let i = 0; i < count;) {
+      const first = lines[i];
+      if (!isAsleep(first)) { at[i++] = size; encode(first._data, first.length); continue; }
+      // They lie one behind the other in their block, and are copied in one go.
+      let to = i;
+      let last = first;
+      do { at[to] = size + last._at - first._at; to++; } while (to < count && isAsleep(lines[to]) && lines[to]._block === first._block && lines[to]._at > last._at && (last = lines[to]));
+      const part = first._block.subarray(first._at, endOf(last._block, last._at));
+      if (size + part.length > bytes.length) { const larger = new Uint8Array((size + part.length) * 2); larger.set(bytes.subarray(0, size)); bytes = larger; }
+      bytes.set(part, size);
+      size += part.length;
+      i = to;
+    }
+    lines.forEach((line, i) => {
+      lengths[i] = line.length;
+      wrapped[i] = line.isWrapped ? 1 : 0;
+      const isPacked = line instanceof PackedLine;
+      const [combined, extended] = isPacked ? [line._some, line._more] : [line._combined, line._extendedAttrs];
+      if (combined && !isBare(combined)) some.push([i, { ...combined }]);
+      if (extended && !isBare(extended)) more.push([i, Object.fromEntries(Object.entries(extended).map(([x, one]) => [x, [one.ext, one.urlId]]))]);
+    });
+    const all = bytes.slice(0, size);
+    if (bytes.length > MOST_KEPT_BYTES) bytes = new Uint8Array(64 * 1024);
+    return { bytes: all, at, lengths, wrapped, some, more };
+  }
+
+  /** The lines of collect() for this terminal: packed before line `screen`, and with their cells from there on. Null when it is not looked after. */
+  function restore(terminal, { bytes: from, at, lengths, wrapped, some, more }, screen, makeExtended) {
+    if (!terminals.has(terminal)) return null;
+    const combined = new Map(some);
+    const extended = new Map(more.map(([i, cells]) => [i, Object.fromEntries(Object.entries(cells).map(([x, [ext, link]]) => [x, makeExtended(ext, link)]))]));
+    const made = new Array(at.length);
+    let block = null;
+    let start = 0;
+    for (let i = 0; i < at.length; i++) {
+      const line = { length: lengths[i], isWrapped: !!wrapped[i], _combined: combined.get(i) || {}, _extendedAttrs: extended.get(i) || {} };
+      if (i >= screen) { made[i] = Object.assign(new Line(0), line, { _data: decode(from, at[i], line.length, new Uint32Array(line.length * 3)) }); continue; }
+      // In blocks as work() makes them: one goes when the last of its lines is gone.
+      if (i % LINES_AT_ONCE === 0) { start = at[i]; block = from.slice(start, at[i + LINES_AT_ONCE] ?? from.length); }
+      made[i] = new PackedLine(line, block, at[i] - start);
+    }
+    handOutFreshLines(normalOf(terminal));
+    return made;
+  }
+
+  /** The lines of collect() that stand in no buffer: what console-redraw.js and replaced-screen.js remember. linkOf: the number here of a link. */
+  function remembered(terminal, carried, linkOf = () => 0) {
+    const Extended = terminal._core._inputHandler?._curAttrData?.extended?.constructor;
+    return Extended && carried ? restore(terminal, carried, 0, (ext, id) => new Extended(ext, linkOf(id))) : null;
+  }
+
+  /** Reads the lines of collect() one by one, by their number. */
+  function reader({ bytes: from, at, lengths, wrapped, some, more }) {
+    const [combined, extended] = [new Map(some), new Map(more)];
+    return (i) => ({
+      length: lengths[i], isWrapped: !!wrapped[i], _data: decode(from, at[i], lengths[i], new Uint32Array(lengths[i] * 3)), _combined: combined.get(i) || {},
+      _extendedAttrs: Object.fromEntries(Object.entries(extended.get(i) || {}).map(([x, [ext, link]]) => [x, { underlineStyle: (ext >> 26) & 7, underlineColor: ext & 0x3ffffff, urlId: link }])),
+    });
+  }
+
   /** What the lines above the screen take, for a measurement: { lines, packed, awake }. */
   function count(terminal) {
     const { lines, ybase } = normalOf(terminal);
@@ -337,5 +446,5 @@
     return found;
   }
 
-  return { attach, count, work, PACK_AFTER_MS, MIN_LINES, LINES_AT_ONCE };
+  return { attach, collect, restore, remembered, reader, count, work, PACK_AFTER_MS, MIN_LINES, LINES_AT_ONCE };
 });

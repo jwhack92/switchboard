@@ -5,11 +5,13 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js), what lies over or moves the terminal (calm.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), and twenty seeds of the random user (random-user/seeds.js), who changed a file and a day of the week (three-wishes-4.js), the settings (calm-settings.js), the messages of a very long conversation (huge-messages.js), the end of work (three-wishes-5.js), a stop without a question (stop-at-rest.js), the Git tab and the files beside the terminal (calm-panel.js), being pulled away and coming back (three-wishes-6.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
+// --second --part 2/6: a part of those, for several computers at the same time.
 // --more, --first-start, --random: one of those alone. The others go by their names in main() below.
 // --quits <n> [--boxes]: not part of --all. Starts and closes the app n times with sessions running, and counts how it ended (quits.js).
 // --keep: only the sessions that go on while the app is closed (keep-running.js), which --all has too.
+// --full-screens: only 14 sessions with full screens, and how long a click on one stops the page (full-screens.js), which --all has too.
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
@@ -27,9 +29,45 @@
 //
 // A day with 30 sessions, and how long each click took (day.js).
 //
+//   npm run smoke -- --busy [--cores 2] [--out <dir>]
+//
+// A day on a computer that is very slow, with a git that sleeps: whether all that is said is true (busy.js). Linux only.
+//
 //   npm run smoke -- --ways [--app <dir>] [--size 1920x1080] [--light] [--out <dir>]
 //
 // A day with 18 sessions in three windows: the clicks, keys and seconds of six ways between them (ways.js).
+//
+//   npm run smoke -- --three-wishes [--app <dir>] [--out <dir>]
+//
+// What a session was asked and does now, a command in a terminal of its own, and a message that was not sent (three-wishes.js).
+//
+//   npm run smoke -- --late-comers | --late-walk [--out <dir>]
+//
+// What comes late and puts another button under the pointer: the check, and the walk that looks for more (late-comers.js, late-walk.js).
+//
+//   npm run smoke -- --three-wishes-2 [--app <dir>] [--out <dir>]
+//
+// Lines of the file beside the terminal at its prompt, the last tests a session ran, and the other one that changed the same file (three-wishes-2.js).
+//
+//   npm run smoke -- --three-wishes-3 [--app <dir>] [--out <dir>]
+//
+// The whole answers of finished sessions, a decision for CLAUDE.md, and open points for the todos (three-wishes-3.js).
+//
+//   npm run smoke -- --three-wishes-4 [--app <dir>] [--out <dir>]
+//
+// Last week's task once more, who changed a file, and a day of the week, among 300 old sessions (three-wishes-4.js).
+//
+//   npm run smoke -- --three-wishes-5 [--app <dir>] [--out <dir>]
+//
+// A wrong line told to the session that wrote it, five that are ended, and what those that have ended left open (three-wishes-5.js).
+//
+//   npm run smoke -- --stop-at-rest [--out <dir>]
+//
+// Whether a session is stopped without a question when it has something to lose (stop-at-rest.js).
+//
+//   npm run smoke -- --three-wishes-6 [--app <dir>] [--out <dir>]
+//
+// A message sent to the wrong session, turns that failed while nobody was there, and the last line one had read (three-wishes-6.js).
 //
 //   npm run smoke -- --page-speed [--out <dir>]
 //
@@ -75,13 +113,23 @@ const seams = require('./seams');
 const staysOld = require('./stays-old');
 const twoWindows = require('./two-windows');
 const surprises = require('./surprises');
+const surprisesRest = require('./surprises-rest');
+const hugeMessages = require('./huge-messages');
 const calmScreen = require('./calm');
+const calmProjects = require('./calm-projects');
+const calmList = require('./calm-list');
+const calmMenus = require('./calm-menus');
+const calmSettings = require('./calm-settings');
+const calmPanel = require('./calm-panel');
 const smallGets5 = require('./small-gets-5');
 const asExpected = require('./as-expected');
 const textKept = require('./text-kept');
+const fullScreens = require('./full-screens');
+const textTyped = require('./text-typed');
 const pullMake = require('./pull-make');
 const catchUp = require('./catch-up');
 const answerBox = require('./answer-box');
+const limitWhy = require('./limit-why');
 const fullData = require('./full-data');
 const notes = require('./notes');
 const ipcAnswers = require('./ipc-answers');
@@ -91,10 +139,20 @@ const endurance = require('./endurance');
 const rounds = require('./rounds');
 const longDay = require('./long-day');
 const day = require('./day');
+const busy = require('./busy');
 const ways = require('./ways');
+const threeWishes = require('./three-wishes');
+const lateComers = require('./late-comers');
+const threeWishes2 = require('./three-wishes-2');
+const threeWishes3 = require('./three-wishes-3');
+const threeWishes4 = require('./three-wishes-4');
+const threeWishes5 = require('./three-wishes-5');
+const stopAtRest = require('./stop-at-rest');
+const threeWishes6 = require('./three-wishes-6');
 const keepRunning = require('./keep-running');
 const pageSpeed = require('./page-speed');
 const tour = require('./tour');
+const { partOf } = require('./parts');
 const { smokeEnv } = require('./folders');
 const { makeRunFolder, cleanUp } = require('./run-folder');
 const { checkNarrow, checkLook, checkPressable } = require('./looks');
@@ -105,12 +163,11 @@ const { checkAgentsPage } = require('./agents-page');
 const { SESSIONS, AGENT, DEEP, writeTranscripts } = require('./transcripts');
 const { writeStandin, pathDirs, proveStandin } = require('./standin');
 const { KINDS, WIDE, HOSTILE } = require('./diagrams');
-const { makeSteps } = require('../random-user/steps');
+const { lists: randomLists } = require('../random-user/seeds');
 const { runSteps } = require('../random-user/session');
 const { encodeProjectPath } = require('../../encode-project-path');
 
 const QUIT_MS = 15000;
-const SHORT_RUN = { seed: 500, steps: 150 };
 
 /** Everything of one run in one temporary folder. projects: { key: the name of its folder }. */
 const setUp = (projects) => makeRunFolder('switchboard-smoke-', (at) => ({
@@ -185,7 +242,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the question before a stop', shown('.app-dialog'));
     await picture();
     await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
-    await page.enter();
+    await page.sayYes();
     await waitFor('the program to end', () => !isAlive(pid));
     await page.waitFor('the row to be shown as ended', `!document.querySelector(${JSON.stringify(row(short))}).classList.contains('has-running-pty')`);
   });
@@ -305,14 +362,14 @@ async function runChecks(run, out, results) {
   await check('the message history of the long transcript opens and closes', async () => {
     await viewMessages(page, SESSIONS.long);
     await page.waitFor('the newest messages', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`);
-    // Main reads it in pages from the end: the earlier ones come when they are wanted.
-    // The button moves while they are written, so a click can miss it.
+    // Main reads it from the end, and for its first message the beginning: what is between is not wanted (huge-messages.js).
+    // The button moves while messages are written, so a click can miss it.
     await waitFor('Go to the first message to be pressed', async () => {
       const pressed = 'document.querySelector(".jsonl-earlier-start")?.disabled !== false';
       if (!await page.eval(pressed)) await page.click('.jsonl-earlier-start', 'Go to the first message');
       return page.eval(pressed);
     });
-    await page.waitFor('all of the transcript', 'historyPage && !historyPage.loading && historyPage.count > 1000', 20000);
+    await page.waitFor('the first message', `jsonlViewerBody.scrollTop === 0 && document.querySelector('.jsonl-slice .jsonl-entry .jsonl-text')?.textContent.trim() === ${JSON.stringify(SESSIONS.long.title)}`, 20000);
     await picture();
     await backToSession();
     await page.waitFor('it to close', `!(${shown('#jsonl-viewer')})`);
@@ -416,7 +473,12 @@ async function runChecks(run, out, results) {
     await backToSession();
     await page.click('.fp-files-btn', 'Files');
     await page.waitFor('the file in the list', `(${shown('#file-panel-browser')}) && document.querySelector('.file-browser-list').textContent.includes('diagrams.md')`);
-    await page.eval('[...document.querySelectorAll(".file-browser-list > *")].find((el) => el.textContent.includes("diagrams.md")).id = "smoke-diagrams"');
+    // The folder is read once more after it is shown, and the row can be another one then: one that has stayed for a moment is clicked.
+    await page.waitFor('its row to stay', `(() => {
+      const row = [...document.querySelectorAll('.file-browser-list > *')].find((el) => el.textContent.includes('diagrams.md'));
+      if (row && row.id !== 'smoke-diagrams') { row.id = 'smoke-diagrams'; window.smokeMarkedAt = performance.now(); }
+      return !!row && performance.now() - window.smokeMarkedAt > 400;
+    })()`);
     await page.click('#smoke-diagrams', 'diagrams.md');
     await page.waitFor('its text', 'document.getElementById("file-panel-viewer").textContent.includes("# Diagrams")');
     const preview = '#file-panel-viewer .markdown-preview';
@@ -622,14 +684,14 @@ async function runChecks(run, out, results) {
 
   await check('Settings open and close', async () => {
     await page.click('#global-settings-btn', 'the Settings button');
-    await page.waitFor('the form', shown('#settings-viewer #sv-save-btn'));
+    await page.waitFor('the form', shown('#settings-viewer #sv-perm-mode'));
     await page.waitFor('which copy of Switchboard this is', `/^(Runs from source|Installed) in ./.test(document.getElementById('sv-program').textContent)`);
     await picture();
     await page.click('#sv-keys-btn', 'the list of all keys');
     await page.waitFor('Help at the keys', `document.querySelector('.help-page')?.scrollTop > 0`);
     await page.escape();
     await page.waitFor('the button to have the keyboard again', '!document.querySelector(".help") && document.activeElement.id === "sv-keys-btn"');
-    await page.click('#sv-cancel-btn', 'Cancel');
+    await page.click('#settings-close', 'Close');
     await page.waitFor('them to close', `!(${shown('#settings-viewer')})`);
   });
 
@@ -818,13 +880,22 @@ const SETS = {
   staysOld,
   twoWindows,
   surprises,
+  surprisesRest,
+  hugeMessages,
   calmScreen,
+  calmProjects,
+  calmList,
+  calmMenus,
+  calmSettings,
   smallGets5,
   asExpected,
   textKept,
+  fullScreens,
+  textTyped,
   pullMake,
   catchUp,
   answerBox,
+  limitWhy,
   fullData,
   notes,
   ipcAnswers,
@@ -869,15 +940,21 @@ async function runSet(set, out, results, options) {
   }
 }
 
-/** A few seconds of the random user (scripts/random-user.js), always the same steps. Not on Windows, where nobody has tried it yet. */
+/** The random user (scripts/random-user/seeds.js), always the same steps, in several copies of the app at the same time. Not on Windows, where nobody has tried it yet. */
 async function randomUser(out) {
   const name = 'a user who clicks and types at random finds nothing wrong';
   const from = Date.now();
-  const { done, failure } = await runSteps(makeSteps(SHORT_RUN.seed, SHORT_RUN.steps), { out, shoot: out, logName: 'random-user.log' });
+  const lists = randomLists(Math.min(4, Math.max(2, os.availableParallelism())));
+  const ran = await Promise.all(lists.map(async (steps, i) => {
+    const file = path.join(out, `random-user-${i + 1}.jsonl`);
+    fs.writeFileSync(file, steps.map((step) => JSON.stringify(step)).join('\n') + '\n');
+    return { file, ...await runSteps(steps, { out, shoot: out, logName: `random-user-${i + 1}.log`, windows: 3, begin: 14, desk: true, beside: lists.length }) };
+  }));
   const seconds = ((Date.now() - from) / 1000).toFixed(1);
-  if (!failure) console.log(`PASS ${name} (${seconds} s)`);
-  else console.log(`FAIL ${name} (${seconds} s): ${failure.rule}, at step ${done}: ${failure.text.split('\n')[0]}. To repeat it: npm run random-user -- --seed ${SHORT_RUN.seed} --steps ${SHORT_RUN.steps}`);
-  return { name, outcome: failure ? 'FAIL' : 'PASS' };
+  const failed = ran.filter(({ failure }) => failure);
+  if (!failed.length) console.log(`PASS ${name} (${ran.reduce((sum, { done }) => sum + done, 0)} steps, ${seconds} s)`);
+  for (const { file, done, failure } of failed) console.log(`FAIL ${name} (${seconds} s): ${failure.rule}, at step ${done} (${failure.step?.from}): ${failure.text.split('\n')[0]}. To repeat it: npm run random-user -- --day --replay ${file}`);
+  return { name, outcome: failed.length ? 'FAIL' : 'PASS' };
 }
 
 async function main() {
@@ -911,7 +988,17 @@ async function main() {
     const quits = require('./quits');
     await runSet({ ...quits, totalMs: (count * 25 + 60) * 1000 }, out, results, { quits: count, boxes: process.argv.includes('--boxes') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (process.argv.includes('--busy')) await runSet(busy, out, results);
   else if (process.argv.includes('--ways')) await runSet(ways, out, results);
+  else if (process.argv.includes('--three-wishes')) await runSet(threeWishes, out, results);
+  else if (process.argv.includes('--late-comers')) await runSet(lateComers, out, results);
+  else if (process.argv.includes('--late-walk')) await runSet(require('./late-walk'), out, results);
+  else if (process.argv.includes('--three-wishes-2')) await runSet(threeWishes2, out, results);
+  else if (process.argv.includes('--three-wishes-3')) await runSet(threeWishes3, out, results);
+  else if (process.argv.includes('--three-wishes-4')) await runSet(threeWishes4, out, results);
+  else if (process.argv.includes('--three-wishes-5')) await runSet(threeWishes5, out, results);
+  else if (process.argv.includes('--stop-at-rest')) await runSet(stopAtRest, out, results);
+  else if (process.argv.includes('--three-wishes-6')) await runSet(threeWishes6, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (process.argv.includes('--more')) await runSet(SETS.more, out, results);
   else if (process.argv.includes('--first-start')) await runSet(SETS.firstStart, out, results);
@@ -924,13 +1011,23 @@ async function main() {
   else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
   else if (process.argv.includes('--two-windows')) await runSet(SETS.twoWindows, out, results);
   else if (process.argv.includes('--surprises')) await runSet(SETS.surprises, out, results);
+  else if (process.argv.includes('--surprises-rest')) await runSet(SETS.surprisesRest, out, results);
+  else if (process.argv.includes('--huge-messages')) await runSet(SETS.hugeMessages, out, results);
   else if (process.argv.includes('--calm-screen')) await runSet(SETS.calmScreen, out, results);
+  else if (process.argv.includes('--calm-projects')) await runSet(SETS.calmProjects, out, results);
+  else if (process.argv.includes('--calm-list')) await runSet(SETS.calmList, out, results);
+  else if (process.argv.includes('--calm-menus')) await runSet(SETS.calmMenus, out, results);
+  else if (process.argv.includes('--calm-settings')) await runSet(SETS.calmSettings, out, results);
+  else if (process.argv.includes('--calm-panel')) await runSet(calmPanel, out, results);
   else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
   else if (process.argv.includes('--as-expected')) await runSet(SETS.asExpected, out, results);
   else if (process.argv.includes('--text-kept')) await runSet(SETS.textKept, out, results);
+  else if (process.argv.includes('--full-screens')) await runSet(SETS.fullScreens, out, results);
+  else if (process.argv.includes('--text-typed')) await runSet(SETS.textTyped, out, results);
   else if (process.argv.includes('--pull-make')) await runSet(SETS.pullMake, out, results);
   else if (process.argv.includes('--catch-up')) await runSet(SETS.catchUp, out, results);
   else if (process.argv.includes('--answer-box')) await runSet(SETS.answerBox, out, results);
+  else if (process.argv.includes('--limit-why')) await runSet(SETS.limitWhy, out, results);
   else if (process.argv.includes('--full-data')) await runSet(SETS.fullData, out, results);
   else if (process.argv.includes('--notes')) await runSet(SETS.notes, out, results);
   else if (process.argv.includes('--ipc-answers')) await runSet(SETS.ipcAnswers, out, results);
@@ -940,32 +1037,52 @@ async function main() {
   else if (process.argv.includes('--tour') || only === 'screen-reader') await runSet(tour, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
   if (process.argv.includes('--all') || process.argv.includes('--second')) {
-    await runSet(SETS.more, out, results);
-    await runSet(SETS.keepHistory, out, results);
-    await runSet(SETS.attempts, out, results);
-    await runSet(SETS.stopAndRemove, out, results);
-    await runSet(SETS.firstStart, out, results);
-    await runSet(keepRunning, out, results);
-    await runSet(SETS.startSets, out, results);
-    await runSet(SETS.seams, out, results);
-    await runSet(SETS.staysOld, out, results);
-    await runSet(SETS.twoWindows, out, results);
-    await runSet(SETS.surprises, out, results);
-    await runSet(SETS.calmScreen, out, results);
-    await runSet(SETS.smallGets5, out, results);
-    await runSet(SETS.asExpected, out, results);
-    await runSet(ways, out, results);
-    await runSet(SETS.textKept, out, results);
-    await runSet(SETS.pullMake, out, results);
-    await runSet(SETS.catchUp, out, results);
-    await runSet(SETS.answerBox, out, results);
-    await runSet(SETS.fullData, out, results);
-    await runSet(SETS.notes, out, results);
-    await runSet(SETS.ipcAnswers, out, results);
-    await runSet(SETS.twoCopies, out, results);
-    await runSet(SETS.twoLayers, out, results);
-    await runSet(tour, out, results);
-    if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
+    const isMine = partOf(process.argv);
+    const part = async (set) => { if (isMine()) await runSet(set, out, results); };
+    await part(SETS.more);
+    await part(SETS.keepHistory);
+    await part(SETS.attempts);
+    await part(SETS.stopAndRemove);
+    await part(SETS.firstStart);
+    await part(keepRunning);
+    await part(SETS.startSets);
+    await part(SETS.seams);
+    await part(SETS.staysOld);
+    await part(SETS.twoWindows);
+    await part(SETS.surprises);
+    await part(SETS.surprisesRest);
+    await part(SETS.hugeMessages);
+    await part(SETS.calmScreen);
+    await part(SETS.calmProjects);
+    await part(SETS.calmList);
+    await part(SETS.calmMenus);
+    await part(SETS.calmSettings);
+    await part(calmPanel);
+    await part(SETS.smallGets5);
+    await part(SETS.asExpected);
+    await part(ways);
+    await part(threeWishes);
+    await part(lateComers);
+    await part(threeWishes2);
+    await part(threeWishes3);
+    await part(threeWishes4);
+    await part(threeWishes5);
+    await part(stopAtRest);
+    await part(threeWishes6);
+    await part(SETS.textKept);
+    await part(SETS.fullScreens);
+    await part(SETS.textTyped);
+    await part(SETS.pullMake);
+    await part(SETS.catchUp);
+    await part(SETS.answerBox);
+    await part(SETS.limitWhy);
+    await part(SETS.fullData);
+    await part(SETS.notes);
+    await part(SETS.ipcAnswers);
+    await part(SETS.twoCopies);
+    await part(SETS.twoLayers);
+    await part(tour);
+    if (process.platform === 'linux' && !process.argv.includes('--program') && isMine()) results.push(await randomUser(out));
   }
   const count = (outcome) => results.filter((r) => r.outcome === outcome).length;
   const known = count('NOTE') ? `, ${count('NOTE')} known to fail` : '';
@@ -974,6 +1091,6 @@ async function main() {
 }
 
 main().then((code) => process.exit(code), (err) => {
-  console.log(`FAIL the smoke check could not run to its end: ${err.message}`);
+  console.log(`FAIL the smoke check could not run to its end: ${err.message.trim().replace(/\s*\n\s*/g, ' / ')}`); // one line: GitHub shows only that
   process.exit(2);
 });

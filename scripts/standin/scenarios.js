@@ -81,7 +81,7 @@
     Object.assign(data.signals[id], { busy: true, busySinceMs: nowMs - minutes * MIN }, extra);
   }
 
-  const TWELVE_COUNTED = '1 needs you · 1 workflow · 1 long · 2 working · 8 idle';
+  const TWELVE_COUNTED = '1 needs you · 3 working · 2 finished';
 
   function twelve(nowMs) {
     const data = emptyData();
@@ -156,8 +156,8 @@
       .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))` }],
   ];
   const details = (n) => ({ action: 'inject', code: rightClick(n) + "; [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent === 'Details').click()" });
-  // In the menu of a session: Archive is last, and above it is what stops it or takes it off.
-  const ENDS_IT = '.ctx-menu > .ctx-item:nth-last-child(2)';
+  // In the menu of a session what stops it or takes it off is last, below Archive.
+  const ENDS_IT = '.ctx-menu > .ctx-item:last-child';
   /** Clicks an item of one of the two menus above the list. */
   const inMenu = (buttonId, label) => `document.getElementById('${buttonId}').click();
     for (const el of document.querySelectorAll('.ctx-item')) if (['More', 'Group and order'].includes(el.querySelector('.ctx-label').textContent)) el._openSub();
@@ -263,14 +263,12 @@
         px('#sidebar-content .project-header', 'height', 25),
         { check: 'noScroll' },
         { check: 'metric', name: 'rowPx', min: 26, max: 32 },
-        text('.session-pill.long .pill-text', 'long turn 41m'),
+        text('.session-pill.long .pill-text', 'working 41m'),
         { ...visible('.session-pill.long .pill-word', { equals: 0 }), at: [185] },
         { ...visible('.session-pill.long .pill-word', { equals: 1 }), at: [340, 444] },
         // The parent folder makes room for the project's own name.
         { ...visible('.project-parent', { equals: 0 }), at: [185] },
         { ...visible('.project-parent', { min: 1 }), at: [340, 444] },
-        { ...visible('.ctx-bar', { equals: 0 }), at: [185] },
-        { ...visible('.ctx-bar', { min: 1 }), at: [340, 444] },
         px('#sidebar-countline', 'height', 22),
         // Two lines above the list: the tabs, and the search with the two menus.
         { check: 'metric', name: 'topBlockPx', max: 72 },
@@ -349,7 +347,7 @@
         // The menu of a folder that has no group of its own.
         after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 300 }))",
           text('.ctx-menu', 'New sessionTasks…New scheduled task…Search in this folderStar: keep at the topGroup…Folder settings…Open folderCopy pathArchive all sessions…')),
-        { ...text('.app-dialog-message', 'Archive all 15 older sessions?'), before: [{ action: 'inject', code: FOLD + "document.querySelector('.sessions-older-archive-btn').click()" }] },
+        { ...text('#status-bar-note', 'Archived 15 sessionsUndo'), before: [{ action: 'inject', code: FOLD + "document.querySelector('.sessions-older-archive-btn').click()" }] },
         // With a search or a filter on, what matches is in its group.
         after(`searchLimit = 200; searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('#older-fold', 0)),
         after(`searchLimit = 200; searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('.project-sessions > .session-item', 2)),
@@ -370,7 +368,7 @@
         ...[visible('.project-header .arrow', { equals: 0 }), count('.project-header.collapsed', 0)]
           .map((check) => after(FOUND_BY_NAME + `document.querySelector('${header(0)}').click();`, check)),
         // An old one asks something while the pointer holds the list: it is counted, and the count goes to it.
-        ...[[count('.edge-chip', 0), ''], [text('#sidebar-countline', '1 needs you · 15 idle'), ''],
+        ...[[count('.edge-chip', 0), ''], [text('#sidebar-countline', '1 needs you'), ''],
           [visible(`#si-${sid(31)}.jumped`, { equals: 1 }), "document.querySelector('#sidebar-countline [data-part=attention]').click();"]]
           .map(([check, then]) => ({ ...check, before: [HOVER, { action: 'inject', code: ASKS }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
         // In the open fold and out of view, its chip draws it and goes there.
@@ -395,7 +393,7 @@
           count('#si-new1', 0),
           count(`#si-${sid(2)}.held-gone`, 1),
           count(`#si-${sid(3)}[data-state="attention"]`, 1),
-          text('#sidebar-countline', '1 needs you · 23 idle'),
+          text('#sidebar-countline', '1 needs you'),
           { check: 'metric', name: 'rowPx', equals: 32 },
         ].map((check) => ({ ...check, before: [HOVER, CHANGES] })),
         ...[
@@ -432,15 +430,15 @@
         return data;
       },
       expect: [
-        text('#sidebar-countline', '2 workflows · 1 working · 1 idle'),
-        count('#si-w[data-state="idle"] .session-pill.workflow', 1),
-        text('#si-w .session-pill.workflow .pill-text', 'wf 11/12'),
+        text('#sidebar-countline', '2 working'),
+        count('#si-w[data-state="running"] .session-pill.workflow', 1),
+        text('#si-w .session-pill.workflow .pill-text', '11 of 12 agents'),
         count('#si-r[data-state="running"]', 1),
         count('.session-pill.long', 0),
         // The title event main sends the owner window: the row may take a class
         // from it, and nothing is drawn from that.
         ...[css('#si-w .session-summary', 'animation-name', 'none'), css('#si-w .session-state', 'animation-name', 'none'),
-          count('#si-w[data-state="idle"]', 1)]
+          count('#si-w[data-state="running"]', 1)]
           .map((check) => after("window.__standin.listeners.onCliBusyState.forEach((f) => f('w', true))", check)),
       ],
     },
@@ -465,7 +463,7 @@
         return data;
       },
       expect: [
-        text('#sidebar-countline', '1 needs you · 2 working · 1 idle'),
+        text('#sidebar-countline', '1 needs you · 2 working'),
         ...[['running', 1], ['running', 2], ['attention', 3], ['idle', 4]].map(([state, n]) => count(`#si-${sid(n)}[data-state="${state}"]`, 1)),
         text(`#si-${sid(1)} .session-pill.agents .pill-text`, '2 agents'),
         // One sign in a row, and a shell is none.
@@ -519,7 +517,7 @@
       },
       expect: [
         visible('.session-pin, .session-mute, .handoff-bolt, .session-schedule-chip, .session-elsewhere', { equals: 5 }),
-        NO_MARK_CUT, css('.session-schedule-chip .pane-tag', 'color', 'rgb(181, 204, 224)'),
+        NO_MARK_CUT, css('.session-schedule-chip .pane-tag, .session-pin, .session-elsewhere, .handoff-bolt:not(:empty)', 'color', 'rgb(164, 164, 180)'),
         { check: 'px', selector: `#si-${sid(2)} .session-summary`, prop: 'width', min: 32 },
         // What the narrow row leaves out, the card has.
         { ...text('#said', 'Pinned, Muted, Ultracode, Open in another window'),
@@ -528,8 +526,9 @@
         after(`speech.toggleMuted('${sid(2)}'); __standin.data.projects[0].sessions[1].starred = 0; loadProjects().then(() => {
           for (const mark of document.querySelectorAll('#si-${sid(2)} .session-marks > *')) mark.onclick?.({ stopPropagation() {} }); });`, visible('.session-pin, .session-mute', { equals: 0 })),
         visible(`#si-${sid(1)} .session-marks`, { equals: 0 }),
-        { ...visible('.session-schedule-chip .mark-label', { equals: 1 }), at: [340, 444] },
-        { ...visible('.session-schedule-chip .mark-label', { equals: 0 }), at: [185] },
+        visible('.session-schedule-chip .mark-label', { equals: 0 }),
+        // The names begin at one place, whatever marks their rows have.
+        after(say("new Set([...document.querySelectorAll('#sidebar-content .session-summary')].map((el) => Math.round(el.getBoundingClientRect().left))).size"), text('#said', '1')),
       ],
     },
     // What other features say of a session: runs elsewhere, in the background, unread by hand, did not open.
@@ -596,8 +595,11 @@
         count(RUNNING_ROWS, 18), count(GROUPS, 7),
         NO_ROW_CUT,
         { check: 'metric', name: 'rowPx', equals: 26 },
-        { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 0 }), at: [185] },
-        { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 2 }), at: [340, 444] },
+        // Without the word the sign stands for it, and one of the two is enough.
+        { ...visible('.session-pill:is(.error, .attention) .pill-text', { equals: 0 }), at: [185] },
+        { ...visible('.session-pill:is(.error, .attention) .pill-sym', { equals: 2 }), at: [185] },
+        { ...visible('.session-pill:is(.error, .attention) .pill-sym', { equals: 0 }), at: [340, 444] },
+        { ...visible('.session-pill:is(.error, .attention) .pill-text', { equals: 2 }), at: [340, 444] },
         visible('.session-pill.workflow .pill-text', { equals: 1 }),
         count('.edge-chips-top .edge-chip', 0),
         text('.edge-chips-bottom .edge-chip.attention', '1 needs you below'),
@@ -642,11 +644,9 @@
       },
       expect: [
         count('#sidebar-content .session-item .handoff-chip:not(:empty)', 4),
-        count('#sidebar-content .ctx-bar.over', 2),
-        { ...css('#sidebar-content .session-item .handoff-chip', 'color', 'rgb(164, 164, 180)'), at: [340, 444] },
-        // With no bar at this width the number itself says that it is over.
-        { ...css('.session-data:has(.ctx-bar.over) .handoff-chip', 'color', 'rgb(176, 122, 74)'), at: [185] },
-        { ...css('.session-data:not(:has(.ctx-bar.over)) .handoff-chip', 'color', 'rgb(164, 164, 180)'), at: [185] },
+        // Shown once a handoff is near, and gray: amber is for a session that needs the user.
+        visible('#sidebar-content .session-item .handoff-chip', { equals: 3 }),
+        css('#sidebar-content .session-item .handoff-chip', 'color', 'rgb(164, 164, 180)'),
       ],
     },
     'two-windows': {
@@ -1014,7 +1014,7 @@
         visible(`${header(0)} .project-task-btn.running`, { equals: 1 }),
         visible(`${header(3)} .project-task-btn.error`, { equals: 1 }),
         text(`${header(2)} .project-schedule-btn`, '2'),
-        // Amber is for "needs you" and a long turn only.
+        // Amber is for "needs you" only.
         css('.project-schedule-btn', 'color', 'rgb(181, 204, 224)'),
         // Under the pointer a header has its badges, "+" and the menu.
         ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),

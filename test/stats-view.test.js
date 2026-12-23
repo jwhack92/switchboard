@@ -208,6 +208,20 @@ if (process.env.STATS_VIEW_SCENARIO) {
     assert.equal(app.body.all('usage-track').length, 2);
   });
 
+  test('the limits stand over the charts, and their place is kept until they are there', async () => {
+    let answer;
+    const app = boot({ now: NOON, refreshStats: async () => ({ stats: stats([['2026-12-21', 3]]) }), getUsage: () => new Promise((resolve) => { answer = resolve; }) });
+    await app.load();
+    const order = () => app.body.children.map((el) => el.className);
+    const before = order();
+    assert.equal(before[0], 'usage-place');
+    assert.match(app.body.children[0].style.minHeight, /^\d+px$/);
+    answer(limits);
+    await new Promise(setImmediate);
+    assert.deepEqual(order(), before);
+    assert.deepEqual([app.body.children[0].style.minHeight, usageOf(app).pcts], ['', ['12%', '85%']]);
+  });
+
   test('the number of days is not shown as the number of sessions', async () => {
     const days = [['2026-12-20', 1], ['2026-12-21', 1]];
     assert.equal((await cardsOf(stats(days, { totalSessions: 1234 })))['All sessions'], (1234).toLocaleString());

@@ -53,7 +53,7 @@ test('every entry of the menus is said in Help or in the docs', () => {
 });
 
 test('a setting that is named with its place is there, under this name', () => {
-  const labels = new Set([...SETTINGS.map(({ label }) => label), ...SETTINGS.map(({ group }) => group)]);
+  const labels = new Set([...SETTINGS.map(({ label }) => label), ...SETTINGS.map(({ place }) => place)]);
   const wrong = [];
   for (const { id, where } of entries) {
     const named = /Settings: ([^.]+)/.exec(where)?.[1];
@@ -93,8 +93,20 @@ const inOrder = [...HELP_NEWS.map((batch) => batch.entries), HELP_MORE].flatMap(
 test('the words for the newest features find them first', () => {
   const first = {
     'pull request': 'pull-make', 'make a pull request': 'pull-make', 'failed check': 'pull-log', 'stays running': 'keep-running', 'keep running': 'keep-running',
-    behind: 'bring-in', 'bring in': 'bring-in', fetch: 'bring-in', answer: 'answer-box', 'small window': 'answer-box', notes: 'knowledge',
+    behind: 'bring-in', 'bring in': 'bring-in', fetch: 'bring-in', answer: 'whole-answer', 'whole answer': 'whole-answer', decision: 'keep-claude', tomorrow: 'keep-todos', 'small window': 'answer-box', notes: 'knowledge',
+    stuck: 'asked-last', 'not sent': 'not-sent', 'new terminal': 'new-terminal',
+    'same file': 'shared-go', 'last tests': 'last-tests', 'lines prompt': 'lines-to-prompt', 'line is wrong': 'tell-line', 'have ended': 'ended-files',
   };
   const found = Object.fromEntries(Object.keys(first).map((words) => [words, inOrder.find(({ text }) => helpMatches(text, words))?.id]));
   assert.deepEqual(found, first);
+});
+
+test('what left the screen for a menu is found in Help by the words it had there', () => {
+  const found = (words) => entries.filter((entry) => helpMatches(helpEntryText(entry), words)).map(({ id }) => id);
+  const wanted = {
+    'titles only': 'search-all', Tt: 'search-all', bookmarks: 'bookmarks', export: 'messages', 'wrap lines': 'changes', inline: 'changes', 'side by side': 'changes', 'one file': 'changes',
+    'by session': 'changed-by', gitignore: 'commit-staged', 'go to line': 'symbols', 'copy path': 'symbols', 'new track': 'projects', 'attach folder': 'projects', 'mark as done': 'projects',
+    'scheduled tasks': 'projects', tasks: 'tasks-json', 'usage limits': 'stats', voice: 'voice',
+  };
+  assert.deepEqual(Object.entries(wanted).filter(([words, id]) => !found(words).includes(id)).map(([words]) => words), []);
 });

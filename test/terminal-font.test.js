@@ -151,14 +151,14 @@ test('showing a terminal brings its font up to date before it is fitted', () => 
     file: 'public/terminal-manager.js',
     globals: {
       terminalFont: { sync: () => order.push('font') }, webglPool: { reveal: () => order.push('renderer') },
-      measurePaneRows: () => ({ rows: 40, measured: true }), isAtBottom: () => true,
+      measurePaneRows: () => ({ rows: 40, measured: true }), isAtBottom: () => true, readBeforeSize: () => order.push('read'),
     },
   });
   app.safeFit({
     fitAddon: { proposeDimensions: () => { order.push('measure'); return { cols: 100, rows: 40 }; } },
     terminal: { resize: (cols, rows) => order.push(`${cols}x${rows}`) },
   });
-  assert.deepEqual(order, ['font', 'renderer', 'measure', '100x40']);
+  assert.deepEqual(order, ['font', 'renderer', 'measure', 'read', '100x40']);
 });
 
 test('both kinds of terminal take the font, and the page loads it first', () => {
@@ -171,7 +171,7 @@ test('both kinds of terminal take the font, and the page loads it first', () => 
   assert.ok(at !== -1 && at < html.indexOf('<script defer src="terminal-manager.js">'));
 });
 
-/** Open the global settings, change some inputs, press Save. Returns what was merged. */
+/** Open the global settings and change some inputs. Returns what was merged. */
 async function saveSettings(stored, edits) {
   const element = (id) => ({
     id, style: {}, dataset: {}, value: '', checked: false, textContent: '', html: '', listeners: {},
@@ -193,20 +193,19 @@ async function saveSettings(stored, edits) {
     return inputs.get(id);
   };
   const elements = { 'settings-viewer-body': body };
-  let merged = null;
+  const merged = {};
   const window = { api: {
     getSetting: async () => stored, getSettingDefaults: async () => ({ terminalFontSize: 12, terminalFontFamily: '', mcpEmulation: false }),
     getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {}, updaterCheck() {},
-    mergeSetting: async (_key, patch) => { merged = patch; },
+    mergeSetting: async (_key, patch) => { Object.assign(merged, patch); },
   } };
-  vm.runInNewContext(read('public/settings-panel.js'), {
+  require('../test-support/settings-files').runSettings(vm.createContext({
     window, document: { getElementById: id => (elements[id] ||= element(id)) },
     ...require('../test-support/no-notify-settings'), escapeHtml: String, nameFields() {}, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [],
     sessionStorage: { getItem: () => null }, setTimeout() {},
-  });
+  }));
   await window.openSettingsViewer('global');
-  for (const [id, value] of Object.entries(edits)) body.querySelector('#' + id).value = value;
-  await inputs.get('sv-save-btn').listeners.click();
+  for (const [id, value] of Object.entries(edits)) { body.querySelector('#' + id).value = value; body.querySelector('#' + id).listeners.change(); }
   return { merged, shown: body.html };
 }
 
@@ -232,12 +231,13 @@ test('a change of the terminal theme reaches every window, and the task logs too
   merge(null, 'global', { terminalTheme: 'nord' });
   assert.deepEqual(sent, [['settings-changed', { terminalTheme: 'nord' }]]);
 
-  const entry = () => ({ terminal: { options: {} }, element: { style: {} } });
+  const entry = () => ({ terminal: { options: {} }, element: { style: {}, getClientRects: () => [1] } });
   const session = entry(), log = entry();
   const window = {};
   load(cut('public/app.js', 'window._applyTerminalTheme = ', '/** Global settings at startup'), { file: 'public/app.js', globals: {
     window, currentThemeName: '', TERMINAL_THEME: null, getTerminalTheme: () => ({ background: '#123456' }),
-    openSessions: new Map([['s', session]]), taskLogViews: new Map([['t', log]]),
+    openSessions: new Map([['s', session]]), taskLogViews: new Map([['t', log]]), activeSessionId: 's',
+    recolorTerminals: (list, theme, first) => require('../public/look-change').recolorTerminals(list, theme, first, { later: (run) => run() }),
   } });
   window._applyTerminalTheme('nord');
   for (const { terminal, element } of [session, log]) {
@@ -262,4 +262,12 @@ test('a screen with another scaling: every terminal on screen is fitted anew, ea
   assert.deepEqual(asked, ['(resolution: 1.25dppx)', '(resolution: 2dppx)']);
   listeners.pop()();
   assert.deepEqual(fitted, ['a', 't', 'a', 't']);
+});
+
+test('another scaling while the page is still read: no error, and the next one is heard', () => {
+  const listeners = [];
+  const globals = { window: { devicePixelRatio: 1 }, matchMedia: () => ({ addEventListener: (_type, cb) => listeners.push(cb) }), fitWhenSettled: () => {} };
+  load(cut('public/terminal-manager.js', 'function onScalingChange(refit) {', '// Keep the scroll position right for the first frames'), { file: 'public/terminal-manager.js', globals });
+  assert.doesNotThrow(listeners.pop());
+  assert.equal(listeners.length, 1);
 });

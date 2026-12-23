@@ -14,7 +14,8 @@
 //
 // Only this may take text away: the program or the user clears it, a full terminal
 // (10,000 lines) lets go of its oldest, and after a crash of the page there is what main
-// has kept, the last 256 KB.
+// has kept, the last 256 KB. And the console of Windows loses a letter at the edge at
+// times (numbered.js): that is let through, with a NOTE.
 //
 // It stops at the first fault. With --go-on it writes each one down and goes on, and what
 // that terminal had until then is not looked at again; it fails at the end all the same.
@@ -26,7 +27,7 @@ const { newWindow, openOlder, programOf, createChecks } = require('./checks');
 const { createRandom } = require('../random-user/steps');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
-const { look, bare } = require('./numbered');
+const { look, bare, parted } = require('./numbered');
 
 const BOATS = [
   { id: 'f1111111-1111-4111-8111-111111111111', title: 'Count the crates' },
@@ -34,6 +35,9 @@ const BOATS = [
 ];
 const SCROLLBACK = 10000; // of a terminal (public/terminal-manager.js)
 const ROWS_ON_SCREEN = 100; // at most: with fewer of them a full terminal has room for fewer lines
+// What the stand-in prints on the other screen. The console of Windows 10 does not say that it is another one:
+// what scrolls out of it stands between the lines from then on, also in the middle of a long one.
+const ASIDE = process.platform === 'win32' ? /the tide comes in|on the other screen/g : /(?!)/g;
 const ROWS_MOST = 12; // of a numbered line, in the narrowest terminal here
 const MAIN_KEEPS = 256 * 1024; // of the output, for a page that has to draw a terminal anew (main.js)
 const option = (name, otherwise) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? Number(process.argv[at + 1]) : otherwise; };
@@ -54,7 +58,8 @@ const READ = (id) => `(() => {
   const { buffer: { normal }, rows, _core } = entry.terminal;
   let text = '';
   for (let y = 0; y < normal.length; y++) { const line = normal.getLine(y); text += (line.isWrapped ? '' : '\\n') + line.translateToString(true); }
-  return { text, length: normal.length, full: normal.length >= ${SCROLLBACK} + rows, waits: terminalWriteBuffers.has(${JSON.stringify(id)}) || _core._writeBuffer._pendingData > 0 };
+  if (!entry.widthsHad) { const had = entry.widthsHad = new Set([entry.terminal.cols]); entry.terminal.onResize(({ cols }) => had.add(cols)); }
+  return { text, widths: [...entry.widthsHad], length: normal.length, full: normal.length >= ${SCROLLBACK} + rows, waits: terminalWriteBuffers.has(${JSON.stringify(id)}) || _core._writeBuffer._pendingData > 0 };
 })()`;
 
 async function runChecks(run, out, results) {
@@ -95,13 +100,16 @@ async function runChecks(run, out, results) {
   const says = (id, text) => `!!${READ(id)}?.text.includes(${JSON.stringify(text)})`;
 
   async function verify(one, { cleared = false, crashed = false, rebuilt = false } = {}) {
-    const { text: whole, length, full: isFull } = await read(one);
+    const { text: printed, length, full: isFull, widths } = await read(one);
+    for (const cols of widths) one.widths.add(cols).add(cols + 1); // main gives the console a column more at times
+    const whole = printed.replace(ASIDE, '');
     const text = one.from ? whole.slice(whole.includes(`#${one.from}:`) ? whole.indexOf(`#${one.from}:`) : whole.length) : whole;
     // Full before what it printed in this step, or by that: as many lines may be gone as came, and more where a long one takes several rows.
     // The terminal of another page can be wider and have room again, or narrower and hold fewer.
     const came = (one.to - one.seen) * ROWS_MOST;
     const full = isFull || one.length + came >= SCROLLBACK;
-    const now = look(text);
+    const now = look(text, { wiped: one.wipes, atMost: ROWS_ON_SCREEN, widths: [...one.widths] });
+    for (const [n, note] of now.notes) if (!one.noted.has(n)) { one.noted.add(n); console.log(`NOTE ${one.name}: ${note}`); }
     if (now.wrong) throw new Error(`${one.name}: ${now.wrong}`);
     // The colours are in what main keeps, and not in this text.
     if (crashed && now.first > one.first && text.length < MAIN_KEEPS * 0.6) throw new Error(`${one.name}: after a crash its lines began at ${now.first} and not at ${one.first}, with ${text.length} characters`);
@@ -111,9 +119,10 @@ async function runChecks(run, out, results) {
     // The prompt of a shell is drawn again at each new size, so of a plain terminal only the numbered lines count.
     if (!cleared && !crashed && !one.isPlain && one.before) {
       const from = full ? Math.max(0, one.before.indexOf(`#${now.first}:`)) : 0;
-      if (!all.includes(one.before.slice(from))) throw new Error(`${one.name}: the lines are there, but not all of the text around them`);
+      const other = parted(one.before.slice(from), all);
+      if (other) throw new Error(`${one.name}: the lines are there, but not all of the text around them: ${other}`);
     }
-    one.before = all;
+    one.before = all.replace(/>$/, ''); // back from the other screen the program writes over its own prompt, on Windows
     Object.assign(one, { first: now.first, length, seen: one.to });
   }
 
@@ -162,6 +171,13 @@ async function runChecks(run, out, results) {
       await ready(one.page);
       await back(one.page);
     },
+    async twice(one) { // the second one while the first page is still taking its sessions in
+      await one.page.eval('window.oldPage = true');
+      await one.page.send('Page.reload');
+      await one.page.waitFor('the new page', '!window.oldPage && typeof openSessions !== "undefined"', 15000);
+      await sleep(between(0, 400));
+      return STEPS.reload(one);
+    },
     async crash(one) {
       if (crashes === 2) return false; // after the third in two minutes the app leaves the page as it is (main.js)
       crashes++;
@@ -199,12 +215,19 @@ async function runChecks(run, out, results) {
     async clear(one) { // by the user
       await one.page.eval(`(() => { const e = openSessions.get(${JSON.stringify(one.id)}); TerminalMenu.itemsFor(e).find((item) => item.label === 'Clear the scrollback')?.onClick(); return 1; })()`);
     },
-    async wipe(one) { if (one.isPlain || one.aside) return false; await type(one, 'wipe'); one.wiped = one.to; await sleep(300); },
+    async wipe(one) {
+      if (one.isPlain || one.aside) return false;
+      await type(one, 'wipe');
+      one.wiped = one.to;
+      // The console of Windows 10 clears the screen, and does not say that all above it is to go as well (CSI 3 J).
+      if (process.platform === 'win32') one.wipes.push(one.to);
+      await sleep(300);
+    },
   };
-  const OFTEN = { print: 6, show: 3, behind: 3, grid: 3, size: 4, sizes: 2, zoom: 1, hide: 2, pack: 4, find: 2, scroll: 2, move: 5, tear: 2, reload: 3, crash: 1, close: 2, other: 3, clear: 1, wipe: 1 };
+  const OFTEN = { print: 6, show: 3, behind: 3, grid: 3, size: 4, sizes: 2, zoom: 1, hide: 2, pack: 4, find: 2, scroll: 2, move: 5, tear: 2, reload: 3, twice: 2, crash: 1, close: 2, other: 3, clear: 1, wipe: 1 };
   const bag = Object.entries(OFTEN).flatMap(([kind, times]) => Array(times).fill(kind));
   const CLEARS = ['clear', 'wipe'];
-  const REBUILDS = ['move', 'tear', 'reload', 'crash', 'close'];
+  const REBUILDS = ['move', 'tear', 'reload', 'twice', 'crash', 'close'];
 
   await check('three terminals print lines that are known again', async () => {
     app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), inspect: true });
@@ -214,18 +237,18 @@ async function runChecks(run, out, results) {
     await ready(page);
     await inMain(`Object.assign(globalThis, process.getBuiltinModule('module').createRequire(process.execPath)('electron')); 1`);
     await openOlder(page);
-    for (const { id, title } of BOATS) all.push({ id, name: `"${title}"`, page, to: 0, wiped: 0, seen: 0, length: 0, first: null, before: '', isPlain: false, aside: false });
+    for (const { id, title } of BOATS) all.push({ id, name: `"${title}"`, page, to: 0, wiped: 0, wipes: [], widths: new Set(), noted: new Set(), seen: 0, length: 0, first: null, before: '', isPlain: false, aside: false });
     for (const one of all) { await show(one); await programOf(run, one.id); }
     const known = await page.eval('[...openSessions.keys()]');
     await page.eval(`launchTerminalSession({ projectPath: ${JSON.stringify(run.harbor)} }).then(() => 1)`);
     const id = await page.waitFor('the plain terminal', `[...openSessions.keys()].find((id) => !${JSON.stringify(known)}.includes(id))`);
-    all.push({ id, name: 'the plain terminal', page, to: 0, wiped: 0, seen: 0, length: 0, first: null, before: '', isPlain: true, aside: false });
+    all.push({ id, name: 'the plain terminal', page, to: 0, wiped: 0, wipes: [], widths: new Set(), noted: new Set(), seen: 0, length: 0, first: null, before: '', isPlain: true, aside: false });
     for (const one of all) { await print(one, 120, 0); await verify(one); }
     await picture();
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
-  await check('after a reload a line is broken where it was, and a session behind another draws its screen again', async () => {
+  await check('after a reload a line is broken where it was and none is there twice, also in a session behind another, and its cursor is shown', async () => {
     const [one] = all;
     // The rows of the long line. What the program prints itself that looks like a size changes nothing.
     const rows = () => one.page.eval(`(() => {
@@ -241,19 +264,27 @@ async function runChecks(run, out, results) {
     const before = await rows();
     await show(all[2]);
     await STEPS.reload(all[2]);
-    await page.waitFor('the session behind to draw again', `activeSessionId !== ${JSON.stringify(one.id)} && ${says(one.id, 'drawn again')}`);
-    await sleep(300);
+    await page.waitFor('the session behind', `activeSessionId !== ${JSON.stringify(one.id)} && ${says(one.id, 'above the quay')}`);
+    await sleep(600); // a program that is asked to draw itself again has done so
+    if (await page.eval(`openSessions.get(${JSON.stringify(one.id)}).terminal._core.coreService.isCursorHidden`)) throw new Error('the cursor of the session behind is hidden');
     const after = await rows();
     if (!before.includes(',') || after !== before) throw new Error(`the rows of the long line were ${before} long and are now ${after}`);
     // And at a size that it has got since.
     await sized(page, 'w.setSize(1500, 800)');
     await show(one);
     await sleep(600);
+    const wide = await rows(); // the console of Windows 10 breaks it anew
+    // Tab stops go only with the lines as they are: by the way as text, which nobody would notice, they are the usual ones again.
+    const inTerminal = (does) => one.page.eval(`(() => { const { terminal } = openSessions.get(${JSON.stringify(one.id)}); const { buffers } = terminal._core._bufferService; ${does}; })()`);
+    await inTerminal(`terminal.write('\\x1b[3g'); return 1`);
+    await waitFor('no tab stops', () => inTerminal('return !Object.keys(buffers.normal.tabs).length'), 5000);
     await STEPS.reload(one);
     await page.waitFor('the long line again', says(one.id, 'above the quay'));
-    await sleep(300);
-    const wide = await rows();
-    if (wide !== before) throw new Error(`the rows of the long line were ${before} long, and in a wider window they are ${wide}`);
+    await sleep(600);
+    if (!await inTerminal('return !Object.keys(buffers.normal.tabs).length')) throw new Error('the terminal went to the next page as text, and not as it was');
+    await inTerminal('buffers.setupTabStops(); return 1');
+    const again = await rows();
+    if (again !== wide) throw new Error(`in a wider window the rows of the long line were ${wide} long and are now ${again}`);
     for (const each of all) await verify(each, { rebuilt: true });
   });
 
@@ -273,11 +304,15 @@ async function runChecks(run, out, results) {
         if (await STEPS[kind](one) === false) { done[done.length - 1] += ' (not possible)'; }
         for (const other of all) {
           // The console of Windows 10 draws the other screen over the normal one: there is nothing to compare until it is back.
+          // Then it is looked at as after what happened meanwhile.
+          other.crashed ||= kind === 'crash' && other.page === one.page;
           if (other.aside && process.platform === 'win32') continue;
-          await verify(other, { cleared: other === one && CLEARS.includes(kind), crashed: kind === 'crash' && other.page === one.page, rebuilt: REBUILDS.includes(kind) }).catch((err) => {
+          const { crashed } = other;
+          other.crashed = false;
+          await verify(other, { cleared: other === one && CLEARS.includes(kind), crashed, rebuilt: REBUILDS.includes(kind) }).catch((err) => {
             if (!process.argv.includes('--go-on')) throw err;
             faults.push(done.at(-1));
-            console.log(`  fault ${faults.length}, after ${done.at(-1)}: ${err.message.slice(0, 200)}`);
+            console.log(`  fault ${faults.length}, after ${done.at(-1)}: ${err.message.slice(0, 500)}`);
             Object.assign(other, { from: other.to + 1, first: null, before: '', seen: other.to });
           });
         }

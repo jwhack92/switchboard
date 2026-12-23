@@ -178,6 +178,7 @@ function switcherActions(here) {
   if (typesInto) add(true, 'prompts', 'Put a saved prompt, a command or an agent into this session', WINDOW_SHORTCUTS.prompts, { also: 'text snippet template slash skills', shortcut: AppKeys.label('prompts') });
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
+  for (const { id, name, also, shortcut, run } of covered ? [] : window.GitPageMenu?.actions() || []) add(true, id, name, run, { also, shortcut });
   add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
@@ -202,6 +203,7 @@ function switcherActions(here) {
   add(true, 'cloud-new', 'New cloud session…', () => window.CloudSessions.startNew(), { also: 'claude.ai web remote start' });
   add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
   add(!stopState.halted?.halted, 'stop-tasks', 'Stop scheduled tasks', () => engageStop(), { also: 'schedule cron halt all kill' });
+  add(!!window.speech && !!window.tts?.isAvailable(), 'voice', window.speech?.isEnabled() ? 'Voice: turn it off' : 'Voice: turn it on', () => switchVoice(), { also: 'read aloud speak speech silence mute' });
   add(!window.TidySessions.isOpen(), 'tidy', 'Tidy up sessions', () => window.TidySessions.open(), { also: 'old archive delete many clean disk size' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: AppKeys.label('help') });
   add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: AppKeys.label('help-keys') });
@@ -212,8 +214,8 @@ function switcherActions(here) {
 
 /** The global settings with the typed words in their label. */
 function switcherSettings(query) {
-  return (window.SettingsList?.settingsByLabel(query) || []).map(({ id, label, group }) => ({
-    type: 'setting', key: 'setting:' + id, name: label, where: `Setting · ${group}`,
+  return (window.SettingsList?.settingsByLabel(query) || []).map(({ id, label, place }) => ({
+    type: 'setting', key: 'setting:' + id, name: label, where: `Setting · ${place}`,
     run: () => viewHistory.during(() => {
       closeCoveringViews({ focus: false });
       return window.SettingsFind.show(id);

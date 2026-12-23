@@ -3,12 +3,13 @@ const os = require('os');
 const path = require('path');
 const ctxLimits = require('./ctx-limits');
 const recentPart = require('./token-usage-recent');
+const limitPart = require('./token-usage-limits');
 const { two } = require('./values');
 
 /**
  * Read-only queries behind the Tokens tab (design section 4; build contract 6.4).
  *
- *   createQueries(db, deps) -> { summary(q), models(q), daily(q), sessions(q), context(q), recent(q) }
+ *   createQueries(db, deps) -> { summary(q), models(q), daily(q), sessions(q), context(q), recent(q), limit(q) }
  *
  * Every function is synchronous and returns the design section 4 shape WITHOUT
  * the `scan` field (token-usage.js adds it), or { error: 'bad request: ...' }.
@@ -197,6 +198,7 @@ const SQL = {
     ORDER BY ts_ms, uuid`,
 
   recent: recentPart.SQL,
+  ...limitPart.SQL,
 };
 
 // --- small pure helpers ---
@@ -499,7 +501,8 @@ function readHandoffs(sessionId, slug, ctxDir, handoffsDir) {
 // --- the two ends of the thread boundary ---
 
 // Every field a request may carry (design section 4).
-const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId', 'fromMs', 'toMs', 'sessionIds'];
+const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId', 'fromMs', 'toMs', 'sessionIds',
+  'key', 'family', 'stepMs', 'binsFromMs', 'lengthMs'];
 const WIRE_STRING_MAX = 4096;
 
 // A value no field accepts and postMessage can always clone. A function, a
@@ -1223,7 +1226,18 @@ function createQueries(db, deps) {
     const { fromMs, toMs } = req;
     if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) return bad('fromMs and toMs must be two instants');
     if (toMs - fromMs > recentPart.MAX_SPAN_MS) return bad('the span is too long');
-    return { fromMs, toMs, ...recentPart.recentUse(stmt('recent').iterate(fromMs, toMs), prices(), modelLabel, { fromMs, toMs }) };
+    return { fromMs, toMs, ...recentPart.recentUse(stmt('recent').iterate(fromMs, toMs), prices(), modelLabel, { fromMs, toMs, family: typeof req.family === 'string' ? req.family : '' }) };
+  }
+
+  /** How far a limit of the plan rose between two instants, and how much of that was used here (token-usage-limits.js). */
+  const limitUse = limitPart.createLimitUse({ rowsOf: (name, ...values) => stmt(name).all(...values), prices });
+  function limit(q) {
+    const req = request(q);
+    if (req.error) return req;
+    const { key, family, fromMs, toMs, stepMs, binsFromMs, lengthMs } = req;
+    if (typeof key !== 'string' || !key) return bad('key must name a limit');
+    if (![fromMs, toMs, stepMs, binsFromMs, lengthMs].every(Number.isFinite) || fromMs > toMs || stepMs < 60000) return bad('the span is not one');
+    return { fromMs, toMs, stepMs, ...limitUse({ key, family: typeof family === 'string' ? family : '', nowMs: now(), fromMs, toMs, stepMs, binsFromMs, lengthMs }) };
   }
 
   /**
@@ -1250,6 +1264,7 @@ function createQueries(db, deps) {
     sessions: guarded('sessions', sessions),
     context: guarded('context', context),
     recent: guarded('recent', recent),
+    limit: guarded('limit', limit),
     ofSessions: guarded('ofSessions', ofSessions),
   };
 }
