@@ -203,9 +203,9 @@ function stateOf({ terminal, entry }) {
     tabs: Object.keys(buffer.tabs).filter((x) => buffer.tabs[x] && x < terminal.cols).join(), savedStyle: styleOf(buffer.savedCurAttrData), savedCharset: buffer.savedCharset || null,
     lines: Array.from({ length: buffer.lines.length }, (_, i) => {
       const line = buffer.lines.get(i);
-      const cells = (line._read ? line._read(function () { return this._data.slice(0, this.length * 3); }, []) : line._data.slice(0, line.length * 3)).join();
-      const isStyled = (x) => (line._read ? line._read(function () { return this._data[x * 3 + 2]; }, []) : line._data[x * 3 + 2]) & 0x10000000;
-      const isCombined = (x) => (line._read ? line._read(function () { return this._data[x * 3]; }, []) : line._data[x * 3]) & 0x200000;
+      const cells = line._read ? line._read(function () { return this._data.slice(0, this.length * 3); }, []) : line._data.slice(0, line.length * 3);
+      const isStyled = (x) => cells[x * 3 + 2] & 0x10000000;
+      const isCombined = (x) => cells[x * 3] & 0x200000;
       return { length: line.length, isWrapped: !!line.isWrapped, text: line.translateToString(true), cells,
         combined: Object.fromEntries(Object.entries(line._combined).filter(([x]) => isCombined(x))),
         extended: Object.fromEntries(Object.entries(line._extendedAttrs).filter(([x]) => isStyled(x)).map(([x, one]) => [x, [one.ext, uriOf(one.urlId)]])) };
