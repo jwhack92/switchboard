@@ -1,5 +1,6 @@
 'use strict';
 // "Only this turn" in the question before a working session is stopped (public/stop-turn.js).
+// Whether the Esc is sent: stop-turn-main.test.js.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -11,8 +12,8 @@ const SessionState = require('../public/session-state');
 const PAGE = fs.readFileSync(path.join(__dirname, '../public/stop-turn.js'), 'utf8')
   + cut('public/app.js', 'async function confirmAndStopSession(sessionId) {', '// --- Terminal header controls ---');
 
-/** answer: of the box. atAnswer(signals): what changes while it is open. */
-function page({ signals = {}, answer = 'other', open = true, atAnswer = () => {} } = {}) {
+/** answer: of the box. main: what main answers. screen: what is drawn in the terminal. */
+function page({ signals = {}, answer = 'other', open = true, main = { ok: true }, screen = 'working' } = {}) {
   const did = [];
   const now = { live: true, busy: true, needsYou: false, isTerminal: false, ...signals };
   const context = load(PAGE, {
@@ -22,18 +23,19 @@ function page({ signals = {}, answer = 'other', open = true, atAnswer = () => {}
       sessionSignals: new Map([['a', now]]), sessionMap: new Map([['a', { name: 'Fix it' }]]), cleanDisplayName: (name) => name,
       activeSessionId: 'a', gridViewActive: true, activePtyIds: new Set(['a']), SessionState, refreshSidebar() {},
       focusSessionView: () => did.push('keyboard'), showStatusNote: ({ text }) => did.push(text),
-      confirmDialog: async (text, { other }) => { did.push(other || 'plain question'); atAnswer(now); return answer; },
-      window: { api: { sendInput: (id, data) => did.push([id, data]), stopSession: async () => { did.push('stopped'); return { ok: true }; } } },
+      confirmDialog: async (text, { other }) => { did.push(other || 'plain question'); return answer; },
+      handoffScreenRead: () => ({}),
+      window: { PromptScreen: { promptScreen: () => ({ state: screen }) }, api: { stopTurn: async (id) => { did.push(['turn', id]); return main; }, stopSession: async () => { did.push('stopped'); return { ok: true }; } } },
     },
   });
   context.StopTurn = context.window.StopTurn;
-  return { did, stop: () => context.confirmAndStopSession('a') };
+  return { did, stop: async () => { await context.confirmAndStopSession('a'); await new Promise(setImmediate); } };
 }
 
-test('a working session: only its turn is stopped, with the Esc of Claude Code, and the terminal gets the keyboard', async () => {
+test('a working session: main is asked to stop only its turn, after the terminal got the keyboard: what that reports goes first', async () => {
   const { did, stop } = page();
   await stop();
-  assert.deepEqual(JSON.parse(JSON.stringify(did.slice(0, 3))), ['Only this turn', ['a', '\x1b'], 'keyboard']);
+  assert.deepEqual(JSON.parse(JSON.stringify(did.slice(0, 3))), ['Only this turn', 'keyboard', ['turn', 'a']]);
   assert.match(did[3], /^Esc was sent/);
 });
 
@@ -46,13 +48,19 @@ test('Stop still ends it, and Cancel does nothing', async () => {
   assert.deepEqual(cancelled.did, ['Only this turn']);
 });
 
-test('no Esc once the turn has ended or a question has come: there it means something else', async () => {
-  for (const change of [{ busy: false }, { needsYou: true }]) {
-    const { did, stop } = page({ atAnswer: (signals) => Object.assign(signals, change) });
+test('when nothing was sent the line says so, and why', async () => {
+  for (const [why, words] of [['over', 'the turn is over already.'], ['asks', 'the session asks you something now.'], ['elsewhere', 'the session is in another window now. Stop its turn there.']]) {
+    const { did, stop } = page({ main: { ok: false, why } });
     await stop();
-    assert.ok(!did.some(Array.isArray));
-    assert.match(did.at(-1), /^Nothing was sent: the /);
+    assert.equal(did.at(-1), `Nothing was sent: ${words}`);
   }
+});
+
+test('a question that is drawn already is not answered, also when nobody has told of it yet', async () => {
+  const { did, stop } = page({ screen: 'question' });
+  await stop();
+  assert.ok(!did.some(Array.isArray));
+  assert.match(did.at(-1), /asks you something/);
 });
 
 test('one that rests, asks, is a plain terminal or in another window gets the question as before', async () => {

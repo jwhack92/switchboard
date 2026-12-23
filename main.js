@@ -536,6 +536,11 @@ const sessionAnswer = require('./session-answer').createSessionAnswer({
     return true;
   },
 });
+
+// --- IPC: stop-turn --- One Esc for "Only this turn" (stop-turn.js).
+require('./stop-turn').createStopTurn({
+  ipcMain, registry, findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), statusNow: cliStatus.statusNow, type: typeAsUser, log, turns: typingTurns,
+});
 // Sessions that run in another program: their mark, and the question before one is opened here too.
 const { createSessionElsewhere, askClaude } = require('./session-elsewhere');
 const sessionElsewhere = createSessionElsewhere({
@@ -1292,9 +1297,11 @@ const { doingOf } = require('./quit-work');
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => [...taskManager.running(), ...custody.running()],
-  schedules: () => dbModule.listSchedules().filter((one) => one.enabled && one.cwd).map(({ name, cwd }) => ({ label: name, projectPath: cwd })),
+  schedules: () => dbModule.listSchedules().filter((one) => one.enabled).map(({ id, name }) => ({ label: name, projectPath: projects.scheduleFolder(id) })), // one of a project starts in the folder of that
+  unsaved: async () => (await replaceInFiles.unsavedTexts()).map(({ filePath }) => filePath), // made below
   liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
   withoutWatches: (top, act) => withoutWatches(top, act), // made below
+  listedFolders: () => [...getAllFolderMeta().values()].flatMap(({ projectPath, emptyPaths }) => [projectPath, ...emptyPaths]),
   gone: (place) => sessionAttempts.removed(place), // made below
   told: folderTold.tell,
   pulls: (folder, entries) => worktreePulls.of(folder, entries),
@@ -3887,14 +3894,20 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
-  if (nextMessages.typed(liveId, data) === false) return; // of a message the user has just stopped
+  typeAsUser(liveId, session, data);
+});
+
+/** What the user typed goes to its program, and to all that wait for what the user does. False when it did not get there. */
+function typeAsUser(liveId, session, data) {
+  if (nextMessages.typed(liveId, data) === false) return false; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
-  ptyGuard.write(session, data);
+  const isWritten = ptyGuard.write(session, data);
   messageAll.typed(session, data);
-});
+  return isWritten;
+}
 
 // --- IPC: terminal-resize (fire-and-forget) ---
 ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
