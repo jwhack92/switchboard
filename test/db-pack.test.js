@@ -115,7 +115,7 @@ test('a step that did not end goes on at the next quit, three times; its note is
   assert.deepEqual(out.nothingLeft, [null, null]);
 });
 
-test('an older version finds its index empty and fills it; back again, every session is there once', async () => {
+test('an older version finds its index empty and fills it; back again, every session is there once and one it deleted is not', async () => {
   const out = await inDb(`
     // What b5bfedf asks before it lists anything, and how it writes a session (its db.js).
     const populated = () => own.prepare('SELECT COUNT(*) as cnt FROM search_map WHERE type = ?').get('session').cnt > 0;
@@ -133,16 +133,18 @@ test('an older version finds its index empty and fills it; back again, every ses
     const packed = populated();
     for (let n = 0; n < 20; n++) asOlder('s' + n, 'title ' + n + ' older', text(n));
     const filled = populated();
+    // It deletes a session, and sees only its own row of it.
+    own.exec("DELETE FROM session_cache WHERE sessionId = 's4'; DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = 'session' AND id = 's4'); DELETE FROM search_map WHERE type = 'session' AND id = 's4'");
     const { takeOverSessionRows } = require('./db-pack');
     takeOverSessionRows(own);
     const listed = db.getSearchTitles('session').map((row) => row.id + ' ' + row.title).sort();
     const again = db.packIfDue(NOW + 31 * DAY)?.step;
     const left = own.prepare('SELECT (SELECT COUNT(*) FROM search_fts_docsize) = (SELECT COUNT(*) FROM search_map)').pluck().get();
-    const answer = { notPacked, packed, filled, count: listed.length, one: listed.find((l) => l.startsWith('s3 ')), kept: listed.find((l) => l.startsWith('s25 ')), again, left,
+    const answer = { notPacked, packed, filled, count: listed.length, one: listed.find((l) => l.startsWith('s3 ')), gone: listed.some((l) => l.startsWith('s4 ')), kept: listed.find((l) => l.startsWith('s25 ')), again, left,
       found: [db.searchByType('session', ['title 7']), db.searchByType('plan', ['rope'])], populated: db.isSearchIndexPopulated() };
     own.close();
     return answer;`);
-  assert.deepEqual(out, { notPacked: false, packed: false, filled: true, count: 30, one: 's3 title 3 older', kept: 's25 title 25', again: 'index', left: 1, found: [['s7'], ['plan.md']], populated: true });
+  assert.deepEqual(out, { notPacked: false, packed: false, filled: true, count: 29, one: 's3 title 3 older', gone: false, kept: 's25 title 25', again: 'index', left: 1, found: [['s7'], ['plan.md']], populated: true });
 });
 
 test('killed at any moment of either step: every name, title and text is still there, and the next quit is a quit', async (t) => {

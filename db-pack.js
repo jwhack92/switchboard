@@ -37,13 +37,14 @@ const SESSION_ROWS = 'session-title';
 const rowType = (type) => (type === 'session' ? SESSION_ROWS : type);
 
 const olderRow = "FROM search_map WHERE type = 'session'";
-/** At the start: what an older version wrote is ours. Of a session in both the older version's is newer. */
+/** At the start: what an older version wrote is ours. Of a session in both the older version's is newer; one it deleted has only our row. */
 function takeOverSessionRows(db) {
   if (!db.prepare(`SELECT 1 ${olderRow} LIMIT 1`).get()) return;
   db.transaction(() => {
     // The text of such a row stays in the index, where nothing finds it, until the index is made anew:
     // to take texts out one by one takes minutes.
-    db.exec(`DELETE FROM search_map WHERE type = '${SESSION_ROWS}' AND id IN (SELECT id ${olderRow})`);
+    db.exec(`DELETE FROM search_map WHERE type = '${SESSION_ROWS}'
+      AND (id IN (SELECT id ${olderRow}) OR id NOT IN (SELECT sessionId FROM session_cache))`);
     db.exec(`UPDATE search_map SET type = '${SESSION_ROWS}' WHERE type = 'session'`);
   }).immediate();
 }
