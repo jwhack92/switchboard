@@ -128,6 +128,16 @@ async function runChecks(run, out, results) {
     await mustAsk(one, 'message');
   });
 
+  await check('a message to all sessions waits until its last key is some seconds old', async () => {
+    const one = free.pop();
+    await type(one, 'idle\r');
+    await sleep(700);
+    await page.waitFor('its empty prompt', looksAtRest(one), WAIT_MS);
+    await page.eval(`window.api.messageAllCreate('paint the fence', [${js(one.id)}])`);
+    await stop(one);
+    await mustAsk(one, 'message');
+  });
+
   await check('Undo of one whose folder is gone says so, and works once the folder is back', async () => {
     const one = ALONE;
     await stop(one);

@@ -105,6 +105,18 @@ const PLACES = {
     await page.waitFor('what it said last', `document.getElementById('sidebar-details-card').innerText.includes('It said')`);
     await page.escape();
   },
+  async 'grid-card'({ page, menu, has }) {
+    await page.eval(`showGrid(${js(boat.id)}); 0`);
+    const card = `.grid-card[data-session-id="${boat.id}"]`;
+    await page.waitFor('the card', shown(`${card} .grid-card-menu-btn`));
+    has('the end of its menu', [(await menu(`${card} .grid-card-menu-btn`)).filter((label) => !label.includes(' > ')).at(-1)], ['Stop']);
+    const buttons = await page.eval(`[...document.querySelectorAll(${js(`${card} button`)})].map((el) => el.title)`);
+    if (buttons.includes('Stop session')) throw new Error('the card has a button for it');
+    await page.waitFor('how it stands, before its name', `document.querySelector(${js(`${card} .grid-card-dot`)}).getAttribute('aria-label')?.length > 2`);
+    const order = await page.eval(`(() => { const card = document.querySelector(${js(card)}); return [!!(card.querySelector('.grid-card-dot').compareDocumentPosition(card.querySelector('.grid-card-name')) & 4), !!(card.querySelector('.grid-card-name').compareDocumentPosition(card.querySelector('.grid-card-word')) & 4)]; })()`);
+    has('the sign, the name, the word', [order.join()], ['true,true']);
+    await page.eval('toggleGridView(); 0');
+  },
   async fork({ rightClick, has }) { has('the menu of the session', await rightClick(row(gate)), ['More > Fork', 'More > Move to project']); },
   async voice({ page, menu, has }) {
     has('the View menu', await menu('#view-menu-btn'), ['More > Voice']);

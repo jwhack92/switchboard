@@ -43,8 +43,10 @@ function matchesProject(project, words) {
 /**
  * From the start of a word only: a letter in the middle of one says nothing about
  * an action. One has to be of its own, for "session" is in nearly all of them.
+ * asked: the words without which it is not offered (undo-list.js), from their third letter on.
  */
 function matchesAction(action, words) {
+  if (action.asked && !words.some((word) => word.length > 2 && startsAWord(action.asked, word))) return false;
   const text = `${action.name} ${action.also || ''}`.toLowerCase();
   const own = text.replace(/\b((this )?session|all sessions|the|of|to|a)\b/g, '');
   return words.every((word) => startsAWord(text, word)) && words.some((word) => startsAWord(own, word));
@@ -163,7 +165,7 @@ function switcherActions(here) {
     const isAside = isSessionSetAside(here);
     add(isAside, 'take-back', 'Bring this session back', () => window.SetAside.takeBack(idNow()), { also: 'set aside later snooze take back' });
     add(isAside || live, 'aside', isAside ? 'Set this session aside until another time…' : 'Set this session aside…', () => window.SetAside.open(sessionNow()), { also: 'later snooze remind postpone' });
-    add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
+    add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'messages view transcript conversation' });
     add(isClaude, 'agents', 'Agents of this session', () => window.AgentsPage.open(idNow()), { also: 'subagents running hang failed', shortcut: AppKeys.label('agents') });
     add(isClaude, 'next', 'Next messages of this session', () => window.NextMessages.open(idNow()), { also: 'queue list after turn send later pause' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
@@ -181,13 +183,13 @@ function switcherActions(here) {
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
   for (const { id, name, also, shortcut, run } of covered ? [] : window.GitPageMenu?.actions() || []) add(true, id, name, run, { also, shortcut });
-  for (const { id, name, where, also, run } of window.UndoList?.actions() || []) add(true, id, name, run, { where, also });
+  for (const { id, name, where, also, asked, run } of window.UndoList?.actions() || []) add(true, id, name, run, { where, also, asked, isOnce: true });
   for (const { id, name, also, shortcut, run } of covered ? [] : window.PageRefresh?.actions() || []) add(true, id, name, run, { also, shortcut });
   add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
   add(!!window.AfterLimit?.any(), 'after-limit', 'Continue the sessions a limit stopped…', () => window.AfterLimit.choose(), { also: 'usage plan go on resume all' });
-  add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'broadcast send every', shortcut: AppKeys.label('message-all') });
+  add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'messages broadcast send every', shortcut: AppKeys.label('message-all') });
   add(true, 'start', 'New session with a first message', WINDOW_SHORTCUTS.start, { also: 'start claude field', shortcut: AppKeys.label('start') });
   add(true, 'attempts', 'Several attempts at one task…', onPage(() => window.AttemptsStart.open()), { also: 'try compare best parallel' });
   for (const { id, name } of window.Attempts?.all() || []) add(true, `compare-${id}`, `Compare the attempts at ${name}`, () => window.AttemptsCompare.open(id), { also: 'keep best diff' });
@@ -206,7 +208,7 @@ function switcherActions(here) {
   add(!processView, 'processes', 'Processes: what is still open, memory and CPU', onPage(openProcessView), { also: 'show stop close end of day uncommitted' });
   add(!window.CloudSessions.isOpen(), 'cloud', 'Cloud sessions', () => window.CloudSessions.open(), { also: 'claude.ai web remote attach teleport' });
   add(true, 'cloud-new', 'New cloud session…', () => window.CloudSessions.startNew(), { also: 'claude.ai web remote start' });
-  add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
+  add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedules cron missed results' });
   add(!stopState.halted?.halted, 'stop-tasks', 'Stop scheduled tasks', () => engageStop(), { also: 'schedule cron halt all kill' });
   add(!!window.speech && !!window.tts?.isAvailable(), 'voice', window.speech?.isEnabled() ? 'Voice: turn it off' : 'Voice: turn it on', () => switchVoice(), { also: 'read aloud speak speech silence mute' });
   add(!window.TidySessions.isOpen(), 'tidy', 'Tidy up sessions', () => window.TidySessions.open(), { also: 'old archive delete many clean disk size' });

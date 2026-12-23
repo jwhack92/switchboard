@@ -223,7 +223,7 @@ function makeSessions(options, nowMs) {
 }
 
 function make(options) {
-  const real = (p) => fs.realpathSync(p);
+  const real = (p) => fs.realpathSync.native(p); // the native one knows the short names of Windows (RUNNER~1)
   fs.mkdirSync(options.dataDir, { recursive: true });
   if (!real(options.dataDir).startsWith(real(os.tmpdir()) + path.sep)) throw new Error(`--make writes only below ${os.tmpdir()}`);
   if (path.resolve(process.env.SWITCHBOARD_DATA_DIR || '.') !== options.dataDir) throw new Error('SWITCHBOARD_DATA_DIR has to name the same folder');

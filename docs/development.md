@@ -24,6 +24,8 @@ npm run smoke      # starts the real app and checks the main things
 - `npm run smoke -- --three-wishes-7` does that for several sessions on one thing: a plan goes to the one that builds it and to a new one, changed files go to a reviewer, and lines of a file to a session that is not beside it. Part of `--all`.
 - `npm run smoke -- --undo-everywhere` makes slips of the hand with real clicks, a wrong row, a wrong place, two in a row, and looks whether Undo brings all of it back, also later and after a reload. Part of `--all`.
 - `npm run smoke -- --undo-newer` goes on working before it presses Undo, in two windows: whatever is newer has to stay and be said, and nothing may be offered that is back already. Part of `--all`.
+- `npm run smoke -- --one-hour` is an hour with twelve sessions in the grid and in three windows: slips of the hand, two pages that crash, a card out of view that prints, F5 and Close, and an answer for another window. Every line of every terminal has to be there afterwards. Part of `--all`.
+- `npm run smoke -- --second --part 2/7` runs one of seven parts of all sets but the first. A push to the branch `check/windows` runs all of them at the same time on GitHub, on the console that Windows 11 has too.
 - `npm run smoke -- --surprises` presses what once did something else than a person expects: the lit tab, a menu's own button, the header of the terminal. Part of `--all`.
 - `npm run smoke -- --surprises-rest` does the same for starting a session, saved prompts, messages, schedules, tokens, notes and the message history. Part of `--all`.
 - `npm run smoke -- --huge-messages` opens a conversation of 12 MB: its first message, a bookmark, a search, a long output, and that nothing of it stays once it is closed. Part of `--all`.
