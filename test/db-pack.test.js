@@ -166,14 +166,15 @@ test('killed at ten moments of the two steps: every name, title and text is stil
   const { spawn } = require('child_process');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-db-kill-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
-  /** Runs code in a process of its own. killAt: so many ms after it said 'begin'. */
+  /**
+   * Runs code in a process of its own. killAt: so many ms after it began. It ends itself, as hard as
+   * anybody else would: on Windows this process stands still for a second while it starts another one.
+   */
   const node = (dir, code, killAt = null) => new Promise((resolve) => {
+    if (killAt !== null) code = code.replace("console.log('begin');", `setTimeout(() => process.kill(process.pid, 'SIGKILL'), ${killAt});`);
     const child = spawn(require('electron'), ['-e', `(async () => { ${code} })()`], { cwd: APP_DIR, env: { ...ENV, SWITCHBOARD_DATA_DIR: dir }, stdio: ['ignore', 'pipe', 'inherit'] });
-    let out = '', begun = false;
-    child.stdout.on('data', (part) => {
-      out += part;
-      if (killAt !== null && !begun && out.includes('begin')) { begun = true; setTimeout(() => child.kill('SIGKILL'), killAt); }
-    });
+    let out = '';
+    child.stdout.on('data', (part) => { out += part; });
     child.on('close', () => resolve(out.trim()));
   });
   const LOOK = `const raw = new (require('better-sqlite3'))(process.env.SWITCHBOARD_DATA_DIR + '/switchboard.db');
@@ -189,12 +190,14 @@ test('killed at ten moments of the two steps: every name, title and text is stil
   assert.match(was, /^[0-9a-f]{40} ok$/);
   // Each from the same file as it was before.
   const again = (name) => { const dir = path.join(root, name); fs.cpSync(full, dir, { recursive: true }); return dir; };
-  const [, took] = /took (\d+) index,file$/.exec(await node(again('whole'), TWO_QUITS));
+  let took = Number(/took (\d+) index,file$/.exec(await node(again('whole'), TWO_QUITS))[1]);
   let cut = 0;
   await Promise.all([0, 5].map(async (first) => {
     for (let n = first; n < first + 5; n++) {
       const dir = again('cut-' + n), ms = Math.round(took * (n + 0.5) / 10);
-      if (!(await node(dir, TWO_QUITS, ms)).includes('took')) cut++;
+      const end = /took (\d+)/.exec(await node(dir, TWO_QUITS, ms));
+      if (!end) cut++;
+      else took = Math.min(took, end[1]); // the first one can be the slowest by far: the next are ended sooner
       assert.equal(await node(dir, LOOK), was, `killed after ${ms} of ${took} ms`);
       assert.match(await node(dir, TWO_QUITS), /took/, 'the next quit is a quit');
       assert.equal(await node(dir, LOOK), was, `killed after ${ms} of ${took} ms, and finished`);
