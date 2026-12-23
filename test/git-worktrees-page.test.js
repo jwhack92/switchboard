@@ -12,7 +12,7 @@ const { Element } = require('../test-support/fake-page');
 const nextTurn = () => new Promise(setImmediate);
 
 /** The view with one worktree in it; asked: what the page asked of main. check() waits until it is told. */
-function openView({ entries, gitLand = async () => ({ ok: true, merges: [] }), pulls = {}, globals = {} } = {}) {
+function openView({ entries, details, gitLand = async () => ({ ok: true, merges: [] }), pulls = {}, globals = {} } = {}) {
   class Part extends Element {
     append(...nodes) { for (const node of nodes) this.appendChild(typeof node === 'string' ? Object.assign(new Part('text'), { textContent: node }) : node); }
     replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
@@ -27,12 +27,14 @@ function openView({ entries, gitLand = async () => ({ ok: true, merges: [] }), p
   const shown = []; // the dialogs
   const tells = []; // one for each time it was drawn
   let answer;
+  let menu = []; // the one that was opened last
   entries ||= ['/r', '/w/fix'].map((at, i) => ({ path: at, main: !i, branch: 'b', head: '1', locked: null, sessions: { count: 0, running: 0, at: 0 }, commit: null, stays: [] }));
-  const answers = { list: { ok: true, entries }, details: { ok: true, changed: 0, untracked: 0, only: 0, stays: [] }, stop: { ok: true }, pulls: { ok: true, pulls } };
+  const answers = { list: { ok: true, entries }, details: details || { ok: true, changed: 0, untracked: 0, only: 0, stays: [] }, stop: { ok: true }, pulls: { ok: true, pulls } };
   const context = vm.createContext({
     console, Date, Map, Set,
     makeEl: (tag, className = '', text) => Object.assign(new Part(tag), { className }, text === undefined ? {} : { textContent: text }),
-    PICONS: { branch: () => '', plus: () => '', terminal: () => '', folder: () => '' },
+    PICONS: { branch: () => '', plus: () => '', terminal: () => '', folder: () => '', trash: () => '' },
+    showContextMenu: (items) => { menu = items; },
     formatDate: () => '', pathBasename: (name) => name.split('/').pop(), rememberFocus: () => () => {},
     WorktreeDialogs: { ignoredText: () => '', lostText: () => '' },
     confirmDialog: async () => { shown.push('question'); return false; }, alertDialog: async (text) => { shown.push(text); },
@@ -47,7 +49,9 @@ function openView({ entries, gitLand = async () => ({ ok: true, merges: [] }), p
     asked, shown, tell: (visible) => tells.at(-1)(visible), answer: (what) => answer(what),
     draw: (id) => GitWorktrees.render({ id }, body, '/r'),
     changed: () => GitWorktrees.pullsChanged(), all: () => body.children.at(-1).all(),
-    pressRemove: () => body.children.at(-1).querySelectorAll('.wt-remove').at(-1).onclick(),
+    /** The menu of the last one. */
+    more: () => { body.children.at(-1).querySelectorAll('.wt-more').at(-1).onclick(); return menu; },
+    pressRemove() { this.more().find(({ label }) => label === 'Remove…').onClick(); },
   };
 }
 
@@ -103,13 +107,11 @@ async function several() {
 test('the worktrees to merge are chosen in the list; the main branch and one without a branch are not among them', async () => {
   const { opened, named, choose } = await several();
   assert.ok(!named('Choose r') && !named('Choose none'));
-  const button = (start) => named(start);
-  assert.equal(button('Merge several branches into one. Choose them in the list first').attributes['aria-disabled'], 'true');
-  button('Merge several branches into one. Choose them in the list first').onclick();
-  assert.deepEqual(opened, []);
+  assert.equal(named('Merge the 0 chosen branches into another branch').hidden, true, 'nothing to press until one is chosen');
   choose('b');
   choose('a');
-  button('Merge the 2 chosen branches into another branch').onclick();
+  assert.equal(named('Merge the 2 chosen branches into another branch').hidden, false);
+  named('Merge the 2 chosen branches into another branch').onclick();
   assert.deepEqual(JSON.parse(JSON.stringify(opened)), [['merge', ['a', 'b']]], 'in the order of the list');
 });
 
@@ -126,4 +128,35 @@ test('a pull request stands at its worktree, and is asked of main again when one
   assert.equal(count(), 2);
   view.tell(true);
   assert.equal(view.asked.filter((action) => action === 'list').length, 2, 'all is read anew then');
+});
+
+/** What a row says, by its path. */
+async function rowsOf(entries, { counts = {}, ...facts } = {}) {
+  const view = openView({
+    entries,
+    gitLand: async (action) => (action === 'behind' ? { ok: true, main: { name: 'main', branch: 'origin/main', remote: true }, counts } : { ok: true, merges: [] }),
+    globals: { BranchBehind: { fetcher: () => ({}), sinceText: () => 'last fetched 2h ago', behindText: (n) => `${n} behind`, bringLabel: () => 'Bring' } },
+    details: { ok: true, changed: 0, untracked: 0, only: 0, stays: [], ...facts },
+  });
+  view.draw('p');
+  view.tell(true);
+  for (let i = 0; i < 8; i += 1) await nextTurn();
+  const factsIn = (row) => row.all().filter((one) => one.classList.contains('wt-fact')).map((one) => one.textContent);
+  return { view, said: Object.fromEntries(view.all().filter((one) => one.classList.contains('wt-row')).map((row) => [row.dataset.path, factsIn(row)])) };
+}
+
+const entry = (at, more) => ({ path: at, main: at === '/r', branch: at.slice(3) || 'main', head: '12345678', locked: null, sessions: { count: 0, running: 0, at: 0 }, commit: null, stays: [], ...more });
+
+test('a row says what is open in a worktree, and nothing of what is not', async () => {
+  const quiet = await rowsOf([entry('/r'), entry('/w/a')], { counts: { main: 0, a: 0 } });
+  assert.deepEqual(quiet.said, { '/r': [], '/w/a': [] });
+  const open = await rowsOf([entry('/r'), entry('/w/a', { sessions: { count: 3, running: 1, at: 1 } })], { counts: { main: 0, a: 2 }, changed: 1, only: 4 });
+  assert.deepEqual(open.said['/w/a'], ['1 session running', '1 file not committed', '4 commits only here', '2 behind']);
+});
+
+test('what is behind the dots of a worktree: its path, a terminal, its folder, its size and the way out, but no way out for the main folder', async () => {
+  const { view } = await rowsOf([entry('/r'), entry('/w/a')]);
+  assert.deepEqual(Array.from(view.more(), (item) => item.head || item.label || '-'), ['/w/a', 'Terminal', 'Open folder', 'Size on disk', '-', 'Remove…']);
+  const main = await rowsOf([entry('/r')]);
+  assert.deepEqual(Array.from(main.view.more(), (item) => item.head || item.label), ['/r', 'Terminal', 'Open folder', 'Size on disk']);
 });

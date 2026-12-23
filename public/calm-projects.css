@@ -86,3 +86,19 @@ body.files-dragged .ws-recent-files-card { border-color: rgb(var(--c-accent-tint
 /* The history has the same edge as the views beside it, and its folder is in the line above. */
 .git-history-body { padding: 12px 28px 16px; }
 .git-history-body .gg-where:not(:has(.gg-detached)) { display: none; }
+
+/* ---- Worktrees: two lines for each ---- */
+.wt-row { gap: 2px; padding: 8px 14px; }
+.wt-top { min-height: 28px; }
+.wt-actions { display: flex; flex-wrap: wrap; gap: 0; margin-left: auto; margin-right: -9px; }
+/* 40 worktrees with some buttons each: they are words until the pointer is on them. */
+.wt-actions .wt-btn:not(:hover) { border-color: transparent; background: none; }
+.wt-btn[hidden] { display: none; }
+.wt-facts > .wt-subject { flex: 0 1 auto; max-width: 100%; color: var(--c-text-82b); font-size: 11.5px; }
+.wt-facts > .wt-subject:not(:last-child)::after { content: '·'; margin: 0 7px; color: var(--c-quiet-59); }
+.wt-fact.open { color: var(--c-text-82b); }
+.wt-fact.wrong { color: var(--c-waiting-78b); }
+/* No room beside the name: the buttons have a line of their own, from the left. */
+@container (max-width: 720px) { .wt-actions { flex-basis: 100%; margin: 0 0 0 -9px; } }
+/* The path at the top of the menu, not in capitals. */
+.ctx-head--path { max-width: 280px; overflow-wrap: anywhere; font: 10.5px/1.4 'SF Mono', 'Fira Code', Menlo, monospace; letter-spacing: 0; text-transform: none; }

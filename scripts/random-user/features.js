@@ -146,10 +146,10 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
       if (what === 'session' && await countOpen() >= MOST_OPEN) return false;
       if (!await onWorktrees(page)) return false;
       if (what === 'look') return button(page, '.wt', 'Read again');
-      if (what === 'size') return button(page, '.wt', 'Size of', n);
+      if (what === 'size') return await button(page, '.wt', 'More of', n) && pick(page, 'Size on disk');
       if (what === 'session') return button(page, '.wt', 'Start a session in', n);
       if (what === 'remove') {
-        if (!await button(page, '.wt', 'Remove ', n)) return false;
+        if (!await button(page, '.wt', 'More of', n) || !await pick(page, 'Remove')) return false;
         for (let i = 0; i < 40 && !await isThere(page, DIALOG); i++) await sleep(50);
         await answerQuestion(page, answer);
         return true;
