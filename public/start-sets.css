@@ -43,5 +43,3 @@
 .start-set-line button:hover { background: rgb(var(--c-veil) / 0.1); }
 .start-set-line button:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
 .start-set-line button[aria-disabled="true"] { opacity: 0.5; cursor: default; }
-/* In a narrow window it gets the place of the counts, as a note does. */
-@media (max-width: 1000px) { .start-set-line + #status-bar-info { display: none; } }

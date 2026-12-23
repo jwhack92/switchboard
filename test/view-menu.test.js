@@ -61,6 +61,16 @@ test('a filter goes on, off and round, and only two that leave nothing together 
   assert.deepEqual(V.turn({ ...OFF, running: true }, 'pinned'), { ...OFF, running: true, pinned: 'not' });
 });
 
+test('View menu: the voice stands behind "More", ticked while it is on, and cannot be pressed where the computer has none', () => {
+  const calls = [];
+  const line = (voice) => behind(V.items(OFF, act(calls), { voice }), 'More').at(-1);
+  assert.deepEqual([line({ on: true, available: true }).checked, line({ on: false, available: true }).checked], [true, false]);
+  line({ on: false, available: true }).onClick();
+  assert.deepEqual(calls, ['voice']);
+  assert.equal(line({ on: false, available: false }).disabled, true);
+  assert.equal(line(null).label, 'Tidy up sessions…');
+});
+
 test('View menu: no more than ten entries come before "More", also with labels and scripted runs', () => {
   const items = V.items(OFF, {}, { scripted: { count: 3, shown: true }, labels: { names: ['later'], on: [] } });
   assert.ok(labels(items).filter((label) => label !== '-').indexOf('More') <= 10);

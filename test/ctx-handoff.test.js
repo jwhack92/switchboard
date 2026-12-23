@@ -4523,10 +4523,8 @@ function shippedBlock(source, pattern, what) {
   return found[0];
 }
 
-const barLook = (el) => ({ className: el.className, fill: el.style.getPropertyValue('--ctx-fill'), tick: el.style.getPropertyValue('--ctx-tick') });
-
 // buildSessionItem's two guarded blocks, run against a row of our own: the chip
-// and its bar go in front of the age, the bolt with the marks beside the name.
+// goes in front of the age, the bolt with the marks beside the name.
 function builtSidebarRow(h) {
   const code = shippedBlock(SIDEBAR_SOURCE, /\n  try \{\n    const handoffChip = [\s\S]*?\n  \} catch \{\}\n/, 'the chip block of buildSessionItem')
     + shippedBlock(SIDEBAR_SOURCE, /\n  try \{\n    const boltEl = [\s\S]*?\n  \} catch \{\}\n/, 'the bolt block of buildSessionItem');
@@ -4536,35 +4534,31 @@ function builtSidebarRow(h) {
   const marksEl = fakeElement('span', {});
   h.knobs.row = { dataEl, timeEl, marksEl, session: { sessionId: SID } };
   h.run(`(function ({ dataEl, timeEl, marksEl, session }) {${code}})(__knobs.row)`);
-  assert.deepEqual([dataEl.children.length, dataEl.children[2] === timeEl], [3, true], 'the chip, the bar, the age');
+  assert.deepEqual([dataEl.children.length, dataEl.children[1] === timeEl], [2, true], 'the chip, the age');
   assert.equal(marksEl.children.length, 1, 'the bolt');
-  const [chipEl, barEl] = dataEl.children;
+  const [chipEl] = dataEl.children;
   const [boltEl] = marksEl.children;
   return {
     chip: { className: chipEl.className, text: chipEl.textContent, title: chipEl.title || null },
-    bar: barLook(barEl),
     bolt: { className: boltEl.className, html: boltEl.innerHTML || '', title: boltEl.title || null },
   };
 }
 
-// What handoffPaintChips leaves on the same three spans when it finds them empty.
+// What handoffPaintChips leaves on the same two spans when it finds them empty.
 function paintedRow(h) {
   const chipEl = fakeElement('span', {});
   chipEl.className = 'handoff-chip';
   const boltEl = fakeElement('span', {});
   boltEl.className = 'handoff-bolt';
-  const barEl = fakeElement('span', {});
-  barEl.className = 'ctx-bar';
-  h.knobs.rowEls = (selector) => (selector.endsWith('.handoff-bolt') ? [boltEl] : selector.endsWith('.ctx-bar') ? [barEl] : [chipEl]);
+  h.knobs.rowEls = (selector) => (selector.endsWith('.handoff-bolt') ? [boltEl] : [chipEl]);
   h.run(`document.querySelectorAll = (selector) => __knobs.rowEls(selector); handoffPaintChips('${SID}')`);
   return {
     chip: { className: chipEl.className, text: chipEl.textContent, title: chipEl.getAttribute('title') },
-    bar: barLook(barEl),
     bolt: { className: boltEl.className, html: boltEl.innerHTML || '', title: boltEl.getAttribute('title') },
   };
 }
 
-test('sidebar.js: the row it builds carries exactly what the painter writes: the chip, its stale look, the bar, the bolt', async () => {
+test('sidebar.js: the row it builds carries exactly what the painter writes: the chip, its stale look, the bolt', async () => {
   // Ultracode on and a reading that has stopped moving: every class at once.
   const h = await bootUltra(true);
   h.busyEvent(true);
@@ -4575,7 +4569,6 @@ test('sidebar.js: the row it builds carries exactly what the painter writes: the
   assert.deepEqual(built, paintedRow(h));
   assert.deepEqual(built, {
     chip: { className: 'handoff-chip handoff-danger handoff-stale', text: '412K', title: STALE_TITLE },
-    bar: { className: 'ctx-bar over', fill: '0.412', tick: '0.4' },
     bolt: { className: 'handoff-bolt', html: '<svg data-bolt="11"></svg>', title: 'Ultracode is on' },
   });
 
@@ -4586,36 +4579,25 @@ test('sidebar.js: the row it builds carries exactly what the painter writes: the
   assert.deepEqual(empty, paintedRow(quiet));
   assert.deepEqual(empty, {
     chip: { className: 'handoff-chip', text: '', title: null },
-    bar: { className: 'ctx-bar', fill: '', tick: '' },
     bolt: { className: 'handoff-bolt', html: '', title: null },
   });
 
   // ctx-handoff.js did not load: the row is built all the same.
   const bare = boot();
-  bare.run('handoffChipState = undefined; handoffFillBar = undefined; handoffBoltState = undefined;');
+  bare.run('handoffChipState = undefined; handoffBoltState = undefined;');
   assert.deepEqual(builtSidebarRow(bare), empty);
 });
 
-test('handoffContextFill: 412K is 0.412 and over; 399,999 is not over; 1.2M fills the bar; not running or a terminal gives null', async () => {
-  const fillOf = async (tokens, state = {}) => {
-    const h = await bootUltra(false);
-    h.setSidecar({ ...VM_SIDECAR, total_input_tokens: tokens });
-    h.setState(endedState(h, state));
-    await h.refresh();
-    return { h, fill: () => JSON.parse(h.run(`JSON.stringify(handoffContextFill('${SID}'))`)) };
-  };
-  assert.deepEqual((await fillOf(412345)).fill(), { tokens: 412345, fraction: 0.412, tick: 0.4, over: true });
-  assert.deepEqual((await fillOf(399999)).fill(), { tokens: 399999, fraction: 0.4, tick: 0.4, over: false });
-  assert.deepEqual((await fillOf(400000)).fill().over, true);
-  assert.equal((await fillOf(1200000)).fill().fraction, 1);
-  // The project's own limit moves the tick, as it moves the header meter's red.
-  assert.deepEqual((await fillOf(412345, { limit: 550000 })).fill(), { tokens: 412345, fraction: 0.412, tick: 0.55, over: false });
-
-  const { h, fill } = await fillOf(412345);
+test('handoffContextTokens: the reading of a running session; not running or a terminal gives null', async () => {
+  const h = await bootUltra(false);
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 412345 });
+  await h.refresh();
+  const tokens = () => JSON.parse(h.run(`JSON.stringify(handoffContextTokens('${SID}'))`));
+  assert.equal(tokens(), 412345);
   h.run(`sessionMap.get('${SID}').type = 'terminal'`);
-  assert.equal(fill(), null);
+  assert.equal(tokens(), null);
   h.run(`delete sessionMap.get('${SID}').type; activePtyIds = new Set()`);
-  assert.equal(fill(), null);
+  assert.equal(tokens(), null);
 });
 
 // The bolt's two lines of buildSessionRow, with the names that function has

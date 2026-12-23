@@ -37,11 +37,6 @@
 #bar-notices:has(> #after-limit-notice:not([hidden])) > :not(#after-limit-notice),
 #bar-notices:has(> #program-notice:not(:empty)) > #update-toast { display: none; }
 
-/* In a narrow window they get the place of the counts, as a line of status-note.js does. */
-@media (max-width: 1000px) {
-  #status-bar:has(#bar-notices > .bar-notice:not(.hidden, :empty, [hidden])) #status-bar-info { display: none; }
-}
-
 /* In Settings, beside the version (program-notice.js). */
 .program-place-restart {
   padding: 4px 12px;

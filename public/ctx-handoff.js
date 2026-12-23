@@ -69,7 +69,6 @@
 // Called from outside: handoffChipState() by sidebar.js buildSessionItem,
 // onActiveSessionChanged() by app.js setActiveSession. Both are typeof-guarded
 // at the call site and checked once at load in app.js.
-// handoffFillBar() by sidebar.js buildSessionItem, typeof-guarded there.
 // handoffBoltState() by the row builders of both tabs (sidebar.js
 // buildSessionItem, projects-view.js buildSessionRow),
 // typeof-guarded at the call site too.
@@ -1423,35 +1422,9 @@ function handoffChipState(sessionId) {
   }
 }
 
-// What a full bar stands for, in tokens.
-const CTX_BAR_MAX = 1000000;
-
-/**
- * The bar beside the chip: { tokens, fraction, tick, over }, or null where the
- * chip shows nothing. The tick is the session's own handoff limit (400K unless
- * its project has another), so the bar and the header meter turn at one number.
- */
-function handoffContextFill(sessionId) {
-  try {
-    if (!handoffChipState(sessionId)) return null;
-    const entry = handoffRt.cache.get(sessionId);
-    const tokens = entry.sidecar.total_input_tokens;
-    const { limit } = handoffLimits(entry.state, handoffProjectLimits(sessionId, entry));
-    const part = (n) => Math.round(Math.min(n, CTX_BAR_MAX) / CTX_BAR_MAX * 1000) / 1000;
-    return { tokens, fraction: part(tokens), tick: part(limit), over: tokens >= limit };
-  } catch (err) {
-    handoffLogOnce('handoffContextFill failed', err);
-    return null;
-  }
-}
-
-/** Writes a session's bar, for sidebar.js's row builder and the painter below. */
-function handoffFillBar(bar, sessionId) {
-  const fill = handoffContextFill(sessionId);
-  handoffSetClass(bar, 'ctx-bar' + (fill && fill.over ? ' over' : ''));
-  for (const [name, value] of [['--ctx-fill', fill ? String(fill.fraction) : ''], ['--ctx-tick', fill ? String(fill.tick) : '']]) {
-    if (bar.style.getPropertyValue(name) !== value) bar.style.setProperty(name, value);
-  }
+/** The context in tokens, for the details card, or null where the chip shows nothing. */
+function handoffContextTokens(sessionId) {
+  return handoffChipState(sessionId) ? handoffRt.cache.get(sessionId).sidecar.total_input_tokens : null;
 }
 
 /**
@@ -1789,7 +1762,6 @@ function handoffPaintChips(id) {
     handoffSetClass(el, className);
     handoffSetTitle(el, chip ? chip.title : '');
   });
-  document.querySelectorAll('.session-item[data-session-id="' + id + '"] .ctx-bar').forEach(el => handoffFillBar(el, id));
   // The ultracode bolt, in the same pass and under the same rule; these rows
   // are on the Projects tab as well. Whether there is one is compared, not the
   // markup: the browser hands innerHTML back re-spelled.
@@ -2835,6 +2807,6 @@ if (typeof module !== 'undefined' && module.exports) {
     parseStoredUltracode, staleReading, staleTitle,
     autoHandoffModel, AUTO_ON_TITLE, AUTO_OFF_TITLE, AUTO_ENV_TITLE, AUTO_FAILED_OFF, AUTO_FAILED_ON, AUTO_REKEYED,
     REARM_AT, WARN_BELOW, handoffLimits, autoOnTitle, parseLimitK,
-    handoffChipState, handoffContextFill, handoffBoltState, onActiveSessionChanged,
+    handoffChipState, handoffContextTokens, handoffBoltState, onActiveSessionChanged,
   };
 }

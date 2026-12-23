@@ -72,8 +72,8 @@ test('details: the state in words, with why it is an error and that it waits for
   assert.equal(stateLine({}), 'Idle');
   assert.equal(stateLine({ state: '' }), 'Not running');
   assert.equal(stateLine({ state: 'error', word: 'exited 1' }), 'Error: exited 1');
-  assert.equal(stateLine({ waiting: true, workflows }), 'Idle · waiting on workflows');
-  assert.equal(stateLine({ state: 'ready', waiting: true, workflows }), 'Finished, not read yet · waiting on workflows');
+  assert.equal(stateLine({ waiting: true, workflows }), 'Working · its own turn has ended');
+  assert.equal(stateLine({ state: 'ready', waiting: true, workflows }), 'Working · its own turn has ended');
 });
 
 /** The page with a list of two sessions, a terminal that has the keyboard, and the layers of the app as they are. */
@@ -113,7 +113,7 @@ function bootCard(t) {
       activeSessionId: 'on screen', openSessions: new Map([['on screen', { terminal: {}, element: { offsetParent: {} } }]]), focusSessionView: () => terminal.focus(),
       sessionMap: new Map([['a', { ...session, sessionId: 'a', name: 'Fix the total' }], ['b', { ...session, sessionId: 'b', name: 'Look at the tide' }]]),
       stateForSession: ({ sessionId }) => states[sessionId],
-      handoffContextFill: () => (now.tokens ? { tokens: now.tokens } : null), isSessionRunning: () => now.running,
+      handoffContextTokens: () => now.tokens || null, isSessionRunning: () => now.running,
       handoffBoltState: () => null,
       unreadByHand: new Set(), didNotOpen: () => false, elsewhereTitle: () => now.elsewhere,
       scheduleById: () => null,
