@@ -1,0 +1,10 @@
+/* What lies over the page: one height for all, so the one that opened last is on top.
+   dialog-keys.js (KEY_LAYERS) gives the keyboard by the same rule. A z-index of its own on
+   one of them would show the user one layer on top and give the keys to another;
+   test/layers.test.js holds both lists to each other.
+
+   Over them are only a message or question (.app-dialog-overlay in style.css), and the
+   question before a quit, which the browser itself puts above everything. */
+.modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay, .gg-overlay,
+.process-view-overlay, .quick-switch-overlay, .ctx-menu, .new-session-popover, .session-move-menu,
+.jsonl-screenshot-fullscreen, .task-popover { z-index: 10040; }

@@ -14,7 +14,7 @@ function boot() {
   const app = load(cut('public/dialog-keys.js', '/** What can lie over the page.'), {
     file: 'public/dialog-keys.js',
     globals: {
-      ...page.globals,
+      ...page.globals, setTimeout: () => 0,
       ignoreHeldKey: () => calls.push('held key'),
       restoreFocusAfterAppDialog: (previous) => { calls.push('restore'); if (previous.isConnected) previous.focus(); },
     },

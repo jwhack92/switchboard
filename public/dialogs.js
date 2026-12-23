@@ -311,6 +311,7 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
 
   // Keyboard support
   function onKey(e) {
+    if (!isTopLayer(overlay)) return;
     if (e.key === 'Escape') close();
     // textarea is new here: Additional system prompt is multi-line, and Enter
     // inside it must insert a newline rather than launch the session. On a
@@ -382,6 +383,7 @@ async function showResumeSessionDialog(session) {
   overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
   function onKey(e) {
+    if (!isTopLayer(overlay)) return;
     if (e.key === 'Escape') close();
     if (e.key === 'Enter' && !e.target.matches('input, textarea, select, button')) resume();
   }
@@ -529,6 +531,7 @@ function showAddProjectDialog(path = '') {
   overlay.addEventListener('click', (e) => { if (e.target === overlay) dismiss(); });
 
   function onKey(e) {
+    if (!isTopLayer(overlay)) return;
     if (e.key === 'Escape') dismiss();
     if (e.key === 'Enter' && !e.target.matches('button')) addProject(); // a focused button is pressed by the browser
   }
@@ -662,6 +665,8 @@ function showNextAppDialog() {
  * repaint puts it (sidebar.js renderProjects).
  */
 function restoreFocusAfterAppDialog(previous) {
+  previous = placeBefore(previous); // dialog-keys.js
+  if (keyboardToTopLayer(previous)) return;
   const there = !!previous && previous !== document.body && previous.isConnected && typeof previous.focus === 'function';
   // A terminal that has left the screen meanwhile, for a session moved here, takes no keys.
   const seen = there && previous.getClientRects?.().length !== 0;
@@ -842,10 +847,13 @@ function openAppDialog(request, done) {
   overlay.addEventListener('mousedown', (e) => { pressedOnBackdrop = e.target === overlay; });
   overlay.addEventListener('click', (e) => { if (pressedOnBackdrop && e.target === overlay && !tooSoonToClick()) finish(false); });
 
+  const take = () => { try { (lastInBox || confirmBtn).focus(); } catch {} };
+
   // The box first: if it cannot be put on the page, no key listener is left
   // behind to swallow every key in the window.
   document.body.appendChild(overlay);
   for (const type of KEY_EVENTS) window.addEventListener(type, onKey, true);
+  noteLayer(overlay, take, previous);
   // Code behind the box can still move the focus while it is up: a sidebar
   // repaint used to hand it to the terminal, and showSession() on an event
   // from main does. A native box owned the keyboard; this one has to take the
@@ -855,7 +863,7 @@ function openAppDialog(request, done) {
   function onFocusIn(e) {
     if (finished) return;
     if (dialog.contains(e.target)) { lastInBox = e.target; return; }
-    try { (lastInBox || confirmBtn).focus(); } catch {}
+    if (mayTakeKeyboard(overlay)) take(); // dialog-keys.js
   }
   if (typeof document.addEventListener === 'function') document.addEventListener('focusin', onFocusIn, true);
   // On the confirm button, as in the native box.
