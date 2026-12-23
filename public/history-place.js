@@ -46,7 +46,9 @@ const HistoryLeft = (() => {
     width = clientWidth;
     if (isFirst || !standing) return;
     const { entry, from, height, isEnd } = standing;
+    const page = historyPage;
     const again = () => {
+      if (historyPage !== page) return;
       if (isEnd) { body.scrollTop = body.scrollHeight; return; }
       if (!entry.isConnected) return;
       historyLayOut(entry);
