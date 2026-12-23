@@ -4,7 +4,6 @@
 
 /* The head of a project page: the buttons go under the name. */
 .ws-title-row { flex-wrap: wrap; }
-.ws-title-text { flex: 1 1 200px; }
 .ws-actions { flex-wrap: wrap; flex-shrink: 1; }
 .ws-tabs { flex-wrap: wrap; row-gap: 0; }
 

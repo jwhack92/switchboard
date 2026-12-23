@@ -49,7 +49,7 @@ async function checkProjectPage({ run, page, picture, narrow, session }) {
     const moved = places.filter(([, tops]) => tops.length > 1);
     if (moved.length) throw new Error(`these moved while the page loaded: ${JSON.stringify(moved)}`);
 
-    await page.waitFor('one card with the session and no head', `${text('.ws-section-title')} === 'Sessions' && !document.querySelector('.tcard-h') && ${text('.tcard .pane-title')} === ${JSON.stringify(session.title)}`);
+    await page.waitFor('one card with the session and no head', `${text('.tcard .pane-title')} === ${JSON.stringify(session.title)} && !document.querySelector('.tcard-h')`);
     if (await page.eval(text('.ws-state'))) throw new Error('something is said of a session at rest');
     // Behind "+ 1 more" until it waits for the user.
     await page.eval(`window.smokeCount = visibleSessionCount; visibleSessionCount = 0; renderOverview(); 1`);
@@ -63,7 +63,7 @@ async function checkProjectPage({ run, page, picture, narrow, session }) {
 
     // With a track, the card of those that are in none is there only while it has some.
     await page.eval(`window.api.createTrack(${JSON.stringify(project.id)}, { name: 'Lamps' }).then(() => loadProjects())`);
-    await page.waitFor('both cards', `${text('.ws-section-title')} === 'Tracks' && document.querySelectorAll('.tcard:not([hidden])').length === 2`);
+    await page.waitFor('both cards', `document.querySelectorAll('.tcard:not([hidden])').length === 2`);
     await page.eval(`window.api.setSessionAssignment(${id}, null, null).then(() => loadProjects())`);
     await page.waitFor('only the track', `!(${shown('.tcard--general')}) && (${shown('.tcard:not(.tcard--general)')})`);
 

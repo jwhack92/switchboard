@@ -100,28 +100,16 @@ test('Run now says that it started and leads to its session; a run that was due 
 });
 
 test('the menu of a project lists every task under its track, whatever it is called, and ends with the page of all', () => {
-  let shown;
   const context = load(cut(FILE, 'const allSchedulesItem = ', '/** Tint and badge for a clock button'), {
     file: FILE,
     globals: {
       PICONS: { clock() {}, pencil() {}, play() {}, check() {}, trash() {}, plus() {} }, window: {},
       schedulePauseLabel: () => '', scheduleNextRunLabel: () => '', describeTiming: () => '',
-      schedulesForProject: (project) => project.schedules, schedulesForFolder: () => [], showContextMenu: (items) => { shown = items; },
+      schedulesForProject: (project) => project.schedules, schedulesForFolder: () => [],
     },
   });
   const task = (name, trackId = null) => ({ id: name, name, trackId, enabled: true });
-  context.showProjectScheduleMenu({ id: 'p', tracks: [{ id: 't', name: 'Lamps' }], schedules: [task('All scheduled backups'), task('New scheduled thing', 't')] });
+  const shown = context.projectScheduleItems({ id: 'p', tracks: [{ id: 't', name: 'Lamps' }], schedules: [task('All scheduled backups'), task('New scheduled thing', 't')] });
   assert.deepEqual(Array.from(shown, (item) => item.head || item.label || '-'),
     ['General', 'All scheduled backups', 'Lamps', 'New scheduled thing', '-', 'New scheduled task…', 'All scheduled tasks']);
-});
-
-test('the button "Scheduled tasks" of a project opens its menu, also when there is none yet', () => {
-  let shown = null;
-  let dialogs = 0;
-  const context = load(cut(FILE, 'const allSchedulesItem = ', '/** Tint and badge for a clock button'), {
-    file: FILE,
-    globals: { PICONS: { clock() {}, plus() {} }, window: {}, schedulesForProject: () => [], showContextMenu: (items) => { shown = items; }, showScheduleDialog: () => { dialogs++; } },
-  });
-  context.showProjectScheduleMenu({ id: 'p', tracks: [] });
-  assert.deepEqual([Array.from(shown, (item) => item.label || '-'), dialogs], [['New scheduled task…', 'All scheduled tasks'], 0]);
 });

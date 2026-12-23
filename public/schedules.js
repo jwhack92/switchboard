@@ -186,8 +186,8 @@ function showFolderScheduleMenu(projectPath, anchor) {
   showContextMenu(scheduleMenuItems(schedules, { cwd: projectPath }), { anchor });
 }
 
-/** The project view's Scheduled tasks button: a menu also when there are none, rows grouped by track. */
-function showProjectScheduleMenu(project, anchor) {
+/** Behind "Scheduled tasks" in the menu of a project: its tasks by track, a new one, and the page of all. */
+function projectScheduleItems(project) {
   const schedules = schedulesForProject(project);
   const items = [];
   const groups = [{ track: null, list: schedules.filter(s => !s.trackId) }];
@@ -202,7 +202,7 @@ function showProjectScheduleMenu(project, anchor) {
   if (items.length) items.push({ sep: true });
   items.push({ label: 'New scheduled task…', icon: PICONS.plus(13), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) });
   items.push(allSchedulesItem());
-  showContextMenu(items, { anchor });
+  return items;
 }
 
 /** Tint and badge for a clock button, from how many schedules it has. */

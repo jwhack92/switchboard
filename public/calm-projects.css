@@ -1,0 +1,56 @@
+/* The Projects tab with less on it: one line where there were three, and the same
+   kind of thing in one size and one color. After project-page.css, whose page this is,
+   and after the sheets of the Git views. */
+
+/* ---- The list: one line for each project ---- */
+.proj-row { gap: 9px; padding: 6px 10px; }
+.proj-text { flex-direction: row; align-items: baseline; gap: 10px; }
+.proj-name { flex: 1 1 auto; min-width: 0; }
+.proj-sub { flex: 0 1 auto; min-width: 0; max-width: 55%; }
+.proj-sub.needs-you { color: var(--c-waiting-77); font-weight: 600; }
+/* What is right of the time has one place, so that the times stand below each other. */
+.proj-status { min-width: 26px; justify-content: flex-end; }
+#projects-content > :is(.folder-group, .proj-row):nth-child(2) { margin-top: 4px; }
+/* A new project comes once in some weeks. */
+.proj-new-btn:not(:hover) { border-color: rgb(var(--c-veil) / 0.1); background: none; color: var(--c-quiet-76); }
+
+/* ---- The head: the name with its buttons, and the tabs with the folders ---- */
+.ws-header { gap: 6px; padding-top: 12px; }
+.ws-title-row { gap: 6px 12px; }
+.ws-title-line { flex: 1 1 130px; }
+.ws-title { font-size: 16px; }
+.ws-btn[hidden] { display: none; }
+.ws-tabs { flex-wrap: nowrap; }
+.ws-tab { flex: none; }
+.ws-chips { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 4px; overflow: hidden; }
+.ws-chips .ws-chip { flex: 0 1 auto; min-width: 0; padding-inline: 8px 0; color: var(--c-quiet-69b); }
+.ws-chips .ws-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ws-chips .ws-chips-rest { flex: none; }
+/* No room for more than the signs of the folders: Git and Settings have their names. */
+@container project-head (max-width: 480px) {
+  .ws-chips span.ws-chip { display: none; }
+  .ws-tabs { flex-wrap: wrap; }
+}
+
+/* ---- Cards ---- */
+.ws-card[hidden] { display: none; }
+.tcard .tcard-h { padding-bottom: 2px; }
+.tcard-menu { margin-left: -6px; }
+/* Todos with none in it is a line with the way to one. */
+.ws-card:has(> #ws-todos:empty) { padding-bottom: 0; }
+body:not(.files-dragged) .ws-added-drop-label:not(.is-busy *) { display: none; }
+body.files-dragged .ws-recent-files-card { border-color: rgb(var(--c-accent-tint2) / 0.4); }
+/* A session is one line: its name, and at the end of it what it does and when. */
+.tcard .tcard-session { flex-direction: row; align-items: center; gap: 12px; padding-block: 7px; }
+.tcard .tcard-session .pane-title { flex: 1 1 auto; min-width: 0; padding-right: 0; }
+.tcard .tcard-session .pane-meta { flex: 0 1 auto; max-width: 60%; margin: 0 28px 0 0; }
+.tcard .tcard-session .pane-row-archive { top: 50%; translate: 0 -50%; }
+.pane-meta > .pane-dot { margin-right: 2px; }
+.pane-session .pane-row-archive { border-color: transparent; background: none; }
+
+/* The ring around the dot of one that waits is wider than the dot, and what is outside of the line is cut off. */
+.pane-session.needs-attention .pane-meta { padding-left: 6px; }
+
+/* ---- Beside a session ---- */
+.pane-label { padding-bottom: 6px; }
+.pane-foot[hidden], .pane-foot-row[hidden] { display: none; }

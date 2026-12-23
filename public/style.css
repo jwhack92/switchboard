@@ -5306,7 +5306,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   line-height: 1;
 }
 
-.proj-mark--lg { border-radius: 9px; }
 .proj-mark--sm { border-radius: 5px; }
 
 .proj-text {
@@ -5455,14 +5454,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   gap: 14px;
 }
 
-.ws-title-text {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  flex: 1;
-}
-
 .ws-title-line {
   display: flex;
   align-items: center;
@@ -5607,20 +5598,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-
-.ws-section-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.ws-section-title {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--c-quiet-66);
 }
 
 .ws-flex { flex: 1; }
@@ -5993,24 +5970,12 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   font-size: 11.5px;
 }
 
-.git-summary,
 .git-section {
   border: 1px solid rgb(var(--c-veil) / 0.065);
   border-radius: 10px;
   background: var(--c-raised-21);
   overflow: hidden;
 }
-
-.git-summary { padding: 14px 16px; }
-
-.git-summary-top,
-.git-summary-meta {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.git-summary-top { justify-content: space-between; }
 
 .git-branch {
   display: inline-flex;
@@ -6024,37 +5989,10 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .git-branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-branch svg { color: var(--c-running-78b); flex-shrink: 0; }
 
-.git-clean-state {
-  flex-shrink: 0;
-  border-radius: 5px;
-  padding: 3px 7px;
-  font-size: 10.5px;
-  font-weight: 650;
-}
-
-.git-clean-state.clean { color: var(--c-running-78); background: rgb(var(--c-running-tint7) / 0.1); }
-.git-clean-state.changed { color: var(--c-waiting-77b); background: rgb(var(--c-waiting-tint4) / 0.1); }
-
-.git-summary-meta {
-  margin: 7px 0 13px 21px;
-  color: var(--c-quiet-67);
-  font-size: 11px;
-}
-
 .git-stat { display: inline-flex; gap: 6px; font-family: 'SF Mono', 'Fira Code', Menlo, monospace; }
 .git-plus { color: var(--c-running-76); }
 .git-minus { color: var(--c-failed-69); }
 
-.git-latest {
-  display: grid;
-  grid-template-columns: 92px minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid rgb(var(--c-veil) / 0.055);
-}
-
-.git-kicker,
 .git-section-heading {
   color: var(--c-quiet-67);
   font-size: 10.5px;
@@ -6062,24 +6000,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
-
-.git-latest-subject {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--c-text-84b);
-  font-size: 12px;
-}
-
-.git-latest-meta {
-  color: var(--c-quiet-66);
-  font-size: 10.5px;
-  white-space: nowrap;
-}
-
-.git-latest-meta .mono { color: var(--c-quiet-64f); }
-.git-empty-inline { color: var(--c-quiet-66); font-size: 11.5px; }
 
 .git-section-heading {
   display: flex;
@@ -6089,13 +6009,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   min-height: 38px;
   padding: 0 14px;
   border-bottom: 1px solid rgb(var(--c-veil) / 0.055);
-}
-
-.git-section-meta {
-  color: var(--c-quiet-66);
-  font-weight: 550;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .git-file-list {
@@ -6132,26 +6045,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 
 /* The button covers the end of the row's name, so it shows only when needed. */
 .git-file-line { position: relative; }
-.git-file-ignore {
-  position: absolute;
-  top: 6px;
-  right: 8px;
-  padding: 3px 7px;
-  border: 1px solid rgb(var(--c-veil) / 0.12);
-  border-radius: 5px;
-  background: var(--c-raised-26b);
-  color: var(--c-text-80b);
-  font-family: inherit;
-  font-size: 10px;
-  cursor: pointer;
-  opacity: 0;
-}
-.git-file-line:hover .git-file-ignore,
-.git-file-ignore:focus-visible,
-.git-file-ignore:disabled { opacity: 1; }
-.git-file-ignore:hover { background: var(--c-raised-31); }
-.git-file-ignore:disabled { color: var(--c-quiet-51b); cursor: default; }
-
 .git-file-code {
   width: 17px;
   flex: 0 0 17px;
@@ -6197,11 +6090,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .git-loading { flex-direction: row; }
 .git-loading-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c-accent-fill-65); animation: git-loading-pulse 1.2s ease-in-out infinite; }
 @keyframes git-loading-pulse { 50% { opacity: 0.3; transform: scale(0.8); } }
-
-@container (max-width: 720px) {
-  .git-latest { grid-template-columns: 1fr; gap: 4px; }
-  .git-latest-meta { white-space: normal; }
-}
 
 /* ---- Working mode: strip + pane beside the terminal ---- */
 #project-strip {
@@ -6441,8 +6329,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   text-overflow: ellipsis;
   max-width: 120px;
 }
-
-.pane-sep { color: var(--c-quiet-43); }
 
 .pane-more {
   display: block;
@@ -7283,10 +7169,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   min-width: 8px;
 }
 /* The project header's button: a plain ws-btn, tinted while any schedule is on. */
-.ws-btn.ws-schedule-btn.has-schedules { color: var(--c-waiting-79b); border-color: rgb(var(--c-waiting-tint13) / 0.4); background: rgb(var(--c-waiting-tint13) / 0.1); }
-.ws-btn.ws-schedule-btn.has-schedules.all-off { color: var(--c-quiet-69); border-color: rgb(var(--c-veil) / 0.12); background: rgb(var(--c-veil) / 0.04); }
-.ws-btn.ws-schedule-btn:hover { background: rgb(var(--c-waiting-tint13) / 0.18); color: var(--c-waiting-82); }
-
 /* The chip on a session row: clock, schedule name, time it fired. */
 .pane-tag--schedule {
   display: inline-flex;
