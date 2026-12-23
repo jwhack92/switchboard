@@ -24,7 +24,11 @@ const LINE = '#status-bar-note:not(:empty)';
 const setting = (words) => rules.filter((rule) => rule.body.includes(words));
 
 const BAR = `#status-bar:has(> ${LINE}, > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))`;
-const CAN_WAIT = ['#saved-prompts-btn', '#status-bar-speech', '#process-view-btn', '#session-memory', '#help-btn', '#keep-awake-btn'];
+const CAN_WAIT = ['#saved-prompts-btn', '#process-view-btn', '#session-memory', '#help-btn', '#keep-awake-btn'];
+
+test('a voice that is on is said beside any notice: its button is there only then', () => {
+  assert.deepEqual(rules.filter((rule) => rule.selector.includes('#status-bar-speech')), []);
+});
 
 test('a line covers the notices for its time: the two are never side by side', () => {
   const covers = setting('visibility: hidden').find((rule) => rule.below === Infinity && rule.selector.endsWith('> #bar-notices'));
