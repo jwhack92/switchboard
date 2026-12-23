@@ -44,6 +44,28 @@ test('a session of the background service and one in the cloud go on: nothing of
   assert.deepEqual(inPage(works)({ type: 'terminal', cloud: { attach: 'x' } }), ['Only this terminal ends. The cloud session goes on.']);
 });
 
+test('a session that works in another window, and one whose agents go on after its turn, end unfinished too', () => {
+  const SessionState = require('../public/session-state');
+  const page = (signals) => inPage({ SessionState, sessionSignals: new Map([['a', signals]]) })();
+  assert.equal(page({ busy: true, busySinceMs: 5 })[0], 'It is working right now. What it is doing ends unfinished.');
+  assert.equal(page({ busy: true, busySinceMs: 5, needsYou: true })[0], 'It waits for your answer. What it was doing ends unfinished.');
+  for (const one of [{ work: { agents: 2, list: [] } }, { workflows: { count: 1 } }]) assert.deepEqual(page(one), ['What it started still works in the background, and ends unfinished.', STAYS]);
+  assert.deepEqual(page({ work: { agents: 0, list: [] }, workflows: { count: 0 } }), [STAYS]);
+});
+
+test('of several: each kind is counted, and one that is only shown here goes on', () => {
+  const context = require('vm').createContext({
+    activePtyIds: new Set(['works', 'asks', 'agents', 'view']), sessionBusyState: new Map([['view', true]]), SessionState: require('../public/session-state'), sessionsElsewhere: { view: { background: true } },
+    sessionSignals: new Map([['works', { busy: true, busySinceMs: 5 }], ['asks', { needsYou: true }], ['agents', { work: { agents: 1, list: [] } }]]),
+  });
+  const page = require('../test-support/stop-words-in')(context);
+  const all = ['works', 'asks', 'agents', 'view'].map((sessionId) => ({ sessionId }));
+  assert.equal(page.unfinishedOf(all), '1 session is working right now. What it is doing ends unfinished. 1 session waits for your answer. What it was doing ends unfinished. What 1 session started still works in the background, and ends unfinished.');
+  assert.equal(page.stays(all), 'Their conversations stay. The files of your project stay as they are. 1 of them goes on in the background: only its view is closed.');
+  assert.equal(page.stays([all[3]]), 'Its conversation stays. The files of your project stay as they are. It goes on in the background: only its view is closed.');
+  assert.equal(page.unfinishedOf([all[3]]), '');
+});
+
 test('no page has these sentences in words of its own, or another word for what is done', () => {
   const dir = path.join(__dirname, '..', 'public');
   const own = /ends unfinished|stays unfinished|will be stopped first|[Dd]elete (?:it anyway|(?:the )?worktree)|(?:confirm|label): '(?:End|Stop it|Stop them and|Delete worktree)|[Tt]ook out of the archive/;

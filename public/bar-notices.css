@@ -56,9 +56,10 @@
   #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))
     > :is(#saved-prompts-btn, #process-view-btn, #session-memory, #help-btn, #keep-awake-btn) { display: none; }
 }
-/* "3 need you" and "Stop scheduled tasks" stay, and leave little for the names. */
+/* "3 need you", "Stop scheduled tasks" and the voice stay, and leave little for the names; so does one more
+   name, "Kept awake": of "Help" there was an H. */
 @media (max-width: 1100px) {
-  #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])):has(> #waiting-count-btn:not([hidden]), > #status-bar-stop:not(:empty))
+  #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])):has(> #waiting-count-btn:not([hidden]), > #status-bar-stop:not(:empty), > #status-bar-speech > :not([hidden]), > #keep-awake-btn:not([hidden]))
     > :is(#saved-prompts-btn, #process-view-btn, #session-memory, #help-btn, #keep-awake-btn) { display: none; }
 }
 

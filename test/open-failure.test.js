@@ -357,6 +357,11 @@ test('archive undo: the question for one running session says that a turn under 
   assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nIt is running and is stopped first.\n\nIts conversation stays. The files of your project stay as they are.');
   page.ctx.sessionBusyState.set('s1', true);
   assert.match(page.ctx.archiveRunningQuestion(S1), /stopped first\. It is working right now\. What it is doing ends unfinished\.\n\nIts conversation stays\./);
+  // Claude Code runs it, and here is a view of it: nothing is stopped.
+  page.ctx.sessionsElsewhere = { s1: { background: true } };
+  page.ctx.activePtyIds = new Set(['s1']);
+  assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nOnly this view is closed. The session goes on in the background.');
+  page.ctx.sessionsElsewhere = {};
   page.ctx.SessionChains = { titleOf: (session) => session.name, partText: () => ' (part 1 of 3)' };
   assert.match(page.ctx.archiveRunningQuestion(S1), /^Archive “.+ \(part 1 of 3\)”\?/, 'another part can have the same name');
 });

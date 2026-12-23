@@ -22,7 +22,7 @@ function grid(cards, { answer = true } = {}) {
     clearUnread: (id) => { page.responseReadySessions.delete(id); page.unreadByHand.delete(id); },
     markUnread: (id) => { page.responseReadySessions.add(id); page.unreadByHand.add(id); },
     refreshSidebar() {},
-    confirmStopWork: async (project, running) => { page.asked.push([project.name, running.sessions.length, running.busy.length]); return answer; },
+    confirmStopWork: async (project, running) => { page.asked.push([project.name, running.sessions.length]); return answer; },
     stopRunningWork: async (running) => { page.stopped.push(...running.sessions.map((s) => s.sessionId)); },
     showStatusNote: (note) => page.notes.push(note),
     document: { getElementById: (id) => ({ addEventListener: (_type, run) => { buttons[id] = run; } }) },
@@ -65,7 +65,7 @@ test('"Stop all that are shown…" asks once for all that run in the grid, and s
   const cards = { a: {}, b: { busy: true }, over: { ended: true } };
   const yes = grid(cards);
   await yes.press('grid-stop-btn');
-  assert.deepEqual([yes.asked, yes.stopped], [[['the grid', 2, 1]], ['a', 'b']]);
+  assert.deepEqual([yes.asked, yes.stopped], [[['the grid', 2]], ['a', 'b']]);
   const no = grid(cards, { answer: false });
   await no.press('grid-stop-btn');
   assert.deepEqual([no.asked.length, no.stopped], [1, []]);

@@ -213,6 +213,25 @@ async function runChecks(run, out, results) {
       if (await pill(page)) throw new Error('it is said of a message that was sent');
     });
 
+    await check('typed text is known after a reload and in the window its session was moved to: in the row, and before a stop', async () => {
+      const second = app.pages[1], holds = `window.UnsentText.holds('${wall.id}')`;
+      const mark = `document.querySelector('${row(wall)} .session-pill')?.textContent === 'not sent'`;
+      await go(wall);
+      await page.send('Input.insertText', { text: 'and the roof' });
+      await page.waitFor('the text to count', holds);
+      await page.eval('window.beforeReload = true');
+      await page.send('Page.reload');
+      await page.waitFor('the new page to know of it', `!window.beforeReload && window.UnsentText && window._openSessions?.has('${wall.id}') && ${holds}`, WAIT_MS);
+      await page.waitFor('no mark while it is seen', `!sessionSignals.get('${wall.id}').unsent`);
+      for (const [from, to] of [[page, second], [second, page]]) {
+        await from.eval(`moveSessionTo('${wall.id}', ${await to.eval('window._getMyWindowId()')}); 1`);
+        await to.waitFor('the window it was moved to to know of it', `window._openSessions.has('${wall.id}') && ${holds}`, WAIT_MS);
+        await to.waitFor('no mark while it is seen there', `!sessionSignals.get('${wall.id}').unsent`);
+      }
+      await go(gate);
+      for (const one of [page, second]) await one.waitFor('the mark', mark, WAIT_MS);
+    });
+
     await check('the details are in the header too, whole at 800 pixels and at 200 percent', async () => {
       try {
         for (const [width, height, scale] of [[800, 600, 1], [800, 600, 2]]) {

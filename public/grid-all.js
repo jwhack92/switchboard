@@ -41,7 +41,7 @@
   async function stopAll() {
     const sessions = cards().map((entry) => entry.session).filter((session) => activePtyIds.has(session.sessionId));
     if (!sessions.length) { showStatusNote({ key: 'grid-stop', text: 'No session in the grid is running', ms: NOTE_MS }); return; }
-    const running = { sessions, tasks: [], busy: sessions.filter((session) => sessionBusyState.get(session.sessionId) === true) };
+    const running = { sessions, tasks: [] };
     if (!await confirmStopWork({ name: 'the grid' }, running)) return;
     await stopRunningWork(running);
     refreshSidebar();

@@ -138,6 +138,7 @@ async function runChecks(run, out, results) {
     if (!await page.eval(`document.querySelector('#git-workspace-view').innerText.includes('Open the harbor')`)) throw new Error('the last commit is not said');
     await page.waitFor('the way to change it', `document.getElementById('git-commit-amend').checkVisibility()`, 15000);
     if (await page.eval(`document.getElementById('git-commit-text').checkVisibility()`)) throw new Error('there is a box for a message');
+    if (await page.eval(`document.querySelector('.gd-commit-sessions').checkVisibility()`)) throw new Error('there is an empty line for who else works here');
     await picture();
     await page.click('#git-commit-amend', 'Amend the last commit');
     await page.waitFor('its message', `document.getElementById('git-commit-text').checkVisibility() && document.getElementById('git-commit-text').value.startsWith('Open the harbor')`);

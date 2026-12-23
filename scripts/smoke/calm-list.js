@@ -143,20 +143,23 @@ async function runChecks(run, out, results) {
     await page.eval(`document.querySelectorAll('#sidebar-content .session-item').forEach((el) => el.classList.remove('has-running-pty', 'has-keyboard'))`);
   });
 
-  await check('a voice that is on is said beside a notice too, and its button silences it', async () => {
+  await check('a voice that is on is said beside a notice too, its button silences it, and no name beside them is cut to a letter', async () => {
     await wide(264);
-    await page.eval(`speechSynthesis.speak = (u) => { setTimeout(() => u.onend(), 20); }; tts.isAvailable = () => true; speech.setEnabled(true); speechChanged('voice'); updaterHandler('update-downloaded', { version: '99.0.0' })`);
+    await page.eval(`speechSynthesis.speak = (u) => { setTimeout(() => u.onend(), 20); }; tts.isAvailable = () => true; speech.setEnabled(true); speechChanged('voice'); updaterHandler('update-downloaded', { version: '99.0.0' }); document.getElementById('keep-awake-btn').hidden = false`);
     const button = '#status-bar-speech button';
-    for (const waits of [false, true]) for (const width of [800, 1000, 1280]) {
+    for (const line of [false, true]) for (const waits of [false, true]) for (const width of [800, 960, 1000, 1280]) {
       await size(1, width);
-      await page.eval(`(() => { const el = document.getElementById('waiting-count-btn'); el.hidden = ${!waits}; el.textContent = '3 need you'; })()`);
+      await page.eval(`(() => { const el = document.getElementById('waiting-count-btn'); el.hidden = ${!waits}; el.textContent = '3 need you'; })(); ${line ? `showStatusNote({ key: 'smoke', text: 'Archived “Count the red boats of the whole harbor and write them down”', action: { label: 'Undo', run() {} } })` : `clearStatusNote('smoke')`}`);
+      const letters = await page.eval(`[...document.querySelectorAll('#status-bar > .stop-btn')].filter((el) => el.checkVisibility() && el.clientWidth < 34 && el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent + ' ' + el.clientWidth)`);
+      if (letters.length) throw new Error(`at ${width}${line ? ', with a line' : ''}, cut to a letter: ${letters}`);
       await sleep(150);
-      const wrong = await page.eval(`[...document.querySelectorAll('#update-toast button, ${button}')].filter((el) => {
+      const wrong = await page.eval(`[...document.querySelectorAll('${line ? '#status-bar-note button' : '#update-toast button'}, ${button}')].filter((el) => {
         const at = el.getBoundingClientRect();
         return !at.width || el.scrollWidth > el.clientWidth + 1 || at.right > innerWidth || !el.contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2));
       }).map((el) => el.textContent)`);
       if (wrong.length) throw new Error(`at ${width}${waits ? ', with sessions that wait' : ''}, not to be pressed: ${wrong}`);
     }
+    await page.eval(`clearStatusNote('smoke'); document.getElementById('keep-awake-btn').hidden = true`);
     await size(1, 800);
     await picture();
     await page.click(button, 'Voice on');

@@ -2900,6 +2900,11 @@ ipcMain.handle('report-unsent-text', (event, sessionId, unsent) => {
   sessionSignals.noteUnsent(sessionId, unsent === true);
   return { ok: true };
 });
+// The page goes, and these of its sessions have text at their prompts.
+ipcMain.on('leave-unsent', (event, sessionIds) => {
+  for (const id of Array.isArray(sessionIds) ? sessionIds : []) if (registry.isOwner(id, registry.windowIdOf(event))) sessionSignals.noteUnsent(id, true);
+  event.returnValue = true;
+});
 remoteLink.registerRemoteLink({ ipcMain, shell, registry, findSession: resolveLiveSession, signals: sessionSignals, fileKnows: cliStatus.knowsRemote });
 
 // --- IPC: get-active-sessions ---

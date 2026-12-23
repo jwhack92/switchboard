@@ -873,6 +873,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
     if (typeof setSessionMcpActive === 'function') setSessionMcpActive(sessionId, !!result.mcpActive);
 
     sessionOwners.set(sessionId, myWindowId);
+    window.UnsentText?.seen(); // the mark of a text at its prompt came along (unsent-text.js)
     // Main asks a Claude session to redraw at the first size after it was
     // opened, and xterm does not report the same size again. A plain terminal
     // is told only when the fit changed nothing, so that nobody was told.

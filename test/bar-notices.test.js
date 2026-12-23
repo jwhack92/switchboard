@@ -27,7 +27,7 @@ const BAR = `#status-bar:has(> ${LINE}, > .start-set-line, .bar-notice:not(.hidd
 const CAN_WAIT = ['#saved-prompts-btn', '#process-view-btn', '#session-memory', '#help-btn', '#keep-awake-btn'];
 
 test('a voice that is on is said beside any notice: its button is there only then', () => {
-  assert.deepEqual(rules.filter((rule) => rule.selector.includes('#status-bar-speech')), []);
+  assert.deepEqual(rules.filter((rule) => rule.selector.replace(/:has\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g, '').includes('#status-bar-speech')), []);
 });
 
 test('a line covers the notices for its time: the two are never side by side', () => {
@@ -64,6 +64,6 @@ test('a notice can stay for days, so a button goes only where the bar is too nar
   const goes = setting('display: none').filter((rule) => rule.selector.includes('#help-btn'));
   assert.deepEqual(goes.map((rule) => [rule.below, rule.selector.replace(` > :is(${CAN_WAIT.join(', ')})`, '')]), [
     [900, BAR],
-    [1100, `${BAR}:has(> #waiting-count-btn:not([hidden]), > #status-bar-stop:not(:empty))`],
+    [1100, `${BAR}:has(> #waiting-count-btn:not([hidden]), > #status-bar-stop:not(:empty), > #status-bar-speech > :not([hidden]), > #keep-awake-btn:not([hidden]))`],
   ]);
 });

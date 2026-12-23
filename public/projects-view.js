@@ -3798,9 +3798,8 @@ function runningWorkInProject(project) {
   const sessions = projectSessionsAll(current).filter(s => isSessionRunning(s.sessionId));
   const pseudo = typeof taskPseudoProject === 'function' ? taskPseudoProject(project) : null;
   const tasks = (pseudo?.tasks || []).filter(t => t.run?.running);
-  // Mid-turn sessions are the ones where stopping interrupts real work, so
-  // they are called out separately from ones merely sitting at a prompt.
-  const busy = sessions.filter(s => typeof sessionBusyState !== 'undefined' && sessionBusyState.get(s.sessionId) === true);
+  // For the menu. In every window: sessionBusyState has only those of this one.
+  const busy = sessions.filter(s => StopWords.doing(s, s.sessionId) === 'working');
   return { sessions, tasks, busy };
 }
 
@@ -3838,11 +3837,10 @@ function confirmStopWork(project, running, { schedules = [], markDone = false, g
   if (running.sessions.length) parts.push(`${running.sessions.length} running session${running.sessions.length === 1 ? '' : 's'}`);
   if (running.tasks.length) parts.push(`${running.tasks.length} running task${running.tasks.length === 1 ? '' : 's'}`);
   const stopping = parts.length > 0;
-  const busyIds = new Set((running.busy || []).map(s => s.sessionId));
   // One that asks is in the middle of a turn too, though it does not work right now.
-  const askingIds = new Set(running.sessions.map(s => s.sessionId).filter(id => !busyIds.has(id) && sessionSignals.get(id)?.needsYou));
+  const does = { working: '  · working', asking: '  · needs you', behind: '  · works in the background' };
   const all = [
-    ...running.sessions.map(s => sessionTitle(s) + (busyIds.has(s.sessionId) ? '  · working' : askingIds.has(s.sessionId) ? '  · needs you' : '')),
+    ...running.sessions.map(s => sessionTitle(s) + (does[StopWords.doing(s, s.sessionId)] || '')),
     ...running.tasks.map(t => t.label),
     ...schedules.map(s => `${s.name} (scheduled, will pause)`),
   ];
@@ -3867,7 +3865,7 @@ function confirmStopWork(project, running, { schedules = [], markDone = false, g
     dialog.setAttribute('aria-labelledby', 'done-running-title');
     dialog.innerHTML = `
       <h3 id="done-running-title">${escapeHtml(title)}</h3>
-      <div class="add-project-hint">${escapeHtml([lead, StopWords.unfinished(busyIds.size, askingIds.size), StopWords.stays(running.sessions), scheduleNote, goesOn].filter(Boolean).join(' '))}</div>
+      <div class="add-project-hint">${escapeHtml([lead, StopWords.unfinishedOf(running.sessions), StopWords.stays(running.sessions), scheduleNote, goesOn].filter(Boolean).join(' '))}</div>
       <div class="np-tree mono done-running-list">${names.map(n => `<span class="np-tree-item">${escapeHtml(n)}</span>`).join('')}${more > 0 ? `<span class="np-tree-item"><em>+ ${more} more</em></span>` : ''}</div>
       <div class="add-project-actions">
         <button class="add-project-cancel-btn" type="button">Cancel</button>
