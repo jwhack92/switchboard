@@ -57,7 +57,7 @@ test('after a refusal the branches that were not tried are named', () => {
   const failed = { branch: 'two', why: 'This is what Git and the hooks said:' };
   assert.equal(troubleOf({ done: ['one'], failed }, ['one', 'two', 'three', 'four']), '“two” was not merged, and “three”, “four” were not tried. This is what Git and the hooks said:');
   assert.equal(troubleOf({ done: ['one'], failed }, ['one', 'two']), '“two” was not merged. This is what Git and the hooks said:');
-  assert.equal(troubleOf({ done: ['one'], hookFailed: { why: 'It is merged, but' } }, ['one', 'two']), '“two” was not tried. It is merged, but');
+  assert.equal(troubleOf({ done: ['one'], hookFailed: { why: '“one” is merged, but' } }, ['one', 'two']), '“two” was not tried. “one” is merged, but');
   assert.equal(troubleOf({ done: [], failed: { branch: 'two', why: 'Nothing was merged.' } }, ['two']), 'Nothing was merged.');
   assert.equal(troubleOf({ done: [], failed: { branch: 'two', why: 'Nothing was merged.' } }, ['two', 'three']), '“two” came first and did not go in, so the rest was not tried. Nothing was merged.');
   assert.equal(troubleOf({ done: ['one'] }, ['one']), '');

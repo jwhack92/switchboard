@@ -259,7 +259,7 @@ test('a stop during the hook after a merge: it is merged, that is said, and Undo
   for (let i = 0; i < 600 && !fs.existsSync(path.join(repo, '.git/waits')); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
   land.stop(7);
   const { done, failed, hookFailed, is, undo } = await running;
-  assert.deepEqual([done, failed, hookFailed.why], [['one'], undefined, 'It is merged, and the hook that runs after it was stopped.']);
+  assert.deepEqual([done, failed, hookFailed.why], [['one'], undefined, '“one” is merged, and the hook that runs after it was stopped.']);
   assert.deepEqual([is, parentsOf(repo, 'main')], [head('main'), [was, head('one')]]);
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
   assert.ok(!fs.existsSync(path.join(repo, '.git/MERGE_HEAD')), 'git does not take it for a merge that is not finished');

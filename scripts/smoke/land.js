@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { sleep } = require('./app');
+const { sleep, waitFor } = require('./app');
 const { programOf } = require('./checks');
 
 async function checkLand({ page, run, out, tab, picture }) {
@@ -128,6 +128,28 @@ async function checkLand({ page, run, out, tab, picture }) {
     await page.waitFor('the dialog to close', `!document.querySelector('.gl-dialog')`);
     await page.waitFor('nothing to be chosen', `!!document.querySelector('.wt') && !document.querySelector('.wt-choose:checked')`, 15000);
     await page.waitFor('the keyboard to be in the list', `document.querySelector('.wt').contains(document.activeElement)`);
+
+    // Stop while the hook after the first merge runs: that one is merged, and the other was not tried.
+    write(repo, '.git/hooks/post-merge', '#!/bin/sh\ntouch .git/after-began\nsleep 60\n', { mode: 0o755 });
+    for (const name of ['dock crane', 'dock buoy']) await page.eval(`document.querySelector('.wt [aria-label="Choose ${name}"]').click()`);
+    await press('Merge the 2 chosen branches into another branch');
+    await isReady('Merge 2 branches');
+    await page.eval(`document.querySelector('${goButton}').focus()`);
+    await page.enter();
+    await waitFor('the hook after the merge', () => fs.existsSync(path.join(repo, '.git/after-began')), 15000);
+    await page.enter(); // Stop has the keyboard
+    await page.waitFor('what became of both', `[...document.querySelectorAll('.gl-ends li .gl-verdict')].map((one) => one.textContent).join('|') === 'Merged, but a hook that runs after it did not end well.|Not tried.'`, 15000);
+    await says('why', '.gl-problem', '“work/buoy” is merged, and the hook that runs after it was stopped.');
+    await pictures('stopped');
+    if (git(repo, 'rev-list', '--count', '--merges', `${start}..main`) !== '1' || git(repo, 'status', '--porcelain') || fs.existsSync(path.join(repo, '.git/MERGE_HEAD'))) throw new Error('the merge is not whole');
+    fs.rmSync(path.join(repo, '.git/hooks/post-merge'));
+    await page.eval(`document.querySelector('.gl-dialog [aria-label="Undo the merge into main"]').focus()`);
+    await page.enter();
+    await says('that it is undone', '.gl-status', 'is where it was before the merge');
+    if (head('main') !== start) throw new Error('main is not as it was after the stop');
+    await page.escape();
+    await page.waitFor('the dialog to close', `!document.querySelector('.gl-dialog')`);
+    await page.waitFor('nothing to be chosen after the stop', `!!document.querySelector('.wt') && !document.querySelector('.wt-choose:checked')`, 15000);
 
     // Two that fit with main and not with each other: the session of the second one is asked.
     await press('Merge work/pier into another branch');

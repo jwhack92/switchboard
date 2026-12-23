@@ -494,8 +494,8 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   async function putAway(dir, head, now) {
     if (await headAt(dir, 'MERGE_HEAD') === head && await headAt(dir, 'HEAD') === now) await own(['merge', '--quit'], dir);
   }
-  const afterText = ({ error, stopped }) => (stopped ? 'It is merged, and the hook that runs after it was stopped.'
-    : error.timedOut ? 'It is merged, but a hook that runs after it took too long and was ended.' : 'It is merged, but a hook that runs after it did not end well:');
+  const afterText = (branch, { error, stopped }) => (stopped ? `“${branch}” is merged, and the hook that runs after it was stopped.`
+    : error.timedOut ? `“${branch}” is merged, but a hook that runs after it took too long and was ended.` : `“${branch}” is merged, but a hook that runs after it did not end well:`);
 
   /** In the folder where the target is checked out, one after the other: { done, failed, hookFailed, is, isOurs }.
    *  isOurs: there is no commit of somebody else among those from the target to `is`.
@@ -540,7 +540,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
         isOurs &&= now === head || line(await text(['rev-list', '--max-count=1', '--parents', now, '--'], dir)) === `${now} ${before} ${head}`;
         done.push(branch);
         at = now;
-        if (ran.error) return { done, is: at, isOurs, hookFailed: { why: afterText(ran), output: asText(ran.error.stderr) } };
+        if (ran.error) return { done, is: at, isOurs, hookFailed: { why: afterText(branch, ran), output: asText(ran.error.stderr) } };
         return null;
       }
       if (!ran.error) ran.error = Object.assign(new Error('Git made no merge'), { stdout: '', stderr: 'Git made no merge' });
