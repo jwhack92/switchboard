@@ -1,5 +1,39 @@
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
+// The scripts of a page run one by one, and what main sends can come between two of them: what takes it may
+// need a script that has not run yet. So everything waits until all have, messages and answers in the order
+// they came in: the output of a terminal belongs before the answer that it is open.
+//
+// So no script of a page may be a module or wait for an answer before it is through: DOMContentLoaded would
+// wait for the script, and the answer for DOMContentLoaded.
+let held = globalThis.document?.readyState === 'loading' ? [] : null;
+if (held) {
+  const on = ipcRenderer.on.bind(ipcRenderer);
+  const invoke = ipcRenderer.invoke.bind(ipcRenderer);
+  ipcRenderer.on = (channel, take) => on(channel, (...message) => {
+    if (held) held.push({ run: () => take(...message) });
+    else take(...message);
+  });
+  ipcRenderer.invoke = (...call) => {
+    const answer = invoke(...call);
+    return held ? answer.finally(() => held && new Promise((run) => { held.push({ run, answer: true }); })) : answer;
+  };
+  const { port1, port2 } = new MessageChannel();
+  const handOver = () => {
+    const until = performance.now() + 8;
+    while (held.length) {
+      const { run, answer } = held.shift();
+      try { run(); } catch (err) { globalThis.reportError(err); }
+      // What the page does with an answer comes before the next one. And with many, a key comes between.
+      if (answer || performance.now() > until) { port1.postMessage(null); return; }
+    }
+    held = null;
+    port1.close();
+  };
+  port2.onmessage = handOver;
+  globalThis.document.addEventListener('DOMContentLoaded', handOver, { once: true });
+}
+
 contextBridge.exposeInMainWorld('api', {
   // Invoke (request-response)
   getPlans: () => ipcRenderer.invoke('get-plans'),
