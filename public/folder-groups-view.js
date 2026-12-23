@@ -197,7 +197,7 @@ const FolderGroupsView = (() => {
         const name = await showPromptDialog({ title: 'Rename the group', label: 'Name', value: group.name, confirm: 'Rename' });
         if (name && name !== group.name) FolderGroups.rename(id, name);
       } },
-      { label: 'Dissolve the group', icon: SidebarMenu.DISMISS_ICON, hint: 'the folders stay', onClick: () => FolderGroups.dissolve(id) },
+      { label: 'Take the group apart', icon: SidebarMenu.DISMISS_ICON, hint: 'the folders stay', onClick: () => FolderGroups.dissolve(id) },
     ], position);
   }
 

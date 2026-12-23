@@ -3510,39 +3510,46 @@ function showProjectMenu(project, position, options) {
   return showMenuWithRepo([project.root, ...(project.folders || []).map((f) => f.path)], (repo) => projectMenuItems(project, { ...options, repo }), position);
 }
 
-/** beside: 'page' or 'strip', where a button of the project stands that opens it. What is there already is not in it. */
+/**
+ * beside: 'page' or 'strip', where a button of the project stands that opens it. What is there already is not in it.
+ * The order is that of all menus (sidebar-menu.js). "Stop all…", which is not always there, is the last one.
+ */
 function projectMenuItems(project, { beside = '', repo = [] } = {}) {
   const isDone = project.status === 'done';
   const schedules = schedulesForProject(project);
   const hasTasks = () => { const { tasks, taskError } = taskPseudoProject(project); return tasks.length > 0 || !!taskError; };
+  const place = folderPlaceItems(project.root, repo);
   return SidebarMenu.inGroups([
     [
       !beside && { label: 'Open overview', icon: PICONS.open(14), onClick: () => selectProject(project.id, { tab: 'overview' }) },
       !beside && { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, null) },
       { label: 'New track…', icon: PICONS.list(14), onClick: () => promptNewTrack(project) },
-      schedules.length
-        ? { label: 'Scheduled tasks', icon: ICONS.schedule(14), hint: String(schedules.length), submenu: projectScheduleItems(project) }
-        : { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
       beside && !hasTasks() && { label: 'Tasks…', icon: PICONS.play(12), onClick: () => showTaskPopover(taskPseudoProject(project), document.getElementById(beside === 'page' ? 'ws-more' : 'strip-more')) },
+      { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameProjectFlow(project) },
     ],
     [
       { label: 'Search in this project', icon: PICONS.search(14), onClick: () => window.SearchIn.project(project) },
-      { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameProjectFlow(project) },
-      ProjectStars.item(project.root),
-      { label: 'Group…', icon: SidebarMenu.GROUP_ICON, onClick: () => FolderGroupsView.choose(project.root) },
-      beside !== 'page' && { label: 'Project settings', icon: ICONS.gear(14), onClick: () => selectProject(project.id, { tab: 'settings' }) },
+      ...place.open,
       { label: 'More', icon: PICONS.dots(14), submenu: SidebarMenu.inGroups([
-        [{ label: 'Attach folder…', icon: PICONS.folder(14), onClick: () => attachFolderAsk(project) }],
-        folderPlaceItems(project.root, repo),
+        [
+          schedules.length
+            ? { label: 'Scheduled tasks', icon: ICONS.schedule(14), hint: String(schedules.length), submenu: projectScheduleItems(project) }
+            : { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
+          { label: 'Attach folder…', icon: PICONS.folder(14), onClick: () => attachFolderAsk(project) },
+          canSnooze(project) && isProjectSnoozed(project) && { label: 'Set aside until another time', icon: PICONS.clock(14), submenu: snoozeSubmenu(project) },
+          ProjectStars.item(project.root),
+          { label: 'Group…', icon: SidebarMenu.GROUP_ICON, onClick: () => FolderGroupsView.choose(project.root) },
+          beside !== 'page' && { label: 'Project settings', icon: ICONS.gear(14), onClick: () => selectProject(project.id, { tab: 'settings' }) },
+        ],
+        place.web,
+        place.copy,
       ]) },
     ],
     [
-      ...snoozeMenuItems(project),
+      snoozeMenuItem(project),
       { label: isDone ? 'Reopen project' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleProjectDone(project) },
-    ],
-    [
-      ...stopAllMenuItems(project),
       { label: 'Remove project…', icon: PICONS.trash(14), danger: true, onClick: () => removeProjectFlow(project) },
+      ...stopAllMenuItems(project),
     ],
   ]);
 }
@@ -3554,26 +3561,33 @@ function trackMenuItems(project, track) {
   if (project.defaultCwd) cwdOptions.push({ value: project.root, label: `Project folder (${pathBasename(project.root)})` });
   for (const f of project.folders || []) cwdOptions.push({ value: f.path, label: pathBasename(f.path) });
   const patch = async (fields) => { const r = await window.api.updateTrack(track.id, fields); if (r?.error) sayFailure(`The track “${track.name}” was not changed`, r.error, ''); else loadProjects(); };
-  return [
-    sessions.length ? { label: 'Resume latest', icon: PICONS.play(13), onClick: () => openSession(sessions[0]) } : null,
-    { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, track) },
-    { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: track.id, project }) },
-    sessions.length > (projectsUi.working ? visibleSessionCount : cardSessionCount(project)) && !projectsUi.expandedLists[trackListKey(project, track.id)]
-      ? { label: 'Show all sessions', icon: PICONS.list(14), onClick: () => showAllOfTrack(project, track.id) } : null,
-    { sep: true },
-    { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameTrackFlow(project, track) },
-    { label: 'Sessions start in', icon: PICONS.folder(14), hint: track.cwd ? pathBasename(track.cwd) : 'default',
-      submenu: cwdOptions.map(o => ({ label: o.label, muted: (track.cwd || null) === o.value, hint: (track.cwd || null) === o.value ? 'current' : '', onClick: () => patch({ cwd: o.value }) })) },
-    { label: 'Program', icon: PICONS.terminal(14), hint: track.cli ? 'Claude' : 'ask',
-      submenu: [
-        { label: 'Ask each time', muted: !track.cli, onClick: () => patch({ cli: null }) },
-        { label: 'Claude', icon: ICONS.claude(14), muted: track.cli === 'claude', onClick: () => patch({ cli: 'claude' }) },
-      ] },
-    { sep: true },
-    { label: track.status === 'done' ? 'Reopen track' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleTrackDone(project, track, patch) },
-    { label: 'Delete track', icon: PICONS.trash(14), danger: true, onClick: () => deleteTrackFlow(project, track) },
-    sessions.length ? { label: 'Delete track and archive its sessions', icon: ICONS.archive(14), danger: true, onClick: () => deleteTrackAndArchiveFlow(project, track) } : null,
-  ].filter(Boolean);
+  // Nothing asks before a track is deleted. So what comes and goes in this menu is behind "More", or stays gray.
+  return SidebarMenu.inGroups([
+    [
+      { label: 'Resume latest', icon: PICONS.play(13), disabled: !sessions.length, title: sessions.length ? '' : 'This track has no session yet', onClick: () => openSession(sessions[0]) },
+      { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, track) },
+      { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameTrackFlow(project, track) },
+      { label: 'More', icon: PICONS.dots(14), submenu: SidebarMenu.inGroups([
+        [
+          { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: track.id, project }) },
+          { label: 'Sessions start in', icon: PICONS.folder(14), hint: track.cwd ? pathBasename(track.cwd) : 'default',
+            submenu: cwdOptions.map(o => ({ label: o.label, muted: (track.cwd || null) === o.value, hint: (track.cwd || null) === o.value ? 'current' : '', onClick: () => patch({ cwd: o.value }) })) },
+          { label: 'Program', icon: PICONS.terminal(14), hint: track.cli ? 'Claude' : 'ask',
+            submenu: [
+              { label: 'Ask each time', muted: !track.cli, onClick: () => patch({ cli: null }) },
+              { label: 'Claude', icon: ICONS.claude(14), muted: track.cli === 'claude', onClick: () => patch({ cli: 'claude' }) },
+            ] },
+        ],
+        [sessions.length > (projectsUi.working ? visibleSessionCount : cardSessionCount(project)) && !projectsUi.expandedLists[trackListKey(project, track.id)]
+          && { label: 'Show all sessions', icon: PICONS.list(14), onClick: () => showAllOfTrack(project, track.id) }],
+      ]) },
+    ],
+    [
+      { label: track.status === 'done' ? 'Reopen track' : 'Mark as done', icon: PICONS.check(14), onClick: () => toggleTrackDone(project, track, patch) },
+      { label: 'Delete track', icon: PICONS.trash(14), danger: true, onClick: () => deleteTrackFlow(project, track) },
+      sessions.length > 0 && { label: 'Delete track and archive its sessions', icon: ICONS.archive(14), danger: true, onClick: () => deleteTrackAndArchiveFlow(project, track) },
+    ],
+  ]);
 }
 
 /** Where a session can be moved, for the submenu of its menu: tracks of its project, other projects, or no project. */
@@ -3633,14 +3647,21 @@ function sessionMoveItems(session) {
  * Offered for a plain id only: it is the name of a file, and the text goes into a shell.
  */
 const resumeCommand = (session) => `claude --resume ${session.sessionId}`;
-/** What both menus of a session have beside the rest: its ids, its pull requests (pull-requests.js), the way to what it was forked from (session-origin.js), and its Remote Control (remote-link.js). */
-const copyIdItems = (session) => [
-  { label: 'Copy session ID', onClick: () => copyText(session.sessionId) },
-  session.type !== 'terminal' && /^[\w-]+$/.test(session.sessionId) ? { label: 'Copy resume command', onClick: () => copyText(resumeCommand(session)) } : null,
-  ...(window.PullRequests?.menuItems(session.sessionId) || []),
-  ...(window.SessionOrigin?.menuItems(session.sessionId) || []),
-  ...(window.RemoteLink?.menuItems(session.sessionId) || []),
-].filter(Boolean);
+/** What the menu of a session has behind "More" beside the rest: its Remote Control (remote-link.js), its pull requests (pull-requests.js), the way to what it was forked from (session-origin.js), and its ids. */
+function moreOfSession(session) {
+  const id = session.sessionId;
+  const remote = window.RemoteLink?.menuItems(id) || [];
+  const isCopy = ({ label }) => label.startsWith('Copy');
+  return {
+    act: remote.filter((item) => !isCopy(item)),
+    look: [...(window.PullRequests?.menuItems(id) || []), ...(window.SessionOrigin?.menuItems(id) || [])],
+    copy: [
+      { label: 'Copy session ID', onClick: () => copyText(session.sessionId) },
+      ...(session.type !== 'terminal' && /^[\w-]+$/.test(id) ? [{ label: 'Copy resume command', onClick: () => copyText(resumeCommand(session)) }] : []),
+      ...remote.filter(isCopy),
+    ],
+  };
+}
 
 /** The menu of a session on the Projects tab: the one of its row (sidebar.js). */
 function sessionMenuItems(session, position) {
@@ -3995,19 +4016,16 @@ function snoozeSubmenu(project) {
   return items;
 }
 
-/** The snooze rows of a project menu. A finished project has none; one that needs input cannot hide. */
-function snoozeMenuItems(project) {
-  if (project.status === 'done') return [];
-  if (groupHas(projectSessionsAll(project), 'attention')) {
-    return [{ label: 'Set aside', icon: PICONS.clock(14), disabled: true, hint: 'needs you' }];
-  }
-  if (isProjectSnoozed(project)) {
-    return [
-      { label: 'Bring back', icon: PICONS.clock(14), hint: `until ${snoozeWakeDescription(project.snoozedUntil)}`, onClick: () => wakeProject(project) },
-      { label: 'Set aside until another time', icon: PICONS.clock(14), submenu: snoozeSubmenu(project) },
-    ];
-  }
-  return [{ label: 'Set aside', icon: PICONS.clock(14), submenu: snoozeSubmenu(project) }];
+/** A finished project is not set aside, and one that needs the user cannot hide. */
+const canSnooze = (project) => project.status !== 'done' && !groupHas(projectSessionsAll(project), 'attention');
+
+/** For the menu of a project. Always one line: what is below it keeps its place. */
+function snoozeMenuItem(project) {
+  const item = { label: 'Set aside', icon: PICONS.clock(14) };
+  if (project.status === 'done') return { ...item, disabled: true, title: 'The project is done' };
+  if (!canSnooze(project)) return { ...item, disabled: true, hint: 'needs you', title: 'One of its sessions needs you: answer it first' };
+  if (isProjectSnoozed(project)) return { ...item, label: 'Bring back', hint: `until ${snoozeWakeDescription(project.snoozedUntil)}`, onClick: () => wakeProject(project) };
+  return { ...item, submenu: snoozeSubmenu(project) };
 }
 
 function projectStatusChip(project) {

@@ -111,10 +111,11 @@ test('both stand with "Archive all sessions…", and are left out where there is
   const project = { sessions: [{ sessionId: 's', archived: 1 }] };
   const stopAll = { label: 'Stop all sessions…' };
   const did = [];
-  const { last } = M.headerItems(project, { start: {}, stopAll, unarchiveAll: () => did.push('unarchive') });
-  assert.deepEqual(last.map((item) => item.label), ['Stop all sessions…', 'Unarchive all sessions', 'Archive all sessions…']);
-  assert.equal(last[1].hint, '1 archived', 'a search leaves fewer in the list than the folder has');
-  last[1].onClick();
+  const items = (acts) => { const list = M.headerItems(project, { start: {}, ...acts }); return { last: list.slice(list.findLastIndex((item) => item.sep) + 1).map((item) => item.label), back: list.find((item) => item.label === 'More').submenu.find((item) => item.label === 'Unarchive all sessions') }; };
+  const { last, back } = items({ stopAll, unarchiveAll: () => did.push('unarchive') });
+  assert.deepEqual(last, ['Archive all sessions…', 'Stop all sessions…']);
+  assert.equal(back.hint, '1 archived', 'a search leaves fewer in the list than the folder has');
+  back.onClick();
   assert.deepEqual(did, ['unarchive']);
-  assert.deepEqual(M.headerItems(project, { start: {}, stopAll: null, unarchiveAll: null }).last.map((item) => item.label), ['Archive all sessions…']);
+  assert.deepEqual(items({ stopAll: null, unarchiveAll: null }), { last: ['Archive all sessions…'], back: undefined });
 });

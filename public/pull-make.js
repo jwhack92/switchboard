@@ -15,7 +15,7 @@
 // Depends on globals: makeEl, formatDate (utils.js), WorktreeDialogs
 // (git-worktrees-dialogs.js), PullRequests (pull-requests.js), alertDialog (dialogs.js),
 // tellIn (plain-words.js), sessionMap, activePtyIds (app.js), PICONS (projects-view.js),
-// GitLand (git-land.js), BranchBehind (branch-behind.js), openWebPage, showCopyNote (copy-text.js), window.api.
+// GitLand (git-land.js), BranchBehind (branch-behind.js), SidebarMenu (sidebar-menu.js), openWebPage, showCopyNote (copy-text.js), window.api.
 
 (function (root) {
   const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -270,7 +270,7 @@
     const put = (applies) => {
       const at = list.indexOf(item);
       if (at >= 0) list.splice(at, 1);
-      if (applies) list.splice(list.findLastIndex((one) => /^Copy (?:session ID|resume command)$/.test(one.label)) + 1, 0, item);
+      if (applies) SidebarMenu.addToFirst(list, item);
     };
     put(known.get(id));
     window.api.pullMake('facts', { session: id }).then((answer) => {

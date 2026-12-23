@@ -107,7 +107,7 @@ const FolderGroups = (() => {
     const group = byId(id);
     if (!group) return;
     await change({ type: 'dissolve', id });
-    showStatusNote({ key: 'folder-group', text: `Dissolved the group “${group.name}”`, ms: 10000, action: { label: 'Undo', run: () => change({ type: 'restore', group }) } });
+    showStatusNote({ key: 'folder-group', text: `Took the group “${group.name}” apart`, ms: 10000, action: { label: 'Undo', run: () => change({ type: 'restore', group }) } });
   }
 
   /** One or several. The page shows it already (folder-groups-view.js), so nothing is drawn. */
