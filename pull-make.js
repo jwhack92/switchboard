@@ -163,34 +163,38 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   async function pushOf(folder, { branch, head }, there) {
     if (!there) return { kind: 'new', count: 0 };
     if (there === head) return { kind: 'none', count: 0 };
-    // 128: it is a commit this computer does not have.
-    const isBelow = await git.read(['merge-base', '--is-ancestor', there, head], folder).then(() => true, (err) => { if (![1, 128].includes(err.code)) throw err; return false; });
-    if (!isBelow) return { why: `“${branch}” at origin has commits that are not in this folder. Get them first, with “git pull” in a terminal.` };
-    return { kind: 'more', count: await countOf(folder, head, there) };
+    // What only one of the two has, in one git. 128: it is a commit this computer does not have.
+    const { stdout } = await git.read(['rev-list', '--count', '--left-right', `${there}...${head}`, '--'], folder, { allowExitCodes: [128] });
+    const [, behind, ahead] = /^(\d+)\t(\d+)\s*$/.exec(stdout) || [];
+    if (behind !== '0') return { why: `“${branch}” at origin has commits that are not in this folder. Get them first, with “git pull” in a terminal.` };
+    return { kind: 'more', count: Number(ahead) };
   }
 
   // --- The look ---
 
   async function commitsOf(folder, head, base) {
-    const [out, all] = await Promise.all([
-      read(['log', '-z', `--max-count=${COMMITS_READ}`, '--no-color', '--no-notes', '--format=tformat:%h%x00%ct%x00%s%x00%b', head, '--not', base, '--'], folder),
-      countOf(folder, head, base),
-    ]);
+    const { stdout: out, truncated } = await git.read(['log', '-z', `--max-count=${COMMITS_READ}`, '--no-color', '--no-notes', '--format=tformat:%h%x00%ct%x00%s%x00%b', head, '--not', base, '--'], folder);
     const fields = out.split('\0');
     const commits = [];
     for (let i = 0; i + 3 < fields.length; i += 4) commits.push({ short: fields[i], at: Number(fields[i + 1]) * 1000, subject: fields[i + 2], body: fields[i + 3].trim() });
-    return { commits, commitCount: all };
+    // Fewer than were asked for are all there are, unless their text was too long.
+    return { commits, commitCount: commits.length < COMMITS_READ && !truncated ? commits.length : await countOf(folder, head, base) };
   }
 
-  /** The template of the branch it goes into, as GitHub takes it. '' without one. */
+  /** What is not committed. Nothing is changed after it, so the filters need not be asked for afresh as in changedFiles(). */
+  const openFiles = async (folder) => { const { root, checkout } = await git.openCheckout(folder); return git.listChanges(root, checkout); };
+
+  /** The template of the branch it goes into, as GitHub takes it. '' without one. Rejects when git could not read it: too slow, or a partial clone does not have it here. */
   async function templateOf(folder, base) {
-    const lists = await Promise.all([[], ['.github/', 'docs/']].map((names) => read(['ls-tree', '-z', '--full-tree', base, '--', ...names], folder, { maxBytes: 16 * 1024 * 1024 }).catch(() => '')));
-    const list = lists.join('').split('\0')
+    const namesIn = (...names) => read(['ls-tree', '-z', '--full-tree', base, '--', ...names], folder, { maxBytes: 16 * 1024 * 1024 }).then((out) => out.split('\0'));
+    const top = await namesIn();
+    const isBelow = top.some((line) => /^040000 tree [0-9a-f]+\t(?:\.github|docs)$/.test(line));
+    const list = [...top, ...isBelow ? await namesIn('.github/', 'docs/') : []]
       .map((line) => /^100\d{3} blob ([0-9a-f]+)\t([^]*)$/.exec(line)).filter((found) => found && TEMPLATE.test(found[2]));
     const order = (name) => (name.startsWith('.github/') ? 0 : name.includes('/') ? 2 : 1);
     const first = list.sort((a, b) => order(a[2]) - order(b[2]))[0];
     if (!first) return '';
-    return (await read(['cat-file', 'blob', first[1]], folder, { maxBytes: TEMPLATE_BYTES }).catch(() => '')).replace(/\r\n/g, '\n');
+    return (await read(['cat-file', 'blob', first[1]], folder, { maxBytes: TEMPLATE_BYTES })).replace(/\r\n/g, '\n');
   }
 
   /**
@@ -215,18 +219,21 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
     const target = into || main;
     if (!target || !remotes.has(target)) return { why: `This computer does not have “${target || 'main'}” of origin. Get it first, with “git fetch” in a terminal.` };
     const base = remotes.get(target);
-    const [push, { commits, commitCount }, template, { changes }] = await Promise.all([
-      pushOf(folder, here, there.heads.get(branch)), commitsOf(folder, head, base), templateOf(folder, base), git.changedFiles(folder).catch(() => ({ changes: [] })),
+    // null: git gave no answer, which is not the same as none.
+    const [push, { commits, commitCount }, template, changes] = await Promise.all([
+      pushOf(folder, here, there.heads.get(branch)), commitsOf(folder, head, base), templateOf(folder, base).catch(() => null), openFiles(folder).catch(() => null),
     ]);
     const targets = [target, ...[main, ...remotes.keys()].filter((name) => name !== target && name !== branch && remotes.has(name))];
     const notes = [];
-    if (changes.length) notes.push(`${count(changes.length, 'file is', 'files are')} not committed, and ${changes.length === 1 ? 'does' : 'do'} not go along.`);
+    if (!changes) notes.push('Git could not say whether files are not committed. Such files do not go along.');
+    else if (changes.length) notes.push(`${count(changes.length, 'file is', 'files are')} not committed, and ${changes.length === 1 ? 'does' : 'do'} not go along.`);
+    if (template === null) notes.push('Git could not read the template for pull requests, if there is one. It is not in the text.');
     if (there.heads.has(target) && there.heads.get(target) !== base) notes.push(`“${target}” has moved at origin since the last “git fetch”. Some of these commits may be in it already.`);
     const stops = !commitCount ? `All commits of “${branch}” are in “${target}” already.` : push.why || '';
     return {
       branch, head, repo, into: target, targets: [...new Set(targets)], push, stops, notes, commitCount,
       commits: commits.slice(0, COMMITS_TOLD).map(({ short, at, subject }) => ({ short, at, subject })),
-      ...(commits.length ? wordsFor(branch, commits, commitCount, template) : { title: '', body: template }),
+      ...(commits.length ? wordsFor(branch, commits, commitCount, template || '') : { title: '', body: template || '' }),
     };
   }
 
