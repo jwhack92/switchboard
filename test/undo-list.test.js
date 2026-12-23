@@ -49,6 +49,12 @@ test('an Undo whose line is gone, or gave its place to another, is in the switch
   assert.deepEqual(UndoList.actions().map(({ name }) => name), ['Undo: Archived two']);
 });
 
+test('one that says so is not kept', () => {
+  const { UndoList, show } = bootNotes();
+  show({ text: 'Imported', ms: 6000, action: { label: 'Undo', run() {}, later: false } });
+  assert.deepEqual(UndoList.actions(), []);
+});
+
 test('taken back in one place it is gone in the other', () => {
   const { bar, UndoList, show } = bootNotes();
   let done = 0;
