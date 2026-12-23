@@ -74,6 +74,9 @@ test('what the file says at this moment, before its event has come', async (t) =
   s.put(700, 'A', 'waiting', { ...same, waitingFor: 'permission prompt' });
   assert.equal(await s.status.statusNow(a), 'waiting');
   await s.says('A waiting permission prompt');
+  // Nobody reads the file any more: else the new one can be known already, and its event is not on its way.
+  s.status.stop();
+  await quiet();
   s.put(700, 'A', 'busy', { startedAt: same.startedAt + 1 });
   assert.equal(await s.status.statusNow(a), null, 'another program with the same number');
 });
