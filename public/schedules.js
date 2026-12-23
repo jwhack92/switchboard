@@ -286,7 +286,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     </div>
     ${isProject ? `
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">Track</span><div class="settings-description">Sessions it starts land here and run where the track's sessions start</div></div>
+      <div class="settings-field-info"><span class="settings-label">Track</span><div class="settings-description">Its sessions start here</div></div>
       <div class="settings-field-control">
         <select class="settings-select" id="sd-track" aria-label="Track">
           <option value="">General</option>
@@ -306,7 +306,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       </div>
     </div>
     <div class="settings-field settings-field-wide">
-      <div class="settings-field-info"><span class="settings-label">Prompt</span><div class="settings-description">${fromFile ? 'Imported from a schedule file. The file stays the source of truth; this prompt only points at it.' : 'Sent as the first message of each session it starts. It runs without any history, so say everything.'}</div></div>
+      <div class="settings-field-info"><span class="settings-label">Prompt</span><div class="settings-description">${fromFile ? 'Imported from a schedule file. The file stays the source of truth; this prompt only points at it.' : 'The first message of each session. It knows nothing of the others.'}</div></div>
       <div class="settings-field-control"><textarea class="settings-input sd-prompt" id="sd-prompt" aria-label="Prompt" rows="6" placeholder="What should the session do?">${escapeHtml(schedule?.prompt || '')}</textarea></div>
     </div>
     <div class="settings-field">
@@ -316,18 +316,18 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
       </div>
     </div>
     <div class="settings-field settings-field-wide">
-      <div class="settings-field-info"><span class="settings-label">Session settings</span><div class="settings-description" id="sd-defaults-folder">Loading folder defaults…</div></div>
+      <div class="settings-field-info"><span class="settings-label">Session settings</span><div class="settings-description settings-late" id="sd-defaults-folder">Loading folder defaults…</div></div>
       <div class="settings-field-control"><select class="settings-select" id="sd-config-mode" aria-label="Session settings" disabled>
         <option value="defaults">Use folder defaults</option><option value="custom">Customize</option>
       </select></div>
     </div>
     <div class="session-config-fields" id="sd-config-fields" hidden></div>
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">On</span><div class="settings-description">Off keeps it here, but it does not run</div></div>
+      <div class="settings-field-info"><span class="settings-label">On</span><div class="settings-description">Off keeps it, but it does not run</div></div>
       <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-enabled" aria-label="On" ${schedule ? (schedule.enabled ? 'checked' : '') : 'checked'}><span class="settings-toggle-slider"></span></label></div>
     </div>
     <div class="settings-field">
-      <div class="settings-field-info"><span class="settings-label">Catch up on missed runs</span><div class="settings-description">If it was due while Switchboard was closed or the computer slept, run once afterwards</div></div>
+      <div class="settings-field-info"><span class="settings-label">Catch up on missed runs</span><div class="settings-description">Once afterwards, if Switchboard was closed or the computer slept.</div></div>
       <div class="settings-field-control"><label class="settings-toggle"><input type="checkbox" id="sd-catchup" aria-label="Catch up on missed runs" ${schedule?.catchUp ? 'checked' : ''}><span class="settings-toggle-slider"></span></label></div>
     </div>
     ${editing ? `<div class="sd-runs mono">Last run: ${escapeHtml(scheduleLastRunLabel(schedule))} · Next run: <span id="sd-next"></span></div>` : ''}

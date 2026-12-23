@@ -208,7 +208,7 @@ test('an edit in place that is left is saved, once the click that left it is ove
   assert.deepEqual([asked.length, same.row.contains(same.text)], [2, true], 'nothing typed, nothing asked');
 });
 
-test('Enter leaves a field of the settings, which saves it; Escape puts back what was there before', () => {
+test('Enter leaves a field of the settings, which saves it, and so does Escape: what was typed is not lost', () => {
   const { settingsFieldKeys } = load(cut(VIEW, 'function settingsFieldKeys(e) {', '/** Show a "Saved" mark'), { file: VIEW });
   const press = (key) => {
     const target = { value: 'Harb', defaultValue: 'Harbor', left: 0, blur() { this.left++; } };
@@ -216,6 +216,6 @@ test('Enter leaves a field of the settings, which saves it; Escape puts back wha
     return [target.value, target.left];
   };
   assert.deepEqual(press('Enter'), ['Harb', 1]);
-  assert.deepEqual(press('Escape'), ['Harbor', 1]);
+  assert.deepEqual(press('Escape'), ['Harb', 1]);
   assert.deepEqual(press('a'), ['Harb', 0]);
 });

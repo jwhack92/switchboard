@@ -2738,7 +2738,7 @@ function renderSettings(project, body) {
         <div class="ws-row" id="ws-set-branch-row">
           <div class="ws-row-k"><b>Worktree branch</b><span id="ws-set-branch-help"></span></div>
           <div class="ws-row-v">
-            <input type="text" class="ws-input mono" id="ws-set-branch" value="${escapeHtml(project.branchName || '')}" placeholder="${escapeHtml(project.slug)}" spellcheck="false" title="Enter or click away to save">
+            <input type="text" class="ws-input mono" id="ws-set-branch" value="${escapeHtml(project.branchName || '')}" placeholder="${escapeHtml(project.slug)}" spellcheck="false" title="Saved when you leave the field">
             <span class="ws-saved" id="ws-set-branch-saved">${PICONS.check(11)}<span>Saved</span></span>
             <label class="ws-check ws-check--switch"><input type="checkbox" class="ws-switch-input" id="ws-set-shared" ${shared ? 'checked' : ''}><span class="ws-switch"></span>Same in every repository</label>
           </div>
@@ -2845,11 +2845,11 @@ function renderSettings(project, body) {
   }
 }
 
-/** Leaving a field saves it, so Enter leaves it, and Escape puts back what was there first. */
+/** Leaving a field saves it, and Enter and Escape leave it: what was typed is never thrown away by a key. */
 function settingsFieldKeys(e) {
   if (e.isComposing || (e.key !== 'Enter' && e.key !== 'Escape')) return;
   e.preventDefault();
-  if (e.key === 'Escape') { e.stopPropagation(); e.target.value = e.target.defaultValue; }
+  if (e.key === 'Escape') e.stopPropagation();
   e.target.blur();
 }
 
@@ -2878,7 +2878,7 @@ function buildTrackSettingsRow(project, track) {
   const colors = trackColors(project, track);
   row.innerHTML = `
     <span class="ws-trow-dot" style="background:${colors.fg}"></span>
-    <input type="text" class="ws-input ws-trow-name" aria-label="Name of the track" value="${escapeHtml(track.name)}" spellcheck="false" title="Rename (Enter or click away to save)">
+    <input type="text" class="ws-input ws-trow-name" aria-label="Name of the track" value="${escapeHtml(track.name)}" spellcheck="false" title="Rename. Saved when you leave the field">
     <span class="ws-trow-cwd"></span>
     <select class="ws-select ws-trow-cli" title="Program for new sessions"></select>
     <button type="button" class="ws-ghost ws-ghost--sm ws-trow-status">${track.status === 'done' ? 'Reopen' : 'Done'}</button>
