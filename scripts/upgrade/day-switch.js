@@ -400,6 +400,7 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
     await sleep(2000);
     await quitAll(at);
     const before = held(run), had = Object.keys(before.copies).length;
+    const isDone = Object.keys(before.rows.kept_sessions).length < count + chosen.length; // by the older version itself: then nothing is said
     for (const n of [1, 2]) {
       const now = await start(run, newDir, { out });
       await sleep(9000);
@@ -407,7 +408,8 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
       await now.page.screenshot(path.join(out, `copies-${n}.png`));
       await quitAll(now);
       const has = Object.keys(held(run).copies).length;
-      if (n === 1) say('copies: the first start deletes none, and says that the next one will', [...kept(before, held(run)), ...(said.some((text) => text.startsWith('Old copies of sessions will be deleted from the next start on')) ? [] : [`it says ${js(said)}`])]);
+      if (n === 1) say(`copies: the first start deletes none, and ${isDone ? 'says nothing of that' : 'says that the next one will'}`, [...kept(before, held(run)), ...(said.some((text) => text.startsWith('Old copies of sessions will be deleted from the next start on')) !== isDone ? [] : [`it says ${js(said)}`])]);
+      else if (isDone) say('copies: nor does the second one', [...differences(had, has), ...said.filter((text) => /cop(y|ies)/.test(text))]);
       else say('copies: the second one deletes some, and says so', has < had && said.some((text) => /^Deleted \d+ old cop/.test(text)) ? [] : [`${had} files are now ${has}, and it says ${js(said)}`]);
     }
   }

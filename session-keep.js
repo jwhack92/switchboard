@@ -140,8 +140,10 @@ function createSessionKeep({
 
   /** After a run without the right to delete: a window says that it comes, or there was no need, and it is had from now on. */
   function announce(openIds) {
-    const isShort = isOver() || (limitGb() > 0 && [...without].some(([id, why]) => why === 'full' && wanted.has(id)));
-    if (!isShort || !spare(openIds).length) { mayDelete = true; setTold(); return; }
+    const may = spare(openIds);
+    // As copyWithRoom() in session-copies.js: a copy takes the place of older ones only, a pinned one of any.
+    const takesOne = (id) => !!db.getMeta(id)?.starred || timeOf(db.getCachedSession(id) || {}) > (may.find((one) => one.id !== id)?.usedMs ?? Infinity);
+    if (!may.length || !(isOver() || [...without].some(([id, why]) => why === 'full' && wanted.has(id) && takesOne(id)))) { mayDelete = true; setTold(); return; }
     if (!isAnnounced) news.ended({ count: 0, bytes: 0, isComing: true, limitGb: limitGb() });
     isAnnounced = true;
   }

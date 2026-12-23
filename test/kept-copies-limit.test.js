@@ -104,6 +104,18 @@ test('after a version that deleted none for the limit, none goes before it was s
   assert.deepEqual(s.copies(), [A, D]);
 });
 
+test('it is not said when none would go: the one without room is older than all others', async (t) => {
+  const s = setup(t, { [A]: 40 * KB, [B]: 40 * KB, [C]: 40 * KB });
+  await s.full();
+  s.keep = s.make();
+  await s.keep.start();
+  assert.deepEqual(s.copies(), [B, C]); // as a version leaves it that deletes for the limit already
+  s.told = false;
+  s.keep = s.make();
+  await s.keep.start();
+  assert.deepEqual([s.copies(), s.keep.takeNote()?.isComing, s.told], [[B, C], undefined, true]);
+});
+
 test('with room for all, or a limit the user has just set, nothing waits for that word', async (t) => {
   const s = setup(t, { [A]: 40 * KB, [B]: 40 * KB, [C]: 40 * KB });
   await s.full();
