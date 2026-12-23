@@ -323,6 +323,9 @@
       over = false;
       release();
     });
+    // In a page that loads under the pointer it can have come in before this script ran, and
+    // it does not come in again.
+    over = sidebar.matches(':hover');
     document.addEventListener('visibilitychange', seenAgain);
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

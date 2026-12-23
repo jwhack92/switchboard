@@ -2485,7 +2485,7 @@ async function renderFileTree(project, list, state) {
     row.onclick = async () => {
       if (isDir) {
         if (open) state.expanded.delete(entry.relativePath); else state.expanded.add(entry.relativePath);
-        await renderFileTree(project, list, state);
+        await renderFileTree(project, row.parentElement, state); // it can be in another list by now (renderFilesTab)
         return;
       }
       // A link too: main opens the file it leads to, or says why not.
@@ -2514,6 +2514,8 @@ function finderOfProject(project) {
   return finder;
 }
 
+let projectFileList = null; // { projectId, list }: the file list that was drawn last
+
 async function renderFilesTab(project, body) {
   body.classList.add('ws-body--files');
   body.innerHTML = `
@@ -2527,6 +2529,10 @@ async function renderFilesTab(project, body) {
     </div>`;
   const state = filesState(project);
   const list = body.querySelector('#ws-files-list');
+  // The rows of before stay until the folders are read. Without them the keyboard went from its row
+  // to a button beside the list, and the next key was lost.
+  if (projectFileList?.projectId === project.id) list.append(...projectFileList.list.querySelectorAll('.ws-file-row'));
+  projectFileList = { projectId: project.id, list };
   const finder = finderOfProject(project);
   finder.setFolder(project.root);
   finder.mount(list.parentElement, list);

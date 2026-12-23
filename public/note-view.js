@@ -551,7 +551,10 @@ document.addEventListener('keydown', (e) => {
   const step = viewHistoryStep(e, { anywhere: true });
   // On a Mac this is how one moves by words in a text.
   if (!step || !e.target.isContentEditable || window.api.platform === 'darwin') return;
-  if (!noteOnScreen()?.panel?.editorEl.contains(e.target)) return;
+  const isIn = (panel) => !!panel?.editorEl?.contains(e.target);
+  // One that was just left is hidden, and has the keyboard until the next picture is drawn: a second key right after the first was lost.
+  const isLeft = [memoryPanel, planPanel].some(isIn) && !e.target.getClientRects().length;
+  if (!isLeft && !isIn(noteOnScreen()?.panel)) return;
   e.preventDefault();
   e.stopPropagation();
   if (!e.repeat) goInViewHistory(step);

@@ -190,6 +190,13 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await focused('calm', ' first.md');
   if (!is('calm', ' first.md')) throw new Error('F2 and Enter renamed a file');
 
+  // The page is drawn again with the keyboard on a row, and the folders have to be read again: the next key counts.
+  await page.eval('filesState(selectedProject()).cache.clear(); renderOverview()');
+  await f2();
+  await field();
+  await page.escape();
+  await focused('calm', ' first.md');
+
   // A copy that ends while a name is typed.
   fs.writeFileSync(path.join(outsideFolder, 'late.txt'), '');
   hold(true);

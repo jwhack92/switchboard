@@ -105,9 +105,13 @@ function createWalk({ page, home }) {
     for (const entry of entries) {
       if (LEAVES.test(entry.at(-1)) || skip.test(entry.at(-1))) continue;
       await step(`${what} > ${entry.join(' > ')}`, async () => {
-        await home();
-        await page.eval(`${open}; 0`);
-        await page.waitFor('the menu again', menuThere);
+        // The walk in the other window can take the session away in between, and its header has no menu then.
+        for (let tries = 1; ; tries++) {
+          await home();
+          await page.eval(`${open}; 0`);
+          if (await page.waitFor('the menu again', `${menuThere} ? 'there' : !(${home.there}) && 'taken'`) === 'there') break;
+          if (tries === 5) throw new Error('the session was taken away five times');
+        }
         await page.eval(`(() => {
           let menu = document.querySelector('.ctx-menu');
           for (const name of ${JSON.stringify(entry)}) {
@@ -187,17 +191,20 @@ async function runChecks(run, out, results) {
 
     const folder = JSON.stringify(run.harbor);
     /** To the session of a window, with nothing else on screen. */
-    const homeOf = (where, session) => async () => {
+    const homeOf = (where, session) => {
       const id = JSON.stringify(session.id);
-      if (await where.eval(`activeTab === 'sessions' && activeSessionId === ${id} && viewOnScreen()?.kind === 'session' && !document.getElementById('file-panel').classList.contains('open')`)) return;
-      await where.eval(`(async () => {
-        if (gridViewActive) toggleGridView();
-        document.querySelector('.sidebar-tab[data-tab="sessions"]').click();
-        clearSearch();
-        await openSessionHere(sessionMap.get(${id}));
-        if (document.getElementById('file-panel').classList.contains('open')) document.querySelector('.fp-files-btn').click();
-      })()`);
-      await sleep(60);
+      const there = `activeTab === 'sessions' && activeSessionId === ${id} && viewOnScreen()?.kind === 'session' && !document.getElementById('file-panel').classList.contains('open')`;
+      return Object.assign(async () => {
+        if (await where.eval(there)) return;
+        await where.eval(`(async () => {
+          if (gridViewActive) toggleGridView();
+          document.querySelector('.sidebar-tab[data-tab="sessions"]').click();
+          clearSearch();
+          await openSessionHere(sessionMap.get(${id}));
+          if (document.getElementById('file-panel').classList.contains('open')) document.querySelector('.fp-files-btn').click();
+        })()`);
+        await sleep(60);
+      }, { there });
     };
 
     // What is around a session, in the first window.
