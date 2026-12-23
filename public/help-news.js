@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 19:00', entries: [
+    { id: 'file-folder', group: 'files', text: 'Import from the folder you last exported to: the dialog for a file opens where the last one was, also after a restart.', where: 'Settings: Export to a file and Import from a file, the saved prompts, and the export of a message history', show: 'setting:sv-carry-export', also: 'directory downloads save open location remember' },
+  ] },
   { title: '23 December 2026, 18:00', entries: [
     { id: 'calm-panel', group: 'git', text: 'See less at once in the Git tab and in files: what is rare is in the menu … of each page.', where: 'Git tab of a project, and a file or a diff beside the terminal: …', key: 'git-refresh', show: 'git-changes', also: 'refresh reload clean up open outside' },
   ] },

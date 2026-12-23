@@ -223,6 +223,11 @@ const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
 const folderAccess = require('./folder-access');
+// For exports and imports: they begin in the folder of the last one (file-dialogs.js).
+const rememberingDialogs = require('./file-dialogs').fileDialogs({
+  dialog, log, answers: folderAccess.answers, lastFolder: () => getSetting('global')?.lastFileFolder,
+  keep: (folder) => mergeSetting('global', { lastFileFolder: folder }),
+});
 const { createFileWatchers } = require('./file-watch');
 const { registerOpenOutside, openFolder } = require('./open-outside');
 
@@ -1260,7 +1265,7 @@ projects.initPlanWatch({
 
 // --- Saved prompts ---
 require('./saved-prompts').registerSavedPromptsIpc({
-  ipcMain, dialog, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
+  ipcMain, dialog: rememberingDialogs, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
 });
 
 // --- What can be typed into a session: commands, skills, agents ---
@@ -2815,7 +2820,7 @@ ipcMain.handle('folder-exists', (_event, folder) => fs.promises.stat(String(fold
 
 // Settings, keys, prompts and groups go to another computer in one file, and come from one.
 require('./settings-carry').registerSettingsCarry({
-  ipcMain, dialog, registry, log, defaults: SETTING_DEFAULTS, appVersion: app.getVersion(), scratch: scratchPath(),
+  ipcMain, dialog: rememberingDialogs, registry, log, defaults: SETTING_DEFAULTS, appVersion: app.getVersion(), scratch: scratchPath(),
   store: dbModule, tasks: projects, shells: refreshShellProfiles, globalSettingsSaved,
   listsChanged: () => notifyRendererProjectsChanged(), fsp: folderAccess.fsp,
 });
@@ -3093,7 +3098,7 @@ ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
   return dir ? readSessionAgent(dir, key, pageEnd(before)) : { error: 'This session is not in the list any more. Its transcript may have been deleted.' };
 });
 require('./history-export').registerHistoryExport({
-  ipcMain, dialog, registry, log,
+  ipcMain, dialog: rememberingDialogs, registry, log,
   sourceOf: (sessionId, agentKey) => {
     const dir = sessionDirOf(sessionId);
     return dir && (agentKey ? sessionAgentFile(dir, agentKey) : `${dir}.jsonl`);
