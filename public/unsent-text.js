@@ -29,10 +29,14 @@
 
   const waiting = new Set();            // terminals to look at when their turn has ended
   const busySince = new WeakMap();
+  const inSight = new Set();            // left for another card of the grid, so still seen
+  const marked = new WeakMap();         // terminal -> when its text was seen that had the mark: after a reload nobody knows of keys
   let shown = null;                     // the terminal the user looked at last
 
   const idOf = (entry) => entry.session.sessionId;
   const isHere = (entry) => !entry.closed && entry.session.type !== 'terminal' && openSessions.get(idOf(entry)) === entry && !isOwnedElsewhere(idOf(entry));
+  const typedAt = (entry) => Math.max(window.PromptTyping.typedAt(entry), marked.get(entry) || 0);
+  const boxOf = (read) => window.PromptScreen.promptBox(read) ?? window.PromptScreen.shellBox(read);
   const signalsOf = (entry) => sessionSignals.get(idOf(entry));
 
   function report(entry, unsent) {
@@ -41,31 +45,34 @@
 
   function look(entry, nth = 0) {
     setTimeout(() => {
-      if (!isHere(entry) || window.sessionAlerts.isSeen(idOf(entry))) return;
+      if (!isHere(entry)) return;
+      if (window.sessionAlerts.isSeen(idOf(entry))) { inSight.add(entry); return; }
       if (signalsOf(entry)?.busy) { waiting.add(entry); return; }
       const read = handoffScreenRead(idOf(entry));
-      const holds = holdsText(read, window.PromptScreen.promptBox(read), { typedAt: window.PromptTyping.typedAt(entry), busySince: busySince.get(entry) || 0 });
+      const holds = holdsText(read, boxOf(read), { typedAt: typedAt(entry), busySince: busySince.get(entry) || 0 });
       if (holds !== null) report(entry, holds);
-      else if (nth + 1 < LOOKS_MS.length) look(entry, nth + 1);
+      if (holds !== false && nth + 1 < LOOKS_MS.length) look(entry, nth + 1); // text that was sent just now can still stand there
     }, LOOKS_MS[nth]);
   }
 
   /** The user does not look at it any more, or text was put there while another session was on screen. */
   function leave(entry) {
-    if (entry && window.PromptTyping.typedAt(entry)) look(entry);
+    if (entry && typedAt(entry)) look(entry);
   }
 
   /** The user sees the text itself now. */
   function back(entry) {
     if (!entry) return;
     waiting.delete(entry);
-    if (isHere(entry)) report(entry, false);
+    if (!isHere(entry)) return;
+    if (signalsOf(entry)?.unsent) marked.set(entry, Date.now());
+    report(entry, false);
   }
 
   /** From setActiveSession (app.js): this session is on screen, or none. */
   function screenChanged(id) {
     const entry = (id && openSessions.get(id)) || null;
-    if (entry !== shown) leave(shown);
+    for (const other of new Set([shown, ...inSight])) if (other !== entry) { inSight.delete(other); leave(other); }
     shown = entry;
     if (document.hasFocus()) back(entry);
   }

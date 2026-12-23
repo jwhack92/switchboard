@@ -20,7 +20,7 @@ function boot(t) {
   const openSessions = new Map(['a', 'b'].map((id) => [id, entryOf(id)]));
   const window = {
     addEventListener: (type, fn) => { heard[type] = fn; },
-    sessionAlerts: { isSeen: (id) => focus.is && seen.id === id },
+    sessionAlerts: { isSeen: (id) => focus.is && (seen.id === id || !!seen.grid?.includes(id)) },
     PromptScreen: { ...PromptScreen, promptBox: (read) => (read === null ? null : PromptScreen.promptBox(read)) },
     PromptTyping: { typedAt: (entry) => typed[entry.session.sessionId] || 0 },
     api: {
@@ -32,12 +32,12 @@ function boot(t) {
     file: FILE,
     globals: {
       window, document: { hasFocus: () => focus.is }, setTimeout, openSessions, sessionSignals: signals, isOwnedElsewhere: () => false,
-      handoffScreenRead: (id) => (boxes[id] === undefined ? null : { rows: ['', RULE, `\u276f ${boxes[id]}`, RULE, ''], cursorY: 2, cursorX: boxes.cursorX ?? 2 + boxes[id].length }),
+      handoffScreenRead: (id) => (boxes[id] === undefined ? null : { rows: ['', RULE, `${boxes.pointer || '\u276f'} ${boxes[id]}`, RULE, ''], cursorY: 2, cursorX: boxes.cursorX ?? 2 + boxes[id].length }),
     },
   });
   const show = (id) => { seen.id = id; window.UnsentText.screenChanged(id); };
   const signal = (id, more) => { signals.set(id, { ...signals.get(id), ...more }); on.signals(id, signals.get(id)); };
-  return { show, signal, reports, boxes, typed, focus, heard, openSessions, window, entryOf, wait: (ms = 6000) => t.mock.timers.tick(ms) };
+  return { seen, signals, show, signal, reports, boxes, typed, focus, heard, openSessions, window, entryOf, wait: (ms = 6000) => t.mock.timers.tick(ms) };
 }
 
 test('text that stands at the prompt of a session one leaves is not sent, and it is seen on the way back', (t) => {
@@ -113,4 +113,53 @@ test('a terminal that ended, was moved or is a plain one is let alone', (t) => {
   page.openSessions.delete('a');
   page.wait();
   assert.deepEqual(page.reports, []);
+});
+
+test('a command for the shell that was not sent counts too, a bare "!" does not', (t) => {
+  const page = boot(t);
+  page.boxes.pointer = '!';
+  page.show('a');
+  page.boxes.a = ''; page.typed.a = 50;
+  page.show('b'); page.wait();
+  assert.deepEqual(page.reports, []);
+  page.show('a');
+  page.boxes.a = 'npm test'; page.typed.a = 60;
+  page.show('b'); page.wait();
+  assert.deepEqual(page.reports, [['a', true]]);
+});
+
+test('a line that was sent, but is drawn away late, loses its mark: a command such as /cost begins no turn that would end it', (t) => {
+  const page = boot(t);
+  page.show('a');
+  page.boxes.a = '/cost'; page.typed.a = 50;
+  page.show('b'); page.wait(500);
+  page.boxes.a = '';
+  page.wait();
+  assert.deepEqual(page.reports.at(-1) || ['a', false], ['a', false]);
+});
+
+test('after a reload nobody knows of keys, but text that had the mark gets it again when it is left', (t) => {
+  const page = boot(t);
+  page.boxes.a = 'half a message';
+  page.signals.set('a', { unsent: true });
+  page.show('a');
+  page.show('b'); page.wait();
+  assert.deepEqual(page.reports, [['a', false], ['a', true]]);
+  page.show('a');
+  page.signal('a', { busy: true, busySinceMs: Date.now() + 5 });
+  page.signal('a', { busy: false });
+  page.show('b'); page.wait();
+  assert.deepEqual(page.reports.at(-1), ['a', false], 'that was sent: what stands there now is a suggestion');
+});
+
+test('left for another card of the grid it is still seen; it counts once the grid is gone', (t) => {
+  const page = boot(t);
+  page.seen.grid = ['a', 'b'];
+  page.show('a');
+  page.boxes.a = 'half'; page.typed.a = 50;
+  page.show('b'); page.wait();
+  assert.deepEqual(page.reports, []);
+  page.seen.grid = null;
+  page.show('b'); page.wait();
+  assert.deepEqual(page.reports, [['a', true]]);
 });
