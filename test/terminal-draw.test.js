@@ -128,3 +128,85 @@ test('in the usual drawing the first terminal of a frame asks for all, before on
   a._core._renderService._renderRows(0, 5);
   assert.deepEqual(said, ['a asked', 'a drawn']);
 });
+
+// --- Output between the two marks of mode 2026, read by the real xterm ---
+
+const { Terminal } = require('@xterm/xterm');
+
+/** xterm without a page: its parser asks the stand-in for rows, which keeps them between the marks as xterm's own does. */
+function reading({ rows = 24 } = {}) {
+  const terminal = new Terminal({ cols: 40, rows, allowProposedApi: true });
+  const asked = [];
+  let held = null;
+  const isBetween = () => terminal._core.coreService.decPrivateModes.synchronizedOutput;
+  const kept = { flush() { const was = held; held = null; return was || undefined; } };
+  terminal._core._selectionService = { refresh() {}, _model: { finalSelectionStart: undefined, finalSelectionEnd: undefined } };
+  terminal._core._renderService = {
+    _selectionState: { start: undefined, end: undefined }, _syncOutputHandler: kept, dispose() {},
+    refreshRows(start, end) {
+      if (isBetween()) { held = held ? { start: Math.min(held.start, start), end: Math.max(held.end, end) } : { start, end }; return; }
+      const was = kept.flush();
+      asked.push(was ? [Math.min(was.start, start), Math.max(was.end, end)] : [start, end]);
+    },
+  };
+  return { terminal, asked, isBetween, write: (text) => new Promise((resolve) => terminal.write(text, resolve)) };
+}
+const [BEGIN, END] = ['\x1b[?2026h', '\x1b[?2026l'];
+const LINES = Array.from({ length: 20 }, (_, i) => `line ${i}`).join('\r\n');
+const STATUS = '\r\x1b[2A\x1b[Jworking\r\n---\r\n>';
+const rowsOf = (asked) => [Math.min(...asked.map(([start]) => start)), Math.max(...asked.map(([, end]) => end))];
+
+test('a status line between the marks asks for its own lines, not for the screen', async () => {
+  const t = reading();
+  assert.equal(attach(t.terminal), true);
+  await t.write(LINES);
+  t.asked.length = 0;
+  await t.write(BEGIN + STATUS + END);
+  assert.deepEqual(rowsOf(t.asked), [17, 23], 'erased down to the end, as the text says');
+  assert.equal(t.isBetween(), false);
+});
+
+test('without attach() it is the screen: when xterm does better by itself, this part can go', async () => {
+  const t = reading();
+  await t.write(LINES);
+  t.asked.length = 0;
+  await t.write(BEGIN + STATUS + END);
+  assert.deepEqual(rowsOf(t.asked), [0, 23]);
+});
+
+test('what came in pieces is asked for at the second mark, and nothing before', async () => {
+  const t = reading();
+  attach(t.terminal);
+  await t.write(LINES);
+  t.asked.length = 0;
+  await t.write(`${BEGIN}\x1b[3;1Hhigher up`);
+  await t.write('\x1b[18;1Hfurther down');
+  assert.deepEqual(t.asked, []);
+  await t.write(END);
+  assert.deepEqual(rowsOf(t.asked), [2, 19], 'also the line the cursor has left');
+});
+
+test('text that moves the screen up asks for all of it', async () => {
+  const t = reading();
+  attach(t.terminal);
+  await t.write(`${LINES}\r\n\r\n\r\n\r\n`);
+  t.asked.length = 0;
+  await t.write(`${BEGIN}one more\r\n${END}`);
+  assert.deepEqual(rowsOf(t.asked), [0, 23]);
+});
+
+test('it still counts after a reset, and other modes and several in one are left to xterm', async () => {
+  const t = reading();
+  attach(t.terminal);
+  t.terminal._core.coreService.reset(); // gives it new modes
+  await t.write(LINES);
+  t.asked.length = 0;
+  await t.write(BEGIN + STATUS + END);
+  assert.deepEqual([rowsOf(t.asked), t.isBetween()], [[17, 23], false]);
+  await t.write('\x1b[?2004h\x1b[?2004l');
+  assert.equal(t.terminal.modes.bracketedPasteMode, false);
+  await t.write(`${BEGIN}\x1b[?2004h`);
+  t.asked.length = 0;
+  await t.write('\x1b[?2004;2026l');
+  assert.deepEqual([t.terminal.modes.bracketedPasteMode, t.isBetween(), rowsOf(t.asked)], [false, false, [0, 23]]);
+});

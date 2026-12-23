@@ -23,6 +23,12 @@
 // beginning of a frame, the first one asks for all. It has to be asked there too: that a
 // terminal is hidden xterm hears a frame later.
 //
+// Claude draws its status line ten times a second, each time between two marks (mode 2026) that
+// say what belongs together. At the second mark xterm asks for the whole screen, for four lines
+// that are others. It also notes which ones changed, as for all output without the marks, and
+// asks for them when it has read the text; and what changed in a text before that one it has kept.
+// So here the second mark asks only for what was kept.
+//
 // Loaded before terminal-manager.js.
 
 (function (root, factory) {
@@ -44,7 +50,22 @@
       render.refreshRows(0, terminal.rows - 1);
     };
     drawOnlySeen(terminal, render);
+    drawOnlyChanged(terminal, render);
     return true;
+  }
+
+  function drawOnlyChanged(terminal, render) {
+    const kept = render._syncOutputHandler;
+    // A reset of the terminal gives it new modes, so they are asked for each time.
+    const modes = () => terminal._core.coreService?.decPrivateModes;
+    if (typeof kept?.flush !== 'function' || typeof modes()?.synchronizedOutput !== 'boolean' || typeof terminal.parser?.registerCsiHandler !== 'function') return;
+    terminal.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => {
+      if (params.length !== 1 || params[0] !== 2026) return false; // with others beside it xterm does it all
+      modes().synchronizedOutput = false;
+      const rows = kept.flush();
+      if (rows) render.refreshRows(rows.start, rows.end);
+      return true;
+    });
   }
 
   let frameAt = null;
