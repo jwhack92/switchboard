@@ -22,6 +22,43 @@ test('a line that is another one is shown where it differs, however far back tha
   assert.match(found(long, long.slice(0, -4)), /^line 23 is another one: after \d+ characters it has "\S{20}" and not "\S{24}"$/);
 });
 
+test('one letter that the console of Windows loses at the edge is let through, and nothing else', () => {
+  const printed = `#46:${lineOf(46).slice(4, -1)}`; // of plain letters, several rows long
+  const at = 87; // the last of 88 columns
+  assert.match(printed[at], /[a-z]/);
+  const without = (...places) => [...printed].filter((_, i) => !places.includes(i)).join('');
+  const found = (line, options) => look(lines(40, 50).replace(printed, line), { widths: [120, 88], platform: 'win32', ...options });
+  const passes = found(without(at));
+  assert.equal(passes.wrong, '');
+  assert.deepEqual([...passes.notes.keys()], [46]);
+  assert.match(passes.notes.get(46), /^line 46 has lost the "[a-z]" in the last of 88 columns: after /);
+  assert.equal(found(without(2 * 88 - 1)).wrong, '', 'the second row');
+  assert.equal(found(printed).notes.size, 0);
+
+  const other = printed[at + 2] === 'x' ? 'y' : 'x';
+  const wide = `#44:${lineOf(44).slice(4, -1)}`; // its first characters take two columns each
+  for (const [name, now] of Object.entries({
+    'at another place': found(without(at - 3)),
+    'two of them': found(without(at, at + 1)),
+    'at two edges': found(without(at, 2 * 88 - 1)),
+    'and another letter is changed': found(`${printed.slice(0, at)}${printed[at + 1]}${other}${printed.slice(at + 3)}`),
+    'another letter in its place': found(`${printed.slice(0, at)}${other}${printed.slice(at + 1)}`),
+    'at a width it did not have': found(without(at), { widths: [120, 87] }),
+    'no width is known': found(without(at), { widths: [] }),
+    'on Linux': found(without(at), { platform: 'linux' }),
+    'on a Mac': found(without(at), { platform: 'darwin' }),
+  })) {
+    assert.match(now.wrong, /^line 46 is another one: /, name);
+    assert.equal(now.notes.size, 0, name);
+  }
+
+  const cells = 3 + 1 + 2 + 2 + 1 + 2 + 1; // of "#44:", the characters before the first word, and the blanks between
+  const letter = [...wide].findIndex((char, i) => i > 7 && /[a-z]/.test(char));
+  const lost = (width) => look(lines(40, 50).replace(wide, [...wide].toSpliced(letter, 1).join('')), { widths: [width], platform: 'win32' }).wrong;
+  assert.equal(lost(cells + 1), '', 'columns, not characters');
+  assert.match(lost(letter + 1), /^line 44/);
+});
+
 test('what a program cleared off its screen is no loss, and nothing else is let through by it', () => {
   const cleared = { wiped: [50], atMost: 30 };
   const after = (last, first) => look(`${lines(1, last)}\nwiped\n${lines(first, 70)}`, cleared).wrong;

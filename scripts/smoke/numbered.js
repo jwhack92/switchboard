@@ -7,6 +7,10 @@
 // Line n begins with "#n:" and ends with "~", so it is known again however the terminal
 // breaks it. Spaces are not compared: a line that was broken at another width has
 // others at the break.
+//
+// The console of Windows loses a letter itself: when a program has just filled a row to
+// its last column and the console gets another size, what is printed next stands over that
+// letter, on its own screen too.
 
 const WORDS = 'the boat unloads its crates while a gull looks on and nobody counts them'.split(' ');
 const words = (n, count) => Array.from({ length: count }, (_, i) => WORDS[(n * 7 + i * 5) % WORDS.length]).join(' ');
@@ -68,21 +72,48 @@ function differs(is, wanted) {
   return `after ${at} characters it has ${around(is)} and not ${around(wanted)}`;
 }
 
+const cellsOf = (char) => (/[\u6e2f\u53e3\u{1f6a2}]/u.test(char) ? 2 : 1); // the wide ones in contentOf()
+
 /**
- * Looks for the lines in the text of a terminal: { first, last, wrong }. wrong says what
+ * Is one letter of line n missing, and nothing else, that stood in the last column of a full
+ * row at one of these widths? Then { letter, width }. Where the same letter stands there
+ * twice, it can be either.
+ */
+function lostAtEdge(n, content, widths) {
+  const printed = [...`#${n}:${contentOf(n)}`], is = `#${n}:${content}`;
+  let cells = 0;
+  for (const [at, letter] of printed.entries()) {
+    cells += cellsOf(letter);
+    const width = letter === ' ' ? 0 : widths.find((one) => cells % one === 0);
+    if (width && bare(printed.toSpliced(at, 1).join('')) === is) return { letter, width };
+  }
+  return null;
+}
+
+/**
+ * Looks for the lines in the text of a terminal: { first, last, wrong, notes }. wrong says what
  * is not as it was printed: a line that is missing, there twice, or another one.
  * wiped: the last lines there were when a program cleared its screen, where what stood
  * above it stays. The lines before that, `atMost` of them, are gone rightly.
+ * widths: those the console had, for the letter it loses itself. notes has the lines, by
+ * their number, where that is let through.
  */
-function look(text, { wiped = [], atMost = 0 } = {}) {
+function look(text, { wiped = [], atMost = 0, widths = [], platform = process.platform } = {}) {
   const found = [...bare(text).matchAll(/#(\d+):([^#~]*)~/g)].map(([, n, content]) => ({ n: Number(n), content }));
   const at = found.findIndex(({ n }, i) => i && n !== found[i - 1].n + 1 && !(wiped.includes(n - 1) && n > found[i - 1].n && n - 1 - found[i - 1].n <= atMost));
-  const changed = found.find(({ n, content }) => content !== bare(contentOf(n)));
+  const notes = new Map();
+  const changed = found.find(({ n, content }) => {
+    if (content === bare(contentOf(n))) return false;
+    const lost = platform === 'win32' && lostAtEdge(n, content, widths);
+    if (lost) notes.set(n, `line ${n} has lost the "${lost.letter}" in the last of ${lost.width} columns: ${differs(content, bare(contentOf(n)))}`);
+    return !lost;
+  });
   const around = (n) => { const from = text.indexOf(`#${n}:`); return JSON.stringify(text.slice(from, from + 600)); };
   return {
     first: found[0]?.n ?? null,
     last: found.at(-1)?.n ?? null,
     wrong: at > 0 ? `after line ${found[at - 1].n} comes line ${found[at].n}: ${around(found[at - 1].n)}` : changed ? `line ${changed.n} is another one: ${differs(changed.content, bare(contentOf(changed.n)))}` : '',
+    notes,
   };
 }
 
