@@ -265,6 +265,7 @@ async function cycles(run, options) {
   const look = async (n) => {
     const cells = [];
     for (const [name, target] of [['main', app.main], ...app.pages.map((p, i) => [`window ${i + 1}`, p])]) {
+      await target.value('__bench.pauses.length = 0; if (__bench.opened) __bench.opened.length = 0'); // these are of the bench
       const lists = await grownLists(target);
       const { usedSize } = await target.send('Runtime.getHeapUsage');
       const m = target === app.main ? null : Object.fromEntries((await target.send('Performance.getMetrics')).metrics.map((x) => [x.name, x.value]));
