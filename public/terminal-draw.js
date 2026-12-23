@@ -47,9 +47,11 @@
     if (typeof render.setRenderer !== 'function' || !render._renderer) return;
     const prepare = (renderer) => {
       if (!renderer?._widthCache || typeof renderer.renderRows !== 'function') return;
+      globalThis.TerminalWidths?.share(renderer._widthCache);
       const { renderRows } = renderer;
       renderer.renderRows = function (...rows) {
-        if (terminal.element.checkVisibility()) return renderRows.apply(this, rows);
+        // _isPaused: xterm has seen that it is not on screen, as a card of the grid further down.
+        if (!render._isPaused && terminal.element.checkVisibility()) return renderRows.apply(this, rows);
         render.refreshRows(0, terminal.rows - 1); // waits until it is on screen
       };
     };

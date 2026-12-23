@@ -151,6 +151,17 @@ test('reveal does nothing for a card that is not on screen', () => {
   assert.equal(pool.has(card), false);
 });
 
+test('several that are shown at once are all looked at before the first gets its context', () => {
+  const looks = [];
+  const boot = bootPool({ onScreen: (element) => { looks.push(boot.log.length); return element.onScreen; } });
+  const { pool, open } = boot;
+  const cards = ['a', 'b', 'c'].map(open);
+  for (const card of cards.slice(0, 2)) card.element.onScreen = true;
+  pool.reveal(...cards);
+  assert.deepEqual(looks, [0, 0, 0], 'a look after a context would lay out the page again');
+  assert.deepEqual(cards.map(pool.has), [true, true, false]);
+});
+
 test('reveal asks the observer for a fresh report, which can correct it', () => {
   // The synchronous check does not see clipping by the grid's scroll area.
   const { pool, open, layout, state } = bootPool({ keepLive: 0 });
