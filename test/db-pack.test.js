@@ -42,6 +42,9 @@ async function inDb(body) {
   }
 }
 
+// A folder and a thread of its own each: some at a time.
+test.describe('the two steps', { concurrency: 4 }, () => {
+
 test('only the texts of sessions leave the index: every row, title and other text stays, and all is found as before', async () => {
   const out = await inDb(`
     for (let n = 0; n < 60; n++) session(n);
@@ -173,6 +176,8 @@ test('an older version finds its index empty and fills it; back again, every ses
   assert.deepEqual(out, { notPacked: false, packed: false, filled: true, count: 29, one: 's3 title 3 older', gone: false, kept: 's25 title 25', again: 'index', left: 1, found: [['s7'], ['plan.md']], populated: true });
 });
 
+});
+
 test('killed at ten moments of the two steps: every name, title and text is still there, and the next quits finish them', async (t) => {
   const { spawn } = require('child_process');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-db-kill-'));
@@ -188,6 +193,12 @@ test('killed at ten moments of the two steps: every name, title and text is stil
     child.stdout.on('data', (part) => { out += part; });
     child.on('close', () => resolve(out.trim()));
   });
+  /** The same in a thread, for what is not ended: starting Electron takes longer than all it does here. */
+  const inThread = async (dir, code) => {
+    const r = await host.run({ code: `(async () => { ${code} })()`, env: { ...ENV, SWITCHBOARD_DATA_DIR: dir }, timeout: 60000 });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
   const LOOK = `const raw = new (require('better-sqlite3'))(process.env.SWITCHBOARD_DATA_DIR + '/switchboard.db');
     const rows = ["SELECT * FROM session_meta", "SELECT sessionId, textContent FROM session_cache", "SELECT m.id, f.title FROM search_map m JOIN search_fts f ON f.rowid = m.rowid", "SELECT * FROM settings WHERE key = 'global'"];
     const hash = require('crypto').createHash('sha1').update(JSON.stringify(rows.map((sql) => raw.prepare(sql + ' ORDER BY 1').all()))).digest('hex');
@@ -197,7 +208,7 @@ test('killed at ten moments of the two steps: every name, title and text is stil
   await node(full, `const db = require('./db'); for (let n = 0; n < 400; n++) { const body = Array.from({ length: 900 }, (_, i) => (n * 7919 + i * 104729).toString(36)).join(' ');
     db.upsertCachedSessions([{ sessionId: 's' + n, folder: 'f', projectPath: '/p', summary: 'title ' + n, firstPrompt: 'x', textContent: body, headHash: 'v5:x', indexedBytes: 5 }]);
     db.upsertSearchEntries([{ id: 's' + n, type: 'session', folder: 'f', title: 'title ' + n, body }]); db.setName('s' + n, 'name ' + n); } db.setSetting('global', { fontSize: 14 }); db.closeDb();`);
-  const was = await node(full, LOOK);
+  const was = await inThread(full, LOOK);
   assert.match(was, /^[0-9a-f]{40} ok$/);
   // Each from the same file as it was before.
   const again = (name) => { const dir = path.join(root, name); fs.cpSync(full, dir, { recursive: true }); return dir; };
@@ -209,9 +220,9 @@ test('killed at ten moments of the two steps: every name, title and text is stil
       const end = /took (\d+)/.exec(await node(dir, TWO_QUITS, ms));
       if (!end) cut++;
       else took = Math.min(took, end[1]); // the first one can be the slowest by far: the next are ended sooner
-      assert.equal(await node(dir, LOOK), was, `killed after ${ms} of ${took} ms`);
-      assert.match(await node(dir, TWO_QUITS), /took/, 'the next quit is a quit');
-      assert.equal(await node(dir, LOOK), was, `killed after ${ms} of ${took} ms, and finished`);
+      assert.equal(await inThread(dir, LOOK), was, `killed after ${ms} of ${took} ms`);
+      assert.match(await inThread(dir, TWO_QUITS), /took/, 'the next quit is a quit');
+      assert.equal(await inThread(dir, LOOK), was, `killed after ${ms} of ${took} ms, and finished`);
     }
   }));
   assert.ok(cut >= 5, `only ${cut} of 10 were in the middle`);

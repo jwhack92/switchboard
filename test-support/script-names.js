@@ -22,11 +22,18 @@ const GLOBAL_OBJECTS = new Set(['window', 'globalThis', 'self']);
 const isFunction = (node) => /Function/.test(node.type);
 
 /** The children of a node, with the key each stands under. */
-function* childrenOf(node) {
-  for (const [key, value] of Object.entries(node)) {
+const known = new WeakMap(); // each tree is gone through several times
+function childrenOf(node) {
+  let found = known.get(node);
+  if (found) return found;
+  known.set(node, found = []);
+  for (const key of Object.keys(node)) {
     if (key === 'loc') continue;
-    for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child.type === 'string') yield [key, child];
+    const value = node[key];
+    if (Array.isArray(value)) { for (const child of value) if (child && typeof child.type === 'string') found.push([key, child]); }
+    else if (value && typeof value.type === 'string') found.push([key, value]);
   }
+  return found;
 }
 
 /** The names a pattern declares: x, { a, b: c = 1, ...d }, [e]. */

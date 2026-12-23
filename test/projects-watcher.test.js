@@ -13,6 +13,8 @@ const vm = require('vm');
 const { watchProjects } = require('../projects-watcher');
 
 const at = (...parts) => parts.join(path.sep);
+/** For a real folder: a quiet of half a second is a tenth of that. How long it is: the tests with a clock moved by hand. */
+const sooner = (fn, ms) => setTimeout(fn, ms === 500 ? 50 : ms);
 
 /** The module with a clock moved by hand, a watch whose events the test sends, and notes of every call. */
 function boot({ known = ['F', 'G'], noteTranscript, refresh = () => true, recover = () => false, watch, exists = () => true, changedAt } = {}) {
@@ -309,7 +311,7 @@ test('with a real folder watch, a new and a grown transcript are reported by id'
     dir, log: { info() {}, warn() {}, error() {} }, report() {},
     hasProjectPath: () => true, noteTranscript() {},
     refresh: (folder, ids) => { seen.push([folder, ids && [...ids]]); if (ids) wake(); return false; },
-    notify() {}, reindexMemory() {}, recover: () => false,
+    notify() {}, reindexMemory() {}, recover: () => false, setTimer: sooner,
   });
   t.after(() => { w.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const next = () => new Promise((resolve) => { wake = resolve; });
@@ -344,7 +346,7 @@ test('a fork and a /clear are followed while subagents write without a pause, on
   const w = watchProjects({
     dir, log: { info() {}, warn() {}, error() {} }, report() {}, hasProjectPath: () => true, noteTranscript() {},
     refresh: (folder) => { transitions.detectSessionTransitions(folder); return false; },
-    notify() {}, reindexMemory() {}, recover: () => false,
+    notify() {}, reindexMemory() {}, recover: () => false, setTimer: sooner,
   });
   const busy = setInterval(() => fs.appendFileSync(path.join(agents, 'agent-1.jsonl'), '{}\n'), 50);
   t.after(() => { clearInterval(busy); w.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });

@@ -18,6 +18,8 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const scriptNames = [...read('public/index.html').replace(/<!--[^]*?-->/g, '').matchAll(/<script\b[^>]*\bsrc="([\w-]+\.js)"/g)]
   .map((m) => m[1]).filter((name) => !name.endsWith('-bundle.js'));
 const page = pageScripts(scriptNames.map((name) => [name, read(`public/${name}`)]));
+let followed = null;
+const callsOfPage = () => { followed ||= calls(page); return followed; };
 
 const mainFiles = ['.', 'workers', 'harnesses'].flatMap((folder) => fs.readdirSync(path.join(ROOT, folder))
   .filter((name) => name.endsWith('.js') && !/preload\.js$/.test(name)).map((name) => path.join(folder, name)));
@@ -54,13 +56,13 @@ test('no name stands twice in preload.js', () => {
 
 test('no function of the page is given more than it takes', () => {
   assert.ok(page.length > 150, 'the scripts were read');
-  const found = calls(page);
+  const found = callsOfPage();
   assert.ok(found.known > 5000, `only ${found.known} calls lead to a function that is known`);
   assert.deepEqual(found.tooMany, []);
 });
 
 test('no option is given that the function does not know', () => {
-  assert.deepEqual(calls(page).unknownOptions, []);
+  assert.deepEqual(callsOfPage().unknownOptions, []);
 });
 
 test('nothing in the page gives window.api more than preload.js passes on', () => {

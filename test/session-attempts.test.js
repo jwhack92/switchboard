@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 require('../test-support/patient-git'); // before git.js
+require('../test-support/quick-timers').worktreesAtOnce();
 const { registerGitWorktreesIpc } = require('../git-worktrees-ipc');
 const { createGitGraphService } = require('../git-graph-service');
 const { createSessionAttempts, registerSessionAttempts, cleanTasks, slugOf, tidyName } = require('../session-attempts');

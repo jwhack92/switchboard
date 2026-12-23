@@ -4,6 +4,7 @@
 // from its own HTML, and a store that merges as db.js mergeSetting does.
 
 const test = require('node:test');
+require('../test-support/quick-timers').restingHere(1000); // for an answer that has come
 const assert = require('node:assert/strict');
 const vm = require('vm');
 

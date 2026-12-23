@@ -10,6 +10,7 @@ const { spawnSync } = require('child_process');
 
 require('../test-support/git-here'); // the gits are started on this thread, where they can be counted
 require('../test-support/patient-git');
+require('../test-support/quick-timers').quickTurns({ resting: [1000] }); // for the last words of a git that has ended
 const starter = require('../git-off-main');
 const started = [];
 const { runGit } = starter;
@@ -37,7 +38,7 @@ function makeRepo(t, files = { 'a.txt': 'a\n', 'b.txt': 'b\n' }) {
   const repo = repoWith(files, folder(t));
   const then = new Date(Date.now() - 60_000);
   fs.utimesSync(path.join(repo, '.git', 'config'), then, then);
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); // twice what the clock of the files can be behind
   return repo;
 }
 

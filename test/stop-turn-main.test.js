@@ -11,7 +11,7 @@ function setUp({ session = {}, signals = {}, owner = 1, status = 'busy' } = {}) 
   const record = { ...session };
   const state = { signals: { live: true, busy: true, busySinceMs: 5, needsYou: false, ...signals }, owner, record, typed: [], now: 1000, status: async () => status };
   let handler;
-  const turns = createTypingTurns();
+  const turns = createTypingTurns({ setTimer: (fn, ms) => setTimeout(fn, ms).unref() }); // the rest after an Esc holds up no end of this file
   createStopTurn({
     ipcMain: { handle: (_name, fn) => { handler = fn; } }, log: { info() {} }, turns, now: () => state.now,
     registry: { ownerId: () => state.owner, windowIdOf: (event) => event.window },

@@ -6,6 +6,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const git = require('../git');
 const { createSessionLeft } = require('../session-left');
+const { heldTimers } = require('../test-support/git-repo');
 
 // Which files the running sessions changed and did not commit (session-left.js), with a real git.
 
@@ -62,9 +63,17 @@ test('what cannot be known is null, and holds up no other: a transcript, a repos
   const root = repository(t);
   const other = repository(t);
   fs.writeFileSync(path.join(root, 'a.js'), 'new\n');
-  const slow = { ...git, changedFiles: (top) => (top === other ? new Promise(() => {}) : git.changedFiles(top)) };
+  // The time is up when the other one has its answer, however long git takes for that.
+  const timeIsUp = heldTimers(t, 6000);
+  let answered;
+  const hasAnswer = new Promise((resolve) => { answered = resolve; });
+  const slow = { ...git, changedFiles: (top) => (top === other ? new Promise(() => {}) : git.changedFiles(top)),
+    lastCommits: (...args) => git.lastCommits(...args).finally(() => setImmediate(answered)) };
   const lists = { good: { files: [changed(path.join(root, 'a.js'))] }, stuck: { files: [changed(path.join(other, 'a.js'))] }, broken: { error: 'no' } };
-  const left = await leftOf(lists, { git: slow, repositoryMs: 6000 }).look();
+  const looking = leftOf(lists, { git: slow, repositoryMs: 6000 }).look();
+  await hasAnswer;
+  assert.equal(timeIsUp(), 1, 'one repository is still waited for');
+  const left = await looking;
   assert.deepEqual(left, { good: { count: 1, names: ['a.js'] }, stuck: null, broken: null });
 });
 
