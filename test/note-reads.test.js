@@ -134,3 +134,19 @@ test('main asks for the compiled files before it loads its own, and reads the ag
   assert.ok(at < src.indexOf("require('electron-log')") && at < src.indexOf("require('./mcp-bridge')"));
   assert.match(src, /did-finish-load', \(\) => sessionCache\.whenListed\(\)\.then\(\(\) => \{ setTimeout\(memoryIndex\.refresh,/);
 });
+
+test('a change of the notes that reaches a window whose scripts still load is no error, and a later one is shown', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const done = [];
+  let tell;
+  const globals = {
+    window: { api: { onNotesChanged: (fn) => { tell = fn; } } },
+    loadMemoryFiles: () => done.push('files'), loadNotes: () => done.push('notes'), refreshOpenNote: () => done.push('open'),
+  };
+  const page = load(cut('public/plans-memory-view.js', 'window.api.onNotesChanged?.(', '/** The whole list; the search is over. */'), { file: 'public/plans-memory-view.js', globals });
+  tell({ memory: true });
+  assert.deepEqual(done, []);
+  page.activeTab = 'memory';
+  tell({ memory: true });
+  assert.deepEqual(done, ['files', 'notes', 'open']);
+});
