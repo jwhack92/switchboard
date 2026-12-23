@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 20:50
+Last round: 2026-12-22 20:58
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 20:58 Two new cloud runs: all of today's click changes together, and the app on an overloaded computer.
 - 2026-12-22 20:50 What is clicked in the session list stays where it is; terminal review merged. Waiting for the details card and the calm screen.
 - 2026-12-22 20:39 GitHub had switched the checks of the fork off after 677 runs; from now on only the main lines are checked.
 - 2026-12-22 20:20 Linux checks are clean and merged. Three cloud runs: session list, terminals, a calmer screen.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 06:07 06:08: list views and four reviews merged into the features line; next words-and-order, start-large, odd-paths, hint-wording. Eight cloud runs start 06:12.
 - 2026-12-22 04:57 features 112415a local: + message all, keep history, editor 2, own keys; not pushed
 - 2026-12-22 04:40 04:42: tested line e6112d5; features on origin 86f1457, local fbda307 (from-anywhere, small-gets-2, lazy-start); 15 cloud runs incl. task-list, worktrees; smoke o runs; second computer: program that outlives a stop
-- 2026-12-22 04:36 04:45: tested line e6112d5; features on origin 86f1457 (newer merges local); 15 cloud runs incl. agents-page, one-thread, plan-use; second computer: program that outlives a stop (cause sent)
