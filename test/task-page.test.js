@@ -62,7 +62,7 @@ test('Restart that is not confirmed brings the log on screen back', async () => 
   const said = [];
   let answer = null;
   const entry = { terminal: { reset() {} }, outputMirror: 'old', loading: false, queued: [] };
-  const page = load(cut(FILE, 'async function restartProjectTask(', 'function applyTaskRun(run) {'), {
+  const page = load(cut(FILE, 'async function restartProjectTask(', 'function applyTaskRun(run'), {
     file: FILE,
     globals: {
       taskLogViews: new Map([['a', entry]]), taskViewKey: (_p, label) => label, activeTaskView: { projectPath: 'p', label: 'a' },
@@ -190,4 +190,44 @@ test('Restart and Stop all can be pressed again when nothing came of them', asyn
     await pressed;
     assert.equal(button.disabled, false, name);
   }
+});
+
+test('a second press on Tasks closes the menu; the question before a first run leaves it open', () => {
+  let heard = null;
+  const make = () => ({ style: {}, setAttribute() {}, remove() { this.gone = true; }, contains: () => false });
+  const page = load('let openTaskPopover = null;\n' + cut(FILE, 'function closeTaskPopover() {', '/** Escape closes the menu')
+    + cut(FILE, 'function showTaskPopover(project, anchor) {', 'function createTaskLogView('), {
+    file: FILE,
+    globals: {
+      ...layerKeys(), window: { innerWidth: 800, innerHeight: 600 }, renderTaskPopover() {}, onTaskPopoverKey() {}, setTimeout: (fn) => fn(),
+      document: { body: { appendChild() {} }, createElement: make, addEventListener: (type, fn) => { if (type === 'pointerdown') heard = fn; }, removeEventListener() {} },
+    },
+  });
+  const anchor = { matches: () => false, contains: () => false, getBoundingClientRect: () => ({ right: 10, bottom: 10, top: 0 }) };
+  const isOpen = () => !!peek(page, 'openTaskPopover');
+  page.showTaskPopover({}, anchor);
+  assert.equal(isOpen(), true);
+  heard({ target: { closest: (selector) => selector === '.task-confirm-overlay' } });
+  assert.equal(isOpen(), true, 'its row says what became of the run');
+  page.showTaskPopover({}, anchor);
+  assert.equal(isOpen(), false);
+  page.showTaskPopover({}, anchor);
+  heard({ target: { closest: () => null } });
+  assert.equal(isOpen(), false);
+});
+
+test('a task that was started here needs no confirmation any more; word of a run from elsewhere says nothing of that', () => {
+  const task = { label: 'build', trusted: false };
+  const page = load(cut(FILE, 'function applyTaskRun(run', 'async function restoreActiveTaskView('), {
+    file: FILE,
+    globals: {
+      cachedProjects: [], cachedAllProjects: [], tasksByPath: new Map([['p', { tasks: [task] }]]), taskLogViews: new Map(), taskViewKey: () => '',
+      letGoOfOldTaskLogs() {}, updateProjectTaskButtons() {}, updateTaskHeader() {}, openTaskPopover: null,
+    },
+  });
+  const run = { projectPath: 'p', label: 'build', state: 'running', running: true };
+  page.applyTaskRun(run);
+  assert.deepEqual([task.trusted, task.run], [false, run]);
+  page.applyTaskRun(run, { confirmed: true });
+  assert.equal(task.trusted, true);
 });
