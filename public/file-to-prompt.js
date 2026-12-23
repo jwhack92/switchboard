@@ -32,7 +32,7 @@
       label: 'Put at the prompt', hint: said,
       onClick: () => {
         entry.terminal.focus();    // to go on writing there
-        return window.SessionPaste.pastePaths(entry, [path], said && `${said} `);
+        return window.SessionPaste.pastePaths(entry, [path], said && `${said} `, { isApart: true });
       },
     }];
   }

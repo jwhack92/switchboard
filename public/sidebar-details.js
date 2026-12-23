@@ -63,11 +63,11 @@
   const askedText = (last, timeOf) => [last?.asked, last?.then].filter(Boolean).map(({ text, ms }) => (ms ? `${timeOf(ms)}: ` : '') + QUOTED(text)).join('\n');
 
   const ENDS = { failed: 'ended with an error', ended: 'ended without an error', stopped: 'was stopped', open: 'no result yet' };
-  /** The last tests it ran, to compare with what it says of them. tests: session-tests-read.js, and changed: the files changed after them. */
-  function testsText(tests, timeOf) {
+  /** The last tests it ran, to compare with what it says of them. tests: session-tests-read.js, and changed: the files changed after them. isAtWork: a result can still come. */
+  function testsText(tests, timeOf, isAtWork = true) {
     if (!tests) return '';
     const after = tests.changed ? `${tests.changed} ${tests.changed === 1 ? 'file' : 'files'} changed after that` : '';
-    const end = ENDS[tests.end] || (tests.said ? '' : 'not known whether they passed'); // else the numbers say it
+    const end = (tests.end === 'open' && !isAtWork ? 'no result' : ENDS[tests.end]) || (tests.said ? '' : 'not known whether they passed'); // else the numbers say it
     return [`${tests.ms ? `${timeOf(tests.ms)}: ` : ''}${[tests.command, end].filter(Boolean).join(' · ')}`, tests.said, after].filter(Boolean).join('\n');
   }
 
@@ -100,7 +100,7 @@
       ['Now', turnRuns(st) ? nowText(last, nowMs) : ''],
       ['You asked', askedText(last, timeOf)],
       ['It said', last?.said || ''],
-      ['Last tests', testsText(last?.tests, timeOf)],
+      ['Last tests', testsText(last?.tests, timeOf, ['running', 'long', 'attention'].includes(st.state))],
       ['Folder', session.projectPath],
       ['Works in', worksIn],
       ['Labels', (session.labels || []).join(', ')],

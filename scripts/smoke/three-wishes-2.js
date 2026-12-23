@@ -85,6 +85,10 @@ async function runChecks(run, out, results) {
   await task('1 three lines of the file beside the terminal, for the session', async () => {
     await page.typeLine('box');
     await page.waitFor('its input box', `${boxText} === ''`);
+    if (!appDir) {
+      await page.send('Input.insertText', { text: 'look at' });
+      await page.waitFor('a word at the prompt', `${boxText} === 'lookat'`);
+    }
     await page.eval(`openFileInPanel('${gate.id}', ${JSON.stringify(path.join(run.harbor, FILE))}, { line: 10 })`);
     await page.waitFor('the file', `(${shown('#file-panel-viewer')}) && fpViewerPanel.getContent().includes('tide80')`, WAIT_MS);
     const lineAt = (n) => page.waitFor(`line ${n}`, `(() => { const el = [...document.querySelectorAll('#file-panel-viewer .cm-line')].find((one) => one.textContent === 'const tide${n} = ${n};'); const box = el?.getBoundingClientRect(); return box && { x: box.left + 8, y: box.top + box.height / 2 }; })()`);
@@ -98,10 +102,11 @@ async function runChecks(run, out, results) {
     if (!appDir) {
       hands.way('…, Put at the prompt');
       await picture();
-      await hands.press(() => choose(page, 'Put at the prompt'), `${boxText}.length > 0`, page);
+      await hands.press(() => choose(page, 'Put at the prompt'), `${boxText}.length > 'lookat'.length`, page);
       await hasKeyboard(page, gate.id, 'after it');
       const text = await page.eval(boxText);
-      if (text !== wanted.replace(/\s/g, '')) throw new Error(`at the prompt: ${text}`);
+      if (text !== `lookat${wanted.replace(/\s/g, '')}`) throw new Error(`at the prompt: ${text}`);
+      if (!(await page.eval(screenOf(gate.id))).includes(`look at ${quote}`)) throw new Error('the path is glued to the word before it');
       await sleep(400);
       if ((await page.eval(screenOf(gate.id))).includes('heard: "')) throw new Error('it was sent');
     } else {
