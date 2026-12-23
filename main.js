@@ -4606,7 +4606,7 @@ if (!gotSingleInstanceLock) {
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
     const { plan: lastRun } = sessionRestore.startup(restoreMode, { running: keptReturn.ids(), unsure: keptReturn.isBusy() || keptSessions.isUnsure() });
-    const isBehind = frontOf(lastRun.windows, (w) => w.kept.length || restoreMode === 'auto') > 0;
+    const isBehind = frontOf(lastRun.windows, (w) => w.kept.length || (restoreMode === 'auto' && w.sessions.length)) > 0;
     const firstWindow = createWindow({ ...savedPlace(lastRun.windows[0]?.bounds), isBehind });
     showKept(lastRun, firstWindow.id);
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);

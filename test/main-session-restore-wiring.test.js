@@ -41,7 +41,7 @@ const quiet = { debug() {}, info() {}, warn() {}, error() {} };
  * record: the settings row the last run left. mode: the restoreOnStartup
  * setting. startup: false leaves the start to the test (h.launch()).
  */
-function boot({ platform = 'win32', record = null, mode, startup = true, running = [] } = {}) {
+function boot({ platform = 'win32', record = null, mode, startup = true, running = [], unsure = false } = {}) {
   const shown = []; // what each window is told to show of the sessions that never stopped
   let now = 0;
   let timers = [];
@@ -93,7 +93,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
     taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
     consoleLimitReason: () => null, keepFirstOutput() {},
-    keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => false },
+    keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => unsure },
     keptReturn: { waitFor: () => null, outOfReach: () => null, isBusy: () => false, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null, idNow: (id) => id },
   };
   const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './session-restore-plan': null, './window-return': null });
@@ -761,5 +761,9 @@ test('at a start only the window the user was in last takes the keyboard, whiche
   assert.deepEqual(behind(wentOn(0), { running: ['a', 'b', 'c'] }), [false, true, true]);
   assert.deepEqual(behind(wentOn(1), { running: ['a', 'c'], mode: 'off' }), [false, true], 'the one of last time is not made');
   assert.deepEqual(behind(front(recordOf([['a'], ['b'], ['c']]), 2), { mode: 'auto' }), [true, true, false]);
+  const lost = front(recordOf([['a'], ['b']]), 1);
+  lost.windows[1].sessions[0].sessionId = 'without a transcript';
+  lost.windows[1].kept = ['without a transcript'];
+  assert.deepEqual(behind(lost, { mode: 'auto', unsure: true }), [false], 'it may run out of reach, so its window is not made: the first one takes the keyboard');
   assert.deepEqual(behind(recordOf([['a'], ['b']]), { mode: 'auto' }), [false, true], 'an older version did not note it');
 });
