@@ -15,7 +15,7 @@
 // cachedProjectTreeAll, launchNewSession (app.js), ignoreHeldKey
 // (quick-switcher.js), holdDialogKeys (dialog-keys.js), confirmDialog,
 // resolveDefaultSessionOptions, showNewSessionDialog (dialogs.js),
-// cleanDisplayName, shortProjectPath (utils.js), pathBasename (projects-view.js),
+// SessionChains (session-chains.js), shortProjectPath (utils.js), pathBasename (projects-view.js),
 // CompletePaths (complete-paths.js), FieldFiles (field-files.js).
 
 (function () {
@@ -321,7 +321,7 @@
     const target = typing.targetOnScreen();
     if (!target || target.entry.session.type === 'terminal') { openEditor(null); return; }
     const session = sessionMap.get(target.id) || target.entry.session;
-    const title = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
+    const title = SessionChains.nameOf(session) || 'New session';
     openList({
       title: `For the prompt of “${title}”`,
       place: placeOf(session),

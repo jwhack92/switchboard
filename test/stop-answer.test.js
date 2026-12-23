@@ -93,7 +93,7 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
       refreshSidebar: () => { seen.redraws++; seen.atRedraw.push({ inSet: activePtyIds.has('sess1'), shown: seen.shown.slice() }); },
       openSessions: new Map([['sess1', entry]]),
       sessionMap: new Map([['sess1', entry.session]]),
-      cleanDisplayName: (name) => name,
+      SessionChains: require('../test-support/no-session-chains'),
     },
   });
   return { ctx, seen, activePtyIds, terminalHeader, placeholder, terminalShown: () => classes.has('visible') };

@@ -178,7 +178,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
       disconnect() { state.resized = null; }
     },
     activeSessionId: 'sess', sessionMap: new Map([['sess', { name: 'My session' }]]), openSessions: new Map(),
-    ...require('../public/plain-words'), cleanDisplayName: (n) => n, pathBasename: (p) => p.split('/').pop(),
+    ...require('../public/plain-words'), SessionChains: require('../test-support/no-session-chains'), pathBasename: (p) => p.split('/').pop(),
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); if (el) el.focus(); },
     alertDialog: async (text) => { calls.push(['alert', text]); },
     ignoreHeldKey: () => { calls.push(['ignore held key']); },

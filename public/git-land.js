@@ -22,7 +22,7 @@
 // (dialogs.js), sessionMap, openSessions, activePtyIds, launchNewSession,
 // pathBasename (app.js, projects-view.js), openSessionHere (quick-switcher.js),
 // samePathKey (worktree-groups.js), copyText, showCopyNote (copy-text.js),
-// PromptTyping, cleanDisplayName (utils.js), NextMessages (next-messages.js), window.api.
+// PromptTyping, SessionChains (session-chains.js), NextMessages (next-messages.js), window.api.
 
 (function (root) {
   const FILES_IN_PROMPT = 30;
@@ -157,7 +157,7 @@
       button.onclick = () => { leave(); askSession(folder, text, places); };
       return row;
     }
-    const name = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
+    const name = SessionChains.nameOf(session) || 'New session';
     hint.textContent = `Puts a message into the next messages of “${name}”. It is sent when no turn runs.`;
     let isBusy = false;
     button.onclick = async () => {

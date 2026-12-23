@@ -118,7 +118,7 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
       SessionChains: { whenText: () => 'day one' },
       ...page,
     },
-    sessionMap: new Map(sessions.map((one) => [one.sessionId, one])), cleanDisplayName: (name) => name,
+    sessionMap: new Map(sessions.map((one) => [one.sessionId, one])), cleanDisplayName: (name) => name, SessionChains: require('../test-support/no-session-chains'),
     document: { createElement: () => new El(), addEventListener: (type, fn) => { (heard[type] ||= []).push(fn); }, getElementById: (id) => byId[id] || new El(), querySelectorAll: () => [] },
     MutationObserver: class { observe() {} },
     // Every look at the clock takes 4 ms, so a page is written in slices.

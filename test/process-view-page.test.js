@@ -94,7 +94,7 @@ function setup({ answer = null, names = {}, signals = {}, left = async () => ({}
   const ctx = vm.createContext({
     document, console, setTimeout: () => 0,
     sessionMap: new Map(Object.entries(names).map(([id, name]) => [id, { name }])),
-    cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
+    SessionChains: require('../test-support/no-session-chains'), shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
     confirmAndStopSession: async (id) => { calls.push(['stop', id]); },
     restoreFocusAfterAppDialog: () => { calls.push(['focus back']); terminal.focus(); },
     handleQuickSwitchKey: (e) => e.code === 'KeyP' && !!calls.push(['switcher']), handleViewHistoryKey: (e) => e.altKey === true && !!calls.push(['back']),
@@ -346,7 +346,7 @@ test('index.html: the button in the status bar, the script after the dialogs and
 test('opened while the page still loads, a session has its id for a name until app.js is there', () => {
   const src = read('public/process-view.js');
   const cut = src.slice(src.indexOf('function processViewName('), src.indexOf('function processViewNote('));
-  const page = vm.createContext({ cleanDisplayName: (name) => name });
+  const page = vm.createContext({ SessionChains: require('../test-support/no-session-chains'), });
   vm.runInContext(cut, page);
   assert.equal(vm.runInContext("processViewName({ sessionId: 'f0000000-1' })", page), 'Session f0000000');
   vm.runInContext("var sessionMap = new Map([['f0000000-1', { name: 'Boat' }]])", page);

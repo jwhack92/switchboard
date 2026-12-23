@@ -306,7 +306,7 @@ function bootAlarms({ signals, sessions = [] }) {
       sessionSignals: new Map(Object.entries(signals)),
       sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
       countedStates: () => Object.entries(states).map(([id, state]) => ({ id, st: state })),
-      cleanDisplayName: (name) => name,
+      cleanDisplayName: (name) => name, SessionChains: require('../test-support/no-session-chains'),
       shortProjectPath: (folder) => folder.split('/').slice(-2).join('/'),
       window: { api: { dismissSessionExit: (id) => calls.push(['exit', id]), dismissMainFault: (id) => calls.push(['fault', id]) } },
       document: { createElement: fakeElement, getElementById: () => ({ addEventListener() {} }) },

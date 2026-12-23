@@ -21,7 +21,7 @@
 // sidebar-resize handle relies on the same behaviour.
 //
 // Depends on globals: openSessions, sessionMap, activeSessionId, activePtyIds
-// Depends on: moveSessionTo (session-snapshot.js), cleanDisplayName,
+// Depends on: moveSessionTo (session-snapshot.js), SessionChains (session-chains.js),
 //             shortProjectPath (utils.js / sidebar.js), holdMenuKeys (menu-keys.js)
 
 const DRAG_THRESHOLD_PX = 6;
@@ -37,9 +37,7 @@ let lastDragEndedAt = 0;
 function sessionLabel(sessionId) {
   const session = sessionMap.get(sessionId) || (openSessions.get(sessionId) || {}).session;
   if (!session) return { label: sessionId.split('-')[0], subtitle: '' };
-  const name = (typeof cleanDisplayName === 'function'
-    ? cleanDisplayName(session.name || session.aiTitle || session.summary)
-    : (session.name || session.summary)) || sessionId.split('-')[0];
+  const name = SessionChains.nameOf(session) || sessionId.split('-')[0];
   const subtitle = session.projectPath && typeof shortProjectPath === 'function'
     ? shortProjectPath(session.projectPath) : '';
   return { label: name, subtitle };

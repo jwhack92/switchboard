@@ -1400,7 +1400,7 @@ function noteStopping(id, on) {
 
 /** What the question before a stop calls a session. Without a name it is titled with its whole first prompt. */
 function stopQuestionName(session, sessionId) {
-  const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const name = session && SessionChains.nameOf(session);
   if (!name) return 'session ' + sessionId.slice(0, 8);
   return name.length > 80 ? `"${name.slice(0, 80).trim()}\u2026"` : `"${name}"`;
 }
@@ -2217,7 +2217,7 @@ function showEndedAway(ended, activeId) {
   const names = ended.map(({ sessionId, type, projectPath }) => {
     const session = sessionMap.get(sessionId);
     if (type === 'terminal') return `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`;
-    return cleanDisplayName(session?.name || session?.aiTitle || session?.summary) || 'New session';
+    return (session && SessionChains.nameOf(session)) || 'New session';
   });
   const listed = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
   showStatusNote({ key: 'ended-away', text: `Ended while Switchboard was closed: ${listed}` });

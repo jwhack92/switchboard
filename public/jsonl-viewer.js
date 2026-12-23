@@ -776,7 +776,7 @@ async function showJsonlViewer(session, at = null) {
   if (mine !== historyRequest || historyScreen() !== before) return;
   window.AgentsPage?.leave();
   enterHistory(session, agents, useMarks);
-  jsonlViewerTitle.textContent = session.name || session.aiTitle || session.summary || session.sessionId;
+  jsonlViewerTitle.textContent = SessionChains.titleOf(session) || session.sessionId;
   jsonlViewerSessionId.textContent = session.sessionId;
   writeHistory(result, agents, read, session);
   // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.

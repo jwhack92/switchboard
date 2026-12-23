@@ -348,7 +348,7 @@ async function showResumeSessionDialog(session) {
   const dialog = document.createElement('div');
   dialog.className = 'new-session-dialog';
 
-  const sessionName = session.name || session.aiTitle || session.summary || session.sessionId.slice(0, 8);
+  const sessionName = SessionChains.titleOf(session) || session.sessionId.slice(0, 8);
 
   dialog.innerHTML = `
     <h3>Resume session — ${escapeHtml(sessionName)}</h3>

@@ -38,7 +38,7 @@
 //   isDismissibleSession, dismissSession, clearUnread, markUnread,
 //   confirmAndStopSession, showJsonlViewer, showResumeSessionDialog,
 //   stopSessionForArchive, stopSessionPlain
-// utils.js: escapeHtml, formatDate, cleanDisplayName, shortProjectPath
+// session-chains.js: SessionChains; utils.js: escapeHtml, formatDate, shortProjectPath
 // icons.js: ICONS.claude, ICONS.terminal, ICONS.archive, ICONS.gear,
 //   ICONS.launchConfig, ICONS.markRead, ICONS.markUnread
 // sidebar.js: isSessionRunning
@@ -471,7 +471,7 @@ function cliLabel(session) {
 }
 
 function sessionTitle(session) {
-  return cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
+  return (SessionChains.nameOf(session) || 'New session') + SessionChains.partText(session); // here every part has a row
 }
 
 /**

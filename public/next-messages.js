@@ -9,7 +9,7 @@
 // The texts are the user's own or out of a repository: all go in as textContent.
 //
 // Reads when called: sessionMap, openSessions, activeSessionId (app.js),
-// projectForSession, PICONS (projects-view.js), cleanDisplayName (utils.js),
+// projectForSession, PICONS (projects-view.js), SessionChains (session-chains.js),
 // ignoreHeldKey (quick-switcher.js), holdDialogKeys (dialog-keys.js),
 // confirmDialog (dialogs.js), SavedPrompts (saved-prompts.js),
 // CompletePaths (complete-paths.js), FieldFiles (field-files.js).
@@ -112,7 +112,7 @@
     const sent = el('ul', 'nm-sent', { 'aria-labelledby': 'nm-sent-title' });
     box.append(
       el('h3', 'nm-title', { textContent: 'Next messages' }),
-      el('div', 'nm-name', { textContent: cleanDisplayName(session?.name || session?.aiTitle || session?.summary) || 'New session' }),
+      el('div', 'nm-name', { textContent: (session && SessionChains.nameOf(session)) || 'New session' }),
       el('p', 'nm-about', { textContent: ABOUT }),
       el('div', 'nm-bar', {}, state, toggle), problem, notice, list, form, sentTitle, sent,
       el('div', 'nm-foot', {}, button('new-session-cancel-btn', 'Close', close), addBtn));

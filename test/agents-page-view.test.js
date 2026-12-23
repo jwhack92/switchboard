@@ -54,7 +54,7 @@ function boot(agents = []) {
         onAgentsPageNews: (fn) => { h.news = (news) => fn('s', news); },
       },
     },
-    makeEl: (tag, cls, text) => new El(cls, text), cleanDisplayName: (name) => name, copyText: async () => true, historySay() {},
+    makeEl: (tag, cls, text) => new El(cls, text), SessionChains: require('../test-support/no-session-chains'), copyText: async () => true, historySay() {},
     sessionMap: new Map([['s', { sessionId: 's', name: 'S' }]]), openSessions: new Map(), activeSessionId: 's', historySessionId: null,
     HistoryMarks: { load: async () => () => {} }, enterHistory: () => { h.screen = 'agents'; viewer.style.display = 'flex'; }, historyScreen: () => h.screen,
     historyAgents: { setList() {}, open: (agent) => { h.chosen.push(agent.key); context.window.AgentsPage.shown(agent.key); } },

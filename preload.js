@@ -145,6 +145,7 @@ contextBridge.exposeInMainWorld('api', {
   setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
+  tellWorkNames: (names) => ipcRenderer.send('work-names', names),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
   sessionTokens: (ids) => ipcRenderer.invoke('session-tokens', ids),
   // What was chosen for a session when it was started, over the settings (start-options.js).

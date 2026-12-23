@@ -19,7 +19,7 @@ function setup() {
   h.page = load(fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8'), { file: FILE, globals: {
     document: { getElementById: () => box, createElement: (tag) => new El(tag) },
     window: { api: { searchNotes: ask('notes'), search: ask('sessions') }, NoteList: require('../public/note-list') },
-    sessionMap: new Map([['s1', { sessionId: 's1', name: 'Paint it' }], ['s2', { sessionId: 's2' }]]), cleanDisplayName: (t) => t,
+    sessionMap: new Map([['s1', { sessionId: 's1', name: 'Paint it' }], ['s2', { sessionId: 's2' }]]), SessionChains: require('../test-support/no-session-chains'),
     openNote: (note) => h.opened.push(note.path), showJsonlViewer: (session, at) => h.opened.push([session.sessionId, at]),
     searchInput: { value: 'tide', focus() {} }, searchBar: new El(), clickTab: (name) => { h.tabs.push(name); h.page.searchInput.value = ''; },
     runSearch: () => { h.runs++; }, console: { warn() { h.warned++; } },

@@ -9,13 +9,13 @@
 // sortedOrder, sidebarContent, terminalsEl, gridViewActive, gridViewer, gridViewerCount,
 // placeholder, terminalHeader, planViewer, statsViewer, memoryViewer, settingsViewer,
 // jsonlViewer, terminalArea, cachedProjects, isMac
-// Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js),
+// Depends on: SessionChains (session-chains.js), formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js),
 // focusSessionView (open-failure.js), PICONS (projects-view.js), openSessionMenu (sidebar.js)
 
 let gridCards = new Map(); // sessionId → card wrapper element
 let gridFocusedSessionId = null;
 
-const gridCardName = (session) => cleanDisplayName(session.name || session.aiTitle || session.summary) || session.sessionId;
+const gridCardName = (session) => SessionChains.nameOf(session) || session.sessionId;
 
 /** The list was read again: a card says the name its session has by now. One that came back after a restart had none yet. */
 function nameGridCards() {
@@ -24,6 +24,7 @@ function nameGridCards() {
     const name = card.querySelector('.grid-card-name');
     if (!session || !name || name.textContent === gridCardName(session)) continue;
     name.textContent = gridCardName(session);
+    card.setAttribute('aria-label', name.textContent);
     card.querySelector('.grid-card-menu-btn')?.setAttribute('aria-label', `Menu of ${name.textContent}`);
   }
 }

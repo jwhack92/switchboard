@@ -482,7 +482,9 @@ sessionAside = require('./session-aside').createSessionAside({
 const settingsNow = () => ({ ...SETTING_DEFAULTS, ...getSetting('global') });
 const isAside = (id) => isSetAside({ aside: sessionAside.of(id) });
 const runningIds = () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key);
+const workNames = require('./work-names').createWorkNames({ ipcMain });
 const titleOf = (id) => {
+  if (workNames.of(id)) return workNames.of(id);
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
 };

@@ -76,7 +76,7 @@ function bootPage() {
     launchNewSession: (project) => { page.calls.push('start ' + project.projectPath); },
     openSession: (session) => { page.calls.push('resume ' + session.sessionId); },
     loadProjects: async () => {},
-    rebindSidebarEvents() {}, projects: [], ignoreHeldKey() {},
+    rebindSidebarEvents() {}, projects: [], ignoreHeldKey() {}, SessionChains: require('../test-support/no-session-chains'),
     focusSessionView: (entry) => entry.terminal.focus(),
     activeSessionId: 'a',
     openSessions: new Map([['a', { terminal: { focus: () => page.calls.push('terminal focus') } }]]),
