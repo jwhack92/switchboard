@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 19:29
+Last round: 2026-12-22 19:44
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 19:44 Preview 69d1bbe6; projects that open in place are built and under review; five cloud runs.
 - 2026-12-22 19:29 Smaller databases are in the preview b5174387; the second computer checks it.
 - 2026-12-22 19:19 main has the live version. Three cloud runs look for clicks that surprise.
 - 2026-12-22 19:15 Full push again. First: a project opens its sessions in place instead of jumping.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 03:11 03:12 new sidebar, away panel, terminal menu, one-field start merged into features; main batch dea545d; five new cloud runs
 - 2026-12-22 02:35 02:45 memory leak of ended sessions repaired; main batch 8125e2b green; five new cloud runs; sidebar at its taskbar step
 - 2026-12-22 02:19 02:20 first start repaired (list at 7.7 s, was 53.7 s); settings filter and many-sessions work merged; CI running
-- 2026-12-22 01:54 01:55 tested 20bfe51; next f062f07; features 7b4b9e8 with Waiting for you; sidebar merge started in the cloud; 12 cloud runs
