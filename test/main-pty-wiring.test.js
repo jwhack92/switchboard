@@ -847,7 +847,9 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
   // the hold and the replay buffer only, and nothing about when a size
   // reaches the pty: the hand-made records above hold that.
 
-  await t.test('what the hold is for: what a plain terminal prints in the 200 ms after a resize reaches its window; the prompt drawn again is kept out of the replay buffer, and everything else is kept', async () => {
+  await t.test('what the hold is for: what a plain terminal prints in the 200 ms after a resize reaches its window; the prompt drawn again is kept out of the replay buffer but on Windows, and everything else is kept', async () => {
+    // There what comes next stands where the drawing has left off (resize-redraw.js).
+    const drawn = process.platform === 'win32' ? ['\r\x1b[K', '$ '] : [];
     const env = spawnFakes();
     const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
     const a = h.window();
@@ -864,7 +866,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ '], 'the window gets it');
     h.timers.advance(1);
     proc.emitData('kept');
-    assert.deepEqual(printed(session), ['$ ', 'kept'], 'the prompt is there once');
+    assert.deepEqual(printed(session), ['$ ', ...drawn, 'kept'], 'the prompt is there once');
     assert.equal(session.outputBufferSize, session.outputBuffer.join('').length);
     assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ ', 'kept']);
 
@@ -873,7 +875,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     proc.emitData('step 1\r\n');
     h.timers.advance(200);
     proc.emitData('step 2\r\n');
-    assert.equal(printed(session).join(''), '$ keptstep 1\r\nstep 2\r\n');
+    assert.equal(printed(session).join(''), `$ ${drawn.join('')}keptstep 1\r\nstep 2\r\n`);
 
     // A Claude session has no hold: what it prints right after a resize is kept.
     const claude = await start(h, env, a, 's1');
@@ -904,7 +906,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
       h.timers.advance(1);
       assert.equal(session._suppressBuffer, false, 'released 200 ms after the resize to ' + cols);
       proc.emitData(mark);
-      kept.push(mark);
+      kept.push(...(process.platform === 'win32' ? ['\r$ '] : []), mark); // the prompt drawn again (resize-redraw.js)
       assert.deepEqual(printed(session), kept, 'and its output is kept for a replay again');
     }
   });

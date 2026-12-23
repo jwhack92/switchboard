@@ -3229,7 +3229,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
 
     if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
 
-    // Buffer output, for a plain terminal without the redraw after a new size (resize-redraw.js)
+    // Buffer output, for a plain terminal without the prompt it draws again after a new size (resize-redraw.js)
     if (session.cloud) cloudSessions.printed(session, data);
     keepFirstOutput(session, data);
     keepPiece(session, data, MAX_BUFFER_SIZE, MOVING_MAX);
