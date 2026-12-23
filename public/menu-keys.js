@@ -62,13 +62,21 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     return true;
   }
 
+  /** Names of folders and sessions have accents, on a Mac apart from their letter, and not every keyboard has them. */
+  const plain = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const nameOf = (el) => plain((el.querySelector('.ctx-label') || el).textContent.trim());
+  const typedSoFar = (e) => (e.timeStamp - typed.at < LETTERS_MS ? typed.text : '');
+  /** Space chooses, but not in the middle of a name that is typed: "mark as". */
+  const isInWord = (e, all) => e.key === ' ' && typedSoFar(e) !== '' && all.some((el) => nameOf(el).startsWith(`${typedSoFar(e)} `));
+
   /** One letter again and again goes from one item with it to the next. */
   function toLetters(e, all, i) {
-    const text = (e.timeStamp - typed.at < LETTERS_MS ? typed.text : '') + e.key.toLowerCase();
+    const letter = plain(e.key);
+    if (!letter) return; // a sign that only belongs to the letter before it
+    const text = typedSoFar(e) + letter;
     typed = { text, at: e.timeStamp };
-    const wanted = [...text].every((letter) => letter === text[0]) ? text[0] : text;
+    const wanted = [...text].every((one) => one === text[0]) ? text[0] : text;
     const from = i + (wanted.length === 1 ? 1 : 0); // while a word is typed, the item it has led to stays
-    const nameOf = (el) => (el.querySelector('.ctx-label') || el).textContent.trim().toLowerCase();
     [...all.slice(Math.max(from, 0)), ...all.slice(0, Math.max(from, 0))].find((el) => nameOf(el).startsWith(wanted))?.focus();
   }
 
@@ -83,7 +91,9 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     const all = itemsOf(now);
     const i = all.indexOf(at);
     const go = (n) => all[(n + all.length) % all.length]?.focus();
-    if (e.key === 'ArrowDown') go(i + 1);
+    const isLetter = [...e.key].length === 1 && (e.key !== ' ' || isInWord(e, all));
+    if (isLetter) toLetters(e, all, i);
+    else if (e.key === 'ArrowDown') go(i + 1);
     else if (e.key === 'ArrowUp') go(i < 0 ? -1 : i - 1);
     else if (e.key === 'Home') go(0);
     else if (e.key === 'End') go(-1);
@@ -93,8 +103,8 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     else if (e.key === 'Enter' || e.key === ' ') { if (!e.repeat && i >= 0) choose(at, e.shiftKey); }
     else if (e.key === 'Escape') { if (!leave()) close(); }
     else if (e.key === 'Tab') close();
-    else if ([...e.key].length === 1) toLetters(e, all, i);
-    else return;
+    else return; // also a dead key: the letter with its accent comes next
+    if (!isLetter) typed = { text: '', at: 0 }; // the next one begins a new word
     e.preventDefault();
     e.stopPropagation();
   }

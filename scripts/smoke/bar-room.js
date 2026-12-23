@@ -40,9 +40,10 @@ function room() {
   const box = (el) => { const { left, right, top, bottom } = el.getBoundingClientRect(); return { left, right, top, bottom, width: right - left }; };
   const holder = $('bar-can-wait');
 
-  function set({ line, waits, stops, speaks, awake, low, quotas }) {
+  function set({ line, waits, stops, speaks, awake, low, quotas, reads }) {
     clear();
     LINES[line]();
+    $('status-bar-activity').textContent = reads ? 'Preparing the search (1240/5300)\u2026' : '';
     show($('waiting-count-btn'), waits);
     $('waiting-count-btn').textContent = waits === 1 ? '1 needs you' : `${waits} need you`;
     $('status-bar-stop').replaceChildren(...(stops ? [stop] : []));
@@ -102,9 +103,9 @@ function room() {
 
   const every = [];
   for (const line of Object.keys(LINES)) for (const waits of [0, 1, 12]) for (const quotas of [2, 4]) {
-    for (let more = 0; more < 16; more++) every.push({ line, waits, quotas, stops: !!(more & 1), speaks: !!(more & 2), awake: !!(more & 4), low: !!(more & 8) });
+    for (let more = 0; more < 16; more++) every.push({ line, waits, quotas, stops: !!(more & 1), speaks: !!(more & 2), awake: !!(more & 4), low: !!(more & 8), reads: every.length % 5 < 2 });
   }
-  const said = (how) => [how.line, how.waits && `${how.waits} waiting`, how.stops && 'Stop', how.speaks && 'the voice', how.awake && 'Kept awake', how.low && 'low memory', `${how.quotas} limits`].filter(Boolean).join(', ');
+  const said = (how) => [how.line, how.waits && `${how.waits} waiting`, how.stops && 'Stop', how.speaks && 'the voice', how.awake && 'Kept awake', how.low && 'low memory', how.reads && 'the list is read', `${how.quotas} limits`].filter(Boolean).join(', ');
 
   const some = (part, parts) => every.filter((_, i) => i % parts === part % parts);
 

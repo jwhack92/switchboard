@@ -128,6 +128,15 @@ test('a terminal has its details, and nothing to read, to fork or to archive', (
   assert.deepEqual(labels(M.sessionItems(s, { ...live, isTerminal: true }, act)), ['Move to window…', 'Rename…', 'Pin', 'Mark as unread', 'Set aside…', 'Details', 'More', 'Stop']);
 });
 
+test('Dismiss of a terminal that has ended is where Stop was, not where another entry was', () => {
+  const [runs, ended] = [{}, { alive: false, dismissible: true }].map((facts) => M.sessionItems(s, { ...live, isTerminal: true, ...facts }, act));
+  assert.equal(labels(runs).at(-1), 'Stop');
+  assert.equal(labels(ended).at(-1), 'Dismiss');
+  assert.equal(ended.length, runs.length);
+  assert.equal(ended[0].disabled, true);
+  assert.ok(ended[0].title, 'and it says why');
+});
+
 test('only one that has ended can be resumed with options, and only one that runs can change windows', () => {
   const [on, off] = [live, { ...live, alive: false }].map((facts) => labels(M.sessionItems(s, facts, act)));
   assert.deepEqual([on.includes('Resume with options…'), off[0]], [false, 'Resume with options…']);
