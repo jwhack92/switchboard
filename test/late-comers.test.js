@@ -34,3 +34,9 @@ test('a list waits only while the pointer is on it, and is drawn when that leave
   assert.deepEqual(drawn, [{ reason: 'sessions' }]);
   assert.equal(list.onmouseleave, null, 'once');
 });
+
+test('the line for who else works in the folder is there with the box for a commit, and not in a folder without changes', () => {
+  // Weighed as the page does: what late-comers.css shows must not win over what calm-projects.css takes away.
+  assert.match(read('late-comers.css'), /\.gd-commit:not\(\.gd-commit--rest\) \.gd-commit-sessions\[hidden\] \{ display: block; \}/);
+  assert.match(read('calm-projects.css'), /\.gd-commit--rest > :not\(\.gd-commit-amend\) \{ display: none; \}/);
+});
