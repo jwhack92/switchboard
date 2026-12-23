@@ -3,7 +3,7 @@
 // (public/file-sessions.js). session-changed-by.js answers that for what git lists as changed
 // now; this also for what was committed long ago.
 //
-// Only the lines that name the file are read as JSON, so that some hundred conversations take a
+// Only the lines that lead to it, by any name, are read as JSON, so that some hundred conversations take a
 // moment. Nothing is kept. Runs in workers/session-files.js, never on the main thread.
 
 const path = require('path');
@@ -27,14 +27,16 @@ function outOfWorktree(key) {
 }
 
 /**
- * { sessions, left }. sessions: [{ sessionId, ms, event, tree }], the last change first.
+ * { sessions, left, elsewhere, unread }. sessions: [{ sessionId, ms, event, tree }], the last change first.
  *   event  { id, agentKey } of that change, to go to it in the message history
  *   tree   the name of the other worktree it was made in, or ''
- *   left   how many older ones were not looked at
+ *   left   how many older ones were not looked at, elsewhere: how many that ran in other folders were not
+ *   unread how many could not be read, or not to their end
  * file: its full path. roots: every worktree of its repository, or none.
  * sessions: [{ id, dir, cwd, modified, running }]. Those that ran near the file are read, and those that run.
+ * isWanted(): whether somebody still waits for the answer.
  */
-async function changesOfFile({ file, roots, sessions, keyOf, now = Date.now, mostMs = MOST_MS }) {
+async function changesOfFile({ file, roots, sessions, keyOf, now = Date.now, mostMs = MOST_MS, isWanted = () => true }) {
   const until = now() + mostMs;
   const wantedKey = keyOf(file);
   const tops = roots.map(keyOf).sort((a, b) => b.length - a.length);
@@ -57,16 +59,17 @@ async function changesOfFile({ file, roots, sessions, keyOf, now = Date.now, mos
   };
 
   const near = sessions.filter(isNear).sort((a, b) => b.modified - a.modified);
-  const only = Buffer.from(JSON.stringify(path.basename(file)).slice(1, -1));
+  const only = (full) => treeOf(keyOf(full)) !== null;
   const calls = new Map(); // id of a call -> its session. A fork begins with a copy of the calls it comes from: they are the older one's
-  let done = 0;
+  let done = 0, unread = 0;
   for (const { id, dir } of near) {
-    if (done && now() > until) break;
+    if (done && (now() > until || !isWanted())) break;
     done++;
+    let isWhole = true;
     let birthMs = Infinity;
     for (const { file: transcript, key: agentKey } of [{ file: `${dir}.jsonl`, key: null }, ...await filesOf(dir)]) {
       const reader = createFileCalls(transcript, { agentKey, keyOf, only });
-      try { reader.read(); } catch { continue; } // taken away, or cut short, while it was read
+      try { reader.read(); } catch { isWhole = false; continue; } // taken away, or cut short, while it was read
       if (agentKey === null) birthMs = reader.birthMs;
       for (const call of reader.calls) {
         const tree = call.kind === 'read' ? null : treeOf(call.key);
@@ -74,10 +77,11 @@ async function changesOfFile({ file, roots, sessions, keyOf, now = Date.now, mos
         calls.set(call.id, { sessionId: id, birthMs, ms: call.ms, event: { id: call.id, agentKey: call.agentKey }, tree });
       }
     }
+    if (!isWhole) unread++;
   }
   const last = new Map();
   for (const { birthMs, ...one } of calls.values()) if (!(last.get(one.sessionId)?.ms > one.ms)) last.set(one.sessionId, one);
-  return { sessions: [...last.values()].sort((a, b) => b.ms - a.ms), left: near.length - done };
+  return { sessions: [...last.values()].sort((a, b) => b.ms - a.ms), left: near.length - done, elsewhere: sessions.length - near.length, unread };
 }
 
 module.exports = { changesOfFile, outOfWorktree };

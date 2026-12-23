@@ -10,6 +10,7 @@ const path = require('path');
 const { changesOfFile, outOfWorktree } = require('../session-file-changes');
 const { createChangedBy } = require('../changed-by');
 const { fileKey } = require('../file-identity');
+const { createFilesOfSessions } = require('../workers/session-files');
 const { rowsOf } = require('../public/file-sessions');
 
 const NOW = Date.now();
@@ -44,7 +45,7 @@ test('who changed it, the last change first, with the place in the history; read
   h.add('fails', done('f1', 'Edit', h.file, NOW, { is_error: true }));
   h.add('other', done('x1', 'Edit', path.join(h.repo, 'lib', 'gate.js'), NOW));
   h.add('helper', done('a1', 'Edit', h.file, NOW - 2 * DAY), { agent: 'a77' });
-  assert.deepEqual(await h.ask(), { left: 0, sessions: [
+  assert.deepEqual(await h.ask(), { left: 0, elsewhere: 0, unread: 0, sessions: [
     { sessionId: 'new', ms: NOW - DAY, event: { id: 'n1', agentKey: null }, tree: '' },
     { sessionId: 'helper', ms: NOW - 2 * DAY, event: { id: 'a1', agentKey: 'agent-a77' }, tree: '' },
     { sessionId: 'old', ms: NOW - 8 * DAY, event: { id: 'o2', agentKey: null }, tree: '' },
@@ -79,6 +80,39 @@ test('only sessions near the file are read, those above it too, and any that run
   assert.deepEqual(await h.ids({ roots: [] }), ['runs', 'above'], 'outside of a repository');
 });
 
+test('a change under another name of the file counts, whichever of them is asked for', async (t) => {
+  const h = boot(t);
+  fs.mkdirSync(path.dirname(h.file));
+  fs.writeFileSync(h.file, '');
+  const link = path.join(h.repo, 'door.js');
+  try { fs.symlinkSync(h.file, link); } catch { t.skip('no links here'); return; }
+  h.add('link', done('l1', 'Edit', link, NOW - 1));
+  h.add('itself', done('i1', 'Edit', h.file, NOW - 2));
+  h.add('spelled', done('s1', 'Edit', path.join(h.repo, 'src', 'GATE.js'), NOW - 3));
+  assert.deepEqual(await h.ids(), ['link', 'itself']);
+  assert.deepEqual(await h.ids({ file: link }), ['link', 'itself']);
+  const keyOf = (name) => fileKey(name).toLowerCase(); // as on Windows
+  assert.deepEqual(await h.ids({ keyOf }), ['link', 'itself', 'spelled']);
+});
+
+test('those that were not looked at or could not be read are counted, not taken for none', async (t) => {
+  const h = boot(t);
+  h.add('far', '', { cwd: path.join(h.root, 'market') });
+  h.add('gone', '');
+  fs.rmSync(path.join(h.root, 'projects', 'gone.jsonl'));
+  assert.deepEqual(await h.ask(), { sessions: [], left: 0, elsewhere: 1, unread: 1 });
+});
+
+test('the next question of a window ends the one before; one of another window does not', async (t) => {
+  const h = boot(t);
+  for (let i = 1; i <= 3; i++) h.add(`s${i}`, done(`${i}`, 'Edit', h.file, NOW - i), { days: i });
+  const answers = [];
+  const { handle } = createFilesOfSessions({ post: (msg) => answers.push([msg.ask, msg.list.left]) });
+  const ask = (n, page) => handle({ type: 'file-changes', ask: n, page, file: h.file, roots: [h.repo], sessions: h.sessions });
+  await Promise.all([ask(1, 7), ask(2, 8), ask(3, 7)]);
+  assert.deepEqual(answers, [[1, 2], [2, 0], [3, 0]]);
+});
+
 test('when it takes too long the older ones are counted', async (t) => {
   const h = boot(t);
   for (let i = 1; i <= 4; i++) h.add(`s${i}`, done(`${i}`, 'Edit', h.file, NOW - i), { days: i });
@@ -97,8 +131,8 @@ test('main compares a full path and asks for all sessions; without the worktrees
     allSessions: () => [{ sessionId: 'a', folder: 'F', projectPath: h.repo, modified: iso(5000) }, { sessionId: 'b', folder: 'F', modified: iso(6000) }, { sessionId: 'c' }],
     sessionFiles: { ask: async (question) => { asked.push(question); return { sessions: [], left: 0 }; } },
   });
-  assert.deepEqual(await by.sessionsOfFile(h.file), { ok: true, sessions: [], left: 0 });
-  assert.deepEqual(asked, [{ type: 'file-changes', file: h.file, roots: [h.repo], sessions: [
+  assert.deepEqual(await by.sessionsOfFile(h.file, 7), { ok: true, sessions: [], left: 0 });
+  assert.deepEqual(asked, [{ type: 'file-changes', page: 7, file: h.file, roots: [h.repo], sessions: [
     { id: 'a', dir: path.join('/projects', 'F', 'a'), cwd: h.repo, modified: 5000, running: false }, { id: 'b', dir: path.join('/projects', 'F', 'b'), cwd: null, modified: 6000, running: true }] }]);
   for (const bad of ['gate.js', '', null, 'a\0b']) await assert.rejects(by.sessionsOfFile(bad), /No file/);
 });
@@ -108,11 +142,11 @@ test('the rows: name, when and where; what is missing is said in gray', () => {
   const rows = (answer) => rowsOf(answer, { nameOf: (id) => `<b>${id}`, ago: (ms) => `${ms}d ago`, open: (one) => opened.push(one.event.id) });
   const some = Array.from({ length: 14 }, (_, i) => ({ sessionId: `s${i}`, ms: i + 1, event: { id: `e${i}` }, tree: i ? '' : 'tide' }));
   const all = rows({ sessions: some, left: 1 });
-  assert.equal(all.length, 14);
+  assert.equal(all.length, 15);
   assert.deepEqual([all[0].label, all[0].hint, all[1].hint], ['<b>s0', '1d ago in tide', '2d ago']);
-  assert.deepEqual(all.slice(-2).map((row) => [row.label, row.disabled]), [['2 more before that', true], ['1 older session was not looked at', true]]);
+  assert.deepEqual(all.slice(-3).map((row) => [row.label, row.disabled]), [['2 more before that', true], ['Not looked at: 1 older session', true], ['Not known: shell commands, former names', true]]);
   all[1].onClick();
   assert.deepEqual(opened, ['e1']);
-  assert.deepEqual(rows({ sessions: [], left: 0 }).map((row) => [row.label, row.disabled]), [['No session is known', true]]);
+  assert.deepEqual(rows({ sessions: [], elsewhere: 2, unread: 1 }).map((row) => row.label), ['No session is known', 'Not looked at: 2 sessions in other folders', 'Not readable: 1 session', 'Not known: shell commands, former names']);
   assert.deepEqual(rows({ error: 'why' }).map((row) => [row.label, row.title]), [['It cannot be told', 'why']]);
 });

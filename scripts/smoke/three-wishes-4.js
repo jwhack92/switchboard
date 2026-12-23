@@ -198,9 +198,11 @@ async function runChecks(run, out, results) {
     hands.look();
     await page.screenshot(path.join(out, 'wish4-file-menu.png'));
     const names = `[...document.querySelectorAll('.ctx-item')].map((el) => el.querySelector('.ctx-label').textContent)`;
-    await hands.press(() => choose(page, 'Sessions that changed it'), `${names}.join() === ${js([QUIET.title, TREE.title].join())}`, page);
+    await hands.press(() => choose(page, 'Sessions that changed it'), `${names}.slice(0, 2).join() === ${js([QUIET.title, TREE.title].join())}`, page);
     const hints = await page.eval(`[...document.querySelectorAll('.ctx-item .ctx-hint')].map((el) => el.textContent)`);
     if (!hints[1].endsWith('in fix-1') || hints[0].includes(' in ')) throw new Error(`when and where: ${js(hints)}`);
+    const gray = await page.eval(`[...document.querySelectorAll('.ctx-item')].slice(2).map((el) => el.querySelector('.ctx-label').textContent)`);
+    if (!/^Not looked at: \d+ sessions in other folders$/.test(gray[0]) || !gray[1]?.startsWith('Not known: ')) throw new Error(`what it does not know: ${js(gray)}`);
     await picture();
     await shoot('file', '.ctx-menu');
     hands.look();
@@ -251,6 +253,20 @@ async function runChecks(run, out, results) {
     await picture();
     await clearSearch();
   });
+
+  if (!appDir) {
+    await check('in the quick switcher, as a question and with a typing error, the day finds it too', async () => {
+      const wrong = WEEKDAY.slice(0, 3) + WEEKDAY.slice(4);
+      for (const typed of [`${WEEKDAY}?`, wrong]) {
+        await page.eval('openQuickSwitcher()');
+        await page.send('Input.insertText', { text: typed });
+        await page.waitFor(`the session, for ${typed}`, `[...document.querySelectorAll('.quick-switch-name')].some((el) => el.textContent === ${js(ON_DAY.title)})`);
+        await picture();
+        await page.escape();
+        await page.waitFor('the switcher to be gone', `!document.querySelector('.quick-switch-input')`);
+      }
+    });
+  }
 
   console.log(`\n${'task'.padEnd(50)}clicks  keys looks tries seconds  way`);
   for (const t of told) console.log(`${t.name.padEnd(50)}${String(t.clicks).padStart(6)}${String(t.keys).padStart(6)}${String(t.looks).padStart(6)}${String(t.tries).padStart(6)}${t.seconds.toFixed(1).padStart(8)}  ${t.way}`);

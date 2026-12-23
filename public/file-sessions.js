@@ -15,11 +15,11 @@
   'use strict';
 
   const ROWS_MAX = 12;
-  const NOT_KNOWN = 'Known from what the sessions reported. What a shell command (Bash) changed is not known.';
 
-  /** The rows for an answer of main: { sessions: [{ sessionId, ms, event, tree }], left } or { error }. */
-  function rowsOf({ sessions = [], left = 0, error = '' }, { nameOf, ago, open }) {
+  /** The rows for an answer of main: { sessions: [{ sessionId, ms, event, tree }], left, elsewhere, unread } or { error }. */
+  function rowsOf({ sessions = [], left = 0, elsewhere = 0, unread = 0, error = '' }, { nameOf, ago, open }) {
     const none = (label, title) => ({ label, title, disabled: true });
+    const some = (count, kind) => `${count} ${kind}${count === 1 ? 'session' : 'sessions'}`;
     if (error) return [none('It cannot be told', error)];
     const rows = sessions.slice(0, ROWS_MAX).map((one) => ({
       label: nameOf(one.sessionId), hint: [one.ms ? ago(one.ms) : '', one.tree && `in ${one.tree}`].filter(Boolean).join(' '),
@@ -27,9 +27,12 @@
     }));
     const more = sessions.length - rows.length;
     return [
-      ...(rows.length ? rows : [none('No session is known', NOT_KNOWN)]),
+      ...(rows.length ? rows : [none('No session is known', '')]),
       more > 0 && none(`${more} more before that`, ''),
-      left > 0 && none(`${left} older ${left === 1 ? 'session was' : 'sessions were'} not looked at`, 'It would take too long'),
+      left > 0 && none(`Not looked at: ${some(left, 'older ')}`, 'It would take too long'),
+      elsewhere > 0 && none(`Not looked at: ${some(elsewhere, '')} in other folders`, 'They ran outside the repository or folder of this file'),
+      unread > 0 && none(`Not readable: ${some(unread, '')}`, 'The conversation is gone, or cannot be opened'),
+      none('Not known: shell commands, former names', 'What a shell command changed is not reported, and neither is a rename'),
     ].filter(Boolean);
   }
 
