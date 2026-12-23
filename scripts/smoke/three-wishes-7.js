@@ -153,7 +153,7 @@ async function runChecks(run, out, results) {
       await notSent(builder, 'The last');
       if (!/^At the prompt of .Build the new gate., not sent yet\.$/.test(await note())) throw new Error(`the note says ${js(await note())}`);
       await page.enter();
-      await says(page, builder.id, `heard: "The last answer of another session, “${planner.title}”, which works in ${quoted(run.harbor)}. Claude wrote this, not I.`, WAIT_MS);
+      await says(page, builder.id, `heard: ${js(`The last answer of another session, “${planner.title}”, which works in ${quoted(run.harbor)}. Claude wrote this, not I.`).slice(0, -1)}`, WAIT_MS);
       await page.waitFor('all of it', `(() => { const text = ${screenOf(builder.id)}.replace(/\\s/g, ''); return text.includes('1.Step1oftheplan') && text.includes('Step60oftheplan') && text.includes('Thatis**all**.'); })()`, WAIT_MS);
     });
   } else await empty(builder);
