@@ -1645,7 +1645,7 @@ async function handoffReadOff(id) {
     return null;
   }
   if (res && typeof res.off === 'boolean') return { off: res.off, env: res.env === true };
-  handoffLogOnce('readHandoffOff failed; the auto handoff switch stays hidden', res);
+  handoffLogOnce('readHandoffOff failed; the auto handoff switch stays hidden', JSON.stringify({ id, res }));
   return null;
 }
 
