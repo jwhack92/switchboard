@@ -129,10 +129,10 @@ test('the real tables: what was read of a note, and the repository of a worktree
 test('what V8 compiled is kept in the folder of the data, and a start without that goes on', () => {
   const asked = [];
   let later;
-  const node = { enableCompileCache: (dir) => { asked.push(dir); return { status: 1 }; }, flushCompileCache: () => { asked.push('written'); throw new Error('the disk is full'); }, constants: { compileCacheStatus: { ENABLED: 1 } } };
+  const node = { enableCompileCache: (dir) => { asked.push(dir); return { status: 1 }; }, getCompileCacheDir: () => { asked.push('tidied'); throw new Error('no'); }, flushCompileCache: () => { asked.push('written'); }, constants: { compileCacheStatus: { ENABLED: 1 } } };
   assert.equal(useCompileCache('/data', { node, setTimer: (fn) => { later = fn; } }), true);
   later();
-  assert.deepEqual(asked, [path.join('/data', 'compiled'), 'written']);
+  assert.deepEqual(asked, [path.join('/data', 'compiled'), 'tidied'], 'the end of the process writes them: that is one piece in which everything stands still');
   assert.equal(useCompileCache('/data', { node: { ...node, enableCompileCache: () => ({ status: 0 }) } }), false);
   assert.equal(useCompileCache('/data', { node: { enableCompileCache() { throw new Error('no'); } } }), false);
   assert.equal(useCompileCache('/data', { node: {} }), false);
@@ -193,7 +193,7 @@ test('what V8 compiled does not grow: other versions, halves of files and too ma
 });
 
 test('an AppImage, which is at another place at each start, keeps nothing that no start would find', () => {
-  const node = { enableCompileCache: () => ({ status: 1 }), flushCompileCache() {}, constants: { compileCacheStatus: { ENABLED: 1 } } };
+  const node = { enableCompileCache: () => ({ status: 1 }), constants: { compileCacheStatus: { ENABLED: 1 } } };
   const start = (env, appDir) => useCompileCache('/data', { node, setTimer() {}, env, appDir });
   const env = { APPIMAGE: '/home/me/Switchboard.AppImage', APPDIR: '/tmp/.mount_SwitchAb12' };
   assert.equal(start(env, '/tmp/.mount_SwitchAb12/resources/app.asar'), false);
