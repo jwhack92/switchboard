@@ -11,6 +11,7 @@
 //
 // Pure Node: the ipc is wired by registerIpc().
 
+const fsp = require('fs/promises');
 const path = require('path');
 const { fileKey } = require('./file-identity');
 const { topOf } = require('./changed-by');
@@ -19,6 +20,7 @@ const { withoutFolders } = require('./log-detail');
 const FILES_MAX = 2000;        // of one session, its latest changes
 const REPOSITORIES_AT_ONCE = 3;
 const REPOSITORY_MS = 20000;   // a folder on a share that is gone holds up no other
+const PLACE_MS = 5000;         // the same for finding out which repository a file is in
 const SECOND_MS = 1000;        // git gives whole seconds
 const NAMED = 10;
 const ENDED_DAYS = 7;
@@ -40,9 +42,10 @@ async function each(list, lanes, act) {
  *   sessionFiles       list(id) of session-files.js
  *   git                { changedFiles(top), lastCommits(top, names, sinceMs) }, of git.js
  *   runningSessions()  [{ key, id }]: the name main has for it, and that of its transcript. Without the terminals
- *   allSessions()      [{ sessionId, modified, scripted }] of all transcripts; elsewhereIds(): those that run in another program
+ *   reaches(file)      false when its drive or share does not answer (folder-access.js)
+ *   allSessions()      [{ sessionId, projectPath, modified, scripted }] of all transcripts; elsewhereIds(): those that run in another program
  */
-function createSessionLeft({ sessionFiles, git, runningSessions, allSessions = () => [], elsewhereIds = () => [], log, repositoryMs = REPOSITORY_MS, findTop = topOf, keyOf = fileKey }) {
+function createSessionLeft({ sessionFiles, git, runningSessions, allSessions = () => [], elsewhereIds = () => [], reaches = async () => true, log, repositoryMs = REPOSITORY_MS, placeMs = PLACE_MS, findTop = topOf, keyOf = fileKey }) {
   let asking = null; // three windows can ask the same
   let askingEnded = null;
 
@@ -50,6 +53,32 @@ function createSessionLeft({ sessionFiles, git, runningSessions, allSessions = (
     let timer;
     return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(reject, ms, new Error(NO_ANSWER)); })]).finally(() => clearTimeout(timer));
   };
+
+  const isThere = (folder) => fsp.stat(folder).then(() => true, () => false);
+  const isIn = (folder, file) => { const below = path.relative(folder, file); return !!below && below.split(path.sep)[0] !== '..' && !path.isAbsolute(below); };
+
+  /**
+   * The top of the repository a file is in, null for one in none, or undefined when nobody can say: its drive
+   * does not answer or is not there, or the folder its session worked in is gone, or has another name now.
+   * silent: the places that did not answer. Each question to one holds a thread, so there is one.
+   */
+  async function topFor(file, folder, known, silent) {
+    const root = path.parse(file).root;
+    const place = root + file.slice(root.length).split(/[\\/]/).slice(0, root === '/' ? 2 : 0).join('/');
+    if (silent.has(place)) return undefined;
+    try {
+      return await within((async () => {
+        if (!await reaches(file)) throw new Error(NO_ANSWER);
+        const top = await findTop(file, known);
+        if (top || !path.isAbsolute(file)) return top;
+        return await isThere(root) && (!folder || !isIn(folder, file) || await isThere(folder)) ? null : undefined;
+      })(), placeMs);
+    } catch (err) {
+      silent.add(place);
+      log.info(`[session-left] ${withoutFolders(err.message)}`);
+      return undefined;
+    }
+  }
 
   /** The files of one repository that are not committed, as [{ path, key, name }]: only those that a session may have changed. */
   async function openIn(top, names) {
@@ -64,13 +93,15 @@ function createSessionLeft({ sessionFiles, git, runningSessions, allSessions = (
     const left = Object.fromEntries(sessions.map(({ key }) => [key, { count: 0, names: [] }]));
     const known = new Map(); // folder -> the top of its repository
     const tops = new Map();  // top -> [{ key of the session, path, ms }]
-    await each(sessions, atOnce, async ({ key, id }) => {
+    const silent = new Set();
+    await each(sessions, atOnce, async ({ key, id, folder }) => {
       const got = await sessionFiles.list(id);
       if (got.error) { left[key] = null; return; }
       const changed = got.files.filter((file) => file.changed).sort((a, b) => b.changedMs - a.changedMs).slice(0, FILES_MAX);
       if (changed.some((file) => isShare(file.path))) { left[key] = null; return; }
       for (const file of changed) {
-        const top = await findTop(file.path, known);
+        const top = await topFor(file.path, folder, known, silent);
+        if (top === undefined) { left[key] = null; return; }
         if (!top) continue; // of no repository: there is nothing to commit
         if (!tops.has(top)) tops.set(top, []);
         tops.get(top).push({ key, path: file.path, ms: file.changedMs });
@@ -109,10 +140,10 @@ function createSessionLeft({ sessionFiles, git, runningSessions, allSessions = (
   async function readEnded(now) {
     const runs = new Set([...runningSessions().flatMap(({ key, id }) => [key, id]), ...elsewhereIds()]);
     const since = now - ENDED_DAYS * 86400000;
-    const all = allSessions().map(({ sessionId, modified, scripted }) => ({ id: sessionId, ms: Date.parse(modified), scripted }))
+    const all = allSessions().map(({ sessionId, projectPath, modified, scripted }) => ({ id: sessionId, folder: projectPath, ms: Date.parse(modified), scripted }))
       .filter(({ id, ms, scripted }) => id && ms >= since && !scripted && !runs.has(id)).sort((a, b) => b.ms - a.ms);
     const ended = all.slice(0, ENDED_MAX);
-    const left = await read(ended.map(({ id }) => ({ key: id, id })), ENDED_AT_ONCE);
+    const left = await read(ended.map(({ id, folder }) => ({ key: id, id, folder })), ENDED_AT_ONCE);
     return {
       list: ended.flatMap(({ id }) => (left[id]?.count ? [{ id, ...left[id] }] : [])),
       looked: ended.length, unknown: ended.filter(({ id }) => !left[id]).length, more: all.length - ended.length, days: ENDED_DAYS,

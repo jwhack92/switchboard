@@ -124,3 +124,26 @@ test('only the hundred that ended last are read, a few at a time, and the rest i
   const { looked, more } = await left.lookEnded(now);
   assert.deepEqual([looked, more, most], [100, 30, 4]);
 });
+
+test('a folder that is gone, and a drive that does not answer, are not known, and hold up nobody', async (t) => {
+  const root = repository(t);
+  fs.writeFileSync(path.join(root, 'a.js'), 'new\n');
+  const gone = path.join(path.dirname(root), 'session-left-gone');
+  const scratch = path.join(path.dirname(root), 'session-left-scratch', 'x.txt');
+  const now = Date.now();
+  const row = (sessionId, projectPath) => ({ sessionId, projectPath, modified: new Date(now - 1000).toISOString() });
+  const files = { good: path.join(root, 'a.js'), gone: path.join(gone, 'lib', 'a.js'), scratch, asleep1: '/asleep/one/a.js', asleep2: '/asleep/one/b.js' };
+  const { topOf } = require('../changed-by');
+  let asked = 0;
+  const left = createSessionLeft({
+    git, log, runningSessions: () => [], placeMs: 100, reaches: async (file) => { if (!file.includes('asleep')) return true; asked++; return new Promise(() => {}); },
+    findTop: (file, known) => (file === scratch || file === files.gone ? null : topOf(file, known)),
+    allSessions: () => [row('good', root), row('gone', gone), row('scratch', root), ...Array.from({ length: 12 }, (_, i) => row(`asleep${i + 1}`, '/asleep/one'))],
+    sessionFiles: { list: async (id) => ({ files: [changed(files[id] || files.asleep1)] }) },
+  });
+  const from = Date.now();
+  const { list, looked, unknown } = await left.lookEnded(now);
+  assert.deepEqual([list.map(({ id }) => id), looked, unknown], [['good'], 15, 13], 'a file elsewhere that is gone has left nothing');
+  assert.ok(asked <= 4, `${asked} threads were held`);
+  assert.ok(Date.now() - from < 3000);
+});

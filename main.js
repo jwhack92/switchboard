@@ -1291,7 +1291,7 @@ require('./session-left').createSessionLeft({
   sessionFiles, git: require('./git'), log,
   runningSessions: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal)
     .map(([key, session]) => ({ key, id: session.realSessionId || key })),
-  allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()),
+  allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), reaches: async (file) => (await folderAccess.reachable([file])).length > 0,
 }).registerIpc(ipcMain);
 
 // --- "Work of this session" (work-page.js) ---
