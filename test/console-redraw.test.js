@@ -204,6 +204,44 @@ test('the end of a row that it filled with blanks is printed again, and is one s
   }
 });
 
+test('from the last row of a long line the console goes to its beginning, and then down: the next line is not printed over the end', async (t) => {
+  // As recorded (seed 505 of --text-kept): that row is one short of full, so the console does not end it with a return.
+  for (const cols of [44, 23, 60, 85, 130]) for (const more of [0, 1]) for (const moved of [false, true]) {
+    let terminal = open(t, { cols: 60 });
+    await write(terminal, lines(1, 12).join('\r\n'));
+    const text = `long ${'of crates on the quay '.repeat(20)}`.slice(0, 119 + more * 60);
+    const rows = text.match(/.{1,60}/g);
+    const printed = rows.map((row, i) => (i ? `\x1b[7;60H${rows[i - 1].at(-1)}${row}` : row)).join('\r\n');
+    const down = '\n';
+    if (moved) { // to another window, just before the new line
+      await write(terminal, `\r\n${printed}\x1b[8;1H`);
+      const before = terminal;
+      terminal = open(t, { cols });
+      await write(terminal, `${lines(1, 12).join('\r\n')}\r\n${text}`);
+      ConsoleRedraw.resumeElsewhere(terminal, ConsoleRedraw.stateOf(before));
+      await write(terminal, `${down}after it\r\nand that`);
+    } else {
+      terminal.resize(cols, 8);
+      await write(terminal, `\r\n${printed}\x1b[8;1H${down}after it\r\nand that`);
+    }
+    const { normal } = terminal.buffer;
+    let all = '';
+    for (let y = 0; y < normal.length; y++) all += (normal.getLine(y).isWrapped ? '' : '\n') + normal.getLine(y).translateToString(true);
+    assert.deepEqual(all.trim().split('\n').slice(-3).map((line) => line.trimEnd()), [text.trimEnd(), 'after it', 'and that'], `${cols} columns, ${rows.length} rows${moved ? ', moved' : ''}`);
+  }
+  // From another row of it the way down leads into the line.
+  for (const cols of [44, 23, 85, 130]) {
+    const terminal = open(t, { cols: 60 });
+    const text = 'crates on the quay '.repeat(20).slice(0, 179);
+    const rows = text.match(/.{1,60}/g);
+    const printed = rows.map((row, i) => (i ? `\x1b[7;60H${rows[i - 1].at(-1)}${row}` : row)).join('\r\n');
+    await write(terminal, lines(1, 12).join('\r\n'));
+    terminal.resize(cols, 8);
+    await write(terminal, `\r\n${printed}\x1b[6;1H\nHERE`); // its first row is the sixth
+    assert.ok(textOf(terminal).join('').includes(`${text.slice(0, 60)}HERE${text.slice(64)}`.trimEnd()), `${cols} columns, into it`);
+  }
+});
+
 test('the console draws an empty screen for a size it got before anything was printed: the next size is known all the same', async (t) => {
   const terminal = open(t, { rows: 20 });
   terminal.resize(60, 8);
