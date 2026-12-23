@@ -78,7 +78,7 @@
     },
     actions() {
       const now = run();
-      return now ? [{ id: 'page-refresh', name: 'Refresh this page', also: 'read again reload messages plans notes stats', shortcut: 'F5', run: () => now() }] : [];
+      return now ? [{ id: 'page-refresh', name: 'Refresh this page', also: 'read again reload', shortcut: 'F5', run: () => now() }] : [];
     },
   });
 
