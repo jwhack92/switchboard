@@ -381,11 +381,16 @@ async function faultOf(plan, tell = () => {}) {
     rest();
     let found = difference(page, on, 'at rest');
     if (found) return found;
-    program.print(on, { lengths: [20, 3 * on.cols - 7, 30] });
-    program.key(on, { length: 5 });
-    program.key(on, { length: 9 });
-    read(0);
-    found = difference(page, on, 'after three lines more');
+    // A page that still takes the console for one of another size shows it now: at a prompt, and with more than a screen.
+    const more = Array.from({ length: on.rows + 5 }, (_, i) => (i % 6 === 4 ? 2 * on.cols + 9 : 25 + (i % 3)));
+    for (const lengths of [[20, 3 * on.cols - 7, 30], more]) {
+      program.print(on, { lengths });
+      program.key(on, { length: 5 });
+      program.key(on, { length: 9 });
+      read(0);
+      found = difference(page, on, 'after more lines');
+      if (found) break;
+    }
     return found && { build, ...found };
   } finally { for (const one of pages) one.close(); }
 }
