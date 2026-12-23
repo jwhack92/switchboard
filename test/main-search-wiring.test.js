@@ -107,7 +107,7 @@ test('the searches of a window end when it is closed, reloaded or crashed', () =
 
 test('the lines in main that nothing runs in a test', () => {
   const src = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-  assert.match(cut('main.js', "firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);", 'scheduleIpc.ensureScheduleCreatorCommand();'), /\n\s+setTimeout\(searchStore\.start, 15000\);/);
+  assert.match(cut('main.js', "firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed()", 'scheduleIpc.ensureScheduleCreatorCommand();'), /\n\s+setTimeout\(searchStore\.start, 15000\);/);
   assert.equal(src.split("require('./search-store')").length, 2);
   assert.ok(src.indexOf("require('./search-store')") > src.indexOf("require('electron-reloader')"));
 });

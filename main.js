@@ -2,6 +2,19 @@ const { app, BrowserWindow, clipboard: electronClipboard, dialog, globalShortcut
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+
+// SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
+// db.js puts switchboard.db under it, and pointing userData there gives the
+// instance its own single-instance lock (requestSingleInstanceLock keys on
+// userData), so both can run side by side. A start from a git worktree gets a
+// folder of its own when none is named (worktree-data-dir.js).
+const worktreeData = require('./worktree-data-dir').useOwnDataDir({ appDir: __dirname });
+if (process.env.SWITCHBOARD_DATA_DIR) {
+  app.setPath('userData', path.resolve(process.env.SWITCHBOARD_DATA_DIR, 'electron'));
+}
+// Before the other files are loaded, and after the place of the data is known.
+require('./compile-cache').useCompileCache(app.getPath('userData'));
+
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
 const { startMcpServer, takeBackMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
@@ -22,16 +35,6 @@ const sessionHandover = createSessionHandover();
 // they are more than the 10 at which Node says that something leaks. A leak still passes 30.
 app.setMaxListeners(30);
 app.on('web-contents-created', (_event, contents) => contents.setMaxListeners(30));
-
-// SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
-// db.js puts switchboard.db under it, and pointing userData there gives the
-// instance its own single-instance lock (requestSingleInstanceLock keys on
-// userData), so both can run side by side. A start from a git worktree gets a
-// folder of its own when none is named (worktree-data-dir.js).
-const worktreeData = require('./worktree-data-dir').useOwnDataDir({ appDir: __dirname });
-if (process.env.SWITCHBOARD_DATA_DIR) {
-  app.setPath('userData', path.resolve(process.env.SWITCHBOARD_DATA_DIR, 'electron'));
-}
 
 log.transports.file.level = app.isPackaged ? 'info' : 'debug';
 log.transports.console.level = app.isPackaged ? 'info' : 'debug';
@@ -536,6 +539,11 @@ const sessionAnswer = require('./session-answer').createSessionAnswer({
     return true;
   },
 });
+
+// --- IPC: stop-turn --- One Esc for "Only this turn" (stop-turn.js).
+require('./stop-turn').createStopTurn({
+  ipcMain, registry, findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), statusNow: cliStatus.statusNow, type: typeAsUser, log, turns: typingTurns,
+});
 // Sessions that run in another program: their mark, and the question before one is opened here too.
 const { createSessionElsewhere, askClaude } = require('./session-elsewhere');
 const sessionElsewhere = createSessionElsewhere({
@@ -805,6 +813,8 @@ function isOnSomeDisplay(x, y) {
   });
 }
 
+function workAreas() { return screen.getAllDisplays().map((display) => display.workArea); }
+
 /** Bounds for a window we are creating with no explicit position. */
 function nextWindowBounds() {
   const global = getSetting('global') || {};
@@ -817,19 +827,16 @@ function nextWindowBounds() {
   // The layout is saved while a closing window is still there, so after a close
   // this slot can be where the window that stayed is.
   if (saved && saved.width && saved.height && !windowPlace.isTaken(saved, open)) {
-    const bounds = { width: saved.width, height: saved.height };
-    if (saved.x != null && saved.y != null && isOnSomeDisplay(saved.x, saved.y)) {
-      bounds.x = saved.x;
-      bounds.y = saved.y;
-    }
-    return bounds;
+    const { x, y, width, height } = saved;
+    if (x != null && y != null && isOnSomeDisplay(x, y)) return windowPlace.savedOn({ x, y, width, height }, workAreas());
+    return windowPlace.sizeOn(saved, screen.getPrimaryDisplay().workArea);
   }
 
   // No free saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
   const anchor = open[Math.max(0, registry.allWindows().findIndex(w => w.isFocused()))];
   if (anchor) return windowPlace.cascade(anchor, screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y }).workArea, open);
-  return { width: 1400, height: 900 };
+  return windowPlace.sizeOn(windowPlace.FIRST, screen.getPrimaryDisplay().workArea);
 }
 
 // A window whose page crashed loads it again by itself. The sessions live in
@@ -1068,7 +1075,7 @@ function createWindow(opts = {}) {
     if (process.platform !== 'darwin' && !registry.windowCount()) answerBox.destroy();
     windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id, released.map((id) => activeSessions.get(id)));
-    sessionRestore.windowGone(win.id);
+    sessionRestore.windowGone(win.id, lastPlace);
     releaseFileWatchers(win.id);
     messageAll.pageGone(win.id);
     pageTurns.pageGone(win.id);
@@ -1255,6 +1262,13 @@ require('./changed-by').createChangedBy({
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
 
+// --- What the running sessions still have open, for Processes (session-left.js) ---
+require('./session-left').createSessionLeft({
+  sessionFiles, git: require('./git'), log,
+  runningSessions: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal)
+    .map(([key, session]) => ({ key, id: session.realSessionId || key })),
+}).registerIpc(ipcMain);
+
 // --- "Work of this session" (work-page.js) ---
 require('./work-page').createWorkPage({
   projectsDir: PROJECTS_DIR, log, sessionFiles, folderOf: getCachedFolder, allSessions: getAllCached,
@@ -1292,11 +1306,19 @@ const { doingOf } = require('./quit-work');
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => [...taskManager.running(), ...custody.running()],
-  schedules: () => dbModule.listSchedules().filter((one) => one.enabled && one.cwd).map(({ name, cwd }) => ({ label: name, projectPath: cwd })),
+  schedules: () => dbModule.listSchedules().filter((one) => one.enabled).map(({ id, name }) => ({ label: name, projectPath: projects.scheduleFolder(id) })), // one of a project starts in the folder of that
+  unsaved: async () => (await replaceInFiles.unsavedTexts()).map(({ filePath }) => filePath), // made below
   liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
   withoutWatches: (top, act) => withoutWatches(top, act), // made below
+  listedFolders: () => [...getAllFolderMeta().values()].flatMap(({ projectPath, emptyPaths }) => [projectPath, ...emptyPaths]),
   gone: (place) => sessionAttempts.removed(place), // made below
   told: folderTold.tell,
+  pulls: (folder, entries) => worktreePulls.of(folder, entries),
+});
+// Which pull request each of them has, from what is known already (worktree-pulls.js).
+const worktreePulls = require('./worktree-pulls').createWorktreePulls({
+  seen: () => pullChecks.seen(), made: () => pullsMade.branches(),
+  sessions: () => getAllCached().filter(({ pulls }) => pulls).map(({ projectPath, pulls }) => ({ folder: projectPath, urls: require('./public/pull-requests').linksOf(pulls).map(({ url }) => url) })),
 });
 
 // --- One task for several sessions, each in a worktree of its own (session-attempts.js) ---
@@ -1819,7 +1841,7 @@ ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.roots
 // previewType off readPreviewFile's result instead (public/file-panel.js:313,
 // :648). Wanting it back means exporting previewType from project-files.js.
 const MAX_BROWSER_ENTRIES = 2000;
-const BROWSER_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+let browserCollator = null; // made for the first folder that is shown
 
 async function listProjectDirectoryAsync(projectPath, relativePath) {
   const fsp = fs.promises;
@@ -1843,7 +1865,8 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
   // this machine, 2,000 entries 105ms, 20,000 entries 1.5s, 100,000 entries
   // 11.0s — as bad as the synchronous lstat loop it replaced. One shared
   // collator gives byte-identical ordering at 6ms / 84ms / 530ms.
-  const byName = (a, b) => BROWSER_COLLATOR.compare(a, b);
+  browserCollator ||= new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const byName = (a, b) => browserCollator.compare(a, b);
   dirents.sort((a, b) => {
     const aDir = a.isDirectory(), bDir = b.isDirectory();
     if (aDir !== bDir) return aDir ? -1 : 1;
@@ -2417,6 +2440,7 @@ const knowledge = registerKnowledgeIpc({
   searchMemory: (query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, 'memory', query, titleOnly),
   deleteRows: dbModule.deleteSearchEntries,
   writeRows: upsertSearchEntries,
+  reads: require('./note-reads').noteReads(dbModule),
 });
 
 // --- IPC: get-memories ---
@@ -3204,7 +3228,7 @@ function listenTo(sessionId, session, ptyProcess) {
     if (session.cloud) cloudSessions.ended(session);
     scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
     cliStatus.ended(session);
-    if (lost) sessionRestore.noteLost(inRecord(session.realSessionId || sessionId, session)); // before its window lets go of it
+    if (lost) sessionRestore.noteLost(inRecord(session.realSessionId || sessionId, session), windowReturn.placeOf(session.realSessionId || sessionId)); // before its window lets go of it
     sessionRestore.schedule();
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
@@ -3718,7 +3742,7 @@ function toggleFullScreen(win) {
 
 /** createWindow options for a saved place. One that is on no display any more gets the usual place. */
 function savedPlace(bounds) {
-  return bounds && isOnSomeDisplay(bounds.x, bounds.y) ? { bounds } : {};
+  return bounds && isOnSomeDisplay(bounds.x, bounds.y) ? { bounds: windowPlace.savedOn(bounds, workAreas()) } : {};
 }
 
 /** Makes the other windows of the last run. Every window then fetches its own sessions (restore-take). */
@@ -3882,14 +3906,20 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
-  if (nextMessages.typed(liveId, data) === false) return; // of a message the user has just stopped
+  typeAsUser(liveId, session, data);
+});
+
+/** What the user typed goes to its program, and to all that wait for what the user does. False when it did not get there. */
+function typeAsUser(liveId, session, data) {
+  if (nextMessages.typed(liveId, data) === false) return false; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
-  ptyGuard.write(session, data);
+  const isWritten = ptyGuard.write(session, data);
   messageAll.typed(session, data);
-});
+  return isWritten;
+}
 
 // --- IPC: terminal-resize (fire-and-forget) ---
 ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
@@ -4390,6 +4420,8 @@ function startScheduleTicker() {
 }
 
 // --- App lifecycle ---
+const MEMORY_AFTER_LIST_MS = 1000; // the page draws the list in that time
+
 // Prevent a second Electron instance from killing active PTY sessions.
 // This happens when the user replaces the AppImage while Switchboard is running:
 // the OS spawns the new binary, which would otherwise initialise a second process
@@ -4521,8 +4553,8 @@ if (!gotSingleInstanceLock) {
 
     // Memory written while the app was closed would otherwise stay out of
     // search until someone opened the Memory tab. This pass reads every file, so
-    // it waits until the first window is there.
-    firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);
+    // it waits until the first window has its list. The Memory tab does not wait for it: it begins a pass itself.
+    firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed().then(() => { setTimeout(memoryIndex.refresh, MEMORY_AFTER_LIST_MS); }));
     // The first time it reads every conversation, some gigabytes: after the windows, the resumed
     // sessions and the token store have started.
     setTimeout(searchStore.start, 15000);

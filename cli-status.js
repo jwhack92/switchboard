@@ -298,6 +298,17 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
      * One in the background never does: a terminal can show it, and it goes on without.
      */
     outsiders: () => [...files].filter(([pid, data]) => inBackground(data) || (!owners.has(pid) && wereOurs.get(pid) !== data.startedAt)),
+    /** What the file says at this moment, or null. The event about its last change can still be on its way, and is seen to as well. */
+    async statusNow(record) {
+      const pid = record._cli?.pid;
+      if (!knows(record)) return null;
+      let data = null;
+      try { data = JSON.parse(await fs.promises.readFile(path.join(dir, pid + '.json'), 'utf8')); } catch { /* half written, or held by another program */ }
+      if (record._cli?.pid !== pid || data?.startedAt !== files.get(pid)?.startedAt) return null;
+      const status = statusOf(data);
+      if (status !== record._cli.status) read(pid);
+      return status;
+    },
     /** The screen says something else than the file: an event of the watcher may have been missed. */
     look(record) { if (record._cli) read(record._cli.pid); },
     /** The terminal has ended. Its file can stay behind, its record should not. */

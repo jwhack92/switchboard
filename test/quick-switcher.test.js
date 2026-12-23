@@ -8,6 +8,7 @@ const Module = require('module');
 const { createAppKeys } = require('../public/app-keys');
 const { cut } = require('../test-support/source-cut');
 const { ELEMENTS } = require('../test-support/page-elements');
+const { layerKeys } = require('../test-support/layer-keys');
 const {
   rankQuickSwitchItems, filterQuickSwitchItems, findQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
 } = require('../public/quick-switcher');
@@ -150,7 +151,7 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     isTerminalShown: (id) => id === ctx.activeSessionId && !covered && !ctx.historyPanel && !ctx.processView,
     hideAllViewers: () => { calls.push(['uncover']); }, hideProjectChrome: () => { calls.push(['hide project page']); }, onSessionShown: (id) => { calls.push(['project of', id]); },
     clearNotifications: (id) => { calls.push(['clear', id]); },
-    isTopLayer: (overlay) => document.body.children.at(-1) === overlay, // dialog-keys.js
+    ...layerKeys((overlay) => document.body.children.at(-1) === overlay),
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); (el || terminal).focus(); },
     cachedProjects: folders, cachedProjectTree: { projects: open }, gridViewActive: false, historyPanel: null, processView: null,
     viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { prompts: did('prompts'), 'tear-off': did('move'), 'new-window': did('new window'), start: did('start field'), 'message-all': did('message all') }, messageRecipients: () => running,
@@ -908,18 +909,57 @@ test('a pull request finds the sessions main names, and a late answer counts for
 test('words no name has are looked for in the conversations, once typing rests, and the row says where', async () => {
   const waiting = [];
   const h = byId({ search: () => ({ ids: [OLD], passages: { [OLD]: { snippet: 'the foghorn is green' } } }) });
-  h.setTimeout = (run, ms) => { waiting.push({ run, ms }); return waiting.length; };
+  h.setTimeout = (run, ms, more) => { waiting.push({ run, ms, more }); return waiting.length; };
   h.press('KeyP');
   h.typeText('lamp');
   h.typeText('zq');
-  assert.equal(waiting.length, 0, 'found, and too short to ask for');
+  assert.deepEqual(waiting.map((one) => one.ms), [250], 'found by its name: later, and the second is too short to ask for');
   h.typeText('foghorn');
-  assert.deepEqual([h.names(), waiting.map((one) => one.ms), h.calls], [[], [100], []]);
-  waiting[0].run();
+  assert.deepEqual([h.names(), waiting.map((one) => one.ms), h.calls], [[], [250, 100], []]);
+  waiting[1].run(waiting[1].more);
   await settled();
   assert.deepEqual(h.calls, [['search', 'session', 'foghorn', false, 'switcher']]);
   assert.deepEqual(h.names(), ['Old pier']);
   assert.match(h.byClass('quick-switch-where')[0].textContent, /the foghorn is green$/);
+});
+
+test('where a name has the word too, the sessions that only said it come behind all others, and what is chosen stays', async () => {
+  const waiting = [];
+  const passages = { [OLD]: { snippet: 'the pier is of wood' }, [ID]: { snippet: 'Pier' } };
+  const h = byId({ search: () => ({ ids: [ID, OLD, '0f0f0f0f-0000-4000-8000-000000000003', 'gone'], passages }) });
+  h.setTimeout = (run, ms, more) => { waiting.push({ run, ms, more }); return waiting.length; };
+  h.press('KeyP');
+  h.typeText('pier');
+  const before = h.byClass('quick-switch-row');
+  const chosen = () => h.byClass('quick-switch-input')[0].attrs?.['aria-activedescendant'];
+  const at = chosen();
+  waiting[0].run(waiting[0].more);
+  await settled();
+  const after = h.byClass('quick-switch-row');
+  assert.deepEqual(after.slice(0, before.length), before, 'the rows of before are the same ones, in their places');
+  assert.deepEqual(h.names().slice(before.length), ['Old pier', 'Lamp'], 'each once, and none that the list does not know');
+  assert.match(h.byClass('quick-switch-where').at(-2).textContent, /the pier is of wood$/);
+  assert.equal(chosen(), at);
+  // The same words again: not asked twice, and there at once.
+  h.typeText('pie');
+  h.typeText('pier');
+  waiting.at(-1).run(waiting.at(-1).more);
+  await settled();
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual(h.names().slice(before.length), ['Old pier', 'Lamp']);
+});
+
+test('what was said adds ten sessions at the most, and says how many more there are', async () => {
+  const many = Array.from({ length: 14 }, (_, i) => session('other' + i));
+  const h = harness([session('pier'), ...many], { search: () => ({ ids: many.map((one) => one.sessionId), passages: {} }) });
+  let ask;
+  h.setTimeout = (run, _ms, more) => { ask = () => run(more); return 1; };
+  h.press('KeyP');
+  h.typeText('pier');
+  ask();
+  await settled();
+  assert.equal(h.names().length, 11);
+  assert.match(h.byClass('quick-switch-footer')[0].textContent, /^4 more/);
 });
 
 test('the id and the resume command of the session on screen are copied; no command for an id a shell would read', async () => {

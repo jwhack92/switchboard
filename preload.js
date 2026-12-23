@@ -379,6 +379,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),
+  stopTurn: (id) => ipcRenderer.invoke('stop-turn', id),
   // Before a window types by itself, and after it (typing-turns-page.js): one part of the app at a time.
   takeTypingTurn: (id) => ipcRenderer.invoke('typing-turn-take', id),
   giveTypingTurn: (token, typed) => ipcRenderer.send('typing-turn-give', token, typed),
@@ -464,6 +465,7 @@ contextBridge.exposeInMainWorld('api', {
   onSessionMemory: (callback) => {
     ipcRenderer.on('session-memory', (_event, memory) => callback(memory));
   },
+  sessionsLeft: () => ipcRenderer.invoke('sessions-left'),
   watchProcessView: (mode) => ipcRenderer.invoke('process-view-watch', mode),
   onProcessView: (callback) => {
     ipcRenderer.on('process-view', (_event, list) => callback(list));

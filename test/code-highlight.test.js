@@ -115,8 +115,8 @@ test('a file preview joins wrapped lines; a message keeps them', () => {
   const context = toolbarPage();
   // As markdown-sanitize.js sets it for the app.
   marked.setOptions({ breaks: true, gfm: true });
-  context.marked = marked;
-  for (const name of ['markdown-sanitize.js', 'front-matter.js', 'viewer-toolbar.js', 'jsonl-viewer.js']) {
+  Object.assign(context, { marked, performance });
+  for (const name of ['markdown-sanitize.js', 'markdown-bounded.js', 'front-matter.js', 'viewer-toolbar.js', 'jsonl-viewer.js']) {
     vm.runInContext(source(name), context);
   }
   const text = 'one line, wrapped\nby its writer';

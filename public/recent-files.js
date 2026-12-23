@@ -153,7 +153,7 @@
     }
 
     function onFocusIn(e) {
-      if (!overlay.contains(e.target) && isTopLayer(overlay)) input.focus();
+      if (!overlay.contains(e.target) && mayTakeKeyboard(overlay)) input.focus();
     }
 
     function close({ focus = true } = {}) {
@@ -205,6 +205,7 @@
 
     list = { close };
     document.body.appendChild(overlay);
+    noteLayer(overlay, () => input.focus(), previous); // dialog-keys.js
     document.addEventListener('focusin', onFocusIn, true);
     render();
     input.focus();

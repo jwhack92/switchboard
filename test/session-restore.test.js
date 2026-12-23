@@ -471,3 +471,34 @@ test('sessions that were lost with the process that kept them stay in the record
   h.controller.flush();
   assert.deepEqual(h.lastIds(), [['a'], []]);
 });
+
+test('sessions that were lost with the process that kept them come back in a window that was closed before or after', () => {
+  const h = make();
+  h.addWindow(2);
+  h.state.sessions = [live('a'), live('b', null), live('c', null), live('d', 2)];
+  // Window 9 was closed with b, which it showed, and c. c does not end: that process did not keep it.
+  const closed = { id: 9, bounds: at(900), activeSessionId: 'b' };
+  h.controller.noteActive(2, 'd');
+  const lose = (id, windowId, place) => {
+    h.state.sessions = h.state.sessions.filter((s) => s.id !== id);
+    h.controller.noteLost({ ...live(id, windowId), exited: true }, place);
+  };
+  lose('b', null, closed);
+  lose('d', 2, null);
+  h.state.closed = [{ ...closed, activeSessionId: null, sessions: ['c'] }]; // what still runs of it
+  h.controller.flush();
+  assert.deepEqual(h.lastIds(), [['a'], ['d'], ['c', 'b']], 'b with the other one of its window, not in the first');
+  assert.equal(h.last().windows[2].activeSessionId, 'b');
+
+  h.state.windows.pop();
+  h.controller.windowGone(2, at(2));
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds(), [['a'], ['c', 'b'], ['d']]);
+  assert.deepEqual([h.last().windows[2].bounds, h.last().windows[2].activeSessionId], [at(2), 'd']);
+
+  h.state.closed = [];
+  h.state.sessions = [live('a')];
+  h.open('b');
+  h.controller.flush();
+  assert.deepEqual(h.lastIds(), [['a', 'b'], ['d']], 'one that runs again is where it runs, and leaves no empty window');
+});

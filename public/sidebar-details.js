@@ -56,7 +56,7 @@
    * or for links a list of { text, title, run, row }; with row each has a line of its own.
    * agents: [{ id, line }], their names as such links (runAgent).
    */
-  function detailsLines(session, { st, name, tokens, tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, keepLines = [], nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, shared = '', keepLines = [], nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -77,6 +77,7 @@
       ['Shells', workLines(st, 'shell', nowMs).join('\n')],
       ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
       ['Changed', changedText(turn)],
+      ['Shared files', shared],
       ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : tokensAtEnd ? `${tokensAtEnd.toLocaleString('en-US')} tokens at the end` : ''],
       ['Tokens', tokensUsed],
       ['Memory', memoryUsed],
@@ -105,6 +106,7 @@
 
   let restingOn = null;    // the session whose row the pointer is on
   let timer = null;
+  let waits = false;       // the timer is the one that opens the card
   let reached = false;     // the pointer has left the row for the card
   let shown = '';          // what the card says, so that a link is not replaced under a click
 
@@ -113,6 +115,7 @@
 
   function hide() {
     clearTimeout(timer);
+    waits = false;
     reached = false;
     asked = {};    // an answer that is still on its way is for a card that is gone
     card.hidden = true;
@@ -121,6 +124,7 @@
 
   /** Once for a card: a git for the branch, the end of the transcript for the files, the folder and the context, and the list of processes. */
   function open() {
+    waits = false;
     if (document.hidden) return;
     show();
     const session = !card.hidden && sessionMap.get(restingOn);
@@ -179,6 +183,7 @@
       scheduleName: scheduleById(session.scheduleId)?.name,
       tasks: window.TaskList?.cardText(session.sessionId),
       ...asked,
+      shared: window.SharedFiles?.cardText(session.sessionId),
       keepLines: window.SessionKeep?.keepLines(asked.keep),
       worksIn: asked.folderNow ? worksInText(asked.folderNow, session.projectPath, samePathKey) : '',
       memoryUsed: asked.memory ? memoryText(asked.memory, formatProcessMemory) : '',
@@ -228,7 +233,11 @@
     }
     hide();
     restingOn = sessionId;
-    if (sessionId) timer = setTimeout(open, DETAILS_DELAY_MS);
+    if (sessionId) wait();
+  }
+  function wait() {
+    waits = true;
+    timer = setTimeout(open, DETAILS_DELAY_MS);
   }
 
   const list = document.getElementById('sidebar-content');
@@ -255,7 +264,12 @@
   list.addEventListener('focusout', () => restOn(null));
   // A press: a click, a right-click or the start of a drag.
   list.addEventListener('pointerdown', hide);
-  list.addEventListener('scroll', hide, { passive: true });
+  // One that is still to come does so when the list stands: a row the keyboard goes to is often scrolled to first.
+  list.addEventListener('scroll', () => {
+    const wasWaiting = waits;
+    hide();
+    if (wasWaiting) wait();
+  }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
 
   window.SidebarDetails = api;

@@ -903,6 +903,35 @@ function markCurrentMatch(terminal) {
   return () => marks.forEach((mark) => mark?.dispose());
 }
 
+/**
+ * The search addon, on what can be seen: a line keeps what is behind the edge of a terminal
+ * that got narrower, and the addon threw at a match there, or marked it in the rows below.
+ */
+function searchOnScreen(addon) {
+  const { activate } = addon;
+  addon.activate = (terminal) => {
+    const getLine = (y) => {
+      const line = terminal.buffer.active.getLine(y);
+      const { cols } = terminal;
+      if (!line || line.length <= cols) return line;
+      return {
+        length: cols, isWrapped: line.isWrapped, getCell: (x) => line.getCell(x),
+        translateToString: (trimRight) => line.translateToString(trimRight, 0, cols),
+      };
+    };
+    // One for each screen: the addon asks for it several times per line.
+    let screen = null;
+    let view = null;
+    const buffer = { get active() {
+      const { active } = terminal.buffer;
+      if (active !== screen) { screen = active; view = Object.create(active, { getLine: { value: getLine } }); }
+      return view;
+    } };
+    activate.call(addon, Object.create(terminal, { buffer: { value: buffer } }));
+  };
+  return addon;
+}
+
 // Create an xterm instance, wire up IPC, and register in openSessions.
 // Returns the entry. Does NOT make it visible or fit it — call showSession() for that.
 function createTerminalEntry(session) {
@@ -1042,7 +1071,7 @@ function createTerminalEntry(session) {
     hover: linkHandler.hover,
     leave: linkHandler.leave,
   }));
-  const searchAddon = new SearchAddon.SearchAddon({ highlightLimit: MAX_MATCHES });
+  const searchAddon = searchOnScreen(new SearchAddon.SearchAddon({ highlightLimit: MAX_MATCHES }));
   terminal.loadAddon(searchAddon);
   // Used to hand a session's full scrollback to another window when it is torn
   // off. Main's own replay buffer is a 256KB tail, so relying on it would

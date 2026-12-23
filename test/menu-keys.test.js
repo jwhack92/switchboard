@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
 
-const KEYS = cut('public/menu-keys.js', 'function holdMenuKeys(');
+const KEYS = cut('public/dialog-keys.js', '/** What can lie over the page.', 'let dialogNameId') + cut('public/menu-keys.js', 'function holdMenuKeys(');
 const MENUS = cut('public/projects-view.js', 'function closeContextMenu()', '/**\n * Every folder a terminal can open in');
 
 function boot({ later = (cb) => cb() } = {}) {

@@ -1044,7 +1044,8 @@ function showRememberedProjectView() {
     return;
   }
   hideAllViewers();
-  placeholder.style.display = '';
+  // Not under a terminal that is on screen: Tab would go through buttons that nobody sees.
+  if (!gridViewActive && !activeTaskView && !openSessions.has(activeSessionId)) placeholder.style.display = '';
 }
 
 /** The main area for the Projects tab: that project's remembered view. */
@@ -3411,7 +3412,7 @@ function askRepoMode(folderPath, info) {
       </div>
       <div class="add-project-actions"><button class="add-project-cancel-btn" type="button">Cancel</button></div>`;
     const done = (value) => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
-    function onKey(e) { if (e.key === 'Escape') done(null); }
+    function onKey(e) { if (e.key === 'Escape' && isTopLayer(overlay)) done(null); }
     dialog.querySelectorAll('.np-ask-btn').forEach(btn => { btn.onclick = () => done(btn.dataset.mode); });
     dialog.querySelector('.add-project-cancel-btn').onclick = () => done(null);
     document.addEventListener('keydown', onKey);
@@ -3605,7 +3606,7 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
     const keys = holdDialogKeys(overlay);
     const input = dialog.querySelector('#ws-prompt-input');
     const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(result); };
-    const onKey = (e) => { if (e.key === 'Escape') finish(null); if (e.key === 'Enter' && !e.target.matches('button')) finish(input.value.trim() || null); };
+    const onKey = (e) => { if (!isTopLayer(overlay)) return; if (e.key === 'Escape') finish(null); if (e.key === 'Enter' && !e.target.matches('button')) finish(input.value.trim() || null); };
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
     dialog.querySelector('.add-project-add-btn').onclick = () => finish(input.value.trim() || null);
@@ -3804,7 +3805,7 @@ function confirmStopWork(project, running, { schedules = [], markDone = false, g
         <button class="add-project-add-btn" type="button">${escapeHtml(confirmLabel)}</button>
       </div>`;
     const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
-    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); finish(false); } };
+    const onKey = e => { if (e.key === 'Escape' && isTopLayer(overlay)) { e.stopPropagation(); finish(false); } };
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(false);
     dialog.querySelector('.add-project-add-btn').onclick = () => finish(true);
     overlay.appendChild(dialog);
@@ -4403,6 +4404,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   sharedBox.addEventListener('change', () => { renderFolders(); renderPreview(); });
 
   function onKey(e) {
+    if (!isTopLayer(overlay)) return;
     if (e.key === 'Escape') dismiss();
     if (e.key === 'Enter' && (document.activeElement === nameInput || document.activeElement === branchInput)) create();
   }

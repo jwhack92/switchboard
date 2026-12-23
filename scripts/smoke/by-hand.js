@@ -160,6 +160,11 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await box('Text in “photo 1.txt” is not saved.');
   await picture();
   if (!is('docs')) throw new Error('it went before the answer');
+  // A session makes a file while the question waits: the list is drawn anew, and the row of the folder is another one.
+  fs.writeFileSync(at('meanwhile.md'), '');
+  await page.eval(`window.oldRow = document.querySelector(${JSON.stringify(rowOf('docs'))}); document.getElementById('ws-files-refresh').click()`);
+  await page.waitFor('the list to be drawn anew', `!window.oldRow.isConnected && !!document.querySelector(${JSON.stringify(rowOf('docs'))})`);
+  fs.unlinkSync(at('meanwhile.md'));
   await answer();
   await waitFor('the folder in the bin', () => !is('docs') && binned().includes('docs'));
   await said('Moved “docs” to the');
