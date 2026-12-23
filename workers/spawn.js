@@ -22,7 +22,10 @@ function notRecorded(pid, startedAtMs, { dir, ...record }) {
   store.init({ dir });
   custody.init({ store });
   try { custody.register({ ...record, pid, startedAtMs }); return null; } catch (error) {
-    try { custody.killTree(pid); } catch { /* it has ended */ }
+    let isGone = false;
+    try { isGone = custody.killTree(pid).killed; } catch { /* seen to below */ }
+    // taskkill has a limit of time, and nobody would find this one later.
+    if (!isGone) try { process.kill(pid, 'SIGKILL'); } catch { /* it has ended */ }
     return { message: error.message, code: 'NOT_RECORDED' };
   }
 }

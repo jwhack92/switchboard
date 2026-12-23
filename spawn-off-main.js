@@ -95,6 +95,8 @@ class Child extends EventEmitter {
     Object.assign(this, { _over: true, exitCode: code, signalCode: signal });
     this._unheard();
     this.emit('exit', code, signal);
+    // As in child_process: what nobody reads is let go now, or the worker would hold it, and 'close' never come.
+    for (const stream of [this.stdout, this.stderr]) if (stream && !stream.listenerCount('data') && !stream.listenerCount('readable')) stream.resume();
   }
 
   /** It never began. */

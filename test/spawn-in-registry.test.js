@@ -94,3 +94,13 @@ test('finishStarts says whether the time was enough', () => {
   assert.equal(run.stdout, 'false true\n');
   assert.equal(finishStarts(), true);
 });
+
+test('a program whose output nobody reads tells its end, also when it is ended in the middle', async () => {
+  const child = spawn(NODE, ['-e', `const part = Buffer.alloc(65536, 97); (function on() { while (process.stdout.write(part)); process.stdout.once('drain', on); })()`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  await once(child, 'spawn');
+  await until(() => child.stdout.writableLength > 0);
+  await pause(300);
+  const closed = once(child, 'close');
+  child.kill('SIGKILL');
+  try { assert.deepEqual(await Promise.race([closed, pause(5000)]), [null, 'SIGKILL']); } finally { child.stdout.resume(); } // or it would hold this process for good
+});
