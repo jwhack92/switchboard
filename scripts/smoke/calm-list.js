@@ -80,13 +80,12 @@ async function runChecks(run, out, results) {
   const wide = (width) => page.eval(`document.getElementById('sidebar').style.width = '${width}px'; 1`);
   const look = (scheme, colors = 'none') => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'forced-colors', value: colors }] });
   /** Off the list: the pointer of the computer can rest there. The row under it shows its buttons, and the list waits with what is new. */
-  const pointerAway = () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 400 });
+  const pointerAway = () => page.pointerAway();
   const fail = (at, wrong) => { if (wrong.length) throw new Error(`${at}: ${wrong.slice(0, 5).map((one) => JSON.stringify({ ...one, shape: undefined })).join(' ')}`); };
   const CALLS = ['asks', 'broke'];
 
   await check('each kind of session has its shape, the names begin at one place, and nothing moves when a state changes', async () => {
     [page] = await app.windows(1);
-    await pointerAway();
     await openOlder(page);
     for (const { id, isPinned } of SESSIONS) if (isPinned) await page.eval(`toggleSessionStar(sessionMap.get('${id}'))`);
     await page.waitFor('all rows, and the pins', `document.querySelectorAll('#sidebar-content .session-item').length >= 20 && document.querySelectorAll('#sidebar-content .session-pin').length >= ${SESSIONS.filter((one) => one.isPinned).length}`);
