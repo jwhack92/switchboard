@@ -2609,12 +2609,20 @@ ipcMain.handle('set-setting', (_event, key, value) => {
 // getSetting -> spread -> setSetting sequence in settings-panel.js loses any
 // key a second window wrote in between — the lost-update race db.js:403-410
 // already warns about. mergeSetting does the same merge inside a transaction.
-ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
+ipcMain.handle('merge-setting', (_event, key, patch, unset = [], was = null) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
   if (isOwnSetting(key)) return OWN_SETTING;
   if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
+  // Only an Undo says what it takes away: another window can have changed that in the same moment.
+  if (was) {
+    const all = getSetting(key) || {};
+    const isOther = (name, values) => JSON.stringify(all[name]) !== JSON.stringify(values[name]);
+    if (Object.keys(was).some((name) => isOther(name, was) && isOther(name, patch))) {
+      return { ok: false, now: Object.fromEntries(Object.keys(was).map((name) => [name, all[name]])), error: 'Not undone: another window has changed it since.' };
+    }
+  }
   const value = mergeSetting(key, patch, unset);
   // A key that was taken out counts as its default from now on.
   const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
@@ -2647,7 +2655,6 @@ const projectOrder = require('./project-order').createProjectOrder({ getSetting,
 // The Scratch folder joins the order at the end, not at the top like other new folders.
 const orderLastPaths = [scratchPath()];
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
-ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
 
 // --- IPC: project stars ---
 const projectStars = require('./project-stars').createProjectStars({ getSetting, setSetting, broadcast: registry.broadcast });
@@ -3038,6 +3045,8 @@ ipcMain.handle('toggle-star', (_event, sessionId) => {
 // --- IPC: rename-session ---
 ipcMain.handle('rename-session', (_event, sessionId, typed) => {
   const name = typeof typed === 'string' ? typed : null;
+  // Only an Undo says what it takes away: another window can have given it a name in the same moment.
+  if (was !== undefined && (getMeta(sessionId)?.name || null) !== was) return { error: 'It was renamed again since then. It keeps the name it has now.' };
   setName(sessionId, name || null);
   // Update search index title to include the new name
   const cached = getCachedSession(sessionId);

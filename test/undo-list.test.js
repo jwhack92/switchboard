@@ -125,7 +125,7 @@ test('a name comes back, also under another id, and the automatic one as the aut
   session.sessionId = 'b';
   sessionMap.set('b', session);
   await action.run();
-  assert.deepEqual([seen.api, session.name, action.still()], [[['rename', 'b', null]], null, false]);
+  assert.deepEqual([seen.api, session.name, action.still()], [[['rename', 'b', null, 'typed by mistake']], null, false], 'main is told what the Undo takes away');
   // The Undo was a slip itself.
   assert.equal(seen.notes[1].text, 'Renamed “typed by mistake” to “Mend the gate”');
   await seen.notes[1].action.run();

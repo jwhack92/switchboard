@@ -29,6 +29,15 @@ test('one folder dropped on another makes a group at the place of the other', ()
   assert.deepEqual(s.sent.map(([channel]) => channel), ['project-order', 'folder-groups']);
 });
 
+test('main says what stood there before, for Undo: the window that asks can be behind', () => {
+  const s = store();
+  const { before, order } = s.change({ type: 'order', path: 'd', before: 'a' });
+  assert.deepEqual([before, order.join('')], [{ groups: [], order: ['a', 'b', 'c', 'd', 'e'] }, 'dabce']);
+  const next = s.put(['e'], { name: 'Shop' });
+  assert.deepEqual([next.before.order.join(''), next.before.groups, s.has()], ['dabce', [], 'Shop: e']);
+  assert.equal(s.change({ type: 'order', path: 'gone', before: 'a' }).order.join(''), next.order.join(''), 'one that is not in the order moves nothing');
+});
+
 test('a move is undone with the groups and the order, but not once something else was moved', () => {
   const s = store();
   s.put(['a', 'b'], { name: 'Shop' });
