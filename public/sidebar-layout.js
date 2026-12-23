@@ -193,20 +193,21 @@ function markJumped(el) {
  * With `hold` a change waits until the pointer has left the sidebar.
  */
 function fitRows({ hold = false } = {}) {
+  const cardsPx = window.ActiveTop?.fit({ hold }) || 0;    // the active sessions on top, when they are larger than a row
   let rows = 0;
   let headers = 0;
   let foldsPx = 0;
   let headersSoFar = 0;
-  for (const el of SidebarMotion.outline(sidebarList, '.folder-group-header, .project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
+  for (const el of SidebarMotion.outline(sidebarList, '.folder-group-header, .project-header, .worktree-header, .rowless-header, .older-fold-head, .others-head, .session-item')) {
     // First, for it asks nothing of the layout: an older row counts for nothing, nor does a worktree in a project opened in place.
     const isRow = el.classList.contains('session-item');
-    if (el.closest(isRow ? '#older-fold, .older-here' : '.closed .worktree-group')) continue;
+    if (el.closest(isRow ? '#older-fold, .older-here' : '.closed .worktree-group') || (cardsPx && isRow && el.closest('.active-cards'))) continue;
     if (!el.getClientRects().length) continue;    // inside a closed group
-    if (el.classList.contains('older-fold-head')) foldsPx += el.offsetHeight;
+    if (el.matches('.older-fold-head, .others-head')) foldsPx += el.offsetHeight;
     else if (!isRow) headersSoFar++;
     else { rows++; headers = headersSoFar; }
   }
-  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight, rows, headers, foldsPx }) + 'px';
+  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight - cardsPx, rows, headers, foldsPx }) + 'px';
   if (sidebarList.style.getPropertyValue('--row-h') === px) return;
   if (hold) SidebarMotion.owe();
   else sidebarList.style.setProperty('--row-h', px);
@@ -228,7 +229,7 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
 // that hit nothing, a press that slipped off its row, nothing was opened: then it counts.
 const NOTHING = Symbol('no part of the list');
 let clickedOn = null;
-const partAt = (el) => { const part = el.closest('.session-item, .project-header, .worktree-header, .folder-group-header, .slug-group-header, .sessions-more-toggle, .older-fold-head'); return part && (part.id || part.parentElement.id + ' ' + part.classList[0]); };
+const partAt = (el) => { const part = el.closest('.session-item, .project-header, .worktree-header, .folder-group-header, .slug-group-header, .sessions-more-toggle, .older-fold-head, .others-head'); return part && (part.id || part.parentElement.id + ' ' + part.classList[0]); };
 for (const type of ['click', 'dblclick']) {
   sidebarList.addEventListener(type, (e) => {
     const part = partAt(e.target);
@@ -239,7 +240,7 @@ for (const type of ['click', 'dblclick']) {
 
 // Bound once on the list: its content is patched on every render.
 const JUMP = '.edge-chip, #sidebar-countline button';
-const GAPS = '#sidebar-content, .folder-group, .folder-group-folders, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .older-here, .slug-group, .slug-group-sessions, .slug-group-older';
+const GAPS = '#sidebar-content, #active-top, .active-cards, #pinned-top, .pinned-lines, #others-fold, .others-list, .folder-group, .folder-group-folders, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .older-here, .slug-group, .slug-group-sessions, .slug-group-older';
 // The keyboard stays where it is, also after a click where no row is. That click still ends the typing of a name.
 sidebarList.addEventListener('mousedown', (e) => {
   if (e.target.closest(JUMP) || (e.target.matches(GAPS) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();

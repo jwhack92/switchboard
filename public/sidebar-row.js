@@ -72,6 +72,7 @@ function showSessionState(item, st) {
     symbol.setAttribute('aria-label', word);
   }
   fillSessionPill(item.querySelector('.session-pill'), st);
+  window.ActiveTop?.paintState(item, st);
 }
 
 /** For a change that is this window's own (read, unread), which no signal from main reports. */

@@ -5,7 +5,7 @@
 // shows one folder at a time, so there is nothing to fold.)
 //
 // Reads when called: sidebarContent, refreshSidebar (app.js), isOlderFoldOpen,
-// OLDER_FOLD_KEY, OPEN_HERE_KEY (sidebar.js), FolderGroupsView, SidebarMotion, listProjectDir, renderFileTree
+// OLDER_FOLD_KEY, OPEN_HERE_KEY (sidebar.js), FolderGroupsView, SidebarMotion, ActiveTop (active-top.js), listProjectDir, renderFileTree
 // (projects-view.js), FileBrowser, showCopyNote (copy-text.js)
 
 (function () {
@@ -21,6 +21,7 @@
     const folded = headers().map((header) => header.classList.contains('collapsed'));
     if (sidebarContent.querySelector('.older-fold-head')) folded.push(!isOlderFoldOpen());
     if (sidebarContent.querySelector('.closed.in-place')) folded.push(false);
+    if (sidebarContent.querySelector('.others-head:not(.is-found)')) folded.push(!window.ActiveTop.isOthersOpen());
     return { open: folded.includes(false), folded: folded.includes(true) };
   }
 
@@ -29,6 +30,7 @@
     FolderGroupsView.foldAll(fold);
     sessionStorage.setItem(OLDER_FOLD_KEY, fold ? '0' : '1');
     if (fold) sessionStorage.removeItem(OPEN_HERE_KEY);
+    if (window.ActiveTop?.isOn()) window.ActiveTop.setOthers(!fold);
     SidebarMotion.letGo();    // the pointer is over the sidebar
     refreshSidebar({ reason: 'sessions' });
   }

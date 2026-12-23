@@ -237,6 +237,12 @@ function createSessionFiles({
     return dir ? ask({ type: 'asked', id: sessionId, dir }) : Promise.resolve(null);
   }
 
+  /** Claude's last words and what it does just now (session-now-read.js), or null. */
+  function lastNow(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'now', dir }) : Promise.resolve(null);
+  }
+
   /** The message a session began with: { text, hasPicture, isTooLong } of session-first-read.js, or null. */
   function firstAsked(sessionId) {
     const dir = dirOf(sessionId);
@@ -289,6 +295,7 @@ function createSessionFiles({
     ipcMain.handle('session-files-watch', (event, sessionId, visible) => watch(event, sessionId, visible));
     ipcMain.handle('session-files-overlaps', () => overlaps);
     ipcMain.handle('session-asked', (_event, sessionId) => (typeof sessionId === 'string' ? lastAsked(sessionId) : null));
+    ipcMain.handle('session-now', (_event, sessionId) => (typeof sessionId === 'string' ? lastNow(sessionId) : null));
     ipcMain.handle('session-first-asked', (_event, sessionId) => (typeof sessionId === 'string' ? firstAsked(sessionId) : null));
     ipcMain.handle('session-last-typed', (_event, sessionId) => (typeof sessionId === 'string' ? lastTyped(sessionId) : null));
     ipcMain.handle('session-last-answer', (_event, sessionId) => (typeof sessionId === 'string' ? lastAnswer(sessionId) : null));

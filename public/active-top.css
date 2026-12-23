@@ -1,0 +1,146 @@
+/* The active sessions on top of the Sessions list (active-top.js): cards, the pinned ones
+   under them, and the line of all others. Loaded after list-views.css. The heights of a card
+   are LARGE_PX and TWO_PX in active-model.js. */
+
+.card-more { display: none; }
+.active-cards { padding: 2px 0; }
+
+/* ---- With room: a card for each ---- */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card {
+  height: auto;
+  margin: 0 4px 6px;
+  padding: 0;
+  border: 1px solid rgb(var(--c-veil) / 0.09);
+  border-radius: 8px;
+  background: rgb(var(--c-veil) / 0.04);
+  content-visibility: visible;    /* they are few, and in view */
+}
+.active-cards[data-size="two"] .card { --card-pad: 5px; }
+.active-cards[data-size="large"] .card { --card-pad: 8px; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row {
+  height: 26px;
+  margin-top: calc(var(--card-pad) - 3px);
+  padding: 0 8px 0 14px;
+  background: none;    /* the whole card is one */
+}
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:hover { background: rgb(var(--c-veil) / 0.08); }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active {
+  border-color: var(--c-accent-82);
+  background: rgb(var(--c-accent-tint2) / 0.16);
+}
+/* It needs the user: its edge, its sign and its words say so. */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) { box-shadow: inset 4px 0 0 var(--c-failed-fill-56); }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card .session-summary { font-weight: 600; }
+
+.active-cards:is([data-size="large"], [data-size="two"]) .session-folder,
+.active-cards:is([data-size="large"], [data-size="two"]) .session-time,
+.active-cards[data-size="large"] .handoff-chip,
+.active-cards:is([data-size="large"], [data-size="two"]) .session-pill:is(.attention, .long, .workflow, .agents) { display: none; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-item:not(:hover) .session-data { display: flex; }
+.card-state { color: var(--c-quiet-78c); font-size: 12px; white-space: nowrap; }
+.active-cards:not([data-size="large"], [data-size="two"]) .card-state { display: none; }
+.card:is([data-state="attention"], [data-state="error"]) .card-state { color: var(--c-waiting-77); font-weight: 600; }
+.card:is([data-state="running"], [data-state="long"]) .card-state { color: var(--c-accent-82); }
+
+.active-cards:is([data-size="large"], [data-size="two"]) .card-more {
+  display: block;
+  margin: 0 10px var(--card-pad) 32px;
+  color: var(--c-quiet-78c);
+  font-size: 12px;
+  line-height: 17px;
+}
+.card-place, .card-flow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- Large ---- */
+.active-cards[data-size="large"] .card-says {
+  display: -webkit-box;
+  height: 36px;    /* also with one line or none: no card changes its height while its session works */
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--c-text-89c);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.card-foot { display: flex; align-items: center; gap: 4px 12px; min-width: 0; height: 18px; margin-top: 5px; }
+.card-context { display: flex; flex: 0 1 130px; align-items: center; gap: 7px; min-width: 60px; font-variant-numeric: tabular-nums; }
+.card-meter { flex: 1; height: 4px; border-radius: 2px; background: rgb(var(--c-veil) / 0.16); overflow: hidden; }
+.card-fill { display: block; height: 100%; border-radius: 2px; background: var(--c-accent-fill-82); }
+.card-context:is(.handoff-warn, .handoff-due, .handoff-danger) { color: var(--c-waiting-77); }
+.card-context:is(.handoff-warn, .handoff-due, .handoff-danger) .card-fill { background: var(--c-waiting-fill-77); }
+.card-agents { flex-shrink: 0; white-space: nowrap; }
+.card-agents:empty { display: none; }
+.card-flows {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(var(--c-veil) / 0.09);
+  color: var(--c-text-89c);
+  font: inherit;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.card-flows:hover { background: rgb(var(--c-veil) / 0.18); }
+.card-flow-lines { margin-top: 4px; }
+.card-flow { display: flex; gap: 8px; }
+.flow-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flow-count { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+/* ---- Two lines: the place and the words in one ---- */
+.active-cards[data-size="two"] .card-more { display: flex; flex-wrap: wrap; gap: 0 8px; height: auto; }
+.active-cards[data-size="two"] .card-place { flex: 0 1 auto; max-width: 40%; }
+.active-cards[data-size="two"] .card-says { flex: 1 1 0; min-width: 40px; overflow: hidden; color: var(--c-text-89c); text-overflow: ellipsis; white-space: nowrap; }
+.active-cards[data-size="two"] :is(.card-branch, .card-context, .card-agents, .flows-long) { display: none; }
+.active-cards[data-size="two"] .card-foot { flex-shrink: 0; height: 17px; margin: 0; }
+.active-cards[data-size="two"] .card-flows { line-height: 17px; }
+.active-cards[data-size="two"] .card-flow-lines { flex-basis: 100%; }
+
+@container sidebar (max-width: 300px) {
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row { padding-bottom: 0; }
+  .active-cards[data-size="large"] .card-foot { gap: 8px; }
+}
+@container sidebar (max-width: 240px) {
+  .active-cards .card-state { display: none; }
+  .active-cards:is([data-size="large"], [data-size="two"]) .card-more { margin-left: 14px; }
+  .active-cards[data-size="large"] .card-meter { display: none; }
+  .active-cards[data-size="large"] .card-context { flex: none; min-width: 0; }
+}
+
+/* ---- The pinned ones, and the line of all others ---- */
+#pinned-top { padding-top: 2px; }
+.others-head {
+  position: sticky;    /* it can be closed again from anywhere in it */
+  top: 22px;
+  z-index: 3;    /* over the head of the Older fold, which stops below it */
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;    /* no margin: fitRows() counts the height */
+  padding: 0 8px;
+  border-top: 1px solid rgb(var(--c-veil) / 0.09);
+  background: var(--c-raised-24d);
+  color: var(--c-quiet-78c);
+  font-size: 12.5px;
+  font-weight: 600;
+  user-select: none;
+}
+.others-head:not(.is-found) { cursor: pointer; }
+.others-head:not(.is-found):hover { background: var(--c-raised-27d); color: var(--c-text-89c); }
+.others-head .arrow { color: var(--c-accent-82); font-size: 9px; transition: transform 0.2s; }
+.others-head.collapsed .arrow { transform: rotate(-90deg); }
+.others-task { flex-shrink: 0; margin-left: auto; font-weight: 500; }
+.others-task.failed { color: var(--c-failed-73); }
+.others-list .older-fold-head { top: 50px; }
+#others-fold { scroll-margin-top: 22px; }
+
+@media (forced-colors: active) {
+  #sidebar-content .active-cards .card.active { outline: 2px solid Highlight; outline-offset: -2px; }
+  .card-fill { background: Highlight; }
+}
