@@ -118,7 +118,7 @@ async function runChecks(run, out, results) {
       const other = parted(one.before.slice(from), all);
       if (other) throw new Error(`${one.name}: the lines are there, but not all of the text around them: ${other}`);
     }
-    one.before = all;
+    one.before = all.replace(/>$/, ''); // back from the other screen the program writes over its own prompt, on Windows
     Object.assign(one, { first: now.first, length, seen: one.to });
   }
 
