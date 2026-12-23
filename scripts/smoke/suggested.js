@@ -30,6 +30,18 @@ async function checkSuggested({ page, session, sleep, picture }) {
     await mouse('mouseMoved', at);
     return at;
   };
+  /** Points at a text, again when no tooltip comes: that happened once in many runs, and why is not known. The log says it. */
+  const pointFor = async (text, what, condition) => {
+    for (let left = 3; ; left--) {
+      const at = await point(text);
+      for (let waited = 0; waited < 2500; waited += 100) {
+        if (await page.eval(condition)) return at;
+        await sleep(100);
+      }
+      if (!left) throw new Error(`pointed at it four times for ${what}, the tooltip says: ${await page.eval(tooltip)}`);
+      console.log(`     pointed again for ${what}`);
+    }
+  };
   const click = async (at, modifiers = 0) => {
     for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, at, { button: 'left', clickCount: 1, modifiers });
   };
@@ -39,8 +51,7 @@ async function checkSuggested({ page, session, sleep, picture }) {
   await page.typeLine('suggest');
   await onScreen('the answer', 'Sign in first');
 
-  let at = await point('! lamp auth');
-  await page.waitFor('the command in the tooltip', `${tooltip}?.startsWith('! lamp auth loginClick puts it at the prompt')`);
+  let at = await pointFor('! lamp auth', 'the command', `${tooltip}?.startsWith('! lamp auth loginClick puts it at the prompt')`);
   await click(at);
   await onScreen('it at the prompt', '\u2500 ! lamp auth login \u2500');
   await never('heard: "shell');
@@ -49,8 +60,7 @@ async function checkSuggested({ page, session, sleep, picture }) {
   await onScreen('it to be sent by Enter', 'heard: "shell lamp auth login"');
 
   await sleep(1000); // a click sooner than this is taken for a double one
-  at = await point('! lamp projects');
-  await page.waitFor('all rows of the long one in the tooltip', `/keeper-1 .*--member=keeper-12Click puts/.test(${tooltip})`);
+  at = await pointFor('! lamp projects', 'all rows of the long one', `/keeper-1 .*--member=keeper-12Click puts/.test(${tooltip})`);
   await picture();
   await click(at, 2);
   await onScreen('it at the prompt, whole', '--member=keeper-11 --member=keeper-12 \u2500');
