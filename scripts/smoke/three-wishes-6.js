@@ -21,7 +21,7 @@ const { createHands } = require('./ways');
 const REPOS = ['harbor', 'lighthouse', 'pier'];
 const TITLES = ['Paint the gate', 'Mend the lamp', 'Count the boats', 'Move the buoy', 'Write the tide table', 'Oil the crane', 'Check the ropes', 'Light the pier', 'Sort the crates', 'Clean the slip', 'Name the boats', 'Watch the fog'];
 const ALL = TITLES.map((title, i) => ({ id: `6e${String(i).padStart(2, '0')}1111-1111-4111-8111-111111111111`, title, project: REPOS[i % 3] }));
-const [wrong, right] = ALL, failed = ALL.slice(3, 7), reader = ALL[8], far = ALL[11];
+const [wrong, right] = ALL, failed = ALL.slice(3, 7), reader = ALL[8], asking = ALL[7], far = ALL[11];
 const MESSAGE = 'use the red paint from the old shed for the gate';
 const ERROR = 'API Error: Connection error.';
 const WAIT_MS = 15000;
@@ -92,6 +92,7 @@ async function runChecks(run, out, results) {
     for (const one of ALL.slice(0, 11)) { await go(one); await says(page, one.id, 'stand-in ready'); }
     for (const one of ALL.slice(0, 11)) if (one !== reader) await type(one, 'box\r');
     await type(far, 'box\r', second);
+    await type(far, 'turns\r', second);    // what it gets is in its transcript
     for (const one of ALL.slice(0, 11)) if (one !== reader) await page.waitFor('its input box', `${boxText(one)} === ''`, WAIT_MS);
   });
   if (results.at(-1).outcome !== 'PASS') return;
@@ -169,6 +170,66 @@ async function runChecks(run, out, results) {
       await type(wrong, '\x1b');
       await page.send('Page.bringToFront');
     });
+
+    const takeTo = async (one) => {
+      await rightClick(wrong);
+      await page.waitFor('the menu', menuOpen);
+      await choose(page, 'Stop, and take my last message to');
+      await page.waitFor('the sessions', `!!document.querySelector('.ctx-submenu')`);
+      await chooseThere(one.title);
+    };
+    const noteOf = (where = page) => where.eval(`document.querySelector('.copy-note')?.textContent || ''`);
+    const works = (one) => page.eval(`!!sessionSignals.get(${js(one.id)})?.busy`);
+
+    await check('the other one asks something: nothing is typed there, and nothing is stopped', async () => {
+      await go(asking);
+      await type(asking, 'menu\r');
+      await page.waitFor('the question', `${boxText(asking)} === null`, WAIT_MS);
+      await go(wrong);
+      await page.waitFor('it to rest', `!sessionSignals.get(${js(wrong.id)})?.busy`, WAIT_MS);
+      await sendIt(wrong, 'mend the hinge');
+      await takeTo(asking);
+      await page.waitFor('the note', `document.querySelector('.copy-note')?.textContent.includes('in the clipboard')`, WAIT_MS);
+      const note = await noteOf();
+      if (!note.startsWith('Nothing was typed. Session is asking you something') || !note.includes(`“${wrong.title}” was not stopped.`)) throw new Error(`the note says ${js(note)}`);
+      if (await page.eval(`${screenOf(asking.id)}.includes('menu got')`)) throw new Error('the question got an answer');
+      if (stopsOf() !== 1 || !await works(wrong)) throw new Error('it was stopped');
+      await picture();
+    });
+
+    await check('a turn that something else began since is not stopped', async () => {
+      await go(wrong);
+      write(wrong, 'user', '<task-notification>\n<task-id>a1</task-id>\n</task-notification>', { origin: { kind: 'task-notification' } });
+      await takeTo(ALL[9]);
+      await page.waitFor('the message at its prompt', `${boxText(ALL[9])} === 'mendthehinge'`, WAIT_MS);
+      await page.waitFor('the note', `document.querySelector('.copy-note')?.textContent.includes('was not stopped: ')`, WAIT_MS);
+      if (stopsOf() !== 1 || !await works(wrong)) throw new Error('it was stopped');
+      await type(ALL[9], '\x7f'.repeat(20));
+      await type(wrong, '\x1b');
+    });
+
+    await check('200 KB in many lines arrive whole in the other window, behind what stood there, and only then the turn is stopped', async () => {
+      await go(wrong);
+      await page.waitFor('it to rest', `!sessionSignals.get(${js(wrong.id)})?.busy`, WAIT_MS);
+      const long = `"quoted" \\ $(x) \u{1f3f4}\u{e0067}\u{e007f} \u05e9\n\n${'\tline of a log, \u00e4\u00f6\n'.repeat(9000)}the end`;
+      await page.waitFor('some time to go by', `Date.now() - PromptTyping.typedAt(openSessions.get(${js(wrong.id)})) > 100`);
+      write(wrong, 'user', long);
+      await type(wrong, 'until esc\r');
+      await page.waitFor('it to work', `sessionSignals.get(${js(wrong.id)})?.busy`, WAIT_MS);
+      await takeTo(far);
+      await second.waitFor('the note over there', `document.querySelector('.copy-note')?.textContent.includes('was told to stop')`, WAIT_MS);
+      const note = await noteOf(second);
+      if (!note.includes('behind what you had typed there')) throw new Error(`the note says ${js(note)}`);
+      await page.waitFor('it to stop', `!sessionSignals.get(${js(wrong.id)})?.busy`, WAIT_MS);
+      await second.enter();
+      const last = () => fs.readFileSync(fileOf(run, far), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)).findLast((entry) => entry.type === 'user').message.content;
+      const wanted = `and the fence${long}`;
+      for (const until = Date.now() + WAIT_MS; last() !== wanted.replaceAll('\n', '\r');) {
+        if (Date.now() > until) throw new Error(`${last().length} letters came of ${wanted.length}`);
+        await sleep(200);
+      }
+      await page.send('Page.bringToFront');
+    });
   }
 
   await task('2 the network was gone: four turns failed, tell them to go on', async () => {
@@ -203,16 +264,49 @@ async function runChecks(run, out, results) {
     } else {
       hands.way('Since you were away, Continue the 4 that failed');
       await shoot('away');
+      const there = `[...document.querySelectorAll('.wa-bar .gg-btn')].find((el) => !el.hidden && el.textContent === 'Continue the 4 that failed')`;
+      await second.eval(`window.WhileAway.open()`);
+      await second.waitFor('the button in the other window', `!!${there}`, WAIT_MS);
+      await second.eval(`window.smokeButton = ${there}, 0`);
       await hands.click(page, '.wa-bar .gg-btn', 'the button', `document.querySelector('.wa-count').textContent.includes('“continue” goes to 4')`);
+      await second.eval(`smokeButton.click(), smokeButton.click(), 0`);    // the same there, and twice
       await picture();
       await shoot('away-told');
     }
     for (const one of failed) await page.waitFor(`"${one.title}" to get it`, `${screenOf(one.id)}.includes('heard: "continue"')`, 30000);
+    if (!appDir) {
+      await sleep(4000);    // the next look at those that wait
+      for (const one of failed) if (await page.eval(`${screenOf(one.id)}.split('heard: "continue"').length`) !== 2) throw new Error(`"${one.title}" got it twice`);
+      await second.escape();
+    }
     const others = ALL.slice(0, 11).filter((one) => !failed.includes(one));
     for (const one of others) if (await page.eval(`${screenOf(one.id)}.includes('"continue"')`)) throw new Error(`"${one.title}" got it too`);
     await page.escape();
     await page.waitFor('it to close', `!document.querySelector('.wa-view') && !document.querySelector('.message-all-text')?.offsetParent`);
   });
+
+  if (!appDir) {
+    await check('one that the user went on with by hand gets no word to go on after it', async () => {
+      const [one] = failed;
+      await go(one);
+      await type(one, 'busy\r');
+      await page.waitFor('it to work', `sessionSignals.get(${js(one.id)})?.busy`, WAIT_MS);
+      write(one, 'user', 'Once more');
+      write(one, 'assistant', [{ type: 'text', text: ERROR }], { isApiErrorMessage: true });
+      await type(one, 'idle\r');
+      await page.waitFor('it to have failed', `!!sessionSignals.get(${js(one.id)})?.failed`, WAIT_MS);
+      await type(one, 'half a line');
+      const told = await page.eval(`window.api.messageAllGoOn('continue', [${js(one.id)}])`);
+      if (!told.ids.length) throw new Error('it was not taken');
+      await sleep(4000);
+      await type(one, '\x7f\r');    // the line goes as a message of the user, and a turn begins
+      await type(one, 'busy\r');
+      await page.waitFor('it to work', `sessionSignals.get(${js(one.id)})?.busy`, WAIT_MS);
+      await page.waitFor('the word to be taken back', `messageAllList.at(-1).copies[0].state === 'canceled'`, 30000);
+      if (await page.eval(`${screenOf(one.id)}.split('heard: "continue"').length`) !== 2) throw new Error('it got the word after it');
+      await type(one, 'idle\r');
+    });
+  }
 
   await task('3 back at a session that printed 300 lines: the last one that was read', async () => {
     await go(reader);

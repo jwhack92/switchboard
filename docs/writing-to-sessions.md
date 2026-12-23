@@ -64,7 +64,7 @@ For any other command in an answer, or one that has to run beside the session, s
 
 Right-click in the terminal it went to and choose **Take my last message to**, then the right session. That one comes on screen, in its own window, with the whole message at its prompt; `Enter` sends it. Pictures do not go along. When nothing can be typed there now, because it works for example, the message is in the clipboard.
 
-While the turn that began with the message still runs, the entry says **Stop, and take my last message to**, and the turn is stopped as with `Esc`. What it did until then stays, and so does the message in the conversation there. A message that you typed while Claude was at something else stops nothing.
+While the turn that began with the message still runs, the entry says **Stop, and take my last message to**, and the turn is stopped as with `Esc` once the message stands at the other prompt. What it did until then stays, and so does the message in the conversation there. When the message cannot be put there, or the turn is no longer the one that began with it, nothing is stopped, and the note says why. A message that you typed while Claude was at something else stops nothing.
 
 ## Keep a decision, or what is left for tomorrow
 

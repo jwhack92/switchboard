@@ -319,7 +319,12 @@ function drawBox(ended) {
   const done = (rest) => { process.stdout.off('resize', draw); ended(rest); };
   process.stdout.write('\x1b[?2004h');
   draw();
-  return (input) => {
+  let held = ''; // the first part of a long paste, which comes in pieces
+  return (piece) => {
+    const input = held + piece;
+    const start = input.lastIndexOf('\x1b[200~');
+    held = start !== -1 && !input.includes('\x1b[201~', start) ? input : '';
+    if (held) return;
     if (menu) {
       menu = false;
       if (waits) tellStatus('idle');
