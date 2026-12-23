@@ -65,6 +65,17 @@ test('a new size does not cut a sequence that is only half there', () => {
   }
 });
 
+test('a size that came when all but the last character of a title was there is still known when the title goes', () => {
+  const s = session();
+  keepSize(s, 100, 20);
+  for (const piece of ['\x1b]0;a ti', 'tle\x1b']) keepOutput(s, piece, 1000);
+  keepSize(s, 150, 40);
+  keepOutput(s, '\\text', 1000);
+  keepOutput(s, 'more', 8);
+  assert.deepEqual([s.outputBuffer.join(''), s.sizeBefore], ['more', sizeMark(150, 40)]);
+  assert.equal(s.outputBufferSize, sizeOf(s));
+});
+
 test('the last switch of a piece says which screen it is', () => {
   const s = session();
   assert.equal(noteScreen(s, 'text \x1b[?25l'), false);
