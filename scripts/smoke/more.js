@@ -1007,6 +1007,18 @@ async function runChecks(run, out, results) {
     await sleep(300);
     const times = await page.eval('smokeRows.disconnect(), smokeDrawn');
     if (times) throw new Error(`the rows of the terminal behind were changed ${times} times`);
+    // Its WebGL context goes to another one, and it gets another size: still nothing to draw.
+    const { cells, size } = await page.eval(`(async () => {
+      const e = ${entry(behindId)}, { cols, rows } = e.terminal;
+      webglPool.remove(e);
+      e.terminal.resize(cols - 7, rows - 2);
+      await new Promise((done) => setTimeout(done, 400));
+      const cells = e.element.querySelectorAll('.xterm-rows span').length;
+      e.terminal.resize(cols, rows);
+      webglPool.add(e);
+      return { cells, size: cols + 'x' + rows };
+    })()`);
+    if (cells) throw new Error(`the terminal behind was drawn at another size: ${cells} parts of rows, at ${size}`);
     await page.eval(`showSession(${JSON.stringify(behindId)})`);
     await page.waitFor('its last screen to be drawn', isRight(behindId));
     await page.eval('toggleGridView()');
