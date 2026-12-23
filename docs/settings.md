@@ -47,7 +47,7 @@ The dialog names what stays out. Whatever looks like a password or a token is ne
 
 ## Updates
 
-The installed app looks for a new version shortly after launch and every 4 hours, and downloads it in the background. A message appears when it is ready: **Restart** installs it now, **Later** at the next quit. **Check for updates** in **Global settings** checks at once. A copy that runs from a source folder does not look for updates.
+The installed app looks for a new version shortly after launch and every 4 hours, and downloads it in the background. The status bar says when it is ready: **Restart** installs it now, **Later** at the next quit. **Check for updates** in **Global settings** checks at once. A copy that runs from a source folder does not look for updates.
 
 When the program is replaced in another way while it runs (a package manager, a `git pull` in the source folder), one window says so and offers a restart. The title of the windows names the folder when the app runs from source or when a second installed copy is known. **Global settings** always says which copy is running.
 

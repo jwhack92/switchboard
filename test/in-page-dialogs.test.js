@@ -399,7 +399,7 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // The plan-item edit gives its field the focus back, the worktree loop goes
   // on to the next checkout, the new project opens its session. Each of the
   // three only after the message was dismissed; a fourth belongs here.
-  // The History button and a schedule file's Run now have nothing after their
+  // A schedule file's Run now has nothing after its
   // message, and so have a New project dialog that was canceled while main was
   // at it, a changed file that cannot be opened, the export of a history and
   // the changes of a session whose files are in no repository, or whose project was not made (review-place.js).
@@ -419,7 +419,7 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // Nor a pull request that was not made, when its dialog was closed meanwhile.
   // Nor how several branches were brought up to date, when that dialog was closed meanwhile.
   // Of several attempts at one task: worktrees that were not made, and four on the way to keeping one.
-  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'branch-behind.js', 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'pull-make.js', 'review-place.js', 'review-place.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'worktree-remove.js', 'worktree-remove.js']);
+  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'branch-behind.js', 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'pull-make.js', 'review-place.js', 'review-place.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'worktree-remove.js', 'worktree-remove.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

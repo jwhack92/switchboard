@@ -1,5 +1,5 @@
 // The program on disk is not the one that runs any more (app-build.js): one
-// notice in one window, bottom right, with Restart and Later. It does
+// notice in one window, in the status bar, with Restart and Later. It does
 // not take the keyboard. Settings say the same beside the version, also after Later.
 //
 // What a restart would end is asked about by main (quit-question.js).
@@ -10,8 +10,9 @@
   // There from the start: a screen reader only reads out what is put into a region it knows.
   const region = document.createElement('div');
   region.id = 'program-notice';
+  region.className = 'bar-notice';
   region.setAttribute('role', 'status');
-  document.body.appendChild(region);
+  document.getElementById('bar-notices').appendChild(region); // bar-notices.css
 
   // Where the keyboard was before a button here took it, with a click or the Tab key.
   let before = null;
@@ -20,7 +21,8 @@
   function show() {
     if (region.firstChild) return;
     const text = document.createElement('span');
-    text.textContent = 'Switchboard was updated on disk.';
+    text.className = 'bar-notice-text';
+    text.textContent = text.title = 'Switchboard was updated on disk.';
     const button = (label, className, onClick) => {
       const el = document.createElement('button');
       el.type = 'button';
@@ -29,7 +31,7 @@
       el.addEventListener('click', onClick);
       return el;
     };
-    region.append(text, button('Restart', 'program-notice-restart', () => window.api.restartProgram()), button('Later', 'program-notice-later', () => {
+    region.append(text, button('Restart', 'bar-notice-main', () => window.api.restartProgram()), button('Later', '', () => {
       region.replaceChildren();
       if (before && before.isConnected) before.focus();
       window.api.dismissProgramNotice();
