@@ -63,7 +63,8 @@ const { focus } = electron.BrowserWindow.prototype;
 electron.BrowserWindow.prototype.focus = function focusIt() { front = this; note('front', { id: this.id }); return focus.call(this); };
 
 // The small window for answers: when it comes and goes.
-const isBox = (win) => win.webContents.getURL().endsWith('/answer-box.html');
+// By its title until its page is there: a slow computer shows it before, and it has no address then.
+const isBox = (win) => win.webContents.getURL().endsWith('/answer-box.html') || (!win.webContents.getURL() && win.getTitle() === 'Answer a session');
 const { show, hide } = electron.BrowserWindow.prototype;
 electron.BrowserWindow.prototype.show = function showIt() { show.call(this); if (isBox(this)) note('box-shown', this.getBounds()); };
 electron.BrowserWindow.prototype.hide = function hideIt() { hide.call(this); if (isBox(this)) note('box-hidden'); };
