@@ -112,7 +112,7 @@ function listPage() {
     const at = () => ({ top: n * 50 - list.scrollTop, bottom: n * 50 + 50 - list.scrollTop });
     return n < 100 ? { getClientRects: () => [at()], getBoundingClientRect: at } : null;
   };
-  list.querySelectorAll = () => [header];
+  list.querySelectorAll = (selector) => (selector.includes('.session-item') ? [] : [header]);
   const module = { exports: {} };
   const ListStays = createFolds();
   const heads = () => [{ id: header.id, isFolded: header.on, fold: (on) => { header.on = on; } }];
