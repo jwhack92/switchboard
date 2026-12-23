@@ -183,7 +183,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Right`, `Left` | same | Open, close a submenu. Typed letters go to an entry | Menus |
 | `Shift+Enter` | same | Turn the filter round: all but those. With the mouse: `Shift`+click | Running, Pinned, Today and From a schedule in the View menu |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus, the small window for answers |
-| `Enter` | same | Open or run the chosen row; confirm; save a name. A question about what cannot be undone starts on **Cancel**: `Tab` goes to its other button | Quick switcher; recent files; Go to symbol; dialogs; name fields |
+| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; Go to symbol; dialogs; name fields |
 | `Ctrl+Enter` | same, or `Cmd+Enter` | Start the sessions | Several attempts… |
 | `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
 | `Enter` | same | Start the session and go there. In the folder field: take the folder | New session field |
