@@ -96,6 +96,8 @@ async function runChecks(run, out, results) {
 
   await check('12 sessions run, and 300 are old', async () => {
     [page] = await app.windows(1);
+    // The pointer of the computer can rest on the list: that waits with new rows until it has left.
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 400 });
     await openOlder(page);
     for (const one of RUNNING) { await page.eval(`openSession(sessionMap.get(${js(one.id)}))`); await says(page, one.id, 'stand-in ready'); }
     await page.eval(`document.querySelector('.older-fold-head:not(.collapsed)')?.click()`);
