@@ -27,6 +27,11 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 11:00', entries: [
+    { id: 'last-tests', group: 'sessions', text: 'See which tests a session ran last, how they ended, and how many files it edited since.', where: 'Last tests in Details, in the menu of a session and in that of the terminal header', also: 'claim pass verify proof true' },
+    { id: 'shared-go', group: 'sessions', text: 'Go to the other session that changed the same file, with a click on its name.', where: 'Shared files in Details, in the menu of a session and in that of the terminal header', also: 'conflict overlap both collide' },
+    { id: 'lines-to-prompt', group: 'files', text: 'Put the file beside a terminal at its prompt, with the numbers of the lines you selected.', where: 'The menu … over the file, and that of its tab: Put at the prompt', also: 'path reference mention tell line' },
+  ] },
   { title: '23 December 2026, 08:00', entries: [
     { id: 'asked-last', group: 'sessions', text: 'See what you asked a session last, what it said, and what it does right now and for how long.', where: 'Details, in the menu of a session and in that of the terminal header', also: 'stuck hang frozen working on topic remember' },
     { id: 'not-sent', group: 'alerts', text: 'See in the list when a message stands at the prompt of a session and was never sent.', where: 'By itself: “not sent” in the row, until you look at the session', also: 'draft unsent forgotten typed enter' },

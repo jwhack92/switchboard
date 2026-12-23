@@ -21,7 +21,7 @@ Do you open the same sessions every morning? Open them once, choose **Start sets
 
 Pin the sessions you come back to all day with **Pin** in the menu of their row. They stay in the list when they do not run, and **View** above the list can show only them. **Color**, under **More** in the menu of a pinned one, tells them apart at a glance.
 
-**Details** in the menu of a row, or behind **…** in the terminal header, says what you asked the session last, what it said, and what it does now and for how long. So you see what it is about and whether it is stuck, without opening it. It also has its branch, its agents and its session ID, which you can select and copy. It also says which folder it works in, when that is not the one it stands under, and how much memory its processes use.
+**Details** in the menu of a row, or behind **…** in the terminal header, says what you asked the session last, what it said, and what it does now and for how long. So you see what it is about and whether it is stuck, without opening it. When it says that all tests pass, **Last tests** there has the last ones it ran, how they ended and how many files changed after them. It also has its branch, its agents and its session ID, which you can select and copy. It also says which folder it works in, when that is not the one it stands under, and how much memory its processes use.
 
 ## Go to a session
 
@@ -66,7 +66,7 @@ Before a commit, open the Git tab of the project and choose **By session** behin
 
 ### Two sessions in the same file
 
-When two running sessions changed the same file in the last hour, its name stands in the row of each, and the line above the list counts them: **4 share files**. A click there goes to the next one. Rest the pointer on that name to see who the others are. A file that a shell command changed is not seen.
+When two running sessions changed the same file in the last hour, its name stands in the row of each, and the line above the list counts them: **4 share files**. A click there goes to the next one. **Details** says who the others are, and a click on a name there goes to that session. A file that a shell command changed is not seen.
 
 ## Let work start by itself
 
