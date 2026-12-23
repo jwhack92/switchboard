@@ -190,6 +190,9 @@ const gitCommit = (() => {
       made.differs.length ? `\nOther than it was staged: ${gitNamesText(made.differs)}\nA hook, or another Git command, changed it meanwhile.` : ''].join('') : note);
     p.said.hidden = !made && !note;
     p.failed.hidden = !failed;
+    // Nothing has changed: then only the last commit can be changed, and that is one line.
+    const isRest = !repo.changes.length && !message && !amend && !state.busy && !made && !failed && !note && !p.el.contains(document.activeElement);
+    p.el.classList.toggle('gd-commit--rest', isRest);
     setText(p.failedWhy, failed?.why || '');
     p.output.hidden = !failed?.output;
     if (p.output.textContent !== (failed?.output || '')) {

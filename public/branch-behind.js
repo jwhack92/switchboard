@@ -95,9 +95,9 @@
 
   /**
    * leave(): the dialog it stands in closes before another one opens. done(): something was merged,
-   * undone or fetched. Answers { root, load }: load() asks main again.
+   * undone or fetched. onlyBehind: that it has all of the main branch is not said, only since when that is known. Answers { root, load }: load() asks main again.
    */
-  function strip({ place, leave = () => {}, done = () => {} }) {
+  function strip({ place, leave = () => {}, done = () => {}, onlyBehind = false }) {
     const line = el('div', 'bb-line');
     line.hidden = true;
     const text = el('span', 'bb-text');
@@ -120,7 +120,8 @@
       line.hidden = n === undefined;
       if (line.hidden) return;
       const had = document.activeElement === bring;
-      text.textContent = [behindText(n, main), sinceText({ main, at })].filter(Boolean).join(', ');
+      const since = sinceText({ main, at });
+      text.textContent = onlyBehind && !n ? since.replace(/^./, (first) => first.toUpperCase()) : [behindText(n, main), since].filter(Boolean).join(', ');
       text.classList.toggle('behind', n > 0);
       text.title = main.remote ? `As far as this computer knows${at ? `, by the fetch of ${new Date(at).toLocaleString()}` : ''}. Nothing is fetched by itself.` : '';
       bring.hidden = !n;
@@ -128,6 +129,7 @@
       bring.setAttribute('aria-label', `Bring ${main.branch} into ${branch}`);
       bring.onclick = () => { leave(); root.GitLand.open({ place, branch, bring: true, done: () => { load(); done(); } }); };
       button.hidden = !canFetch;
+      if (!text.textContent && !canFetch) line.hidden = true;
       if (had && bring.hidden && canFetch) button.focus();
     }
 
@@ -157,7 +159,7 @@
     const overview = body.querySelector('#git-overview');
     if (!repo?.git || !overview) return;
     const key = `${project.id}\n${repo.path}`;
-    if (shown?.key !== key) shown = { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path } }) };
+    if (shown?.key !== key) shown = { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path }, onlyBehind: true }) };
     const before = overview.nextElementSibling?.classList.contains('pm-slot') ? overview.nextElementSibling : overview;
     if (before.nextElementSibling !== shown.line.root) before.after(shown.line.root);
     shown.line.showsBranch(repo.branch);

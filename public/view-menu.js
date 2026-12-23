@@ -40,6 +40,8 @@
   const RESORT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>';
   const FOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg>';
   const UNFOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>';
+  /** A line that is on or off, and one of several of which one is chosen, with the sign for it. */
+  const dot = (label, checked, onClick) => ({ label, icon: checked ? CHOSEN : NOT_CHOSEN, checked: !!checked, role: 'menuitemradio', onClick });
   const tick = (label, checked, onClick) => ({ label, icon: checked ? TICKED : UNTICKED, checked: !!checked, role: 'menuitemcheckbox', onClick });
   const filterLine = (name, flag, act) => ({
     ...tick(labelOf(name, flag), flag, () => act.toggle(name)),
@@ -154,7 +156,7 @@
     return parts.flatMap((part, i) => (i ? [{ sep: true }, ...part] : part));
   }
 
-  const api = { items, toggle, turn, plusItems, folderItems };
+  const api = { items, toggle, turn, plusItems, folderItems, tick, dot };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 

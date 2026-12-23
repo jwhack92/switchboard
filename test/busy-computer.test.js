@@ -127,7 +127,7 @@ test('the Git tab keeps the last commit it knows, and says "not known" where it 
   const kept = (repo, known) => ctx.gitKeepKnown([repo], known, 5)[0];
   assert.equal(kept({ ...base, oid: 'a', commits: [], commitsUnknown: true }, [old]).commits[0].subject, 'First');
   const other = kept({ ...base, oid: 'b', commits: [], commitsUnknown: true }, [old]);
-  assert.match(ctx.gitOverviewHtml(other), /Not known: Git took too long/);
+  assert.match(ctx.gitOverviewHtml(other), /The last commit is not known: Git took too long/);
   assert.match(ctx.gitOverviewHtml({ ...base, oid: '', commits: [] }), /No commits yet/);
 });
 

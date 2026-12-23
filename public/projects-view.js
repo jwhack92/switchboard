@@ -13,7 +13,7 @@
 // FORK NOTE — one CLI. Upstream offers Claude or Codex wherever a session is
 // started or a track picks a CLI. This fork registers only the Claude harness
 // (harnesses/index.js:29), so every Codex branch is gone rather than carried
-// as a dead option: cliIcon, cliLabel, the pane row's is-codex class, the
+// as a dead option: cliIcon, the pane row's is-codex class, the
 // track card's CLI chip, the plan/todo Start rows, the New session menu and
 // the track menu's CLI submenu. What is KEPT is the shape — startItemRows and
 // newSessionItems still return a LIST of CLI rows, and `runtime` is still
@@ -51,7 +51,7 @@
 // project-slug.js: ProjectSlug
 // snooze.js: projectSnoozed, projectWokeAt, nextWakeDelayMs,
 //   resolveSnoozePresets, snoozeWakeDescription, toLocalInputValue
-// schedules.js: schedulesForProject, showProjectScheduleMenu,
+// schedules.js: schedulesForProject, projectScheduleItems,
 //   showScheduleDialog, scheduleChipHtml
 // project-git-view.js: renderProjectGitWorkspace,
 //   renderProjectGitTab, projectGitView
@@ -406,12 +406,11 @@ function runningTasksFor(project) {
   return taskPseudoProject(project).tasks.filter(t => t.run?.running).length;
 }
 
-/** The header's Schedules button: a count of the project's scheduled tasks, tinted while any is on. */
-function scheduleButtonHtml(project, id, small = false) {
-  const schedules = typeof schedulesForProject === 'function' ? schedulesForProject(project) : [];
-  const on = schedules.filter(s => s.enabled).length;
-  const cls = schedules.length ? (on ? ' has-schedules' : ' has-schedules all-off') : '';
-  return `<button type="button" class="ws-btn${small ? ' ws-btn--sm' : ''} ws-schedule-btn${cls}" id="${id}" title="${schedules.length ? `${schedules.length} scheduled task${schedules.length === 1 ? '' : 's'}` : 'No scheduled tasks yet'}">${PICONS.clock(small ? 11 : 12)}<span>Scheduled tasks</span><span class="ws-badge" ${schedules.length ? '' : 'style="display:none"'}>${schedules.length || ''}</span></button>`;
+/** The button for the tasks of tasks.json: there while there are any, or one of the files cannot be read. */
+function taskButtonHtml(project, id, small = false) {
+  const { tasks, taskError, projectPaths } = taskPseudoProject(project);
+  const running = tasks.filter(t => t.run?.running).length;
+  return `<button type="button" class="ws-btn${small ? ' ws-btn--sm' : ''} project-task-btn" id="${id}" title="Tasks" data-project-id="${project.id}" data-project-path="${escapeHtml(project.root)}" data-project-paths="${escapeHtml(projectPaths.join('\n'))}" ${tasks.length || taskError ? '' : 'hidden'}>${PICONS.play(small ? 11 : 12)}<span>Tasks</span><span class="project-task-count ws-badge" ${running ? '' : 'style="display:none"'}>${running || ''}</span></button>`;
 }
 
 /** A track's +: straight to its CLI when it has one, else the shared Project View menu. */
@@ -463,11 +462,6 @@ function trackColors(project, track) {
 function trackTagHtml(project, track) {
   const c = trackColors(project, track);
   return `<span class="pane-tag" style="color:${c.fg};background:${c.bg}">${escapeHtml(track ? track.name : 'General')}</span>`;
-}
-
-function cliLabel(session) {
-  if (session.type === 'terminal') return 'Terminal';
-  return 'Claude';
 }
 
 function sessionTitle(session) {
@@ -531,11 +525,11 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   parts.push(`<span class="session-status-dot pane-dot${state === 'running' ? ' running' : ''}${state === 'attention' ? ' needs-attention' : ''}${state === 'error' ? ' error' : ''}"></span>`);
   if (!track && session.formerTrackName) {
     parts.push(`<span class="pane-tag" title="Previously in a deleted track">Formerly: ${escapeHtml(session.formerTrackName)}</span>`);
-  } else if (showTrack) parts.push(trackTagHtml(project, track));
+  } else if (showTrack && track) parts.push(trackTagHtml(project, track));
   // Started by a scheduled task: which one, and when it fired.
   if (session.scheduleId && typeof scheduleChipHtml === 'function') parts.push(scheduleChipHtml(session));
-  // The CLI mark, same as the status bar: the logo says which CLI, no word needed.
-  parts.push(`<span class="pane-cli-icon${session.type === 'terminal' ? ' is-terminal' : ''}" title="${escapeHtml(cliLabel(session))}">${cliIcon(session, 12)}</span>`);
+  // Only what is no session of Claude has a mark: on every row it told nothing apart.
+  if (session.type === 'terminal') parts.push(`<span class="pane-cli-icon is-terminal" title="Terminal">${cliIcon(session, 12)}</span>`);
   // Ultracode on: the bolt the Sessions tab shows (ctx-handoff.js). Always in
   // the row and empty otherwise, so it can be filled in place between renders.
   const bolt = typeof handoffBoltState === 'function' ? handoffBoltState(id) : null;
@@ -543,7 +537,6 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
   // The last message's time, the same as the Sessions tab. A session with no
   // transcript yet shows when it started.
   parts.push(`<span>${escapeHtml(formatDate(new Date(session.modified || sessionEventTime(session))))}</span>`);
-  if (session.messageCount) parts.push(`<span class="pane-sep">·</span><span>${session.messageCount} ${session.messageCount === 1 ? "message" : "messages"}</span>`);
   row.innerHTML = `<span class="pane-title">${escapeHtml(sessionTitle(session))}</span><span class="pane-meta">${parts.join('')}</span>`;
   row.querySelector('.pane-meta').append(buildElsewhereChip(id));
   // The title and not the row: the row holds a button of its own.
@@ -673,6 +666,7 @@ function updateProjectStatusDots() {
     const subline = row.querySelector('.proj-sub');
     const text = projectSubline(project);
     if (subline && subline.textContent !== text) subline.textContent = text;
+    subline?.classList.toggle('needs-you', text === 'needs you');
   });
   document.querySelectorAll('.tcard[data-track-key]').forEach(el => {
     const project = findTreeProject(el.dataset.projectId);
@@ -733,19 +727,20 @@ function projectSortTime(project) {
   return Number.isFinite(t) ? t : 0;
 }
 
+/** Beside the name in the list: that it waits, until when it is away, or when something happened last. */
 function projectSubline(project) {
-  const sessions = projectSessionsAll(project);
-  const trackCount = (project.tracks || []).length;
-  const parts = [trackCount ? `${trackCount} track${trackCount === 1 ? '' : 's'}` : null];
-  parts.push(`${sessions.length} session${sessions.length === 1 ? '' : 's'}`);
-  if (groupHas(sessions, 'attention')) parts.push('needs you');
-  else if (projectSnoozed(project, Date.now())) parts.push(`set aside until ${snoozeWakeDescription(project.snoozedUntil)}`);
-  else if (projectWokeAt(project, Date.now())) parts.push(`back since ${formatDate(new Date(project.snoozedUntil))}`);
-  else {
-    const time = projectSortTime(project);
-    if (time) parts.push(formatDate(new Date(time)));
-  }
-  return parts.filter(Boolean).join(' · ');
+  if (groupHas(projectSessionsAll(project), 'attention')) return 'needs you';
+  if (projectSnoozed(project, Date.now())) return `until ${snoozeWakeDescription(project.snoozedUntil)}`;
+  if (projectWokeAt(project, Date.now())) return `back since ${formatDate(new Date(project.snoozedUntil))}`;
+  const time = projectSortTime(project);
+  return time ? formatDate(new Date(time)) : '';
+}
+
+/** What is in it, for who asks: the pointer that rests on its row, and a screen reader. */
+function projectContents(project) {
+  const of = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const tracks = (project.tracks || []).length;
+  return [tracks && of(tracks, 'track'), of(projectSessionsAll(project).length, 'session')].filter(Boolean).join(', ');
 }
 
 /** A separate badge for task processes, alongside the session status. */
@@ -773,15 +768,16 @@ function buildProjectRow(project) {
   row.className = 'proj-row' + (project.id === projectsUi.selectedProjectId ? ' selected' : '') + (project.status === 'done' ? ' done' : '') + (isProjectSnoozed(project) ? ' snoozed' : '');
   row.id = 'proj-' + project.id;
   row.dataset.projectId = project.id;
-  row.title = project.root;
+  row.title = `${project.name}\n${projectContents(project)}\n${project.root}`;
   const sessions = projectSessionsAll(project);
   const state = projectDotState(project);
   const runningCount = sessions.filter(s => isSessionRunning(s.sessionId)).length;
-  row.innerHTML = markHtml(project, 28) +
-    `<span class="proj-text"><span class="proj-name">${escapeHtml(project.name)}</span><span class="proj-sub">${escapeHtml(projectSubline(project))}</span></span>` +
+  const said = projectSubline(project);
+  row.innerHTML = markHtml(project, 24) +
+    `<span class="proj-text"><span class="proj-name">${escapeHtml(project.name)}</span><span class="proj-sub${said === 'needs you' ? ' needs-you' : ''}">${escapeHtml(said)}</span></span>` +
     `<span class="proj-status"><span class="proj-task-indicator" role="img">${PICONS.play(10)}<span class="proj-task-running-count"></span></span>${stateDot(state)}${runningCount ? `<span class="proj-count">${runningCount}</span>` : ''}</span>`;
   updateProjectTaskIndicator(row, project);
-  pressable(row, { label: `${project.name}, ${projectSubline(project)}` });
+  pressable(row, { label: [project.name, said, projectContents(project)].filter(Boolean).join(', ') });
   if (project.id === projectsUi.selectedProjectId) row.setAttribute('aria-current', 'true');
   return row;
 }
@@ -831,11 +827,6 @@ function renderProjectList() {
   }
 
   if (active.length) {
-    const label = document.createElement('div');
-    label.className = 'proj-section';
-    label.id = 'proj-sec-active';
-    label.textContent = 'Active';
-    list.appendChild(label);
     list.append(...FolderGroupsView.projectBlocks(active, buildProjectRow, { filtered: searchMatchIds !== null }));
   }
 
@@ -1088,7 +1079,7 @@ function editingInPage() {
 /** What a track card is currently showing of its sessions. */
 function cardSessionKey(sessions) {
   return sessions.map(s => [s.sessionId, sessionState(s), sessionTitle(s),
-    formatDate(new Date(s.modified || sessionEventTime(s))), s.messageCount || 0].join(':')).join('|');
+    formatDate(new Date(s.modified || sessionEventTime(s)))].join(':')).join('|');
 }
 
 /**
@@ -1301,8 +1292,7 @@ function folderBranch(project, folder) {
 
 function folderChipLabel(project, folder) {
   const g = folderGit(project, folder);
-  const more = g?.gone ? ['folder gone'] : [folderBranch(project, folder), g?.git && g.dirty && 'modified'];
-  return [pathBasename(folder.path), ...more].filter(Boolean).join(' · ');
+  return [pathBasename(folder.path), g?.gone ? 'folder gone' : folderBranch(project, folder)].filter(Boolean).join(' · ');
 }
 
 /** Settings row: branch and dirty marker, then where the folder came from or lives. */
@@ -1317,7 +1307,18 @@ function folderSettingsText(project, folder) {
 function folderChipHtml(project, folder) {
   const isWorktree = folder.mode === 'worktree';
   const icon = isWorktree ? PICONS.branch(12) : PICONS.folder(12);
-  return `<span class="ws-chip mono ${isWorktree ? 'ws-chip--worktree' : ''}" data-path="${escapeHtml(folder.path)}" title="${escapeHtml(folder.path)}">${icon}<span class="ws-chip-label">${escapeHtml(folderChipLabel(project, folder))}</span></span>`;
+  return `<span class="ws-chip mono ${isWorktree ? 'ws-chip--worktree' : ''}" data-path="${escapeHtml(folder.path)}" title="${escapeHtml(folderSettingsText(project, folder))}">${icon}<span class="ws-chip-label">${escapeHtml(folderChipLabel(project, folder))}</span></span>`;
+}
+
+const FOLDERS_IN_HEAD = 3;
+
+/** Where the project works, at the end of its tabs. Without a folder: the way to one, which is else in the menu and in Settings. */
+function foldersHtml(project) {
+  const folders = project.folders || [];
+  if (!folders.length) return `<button type="button" class="ws-chip ws-chip--add" id="ws-add-folder">${PICONS.plus(10)}<span>Attach folder…</span></button>`;
+  const rest = folders.slice(FOLDERS_IN_HEAD);
+  return folders.slice(0, FOLDERS_IN_HEAD).map(f => folderChipHtml(project, f)).join('') +
+    (rest.length ? `<span class="ws-chip mono ws-chips-rest" title="${escapeHtml(rest.map(f => f.path).join('\n'))}">+${rest.length}</span>` : '');
 }
 
 /** Fetch git state for the project's folders unless the cache is fresh and covers every folder. Resolves true when something changed. */
@@ -1337,7 +1338,7 @@ async function loadProjectGit(project, { force = false } = {}) {
 function applyGitStatus(project) {
   for (const folder of project.folders || []) {
     const sel = `[data-path="${CSS.escape(folder.path)}"]`;
-    projectViewer.querySelectorAll(`.ws-chip${sel} .ws-chip-label`).forEach(el => { el.textContent = folderChipLabel(project, folder); });
+    projectViewer.querySelectorAll(`.ws-chip${sel} .ws-chip-label`).forEach(el => { el.textContent = folderChipLabel(project, folder); el.parentElement.title = folderSettingsText(project, folder); });
     projectViewer.querySelectorAll(`.ws-frow${sel}[data-detail="settings"] .ws-frow-detail`).forEach(el => { el.textContent = folderSettingsText(project, folder); });
   }
 }
@@ -1362,7 +1363,6 @@ function renderOverview() {
   const project = selectedProject();
   if (!project || !projectViewer) return;
   const tabName = projectTab(project);
-  const running = runningTasksFor(project);
   const sessions = projectSessionsAll(project);
   const state = groupState(sessions);
   const back = rememberFocus(projectViewer);
@@ -1371,31 +1371,25 @@ function renderOverview() {
   projectViewer.innerHTML = `
     <div class="ws-header">
       <div class="ws-title-row">
-        ${markHtml(project, 38, 'proj-mark--lg')}
-        <div class="ws-title-text">
-          <div class="ws-title-line">
-            <span class="ws-title">${escapeHtml(project.name)}</span>
-            ${projectStatusChip(project)}
-            ${state ? stateDot(state, 'proj-dot--lg') : ''}<span class="ws-state">${projectStateText(sessions)}</span>
-          </div>
-          <div class="ws-chips">
-            ${(project.folders || []).map(f => folderChipHtml(project, f)).join('')}
-            <button type="button" class="ws-chip ws-chip--add" id="ws-add-folder" title="Attach folder…">${PICONS.plus(10)}<span>Attach folder…</span></button>
-          </div>
+        ${markHtml(project, 28)}
+        <div class="ws-title-line">
+          <span class="ws-title">${escapeHtml(project.name)}</span>
+          ${projectStatusChip(project)}
+          ${state ? stateDot(state, 'proj-dot--lg') : ''}<span class="ws-state">${projectStateText(sessions)}</span>
         </div>
         <div class="ws-actions">
-          <button type="button" class="ws-btn project-task-btn" id="ws-tasks" title="Tasks" data-project-id="${project.id}" data-project-path="${escapeHtml(project.root)}" data-project-paths="${escapeHtml(taskPseudoProject(project).projectPaths.join('\n'))}">${PICONS.play(12)}<span>Tasks</span><span class="project-task-count ws-badge" ${running ? '' : 'style="display:none"'}>${running || ''}</span></button>
-          ${scheduleButtonHtml(project, 'ws-schedules')}
+          ${taskButtonHtml(project, 'ws-tasks')}
           <button type="button" class="ws-btn ws-btn--primary" id="ws-new">${PICONS.plus(12)}<span>New session</span>${PICONS.chevronDown(11)}</button>
           <button type="button" class="ws-btn ws-btn--icon" id="ws-more" title="More">${PICONS.dots(14)}</button>
         </div>
       </div>
       <div class="ws-tabs">
         <button type="button" class="ws-tab ${tabName === 'overview' ? 'active' : ''}" ${tabName === 'overview' ? 'aria-current="page" ' : ''}data-tab="overview">Overview</button>
-        <button type="button" class="ws-tab ${tabName === 'plan' ? 'active' : ''}" ${tabName === 'plan' ? 'aria-current="page" ' : ''}data-tab="plan" title="Phases from plan-tracker.md and the todos, with the sessions that worked on them">Plan <span class="ws-tab-meta" id="ws-tab-plan-meta"></span></button>
-        <button type="button" class="ws-tab ${tabName === 'files' ? 'active' : ''}" ${tabName === 'files' ? 'aria-current="page" ' : ''}data-tab="files" title="The project folder: brief, plan, todos and anything else the project keeps">Files</button>
-        <button type="button" class="ws-tab ${tabName === 'git' ? 'active' : ''}" ${tabName === 'git' ? 'aria-current="page" ' : ''}data-tab="git" title="Working changes and history of the attached repositories">Git</button>
+        <button type="button" class="ws-tab ${tabName === 'plan' ? 'active' : ''}" ${tabName === 'plan' ? 'aria-current="page" ' : ''}data-tab="plan">Plan <span class="ws-tab-meta" id="ws-tab-plan-meta"></span></button>
+        <button type="button" class="ws-tab ${tabName === 'files' ? 'active' : ''}" ${tabName === 'files' ? 'aria-current="page" ' : ''}data-tab="files">Files</button>
+        <button type="button" class="ws-tab ${tabName === 'git' ? 'active' : ''}" ${tabName === 'git' ? 'aria-current="page" ' : ''}data-tab="git">Git</button>
         <button type="button" class="ws-tab ${tabName === 'settings' ? 'active' : ''}" ${tabName === 'settings' ? 'aria-current="page" ' : ''}data-tab="settings">Settings</button>
+        <div class="ws-chips">${foldersHtml(project)}</div>
       </div>
     </div>
     <div class="ws-body" id="ws-body"></div>`;
@@ -1411,10 +1405,9 @@ function renderOverview() {
     tab.onclick = () => { setProjectTab(project, tab.dataset.tab); renderOverview(); };
   });
   projectViewer.querySelector('#ws-new').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
-  projectViewer.querySelector('#ws-more').onclick = (e) => showProjectMenu(findTreeProject(project.id) || project, { anchor: e.currentTarget }, { fromPage: true });
+  projectViewer.querySelector('#ws-more').onclick = (e) => showProjectMenu(findTreeProject(project.id) || project, { anchor: e.currentTarget }, { beside: 'page' });
   projectViewer.querySelector('#ws-tasks').onclick = (e) => showTaskPopover(taskPseudoProject(project), e.currentTarget);
-  projectViewer.querySelector('#ws-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
-  projectViewer.querySelector('#ws-add-folder').onclick = () => attachFolderAsk(project);
+  projectViewer.querySelector('#ws-add-folder')?.addEventListener('click', () => attachFolderAsk(project));
   back();
   place();
   loadProjectFiles(project).then(() => { if (selectedProject()?.id === project.id) renderPlanMeta(project); });
@@ -1432,15 +1425,13 @@ function renderOverviewBody(project, body) {
   body.innerHTML = `
     <div class="ws-grid">
       <div class="ws-main">
-        <div class="ws-section-head"><span class="ws-section-title">${tracks.length ? 'Tracks' : 'Sessions'}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-new-track" title="A track keeps the sessions of one line of work together">${PICONS.plus(11)}<span>New track</span></button></div>
         <div class="ws-cards" id="ws-cards"></div>
       </div>
       <div class="ws-side" id="ws-side"></div>
     </div>`;
   const cards = body.querySelector('#ws-cards');
-  cards.appendChild(buildTrackCard(project, null));
-  for (const track of tracks) cards.appendChild(buildTrackCard(project, track));
-  body.querySelector('#ws-new-track').onclick = () => promptNewTrack(project);
+  // Those in no track come last, as in the list beside a session.
+  for (const track of [...tracks, null]) cards.appendChild(buildTrackCard(project, track));
   const side = body.querySelector('#ws-side');
   // The first look waits for the files: "No plan yet" for a moment would be wrong, and what comes after it would jump.
   if (projectsUi.files.has(fileKey(project, 'todos.md'))) renderSideCards(project, side);
@@ -1457,6 +1448,10 @@ function sessionsOfTrack(project, trackKey) {
   const list = trackKey === 'general' || !trackKey ? project.sessions : (project.tracks.find(t => t.id === trackKey)?.sessions || []);
   return list.filter(s => !s.archived).sort((a, b) => sessionEventTime(b) - sessionEventTime(a));
 }
+
+/** With tracks the page is a look at all of them, so a card has less of what is over. */
+const SESSIONS_IN_TRACK_CARD = 3;
+const cardSessionCount = (project) => (project.tracks?.length ? Math.min(visibleSessionCount, SESSIONS_IN_TRACK_CARD) : visibleSessionCount);
 
 function buildCardSessionRow(project, session) {
   return buildSessionRow(project, session, { showTrack: false, className: 'pane-session tcard-session' });
@@ -1480,18 +1475,19 @@ function buildTrackCard(project, track) {
   const colors = trackColors(project, track);
   head.innerHTML = stateDot(state) +
     `<span class="tcard-name" style="color:${colors.fg}">${escapeHtml(track ? track.name : 'General')}${track?.status === 'done' ? '<span class="project-done-chip">done</span>' : ''}</span>` +
-    `<span class="tcard-meta${track ? ' mono' : ''}">${track ? escapeHtml(cwdLabel) : 'not in a track'}</span>` +
+    `<span class="tcard-meta mono">${escapeHtml(cwdLabel)}</span>` +
     `<span class="ws-flex"></span>` +
     (track?.cli ? `<span class="ws-chip ws-chip--cli ${escapeHtml(track.cli)}" title="Claude">${ICONS.claude(12)}</span>` : '') +
-    `<button type="button" class="ws-ghost ws-ghost--sm tcard-new">${PICONS.plus(11)}<span>New session</span></button>` +
-    (track ? `<button type="button" class="tcard-more" title="Track menu">${PICONS.dots(13)}</button>` : '');
+    // The one for no track is at the top of the page.
+    (track ? `<button type="button" class="tcard-more tcard-new" title="New session in ${escapeHtml(track.name)}">${PICONS.plus(12)}</button>` +
+      `<button type="button" class="tcard-more tcard-menu" title="More of ${escapeHtml(track.name)}">${PICONS.dots(13)}</button>` : '');
   // Without tracks there is nothing to tell apart, and the button for a new session is at the top.
   if (track || project.tracks?.length) card.appendChild(head);
 
-  // One that waits for the user is never behind "+ 3 more".
+  // One that runs or waits for the user is never behind "+ 3 more".
   const listKey = trackListKey(project, key);
   const isUnfolded = !!projectsUi.expandedLists[listKey];
-  const shown = sessions.filter((s, i) => isUnfolded || i < visibleSessionCount || callsForUser(s));
+  const shown = sessions.filter((s, i) => isUnfolded || i < cardSessionCount(project) || callsForUser(s) || isSessionRunning(s.sessionId));
   for (const s of shown) card.appendChild(buildCardSessionRow(project, s));
   if (!sessions.length) {
     const none = document.createElement('div');
@@ -1504,7 +1500,7 @@ function buildTrackCard(project, track) {
   foot.className = 'tcard-f';
   const rest = sessions.length - shown.length;
   foot.innerHTML =
-    (rest || (isUnfolded && sessions.length > visibleSessionCount) ? `<button type="button" class="ws-ghost ws-ghost--muted tcard-more-sessions" aria-expanded="${!rest}">${rest ? `+ ${rest} more` : SHOW_FEWER}</button>` : '') +
+    (rest || (isUnfolded && sessions.length > cardSessionCount(project)) ? `<button type="button" class="ws-ghost ws-ghost--muted tcard-more-sessions" aria-expanded="${!rest}">${rest ? `+ ${rest} more` : SHOW_FEWER}</button>` : '') +
     `<span class="ws-flex"></span>`;
   card.appendChild(foot);
   // Archived sessions of this track sit under the foot, closed until asked for.
@@ -1535,12 +1531,12 @@ function buildTrackCard(project, track) {
 
   // Nothing left to show in the foot once New session moved up to the head.
   if (!foot.querySelector('button')) foot.remove();
-  head.querySelector('.tcard-new').onclick = (e) => launchFromTrack(project, track, e.currentTarget);
   const more = foot.querySelector('.tcard-more-sessions');
   if (more) more.onclick = () => { projectsUi.expandedLists[listKey] = !isUnfolded; redrawTrackCard(project, key); };
-  const moreBtn = head.querySelector('.tcard-more');
-  if (moreBtn) moreBtn.onclick = (e) => { e.stopPropagation(); showContextMenu(trackMenuItems(project, track), { anchor: e.currentTarget }); };
-  if (track) card.oncontextmenu = (e) => { e.preventDefault(); showContextMenu(trackMenuItems(project, track), { x: e.clientX, y: e.clientY }); };
+  if (!track) return card;
+  head.querySelector('.tcard-new').onclick = (e) => launchFromTrack(project, track, e.currentTarget);
+  head.querySelector('.tcard-menu').onclick = (e) => { e.stopPropagation(); showContextMenu(trackMenuItems(project, track), { anchor: e.currentTarget }); };
+  card.oncontextmenu = (e) => { e.preventDefault(); showContextMenu(trackMenuItems(project, track), { x: e.clientX, y: e.clientY }); };
   return card;
 }
 
@@ -1893,7 +1889,7 @@ function renderPlanBody(project, body, state) {
       <div class="ws-card ws-plan-card">
         <div class="ws-card-h">
           <span class="ws-card-title">Todos</span>
-          <span class="ws-card-meta">${open.length ? `${open.length} open` : ''}${doneTodos.length ? ` · ${doneTodos.length} done` : ''}</span>
+          <span class="ws-card-meta">${open.length ? `${open.length} open` : ''}</span>
           <span class="ws-flex"></span>
           ${doneTodos.length ? `<button type="button" class="ws-ghost ws-ghost--sm ws-ghost--muted" id="plan-todo-done">${state.showDone ? 'Hide done' : `Show ${doneTodos.length} done`}</button>` : ''}
           <button type="button" class="ws-ghost ws-ghost--sm" id="plan-todo-add">${PICONS.plus(11)}<span>Add</span></button>
@@ -2452,7 +2448,19 @@ function hasPlanText(content) {
   return stripped.length > 0;
 }
 
-const DROP_FILES = 'Drop files on this card to add them to the project.';
+const DROP_FILES = 'Drop them here: they are copied into added-files/ in the project folder.';
+
+// The words on the card are there while files are dragged over the window, not all the time.
+{
+  let last = 0;
+  const show = (on) => document.body?.classList.toggle('files-dragged', on);
+  document.addEventListener?.('dragover', (event) => {
+    if (!event.dataTransfer?.types?.includes('Files')) return;
+    show(true);
+    clearTimeout(last);
+    last = setTimeout(show, 400, false); // it comes several times a second, and nothing says that the files left the window
+  }, true);
+}
 
 function bindAddedFilesCard(project, side) {
   const dropZone = side.querySelector('#ws-added-files-drop');
@@ -2584,27 +2592,27 @@ function renderSideCards(project, side) {
   const planWritten = hasPlanText(fileContent(project, 'plan.md'));
   const todos = parseTodos(fileContent(project, 'todos.md'));
   const open = todos.filter(t => !t.done);
-  const doneTodos = todos.length - open.length;
   const allTodos = projectsUi.allTodos.has(project.id);
   const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
   const back = rememberFocus(side);
 
+  // Without a plan the tab Plan says how one comes about: on every project without one it was in the way.
   side.innerHTML = `
-    <div class="ws-card">
+    <div class="ws-card" ${plan.phases.length || planWritten ? '' : 'hidden'}>
       <div class="ws-card-h"><span class="ws-card-title">Plan</span><span class="ws-card-meta">${plan.phases.length ? `${plan.done} of ${plan.phases.length} phases` : ''}</span><span class="ws-flex"></span>${plan.phases.length ? '<button type="button" class="ws-ghost ws-ghost--sm" id="ws-plan-open" title="The phases and their items, on the tab Plan">All phases</button>' : ''}</div>
       ${plan.phases.length ? `
         <div class="ws-progress"><div class="ws-progress-fill" style="width:${pct}%"></div></div>
         <div class="ws-card-row"><span class="ws-card-strong">${plan.next ? `Next: ${escapeHtml(plan.next.title)}` : 'Every phase is done'}</span></div>`
-        : `<div class="ws-card-text muted">${planWritten ? 'A plan is written, but plan-tracker.md has no phases yet. Ask a session to keep the tracker up to date.' : 'No plan yet. Ask a session for one: it writes plan.md and keeps the phases in plan-tracker.md.'}</div>`}
+        : `<div class="ws-card-text muted">A plan is written, but plan-tracker.md has no phases yet. Ask a session to keep the tracker up to date.</div>`}
     </div>
     <div class="ws-card">
-      <div class="ws-card-h"><span class="ws-card-title">Todos</span><span class="ws-card-meta">${open.length ? `${open.length} open` : ''}${doneTodos ? ` · ${doneTodos} done` : ''}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-todo-add">${PICONS.plus(11)}<span>Add</span></button></div>
-      <div id="ws-todos">${open.length ? open.slice(0, allTodos ? open.length : TODOS_IN_CARD).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done" aria-label="${escapeHtml(t.text)}"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : '<div class="ws-card-text muted">Nothing open. Add one, or tell a session “add a todo: …”.</div>'}${open.length > TODOS_IN_CARD ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more" aria-expanded="${allTodos}">${allTodos ? SHOW_FEWER : `+ ${open.length - TODOS_IN_CARD} more`}</button>` : ''}</div>
+      <div class="ws-card-h"><span class="ws-card-title">Todos</span><span class="ws-card-meta">${open.length ? `${open.length} open` : ''}</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-todo-add">${PICONS.plus(11)}<span>Add</span></button></div>
+      <div id="ws-todos">${open.length ? open.slice(0, allTodos ? open.length : TODOS_IN_CARD).map(t => `<div class="ws-todo" data-line="${t.line}"><input type="checkbox" data-line="${t.line}" title="Mark done" aria-label="${escapeHtml(t.text)}"><span class="ws-todo-text" title="Double-click to edit">${escapeHtml(t.text)}</span><button type="button" class="ws-item-start" data-line="${t.line}" title="Start a session on this todo">${PICONS.play(10)}</button></div>`).join('') : ''}${open.length > TODOS_IN_CARD ? `<button type="button" class="ws-ghost ws-ghost--muted" id="ws-todo-more" aria-expanded="${allTodos}">${allTodos ? SHOW_FEWER : `+ ${open.length - TODOS_IN_CARD} more`}</button>` : ''}</div>
     </div>
     <div class="ws-card ws-recent-files-card" id="ws-added-files-drop">
       <div class="ws-card-h"><span class="ws-card-title">Recent files</span><span class="ws-flex"></span><button type="button" class="ws-ghost ws-ghost--sm" id="ws-recent-files-all" title="Every file in the project folder">All files</button></div>
       <div class="ws-recent-list" id="ws-recent-files">${recentFilesHtml(project)}</div>
-      <div class="ws-card-hint ws-added-drop-label" title="They are copied into added-files/ in the project folder">${DROP_FILES}</div>
+      <div class="ws-card-hint ws-added-drop-label">${DROP_FILES}</div>
     </div>
     <div class="ws-card pb-card" id="ws-branches" hidden></div>`;
 
@@ -2865,7 +2873,6 @@ function buildTrackSettingsRow(project, track) {
 // --- Working mode: strip + panes ---
 
 function renderStrip(project) {
-  const running = runningTasksFor(project);
   const branch = (project.folders || []).find(f => f.mode === 'worktree')?.branch;
   const back = rememberFocus(projectStrip);
   projectStrip.innerHTML = `
@@ -2874,15 +2881,13 @@ function renderStrip(project) {
     <span class="strip-name">${escapeHtml(project.name)}</span>
     ${branch ? `<span class="strip-branch mono">${PICONS.branch(11)}<span>${escapeHtml(branch)}</span></span>` : ''}
     <span class="ws-flex"></span>
-    <button type="button" class="ws-btn ws-btn--sm project-task-btn" id="strip-tasks" data-project-id="${project.id}" data-project-path="${escapeHtml(project.root)}" data-project-paths="${escapeHtml(taskPseudoProject(project).projectPaths.join('\n'))}">${PICONS.play(11)}<span>Tasks</span><span class="project-task-count ws-badge" ${running ? '' : 'style="display:none"'}>${running || ''}</span></button>
-    ${scheduleButtonHtml(project, 'strip-schedules', true)}
+    ${taskButtonHtml(project, 'strip-tasks', true)}
     <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" id="strip-new">${PICONS.plus(11)}<span>New session</span>${PICONS.chevronDown(10)}</button>
     <button type="button" class="ws-btn ws-btn--sm ws-btn--icon" id="strip-more" title="More">${PICONS.dots(13)}</button>`;
   projectStrip.querySelector('#strip-back').onclick = () => { setProjectTab(project, 'overview'); showProjectOverview(); };
   projectStrip.querySelector('#strip-tasks').onclick = (e) => showTaskPopover(taskPseudoProject(project), e.currentTarget);
-  projectStrip.querySelector('#strip-schedules').onclick = (e) => showProjectScheduleMenu(project, e.currentTarget);
   projectStrip.querySelector('#strip-new').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
-  projectStrip.querySelector('#strip-more').onclick = (e) => showProjectMenu(project, { anchor: e.currentTarget }, { fromPage: true });
+  projectStrip.querySelector('#strip-more').onclick = (e) => showProjectMenu(project, { anchor: e.currentTarget }, { beside: 'strip' });
   back();
 }
 
@@ -3057,7 +3062,7 @@ function buildSessionPaneList(project) {
     none.className = 'pane-empty';
     none.textContent = searching
       ? (search.error ? 'Search failed. Try again.' : 'No matching sessions in this project.')
-      : 'No sessions yet. Start one from the + above.';
+      : 'No sessions yet. “New session” at the top starts one.';
     scroll.appendChild(none);
   }
   for (const group of groups) {
@@ -3106,6 +3111,18 @@ function buildSessionPaneList(project) {
   return scroll;
 }
 
+/** Below the list beside a session: how far the plan is and what is open. Neither, when there is none. */
+function paintPaneFoot(foot, plan, open) {
+  const [planRow, todoRow] = ['#pane-plan', '#pane-todos'].map((id) => foot.querySelector(id));
+  const total = plan.phases.length;
+  planRow.hidden = !total;
+  planRow.querySelector('.ws-progress-fill').style.width = `${total ? Math.round((plan.done / total) * 100) : 0}%`;
+  planRow.lastElementChild.textContent = `${plan.done}/${total}`;
+  todoRow.hidden = !open;
+  todoRow.querySelector('b').textContent = String(open);
+  foot.hidden = !total && !open;
+}
+
 function renderPanes(project) {
   const search = projectSessionSearch(project);
   const searching = !!search.query.trim();
@@ -3121,18 +3138,16 @@ function renderPanes(project) {
   const plan = parsePlan(fileContent(project, 'plan-tracker.md'));
   const todos = parseTodos(fileContent(project, 'todos.md'));
   const open = todos.filter(t => !t.done).length;
-  const pct = plan.phases.length ? Math.round((plan.done / plan.phases.length) * 100) : 0;
   const back = rememberFocus(projectPanes);
 
   const pane = document.createElement('div');
   pane.className = 'pane';
-  pane.innerHTML = `<div class="pane-label"><span>Sessions</span><span class="ws-flex"></span>` +
-    `<span class="pane-seg">${GROUP_MODES.map(([m, label]) => `<button type="button" class="pane-seg-btn${m === mode ? ' on' : ''}" aria-pressed="${m === mode}" data-mode="${m}">${label}</button>`).join('')}</span>` +
-    `<button type="button" class="pane-icon-btn pane-icon-btn--primary" id="pane-new-session" title="New session in the project">${PICONS.plus(12)}</button></div>`;
+  // A project without tracks has nothing to group by them.
+  const modes = GROUP_MODES.filter(([m]) => m !== 'track' || m === mode || project.tracks?.length);
+  pane.innerHTML = `<div class="pane-label"><span class="pane-seg" role="group" aria-label="Group the sessions by">${modes.map(([m, label]) => `<button type="button" class="pane-seg-btn${m === mode ? ' on' : ''}" aria-pressed="${m === mode}" data-mode="${m}">${label}</button>`).join('')}</span></div>`;
   pane.querySelectorAll('.pane-seg-btn').forEach(btn => {
     btn.onclick = () => { projectsUi.groupBy[project.id] = btn.dataset.mode; saveProjectsUi(); renderPanes(project); };
   });
-  pane.querySelector('#pane-new-session').onclick = (e) => showNewSessionMenu(project, null, e.currentTarget);
 
   const searchBar = document.createElement('div');
   searchBar.className = 'pane-search';
@@ -3161,8 +3176,9 @@ function renderPanes(project) {
   const foot = document.createElement('div');
   foot.className = 'pane-foot';
   foot.innerHTML = `
-    <div class="pane-foot-row" id="pane-plan" title="The phases, on the tab Plan"><span>Plan</span><div class="ws-progress ws-progress--sm"><div class="ws-progress-fill" style="width:${pct}%"></div></div><span>${plan.phases.length ? `${plan.done}/${plan.phases.length}` : '—'}</span></div>
-    <div class="pane-foot-row" id="pane-todos" title="The todos, on the tab Plan"><span>Todos</span><span class="ws-flex"></span><span><b>${open}</b> open</span></div>`;
+    <div class="pane-foot-row" id="pane-plan" title="The phases, on the tab Plan"><span>Plan</span><div class="ws-progress ws-progress--sm"><div class="ws-progress-fill"></div></div><span></span></div>
+    <div class="pane-foot-row" id="pane-todos" title="The todos, on the tab Plan"><span>Todos</span><span class="ws-flex"></span><span><b></b> open</span></div>`;
+  paintPaneFoot(foot, plan, open);
   pressable(foot.querySelector('#pane-plan'));
   pressable(foot.querySelector('#pane-todos'));
   foot.querySelector('#pane-plan').onclick = () => openPlanTab(project);
@@ -3192,13 +3208,8 @@ function renderPanes(project) {
     if (!projectsUi.working || selectedProject()?.id !== project.id) return;
     const p = parsePlan(fileContent(project, 'plan-tracker.md'));
     const t = parseTodos(fileContent(project, 'todos.md')).filter(x => !x.done).length;
-    const planRow = projectPanes.querySelector('#pane-plan');
-    const todoRow = projectPanes.querySelector('#pane-todos');
-    if (planRow) {
-      planRow.querySelector('.ws-progress-fill').style.width = `${p.phases.length ? Math.round((p.done / p.phases.length) * 100) : 0}%`;
-      planRow.lastElementChild.textContent = p.phases.length ? `${p.done}/${p.phases.length}` : '—';
-    }
-    if (todoRow) todoRow.querySelector('b').textContent = String(t);
+    const now = projectPanes.querySelector('.pane-foot');
+    if (now) paintPaneFoot(now, p, t);
   });
 }
 
@@ -3272,7 +3283,7 @@ function buildMenu(items, depth = 0) {
   for (const item of items) {
     if (!item) continue;
     if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); continue; }
-    if (item.head) { const head = document.createElement('div'); head.className = 'ctx-head'; head.textContent = item.head; menu.appendChild(head); continue; }
+    if (item.head) { const head = document.createElement('div'); head.className = 'ctx-head' + (item.isPath ? ' ctx-head--path' : ''); head.textContent = item.head; menu.appendChild(head); continue; }
     const row = document.createElement('div');
     row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '');
     row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
@@ -3465,21 +3476,27 @@ function showProjectMenu(project, position, options) {
   return showMenuWithRepo([project.root, ...(project.folders || []).map((f) => f.path)], (repo) => projectMenuItems(project, { ...options, repo }), position);
 }
 
-function projectMenuItems(project, { fromPage = false, repo = [] } = {}) {
+/** beside: 'page' or 'strip', where a button of the project stands that opens it. What is there already is not in it. */
+function projectMenuItems(project, { beside = '', repo = [] } = {}) {
   const isDone = project.status === 'done';
+  const schedules = schedulesForProject(project);
+  const hasTasks = () => { const { tasks, taskError } = taskPseudoProject(project); return tasks.length > 0 || !!taskError; };
   return SidebarMenu.inGroups([
     [
-      !fromPage && { label: 'Open overview', icon: PICONS.open(14), onClick: () => selectProject(project.id, { tab: 'overview' }) },
-      { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, null) },
+      !beside && { label: 'Open overview', icon: PICONS.open(14), onClick: () => selectProject(project.id, { tab: 'overview' }) },
+      !beside && { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, null) },
       { label: 'New track…', icon: PICONS.list(14), onClick: () => promptNewTrack(project) },
-      { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
+      schedules.length
+        ? { label: 'Scheduled tasks', icon: ICONS.schedule(14), hint: String(schedules.length), submenu: projectScheduleItems(project) }
+        : { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) },
+      beside && !hasTasks() && { label: 'Tasks…', icon: PICONS.play(12), onClick: () => showTaskPopover(taskPseudoProject(project), document.getElementById(beside === 'page' ? 'ws-more' : 'strip-more')) },
     ],
     [
       { label: 'Search in this project', icon: PICONS.search(14), onClick: () => window.SearchIn.project(project) },
       { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameProjectFlow(project) },
       ProjectStars.item(project.root),
       { label: 'Group…', icon: SidebarMenu.GROUP_ICON, onClick: () => FolderGroupsView.choose(project.root) },
-      { label: 'Project settings', icon: ICONS.gear(14), onClick: () => selectProject(project.id, { tab: 'settings' }) },
+      beside !== 'page' && { label: 'Project settings', icon: ICONS.gear(14), onClick: () => selectProject(project.id, { tab: 'settings' }) },
       { label: 'More', icon: PICONS.dots(14), submenu: SidebarMenu.inGroups([
         [{ label: 'Attach folder…', icon: PICONS.folder(14), onClick: () => attachFolderAsk(project) }],
         folderPlaceItems(project.root, repo),
@@ -3507,7 +3524,7 @@ function trackMenuItems(project, track) {
     sessions.length ? { label: 'Resume latest', icon: PICONS.play(13), onClick: () => openSession(sessions[0]) } : null,
     { label: 'New session', icon: PICONS.plus(14), submenu: newSessionItems(project, track) },
     { label: 'New scheduled task…', icon: ICONS.schedule(14), onClick: () => showScheduleDialog({ projectId: project.id, trackId: track.id, project }) },
-    sessions.length > visibleSessionCount && !projectsUi.expandedLists[trackListKey(project, track.id)]
+    sessions.length > (projectsUi.working ? visibleSessionCount : cardSessionCount(project)) && !projectsUi.expandedLists[trackListKey(project, track.id)]
       ? { label: 'Show all sessions', icon: PICONS.list(14), onClick: () => showAllOfTrack(project, track.id) } : null,
     { sep: true },
     { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => renameTrackFlow(project, track) },

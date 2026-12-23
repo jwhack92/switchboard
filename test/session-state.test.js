@@ -247,8 +247,8 @@ test('projects-view: groupState puts error first; the snooze wake still asks for
   assert.equal(ctx.groupHas(of('e', 'w'), 'attention'), false);
 
   assert.doesNotMatch(PROJECTS, /groupState\(projectSessionsAll\(project\)\) === 'attention'/);
-  assert.equal(PROJECTS.split("groupHas(projectSessionsAll(project), 'attention')").length - 1, 2);
-  assert.match(PROJECTS, /if \(groupHas\(sessions, 'attention'\)\) parts\.push\('needs you'\);/);
+  assert.equal(PROJECTS.split("groupHas(projectSessionsAll(project), 'attention')").length - 1, 3);
+  assert.match(PROJECTS, /if \(groupHas\(projectSessionsAll\(project\), 'attention'\)\) return 'needs you';/);
 });
 
 test('projects-view: the State grouping lists a session in error, so none drops out of the pane', () => {

@@ -62,7 +62,7 @@ Before a break or a restart, `Ctrl+Shift+Y` opens **Message all sessions**: writ
 
 When a turn has changed files, the terminal header says how many. A click lists them, and **Review** opens their diffs. **Changed files** in the header has everything the session changed or read, and the header says so when another running session changed one of the same files in the last hour.
 
-Before a commit, open the Git tab of the project and choose **By session** in **Changes**: the files are grouped by the session that changed them. `R` marks a file as reviewed. [More about it](reviewing-changes.md)
+Before a commit, open the Git tab of the project and choose **By session** behind **⋯** in **Changes**: the files are grouped by the session that changed them. `R` marks a file as reviewed. [More about it](reviewing-changes.md)
 
 ### Two sessions in the same file
 

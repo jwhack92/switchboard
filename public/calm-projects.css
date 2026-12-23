@@ -1,0 +1,104 @@
+/* The Projects tab with less on it: one line where there were three, and the same
+   kind of thing in one size and one color. After project-page.css, whose page this is,
+   and after the sheets of the Git views. */
+
+/* ---- The list: one line for each project ---- */
+.proj-row { gap: 9px; padding: 6px 10px; }
+.proj-text { flex-direction: row; align-items: baseline; gap: 10px; }
+.proj-name { flex: 1 1 auto; min-width: 0; }
+.proj-sub { flex: 0 1 auto; min-width: 0; max-width: 55%; }
+.proj-sub.needs-you { color: var(--c-waiting-77); font-weight: 600; }
+/* What is right of the time has one place, so that the times stand below each other. */
+.proj-status { min-width: 26px; justify-content: flex-end; }
+#projects-content > :is(.folder-group, .proj-row):nth-child(2) { margin-top: 4px; }
+/* A new project comes once in some weeks. */
+.proj-new-btn:not(:hover) { border-color: rgb(var(--c-veil) / 0.1); background: none; color: var(--c-quiet-76); }
+
+/* ---- The head: the name with its buttons, and the tabs with the folders ---- */
+.ws-header { gap: 6px; padding-top: 12px; }
+.ws-title-row { gap: 6px 12px; }
+.ws-title-line { flex: 1 1 130px; }
+.ws-title { font-size: 16px; }
+.ws-btn[hidden] { display: none; }
+.ws-tabs { flex-wrap: nowrap; }
+.ws-tab { flex: none; }
+.ws-chips { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; justify-content: flex-end; gap: 4px; overflow: hidden; }
+.ws-chips .ws-chip { flex: 0 1 auto; min-width: 0; padding-inline: 8px 0; color: var(--c-quiet-69b); }
+.ws-chips .ws-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ws-chips .ws-chips-rest { flex: none; }
+/* No room for more than the signs of the folders: Git and Settings have their names. */
+@container project-head (max-width: 480px) {
+  .ws-chips span.ws-chip { display: none; }
+  .ws-tabs { flex-wrap: wrap; }
+}
+
+/* ---- Cards ---- */
+.ws-card[hidden] { display: none; }
+.tcard .tcard-h { padding-bottom: 2px; }
+.tcard-menu { margin-left: -6px; }
+/* Todos with none in it is a line with the way to one. */
+.ws-card:has(> #ws-todos:empty) { padding-bottom: 0; }
+body:not(.files-dragged) .ws-added-drop-label:not(.is-busy *) { display: none; }
+body.files-dragged .ws-recent-files-card { border-color: rgb(var(--c-accent-tint2) / 0.4); }
+/* A session is one line: its name, and at the end of it what it does and when. */
+.tcard .tcard-session { flex-direction: row; align-items: center; gap: 12px; padding-block: 7px; }
+.tcard .tcard-session .pane-title { flex: 1 1 auto; min-width: 0; padding-right: 0; }
+.tcard .tcard-session .pane-meta { flex: 0 1 auto; max-width: 60%; margin: 0 28px 0 0; }
+.tcard .tcard-session .pane-row-archive { top: 50%; translate: 0 -50%; }
+.pane-meta > .pane-dot { margin-right: 2px; }
+.pane-session .pane-row-archive { border-color: transparent; background: none; }
+
+/* The ring around the dot of one that waits is wider than the dot, and what is outside of the line is cut off. */
+.pane-session.needs-attention .pane-meta { padding-left: 6px; }
+
+/* ---- Beside a session ---- */
+.pane-label { padding-bottom: 6px; }
+.pane-foot[hidden], .pane-foot-row[hidden] { display: none; }
+
+/* ---- Git: the view and the repository in one line, then the branch, then the files ---- */
+.git-workspace-subnav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.git-repo-slot { min-width: 0; }
+.git-repo-slot:empty { display: none; }
+.git-tab-body:not(.git-tab-body--changes), .git-tab-body--changes .git-tab-shell { padding-top: 12px; }
+.git-tab-shell { gap: 10px; }
+.git-tab-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 26px; }
+.git-tab-head .git-overview { flex: 1 1 300px; min-width: 0; }
+.git-tab-head :is(.pm-slot, .bb-line) { margin: 0; }
+.git-tab-head .pm-slot .ws-btn { height: 26px; font-weight: 500; }
+.git-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; color: var(--c-quiet-69b); font-size: 11.5px; }
+.git-summary .git-branch { align-self: center; font-size: 12.5px; }
+.git-overview .git-alert { margin-bottom: 8px; }
+.git-latest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-latest-subject { color: var(--c-text-84b); }
+.gd-by > .gd-by-name:first-child { margin-left: -2px; }
+/* Room for the count and both of its buttons in one line. */
+.gd-main { grid-template-columns: minmax(244px, 26%) minmax(0, 1fr); }
+@container (max-width: 720px) { .gd-main { grid-template-columns: minmax(0, 1fr); } }
+.git-file-meta--none { display: none; }
+.git-file-row.reviewed .git-file-meta--none { display: inline; }
+.gd-count { color: var(--c-text-84b); font-size: 12px; font-weight: 600; }
+/* A page without changes has no use for a box to write in, until the last commit is to be changed. */
+.gd-commit--rest > :not(.gd-commit-amend) { display: none; }
+#git-clean .gd-commit--rest { border-top: 0; padding-top: 0; }
+/* One that is pushed already, or none yet: then there is nothing to do here at all. */
+#git-clean .gd-commit--rest:has(> .gd-commit-amend[hidden]) { display: none; }
+
+/* The history has the same edge as the views beside it, and its folder is in the line above. */
+.git-history-body { padding: 12px 28px 16px; }
+.git-history-body .gg-where:not(:has(.gg-detached)) { display: none; }
+
+/* ---- Worktrees: two lines for each ---- */
+.wt-row { gap: 2px; padding: 8px 14px; }
+.wt-top { min-height: 28px; }
+.wt-actions { display: flex; flex-wrap: wrap; gap: 0; margin-left: auto; margin-right: -9px; }
+/* 40 worktrees with some buttons each: they are words until the pointer is on them. */
+.wt-actions .wt-btn:not(:hover) { border-color: transparent; background: none; }
+.wt-btn[hidden] { display: none; }
+.wt-facts > .wt-subject { flex: 0 1 auto; max-width: 100%; color: var(--c-text-82b); font-size: 11.5px; }
+.wt-facts > .wt-subject:not(:last-child)::after { content: '·'; margin: 0 7px; color: var(--c-quiet-59); }
+.wt-fact.open { color: var(--c-text-82b); }
+.wt-fact.wrong { color: var(--c-waiting-78b); }
+/* No room beside the name: the buttons have a line of their own, from the left. */
+@container (max-width: 720px) { .wt-actions { flex-basis: 100%; margin: 0 0 0 -9px; } }
+/* The path at the top of the menu, not in capitals. */
+.ctx-head--path { max-width: 280px; overflow-wrap: anywhere; font: 10.5px/1.4 'SF Mono', 'Fira Code', Menlo, monospace; letter-spacing: 0; text-transform: none; }

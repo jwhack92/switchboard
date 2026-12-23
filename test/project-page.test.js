@@ -16,14 +16,12 @@ test('the head counts what needs the user, what works and what is unread, and sa
   assert.equal(projectStateText(['ready', 'running', 'attention', 'long', 'attention', 'error']), '1 with an error · 2 need you · 2 working · 1 not read yet');
 });
 
-test('a folder says its branch, whether it is changed, and that it is gone', () => {
+test('a folder says its branch, and that it is gone', () => {
   let git = null;
   const { folderChipLabel } = load(cut(VIEW, 'function folderBranch(project, folder) {', '/** Settings row: branch'), { file: VIEW, globals: { folderGit: () => git, pathBasename: (p) => p.split('/').pop() } });
   const label = (folder) => folderChipLabel({}, { path: '/work/pier', ...folder });
   assert.equal(label(), 'pier', 'nothing known yet');
   git = { git: true, branch: 'main', dirty: true };
-  assert.equal(label(), 'pier · main · modified');
-  git.dirty = false;
   assert.equal(label(), 'pier · main');
   git = { git: false };
   assert.equal(label({ mode: 'worktree', branch: 'lamp' }), 'pier · lamp');

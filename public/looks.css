@@ -144,7 +144,6 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 .settings-form { flex: 0 1 680px; min-width: 0; height: max-content; padding-bottom: 32px; }
 
 /* ---- Project pages ---- */
-.git-latest { grid-template-columns: max-content minmax(0, 1fr) auto; }
 .tcard-name { display: block; flex-shrink: 0; max-width: 60%; }
 /* "Saved" stands on the end of the field, which is as wide without it. */
 .ws-row-v { position: relative; }

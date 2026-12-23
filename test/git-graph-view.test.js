@@ -182,6 +182,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); if (el) el.focus(); },
     alertDialog: async (text) => { calls.push(['alert', text]); },
     ignoreHeldKey: () => { calls.push(['ignore held key']); },
+    rememberFocus: () => () => {}, // public/press-keys.js, tested in press-keys.test.js
     handleQuickSwitchKey: (e) => e.code === 'KeyP', handleViewHistoryKey: (e) => { if (e.altKey) calls.push(['back', e.key]); },
     sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('historyPanel', ctx)]); },
     api: {
@@ -1127,6 +1128,9 @@ test('a project\'s history: the folder chosen in Changes, one view that survives
   const { ctx, document } = page;
   const project = { id: 'p1', folders: [{ path: '/work/plain' }, { path: '/work/' + EVIL }, { path: '/work/two' }] };
   const body = () => { const el = document.createElement('div'); document.body.append(el); return el; };
+  const slot = document.createElement('div'); // beside the three views: gitWorkspaceNavHtml
+  slot.id = 'git-repo-slot';
+  document.body.append(slot);
   ctx.gitTabState('p1').repositories = [{ path: '/work/plain', git: false }, { path: '/work/two', git: true }];
 
   const first = body();
@@ -1134,7 +1138,7 @@ test('a project\'s history: the folder chosen in Changes, one view that survives
   page.tell(true);
   await page.settle();
   assert.deepEqual(page.named('log')[0][0], { projectId: 'p1', folderPath: '/work/two' }, 'a repository, not the first folder');
-  assert.deepEqual(first.all().filter(el => el.classList.contains('git-repo-option')).map(el => el.title), ['/work/plain', '/work/' + EVIL, '/work/two']);
+  assert.deepEqual(page.byClass('git-repo-option').map(el => el.title), ['/work/plain', '/work/' + EVIL, '/work/two']);
   const list = page.byClass('gg-list')[0];
   list.scrollTop = 40;
   list.fire('scroll');
