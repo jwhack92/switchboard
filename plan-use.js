@@ -26,6 +26,7 @@
 const { readingOf, cleanReadings, addReading, paceOf, averageOf, KEEP_MS } = require('./plan-pace');
 const { createGoOnQueue, NO_ANSWER_MS } = require('./go-on-queue');
 const { ALONE } = require('./typing-turns');
+const { createLimitWhy } = require('./limit-why');
 
 const EARLY_MS = 45 * 60 * 1000;       // a limit met only shortly before it begins anew is no news
 const LOOK_AGAIN_MS = [400, 2000, 5000, 15000, 40000]; // the state of the program can come before its last line, on a busy computer long before
@@ -42,8 +43,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const STOPPED_KEPT_MS = 8 * DAY_MS;    // longer than any limit
 const WORDS_MAX = 500;
 const ME = 'go on';                    // for typing-turns.js
-const FIVE_MS = 5 * 60 * 60 * 1000;
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const MOVED = 'It was moved to another window since it was ticked.';
 const HINTS = ['context', 'cache', 'agents'];
 
@@ -54,8 +53,9 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
  * noteLimit(session, id, limit)   keeps it with the session's signals and tells the windows (session-signals.js)
  * readLimit(id)     { limit, atMs, isOpen } of session-limit.js, or null
  * lastUsage()       the last reading of usage-source.js, without a request
- * recent(q)         token-usage.js: who used the tokens
+ * recent(q), limit(q), noteLimits(parts, atMs)   token-usage.js: who used the tokens, how a limit rose, and a reading for its history
  * noticeOn()        the setting
+ * riseNoticeOn()    the one for a limit that rises fast (limit-why.js)
  * halted()          why everything automatic is stopped now, or ''
  * programId(session)   the id its Claude Code says it has, or null (cli-status.js): it knows of a /clear first
  * isAside(id)       the user set it aside (session-aside.js) or archived it
@@ -64,7 +64,8 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
  * turns             typing-turns.js: no other part of the app types into the session at the same time
  */
 function createPlanUse({
-  activeSessions, registry, log, load, save, findSession, noteLimit, noteFailed = () => {}, readLimit, lastUsage, recent, titleOf, noticeOn, halted, programId = () => null,
+  activeSessions, registry, log, load, save, findSession, noteLimit, noteFailed = () => {}, readLimit, lastUsage, recent, limit = async () => ({ error: 'no store' }), noteLimits = () => {},
+  titleOf, noticeOn, riseNoticeOn = () => false, halted, programId = () => null,
   isAside = () => false, autoOn = () => false, lastDone = async () => '', turns = ALONE,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
@@ -74,7 +75,7 @@ function createPlanUse({
   let problem = null;            // why the last reading brought no numbers: a reason of usage-source.js
   let words = cleanWords(saved.words) || 'continue';
   let hintsOff = HINTS.filter((kind) => Array.isArray(saved.hintsOff) && saved.hintsOff.includes(kind));
-  const told = { five: Number(saved.told?.five) || 0, week: Number(saved.told?.week) || 0 }; // the end of the span the note was about
+  const told = { five: Number(saved.told?.five) || 0, week: Number(saved.told?.week) || 0, rise: Number(saved.told?.rise) || 0 }; // the end of the span the note was about; rise: when it was told
   const wasBusy = new WeakMap(); // record -> since when
   const listed = new Set();      // the records that stopped at a limit, as the pages know them
   const limitIds = new WeakMap(); // record -> the id under which it stopped
@@ -107,6 +108,12 @@ function createPlanUse({
     holdMs: () => Math.min(awakeAtMs - now(), AWAKE_MS), log, now, setTimer, clearTimer,
   });
 
+  const limitWhy = createLimitWhy({
+    store: { recent, limit, noteLimits }, log, now, titleOf, noticeOn: riseNoticeOn,
+    tell: (rise) => tellOne('plan-use-rise', rise), toldAtMs: told.rise, onTold: (atMs) => { told.rise = atMs; keep(); },
+  });
+  limitWhy.noted(readings, false);
+
   function keep() {
     if (isClosed) return; // the sessions end now, and that is no news about them
     const at = new Map(before);
@@ -137,6 +144,7 @@ function createPlanUse({
       return;
     }
     readings = next;
+    limitWhy.noted(readings);
     for (const [id, session] of stopped()) {
       setLimit(session, id, session.sig.limit);
       tickByItself(session);
@@ -147,6 +155,13 @@ function createPlanUse({
     changed();
   }
 
+  /** A line in the window the user is in, or in the first one. False: there is none. */
+  function tellOne(channel, what) {
+    const windows = registry.allWindows();
+    const win = windows.find((one) => one.isFocused()) || windows[0];
+    return !!win && !!registry.sendTo(win.id, channel, what);
+  }
+
   /** Once for each span of a limit: at this pace it is met long before it begins anew. */
   function tellEarly() {
     if (!noticeOn()) return;
@@ -154,9 +169,7 @@ function createPlanUse({
       const pace = paceOf(readings, key, now());
       const resetsAtMs = readings.at(-1)[key]?.resetsAtMs;
       if (pace?.kind !== 'until' || resetsAtMs - pace.atMs <= EARLY_MS || Math.abs(resetsAtMs - told[key]) < 10 * 60 * 1000) continue;
-      const windows = registry.allWindows();
-      const win = windows.find((one) => one.isFocused()) || windows[0];
-      if (!win || !registry.sendTo(win.id, 'plan-use-early', { key, atMs: pace.atMs, resetsAtMs })) continue;
+      if (!tellOne('plan-use-early', { key, atMs: pace.atMs, resetsAtMs })) continue;
       told[key] = resetsAtMs;
       return; // one at a time; the other one with the next reading, if it is still so
     }
@@ -655,20 +668,6 @@ function createPlanUse({
     };
   }
 
-  /** The span a limit counts now: it began five hours or seven days before its end. Today is the day of this computer. */
-  function spanOf(range) {
-    const at = now();
-    if (range === 'today') return { fromMs: new Date(at).setHours(0, 0, 0, 0), toMs: at, exact: true };
-    const [key, length] = range === 'week' ? ['week', WEEK_MS] : ['five', FIVE_MS];
-    const end = readings.at(-1)?.[key]?.resetsAtMs;
-    return { fromMs: end > at && end - length <= at ? end - length : at - length, toMs: at, exact: end > at && end - length <= at };
-  }
-
-  async function used(range) {
-    const { exact, ...span } = spanOf(range);
-    return { exact, ...await recent(span) };
-  }
-
   function setGoOn(id, on) {
     const { session } = findSession(id);
     if (!session?.sig?.limit || session.exited) return { ok: false, error: 'It does not wait for a limit any more.' };
@@ -703,7 +702,8 @@ function createPlanUse({
 
   function registerIpc(ipcMain) {
     ipcMain.handle('plan-use', () => state());
-    ipcMain.handle('plan-use-sessions', (_event, range) => used(range));
+    ipcMain.handle('plan-use-sessions', (_event, range, key) => limitWhy.used(range, typeof key === 'string' ? key : null));
+    ipcMain.handle('plan-use-limit', (_event, range, key) => limitWhy.rose(range, key));
     ipcMain.handle('plan-use-go-on', (_event, id, on) => (typeof id === 'string' ? setGoOn(id, on === true) : { ok: false, error: 'This is no session.' }));
     ipcMain.handle('plan-use-words', (_event, text) => setWords(text));
     ipcMain.handle('plan-use-hide-hint', (_event, kind) => hideHint(kind));
@@ -724,7 +724,7 @@ function createPlanUse({
   };
 
   return {
-    noteUsage: safely(noteUsage), signals: safely(signals), state, used,
+    noteUsage: safely(noteUsage), signals: safely(signals), state, used: limitWhy.used,
     ahead: () => { try { return ahead(); } catch (err) { log.error('[plan]', err); return null; } }, setGoOn, setWords, hideHint, registerIpc,
     wake: safely(wake), settingsSaved: safely(settingsSaved), handedOn: safely(handedOn), pageGone: safely(pageGone),
     /** How many sessions wait to go on by themselves. */

@@ -842,7 +842,7 @@ async function tokRebuild() {
       ' no longer on disk goes: only what is on disk now is counted.'
     : '';
   if (!await tokConfirm('Count all tokens again?\n\nEvery conversation is read again from the start, and none is changed. ' +
-    'The numbers are not complete until all are read.\n\n' +
+    'The numbers are not complete until all are read, and the history of your limits in Plan usage begins anew.\n\n' +
     'The old numbers are kept in the file token-usage.db.before-rebuild-<time>, the latest ones only.' + gone, 'Count again')) return;
   return tokAction('rescanTokenStats', () => { tokLimit = TOK_PAGE; }, 'Counting again');
 }

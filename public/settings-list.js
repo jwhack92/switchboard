@@ -33,6 +33,7 @@
     { id: 'sv-questionSound', group: 'Notifications', label: 'Sound when a session needs you', words: 'alerts beep chime audio ring waiting question mute silent quiet noise volume bell', only: 'global' },
     { id: 'sv-taskbarCount', group: 'Notifications', label: 'Count on the taskbar button', words: 'badge number dock overlay', only: 'global' },
     { id: 'sv-planNotice', group: 'Notifications', label: 'Note when a limit will be met early', words: 'usage plan quota pace warning', only: 'global' },
+    { id: 'sv-riseNotice', group: 'Notifications', label: 'Note when a limit rises fast', words: 'usage plan quota jump expensive tokens warning', only: 'global' },
     { id: 'sv-pullChecks', group: 'Notifications', label: 'State of pull requests', words: 'github gh pr prs checks ci merged review comments failed', only: 'global' },
     { id: 'sv-everywhereKey', group: 'From other programs', label: 'Key that works everywhere', words: 'global hotkey shortcut system wide keyboard front', only: 'global' },
     { id: 'sv-answerKey', group: 'From other programs', label: 'Key for a small answer window', words: 'global hotkey shortcut system wide keyboard reply question popup box', only: 'global' },

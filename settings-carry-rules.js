@@ -85,6 +85,7 @@ const SETTINGS = {
   questionSound: onOff('Sound when a session needs you'),
   taskbarCount: onOff('Count on the taskbar button'),
   planNotice: onOff('Note when a limit will be met early'),
+  riseNotice: onOff('Note when a limit rises fast'),
   pullChecks: { ...onOff('State of pull requests'), risk: (on) => (on ? 'GitHub is asked about the pull requests of your sessions, with your own sign-in.' : null) },
   everywhereKey: line('Key that works everywhere', 60, KEY),
   answerKey: line('Key for a small answer window', 60, KEY),

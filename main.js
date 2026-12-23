@@ -238,7 +238,7 @@ mainStall.nameMethods(custody, { reap: 'custody.reap' });
 // guarded require and a stand-in with the same method names. On this side of
 // the reloader line for the same reason as the block above.
 const TOKEN_USAGE_METHODS = ['init', 'noteChanged', 'catchUp', 'flush', 'rescan', 'disable', 'enable', 'shutdown', 'close',
-  'status', 'summary', 'models', 'daily', 'sessions', 'context', 'recent', 'ofSessions'];
+  'status', 'summary', 'models', 'daily', 'sessions', 'context', 'recent', 'limit', 'noteLimits', 'ofSessions'];
 let tokenUsage;
 let tokenUsageInitTimer = null;
 try {
@@ -714,9 +714,9 @@ planUse = require('./plan-use').createPlanUse({
   isAside: (id) => isAside(id) || !!getMeta(id)?.archived, // put away for good
   autoOn: () => settingsNow().goOnAfterLimit === true,
   lastUsage: () => usageSource.lastKnown(),
-  recent: (q) => tokenUsage.recent(q),
+  recent: (q) => tokenUsage.recent(q), limit: (q) => tokenUsage.limit(q), noteLimits: (parts, atMs) => tokenUsage.noteLimits(parts, atMs),
   titleOf,
-  noticeOn: () => settingsNow().planNotice === true,
+  noticeOn: () => settingsNow().planNotice === true, riseNoticeOn: () => settingsNow().riseNotice === true,
   programId: (session) => cliStatus.idInProgram(session),
   halted: () => { const stop = driverStore.isHalted(); return stop.halted ? stop.reason || 'the global stop is on' : ''; },
 });
@@ -2711,6 +2711,7 @@ const SETTING_DEFAULTS = {
   trayIcon: false,
   // A note in the status bar when a limit of the plan will be met long before it begins anew (plan-use.js).
   planNotice: true,
+  riseNotice: true, // and one when the limit of the week rises much faster than usual (limit-why.js)
   goOnAfterLimit: false,    // sessions that a limit stopped go on by themselves when it is over (plan-use.js)
   // How the pull requests of the sessions stand: it asks GitHub, through gh (pull-checks.js).
   pullChecks: false,

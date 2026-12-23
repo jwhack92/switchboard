@@ -203,7 +203,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Up`, `Down` | same | Previous, next session. `Tab` goes to its buttons | Needs you, Since you were away |
 | `1` to `9` | same | Go to the choice with that number. `Enter` sends it | Needs you, the small window for answers |
 | `Up`, `Down`, `Page Up`, `Page Down` | same | Previous, next answer or button; previous, next session that waits | The small window for answers |
-| `Left`, `Right`, `Home`, `End` | same | Previous, next, first, last value of the line | Plan usage |
+| `Left`, `Right`, `Home`, `End` | same | Previous, next, first, last value of the line or the bars | Plan usage |
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |
