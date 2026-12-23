@@ -144,6 +144,16 @@ test('a name is one line of limited length, and a source that fails hides no oth
 test('text at a prompt that was not sent is a reason to ask, unless its session goes on without the app', async () => {
   const h = make({ sessions: { a: {}, b: {} }, signals: { a: sig({ unsent: true }), b: sig() }, titles: { a: 'Paint the pier' } });
   assert.deepEqual((await h.ask()).sessions, [{ id: 'a', name: 'Paint the pier', does: 'has text at its prompt that was not sent' }]);
+  assert.match((await h.ask()).back, /Text that was not sent does not come back\.$/);
+  assert.match((await h.ask({}, ['plan.md'])).back, /Text that was not saved or not sent does not come back\.$/);
   const on = make({ sessions: { a: {} }, signals: { a: sig({ unsent: true }) }, goesOn: () => true });
   assert.equal(await on.ask(), null);
+});
+
+test('text that was not sent is said beside what the session does, and of those that only one of the two answers ends', async () => {
+  const h = make({ sessions: { a: {} }, signals: { a: sig({ unsent: true, work: { agents: 1, list: [] } }) } });
+  assert.equal((await h.ask()).sessions[0].does, 'works in the background, and has text at its prompt that was not sent');
+  const kept = (unsent) => make({ sessions: { a: { claude: 1 }, b: {} }, signals: { a: sig({ busy: true }), b: sig({ unsent }) }, goesOn: () => true }).ask();
+  assert.match((await kept(true)).back, /keep their conversations, but not text at a prompt that was not sent\.$/);
+  assert.match((await kept(false)).back, /keep their conversations\.$/);
 });
