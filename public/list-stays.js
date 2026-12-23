@@ -25,7 +25,10 @@
      * isShown: whether the older ones of its folder have rows now: closed, they would hide it.
      */
     function isOlder({ sessionId, archived }, belongs, isShown) {
-      if (sessionId !== activeId()) return belongs;
+      if (sessionId !== activeId()) {
+        if (kept?.id === sessionId) kept = null;    // its row goes where it belongs, and is kept there when it comes on screen again
+        return belongs;
+      }
       const place = placeOf(sessionId);
       if (kept?.id !== sessionId) kept = { id: sessionId, older: null, usedMs: null, moves: false };
       kept.older ??= place && place === 'older';
@@ -39,9 +42,12 @@
       return kept.older;
     }
 
+    /** Whether the row of a session stays among the older ones: newer ones do not push it out of those that are shown. */
+    const isKept = ({ sessionId }) => !!kept?.older && kept.id === sessionId;
+
     /** When it was last used, for the order of the older ones: one that stays there does not go up with each answer. */
     function usedAt(session) {
-      if (!kept?.older || kept.id !== session.sessionId) return usedMs(session);
+      if (!isKept(session)) return usedMs(session);
       kept.usedMs ??= usedMs(session);
       return kept.usedMs;
     }
@@ -56,7 +62,7 @@
     /** Whether the row that stays has to go now: another session is on screen. */
     const isOver = () => !!kept?.moves && kept.id !== activeId();
 
-    return { isOlder, usedAt, isLow, isOver, forget: () => low.clear() };
+    return { isOlder, isKept, usedAt, isLow, isOver, forget: () => low.clear() };
   }
 
   /** Which heads are folded, with a search or a filter on and without. heads: [{ id, isFolded, fold(yes) }] */

@@ -141,6 +141,22 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, gate.id, 'after Files');
   });
 
+  await check('a project that is folded with the mouse leaves the keyboard in the terminal, and its rows can be clicked right after a slip', async () => {
+    const head = '#sidebar-content .project-header';
+    for (const isFolded of [true, false]) {
+      await page.click(head, 'the project');
+      await page.waitFor(isFolded ? 'it to be folded' : 'it to be open', `document.querySelector('${head}').classList.contains('collapsed') === ${isFolded}`);
+      await hasKeyboard(page, gate.id, 'after the click');
+    }
+    // Down on one row and up on another: that is a click on neither of them.
+    const [from, to] = [await page.pointAt(`${row(roof)} .session-summary`), await page.pointAt(`${row(wall)} .session-summary`)];
+    const mouse = (type, { x, y }, clickCount) => page.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount });
+    await mouse('mousePressed', to, 1);
+    await mouse('mouseReleased', from, 1);
+    for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, to, 2);
+    await hasKeyboard(page, wall.id, 'after the second press');
+  });
+
   await check('a right-click on the header of the terminal has the menu of the session', async () => {
     await press(await page.pointAt('#terminal-header-name'), { button: 'right' });
     await hasMenu(true);

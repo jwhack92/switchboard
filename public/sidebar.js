@@ -206,7 +206,7 @@ const isOlderFoldOpen = () => sessionStorage.getItem(OLDER_FOLD_KEY) === '1';
 function buildOlderFold(folders) {
   olderSessions.clear();
   const open = isOlderFoldOpen();
-  const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now(), closed: !open, usedAt: ListStays.usedAt });
+  const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now(), closed: !open, usedAt: ListStays.usedAt, isKept: ListStays.isKept });
   if (!older.folders.length) return null;
   const fold = document.createElement('div');
   fold.id = 'older-fold';
@@ -420,7 +420,7 @@ function renderProjects(projects, resort) {
     const folders = [group, ...worktrees].map(({ project, older }) => ({ path: project.projectPath, sessions: older }))
       .filter(({ path, sessions }) => sessions.length || path === group.project.projectPath);
     for (const { path } of folders) takenHere.add(path);
-    return SidebarModel.openHere(folders, { visibleSessionCount, all: how === 'all', usedAt: ListStays.usedAt });
+    return SidebarModel.openHere(folders, { visibleSessionCount, all: how === 'all', usedAt: ListStays.usedAt, isKept: ListStays.isKept });
   }
 
   /** The groups to draw, each with whether it is closed: a closed one is its header alone, until it is opened in place. here: what the project around them has opened. */
@@ -552,7 +552,7 @@ function renderProjects(projects, resort) {
         // Opened in place it has the older sessions of those too that have no header of their own here.
         worktrees: anyFilterActive ? [] : (group.worktrees || []).filter((wt) => !wt.hasTaskBadge).map((wt) => ({ ...wt, visible: [] })) })));
   }
-  ListViews.refold(newSidebar);
+  if (!anyFilterActive) ListViews.refold(newSidebar);    // else it would hide what was found: it is done once the search or the filter is over
   ListStays.fold(anyFilterActive, newSidebar);
 
   const fold = buildOlderFold(olderFolders.filter(({ path }) => !takenHere.has(path)));
