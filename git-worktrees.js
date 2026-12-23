@@ -34,6 +34,7 @@ const CHECKS_AT_ONCE = 2;    // each one reads a whole folder
 const CHANGE_TIMEOUT_MS = 10 * 60_000;
 const MB = 1024 * 1024;
 const MAX_INDEX_BYTES = 64 * MB;
+const MAX_LIST_BYTES = 64 * MB;
 const NAMED = 3;
 const IGNORED_NAMED = 10;
 const QUESTIONS_KEPT = 500;
@@ -542,7 +543,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   /** Every branch, the one used last first, and which is the main one: origin's first choice, or main, or master. ids: ref → its commit. */
   async function refsOf(cwd) {
-    const lines = (await text(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/heads', 'refs/remotes'], cwd)).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'));
+    const lines = (await text(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/heads', 'refs/remotes'], cwd, { maxBytes: MAX_LIST_BYTES })).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'));
     const own = lines.filter(([, symref]) => !symref);
     const refs = own.map(([ref]) => ref);
     const first = lines.find(([ref]) => ref === 'refs/remotes/origin/HEAD')?.[1].replace('refs/remotes/origin/', '');

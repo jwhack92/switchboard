@@ -21,7 +21,7 @@ const { registerPullMakeIpc } = require('../pull-make-ipc');
 const { createPullsMade } = require('../pulls-made');
 const { linksOf } = require('../public/pull-requests');
 const { ghStandin } = require('../test-support/gh-standin');
-const { gitIn, configure, commitAll, hashOf, repoWith } = require('../test-support/git-repo');
+const { gitIn, configure, commitAll, commitSame, hashOf, setRef, bareOf, checkoutNew, repoWith } = require('../test-support/git-repo');
 
 const REPO = 'acme/harbor';
 const URL_OF = (number) => `https://github.com/${REPO}/pull/${number}`;
@@ -33,25 +33,32 @@ function setUp(t, { branch = 'claude/fix-the-login', url = `https://github.com/$
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb pull é ')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const repo = repoWith(files, path.join(base, 'repo'));
-  const origin = path.join(base, 'acme-harbor.git');
-  const other = path.join(base, 'other-harbor.git'); // git@github.com:other/harbor.git
-  for (const bare of [origin, other]) gitIn(base, 'clone', '-q', '--bare', '--template=', repo, bare);
+  const origin = bareOf(repo, path.join(base, 'acme-harbor.git'));
+  const other = bareOf(repo, path.join(base, 'other-harbor.git')); // git@github.com:other/harbor.git
   process.env.SSH_STANDIN_DIR = base.split(path.sep).join('/');
   const lines = [];
   const log = { info: (text) => lines.push(text), warn: (text) => lines.push(text) };
-  gitIn(repo, 'remote', 'add', 'origin', url);
-  configure(repo, { 'url.git@github.com:acme/.insteadOf': 'https://github.com/acme/' }); // as many have it
-  gitIn(repo, 'fetch', '-q', 'origin');
-  gitIn(repo, 'remote', 'set-head', 'origin', 'main');
-  if (branch) gitIn(repo, 'checkout', '-q', '-b', branch);
+  // As after "remote add", "fetch", "remote set-head" and "checkout -b", without starting them for each test.
+  configure(repo, { 'remote.origin.url': url, 'remote.origin.fetch': '+refs/heads/*:refs/remotes/origin/*', 'url.git@github.com:acme/.insteadOf': 'https://github.com/acme/' }); // the last as many have it
+  setRef(repo, 'refs/remotes/origin/main', hashOf(repo));
+  fs.writeFileSync(path.join(repo, '.git/refs/remotes/origin/HEAD'), 'ref: refs/remotes/origin/main\n');
+  if (branch) checkoutNew(repo, branch);
   const { gh, says, calls } = ghStandin(path.join(base, 'gh'));
   says([NONE, MADE]);
   const pulls = createPullMake({ log, gh });
   const commit = (name, message, text = name) => { fs.writeFileSync(path.join(repo, name), text); return commitAll(repo, message); };
   const hook = (script) => { const file = path.join(repo, '.git/hooks/pre-push'); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `#!/bin/sh\n${script}\n`, { mode: 0o755 }); };
-  const there = (name = 'claude/fix-the-login', at = origin) => { try { return gitIn(at, 'rev-parse', '--verify', '--quiet', `refs/heads/${name}`); } catch { return ''; } };
-  const makeAll = async (more, options) => { const seen = await pulls.look(repo); assert.equal(seen.stops, ''); return pulls.make(repo, { ...seen, draft: false, ...more }, options); };
+  const there = (name = 'claude/fix-the-login', at = origin) => { try { return hashOf(at, `refs/heads/${name}`); } catch { return ''; } };
+  const makeAll = async (more, options, seen) => { seen ||= await pulls.look(repo); assert.equal(seen.stops, ''); return pulls.make(repo, { ...seen, draft: false, ...more }, options); };
   return { base, repo, origin, other, pulls, commit, hook, there, says, calls, makeAll, lines, log, gh };
+}
+
+/** Waits for a file that a hook of this push makes. Not longer than the push: when that has failed, the file never comes. */
+async function untilThere(file, making) {
+  let isOver = false;
+  making.catch(() => {}).then(() => { isOver = true; });
+  while (!isOver && !fs.existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 20));
+  if (isOver) await making; // throws why
 }
 
 test('the title and the text come from the commits, and the template stands below', () => {
@@ -138,17 +145,19 @@ test('a branch that is there is not pushed, and one with more commits only adds 
   commit('b.txt', 'Add b');
   gitIn(repo, 'push', '-q', 'origin', 'HEAD');
   hook('exit 1'); // would refuse
-  assert.equal((await pulls.look(repo)).push.kind, 'none');
-  assert.deepEqual([(await makeAll()).pushed], [false]);
+  const seen = await pulls.look(repo);
+  assert.equal(seen.push.kind, 'none');
+  assert.deepEqual([(await makeAll({}, {}, seen)).pushed], [false]);
   hook('exit 0');
   const head = commit('c.txt', 'Add c');
-  assert.deepEqual((await pulls.look(repo)).push, { kind: 'more', count: 1 });
-  assert.equal((await makeAll()).pushed, true);
+  const more = await pulls.look(repo);
+  assert.deepEqual(more.push, { kind: 'more', count: 1 });
+  assert.equal((await makeAll({}, {}, more)).pushed, true);
   assert.equal(there(), head);
 });
 
 test('a branch that has other commits at origin is never written over', async (t) => {
-  const { repo, pulls, commit, there } = setUp(t);
+  const { repo, origin, pulls, commit, there } = setUp(t);
   commit('b.txt', 'Add b');
   gitIn(repo, 'push', '-q', 'origin', 'HEAD');
   const was = there();
@@ -159,6 +168,18 @@ test('a branch that has other commits at origin is never written over', async (t
   assert.deepEqual([pushed, pull], [false, null]);
   assert.match(failed.why, /^Nothing was pushed, and no pull request was made\. /);
   assert.equal(there(), was);
+  commitSame(origin, 'Theirs', { branch: 'claude/fix-the-login' }); // one that this computer does not have
+  assert.match((await pulls.look(repo)).stops, /has commits that are not in this folder/);
+});
+
+test('all commits are counted, also those that are not read', async (t) => {
+  const { repo, pulls } = setUp(t);
+  for (let i = 0; i < 201; i += 1) commitSame(repo, `No ${i}`);
+  const { commitCount, commits, body } = await pulls.look(repo);
+  assert.deepEqual([commitCount, commits.length], [201, 50]);
+  assert.match(body, /^- 1 older commit\n- No 1\n/);
+  commitSame(repo, `Long\n\n${'x'.repeat(5_000_000)}`); // more than is read of the texts
+  assert.equal((await pulls.look(repo)).commitCount, 202);
 });
 
 test('each failure says what was done before it', async (t) => {
@@ -246,7 +267,7 @@ test('a push that was stopped when the server had it already is not said to be n
   fs.mkdirSync(path.join(origin, 'hooks'), { recursive: true });
   fs.writeFileSync(path.join(origin, 'hooks', 'pre-receive'), `#!/bin/sh\ntouch '${mark}'\nfor i in $(seq 200); do [ -e '${base}/go' ] && exit 0; sleep 0.1; done\n`, { mode: 0o755 });
   const making = makeAll({}, { by: 7 });
-  while (!fs.existsSync(mark)) await new Promise((resolve) => setTimeout(resolve, 20));
+  await untilThere(mark, making);
   pulls.stop(7);
   const { pushed, failed } = await making;
   assert.equal(pushed, false);
@@ -285,7 +306,7 @@ test('Stop ends the push, and nothing is made', async (t) => {
   const mark = path.join(base, 'hook runs');
   hook(`touch '${mark.split(path.sep).join('/')}'; sleep 60`);
   const making = makeAll({}, { by: 7 });
-  while (!fs.existsSync(mark)) await new Promise((resolve) => setTimeout(resolve, 20));
+  await untilThere(mark, making);
   assert.deepEqual(pulls.running(), [{ label: 'Pull request for claude/fix-the-login', projectPath: repo }]);
   pulls.stop(8); // another window
   pulls.stop(7);

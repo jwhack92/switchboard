@@ -14,7 +14,7 @@ const git = require('../git');
 const { createGitWorktrees } = require('../git-worktrees');
 const { createGitLand, parseNumstat, configEnv } = require('../git-land');
 const { registerGitLandIpc } = require('../git-land-ipc');
-const { gitIn, gitRaw, configure, commitAll, hashOf, repoWith, worktreeWith } = require('../test-support/git-repo');
+const { gitIn, gitRaw, configure, commitAll, hashOf, setRef, repoWith, worktreeWith } = require('../test-support/git-repo');
 
 const log = { info() {}, warn() {} };
 const [, major, minor] = /(\d+)\.(\d+)/.exec(spawnSync('git', ['--version'], { encoding: 'utf8' }).stdout) || [0, 0, 0];
@@ -38,8 +38,9 @@ function setUp(t, options = {}) {
   const branch = (name, ...commits) => worktreeWith(repo, at(name), name, commits);
   const hook = (name, script) => write(repo, `.git/hooks/${name}`, `#!/bin/sh\n${script}\n`) ?? fs.chmodSync(path.join(repo, '.git/hooks', name), 0o755);
   const head = (name) => hashOf(repo, `refs/heads/${name}`);
+  const branchHere = (name) => setRef(repo, `refs/heads/${name}`, hashOf(repo));
   const landAll = async (into, branches, options) => land.merge(repo, askFor(repo, into, branches, options));
-  return { base, repo, at, land, worktrees, write, commit, branch, hook, head, landAll };
+  return { base, repo, at, land, worktrees, write, commit, branch, branchHere, hook, head, landAll };
 }
 const requestOf = (seen, { forward = false, message } = {}) => ({
   into: seen.target.branch, head: seen.target.head,
@@ -78,7 +79,10 @@ test('the look says what comes: commits, files with + and -, and changes nothing
 });
 
 test('merges in the folder of the target, with the message as it was typed; Undo takes it back', needsGit, async (t) => {
-  const { repo, land, branch, head, landAll } = setUp(t);
+  const isFresh = [];
+  const { repo, land, worktrees, branch, head, landAll } = setUp(t, { git: { ...git, filtersLeftOff: (dir, options) => { isFresh.push(options.fresh); return git.filtersLeftOff(dir, options); } } });
+  const { filesOf } = worktrees;
+  worktrees.filesOf = (dir, options) => { isFresh.push(options.fresh); return filesOf(dir, options); };
   branch('fix', { 'new.txt': 'new\n' });
   const [was, theirs] = [head('main'), head('fix')];
   const done = await landAll('main', ['fix'], { message: '--no-commit “ä”\n\n# not a comment' });
@@ -94,13 +98,14 @@ test('merges in the folder of the target, with the message as it was typed; Undo
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
   assert.deepEqual(await land.merges(repo), []);
   await assert.rejects(land.undo(repo, done.undo), /cannot be undone here any more/);
+  assert.deepEqual(isFresh, [true, true, true, true, true], 'which filters run is asked anew each time before something is written');
 });
 
 test('Undo knows the merge also when the folder was attached by another way to it', needsGit, async (t) => {
   const { base, repo, landAll, branch, land, head } = setUp(t);
   const other = path.join(base, 'other way');
   fs.symlinkSync(repo, other, 'junction');
-  branch('fix', { 'new.txt': 'n\n' });
+  branch('fix', { 'new.txt': 'new\n' });
   const before = head('main');
   const done = await landAll('main', ['fix']);
   assert.deepEqual((await land.merges(other)).map(({ id }) => id), [done.undo]);
@@ -118,6 +123,14 @@ test('fast-forward only when it is possible', needsGit, async (t) => {
   const seen = await land.look(repo, { into: 'main', branches: ['fix'] });
   assert.equal(seen.sources[0].canForward, false);
   await assert.rejects(land.merge(repo, requestOf(seen, { forward: true })), /not possible any more/);
+});
+
+test('no Undo for a fast-forward to a commit that a remote branch has', needsGit, async (t) => {
+  const { repo, land, branch, head, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  setRef(repo, 'refs/remotes/origin/fix', head('fix'));
+  const { done, undo } = await landAll('main', ['fix'], { forward: true });
+  assert.deepEqual([done, undo, await land.merges(repo)], [['fix'], null, []]);
 });
 
 test('one that does not fit names the files, and nothing is merged', needsGit, async (t) => {
@@ -154,8 +167,8 @@ test('several: in their order, and which one does not fit with which', needsGit,
 });
 
 test('a target that is checked out nowhere is merged into without a folder', needsGit, async (t) => {
-  const { repo, land, branch, commit, head, hook, landAll } = setUp(t);
-  gitIn(repo, 'branch', 'release/1 ü'.replace(' ', '-'));
+  const { repo, land, branch, branchHere, commit, head, hook, landAll } = setUp(t);
+  branchHere('release/1-ü');
   branch('fix', { 'new.txt': 'new\n' });
   commit(repo, { 'main.txt': 'm\n' });
   hook('commit-msg', 'exit 1');
@@ -168,6 +181,10 @@ test('a target that is checked out nowhere is merged into without a folder', nee
   assert.equal(gitIn(repo, 'log', '-1', '--format=%B', 'release/1-ü'), 'Größe\n\nmore');
   assert.equal(gitIn(repo, 'show', 'release/1-ü:new.txt'), 'new');
   assert.equal(gitIn(repo, 'status', '--porcelain'), before);
+  setRef(repo, 'refs/heads/release/1-ü', head('fix')); // somebody moves it
+  await assert.rejects(land.undo(repo, done.undo), /has other commits now/);
+  assert.equal(head('release/1-ü'), head('fix'));
+  setRef(repo, 'refs/heads/release/1-ü', done.is);
   await land.undo(repo, done.undo);
   assert.equal(head('release/1-ü'), was);
   await landAll('release/1-ü', ['fix'], { forward: true });
@@ -177,12 +194,15 @@ test('a target that is checked out nowhere is merged into without a folder', nee
 test('hooks run in the folder; one that refuses leaves nothing behind, also when it wrote into the files', needsGit, async (t) => {
   const { repo, branch, hook, landAll } = setUp(t);
   branch('fix', { 'new.txt': 'new\n', 'a.txt': '1\n2\n3\n4\n5\n6\n7\nEIGHT\n' });
+  branch('same', {}); // a commit that changes no file
   hook('pre-merge-commit', 'echo "lint: no"; exit 1');
   const before = stateOf(repo, { objects: false });
   const same = () => assert.equal(stateOf(repo, { objects: false }), before);
   const refused = await landAll('main', ['fix']);
   assert.deepEqual([refused.done, refused.undo, refused.failed.branch], [[], null, 'fix']);
   assert.match(refused.failed.output, /lint: no/);
+  same();
+  assert.deepEqual((await landAll('main', ['same'])).done, []);
   same();
   hook('pre-merge-commit', 'echo formatted >> a.txt; exit 1');
   const wrote = await landAll('main', ['fix']);
@@ -208,9 +228,9 @@ test('after others were merged, a refusal does not say that nothing was', needsG
 });
 
 test('a key that asks for its passphrase is named as the reason, in a folder and without one', needsGit, async (t) => {
-  const { repo, write, branch, head, landAll } = setUp(t);
+  const { repo, write, branch, branchHere, head, landAll } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });
-  gitIn(repo, 'branch', 'other');
+  branchHere('other');
   // As ssh-keygen says it when nobody can be asked.
   write(repo, '.git/sign', '#!/bin/sh\necho "Load key \\"/k\\": incorrect passphrase supplied to decrypt private key" >&2\nexit 255\n');
   fs.chmodSync(path.join(repo, '.git/sign'), 0o755);
@@ -309,26 +329,30 @@ test('a merge that runs is told to the question before a quit', needsGit, async 
 });
 
 test('a stop before the merge has begun counts too', needsGit, async (t) => {
-  const { repo, land, branch, head } = setUp(t);
+  const { repo, land, branch, branchHere, head } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });
-  gitIn(repo, 'branch', 'other');
+  branchHere('other');
   for (const into of ['main', 'other']) {
-    const seen = await land.look(repo, { into, branches: ['fix'] });
-    const running = land.merge(repo, requestOf(seen), { by: 7 });
+    const was = head(into);
+    const running = land.merge(repo, askFor(repo, into, ['fix']), { by: 7 });
     land.stop(7);
     assert.equal((await running).failed.why, 'It was stopped, and nothing was merged.');
-    assert.equal(head(into), seen.target.head);
+    assert.equal(head(into), was);
   }
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
 });
 
 test('a commit that somebody makes while the hooks run stays, also when the merge fails', needsGit, async (t) => {
-  const { repo, branch, hook, head, landAll } = setUp(t);
-  branch('fix', { 'new.txt': 'new\n' });
-  const theirs = gitIn(repo, 'commit-tree', '-p', 'main', '-m', 'theirs', 'main^{tree}');
-  hook('pre-merge-commit', `git update-ref refs/heads/main ${theirs}; exit 1`);
-  const { done } = await landAll('main', ['fix']);
-  assert.deepEqual([done, head('main'), gitIn(repo, 'status', '--porcelain')], [[], theirs, '']);
+  // The second looks like the merge itself, but the folder is on another branch by then, and the merge is still going on there.
+  for (const parents of [['main'], ['main', 'fix']]) {
+    const { repo, branch, hook, head, landAll } = setUp(t);
+    branch('fix', { 'new.txt': 'new\n' });
+    const theirs = gitIn(repo, 'commit-tree', ...parents.flatMap((one) => ['-p', one]), '-m', 'theirs', 'main^{tree}');
+    hook('pre-merge-commit', `${parents[1] ? 'git update-ref refs/heads/other main; git symbolic-ref HEAD refs/heads/other; ' : ''}git update-ref refs/heads/main ${theirs}; exit 1`);
+    const { done } = await landAll('main', ['fix']);
+    assert.deepEqual([done, head('main'), gitIn(repo, 'status', '--porcelain')], [[], theirs, '']);
+    assert.ok(!fs.existsSync(path.join(repo, '.git/MERGE_HEAD')));
+  }
 });
 
 /** Runs the merge until its hook says that it waits, and stops it there. */
@@ -433,6 +457,28 @@ test('not into a folder with something uncommitted, or where a session or a task
   fs.rmSync(path.join(repo, 'left ü.txt'));
   gitIn(repo, 'update-index', '--assume-unchanged', 'a.txt');
   assert.deepEqual((await land.look(repo, { branches: ['fix'] })).target.why, []);
+  // Of a worktree: what goes on there is not in the folder of the repository.
+  branch('two', { 'two.txt': '2\n' });
+  write(repo, '.git/worktrees/two/MERGE_HEAD', `${head('fix')}\n`);
+  assert.deepEqual((await land.look(repo, { into: 'two', branches: ['fix'] })).target.why, ['A merge is not finished in its folder.']);
+  await assert.rejects(land.merge(repo, askFor(repo, 'two', ['fix'])), /^Error: A merge is not finished in its folder\.$/);
+});
+
+test('not where the files need a filter that only the repository sets up, and it does not run', needsGit, async (t) => {
+  const { base, repo, land, branch, write } = setUp(t);
+  const mark = path.join(base, 'ran');
+  branch('fix', { 'new.txt': 'new\n', '.gitattributes': '*.txt filter=evil\n' });
+  branch('two', { 'two.txt': '2\n' });
+  configure(repo, { 'filter.evil.smudge': `touch '${mark}'; cat`, 'filter.evil.clean': `touch '${mark}'; cat` });
+  const { target } = await land.look(repo, { branches: ['fix'] });
+  assert.match(target.why.join(), /^Some files need a filter that only this repository sets up \(evil\)[^|]*$/);
+  await assert.rejects(land.merge(repo, askFor(repo, 'main', ['fix'])), /need a filter/);
+  // And where the merge does not bring the list of attributes, but it is there already.
+  const reasons = async () => (await land.look(repo, { branches: ['two'] })).target.why.join();
+  assert.equal(await reasons(), '');
+  write(repo, '.git/info/attributes', '*.txt filter=evil\n');
+  assert.match(await reasons(), /need a filter/);
+  assert.ok(!fs.existsSync(mark));
 });
 
 test('not into a branch that is checked out in two folders, and no Undo there', needsGit, async (t) => {
@@ -478,9 +524,9 @@ test('a target or a branch that moves between look and merge is looked at again'
 });
 
 test('a locked index and a locked branch are left alone', needsGit, async (t) => {
-  const { repo, land, branch, write } = setUp(t);
+  const { repo, land, branch, branchHere, write } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });
-  gitIn(repo, 'branch', 'other');
+  branchHere('other');
   const before = gitRaw(repo, 'for-each-ref');
   write(repo, '.git/index.lock', '');
   await assert.rejects(land.merge(repo, askFor(repo, 'main', ['fix']), { waitMs: 50 }), /Another Git command is changing this repository, so nothing was merged/);
@@ -545,12 +591,98 @@ test('no Undo when a hook or a session has made a commit on top or in between: i
   }
 });
 
-test('Undo moves no other branch that was made in the folder at the last moment', needsGit, async (t) => {
-  const { repo, land, worktrees, branch, head, landAll } = setUp(t);
+/** As long after git has written it that where it is may be kept. Checks that it is. */
+async function keptPlace(dir) {
+  const { gitDir, commonDir } = await git.placeOf(dir);
+  for (const file of [path.join(dir, '.git'), path.join(gitDir, 'config.worktree'), path.join(commonDir, 'config')]) if (fs.existsSync(file)) fs.utimesSync(file, 1_700_000_000, 1_700_000_000);
+  const place = await git.placeOf(dir);
+  assert.equal(await git.placeOf(dir), place, 'the same answer, not one that is like it');
+  return place;
+}
+
+test('a folder that was made again as one of another repository is not taken for the old one', needsGit, async (t) => {
+  const { base, repo, land, branch, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  const { undo } = await landAll('main', ['fix']);
+  const old = await keptPlace(repo);
+  fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  const second = repoWith({ 'b.txt': 'b\n' }, path.join(base, 'second'));
+  worktreeWith(second, path.join(base, 'theirs'), 'theirs', [{ 'their.txt': 't\n' }]);
+  gitIn(second, 'worktree', 'add', '-q', '-b', 'here', repo, 'main');
+  const now = path.join(second, '.git', 'worktrees', 'repo');
+  assert.notEqual(old.gitDir, now);
+  // Not only "has other commits": it is known that this is no repository of that merge.
+  await assert.rejects(land.undo(repo, undo), /cannot be undone here any more/);
+  assert.deepEqual(await land.merges(repo), []);
+  fs.writeFileSync(path.join(now, 'MERGE_HEAD'), hashOf(second, 'refs/heads/theirs') + '\n');
+  await assert.rejects(land.merge(repo, askFor(second, 'here', ['theirs'])), /^Error: A merge is not finished in its folder\.$/);
+  fs.rmSync(path.join(now, 'MERGE_HEAD'));
+  assert.deepEqual((await land.merge(repo, askFor(second, 'here', ['theirs']))).done, ['theirs']);
+  assert.equal(read(repo, 'their.txt'), 't\n');
+});
+
+test('a worktree that was removed and added again at its path is asked where it is now, before a merge and an Undo', needsGit, async (t) => {
+  const { base, repo, land, branch, head, landAll } = setUp(t);
+  const place = branch('two', { 'two.txt': '2\n' });
+  branch('fix', { 'new.txt': 'new\n' });
+  branch('one', { 'one.txt': '1\n' });
+  const was = head('two');
+  const { undo } = await landAll('two', ['fix']);
+  const old = await keptPlace(place);
+  gitIn(repo, 'worktree', 'remove', place);
+  // Another one has the name in .git/worktrees by now, and something is not finished there.
+  gitIn(repo, 'worktree', 'add', '-q', '--detach', path.join(base, 'elsewhere', 'two'));
+  gitIn(repo, 'worktree', 'add', '-q', place, 'two');
+  const now = path.join(repo, '.git', 'worktrees', 'two1');
+  assert.deepEqual([old.gitDir, fs.existsSync(now)], [path.join(repo, '.git', 'worktrees', 'two'), true]);
+  const [here, there] = [now, old.gitDir].map((dir) => path.join(dir, 'MERGE_HEAD'));
+  fs.writeFileSync(here, `${head('fix')}\n`);
+  const before = head('two');
+  await assert.rejects(land.merge(repo, askFor(repo, 'two', ['one'])), /^Error: A merge is not finished in its folder\.$/);
+  await assert.rejects(land.undo(repo, undo), /^Error: A merge is not finished in its folder\.$/);
+  assert.equal(head('two'), before);
+  fs.renameSync(here, there);
+  const next = await landAll('two', ['one']);
+  assert.deepEqual([next.done, read(place, 'one.txt')], [['one'], '1\n']);
+  await land.undo(repo, next.undo);
+  await land.undo(repo, undo);
+  assert.deepEqual([head('two'), gitIn(place, 'status', '--porcelain')], [was, '']);
+});
+
+test('after the last branch only a diff is made with what the target would be, so its tree is enough', needsGit, async (t) => {
+  const asked = [];
+  const { repo, land, branch, write } = setUp(t, { git: { ...git, runBounded: (args, ...rest) => { asked.push(args); return git.runBounded(args, ...rest); } } });
+  branch('one', { 'one.txt': '1\n' });
+  const place = branch('two', { 'two.txt': '2\n' });
+  write(place, 'keys.log', 'theirs\n');
+  gitIn(place, 'add', '-f', 'keys.log');
+  gitIn(place, 'commit', '-q', '-m', 'forced');
+  const seen = await land.look(repo, { into: 'main', branches: ['one', 'two'] });
+  assert.deepEqual([seen.target.why, seen.sources.map((one) => one.canForward)], [[], [true, false]]);
+  write(repo, 'keys.log', 'mine\n');
+  assert.match((await land.look(repo, { into: 'main', branches: ['one', 'two'] })).target.why.join(), /would be written over: keys\.log/, 'the tree says all that comes');
+  fs.rmSync(path.join(repo, 'keys.log'));
+  assert.deepEqual((await land.merge(repo, requestOf(seen))).done, ['one', 'two']);
+  const tree = gitIn(repo, 'rev-parse', 'main^{tree}');
+  const those = asked.filter((args) => args.includes(tree)).map((args) => args.find((arg) => /^[a-z]+-tree$/.test(arg)) || args.join(' '));
+  assert.deepEqual(those, Array(6).fill('diff-tree')); // twice in each: what the branch brings, and what changes in the folder
+});
+
+test('Undo moves no commit and no other branch that was made in the folder at the last moment', needsGit, async (t) => {
+  const { repo, land, worktrees, write, branch, head, landAll } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });
   const { undo, is } = await landAll('main', ['fix']);
+  gitIn(repo, 'update-index', '--assume-unchanged', 'new.txt');
+  write(repo, 'new.txt', 'hidden\n');
+  await assert.rejects(land.undo(repo, undo), /told not to look for changes in new\.txt/);
+  write(repo, 'new.txt', 'new\n');
+  gitIn(repo, 'update-index', '--no-assume-unchanged', 'new.txt');
   // The last look at the files, after the one at the branches.
   const { unwatchedFiles } = worktrees;
+  worktrees.unwatchedFiles = async (dir) => { gitIn(repo, 'commit', '-q', '--allow-empty', '-m', 'theirs'); return unwatchedFiles(dir); };
+  await assert.rejects(land.undo(repo, undo), /has other commits now/);
+  assert.equal(gitIn(repo, 'log', '-1', '--format=%s %P', 'main'), `theirs ${is}`);
+  gitIn(repo, 'reset', '-q', '--soft', is);
   worktrees.unwatchedFiles = async (dir) => { gitIn(repo, 'checkout', '-q', '-b', 'other'); return unwatchedFiles(dir); };
   await assert.rejects(land.undo(repo, undo), /not checked out in its folder any more/);
   assert.deepEqual([head('main'), head('other')], [is, is]);
@@ -590,9 +722,9 @@ test('a submodule that comes with the merge, and Undo of it', needsGit, async (t
 });
 
 test('names that look like options, and branches nobody asked for', needsGit, async (t) => {
-  const { repo, land, head } = setUp(t);
-  gitIn(repo, 'update-ref', 'refs/heads/--upload-pack=x', 'main');
-  gitIn(repo, 'update-ref', 'refs/heads/-D', 'main');
+  const { repo, land, head, branchHere } = setUp(t);
+  branchHere('--upload-pack=x');
+  branchHere('-D');
   const seen = await land.look(repo, { into: '-D', branches: ['--upload-pack=x'] });
   assert.equal(seen.sources[0].already, true);
   for (const [request, reason] of [
@@ -633,11 +765,15 @@ test('what is still open in the folder of the branch is told', needsGit, async (
   assert.deepEqual([seen.sources[0].fits, seen.target.why], [true, []]);
 });
 
-test('without a target that stands out none is chosen', needsGit, async (t) => {
-  const { repo, land, branch } = setUp(t);
+test('without a target that stands out none is chosen, and without a main branch that of the main folder', needsGit, async (t) => {
+  const { repo, land, branch, write } = setUp(t);
   branch('fix');
+  write(repo, '.git/refs/heads/alias', 'ref: refs/heads/fix\n'); // a name for another one is no target
   const seen = await land.look(repo, { branches: ['main'] });
   assert.deepEqual([seen.target, seen.targets], [null, ['fix']]);
+  gitIn(repo, 'branch', '-m', 'main', 'trunk');
+  const { main, target } = await land.look(repo, { branches: ['fix'] });
+  assert.deepEqual([main, target.branch], ['', 'trunk']);
 });
 
 test('the channel takes a folder of a project or of a session, and nothing else', needsGit, async (t) => {
@@ -663,6 +799,19 @@ test('the channel takes a folder of a project or of a session, and nothing else'
   assert.deepEqual([gone.ok, gone.stale], [false, true]);
 });
 
+});
+
+// After the others: the environment is one for all of them.
+test('objects that the environment has in another place are found there', needsGit, async (t) => {
+  const { base, repo, land, branch } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  const objects = path.join(base, 'objects');
+  fs.renameSync(path.join(repo, '.git', 'objects'), objects);
+  t.after(() => { delete process.env.GIT_OBJECT_DIRECTORY; });
+  process.env.GIT_OBJECT_DIRECTORY = objects;
+  fs.mkdirSync(path.join(repo, '.git', 'objects')); // without it Git takes this for no repository
+  const { sources: [one] } = await land.look(repo, { branches: ['fix'] });
+  assert.deepEqual([one.fits, one.fileCount], [true, 1]);
 });
 
 test('numbers of files, renames and pictures', () => {

@@ -163,29 +163,33 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   async function pushOf(folder, { branch, head }, there) {
     if (!there) return { kind: 'new', count: 0 };
     if (there === head) return { kind: 'none', count: 0 };
-    // 128: it is a commit this computer does not have.
-    const isBelow = await git.read(['merge-base', '--is-ancestor', there, head], folder).then(() => true, (err) => { if (![1, 128].includes(err.code)) throw err; return false; });
-    if (!isBelow) return { why: `“${branch}” at origin has commits that are not in this folder. Get them first, with “git pull” in a terminal.` };
-    return { kind: 'more', count: await countOf(folder, head, there) };
+    // What only one of the two has, in one git. 128: it is a commit this computer does not have.
+    const { stdout } = await git.read(['rev-list', '--count', '--left-right', `${there}...${head}`, '--'], folder, { allowExitCodes: [128] });
+    const [, behind, ahead] = /^(\d+)\t(\d+)\s*$/.exec(stdout) || [];
+    if (behind !== '0') return { why: `“${branch}” at origin has commits that are not in this folder. Get them first, with “git pull” in a terminal.` };
+    return { kind: 'more', count: Number(ahead) };
   }
 
   // --- The look ---
 
   async function commitsOf(folder, head, base) {
-    const [out, all] = await Promise.all([
-      read(['log', '-z', `--max-count=${COMMITS_READ}`, '--no-color', '--no-notes', '--format=tformat:%h%x00%ct%x00%s%x00%b', head, '--not', base, '--'], folder),
-      countOf(folder, head, base),
-    ]);
+    const { stdout: out, truncated } = await git.read(['log', '-z', `--max-count=${COMMITS_READ}`, '--no-color', '--no-notes', '--format=tformat:%h%x00%ct%x00%s%x00%b', head, '--not', base, '--'], folder);
     const fields = out.split('\0');
     const commits = [];
     for (let i = 0; i + 3 < fields.length; i += 4) commits.push({ short: fields[i], at: Number(fields[i + 1]) * 1000, subject: fields[i + 2], body: fields[i + 3].trim() });
-    return { commits, commitCount: all };
+    // Fewer than were asked for are all there are, unless their text was too long.
+    return { commits, commitCount: commits.length < COMMITS_READ && !truncated ? commits.length : await countOf(folder, head, base) };
   }
+
+  /** What is not committed. Nothing is changed after it, so the filters need not be asked for afresh as in changedFiles(). */
+  const openFiles = async (folder) => { const { root, checkout } = await git.openCheckout(folder); return git.listChanges(root, checkout); };
 
   /** The template of the branch it goes into, as GitHub takes it. '' without one. */
   async function templateOf(folder, base) {
-    const lists = await Promise.all([[], ['.github/', 'docs/']].map((names) => read(['ls-tree', '-z', '--full-tree', base, '--', ...names], folder, { maxBytes: 16 * 1024 * 1024 }).catch(() => '')));
-    const list = lists.join('').split('\0')
+    const namesIn = (...names) => read(['ls-tree', '-z', '--full-tree', base, '--', ...names], folder, { maxBytes: 16 * 1024 * 1024 }).then((out) => out.split('\0'), () => []);
+    const top = await namesIn();
+    const isBelow = top.some((line) => /^040000 tree [0-9a-f]+\t(?:\.github|docs)$/.test(line));
+    const list = [...top, ...isBelow ? await namesIn('.github/', 'docs/') : []]
       .map((line) => /^100\d{3} blob ([0-9a-f]+)\t([^]*)$/.exec(line)).filter((found) => found && TEMPLATE.test(found[2]));
     const order = (name) => (name.startsWith('.github/') ? 0 : name.includes('/') ? 2 : 1);
     const first = list.sort((a, b) => order(a[2]) - order(b[2]))[0];
@@ -215,8 +219,8 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
     const target = into || main;
     if (!target || !remotes.has(target)) return { why: `This computer does not have “${target || 'main'}” of origin. Get it first, with “git fetch” in a terminal.` };
     const base = remotes.get(target);
-    const [push, { commits, commitCount }, template, { changes }] = await Promise.all([
-      pushOf(folder, here, there.heads.get(branch)), commitsOf(folder, head, base), templateOf(folder, base), git.changedFiles(folder).catch(() => ({ changes: [] })),
+    const [push, { commits, commitCount }, template, changes] = await Promise.all([
+      pushOf(folder, here, there.heads.get(branch)), commitsOf(folder, head, base), templateOf(folder, base), openFiles(folder).catch(() => []),
     ]);
     const targets = [target, ...[main, ...remotes.keys()].filter((name) => name !== target && name !== branch && remotes.has(name))];
     const notes = [];
