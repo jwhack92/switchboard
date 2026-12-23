@@ -526,6 +526,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   if (del) del.onclick = async () => { close(); await deleteScheduleFlow(schedule); };
 
   function onKey(e) {
+    if (!isTopLayer(overlay)) return;
     if (e.key === 'Escape') { e.stopPropagation(); close(); }
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save();
   }

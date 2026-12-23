@@ -12,10 +12,12 @@ const { Element } = require('../test-support/fake-page');
 const nextTurn = () => new Promise(setImmediate);
 
 /** The view with one worktree in it; asked: what the page asked of main. check() waits until it is told. */
-function openView() {
+function openView({ entries, gitLand = async () => ({ ok: true, merges: [] }), pulls = {}, globals = {} } = {}) {
   class Part extends Element {
     append(...nodes) { for (const node of nodes) this.appendChild(typeof node === 'string' ? Object.assign(new Part('text'), { textContent: node }) : node); }
     replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    replaceWith(node) { const { children } = this.parentElement; children[children.indexOf(this)] = node; node.parentElement = this.parentElement; }
     get childNodes() { return this.children; }
     get isConnected() { return true; }
     all() { return this.children.flatMap((child) => [child, ...child.all()]); }
@@ -25,8 +27,8 @@ function openView() {
   const shown = []; // the dialogs
   const tells = []; // one for each time it was drawn
   let answer;
-  const entries = ['/r', '/w/fix'].map((at, i) => ({ path: at, main: !i, branch: 'b', head: '1', locked: null, sessions: { count: 0, running: 0, at: 0 }, commit: null, stays: [] }));
-  const answers = { list: { ok: true, entries }, details: { ok: true, changed: 0, untracked: 0, only: 0, stays: [] }, stop: { ok: true } };
+  entries ||= ['/r', '/w/fix'].map((at, i) => ({ path: at, main: !i, branch: 'b', head: '1', locked: null, sessions: { count: 0, running: 0, at: 0 }, commit: null, stays: [] }));
+  const answers = { list: { ok: true, entries }, details: { ok: true, changed: 0, untracked: 0, only: 0, stays: [] }, stop: { ok: true }, pulls: { ok: true, pulls } };
   const context = vm.createContext({
     console, Date, Map, Set,
     makeEl: (tag, className = '', text) => Object.assign(new Part(tag), { className }, text === undefined ? {} : { textContent: text }),
@@ -35,7 +37,8 @@ function openView() {
     WorktreeDialogs: { ignoredText: () => '', lostText: () => '' },
     confirmDialog: async () => { shown.push('question'); return false; }, alertDialog: async (text) => { shown.push(text); },
     watchOnScreen: (_host, tell) => { tells.push(tell); return () => {}; },
-    window: { api: { gitLand: async () => ({ ok: true, merges: [] }), gitWorktrees: async (action) => { asked.push(action); return action === 'check' ? new Promise((resolve) => { answer = resolve; }) : answers[action]; } } },
+    ...globals,
+    window: { ...globals, api: { gitLand, gitWorktrees: async (action) => { asked.push(action); return action === 'check' ? new Promise((resolve) => { answer = resolve; }) : answers[action]; } } },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'git-worktrees-view.js'), 'utf8'), context);
   const body = new Part();
@@ -43,6 +46,7 @@ function openView() {
   return {
     asked, shown, tell: (visible) => tells.at(-1)(visible), answer: (what) => answer(what),
     draw: (id) => GitWorktrees.render({ id }, body, '/r'),
+    changed: () => GitWorktrees.pullsChanged(), all: () => body.children.at(-1).all(),
     pressRemove: () => body.children.at(-1).querySelectorAll('.wt-remove').at(-1).onclick(),
   };
 }
@@ -73,4 +77,53 @@ test('it ends as well when another project takes its place, and goes on when the
   assert.equal(view.asked.at(-1), 'check');
   view.draw('q');
   assert.equal(view.asked.at(-1), 'stop');
+});
+
+/** Three worktrees, of which only the first is behind. */
+async function several() {
+  const opened = [];
+  const entries = [['/r', 'main'], ['/w/a', 'a'], ['/w/b', 'b'], ['/w/none', '']].map(([at, branch], i) => ({ path: at, main: !i, branch, head: '12345678', locked: null, sessions: { count: 0, running: 0, at: 0 }, commit: null, stays: [] }));
+  const pulls = { '/w/b': { url: 'u' } };
+  const view = openView({
+    entries, pulls,
+    gitLand: async (action) => (action === 'behind' ? { ok: true, main: { name: 'main', branch: 'origin/main', remote: true }, counts: { main: 0, a: 2, b: 0 } } : { ok: true, merges: [] }),
+    globals: {
+      BranchBehind: { fetcher: () => ({}), sinceText: () => '', behindText: () => '', bringLabel: () => 'Bring', several: (what) => opened.push(['bring', what.items.map(({ branch }) => branch)]) },
+      GitLand: { open: (what) => opened.push(['merge', what.branches]) }, WorktreePulls: { buildFor: (one) => one && Object.assign(new Element('button'), { className: 'wt-pull', all: () => [] }) },
+    },
+  });
+  view.draw('p');
+  view.tell(true);
+  for (let i = 0; i < 8; i += 1) await nextTurn();
+  const named = (name) => view.all().find((one) => one.attributes['aria-label'] === name);
+  const choose = (name) => { const box = named(`Choose ${name}`); box.checked = true; box.onchange(); };
+  return { view, opened, named, choose };
+}
+
+test('the worktrees to merge are chosen in the list; the main branch and one without a branch are not among them', async () => {
+  const { opened, named, choose } = await several();
+  assert.ok(!named('Choose r') && !named('Choose none'));
+  const button = (start) => named(start);
+  assert.equal(button('Merge several branches into one. Choose them in the list first').attributes['aria-disabled'], 'true');
+  button('Merge several branches into one. Choose them in the list first').onclick();
+  assert.deepEqual(opened, []);
+  choose('b');
+  choose('a');
+  button('Merge the 2 chosen branches into another branch').onclick();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [['merge', ['a', 'b']]], 'in the order of the list');
+});
+
+test('a pull request stands at its worktree, and is asked of main again when one has changed, but only on screen', async () => {
+  const { view } = await several();
+  assert.equal(view.all().filter((one) => one.classList.contains('wt-pull')).length, 1);
+  const count = () => view.asked.filter((action) => action === 'pulls').length;
+  assert.equal(count(), 1);
+  view.changed();
+  assert.equal(count(), 2);
+  await nextTurn();
+  view.tell(false);
+  view.changed();
+  assert.equal(count(), 2);
+  view.tell(true);
+  assert.equal(view.asked.filter((action) => action === 'list').length, 2, 'all is read anew then');
 });

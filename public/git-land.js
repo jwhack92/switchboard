@@ -2,11 +2,13 @@
 // menu in the list of sessions, and "Ask a session" for branches that do not fit.
 // And "Bring in main…" (branch-behind.js), the same the other way round.
 //
-//   GitLand.open({ place, branch, remove, done, bring })
+//   GitLand.open({ place, branch, branches, remove, done, closed, bring })
 //     place    where the repository is, for main (git-land-ipc.js)
 //     branch   the one to merge; without it the one that is checked out in the place
+//     branches several to merge, one after the other in this order, instead of the one
 //     remove(path)  offers to remove the worktree afterwards, if given
 //     done()   something was merged or undone
+//     closed() the dialog is gone, and the button that opened it can be too
 //     bring    the main branch comes into this branch, and not this one into another
 //   GitLand.askPart({ source, into, folder, places, leave })   asks the session of a folder to
 //     bring the main branch in, by its list of next messages
@@ -41,11 +43,21 @@
 
   /** What did not go well, or ''. asked: the branches in their order. */
   function troubleOf({ done = [], failed, hookFailed }, asked) {
-    if (!done.length) return failed?.why || '';
+    if (!done.length) return failed && asked.length > 1 ? `“${failed.branch}” came first and did not go in, so the rest was not tried. ${failed.why}` : failed?.why || '';
     const rest = asked.filter((name) => name !== failed?.branch && !done.includes(name));
     const untried = rest.length ? `${quoted(rest)} ${rest.length === 1 ? 'was' : 'were'} not tried` : '';
     if (!failed) return [untried && `${untried}.`, hookFailed?.why].filter(Boolean).join(' ');
     return `“${failed.branch}” was not merged${untried && `, and ${untried}`}. ${failed.why}`;
+  }
+
+  /** What became of each of several: [{ branch, text, kind }]. sources: all that were looked at; asked: the names of those that were to go in. */
+  function outcomesOf({ done = [], failed, hookFailed }, sources, asked, into) {
+    return sources.map((source) => {
+      const { branch } = source;
+      if (!asked.includes(branch)) return { branch, text: `Left out. ${verdictOf(source, into)[0]}`, kind: source.already ? '' : 'no' };
+      if (done.includes(branch)) return hookFailed && branch === done.at(-1) ? { branch, text: 'Merged, but a hook that runs after it did not end well.', kind: 'no' } : { branch, text: 'Merged.', kind: 'ok' };
+      return branch === failed?.branch ? { branch, text: 'Not merged.', kind: 'no' } : { branch, text: 'Not tried.', kind: '' };
+    });
   }
 
   /** What Undo would take back, before the main branch comes in. The main branch itself is where origin is after a fast-forward. */
@@ -161,11 +173,11 @@
 
   // --- The dialog ---
 
-  function open({ place, branch = '', remove = null, done = () => {}, bring = false }) {
+  function open({ place, branch = '', branches = branch ? [branch] : [], remove = null, done = () => {}, closed = () => {}, bring = false }) {
     const ask = async (action, ...args) => {
       try { return await window.api.gitLand(action, place, ...args); } catch (err) { return { ok: false, error: err.message }; }
     };
-    let chosen = branch && !bring ? [branch] : [];
+    let chosen = bring ? [] : [...branches];
     let into = bring ? branch : '';
     let seen = null;      // what main has said about this choice
     let request = 0;
@@ -174,7 +186,7 @@
     const messages = new Map(); // branch → what the user has written
     const opened = new Set();   // the parts that are folded out
 
-    const box = root.WorktreeDialogs.openDialog(bring ? 'Bring in the main branch' : branch ? `Merge “${branch}”` : 'Merge', 'gl-dialog', () => { request += 1; });
+    const box = root.WorktreeDialogs.openDialog(bring ? 'Bring in the main branch' : branches.length > 1 ? `Merge ${branches.length} branches` : branches.length ? `Merge “${branches[0]}”` : 'Merge', 'gl-dialog', () => { request += 1; closed(); });
     const { dialog, actions } = box;
     const title = dialog.querySelector('h3');
     const target = bring ? el('select') : root.WorktreeDialogs.field(dialog, 'Into', el('select', 'ws-select')); // to bring in, there is nothing to choose
@@ -435,7 +447,7 @@
         return;
       }
       if (result.done.length) paintDone(name, those, result);
-      else { await look(result.failed.why); paintOutput(result.failed.output); }
+      else { await look(troubleOf(result, those.map((source) => source.branch))); paintOutput(result.failed.output); }
     }
 
     function paintOutput(output) {
@@ -456,6 +468,16 @@
       body.replaceChildren();
       problem.textContent = troubleOf(result, those.map((source) => source.branch));
       paintOutput(failed?.output || hookFailed?.output);
+      if (seen.sources.length > 1) {
+        const list = el('ul', 'gl-list gl-ends');
+        list.setAttribute('aria-label', 'What became of each branch');
+        list.append(...outcomesOf(result, seen.sources, those.map((source) => source.branch), name).map(({ branch: one, text, kind }) => {
+          const row = el('li');
+          row.append(el('span', 'gl-name mono', one), el('span', `gl-verdict ${kind}`, text));
+          return row;
+        }));
+        body.append(list);
+      }
       const places = those.filter((source) => source.place && merged.includes(source.branch));
       if (remove) {
         for (const source of places) {
@@ -492,7 +514,7 @@
     look();
   }
 
-  const api = { open, askSession, askPart, verdictOf, undoText, promptFor, bringPrompt, sessionsIn, troubleOf };
+  const api = { open, askSession, askPart, verdictOf, undoText, promptFor, bringPrompt, sessionsIn, troubleOf, outcomesOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GitLand = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -4,6 +4,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('path');
+const { execFileSync } = require('child_process');
 const { createLinkIndex } = require('../link-index');
 
 const HOME = '/h/.claude/projects';
@@ -163,4 +165,31 @@ test('a path in a file that lies in a project is not said to lead nowhere: what 
   assert.deepEqual([...await index.deadLinks()].sort(), [[`${HOME}/-w-app/memory/x.md`, 1], ['/w/app/CLAUDE.md', 1]]);
   assert.deepEqual((await index.graph()).missing, ['none', 'gone.md']);
   assert.deepEqual(to('/w/app/CLAUDE.md', 'f:notes.md'), ['/w/app/notes.md']);
+});
+
+test('no piece of a note keeps its whole text in memory', () => {
+  // In a process of its own: only there can the garbage be collected at will.
+  const code = `
+    const { createLinkIndex } = require(${JSON.stringify(path.join(__dirname, '..', 'link-index'))});
+    const { noteTitle } = require(${JSON.stringify(path.join(__dirname, '..', 'public', 'note-markup'))});
+    const links = createLinkIndex({ projectsDir: '/p' });
+    for (let i = 0; i < 40; i++) {
+      const text = Buffer.from('---\\nname: a name of some length ' + i + '\\n---\\n# A title of some length ' + i + '\\n[[a link of some length ' + i + ']]\\n' + 'x'.repeat(2 ** 20)).toString();
+      links.set('kb', '/k/' + i + '.md', { text, title: noteTitle(text), where: 'k' });
+    }
+    gc();
+    console.log(String(process.memoryUsage().heapUsed + process.memoryUsage().external));`;
+  const used = Number(execFileSync(process.execPath, ['--expose-gc', '-e', code], { encoding: 'utf8' }));
+  assert.ok(used < 25 * 2 ** 20, `${Math.round(used / 2 ** 20)} MB are held of 40`);
+});
+
+test('a link to a name that thousands of notes have, spelled in a thousand ways, is looked up once', async () => {
+  const links = createLinkIndex({ projectsDir: '/p' });
+  for (let i = 0; i < 3000; i++) links.set('kb', `/k/${i}/abcdefghij.md`, { title: 'x', where: 'k', group: 'k' });
+  const spelled = Array.from({ length: 1024 }, (_, m) => `[[${[...'abcdefghij'].map((c, i) => (m >> i & 1 ? c.toUpperCase() : c)).join('')}]]`);
+  links.set('kb', '/k/all.md', { text: spelled.join('\n'), title: 'all', where: 'k', group: 'k' });
+  const from = performance.now();
+  assert.equal((await links.deadLinks()).size, 0);
+  assert.equal((await links.graph()).links.length, 40);
+  assert.ok(performance.now() - from < 1000);
 });

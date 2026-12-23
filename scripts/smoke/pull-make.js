@@ -243,7 +243,11 @@ async function runChecks(run, out, results) {
     await page.escape();
     await page.waitFor('how far it was', `document.body.textContent.includes('Nothing was pushed, and no pull request was made. It was stopped.')`, 15000);
     await picture();
-    await page.enter();
+    // A message that has just opened takes no key as its answer (dialogs.js).
+    await waitFor('the message to be answered', async () => {
+      await page.enter();
+      return page.eval(`!document.querySelector('.app-dialog-overlay')`);
+    }, 8000);
     fs.unlinkSync(mark);
     await page.eval(`window.PullMake.open({ place: { session: ${JSON.stringify(buoy.id)} }, sessions: [] }); 1`);
     await press('Push and make the pull request');

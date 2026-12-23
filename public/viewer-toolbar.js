@@ -51,10 +51,16 @@ function flashButtonText(btn, text, duration = 1200) {
  * prepare: changes the Markdown first (note-view.js).
  */
 function renderFilePreview(text, prepare) {
-  return renderMarkdownDocument(text, { // front-matter.js, on top of markdown-sanitize.js
-    parse: window.marked && (source => window.marked.parse(source, { breaks: false })),
+  let isCut = false;
+  const html = renderMarkdownDocument(text, { // front-matter.js, on top of markdown-sanitize.js
+    parse: window.marked && (source => {
+      const parsed = window.MarkdownBounded.parseBounded(window.marked, source, { breaks: false });
+      isCut = parsed.isCut;
+      return parsed.html;
+    }),
     prepare,
   });
+  return (isCut ? '<p class="preview-cut">Some of this file is shown as it is written: it would take too long to draw.</p>' : '') + html;
 }
 
 // ── Code blocks of rendered Markdown ────────────────────────────────

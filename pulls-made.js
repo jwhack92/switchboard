@@ -48,7 +48,10 @@ function createPullsMade({ load, save, log }) {
   /** The newest one of a branch, or null. */
   const ofBranch = (repo, branch) => all().findLast((one) => one.repo.toLowerCase() === repo.toLowerCase() && one.branch === branch)?.url || null;
 
-  return { add, within, among, ofBranch };
+  /** All of them, with the branch each was made of. */
+  const branches = () => all().map(({ url, branch }) => ({ url, branch }));
+
+  return { add, within, among, ofBranch, branches };
 }
 
 module.exports = { createPullsMade };

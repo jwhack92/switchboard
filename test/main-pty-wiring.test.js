@@ -229,6 +229,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionElsewhere: { check: async () => null, attachId: () => null, changed() {} }, // test/session-elsewhere.test.js
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost() {} },
+    windowReturn: { placeOf: () => null },
     inRecord: (id, session) => ({ id, session }),
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
     // The real one with the setting off, as it is for everybody who has not turned it on:
@@ -1603,12 +1604,13 @@ test('main pty wiring (pin, second case changed by the crash guard): the exit re
     const env = spawnFakes();
     const offered = [];
     const h = boot({ blocks: ['resolve', 'open'], globals: {
-      ...env.globals, sessionRestore: { schedule() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost: ({ id }) => offered.push([id, h.registry.ownerId(id)]) },
+      ...env.globals, sessionRestore: { schedule() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost: ({ id }, place) => offered.push([id, h.registry.ownerId(id), place]) },
+      windowReturn: { placeOf: (id) => 'closed with ' + id },
     } });
     const a = h.window();
     const { proc } = await start(h, env, a, 's1');
     proc.emitExit({ exitCode: 1, lost: true });
-    assert.deepEqual(offered, [['s1', a.id]], 'the next start offers it, in the window it still had then');
+    assert.deepEqual(offered, [['s1', a.id, 'closed with s1']], 'the next start offers it, in the window it still had then');
     const [, , , , , notStarted, reason] = got(a, 'process-exited')[0];
     assert.equal(notStarted, null, 'it had started: its text has to stay');
     assert.match(reason, /that keeps sessions running has ended/);

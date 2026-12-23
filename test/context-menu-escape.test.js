@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { layerKeys } = require('../test-support/layer-keys');
 
 const KEYS = cut('public/menu-keys.js', 'function holdMenuKeys(');
 const MENUS = cut('public/projects-view.js', 'function closeContextMenu()', '/**\n * Every folder a terminal can open in');
@@ -29,7 +30,7 @@ function boot() {
   };
   const app = load('let openCtxMenu = null, submenuTimer = 0;\n' + KEYS + MENUS, {
     file: 'public/projects-view.js',
-    globals: { ...page.globals, setTimeout: cb => timers.push(cb), clearTimeout() {}, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {} },
+    globals: { ...page.globals, ...layerKeys(), setTimeout: cb => timers.push(cb), clearTimeout() {}, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {} },
   });
   const runTimers = () => { for (const cb of timers.splice(0)) cb(); };
   /** Whether the menu took the key. */

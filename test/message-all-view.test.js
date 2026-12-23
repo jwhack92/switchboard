@@ -34,7 +34,7 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
     file: 'public/dialog-keys.js',
     globals: {
       ...page.globals,
-      console,
+      console, setTimeout: () => 0,
       sessionStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, removeItem: (key) => { stored.delete(key); } },
       isMac: mac,
       AppKeys: createAppKeys({ mac }), KeyTitles: require('../test-support/key-titles').keyTitles({ mac }),

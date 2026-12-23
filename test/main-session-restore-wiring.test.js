@@ -146,11 +146,12 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     launch() {
       Object.assign(shared, {
         SETTING_DEFAULTS: peek(run('defaults', {}), 'SETTING_DEFAULTS'),
-        screen: { getAllDisplays: () => [{ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }] },
+        windowPlace: require('../window-place'),
+        screen: { getAllDisplays: () => [{ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }] },
         ipcMain: { handle: (name, fn) => { handlers[name] = fn; }, on: (name, fn) => { handlers[name] = fn; } },
         createWindow: (opts) => { made.push(JSON.parse(JSON.stringify(opts))); return h.window(opts); },
       });
-      shared.isOnSomeDisplay = run('onDisplay', shared).isOnSomeDisplay;
+      Object.assign(shared, run('onDisplay', shared));
       Object.assign(shared, run('ipc', shared));
       run('startup', shared);
     },

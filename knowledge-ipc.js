@@ -31,10 +31,10 @@ const spelling = (dir) => (process.platform === 'win32' ? path.resolve(dir).toLo
  * findRows(type, words, { titleOnly })  its ids that match, the best first
  * searchMemory(query, titleOnly)        the same for the agent files, which are few: also with a word that was typed
  *                                       wrong, and with the place where each matches (search-small.js)
- * reachable(paths), answers(path)       see knowledge-index.js
+ * reachable(paths), answers(path), reads  see knowledge-index.js
  * Answers the index, for main.js to hand it the memory files and to close it.
  */
-function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, projectName, getSetting, setSetting, entryIds, deleteRows, writeRows, findRows, searchMemory, reachable, answers = async () => true }) {
+function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, projectName, getSetting, setSetting, entryIds, deleteRows, writeRows, findRows, searchMemory, reachable, answers = async () => true, reads }) {
   function folders() {
     const stored = getSetting(KNOWLEDGE_FOLDERS);
     return Array.isArray(stored) ? stored.filter((dir) => typeof dir === 'string' && path.isAbsolute(dir)) : [];
@@ -42,7 +42,7 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
 
   const links = createLinkIndex({ projectsDir: path.join(claudeDir, 'projects') });
   const knowledge = createKnowledgeIndex({
-    links, reachable, answers, folders, projectName, entryIds, deleteRows, writeRows, log,
+    links, reachable, answers, reads, folders, projectName, entryIds, deleteRows, writeRows, log,
     handoffsDir: path.join(claudeDir, 'handoffs'),
     plansDir: path.join(claudeDir, 'plans'),
     changed: (what) => registry.broadcast('notes-changed', what),

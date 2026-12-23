@@ -39,11 +39,9 @@
 .git-history-body .git-repo-picker { flex: 0 0 auto; }
 
 /* ---- The panel over the window ---- */
-/* Under the dialogs and menus (1000 and up), over the status bar (100). */
 .gg-overlay {
   position: fixed;
   inset: 0;
-  z-index: 900;
   display: flex;
   padding: 28px;
   background: rgb(var(--c-overlay) / 0.5);

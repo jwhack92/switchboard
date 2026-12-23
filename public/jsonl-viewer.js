@@ -958,9 +958,19 @@ function showFullscreenImage(src) {
   overlay.className = 'jsonl-screenshot-fullscreen';
   const fullImg = document.createElement('img');
   fullImg.src = src;
+  fullImg.alt = '';
   overlay.appendChild(fullImg);
-  overlay.onclick = () => overlay.remove();
+  overlay.setAttribute('aria-label', 'Picture. Escape closes it');
+  overlay.tabIndex = -1;
+  const close = () => { overlay.remove(); keys.release(); };
+  overlay.onclick = close;
+  overlay.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // nothing pressed here is a shortcut of the page
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
   document.body.appendChild(overlay);
+  const keys = holdDialogKeys(overlay, { box: overlay }); // dialog-keys.js
+  overlay.focus({ preventScroll: true });
 }
 
 // Pure date helpers, exported for tests. The file touches no DOM at load time,

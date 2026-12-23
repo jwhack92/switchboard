@@ -14,11 +14,11 @@ const { isAlive, programs, running } = require('./run-folder');
 const row = (session) => `.session-item[data-session-id="${session.id}"]`;
 const shown = (selector) => `!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`;
 
-/** The text of a session's terminal in this window, or '' without one. */
+/** The text of a session's terminal in this window, or '' without one. A line that was too long for it is one line. */
 const screenOf = (id) => `(() => {
   const entry = window._openSessions.get(${JSON.stringify(id)});
   const buffer = entry && entry.terminal.buffer.active;
-  return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
+  return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => (i && !buffer.getLine(i).isWrapped ? '\\n' : '') + buffer.getLine(i).translateToString(!buffer.getLine(i + 1)?.isWrapped)).join('');
 })()`;
 
 /** Chooses an entry of the menu that is open (showContextMenu), by how it begins. One behind another entry too. */

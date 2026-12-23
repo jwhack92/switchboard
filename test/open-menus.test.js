@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { layerKeys } = require('../test-support/layer-keys');
 
 const SOURCE = [
   cut('public/menu-keys.js', 'function holdMenuKeys('),
@@ -21,7 +22,7 @@ function boot() {
   const app = load(SOURCE, {
     file: 'public/dialogs.js',
     globals: {
-      ...page.globals, setTimeout: (cb) => cb(), ICONS: { claude: () => '', cloud: () => '' }, PICONS: { fork: () => '' },
+      ...page.globals, ...layerKeys(), setTimeout: (cb) => cb(), ICONS: { claude: () => '', cloud: () => '' }, PICONS: { fork: () => '' },
       ignoreHeldKey() {}, restoreFocusAfterAppDialog: (previous) => previous.focus(),
       closeContextMenu: () => calls.push('context'), closeTaskPopover: () => calls.push('tasks'), closeMoveMenu: () => calls.push('move'),
       launchTerminalSession: () => calls.push('terminal'),

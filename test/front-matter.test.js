@@ -85,3 +85,8 @@ test('a long block costs no time', () => {
   splitFrontMatter('---\n' + 'a' .repeat(1e6));
   assert.ok(Date.now() - from < 1000);
 });
+
+test('a value of 200,000 lines', () => {
+  const { rows } = splitFrontMatter(`---\na:\n${' x\n'.repeat(200000)}---\n`);
+  assert.equal(rows[0][1].length, 399999);
+});

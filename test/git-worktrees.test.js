@@ -166,6 +166,45 @@ test('a session that starts while the folder is looked through keeps it', async 
   assert.ok(fs.existsSync(place));
 });
 
+test('text that is typed in a file of it and not saved keeps it, and nothing else does', async (t) => {
+  let files = [];
+  const { repo, make, at, trees } = setUp(t, { unsaved: async () => files });
+  const place = make('fix');
+  files = [path.join(place, 'a.txt'), path.join(place, 'a.txt')];
+  await stays(trees, repo, place, /^Text that you typed in Switchboard is not saved: a\.txt\.$/);
+  files = [path.join(repo, 'a.txt'), path.join(at('fix-2'), 'a.txt')];
+  await removes(trees, repo, place);
+});
+
+test('looked at once more before a session is stopped for it: what is new since the question is told, and nothing is removed', async (t) => {
+  const { repo, make, write, trees } = setUp(t, { uses: () => [{ id: 's', folder: path.join(repo, '..', 'fix'), running: true, at: 1 }] });
+  const place = make('fix');
+  const seen = await trees.check(repo, place, null, { atRest: ['s'] });
+  assert.deepEqual([seen.stays, seen.sessions], [[], 1]);
+  const again = () => trees.check(repo, place, null, { atRest: ['s'], seen });
+  assert.deepEqual(await again(), { ready: true });
+  write(path.join(place, 'debug.log'));
+  await assert.rejects(again(), /^Error: More would go with it now/);
+  write(path.join(place, 'new.txt'));
+  await assert.rejects(again(), /1 file is not tracked by Git: new\.txt/);
+  fs.rmSync(path.join(place, 'new.txt'));
+  fs.rmSync(path.join(place, 'debug.log'));
+  commitHere(place);
+  await assert.rejects(again(), /another branch or commit/);
+  assert.ok(fs.existsSync(place));
+});
+
+test('a commit that only a ref of the worktree itself holds is named', async (t) => {
+  const { repo, make, trees } = setUp(t);
+  const place = make('fix');
+  gitIn(place, 'commit', '-q', '--allow-empty', '-m', 'Kept aside');
+  gitIn(place, 'update-ref', 'refs/worktree/aside', 'HEAD');
+  gitIn(place, 'reset', '-q', '--hard', 'HEAD~1');
+  gitIn(place, 'reflog', 'expire', '--expire=now', '--all');
+  const seen = await trees.check(repo, place);
+  assert.deepEqual([seen.stays, seen.lost, /Kept aside$/.test(seen.lostNames[0])], [[], 1, true]);
+});
+
 test('a locked one stays, with the reason', async (t) => {
   const { repo, make, trees } = setUp(t);
   const place = make('fix');
@@ -390,6 +429,7 @@ test('the channel: folders come from main, and a removed worktree leaves the pro
   const { repo, at, make } = setUp(t);
   const [place, sibling] = [make('fix'), make('fix-2')];
   const detached = [];
+  const listed = [];
   let live = [{ id: 's1', folder: repo }];
   let handler;
   const folders = [{ projectId: 'p', path: repo }, { projectId: 'q', path: path.join(place, 'sub') }, { projectId: 'q', path: sibling }];
@@ -403,7 +443,7 @@ test('the channel: folders come from main, and a removed worktree leaves the pro
     },
     // Claude went from the main folder into a worktree of its own.
     allSessions: () => [{ sessionId: 's1', projectPath: place, modified: '2026-01-01T00:00:00Z' }],
-    liveSessions: () => live, elsewhereIds: () => [], tasks: () => [], withoutWatches: (_top, act) => act(),
+    liveSessions: () => live, elsewhereIds: () => [], tasks: () => [], withoutWatches: (_top, act) => act(), listedFolders: () => listed,
   });
   const ask = (...args) => handler({ sender: { id: 1 } }, ...args);
   assert.deepEqual(await ask('list', 'p', at('other')), { ok: false, error: 'not attached' });
@@ -417,9 +457,19 @@ test('the channel: folders come from main, and a removed worktree leaves the pro
   assert.match((await ask('check', null, place, place)).stays[0], /session/i);
   assert.equal((await ask('check', null, sibling, sibling)).error, 'This folder is not known.');
   for (const action of ['list', 'add', 'prune']) assert.equal((await ask(action, null, place)).error, 'This folder is not known.');
-  assert.deepEqual((await ask('check', null, place, place, { atRest: 1 })).stays, [], 'the user is asked about the one that rests');
-  assert.match((await ask('remove', null, place, place, await ask('check', null, place, place, { atRest: 1 }))).error, /A session is running/, 'and it has to be stopped before');
+  assert.deepEqual((await ask('check', null, place, place, { atRest: ['s1'] })).stays, [], 'the user is asked about the one that rests');
+  assert.match((await ask('remove', null, place, place, await ask('check', null, place, place, { atRest: ['s1'] }))).error, /A session is running/, 'and it has to be stopped before');
   assert.equal((await ask('check', null, place, `${place}${path.sep}.`)).path, place, 'spelled in another way');
+  live = [{ id: 's1', folder: repo, working: true }];
+  assert.match((await ask('check', null, place, place, { atRest: ['s1'] })).stays[0], /A session is running/, 'one that works is not at rest, whatever the page says');
+  live = [{ id: 's2', folder: place }];
+  assert.match((await ask('check', null, place, place, { atRest: ['s1'] })).stays[0], /A session is running/, 'another one is not the one the user is asked about');
+  live = [{ id: 's1', folder: path.join(place, 'sub') }];
+  assert.deepEqual((await ask('check', null, place, place)).stays, ['A session is running in it.'], 'one with two folders in it is one');
+  listed.push(sibling);
+  assert.deepEqual((await ask('check', null, sibling, sibling)).stays, [], 'one of the list that no session was in');
+  listed.push(at('was-here'));
+  assert.match((await ask('check', null, at('was-here'), at('was-here'))).error, /^Its folder is gone already/);
   live = [];
   const seen = await ask('check', 'p', repo, place);
   assert.deepEqual([seen.ok, seen.stays, seen.attached], [true, [], ['Project q']]);

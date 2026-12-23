@@ -37,6 +37,7 @@ function fill(run) {
   for (let i = 0; i < 40; i++) write(kb('log', `day ${String(i).padStart(2, '0')}.md`), `# Day ${i}\n\nCalm.\n`);
   if (process.platform !== 'win32') files.evil = write(kb('boats', `${EVIL.replace(/\//g, '')}.md`), `# ${EVIL}\n\n${EVIL}\n<script>alert(2)</script> [x](javascript:alert(3)) [[a|${EVIL}]]\n`);
   write(kb('huge.md'), 'x'.repeat(2 * 1024 * 1024 + 1));
+  files.heavy = write(kb('heavy.md'), `# Heavy\n\n${'*a **a '.repeat(150000)}\n`);
   write(kb('_drafts', 'secret.md'), '# Not listed\n');
   write(path.join(run.root, 'work', 'outside.md'), '# Outside\n');
   const first = write(path.join(claude, 'handoffs', 'first.md'), '# Paint the lighthouse\n');
@@ -221,6 +222,14 @@ async function runChecks(run, out, results) {
       if (found.ran || found.tags || found.bad.length) throw new Error(JSON.stringify(found));
     });
   }
+
+  await check('a note that takes minutes to draw is on screen soon, and says what it left out', async () => {
+    await page.eval(`openNote({ kind: 'kb', path: ${JSON.stringify(files.heavy)}, title: 'Heavy' })`, 30000); // it held the window for good
+    await page.waitFor('the words', `document.querySelector('${reader} .preview-cut')?.textContent.includes('as it is written')`);
+    await page.screenshot(path.join(out, 'notes-heavy.png'));
+    await page.eval(`openNote({ kind: 'kb', path: ${JSON.stringify(files.index)}, title: 'The harbor book' })`);
+    await title('The harbor book');
+  });
 
   await check('no file of these sources can be read past the scan or saved', async () => {
     const answers = await page.eval(`Promise.all([

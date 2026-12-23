@@ -55,7 +55,9 @@
 .older-folder { content-visibility: auto; contain-intrinsic-block-size: auto 240px; }
 
 /* ---- The keyboard ---- */
-#sidebar-content [role="treeitem"] { scroll-margin: 48px 0 26px; }    /* not under the count line, the head of the fold or a chip */
+/* Not under the count line, the head of the fold or a chip. Buttons too: one in the head of a
+   folder is scrolled to by itself. Those in the three lines that lie over the list never move. */
+#sidebar-content :is([role="treeitem"], button, input, .session-passage):not(#sidebar-countline *, .edge-chip, .older-fold-head *) { scroll-margin: 48px 0 26px; }
 #sidebar-content [role="treeitem"]:focus { outline: none; }
 #sidebar-content [role="treeitem"]:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; border-radius: 6px; }
 #sidebar-content :is(button, .session-passage):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }

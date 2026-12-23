@@ -49,7 +49,8 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   let planned = [];       // the windows of the last run, by window index
   let pending = [];       // its sessions not reopened yet: [{ windowIndex, sessionId, projectPath, projectFolder, type }]
   let unreached = [];     // those that may still run, out of reach. As pending, but never reopened
-  let lost = [];          // those that ended with the process that kept them: as pending, but by windowId
+  let lost = [];          // those that ended with the process that kept them: as pending, but by windowId, and with the
+                          // place of that window once it is closed: { id, bounds, activeSessionId }
   const windowIds = new Map();      // window index -> the window of this launch that stands for it
   const activeByWindow = new Map(); // window id -> the session it shows
   let savedWhileWaiting = false;
@@ -65,7 +66,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     if (!canSave()) return;
     cancelTimer();
     try {
-      const { windows, sessions, closed } = collect();
+      const { windows, sessions, closed = [] } = collect();
       if (phase === 'waiting') {
         // With nothing open yet the stored record is still the whole truth.
         savedWhileWaiting ||= lost.length > 0 || sessions.some(isRecorded);
@@ -92,14 +93,25 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
         // window has shown nothing.
         return activeByWindow.has(id) ? activeByWindow.get(id) : last;
       };
+      // Those that were lost go back to their window, a closed one too: it is made again for them.
+      const closedNow = closed.map((w) => ({ ...w }));
+      const placeOfLost = ({ windowId, place }) => {
+        const windowIndex = Math.max(0, windows.findIndex((w) => w.id === windowId));
+        if (!place) return { windowIndex };
+        let closedIndex = closedNow.findIndex((w) => w.id === place.id);
+        if (closedIndex === -1) closedIndex = closedNow.push({ ...place, sessions: [] }) - 1;
+        closedNow[closedIndex].activeSessionId ||= place.activeSessionId; // it may be one of the lost
+        return { windowIndex, closedIndex };
+      };
+      const pendingNow = [
+        ...[...pending, ...unreached].map((e) => ({ ...e, windowIndex: positionOf(e.windowIndex) })),
+        ...lost.filter((e) => !isArchived(e.sessionId)).map((e) => ({ ...e, ...placeOfLost(e) })),
+      ];
       writeSnapshot(buildSnapshot({
         windows: [...windows.map((w, i) => ({ ...w, activeSessionId: activeOf(w.id, i) })), ...unmade],
         sessions,
-        closed,
-        pending: [
-          ...[...pending, ...unreached].map((e) => ({ ...e, windowIndex: positionOf(e.windowIndex) })),
-          ...lost.filter((e) => !isArchived(e.sessionId)).map((e) => ({ ...e, windowIndex: Math.max(0, windows.findIndex((w) => w.id === e.windowId)) })),
-        ],
+        closed: closedNow,
+        pending: pendingNow,
         nowIso: nowIso(),
       }));
     } catch (err) {
@@ -141,8 +153,14 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     schedule();
   }
 
-  /** The window is closed: it shows nothing any more, and its id is not given again. */
-  function windowGone(windowId) {
+  /** The window is closed: it shows nothing any more, and its id is not given again. bounds: where it was. */
+  function windowGone(windowId, bounds = null) {
+    const place = { id: windowId, bounds, activeSessionId: activeIn(windowId) };
+    const isOfIt = (entry) => entry.windowId === windowId && !entry.place;
+    if (lost.some(isOfIt)) {
+      lost = lost.map((entry) => (isOfIt(entry) ? { ...entry, place } : entry));
+      schedule();
+    }
     activeByWindow.delete(windowId);
   }
 
@@ -180,10 +198,11 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
    * A session (as collect() gives it) ended because the process that kept it did, and with it all others:
    * nobody wanted that. When the computer shuts down that process can go before the app does. isKept: it may only
    * have stopped answering, and then the next start must not start them again.
+   * closedPlace: of one that no window shows, the closed window it was in (window-return.js), or null.
    */
-  function noteLost({ id, ownerWindowId, projectPath, projectFolder, isPlainTerminal, ...session }) {
+  function noteLost({ id, ownerWindowId, projectPath, projectFolder, isPlainTerminal, ...session }, closedPlace = null) {
     if (!isRecorded({ ...session, isPlainTerminal, exited: false })) return;
-    lost.push({ windowId: ownerWindowId, sessionId: id, projectPath, projectFolder, type: isPlainTerminal ? 'terminal' : undefined, isKept: true });
+    lost.push({ windowId: ownerWindowId, place: ownerWindowId == null ? closedPlace : null, sessionId: id, projectPath, projectFolder, type: isPlainTerminal ? 'terminal' : undefined, isKept: true });
     schedule();
   }
 
