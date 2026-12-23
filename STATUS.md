@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 11:36
+Last round: 2026-12-23 11:44
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 11:44 Six of eight parts of the last round are clean, one has a small old fault that is repaired in the version after, one still runs. The version after draws the list faster when many sessions work.
 - 2026-12-23 11:36 The frozen update passed 488 of 490 checks on Windows at GitHub; one failure is the known fault of Electron at a quit, one was a mistake of the check. One more small repair went in, and the last round runs.
 - 2026-12-23 11:13 The next update is frozen and in its final checks: on the same 3,000 random terminal sequences 4 go wrong now, 37 did this morning.
 - 2026-12-23 11:00 With the same random steps the installed line loses or doubles terminal lines about 20 times, the next update never or once. Three reviews of the next update brought four small repairs.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 19:15 Full push again. First: a project opens its sessions in place instead of jumping.
 - 2026-12-22 19:11 The new version runs since 19:10. Waiting for the user on how to go on.
 - 2026-12-22 19:08 Paused for the restart. Nothing new is started.
-- 2026-12-22 19:00 Preview da6d3d17: a session that Git Bash gave no console says why.
