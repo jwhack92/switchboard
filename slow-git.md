@@ -1,0 +1,9 @@
+# slow-git: the app on a computer where each call of Git takes most of a second
+
+Base: origin/integ/features-later (`git checkout -b <your branch> origin/integ/features-later`). Merge it again before you finish.
+On a company computer with a security scanner `git --version` alone took 650 to 930 ms today, `node -e 0` 450 ms. That is no rare case, and all of Git in the app was written and tested where a call takes 20 ms.
+1. Make it so here: a wrapper named git in front of the real one that waits 0.8 s, for the app and its checks (scripts/smoke has a place for programs of its own; see how the environment is made). Count the calls too, each with its arguments and who asked.
+2. Go through all that touches Git: the Git tab (Changes, History, Worktrees), a diff, Changed files of a session, a commit, bring in the main branch, merge and Undo, Fetch, a new worktree, several attempts, the start of the app with twelve sessions in worktrees, the list at rest for five minutes. For each: how many calls, one after the other or together, and how long until the person sees something, and until it is right.
+3. What is wrong there, not only slow. Known: the menu ... of a view that is opened before Git has answered has only "Refresh" in it, and "Fetch" does not come until it is opened again. Look for the same shape everywhere: a menu, a button, a count, a question that is made from what is known at that moment and stays so. And for limits of time that end a call which only is slow.
+4. Then fewer calls: ask once what is asked twice, ask together what does not depend on each other, take from a file of the repository what needs no Git (HEAD, FETCH_HEAD's time, refs), nothing at rest. Never at the price of a wrong answer before a commit, a merge, an Undo or a removal: there it looks once more, as now.
+Each repair with a test that fails without it. Say calls and seconds before and after for each row of 2. Whole suite before each push.
