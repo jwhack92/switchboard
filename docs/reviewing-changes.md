@@ -16,7 +16,7 @@
 
 - When a turn ends that changed files, the header says how many, also when it was interrupted. A click lists them, and **Review** opens them in the Changes view, where they are committed too. That view belongs to a project: for a folder that is in none, one question makes the project.
 - When another running session changed one of the same files in the last hour, the header says so.
-- **Have it reviewed by…**, in that list, puts the changed files at the prompt of another session, or into the field for a new one, with the request to say what is wrong and to change nothing. You read it, change it and send it. It names up to 50 files.
+- **Have it reviewed by…**, in that list, puts the changed files at the prompt of another session, or into the field for a new one, with the request to say what is wrong and to change nothing. You read it, change it and send it. It names all of them, some hundred; when there are more, it says how many.
 - Files changed by a shell command are not seen.
 
 ## One session: what it left behind
