@@ -1,0 +1,8 @@
+# review-three-wishes-4: the same again, who changed a file, and what was done on Tuesday
+
+Start from `origin/integ/features-after`. Somebody else built claude/three-wishes-4 (commits 0bc8f3ad, e33cb70f, 30e9d88f, fb60b14a: start-again, file-sessions, a weekday in the search). Believe neither the messages nor the tests; use it in the real app with 300 old sessions, some very long, and 12 running stand-ins.
+1. New session with its first message: text already typed in that field, there or in another window; the folder is gone, or a worktree that was removed; a first message with a picture, a slash command, 200 KB, several lines, a file that holds only a summary, a session continued from another one; nothing may ever be sent or lost.
+2. Sessions that changed it: a renamed file, two names that differ in case, links, a worktree of the same repository, a file outside any, thousands of sessions (time, memory, does typing in a terminal stay quick meanwhile), a history that is being written, the menu closed while it searches. What it cannot know is said and not counted as "none".
+3. A weekday: in the evening, just after midnight, on that same weekday, at the change to and from summer time, other languages of the computer, words that are weekdays inside other text ("sun", "mon", a folder "friday"), quoted, with a typing error, together with other words, in the quick switcher.
+4. Is each found by somebody who does not know that it is there, and does it leave everybody else alone: nothing new on the screen until asked for, nothing that moves, menus no longer than before without a reason.
+Repair what you can show, the smallest change, each with a test that fails without it. The whole suite and `npm run smoke -- --all` at the end.

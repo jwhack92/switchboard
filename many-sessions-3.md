@@ -1,0 +1,7 @@
+# many-sessions-3: twenty sessions that all print, and the app stays as quick as with one
+
+Start from `origin/integ/features-after`. Read the commit messages of claude/many-sessions-2, claude/twenty-sessions, claude/busy-computer and claude/helpers-off-main first, and scripts/bench/: what they measured, repaired and left.
+1. In the real app: 20 running stand-in sessions in three windows, 6 of them visible, 8 of them printing as Claude Code does (a status line that is drawn ten times a second, long answers, tool output), 600 old sessions, 30 projects, transcripts that grow. Measure with the processor held back (a third of the speed): from a key to its letter on the screen, from a click on a session to its text, from Ctrl+K to the list, scrolling, processor time of main and of each page when nobody does anything, memory after 30 minutes. Middle and worst of at least 20 each.
+2. Name the five places that cost most, with profiles and not from reading. What work is done for something nobody can see? What is done again though nothing changed? What is done once per session that could be done once?
+3. Repair the ones with the most gain for the least code. No new process, no new setting, no cache whose end nobody knows, and nothing may be shown later or older than now where a person would notice. A gain that is not clearly above the scatter of your measuring is taken out again.
+4. The same measurements after it, in turn with the version before (A B A B). Tests that count the work instead of the time. The whole suite and `npm run smoke -- --all` at the end.
