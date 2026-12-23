@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 21:34
+Last round: 2026-12-22 21:47
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 21:47 The calmer header and the last of today's click repairs are merged. Only four small things are still missing for the next update.
 - 2026-12-22 21:34 Whole suite clean on the new version (8,150 tests). The repairs for a very slow computer are delivered and under review, for the update after.
 - 2026-12-22 21:25 The details card is seen in the real app and good; three small flaws in it repaired.
 - 2026-12-22 21:19 Messages that come too early no longer get lost, and stay in their order: repair proven, last measurements.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 10:18 10:20: 7005 tests, 2 test-only failures repaired; npm run try; 10 cloud jobs run, 16 wait for 11:03
 - 2026-12-22 09:48 09:50: features line has 25 more branches; 14 jobs wait for 11:02; week 95%
 - 2026-12-22 09:10 09:12: sixteen more branches joined (features line 6d7dfd8e), whole suite running, 10 cloud runs, week 92%
-- 2026-12-22 07:59 Pushed both lines again. 25 cloud runs, three local lanes join finished branches. Usage display repaired.
