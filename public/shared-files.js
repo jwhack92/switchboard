@@ -9,7 +9,7 @@
 // Names and paths come from transcripts: only ever set as text.
 //
 // Reads when called: sessionFilesOverlaps, sessionFilesName (session-files.js), SidebarMotion,
-// sessionMap (app.js), openSessionHere (quick-switcher.js).
+// sessionMap (app.js), goToSession and showQuickSwitchNote (quick-switcher.js).
 (function () {
   'use strict';
 
@@ -69,11 +69,20 @@
     return button;
   }
 
+  /** Asked again at the click, for the list may have been read anew. */
+  function goTo(id) {
+    const session = sessionMap.get(id);
+    return session ? goToSession({ session, running: true }) : showQuickSwitchNote('That session is not in the list any more');
+  }
+
   window.SharedFiles = {
     buildMark, buildCount,
-    /** For the details card: the names lead there. Asked again at the click, for the list may have been read anew. */
+    /**
+     * For the details card: the names lead there, to the window that shows it. All of them ran when main
+     * said this: one that has ended since is not started again, nor one that has got a new id.
+     */
     cardLinks: (id) => (wordsOf(id)?.card || []).map((part) => (sessionMap.has(part.id)
-      ? { ...part, title: 'Go to this session', run: () => { const session = sessionMap.get(part.id); if (session) openSessionHere(session); } } : part)),
+      ? { ...part, title: 'Go to this session', run: () => goTo(part.id) } : part)),
     /** No row gets another height or place for it, so it needs no pointer to leave the list. */
     changed() { if (typeof projectsLoadedOnce !== 'undefined' && projectsLoadedOnce) window.SidebarMotion?.drawSoon({ atOnce: false }); },
   };
