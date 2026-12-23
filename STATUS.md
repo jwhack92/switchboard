@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 14:47
+Last round: 2026-12-23 15:35
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 15:35 15:36 cards on top are built; next version 128b1748 in tests
 - 2026-12-23 14:47 Building: active sessions on top. The next version has the crash repairs and is in its last test rounds.
 - 2026-12-23 14:29 3671ec12 is being installed. The version after it passed all 561 app checks on Windows 11; two test failures and the last reviews are open.
 - 2026-12-23 14:16 3671ec12 is ready to install. The version after it passed all 561 app checks on Windows 11; suite and last reviews run.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 21:07 Expanded projects have Show fewer; two unsteady tests repaired. The details card is built and under review.
 - 2026-12-22 20:58 Two new cloud runs: all of today's click changes together, and the app on an overloaded computer.
 - 2026-12-22 20:50 What is clicked in the session list stays where it is; terminal review merged. Waiting for the details card and the calm screen.
-- 2026-12-22 20:39 GitHub had switched the checks of the fork off after 677 runs; from now on only the main lines are checked.
