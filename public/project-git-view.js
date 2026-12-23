@@ -479,6 +479,8 @@ function renderProjectGitTab(project, body, back = () => {}) {
   state.reading = true;
   body.className = 'git-workspace-view git-tab-body';
   attachGitFile(project, body); // a file opened from a diff lies over the page
+  const first = state.selectedRepo || project.folders?.[0]?.path;
+  if (!state.repositories && first) for (const beside of [window.BranchBehind, window.PullMake]) beside?.ahead?.(project, first);
   if (state.repositories) paintGitRepository(project, state, body);
   else body.innerHTML = '<div class="git-loading"><span class="git-loading-dot"></span>Reading repository…</div>';
 

@@ -92,7 +92,9 @@ function strip(behind, fetch = async () => ({ ok: true })) {
 
 test('a branch that has all of the main one has no line, and "Fetch" is known to the menu', async () => {
   const { line } = strip({ n: 0 });
-  assert.equal(line.fetchState(), null, 'nothing is known yet');
+  const { canFetch, isUnknown, later } = line.fetchState();
+  assert.deepEqual([canFetch, isUnknown], [false, true], 'nothing is known yet');
+  later.catch(() => {});
   await line.load();
   assert.equal(line.root.hidden, true);
   assert.deepEqual([line.fetchState().canFetch, line.fetchState().since], [true, 'last fetched 2h ago']);
@@ -232,4 +234,32 @@ test('what was asked about a pull request for a page that nobody saw is asked ag
   const before = count();
   draw('p');
   assert.equal(count(), before + 1);
+});
+
+test('a menu that is opened before Git has answered has "Fetch", and it says since when once that is known', async () => {
+  const { menu } = page();
+  const { line, stop, said } = strip({ n: 0 }, async () => ({ ok: false, error: 'This repository has no remote “origin”.' }));
+  const entry = menu.fetch(line.fetchState());
+  assert.deepEqual([entry.label, entry.hint], ['Fetch', '']);
+  const written = [];
+  entry.onRow((change) => written.push(change));
+  for (let i = 0; i < 6; i += 1) await nextTurn();
+  assert.deepEqual(written.map(({ hint }) => hint), ['last fetched 2h ago']);
+  // And where there is none, the same line says so: nothing moves under the pointer.
+  const none = [];
+  menu.fetch({ canFetch: false, isUnknown: true, since: '', run() {}, later: Promise.resolve({ canFetch: false }) }).onRow((change) => none.push(change));
+  await nextTurn();
+  assert.deepEqual(none.map(({ disabled, title }) => [disabled, title]), [[true, 'This repository has no remote “origin”']]);
+  assert.ok(stop && said);
+});
+
+test('a fetch that is chosen before anything is known of the branch is seen, and what went wrong stays', async () => {
+  let answer;
+  const { line, stop, said, text } = strip({ n: 0 }, () => new Promise((done) => { answer = done; }));
+  const run = line.fetchState().run(); // the question about the branch is still open
+  assert.deepEqual([line.root.hidden, stop.hidden, said.textContent, text.textContent], [false, false, 'Asking origin what is new…', '']);
+  await nextTurn();
+  answer({ ok: false, error: 'No answer from origin.' });
+  await run;
+  assert.deepEqual([line.root.hidden, stop.hidden, said.textContent], [false, true, 'No answer from origin.']);
 });

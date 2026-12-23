@@ -187,6 +187,8 @@
       const target = field(dialog, 'Folder', text(), [browse]);
       const problem = el('div', 'wt-problem');
       problem.setAttribute('role', 'alert');
+      const reading = el('div', 'add-project-hint', 'Reading the branches…');
+      reading.setAttribute('role', 'status');
       const start = el('input');
       start.type = 'checkbox';
       start.checked = true;
@@ -196,7 +198,7 @@
       const go = el('button', 'add-project-add-btn', 'Create');
       go.disabled = true;
       actions.append(cancel, go);
-      dialog.append(problem, startLabel, actions);
+      dialog.append(problem, reading, startLabel, actions);
       name.value = nameLeft;
       name.focus();
       name.select();
@@ -253,6 +255,7 @@
 
       ask('plan').then((plan) => {
         if (box.closed) return;
+        reading.textContent = '';
         if (!plan.ok) { tellIn(problem, plan.error); return; }
         if (!plan.refs.length) { problem.textContent = 'The repository has no commit yet, so there is nothing to start from.'; return; }
         for (const [heading, begin] of [['Branches', 'refs/heads/'], ['Remote branches', 'refs/remotes/']]) {

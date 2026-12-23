@@ -94,8 +94,11 @@
       changed();
     }
     button.onclick = (e) => { if (!(e?.detail > 1)) run(); }; // the second click of a double click would stop it
-    /** state: main's answer to 'behind'. For the entry in a menu (git-page-menu.js). */
-    const forMenu = (state) => ({ canFetch: !!state?.canFetch, since: state?.main ? sinceText(state) : '', isBusy, run });
+    /**
+     * state: main's answer to 'behind', or null while there is none. For the entry in a menu (git-page-menu.js).
+     * coming: a promise of that answer, for a menu that is opened before.
+     */
+    const forMenu = (state, coming = null) => ({ canFetch: !!state?.canFetch, isUnknown: !state, since: state?.main ? sinceText(state) : '', isBusy, run, later: state ? null : coming?.then((now) => (now ? forMenu(now) : null)) });
     // What it says stays until the page is another one: it is the answer to a click.
     /** The page is drawn anew. isOther: another one was there meanwhile. */
     function forget(isOther) {
@@ -116,9 +119,10 @@
     const text = el('span', 'bb-text');
     const bring = el('button', 'wt-btn');
     bring.dataset.key = 'bring-in';
-    const fetching = fetcher({ place, done: () => { load(); done(); }, changed: () => { if (last) paint(last); } });
+    const fetching = fetcher({ place, done: () => { load(); done(); }, changed: () => { if (last) paint(last); else paintFetch(); } });
     const { button, said } = fetching;
     let last = null; // main's last answer
+    let known = null; // the same, also one without a main branch: there can be something to fetch all the same
     let answered = null; // the branch on the page when main last said something, also that it does not know
     button.dataset.key = 'fetch';
     line.append(text, bring, button, said);
@@ -155,6 +159,14 @@
       if (hadStop && button.hidden) (bring.hidden ? line.closest('.git-workspace-view')?.querySelector('.gd-steps .gd-more, .gp-more') : bring)?.focus();
     }
 
+    /** Only what a fetch says: nothing is known of the branch. */
+    function paintFetch() {
+      line.hidden = !fetching.isActive();
+      text.textContent = '';
+      bring.hidden = true;
+      button.hidden = !fetching.isBusy();
+    }
+
     /** One question at a time, and one more after it: the next change can come before the answer. */
     let asking = null;
     let again = false;
@@ -168,11 +180,11 @@
       const answer = await ask('behind', place);
       answered = about;
       // Without an answer what it said before stays.
-      if (answer.ok) { if (answer.main) paint(answer); else { last = null; line.hidden = true; } }
+      if (answer.ok) { known = answer; if (answer.main) paint(answer); else { last = null; paintFetch(); } }
     }
     /** The page is written anew: what came of a fetch long ago, or before another page, goes. */
-    function anew(isOther) { fetching.forget(isOther); if (last) paint(last); }
-    return { root: line, load, showsBranch, anew, isKnown: (branch) => answered === branch, fetchState: () => (last && (wanted === null || last.branch === wanted) ? fetching.forMenu(last) : null) };
+    function anew(isOther) { fetching.forget(isOther); if (last) paint(last); else paintFetch(); }
+    return { root: line, load, showsBranch, anew, isKnown: (branch) => answered === branch, fetchState: () => fetching.forMenu(known, known ? null : load().then(() => known)) };
   }
 
   // --- The Git tab ---
@@ -199,8 +211,10 @@
   const ready = (project, repo) => askFor(lineOf(project, repo), repo);
   /** Whether main has answered that for this branch. */
   const isKnown = (project, repo) => lineOf(project, repo).line.isKnown(repo.branch);
-  /** For the menu of the page: { canFetch, since, isBusy, run }, or null, also while another repository is still read. */
+  /** For the menu of the page: forMenu() of its fetcher, or null while no repository is on the page. */
   const fetchState = () => (shown?.line.root.isConnected ? shown.line.fetchState() : null);
+  /** While the page is read for the first time: main has the answer ready then. */
+  const ahead = (project, folderPath) => { ask('behind', { projectId: project.id, folderPath }); };
 
   /** After PullMake.place(), whose button stays next to the branch. */
   function place(body, project, { repositories = [], selectedRepo }) {
@@ -220,28 +234,21 @@
 
   // --- The menu of a session ---
 
-  const known = new Map(); // session → { main, n } as main said last
+  const known = new Map(); // session → { main, n } as main said last, or null when there is nothing to bring in
 
   /** Behind "More", as "Make a pull request…" (pull-make.js): main has mostly said by then whether it applies. */
   function addTo(entries, session) {
     const id = session.sessionId;
     const list = entries.find((one) => one?.label === 'More')?.submenu;
     if (!list || session.type === 'terminal' || !session.projectPath) return entries;
-    let item = null;
-    const put = (found) => {
-      const at = list.indexOf(item);
-      if (at >= 0) list.splice(at, 1);
-      if (!found) return;
-      item = { label: bringLabel(found.main), hint: `${found.n} behind`, icon: PICONS.branch(14), onClick: () => root.GitLand.open({ place: { session: id }, bring: true }) };
-      SidebarMenu.addToFirst(list, item);
-    };
-    put(known.get(id));
+    const entryFor = (found) => found && { label: bringLabel(found.main), hint: `${found.n} behind`, icon: PICONS.branch(14), onClick: () => root.GitLand.open({ place: { session: id }, bring: true }) };
+    const settle = SidebarMenu.addWhenKnown(list, entryFor(known.get(id)), { label: 'Bring in the main branch…', icon: PICONS.branch(14) });
     ask('behind', { session: id }).then((answer) => {
-      if (!answer.ok && answer.error) return;
+      if (!answer.ok && answer.error) { if (!known.get(id)) settle(null); return; } // no answer: what it said before stays
       const n = answer.ok ? answer.counts[answer.branch] : 0;
       const found = n ? { main: answer.main, n } : null;
-      if (found) known.set(id, found); else known.delete(id);
-      put(found);
+      known.set(id, found);
+      settle(entryFor(found));
     });
     return entries;
   }
@@ -327,7 +334,7 @@
     };
   }
 
-  const api = { strip, place, ready, isKnown, fetchState, addTo, fetcher, several, behindText, sinceText, bringLabel, outcomeOf, endText };
+  const api = { strip, place, ready, isKnown, fetchState, ahead, addTo, fetcher, several, behindText, sinceText, bringLabel, outcomeOf, endText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BranchBehind = api;
 })(typeof window !== 'undefined' ? window : globalThis);

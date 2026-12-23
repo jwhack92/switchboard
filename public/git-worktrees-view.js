@@ -20,7 +20,7 @@
 // (file-browser.js), WorktreePulls (worktree-pulls.js), WorktreeDialogs (git-worktrees-dialogs.js), window.api.
 
 (function (root) {
-  const LOOKS_AT_ONCE = 2;
+  const LOOKS_AT_ONCE = 4; // one git each
   const LOOKING = 'Looking…';
   const MERGES_SHOWN = 3;
   const ABOVE_MS = 1200; // so long at most does the first list wait for what stands above it
@@ -54,6 +54,8 @@
     }
     const request = ++state.request;
     state.listing = true;
+    // Which branches are checked out main knows without the list, so the first time neither waits for the other.
+    const early = state.entries ? null : loadBehind(state, request, 'trees');
     const result = await ask(state, 'list');
     state.listing = false;
     state.at = Date.now();
@@ -70,7 +72,7 @@
       state.left = result.entries.filter((entry) => !entry.foreign && !entry.bare).map((entry) => entry.path);
     }
     const isMore = result.ok && !isAgain;
-    const above = isMore && Promise.all([loadMerges(state, request), loadBehind(state, request)]);
+    const above = isMore && Promise.all([loadMerges(state, request), early || loadBehind(state, request)]);
     // The first time what stands above the list is waited for, or it would push the rows down.
     if (above && isFirst) {
       state.waits = true;
@@ -102,13 +104,15 @@
   }
 
   /** How far each branch is behind the main one: one question for all of them. */
-  async function loadBehind(state, request = state.request) {
-    const branches = state.entries.map((entry) => entry.branch).filter(Boolean);
+  function loadBehind(state, request = state.request, branches = state.entries.map((entry) => entry.branch).filter(Boolean)) {
+    return state.behindComing = askBehind(state, request, branches);
+  }
+  async function askBehind(state, request, branches) {
     const behind = await window.api.gitLand('behind', placeOf(state), { branches }).catch((err) => ({ ok: false, error: err.message }));
     if (request !== state.request || (behind.ok === false && state.behind?.main)) return; // no answer: what is known stays
     const isSame = JSON.stringify(behind) === JSON.stringify(state.behind);
     state.behind = behind;
-    for (const entry of state.entries) if (!canChoose(state, entry)) state.chosen.delete(entry.path);
+    for (const entry of state.entries || []) if (!canChoose(state, entry)) state.chosen.delete(entry.path);
     if (!isSame) paint(state);
   }
 
@@ -422,7 +426,8 @@
   }
 
   const fetcherOf = (state) => (state.fetcher ||= BranchBehind.fetcher({ place: placeOf(state), done: () => loadBehind(state), changed: () => paint(state) }));
-  const fetchState = (state = shown?.state) => (state ? fetcherOf(state).forMenu(state.behind) : null);
+  const behindKnown = (state) => (state.behind && state.behind.ok !== false ? state.behind : null);
+  const fetchState = (state = shown?.state) => (state ? fetcherOf(state).forMenu(behindKnown(state), state.behindComing?.then(() => behindKnown(state))) : null);
   const canCleanUp = (state = shown?.state) => !!state?.entries?.some((entry) => !entry.main && !entry.gone);
 
   /** One for as long as the page lives: the list is drawn anew while its menu is open. */
@@ -440,12 +445,12 @@
     box.append(line);
     // Its place was kept free: it stays, also when there is nothing to say.
     const nothing = state.isLate ? box : null;
-    if (!main && !canFetch) return nothing;
     const fetcher = fetcherOf(state);
+    if (!main && !canFetch && !fetcher.isActive()) return nothing;
     const those = state.entries.filter((entry) => canCatchUp(state, entry));
     const since = main && BranchBehind.sinceText(state.behind);
     if (!those.length && !fetcher.isActive()) return nothing; // "Fetch" and since when it is known are in the menu
-    const text = el('span', 'bb-text', !main ? 'No main branch is known here.'
+    const text = el('span', 'bb-text', !behindKnown(state) ? '' : !main ? 'No main branch is known here.'
       : !those.length ? since.replace(/^./, (first) => first.toUpperCase())
         : `${count(those.length, 'worktree is', 'worktrees are')} behind ${main.branch}${since ? `, ${since}` : ''}.`);
     text.title = text.textContent; // cut where its place was kept free

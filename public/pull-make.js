@@ -261,24 +261,20 @@
 
   /**
    * It stands behind "More", which is built when it opens: main has mostly said by
-   * then whether it applies. If not, it is there the next time.
+   * then whether it applies. If not, the entry says that it is being looked for.
    */
   function addTo(entries, session) {
     const id = session.sessionId;
     const list = entries.find((one) => one?.label === 'More')?.submenu;
     if (!list || session.type === 'terminal' || !session.projectPath) return entries;
     const item = { label: LABEL, icon: PICONS.branch(14), onClick: () => open({ place: { session: id }, sessions: [id] }) };
-    const put = (applies) => {
-      const at = list.indexOf(item);
-      if (at >= 0) list.splice(at, 1);
-      if (applies) SidebarMenu.addToFirst(list, item);
-    };
-    put(known.get(id));
+    const settle = SidebarMenu.addWhenKnown(list, known.has(id) ? known.get(id) && item : undefined, { label: LABEL, icon: item.icon });
+    const put = (applies) => settle(applies ? item : null);
     window.api.pullMake('facts', { session: id }).then((answer) => {
       const applies = !!answer.ok && answer.applies && !hasOne(id, answer.repo);
       known.set(id, applies);
       put(applies);
-    }, () => {});
+    }, () => put(false));
     return entries;
   }
 
@@ -346,12 +342,15 @@
     look(project, repo).then(paint);
   }
 
+  /** While the page is read for the first time: main has the answer ready then. */
+  const ahead = (project, folderPath) => { window.api.pullMake('facts', { projectId: project.id, folderPath }).catch(() => {}); };
+
   /** Before the page is drawn for the first time: the button is there then, and does not come late. */
   const ready = (project, repo) => { factsOf(project, repo).readyAt = Date.now(); return look(project, repo); };
   /** Whether main has answered that for this branch. */
   const isKnown = (project, repo) => factsOf(project, repo).isKnown;
 
-  const api = { open, addTo, place, ready, isKnown, pushText, goText, sessionsOf };
+  const api = { open, addTo, place, ahead, ready, isKnown, pushText, goText, sessionsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PullMake = api;
 })(typeof window !== 'undefined' ? window : globalThis);
