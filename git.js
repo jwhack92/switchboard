@@ -672,6 +672,10 @@ async function changedFiles(dir, { all = false } = {}) {
   }
   const { root, place, checkout } = await openCheckout(dir, null, { fresh: true });
   const { changes, head } = await look(root, place, checkout);
+  return { root, place, head, changes, named: checkout.filters.named, ...withoutFilters(root, place, checkout) };
+}
+
+function withoutFilters(root, place, checkout) {
   const { filters } = checkout;
   const mustNameNoOther = async () => {
     if (filters.steady && await places.configStamp(place) === checkout.config) return;
@@ -679,18 +683,14 @@ async function changedFiles(dir, { all = false } = {}) {
     const all = (some) => JSON.stringify([[...some.named].sort(), planFilters([some]).args]);
     if (all(now) !== all(filters)) throw new Error('The config of this repository names other filters than a moment ago. Look at the list again first');
   };
-  return { root, place, head, changes, mustNameNoOther, named: filters.named, ...withoutFilters(root, checkout) };
-}
-
-function withoutFilters(root, checkout) {
   const names = checkout.leftOff.find(repo => !path.relative(root, repo.folder))?.names || [];
-  return { off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
+  return { mustNameNoOther, off: checkout.off, leftOff: checkout.leftOff.flatMap(repo => repo.names), ownFilters: files => (names.length ? filtersOf(read, root, files, names) : Promise.resolve([])) };
 }
 
-/** { off, leftOff, ownFilters } of changedFiles(), for who does not need the list: that one reads all files. fresh: as for filtersNow. */
+/** { off, leftOff, ownFilters, mustNameNoOther } of changedFiles(), for who does not need the list: that one reads all files. fresh: as for filtersNow. */
 async function filtersLeftOff(dir, options) {
-  const { root, checkout } = await openCheckout(dir, null, options);
-  return withoutFilters(root, checkout);
+  const { root, place, checkout } = await openCheckout(dir, null, options);
+  return withoutFilters(root, place, checkout);
 }
 
 /**
