@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 19:15
+Last round: 2026-12-22 19:19
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 19:19 main has the live version. Three cloud runs look for clicks that surprise.
 - 2026-12-22 19:15 Full push again. First: a project opens its sessions in place instead of jumping.
 - 2026-12-22 19:11 The new version runs since 19:10. Waiting for the user on how to go on.
 - 2026-12-22 19:08 Paused for the restart. Nothing new is started.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 02:19 02:20 first start repaired (list at 7.7 s, was 53.7 s); settings filter and many-sessions work merged; CI running
 - 2026-12-22 01:54 01:55 tested 20bfe51; next f062f07; features 7b4b9e8 with Waiting for you; sidebar merge started in the cloud; 12 cloud runs
 - 2026-12-22 01:49 02:00 tested 20bfe51; integ/next f062f07; integ/features with Help, looks, background marks; 9 cloud runs
-- 2026-12-22 01:39 01:42 integ/next: viewer-more, memory (part), git test repair; integ/features 21e9fa1; 11 cloud runs
