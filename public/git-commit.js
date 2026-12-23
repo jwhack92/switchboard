@@ -53,7 +53,7 @@ function gitWorksIn(root, folder) {
 
 function gitSessionsText(names) {
   if (!names.length) return '';
-  return names.length === 1 ? `“${names[0]}” is working in this folder, and may stage or commit too.` : `${names.length} sessions are working in this folder, and may stage or commit too.`;
+  return names.length === 1 ? `A session is working in this folder, and may stage or commit too: “${names[0]}”` : `${names.length} sessions are working in this folder, and may stage or commit too.`;
 }
 
 const gitCommit = (() => {
@@ -207,6 +207,7 @@ const gitCommit = (() => {
       && ['running', 'long'].includes(stateForId(session.sessionId).state)).map((session) => session.sessionId);
     const text = gitSessionsText(ids.map(sessionFilesName));
     setText(parts.sessions, text);
+    parts.sessions.title = text; // it has one line
     parts.sessions.hidden = !text;
   }
 

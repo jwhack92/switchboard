@@ -83,7 +83,7 @@ async function checkGitCommit({ page, run, out, tab, picture }) {
     write('.git/hook-waits', '');
     fs.rmSync(path.join(repo, '.git', 'hook-started'));
     await page.eval(`sessionMap.set('smoke-at-work', { sessionId: 'smoke-at-work', name: 'Rigger', projectPath: ${JSON.stringify(repo)} }); applySessionSignal('smoke-at-work', { live: true, busy: true, busySinceMs: Date.now() })`);
-    await page.waitFor('the session that works here', `document.querySelector('.gd-commit-sessions').textContent.startsWith('“Rigger” is working in this folder')`);
+    await page.waitFor('the session that works here', `document.querySelector('.gd-commit-sessions').textContent.startsWith('A session is working in this folder, and may stage or commit too: “Rigger”')`);
     await type('Paint the hull\n\n# in green');
     await commitKey();
     await waitFor('the hook to run', () => fs.existsSync(path.join(repo, '.git', 'hook-started')));

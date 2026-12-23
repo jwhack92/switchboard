@@ -48,7 +48,7 @@
       header = button('fp-toolbar-btn header-icon-btn', '', () => open(header.dataset.sessionId));
       header.id = 'next-messages-btn';
       header.append(el('span', 'header-btn-label', { textContent: 'Next' }), el('span', 'nm-count'));
-      controls.append(header);
+      controls.insertBefore(header, document.getElementById('terminal-stop-btn')); // it comes and goes: behind Stop it would move that
     }
     const session = id ? sessionOf(id) : null;
     header.dataset.sessionId = id || '';
