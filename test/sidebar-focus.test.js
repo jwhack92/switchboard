@@ -75,11 +75,28 @@ test('the answer of a search waits while a name is typed in a row, and is anothe
   const block = cut('public/sidebar.js', '  // A row that moves takes the keyboard from the name being typed in it', '  if (hold) SidebarMotion.holdList(');
   const document = { activeElement: { matches: (selector) => selector === '.session-rename-input' } };
   const page = load(`let shownView = 'all'; function draw(view) { ${block}\n return { hold, sameView }; }`, {
-    file: 'public/sidebar.js', globals: { document, sidebarContent: { firstElementChild: {} }, SidebarMotion: { isHeld: () => false } },
+    file: 'public/sidebar.js', globals: { document, sidebarContent: { querySelector: () => ({}) }, SidebarMotion: { isHeld: () => false } },
   });
   const draw = (view) => ({ ...page.draw(view) });
   assert.deepEqual(draw('found'), { hold: true, sameView: true });
   document.activeElement = null;
   assert.deepEqual(draw('found'), { hold: false, sameView: false }, 'drawn as the new list it is');
   assert.deepEqual(draw('found'), { hold: false, sameView: true });
+});
+
+test('the first list is drawn whole while the pointer is over the sidebar, also below a count line that came before it', () => {
+  // Held to what was there, the count line alone, it stayed without a folder until the pointer left.
+  const block = cut('public/sidebar.js', '  // A row that moves takes the keyboard from the name being typed in it', '  if (hold) SidebarMotion.holdList(');
+  let there = ['#sidebar-countline', '.edge-chips', '#rowless-alarms', '.session-item'];
+  const page = load(`let shownView = 'all'; function draw(view) { ${block}\n return hold; }`, {
+    file: 'public/sidebar.js', globals: {
+      document: { activeElement: null }, SidebarMotion: { isHeld: () => true },
+      sidebarContent: { firstElementChild: {}, querySelector: (list) => (list.split(', ').some((one) => there.includes(one)) ? {} : null) },
+    },
+  });
+  assert.equal(page.draw('all'), false, 'nor does the row of an alarm that is in no list');
+  for (const block of ['.session-item:not(.rowless)', '.project-group', '.folder-group', '#older-fold']) {
+    there = ['#sidebar-countline', block];
+    assert.equal(page.draw('all'), true, `${block} keeps its place`);
+  }
 });

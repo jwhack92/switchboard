@@ -505,7 +505,9 @@ function renderProjects(projects, resort) {
   // is there so far would be saved, and the rest typed into the session on screen.
   // startRename() draws what waited for it, also the answer of a search.
   const isRenaming = !!document.activeElement?.matches('.session-rename-input');
-  const sameView = (isRenaming || view === shownView) && !!sidebarContent.firstElementChild;
+  // The count line and an alarm without a row can be there before the lists are: they hold no folder back.
+  const hasBlocks = !!sidebarContent.querySelector('.session-item:not(.rowless), .project-group, .folder-group, #older-fold');
+  const sameView = (isRenaming || view === shownView) && hasBlocks;
   if (!isRenaming) shownView = view;
   const hold = sameView && (SidebarMotion.isHeld() || isRenaming);
   if (hold) SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals));
