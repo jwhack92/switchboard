@@ -833,15 +833,16 @@ function writeHistory(result, agents, read, part = null) {
   }
   entryTimeFormats = {};
 
-  const loose = new Map(), facts = new Map(); // what the parts that are shown still wait for
+  const loose = new Map(), facts = new Map(), replies = new Map(); // what the parts that are shown still wait for
+  let below = []; // the beginning of a local command at the lower edge of a place: its output is read next
   let held = []; // entries at the edge that may belong to a local command begun on the page before
   let start, size, entries, results, agentsOf;
   /** What is rendered from here on: this page, which goes in front of what is shown. */
   function take(part) {
     start = part.start || 0;
+    size = part.size;
     let raw = (part.entries || []).concat(held);
     held = [];
-    size = part.size;
     if (start > 0) {
       const first = raw.findIndex(e => !/<bash-input>|<bash-stdout>|<bash-stderr>/.test(getEntryText(e) || ''));
       held = raw.slice(0, first === -1 ? raw.length : first);
@@ -854,8 +855,13 @@ function writeHistory(result, agents, read, part = null) {
     return { total: entries.length, more: start > 0 };
   }
 
+  if (result.end !== undefined) {
+    const shown = result.entries.slice(0, historyCommandBegun(result.entries));
+    below = result.entries.slice(shown.length);
+    result = { ...result, entries: shown };
+  }
   const { total, more } = take(result);
-  let reader = createHistoryReader();
+  let reader = createHistoryReader({ replies });
   let toStart = false;
   const earlierRow = (isMore) => (isMore ? buildJsonlEarlierRow(async () => {
     if (await showHistoryPlace(page, { first: true })) { historyPage.whenBegun(() => { body.scrollTop = 0; body.focus({ preventScroll: true }); }); return; }
@@ -891,9 +897,9 @@ function writeHistory(result, agents, read, part = null) {
     written: () => { historyJump.written(page); historyFind.grown(page); },
   });
   page.parts = [];   // the earlier sessions above this one, the first one first
-  const last = entries.at(-1), whole = part, ownAgents = agents || []; // showPart() goes on with those of an earlier session
+  const whole = part, ownAgents = agents || []; // showPart() goes on with those of an earlier session
   if (page.behind) createHistoryLater({
-    page, end: result.end, last, agents: () => ownAgents,
+    page, end: result.end, first: entries, held: below, loose, facts, replies, follow: reader.follow, agents: () => ownAgents,
     read: (from) => window.api.readSessionOn(whole.sessionId, from, result.upTo),
     all: () => historyPage === page && (historyFind.needs(page) || historyJump.needs(page, true) || HistoryMarks.needs(page)),
     written: () => { historyJump.written(page); historyFind.grown(page); },
@@ -901,6 +907,7 @@ function writeHistory(result, agents, read, part = null) {
   // Not for an agent, nor once the messages of an earlier session stand above: start is about that one then.
   page.isFar = () => !!part && part === whole && (page.behind || start > HISTORY_FAR_BYTES);
   if (part) page.goFar = async (place) => {
+    const mine = ++historyFarRequest;
     let got;
     try { got = await (place ? window.api.readSessionPlace(whole.sessionId, place) : window.api.readSessionJsonl(whole.sessionId)); } catch (err) { got = { error: err.message }; }
     // Of two that are looked for at once the later one is wanted.
@@ -908,7 +915,6 @@ function writeHistory(result, agents, read, part = null) {
     if (place && got.end === undefined && (got.missing || !page.behind)) return false;
     page.stop();
     closeHistoryPanels();
-    const mine = ++historyFarRequest;
     jsonlRefs?.clear();
     const readWhole = (end, size) => window.api.readSessionJsonl(whole.sessionId, end, size);
     writeHistory(got, ownAgents, readWhole, whole);
@@ -934,7 +940,7 @@ function writeHistory(result, agents, read, part = null) {
     part = session;
     loose.clear();
     facts.clear();
-    reader = createHistoryReader();
+    reader = createHistoryReader({ replies });
     toStart = false;
     page.parts.unshift(session.sessionId);
     const taken = take(got);
@@ -964,7 +970,7 @@ function writeHistory(result, agents, read, part = null) {
       page.el.prepend(firstDay);
       if (short) body.scrollTop = body.scrollHeight; // the newest message stays in view
     }
-    if (!page.count) page.el.innerHTML = '<div class="plans-empty">This session has no messages yet.</div>';
+    if (!page.count && !page.behind) page.el.innerHTML = '<div class="plans-empty">This session has no messages yet.</div>';
     const before = historyParts.before(part);
     if (before) {
       const short = body.scrollHeight <= body.clientHeight;
@@ -972,13 +978,13 @@ function writeHistory(result, agents, read, part = null) {
       if (short) body.scrollTop = body.scrollHeight;
     }
     if (toStart && page.count && page.el.isConnected) body.scrollTop = 0;
+    historyFind.grown(page); // the line of the first day has a text too
   };
   page.whenBegun(atBeginning);
 }
 
 /** The row at the top of the view while there are earlier messages. */
 function buildJsonlEarlierRow(goToStart) {
-    historyFind.grown(page); // the line of the first day has a text too
   const row = document.createElement('div');
   row.className = 'jsonl-earlier';
   const text = document.createElement('span');

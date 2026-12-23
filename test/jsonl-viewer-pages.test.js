@@ -164,9 +164,9 @@ function viewer(pages, { height = 300, bytes = 1, left, agents = {}, list = [], 
     } while (timers.length);
   };
   return {
-    body, asked, gate, pages, settled, find, title: els.jsonlViewerTitle, els, back: header.children[0],
+    context, body, asked, gate, pages, settled, find, title: els.jsonlViewerTitle, els, back: header.children[0],
     page: () => vm.runInContext('historyPage', context),
-    step: (el) => context.historyStepText(vm.runInContext('historyFacts', context).get(el)),
+    step: (el) => context.historyStepText(vm.runInContext('historyFacts', context).get(el) || {}),
     open: (id) => context.showJsonlViewer({ sessionId: id }),
     key: (key, more) => heard.keydown.forEach((fn) => fn({ key, target: { matches: (selector) => selector === '.xterm-helper-textarea' }, ...more })),
     show: async (id = 's', at) => { await context.showJsonlViewer(sessions.find((one) => one.sessionId === id) || { sessionId: id }, at); await settled(); },
@@ -604,4 +604,117 @@ test('a line of 20 MB, as of a picture, is cut into pieces without going over it
   const from = process.hrtime.bigint();
   assert.equal(context.historyPieces('x'.repeat(20 * MB)).length, Math.ceil(20 * MB / 20000));
   assert.ok(Number(process.hrtime.bigint() - from) / 1e6 < 500);
+});
+
+// --- What is read in parts is what is read at once ---
+
+const at = (ms, entry) => ({ ...entry, timestamp: new Date(ms).toISOString() });
+const DAY = 86400000, NOON = new Date(2026, 0, 5, 12).getTime();
+const say = (id, text, usage) => ({ type: 'assistant', message: { id, content: [{ type: 'text', text }], ...(usage && { usage }) } });
+/** What the reader sees and can ask for: the text of each row, and what its step took. */
+const picture = (v) => v.items().map((el) => [el.textContent.trim().replace(/\s+/g, ' '), el.className, v.step(el) || ''].join(' | '));
+const readAll = async (v) => { v.find.waits = true; v.page().readOn(); await v.settled(); assert.equal(v.page().loading, false); };
+/** pages, opened at the message with this uuid and then read to both ends, against the same entries as one page. */
+async function same(pages, left, options = {}) {
+  const parts = viewer(pages, { bytes: MB, left, ...options }), whole = viewer([pages.flat()], options);
+  for (const v of [parts, whole]) {
+    await v.show();
+    await readAll(v);
+  }
+  assert.deepEqual(picture(parts), picture(whole));
+  return parts;
+}
+
+test('a result below a place whose call is further up goes to its call once that is read, with its time', async () => {
+  const pages = [[at(NOON, call('t1')), at(NOON + 1000, user('a'))], named('x', 9), [at(NOON + 5000, { ...user('here'), uuid: 'here' })], [at(NOON + 9000, result('t1')), at(NOON + 9500, user('b'))], named('y', 9), named('z', 9)];
+  const v = await same(pages, 'here');
+  assert.equal(v.shown().filter((text) => text.includes('output t1')).length, 1);
+  assert.equal(v.step(v.items().find((el) => el.textContent.includes('run t1'))), 'Took 9.0 s');
+});
+
+test('a result that comes a part later gives its call the time and the link to the agent', async () => {
+  const list = [{ key: 'agent-x', agentId: 'x', run: null, type: 'Explore', description: '', phase: '', toolUseId: '' }];
+  const pages = [[at(NOON, { ...call('t1'), uuid: 'here' })], [at(NOON + 4000, { ...result('t1'), toolUseResult: { agentId: 'x' } })], named('y', 9), named('z', 9)];
+  const v = await same(pages, 'here', { list });
+  assert.equal(v.body.querySelectorAll('.jsonl-agent-link').length, 1);
+});
+
+test('the entries of one answer over an edge have its last count, and a step begins with a message, not with a note between', async () => {
+  const pages = [[at(NOON, { ...user('q'), uuid: 'q' }), at(NOON + 1000, { ...say('m', 'one', { output_tokens: 1 }), uuid: 'here' })],
+    [at(NOON + 2000, say('m', 'two', { output_tokens: 20 })), at(NOON + 3000, { type: 'progress', data: { type: 'bash_progress', output: 'x' } })], [at(NOON + 4000, say('n', 'three', { output_tokens: 5 }))], named('z', 9)];
+  const v = await same(pages, 'here');
+  assert.match(v.step(v.items().find((el) => el.textContent.includes('one'))), /20 tokens out/);
+});
+
+test('a local command cut by the lower edge of a part is one command, also when its first line stands apart', async () => {
+  const command = [user('<local-command-caveat>x</local-command-caveat>'), user('<bash-input>ls</bash-input>'), user('<bash-stdout>files</bash-stdout>')].map((e, i) => at(NOON + i, { ...e, uuid: `c${i}` }));
+  for (const cut of [1, 2]) {
+    const pages = [[...named('a', 3), ...command.slice(0, cut)], [...command.slice(cut), ...named('b', 3)], named('y', 9), named('z', 9)];
+    for (const left of ['a2', `c${cut - 1}`]) await same(pages, left);
+  }
+});
+
+test('a new day has its line over an edge also when what begins it shows nothing or has no time', async () => {
+  const hidden = { type: 'progress', data: { type: 'hook' } }, title = { type: 'custom-title', customTitle: 'New' };
+  const pages = [[at(NOON, { ...user('a'), uuid: 'here' }), title], [at(NOON + DAY, hidden)], [title, at(NOON + DAY, user('b'))], named('y', 9), named('z', 9)];
+  const v = await same(pages, 'here');
+  assert.equal(v.body.querySelectorAll('.jsonl-day').length, 2);
+});
+
+test('a beginning that shows nothing is no conversation without messages', async () => {
+  const pages = [[{ type: 'file-history-snapshot' }], [at(NOON, user('a'))], named('y', 9), named('z', 9)];
+  const v = viewer(pages, { bytes: MB });
+  await v.show();
+  v.body.querySelector('.jsonl-earlier-start').onclick();
+  await v.settled();
+  await readAll(v);
+  const whole = viewer([pages.flat()]);
+  await whole.show();
+  assert.deepEqual(v.shown(), whole.shown());
+});
+
+test('a first part below that has little to show is followed by the next one, without a turn of the wheel', async () => {
+  const v = viewer([[user('a')], [{ type: 'file-history-snapshot' }], named('b', 9), named('y', 9), named('z', 9)], { bytes: MB });
+  await v.show();
+  v.body.querySelector('.jsonl-earlier-start').onclick();
+  await v.settled();
+  assert.ok(v.shown().includes('b8'), v.shown().join());
+});
+
+test('of two places that are looked for at once the later one is shown', async () => {
+  const v = viewer(far(), { bytes: MB });
+  await v.show();
+  let go;
+  v.gate.wait = null;
+  const { readSessionPlace } = v.context.window.api;
+  v.context.window.api.readSessionPlace = async (id, place) => { if (place.uuid === 'a3') await new Promise((resolve) => { go = resolve; }); return readSessionPlace(id, place); };
+  const page = v.page();
+  const first = v.context.showHistoryPlace(page, { uuid: 'b3' }), second = v.context.showHistoryPlace(page, { uuid: 'a3' });
+  assert.equal(await first, false);
+  go();
+  assert.equal(await second, true);
+  await v.settled();
+  assert.ok(v.shown().includes('a3'));
+});
+
+test('pages of a random conversation, opened anywhere, are the conversation', async () => {
+  let seed = 7;
+  const next = (n) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
+  for (let round = 0; round < 60; round++) {
+    let ms = NOON, n = 0;
+    const entries = [], due = [];
+    const add = (entry) => { ms += next(12) ? next(9000) : DAY / 2; entries.push(at(ms, { ...entry, uuid: `${round}-${n++}` })); };
+    while (entries.length < 70) {
+      const kind = next(9);
+      if (kind < 2) add(user(`words ${n}`));
+      else if (kind < 4) for (let i = next(3), id = `m${n}`; i >= 0; i--) add(say(id, `answer ${n}`, { output_tokens: n + 1 }));
+      else if (kind < 7) { const id = `t${n}`; add(call(id)); if (next(8)) due.push([entries.length + (next(3) ? 0 : next(30)), id]); }
+      else if (kind < 8) for (const text of ['<local-command-caveat>x</local-command-caveat>', `<bash-input>do ${n}</bash-input>`, `<bash-stdout>out ${n}</bash-stdout>`]) add(user(text));
+      else add([{ type: 'progress', data: { type: 'hook' } }, { type: 'system', subtype: 'turn_duration', durationMs: 5 }, { type: 'file-history-snapshot' }][next(3)]);
+      for (const [when, id] of due.splice(0)) if (when <= entries.length) add(result(id)); else due.push([when, id]);
+    }
+    const pages = [];
+    for (let from = 0; from < entries.length;) { const to = from + 1 + next(12); pages.push(entries.slice(from, to)); from = to; }
+    await same(pages, `${round}-${next(entries.length)}`);
+  }
 });
