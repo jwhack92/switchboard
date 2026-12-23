@@ -101,6 +101,26 @@ async function runChecks(run, out, results) {
     same('after the answer', await page.eval(PLACES), before);
   });
 
+  await check('seven answers have room beside the arrows of a small card, and the last one is sent by a click', async () => {
+    const id = order[1];
+    await type(id, 'permit many');
+    await page.waitFor('the answers', `document.querySelectorAll(${q(`${card(id)} .ao-choice`)}).length === 7`);
+    for (const width of [1000, 1920, 1250, 1536]) {
+      await size(width, 864, 1.25);
+      await settle();
+      const wrong = await page.eval(`(() => { const el = document.querySelector(${q(card(id))}), box = (one) => one.getBoundingClientRect(), all = [...el.querySelectorAll('.ao-choice')];
+        const cut = all.filter((one) => [...one.children].some((part) => part.offsetWidth && part.scrollWidth > part.clientWidth + 1 && !one.classList.contains('long'))).length;
+        return { over: box(all.at(-1)).right > box(el.querySelector('.grid-card-alone-btn')).left, cut, name: el.querySelector('.grid-card-name').clientWidth }; })()`);
+      if (wrong.over || wrong.cut || wrong.name < 60) throw new Error(`at ${width}: ${q(wrong)}`);
+    }
+    await page.pointerAway();
+    await picture();
+    await sleep(700);
+    await page.click(`${card(id)} .ao-choice[data-n="7"]`, 'the seventh');
+    await says(page, id, 'answered: 7');
+    await page.waitFor('the card to be as the others', `!document.querySelector('.grid-answers')`);
+  });
+
   await check('one that asks out of view is said over the grid, where a click leads to it, and nothing moves until then', async () => {
     const id = order.at(-1);
     const before = await page.eval(PLACES);
