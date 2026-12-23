@@ -146,3 +146,18 @@ test('a click on the lit tab brings back what is covered, and does nothing else'
   plans.click('plans');
   assert.deepEqual([plans.shown(), plans.calls], [['planViewer'], []]);
 });
+
+test('the page of a project whose lists come late does not cover what the user went to since', async () => {
+  // Another tab, whose click is heard in view-turn.js as well, a session of the list, and nothing.
+  for (const goOn of [(page) => { page.ctx.takeViewTurn(); page.click('sessions'); }, (page) => page.ctx.takeViewTurn(), null]) {
+    const page = boot();
+    let arrive;
+    Object.assign(page.ctx, { changedWhileAway: true, showProjectHome: () => page.calls.push('project page') });
+    page.ctx.loadProjects = () => new Promise((resolve) => { arrive ??= resolve; });
+    page.click('projects');
+    goOn?.(page);
+    arrive();
+    await new Promise(setImmediate);
+    assert.deepEqual(page.calls, goOn ? [] : ['project page']);
+  }
+});

@@ -2347,7 +2347,9 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       searchInput.placeholder = 'Search projects…';
       if (projectsContent) projectsContent.style.display = '';
       if (projectReload.pending()) {
-        loadProjects().then(() => { if (typeof showProjectHome === 'function') showProjectHome(); });
+        // The lists can take a while, and it would lie over the session the user went to meanwhile.
+        const stillWanted = takeViewTurn(); // view-turn.js
+        loadProjects().then(() => { if (stillWanted() && typeof showProjectHome === 'function') showProjectHome(); });
       } else {
         if (typeof renderProjectList === 'function') renderProjectList();
         if (typeof showProjectHome === 'function') showProjectHome();
