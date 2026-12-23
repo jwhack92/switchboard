@@ -197,6 +197,7 @@ function openNoteGraph(place = null) {
   }
 
   function noPicture(err) {
+    if (closed) return; // a worker that is ended while it loads says that it could not
     console.error('[notes] the graph could not be laid out:', err.message);
     worker?.terminate();
     worker = null;
