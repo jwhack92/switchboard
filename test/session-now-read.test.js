@@ -63,6 +63,7 @@ test('a finished one that asks something at its end says that, with the choices'
   const of1 = (end) => card(t, 'ready', user('Paint'), says(text(`${long}\n\n${end}`)));
   assert.equal(await of1('Shall I paint the two others as well?'), 'Shall I paint the two others as well?');
   assert.equal(await of1(`${long}Shall I paint the two others as well?`), 'Shall I paint the two others as well?');
+  assert.equal(await of1(`${long}Shall I paint the others, e.g. those at the pier?`), 'Shall I paint the others, e.g. those at the pier?');
   assert.equal(await of1('Which color?\n\n1. Red\n2. Blue'), 'Which color? 1. Red 2. Blue');
   assert.equal(await of1('\u6b8b\u308a\u306e\u4e8c\u3064\u3082\u5857\u308a\u307e\u3059\u304b\uff1f'), '\u6b8b\u308a\u306e\u4e8c\u3064\u3082\u5857\u308a\u307e\u3059\u304b\uff1f');
   assert.match(await of1('Why was it red? The old paint came through.'), /^I looked at every gate/);

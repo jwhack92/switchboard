@@ -65,7 +65,7 @@ function questionOf(last) {
   const [asked, choices] = at === -1 ? [last, ''] : [last.slice(0, at), last.slice(at)];
   if (!ASKS.test(asked)) return '';
   if (asked.length <= QUESTION_SHOWN) return last;
-  return asked.split(/(?<=[.!?？؟]["”)]*)\s+|(?<=[。！])/).at(-1) + choices;
+  return asked.split(/(?<=[.!?？؟]["”)]*)\s+(?=[^a-z])|(?<=[。！])/).at(-1) + choices;
 }
 
 /** What a call does. Those that ask the user say what; '' for a note Claude makes for itself. */
