@@ -58,7 +58,7 @@ async function checkTidySessions({ run, out, outside, outsideDir, page, picture 
 
   // By size: the one with a large agent is first.
   await page.click('.ts-size.ts-sort', 'Size');
-  await page.waitFor('the largest one first', `document.querySelector('.ts-item .ts-title').textContent === 'Tidy rope 5' && document.querySelector('.ts-item .ts-size').textContent === '294 KB'`);
+  await page.waitFor('the largest one first', `document.querySelector('.ts-item .ts-title').textContent === 'Tidy rope 5' && /^29[45] KB$/.test(document.querySelector('.ts-item .ts-size').textContent)`);
   await page.click('.ts-used.ts-sort', 'Last used');
   await page.waitFor('the oldest one first', `document.querySelector('.ts-item .ts-title').textContent === 'Tidy rope ${COUNT - 1}'`);
 

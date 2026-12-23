@@ -4144,6 +4144,7 @@ sessionTransitions.init({
   rekeyNext: (oldId, newId) => nextMessages.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
   rekeySets: (oldId, newId) => startSets.rekey(oldId, newId),
+  rekeyRemoved: (oldId, newId) => projects.sessionGoesOn(oldId, newId), // for Undo of a track or a project
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {

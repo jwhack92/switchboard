@@ -334,6 +334,27 @@ test('main has the console draw for a column more: a row filled with blanks leav
   assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()).filter(Boolean), lines(1, 30));
 });
 
+test('after a reload main says two sizes just after the terminal got another one: the console draws for that one last, and its cursor is there', async (t) => {
+  // Main has the console draw for a column more and back, and has not heard of the new size by then.
+  for (const [cols, rows] of [[61, 13], [90, 13], [61, 7], [70, 13]]) for (const announced of [[[71, 9], [70, 9]], [[70, 9], [71, 9], [70, 9]]]) {
+    const terminal = open(t, { cols: 70, rows: 9 });
+    const long = longLine(1, 70);
+    await write(terminal, `${long}\r\nline 2 of the talk\r\n`);
+    terminal.resize(cols, rows);
+    for (const size of announced) ConsoleRedraw.expect(terminal, ...size);
+    const drawn = (width, height) => {
+      const taken = Math.ceil(long.length / width) + 2; // the cursor stands in the row below the two lines
+      return `\x1b[?25l\x1b[H${[long, 'line 2 of the talk', ...Array(height - taken + 1).fill('')].map((row) => `${row}\x1b[K`).join('\r\n')}\x1b[${taken};1H\x1b[?25h`;
+    };
+    for (const size of announced) await write(terminal, drawn(...size));
+    await write(terminal, drawn(cols, rows));
+    const { cursorX, cursorY } = terminal.buffer.normal;
+    assert.deepEqual([cursorX, cursorY], [0, Math.ceil(long.length / cols) + 1], `${cols} x ${rows}, ${announced.length} announced`);
+    await write(terminal, 'line 3');
+    assert.equal(bareOf(textOf(terminal)), bareOf([long, 'line 2 of the talk', 'line 3']), `${cols} x ${rows}, ${announced.length} announced`);
+  }
+});
+
 test('what a program prints over a row in part leaves the end of it, also when a new size is due', async (t) => {
   const full = GULLS.repeat(2).slice(0, 90);
   const END = /looks them crate~/;
