@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const FILES = ['history-text.js', 'history-page.js', 'history-read.js', 'history-agents.js', 'history-parts.js', 'jsonl-viewer.js'].map((name) => (
+const FILES = ['history-text.js', 'history-page.js', 'history-read.js', 'history-agents.js', 'history-parts.js', 'history-grow.js', 'history-later.js', 'jsonl-viewer.js'].map((name) => (
   new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8'), { filename: name })));
 
 class El {
@@ -29,7 +29,7 @@ class El {
   // Only the tags go: enough to read what is shown. A tool's header and content are made of real elements.
   set innerHTML(v) { this.textContent = v.replace(/<[^>]*>/g, ''); }
   addEventListener(name, fn) { this.on[name] = fn; }
-  is(selector) { return selector.split(',').some((s) => this.className.split(' ').includes(s.trim().slice(1))); }
+  is(selector) { return selector === '[data-tool-use-id]' ? 'toolUseId' in this.dataset : selector.split(',').some((s) => this.className.split(' ').includes(s.trim().slice(1))); }
   closest(selector) { return this.is(selector) ? this : this.parentElement && this.parentElement.closest(selector); }
   get root() { return this.parentElement ? this.parentElement.root : this; }
   get isConnected() { return !!this.root.isBody; }
@@ -85,8 +85,11 @@ class El {
   }
 }
 
-/** The viewer on a transcript given as pages of entries, oldest page first. agents: { key: pages }. parts: other sessions, { id: pages }. */
-function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts = {}, sessions = [] } = {}) {
+/**
+ * The viewer on a transcript given as pages of entries, oldest page first. agents: { key: pages }. parts: other sessions, { id: pages }.
+ * bytes: how large a page counts; with a MB and more what is between a place and the end is far. left: the message it was left at.
+ */
+function viewer(pages, { height = 300, bytes = 1, left, agents = {}, list = [], page = {}, parts = {}, sessions = [] } = {}) {
   const body = Object.assign(new El(), { isBody: true, clientHeight: height });
   const asked = [];
   const gate = { wait: null };
@@ -103,15 +106,30 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
   const answer = async (from, id, before) => {
     asked.push([id, before]);
     if (gate.wait) await gate.wait;
-    const n = (before === undefined ? from.length : before) - 1;
+    const n = (before === undefined ? from.length : before / bytes) - 1;
     const page = from[n];
     if (page instanceof Error) return { error: page.message };
-    return { entries: page, start: n };
+    return { entries: page, start: n * bytes };
+  };
+  // Like main: up to the message that is wanted, and from there on page by page.
+  const answerPlace = async (id, place) => {
+    const n = place.first ? 0 : pages.findIndex((page) => Array.isArray(page) && page.some((entry) => entry.uuid === place.uuid));
+    if (n === -1 || n === pages.length - 1) return { ...await answer(pages, id), missing: n === -1 };
+    asked.push([id, { ...place }]);
+    const at = place.first ? 0 : pages[n].findIndex((entry) => entry.uuid === place.uuid);
+    return { entries: pages[n].slice(0, at + 1), start: n * bytes, end: n * bytes + at + 1, upTo: pages.length * bytes };
+  };
+  const answerOn = async (id, from) => {
+    asked.push([id, 'on', from]);
+    const n = Math.floor(from / bytes), page = pages[n];
+    if (page instanceof Error) return { error: page.message };
+    return { entries: page.slice(from - n * bytes), end: (n + 1) * bytes, more: n + 1 < pages.length };
   };
   const context = vm.createContext({
     window: {
       api: {
         readSessionJsonl: (id, before) => answer(parts[id] || pages, id, before),
+        readSessionPlace: answerPlace, readSessionOn: answerOn,
         listSessionAgents: async (id) => (parts[id] ? [] : list),
         readSessionAgent: (id, key, before) => answer(agents[key], key, before),
       },
@@ -126,14 +144,14 @@ function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts 
     setTimeout: (fn) => { timers.push(fn); }, clearTimeout() {}, requestAnimationFrame: (fn) => { timers.push(fn); },
     activeSessionId: null, console,
     historyFind: {
-      reset() { find.waits = false; find.calls.push('reset'); }, needs: () => find.waits, again() { find.calls.push('again'); },
+      reset() { find.waits = false; find.calls.push('reset'); }, needs: () => find.waits, again() { find.calls.push('again'); }, grown() {},
       // What the real one does: with a text in its bar it has the rest loaded.
       openAt(at) { find.waits = true; find.calls.push(['openAt', at, body.rows.length]); vm.runInContext('historyPage', context).readOn(); },
     },
     historySeek: { reset() {}, needs: () => false },
     HistoryMarks: { load: async () => () => {}, dress() {}, needs: () => false },
-    HistoryLeft: { reset() {}, needs: () => false, scrolled() {}, goBack() {} },
-    historyJump: { needs: () => false, written() {} },
+    HistoryLeft: { reset() {}, needs: () => false, scrolled() {}, goBack() {}, uuidOf: () => left },
+    historyJump: { needs: () => false, written() {} }, closeHistoryPanels() {},
     ...require('../public/plain-words'), hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
     ...els, jsonlViewerBody: body,
   });
@@ -478,4 +496,87 @@ test('a part without any message still leads to the one before it', async () => 
   await v.show('c');
   await v.press(lineOf(v)[0].children[1]);
   assert.deepEqual(v.shown().filter((text) => /^m\d$/.test(text)), ['m0', 'm1']);
+});
+
+// --- A place far from the end ---
+
+const MB = 1024 * 1024;
+const named = (name, n) => many(name, n).map((entry, i) => ({ ...entry, uuid: `${name}${i}` }));
+const texts = (...pages) => pages.flat().map((entry) => entry.message.content);
+const far = () => [named('a', 9), named('b', 9), named('c', 9), named('d', 9), named('e', 9)];
+
+test('"Go to the first message" of a long conversation reads the beginning and nothing in between', async () => {
+  const pages = far();
+  const v = viewer(pages, { bytes: MB });
+  await v.show();
+  v.body.querySelector('.jsonl-earlier-start').onclick();
+  await v.settled();
+  assert.deepEqual(v.asked, [['s', undefined], ['s', { first: true }], ['s', 'on', 1]]);
+  assert.deepEqual([v.body.scrollTop, v.shown()[0], v.page().behind, v.page().loading], [0, 'a0', true, true]);
+  assert.equal(v.body.querySelector('.jsonl-later').textContent, 'Loading later messages\u2026', 'it says so where the reader would wait');
+
+  const seen = v.items()[7];
+  await v.scroll(600);
+  assert.deepEqual(v.asked.at(-1), ['s', 'on', MB], 'what follows comes with the reader');
+  assert.equal(v.items().indexOf(seen) * 100 - v.body.scrollTop, 100, 'below, so that nothing moves');
+});
+
+test('when all is wanted what is above and below a place comes, in order, and then it is complete', async () => {
+  const pages = far();
+  const v = viewer(pages, { bytes: MB, left: 'c4' });
+  await v.show();
+  assert.deepEqual(v.asked[0], ['s', { uuid: 'c4' }], 'left there, it opens there');
+  assert.ok(v.shown().includes('c4') && !v.shown().includes('e8'));
+  let done = 0;
+  v.page().whenDone(() => done++);
+  v.find.waits = true;
+  v.page().readOn();
+  await v.settled();
+  assert.deepEqual(v.shown(), texts(...pages));
+  assert.deepEqual([done, v.page().loading, v.page().behind], [1, false, false]);
+  assert.equal(new Set(v.asked.map(String)).size, v.asked.length, 'nothing is read twice');
+});
+
+test('later messages that cannot be read are said to be missing, and nobody waits for them', async () => {
+  const v = viewer([named('a', 9), new Error('file is gone'), named('c', 9), named('d', 9)], { bytes: MB });
+  await v.show();
+  v.body.querySelector('.jsonl-earlier-start').onclick();
+  await v.settled();
+  await v.scroll(600);
+  assert.equal(v.shown().at(-1), 'Later messages could not be loaded. file is gone');
+  assert.equal(v.page().loading, false);
+});
+
+test('over the edge of a part below: a result goes under its call, a new day has its line, a step its time', async () => {
+  const on = (day, second, entry) => ({ ...entry, timestamp: new Date(2026, 0, day, 12, 0, second).toISOString() });
+  const says = (text) => ({ type: 'assistant', message: { id: text, content: [{ type: 'text', text }] } });
+  const pages = [[on(1, 0, { ...user('first'), uuid: 'u' }), on(1, 3, call('t1'))], [on(1, 9, result('t1')), on(1, 12, user('next'))], [on(1, 14, says('done')), on(2, 0, user('second'))], many('z', 9)];
+  const v = viewer(pages, { bytes: MB, left: 'u' });
+  await v.show();
+  v.find.waits = true;
+  v.page().readOn();
+  await v.settled();
+  const text = v.shown();
+  assert.match(text[2], /run t1.*output t1/);
+  assert.equal(text.filter((s) => s.includes('output t1')).length, 1);
+  const days = v.body.querySelectorAll('.jsonl-day');
+  assert.deepEqual(days.map((el) => /(\d+), 2026/.exec(el.textContent)?.[1]), ['1', '2']);
+  assert.match(v.items()[v.items().indexOf(days[1]) + 1].textContent, /second/);
+  assert.equal(v.step(v.items().find((el) => el.textContent.includes('done'))), 'Took 2.0 s');
+});
+
+test('a very long output is put on the page in pieces that end with a line, and is the same text', () => {
+  const context = vm.createContext({ document: { createElement: () => new El(), getElementById: () => new El(), addEventListener() {} } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'history-read.js'), 'utf8'), context);
+  const fill = (text) => { const pre = new El(); assert.equal(context.historyFill(pre, text), text); return pre.children.map((el) => el.textContent); };
+  const lines = Array.from({ length: 9000 }, (_, i) => `line ${i}`).join('\n');
+  const pieces = fill(lines);
+  assert.ok(pieces.length > 3 && pieces.every((piece) => piece.length <= 20000));
+  assert.ok(pieces[0].length <= 4000, 'the first one is what is seen folded');
+  assert.equal(pieces.join(''), lines);
+  assert.ok(pieces.slice(0, -1).every((piece) => piece.endsWith('\n')));
+  const emoji = '\ud83d\ude00'.repeat(30001);
+  assert.equal(fill(`x${emoji}`).join(''), `x${emoji}`);
+  assert.ok(fill(`x${emoji}`).every((piece) => piece.isWellFormed()), 'no character is cut in two');
+  assert.deepEqual(fill('short\n'.repeat(100)), [], 'a short one is one text, as ever');
 });

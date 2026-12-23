@@ -55,13 +55,14 @@ test('a search in the history that finds the text of a diagram opens it, and pas
   const calls = [];
   const box = { scrollHeight: 0, clientHeight: 0, scrollWidth: 0, clientWidth: 0, parentElement: null };
   const inside = { ...box, parentElement: box, closest: (selector) => (selector === '.md-diagram' ? box : null) };
-  const block = cut('public/history-find.js', 'function show(range) {', '  function offsetPicked() {');
+  const block = cut('public/history-find.js', 'function show(range) {', '  function placePicked() {');
   load(`${block}\nshow({ startContainer: { parentElement: inside } });`, {
     file: 'public/history-find.js',
     globals: { inside, window: { showDiagramSource: (...args) => calls.push(args) }, historyLayOut() {}, historyUnfold() {}, jsonlViewer: null, jsonlViewerBody: null },
   });
   assert.deepEqual(calls, [[box, true]]);
-  assert.match(cut('public/history-find.js', 'function historyIndexOf(root) {', 'const parts = [];'), /md-diagram-bar/);
+  assert.match(cut('public/history-find.js', 'function historyIndexOf(root) {', 'const parts = [];'), /HISTORY_NOT_FOUND_IN/);
+  assert.match(cut('public/history-find.js', 'const HISTORY_NOT_FOUND_IN', '/** parts: [{ node'), /md-diagram-bar/);
 });
 
 test('the bundle is built with the CodeMirror one, wherever that is, and is not in git', () => {

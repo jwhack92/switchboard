@@ -33,3 +33,21 @@ test('the place in the history of a session outlasts a look at its Agents page',
   left.goBack('s');
   assert.deepEqual(gone, [7], 'one that was left at its end opens there');
 });
+
+test('the lower edge of a part from far up is a place to come back to, and not the end', () => {
+  let note;
+  const page = { behind: true, el: { querySelector: () => null } };
+  const context = vm.createContext({
+    document: { getElementById: () => ({ addEventListener() {} }) }, window: {},
+    jsonlViewerBody: { scrollHeight: 5000, scrollTop: 4500, clientHeight: 500 }, historyPage: page, historyAgents: { shown: () => ({ sessionId: 's', agentKey: null }) },
+    historyPlace: () => ({ entry: { dataset: { uuid: 'u1' } }, from: 7 }), setTimeout: (fn) => { note = fn; }, clearTimeout() {},
+  });
+  const left = vm.runInContext(`${SOURCE}; HistoryLeft`, context);
+  left.scrolled();
+  note();
+  assert.equal(left.uuidOf('s'), 'u1');
+  page.behind = false;
+  left.scrolled();
+  note();
+  assert.equal(left.uuidOf('s'), undefined);
+});

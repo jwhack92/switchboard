@@ -130,27 +130,28 @@ const historyJump = (() => {
       ? list.find((el) => (el === at.el ? !at.reached && el.getBoundingClientRect().top > body.getBoundingClientRect().top : isAfter(at.el, el)))
       : list.findLast((el) => (el === at.el ? !at.reached : isAfter(el, at.el)));
     if (target) { show(target, select); return; }
-    if (by < 0 && historyPage && historyPage.loading) {
-      historySay('Loading earlier messages\u2026');
-      seeking = { page: historyPage, select, before: at.el };
+    if (historyPage && (by < 0 ? historyPage.loading : historyPage.behind)) {
+      historySay(by < 0 ? 'Loading earlier messages\u2026' : 'Loading later messages\u2026');
+      seeking = { page: historyPage, select, by, at: at.el };
       historyPage.readOn();
       return;
     }
     historySay(by < 0 ? 'There is no earlier message of yours' : 'There is no later message of yours');
   }
 
-  /** Whether earlier messages are wanted (jsonl-viewer.js reads on while they are). */
-  const needs = (page) => (seeking?.page === page) || (shown?.page === page);
+  /** Whether earlier messages are wanted, or later ones (jsonl-viewer.js reads on while they are). */
+  const needs = (page, later = false) => (seeking?.page === page && later === seeking.by > 0) || (shown?.page === page);
 
   /** A part of the history has been written above the rest. */
   function written(page) {
     if (page !== historyPage) return;
     if (seeking && seeking.page === page) {
-      const { select, before } = seeking;
-      const target = mine().findLast((el) => isAfter(el, before));
-      if (target || !page.loading) seeking = null;
+      const { select, by, at } = seeking;
+      const target = by < 0 ? mine().findLast((el) => isAfter(el, at)) : mine().find((el) => isAfter(at, el));
+      const isOver = by < 0 ? !page.loading : !page.behind;
+      if (target || isOver) seeking = null;
       if (target) show(target, select);
-      else if (!page.loading) historySay('There is no earlier message of yours');
+      else if (isOver) historySay(by < 0 ? 'There is no earlier message of yours' : 'There is no later message of yours');
     }
     if (shown && shown.page === page) list();
     placeNewest();
@@ -178,12 +179,8 @@ const historyJump = (() => {
 
   function list() {
     const { page, list: el, note, items } = shown;
-    const more = [];
-    for (const message of mine()) {
-      if (items.has(message)) break; // earlier ones only ever come above
-      more.push(message);
-    }
-    const buttons = more.map((message) => {
+    const all = mine(), known = all.findIndex((message) => items.has(message)); // new ones only ever come above or below
+    const buttonsOf = (messages) => messages.map((message) => {
       const facts = historyFacts.get(message);
       const button = document.createElement('button');
       button.type = 'button';
@@ -197,7 +194,10 @@ const historyJump = (() => {
       button.addEventListener('click', () => { panel.close({ focus: false }); show(message); });
       return [message, button];
     });
-    if (more.length) {
+    const buttons = buttonsOf(known < 0 ? all : all.slice(0, known));
+    const later = known < 0 ? [] : buttonsOf(all.slice(all.findLastIndex((message) => items.has(message)) + 1));
+    for (const [message, button] of later) { items.set(message, button); el.append(button); }
+    if (buttons.length) {
       const before = [...items];
       items.clear();
       for (const [message, button] of [...buttons, ...before]) items.set(message, button);
@@ -223,11 +223,14 @@ const historyJump = (() => {
 
   // --- The newest ---
 
+  const isCut = () => !!historyPage && (historyPage.behind || !!historyPage.later?.failed); // its end is not on the page
+
   function placeNewest() {
-    newest.hidden = body.scrollHeight - body.scrollTop - body.clientHeight < 2 * body.clientHeight;
+    newest.hidden = !isCut() && body.scrollHeight - body.scrollTop - body.clientHeight < 2 * body.clientHeight;
   }
   body.addEventListener('scroll', placeNewest, { passive: true });
-  newest.addEventListener('click', () => {
+  newest.addEventListener('click', async () => {
+    if (isCut() && await showHistoryPlace(historyPage, null)) { body.focus({ preventScroll: true }); return; }
     const last = body.querySelector('.jsonl-page')?.lastElementChild;
     if (last) historyLayOut(last);
     body.scrollTop = body.scrollHeight;

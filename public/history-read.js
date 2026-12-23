@@ -45,6 +45,42 @@ function historySetFold(box, folded) {
   button.textContent = folded ? `Show all: ${button.dataset.size}` : 'Show less';
 }
 
+const HISTORY_PIECE_CHARS = 20000; // of a text longer than two of these the browser lays out only the pieces in view
+
+/** Where pieces of a long text end: after a line, or in one that is longer than a piece. */
+function historyPieces(text, most = HISTORY_PIECE_CHARS) {
+  const pieces = [];
+  for (let from = 0; from < text.length;) {
+    let to = text.length;
+    if (to - from > most) {
+      const nl = text.lastIndexOf('\n', from + most - 1);
+      to = nl >= from ? nl + 1 : from + most;
+      if (nl < from && /[\ud800-\udbff]/.test(text[to - 1])) to++; // not inside a character
+    }
+    pieces.push(text.slice(from, to));
+    from = to;
+  }
+  return pieces;
+}
+
+/** Puts a tool's output or input into its <pre>. Answers it as text. */
+function historyFill(pre, content) {
+  let text = content;
+  if (typeof text !== 'string') try { text = JSON.stringify(content, null, 2); } catch { text = String(content); }
+  text ??= '';
+  if (text.length <= 2 * HISTORY_PIECE_CHARS) { pre.textContent = text; return text; }
+  // The first one is what a folded output shows, and all that is laid out of it.
+  const first = historyPieces(text.slice(0, HISTORY_PIECE_CHARS), HISTORY_PIECE_CHARS / 5)[0];
+  for (const piece of [first, ...historyPieces(text.slice(first.length))]) {
+    const el = document.createElement('span');
+    el.className = 'jsonl-piece';
+    el.style.containIntrinsicHeight = `auto ${(piece.split('\n').length - 1 || 1) * 1.4}em`;
+    el.textContent = piece;
+    pre.append(el);
+  }
+  return text;
+}
+
 /** box holds a <pre> with the text. A long one shows its first lines and its size. */
 function historyFold(box, text) {
   const size = historySize(text);

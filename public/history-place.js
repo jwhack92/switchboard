@@ -29,7 +29,8 @@ const HistoryLeft = (() => {
     // The page of an agent has a way back of its own, and on the Agents page nothing is of the session itself.
     if (!sessionId || agentKey || window.AgentsPage?.isOpen()) return;
     places.delete(sessionId);
-    if (jsonlViewerBody.scrollHeight - jsonlViewerBody.scrollTop - jsonlViewerBody.clientHeight <= AT_END_PX) return;
+    // The lower edge of a part from far up is not the end (history-later.js).
+    if (!historyPage?.behind && jsonlViewerBody.scrollHeight - jsonlViewerBody.scrollTop - jsonlViewerBody.clientHeight <= AT_END_PX) return;
     const place = historyPlace();
     const uuid = place?.entry.dataset.uuid;
     if (!uuid) return;
@@ -55,7 +56,10 @@ const HistoryLeft = (() => {
     return false;
   }
 
-  /** The history of this session has just been written, at its end. */
+  /** The message this session's history was left at, or undefined when it was at its end. */
+  const uuidOf = (sessionId) => places.get(sessionId)?.uuid;
+
+  /** The history of this session has just been written, at its end or around that message. */
   function goBack(sessionId) {
     const place = places.get(sessionId);
     const page = historyPage;
@@ -69,5 +73,5 @@ const HistoryLeft = (() => {
   // The reader moves by himself: he is not taken elsewhere when the place is found.
   for (const type of ['wheel', 'pointerdown', 'keydown']) jsonlViewer.addEventListener(type, () => { want = null; }, { capture: true, passive: true });
 
-  return { scrolled, reset, needs, goBack };
+  return { scrolled, reset, needs, goBack, uuidOf };
 })();

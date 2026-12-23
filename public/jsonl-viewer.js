@@ -2,7 +2,7 @@
 // Depends on globals: escapeHtml (utils.js), hideAllViewers, placeholder,
 // terminalArea, jsonlViewer, jsonlViewerTitle, jsonlViewerSessionId, jsonlViewerBody (app.js)
 // Depends on: renderMarkdownSafe, localImageUrl (markdown-sanitize.js),
-// createHistoryPage, historyResults (history-page.js), history-read.js,
+// createHistoryPage, historyResults (history-page.js), history-later.js, history-read.js,
 // historyJump (history-jump.js), ViewerPanel (viewer-panel.js),
 // window.FileRefs (file-refs.js), window.decorateRendered (viewer-toolbar.js)
 
@@ -40,13 +40,9 @@ function makeInlineContent(className, bodyContent) {
   const body = document.createElement('pre');
   body.className = 'jsonl-tool-body';
   body.style.display = '';
-  if (typeof bodyContent === 'string') {
-    body.textContent = bodyContent;
-  } else {
-    try { body.textContent = JSON.stringify(bodyContent, null, 2); } catch { body.textContent = String(bodyContent); }
-  }
+  const text = historyFill(body, bodyContent);
   wrapper.append(body, historyCopyButton('Copy'));
-  historyFold(wrapper, body.textContent);
+  historyFold(wrapper, text);
   return wrapper;
 }
 
@@ -61,11 +57,7 @@ function makeCollapsible(className, headerText, bodyContent, startExpanded) {
   const body = document.createElement('pre');
   body.className = 'jsonl-tool-body';
   body.style.display = startExpanded ? '' : 'none';
-  if (typeof bodyContent === 'string') {
-    body.textContent = bodyContent;
-  } else {
-    try { body.textContent = JSON.stringify(bodyContent, null, 2); } catch { body.textContent = String(bodyContent); }
-  }
+  historyFill(body, bodyContent);
   header.onclick = () => {
     const showing = body.style.display !== 'none';
     body.style.display = showing ? 'none' : '';
@@ -768,8 +760,10 @@ async function showJsonlViewer(session, at = null) {
   globalThis.takeViewTurn?.(); // a session that opens late stays behind this
   const mine = ++historyRequest, before = historyScreen();
   const read = (end) => window.api.readSessionJsonl(session.sessionId, end);
+  // Far from the end it opens there, and what is in between is not read.
+  const place = at ? at.uuid : HistoryLeft.uuidOf(session.sessionId);
   const [result, agents, useMarks] = await Promise.all([
-    read(),
+    place ? window.api.readSessionPlace(session.sessionId, { uuid: place }) : read(),
     window.api.listSessionAgents(session.sessionId).catch(() => []),
     HistoryMarks.load(session.sessionId),
   ]);
@@ -779,6 +773,10 @@ async function showJsonlViewer(session, at = null) {
   jsonlViewerTitle.textContent = SessionChains.titleOf(session) || session.sessionId;
   jsonlViewerSessionId.textContent = session.sessionId;
   writeHistory(result, agents, read, session);
+  if (historyPage?.behind) {
+    await historyPage.later.begin();
+    if (mine !== historyRequest) return;
+  }
   // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
   if (at && historyPage) historyFind.openAt(at);
   else HistoryLeft.goBack(session.sessionId);
@@ -808,6 +806,16 @@ function enterHistory(session, agents, useMarks) {
 }
 
 let historyPage = null; // the page that is shown (history-page.js), or null
+const HISTORY_FAR_BYTES = 2 * 1024 * 1024; // with more than this in front, a place in it is read by itself
+
+/**
+ * Shows the part of a long conversation around a place that has not been read: { uuid }, { call }, { first: true },
+ * or null for its end. Answers whether the place may be on the page now; not when it is better reached by reading on.
+ */
+async function showHistoryPlace(page, place) {
+  if (page !== historyPage || !page.goFar || (place && !page.isFar())) return false;
+  return page.goFar(place);
+}
 
 /**
  * result: { entries, start } or { error }, the last page of a session or of one of its agents.
@@ -847,10 +855,14 @@ function writeHistory(result, agents, read, part = null) {
   const { total, more } = take(result);
   let reader = createHistoryReader();
   let toStart = false;
-  const earlierRow = (isMore) => (isMore ? buildJsonlEarlierRow(() => { toStart = true; page.readOn(); }) : null);
+  const earlierRow = (isMore) => (isMore ? buildJsonlEarlierRow(async () => {
+    if (await showHistoryPlace(page, { first: true })) { historyPage.whenBegun(() => { body.scrollTop = 0; body.focus({ preventScroll: true }); }); return; }
+    toStart = true;
+    page.readOn();
+  }) : null);
   let row = earlierRow(more);
   const page = historyPage = createHistoryPage({
-    total, more, head: row,
+    total, more, head: row, behind: result.end !== undefined,
     render: (i) => entries[i] && reader.take(entries[i], renderJsonlEntry(entries[i], results, agentsOf), results),
     dress: dressHistorySlice,
     isTall: () => !page.el.isConnected || page.el.offsetHeight > 2 * body.clientHeight,
@@ -874,9 +886,32 @@ function writeHistory(result, agents, read, part = null) {
     },
     near: () => page.el.isConnected && body.clientHeight > 0 && body.scrollTop < body.clientHeight,
     all: () => toStart || historyFind.needs(page) || historySeek.needs(page) || HistoryLeft.needs(page) || historyJump.needs(page) || HistoryMarks.needs(page),
-    written: () => historyJump.written(page),
+    written: () => { historyJump.written(page); historyFind.grown(page); },
   });
   page.parts = [];   // the earlier sessions above this one, the first one first
+  const last = entries.at(-1), whole = part;
+  if (page.behind) createHistoryLater({
+    page, end: result.end, last, agents: () => agents || [],
+    read: (from) => window.api.readSessionOn(whole.sessionId, from, result.upTo),
+    all: () => historyPage === page && (historyFind.needs(page) || historyJump.needs(page, true) || HistoryMarks.needs(page)),
+    written: () => { historyJump.written(page); historyFind.grown(page); },
+  });
+  // Not for an agent, nor once the messages of an earlier session stand above: start is about that one then.
+  page.isFar = () => !!part && part === whole && (page.behind || start > HISTORY_FAR_BYTES);
+  if (part) page.goFar = async (place) => {
+    let got;
+    try { got = await (place ? window.api.readSessionPlace(whole.sessionId, place) : window.api.readSessionJsonl(whole.sessionId)); } catch (err) { got = { error: err.message }; }
+    if (historyPage !== page || (got.error && place)) return false; // reading on says what is wrong
+    if (place && got.end === undefined && (got.missing || !page.behind)) return false;
+    page.stop();
+    closeHistoryPanels();
+    jsonlRefs?.clear();
+    const readWhole = (end) => window.api.readSessionJsonl(whole.sessionId, end);
+    writeHistory(got, agents, readWhole, whole);
+    if (historyPage?.behind) await historyPage.later.begin();
+    historyFind.again();
+    return true;
+  };
 
   /** Puts the messages of an earlier part above all others. Answers what went wrong, or nothing. */
   async function showPart(session) {
@@ -899,7 +934,7 @@ function writeHistory(result, agents, read, part = null) {
     const taken = take(got);
     row = earlierRow(taken.more);
     page.goOn(taken, row);
-    page.whenDone(atBeginning);
+    page.whenBegun(atBeginning);
     historyFind.again();
     return undefined;
   }
@@ -912,6 +947,7 @@ function writeHistory(result, agents, read, part = null) {
     if (page.failed) {
       tellIn(row.querySelector('.jsonl-earlier-text'), 'Earlier messages could not be loaded. ' + page.failed);
       row.querySelector('.jsonl-earlier-start').remove();
+      if (toStart) historySay(`Earlier messages could not be loaded. ${page.failed}`); // the row is far above the reader
       row.className += ' failed';
       return;
     }
@@ -931,7 +967,7 @@ function writeHistory(result, agents, read, part = null) {
     }
     if (toStart && page.count && page.el.isConnected) body.scrollTop = 0;
   };
-  page.whenDone(atBeginning);
+  page.whenBegun(atBeginning);
 }
 
 /** The row at the top of the view while there are earlier messages. */
