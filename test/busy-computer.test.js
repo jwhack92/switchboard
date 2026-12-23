@@ -120,6 +120,22 @@ test('the Git tab: an answer counts though newer questions are open, and one fro
   assert.equal(state.repositories[0].git, false);
 });
 
+test('what stands beside the branch comes late: the files do not wait for it for ever, and a line is kept free for it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { ctx, body, asked } = gitPage();
+  Object.assign(ctx, { setTimeout, BranchBehind: { ready: () => new Promise(() => {}), isKnown: () => false, place() {} }, PullMake: { ready: async () => {}, isKnown: () => true, place() {} } });
+  const answer = { ok: true, repositories: [{ path: '/r', git: true, branch: 'main', commits: [], ahead: 0, behind: 0, stats: {}, changes: [] }] };
+  ctx.renderProjectGitTab({ id: 'p1' }, body);
+  await asked[0](answer);
+  assert.match(body.innerHTML, /Reading repository/);
+  t.mock.timers.tick(700);
+  for (let i = 0; i < 4; i++) await new Promise(setImmediate);
+  assert.match(body.innerHTML, /git-tab-head late/);
+  ctx.BranchBehind.isKnown = () => true;
+  ctx.paintGitPage({ id: 'p1' }, { repositories: answer.repositories }, Object.assign(body, { found: { '#git-clean': null } }));
+  assert.match(body.innerHTML, /git-tab-head"/, 'known: no room is kept');
+});
+
 test('the Git tab keeps the last commit it knows, and says "not known" where it knows none', () => {
   const { ctx } = gitPage();
   const base = { path: '/r', git: true, branch: 'main', ahead: 0, behind: 0, stats: {}, changes: [] };

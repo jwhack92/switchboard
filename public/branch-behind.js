@@ -17,6 +17,7 @@
 
 (function (root) {
   const FRESH_MS = 3000; // the Git tab is drawn twice at each change of a session
+  const SAID_MS = 60_000; // so long what came of a fetch stays when the page is written anew
   const FILES_TOLD = 5;
   const OUTPUT_TOLD = 1500;
 
@@ -59,12 +60,13 @@
 
   // --- Fetch ---
 
-  /** { button, said, isActive(), run() }. changed(): it has begun or ended. done(): there may be something new. */
+  /** { button, said, isActive(), forMenu(state), forget(isOther) }. changed(): it has begun or ended. done(): there may be something new. */
   function fetcher({ place, done, changed = () => {} }) {
     const button = el('button', 'wt-btn', 'Fetch');
     const said = el('div', 'bb-said');
     said.setAttribute('role', 'status');
     let isBusy = false;
+    let endedAt = 0;
     const name = (text, label, title) => { button.textContent = text; button.setAttribute('aria-label', label); button.title = title; };
     const rest = () => name('Fetch', 'Fetch from origin', 'Ask origin what is new. No file and no branch of yours changes');
     rest();
@@ -77,6 +79,7 @@
       changed();
       const answer = await ask('fetch', place);
       isBusy = false;
+      endedAt = Date.now();
       rest();
       if (!answer.ok) {
         said.className = 'bb-said bad';
@@ -94,7 +97,11 @@
     /** state: main's answer to 'behind'. For the entry in a menu (git-page-menu.js). */
     const forMenu = (state) => ({ canFetch: !!state?.canFetch, since: state?.main ? sinceText(state) : '', isBusy, run });
     // What it says stays until the page is another one: it is the answer to a click.
-    return { button, said, forMenu, isBusy: () => isBusy, isActive: () => isBusy || !!said.textContent };
+    /** The page is drawn anew. isOther: another one was there meanwhile. */
+    function forget(isOther) {
+      if (!isBusy && (isOther || Date.now() - endedAt > SAID_MS)) said.textContent = '';
+    }
+    return { button, said, forMenu, forget, isBusy: () => isBusy, isActive: () => isBusy || !!said.textContent };
   }
 
   // --- One branch ---
@@ -112,6 +119,7 @@
     const fetching = fetcher({ place, done: () => { load(); done(); }, changed: () => { if (last) paint(last); } });
     const { button, said } = fetching;
     let last = null; // main's last answer
+    let answered = null; // the branch on the page when main last said something, also that it does not know
     button.dataset.key = 'fetch';
     line.append(text, bring, button, said);
     let wanted = null; // the branch the page shows, when it says so
@@ -156,11 +164,15 @@
       return asking;
     }
     async function read() {
+      const about = wanted;
       const answer = await ask('behind', place);
+      answered = about;
       // Without an answer what it said before stays.
-      if (answer.ok) { if (answer.main) paint(answer); else line.hidden = true; }
+      if (answer.ok) { if (answer.main) paint(answer); else { last = null; line.hidden = true; } }
     }
-    return { root: line, load, showsBranch, fetchState: () => (last && (wanted === null || last.branch === wanted) ? fetching.forMenu(last) : null) };
+    /** The page is written anew: what came of a fetch long ago, or before another page, goes. */
+    function anew(isOther) { fetching.forget(isOther); if (last) paint(last); }
+    return { root: line, load, showsBranch, anew, isKnown: (branch) => answered === branch, fetchState: () => (last && (wanted === null || last.branch === wanted) ? fetching.forMenu(last) : null) };
   }
 
   // --- The Git tab ---
@@ -178,25 +190,31 @@
   function askFor(mine, repo) {
     mine.line.showsBranch(repo.branch);
     const state = JSON.stringify([repo.branch, repo.commits[0]?.hash]);
-    if (state === mine.state && Date.now() - mine.at < FRESH_MS) return Promise.resolve();
+    if (state === mine.state && Date.now() - mine.at < FRESH_MS) return mine.answer;
     Object.assign(mine, { state, at: Infinity }); // from its answer on, not from the question
-    return mine.line.load().then(() => { mine.at = Date.now(); });
+    return mine.answer = mine.line.load().then(() => { mine.at = Date.now(); });
   }
 
   /** Before the page is drawn for the first time: what stands above the list is known then, and does not push it down. */
   const ready = (project, repo) => askFor(lineOf(project, repo), repo);
-  /** For the menu of the page: { canFetch, since, isBusy, run }, or null. */
-  const fetchState = () => shown?.line.fetchState() || null;
+  /** Whether main has answered that for this branch. */
+  const isKnown = (project, repo) => lineOf(project, repo).line.isKnown(repo.branch);
+  /** For the menu of the page: { canFetch, since, isBusy, run }, or null, also while another repository is still read. */
+  const fetchState = () => (shown?.line.root.isConnected ? shown.line.fetchState() : null);
 
   /** After PullMake.place(), whose button stays next to the branch. */
   function place(body, project, { repositories = [], selectedRepo }) {
     const repo = repositories.find((one) => one.path === selectedRepo);
     const overview = body.querySelector('#git-overview');
     if (!repo?.git || !overview) return;
+    const isOther = !!shown && shown !== lineOf(project, repo);
     shown = lineOf(project, repo);
     for (const { line } of lines.values()) if (line !== shown.line && body.contains?.(line.root)) line.root.remove();
     const before = overview.nextElementSibling?.classList.contains('pm-slot') ? overview.nextElementSibling : overview;
-    if (before.nextElementSibling !== shown.line.root) before.after(shown.line.root);
+    if (before.nextElementSibling !== shown.line.root) {
+      before.after(shown.line.root);
+      shown.line.anew(isOther);
+    }
     askFor(shown, repo);
   }
 
@@ -309,7 +327,7 @@
     };
   }
 
-  const api = { strip, place, ready, fetchState, addTo, fetcher, several, behindText, sinceText, bringLabel, outcomeOf, endText };
+  const api = { strip, place, ready, isKnown, fetchState, addTo, fetcher, several, behindText, sinceText, bringLabel, outcomeOf, endText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BranchBehind = api;
 })(typeof window !== 'undefined' ? window : globalThis);

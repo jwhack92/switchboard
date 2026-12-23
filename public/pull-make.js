@@ -284,13 +284,14 @@
 
   // --- The Git tab ---
 
+  const READY_MS = 3000; // the page is drawn that soon after ready(), or somebody went away before
   let slot = null;
   let shown = null; // of allFacts: the branch on the page
   const allFacts = new Map(); // project, repository and branch → { facts, asked }: the button does not come late a second time
 
   function factsOf(project, repo) {
     const key = JSON.stringify([project.id, repo.path, repo.branch]);
-    if (!allFacts.has(key)) allFacts.set(key, { facts: null, asked: '', answer: Promise.resolve() });
+    if (!allFacts.has(key)) allFacts.set(key, { facts: null, asked: '', readyAt: 0, isKnown: false, answer: Promise.resolve() });
     return allFacts.get(key);
   }
 
@@ -301,6 +302,7 @@
     if (key === mine.asked) return mine.answer;
     mine.asked = key;
     return mine.answer = window.api.pullMake('facts', { projectId: project.id, folderPath: repo.path }).catch(() => ({ ok: false })).then((answer) => {
+      mine.isKnown = true;
       if (mine.asked !== key) return;
       if (answer.ok) mine.facts = answer;
       else mine.asked = ''; // no answer: the next drawing asks again
@@ -320,8 +322,8 @@
     if (slot.previousElementSibling !== overview) overview.after(slot);
     const mine = factsOf(project, repo);
     // Back from another repository: its state may be another one by now. Not when it was asked for this drawing.
-    if (shown !== mine && !mine.isReady) mine.asked = '';
-    mine.isReady = false;
+    if (shown !== mine && Date.now() - mine.readyAt > READY_MS) mine.asked = '';
+    mine.readyAt = 0;
     shown = mine;
     const paint = () => {
       if (shown !== mine) return;
@@ -345,9 +347,11 @@
   }
 
   /** Before the page is drawn for the first time: the button is there then, and does not come late. */
-  const ready = (project, repo) => { factsOf(project, repo).isReady = true; return look(project, repo); };
+  const ready = (project, repo) => { factsOf(project, repo).readyAt = Date.now(); return look(project, repo); };
+  /** Whether main has answered that for this branch. */
+  const isKnown = (project, repo) => factsOf(project, repo).isKnown;
 
-  const api = { open, addTo, place, ready, pushText, goText, sessionsOf };
+  const api = { open, addTo, place, ready, isKnown, pushText, goText, sessionsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PullMake = api;
 })(typeof window !== 'undefined' ? window : globalThis);

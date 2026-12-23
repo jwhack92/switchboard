@@ -443,7 +443,7 @@ function paintGitPage(project, state, body) {
     const changed = repo.changes.length;
     body.innerHTML = `
       <div class="git-tab-shell">
-        <div class="git-tab-head"><div class="git-overview" id="git-overview">${gitOverviewHtml(repo, state.reading)}</div></div>
+        <div class="git-tab-head${gitAboveKnown(project, repo) ? '' : ' late'}"><div class="git-overview" id="git-overview">${gitOverviewHtml(repo, state.reading)}</div></div>
         ${changed ? '<section class="git-section git-section--changes" id="git-changes" aria-label="Changes"></section>' : `
         <section class="git-section">
           <div class="git-empty-row">Nothing has changed since the last commit.</div>
@@ -462,6 +462,9 @@ function paintGitPage(project, state, body) {
 }
 
 const GIT_ABOVE_MS = 700;
+
+/** Whether that can be drawn now. If not, a line is kept free for it (calm-panel.css), so that it moves no file when it comes. */
+const gitAboveKnown = (project, repo) => (window.BranchBehind?.isKnown(project, repo) ?? true) && (window.PullMake?.isKnown(project, repo) ?? true);
 
 /** What stands beside the branch, for the first drawing: it would push the files down when it came after them. Not for long. */
 function gitAboveReady(project, state, repositories) {

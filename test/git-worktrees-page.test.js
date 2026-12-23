@@ -9,7 +9,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { Element } = require('../test-support/fake-page');
 
-const idleFetcher = () => ({ forMenu: () => null, isActive: () => false, isBusy: () => false, said: '' });
+const idleFetcher = () => ({ forMenu: () => null, isActive: () => false, isBusy: () => false, forget: () => {}, said: '' });
 const nextTurn = () => new Promise(setImmediate);
 
 /** The view with one worktree in it; asked: what the page asked of main. check() waits until it is told. */
@@ -163,4 +163,35 @@ test('what is behind the dots of a worktree: its path, a terminal, its folder, i
   assert.deepEqual(Array.from(view.more(), (item) => item.head || item.label || '-'), ['/w/a', 'Terminal', 'Open folder', 'Copy path', 'Size on disk', '-', 'Remove…']);
   const main = await rowsOf([entry('/r')]);
   assert.deepEqual(Array.from(main.view.more(), (item) => item.head || item.label), ['/r', 'Terminal', 'Open folder', 'Copy path', 'Size on disk']);
+});
+
+test('how far the branches are behind comes late: its line was kept free and stays, and is gone when the page is drawn anew', async () => {
+  let answer;
+  const gitLand = (action) => (action === 'behind' ? new Promise((resolve) => { answer = resolve; }) : Promise.resolve({ ok: true, merges: [] }));
+  const view = openView({ gitLand, globals: { setTimeout: (done) => setImmediate(done), BranchBehind: { fetcher: idleFetcher, sinceText: () => '' } } }); // the wait is over at once
+  const base = () => view.all().filter((one) => one.classList.contains('wt-base'));
+  const settle = async () => { for (let i = 0; i < 8; i += 1) await nextTurn(); };
+  view.draw('p');
+  view.tell(true);
+  await settle();
+  assert.deepEqual([view.all().filter((one) => one.classList.contains('wt-row')).length, base().length], [2, 1], 'the list does not wait for ever');
+  assert.ok(base()[0].classList.contains('late'));
+  answer({ ok: true, main: { name: 'main', branch: 'main' }, counts: {}, canFetch: false });
+  await settle();
+  assert.equal(base().length, 1, 'nothing to say: the rows do not go up');
+  view.draw('p');
+  assert.equal(base().length, 0);
+});
+
+test('what came of a fetch goes when another repository was on the page', async () => {
+  const forgot = [];
+  const view = openView({ globals: { BranchBehind: { fetcher: () => ({ ...idleFetcher(), isActive: () => true, forget: (isOther) => forgot.push(isOther) }), sinceText: () => 'x' } },
+    gitLand: async (action) => (action === 'behind' ? { ok: true, main: { name: 'main', branch: 'main' }, counts: {}, canFetch: true } : { ok: true, merges: [] }) });
+  view.draw('p');
+  view.tell(true);
+  for (let i = 0; i < 8; i += 1) await nextTurn();
+  view.draw('p');
+  view.draw('q');
+  view.draw('p');
+  assert.deepEqual(forgot, [false, true]);
 });
