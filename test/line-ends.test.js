@@ -90,6 +90,37 @@ test('sizes in random order, while text is printed and while it is handed to ano
   }
 });
 
+test('a gap nobody wrote in, at the edge of a terminal that is narrower now, costs no character when it is handed on', async (t) => {
+  const { SerializeAddon } = require('@xterm/addon-serialize');
+  const { load } = require('../test-support/source-cut');
+  const { textToHandOver } = load(require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/session-snapshot.js'), 'utf8'),
+    { file: 'public/session-snapshot.js', globals: { console, window: { api: {} } } });
+  // The console of Windows moves the cursor over a gap. The colours change there, or go on.
+  const words = Array.from({ length: 14 }, (_, i) => `word${i}+${i * 7}`);
+  const line = words.map((word, i) => `\x1b[${['31;44', '4', '7', '38;2;4;7;9', '9;1', '0'][i % 6]}m${word}${i % 2 ? '\x1b[0m' : ''}\x1b[${1 + i % 3}C`).join('');
+  for (let cols = 30; cols < 100; cols++) {
+    const from = open(t);
+    await write(from, `${line}\x1b[0mEND\r\n`.repeat(12) + `${line}\x1b[0m\r\n\x1b[31mone\x1b[0m\x1b[3Ctwo\x1b[5D`);
+    from.resize(cols, 8);
+    const serializeAddon = new SerializeAddon();
+    from.loadAddon(serializeAddon);
+    const text = textToHandOver({ terminal: from, serializeAddon });
+    const to = new Terminal({ cols, rows: 8, scrollback: 400, allowProposedApi: true });
+    t.after(() => to.dispose());
+    await write(to, text);
+    const plain = (terminal) => textOf(terminal).join('').replace(/\s/g, '');
+    assert.equal(plain(to), plain(from), `${cols} columns`);
+    assert.equal(to.buffer.active.cursorX, from.buffer.active.cursorX, `the cursor at ${cols} columns`);
+    for (let y = 0; y < to.buffer.active.length; y++) {
+      const row = to.buffer.active.getLine(y);
+      for (let x = 0; x < cols; x++) {
+        const cell = row.getCell(x);
+        if (cell.getChars() === ' ') assert.ok(!cell.isUnderline() && !cell.isInverse() && !cell.isStrikethrough(), `a line or a color in the gap at ${x}, ${cols} columns`);
+      }
+    }
+  }
+});
+
 test('what is erased up to the edge does not come back with a wider window', async (t) => {
   const terminal = open(t);
   await write(terminal, `${LONG}\r\n${LONG}\r\n${LONG}`);

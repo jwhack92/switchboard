@@ -50,9 +50,57 @@ function withoutForcedWraps(text) {
   return out + text.slice(from);
 }
 
+// A gap: cells in which nothing was written. The serialize addon moves the cursor over them.
+// What stands behind the text, to bring the cursor to its place, is no gap.
+const GAP = /(?:\x1b\[\d+X)?\x1b\[(\d+)C(?=(?:\x1b\[[\d;]*m)*[^\x1b\r\n])/g;
+const STYLE = /\x1b\[([\d;]*)m/g;
+const PLAIN = '\x1b[0m';
+const SHOWN_ON_SPACES = { 4: 24, 7: 27, 9: 29, 53: 55 }; // underlined, inverse, struck out, a line above
+
+/**
+ * With spaces for the gaps. A row that was printed while the terminal was wider is wrapped now, and
+ * a move of the cursor at the edge goes nowhere: the next character took the place of the last one.
+ */
+function withoutGaps(text) {
+  const on = new Set(); // of SHOWN_ON_SPACES, as far as the text was looked at
+  let from = 0;
+  return text.replace(GAP, (found, gap, at) => {
+    // Only from the last return to plain text on: a full terminal has hundreds of thousands of styles.
+    let since = text.slice(from, at);
+    const plain = since.lastIndexOf(PLAIN);
+    if (plain >= 0) { on.clear(); since = since.slice(plain + PLAIN.length); }
+    for (const [, style] of since.matchAll(STYLE)) noteStyle(on, style);
+    from = at + found.length;
+    const spaces = ' '.repeat(Number(gap));
+    if (!on.size) return spaces;
+    const lines = [...on];
+    return `\x1b[${lines.map((code) => SHOWN_ON_SPACES[code]).join(';')}m${spaces}\x1b[${lines.join(';')}m`;
+  });
+}
+
+function noteStyle(on, style) {
+  const codes = style.split(';').map(Number);
+  for (let i = 0; i < codes.length; i++) {
+    const code = codes[i];
+    if (code === 38 || code === 48) i += codes[i + 1] === 2 ? 4 : 2; // the numbers of a color
+    else if (code === 0) on.clear();
+    else if (SHOWN_ON_SPACES[code]) on.add(code);
+    else for (const one of on) if (SHOWN_ON_SPACES[one] === code) on.delete(one);
+  }
+}
+
+/** Was a row printed while the terminal was wider? Only then it keeps more cells than the terminal has. */
+function hasWiderRows({ cols, buffer: { normal } }) {
+  for (let y = 0; y < normal.length; y++) if (normal.getLine(y).length > cols) return true;
+  return false;
+}
+
 /** The text of a terminal as escape sequences. Null when it cannot be had. */
 function textToHandOver(entry) {
-  try { return withoutForcedWraps(entry.serializeAddon.serialize()) + unserialized(entry); } catch (e) {
+  try {
+    const text = withoutForcedWraps(entry.serializeAddon.serialize());
+    return (hasWiderRows(entry.terminal) ? withoutGaps(text) : text) + unserialized(entry);
+  } catch (e) {
     console.warn('[tearoff] could not serialize, main will replay its buffer', e);
     return null;
   }
