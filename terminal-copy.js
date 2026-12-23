@@ -25,8 +25,10 @@
 //   - with line wrap off, parts of an emoji at the edge that came in several pieces: xterm itself
 //     makes something else of them when they come as one;
 //   - a size that main gave the console and not the terminal, so that a program draws itself again:
-//     the page does not wait for that drawing (public/console-redraw.js expect()).
-// The random terminals of test-support/carried-terminals.js leave out these four, and nothing else.
+//     the page does not wait for that drawing (public/console-redraw.js expect());
+//   - what a program asked the terminal while the page hung gets no answer: nobody knows whether it had one,
+//     and a second one would be typed into the program.
+// The random terminals of test-support/carried-terminals.js leave out the first four, and nothing else.
 // And when more than 4 MB were printed since its last word (a flood, or a page that hung), only the
 // last 4 MB of them are there, below the lines of then. The program draws its screen again then.
 //
