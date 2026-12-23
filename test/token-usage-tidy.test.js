@@ -485,3 +485,20 @@ test('ended in the middle it is due again at the next start, but not more than t
   assert.deepEqual(out.due, ['ended', true, 'ended', true, 'ended', false, 'ended', true, 'done', false]);
   assert.equal(out.tries, null);
 });
+
+test('answers that an older version left with a file it took away go to the file that has them too', async () => {
+  // 4184f0d5 moves what a renamed folder had by the sightings of its owner, which are gone here, and takes the row of the old file away.
+  const out = await run(`
+    const db = olderStore();
+    add(db, 1, { gone: 1 }, some('m', NOW - DAY, 5));
+    add(db, 2, { session: S2 }, some('other', NOW - DAY, 3));
+    db.prepare("INSERT INTO files (id, rel_path, kind, slug, session_id, size, mtime_ms, birthtime_ms, head_hash, indexed_bytes) VALUES (9, 'new/s.jsonl', 'main', 'new', ?, 9, 9, 9, 'v1:1', 9)").run(S1);
+    db.exec("DELETE FROM sightings WHERE file_id = 1; DELETE FROM files WHERE id = 1; INSERT INTO sightings SELECT message_id, 9 FROM responses WHERE file_id = 1 AND message_id <> 'm004'");
+    const total = () => db.prepare('SELECT COUNT(*) AS n, SUM(output) AS output FROM responses').get();
+    const before = total();
+    tidy(db, file, NOW);
+    return { before, after: total(), of: db.prepare('SELECT message_id AS id, file_id AS file, slug FROM responses ORDER BY 1').all().map((r) => r.id + ' ' + r.file + ' ' + r.slug), sightings: db.prepare('SELECT COUNT(*) FROM sightings').pluck().get() };`);
+  assert.deepEqual(out.after, out.before);
+  assert.deepEqual(out.of, ['m000 9 new', 'm001 9 new', 'm002 9 new', 'm003 9 new', 'm004 1 p', 'other000 2 p', 'other001 2 p', 'other002 2 p']);
+  assert.equal(out.sightings, 0);
+});

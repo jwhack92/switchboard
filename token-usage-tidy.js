@@ -6,7 +6,7 @@
 //     Only the others are read (cascade() in token-usage.js).
 //   - two indexes: no query asks by model, and a range of days is found by the time.
 // Then VACUUM, when more than a quarter of the file would come back.
-// No row of `responses` is changed or removed: for transcripts that are gone they are the only record.
+// No row of `responses` is removed, and no number in it changed: for transcripts that are gone they are the only record.
 //
 // All of it runs in a process of its own: a VACUUM cannot be interrupted, but the process can be ended,
 // and at any moment that leaves a whole file. Until the process is gone it can hold the file, so
@@ -48,6 +48,18 @@ function dropOwnSightings(db) {
   })();
 }
 
+/**
+ * A version before this one, used again for a while, moves the answers of a renamed folder by the sightings
+ * of their owner. Those are gone here, so it leaves the answers with a file that it takes away. They
+ * go to the one that has them too. Without one they stay as they are: they still count.
+ */
+function giveBackLeftBehind(db) {
+  const left = db.prepare('SELECT DISTINCT file_id FROM responses WHERE file_id NOT IN (SELECT id FROM files)').pluck().all();
+  const heir = '(SELECT f.id, f.slug FROM sightings s JOIN files f ON f.id = s.file_id WHERE s.message_id = responses.message_id ORDER BY f.id LIMIT 1)';
+  const give = db.prepare(`UPDATE responses SET (file_id, slug) = ${heir} WHERE file_id = ? AND EXISTS ${heir}`);
+  db.transaction(() => { for (const id of left) give.run(id); })();
+}
+
 const sizeOf = (file) => { try { return fs.statSync(file).size; } catch { return 0; } };
 function freeOnDisk(file) {
   try { const { bavail, bsize } = fs.statfsSync(path.dirname(file)); return bavail * bsize; } catch { return 0; }
@@ -79,6 +91,7 @@ function tidy(db, file, nowMs) {
   // Noted before the work: ended in the middle, or failed for want of space, it says no more.
   const tries = (Number(db.prepare("SELECT value FROM meta WHERE key = 'tidy_tries'").pluck().get()) || 0) + 1;
   if (tries >= MOST_TRIES) over(); else put('tidy_tries', tries);
+  giveBackLeftBehind(db);
   dropOwnSightings(db);
   for (const name of UNUSED_INDEXES) db.exec(`DROP INDEX IF EXISTS ${name}`);
   pack(db, file);
