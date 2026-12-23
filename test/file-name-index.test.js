@@ -263,6 +263,17 @@ test('client: a worker that is late answers partial and goes on; one that says n
   names.stop();
 });
 
+test('client: when the computer slept or this thread was busy, the worker was not silent', async () => {
+  const { made, WorkerClass } = fakeWorkers();
+  const names = createFileNameIndex({ WorkerClass, access: LOCAL, stuckMs: 60 });
+  const answer = names.lookup(['/r'], 'a.js', { deadlineMs: 20 });
+  const until = Date.now() + 100;
+  while (Date.now() < until);
+  assert.deepEqual(await answer, MISSED);
+  assert.equal(made[0].terminated, 0);
+  names.stop();
+});
+
 test('client: a worker that cannot start or be posted to answers partial', async () => {
   class NoStart { constructor() { throw new Error('no thread'); } }
   assert.deepEqual(await createFileNameIndex({ WorkerClass: NoStart, access: LOCAL }).lookup(['/r'], 'a.js'), MISSED);

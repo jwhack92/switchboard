@@ -108,7 +108,7 @@
       about.push(!ok ? `\u201c${name}\u201d was not stopped.` : why ? `\u201c${name}\u201d was not stopped: ${why}` : `\u201c${name}\u201d was told to stop.`);
     }
     const text = about.join(' ');
-    if (!isFar || !await window.api.passNote(to, text).catch(() => false)) showCopyNote(text);
+    if (!isFar || !await window.api.passNote(to, text).catch(() => false)) showCopyNote(text, { isKept: ok });
   }
 
   /** The running Claude sessions of all windows, the one that was on screen last first. */
@@ -137,7 +137,7 @@
       if (sessionMap.has(id)) await openSessionHere(sessionMap.get(id)).catch((err) => console.warn('[take-back]', err));
       return receive(id, text);
     });
-    window.api?.onNotePassed?.((text) => showCopyNote(text));
+    window.api?.onNotePassed?.((text) => showCopyNote(text, { isKept: true }));
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

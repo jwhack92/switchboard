@@ -56,7 +56,7 @@
     if (to) {
       const { ok, said, isFar } = await window.TakeBack.deliver(to, text);
       const all = [said, ok && note].filter(Boolean).join(' ');
-      if (!isFar || !await window.api.passNote(to, all).catch(() => false)) showCopyNote(all);
+      if (!isFar || !await window.api.passNote(to, all).catch(() => false)) showCopyNote(all, { isKept: ok });
       return;
     }
     if (text.length > window.PromptText.LIMITS.firstMessage) {

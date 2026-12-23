@@ -282,7 +282,8 @@ async function page({ crashed, remembered = null, ended = [], unheard = [], adop
   const openSessions = new Map();
   const ctx = load([
     OPEN_FAILURE,
-    cut('public/app.js', 'async function openSession(session, customOptions', '// Handle window resize'),
+    cut('public/app.js', '/** Takes away the terminal of a session main did not open.', '// Handle window resize'),
+    cut('public/app.js', 'const OWN_SESSION_MS = 1000;', 'window.api.onWindowsChanged('),
     cut('public/app.js', '/** The banner an adopt shows', 'window.api.onAdoptSession(adoptSession);'),
     cut('public/app.js', 'const crashedView = ', '// The bar, and the list of what this window reopens'),
   ].join('\n'), {
@@ -294,11 +295,11 @@ async function page({ crashed, remembered = null, ended = [], unheard = [], adop
       activeSessionId: remembered, activeTaskView: null, gridViewActive: false,
       gridCards: new Map(), pendingSessions: new Map(),
       terminalArea: { style: { display: '' } }, document: { activeElement: null, createElement: panelElement },
-      activePtyIds: new Set(), refreshSidebar: () => { if (calls.some((c) => /^unread/.test(c))) calls.redrawn = 1; },
+      activePtyIds: new Set(), refreshSidebar() {}, SidebarMotion: { drawNow: () => { if (calls.some((c) => /^unread/.test(c))) calls.redrawn = 1; }, seenAgain() {} }, // a pointer on the list does not hold it
       sessionStorage: { getItem: () => null },
       encodeProjectPath: (p) => 'folder of ' + p,
       loadProjects: async () => { calls.loads++; }, windowIdentityReady: Promise.resolve(), updateRunningIndicators() {},
-      isOwnedElsewhere: () => false, resolveDefaultSessionOptions: async () => ({ resumes: true }),
+      isOwnedElsewhere: () => false, ownerOf: () => null, destroySession: (id) => openSessions.delete(id), terminalHeader: { style: {} }, placeholder: { style: {} }, resolveDefaultSessionOptions: async () => ({ resumes: true }),
       createTerminalEntry: (session) => { const made = { session, closed: false, element: panelElement(), terminal: { write: (text) => calls.texts.push(text) } }; openSessions.set(session.sessionId, made); return made; },
       showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; }, takeViewTurn: () => () => true,
       setActiveSession: (id) => { calls.push('active ' + id); ctx.activeSessionId = id; },
@@ -420,8 +421,9 @@ test('a session that ended while the page was down is not started again, and is 
 test('a session without a transcript that ends just before the attach leaves no row that says it runs', async () => {
   const h = await page({ crashed: { sessions: [running('new')], activeSessionId: null }, ended: ['new'] });
   assert.equal(h.ctx.pendingSessions.get('new').exited, true);
-  await h.ctx.retryOpen(h.openSessions.get('new'));
-  assert.deepEqual(h.calls.at(-1), ['open', 'new', { resumes: true }], 'Retry starts it, it does not look for the one that ended');
+  assert.equal(h.openSessions.has('new'), false, 'nor a terminal that says it did not open: the window tells of its end');
+  await h.ctx.openSession(h.ctx.sessionMap.get('new'));
+  assert.deepEqual(h.calls.findLast((c) => c[0] === 'open'), ['open', 'new', { resumes: true }], 'a click starts it, it does not look for the one that ended');
 });
 
 test('a reload with nothing running: the remembered session comes back', async () => {

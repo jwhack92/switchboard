@@ -154,7 +154,7 @@ async function runChecks(run, out, results) {
       if (isThere.filter(Boolean).length !== 1) throw new Error(`"${session.title}" is marked in ${isThere.filter(Boolean).length} windows`);
     }
     const told = await news();
-    for (const { sessionId, state, at } of told) if (state !== 'works' && at > began - 2000) throw new Error(`"${titled(sessionId)}" (${state}) is said to be of ${at - began} ms after the start`);
+    for (const { sessionId, state, at } of told) if (state !== 'works' && at > began) throw new Error(`"${titled(sessionId)}" (${state}) is said to be of ${at - began} ms after the start`);
     const left = ALL.filter((one) => one.how !== 'work' && !told.some((n) => n.sessionId === one.id));
     if (left.length) throw new Error(`nobody has looked, and it is no news any more: ${left.map((one) => one.title)}`);
     await picture();
@@ -178,11 +178,18 @@ async function runChecks(run, out, results) {
     for (const one of others) await tell(one, 'away rest');
     for (const one of others) await waitFor(`"${one.title}" to work`, async () => await stateOf(one) === 'running');
     await sleep(500);
-    process.kill(-app.child.pid, 'SIGSTOP');
-    try {
+    if (process.platform === 'win32') { // nothing there makes a whole program stand still: its main process does
+      const still = inMain('Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3200)');
+      await sleep(200);
       fs.writeFileSync(file, '');
-      await sleep(3000);
-    } finally { process.kill(-app.child.pid, 'SIGCONT'); }
+      await still;
+    } else {
+      process.kill(-app.child.pid, 'SIGSTOP');
+      try {
+        fs.writeFileSync(file, '');
+        await sleep(3000);
+      } finally { process.kill(-app.child.pid, 'SIGCONT'); }
+    }
     for (const one of app.pages) await one.eval(`(() => { const now = Date.now; Date.now = () => now() + 11 * 60 * 1000; window.dispatchEvent(new Event('focus')); Date.now = now; })()`);
     await sleep(500);
     await page.eval(`(() => { const now = Date.now; Date.now = () => now() + 30 * 60 * 1000; window.dispatchEvent(new Event('focus')); Date.now = now; })()`);

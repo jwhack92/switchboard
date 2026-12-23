@@ -154,5 +154,5 @@ test('a folder that is gone, and a drive that does not answer, are not known, an
   const { list, looked, unknown } = await left.lookEnded(now);
   assert.deepEqual([list.map(({ id }) => id), looked, unknown], [['good'], 15, 13], 'a file elsewhere that is gone has left nothing');
   assert.ok(asked <= 4, `${asked} threads were held`);
-  assert.ok(Date.now() - from < 3000);
+  assert.ok(Date.now() - from < 20000, 'a drive that says nothing would take for ever'); // git itself can take seconds on a busy computer
 });

@@ -613,6 +613,7 @@ function createTaskLogView(projectPath, label) {
   if (typeof TerminalQueue !== 'undefined') TerminalQueue.attach(terminal);
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
   terminal.open(container);
+  if (sameCell) sameCell.attach(terminal, fitAddon);
   container.style.backgroundColor = TERMINAL_THEME.background;
   // Same GPU renderer the session terminals use -- and therefore the same
   // damage-tracking miss db188d1 fixed: after a burst of output WebGL can leave

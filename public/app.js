@@ -2350,7 +2350,10 @@ function showEndedAway(ended, activeId, why = 'closed') {
   const others = ended.filter(({ sessionId }) => sessionId !== shown?.sessionId);
   const sessions = others.filter(({ type }) => type !== 'terminal');
   for (const { sessionId } of sessions) markUnread(sessionId);
-  if (sessions.length) refreshSidebar({ reason: 'sessions' }); // the list was drawn before: those with a mark stand above the older ones
+  // The list was drawn before: those with a mark stand above the older ones. Also when the pointer happens to lie on the
+  // list as the window comes, but not while the window is in use.
+  if (sessions.length && why === 'opening') refreshSidebar({ reason: 'sessions' });
+  else if (sessions.length) SidebarMotion.drawNow();
   const nameOf = ({ sessionId, type, projectPath }) => {
     if (type === 'terminal') return `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`;
     const session = sessionMap.get(sessionId);

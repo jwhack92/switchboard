@@ -48,9 +48,11 @@
   /**
    * @param {object} deps
    * @param {() => object} deps.createAddon  a new, not yet loaded WebglAddon
+   * @param {() => void} [deps.onWorking]    the first context is there: WebGL can be used here
    */
   function createWebglPool({
     createAddon,
+    onWorking = () => {},
     maxContexts = MAX_CONTEXTS,
     keepLive = KEEP_LIVE,
     onScreen = isOnScreen,
@@ -61,6 +63,7 @@
     const items = new Map();      // element -> item
     let clock = 0;                // orders items by when they were last seen
     let noContextsUntil = 0;
+    let works = false;            // there has been a context
 
     const observer = Observer ? new Observer((records) => {
       for (const record of records) {
@@ -96,6 +99,9 @@
       // is a 2d one (the addon's link layer).
       item.gl = canvasesOf(terminal).filter(canvas => !before.has(canvas))
         .map(canvas => canvas.getContext('webgl2')).find(Boolean) || null;
+      if (works) return;
+      works = true;
+      onWorking();
     }
 
     function detach(item) {
