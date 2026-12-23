@@ -195,6 +195,8 @@ function watchProjects({
 
   return {
     running: () => watcher !== null,
+    /** A file has changed and the watch did not say so (slow-look.js). */
+    missed: (filename) => onEvent('change', filename),
     /** Nothing runs after this: the database closes right behind it. */
     close() {
       closed = true;

@@ -309,6 +309,52 @@ test('Send now: this one, also out of a paused list, which stays paused; not whi
   assert.deepEqual([h.texts(), (await h.view()).items.map((one) => one.text)], [['two'], ['one']]);
 });
 
+test('one message beside the list: it goes first and at once, or is taken out again, never later by itself', async () => {
+  for (const waiting of [[], ['one']]) {
+    const h = rig();
+    await h.call('pause', 'a');
+    await h.add(...waiting);
+    if (!waiting.length) await h.call('goOn', 'a');
+    const refused = h.next.sendAlone('a', 'now');
+    await tick();
+    assert.equal(h.texts().at(-1), 'now');
+    h.done('not', 'There is text at the prompt. Send it or delete it, then the list goes on.');
+    assert.deepEqual(await refused, { sent: false, why: 'There is text at the prompt. Send it or delete it.' });
+    await h.pass(60000);
+    assert.deepEqual([h.texts(), (await h.view()).items.map((one) => one.text)], [['now'], waiting]);
+
+    const sent = h.next.sendAlone('a', 'again');
+    await tick();
+    h.done('sent');
+    assert.deepEqual(await sent, { sent: true, why: '' });
+    assert.deepEqual((await h.view()).items.map((one) => one.text), waiting);
+  }
+});
+
+test('one message beside the list: nothing is added while Claude works, and one that may have been typed stays, paused', async () => {
+  const h = rig();
+  h.busy(true);
+  assert.deepEqual(await h.next.sendAlone('a', 'now'), { sent: false, why: 'Claude works.' });
+  assert.match((await h.next.sendAlone('a', ' ')).why, /Claude works/);
+  h.busy(false);
+  assert.equal((await h.next.sendAlone('a', ' ')).why, 'The message is empty.');
+  assert.equal((await h.next.sendAlone('nobody', 'x')).why, 'The session is not running.');
+  assert.deepEqual(h.jobs, []);
+  const typed = h.next.sendAlone('a', 'now');
+  await tick();
+  h.done('typed', 'It stands at the prompt.');
+  assert.deepEqual(await typed, { sent: false, why: 'It stands at the prompt.', kept: true });
+  assert.deepEqual([(await h.view()).items.map((one) => one.text), await h.why()], [['now'], 'It stands at the prompt.']);
+  await h.call('goOn', 'a');
+  await h.call('pause', 'a');
+  await h.pass(6000);
+  const lost = h.next.sendAlone('a', 'later');
+  await h.pass(91000);
+  const { sent, unsure, kept, why } = await lost;
+  assert.deepEqual([sent, unsure, kept], [false, true, true], 'its window gave no answer: nobody knows');
+  assert.match(why, /^Nobody knows whether/);
+});
+
 test('the session ends: the list pauses, is kept, and does not go by itself when it is opened again', async () => {
   const h = rig();
   h.busy(true);

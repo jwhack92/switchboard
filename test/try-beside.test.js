@@ -11,10 +11,10 @@ test('the copy for a try starts no scheduled task, reopens nothing and keeps the
   const db = new DatabaseSync(':memory:');
   db.exec('CREATE TABLE schedules (id TEXT, enabled INTEGER); CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)');
   db.exec("INSERT INTO schedules VALUES ('a', 1), ('b', 0)");
-  db.prepare("INSERT INTO settings VALUES ('global', ?)").run(JSON.stringify({ sidebarWidth: 300, restoreOnStartup: 'auto', windowLayout: [1], keepCopiesGb: 2, everywhereKey: 'Ctrl+Alt+J', trayIcon: true, pullChecks: true }));
+  db.prepare("INSERT INTO settings VALUES ('global', ?)").run(JSON.stringify({ sidebarWidth: 300, restoreOnStartup: 'auto', windowLayout: [1], keepCopiesGb: 2, everywhereKey: 'Ctrl+Alt+J', answerKey: 'Ctrl+Alt+K', trayIcon: true, pullChecks: true }));
   quieten(db);
   assert.equal(db.prepare('SELECT sum(enabled) n FROM schedules').get().n, 0);
-  assert.deepEqual(JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'global'").get().value), { sidebarWidth: 300, restoreOnStartup: 'off', keepCopiesGb: 0, everywhereKey: '', trayIcon: false, pullChecks: false });
+  assert.deepEqual(JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'global'").get().value), { sidebarWidth: 300, restoreOnStartup: 'off', keepCopiesGb: 0, everywhereKey: '', answerKey: '', trayIcon: false, pullChecks: false });
   db.close();
 });
 

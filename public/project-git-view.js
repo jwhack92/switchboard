@@ -348,6 +348,12 @@ function gitFolderProblem(repo) {
 const gitFoldersKey = (repositories) => JSON.stringify(repositories.map(item => item.path));
 
 function paintGitRepository(project, state, body) {
+  paintGitPage(project, state, body);
+  window.PullMake?.place(body, project, state);
+  window.BranchBehind?.place(body, project, state);
+}
+
+function paintGitPage(project, state, body) {
   const repositories = state.repositories || [];
   if (!repositories.length) {
     paintNoGitFolder(project, body);

@@ -173,6 +173,7 @@ const HARMLESS = {
   'main.js payload': 'its length, and the number of an OSC 9 command',
   'speech-ipc.js summary': 'why the program that sums up refused: its own words',
   'quit-question.js question': 'how many sessions it is about',
+  'kept-screens.js answer': 'whether the pages were too late with their screens',
   'log-detail.js text': 'a line of trace(), whose callers are looked at too',
   'page-bundles.js stderr': 'of the program that builds the scripts',
   'main-stall.js text': 'made of the names of requests',

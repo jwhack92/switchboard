@@ -576,8 +576,8 @@ function sessionTitle(session) {
 }
 
 /**
- * Archive or unarchive a session. Archiving a live session asks, then stops it
- * first; a session that has not ended, or whose stop failed, is left as it is.
+ * Archive or unarchive a session. Archiving a live session asks, unless it rests
+ * (archive-undo.js), then stops it first; a session that has not ended, or whose stop failed, is left as it is.
  */
 async function toggleArchiveSession(session) {
   const newVal = session.archived ? 0 : 1;
@@ -586,7 +586,7 @@ async function toggleArchiveSession(session) {
   // then neither stopped nor archived.
   const asked = { ...session };
   const id = asked.sessionId;
-  if (newVal && activePtyIds.has(id)
+  if (newVal && activePtyIds.has(id) && archiveAsks(asked)
     && !await confirmDialog(archiveRunningQuestion(session), { confirm: 'Archive', danger: true })) return;
   const onScreen = activeSessionId === id;
   let stopped = false;
@@ -665,7 +665,7 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
     btn.onclick = (e) => { e.stopPropagation(); if (dismissible) dismissSession(id); else toggleArchiveSession(session); };
     row.appendChild(btn);
   }
-  row.onclick = () => { if (hoverPreview) hideSessionHoverPreview(id); openSession(session); };
+  row.onclick = () => { if (hoverPreview) hideSessionHoverPreview(id); openFromRow(session); };
   row.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();

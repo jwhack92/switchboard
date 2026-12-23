@@ -13,6 +13,7 @@ const { cut, load } = require('../test-support/source-cut');
 
 const FILE = path.join(__dirname, '..', 'public', 'terminal-menu.js');
 const LINKS = require('../public/terminal-links');
+const { createAppKeys } = require('../public/app-keys');
 
 async function setup(text = '', { cols = 40, rows = 10, mac = false } = {}) {
   const seen = { copied: [], notes: [], typed: [], cleared: 0, pasted: 0, menus: [], searches: 0, clicked: [] };
@@ -31,7 +32,7 @@ async function setup(text = '', { cols = 40, rows = 10, mac = false } = {}) {
   const session = (id, more) => ({ session: { sessionId: id }, closed: false, terminal, openSearchBar: () => { seen.find = true; }, ...more });
   const entry = session('here');
   const ctx = {
-    console, isMac: mac, searchTitlesOnly: false, searchInput: { focus() { seen.inSearch = true; } }, searchBar: { classList: { add() {} } },
+    console, isMac: mac, AppKeys: createAppKeys({ mac }), searchTitlesOnly: false, searchInput: { focus() { seen.inSearch = true; } }, searchBar: { classList: { add() {} } },
     searchTitlesToggle: { click: () => { seen.titlesOff = true; } }, runSearch: () => { seen.searches++; }, clickTab: (name) => seen.clicked.push(name),
     document: { getElementById: () => ({ classList: { remove() {} } }) },
     openSessions: new Map([['here', entry]]), sessionNameOf: (id) => `Name ${id}`, isOwnedElsewhere: () => false,
@@ -68,6 +69,16 @@ test('only what makes sense now is offered', async () => {
   assert.ok(!page.labels().includes('Search the selection in all sessions'));
   page.entry.closed = true;
   assert.ok(!page.labels().includes('Paste'));
+});
+
+test('the report has the key it has now, not the one it had at first', async () => {
+  const page = await setup('hello');
+  const hint = () => page.items().find((one) => one.label === 'Repaint and save a report').hint;
+  assert.equal(hint(), 'Ctrl+Shift+D');
+  page.ctx.AppKeys.use({ 'terminal-report': 'F9' });
+  assert.equal(hint(), 'F9');
+  page.ctx.AppKeys.use({ 'terminal-report': '' });
+  assert.equal(hint(), '');
 });
 
 test('to the end, and clear the scrollback: the screen and the size of the scrollback stay', async () => {

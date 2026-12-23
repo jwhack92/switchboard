@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:">
+  <title>Answer a session</title>
+  <link rel="stylesheet" href="colors.css">
+  <link rel="stylesheet" href="answer-box.css">
+</head>
+<body>
+  <header class="ab-head">
+    <span class="ab-count" id="count"></span>
+    <button type="button" class="ab-btn ab-close" id="close" aria-label="Close" title="Close (Esc)">&#x2715;</button>
+  </header>
+  <main class="ab-scroll"><div id="card-place"></div></main>
+  <footer class="ab-foot">
+    <div class="ab-says" id="says" role="status"></div>
+    <div class="ab-acts" id="acts">
+      <button type="button" class="ab-btn" id="open">Open the session</button>
+      <button type="button" class="ab-btn" id="seen">Mark as read</button>
+      <span class="ab-keys" id="keys"></span>
+      <button type="button" class="ab-btn" id="next" title="Leave it for now (Page Down)">Next</button>
+    </div>
+  </footer>
+  <script src="utils.js"></script>
+  <script src="schedule-run-text.js"></script>
+  <script src="question-card.js"></script>
+  <script src="answer-box.js"></script>
+</body>
+</html>

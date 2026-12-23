@@ -9,8 +9,8 @@ const assert = require('node:assert/strict');
 
 const { cut, load, peek } = require('../test-support/source-cut');
 
-const VIEWERS = cut('public/plans-memory-view.js', 'async function openPlan(plan) {', '// --- Memory ---');
-const MEMORY = cut('public/plans-memory-view.js', 'async function openMemory(file) {');
+const VIEWERS = cut('public/plans-memory-view.js', 'async function openPlan(plan, ', '// --- Memory ---');
+const MEMORY = cut('public/plans-memory-view.js', 'async function openMemory(file, ');
 const TABS = cut('public/app.js', '// --- Tab switching ---', '// Plans & viewer helpers');
 
 /** The page with the history of a session on screen. */
@@ -36,6 +36,7 @@ function boot({ tab = 'sessions', search = null } = {}) {
     takeViewTurn: () => { const mine = ++turn; return () => mine === turn; },
     alertDialog: async (text) => { calls.push(['said', text]); },
     window: { api: { readPlan: async () => ({ content: '# Plan', filePath: '/plans/p.md' }), readMemory: async () => 'text' } },
+    showNoteGraphButton() {}, closeNoteGraph() {}, noteReader: null, SEARCH_SESSIONS: '',
     planPanel: { open: () => calls.push('plan opened') }, memoryPanel: { open: () => calls.push('file opened') },
     loadPlans: () => calls.push('load plans'), loadMemories: () => calls.push('load files'), loadStats: () => calls.push('load stats'),
     loadProjects: async ({ resort = false } = {}) => { calls.push(['load projects', { resort }]); },

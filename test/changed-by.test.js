@@ -118,6 +118,15 @@ test('changed, renamed, deleted and new files name their sessions, the last one 
   await assert.rejects(h.by.ask(h.page, 'p', h.root, {}), /not attached/);
 });
 
+test('for files of no project: the repository most of them are in, or none', needsGit, async (t) => {
+  const h = boot(t);
+  const [one, two] = ['one', 'two'].map((name) => makeRepo(h.root, name, { 'a.txt': TEXT, 'sub/b.txt': TEXT }));
+  const [x, y, z] = [path.join(one, 'a.txt'), path.join(two, 'a.txt'), path.join(two, 'sub', 'b.txt')];
+  assert.deepEqual(await h.by.repoOf([x, y, z]), { folderPath: two, inside: [y, z] });
+  assert.equal(await h.by.repoOf([path.join(h.root, 'loose.txt')]), null);
+  assert.equal(await h.by.repoOf('nonsense'), null);
+});
+
 test('the worktrees of a repository: a session in one that changed a file in the other', needsGit, async (t) => {
   const h = boot(t);
   const repo = makeRepo(h.root, 'repo', { 'a.txt': TEXT });

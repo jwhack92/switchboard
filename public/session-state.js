@@ -67,13 +67,14 @@
     if (exit) return exit.signal ? 'exited sig ' + exit.signal : 'exited ' + exit.code;
     if (signals?.stop) return 'did not stop';
     if (signals?.faultId) return 'fault';
+    if (signals?.failed) return 'turn failed'; // its program runs: the service ended the turn
     return '';
   }
 
   /** The state in words: "Working", "Error: exited 1". */
   function stateText(st) {
     if (st.state === 'aside') return `Set aside ${st.aside.untilMs === null ? 'until it does something new' : st.asideText}`;
-    return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '') + (st.limitText ? ` · stopped, ${st.limitText}` : '');
+    return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '') + (st.errorText ? `. ${st.errorText}` : '') + (st.limitText ? ` · stopped, ${st.limitText}` : '');
   }
 
   function sessionStateOf({ signals, alive, responseReady, nowMs }) {
@@ -116,6 +117,7 @@
       agents,
       // Only while it rests: also under the menu Claude Code shows then.
       limitText: alive && sig.limit && ['attention', 'ready', 'idle'].includes(state) ? limitText(sig.limit, nowMs) : '',
+      ...(word === 'turn failed' && { errorText: sig.failed }),
       ...(alive && sig.limit?.goOn && { goesOn: true }),
       behind: state === 'running' && !running,    // only the agents work
       work: sig.work || null,

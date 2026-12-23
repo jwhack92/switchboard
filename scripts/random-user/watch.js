@@ -16,6 +16,9 @@ const DRAFTS = ['The check "', 'Merge the local branch '];
 const UNSURE = /^(The message stands at the prompt|Enter was pressed while|Nobody knows whether|The window was closed or loaded again while|The session ended or moved while)/;
 const START_MS = 20000; // a program with a first message, beside other copies
 
+/** What the app writes first and then gives the name of the file (write-whole.js, replace-in-files-disk.js). It is there for a moment. */
+const HALF_WRITTEN = /\.\d+(-\d+)?\.tmp$/;
+
 /** "Replace in files" changes only this word for that one and back (newest.js). */
 const nameOfText = (text) => text.replaceAll('ship', 'boat');
 
@@ -109,9 +112,10 @@ function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
   const wrong = [];        // of what has come: it does not get right by waiting
 
   function files() {
-    for (const { file, id } of folders.flatMap((dir) => filesBelow(dir))) if (!edited.includes(file) && !known.has(id)) known.set(id, file);
-    const there = new Set([...filesBelow(work), ...filesBelow(run.project), ...filesBelow(run.trash)].map(({ id }) => id));
     const found = [];
+    for (const { file, id } of folders.flatMap((dir) => filesBelow(dir))) if (HALF_WRITTEN.test(path.basename(file))) found.push({ rule: 'half a file is left', text: path.relative(run.root, file) });
+    else if (!edited.includes(file) && !known.has(id)) known.set(id, file);
+    const there = new Set([...filesBelow(work), ...filesBelow(run.project), ...filesBelow(run.trash)].map(({ id }) => id));
     for (const [id, file] of known) if (!there.has(id)) found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is in no folder and not in the bin` });
     for (const file of edited) if (!fs.existsSync(file)) found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is not there` });
     const names = [...filesBelow(transcripts), ...filesBelow(run.trash)].map(({ file }) => path.basename(file));
@@ -136,7 +140,13 @@ function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
         to.push(id);
         most.set(id, (most.get(id) || 0) + 1);
       },
-      next(text, id) { messages.set(text, { to: [id], got: new Map(), most: new Map() }); nexts.push({ text, id }); },
+      /** One text again: a step that did not work out is done a second time (hands.js). */
+      next(text, id) {
+        const { to, got, most } = messages.get(text) || { to: [], got: new Map(), most: new Map() };
+        if (to.includes(id)) most.set(id, (most.get(id) ?? 1) + 1);
+        messages.set(text, { to: [...to, id], got, most });
+        nexts.push({ text, id });
+      },
       added: (text) => { const one = nexts.find((next) => next.text === text); if (one) one.added = true; },
       deleted: (text) => { const one = nexts.find((next) => next.text === text); if (one) one.deleted = true; },
     },
@@ -148,8 +158,8 @@ function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
       wrong.push(...found);
       return rest;
     },
-    /** The sessions whose list has to be asked for. */
-    asked: () => [...new Set(nexts.filter(({ added, deleted }) => added && !deleted).map(({ id }) => id))],
+    /** The sessions whose list has to be asked for. Also for one that was deleted: Undo brings it back. */
+    asked: () => [...new Set(nexts.filter(({ added }) => added).map(({ id }) => id))],
     look(looks, waiting = null) {
       const live = running(run).filter(({ pid, sessionId, isStats }) => sessionId && !isStats && !isStopped(pid, sessionId));
       return [...wrong, ...files(), ...judgePrograms(live, looks), ...judgeNexts(nexts, waiting, messages), ...judgeStarts(starts, programs().map(({ args }) => args.at(-1)), Date.now())];

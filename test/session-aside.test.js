@@ -14,7 +14,7 @@ const NOW = new Date(2026, 11, 22, 10, 0).getTime();
 const HOUR = 3600000;
 
 function rig({ saved = null, file = false, archived = [], T = NOW } = {}) {
-  const h = { T, saved, waits: new Set(), map: new Map(), sent: [], changes: [], handlers: {}, owners: new Map([['a', 1]]), windows: [{ id: 1 }, { id: 2 }], faults: [] };
+  const h = { T, saved, waits: new Set(), map: new Map(), sent: [], changes: [], handlers: {}, owners: new Map([['a', 1]]), windows: [{ id: 1 }, { id: 2 }], faults: [], asks: 1 };
   let aside = null;
   h.signals = createSessionSignals({
     workOf: () => (h.agents ? { agents: h.agents, more: 0, list: [] } : null),
@@ -24,8 +24,8 @@ function rig({ saved = null, file = false, archived = [], T = NOW } = {}) {
     aside: { of: (id) => aside?.of(id) ?? null, ids: () => aside?.ids() ?? [], news: (id, kind) => !!aside?.news(id, kind), began: (id) => aside?.began(id) },
   });
   h.aside = aside = createSessionAside({
-    ipcMain: { handle: (name, run) => { h.handlers[name] = (...args) => run({}, ...args); } },
-    registry: { ownerId: (id) => h.owners.get(id) ?? null, allWindows: () => h.windows, sendTo: (...args) => h.sent.push(args) },
+    ipcMain: { handle: (name, run) => { h.handlers[name] = (...args) => run({ window: h.asks }, ...args); } },
+    registry: { windowIdOf: (event) => event.window, ownerId: (id) => h.owners.get(id) ?? null, allWindows: () => h.windows, sendTo: (...args) => h.sent.push(args) },
     log: { info() {}, error() {} }, now: () => h.T,
     load: () => h.saved, save: (list) => { if (h.full) throw new Error('disk full'); h.saved = JSON.parse(JSON.stringify(list)); },
     findSession: (id) => {
@@ -298,6 +298,20 @@ test('it follows its session to a new id, and an old id finds it', () => {
   assert.deepEqual([h.aside.ids(), Object.keys(h.saved), h.state('n')], [['n'], ['n'], 'aside']);
   h.handlers['take-session-back']('a');
   assert.deepEqual(h.aside.ids(), []);
+});
+
+test('sessions that ended a turn while the app was closed are given to the windows', () => {
+  const h = rig();
+  h.aside.noteReturned(['a']);
+  assert.deepEqual(h.sent, [[1, 'session-returned', 'a']], 'to the window that shows it');
+  h.map.set('b', { _openedAt: NOW });
+  h.owners.clear();
+  h.windows.length = 0;
+  h.aside.noteReturned(['a', 'b']); // at a start: there is no window yet
+  h.owners.set('b', 2);
+  assert.deepEqual(h.handlers['returned-sessions'](), ['a'], 'one that no window shows goes to the first that asks');
+  h.asks = 2;
+  assert.deepEqual(h.handlers['returned-sessions'](), ['b']);
 });
 
 test('after a /resume the one the terminal has left is itself again, and one that is archived takes nothing from the one that went on', () => {

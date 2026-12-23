@@ -25,7 +25,7 @@ const NEVER = [
   'Passwords, tokens and whatever else looks like one, with the prompt, task or setting it is in',
   'Values of environment variables',
   'Sessions and their transcripts, start sets, and what waits to be sent to a session',
-  'Places that belong to this computer: where new folders are looked for, hidden folders, windows',
+  'Places that belong to this computer: where new folders are looked for, knowledge folders, hidden folders, windows',
   'The editor that files open in, and how the lists show and search the sessions',
   'Handoff limits, projects with their tracks, and which tasks of a folder may run',
 ];
@@ -73,6 +73,10 @@ const FOLDER = {
     risk: (command) => (command ? 'This command runs before every new session.' : 'The command that stands before claude here goes away.'),
   }),
 };
+/** One that Electron takes from the system (public/from-anywhere.js). */
+const KEY = {
+  ok: (value) => value === '' || /^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+){2,4}[A-Za-z0-9]{1,12}$|^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+)*F(?:1[3-9]|2[0-4])$/.test(value), say: (value) => value || 'Off',
+};
 const SETTINGS = {
   ...FOLDER,
   mcpEmulation: onOff('IDE emulation'),
@@ -82,9 +86,8 @@ const SETTINGS = {
   taskbarCount: onOff('Count on the taskbar button'),
   planNotice: onOff('Note when a limit will be met early'),
   pullChecks: { ...onOff('State of pull requests'), risk: (on) => (on ? 'GitHub is asked about the pull requests of your sessions, with your own sign-in.' : null) },
-  everywhereKey: line('Key that works everywhere', 60, {
-    ok: (value) => value === '' || /^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+){2,4}[A-Za-z0-9]{1,12}$|^(?:(?:Ctrl|Alt|Option|Shift|Cmd|Super)\+)*F(?:1[3-9]|2[0-4])$/.test(value), say: (value) => value || 'Off',
-  }),
+  everywhereKey: line('Key that works everywhere', 60, KEY),
+  answerKey: line('Key for a small answer window', 60, KEY),
   trayIcon: onOff('Icon in the notification area'),
   speakReplies: oneOf('Speak replies', { off: 'Off', focused: 'Session on screen' }),
   speakAlerts: onOff('Speak alerts'),
@@ -98,7 +101,7 @@ const SETTINGS = {
   visibleSessionCount: number('Sessions shown for each folder', 1, 100),
   sessionMaxAgeDays: number('Days a session is shown', 1, 365),
   sidebarStrip: onOff('Open sessions in the closed sidebar'),
-  keepCopiesGb: { ...number('Space for copies of sessions (GB)', 0, 1000, false), risk: (gb, here) => (gb < here ? 'Fewer copies of sessions are kept.' : null) },
+  keepCopiesGb: { ...number('Space for copies of sessions (GB)', 0.5, 50, false), ok: (gb) => gb === 0 || (typeof gb === 'number' && gb >= 0.5 && gb <= 50), risk: (gb, here) => (gb === 0 ? 'No new copies of sessions are made.' : gb < here ? 'Fewer copies of sessions are kept: the oldest are deleted.' : null) },
   shellProfile: line('Shell', 100, { say: (value) => (value === 'auto' ? 'Auto' : value) }),
 };
 const LOOKS = {
@@ -114,8 +117,8 @@ const LOOKS = {
   terminalLineHeight: number('Terminal line height', 1, 1.6, false),
   terminalFontFamily: line('Terminal font', 500, { say: (value) => value || 'the built-in list' }),
 };
-// Of this computer. dangerouslySkipPermissions goes with permissionMode.
-const STAYS = ['projectBaseDir', 'sidebarWidth', 'startSetOnStartup', 'dangerouslySkipPermissions'];
+// Of this computer. dangerouslySkipPermissions goes with permissionMode. That sessions go on unseen is decided on each.
+const STAYS = ['projectBaseDir', 'sidebarWidth', 'startSetOnStartup', 'keepSessionsRunning', 'dangerouslySkipPermissions'];
 
 /** A value of an object as its rule sees it; undefined when it has none. */
 function valueIn(rules, name, row) {

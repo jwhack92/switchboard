@@ -29,8 +29,9 @@ function unserialized({ terminal, ptyTitle }) {
 
 // After a wrapped line with room at its end (the window was made wider since) the
 // serialize addon writes "-" up to the edge and one more, and takes them away
-// again: one step back, up, and to the first of them.
-const FORCED_WRAP = /\x1b\[1D\x1b\[1X\x1b\[A\x1b\[\d+C\x1b\[(\d+)X\x1b\[\d+D\x1b\[B/g;
+// again: one step back, up, and to the first of them. For a row without room, one whose
+// colour ends with it, only the one more.
+const FORCED_WRAP = /\x1b\[1D\x1b\[1X(?:\x1b\[A\x1b\[\d+C\x1b\[(\d+)X\x1b\[\d+D\x1b\[B)?/g;
 
 /**
  * In a window of another width that hits the wrong cells, and the dashes stay in
@@ -40,10 +41,18 @@ function withoutForcedWraps(text) {
   let out = '';
   let from = 0;
   for (const found of text.matchAll(FORCED_WRAP)) {
-    out += text.slice(from, found.index - Number(found[1]) - 1);
+    out += text.slice(from, found.index - Number(found[1] || 0) - 1);
     from = found.index + found[0].length;
   }
   return out + text.slice(from);
+}
+
+/** The text of a terminal as escape sequences. Null when it cannot be had. */
+function textToHandOver(entry) {
+  try { return withoutForcedWraps(entry.serializeAddon.serialize()) + unserialized(entry); } catch (e) {
+    console.warn('[tearoff] could not serialize, main will replay its buffer', e);
+    return null;
+  }
 }
 
 /**
@@ -63,12 +72,20 @@ function snapshotSession(sessionId) {
     const timer = setTimeout(() => resolve(null), SNAPSHOT_WAIT_MS);
     entry.terminal.write('', () => {
       clearTimeout(timer);
-      let text = null;
-      try { text = withoutForcedWraps(entry.serializeAddon.serialize()) + unserialized(entry); } catch (e) { console.warn('[tearoff] could not serialize, main will replay its buffer', e); }
+      const text = textToHandOver(entry);
       resolve(text === null ? null : { text, mark });
     });
   });
 }
+
+// The app ends and its sessions go on: main keeps their screens for the next start (kept-screens.js).
+window.api.onKeepScreens?.(async (token, ids) => {
+  for (const id of ids) {
+    const snapshot = await snapshotSession(id);
+    if (snapshot) window.api.keepScreen(token, id, snapshot);
+  }
+  window.api.screensKept(token);
+});
 
 const movingSessions = new Set();
 

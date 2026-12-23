@@ -1,68 +1,51 @@
-# Keeping sessions over a quit or an update
+# Keeping sessions over a quit, an update or a crash
 
-Today a quit of Switchboard ends every session that runs in it. The next start offers to resume them: the conversation comes back, the turn under way does not. Three ways to deal with that.
+**Global settings > Keep sessions running when Switchboard closes** lets Claude sessions and plain terminals go on without Switchboard. The next start has them again: in the windows they were in, with their text, and saying whether they work, wait for you or have ended. It is off at first.
 
-What is said about Claude Code comes from `claude --help` of 2.1.355 on Linux, its changelog and its [agent view page](https://code.claude.com/docs/en/agent-view). Agent view is a research preview. Lines marked *(to try)* have not been seen running.
+It holds for sessions started after you turned it on. One that was running before ends with Switchboard; start it again to have it kept.
 
-## 1. Claude Code's own background sessions (recommended)
+| | With the setting on |
+|---|---|
+| Close or quit | Sessions go on. The question before a quit offers **Close, sessions go on** and **Close and end them**. With **Ask before quitting** off, or when none of them works or waits for you, nothing is asked and they go on. |
+| Restart for an update | Sessions go on, without a question about them. |
+| Switchboard crashes | Sessions go on. |
+| The part that keeps them running ends or is ended | They end, and keep their text on screen. The next start offers to reopen the Claude sessions. |
+| Sign out, shut down, restart the computer | Everything ends. The next start offers to reopen the Claude sessions, as without the setting. |
 
-`claude --bg --resume <id>` continues a conversation in Claude Code's background service under the same id. `claude attach <short id>` shows it in a terminal, and closing that terminal leaves it running. `claude agents --json` lists the sessions, `claude stop <short id>` ends one.
+**Reopen last sessions at startup** is not needed for this, and does not ask about sessions that went on.
 
-| | Quit or update of Switchboard | Log out, sleep, shut down |
-|---|---|---|
-| Windows | The session is no part of the app. Whether the service outlives the terminal that started it: *(to try)*. | Sleep is fine. Shutting down ends the sessions. Logging out: *(to try)*. |
-| macOS | Goes on. The service asks for access to Desktop, Documents and the local network by itself. | The same. Logging out can cost the sign-in until `claude agents` is opened again. |
-| Linux | Goes on. | The same. A system set to end a user's programs at log-out ends these too. |
+## What to know before you turn it on
 
-**What can go wrong**
-- **Nobody sees it, and it costs.** It uses the plan like any other session. Its row now says that it works or asks, but only while Switchboard is open. After an hour without work the service can end the process; the conversation stays.
-- **Two owners.** Claude Code refuses to resume a session that runs in the background, or starts a copy. Switchboard asks before it opens one twice.
-- **Files in use.** None of Switchboard's: the program that runs is `claude`. Claude Code moves idle sessions to its own new version by itself.
+- **They work and cost while nobody looks.** A session that works goes on using your plan. One that asks waits, and no notification comes while Switchboard is closed.
+- **Tasks end** with Switchboard, and text that is not saved is lost, as before. The question still names both.
+- **A schedule starts nothing** while Switchboard is closed. A run that has already started goes on.
+- **A session that finished its work meanwhile** still runs and waits for you. **Since you were away** lists it as finished ([what needs you](what-needs-you.md)). In a window that has it on screen its row shows no mark, like any idle session.
+- **A session that ended meanwhile** is named in the status bar at the next start. If it was on screen, its last output is there. It waits for that in a file in the folder `terminals` of Switchboard's data, in your own user folder. Switchboard deletes the file once a window has the output, at a start more than a week later without showing it, and when you turn the setting off.
+- **A session you stopped that does not end** is ended by force 20 seconds after Switchboard has closed.
+- **Turning the setting off** does not stop anything at once. Sessions that were kept end at the next quit.
 
-**What is lost**
-- The move itself stops the terminal first, so a turn under way is cut off. Typing `/background` in the session keeps the turn, but the app would have to type it.
-- An attached session is always drawn full screen: no scrollback of the terminal. It has no link to the app's file panel (`--ide`).
-- A session started with `--bg` moves into a git worktree before it edits, unless `worktree.bgIsolation` is `"none"`. Whether a resumed one does too: *(to try)*.
-- It does nothing for plain terminals and tasks.
-- It needs a recent version, and an administrator can turn it off (`disableAgentView`).
+## Limits
 
-**Effort: small to medium.** The list, the mark, the question and the attach exist. Missing: the choice at the quit, the move with an answer for each session that fails, and attaching again at the start.
+- **The text is not endless.** Of what a session prints while Switchboard is closed, the last 4 MB are kept. After a crash there is no picture of the screen from before it, so the text is drawn again from those 4 MB.
+- **A question a program asks its terminal**, for its size or colors for example, gets no answer while Switchboard is closed. Few programs mind.
+- **The program Switchboard was started from can end them.** On Windows some programs end everything that was started from them when they end. Where that is so, the text at the setting says it. Start Switchboard from the Start menu instead.
+- **IDE emulation.** Claude Code looks for Switchboard again by itself, but only for a short time. In one try each with version 2.1.355 it was connected again after 6 and after 15 seconds, and not after 28 and 45 seconds. A restart is usually quick enough. After a longer time the session goes on, but its diffs and files no longer open in Switchboard, and its header says **No IDE emulation**. To get that back, stop the session and open it again.
+- **An update can bring a new version of the part that keeps sessions running.** Usually the two still understand each other. When they do not, the status bar says how many sessions run in the older version, and **End them…** stops them. Their conversations can be resumed.
+- **The part that keeps sessions running can hang.** The status bar then says that it does not answer. Sessions from last time may still run in it, so they are not offered for reopening, and a click on one asks first. They come back by themselves when it answers again. If it does not, restart the computer; that ends them, and their conversations can be resumed.
+- **Two Switchboards with the same data folder:** only one can have the sessions. The other says so.
+- **On macOS and Linux** a signal that ends Switchboard, such as Ctrl+C in the terminal it was started from, ends the sessions too. The setting has been tried on Windows 10 only.
 
-## 2. A keeper process that owns the terminals
+## How it works
 
-A second program of ours starts the terminals and stays. The windows connect to it over a pipe or socket.
+A small process without a window starts the terminals and keeps them. It is Switchboard's own program, on Windows and for an AppImage in a copy of its own (about 230 MB in the folder `terminals` of Switchboard's data), so that an update can replace the installed one. It ends by itself a minute after its last session has ended and no Switchboard is there. Other users of the computer cannot connect to it. In the Task Manager its name is `switchboard-terminals.exe`: ending it ends all kept sessions.
 
-| | Quit | Update of Switchboard |
-|---|---|---|
-| Windows | Works if the keeper holds the consoles (ConPTY) and is no child that ends with the app. | The hard case: a keeper that runs from the install folder keeps `electron.exe` and the node-pty files in use, and the installer fails or ends it. It has to run from a copy elsewhere. |
-| macOS | Works. | The app is replaced under a running keeper, which must not load anything from it later. |
-| Linux | Works. | The same. An AppImage stays mounted while the keeper runs from it. |
+With the setting off none of this is started, and the copy is removed.
 
-**What can go wrong.** Everything goes on unseen, also plain terminals and dev servers, with nothing but the app to find it. Old keeper and new app have to understand each other after every update. A keeper that crashes takes all sessions with it, and one that hangs has to be found and ended by hand. Two keepers, or a keeper and a resumed session, write one transcript. The pipe takes keystrokes, so it must be closed to other users.
+## The background sessions of Claude Code
 
-**What is lost.** Nothing of a session: the turn, the screen and plain terminals all stay. A shutdown still ends everything.
+Claude Code can also run a session without a terminal, in a service of its own (`/background`, `claude --bg`, `claude agents`). That has nothing to do with this setting. What Switchboard does with such sessions:
 
-**Effort: large.** Start, input, size, output, status, exit and quit of a terminal are all in main today, with many repairs for Windows. All of it moves behind a protocol that then has to stay compatible.
-
-## 3. Nothing but resume (today)
-
-The same on all three systems. No unseen session, one owner, no file in use. Lost: the turn under way, commands and helpers it had started, plain terminals and tasks. The question before a quit names what would stop. **Effort: none.**
-
-## Recommendation
-
-**The first way, as a choice and never by itself.** Claude Code maintains the difficult part, on all three systems, and the sessions can also be reached without Switchboard. The keeper gives more, but its worst case is an update on Windows, which is where this app is used most. Until the choice exists, resume stays as it is.
-
-The order I would build it in:
-1. On Windows, try what is marked above, with sessions that may be lost.
-2. A command for one session, "Continue in the background". It shows whether the move is good enough.
-3. In the question before a quit, "Keep them running" beside "Stop them and quit". The next start attaches to them.
-
-**For the owner to decide:** whether sessions may go on, and cost, with no window open; and whether full screen without scrollback is acceptable.
-
-## What the app does already
-
-- A session in the background service has the mark `background` in its row, or `works` or `asks` when it does. This comes from the files Claude Code keeps in `~/.claude/sessions`. Nothing polls.
-- A click asks `claude agents --json` for the short id and offers **Attach**. A version that does not know this gives no id, and then only the messages are offered.
+- One in the background service has the mark `background` in its row, or `works` or `asks` when it does.
+- A click offers **Attach**. A version of Claude Code that does not know this gives no id, and then only the messages are offered.
 - A session sent to the background from a terminal in Switchboard keeps its mark when that terminal has ended.
 - Not marked: a background session whose process the service has ended to save memory. A click resumes it as usual.
-- The question before a quit does not name a session that is only attached. The quit closes its view, and the session goes on.

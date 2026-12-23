@@ -146,6 +146,9 @@ test('folder menu: a new session first, archiving last, each calling its action'
   for (const item of all([...first, ...last])) item.onClick?.();
   assert.deepEqual(did, ['claude', 'options', 'prompt', 'attempts', 'terminal', 'tasks', 'schedule', 'search', 'star', 'group', 'settings', 'archiveAll']);
   // Nothing there to archive.
+  const tree = M.headerItems(project, { start: {}, ...does(['merge', 'removeTree']) }).first.map((item) => item.label);
+  assert.deepEqual(tree.slice(tree.indexOf('Merge into…'), tree.indexOf('Merge into…') + 2), ['Merge into…', 'Remove worktree…']);
+  assert.ok(!first.some((item) => item.label === 'Remove worktree…'), 'a folder that is no worktree has none');
   assert.deepEqual(disabled(M.headerItems({ ...project, sessions: [{ sessionId: 's1', archived: 1 }] }, { start: {} }).last), ['Archive all sessions…']);
 });
 

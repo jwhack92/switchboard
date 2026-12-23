@@ -98,11 +98,23 @@ const ELSEWHERE_ATTACH = 'Claude Code runs it in its background service. Attach 
 const ELSEWHERE_LOST = 'It cannot be opened here: Claude Code did not say how to reach it. Run "claude agents" in a terminal to find it.';
 const ELSEWHERE_TWICE = 'Opened here as well, two programs write into one conversation. Messages can get lost or mixed up, and both can change the same files. Close it there first.';
 
+// One that went on without Switchboard, and that this one does not reach (kept-return.js in the root).
+const ELSEWHERE_KEPT = {
+  'in-use': 'It went on when Switchboard closed, and another Switchboard has it now.',
+  'other-version': 'It went on when Switchboard closed, in an older version that cannot show it here. The status bar can end it.',
+  other: 'It went on when Switchboard closed, and the part that keeps it running does not answer now. When it does, the session comes back by itself.',
+};
+
 /**
- * The question, for what main said: { background, canAttach }.
+ * The question, for what main said: { background, canAttach } or { kept }.
  * Resolves to 'open', 'attach', 'messages' or null.
  */
-async function askAboutElsewhere(name, { background, canAttach }) {
+async function askAboutElsewhere(name, { background, canAttach, kept }) {
+  if (kept) {
+    const text = `${name}\n\n${ELSEWHERE_KEPT[kept] || ELSEWHERE_KEPT.other}\n\n${ELSEWHERE_TWICE.replace(' Close it there first.', '')}`;
+    const answer = await confirmDialog(text, { title: 'This session may still run', confirm: 'Message history', other: 'Open here anyway' });
+    return answer === 'other' ? 'open' : answer ? 'messages' : null;
+  }
   const title = background ? 'This session runs in the background' : 'This session runs in another program';
   if (canAttach) {
     const answer = await confirmDialog(`${name}\n\n${ELSEWHERE_ATTACH}`, { title, confirm: 'Attach', other: 'Message history' });
@@ -123,11 +135,11 @@ const elsewhereName = (session) => {
 };
 
 /** Instead of the question when the user has gone on to something else: one line, whose button asks it. */
-function noteElsewhere(session, { background }, ask) {
+function noteElsewhere(session, { background, kept }, ask) {
   const name = elsewhereName(session);
   showStatusNote({
     key: 'elsewhere',
-    text: `${name.length > 40 ? `${name.slice(0, 40).trim()}…` : name} was not opened: it runs in ${background ? 'the background' : 'another program'}.`,
+    text: `${name.length > 40 ? `${name.slice(0, 40).trim()}…` : name} was not opened: ${kept ? 'it may still run' : `it runs in ${background ? 'the background' : 'another program'}`}.`,
     ms: 15000,
     action: { label: 'Open…', run: ask },
   });

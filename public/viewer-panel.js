@@ -55,6 +55,8 @@ function moveSnapshot(snapshot, newPath) {
   // The address of an HTML page has the old path in it.
   snapshot.options = { ...snapshot.options, previewUrl: undefined };
 }
+/** Letters. A longer file opens as text: drawing the preview of 5 MB holds the window for four seconds. The button still draws it. */
+const MOST_PREVIEWED = 1024 * 1024;
 
 class ViewerPanel {
   /** Every panel of this window; they live as long as it does. */
@@ -361,7 +363,7 @@ class ViewerPanel {
 
     // Save preview preference before resetting
     const wantPreview = isMd && (options.preview
-      ?? (!!this.opts.storageKey && localStorage.getItem(this.opts.storageKey) === 'true'));
+      ?? (content.length <= MOST_PREVIEWED && !!this.opts.storageKey && localStorage.getItem(this.opts.storageKey) === 'true'));
 
     // Reset to edit mode before updating content
     this._leavePreview();
@@ -555,6 +557,7 @@ class ViewerPanel {
       editorView: this.editorView,
       isPreview: this.previewMode,
       storageKey: this.opts.storageKey,
+      draw: (_el, text) => this._drawPreview(text),
     });
     if (this.previewMode) this._afterMarkdown();
     arrive?.();
@@ -581,6 +584,9 @@ class ViewerPanel {
   _linkContext() {
     return { ...this.opts.linkContext?.(), fromFile: this.filePath };
   }
+
+  /** A note draws its links too (note-view.js). */
+  _drawPreview(text) { window.drawMarkdownPreview(this.previewEl, text); }
 
   _toggleJsonReader() {
     const { toolbar } = this;
@@ -789,6 +795,15 @@ class ViewerPanel {
     const { doc } = this.editorView.state;
     // The length first: this runs on every keystroke.
     return doc.length !== this._doc.base.length || doc.toString() !== this._doc.base;
+  }
+
+  /** The text of the file on screen as it was last read or saved, without what was typed since. */
+  fileText() { return this._doc?.base; }
+
+  /** True when text typed in this file is not saved, on screen or left for another file. */
+  holdsUnsaved(filePath) {
+    if (filePath === this.filePath) return this.isDirty();
+    return this._drafts.has(filePath) || this._back.some((snapshot) => snapshot.filePath === filePath && unsavedIn(snapshot) !== null);
   }
 
   _dirtyChanged() {
@@ -1287,10 +1302,9 @@ class ViewerPanel {
       } else {
         // Sanitised, not window.marked.parse(). This runs on a file-watcher
         // event, so it re-renders whatever was just written to disk without
-        // anyone clicking anything. renderFilePreview: viewer-toolbar.js.
+        // anyone clicking anything.
         window.ViewerFollow.followInPreview(this.previewEl, () => {
-          this.previewEl.innerHTML = window.renderFilePreview(this._doc.base);
-          window.renderDiagrams?.(this.previewEl);
+          this._drawPreview(this._doc.base);
           this._afterMarkdown();
         });
       }

@@ -22,7 +22,7 @@ const BLOCKS = {
   beforeQuit: ['main.js', "app.on('before-quit', (event) => {", "app.on('will-quit', () => {"],
   defaults: ['main.js', 'const SETTING_DEFAULTS = {', "// The settings panel needs the app's real defaults"],
   transitions: ['main.js', 'sessionTransitions.init({', 'log.info(`[clear-detect]'],
-  exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal }) => {', 'if (sessionOptions?.forkFrom) {\n    log.info(`[fork-spawn]'],
+  exit: ['main.js', 'ptyProcess.onExit(({ exitCode, signal, lost }) => {', '}\n\nasync function openTerminal('],
   ipc: ['main.js', '/** createWindow options for a saved place.', '// Metadata a destination window needs to build a view'],
   startup: ['main.js', 'const restoreMode = ', "    require('./older-main')"],
   onDisplay: ['main.js', 'function isOnSomeDisplay(x, y) {', '/** Bounds for a window we are creating with no explicit position. */'],
@@ -41,7 +41,8 @@ const quiet = { debug() {}, info() {}, warn() {}, error() {} };
  * record: the settings row the last run left. mode: the restoreOnStartup
  * setting. startup: false leaves the start to the test (h.launch()).
  */
-function boot({ platform = 'win32', record = null, mode, startup = true } = {}) {
+function boot({ platform = 'win32', record = null, mode, startup = true, running = [] } = {}) {
+  const shown = []; // what each window is told to show of the sessions that never stopped
   let now = 0;
   let timers = [];
   const windows = [];
@@ -85,12 +86,14 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
     saveWindowLayout() {},
     flushWindowLayout() { steps.push('layout'); },
     releaseFileWatchers() {},
-    dragProxy: { destroy() { steps.push('ghost'); } },
+    dragProxy: { destroy() { steps.push('ghost'); } }, answerBox: { destroy() { steps.push('small window'); } },
     sessionHandover: createSessionHandover(),
     messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
     scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
     taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
     consoleLimitReason: () => null, keepFirstOutput() {},
+    keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => false },
+    keptReturn: { waitFor: () => null, outOfReach: () => null, isBusy: () => false, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null, idNow: (id) => id },
   };
   const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './session-restore-plan': null, './window-return': null });
   shared.windowReturn = peek(controller, 'windowReturn');
@@ -104,7 +107,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true } = {}) 
   const handlers = {};
   const made = []; // the options of every createWindow call
   const h = {
-    shared, registry, activeSessions, writes, steps, files, errors,
+    shown, shared, registry, activeSessions, writes, steps, files, errors,
     controller: shared.sessionRestore,
     advance(ms) {
       now += ms;
@@ -189,7 +192,7 @@ test('closing the last window flushes the snapshot before ownership is released'
   h.session('b', win);
   h.session('term', win, { isPlainTerminal: true });
   win.shut();
-  assert.deepEqual(h.steps, ['write', 'ghost', 'layout'], 'the drag ghost goes too: with it the app would not quit');
+  assert.deepEqual(h.steps, ['write', 'ghost', 'layout', 'small window'], 'the drag ghost and the small window for answers go too: with them the app would not quit');
   assert.equal(h.writes[0][0], 'sessionRestore');
   assert.deepEqual(h.savedIds(), [['a', 'b']]);
   assert.deepEqual(h.saved().windows[0].bounds, BOUNDS);
@@ -200,7 +203,7 @@ test('closing the last window flushes the snapshot before ownership is released'
   assert.equal(h.writes.length, 1);
 });
 
-test('closing one of two windows does not freeze, and its sessions stay in the record without a window', () => {
+test('closing one of two windows does not freeze, and it stays in the record with its place and its sessions', () => {
   const h = boot();
   const first = h.window();
   const second = h.window();
@@ -210,8 +213,24 @@ test('closing one of two windows does not freeze, and its sessions stay in the r
   assert.equal(h.controller.isFrozen(), false);
   assert.deepEqual(h.steps, ['layout'], 'the drag ghost stays: the other window may be dragging');
   h.advance(SNAPSHOT_DEBOUNCE_MS);
-  assert.deepEqual(h.savedIds(), [['b']]);
-  assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
+  assert.deepEqual(h.savedIds(), [['b'], ['a']]);
+  assert.deepEqual(h.saved().windows[1].bounds, BOUNDS);
+  assert.deepEqual(h.saved().unowned, []);
+});
+
+test('windows closed one after the other, as at night: each comes back with its sessions, but not one whose sessions another took', () => {
+  const h = boot();
+  const [first, second, third] = [h.window(), h.window(), h.window()];
+  h.session('a', first);
+  h.session('b', second);
+  h.session('c', third);
+  first.shut();
+  h.registry.setOwner('a', third.id);
+  h.advance(5000);
+  second.shut();
+  h.advance(5000);
+  third.shut();
+  assert.deepEqual(h.savedIds(), [['a', 'c'], ['b']]);
 });
 
 test('two windows closed together: both are still there at the second close, and each keeps its sessions', () => {
@@ -244,8 +263,7 @@ test('two of three windows closing do not freeze', () => {
   second.gone();
   assert.equal(h.controller.isFrozen(), false);
   h.advance(SNAPSHOT_DEBOUNCE_MS);
-  assert.deepEqual(h.savedIds(), [['c']]);
-  assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
+  assert.deepEqual(h.savedIds(), [['c'], ['a']]);
 });
 
 test('a window whose page keeps it open is not closing: the record goes on', () => {
@@ -286,7 +304,7 @@ test('on a Mac the app outlives its last window, so closing it does not freeze',
   win.shut();
   assert.equal(h.controller.isFrozen(), false);
   h.advance(SNAPSHOT_DEBOUNCE_MS);
-  assert.deepEqual(h.saved().unowned.map((e) => e.sessionId), ['a']);
+  assert.deepEqual(h.savedIds(), [['a']]);
 });
 
 test('before-quit flushes and freezes before the kill loop', () => {
@@ -299,16 +317,17 @@ test('before-quit flushes and freezes before the kill loop', () => {
   run('beforeQuit', {
     ...h.shared,
     app: { on: (name, fn) => { if (name === 'before-quit') quit = fn; } },
-    mainFaults: { flush: noop },
+    mainFaults: { flush: noop }, quitQuestion: { endsAll: () => false }, keptSessions: { quit: () => () => false, isKept: () => false },
     shutdownAllMcp: () => h.steps.push('mcp'),
     taskManager: { shutdown: noop },
     sessionMove: { dragCancel: noop },
-    dragProxy: { destroy: noop },
+    dragProxy: { destroy: noop }, answerBox: { destroy: noop },
     projectsWatcher: null,
-    ctxWatch: { close: noop },
+    ctxWatch: { close: noop }, slowLook: { stop: noop },
     memoryIndex: { close: noop },
     sessionCache: { close: noop }, sessionLinks: { close: noop },
     searchStore: { close: noop },
+    knowledge: { close: noop },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: noop },
     projects: { stopPlanWatchers: noop },
@@ -426,7 +445,7 @@ test('a session gets a new id while the page of its window is down: it is still 
   run('transitions', {
     ...h.shared, PROJECTS_DIR: root,
     sessionTransitions: { init: real.init }, nextMessages: { rekey() {} },
-    sessionSignals: { changed() {} }, readCtxJson: () => ({ value: null }), CTX_ID_RE: /^$/,
+    sessionSignals: { changed() {} }, keptSessions: { saveNote() {} }, readCtxJson: () => ({ value: null }), CTX_ID_RE: /^$/,
     claudeCtxDir: () => root,
     rekeyMcpServer() {}, copySessionAssignment() {}, rekeyPlanLinks() {}, dbModule: {},
   });

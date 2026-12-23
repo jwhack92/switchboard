@@ -1,17 +1,16 @@
 'use strict';
 // The answers in a card of the grid (public/grid-answers.js), with the buttons
-// and the way of an answer of "Needs you" (public/answer-outside.js).
+// and the way of an answer of "Needs you" (public/question-card.js).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { cut, load, ROOT } = require('../test-support/source-cut');
+const { load, ROOT } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
 const { ELEMENTS } = require('../test-support/page-elements');
 
-const SHARED = cut('public/answer-outside.js', '  // --- One question, in the list and in a card of the grid ---', '  // --- The list ---');
-const MAKE = ELEMENTS + cut('public/answer-outside.js', '  const make = ', '  function open() {');
+const SHARED = ELEMENTS + fs.readFileSync(path.join(ROOT, 'public/question-card.js'), 'utf8');
 const settle = async () => { for (let i = 0; i < 30; i += 1) await null; };
 const question = (sessionId, key = 'k1', more = {}) => ({ sessionId, key, answered: false, choices: [{ n: 1, label: 'Yes' }, { n: 2, label: 'Yes, and don\'t ask\nagain' }], ...more });
 
@@ -37,7 +36,8 @@ function boot({ waiting = ['a'], rows = [question('a')], reply = { ok: true } } 
     ...page.globals, window, console, Date: { now: () => at.now }, setTimeout: (fn) => at.timers.push(fn), clearTimeout() {}, ResizeObserver: class { constructor(fn) { at.resized = fn; } observe() {} }, MutationObserver: class { constructor(fn) { at.cardsMoved = fn; } observe() {} }, gridCards: cards,
     sessionNeedsYou: (id) => at.waiting.has(id), isSessionSetAside: () => false, showStatusNote: (note) => at.notes.push(note), clearStatusNote: (key) => { at.notes = at.notes.filter((note) => note.key !== key); },
   };
-  const shared = load(`const SETTLE_MS = 600; const SENT_MS = 1500;\n${MAKE}\n${SHARED}\nthis.shared = { choicesOf, sendChoice, sentLeft, isCurrent };`, { file: 'public/answer-outside.js', globals }).shared;
+  load(SHARED, { file: 'public/question-card.js', globals });
+  const shared = window.QuestionCard;
   at.context = load(fs.readFileSync(path.join(ROOT, 'public/grid-answers.js'), 'utf8'), { file: 'public/grid-answers.js', globals: { ...globals, AnswerOutside: shared, gridViewActive: true } });
   at.card = (id) => cards.get(id);
   at.bar = (id) => cards.get(id).querySelector('.grid-answers');

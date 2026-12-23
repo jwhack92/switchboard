@@ -45,6 +45,7 @@ You do not have to look through the windows for questions:
 - The status bar shows how many sessions wait, in all windows. A click on the count, or `Ctrl+Shift+A`, opens **Needs you**: each question with its choices as buttons, the longest wait first. With the keyboard, `1` goes to the first choice and `Enter` sends it.
 - `Ctrl+Shift+J` goes to the next session that needs you.
 - A session that waits says **needs you** in its row until you answer.
+- To answer without leaving another program, set **Key for a small answer window** in **Global settings**. [More about it](what-needs-you.md#while-you-are-in-another-program)
 
 If a question can wait, choose **Set aside…** in the menu of its row and until when. The session leaves the counts and comes back at that time, or sooner when it asks something new.
 
@@ -52,7 +53,7 @@ If one session is too loud, choose **Mute** under **More** in the menu of its ro
 
 ## Tell all of them something
 
-Before a break or a restart, `Ctrl+Shift+Y` opens **Message all sessions**: write once, untick the sessions it is not for, and send. **Hand off and stop** and **Continue without questions** are ready to use. A session that asks something, or has a line half written, gets the message when that is over; **✉ 2 waiting** over the list says how many still wait. One that is set aside gets it like the others.
+Before a break or a restart, `Ctrl+Shift+Y` opens **Message all sessions**: write once, untick the sessions it is not for, and send. **All sessions** unticks or ticks all of them at once. **Hand off and stop** and **Continue without questions** are ready to use. A session that asks something, or has a line half written, gets the message when that is over; **✉ 2 waiting** over the list says how many still wait. One that is set aside gets it like the others.
 
 ## Look at what was changed
 
@@ -74,10 +75,12 @@ Closing one of several windows ends nothing: its sessions run on, and **Open the
 
 Quitting ends every session. So does closing the last window on Windows and Linux. If something would be lost, one question names it first; **Cancel** goes back. **Ask before quitting** in **Global settings** turns the question off.
 
-| After a restart | |
+To let them go on instead, turn on **Keep sessions running when Switchboard closes** in **Global settings**: then the question offers **Close, sessions go on**, and the next start has them again. [What to know first](keep-running.md)
+
+| After a restart, with that setting off | |
 |---|---|
 | Comes back when you reopen it | the Claude sessions with their conversations, in their windows; a plain terminal with a name, a pin or a color, as a new shell in its folder |
 | Is there as before | names, pins, archived and muted sessions, projects, scheduled tasks and their last runs, saved prompts, settings |
 | Is gone | a turn that was under way, plain terminals without a name, a pin or a color, running tasks, text that was not saved, the marks of reviewed files, the grid view |
 
-A session in the background service of Claude Code goes on without Switchboard. [What is possible there](keep-running.md)
+A session in the background service of Claude Code goes on without Switchboard. [What the app does with it](keep-running.md#the-background-sessions-of-claude-code)

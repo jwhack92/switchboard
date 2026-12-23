@@ -17,7 +17,7 @@
 .nm-paused .nm-count { background: rgb(var(--c-waiting-tint2) / 0.16); color: var(--c-waiting-78); }
 
 /* One more button: a window 800 wide keeps them all in one row under the name. */
-@container terminal-header (max-width: 480px) {
+@container terminal-header (max-width: 660px) {
   #terminal-header-controls { column-gap: 5px; }
 }
 

@@ -13,6 +13,9 @@
 // cleaned away stays in the next copy, and a transcript that lacks what the copy has
 // (another conversation under the same id, or one that was cut off) does not replace it.
 //
+// All copies together have a limit. A copy that does not fit makes room: the ones of the
+// sessions used longest ago go, of those that main says may go (makeRoom).
+//
 // <copies>/<id>/about.json says what the list needs of the session, for a database that
 // does not know the copy.
 
@@ -123,18 +126,30 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     }
   }
 
-  /** The copies the database does not know, told as 'found', and those it knows that are not there, as 'missing'. */
+  /**
+   * known: { id: bytes } of the database. Told are the copies it does not know, as 'found', those that
+   * are not there, as 'missing', those of another size, as 'size', and what nobody can name, as 'stray'.
+   */
   async function compare(known, told) {
     const names = await fsp.readdir(copiesDir);
-    for (const id of known) if (isId(id) && !await plainFile(path.join(placeOf(id), `${id}.jsonl`))) told({ id, state: 'missing' });
+    for (const [id, was] of Object.entries(known)) {
+      if (!isId(id)) continue;
+      if (!await plainFile(path.join(placeOf(id), `${id}.jsonl`))) { told({ id, state: 'missing' }); continue; }
+      const bytes = await bytesOf(placeOf(id)).catch(() => was);
+      if (bytes !== was) told({ id, state: 'size', bytes });
+    }
     for (const id of names) {
-      if (!isId(id) || known.includes(id) || !await plainFile(path.join(placeOf(id), `${id}.jsonl`))) continue;
+      if (!isId(id) || Object.hasOwn(known, id)) continue;
+      const bytes = await bytesOf(placeOf(id)).catch(() => 0);
       try {
         const file = path.join(placeOf(id), ABOUT);
         const about = JSON.parse(await fsp.readFile(file, 'utf8'));
-        if (!isFolder(about?.folder)) continue;
-        told({ id, state: 'found', about, bytes: await bytesOf(placeOf(id)), copiedAt: Math.floor((await fsp.stat(file)).mtimeMs) });
+        if (isFolder(about?.folder) && await plainFile(path.join(placeOf(id), `${id}.jsonl`))) {
+          told({ id, state: 'found', about, bytes, copiedAt: Math.floor((await fsp.stat(file)).mtimeMs) });
+          continue;
+        }
       } catch {} // without it nobody can say what it is a copy of
+      if (bytes) told({ id, state: 'stray', bytes });
     }
   }
 
@@ -144,7 +159,7 @@ function createSessionCopies({ projectsDir, copiesDir }) {
   /**
    * stamp: of the copy there is, or null. room: how many bytes may be used, that copy left out.
    * bytes: of that copy; one that has not as many is not whole. about: what the list needs of the session.
-   * Answers { state }: 'same', 'full' (no room), 'gone' (no transcript to copy), 'other' (the transcript
+   * Answers { state }: 'same', 'full' (no room, with how much is short), 'gone' (no transcript to copy), 'other' (the transcript
    * lacks what the copy has, which stays) or 'copied' with { stamp, bytes }.
    */
   async function copy({ id, folder, stamp, room, bytes: known, about }) {
@@ -160,7 +175,8 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     if (!await holds(source + '.jsonl', copied)) return { state: 'other' };
     const rels = new Set(files.map(({ rel }) => rel));
     const cleaned = (await filesUnder(path.join(place, id))).filter(({ rel }) => !rels.has(rel));
-    if (sizeOf(all) + sizeOf(cleaned) > room) return { state: 'full' };
+    const short = sizeOf(all) + sizeOf(cleaned) - room;
+    if (short > 0) return { state: 'full', short };
 
     const part = path.join(copiesDir, `.${id}.part`), old = path.join(copiesDir, `.${id}.old`);
     await fsp.rm(part, RETRY);
@@ -196,7 +212,7 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     }
   }
 
-  /** Deletes a copy. Without `sure` only while the original is there and has all of it. */
+  /** Deletes a copy. Without `sure` only while the original is there and has all of it. left: some of its files are still there, out of the way. */
   async function drop({ id, folder, sure = false }) {
     if (!sure) {
       const transcript = sourceOf(folder, id) + '.jsonl';
@@ -207,8 +223,8 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     const part = path.join(copiesDir, `.${id}.part`);
     await fsp.rm(part, RETRY);
     if (await plainDir(placeOf(id))) await rename(placeOf(id), part);
-    await fsp.rm(part, RETRY).catch(() => {}); // tidy() takes it the next time
-    return { state: 'dropped' };
+    const left = await fsp.rm(part, RETRY).then(() => false, () => true); // tidy() takes it the next time
+    return { state: 'dropped', left };
   }
 
   /** A file at its place, whole or not at all, and never over another one. Its time is now: by its old one Claude Code would delete it again at once. */
@@ -253,29 +269,75 @@ function createSessionCopies({ projectsDir, copiesDir }) {
     return { state: 'back' };
   }
 
-  const does = { copy, drop, putBack };
+  const does = { drop, putBack };
 
   /**
    * One after the other. usedBytes: of all copies; limitBytes: how much they may use.
-   * told({ id, state, ... }) after each, state 'failed' with { error }. known: the ids of all copies
+   * told({ id, state, ... }) after each, state 'failed' with { error }. known: the copies
    * the database has, to be told what it does not know (compare).
+   * spare: the copies that may go when there is no room, as { id, folder, bytes, usedMs }, the first to go
+   * first. Told as 'evicted' with { bytes }, or as 'held' with { error } when one could not be deleted.
    */
-  async function run(jobs, { usedBytes = 0, limitBytes = Infinity, known = null } = {}, told = () => {}) {
+  async function run(jobs, { usedBytes = 0, limitBytes = Infinity, known = null, spare = [] } = {}, told = () => {}) {
     await fsp.mkdir(copiesDir, { recursive: true });
     await tidy();
     if (known) await compare(known, told);
     let used = usedBytes;
+    const going = new Map(spare.map((one) => [one.id, one]));
+    const evicted = new Set();
+    let held = 0; // bytes of those that will go later: no newer one goes in their place
+
+    /** Deletes the first of `list` until `short` bytes are free. Answers whether they are. */
+    async function makeRoom(short, list) {
+      let open = short - held;
+      for (const one of list) {
+        if (open <= 0) break;
+        going.delete(one.id);
+        try {
+          const { state, left } = await drop({ id: one.id, folder: one.folder });
+          if (state !== 'dropped') continue; // the last one of its session: the next one goes instead
+          evicted.add(one.id);
+          used -= one.bytes;
+          short -= one.bytes;
+          told({ id: one.id, state: 'evicted', bytes: one.bytes, left });
+        } catch (err) {
+          held += one.bytes;
+          told({ id: one.id, state: 'held', error: err.message });
+        }
+        open -= one.bytes;
+      }
+      return short <= 0;
+    }
+    const keepLimit = () => makeRoom(used - limitBytes, [...going.values()]);
+
+    async function copyWithRoom(job) {
+      if (evicted.has(job.id)) return { state: 'full' }; // it would come and go
+      const roomNow = () => limitBytes - (used - (job.bytes || 0));
+      const answer = await copy({ ...job, room: roomNow() });
+      if (answer.state !== 'full') return answer;
+      const older = [...going.values()].filter((one) => one.id !== job.id && (job.pinned || one.usedMs < job.usedMs));
+      // Nothing goes for a copy that has no room even then.
+      if (sizeOf(older.map(({ bytes }) => ({ size: bytes }))) < answer.short || !await makeRoom(answer.short, older)) return { state: 'full' };
+      return copy({ ...job, room: roomNow() });
+    }
+
+    let kept = false; // whether what was there is below the limit, as far as that goes
     for (const job of jobs) {
+      if (job.does === 'copy' && !kept) { await keepLimit(); kept = true; }
       let answer;
       try {
-        answer = await does[job.does]({ ...job, room: limitBytes - (used - (job.bytes || 0)) });
-        if (answer.state === 'copied') used += answer.bytes - (job.bytes || 0);
+        answer = job.does === 'copy' ? await copyWithRoom(job) : await does[job.does](job);
+        if (answer.state === 'copied') {
+          used += answer.bytes - (job.bytes || 0);
+          if (going.has(job.id)) going.get(job.id).bytes = answer.bytes;
+        }
         if (answer.state === 'dropped') used -= job.bytes || 0;
       } catch (err) {
         answer = { state: 'failed', error: err.message };
       }
       told({ id: job.id, ...answer });
     }
+    await keepLimit(); // also when nothing was copied, and for a transcript that grew while it was
   }
 
   return { run };

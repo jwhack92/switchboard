@@ -117,6 +117,9 @@ test('the end of a transcript says whether its turn is still open: a prompt, a t
     const user = (content) => ({ type: 'user', message: { role: 'user', content } });
     const text = { type: 'text', text: 'Done.' };
     assert.equal((await endOf(said(text))).isOpen, undefined);
+    assert.equal((await endOf(said(text))).failed, undefined);
+    assert.equal((await endOf(line('API Error: 529 **Overloaded**'))).failed, 'API Error: 529 Overloaded');
+    assert.equal((await endOf(line("You've hit your session limit · resets 3pm (UTC)"))).failed, undefined, 'a limit is told as one');
     assert.equal((await endOf(line("You've hit your session limit · resets 3pm (UTC)"))).isOpen, undefined);
     assert.equal((await endOf(user([{ type: 'text', text: '[Request interrupted by user]' }]))).isOpen, undefined);
     for (const entry of [user('Fix it'), user([{ type: 'tool_result', tool_use_id: 't', content: 'x' }]), said(text, { type: 'tool_use', id: 't', name: 'Bash', input: {} })]) {

@@ -17,7 +17,7 @@
 // (git-graph-panel.js), sessionFilesEl, sessionFilesName, sessionFilePlace,
 // openSessionFiles (session-files.js), reviewChanges, changedByName (changed-by.js),
 // alertDialog (dialogs.js), copyText, showCopyNote (copy-text.js), sessionMap,
-// openSessions, activeSessionId (app.js), formatDate (utils.js)
+// openSessions, activeSessionId (app.js), formatDate (utils.js), BranchBehind (branch-behind.js)
 
 const WORK_EVERY_MS = 5000;
 const WORK_ROWS = 15;
@@ -48,6 +48,7 @@ function createSessionWorkView(sessionId) {
   let answers = [];            // one for each of facts.repos
   let gone = false, loading = null, again = false, timer = null, endedAt = -Infinity;
   let round = 0;
+  let behind = null;           // the line of its own branch (branch-behind.js)
   const rowsShown = new Map(); // list -> how many rows
 
   // --- Asking ---
@@ -65,6 +66,7 @@ function createSessionWorkView(sessionId) {
     const before = new Map((facts?.repos || []).map((repo, i) => [repo, answers[i]]));
     facts = said;
     place = branch;
+    behind?.load();
     answers = facts.repos.map((repo) => before.get(repo));
     draw();
     const waiting = facts.repos.map((repo, i) => [repo, i]);
@@ -111,6 +113,7 @@ function createSessionWorkView(sessionId) {
     const at = host.contains(document.activeElement) ? document.activeElement : null;
     const name = at?.dataset.key;
     host.replaceChildren(...make());
+    if (at?.isConnected && document.activeElement !== at) at.focus({ preventScroll: true }); // it was moved, not made anew
     if (!at || at.isConnected) return;
     const same = [...host.querySelectorAll('[data-key]')];
     (same.find((one) => one.dataset.key === name) || copy).focus({ preventScroll: true });
@@ -225,6 +228,11 @@ function createSessionWorkView(sessionId) {
     if (repo === facts.ownRoot) {
       const history = button('Git history', 'wp-link wp-history', `history ${repo}`, () => openSessionHistory(sessionId));
       box.firstChild.append(history);
+      if (!behind && window.BranchBehind) {
+        behind = window.BranchBehind.strip({ place: { session: sessionId }, done: load });
+        behind.load();
+      }
+      if (behind) box.append(behind.root);
     }
     const part = (title, ...content) => { box.append(el('h4', 'wp-sub', title), ...content.filter(Boolean)); };
     if (commits.length) {
@@ -290,14 +298,11 @@ function createSessionWorkView(sessionId) {
     return parts;
   }
 
-  /** The Changes view of the project at this file; without a project the Git history, which shows it too. */
+  /** The Changes view of the project at this file; without a project one question first (review-place.js). */
   async function openWorkDiff(repo, name) {
     const full = `${repo.replace(/[\\/]+$/, '')}/${name}`;
-    const found = await window.api.sessionReviewPlace(sessionId, [full]).catch((err) => ({ error: err.message }));
-    if (gone) return;
-    if (found && !found.error) reviewChanges({ projectId: found.projectId, folderPath: found.folderPath, sessionId, select: name });
-    else if (!found && repo === facts.ownRoot) openSessionHistory(sessionId);
-    else await alertDialog(found?.error || 'This repository is not attached to a project, so its changes cannot be shown here. Attach its folder to a project first.', { title: T.baseName(name) });
+    const found = await placeToReview(sessionId, [full], T.baseName(name));
+    if (found && !gone) reviewChanges({ projectId: found.projectId, folderPath: found.folderPath, sessionId, select: name });
   }
 
   copy.addEventListener('click', async () => {
@@ -324,6 +329,7 @@ function createSessionWorkView(sessionId) {
     },
     rekey(_oldId, newId) {
       sessionId = newId;
+      behind = null;
       round++; // an answer on its way is about the old one
       loading = null;
       endedAt = -Infinity;

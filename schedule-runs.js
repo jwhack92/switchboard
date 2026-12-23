@@ -78,6 +78,7 @@ function createScheduleRuns({
   let watchedUntil = null; // the times up to here were looked at
   let hasLooked = false;   // since the app started
   let over = false;        // the app ends
+  const resumed = new Set(); // runs whose session went on without the app
   const lastStart = new Map(); // schedule id -> the run that was begun last
   const claimed = new Set();   // runs whose program is being made
   const waitsForWindow = new Map(); // run id -> the timer that gives it up
@@ -184,7 +185,7 @@ function createScheduleRuns({
     db.putScheduleRun({ ...run, state: 'working', sessionId, projectPath: session.projectPath || null, reason: null, endedAt: null });
     const track = { id: run.id, scheduleId, state: 'working', seen: 'resting', isNew: true, look: 0, timer: null };
     session._scheduleRun = track;
-    track.timer = setTimer(() => { track.timer = null; silent(session, track).catch(failed); }, SILENT_MS);
+    lookWhenSilent(session, track);
     onChange();
   }
 
@@ -245,6 +246,10 @@ function createScheduleRuns({
       log.warn(`[schedule] the end of ${id} could not be read: ${err.message}`);
       return { state: 'none', reply: '' };
     }
+  }
+
+  function lookWhenSilent(session, track) {
+    track.timer = setTimer(() => { track.timer = null; silent(session, track).catch(failed); }, SILENT_MS);
   }
 
   /** Its program is there and has said nothing: it may stand at a sign-in, or ask whether it may trust the folder. */
@@ -337,11 +342,26 @@ function createScheduleRuns({
     noteWatched();
   }
 
+  /** The session of this run went on while the app was closed. run: what was on its record. */
+  function resume(session, { id, scheduleId, state, seen, isNew }) {
+    if (!db.getScheduleRun(id)) return;
+    resumed.add(id);
+    session._scheduleRun = { id, scheduleId, state, seen, isNew: !!isNew, look: 0, timer: null };
+    // It was closed if the session came back late, after startup().
+    if (db.getScheduleRun(id).state !== state) change(id, { state, reason: null, endedAt: null });
+    // The quit has broken off whatever was to be looked at later.
+    if (seen === 'waiting') waits(session, session._scheduleRun);
+    else if (isOver(state)) return;
+    else if (isNew) lookWhenSilent(session, session._scheduleRun);
+    else if (seen === 'resting') settle(session, session._scheduleRun).catch(failed);
+  }
+
   /** What the last run of the app left open. Before the first window can start a session. */
   function startup() {
     db.removeOrphanScheduleRuns();
     watchedUntil = db.schedulesWatchedUntil();
     for (const run of db.unendedScheduleRuns()) {
+      if (resumed.has(run.id)) continue;
       if (run.state === 'starting') { notStarted(run.id, REASONS.closed); continue; }
       db.putScheduleRun({ ...run, state: 'stopped', reason: REASONS.closed });
       // It may have finished, and the app ended before it saw that.
@@ -351,9 +371,10 @@ function createScheduleRuns({
     }
   }
 
-  /** The app ends, and its sessions with it. */
-  function quitting() {
+  /** The app ends, and its sessions with it, but for those that go on. */
+  function quitting(goesOn = () => false) {
     for (const session of sessions.values()) {
+      if (goesOn(session)) { if (session._scheduleRun) hush(session._scheduleRun); continue; }
       const track = leave(session);
       // One at rest may have finished just now: the next start reads its transcript.
       if (track && !isOver(track.state) && track.seen !== 'resting') setState(track, 'stopped', { reason: REASONS.closed });
@@ -379,7 +400,7 @@ function createScheduleRuns({
     return lists;
   }
 
-  return { begin, claim, isStarting, notStarted, started, skipped, heldBack, changed, typed, ended, looked, startup, quitting, list };
+  return { begin, claim, isStarting, notStarted, started, skipped, heldBack, changed, typed, ended, looked, resume, startup, quitting, list };
 }
 
 module.exports = { createScheduleRuns, missedBetween, REASONS, REMIND_MS };

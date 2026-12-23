@@ -4,6 +4,8 @@
 
 Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
 
+Under **Older** a folder shows its newest sessions, and **show all** the rest. **Sessions shown for each folder** (10 at first) and **Days a session is shown** (3 at first) in **Global settings** say how many.
+
 - **View** above the list filters it, and opens the session grid, a new window, the quick switcher and other lists.
 - **+** starts a session in the Scratch folder, which belongs to no project. The arrow beside it has the other ways to start one, and **Add folder…**.
 - A right-click on a session or a folder, or **⋯**, has everything else.
@@ -49,6 +51,16 @@ The menu of a folder has **Stop all sessions…** while some run there, which na
 
 To bring back only some, choose them in [Tidy up sessions](#tidy-up-many-old-sessions).
 
+### Hide a folder
+
+**Hide folder** in **Folder settings…** takes a folder out of the lists, and the cross in the header of a worktree does the same for that one. Nothing is deleted. **Undo** is in the status bar for some seconds; later, **Add folder…** shows it again.
+
+**Add folder…** opens at the folder you used last, or at the one in **Where to look for new folders** in **Global settings**.
+
+### A folder that was moved or renamed
+
+A session does not open when its folder is gone. **Choose the folder…**, where the terminal would be, asks where it is now. The place in the list, the settings, scheduled tasks and saved prompts go to the new folder. The old sessions stay listed under the old one. This cannot be undone.
+
 ### The closed sidebar
 
 A narrow strip shows a sign for each open session, with its state and the first letters of its name. A click goes there, and **+** starts a session in the Scratch folder. A line at its upper or lower end means that more signs are there. It has the color of an alarm if one of them needs you or broke.
@@ -77,6 +89,9 @@ The box above the list finds words anywhere in your conversations, in any order,
 - **Labels** — **Labels…** under **More** in the menu of a session gives it up to 5 short words. `label:word` in the search box finds them, and so does **Labels** under **More** in the View menu.
 - **Colors** — **Color** under **More** in the menu of a pinned session, and in the menu of a folder, gives it one of eight colors. The color of a folder shows in the list. For a session, a thin mark shows it in the list, the grid, the terminal header and the quick switcher, and a colored circle stands in front of the title of the window. Its name is in the tooltip. The color goes where the pin goes.
 
+- **Unread** — **Mark as unread** in the menu of a session puts it among those you have not read, to come back to it. **Mark as read** takes that off.
+- **The ID** — **Copy session ID** and **Copy resume command**, under **More** in the menu, are for going on in another terminal.
+
 ## Sessions from elsewhere
 
 - **In another program** — A session that runs in another terminal or editor has the mark **elsewhere**, and one in the background service of Claude Code the mark **background**, or **works** or **asks** when it does. Switchboard asks before it opens such a session a second time.
@@ -90,7 +105,7 @@ The field above finds them by words of their name. The filters show only archive
 
 **Choose** rows with a click, `Shift` and a click, or `Space` and the arrow keys. `Ctrl+A` chooses all that are shown. A session has a mark when it is pinned, has a label, or when a project, a scheduled task or the history of another session points to it. `Ctrl+A` and `Shift` leave it out: choose it by its own row. For links, only the beginning of each history is read.
 
-**Archive** and **Take out of the archive** can be undone with one click.
+**Archive** and **Take out of the archive** can be undone with one click. A session that rests at an empty prompt is stopped and archived at once; one that works, asks, or has text at its prompt is asked about first.
 
 **Delete for good…** takes only archived sessions, asks once for all of them, and moves them to the recycle bin. A session that was used, pinned or labeled in the meantime, or runs again, stays.
 

@@ -31,7 +31,7 @@ const SCHEDULE_FILE = '---\nname: Tide table\ncron: 0 6 * * 1\nenabled: true\nsl
 // Every setting of both forms, none of them the default, and off where a switch can be off.
 const GLOBAL = {
   permissionMode: 'plan', dangerouslySkipPermissions: false, worktree: true, worktreeName: 'pier', chrome: true, addDirs: '/tmp', preLaunchCmd: 'env',
-  projectBaseDir: '/tmp', uiScale: 1.1, terminalTheme: 'dracula', shellProfile: 'bash', speakReplies: 'off', speakAlerts: false, speechVoice: '',
+  projectBaseDir: '/tmp', uiScale: 1.1, terminalTheme: 'dracula', shellProfile: process.platform === 'win32' ? 'git-bash' : 'bash', speakReplies: 'off', speakAlerts: false, speechVoice: '',
   speechRate: 1.5, speechWindowSec: 45, visibleSessionCount: 7, sessionMaxAgeDays: 12, mcpEmulation: true, sidebarWidth: 410,
 };
 // Those that came after b5bfedf, for a version that has them.

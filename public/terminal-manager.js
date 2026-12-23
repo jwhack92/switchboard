@@ -479,8 +479,10 @@ function fitUnseen(entry) {
  * Gives a terminal that has just been shown its size, before the text of a
  * moved session is written into it. A new one has 80 columns, and a line that
  * was broken there stays broken: re-wrapping is off (windowsPty below).
+ * size: { cols, rows } the lines of the text were broken for, where that is known.
  */
-function fitForHistory(entry) {
+function fitForHistory(entry, size = null) {
+  if (size?.cols && size?.rows) { entry.terminal.resize(size.cols, size.rows); return; }
   safeFit(entry);
   if (entry.fitted) return;
   // Behind another view it can't be measured. The others here have the size it will get.
@@ -1016,6 +1018,7 @@ function createTerminalEntry(session) {
   terminal.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   terminal.unicode.activeVersion = '15';
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
+  if (typeof LineEnds !== 'undefined') LineEnds.attach(terminal);
   terminal.open(container);
   if (typeof TerminalDraw !== 'undefined') TerminalDraw.attach(terminal);
   container.style.backgroundColor = TERMINAL_THEME.background;

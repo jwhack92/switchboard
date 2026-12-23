@@ -53,7 +53,7 @@ function boot({ settings = { everywhereKey: 'Ctrl+Alt+J', trayIcon: true }, plat
     settings: () => h.settings, snapshot: () => h.signals,
     findSession: (id) => ({ id, session: h.ended.has(id) || !h.signals[id] ? null : { projectPath: '/work/R&D', sig: { needsYouSinceMs: h.since[id] ?? 0 } } }),
     titleOf: (id) => (id === 'unnamed' ? '' : `Title ${id}`), makeImage: (mark) => image(`count ${mark}`),
-    ending: () => h.ending, newWindow: () => { h.made++; }, platform, name, now: () => h.at,
+    ending: () => h.ending, newWindow: () => { h.made++; }, answerBox: { toggle: () => h.did.push('box'), open: () => h.did.push('box open') }, platform, name, now: () => h.at,
   });
   /** A press after a pause; the windows' state is as the last one left it. */
   h.press = (after = 5000) => { h.at += after; for (const run of h.keys.values()) run(); };
@@ -239,7 +239,7 @@ test('the menu lists at most 15, those that ask first, and says how many are lef
   assert.equal(labels[0], '10 sessions need you');
   assert.equal(labels[1], 'Title q9 · R&&D', 'the one that waits longest; "&" is a sign, not a mark');
   assert.equal(labels[11], '10 working');
-  assert.deepEqual(labels.slice(17), ['5 more in the window', undefined, 'New session…', undefined, 'Quit']);
+  assert.deepEqual(labels.slice(17), ['5 more in the window', undefined, 'Answer in a small window', 'New session…', undefined, 'Quit']);
   assert.equal(labels.filter((label) => /^Title/.test(label)).length, T.MENU_MAX);
 });
 
@@ -337,4 +337,40 @@ test('the icon of a second copy says that it is the second', () => {
   assert.equal(h.trays[0].tip, 'Switchboard (2): no session needs you');
   h.it.changed('error');
   assert.equal(h.trays[0].tip, 'Switchboard (2): a session has an error');
+});
+
+test('the key of the small window opens it and nothing else, once while it is held down, and not while the app quits', () => {
+  const h = boot({ settings: { everywhereKey: 'Ctrl+Alt+J', answerKey: 'Ctrl+Alt+K', trayIcon: true } });
+  const press = (key, after) => { h.at += after; h.keys.get(key)(); };
+  for (const after of [5000, 500, 30, 700]) press('Ctrl+Alt+K', after);
+  assert.deepEqual([h.did, h.sent], [['box'], []], 'no window of the app comes to the front');
+  press('Ctrl+Alt+J', 10);
+  assert.equal(h.did.at(-1), 'front 1', 'each key is held for itself');
+  h.trays[0]['right-click']();
+  h.trays[0].menu.find((row) => row.label === 'Answer in a small window').click();
+  assert.equal(h.did.at(-1), 'box open');
+  h.ending = true;
+  press('Ctrl+Alt+K', 5000);
+  assert.equal(h.did.at(-1), 'box open');
+  h.events['will-quit']();
+  assert.equal(h.keys.size, 0);
+});
+
+test('the two keys change places in one save, one key is not for both, and a refused one is named', () => {
+  const refuses = [];
+  const h = boot({ settings: { everywhereKey: 'Ctrl+Alt+J', answerKey: 'Ctrl+Alt+K', trayIcon: false }, refuses });
+  const held = (name) => h.handlers['everywhere-key']({}, name);
+  const free = (key, name) => h.handlers['everywhere-key-free']({}, key, name);
+  assert.equal(free('Ctrl+Alt+J', 'answerKey'), true, 'the form knows whether the other field still has it');
+  assert.equal(h.keys.size, 2, 'and asking takes it from nobody');
+  h.save({ everywhereKey: 'Ctrl+Alt+K', answerKey: 'Ctrl+Alt+J' });
+  assert.deepEqual([held('everywhereKey'), held('answerKey'), h.sent], [{ key: 'Ctrl+Alt+K', held: true }, { key: 'Ctrl+Alt+J', held: true }, []]);
+  h.at += 5000;
+  h.keys.get('Ctrl+Alt+J')();
+  assert.deepEqual(h.did, ['box']);
+  h.save({ answerKey: 'Ctrl+Alt+K' }); // a file with settings can bring that
+  assert.deepEqual([held('everywhereKey').held, held('answerKey').held, h.sent.at(-1)], [true, false, [1, 'from-anywhere', 'answer-key-taken']]);
+  refuses.push('Ctrl+Alt+L');
+  h.save({ answerKey: 'Ctrl+Alt+L' });
+  assert.deepEqual(h.sent.length, 2);
 });

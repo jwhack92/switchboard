@@ -764,7 +764,7 @@ function rebindSidebarEvents(projects) {
     if (!session || boundRows.get(item) === session) return;
     boundRows.set(item, session);
 
-    item.onclick = () => openSession(session);
+    item.onclick = () => openFromRow(session); // read-first.js
 
     // The drag handle has a right-click of its own ("move to another window",
     // session-drag.js), which runs first: without the checks the second menu
@@ -894,7 +894,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
   // terminal-manager.js does not have.
   const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
   // As it is now: a row waits with its new content while the pointer is on the list.
-  return SidebarMenu.sessionItems(sessionMap.get(id) || session, facts, {
+  const items = SidebarMenu.sessionItems(sessionMap.get(id) || session, facts, {
     stop: () => confirmAndStopSession(session.sessionId),
     dismiss: () => dismissRow(session),
     rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
@@ -919,6 +919,8 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     parts: SessionChains.menuItems(session),
     moves: { label: projectForSession(session) ? 'Move to track or project' : 'Move to project', items: moves },
   });
+  window.BranchBehind?.addTo(items, session);    // "Bring in main…"
+  return window.PullMake?.addTo(items, session) || items;    // "Make a pull request…"
 }
 
 /** The menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */
@@ -952,7 +954,8 @@ function openHeaderMenu(project, { anchor, x, y }) {
     star: ProjectStars.item(project.projectPath),
     color: window.PinColors?.folderItem(project.projectPath),
     // The branch that is checked out there: git-land.js.
-    merge: WORKTREE_PATH.test(project.projectPath) ? () => GitLand.open({ place: { folder: project.projectPath } }) : null,
+    merge: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.merge(project.projectPath) : null,
+    removeTree: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.remove(project.projectPath) : null, // worktree-remove.js
   });
   showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
 }

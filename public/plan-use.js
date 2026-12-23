@@ -78,6 +78,14 @@
       advice: 'Ask for agents on Sonnet or Haiku for such tasks, or name the model in the file of the agent.' };
   }
 
+  /** The tick for all that can have one, from three on: { checked, some, change(on) }, or null. change: those that are to be changed. */
+  function allTick(stopped) {
+    const those = stopped.filter((one) => one.untilMs !== null);
+    if (those.length < 3) return null;
+    const on = those.filter((one) => one.goOn).length;
+    return { checked: on === those.length, some: on > 0 && on < those.length, change: (wanted) => those.filter((one) => !!one.goOn !== wanted) };
+  }
+
   function goOnText(waiting, words, nowMs) {
     if (!waiting.length) return 'Tick the sessions that are to go on by themselves.';
     const first = Math.min(...waiting.map((one) => one.dueMs));
@@ -101,7 +109,7 @@
   /** When who used it is asked for again. 500,000 answers in a week take seconds: at most a thirtieth of the time goes into that. */
   const againAfter = (tookMs) => Math.max(10000, Math.min(5 * MINUTE, tookMs * 30));
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = { againAfter, paceText, aheadChip, hintText, goOnText, linesOf, percent, timeText };
+  if (typeof module !== 'undefined' && module.exports) module.exports = { againAfter, paceText, aheadChip, hintText, goOnText, allTick, linesOf, percent, timeText };
   if (typeof document === 'undefined') return;
 
   const el = makeEl;
@@ -321,6 +329,27 @@
       }
       const problem = el('p', 'pu-wrong');
       problem.setAttribute('role', 'alert');
+      const all = allTick(state.stopped);
+      if (all) {
+        const item = el('li', 'pu-stop');
+        const label = el('label', 'pu-tick pu-all');
+        const box = el('input');
+        box.type = 'checkbox';
+        box.checked = all.checked;
+        box.indeterminate = all.some;
+        box.dataset.key = 'tick all';
+        box.addEventListener('change', async () => {
+          const on = box.checked; // before the message is saved: that can draw the list anew
+          await saveWords();
+          for (const one of all.change(on)) {
+            const done = await window.api.planUseGoOn(one.sessionId, on).catch((err) => ({ ok: false, error: err.message }));
+            if (!done.ok) { tellIn(problem, `Not saved for “${nameOf(one)}”. ${done.error}`); break; }
+          }
+        });
+        label.append(box, 'All sessions');
+        item.append(label);
+        list.prepend(item);
+      }
       const field = el('input', 'pu-words');
       field.type = 'text';
       field.maxLength = 500;

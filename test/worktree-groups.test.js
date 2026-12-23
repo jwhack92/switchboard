@@ -38,6 +38,17 @@ test('worktreeName', () => {
   assert.equal(worktreeName('C:\\w\\shop'), 'shop');
 });
 
+test('a worktree that the app itself made beside the repository stands under it', () => {
+  assert.deepEqual(nest('/w/shop', '/w/shop-worktrees/fix-1', '/w/shop-worktrees/fix-2/'), { '/w/shop': ['/w/shop-worktrees/fix-1', '/w/shop-worktrees/fix-2/'] });
+  assert.deepEqual(nest('C:\\w\\Shop', 'c:/w/shop-worktrees/fix'), { 'C:\\w\\Shop': ['c:/w/shop-worktrees/fix'] });
+  assert.equal(worktreeName('/w/shop-worktrees/fix-1'), 'fix-1');
+  assert.equal(repositoryOf('/w/shop-worktrees/a/.claude/worktrees/b'), '/w/shop');
+  assert.equal(repositoryOf('/w/shop/.claude-worktrees/a'), '/w/shop');
+  // The folder that holds them, one deeper in it, and one that only has such a name are none.
+  for (const path of ['/w/shop-worktrees', '/w/shop-worktrees/fix/src', '/w/-worktrees/x', '/w/worktrees/x']) assert.equal(repositoryOf(path), path);
+  assert.equal(hiddenTest(['/w/shop'])('/w/shop-worktrees/fix-1'), true);
+});
+
 test('repositoryOf: a worktree, one made in another, and any other folder', () => {
   assert.equal(repositoryOf('C:\\w\\shop\\.claude\\worktrees\\fix-1'), 'C:\\w\\shop');
   assert.equal(repositoryOf('/w/a/.claude/worktrees/x/.claude/worktrees/y'), '/w/a');
