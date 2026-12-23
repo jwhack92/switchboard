@@ -65,7 +65,7 @@ test('a removed folder comes back at its place, and no folder that was not remov
   const h = setup(t, { stored: [a, b] });
   await h.ask('remove-knowledge-folder', a);
   await h.ask('remove-knowledge-folder', '/etc');
-  assert.equal((await h.ask('put-back-knowledge-folder', '/etc')).ok, false);
+  for (const wrong of ['/etc', null, 7]) assert.equal((await h.ask('put-back-knowledge-folder', wrong)).ok, false);
   assert.deepEqual(h.settings.get(KNOWLEDGE_FOLDERS), [b]);
   assert.equal((await h.ask('put-back-knowledge-folder', a)).ok, true);
   assert.deepEqual(h.settings.get(KNOWLEDGE_FOLDERS), [a, b]);
