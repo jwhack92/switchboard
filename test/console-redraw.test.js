@@ -421,6 +421,27 @@ test('a prompt drawn again by the number of its row, after a move to a window of
   }
 });
 
+test('a size on the way that the console never got: the cursor of a program that draws all again stands where the console says', async (t) => {
+  // As recorded on Windows 11: a panel opens beside the terminal, or the window is dragged. The program draws at the
+  // new size too, so all comes twice. A draft of two rows; the console names the row of its cursor.
+  const long = `> look at ${'the crates on the quay '.repeat(3)}end`;
+  for (const [cols, rows] of [[52, 14], [64, 14], [52, 11], [50, 11], [70, 20]]) {
+    for (const [name, draft, place] of [['one row', '> look at', '3;10'], ['two rows', long, `4;${long.length - 50 + 1}`]]) {
+      const terminal = open(t, { cols: 90, rows: 14 });
+      const all = (height, taken) => `\x1b[?25l\x1b[H${['', '-'.repeat(40), draft, '-'.repeat(40), '  status', ...Array(height - 5 - taken).fill('')].map((row) => `${row}\x1b[K`).join('\r\n')}`;
+      await write(terminal, `${lines(1, 30).join('\r\n')}\x1b[2J${all(14, 0)}\x1b[3;${draft.length + 1}H\x1b[?25h`);
+      terminal.resize(cols, rows);
+      terminal.resize(50, 14);
+      const taken = draft === long ? 1 : 0;
+      for (let i = 0; i < 3; i++) {
+        await write(terminal, `${all(14, taken)}\x1b[${place}H\x1b[?25h${i ? '' : '\x1b[2J'}`);
+        const { cursorX, cursorY } = terminal.buffer.normal;
+        assert.equal(`${cursorY + 1};${cursorX + 1}`, place, `${cols} x ${rows}, ${name}, drawing ${i + 1}`);
+      }
+    }
+  }
+});
+
 test('an empty screen with the rows of the new size is the drawing for it: from there on nothing is taken for the old one', async (t) => {
   const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];
   t.after(() => both[1].dispose());

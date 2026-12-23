@@ -62,6 +62,7 @@ async function openGitHistory(page) {
 }
 
 async function newWindow(page) {
+  await page.waitFor('the scripts of the page', `document.readyState === 'complete'`); // a press before that reaches nobody
   await page.click('#view-menu-btn', 'the View menu');
   await choose(page, 'New window');
 }
