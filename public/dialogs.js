@@ -376,9 +376,12 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
   const atStart = isTyped ? null : shown();
   // With a text of its own the dialog leaves the one that waits for the next time alone.
   const place = `new-session:${project.projectPath}`;
+  // Only when they were changed here: those of the folder can be others by then.
+  const ofFolder = instructionsIn(dialog)?.value || '';
+  const ownInstructions = () => { const now = instructionsIn(dialog)?.value || ''; return now === ofFolder ? '' : now; };
   const draft = first && !(firstMessage && window.TypedDrafts?.take(place)) ? keepFields(overlay, place, {
     field: dialog.querySelector('.sp-first-message'),
-    texts: () => ({ first: first.text(), instructions: instructionsIn(dialog)?.value || '' }),
+    texts: () => ({ first: first.text(), instructions: ownInstructions() }),
     put(kept) {
       if (!firstMessage) first.setText(kept.first || '');
       const field = instructionsIn(dialog);
