@@ -78,6 +78,39 @@ test('a longer note stays longer', () => {
   assert.ok(ctx.noteTime('Typed but not sent: the input box does not show just this command. Look at it, then press Enter.') > 8000);
 });
 
+test('a note about what is still to be done waits for somebody who looks away, and any other one goes', () => {
+  let timers = [];
+  const window = new EventTarget();
+  const notes = [];
+  const document = { querySelector: () => notes.at(-1) ?? null, createElement: () => ({ setAttribute() {}, remove() { notes.splice(notes.indexOf(this), 1); } }), body: { appendChild: (el) => notes.push(el) } };
+  const ctx = vm.createContext({ document, window, AbortController, clearTimeout: () => { timers = []; }, setTimeout: (does, ms) => timers.push({ does, ms }) });
+  vm.runInContext(read('copy-text.js'), ctx);
+  const passes = () => { const [one] = timers.splice(0, 1); one.does(); return one.ms; };
+  const shown = () => notes.map((one) => one.textContent);
+
+  ctx.showCopyNote('Link copied.');
+  passes();
+  assert.deepEqual(shown(), []);
+
+  ctx.showCopyNote('Not sent yet.', { isKept: true });
+  window.dispatchEvent(new Event('pointermove')); // still there right after the click: that is not enough
+  passes();
+  assert.deepEqual([shown(), timers.length], [['Not sent yet.'], 0]);
+  window.dispatchEvent(new Event('keydown'));
+  window.dispatchEvent(new Event('pointermove'));
+  assert.deepEqual([shown(), timers.length], [['Not sent yet.'], 1], 'it can still be read');
+  assert.equal(passes(), 4000);
+  assert.deepEqual(shown(), []);
+
+  ctx.showCopyNote('Not sent yet.', { isKept: true });
+  passes();
+  ctx.showCopyNote('Link copied.'); // another one takes its place
+  window.dispatchEvent(new Event('keydown'));
+  assert.deepEqual([shown(), timers.map((one) => one.ms)], [['Link copied.'], [4000]]);
+  passes();
+  assert.deepEqual([shown(), timers.length], [[], 0]);
+});
+
 test('no other call drops the answer of writeClipboard', () => {
   const calls = fs.readdirSync(PUBLIC).filter(f => f.endsWith('.js') && !f.endsWith('-bundle.js'))
     .flatMap(f => read(f).split('\n').filter(l => /\.writeClipboard\(/.test(l) && !/^\s*(\/\/|\*)/.test(l)).map(l => `${f}: ${l.trim()}`));
