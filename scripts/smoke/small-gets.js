@@ -202,7 +202,9 @@ async function checkOrigin({ page, run, source, picture }) {
   fs.writeFileSync(transcriptOf(run, fork), line({ type: 'derived-from', v: 1, sessions: [{ type: 'claude_code_session', id: source.id }] })
     + line({ type: 'user', message: { role: 'user', content: fork.title } }));
   await page.waitFor('the fork in the list', `sessionMap.get('${fork.id}')?.forkedFrom === '${source.id}'`);
+  await pointAt(page, { x: 700, y: 400 }); // a new row waits while the pointer is over the sidebar
   await openOlder(page);
+  await page.waitFor('its row', `!!document.querySelector(${JSON.stringify(row(fork))})`);
   await openDetails(page, fork);
   await page.waitFor('the name of its source', `document.querySelector('.details-link')?.textContent === ${JSON.stringify(source.title)}`);
   await picture();

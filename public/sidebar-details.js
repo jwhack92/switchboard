@@ -320,7 +320,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !isTopLayer(card)) return;
     e.preventDefault();
-    e.stopPropagation();
+    e.stopImmediatePropagation();    // nor for a question under the card, which is on top once it is closed
     close();
   }, true);
   /** Is it pressed on the scrollbar of what it hit? What is inline has no width of this kind. */
