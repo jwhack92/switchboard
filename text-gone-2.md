@@ -1,0 +1,7 @@
+# text-gone-2: nothing that somebody typed may ever be lost
+
+Start from `origin/integ/features-after`. The user writes long messages and notes in many places of this app at once, and is called away, closes windows, reloads, updates and loses power.
+1. List every place where text can be typed: the prompts of sessions, the box for answers, next messages, saved prompts and what is filled into them, notes and todos, the editor, comments in a diff, a commit message, a pull request, schedules, folder instructions, search boxes with a long search, New session, several attempts, settings. For each, by experiment in the real app: what becomes of 300 typed characters when the box is closed with Escape, by a click beside it, by another shortcut, another view, a reload, the window closed, the app quit, the app killed (SIGKILL), its session ended or archived, its folder gone, saving failed, the same thing changed in another window or on disk?
+2. A table of all of it: kept, asked about, or lost.
+3. Repair what is lost without a word, the most likely cases first, with what the app has already (its drafts, its question before typed text goes) and not with something new beside it. A question only when there is something to lose; no new switch, no new screen. Drafts hold no passwords, are on this computer only, and go when the text was sent or thrown away.
+Each repair with a test that fails without it. Suite and `npm run smoke -- --all` at the end.
