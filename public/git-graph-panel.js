@@ -71,7 +71,11 @@ function openPanelOver({ sessionId, title, view: makeView }) {
     return true;
   }
   closeBtn.addEventListener('click', () => close());
-  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.target !== overlay) return;
+    e.preventDefault(); // or the press takes the keyboard from the terminal again
+    close();
+  });
   // Nothing else pressed here is a shortcut of the page underneath, but Alt+Left goes back from the panel.
   overlay.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || handleQuickSwitchKey(e)) return;

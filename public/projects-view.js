@@ -3219,7 +3219,28 @@ function onCtxPointerDown(e) {
   if (!openCtxMenu) return;
   // Submenus hang off document.body, not the root menu, so they count as inside too.
   const inside = openCtxMenu.contains(e.target) || openCtxMenu._subs.some(s => s.contains(e.target));
-  if (!inside) closeContextMenu();
+  if (inside) return;
+  const anchor = openCtxMenu._anchor;
+  closeContextMenu();
+  // A second press on the button that opened the menu closes it, and does not open it again.
+  if (e.button === 0 && anchor?.contains(e.target)) ignoreClickOn(anchor);
+}
+
+/** The click that ends this press is not the button's. The keyboard goes where it was before the menu. */
+function ignoreClickOn(anchor) {
+  const onClick = (e) => {
+    stop();
+    if (!e.detail || !anchor.contains(e.target)) return; // a key, or let go elsewhere
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    restoreFocusAfterAppDialog(null);
+  };
+  const stop = () => {
+    window.removeEventListener('click', onClick, true);
+    window.removeEventListener('pointerdown', stop, true);
+  };
+  window.addEventListener('click', onClick, true);
+  window.addEventListener('pointerdown', stop, true);
 }
 
 function placeMenu(menu, { x, y, anchor }) {
@@ -3323,6 +3344,7 @@ function showContextMenu(items, position) {
   const { anchor } = position || {};
   menu.setAttribute('aria-label', items.find(Boolean)?.head || anchor?.getAttribute('aria-label') || (anchor?.matches('button') && (anchor.title || anchor.textContent.trim())) || 'Actions');
   menu._subs = [];
+  menu._anchor = anchor;
   const remove = menu.remove.bind(menu);
   menu.remove = () => { for (const s of menu._subs) s.remove(); remove(); };
   document.body.appendChild(menu);

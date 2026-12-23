@@ -1419,7 +1419,9 @@ function handleFilesButton() {
   if (tabs.visible && waiting && tabs.active?.type === 'folder') {
     activateTab(waiting);
   } else if (tabs.visible && !waiting) {
+    const byMouse = document.activeElement === filesToggleEl && !filesToggleEl.matches?.(':focus-visible');
     handleClose();
+    if (byMouse && !tabs.visible) focusTerminal(); // as after the X
   } else if (!tabs.visible && tabs.active) {
     tabs.show();
     renderPanel();

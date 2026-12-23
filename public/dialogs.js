@@ -89,10 +89,13 @@ async function launchScheduleCreator(project) {
 }
 
 function showNewSessionPopover(project, anchorEl) {
-  // Remove any existing popover
-  document.querySelectorAll('.new-session-popover').forEach(el => el.remove());
+  // Remove any existing popover. Its own button closes it and does not open it again.
+  const open = [...document.querySelectorAll('.new-session-popover')];
+  open.forEach(el => el.remove());
+  if (open.some(el => el._anchor === anchorEl)) { restoreFocusAfterAppDialog(null); return; }
 
   const popover = document.createElement('div');
+  popover._anchor = anchorEl;
   popover.className = 'new-session-popover';
 
   const claudeBtn = document.createElement('button');
