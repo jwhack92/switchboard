@@ -3219,7 +3219,10 @@ function onCtxPointerDown(e) {
   if (!openCtxMenu) return;
   // Submenus hang off document.body, not the root menu, so they count as inside too.
   const inside = openCtxMenu.contains(e.target) || openCtxMenu._subs.some(s => s.contains(e.target));
-  if (!inside) closeContextMenu();
+  if (inside) return;
+  const { _opener } = openCtxMenu;
+  closeContextMenu();
+  if (e.button === 0 && _opener?.contains(e.target)) onlyCloses(e); // menu-keys.js
 }
 
 function placeMenu(menu, { x, y, anchor }) {
@@ -3323,6 +3326,8 @@ function showContextMenu(items, position) {
   const { anchor } = position || {};
   menu.setAttribute('aria-label', items.find(Boolean)?.head || anchor?.getAttribute('aria-label') || (anchor?.matches('button') && (anchor.title || anchor.textContent.trim())) || 'Actions');
   menu._subs = [];
+  // Not a row, whose menu the menu key opens there: a click on that is for the row.
+  menu._opener = anchor?.matches?.('button') ? anchor : null;
   const remove = menu.remove.bind(menu);
   menu.remove = () => { for (const s of menu._subs) s.remove(); remove(); };
   document.body.appendChild(menu);
