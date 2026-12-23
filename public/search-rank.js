@@ -117,7 +117,11 @@
   const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
   const MONTH = `(${MONTHS.map((m) => `${m}|${m.slice(0, 3)}`).join('|')}|sept)`;
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const DATES = new RegExp(`(?<![\\w/.-])(?:(\\d{4})-(\\d{2})(?:-(\\d{2}))?|(\\d{1,2})(?:st|nd|rd|th)?\\.? ${MONTH}(?: (\\d{4}))?|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?|(yesterday|today)|(?:last )?(${WEEKDAYS.join('|')}))(?![\\w/-])`, 'gi');
+  const DATES = new RegExp(`(?<![\\p{L}\\p{N}_/\\\\.-])(?:(\\d{4})-(\\d{2})(?:-(\\d{2}))?|(\\d{1,2})(?:st|nd|rd|th)?\\.? ${MONTH}(?: (\\d{4}))?|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?|(yesterday|today)|(?:last )?(${WEEKDAYS.join('|')}))(?![\\p{L}\\p{N}_/\\\\-]|[.'\u2019][\\p{L}\\p{N}])(?:[?!,;.:]+(?=\\s|$))?`, 'giu');
+  /** The day of the week that a word with one wrong letter was meant to be, or null. */
+  const nearWeekday = (word) => WEEKDAYS.map((name) => name.toLowerCase()).find((name) => isNear(word, name)) ?? null;
+
+  const withoutEnd = (text) => text.replace(/[?!,;.:]+$/, ''); // "on Tuesday?"
 
   /**
    * The days in a query: { query, days }. Each stands in the query as one word then; days: Map of that
@@ -127,9 +131,10 @@
   function daysIn(query, nowMs) {
     const days = new Map();
     const now = new Date(nowMs);
-    const add = (text, year, month, day, isKnown = false) => {
+    const add = (typed, year, month, day, isKnown = false) => {
+      const text = withoutEnd(typed);
       const from = new Date(year, month, day ?? 1);
-      if (!isKnown && (from.getMonth() !== month || (day && from.getDate() !== day))) return text; // the 31st of June
+      if (!isKnown && (from.getMonth() !== month || (day && from.getDate() !== day))) return typed; // the 31st of June
       const to = day !== undefined ? new Date(year, month, day + 1) : new Date(year, month + 1, 1);
       days.set(plain(text), [from.getTime(), to.getTime()]);
       return `"${text}"`;
@@ -140,7 +145,7 @@
         const on = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
         const said = add(text, on.getFullYear(), on.getMonth(), on.getDate(), true);
         const month = MONTHS[on.getMonth()];
-        days.get(plain(text)).push(`${WEEKDAYS[on.getDay()]}, ${on.getDate()} ${month[0].toUpperCase()}${month.slice(1)}`);
+        days.get(plain(withoutEnd(text))).push(`${WEEKDAYS[on.getDay()]}, ${on.getDate()} ${month[0].toUpperCase()}${month.slice(1)}`);
         return said;
       }
       if (word) return add(text, now.getFullYear(), now.getMonth(), now.getDate() - (word.toLowerCase() === 'today' ? 0 : 1), true);
@@ -184,7 +189,7 @@
     return name ? { points: 3, note: `In folder ${name}` } : null;
   }
 
-  const exported = { plain, unmarked, tellingWords, stem, stemsOf, fits, titlePoints, textPoints, WHOLE_TITLE, isNear, canBeWrong, nearestWord, daysIn, folderNames, dayFact, folderFact };
+  const exported = { plain, unmarked, tellingWords, stem, stemsOf, fits, titlePoints, textPoints, WHOLE_TITLE, isNear, canBeWrong, nearestWord, nearWeekday, daysIn, folderNames, dayFact, folderFact };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   else root.SearchRank = exported;
 })(typeof window !== 'undefined' ? window : globalThis);

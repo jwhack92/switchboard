@@ -3,6 +3,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('path');
+const { execFileSync } = require('child_process');
 const { plain, tellingWords, stem, fits, titlePoints, textPoints, WHOLE_TITLE, isNear, nearestWord, daysIn, folderNames, dayFact, folderFact } = require('../public/search-rank');
 
 test('an accent may be left out, and the places in the text stay', () => {
@@ -51,6 +53,23 @@ test('a day in many ways, the last one there was without a year', () => {
   assert.deepEqual(of('2026-02'), [['2026-02', [day(2026, 2, 1)[0], day(2026, 3, 1)[0]]]]);
   for (const query of ['31 June', '2026-13-01', '"7 October"', 'march', 'src/2026-03-14.md', 'may be', '1.2.3']) assert.deepEqual(of(query), [], query);
   assert.equal(daysIn('october 7 backup', now).query, '"october 7" backup');
+});
+
+test('a day in a sentence is one, in the name of a file or in another word it is not', () => {
+  const now = new Date(2026, 11, 23, 12).getTime();
+  for (const query of ['on Tuesday?', 'tuesday, gate', 'Yesterday.', '14 March: gate']) {
+    const { query: changed, days } = daysIn(query, now);
+    assert.equal(days.size, 1, query);
+    assert.doesNotMatch(changed, /[?,.:]/, query);
+  }
+  for (const query of ['monday.js', 'friday\\x', 'C:\\w\\friday', "friday's", 'fridayé', '2026-12-22.log']) assert.deepEqual(daysIn(query, now), { query, days: new Map() }, query);
+});
+
+test('a day of the week is 23 or 25 hours long when the clocks change, and right after midnight', () => {
+  const run = (code) => execFileSync(process.execPath, ['-e', `const { daysIn } = require('./public/search-rank'); ${code}`], { cwd: path.join(__dirname, '..'), env: { ...process.env, TZ: 'Europe/Berlin', LANG: 'de_DE.UTF-8' }, encoding: 'utf8' });
+  assert.equal(run(`for (const [m, d] of [[2, 31], [9, 27]]) { const [from, to, said] = daysIn('sunday', new Date(2026, m, d, 0, 1).getTime()).days.get('sunday'); console.log((to - from) / 36e5, said); }`),
+    '23 Sunday, 29 March\n25 Sunday, 25 October\n');
+  assert.equal(run(`console.log(daysIn('tuesday', new Date(2026, 11, 23, 0, 1).getTime()).days.get('tuesday')[2])`), 'Tuesday, 22 December\n');
 });
 
 test('a day of the week is the last one before today, and its date is said', () => {
