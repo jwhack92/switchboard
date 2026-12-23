@@ -14,6 +14,15 @@ const os = require('node:os');
 const path = require('node:path');
 
 require('../test-support/patient-git'); // before git.js
+// This one too: `late` names the git commands that get no answer in time. They are not started.
+const starter = require('../git-off-main');
+const { runGit } = starter;
+let late = [];
+starter.runGit = (file, args, options, done, ...rest) => {
+  if (!late.some((verb) => args.includes(verb))) return runGit(file, args, options, done, ...rest);
+  setImmediate(done, Object.assign(new Error(''), { code: null, killed: true }), '', '');
+  return () => {};
+};
 const { createPullMake, wordsFor, titleOfBranch } = require('../pull-make');
 const { createGh } = require('../gh-run');
 const { withoutContent } = require('../log-detail');
@@ -122,6 +131,20 @@ test('the look says what goes and what is pushed, and changes nothing', async (t
   assert.deepEqual(calls().map(({ args }) => args.includes('POST')), [false]);
   assert.ok(calls()[0].args.includes(`head=acme:claude/fix-the-login`));
   await assert.rejects(pulls.look(repo, { into: 'gone' }), { stale: true });
+
+  // A git without an answer in time says neither that there is nothing open nor that there is no template.
+  t.after(() => { late = []; });
+  const openUnknown = 'Git could not say whether files are not committed. Such files do not go along.';
+  const templateUnknown = 'Git could not read the template for pull requests, if there is one. It is not in the text.';
+  late = ['status', 'cat-file'];
+  const unsure = await pulls.look(repo);
+  assert.deepEqual([unsure.notes, unsure.body, unsure.stops], [[openUnknown, templateUnknown], 'It was missing.', '']);
+  late = ['ls-tree'];
+  assert.deepEqual((await pulls.look(repo)).notes, ['1 file is not committed, and does not go along.', templateUnknown]);
+  for (const verb of ['rev-parse', 'remote', 'for-each-ref', 'log']) {
+    late = [verb];
+    await assert.rejects(pulls.look(repo), { timedOut: true }, `${verb}: the window says that it failed`);
+  }
 });
 
 test('the branch is pushed and the pull request made with title and text by stdin', async (t) => {
