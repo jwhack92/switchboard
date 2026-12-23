@@ -268,7 +268,7 @@ async function killed(run) {
   const at = await fill(run);
   // The last things before a power cut, more or less.
   await day.call(at.page, `await ok('name', api.renameSession('${data.id(101)}', 'Named at the last moment')); await ok('message', api.nextMessages('add', '${day.PAUSED}', 'the fourth'));`);
-  // On Windows the app alone, as in a crash: with all that is below it the consoles would be killed too, and what runs in them would not hear of it and go on.
+  // On Windows the app alone, as in a crash. With all that is below it the consoles go too: that is the second case.
   if (process.platform === 'win32') { process.kill(at.app.child.pid); await waitFor('the end', () => at.app.exit); } else await at.app.kill();
   await waitFor('every program to end', () => !running(run).some((p) => day.OPEN.includes(p.sessionId)), 15000).catch(() => {});
   const before = held(run);
@@ -277,6 +277,15 @@ async function killed(run) {
   note(`after a kill it says: ${JSON.stringify(one.errors)}`);
   await quitAll(one.at);
   say('after a kill: both databases hold what they held', kept(before, held(run)));
+  if (process.platform !== 'win32') return;
+  const two = await firstStart(run, 'after a kill, once more', null, { reopen: true });
+  await day.call(two.at.page, `await api.sendInput('${day.WAITS}', 'work\\r');`); // now a file says in which process it runs
+  await sleep(1500);
+  await two.at.app.kill();
+  await waitFor('every program to end', () => !running(run).some((p) => day.OPEN.includes(p.sessionId)), 15000);
+  const three = await firstStart(run, 'after the end of the whole process tree', null, { reopen: true });
+  await quitAll(three.at);
+  say('after the end of the whole process tree: both databases hold what they held', kept(before, held(run)));
 }
 
 async function goon(run) {
