@@ -93,8 +93,11 @@
     dialog.append(status, form, problem, actions);
 
     into.onchange = () => look(into.value);
-    title.oninput = () => { written.title = true; refresh(); };
-    text.oninput = () => { written.body = true; };
+    // What was written for this branch, also when the dialog was closed (typed-drafts.js).
+    let draftPlace = ''; // once main has said which branch it is; not from `seen`, which is gone while it looks again
+    const keepWritten = () => { if (draftPlace) root.TypedDrafts?.keep(draftPlace, { ...(written.title && { title: title.value }), ...(written.body && { body: text.value }) }); };
+    title.oninput = () => { written.title = true; keepWritten(); refresh(); };
+    text.oninput = () => { written.body = true; keepWritten(); };
     draft.onchange = refresh;
     again.onclick = () => look(into.value);
     cancel.onclick = () => {
@@ -155,6 +158,10 @@
       form.hidden = false;
       into.replaceChildren(...targets.map((name) => Object.assign(el('option', '', name), { value: name })));
       into.value = seen.into;
+      draftPlace = `pull:${repo}:${seen.branch}`;
+      const kept = first && root.TypedDrafts?.take(draftPlace);
+      if (typeof kept?.title === 'string') { written.title = true; title.value = kept.title; }
+      if (typeof kept?.body === 'string') { written.body = true; text.value = kept.body; }
       if (!written.title) title.value = seen.title;
       if (!written.body) text.value = seen.body;
       const parts = [];
@@ -207,6 +214,7 @@
       cancel.textContent = 'Cancel';
       for (const one of controls()) one.disabled = false;
       if (answer.pushed || answer.pull) done();
+      if (answer.pull) root.TypedDrafts?.drop(draftPlace);
       if (box.closed) {
         // Closed with Escape, which stops it as the button does: somebody has to hear how far it was.
         if (answer.pull) showCopyNote(`Pull request #${answer.pull.number} is made.`);

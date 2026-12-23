@@ -64,7 +64,8 @@ function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log,
     for (const [id, session] of sessions) {
       // One that is attached runs in the background service of Claude Code, and goes on without this view.
       if (session.exited || session.stopRequested || session.isPlainTerminal || session.attachedTo) continue;
-      const does = doingOf(session, known[id]);
+      // A text at its prompt that was not sent does not come back with the conversation.
+      const does = doingOf(session, known[id]) || (known[id]?.unsent && !goesOn(session) ? 'has text at its prompt that was not sent' : '');
       if (does) found.push({ id, name: oneLine(titleOf(id)) || 'New session', does, goesOn: goesOn(session) });
     }
     return found;

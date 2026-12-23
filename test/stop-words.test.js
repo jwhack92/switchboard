@@ -28,3 +28,13 @@ test('no page has these sentences in words of its own, or another word for what 
     fs.readFileSync(path.join(dir, name), 'utf8').split('\n').flatMap((line, i) => (own.test(line) && !/^\s*(?:\/\/|\*|\/\*)/.test(line) ? [`${name}:${i + 1} ${line.trim().slice(0, 120)}`] : []))));
   assert.deepEqual(found, []);
 });
+
+test('text at a prompt that was not sent is lost with a stop, and that is said', () => {
+  globalThis.UnsentText = { holds: (id) => id === 'a' || id === 'b' };
+  try {
+    assert.match(words.stays([{ sessionId: 'a' }]), /^The text at its prompt was not sent, and is lost\. Its conversation stays\./);
+    assert.match(words.stays([{ sessionId: 'a' }, { sessionId: 'c' }]), /^The text at the prompt of one of them was not sent, and is lost\. Their/);
+    assert.match(words.stays([{ sessionId: 'a' }, { sessionId: 'b' }]), /^The text at the prompt of 2 of them/);
+    assert.doesNotMatch(words.stays([{ sessionId: 'c' }]), /lost/);
+  } finally { delete globalThis.UnsentText; }
+});

@@ -75,6 +75,7 @@ const gitCommit = (() => {
     try {
       if (text || amend) localStorage.setItem(GIT_COMMIT_KEY + state.root, JSON.stringify({ text, amend }));
       else localStorage.removeItem(GIT_COMMIT_KEY + state.root);
+      globalThis.TypedDrafts?.writeSoon(); // else a power failure takes it
     } catch { /* full: it stays in this window */ }
   }
 

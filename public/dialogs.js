@@ -263,18 +263,50 @@ function isDialogOpen() {
  * For a dialog with fields. The answer closes it: at once when they are as they were
  * (isChanged() is false), else after a question. name: what the question before a quit
  * calls them (quit-question.js), as long as the overlay is on the page.
+ * draft: of keepFields() for the texts among them. They are there again after a quit, so
+ * that question is only about the rest.
  */
-function holdFields(overlay, name, isChanged, close, question = 'Close without saving your changes?') {
-  overlay.unsavedName = () => (isChanged() ? name : null);
+function holdFields(overlay, name, isChanged, close, question = 'Close without saving your changes?', draft = null) {
+  overlay.unsavedName = () => ((draft ? draft.isRestChanged() : isChanged()) ? name : null);
   return async () => {
-    if (!isChanged() || await confirmDialog(question, { confirm: 'Discard', danger: true })) close();
+    if (isChanged() && !await confirmDialog(question, { confirm: 'Discard', danger: true })) return;
+    draft?.drop();
+    close();
   };
+}
+
+/**
+ * The texts of a dialog outlive its page, its window and the app (typed-drafts.js), until
+ * drop(): it was sent or saved, or thrown away.
+ * texts(): { name: text } as they stand now. put(texts): writes them. rest(): the other
+ * fields, as text to compare. Call it when the dialog is filled. overlay: what holds the
+ * fields, or the list of them.
+ */
+function keepFields(overlay, place, { texts, put, rest = () => '' }) {
+  const atStart = JSON.stringify(texts());
+  const restAtStart = rest();
+  const kept = window.TypedDrafts?.take(place) || null;
+  if (kept) put(kept);
+  const keep = () => {
+    const now = texts();
+    if (JSON.stringify(now) === atStart) window.TypedDrafts?.drop(place);
+    else window.TypedDrafts?.keep(place, now);
+  };
+  for (const at of [overlay].flat()) at.addEventListener('input', keep);
+  return { wasKept: !!kept, isRestChanged: () => rest() !== restAtStart, drop: () => window.TypedDrafts?.drop(place) };
 }
 const LEAVE_START = 'Close without starting the session?\n\nWhat you typed and chose here is lost.';
 
 /** What stands in the form, as text to compare. A value that is not allowed is one too. */
 function shownConfig(form) {
   try { return JSON.stringify(form?.getOptions()); } catch (err) { return err.message; }
+}
+
+/** The field for more instructions, the one long text among the options. */
+const instructionsIn = (dialog) => dialog.querySelector('[data-config-field="appendSystemPrompt"] [data-config-input]');
+/** The options without it. */
+function restOfConfig(form) {
+  try { return JSON.stringify({ ...form?.getOptions(), appendSystemPrompt: null }); } catch (err) { return err.message; }
 }
 
 /** launch(project, options): what Start does with the chosen options. firstMessage: what stands in its field for one.
@@ -322,18 +354,32 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
     // mcpEmulation:false; main.js and buildLaunchArgs each guard on
     // truthiness, so the falsy ones emit no flag. Filtering here would only
     // put back the "missing or merely falsy?" ambiguity the registry removed.
+    draft?.drop();
     close({ focus: false });
     launch(project, options);
   }
 
   const shown = () => shownConfig(form) + (first?.text() || '');
   const atStart = isTyped ? null : shown();
-  const leave = holdFields(overlay, 'what you typed for a new session', () => shown() !== atStart, close, LEAVE_START);
+  // With a text of its own the dialog leaves the one that waits for the next time alone.
+  const place = `new-session:${project.projectPath}`;
+  const draft = first && !(firstMessage && window.TypedDrafts?.take(place)) ? keepFields(overlay, place, {
+    texts: () => ({ first: first.text(), instructions: instructionsIn(dialog)?.value || '' }),
+    put(kept) {
+      if (!firstMessage) first.setText(kept.first || '');
+      const field = instructionsIn(dialog);
+      if (field && kept.instructions) { field.value = kept.instructions; field.dispatchEvent(new Event('input', { bubbles: true })); }
+    },
+    rest: () => restOfConfig(form),
+  }) : null;
+  if (draft && isTyped) window.TypedDrafts?.keep(place, { first: firstMessage });
+  const leave = holdFields(overlay, 'what you typed for a new session', () => shown() !== atStart, close, LEAVE_START, draft);
 
   dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = start;
   // The button is always in view; scrolling to it would hide the first field.
-  dialog.querySelector('.new-session-start-btn').focus({ preventScroll: true });
+  // With a text that was kept the field has it: Enter must not send what nobody has read.
+  (draft?.wasKept ? dialog.querySelector('.sp-first-message') : dialog.querySelector('.new-session-start-btn')).focus({ preventScroll: true });
   overlay.addEventListener('click', (e) => { if (e.target === overlay) leave(); });
 
   // Keyboard support

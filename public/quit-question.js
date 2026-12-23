@@ -21,7 +21,9 @@
     // One part of the page that fails must not hide the others.
     const add = (read) => { try { names.push(...read()); } catch (err) { console.error('[quit] unsaved text:', err); } };
     // Every file with text that is not saved, one in a tab behind too (unsaved-reload.js).
-    add(() => (window.unsavedTexts?.() ?? []).map((one) => fileName(one.filePath)));
+    // What is kept for the next start is not lost (typed-drafts.js).
+    window.keepUnsavedTexts?.();
+    add(() => (window.unsavedTexts?.() ?? []).filter((one) => !window.isTextKept?.(one.filePath)).map((one) => fileName(one.filePath)));
     if (typeof filePanelState !== 'undefined') {
       add(() => [...filePanelState.values()].flatMap((state) => state.tabs.tabs)
         .filter((tab) => {
@@ -31,9 +33,11 @@
         })
         .map((tab) => `${fileName(tab.filePath)} (diff)`));
     }
-    add(() => (window.SavedPrompts?.hasUnsaved() ? ['a saved prompt'] : []));
     // What stands in a dialog (dialogs.js holdFields).
-    add(() => [...document.querySelectorAll('.new-session-overlay')].map((overlay) => overlay.unsavedName?.()).filter(Boolean));
+    add(() => [...document.querySelectorAll('.new-session-overlay, .add-project-overlay')].map((overlay) => overlay.unsavedName?.()).filter(Boolean));
+    add(() => (window.settingsUnsaved?.() ? ['the settings'] : []));
+    // Not written to the disk: it looks like a password, or there is no room.
+    add(() => (window.TypedDrafts?.hasLoose() ? ['a text with what looks like a password'] : []));
     return names;
   }
 
@@ -108,6 +112,7 @@
       // A key that is still down must not go on into the terminal.
       if (byKey) ignoreHeldKey();
       restoreFocusAfterAppDialog(previous);
+      if (answer !== 'keep' && answer !== 'stop') window.UnsentText?.seen?.();
       window.api.replyQuitQuestion('answer', token, answer);
     };
     const { dialog, first } = build(question, finish);
@@ -149,7 +154,10 @@
       if (open?.token !== token) return;
       open.close();
       restoreFocusAfterAppDialog(null);
-    } else if (step === 'look') window.api.replyQuitQuestion('look', token, unsavedNames());
+    } else if (step === 'look') {
+      try { window.UnsentText?.reportAll(); } catch (err) { console.error('[quit] text at the prompts:', err); }
+      window.api.replyQuitQuestion('look', token, unsavedNames());
+    }
     else if (step === 'ask') {
       show(token, data);
       window.api.replyQuitQuestion('ask', token, true);

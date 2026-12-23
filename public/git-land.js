@@ -189,6 +189,7 @@
     let busy = false;
     let isForward = null;       // until there is a choice
     const messages = new Map(); // branch → what the user has written
+    const messageAt = (name) => `merge:${JSON.stringify(place)}:${into}:${name}`; // typed-drafts.js
     const opened = new Set();   // the parts that are folded out
 
     const box = root.WorktreeDialogs.openDialog(bring ? 'Bring in the main branch' : branches.length > 1 ? `Merge ${branches.length} branches` : branches.length ? `Merge “${branches[0]}”` : 'Merge', 'gl-dialog', () => { request += 1; closed(); });
@@ -345,8 +346,14 @@
       text.id = label.htmlFor = `gl-message-${++ids}`;
       text.rows = 2;
       text.maxLength = 8000;
+      const kept = messages.has(source.branch) ? null : root.TypedDrafts?.take(messageAt(source.branch));
+      if (kept) messages.set(source.branch, kept);
       text.value = messages.get(source.branch) ?? source.message;
-      text.oninput = () => { if (text.value === source.message) messages.delete(source.branch); else messages.set(source.branch, text.value); refresh(); };
+      text.oninput = () => {
+        if (text.value === source.message) { messages.delete(source.branch); root.TypedDrafts?.drop(messageAt(source.branch)); }
+        else { messages.set(source.branch, text.value); root.TypedDrafts?.keep(messageAt(source.branch), text.value); }
+        refresh();
+      };
       wrap.append(label, text);
       return wrap;
     }
@@ -440,6 +447,7 @@
       cancel.disabled = false;
       cancel.textContent = 'Cancel';
       if (!dialog.contains(document.activeElement)) cancel.focus(); // Stop had the keyboard until it was pressed
+      if (result.ok) for (const name of result.done) root.TypedDrafts?.drop(messageAt(name));
       if (result.ok && result.done.length) done();
       if (box.closed) {
         // Closed with Escape meanwhile: somebody has to hear how it ended.

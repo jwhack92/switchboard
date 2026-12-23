@@ -29,7 +29,9 @@
     stays(stopped) {
       const n = stopped.filter((session) => session?.type !== 'terminal').length;
       if (!n) return '';
-      return `${n === 1 ? 'Its conversation stays.' : 'Their conversations stay.'} The files of your project stay as they are.`;
+      const unsent = stopped.filter((session) => session?.sessionId && root.UnsentText?.holds?.(session.sessionId)).length;
+      const lost = !unsent ? '' : n === 1 ? 'The text at its prompt was not sent, and is lost. ' : `The text at the prompt of ${unsent === 1 ? 'one of them' : `${unsent} of them`} was not sent, and is lost. `;
+      return `${lost}${n === 1 ? 'Its conversation stays.' : 'Their conversations stay.'} The files of your project stay as they are.`;
     },
   };
 

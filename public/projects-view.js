@@ -1627,11 +1627,21 @@ function editItemInline(project, kind, item, textEl, afterSave) {
   let finished = false;
   const restore = () => { if (finished) return; finished = true; input.replaceWith(textEl); };
   input.onkeydown = async (e) => {
-    if (e.key === 'Escape') { e.preventDefault(); restore(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); await leave(); return; }
     if (e.key !== 'Enter') return;
     e.preventDefault();
     await save();
   };
+  // Not at once when something was typed. The box takes the keyboard, which is no reason to save.
+  async function leave() {
+    if (input.value !== item.text) {
+      input.disabled = true;
+      const isSure = await confirmDialog('Discard your changes to this line?', { confirm: 'Discard', danger: true });
+      input.disabled = false;
+      if (!isSure) { input.focus(); return; }
+    }
+    restore();
+  }
   async function save() {
     const text = input.value.trim();
     if (!text || text === item.text) { restore(); return; }
@@ -1674,14 +1684,25 @@ async function appendTodo(project, text) {
   return true;
 }
 
-// Text typed for a new todo, until it is added or given up with Escape. The
-// cards and the Plan tab are drawn again meanwhile (a tick on another todo, a
-// file a session wrote), and the field comes back with its text.
-const todoDrafts = new Map(); // projectId → text
+// Text typed for a new todo, until it is added (typed-drafts.js). The cards and
+// the Plan tab are drawn again meanwhile (a tick on another todo, a file a session
+// wrote), and the field comes back with its text. After Escape it only comes back
+// with "Add", and still has the text.
+const todosLeft = new Set(); // projectIds
+const todoPlace = (id) => `todo:${id}`;
+const todoDrafts = {
+  now: new Map(),
+  get(id) { if (!this.now.has(id)) this.now.set(id, globalThis.TypedDrafts?.take(todoPlace(id)) || ''); return this.now.get(id); },
+  set(id, text) { this.now.set(id, text); globalThis.TypedDrafts?.keep(todoPlace(id), text); },
+  delete(id) { this.set(id, ''); },
+  /** The field is drawn by itself. */
+  isOpen(id) { return !todosLeft.has(id) && !!this.get(id); },
+};
 
 /** The field for a new todo on top of `list`. `onAdded` draws the list again. */
 function openTodoField(project, list, onAdded, { focus = true } = {}) {
   if (list.querySelector('.ws-todo-input')) return;
+  todosLeft.delete(project.id);
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'ws-input ws-todo-input';
@@ -1689,7 +1710,7 @@ function openTodoField(project, list, onAdded, { focus = true } = {}) {
   input.value = todoDrafts.get(project.id) || '';
   input.oninput = () => todoDrafts.set(project.id, input.value);
   input.onkeydown = async (e) => {
-    if (e.key === 'Escape') { todoDrafts.delete(project.id); input.remove(); return; }
+    if (e.key === 'Escape') { todosLeft.add(project.id); input.remove(); return; }
     if (e.key !== 'Enter') return;
     const text = input.value.trim();
     if (!text) return;
@@ -1923,7 +1944,7 @@ function renderPlanBody(project, body, state) {
   if (toggleDone) toggleDone.onclick = () => { state.showDone = !state.showDone; renderPlanBody(project, body, state); };
   const added = async () => { await loadProjectPlan(project); renderPlanBody(project, body, state); };
   body.querySelector('#plan-todo-add').onclick = () => openTodoField(project, todosEl, added);
-  if (todoDrafts.get(project.id)) openTodoField(project, todosEl, added, { focus: false });
+  if (todoDrafts.isOpen(project.id)) openTodoField(project, todosEl, added, { focus: false });
   back();
   if (state.atTodos && data) {
     state.atTodos = false;
@@ -2656,7 +2677,7 @@ function renderSideCards(project, side) {
   const todoList = side.querySelector('#ws-todos');
   const added = () => renderSideCards(project, side);
   side.querySelector('#ws-todo-add').onclick = () => openTodoField(project, todoList, added);
-  if (todoDrafts.get(project.id)) openTodoField(project, todoList, added, { focus: false });
+  if (todoDrafts.isOpen(project.id)) openTodoField(project, todoList, added, { focus: false });
   back();
 }
 
@@ -4363,6 +4384,9 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     dismissed = true;
     close();
   }
+  const typedNow = () => JSON.stringify([nameInput.value, branchInput.value, folders.map(f => [f.path, f.branch])]);
+  const typedAtStart = typedNow();
+  const leave = holdFields(overlay, 'a new project', () => !creating && typedNow() !== typedAtStart, dismiss, 'Close without making the project?\n\nWhat you typed and chose here is lost.');
 
   async function create() {
     if (creating) return;
@@ -4432,7 +4456,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     try { window.TermDiag && window.TermDiag.focusMark('browse-folder'); } catch {}
     return addFolder(await window.api.browseFolder());
   };
-  q('.add-project-cancel-btn').onclick = dismiss;
+  q('.add-project-cancel-btn').onclick = leave;
   createBtn.onclick = create;
   nameInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
   branchInput.addEventListener('input', () => { renderBranchLine(); renderPreview(); });
@@ -4440,7 +4464,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
 
   function onKey(e) {
     if (!isTopLayer(overlay)) return;
-    if (e.key === 'Escape') dismiss();
+    if (e.key === 'Escape') leave();
     if (e.key === 'Enter' && (document.activeElement === nameInput || document.activeElement === branchInput)) create();
   }
   document.addEventListener('keydown', onKey);
