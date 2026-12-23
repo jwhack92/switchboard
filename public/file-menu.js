@@ -126,7 +126,7 @@
 
   /** Behind "…" of a page that shows one text: a plan or a note (app.js). panel: its ViewerPanel. */
   const showTextMenu = (anchor, before, panel) => showFileMenu(panel.filePath, { anchor }, {
-    before, copies: [{ label: 'Copy the text', icon: root.ICONS.copy(14), onClick: () => copyText(panel.getContent()) }], line: panel.lineInView(),
+    before, copies: panel.showsText() ? [{ label: 'Copy the text', icon: root.ICONS.copy(14), onClick: () => copyText(panel.getContent()) }] : [], line: panel.lineInView(),
   });
 
   /** The same for a file the viewer has no preview of: two buttons, the first when main allows it. */

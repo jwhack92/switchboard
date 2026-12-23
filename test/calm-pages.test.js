@@ -34,9 +34,12 @@ test('"…" over a plan or a note has the text and the path to copy, as the two 
   const window = { ICONS: icons, FileBrowser: { breadcrumbFor: () => null }, api: { canOpenInDefaultProgram: async () => true, listEditors: async () => ({ editors: [], chosen: null }), platform: 'linux' } };
   const context = vm.createContext({ window, copyText: (text) => copied.push(text), showContextMenu: (items) => items.filter(Boolean), setTimeout, console });
   vm.runInContext(read('file-menu.js'), context);
-  const panel = { filePath: '/w/note.md', getContent: () => 'the text', lineInView: () => 3 };
+  const panel = { filePath: '/w/note.md', getContent: () => 'the text', lineInView: () => 3, showsText: () => true };
   const items = await window.FileMenu.showTextMenu({ isConnected: true }, [{ label: 'Wrap lines' }], panel);
   assert.equal(items[0].label, 'Wrap lines');
   for (const label of ['Copy the text', 'Copy path']) items.find((item) => item.label === label).onClick();
   assert.deepEqual(copied, ['the text', '/w/note.md']);
+  // A picture has none: the entry would empty the clipboard.
+  const picture = { filePath: '/w/pier.png', getContent: () => '', lineInView: () => null, showsText: () => false };
+  assert.deepEqual(Array.from(await window.FileMenu.showTextMenu({ isConnected: true }, [], picture), ({ label }) => label), ['Open in its usual program', 'Show in folder', undefined, 'Copy path']);
 });
