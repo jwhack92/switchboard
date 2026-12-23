@@ -169,8 +169,10 @@ function openProcessView() {
   function tell() {
     const mine = processView;
     if (!document.hidden) left.ask();
+    const before = shown;
     window.api.watchProcessView(document.hidden ? 'hidden' : 'visible').then((list) => {
-      if (list && processView === mine) render(list);
+      // A later reading can be here before this answer: with the older one the rows would change their places.
+      if (list && processView === mine && shown === before) render(list);
     }, () => {
       note.textContent = 'The processes could not be read. Close this and open it again. If it stays so, restart Switchboard.';
     });
