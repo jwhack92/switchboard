@@ -4,6 +4,7 @@
 // (test-support/waiting-text.js). On the settings of Windows, and on those where no console draws again.
 
 const test = require('node:test');
+require('../test-support/quick-timers').quickTurns({ resting: [1000] }); // before xterm; what packs the lines later need not come
 const assert = require('node:assert/strict');
 const { planOf, differenceOf } = require('../test-support/waiting-text');
 

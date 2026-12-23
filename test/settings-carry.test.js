@@ -5,6 +5,7 @@
 // its Undo in the real database (in Electron's Node, test-support/thread-host.js).
 
 const test = require('node:test');
+const { quickWaits } = require('../test-support/quick-timers');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -296,7 +297,9 @@ test('folders: the same path, the same name below another root, one beside a kno
   assert.deepEqual([...win.values()].map((one) => one.here), ['C:\\w\\a', '\\\\ours\\share\\z']);
   assert.ok(!looked.some((one) => /evil/.test(one)), String(looked));
   const never = { stat: () => new Promise(() => {}), readdir: () => new Promise(() => {}) };
+  const waits = quickWaits(t, [2000]);
   assert.equal((await guessFolders(['/w/a'], { from: 'linux', known: ['/w/b/a'], platform: 'linux', fsp: never })).size, 0, 'a drive that does not answer');
+  assert.ok(waits.length > 0, 'it had its two seconds');
 });
 
 test('a file of 100 MB is refused before it is read, and a file is written whole or stays', async (t) => {

@@ -102,6 +102,9 @@ test('a menu the user opened is no question', async (t) => {
   s.put(700, 'A', 'waiting', { waitingFor: 'permission prompt' }); await s.says('A waiting permission prompt');
 });
 
+// A real folder and its real watch each. Most of the time is waited for what must not come: several at a time.
+test.describe('the word of the file', { concurrency: 8 }, () => {
+
 test('a turn that leaves a command running in the background is over', async (t) => {
   const s = setup(t);
   s.open('A', { _titleBusy: false });
@@ -138,6 +141,8 @@ test('a file that is locked for a moment is read as soon as it is free: no other
   await s.says('A waiting permission prompt');
 });
 
+});
+
 test('the folder is taken away and made again', async (t) => {
   let closed = false;
   const watch = (...args) => { const w = fs.watch(...args); const { close } = w; w.close = () => { closed = true; close.call(w); }; return w; };
@@ -155,6 +160,9 @@ test('the folder is taken away and made again', async (t) => {
   s.put(700, 'A', 'waiting'); s.status.titleSaid(a, 'idle'); await s.says('A waiting');
   s.put(700, 'A', 'busy'); await s.says('A busy');
 });
+
+// A real folder and its real watch each. Most of the time is waited for what must not come: several at a time.
+test.describe('the word of the file, and who it is of', { concurrency: 8 }, () => {
 
 test('/clear and a fork change the id in the file, and the terminal is still followed', async (t) => {
   const s = setup(t);
@@ -533,15 +541,18 @@ test('processes that cannot be read are asked for again, three times at most, an
   const warned = [];
   let questions = 0;
   let answer = async () => { throw new Error('no helper'); };
-  const s = setup(t, { log: { ...LOG, warn: (text) => warned.push(text) }, pidsInTerminal: (pid) => { questions++; return answer(pid); } });
+  // It asks again after a second. Here that is a tenth of it, and what is waited for afterwards too.
+  const seconds = [];
+  const later = (fn, ms) => { if (ms !== 1000) return setTimeout(fn, ms); seconds.push(ms); return setTimeout(fn, 100); };
+  const s = setup(t, { log: { ...LOG, warn: (text) => warned.push(text) }, setTimeout: later, pidsInTerminal: (pid) => { questions++; return answer(pid); } });
   s.open('ours', { takesOver: 'ours' });
   s.status.watch();
   const startedAt = Date.now();
   s.put(700, 'theirs', 'idle', { startedAt });
   await until(() => warned.length === 3, 'the third warning, without another word in the file');
   s.put(700, 'theirs', 'busy', { startedAt });
-  await new Promise((resolve) => setTimeout(resolve, 1300));
-  assert.equal(questions, 3);
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.deepEqual([questions, seconds], [3, [1000, 1000]]);
   let go;
   answer = () => new Promise((resolve) => { go = resolve; });
   s.put(701, 'theirs', 'busy');
@@ -620,4 +631,6 @@ test('a folder that does not answer is asked once, however often it is to be rea
   s.status.watch();
   for (let i = 0; i < 5; i++) s.status.readAgain();
   assert.equal(asks, 2, 'by the watch, and once more');
+});
+
 });

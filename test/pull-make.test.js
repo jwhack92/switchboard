@@ -4,7 +4,8 @@
 // (GIT_ALLOW_PROTOCOL, GIT_SSH_COMMAND), so nothing can reach a server.
 
 process.env.GIT_ALLOW_PROTOCOL = 'file:ssh';
-process.env.GIT_SSH_COMMAND = `sh '${require('node:path').join(__dirname, '..', 'test-support', 'ssh-standin.sh').replace(/\\/g, '/')}'`;
+// "exec", as no shell is between git and the real ssh. One that is there waits for the server when the push is ended.
+process.env.GIT_SSH_COMMAND = `exec sh '${require('node:path').join(__dirname, '..', 'test-support', 'ssh-standin.sh').replace(/\\/g, '/')}'`;
 process.env.GIT_SSH_VARIANT = 'simple';
 
 const test = require('node:test');

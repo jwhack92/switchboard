@@ -13,6 +13,8 @@ const { createSessionKeep } = require('../session-keep');
 const { createSessionCopies } = require('../session-copies');
 const { createSessionDelete } = require('../session-delete');
 const { RETRY_MS, RETRIES, QUIET_AFTER_MS } = require('../kept-copies-limit');
+const { PATIENT_RETRY_MS } = require('../write-whole');
+const { quickWaits } = require('../test-support/quick-timers');
 const { overviewText, keepLines } = require('../public/session-keep');
 const { noteText } = require('../public/kept-copies-note');
 
@@ -237,7 +239,9 @@ test('one that another program holds stays with its row, no newer one goes for i
   const { rename } = fsp;
   let held = true;
   t.mock.method(fsp, 'rename', (from, to) => (held && from === path.join(s.dir, A) ? Promise.reject(errorOf('EBUSY')) : rename(from, to)));
+  const waits = quickWaits(t, PATIENT_RETRY_MS);
   await s.keep.start();
+  assert.deepEqual(waits, PATIENT_RETRY_MS, 'it is patient each time');
   assert.deepEqual([s.copies(), [...s.kept.keys()].sort(), s.tells], [[A, B], [A, B], 0]);
   assert.ok(s.warned.length && !s.warned.join().includes('/x/'), 'no folders in the log');
   assert.equal((await s.keep.info(A)).why, '', 'it has a copy');
@@ -247,6 +251,7 @@ test('one that another program holds stays with its row, no newer one goes for i
     fn();
     await s.keep.settled();
   }
+  assert.equal(waits.length, PATIENT_RETRY_MS.length * (RETRIES + 1));
   assert.equal(s.timers.length, 0, 'it is left alone until something else is to be done');
   held = false;
   await s.keep.start();
@@ -377,7 +382,9 @@ test('a copy that cannot be deleted with its session is an error, not silence', 
   await s.full();
   s.cached.delete(A);
   t.mock.method(fsp, 'rename', () => Promise.reject(errorOf('EBUSY')));
+  const waits = quickWaits(t, PATIENT_RETRY_MS);
   await assert.rejects(s.keep.sessionDeleted(A), /EBUSY/);
+  assert.deepEqual(waits, PATIENT_RETRY_MS);
   assert.equal(s.kept.has(A), true);
 });
 

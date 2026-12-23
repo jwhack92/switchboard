@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 require('../test-support/patient-git'); // before git.js
+require('../test-support/quick-timers').worktreesAtOnce();
 const git = require('../git');
 const projects = require('../projects');
 

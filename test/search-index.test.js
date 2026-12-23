@@ -14,6 +14,9 @@ const TEXTS = `
   const texts = () => rows().map((r) => r.text);
 `;
 
+// A folder and a thread of its own each, and most of the time a disk or a clock is waited for: some at a time.
+test.describe('the index', { concurrency: 4 }, () => {
+
 test('the whole conversation is stored, message by message', async () => {
   const out = await inSearchIndex(`${TEXTS}
     put('f/s', say('user', 'x'.repeat(19990) + ' tail-word', 'u0'));
@@ -348,4 +351,6 @@ test('query: what a word with an error was meant to be, and what has most of the
     const some = (...words) => run(index.search({ words, paths: ['f/c', 'f/b', 'f/a'], inTitle: words.map(() => []), points: [0, 0, 0], some: true })).places;
     return [near('conection', 'timeuot', 'timeout', 'zzzz', '4711', 'ab'), some('connection', 'timeout', 'lamp'), some('timeout', 'lamp'), some('lamp', 'pier')];`);
   assert.deepEqual(out, [['connection', 'timeout', 'timeout', null, null, 'ab'], [2], [1, 2], []]);
+});
+
 });

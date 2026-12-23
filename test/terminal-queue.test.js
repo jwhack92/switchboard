@@ -4,6 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { restingTimers } = require('../test-support/quick-timers');
 const { Terminal } = require('@xterm/xterm');
 const TerminalQueue = require('../public/terminal-queue');
 const LineEnds = require('../public/line-ends');
@@ -104,6 +105,7 @@ test('what is written by who hears that all was read is read too, right after a 
 });
 
 test('a handler that answers with a promise is waited for, and nobody is told that something was read when nothing was', async (t) => {
+  restingTimers(t, 5000); // xterm's own, for a promise that takes too long
   const terminal = open(t);
   let seen = null;
   terminal.parser.registerOscHandler(99, () => pause(30).then(() => { seen = textOf(terminal); return true; }));

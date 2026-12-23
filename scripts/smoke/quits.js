@@ -12,8 +12,8 @@ const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
 
 const SESSIONS = Array.from({ length: 9 }, (_, i) => ({ id: `e${i + 1}111111-1111-4111-8111-111111111111`, title: `Coil rope number ${i + 1}` }));
-/** How many run at the quit, and whether one of them prints all the time. */
-const KINDS = [[9, false], [3, true], [0, false], [9, true]];
+/** How many run at the quit, whether one of them prints all the time, and how many ignore that they shall end. */
+const KINDS = [[9, false], [3, true], [0, false], [9, true], [9, false, 2]];
 const KEY = 'Ctrl+Alt+K';
 
 function fill(run) {
@@ -33,7 +33,7 @@ async function runChecks(run, out, results) {
   let slowest = 0;
   let counted = 0;
   for (let round = 1; round <= quits; round += 1) {
-    const [count, prints] = KINDS[round % KINDS.length];
+    const [count, prints, deaf = 0] = KINDS[round % KINDS.length];
     const logFile = path.join(out, `quit-${String(round).padStart(3, '0')}.log`);
     const app = run.app = new App({
       env: boxes ? { ...run.env, SMOKE_OUTSIDE: dir } : run.env, userData: run.userData, logFile, extraArgs: boxes ? ['-r', path.join(__dirname, 'outside-recorder.js')] : [],
@@ -41,9 +41,10 @@ async function runChecks(run, out, results) {
     const [page] = await app.windows(1);
     await page.eval(`window.api.mergeSetting('global', { askBeforeQuit: false, restoreOnStartup: 'off'${boxes ? `, answerKey: '${KEY}'` : ''} })`);
     if (count) await openOlder(page);
-    for (const { id, title } of SESSIONS.slice(0, count)) {
+    for (const [i, { id, title }] of SESSIONS.slice(0, count).entries()) {
       await page.click(`.session-item[data-session-id="${id}"] .session-summary`, title);
       await says(page, id, 'stand-in ready', 20000);
+      if (i < deaf) await page.typeLine('stay');
       if (boxes) await page.typeLine('permit twice');
     }
     if (prints && !boxes) await page.typeLine('run');
@@ -66,7 +67,7 @@ async function runChecks(run, out, results) {
     const isGood = app.exit.code === 0;
     if (isGood) fs.rmSync(logFile, { force: true }); else bad.push(round);
     app.takeErrors();
-    console.log(`quit ${round}: ${count} sessions${prints ? ', one prints' : ''}, ${ms} ms, ${isGood ? 'good' : `code ${app.exit.code === null ? app.exit.signal : `0x${(app.exit.code >>> 0).toString(16)}`}, ${logFile}`}`);
+    console.log(`quit ${round}: ${count} sessions${prints ? ', one prints' : ''}${deaf ? `, ${deaf} stay` : ''}, ${ms} ms, ${isGood ? 'good' : `code ${app.exit.code === null ? app.exit.signal : `0x${(app.exit.code >>> 0).toString(16)}`}, ${logFile}`}`);
   }
   results.push({ name: 'quits', outcome: bad.length ? 'FAIL' : 'PASS' });
   console.log(`${bad.length ? 'FAIL' : 'PASS'} ${counted} quits, ${bad.length} of them bad${bad.length ? ` (${bad.join()})` : ''}, the slowest took ${slowest} ms`);

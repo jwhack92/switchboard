@@ -157,6 +157,9 @@ const BY_HAND = `
     const copies = () => fs.readdirSync(dir).filter((name) => /before-rebuild-\\d+$/.test(name));
 `;
 
+// A folder and a thread of its own each, and most of the time a disk or a clock is waited for: some at a time.
+test.describe('the store gets smaller', { concurrency: 4 }, () => {
+
 test('the store waits for it: no walk and no scan meanwhile, then both', async () => {
   const out = await run(`${BY_HAND}
     store.init(ctx);
@@ -501,4 +504,6 @@ test('answers that an older version left with a file it took away go to the file
   assert.deepEqual(out.after, out.before);
   assert.deepEqual(out.of, ['m000 9 new', 'm001 9 new', 'm002 9 new', 'm003 9 new', 'm004 1 p', 'other000 2 p', 'other001 2 p', 'other002 2 p']);
   assert.equal(out.sightings, 0);
+});
+
 });
