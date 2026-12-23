@@ -35,6 +35,14 @@ test('the rise of the last hour is counted from where it began', () => {
   assert.deepEqual([isFast(9, 'week', 2), isFast(9, 'week', 4), isFast(3, 'week', 0.1), isFast(7, 'week', null), isFast(8, 'week', null)], [true, false, false, false, true]);
 });
 
+test('a number that went down, or another account, is no rise of the last hour', () => {
+  const of = (...all) => all.map(([percent, resetsAtMs = RESETS], i) => ({ atMs: T0 + i * 5 * MIN, week: { percent, resetsAtMs } }));
+  assert.equal(lastRise(of([60], [0], [60]), 'week'), null);
+  assert.equal(lastRise(of([60], [58], [64]), 'week'), null);
+  assert.equal(lastRise(of([60], [70, RESETS + DAY], [66]), 'week'), null, 'what the other account did lies between');
+  assert.equal(lastRise(of([60], [2, RESETS + DAY], [7, RESETS + DAY]), 'week').points, 5);
+});
+
 function told({ usual = 1, outside = 0, sessions = [{ sessionId: 's1', share: 0.6, title: null }], ...more } = {}) {
   const h = boot({ rise: true, limit: async () => ({ usual, outside }), recent: async () => ({ sessions }), ...more });
   h.rises = () => h.sent.filter(([, channel]) => channel === 'plan-use-rise').map(([to, , rise]) => ({ to, ...rise }));
@@ -71,6 +79,50 @@ test('nothing is told when it is usual, when the notice is off, when there is no
   assert.equal(h.rises().length, 1, 'told when there is a window again');
 });
 
+test('what rose while the app was closed is not told at the start', async () => {
+  const readings = [38, 38].map((percent, i) => ({ atMs: T0 - (40 - i * 5) * MIN, five: null, week: { percent, resetsAtMs: RESETS } }));
+  const h = told({ saved: { readings } });
+  for (const percent of [50, 50]) await h.step(percent);
+  assert.deepEqual(h.rises(), []);
+  await h.step(56);
+  assert.equal(h.rises()[0].points, 6, 'only what rose since');
+});
+
+test('what the tokens here do not explain is told with the next reading: they can be written late', async () => {
+  let isLate = true;
+  const h = told({ limit: async () => ({ usual: 1, outside: isLate ? 6 : 0 }), recent: async () => ({ sessions: [{ sessionId: isLate ? 's1' : 's2', share: 1 }] }) });
+  for (const percent of [38, 44]) await h.step(percent);
+  assert.deepEqual(h.rises(), []);
+  isLate = false;
+  await h.step(45);
+  assert.deepEqual(h.rises().map(({ points, session, outside }) => [points, session.sessionId, outside]), [[6, 's2', 0]]);
+  // It fell in between: nothing.
+  const other = told({ outside: 6 });
+  for (const percent of [38, 44, 20]) await other.step(percent);
+  assert.deepEqual(other.rises(), []);
+  const none = told({ sessions: [] });
+  for (const percent of [38, 44]) await none.step(percent);
+  assert.deepEqual(none.rises(), []);
+  await none.step(44);
+  assert.equal(none.rises()[0].session, null);
+});
+
+test('while the tokens are still being counted nothing is told, and nothing is said to be from elsewhere', async () => {
+  const h = told({ limit: async () => ({ usual: 1, outside: 6, here: 0, scan: { isCounted: false } }) });
+  for (const percent of [38, 44, 44, 45]) await h.step(percent);
+  assert.deepEqual(h.rises(), []);
+  const { here, outside } = await h.heard.get('plan-use-limit')({}, 'hour', 'week');
+  assert.deepEqual([here, outside], [null, null]);
+});
+
+test('with the clock set back it is still once an hour', async () => {
+  const h = told();
+  for (const percent of [38, 44]) await h.step(percent);
+  h.T -= 30 * MIN;
+  for (const percent of [44, 50, 56]) await h.step(percent);
+  assert.equal(h.rises().length, 1);
+});
+
 test('each new reading goes into the history, five hours that rest at 0', async () => {
   const kept = [];
   const h = boot({ noteLimits: (parts, atMs) => kept.push([atMs, parts]) });
@@ -90,9 +142,12 @@ test('the words never say more than is known', () => {
   assert.match(lines({ points: null })[0], /is not known/);
   assert.deepEqual(lines({ points: 0 }), ['The limit of the week did not go up in this time.']);
   assert.deepEqual(lines({ points: 0.4 }), ['The limit of the week went up by less than 1 point in this time.']);
-  assert.deepEqual(lines({ points: 9, outside: 3 }), ['The limit of the week went up by 9 points in this time.', 'Not from this computer: about 3 points. That is another computer, the cloud or the web.']);
+  assert.deepEqual(lines({ points: 9, outside: 3 }), ['The limit of the week went up by 9 points in this time.', 'Not from this computer: about 3 points. That is another computer, the web, the cloud or the Claude app.']);
   assert.match(lines({ points: 9.2 })[0], /by about 9 points/);
-  assert.match(lines({ points: 9 })[1], /cannot be told yet/);
+  assert.match(lines({ points: 9 })[1], /cannot be told/);
+  const open = { fromMs: 0, toMs: 8 * HOUR, points: 0, isLost: true };
+  assert.deepEqual(lines({ points: 0, gaps: [open] }), ['The limit of the week did not go up while it was read.', 'The history has a gap from t0 to t8: Switchboard was not running, or got no answer.']);
+  assert.match(lines({ points: 9, isOther: true })[2], /Another account or plan/);
   assert.match(lines({ points: 9, outside: 0 })[1], /roughly fits what was used on this computer/);
   assert.match(lines({ points: 9, gaps: [{ fromMs: 0, toMs: 8 * HOUR, points: 4, isLost: false }] })[2], /a gap from t0 to t8: .* went up by 4 points in it/);
   assert.match(lines({ points: 9, gaps: [{ fromMs: 0, toMs: 8 * HOUR, points: 4, isLost: true }, { fromMs: 9 * HOUR, toMs: 10 * HOUR, points: 1, isLost: false }] })[2], /2 gaps, the longest from t0 to t8.*at least 5 points in them/);
@@ -109,7 +164,9 @@ test('the jumps get their number: twice what the other hours of work have, and n
 test('the line in the status bar names the session, or that it was none here', () => {
   const rise = { key: 'week', points: 9, fromMs: 0, toMs: 50 * MIN, outside: 0, session: { share: 0.6 } };
   assert.equal(riseText(rise, 'Fix it'), 'The limit of the week rose 9 points in 50 minutes, most likely through “Fix it”.');
-  assert.match(riseText({ ...rise, session: { share: 0.1 } }, 'Fix it'), /: many sessions had a part in it, “Fix it” the largest\.$/);
+  assert.match(riseText({ ...rise, session: { share: 0.1 } }, 'Fix it'), /: several sessions had a part in it, “Fix it” the largest\.$/);
+  assert.match(riseText({ ...rise, session: { share: 0.4 } }, 'Fix it'), /: several sessions/, 'another can have the same share');
+  assert.match(riseText(rise, ''), /most likely through a session that is not in the list\.$/);
   assert.match(riseText({ ...rise, outside: 6 }, 'Fix it'), /, mostly not from this computer\.$/);
   assert.match(riseText({ ...rise, session: null }, ''), /, and no session here used it\.$/);
 });

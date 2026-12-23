@@ -7,10 +7,10 @@
 //   createLimitUse(...)  the query, on the thread of the other queries
 //
 // The service says whole percents and not how it counts. What a token weighs here is its price
-// (token-usage-recent.js). How many points of a limit such a weight is, is learned from the last
-// eight days: where the limit rose least for what was used here, nothing else used it much. What
-// it rose beyond that was used elsewhere. If something else always uses it, that is not
-// seen, and the part from elsewhere is told too small. So: whole points, and only when there are enough.
+// (token-usage-recent.js), and the service can weigh it differently: an hour of another kind of work
+// then looks like use from elsewhere. So how many points such a weight is, is learned from the last
+// eight days with the spread it had, and only what is beyond that spread is told to be from elsewhere.
+// If something else always uses it, that is not seen. In doubt nothing is said (outside: null).
 
 const { sameReset } = require('./plan-pace');
 const { createPrices } = require('./token-usage-recent');
@@ -29,9 +29,12 @@ const BINS_MAX = 400;
 
 const PIECE_POINTS = 4;              // of rounded percents a smaller rise says too little
 const PIECES_MIN = 4;
-const LOW_SHARE = 0.25;              // not the very lowest: that one is chance
+const HIGH_SHARE = 0.75;             // so many of the pieces rose no more for their weight: the spread
+const LATE_MS = 10 * MIN_MS;         // the limit can move before the answer is written, and be read after it
 const OUTSIDE_MIN = 1.5;             // points, and ...
 const OUTSIDE_SHARE = 0.2;           // ... of the rise: below both it can be the rounding, or the prices
+const CORRECTED_POINTS = 2;          // so far down is a correction; further, and it is another plan or account
+const BEGAN_SLACK_MS = 5 * MIN_MS;
 const USUAL_HOURS = 5;
 
 const TABLE_SQL = `
@@ -52,6 +55,8 @@ const SUMS_SQL = `
   FROM responses WHERE ts_ms >= ? AND ts_ms <= ? GROUP BY 1, 2`;
 
 const isSameSpan = (a, b) => (a === null || b === null ? a === b : sameReset(a, b));
+/** Five hours that rest say the same after a night, and a whole span can have passed in it. */
+const restedUnseen = (before, atMs) => before.resets_ms === null && atMs - before.seen_ms > GAP_MS;
 
 /** parts of note(): [{ key, percent, resetsAtMs }], resetsAtMs null for a limit that has not begun. */
 function prepareHistory(db) {
@@ -61,38 +66,72 @@ function prepareHistory(db) {
   const add = db.prepare('INSERT OR REPLACE INTO limit_readings (limit_key, at_ms, seen_ms, percent, resets_ms) VALUES (?, ?, ?, ?, ?)');
   const old = db.prepare('DELETE FROM limit_readings WHERE seen_ms < ?');
   return db.transaction((parts, atMs) => {
+    let isMore = false;
     for (const { key, percent, resetsAtMs } of parts) {
       future.run(key, atMs);
       const before = last.get(key);
       const whole = Math.floor(percent);
-      if (before && before.percent === whole && isSameSpan(before.resets_ms, resetsAtMs)) {
+      if (before && before.percent === whole && isSameSpan(before.resets_ms, resetsAtMs) && !restedUnseen(before, atMs)) {
         if (before.seen_ms !== atMs) seen.run(atMs, key, before.at_ms);
         continue;
       }
       add.run(key, atMs, atMs, whole, resetsAtMs);
-      old.run(atMs - KEPT_MS);
+      isMore = true;
     }
+    if (isMore) old.run(atMs - KEPT_MS); // it reads the whole table: once
   });
+}
+
+/** Without the readings that were wrong for a moment: a 0, or another number, between two that fit each other. */
+function withoutStray(rows) {
+  const kept = [];
+  rows.forEach((row, i) => {
+    const before = kept.at(-1), next = rows[i + 1];
+    const fits = !!before && !!next && isSameSpan(before.resets_ms, next.resets_ms) && next.percent >= before.percent;
+    const isBetween = !!before && isSameSpan(before.resets_ms, row.resets_ms) && row.percent >= before.percent && row.percent <= next?.percent;
+    if (!fits || isBetween || row.seen_ms - row.at_ms > GAP_MS) kept.push(row);
+  });
+  return kept;
 }
 
 /**
  * Each rise: { fromMs, toMs, points, isGap, isLost }. A number that is the same after a gap
- * means that nothing was used in it. isLost: a limit began anew in the gap, and nobody knows how
- * far the one before had come. lengthMs: how long the limit counts.
+ * means that nothing was used in it. isLost: how far the limit rose then nobody knows, as one began
+ * anew in a gap; with isOther too: another account or plan is read from here on, whose points
+ * weigh something else. lengthMs: how long the limit counts.
  */
-function risesOf(rows, lengthMs) {
+function risesOf(all, lengthMs) {
   const rises = [];
+  const rows = withoutStray(all);
+  let top = 0; // the highest number of this span
   rows.forEach((row, i) => {
     const before = rows[i - 1];
-    const isSame = !!before && isSameSpan(before.resets_ms, row.resets_ms);
-    const points = isSame ? row.percent - before.percent : row.percent;
     const began = row.resets_ms === null ? row.at_ms : row.resets_ms - lengthMs;
-    const fromMs = Math.min(row.at_ms, before ? before.seen_ms : began);
-    const isGap = row.at_ms - fromMs > GAP_MS;
-    const isLost = isGap && !!before && !isSame && before.resets_ms !== null && before.percent < 100;
-    if (points > 0 || isLost) rises.push({ fromMs, toMs: row.at_ms, points: Math.max(0, points), isGap, isLost });
+    const isSame = !!before && isSameSpan(before.resets_ms, row.resets_ms);
+    const isOther = !!before && (isSame ? row.percent < top - CORRECTED_POINTS : before.resets_ms !== null && began < before.resets_ms - BEGAN_SLACK_MS && row.resets_ms !== null);
+    if (isOther) {
+      rises.push({ fromMs: before.seen_ms, toMs: row.at_ms, points: 0, isGap: row.at_ms - before.seen_ms > GAP_MS, isLost: true, isOther });
+      top = row.percent;
+      return;
+    }
+    if (!isSame || row.resets_ms === null) top = 0;
+    // What the limit before this one did until this one began.
+    const wasOpen = before && (before.resets_ms === null ? began - before.seen_ms >= lengthMs : !isSame && before.percent < 100);
+    if (wasOpen && began - before.seen_ms > GAP_MS) rises.push({ fromMs: before.seen_ms, toMs: began, points: 0, isGap: true, isLost: true });
+    const points = row.percent - top;
+    top = Math.max(top, row.percent);
+    if (points <= 0) return;
+    const fromMs = Math.min(row.at_ms - 1, isSame ? before.seen_ms : Math.max(began, before?.seen_ms ?? began));
+    rises.push({ fromMs, toMs: row.at_ms, points, isGap: row.at_ms - fromMs > GAP_MS, isLost: false });
   });
   return rises;
+}
+
+/** The time in a span of which nothing was read: before the history, and after the last reading. */
+function unreadIn(rows, lengthMs, fromMs, toMs) {
+  const began = rows[0].resets_ms === null ? rows[0].at_ms : Math.min(rows[0].at_ms, rows[0].resets_ms - lengthMs);
+  return [[fromMs, Math.min(began, toMs)], [Math.max(rows.at(-1).seen_ms, fromMs), toMs]].filter(([from, to]) => to - from > GAP_MS)
+    .map(([from, to]) => ({ fromMs: from, toMs: to, points: 0, isGap: true, isLost: true }));
 }
 
 /** The weight of what was used between two moments, from slices: [[number of the slice, weight]], in order. */
@@ -121,7 +160,7 @@ function partIn({ fromMs, toMs }, start, end, weight) {
   return all > 0 ? weight(from, to) / all : (to - from) / (toMs - fromMs);
 }
 
-/** Points of the limit for each unit of weight, or null while too little is known. */
+/** Points of the limit for each unit of weight, { usual, high }, or null while too little is known. */
 function pointsPerWeight(rises, weight, sinceMs) {
   const pieces = [];
   let began = null, points = 0;
@@ -137,8 +176,16 @@ function pointsPerWeight(rises, weight, sinceMs) {
     points = 0;
   }
   if (pieces.length < PIECES_MIN) return null;
-  const low = pieces.sort((a, b) => a - b)[Math.floor((pieces.length - 1) * LOW_SHARE)];
-  return Number.isFinite(low) ? low : null;
+  pieces.sort((a, b) => a - b);
+  const [usual, high] = [0.5, HIGH_SHARE].map((share) => pieces[Math.floor((pieces.length - 1) * share)]);
+  return Number.isFinite(usual) ? { usual, high } : null;
+}
+
+/** The points that were not used here: whole ones, 0 when all fits, null when it cannot be told. */
+function outsideOf(points, per, used) {
+  const rest = points - (used > 0 ? per.usual * used : 0);
+  if (rest < OUTSIDE_MIN || rest < OUTSIDE_SHARE * points) return 0;
+  return points > (used > 0 ? per.high * used : 0) + OUTSIDE_MIN ? Math.round(Math.min(rest, points)) : null;
 }
 
 /** Points of the limit in an hour in which something was used here, on average, or null. */
@@ -157,38 +204,39 @@ function usualOf(rises, weight, fromMs, toMs) {
  * What became of a limit between two moments:
  *   points    how far it rose, null when nothing is known of it
  *   here      the points of these that were used on this computer, null when it cannot be told
- *   outside   the others, whole points; 0: none that could be told from the rounding
+ *   outside   the others, whole points; 0: all of it fits what was used here; null: it cannot be told
  *   usual     points in an hour of work before the last one, or null
+ *   isOther   another account or plan was read from some moment in it on
  *   gaps      [{ fromMs, toMs, points, isLost }]: nobody looked then
  *   bins      [{ atMs, share, points, isGap }] of stepMs each; share: of all that was used here in the span
  */
 function limitUse(rows, weight, { nowMs = 0, fromMs, toMs, stepMs, binsFromMs, lengthMs }) {
   const rises = risesOf(rows, lengthMs);
-  const touched = rises.filter((rise) => rise.toMs > fromMs && rise.fromMs < toMs);
-  const isKnown = rows.length > 0 && rows[0].at_ms <= toMs;
+  const isKnown = rows.some((row) => row.at_ms <= toMs && row.seen_ms >= fromMs) || rises.some((rise) => rise.points > 0 && rise.toMs > fromMs && rise.fromMs < toMs);
+  const touched = [...rises, ...(rows.length ? unreadIn(rows, lengthMs, fromMs, toMs) : [])].filter((rise) => rise.toMs > fromMs && rise.fromMs < toMs);
   const inside = (rise) => rise.points * partIn(rise, fromMs, toMs, weight);
   const points = isKnown ? touched.reduce((sum, rise) => sum + inside(rise), 0) : null;
-  const per = pointsPerWeight(rises, weight, nowMs - LEARN_MS);
+  const changedMs = rises.findLast((rise) => rise.isOther)?.toMs ?? 0; // the points of another account say nothing of these
+  const per = fromMs < changedMs ? null : pointsPerWeight(rises, weight, Math.max(nowMs - LEARN_MS, changedMs));
   let here = null, outside = null;
   if (points !== null && per !== null && !touched.some((rise) => rise.isLost)) {
-    const rest = points - Math.min(points, per * weight(fromMs, toMs));
-    outside = rest >= OUTSIDE_MIN && rest >= OUTSIDE_SHARE * points ? Math.round(rest) : 0;
-    here = Math.max(0, points - outside);
+    outside = outsideOf(points, per, weight(fromMs - LATE_MS, toMs + LATE_MS));
+    here = outside === null ? null : Math.max(0, points - outside);
   }
   const bins = [];
   for (let at = binsFromMs; at < toMs && bins.length < BINS_MAX; at += stepMs) {
-    const end = at + stepMs;
-    const during = touched.filter((rise) => rise.toMs > at && rise.fromMs < end);
+    const start = Math.max(at, fromMs), end = Math.min(at + stepMs, toMs);
+    const during = touched.filter((rise) => rise.toMs > start && rise.fromMs < end);
     bins.push({
-      atMs: at, weight: weight(Math.max(at, fromMs), Math.min(end, toMs)), isGap: during.some((rise) => rise.isGap),
-      points: during.filter((rise) => !rise.isGap).reduce((sum, rise) => sum + rise.points * partIn(rise, at, end, weight), 0),
+      atMs: at, weight: weight(start, end), isGap: during.some((rise) => rise.isGap),
+      points: during.filter((rise) => !rise.isGap).reduce((sum, rise) => sum + rise.points * partIn(rise, start, end, weight), 0),
     });
   }
   const all = weight(fromMs, toMs);
   return {
-    points, here, outside,
+    points, here, outside, isOther: touched.some((rise) => rise.isOther),
     usual: usualOf(rises, weight, Math.max(rows[0]?.at_ms ?? toMs, toMs - LEARN_MS), toMs - HOUR_MS),
-    gaps: touched.filter((rise) => rise.isGap).map(({ isGap, ...rise }) => rise),
+    gaps: touched.filter((rise) => rise.isGap).map(({ isGap, isOther, ...rise }) => rise),
     bins: bins.map(({ weight: used, ...bin }) => ({ ...bin, share: all > 0 ? used / all : 0 })),
   };
 }

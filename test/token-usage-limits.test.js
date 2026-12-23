@@ -32,9 +32,10 @@ else {
   test('a limit that begins anew starts from 0; how far the old one came in a gap nobody knows; a number that goes down is no rise', () => {
     const next = RESETS + WEEK;
     const [, seen] = risesOf([row(RESETS - 5 * MIN, 60), row(RESETS + 5 * MIN, 2, undefined, next)], WEEK);
-    assert.deepEqual(seen, { fromMs: RESETS - 5 * MIN, toMs: RESETS + 5 * MIN, points: 2, isGap: false, isLost: false });
-    const [, missed] = risesOf([row(RESETS - 5 * HOUR, 60), row(RESETS + 5 * HOUR, 2, undefined, next)], WEEK);
-    assert.deepEqual([missed.isGap, missed.isLost, missed.points], [true, true, 2]);
+    assert.deepEqual(seen, { fromMs: RESETS, toMs: RESETS + 5 * MIN, points: 2, isGap: false, isLost: false });
+    const [, missed, since] = risesOf([row(RESETS - 5 * HOUR, 60), row(RESETS + 5 * HOUR, 2, undefined, next)], WEEK);
+    assert.deepEqual(missed, { fromMs: RESETS - 5 * HOUR, toMs: RESETS, points: 0, isGap: true, isLost: true });
+    assert.deepEqual(since, { fromMs: RESETS, toMs: RESETS + 5 * HOUR, points: 2, isGap: true, isLost: false }, 'the new one has all of its points');
     assert.equal(risesOf([row(T0 - HOUR, 60), row(T0 - HOUR + 5 * MIN, 58)], WEEK).length, 1);
   });
 
@@ -110,6 +111,61 @@ else {
     assert.equal(limitUse([...old, ...rows], weight, span(T0 - HOUR)).outside, 0);
   });
 
+  const ofRows = (rows, fromMs, toMs = T0) => limitUse(rows, () => 0, { ...span(fromMs, toMs), binsFromMs: Math.floor(fromMs / HOUR) * HOUR });
+
+  test('a reading that is wrong for a moment, or corrected by a point or two, is no rise', () => {
+    const at = T0 - 2 * HOUR;
+    for (const between of [[row(at + 5 * MIN, 0)], [row(at + 5 * MIN, 59)], [row(at + 5 * MIN, 90)], [row(at + 5 * MIN, 0, undefined, null)], [row(at + 5 * MIN, 70, undefined, RESETS + 2 * DAY)], [row(at + 5 * MIN, 58, at + 30 * MIN), row(at + 35 * MIN, 59, at + 60 * MIN)]]) {
+      const told = ofRows([row(T0 - 6 * HOUR, 60, at), ...between, row(at + 65 * MIN, 60, T0)], T0 - 3 * HOUR);
+      assert.equal(told.points, 0, JSON.stringify(between));
+      assert.ok(told.bins.every((bin) => bin.points === 0));
+    }
+  });
+
+  test('another account, or another plan, does not bring its points with it, and nothing is said of elsewhere', () => {
+    const at = T0 - 2 * HOUR;
+    const account = [row(T0 - 6 * HOUR, 40, at), row(at + 5 * MIN, 70, T0 - HOUR, RESETS + 2 * DAY), row(T0 - 55 * MIN, 73, T0, RESETS + 2 * DAY)];
+    assert.deepEqual([ofRows(account, T0 - 3 * HOUR).points, ofRows(account, T0 - 3 * HOUR).isOther], [3, true]);
+    const plan = [row(T0 - 6 * HOUR, 60, at), row(at + 5 * MIN, 12, T0 - HOUR), row(T0 - 55 * MIN, 14, T0)];
+    assert.equal(ofRows(plan, T0 - 3 * HOUR).points, 2);
+    // What the points of the one weighed says nothing of the other.
+    const { rows, weight } = history();
+    const other = rows.at(-1).resets_ms + 2 * DAY;
+    const both = [...rows.filter((one) => one.at_ms <= T0 - 2 * HOUR).map((one) => ({ ...one, seen_ms: Math.min(one.seen_ms, T0 - 2 * HOUR) })), row(T0 - 115 * MIN, 5, T0 - HOUR, other), row(T0 - 55 * MIN, 25, T0, other)];
+    assert.deepEqual([limitUse(both, weight, span(T0 - HOUR)).points, limitUse(both, weight, span(T0 - HOUR)).outside], [20, null]);
+  });
+
+  test('time in which nothing was read is not told as one in which the limit stood still', () => {
+    const rows = [row(T0 - 30 * HOUR, 50, T0 - 3 * HOUR)];
+    assert.equal(ofRows(rows, T0 - HOUR).points, null, 'the readings failed since');
+    const longer = ofRows(rows, T0 - 5 * HOUR);
+    assert.deepEqual([longer.points, longer.gaps], [0, [{ fromMs: T0 - 3 * HOUR, toMs: T0, points: 0, isLost: true }]]);
+    const five = (all, fromMs) => limitUse(all, () => 0, { ...span(fromMs), lengthMs: 5 * HOUR });
+    assert.deepEqual(five([row(T0 - HOUR, 10, T0, T0 + 3 * HOUR)], T0 - 6 * HOUR).gaps.find((gap) => gap.isLost), { fromMs: T0 - 6 * HOUR, toMs: T0 - 2 * HOUR, points: 0, isLost: true }, 'before the history');
+    // At rest in the evening and in the morning: a whole span can have been between.
+    assert.equal(five([row(T0 - 12 * HOUR, 0, T0 - 11 * HOUR, null), row(T0 - 5 * MIN, 0, T0, null)], T0 - 12 * HOUR).gaps[0].isLost, true);
+  });
+
+  test('a limit that begins in the middle of an hour has all its points, and its hours add up', () => {
+    const began = T0 - 2 * HOUR - 28 * MIN;
+    const told = ofRows([row(began - 3 * HOUR, 60, began - 2 * MIN, began), row(began + 3 * MIN, 3, T0, began + WEEK)], began);
+    assert.equal(told.points, 3);
+    assert.deepEqual(told.bins.map((bin) => bin.points), [3, 0, 0]);
+  });
+
+  test('work whose tokens the service weighs otherwise is not told to be from elsewhere', () => {
+    // Each third hour is of a kind that counts nearly twice its price.
+    const { rows, weight } = history({ points: (i) => (i % 3 === 2 ? 7 : 4) });
+    for (let i = 3; i < 29; i++) assert.ok(!limitUse(rows, weight, span(T0 - 30 * HOUR + i * HOUR, T0 - 29 * HOUR + i * HOUR)).outside, `hour ${i}`);
+  });
+
+  test('a limit that moves some minutes before or after the answer is written is not from elsewhere', () => {
+    const { rows, weight } = history({ points: (i) => (i === 28 ? 0 : i === 29 ? 0 : 2), used: (i) => (i === 29 ? 0 : i === 28 ? 1200 : 100) });
+    const late = [...rows, row(T0 - 57 * MIN, rows.at(-1).percent + 3, T0, rows[0].resets_ms)];
+    late.at(-2).seen_ms = T0 - 60 * MIN;
+    assert.equal(limitUse(late, weight, span(T0 - HOUR)).outside, 0);
+  });
+
   const host = createThreadHost({ execPath: require('electron'), cwd: path.join(__dirname, '..'), env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
   test('the store keeps one row for each number, answers from them, and a rebuild empties them', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'limits-'));
@@ -129,6 +185,8 @@ else {
       assert.match(said.bad, /bad request/);
       assert.equal(said.afterRebuild, 0);
       assert.equal(said.off, 0, 'nothing is kept while the counting is off');
+      assert.equal(said.isCounted, false, 'nothing was read from the disk yet');
+      assert.deepEqual(said.rests, [T0 + 2 * MIN, T0 + 12 * HOUR], 'at rest after a night is another row');
       assert.equal(said.many, 1, 'a week with more agents than a call takes arguments');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
@@ -167,6 +225,9 @@ function child() {
     store.noteLimits([part('week', 41, T0 + DAY)], T0);
     store.enable();
     out.off = count();
+    out.isCounted = store.status().isCounted;
+    for (const at of [2 * MIN, 12 * MIN, 12 * HOUR]) store.noteLimits([part('five', 0, null)], T0 + at);
+    out.rests = store._handle().prepare("SELECT at_ms FROM limit_readings WHERE limit_key = 'five' ORDER BY at_ms").all().map((one) => one.at_ms);
     store.close();
     process.stdout.write(JSON.stringify(out));
   })().catch((err) => { process.stderr.write(err.stack); process.exit(1); });
