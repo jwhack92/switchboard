@@ -10,7 +10,7 @@
 const { makeSteps } = require('./steps');
 
 const STEPS = 22;
-const SEEDS = [2, 3, 4, 6, 8, 18, 19, 23, 24, 32, 36, 40, 44, 49, 50, 52, 55, 60, 62, 68];
+const SEEDS = [5, 9, 10, 11, 12, 16, 17, 34, 36, 37, 39, 43, 45, 47, 48, 62, 69, 72, 74, 88];
 
 /** The shortest ways to faults that are repaired. Each brings up again what it once found. */
 const FOUND = [
@@ -22,6 +22,14 @@ const FOUND = [
   [{ w: 0, kind: 'graph', act: 'filter', n: 2 }, { w: 0, kind: 'look', look: 'light' }, { w: 0, kind: 'leave', how: 'sessions' }, { w: 0, kind: 'look', look: 'system' }],
   // The keyboard was in the search box, went to "Later", and that went away with its notice.
   [{ w: 1, kind: 'notice', act: 'update', n: 1 }, { w: 1, kind: 'search', text: 'zzz' }, { w: 1, kind: 'notice', act: 'later', n: 3 }],
+  // The line and the sessions of a project that is worked in lay over the settings.
+  [{ w: 1, kind: 'projectRow', n: 8 }, { w: 1, kind: 'setting', set: 'chrome', n: 2, p: null, end: 'Enter', undo: true }],
+  // The settings of a folder showed what was before another window changed it, there or for the app.
+  [{ w: 0, kind: 'setting', set: 'permissionMode', n: 0, p: 0, end: 'Enter' }, { w: 1, kind: 'setting', set: 'chrome', n: 0, p: 0, end: 'Enter' }, { w: 1, kind: 'setting', set: 'worktree', n: 0, p: null, end: 'Enter' }],
+  // With larger text in a small window the name of a session went on under "...". And the usual size again.
+  [{ w: 0, kind: 'setting', set: 'uiScale', n: 1, p: null, end: 'Enter' }, { w: 2, kind: 'scale', scale: 2, width: 1600, height: 1200 }, { w: 2, kind: 'projectRow', n: 0 }, { w: 0, kind: 'setting', set: 'uiScale', n: 1, p: null, end: 'Enter' }],
+  // Typed, and gone with the page: the name of a new set, those of a project after a crash, and a search.
+  [{ w: 1, kind: 'typed', field: 'set name', by: 'reload', keep: false }, { w: 1, kind: 'typed', field: 'branch', by: 'crash', keep: false }, { w: 2, kind: 'typed', field: 'search', by: 'reload', keep: false }],
 ];
 
 /** The lists for so many copies of the app. from: which of them a step belongs to, for the message about a failure. */

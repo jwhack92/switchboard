@@ -19,6 +19,7 @@ const { LOOK, createLasting, judge, judgeTyped, typedIn, short } = require('./ru
 const { PROJECTS, SESSIONS } = require('./steps');
 const { createWatch } = require('./watch');
 const { AGREES } = require('./newest');
+const { KEPT } = require('./kept');
 const { agentWriter } = require('../smoke/agents-page');
 const { listMoved } = require('./screen');
 const { lookAtTerminals } = require('./terminals');
@@ -36,6 +37,8 @@ const LEADS_ON = new Set(['view', 'key', 'startSet', 'attempts', 'cloud', 'merge
 const LEAVES_LIST = new Set(['type', 'say', 'background', 'print', 'write', 'agents', 'context', 'pause', 'secondStart', 'fileFromOutside']);
 // Steps in which a session can be stopped by an answer that is not looked at one by one.
 const STOPS_SOME = new Set(['archive', 'tidy', 'startSet', 'attempts', 'worktree', 'cloud', 'key', 'tab', 'merge', 'quit']);
+const MAY_END_MS = 30000; // after one of those
+const GONE_MS = 15000; // after it was stopped a program is gone, but for one that was told "stay"
 const QUIT_MS = 45000; // programs that do not end get 20 s of it (quit-wait.js)
 // As on a desk: Windows sets each screen to a scaling of its own.
 const DESK = [{ width: 1280, height: 800, scale: 2 }, { width: 1536, height: 864, scale: 1.25 }, { width: 920, height: 700, scale: 1.5 }];
@@ -191,6 +194,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     const made = await app.pages[0].eval(`window.api.createProject({ name: 'Smoke harbor', folders: [{ path: ${JSON.stringify(run.harbor)}, mode: 'in-place' }] })`);
     if (made.error) throw new Error(made.error);
     run.project = (made.project || made).root;
+    run.projectId = (made.project || made).id;
     fillProject(run.project);
     for (const { id } of SESSIONS.filter(({ project }) => project === 'harbor').slice(0, 6)) {
       const filed = await app.pages[0].eval(`window.api.setSessionAssignment('${id}', ${JSON.stringify((made.project || made).id)}, null)`);
@@ -217,7 +221,10 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     // One that was told to stop takes nothing more, however long its program goes on.
     const stopped = new Map();
     const wentOn = new Map(); // pid: the id it has since a /clear
-    const mayEnd = new Set(); // pids of which somebody asked something that can end them
+    const mayEnd = new Map(); // pid: until when it can end by what somebody asked. Of what is not looked at one by one, not for ever
+    const endsSoon = new Map(); // the same for a session whose program has not said yet that it is there
+    const diedAt = new Map();  // pid: when it was seen first that it is gone
+    const asked = new Map();   // pid: when somebody said yes to a question about it
     const deaf = new Set();   // pids that were told "stay"
     const watch = createWatch({ run, folders: [run.project, ...PROJECTS.map((name) => run[name])], sessions: SESSIONS, isStopped: (pid, id) => stopped.get(id) === pid, nowOf: (pid, id) => wentOn.get(pid) || id, edited: [path.join(run.harbor, 'README.md')] });
     watch.keep(run.cargo);
@@ -237,13 +244,14 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           continue;
         }
         if (told) { stopped.set(sessionId, pid); continue; } // by whatever way: the word "stay" keeps it alive
-        if (data === null) { started.set(sessionId, pid); startedAt.set(sessionId, Date.now()); } else got[sessionId] = (got[sessionId] || '') + watch.take(sessionId, data);
+        if (data === null) { if (Date.now() < endsSoon.get(sessionId)) mayEnd.set(pid, Infinity); started.set(sessionId, pid); startedAt.set(sessionId, Date.now()); } else got[sessionId] = (got[sessionId] || '') + watch.take(sessionId, data);
       }
       readTo = end;
       return got;
     }
     const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-    const isStarted = (id) => started.has(id) && isAlive(started.get(id)) && stopped.get(id) !== started.get(id);
+    const failing = new Set(); // pids that were told "fail": they are about to end
+    const isStarted = (id) => started.has(id) && !failing.has(started.get(id)) && isAlive(started.get(id)) && stopped.get(id) !== started.get(id);
 
     // --- The windows, which come and go ---
     async function findWindows() {
@@ -264,7 +272,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     }
 
     const typing = { expected: {}, maybe: {}, anything: new Map(), got: {} };
-    const hands = createHands({ run, inMain, typing, promised: watch.promised, isStarted, noteStopped: (id, surely = true) => { mayEnd.add(started.get(id)); if (surely) stopped.set(id, started.get(id)); },
+    const hands = createHands({ run, inMain, typing, promised: watch.promised, isStarted, noteStopped: (id, surely = true) => { const pid = started.get(id); mayEnd.set(pid, Infinity); if (surely) { stopped.set(id, pid); if (!asked.has(pid)) asked.set(pid, Date.now()); } },
+      mayEndSoon: (id) => { endsSoon.set(id, Date.now() + 15000); if (started.has(id)) mayEnd.set(started.get(id), Infinity); }, hear: look, crash, gone,
       isAlive: (id) => isAlive(started.get(id)), isDeaf: (id) => deaf.has(started.get(id)), mostOpen: begin || undefined, quit, startAgain, slow, windows: () => app.pages.filter((page) => !page.leaving), mostWindows: windows === 1 ? 1 : 3 });
 
     /** Every window works so many times slower for the next steps, as on a computer that has other things to do. */
@@ -278,9 +287,30 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       return true;
     }
 
+    /** Whether a window that was closed is gone for the app too: only then others may have what was typed in it. */
+    async function gone(page) {
+      for (const from = Date.now(); Date.now() - from < 5000; await sleep(100)) if (!(await app.targets()).some((one) => one.id === page.targetId)) { await sleep(200); return true; }
+      return false;
+    }
+
+    /** The page of a window crashes, and the app puts a new one in its place. More often than that it gives up, by design (CRASH_LIMIT in main.js). */
+    const crashes = new Map();
+    async function crash(page) {
+      const id = await page.value('myWindowId');
+      const before = (crashes.get(id) || []).filter((at) => Date.now() - at < 125000);
+      if (before.length >= 2) return page;
+      crashes.set(id, [...before, Date.now()]);
+      app.expects = /the page of window \d+ crashed/;
+      const next = await app.crash(page);
+      await next.waitFor('the page after a crash', READY, 20000);
+      return next;
+    }
+
     /** The app is started once more: that one ends, and the windows are those that were there. */
     async function startAgain() {
-      const before = (await app.targets()).length;
+      // A page that is just loaded again is not among the targets for a moment, and its window is there all the same.
+      const count = () => inMain(`BrowserWindow.getAllWindows().filter((w) => w.webContents.getURL().endsWith('/public/index.html')).length`);
+      const before = await count();
       const second = new App({ env: run.env, userData: run.userData, logFile });
       try {
         await waitFor('the second start to end', () => second.exit, LOAD_MS * 2);
@@ -288,7 +318,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         await second.kill();
         return { found: [{ rule: 'a second start stays', text: err.message }] };
       }
-      const now = (await app.targets()).length;
+      const now = await count();
       return now === before ? true : { found: [{ rule: 'a second start changes the windows', text: `there were ${before} windows, and now ${now}` }] };
     }
 
@@ -343,11 +373,17 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         looks.push(await page.value(LOOK));
         page.windowId = looks.at(-1).window;
         const { wrong, next } = await page.eval(AGREES(waiting ? [] : watch.asked()));
+        wrong.push(...await page.eval(KEPT));
         waiting ||= next;
         differs.push(...wrong.map((text) => ({ rule: 'not as main has it', text: `window ${looks.at(-1).window}: ${text}` })));
       }
       for (const [id, data] of Object.entries(heard())) typing.got[id] = (typing.got[id] || '') + data;
-      for (const [id, pid] of started) if (SESSIONS.some((one) => one.id === id) && !isAlive(pid) && !stopped.has(id) && !mayEnd.has(pid)) differs.push({ rule: 'session ended unasked', text: `nobody has stopped ${short(id)}` });
+      for (const [id, pid] of started) {
+        if (!isAlive(pid)) {
+          if (!diedAt.has(pid)) diedAt.set(pid, Date.now());
+          if (SESSIONS.some((one) => one.id === id) && !stopped.has(id) && !(mayEnd.get(pid) >= diedAt.get(pid))) differs.push({ rule: 'session ended unasked', text: `nobody has stopped ${short(id)}` });
+        } else if (Date.now() - asked.get(pid) > GONE_MS * slower.times && !deaf.has(pid)) differs.push({ rule: 'what was ended still runs', text: `${short(id)} was stopped, and its program ${pid} runs` });
+      }
       return { looks, found: [...judge(looks), ...differs, ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
@@ -424,7 +460,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       for (let i = 0; i < 6; i++) {
         if (!await page.value('!!document.querySelector(KEY_LAYERS)')) return [];
         if (await page.value('!!document.querySelector(".app-dialog, .quit-question")')) await sleep(650);
-        await page.escape();
+        // A box with something typed in it asks, and Escape there goes back to the text: the way out is "Discard".
+        if (await page.value(`document.querySelector('.app-dialog .add-project-actions button:last-child')?.textContent === 'Discard'`)) { hands.forget(page); await page.sayYes(); } else await page.escape();
         await sleep(60);
       }
       return [{ rule: 'no way out', text: `Escape does not close ${await page.value('[...document.querySelectorAll(KEY_LAYERS)].at(-1)?.className')}` }];
@@ -445,7 +482,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (ignore.includes('terminal shows something else') || process.platform === 'win32') return []; // the console of Windows draws anew what it was given
       let found = [];
       for (const from = Date.now(); Date.now() - from < SETTLE_MS * slower.times; await sleep(150)) {
-        found = await lookAtTerminals(app.pages.filter((page) => !page.leaving), run.runDir, (id) => started.get(id)).catch(() => []);
+        found = await lookAtTerminals(app.pages.filter((page) => !page.leaving), run.runDir, (id) => (isAlive(started.get(id)) ? started.get(id) : null) /* another one can have begun there since */).catch(() => []);
         if (!found.length) break;
       }
       return found;
@@ -457,6 +494,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       for (const [i, text] of ['ask', 'work', 'box', 'lines 200 20', 'permit', 'stay'].entries()) await hands.sayTo(SESSIONS[i].id, text);
     }
     let countAt = COUNT_EVERY;
+    if (begin) deaf.add(started.get(SESSIONS[5].id)); // that was the one with "stay"
     const first = await settle();
     let lists = new Map(first.looks.map((look) => [look.window, look.screen.list]));
     await errors(); // what the start took is not the user's
@@ -465,13 +503,13 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       const page = there[step.w % there.length];
       const before = app.pages.length;
       let acted;
-      if (STOPS_SOME.has(step.kind)) for (const pid of started.values()) mayEnd.add(pid);
+      if (STOPS_SOME.has(step.kind)) for (const pid of started.values()) if (!(mayEnd.get(pid) > Date.now() + MAY_END_MS)) mayEnd.set(pid, Date.now() + MAY_END_MS * slower.times);
       try { acted = await hands.do(page, step); } catch (err) {
         app.assertRunning();
         acted = `not done: ${err.message}`; // its window closed or was loaded again under it
       }
       for (const [id, pid] of started) {
-        if (/(^|\r)fail\r/.test(typing.expected[id] || '')) mayEnd.add(pid);
+        if (/(^|\r)fail\r/.test(typing.expected[id] || '')) { mayEnd.set(pid, Infinity); failing.add(pid); }
         if (/(^|\r)stay\r/.test(typing.expected[id] || '')) deaf.add(pid);
       }
       if (slower.left && !--slower.left) await slow(1, 0);
@@ -480,7 +518,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (acted?.found) acted = true;
       done++;
       if (!acted) passedOver.set(step.kind, (passedOver.get(step.kind) || 0) + 1);
-      else used.add(`${step.kind} ${step.act || step.view || step.how || step.end || step.text || step.key || step.label || ''}`.trim());
+      else used.add(`${step.kind} ${step.act || step.view || step.how || step.end || step.text || step.key || step.label || step.set || step.field || step.which || ''}`.trim());
       tell(step, acted);
       if (each) { await sleep(300); if (!page.closed) await page.screenshot(path.join(shoot, `step-${String(step.at).padStart(4, '0')}.png`)).catch(() => {}); }
       const isLast = step === steps.at(-1);
@@ -491,7 +529,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if ((!acted || step.hurry) && !LEAVES_LIST.has(step.kind)) lists = new Map();
       if (step.hurry && !isLast && acted && !moves && !own.length) { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
       if (!acted && !isLast) continue;
-      if (/Window|move|reload/.test(step.kind) || app.pages.length !== before) await sleep(60);
+      if (/Window|move|reload|typed|crash|setting/.test(step.kind) || app.pages.length !== before) await sleep(60);
       let { looks, found } = own.length ? { looks: [], found: own } : await settle();
       if (!found.length) found = await terminals();
       const now = new Map(looks.map((look) => [look.window, look.screen.list]));
@@ -509,6 +547,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       }
       // Another size comes to the page a moment after it was asked for.
       lists = /^(scale|resize|zoom|slowly)$/.test(step.kind) ? new Map() : now;
+      // A page that goes takes along what it was just doing, "Archive all" for one.
+      if (/^(crash|typed|reload|setting|closeWindow|quit)$/.test(step.kind)) asked.clear();
       if (step.kind === 'open' && !page.closed) await untilStarted(page).catch(() => {});
       if (!found.length) found = await errors();
       if (!found.length && step.kind === 'leave' && step.how === 'Escape' && app.pages.includes(page)) { found = await wayOut(page).catch(() => []); if (!found.length) ({ looks, found } = await settle()); }
