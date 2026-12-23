@@ -42,7 +42,7 @@ const { createBranchBehind } = require('../branch-behind');
 const { createPullMake } = require('../pull-make');
 const { unmergedBranches } = require('../project-branches');
 const { shapeOf, parseCalls, whoAsked } = require('../scripts/smoke/git-wrapper');
-const { gitIn, gitWith, configure, commitAll, repoWith, initRepo, hashOf } = require('../test-support/git-repo');
+const { gitIn, configure, commitAll, repoWith, initRepo, hashOf } = require('../test-support/git-repo');
 
 const [, major, minor] = /(\d+)\.(\d+)/.exec(spawnSync('git', ['--version'], { encoding: 'utf8' }).stdout || '') || [0, 0, 0];
 const isNew = Number(major) > 2 || (Number(major) === 2 && Number(minor) >= 41);
@@ -317,11 +317,28 @@ test('merge, Undo and a new worktree: fewer gits after each other, and the last 
   assert.deepEqual([made.answer.base, made.steps <= 4], [hashOf(repo), true], `made after ${made.steps}`);
 });
 
+test('a session that begins to work while the files are looked at a last time: nothing is merged', needsNew, async (t) => {
+  lateMs = 0;
+  const repo = makeRepo(t);
+  const place = path.join(path.dirname(repo), 'fix');
+  gitIn(repo, 'worktree', 'add', '-q', '-b', 'fix', place);
+  write(place, 'new.txt', 'new\n');
+  const head = commitAll(place, 'fix');
+  let working = false;
+  const worktrees = createGitWorktrees({ log, uses: () => [{ id: 's', folder: repo, running: true, working, at: 1 }] });
+  const land = createGitLand({ worktrees, log });
+  const was = hashOf(repo);
+  let looks = 0;
+  onStart = (args) => { if (args.includes('status') && (looks += 1) === 2) working = true; };
+  const { done, failed } = await land.merge(repo, { into: 'main', head: was, sources: [{ branch: 'fix', head, message: 'Merge it' }] });
+  assert.deepEqual([done, failed.why, hashOf(repo)], [[], 'A session or a task has begun to work in its folder.', was]);
+});
+
 test('the slow git of the smoke check: its lines, and how calls follow each other', () => {
   const text = ['+\t1\t10.0\t/r\tgit-land:look\t--no-pager --literal-pathspecs -c core.fsmonitor= -c a=b status -z', '+\t2\t10.1\t/r\t\tlog', '-\t1\t10.9', '-\t2\t11.0', '+\t1\t11.0\t/r\t\tdiff'].join('\n');
   const all = parseCalls(`${text}\n`);
   assert.deepEqual(all.map(({ args, to }) => [args, to]), [['status -z', 10_900], ['log', 11_000], ['diff', null]]);
   assert.deepEqual(shapeOf(all), { count: 3, atOnce: 2, steps: 2 });
   assert.deepEqual(shapeOf([]), { count: 0, atOnce: 0, steps: 0 });
-  assert.equal(whoAsked('Error\n    at read (/a/git.js:1:2)\n    at async Object.look (/a/git-land.js:3:4)\n    at new Promise (<anonymous>)\n    at async /a/git-land-ipc.js:5:6'), 'git-land:look < git-land-ipc:-');
+  assert.equal(whoAsked('Error\n    at read (/a/git.js:1:2)\n    at async Object.look (/a/git-land.js:3:4)\n    at new Promise (<anonymous>)\n    at async read (/a/git-worktrees.js:5:6)\n    at async merge (/a/git-land-ipc.js:5:6)'), 'git-land:look < git-land-ipc:merge');
 });

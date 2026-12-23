@@ -40,7 +40,7 @@ const NAMED = 3;
 const IGNORED_NAMED = 10;
 const QUESTIONS_KEPT = 500;
 const COMMITS_KEPT = 5000;
-const ALONE_BYTES = 16 * MB; // some 150,000 commits that are not pushed
+const ALONE_BYTES = 4 * MB; // some 40,000 commits that are not pushed
 const WALKER = path.join(__dirname, 'workers', 'walk-folder.js');
 
 // --- Words ---

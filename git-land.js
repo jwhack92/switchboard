@@ -362,6 +362,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     if (now.head !== at) return [`“${branch}” has other commits now than a moment ago.`];
     const twice = whyTwice(entries, branch);
     if (twice.length) return twice;
+    if (now.sessions?.working || now.sessions?.tasks.length) return ['A session or a task has begun to work in its folder.'];
     const operation = await worktrees.operationIn((await git.placeOf(dir)).gitDir);
     if (operation) return [`${OPERATIONS[operation]} is not finished in its folder.`];
     await mustNameNoOther();
