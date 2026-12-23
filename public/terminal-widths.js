@@ -21,6 +21,10 @@
   const REPEAT = 32; // as xterm measures: a width can be part of a pixel
   const FONTS = 4; // that are kept: the ones before that a user goes back to
   const MOST = 20000; // characters of one font
+  // A font can come later than its name: installed while the app runs, it takes the place of the one
+  // that stood in for it. Nothing tells. xterm asks for this one once for each list it begins, so it
+  // is measured each time, and with another width all the others are out of date.
+  const PROBE = '0W';
   // xterm's numbers: 0 regular, 1 bold, 2 italic, 3 both.
   const BOTH = [0, 1];
   const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => String.fromCharCode(from + i));
@@ -75,10 +79,12 @@
     proto._measure = function (c, variant) {
       const font = ofFont(this);
       const key = variant + c;
-      let width = font.widths.get(key);
-      if (width !== undefined) return width;
-      width = _measure.call(this, c, variant);
-      if (!(width > 0)) return width; // it has no place on the page
+      const kept = font.widths.get(key);
+      if (kept !== undefined && key !== PROBE) return kept;
+      const width = _measure.call(this, c, variant);
+      if (!(width > 0)) return kept ?? width; // it has no place on the page
+      if (width === kept) return width;
+      if (kept !== undefined) { font.widths.clear(); font.asked = false; }
       if (font.widths.size >= MOST) font.widths.clear();
       font.widths.set(key, width);
       if (!font.asked) {
