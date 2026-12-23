@@ -72,10 +72,10 @@ While the turn that began with the message still runs, the entry says **Stop, an
 
 One session has planned, and another is to build it: right-click in the terminal of the first and choose **Take its last answer to**.
 
-- **A running session** comes on screen, in its own window, with the whole answer at its prompt. The first line there says which session it is from. Write below it what is to be done, and send it. When nothing can be typed there now, the answer is in the clipboard.
-- **New session…** opens the field for a new session with the answer and the folder in it. Change what you like, then press `Enter`.
+- **A running session** comes on screen, in its own window, with the whole answer at its prompt. The first line there says which session it is from, in which folder that one works, and that Claude wrote it and not you. Write below it what is to be done, and send it. When nothing can be typed there now, the answer is in the clipboard.
+- **New session…** opens the field for a new session with the same text and the folder in it. Write below it what is to be done, then press `Enter`.
 
-It is what Claude wrote last in its last turn, as Markdown, also what has left the screen. The entry is not there while text is selected, while the session works or asks something, and when its turn has failed. For a part of an answer, select it and choose **Put at the prompt of**.
+It is what Claude wrote last in its last turn, as Markdown, also what has left the screen. The entry is not there while text is selected, while the session works or asks something, when its turn has failed, and before its first turn. When its last turn was stopped, or did not come to an end, the text and the note say so: these are its last words, not an answer. When it said nothing in that turn, nothing is taken; an answer from before is in the message history. For a part of an answer, select it and choose **Put at the prompt of**.
 
 To have the work itself looked at, use [Have it reviewed by…](reviewing-changes.md#one-session-changed-files)
 
