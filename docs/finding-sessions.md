@@ -8,7 +8,7 @@ The sessions you work with stand on top of the list: those that run, need you, f
 - What it is about is what Claude wrote last while it works, the question while it asks, and the beginning of the answer once it has finished. No model is asked for it, so it uses nothing of your plan.
 - A card keeps its place whatever its session does, and a new one comes last. Drag a card by the handle at its left, or press `Alt+Up` and `Alt+Down`. All windows have the same order. One that needs you has a red edge.
 - All workflows of a session are one line, such as "5 workflows · 14 agents running, 38 done". A click on it, or `Right` on the card, shows a line for each, until you close it.
-- A search looks through all sessions, as always. What it finds stands under the cards, which stay. The filters of the View menu work on that part too.
+- A search looks through all sessions, as always. What it finds stands under the cards, which stay; when something it found is on top, the line says so. The filters of the View menu work on that part too.
 - The folders, with their **+** for a new session, are behind **All other sessions**. **+** above the list starts one in any folder.
 
 **Active sessions on top**, in the View menu under **Group and order**, turns this off. Then the list is as described below.

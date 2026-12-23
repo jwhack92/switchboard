@@ -79,6 +79,20 @@ test('a search changes nothing on top, and finds the others and the pinned ones 
   assert.deepEqual([page.cards(), page.pinned(), page.below()], [['run', 'a'], ['y'], []]);
 });
 
+test('the line of a search stands over what it found, and says what of it is on top', () => {
+  const page = boot();
+  const { ActiveTop } = page.context;
+  assert.equal(ActiveTop.sayFound(''), false);
+  page.search(['a', 'c']);
+  assert.equal(ActiveTop.sayFound('2 sessions found.'), true);
+  assert.equal(page.head(), '2 sessions found. 1 is on top.');
+  page.draw();
+  assert.equal(page.head(), '2 sessions found. 1 is on top.', 'the next draw leaves it');
+  page.search(null);
+  assert.equal(ActiveTop.sayFound(''), false);
+  assert.equal(page.head(), 'All other sessions · 5 in 3 folders');
+});
+
 test('one that ends while it is read keeps its card until another one is on screen', async () => {
   const page = boot();
   await page.show('a');
@@ -101,6 +115,9 @@ test('while the pointer is on the list no card comes or goes', () => {
 test('the order by hand is kept, for the next start too, and can be taken back', () => {
   const stored = {};
   const page = boot({ running: ['run', 'a', 'x'], stored });
+  // Dropped while the pointer is on the list, and before a double click would be over.
+  page.over(true);
+  page.context.SidebarMotion.press();
   const move = page.context.ActiveTop.put('x', 'run', false);
   assert.deepEqual(page.cards(), ['x', 'run', 'a']);
   assert.deepEqual(boot({ running: ['run', 'a', 'x'], stored }).cards(), ['x', 'run', 'a']);

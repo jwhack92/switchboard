@@ -481,6 +481,16 @@ body { display: flex; flex-direction: column; }
   color: var(--c-quiet-79b);
 }
 
+#search-status.in-list {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* Where a session matches, under its row. */
 .session-passage {
   display: block;
