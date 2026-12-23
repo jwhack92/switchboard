@@ -134,7 +134,8 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   terminal.focus();
   const ctx = {
     ClosedWindow: { canReopen: () => false },
-    document, console, setTimeout: () => 0, clearTimeout() {}, isMac: mac, calls, terminal,
+    // Nothing of it runs by itself: rest() does what is asked for so many ms later.
+    document, console, later: new Map(), setTimeout: (run, ms, more) => { const id = ctx.later.size + 1; ctx.later.set(id, { run: () => run(more), ms }); return id; }, clearTimeout: (id) => ctx.later.delete(id), isMac: mac, calls, terminal,
     cachedAllProjects: [{ sessions }], cachedProjectTreeAll: { projects },
     needsYou: new Set(), sessionNeedsYou: (id) => ctx.needsYou.has(id), since: new Map(), needsYouSince: (id) => ctx.since.get(id) ?? null, aside: new Set(), isSessionSetAside: (id) => ctx.aside.has(id), attentionSessions: new Set(), responseReadySessions: new Set(), sessionBusyState: new Map(),
     // The rule of the rows (session-state.js), as far as a list needs it. agents: go on after the turn. failed: in error.
@@ -205,6 +206,8 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     states: () => byClass('quick-switch-state').map(el => el.textContent),
     selected: () => byClass('quick-switch-row').findIndex(el => el.classList.contains('selected')),
     byClass,
+    /** The rows that a long list gets once nothing is typed. Answers how many times that was asked for. */
+    rest: (ms = 150) => { const due = [...ctx.later].filter(([, timer]) => timer.ms === ms); for (const [id, { run }] of due) { ctx.later.delete(id); run(); } return due.length; },
     settle: () => new Promise(setImmediate),
   });
 }
@@ -265,6 +268,43 @@ test('arrows go round, Enter opens the chosen session', async () => {
   await h.settle();
   assert.deepEqual(h.calls, [['focus back'], ['uncover'], ['open', 'b']]);
   assert.equal(h.input(), undefined);
+});
+
+test('a long list is drawn as far as it is seen, and the rest once nothing is typed for a moment', () => {
+  const many = Array.from({ length: 40 }, (_, i) => session(`s${i}`, { modified: 100 - i }));
+  const rows = (h) => h.byClass('quick-switch-row').length;
+  const h = harness(many);
+  h.press('KeyP');
+  assert.equal(rows(h), 16);
+  h.typeText('work/s');
+  assert.equal(rows(h), 16);
+  const chosen = h.selected();
+  assert.equal(h.rest(), 1, 'what was left by the list before is not drawn any more');
+  assert.deepEqual([rows(h), h.selected()], [40, chosen]);
+  assert.deepEqual(h.names(), many.map((s) => s.sessionId), 'in order, each once');
+});
+
+test('the arrows reach a row that is not drawn yet, and Enter opens it', async () => {
+  const h = harness(Array.from({ length: 40 }, (_, i) => session(`s${i}`, { modified: 100 - i })));
+  h.press('KeyP');
+  h.typeKey('ArrowUp');
+  assert.equal(h.selected(), 39);
+  h.typeKey('Enter');
+  await h.settle();
+  assert.deepEqual(h.calls.at(-1), ['open', 's39']);
+});
+
+test('sessions where the word was said come behind the rows that were still to be drawn, and a closed list draws none', async () => {
+  const many = Array.from({ length: 20 }, (_, i) => session(`lamp ${i}`, { modified: 100 - i }));
+  const h = harness([...many, session('other')], { search: () => ({ ids: ['other'] }) });
+  h.press('KeyP');
+  h.typeText('lamp');
+  h.rest(250);
+  await h.settle();
+  assert.deepEqual(h.names(), [...many.map((s) => s.sessionId), 'other']);
+  h.typeText('lam');
+  h.typeKey('Escape');
+  assert.equal(h.rest(), 0);
 });
 
 test('the session you are in is listed, but is not the first choice until you type', () => {
@@ -333,6 +373,7 @@ test('archived sessions are left out unless they run, and one session is listed 
 test('a long list is cut and says how much is left out', () => {
   const h = harness(Array.from({ length: QUICK_SWITCH_MAX_ROWS + 7 }, (_, i) => session('s' + i)));
   h.press('KeyP');
+  h.rest();
   assert.equal(h.names().length, QUICK_SWITCH_MAX_ROWS);
   assert.match(h.byClass('quick-switch-footer')[0].textContent, /^7 more/);
 });
@@ -1090,6 +1131,7 @@ test('a long list of sessions leaves room for the rest', () => {
   const h = harness(Array.from({ length: QUICK_SWITCH_MAX_ROWS + 7 }, (_, i) => session('stat' + i)));
   h.press('KeyP');
   h.typeText('stat');
+  h.rest();
   assert.equal(h.names().length, QUICK_SWITCH_MAX_ROWS);
   assert.equal(h.names().at(-1), 'Open Stats');
   assert.match(h.byClass('quick-switch-footer')[0].textContent, /^8 more/);

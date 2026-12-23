@@ -83,6 +83,8 @@ test('a window that has the keyboard before its sessions are there: they come on
   h.after(LOOK_MS).run();
   h.after(MIN).presence.here();
   assert.deepEqual(h.take(), []);
+  h.after(1500, ['b']).presence.here();
+  assert.deepEqual(h.take().map(([ids]) => ids), [['a'], ['b']], 'the first one they go to is seen, and the one they leave');
 });
 
 test('a session that leaves the screen was seen until then, the next one from then on', () => {
