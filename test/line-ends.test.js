@@ -104,6 +104,7 @@ test('a gap nobody wrote in, at the edge of a terminal that is narrower now, cos
     from.resize(cols, 8);
     const serializeAddon = new SerializeAddon();
     from.loadAddon(serializeAddon);
+    assert.equal(require('../public/terminal-text').attach(serializeAddon), true);
     const text = textToHandOver({ terminal: from, serializeAddon });
     const to = new Terminal({ cols, rows: 8, scrollback: 400, allowProposedApi: true });
     t.after(() => to.dispose());
