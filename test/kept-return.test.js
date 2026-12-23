@@ -270,6 +270,35 @@ test('coming back: a turn that ended meanwhile ended then and not now; one that 
   assert.deepEqual(p.sessions.get('done').away, { doneAt: 4000, stoppedAt: 4000, workedMs: 500 });
 });
 
+test('coming back: a question that was asked meanwhile was asked then, and one from before the quit keeps its time', async () => {
+  const p = parts();
+  p.leave('new');
+  p.leave('old');
+  p.cli = () => {
+    Object.assign(p.sessions.get('new'), { away: { doneAt: 5000, stoppedAt: 5000, workedMs: 1500, waitAt: 5000 }, sig: { needsYou: true, needsYouSinceMs: 5000 }, _cli: { at: 4000 } });
+    Object.assign(p.sessions.get('old'), { away: { doneAt: 900, workedMs: 0, waitAt: 1000 }, sig: { needsYou: true, needsYouSinceMs: 1000 }, _cli: { at: 990 } });
+  };
+  await come(p);
+  await settle();
+  const [fresh, old] = ['new', 'old'].map((id) => p.sessions.get(id));
+  assert.deepEqual(fresh.away, { doneAt: 4000, stoppedAt: 4000, workedMs: 500, waitAt: 4000 });
+  assert.equal(fresh.sig.needsYouSinceMs, 4000);
+  assert.deepEqual([old.away.waitAt, old.sig.needsYouSinceMs], [1000, 1000]);
+  assert.deepEqual(p.read, [[]]);
+});
+
+test('coming back: a session that ended meanwhile says when', async () => {
+  const p = parts();
+  p.leave('s', { exit: { exitCode: 3, signal: 0, endedAt: 4200 } });
+  let session;
+  p.cli = () => {};
+  const { set } = p.sessions;
+  p.sessions.set = function (id, one) { session = one; return set.call(this, id, one); };
+  await come(p);
+  assert.equal(session.endedAtMs, 4200);
+  assert.equal(p.ends.length, 1);
+});
+
 test('coming back: a turn that ended before the quit and that nobody had looked at is still not looked at', async () => {
   const p = parts();
   p.leave('unseen', { session: { away: { doneAt: 3000, stoppedAt: 3000, seenAt: 2000 } } });

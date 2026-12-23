@@ -29,7 +29,7 @@
 // A session stays on the waiting list, and so in the record, until
 // noteOpened(). A quit partway through a restore loses none of them.
 
-const { buildSnapshot, planRestore, isRecorded } = require('./session-restore-plan');
+const { buildSnapshot, planRestore, frontOf, isRecorded } = require('./session-restore-plan');
 
 const SNAPSHOT_DEBOUNCE_MS = 500;
 
@@ -237,7 +237,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     return { sessions: pending.length, windows: new Set(pending.map((e) => e.windowIndex)).size };
   }
 
-  /** Returns the extra windows to make: [{ windowIndex, bounds }]. Give each to assign(). */
+  /** Returns the extra windows to make: [{ windowIndex, bounds, isBehind }]. Give each to assign(). */
   function accept(firstWindowId) {
     if (phase !== 'waiting') return [];
     const open = collect().windows;
@@ -245,7 +245,8 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     const isThere = (index) => open.some((w) => w.id === windowIds.get(index));
     if (!isThere(0)) assign(0, firstWindowId);
     startSaving();
-    return planned.map(({ bounds }, windowIndex) => ({ windowIndex, bounds }))
+    const front = frontOf(planned);
+    return planned.map(({ bounds }, windowIndex) => ({ windowIndex, bounds, isBehind: windowIndex !== front }))
       .filter(({ windowIndex }) => windowIndex > 0 && !isThere(windowIndex) && pending.some((e) => e.windowIndex === windowIndex));
   }
 

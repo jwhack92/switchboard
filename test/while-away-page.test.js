@@ -42,10 +42,10 @@ test('files by their names, the rest counted', () => {
 });
 
 function user(ids = ['a'], { atWork = true } = {}) {
-  const h = { now: 5_000_000, ids, seen: [], backs: 0, timers: [], panel: false, focus: true };
+  const h = { now: 5_000_000, ids, seen: [], backs: 0, timers: [], panel: false, focus: true, ready: true };
   h.presence = createPresence({
     onScreen: () => h.ids, seen: (list, at) => h.seen.push([list, at]), back: () => { h.backs += 1; },
-    paused: () => h.panel, hasFocus: () => h.focus, now: () => h.now, later: (fn) => h.timers.push(fn),
+    paused: () => h.panel, hasFocus: () => h.focus, isReady: () => h.ready, now: () => h.now, later: (fn) => h.timers.push(fn),
   });
   h.after = (ms, ids_ = h.ids) => { h.now += ms; h.ids = ids_; return h; };
   h.take = () => h.seen.splice(0);
@@ -71,14 +71,20 @@ test('a start is a return: what finished without the app is not seen because its
   assert.deepEqual(h.take().at(-1), [['a'], h.now], 'typed into, it is');
 });
 
-test('at a start the sessions come after the window has the keyboard: that is no look at them either', () => {
+test('a window that has the keyboard before its sessions are there: they come on screen, and are not seen by that', () => {
   const h = user([], { atWork: false });
+  h.ready = false;
   h.presence.here({ focus: true });
-  h.after(1500, ['a']).run();
-  h.after(1500).presence.here({ focus: true });
+  h.after(300).presence.here(); // the mouse lies over it
+  assert.deepEqual([h.backs, h.timers.length], [0, 0]);
+  h.after(300, ['a']).ready = true;
+  h.presence.here({ focus: true });
+  assert.equal(h.backs, 1, 'told now, and once');
+  h.after(LOOK_MS).run();
+  h.after(MIN).presence.here();
   assert.deepEqual(h.take(), []);
   h.after(1500, ['b']).presence.here();
-  assert.deepEqual(h.take().map(([ids]) => ids), [['a'], ['b']], 'gone on to another one, both are seen');
+  assert.deepEqual(h.take().map(([ids]) => ids), [['a'], ['b']], 'the first one they go to is seen, and the one they leave');
 });
 
 test('a session that leaves the screen was seen until then, the next one from then on', () => {

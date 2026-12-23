@@ -41,7 +41,7 @@ const quiet = { debug() {}, info() {}, warn() {}, error() {} };
  * record: the settings row the last run left. mode: the restoreOnStartup
  * setting. startup: false leaves the start to the test (h.launch()).
  */
-function boot({ platform = 'win32', record = null, mode, startup = true, running = [] } = {}) {
+function boot({ platform = 'win32', record = null, mode, startup = true, running = [], unsure = false } = {}) {
   const shown = []; // what each window is told to show of the sessions that never stopped
   let now = 0;
   let timers = [];
@@ -93,7 +93,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
     taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
     consoleLimitReason: () => null, keepFirstOutput() {},
-    keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => false },
+    keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => unsure },
     keptReturn: { waitFor: () => null, outOfReach: () => null, isBusy: () => false, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null, idNow: (id) => id },
   };
   const controller = run('controller', { ...shared, resolveLiveSession: (id) => ({ id, session: activeSessions.get(id) || null }) }, { './session-restore': null, './session-restore-plan': null, './window-return': null });
@@ -147,7 +147,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     launch() {
       Object.assign(shared, {
         SETTING_DEFAULTS: peek(run('defaults', {}), 'SETTING_DEFAULTS'),
-        windowPlace: require('../window-place'),
+        windowPlace: require('../window-place'), frontOf: require('../session-restore-plan').frontOf,
         screen: { getAllDisplays: () => [{ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, workArea: { x: 0, y: 0, width: 1920, height: 1040 } }] },
         ipcMain: { handle: (name, fn) => { handlers[name] = fn; }, on: (name, fn) => { handlers[name] = fn; } },
         createWindow: (opts) => { made.push(JSON.parse(JSON.stringify(opts))); return h.window(opts); },
@@ -552,7 +552,7 @@ const SECOND = { x: 700, y: 80, width: 900, height: 700 };
 
 test('restore-accept creates the extra windows with createWindow({ bounds }) and assigns them in order', () => {
   const h = relaunch([['a', 'b'], ['c'], ['d']], { places: [BOUNDS, SECOND, FAR] });
-  assert.deepEqual(h.made, [{ bounds: BOUNDS }], 'the first window is where the last run had it');
+  assert.deepEqual(h.made, [{ bounds: BOUNDS, isBehind: false }], 'the first window is where the last run had it');
   const [first] = h.windows;
   assert.deepEqual(h.ask('restore-status', first), { sessions: 4, windows: 3 });
   assert.equal(h.ask('restore-take', first), null);
@@ -560,7 +560,7 @@ test('restore-accept creates the extra windows with createWindow({ bounds }) and
   assert.equal(h.writes.length, 0, 'the question is open');
 
   h.ask('restore-accept', first);
-  assert.deepEqual(h.made.slice(1), [{ bounds: SECOND }, {}], 'the third would be on no display');
+  assert.deepEqual(h.made.slice(1), [{ bounds: SECOND, isBehind: true }, { isBehind: true }], 'the third would be on no display');
   assert.equal(h.ask('restore-status', first), null);
   assert.deepEqual(h.windows.map((w) => h.ask('restore-take', w)), [
     { sessions: [entry('a'), entry('b')], activeSessionId: 'a' },
@@ -604,14 +604,14 @@ test('restore-forget: what did not reopen in that window leaves the record', () 
 
 test("with restoreOnStartup 'auto' the windows are made at once and nothing is asked", () => {
   const h = relaunch([['a'], ['b']], { places: [BOUNDS, SECOND], mode: 'auto' });
-  assert.deepEqual(h.made, [{ bounds: BOUNDS }, { bounds: SECOND }]);
+  assert.deepEqual(h.made, [{ bounds: BOUNDS, isBehind: false }, { bounds: SECOND, isBehind: true }]);
   assert.equal(h.ask('restore-status', h.windows[0]), null);
   assert.deepEqual(h.windows.map((w) => h.ask('restore-take', w).activeSessionId), ['a', 'b']);
 });
 
 test("with restoreOnStartup 'off', or with nothing saved, there is one window in the usual place", () => {
   for (const h of [relaunch([['a']], { mode: 'off' }), relaunch([])]) {
-    assert.deepEqual(h.made, [{}]);
+    assert.deepEqual(h.made, [{ isBehind: false }]);
     assert.equal(h.ask('restore-status', h.windows[0]), null);
     h.ask('restore-accept', h.windows[0]);
     assert.equal(h.made.length, 1);
@@ -742,4 +742,28 @@ test('reopen-closed-window makes the window at its old place, and says what is l
   assert.deepEqual(h.made.slice(before), [{ bounds: { x: 50, y: 60, width: 900, height: 700 } }]);
   assert.deepEqual(h.shared.windowReturn.take(h.windows.at(-1).id).sessions, ['a', 'b']);
   assert.deepEqual(h.ask('reopen-closed-window', first), { ok: false });
+});
+
+test('at a start only the window the user was in last takes the keyboard, whichever way its sessions come back', () => {
+  const front = (record, index) => { record.windows[index].isFront = true; return record; };
+  const behind = (record, options) => {
+    const h = boot({ record, startup: false, ...options });
+    for (const id of ['a', 'b', 'c']) h.files.add(transcript(id));
+    h.launch();
+    return h.made.map((made) => made.isBehind);
+  };
+  const wentOn = (index) => {
+    const record = front(recordOf([['a'], ['b'], ['c']]), index);
+    for (const w of record.windows) w.kept = [w.activeSessionId];
+    return record;
+  };
+  assert.deepEqual(behind(wentOn(1), { running: ['a', 'b', 'c'] }), [true, false, true]);
+  assert.deepEqual(behind(wentOn(0), { running: ['a', 'b', 'c'] }), [false, true, true]);
+  assert.deepEqual(behind(wentOn(1), { running: ['a', 'c'], mode: 'off' }), [false, true], 'the one of last time is not made');
+  assert.deepEqual(behind(front(recordOf([['a'], ['b'], ['c']]), 2), { mode: 'auto' }), [true, true, false]);
+  const lost = front(recordOf([['a'], ['b']]), 1);
+  lost.windows[1].sessions[0].sessionId = 'without a transcript';
+  lost.windows[1].kept = ['without a transcript'];
+  assert.deepEqual(behind(lost, { mode: 'auto', unsure: true }), [false], 'it may run out of reach, so its window is not made: the first one takes the keyboard');
+  assert.deepEqual(behind(recordOf([['a'], ['b']]), { mode: 'auto' }), [false, true], 'an older version did not note it');
 });
