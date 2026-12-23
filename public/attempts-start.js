@@ -13,7 +13,7 @@
 // Attempts (attempts.js), SessionConfig (session-config.js), SavedPrompts (saved-prompts.js),
 // CompletePaths (complete-paths.js), FieldFiles (field-files.js),
 // switcherProjects, launchInView (switcher-actions.js), resolveDefaultSessionOptions,
-// alertDialog (dialogs.js), launchNewSession (app.js), showStatusNote (status-note.js),
+// alertDialog (dialogs.js), launchNewSession, sessionMap, activeSessionId (app.js), showStatusNote (status-note.js),
 // samePathKey (worktree-groups.js), isMac (terminal-manager.js).
 (function () {
   'use strict';
@@ -46,8 +46,14 @@
   /** Every folder one can start in. The one it was opened from comes first, also when no list has it. */
   function foldersFor(target) {
     const list = switcherProjects().map(({ name, target: at }) => ({ name, target: at }));
-    if (!target) return list;
-    const at = list.findIndex((one) => folderKey(one.target.projectPath) === folderKey(target.projectPath));
+    const placeOf = (folder) => list.findIndex((one) => folderKey(one.target.projectPath) === folderKey(folder));
+    if (!target) {
+      // From the menu beside the +: the folder of the session on screen, as "New cloud session…" under it does.
+      const here = sessionMap.get(activeSessionId)?.projectPath;
+      const own = here ? placeOf(here) : -1;
+      return own > 0 ? [list[own], ...list.filter((_one, i) => i !== own)] : list;
+    }
+    const at = placeOf(target.projectPath);
     const [own] = at < 0 ? [{ name: shortProjectPath(target.projectPath) }] : list.splice(at, 1);
     return [{ name: own.name, target }, ...list];
   }

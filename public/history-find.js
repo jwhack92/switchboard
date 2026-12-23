@@ -381,7 +381,9 @@ const historyFind = (() => {
   }
   document.addEventListener('keydown', onKey);
   const button = document.getElementById('history-find-btn');
-  button.addEventListener('click', open);
+  // Again closes it, as the buttons beside it do. The selection stays: it is what is looked for.
+  button.addEventListener('mousedown', (e) => e.preventDefault());
+  button.addEventListener('click', () => (isOpen() ? close() : open()));
 
   return { open, openAt, close, reset, needs, again };
 })();

@@ -15,7 +15,7 @@
 // Depends on: note-list.js, note-graph-model.js, note-graph-geometry.js,
 //   note-graph-draw.js, note-graph-list.js
 // Depends on globals, when called: getTerminalTheme (terminal-themes.js),
-//   openedNote, openNote (note-view.js), viewHistory (view-history.js)
+//   noteOnScreen, openNote (note-view.js), viewHistory (view-history.js)
 
 const GRAPH_WORKER = 'note-graph-worker.js';
 const GRAPH_DRAG = 4;           // pixels the pointer may move in a click
@@ -109,7 +109,9 @@ function openNoteGraph(place = null) {
   let reading = false;
   let answered = '';      // main's last answer, to tell whether another one is new
   let asked = 0;
-  const openPath = place ? place.path : openedNote?.panelPath || openedNote?.path || null;
+  // The note on screen. The one from before, which a session covers, is not what "This note" means.
+  const openNow = place ? null : noteOnScreen()?.note;
+  const openPath = place ? place.path : openNow?.panelPath || openNow?.path || null;
   let isNear = place ? place.isNear : !!openPath;
   let current = null;     // { graph, part, center } of the range that was chosen
   let shown = null;       // the same with x, y: what is on the canvas. It follows when the layout answers.
@@ -321,6 +323,8 @@ function openNoteGraph(place = null) {
     answered = text;
     isCut = answer.isCut;
     graph = buildNoteGraph(answer);
+    // A plan that nothing links to is in no picture: an empty one is not what the button is pressed for.
+    if (isFirst && !place && isNear && !graph.notes.some((note) => note.path === openPath)) { isNear = false; showButtons(); }
     showRange({ isQuiet: !isFirst, isAsLeft: isFirst });
   }
 

@@ -258,6 +258,17 @@ function isDialogOpen() {
   return document.querySelector(QUICK_SWITCH_DIALOGS) !== null; // quick-switcher.js
 }
 
+/** Closes a dialog with fields: at once when they are as they were (isChanged() is false), else after a question. */
+async function leaveFields(isChanged, close, question = 'Close without saving your changes?') {
+  if (!isChanged() || await confirmDialog(question, { confirm: 'Discard', danger: true })) close();
+}
+const LEAVE_START = 'Close without starting the session?\n\nWhat you typed and chose here is lost.';
+
+/** What stands in the form, as text to compare. A value that is not allowed is one too. */
+function shownConfig(form) {
+  try { return JSON.stringify(form?.getOptions()); } catch (err) { return err.message; }
+}
+
 /** launch(project, options): what Start does with the chosen options. firstMessage: what stands in its field for one. */
 async function showNewSessionDialog(project, { launch = launchNewSession, firstMessage = '' } = {}) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
@@ -306,16 +317,20 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
     launch(project, options);
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = () => close();
+  const shown = () => shownConfig(form) + (first?.text() || '');
+  const atStart = shown();
+  const leave = () => leaveFields(() => shown() !== atStart, close, LEAVE_START);
+
+  dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = start;
   // The button is always in view; scrolling to it would hide the first field.
   dialog.querySelector('.new-session-start-btn').focus({ preventScroll: true });
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) leave(); });
 
   // Keyboard support
   function onKey(e) {
     if (!isTopLayer(overlay)) return;
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') leave();
     // textarea is new here: Additional system prompt is multi-line, and Enter
     // inside it must insert a newline rather than launch the session. On a
     // button the browser presses that button: Cancel cancels.
@@ -380,14 +395,17 @@ async function showResumeSessionDialog(session) {
     openSession(session, options);
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = () => close();
+  const atStart = shownConfig(form);
+  const leave = () => leaveFields(() => shownConfig(form) !== atStart, close, LEAVE_START);
+
+  dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = resume;
   dialog.querySelector('.new-session-start-btn').focus();
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) leave(); });
 
   function onKey(e) {
     if (!isTopLayer(overlay)) return;
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') leave();
     if (e.key === 'Enter' && !e.target.matches('input, textarea, select, button')) resume();
   }
   document.addEventListener('keydown', onKey);

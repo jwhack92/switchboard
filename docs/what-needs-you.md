@@ -10,7 +10,7 @@
 
 ## Answer without opening the session
 
-`Ctrl+Shift+A`, the count in the status bar, or **Needs you** in the View menu lists the sessions of all windows that wait for your answer, the longest wait first. Each shows its question and its choices as buttons. A press sends that number, but only if the session still shows the same question. A choice that wants text has no button: open the session for it. Questions that are long or cannot be read for certain have only **Open**. In the session grid the choices are on the card. The list closes itself after the last answer.
+`Ctrl+Shift+A`, the count in the status bar, or **Needs you** in the View menu lists the sessions of all windows that wait for your answer, the longest wait first. Each shows its question and its choices as buttons, and a click on its name leads to it. A press sends that number, but only if the session still shows the same question. A choice that wants text has no button: open the session for it. Questions that are long or cannot be read for certain have only **Open**. In the session grid the choices are on the card. The list closes itself after the last answer.
 
 ## Go to the next one
 

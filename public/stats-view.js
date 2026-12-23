@@ -80,6 +80,7 @@ function loadStats() {
   }
 
   statsViewerBody.style.display = showTokens ? 'none' : '';
+  document.getElementById('stats-viewer-header')?.classList.toggle('shows-tokens', showTokens); // the note there is about the other page
   if (tokensBody) tokensBody.style.display = showTokens ? '' : 'none';
 
   // refreshStats spawns a PTY /stats run (main.js); it is not started while
@@ -98,6 +99,11 @@ function usageReadNow(usage) {
 // Counts the renders, so that only the latest one writes when several wait.
 let activityRender = 0;
 
+// The note of a refresh that is under way. Beside numbers it stands in the header:
+// over them it pushed them down when it came and up when it went.
+let statsNote = null;
+function dropStatsNote() { statsNote?.remove(); statsNote = null; }
+
 // A refresh with nothing to do answers at once; its note would only flicker.
 const STATS_NOTE_AFTER_MS = 300;
 
@@ -107,6 +113,7 @@ const STATS_NOTE_AFTER_MS = 300;
 // (stats-refresh.js); the page then offers the long one.
 async function renderActivity({ long = false } = {}) {
   const render = ++activityRender;
+  dropStatsNote();
   const current = () => render === activityRender;
   const refresh = window.api.refreshStats({ long }).catch(() => ({ statsError: 'Switchboard could not ask Claude for them.' }));
   // An older reading of the limits would look like the current one.
@@ -127,10 +134,16 @@ async function renderActivity({ long = false } = {}) {
 
   const atOnce = cached && await Promise.race([refresh, new Promise((resolve) => setTimeout(resolve, STATS_NOTE_AFTER_MS))]);
   if (!current()) return;
-  if (!atOnce) statsViewerBody.insertBefore(statsUpdatingNote(cached, long), statsViewerBody.firstChild);
+  if (!atOnce) {
+    statsNote = statsUpdatingNote(cached, long);
+    // The long one was asked for in the page, and has more to say than the header has room for.
+    if (cached && !long) document.getElementById('stats-viewer-header').appendChild(statsNote);
+    else statsViewerBody.insertBefore(statsNote, statsViewerBody.firstChild);
+  }
 
   const result = await refresh;
   if (!current()) return;
+  dropStatsNote();
   drawActivity(result?.stats || cached, { statsError: result?.statsError, statsCode: result?.statsCode, done: true });
   if (result?.tooLong) statsViewerBody.insertBefore(statsTooLongNote(result.stats), statsViewerBody.firstChild);
 }
@@ -159,6 +172,7 @@ function statsUpdatingNote(cached, long) {
   const text = document.createElement('span');
   text.textContent = `Updating stats\u2026${cached ? ` The numbers below go up to ${cached.lastComputedDate || 'the last update'}.` : ''}`
     + (long ? ' This can take an hour or more. It goes on when you leave this page, and stops when Switchboard closes.' : '');
+  text.title = text.textContent; // in the header it can be cut off
   note.append(icon, text);
   return note;
 }

@@ -6,7 +6,7 @@
 
 - The folder beside the field is the one you started in last. Type a few letters there to find another.
 - It starts with the settings that **+** uses.
-- `Ctrl+Enter` starts it and leaves the view as it is. `Alt+Enter` starts it with the text at its prompt, not sent. `Shift+Enter` makes a new line.
+- `Ctrl+Enter` starts it in the background and leaves the view as it is. `Alt+Enter` starts it with the text at its prompt, not sent. `Shift+Enter` makes a new line.
 - A pasted picture becomes a file, and its path is in the text. `@` lists files, `/` commands.
 - The text stays in the window until a session has started with it.
 

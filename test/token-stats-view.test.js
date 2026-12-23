@@ -453,7 +453,8 @@ test('an Activity refresh still pending when Tokens is clicked lands in its own 
 
 const cachedStats = (date, messages) => ({ lastComputedDate: date, dailyActivity: [{ date, messageCount: messages, sessionCount: 1, toolCallCount: 2 }],
   dailyModelTokens: [], totalSessions: 3, totalMessages: messages, modelUsage: {} });
-const updating = (app) => byClass(app.activityBody, 'stats-spinner').map(n => n.textContent).join('');
+const notesOf = (app) => byClass(app.document.getElementById('stats-viewer-header'), 'stats-spinner');
+const updating = (app) => [...notesOf(app), ...byClass(app.activityBody, 'stats-spinner')].map(n => n.textContent).join('');
 const shownDate = (app) => byClass(app.activityBody, 'stats-notice').map(n => (/up to ([\d-]+)/.exec(n.textContent) || [])[1]).join();
 
 test('Activity: the cached numbers show at once with a note, the finished refresh replaces them, and the scroll position stays', async () => {
@@ -467,7 +468,8 @@ test('Activity: the cached numbers show at once with a note, the finished refres
   assert.equal(updating(app), '', 'no note yet: a refresh with nothing to do answers at once');
   await app.tick(300);
   assert.match(updating(app), /^Updating stats… The numbers below go up to 2026-12-06\./);
-  assert.ok(app.activityBody.children[0].classList.contains('stats-spinner'), 'the note is on top');
+  assert.equal(notesOf(app).length, 1, 'in the header: over the numbers it would push them down');
+  assert.equal(byClass(app.activityBody, 'stats-spinner').length, 0);
   app.activityBody.scrollTop = 70;
   release({ stats: cachedStats('2026-12-20', 9), statsError: null });
   await flush();
@@ -501,7 +503,7 @@ test('Activity: opened again while a refresh runs, the page is drawn once by the
   app.run('loadStats()');
   await flush();
   await app.tick(300);
-  assert.equal(byClass(app.activityBody, 'stats-spinner').length, 1);
+  assert.equal(notesOf(app).length, 1);
   waiting[0]({ stats: cachedStats('2026-12-19', 5) });
   await flush();
   assert.equal(shownDate(app), '2026-12-06', 'the first opening no longer writes');
@@ -1100,6 +1102,15 @@ test('sort and Show more re-query sessions only', async () => {
   const sorted = findAll(app.tokensBody, n => n.attrs['aria-sort'] === 'descending');
   assert.equal(sorted.length, 1);
   assert.match(sorted[0].textContent, /^Peak ctx/);
+
+  // The same heading again: the other way round, and back. Another heading begins with the largest.
+  for (const [label, sort, dir] of [['Peak ctx', 'peak_ctx', 'asc'], ['Peak ctx', 'peak_ctx', 'desc'], ['Peak ctx', 'peak_ctx', 'asc'], ['Weighted', 'weighted', 'desc'], ['Peak ctx', 'peak_ctx', 'desc']]) {
+    byClass(app.tokensBody, 'token-sort').find(b => b.textContent.startsWith(label)).fire('click');
+    await flush();
+    const asked = app.calls.filter(c => c[0] === 'getTokenStatsSessions').pop()[1];
+    assert.deepEqual([asked.sort, asked.dir], [sort, dir]);
+    assert.equal(findAll(app.tokensBody, n => n.attrs['aria-sort'] === (dir === 'asc' ? 'ascending' : 'descending')).length, 1);
+  }
 
   button(app.tokensBody, 'Show more').fire('click');
   await flush();

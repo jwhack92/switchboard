@@ -116,7 +116,8 @@
    * again before any question is asked.
    * commands(): the commands, skills and agents to list too. useCommand(command, { wanted }): puts one of them.
    */
-  function openList({ title, place, hint, target = null, second = false, check = async () => '', use, commands = null, useCommand }) {
+  function openList(options) {
+    const { title, place, hint, target = null, second = false, check = async () => '', use, commands = null, useCommand } = options;
     if (shown) shown.close();
     let prompts = null;
     let known = [];   // the commands
@@ -136,7 +137,7 @@
     const preview = el('pre', 'sp-preview', { tabIndex: 0, role: 'region', 'aria-label': 'Text of the chosen prompt' });
     const status = el('div', 'sp-status', { role: 'status' });
     const hintEl = el('span', 'sp-hint', { textContent: hint });
-    const edit = button('sp-btn', 'Edit list…', () => { close(); openEditor(place); });
+    const edit = button('sp-btn', 'Edit list…', () => { close(); openEditor(place, () => openList(options)); });
     const main = el('div', 'sp-main', {}, listEl, preview);
     const footer = el('div', 'sp-footer', {}, hintEl, edit);
     layer.box.append(el('div', 'sp-title', { textContent: title }), input, main, status, footer);
@@ -147,9 +148,10 @@
       layer.close();
     }
 
-    function select(index) {
+    /** scroll: false for the pointer, under which the list must not move. */
+    function select(index, scroll = true) {
       selected = index;
-      markChosen(listEl.querySelectorAll('.sp-row'), index);
+      markChosen(listEl.querySelectorAll('.sp-row'), index, scroll);
       if (rows[index]) input.setAttribute('aria-activedescendant', 'sp-row-' + index);
       else input.removeAttribute('aria-activedescendant');
       const row = rows[index];
@@ -173,7 +175,9 @@
           el('div', 'sp-name', { textContent: prompt.kind ? prompt.text : prompt.name }),
           el('div', 'sp-for', { textContent: prompt.kind ? prompt.what : prompt.projectPath ? 'This folder' : 'All folders' }));
         row.addEventListener('mousedown', (e) => e.preventDefault()); // the field keeps the keyboard
-        row.addEventListener('click', () => { if (i === selected) choose(false); else select(i); });
+        // As in every list of this kind a click takes it. What it says is beside the list while the pointer is on it.
+        row.addEventListener('mousemove', (e) => { if (i !== selected && (e.movementX || e.movementY)) select(i, false); });
+        row.addEventListener('click', () => { select(i); choose(false); });
         if (!commands || (i > 0 && headingOf(rows[i - 1]) === headingOf(prompt))) return [row];
         return [el('div', 'sp-heading', { role: 'presentation', textContent: headingOf(prompt) }), row];
       }));
@@ -440,7 +444,7 @@
 
   /**
    * The field "First message" of the New Session dialog. addTo(options) puts
-   * it into them, and answers what is wrong with it, or ''.
+   * it into them, and answers what is wrong with it, or ''. text(): what stands there.
    */
   function addFirstMessage(dialog, project, text = '') {
     const field = el('textarea', 'settings-input sp-first-message', { rows: 3, 'aria-label': 'First message' });
@@ -453,6 +457,7 @@
     addButton(field, { place: () => ({ folder: project.projectPath, name: placeOf(project).name }) });
     const files = takesPaths(field, () => project.projectPath);
     return {
+      text: () => field.value,
       addTo: (options) => (files.isBusy() ? 'A file is still being put into the first message. Try again.' : putFirstMessage(options, field.value)),
     };
   }
@@ -471,7 +476,8 @@
     return [...folders.values()].sort((a, b) => forLabel(a).localeCompare(forLabel(b)));
   }
 
-  function openEditor(place) {
+  /** back(): what comes when the user closes it, for one that was opened from a list. */
+  function openEditor(place, back = null) {
     if (shown) shown.close();
     let prompts = [];
     let editing = null; // { isChanged, leave, save } while one prompt is open
@@ -479,7 +485,7 @@
 
     const layer = openLayer({
       className: 'sp-editor', label: 'Saved prompts', onKey,
-      onBackdrop: () => { if (!editing) close(); },
+      onBackdrop: () => { if (!editing) leave(); },
     });
     const problem = el('div', 'sp-error', { role: 'alert' });
     const notice = el('div', 'sp-notice', { role: 'status' });
@@ -492,9 +498,12 @@
       layer.close();
     }
 
+    /** The user is done with it. Closed for something else that opens, it leads nowhere. */
+    function leave() { close(); back?.(); }
+
     function onKey(e) {
       if (isListKey(e)) return true;
-      if (e.key === 'Escape') { ignoreHeldKey(); if (editing) editing.leave(); else close(); return true; }
+      if (e.key === 'Escape') { ignoreHeldKey(); if (editing) editing.leave(); else leave(); return true; }
       if (editing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { if (!e.repeat) editing.save(); return true; }
       return false;
     }
@@ -550,7 +559,7 @@
           button('sp-btn', 'Export…', () => act(exportFile), { 'data-action': 'export' })),
         problem, notice,
         el('div', 'sp-items', {}, ...items),
-        el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Close', close, { 'data-action': 'close' })));
+        el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Close', leave, { 'data-action': 'close' })));
       body.querySelector('.sp-items').scrollTop = scroll;
       if (!had) return;
       if (had.id) focusOn(had.id, had.action);

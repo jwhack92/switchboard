@@ -110,6 +110,21 @@ test('a text main would refuse is refused in the dialog, which keeps it', async 
   assert.deepEqual(h.terminals.map(([folder, cloud]) => [folder, cloud.start]), [['/p', 'Mend the net']]);
 });
 
+test('what was typed for a new one is there again after Cancel, and gone once it has started', async () => {
+  const h = page();
+  h.api.startNew('/p');
+  const text = () => h.dialog().querySelector('#cs-text');
+  text().value = 'Mend the net';
+  text().emit('input');
+  await h.press('Cancel');
+  h.api.startNew('/p');
+  assert.equal(text().value, 'Mend the net');
+  await h.press('Start in the cloud');
+  assert.equal(h.terminals.length, 1);
+  h.api.startNew('/p');
+  assert.equal(text().value, '');
+});
+
 test('Cancel holds, also while the settings are read', async () => {
   const h = page({ list: [ONE] });
   let answer;
