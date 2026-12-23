@@ -420,12 +420,18 @@
     return made;
   }
 
+  /** The lines of collect() that stand in no buffer: what console-redraw.js and replaced-screen.js remember. linkOf: the number here of a link. */
+  function remembered(terminal, carried, linkOf = () => 0) {
+    const Extended = terminal._core._inputHandler?._curAttrData?.extended?.constructor;
+    return Extended && carried ? restore(terminal, carried, 0, (ext, id) => new Extended(ext, linkOf(id))) : null;
+  }
+
   /** Reads the lines of collect() one by one, by their number. */
   function reader({ bytes: from, at, lengths, wrapped, some, more }) {
     const [combined, extended] = [new Map(some), new Map(more)];
     return (i) => ({
       length: lengths[i], isWrapped: !!wrapped[i], _data: decode(from, at[i], lengths[i], new Uint32Array(lengths[i] * 3)), _combined: combined.get(i) || {},
-      _extendedAttrs: Object.fromEntries(Object.entries(extended.get(i) || {}).map(([x, [ext]]) => [x, { underlineStyle: (ext >> 26) & 7 }])),
+      _extendedAttrs: Object.fromEntries(Object.entries(extended.get(i) || {}).map(([x, [ext, link]]) => [x, { underlineStyle: (ext >> 26) & 7, underlineColor: ext & 0x3ffffff, urlId: link }])),
     });
   }
 
@@ -440,5 +446,5 @@
     return found;
   }
 
-  return { attach, collect, restore, reader, count, work, PACK_AFTER_MS, MIN_LINES, LINES_AT_ONCE };
+  return { attach, collect, restore, remembered, reader, count, work, PACK_AFTER_MS, MIN_LINES, LINES_AT_ONCE };
 });

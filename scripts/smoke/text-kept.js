@@ -274,9 +274,15 @@ async function runChecks(run, out, results) {
     await show(one);
     await sleep(600);
     const wide = await rows(); // the console of Windows 10 breaks it anew
+    // Tab stops go only with the lines as they are: by the way as text, which nobody would notice, they are the usual ones again.
+    const inTerminal = (does) => one.page.eval(`(() => { const { terminal } = openSessions.get(${JSON.stringify(one.id)}); const { buffers } = terminal._core._bufferService; ${does}; })()`);
+    await inTerminal(`terminal.write('\\x1b[3g'); return 1`);
+    await waitFor('no tab stops', () => inTerminal('return !Object.keys(buffers.normal.tabs).length'), 5000);
     await STEPS.reload(one);
     await page.waitFor('the long line again', says(one.id, 'above the quay'));
     await sleep(600);
+    if (!await inTerminal('return !Object.keys(buffers.normal.tabs).length')) throw new Error('the terminal went to the next page as text, and not as it was');
+    await inTerminal('buffers.setupTabStops(); return 1');
     const again = await rows();
     if (again !== wide) throw new Error(`in a wider window the rows of the long line were ${wide} long and are now ${again}`);
     for (const each of all) await verify(each, { rebuilt: true });

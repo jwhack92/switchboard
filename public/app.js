@@ -449,7 +449,10 @@ window.api.onHistoryBegins((sessionId, sizeKey) => {
 });
 
 window.api.onHistorySent((sessionId, round) => {
-  const history = openSessions.get(sessionId)?.history;
+  const entry = openSessions.get(sessionId);
+  const { history } = entry || {};
+  // One that was not opened for its history has it all the same, and main keeps it until it hears that.
+  if (entry && !history && round) window.api.historyIn(sessionId, round);
   if (!history) return;
   history.sent = true;
   history.round = round;
