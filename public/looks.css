@@ -203,6 +203,7 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 }
 @container terminal-header (max-width: 470px) {
   #terminal-header-controls > :is(#remote-mark, #elsewhere-note) { display: none; }
+  #terminal-header-controls:has(> #handoff-note:not([style*="none"])) > #model-btn { display: none; } /* else nothing is left of the note, the only answer to a click */
 }
 @container terminal-header (max-width: 420px) {
   #terminal-header-controls > #header-pull { display: none; }

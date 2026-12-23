@@ -7704,10 +7704,22 @@ test('browser: an entry of a menu left open does only what its words still say',
   await pressEntry(auto);
   assert.deepEqual(auto.knobs.offSets, [[SID, false]]);
 
-  // Another session is on the screen by the click: nothing is done to that one.
+  // Another session is on the screen by the click, and could be handed off too: nothing is done to that one.
   const other = await bootAuto();
   takeEntry(other, 'primary');
-  other.run(`activeSessionId = 'bbbbbbbb-1111-2222-3333-444444444444'`);
+  other.run(`
+    globalThis.handedOff = [];
+    handoffTypeRequest = (id) => { handedOff.push(id); };
+    handoffRt.cache.set('${NEW_SID}', { ...handoffRt.cache.get('${SID}'), id: '${NEW_SID}' });
+    sessionMap.set('${NEW_SID}', { ...sessionMap.get('${SID}'), sessionId: '${NEW_SID}' });
+    activePtyIds.add('${NEW_SID}');
+    window._openSessions.set('${NEW_SID}', window._openSessions.get('${SID}'));
+    activeSessionId = '${NEW_SID}';
+  `);
+  assert.equal(other.control('primary').enabled, true);
   await pressEntry(other);
-  assert.deepEqual(other.sent, []);
+  assert.deepEqual(JSON.parse(other.run('JSON.stringify([handedOff, handoffEntry(activeSessionId).ultraNote])')), [[], 'The session changed.']);
+  other.run(`globalThis.__entry = handoffMenuItems('${NEW_SID}').find((one) => one.does === 'primary')`);
+  await pressEntry(other);
+  assert.deepEqual(JSON.parse(other.run('JSON.stringify(handedOff)')), [NEW_SID], 'its own entry does it');
 });

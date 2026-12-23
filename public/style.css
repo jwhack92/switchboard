@@ -1571,6 +1571,12 @@ body { display: flex; flex-direction: column; }
 @container terminal-header (max-width: 660px) {
   #terminal-header-controls > :is(#handoff-note, .mcp-toggle) { min-width: 0; }
 }
+/* But it answers a click, so the name of the model gives way as far as it does (looks.css). */
+#terminal-header-controls:has(> #handoff-note:not([style*="none"])) > #model-btn { flex-shrink: 1000; }
+/* Without the model there is nothing that pays for the word: the title is not written over for it. */
+@container terminal-header (min-width: 660.02px) {
+  #terminal-header-controls:not(:has(> #model-btn:not([hidden]))) > #handoff-primary-btn { min-width: 48px; }
+}
 
 #terminal-header-status {
   font-size: 11px;

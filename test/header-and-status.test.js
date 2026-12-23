@@ -1694,6 +1694,13 @@ test('header-and-status: a long note in the header gives way first, and Hand off
   assert.match(css, /#terminal-header-controls > #model-btn \{ min-width: 30px; \}/);
   // Of the same weight as the rule for all that shrinks: they have to come after it, the narrow one too.
   assert.ok(css.indexOf('> #handoff-primary-btn {') > css.lastIndexOf('.mcp-toggle) { min-width: 30px; }'));
+  // The note answers a click: the name of the model gives way as far as it does, and in a narrow header all of it.
+  const noted = '#terminal-header-controls:has(> #handoff-note:not([style*="none"])) > #model-btn';
+  assert.ok(css.includes(`${noted} { flex-shrink: 1000; }`));
+  const narrow = cut('public/looks.css', '@container terminal-header (max-width: 470px) {', '@container terminal-header (max-width: 420px) {');
+  assert.ok(narrow.includes(`${noted} { display: none; }`));
+  // Without the model's name nothing pays for the 66 pixels: in one line the button gives way before it stands over the title.
+  assert.match(css, /min-width: 660\.02px\) \{\s*#terminal-header-controls:not\(:has\(> #model-btn:not\(\[hidden\]\)\)\) > #handoff-primary-btn \{ min-width: 48px; \}/);
   // In two lines, the note and the word about the emulation go to nothing before a button leaves the header.
   assert.match(css, /max-width: 660px\) \{\s*#terminal-header-controls > :is\(#handoff-note, \.mcp-toggle\) \{ min-width: 0; \}/);
 });
