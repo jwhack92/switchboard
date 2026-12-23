@@ -238,6 +238,19 @@ test('a card is called what the row in the list is called: after the whole work,
   assert.deepEqual([name.textContent, card.attrs['aria-label'], menu.attrs['aria-label']], ['Ship', 'Ship', 'Menu of Ship']);
 });
 
+test('the cards are named again whenever the list is drawn: a row is called after the work or not by what stands behind it', () => {
+  const order = [];
+  load(cut('public/app.js', 'function refreshSidebar(', '// --- The filters this window had before a reload'), {
+    file: 'public/app.js',
+    globals: {
+      searchMatchIds: null, showArchived: false, cachedProjects: [], cachedAllProjects: [], window: {},
+      SessionChains: { fold: () => { order.push('fold'); return { projects: [] }; } },
+      renderProjects: () => order.push('rows'), nameGridCards: () => order.push('cards'), showSessionsFound() {},
+    },
+  }).refreshSidebar();
+  assert.deepEqual(order, ['fold', 'rows', 'cards']);
+});
+
 test('the grid opens with the marks of all cards brought up to date once, after the last of them', () => {
   const { page, log } = boot();
   page.showGridView();

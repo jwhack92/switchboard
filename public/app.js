@@ -1105,6 +1105,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   }
 
   renderProjects(projects, resort);
+  if (typeof nameGridCards === 'function') nameGridCards(); // a row can be called something else now
   showSessionsFound(); // a filter button draws the list again and changes what the line has to say
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
 }
