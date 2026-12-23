@@ -4,6 +4,8 @@
 /* ---- Head ---- */
 .ws-state { color: var(--c-quiet-74); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ws-state:empty { display: none; }
+/* Where it works, not something to press: a frame made a button of it. */
+.ws-chips .ws-chip { border-color: transparent; background: none; padding-inline: 0 8px; }
 .ws-chip--add { border-color: transparent; background: none; padding-inline: 4px; }
 .ws-chip--add:first-child { margin-left: -4px; }
 /* The name first, then what its sessions do: beside it, or under it. */
