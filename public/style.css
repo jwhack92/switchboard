@@ -1551,17 +1551,19 @@ body { display: flex; flex-direction: column; }
 @container terminal-header (max-width: 1000px) {
   .header-btn-label { display: none; }
 }
+/* All of them at once, a pull request, two notes and a handoff that is due, were 15 px too many
+   for a window 800 wide with its list closed, and lay over the name. */
 @container terminal-header (max-width: 760px) {
   .handoff-meter-word { display: none; }
+  #terminal-header-controls > :is(#model-btn, #elsewhere-note, #handoff-note, #handoff-primary-btn, .sf-note, .mcp-toggle) { min-width: 30px; }
+  #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) .handoff-meter-track { display: none; }
 }
 @container terminal-header (max-width: 1120px) {
   #terminal-header-controls:has(> :is(.sf-note, #header-pull):not([hidden])) :is(.header-btn-label, .handoff-meter-word, .remote-word) { display: none; }
 }
 /* Two lines: what the row in the list says too goes first. */
 @container terminal-header (max-width: 660px) {
-  #terminal-header-controls > :is(#model-btn, #elsewhere-note, #handoff-note, #handoff-primary-btn, .sf-note, .mcp-toggle) { min-width: 30px; }
   #terminal-header-controls > .sf-note:not(.tf-note) { display: none; }
-  #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) .handoff-meter-track { display: none; }
   .of-session #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) #terminal-header-status.running { font-size: 0; gap: 0; }
 }
 

@@ -38,8 +38,23 @@
 #bar-notices:has(> #program-notice:not(:empty)) > #update-toast { display: none; }
 
 /* In a narrow window they get the place of the counts, as a line of status-note.js does. */
-@media (max-width: 1000px) {
+@media (max-width: 1240px) {
   #status-bar:has(#bar-notices > .bar-notice:not(.hidden, :empty, [hidden])) #status-bar-info { display: none; }
+}
+/* With such a line beside them all of their buttons stay, which lay on those behind them before: what has a
+   key, or says something at all times, makes room until the line goes. */
+@media (max-width: 1500px) {
+  #status-bar:has(#bar-notices > .bar-notice:not(.hidden, :empty, [hidden])):has(#status-bar-note:not(:empty)) {
+    #status-bar-info { display: none; }
+    .bar-notice-text { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  }
+}
+@media (max-width: 1100px) {
+  #status-bar:has(#bar-notices > .bar-notice:not(.hidden, :empty, [hidden])):has(#status-bar-note:not(:empty)) :is(#saved-prompts-btn, #status-bar-speech) { display: none; }
+}
+@media (max-width: 900px) {
+  #status-bar-note:not(:empty) ~ #saved-prompts-btn { display: none; }
+  #status-bar:has(#bar-notices > .bar-notice:not(.hidden, :empty, [hidden])):has(#status-bar-note:not(:empty)) :is(#process-view-btn, #help-btn) { display: none; }
 }
 
 /* In Settings, beside the version (program-notice.js). */

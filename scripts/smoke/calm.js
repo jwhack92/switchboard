@@ -81,13 +81,16 @@ async function runChecks(run, out, results) {
       controls.querySelectorAll('.smoke-crowd').forEach((el) => el.remove());
       document.querySelectorAll('.sf-note').forEach((note) => { note.hidden = !${on}; note.querySelectorAll('span').forEach((el, i) => { el.textContent = ['12 files changed in this turn', '12 changed', '12 files'][i]; }); });
       if (!${on}) return;
-      for (const [id, html] of [['header-pull', '#4711 +2'], ['remote-mark', '<svg width="11" height="11"></svg><span class="remote-word">Remote</span>']]) {
+      for (const [id, html] of [['header-pull', '#4711 +2'], ['next-messages-btn-smoke', '3'], ['remote-mark', '<svg width="11" height="11"></svg><span class="remote-word">Remote</span>']]) {
         const el = Object.assign(document.createElement('button'), { id, className: 'smoke-crowd', innerHTML: html });
         controls.prepend(el);
       }
     })()`);
-    for (const [width, scale] of [[800, 1], [1280, 1], [1280, 1.5], [1920, 1], [1920, 1.5], [2560, 1.5]]) {
+    const isClosed = () => page.eval(`document.getElementById('sidebar').classList.contains('collapsed')`);
+    // closed: the list is a strip, and the header has between 660 and 760 pixels.
+    for (const [width, scale, closed = false] of [[800, 1], [800, 1, true], [1280, 1], [1280, 1.5], [1920, 1], [1920, 1.5], [2560, 1.5]]) {
       await size(width, scale);
+      if (await isClosed() !== closed) await page.eval(`document.getElementById('${closed ? 'sidebar-collapse-btn' : 'sidebar-expand-btn'}').click()`);
       await crowd(false);
       await context(100000);
       await sleep(300); // the terminal takes its new size
@@ -153,6 +156,31 @@ async function runChecks(run, out, results) {
     await page.click('#status-bar-note button', 'Show');
     await page.waitFor('the file', `document.getElementById('file-panel').classList.contains('open') && fpViewerPanel.getContent().includes('Crane')`);
     await page.click('.fp-files-btn', 'Files');
+  });
+
+  await check('the notices of the status bar lie on nothing, at any width, also beside a line that was just said', async () => {
+    await page.eval(`(() => { const limit = document.getElementById('after-limit-notice'); limit.hidden = false; limit.querySelector('span').textContent = 'The usage limit is over. 12 sessions were stopped by it.'; const waits = document.getElementById('waiting-count-btn'); waits.hidden = false; waits.textContent = '3 need you'; const plan = document.getElementById('status-bar-quota'); plan.style.display = ''; plan.textContent = 'Usage: not signed in'; })()`);
+    const under = () => page.eval(`[...document.querySelectorAll('#status-bar button')].filter((el) => el.checkVisibility()).filter((el) => { const at = el.getBoundingClientRect(); const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2); return !el.contains(hit) || at.right > innerWidth; }).map((el) => el.textContent)`);
+    for (const line of [false, true]) {
+      if (line) await page.eval(`showStatusNote({ key: 'smoke', text: 'Window closed', action: { label: 'Open the window again', run() {} } })`);
+      for (let width = 800; width <= 1700; width += 50) {
+        await size(width);
+        if (!await page.eval(`[...document.querySelectorAll('#after-limit-notice button')].every((el) => el.checkVisibility())`)) throw new Error(`the notice is not there at ${width}${line ? ' beside a line' : ''}`);
+        same(`buttons that cannot be pressed at ${width}${line ? ' beside a line' : ''}`, await under(), []);
+        if (width === 1000) await picture();
+      }
+    }
+    await size(1280);
+    await page.eval(`clearStatusNote('smoke'); document.getElementById('after-limit-notice').hidden = true; document.getElementById('waiting-count-btn').hidden = true`);
+  });
+
+  await check('the report of the terminal leaves the buttons of the status bar free', async () => {
+    await page.key('D', { code: 'KeyD', keyCode: 68, modifiers: 10 });
+    await page.waitFor('the report', `!!document.querySelector('.diag-toast')`);
+    const under = await page.eval(`[...document.querySelectorAll('#status-bar button')].filter((el) => el.checkVisibility()).filter((el) => { const at = el.getBoundingClientRect(); return document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest('.diag-toast'); }).map((el) => el.id)`);
+    same('buttons under it', under, []);
+    await picture();
+    await page.eval(`[...document.querySelectorAll('.diag-toast button')].find((el) => el.textContent === 'Dismiss').click()`);
   });
 
   await check('a click in the search box and a pointer that rests on a session of a project lay nothing over the lists', async () => {
