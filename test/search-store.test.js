@@ -95,14 +95,23 @@ test('a Set of ids arrives as an array, null as null; without a worker nothing i
   assert.deepEqual(workers[0].sent, [{ type: 'changed', folder: 'f', ids: ['a', 'b'] }, { type: 'changed', folder: 'g', ids: null }, { type: 'check' }]);
 });
 
-test('no answer in 10 s is null, and a late one does nothing', async () => {
-  const { store, workers, run } = boot();
+test('no answer in 10 s is null, the search goes on, and its answer says that a new one is worth it', async () => {
+  const { store, workers, run, states } = boot();
   const one = store.query({});
   run(10000);
   assert.equal(await one, null);
-  assert.deepEqual(workers[0].sent.at(-1), { type: 'cancel', id: 1 }, 'the worker need not go on');
+  assert.ok(!workers[0].sent.some(({ type }) => type === 'cancel'), 'begun anew it would take as long again');
+  assert.equal(store.state().late, true);
   workers[0].emit('message', { type: 'answer', id: 1, places: [], passages: [] });
-  assert.equal(workers[0].ended, 0, 'it is only slow');
+  assert.deepEqual([store.state().late, states.map(({ late }) => late), workers[0].ended], [false, [true, false], 0]);
+  // Only the last one that is late goes on, and one whose words are given up does not.
+  const left = new AbortController();
+  const two = store.query({}), three = store.query({}, left.signal);
+  run(10000);
+  assert.deepEqual([await two, await three], [null, null]);
+  assert.deepEqual(workers[0].sent.at(-1), { type: 'cancel', id: 2 });
+  left.abort();
+  assert.deepEqual([workers[0].sent.at(-1), store.state().late], [{ type: 'cancel', id: 3 }, false]);
 });
 
 test('a search nobody waits for is null at once, and the worker is told, each once', async () => {
@@ -118,6 +127,16 @@ test('a search nobody waits for is null at once, and the worker is told, each on
   other.abort();
   assert.equal(workers[0].sent.length, 3, 'what has its answer needs no end');
   assert.deepEqual(logged, []);
+});
+
+test('a file that another program holds is tried again; one that is broken is not', () => {
+  const { store, workers, timers } = boot();
+  store.start();
+  workers[0].emit('message', { type: 'failed', error: 'unable to open database file', code: 'SQLITE_CANTOPEN' });
+  assert.deepEqual([store.state().failed, workers[0].ended, timers.size], [false, 1, 1]);
+  [...timers.values()][0].fn?.();
+  workers[1]?.emit('message', { type: 'failed', error: 'no such module', code: 'SQLITE_ERROR' });
+  if (workers[1]) assert.equal(store.state().failed, true);
 });
 
 test('the state is passed on when it is another one', () => {

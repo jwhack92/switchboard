@@ -1271,7 +1271,7 @@ async function runSearch() {
   showSearchAnswer(tab, answer, query);
 }
 
-function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, files, instead, some, lines }, query) {
+function showSearchAnswer(tab, { ids, shown, words, passages, coverage, late, done, files, instead, some, lines }, query) {
   if (tab === 'plans') {
     const found = new Set(ids);
     renderPlans(bestFirst(cachedPlans.filter(p => found.has(p.filename)), p => p.filename, ids), lines, words);
@@ -1293,7 +1293,7 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
     if (named.length) searchMatchProjectPaths = new Set(named.map(p => p.projectPath));
   }
   searchShown = tab === 'projects' ? null : {
-    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, done, files, instead, some,
+    found: ids.length, noun: 'session', folders: searchMatchProjectPaths?.size || 0, coverage, late, done, files, instead, some,
   };
   if (!searchShown) showSearchStatus(looseText({ instead, some }));
   setSearchPassages(tab === 'sessions' ? passages : {}, words);
@@ -1302,9 +1302,9 @@ function showSearchAnswer(tab, { ids, shown, words, passages, coverage, done, fi
 }
 
 // While the conversations are read for the first time: count on, and search again when all are there.
-window.api.onSearchState(({ ready, failed, done, files }) => {
+window.api.onSearchState(({ ready, failed, late, done, files }) => {
   if (!searchReading) return;
-  if (ready || failed) {
+  if ((ready && !late) || failed) {
     searchReading = false;   // once: more states come while that search runs
     runSearch();
   } else if (searchShown) {
@@ -2935,8 +2935,11 @@ async function engageStop() {
   }
 
   const survivors = (res && res.survivors ? res.survivors : []).length;
+  const unsure = (res && res.kept ? res.kept : []).length;
   if (survivors) {
     setStopOutcome(`${survivors} process${survivors === 1 ? '' : 'es'} did not stop`, 'bad');
+  } else if (unsure) {
+    setStopOutcome(`${unsure} process${unsure === 1 ? '' : 'es'} could not be checked in time and may still run: stop again`, 'bad');
   } else if (wasRunning < 0) {
     setStopOutcome('stopped', 'ok');
   } else if (wasRunning === 0) {
