@@ -103,7 +103,7 @@ function render(projects, globals = {}) {
       isSessionRunning: () => false, isListedAbove: () => true, stateForSession: () => ({ state: '' }),
       escapeHtml: (s) => s, shortProjectPath: (p) => p, folderDisplayName: (p) => p, listedFolderName: (p) => p, folderId: (p) => p,
       buildSessionItem: (s) => Object.assign(new El(), { id: 'si-' + s.sessionId, row: s.sessionId }),
-      buildCountLine: () => new El(), buildRollup: () => new El(), buildRowlessGroup: () => null, buildOlderFold: () => null, addHeaderButtons() {},
+      buildCountLine: () => new El(), buildRollup: () => new El(), buildRowlessGroup: () => null, buildOlderFold: () => null, openedHere: () => new Map(), addHeaderButtons() {},
       ProjectStars: { has: () => false, first: (list) => list },
       SidebarModel: require('../public/sidebar-model'), SidebarMotion: { isHeld: () => false, drawn() {} }, window: {},
       ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold() {} }, SidebarDetails: { refresh() {} },

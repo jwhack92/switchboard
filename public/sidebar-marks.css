@@ -74,8 +74,7 @@
   .session-pill:not([hidden]),
   .edge-chip { border: 1px solid CanvasText; }
   .ctx-bar { forced-color-adjust: none; outline: 1px solid GrayText; }
-  #sidebar-content .session-item.jumped .session-row,
-  .sessions-more-toggle.jumped { outline: 2px solid Highlight; outline-offset: -2px; }
+  #sidebar-content .session-item.jumped .session-row { outline: 2px solid Highlight; outline-offset: -2px; }
   #sidebar-content [role="treeitem"]:focus-visible { outline-color: Highlight; }
   #sidebar-content .session-item.active:focus-visible { outline-color: CanvasText; }
   #view-menu-btn.active { border-color: Highlight; }

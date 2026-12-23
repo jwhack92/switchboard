@@ -9,10 +9,12 @@
 //   page.press('Tab', { shiftKey: true })   answers the event
 //   page.globals                            for source-cut's load() or a vm context
 
-/** One of "tag", ".class", "#id", "[name]", "[name=value]", "[class*=part]", or several of them in a row, and ":not([hidden])" at the end. */
+/** One of "tag", ".class", "#id", "[name]", "[name=value]", "[class*=part]", or several of them in a row, and ":not(…)" with one of them at the end. " > " between two of these. */
 function meets(el, simple) {
-  const shown = simple.replace(':not([hidden])', '');
-  if (shown !== simple) return !el.hidden && meets(el, shown);
+  const child = simple.lastIndexOf(' > ');
+  if (child > 0) return !!el.parentElement && meets(el, simple.slice(child + 3)) && meets(el.parentElement, simple.slice(0, child));
+  const [, rest, not] = /^(.*):not\(([^()]+)\)$/.exec(simple) || [];
+  if (not) return !(not === '[hidden]' ? el.hidden : meets(el, not)) && meets(el, rest);
   const parts = simple.match(/^[\w-]+|[.#][\w-]+|\[[^\]]+\]/g) || [];
   return parts.length > 0 && parts.every((part) => {
     if (part[0] === '.') return el.className.split(' ').includes(part.slice(1));

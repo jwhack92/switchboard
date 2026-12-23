@@ -80,7 +80,7 @@
   /**
    * Where each project or worktree goes, the order kept: open ones first, below
    * them a header for each closed one still near at hand, with a star, or with a
-   * task that runs or failed: the header is what shows it. The rest are only in the Older
+   * task that runs or failed: the header is what shows it, and its click opens it in place. The rest are only in the Older
    * fold. lastUsedMs: of its newest session, 0 for none.
    */
   function classifyGroups(groups, nowMs) {
@@ -113,6 +113,18 @@
       folderCount: listed.filter((folder) => folder.total).length,
       folders: closed ? listed : listed.sort((a, b) => b.lastUsedMs - a.lastUsedMs),
     };
+  }
+
+  /**
+   * The older sessions that stand under the name of a project opened in place, its worktrees' among
+   * them: the newest ones, or all. rows: Map path -> its sessions, the newest first; more: how many are left out.
+   */
+  function openHere(folders, { visibleSessionCount, all = false }) {
+    const newestFirst = folders.flatMap(({ path, sessions }) => sessions.map((session) => ({ path, session })))
+      .sort((a, b) => usedMs(b.session) - usedMs(a.session));
+    const shown = all ? newestFirst : newestFirst.slice(0, visibleSessionCount);
+    const rows = new Map([...Map.groupBy(shown, ({ path }) => path)].map(([path, own]) => [path, own.map(({ session }) => session)]));
+    return { rows, more: newestFirst.length - shown.length };
   }
 
   function foldLabel({ sessionCount, folderCount, folders }) {
@@ -184,7 +196,7 @@
   };
 
   const api = {
-    RECENT_CLOSED_MS, ageText, usedMs, groupBySlug, passes, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
+    RECENT_CLOSED_MS, ageText, usedMs, groupBySlug, passes, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, openHere, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

@@ -16,7 +16,7 @@
   const isOpen = (head) => {
     if (head.matches('.sessions-more-toggle')) return head.querySelector('.sessions-more-label') ? head.classList.contains('expanded') : null;
     if (head.matches('.slug-group-more')) return null;
-    return !(head.matches('.slug-group-header') ? head.parentElement : head).classList.contains('collapsed') && !head.parentElement.classList.contains('closed');
+    return !(head.matches('.slug-group-header') ? head.parentElement : head).classList.contains('collapsed') && !head.parentElement.matches('.closed:not(.in-place)');
   };
   /** Which of n places a key leads to from place `at` (-1: none), or null for another key. */
   function placeFor(e, at, n) {
@@ -59,7 +59,7 @@
       if (key === litKey) stop.classList.add('has-keyboard');
       stop.setAttribute('tabindex', key === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
-      const level = stop.matches('.folder-group-header, .project-header, .older-fold-head') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle') ? 3 : 2;
+      const level = stop.matches('.folder-group-header, .project-header, .older-fold-head') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle:not(.here-more)') ? 3 : 2;
       const inPlan = stop.closest('.slug-group-sessions') ? 1 : 0;    // under the head of the sessions of one plan
       stop.setAttribute('aria-level', String(level + inPlan + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
       if (stop.matches('.session-item')) continue;
@@ -197,14 +197,12 @@
       if (e.repeat) return;
       ignoreHeldKey();    // it may open a session, and the key would go on into its terminal
       stop.click();
-      // A closed project's click goes to its folder in the Older fold.
-      if (stop.parentElement?.matches('.closed')) moveTo(list.querySelector('.sessions-more-toggle.jumped'));
       return;
     }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     done();
     const open = stop.matches('.session-item') ? null : isOpen(stop);
-    if (open === null || stop.parentElement.matches('.closed')) {
+    if (open === null) {
       if (e.key === 'ArrowLeft') moveTo(headOver(stop));
     } else if (open === (e.key === 'ArrowLeft')) stop.click();
     else if (open) moveTo(stops[stops.indexOf(stop) + 1]);

@@ -4,6 +4,8 @@
 
 Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
 
+A folder that has none of these, but was used in the last 7 days, still has its name in the list. A click on it shows its newest sessions right under it, those of its worktrees too, and the last line, such as "12 more", shows the rest. A second click closes it. While it is open, its sessions are not under **Older**.
+
 Under **Older** a folder shows its newest sessions, and **show all** the rest. **Sessions shown for each folder** (10 at first) and **Days a session is shown** (3 at first) in **Global settings** say how many.
 
 - **View** above the list filters it, and opens the session grid, a new window, the quick switcher and other lists.

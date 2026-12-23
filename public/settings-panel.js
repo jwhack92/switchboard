@@ -537,7 +537,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Sessions shown for each folder</span>
-            <div class="settings-description">Under "Older", this many sessions of a folder are listed before "show all".</div>
+            <div class="settings-description">Under "Older", this many sessions of a folder are listed before "show all". A folder that you open in the list shows as many.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-visible-count" min="1" max="100" value="${visCountValue}">

@@ -5,7 +5,7 @@ How to work with 10 to 20 sessions in three windows. All keys are in Help (`Ctrl
 ## Set up once
 
 - In **Global settings**, turn on **Notify when a session needs you**. It is off at first.
-- Sessions that run, are pinned, need you or are not read yet stand under their folder. The old ones are behind **Older** at the end of the list.
+- Sessions that run, are pinned, need you or are not read yet stand under their folder. The old ones are behind **Older** at the end of the list. A folder in which nothing runs shows its newest ones under its name when you click it.
 - Drag the folders into the order you want. It stays.
 - If you think of your work by what waits rather than by folder, choose **State** under **Group and order** in the **View** menu above the list. Each window has its own choice.
 - Drag a folder onto another one to put both under one name, for a product in several repositories. Folded, the group still says what runs and what needs you.
