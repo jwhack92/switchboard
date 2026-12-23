@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const { typedDrafts, pageStore } = require('../test-support/typed-drafts');
 
 const source = (name) => fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8');
 const KEY = 'gitCommitText:/w';
@@ -31,13 +32,13 @@ function element(document, className = '', text = '') {
 }
 
 /** One window. `store` is the localStorage all windows share. */
-function openWindow(store, api = {}) {
+function openWindow(store, api = {}, drafts = undefined) {
   const document = { activeElement: null };
   const found = {};
   const make = (className, text) => element(document, className, text);
   const listeners = {};
   const context = vm.createContext({
-    document, console, setTimeout: (...args) => setTimeout(...args).unref(), clearTimeout, requestAnimationFrame: (fn) => fn(), sessionMap: new Map(), sessionFilesName: String, stateForId: () => ({}),
+    TypedDrafts: drafts, document, console, setTimeout: (...args) => setTimeout(...args).unref(), clearTimeout, requestAnimationFrame: (fn) => fn(), sessionMap: new Map(), sessionFilesName: String, stateForId: () => ({}),
     localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: (key) => store.delete(key) },
     addEventListener: (type, fn) => { listeners[type] = fn; },
     gitEl: (_tag, className, text) => make(className, text),
@@ -165,4 +166,23 @@ test('Shift+click after the first file has left the screen selects this file, no
   list.children = rows.filter((row) => row._path !== 'b'); // its folder was closed
   click(rows[3], { shiftKey: true });
   assert.deepEqual([...chosen()], ['d']);
+});
+
+test('a message with a password is not in the store on the disk, not a beginning of it either, and is there after a reload', async () => {
+  const store = new Map();
+  const disk = pageStore();
+  const drafts = typedDrafts(disk);
+  const page = openWindow(store, {}, drafts);
+  await page.place();
+  const text = 'rotate the password: marlin99';
+  for (let i = 1; i <= text.length; i++) {
+    page.type(text.slice(0, i));
+    assert.doesNotMatch(JSON.stringify([...store.values(), ...disk.kept.values()]), /: m/);
+  }
+  const next = openWindow(store, {}, drafts);
+  await next.place();
+  assert.equal(next.found.text.value, text);
+  next.type('rotate it');
+  assert.equal(textIn(store), 'rotate it');
+  assert.equal(drafts.looseNames().length, 0);
 });

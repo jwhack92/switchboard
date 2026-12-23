@@ -13,11 +13,13 @@ function computer({ isFull } = {}) {
   let ms = 0;
   let flushes = 0;
   const timers = [];
+  const given = new Set();
+  const claim = (key) => !given.has(key) && !!given.add(key);
   return {
-    disk, flushes: () => flushes, forgetTimers: () => { timers.length = 0; }, runTimers: () => { for (const run of timers.splice(0)) run(); },
+    disk, forward: (by) => { ms += by; }, flushes: () => flushes, forgetTimers: () => { timers.length = 0; }, runTimers: () => { for (const run of timers.splice(0)) run(); },
     open(own) {
       if (!there.has(own)) there.set(own, pageStore());
-      return createTypedDrafts({ disk, here: there.get(own), windows: () => ({ own, open: [...there.keys()] }), now: () => ++ms, later: (run) => timers.push(run), flush: () => { flushes += 1; } });
+      return createTypedDrafts({ disk, here: there.get(own), claim, windows: () => ({ own, open: [...there.keys()] }), now: () => ++ms, later: (run) => timers.push(run), flush: () => { flushes += 1; } });
     },
     close(own) { there.delete(own); },
     restart() { there.clear(); },
@@ -84,14 +86,14 @@ test('what looks like a password is never on the disk, stays over a reload, and 
   page.keep('start', 'log in with');
   page.keep('start', 'log in with password: hunter22');
   assert.equal(pc.disk.length, 0, 'not the beginning either, which would come back in its place');
-  assert.equal(page.hasLoose(), true);
+  assert.equal(page.looseNames().length, 1);
   assert.equal(pc.open('a').take('start'), 'log in with password: hunter22');
   assert.equal(page.has('start'), true);
   page.keep('start', 'log in');
-  assert.equal(page.hasLoose(), false);
+  assert.equal(page.looseNames().length, 0);
   assert.equal(pc.open('a').take('start'), 'log in');
   page.keep('file:/w/a.js', [{ text: 'password: hunter22', base: '' }], { isFile: true });
-  assert.equal(page.hasLoose(), false, 'the text of a file is in a file');
+  assert.equal(page.looseNames().length, 0, 'the text of a file is in a file');
 });
 
 test('main is not asked at every key', () => {
@@ -111,7 +113,7 @@ test('a full disk: it stays in the window, and what was there before does not co
   const page = pc.open('a');
   assert.equal(page.keep('start', 'short'), true);
   assert.equal(page.keep('start', 'long '.repeat(20)), false);
-  assert.equal(page.hasLoose(), true);
+  assert.equal(page.looseNames().length, 1);
   assert.equal(pc.open('a').take('start'), 'long '.repeat(20));
 });
 
@@ -123,13 +125,14 @@ test('it is written out a moment later, once for many keys', () => {
   pc.runTimers();
   assert.equal(pc.flushes(), 1);
   page.drop('start');
+  assert.equal(pc.flushes(), 2, 'that it is gone at once: an app that is killed now must not have it again');
   pc.runTimers();
-  assert.equal(pc.flushes(), 2, 'also that it is gone');
+  assert.equal(pc.flushes(), 3);
   page.keep('start', 'typed, and reloaded at once');
   pc.forgetTimers();
   pc.open('a');
   pc.runTimers();
-  assert.equal(pc.flushes(), 3, 'the page after it does what it could not');
+  assert.equal(pc.flushes(), 4, 'the page after it does what it could not');
 });
 
 test('the places of files, with those of windows that are gone; and a session with another id', () => {
@@ -145,4 +148,112 @@ test('the places of files, with those of windows that are gone; and a session wi
   a.move('next:old', 'next:new');
   assert.equal(a.take('next:old'), null);
   assert.equal(a.take('next:new'), 'go on');
+});
+
+// --- What may not be on the disk ---
+
+/** Every version of the store there ever was: what is taken out of it stays in its files. */
+function everWritten(type) {
+  const disk = pageStore();
+  const written = [];
+  const { setItem } = disk;
+  disk.setItem = (key, text) => { written.push(text); setItem(key, text); };
+  const page = createTypedDrafts({ disk, here: pageStore(), windows: () => ({ own: 'a', open: ['a'] }), later: () => {} });
+  type(page);
+  return { all: written.join('\n'), page };
+}
+const keyByKey = (text) => (page) => { for (let i = 1; i <= text.length; i++) page.keep('start', text.slice(0, i)); };
+
+test('not one beginning of a password is ever written, also when it is typed in the middle', () => {
+  for (const [text, start] of [
+    ['log in with password: swordfishy42 please', ': sw'], ['DB_PASSWORD=marlin99 is set', 'mar'], ['the password is capstan now', 'cap'],
+    ['use ghp_a1b2c3d4e5f6g7h8i9j0 for it', 'ghp_a'], ['https://me:halyard7@host/x', 'hal'], ['Authorization: Bearer q1w2e3r4t5', 'q1w'], ['password: swordfish', ': sw'],
+  ]) {
+    const { all, page } = everWritten(keyByKey(text));
+    assert.ok(!all.includes(start), `${text}: ${all.split('\n').at(-1)}`);
+    assert.equal(page.take('start'), text);
+  }
+  const { all } = everWritten((page) => { for (let i = 0; i <= 8; i++) page.keep('start', `password: ${'hunter22'.slice(0, i)} and then go`); });
+  assert.ok(!all.includes('hu'), all);
+});
+
+test('what only speaks of one is on the disk again with the next word, and a port is none', () => {
+  for (const text of ['the api key: ask the user for it', 'open http://localhost:3000/x now', 'const token = readToken(); ']) {
+    const { page } = everWritten(keyByKey(text));
+    assert.deepEqual(page.looseNames(), [], text);
+  }
+});
+
+test('the question before a quit says what is lost: a password, no room, or the file', () => {
+  const pc = computer({ isFull: (_key, value) => value.length > 100 });
+  const page = pc.open('a');
+  page.keep('start', 'password: hunter22');
+  page.keep('attempts', 'pwd= and then go');
+  page.keep('attempts', 'pwd=halyard and then go'); // typed in the middle
+  page.keep('cloud', 'long '.repeat(40));
+  page.keepLoose('file:C:\\w\\.env', [{ text: 'A=1', base: '' }]);
+  assert.deepEqual(page.looseNames(), ['a text with what looks like a password', 'a text for which there was no room on the disk', '.env']);
+});
+
+// --- Exactly once ---
+
+test('two windows that start at the same time do not both get what the last run left', () => {
+  const pc = computer();
+  pc.open('old').keep('start', 'mend the wall');
+  pc.restart();
+  const [a, b] = [pc.open('a'), pc.open('b')];
+  const seen = pc.disk.kept; // b still has its copy of the store from before
+  const before = new Map(seen);
+  assert.equal(a.take('start'), 'mend the wall');
+  for (const [key, text] of before) seen.set(key, text);
+  assert.equal(b.take('start'), null);
+});
+
+test('a full store: a text that another window left does not come back after it was sent', () => {
+  let isFull = false;
+  const pc = computer({ isFull: (key) => isFull && !pc.disk.kept.has(key) });
+  pc.open('old').keep('start', 'mend the wall');
+  pc.close('old');
+  isFull = true;
+  const page = pc.open('a');
+  assert.equal(page.take('start'), 'mend the wall');
+  page.drop('start');
+  assert.equal(pc.open('b').take('start'), null);
+});
+
+test('a session that went to another window takes its text along, also one that is not on the disk', () => {
+  const pc = computer();
+  const [a, b] = [pc.open('a'), pc.open('b')];
+  a.keep('next:s', 'go on');
+  a.leave('next:s');
+  assert.equal(a.has('next:s'), false);
+  assert.equal(b.take('next:s'), 'go on');
+  assert.equal(a.take('next:s'), null);
+});
+
+test('a session with another id: also what a closed window left, and what is there already stays', () => {
+  const pc = computer();
+  pc.open('old').keep('next:was', 'first');
+  pc.close('old');
+  const page = pc.open('a');
+  page.keep('next:id', 'second');
+  page.move('next:was', 'next:id');
+  assert.equal(page.take('next:id'), 'first\n\nsecond');
+  assert.equal(page.take('next:was'), null);
+});
+
+test('what nobody asked for in 90 days is deleted when a window starts, and nothing younger or of a window that is open', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const pc = computer();
+  pc.open('gone').keep('next:x', 'old');
+  pc.open('there').keep('next:y', 'old, and its window is open');
+  pc.close('gone');
+  pc.forward(80 * DAY);
+  pc.open('gone too').keep('next:z', 'young');
+  pc.close('gone too');
+  pc.open('a');
+  assert.equal(pc.disk.length, 3, 'not after 80');
+  pc.forward(11 * DAY);
+  pc.open('b');
+  assert.deepEqual([...pc.disk.kept.keys()].map((key) => key.split('|')[1]), ['there', 'gone too']);
 });

@@ -819,6 +819,8 @@ const windowReturn = require('./window-return').createWindowReturn({
   find: (sessionId) => resolveLiveSession(sessionId), isShown: (id) => registry.ownerId(id) != null,
 });
 
+require('./typed-owners').createTypedOwners({ ipcMain, registry }); // what was typed and not sent (public/typed-drafts.js)
+
 function isOnSomeDisplay(x, y) {
   return screen.getAllDisplays().some(d => {
     const b = d.bounds;
@@ -3890,14 +3892,6 @@ ipcMain.on('leave-text', (event, sessionId, snapshot) => {
   const { id, session } = resolveLiveSession(sessionId);
   event.returnValue = !!session && registry.isOwner(id, registry.windowIdOf(event)) && sessionHandover.leave(session, snapshot);
 });
-
-// What was typed and not sent (public/typed-drafts.js). The name of a window is never used again, not after a start either.
-const typedOwner = (id) => `${process.pid}-${Math.round(performance.timeOrigin)}-${id}`;
-ipcMain.on('typed-owners', (event) => {
-  event.returnValue = { own: typedOwner(registry.windowIdOf(event)), open: registry.allWindows().map((win) => typedOwner(win.id)) };
-});
-// Chromium writes the store of a page some seconds later, and after much typing minutes later.
-ipcMain.on('flush-typed', (event) => event.sender.session.flushStorageData());
 
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".

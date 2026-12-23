@@ -605,8 +605,11 @@ contextBridge.exposeInMainWorld('api', {
   textWanted: () => ipcRenderer.sendSync('text-wanted'),
   leaveText: (sessionId, snapshot) => ipcRenderer.sendSync('leave-text', sessionId, snapshot),
   // Which window this is and which there are; and its store is to be written to the disk (typed-drafts.js).
+  // claimTyped: whether what a closed window left is this one's. keepLoose: what may not be on the disk, null: it is gone.
   typedOwners: () => ipcRenderer.sendSync('typed-owners'),
-  flushTyped: () => ipcRenderer.send('flush-typed'),
+  claimTyped: (key) => ipcRenderer.sendSync('typed-claim', key),
+  keepLoose: (key, text) => ipcRenderer.send('typed-loose', key, text),
+  flushTyped: (isLeaving = false) => (isLeaving ? ipcRenderer.sendSync('flush-typed') : ipcRenderer.send('flush-typed')),
   // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
   moveSession: (sessionId, targetWindowId, snapshot, point) =>
     ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),
