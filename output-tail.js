@@ -44,6 +44,7 @@ function keepSize(session, cols, rows) {
   if (mark === session.lastSize) return;
   session.lastSize = mark;
   noteWhere(session, cols, rows);
+  session.copy?.sizes.push({ after: session.outputMark || 0, mark }); // terminal-copy.js
   const { outputBuffer } = session;
   const pieces = outputBuffer.length;
   // It would cut a sequence that is only half there, so it goes before that. The last

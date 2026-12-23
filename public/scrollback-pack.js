@@ -178,6 +178,7 @@
         this._cells = null;
         this._some = isBare(line._combined) ? null : line._combined;
         this._more = isBare(line._extendedAttrs) ? null : line._extendedAttrs;
+        this._token = 0; // changed()
         this.length = line.length;
         this.isWrapped = line.isWrapped;
       }
@@ -219,6 +220,10 @@
       _repack(block, at) {
         this._block = block;
         this._at = at;
+        this._token = 0;
+        this._sleep();
+      }
+      _sleep() {
         this._cells = null;
         if (this._some && isBare(this._some)) this._some = null;
         if (this._more && isBare(this._more)) this._more = null;
@@ -313,10 +318,24 @@
     }
     const places = [];
     size = 0;
-    for (const line of lines) { places.push(size); encode(line._data, line.length); }
+    for (const line of lines) {
+      const at = size;
+      const isSame = isAsPacked(line);
+      if (isSame) size = at; // it was only read
+      places.push(isSame ? -1 : at);
+    }
     const block = bytes.slice(0, size);
-    lines.forEach((line, i) => { line._repack(block, places[i]); awake.delete(line); });
+    lines.forEach((line, i) => { if (places[i] < 0) line._sleep(); else line._repack(block, places[i]); awake.delete(line); });
     return lines.length;
+  }
+
+  /** Has a packed line that has its cells again still those it was packed with? They are in `bytes` afterwards, from `size` on. */
+  function isAsPacked(line) {
+    const start = size;
+    encode(line._cells, line.length);
+    const { _block: block, _at: at } = line;
+    for (let i = start; i < size; i++) if (bytes[i] !== block[at + i - start]) return false;
+    return true;
   }
 
   function work() {
@@ -401,6 +420,48 @@
     return { bytes: all, at, lengths, wrapped, some, more };
   }
 
+  // Each packed line that was told of has a number of its own, for as long as nothing is written into it.
+  let lastToken = 0;
+  const signOf = (line) => (line._token ? line._token * 2 + (line.isWrapped ? 1 : 0) : 0);
+
+  /**
+   * Which lines above the screen are new since the last time (public/crash-copy.js). had: the signs of
+   * those of then. Returns { gone, same, to, signs }: so many have left at the top, so many after them are
+   * as they were, and those from there up to line `to` are new. signs: `had` for the next time. The lines
+   * from `to` on are not packed yet. Null when the terminal is not looked after.
+   */
+  function changed(terminal, had) {
+    if (!terminals.has(terminal)) return null;
+    const { lines, ybase } = normalOf(terminal);
+    let to = 0;
+    for (; to < ybase && lines.get(to) instanceof PackedLine; to++) {
+      const line = lines.get(to);
+      if (!line._cells) continue;
+      size = 0;
+      if (!isAsPacked(line)) { line._block = bytes.slice(0, size); line._at = 0; line._token = 0; }
+    }
+    const first = to ? signOf(lines.get(0)) : 0;
+    let gone = first ? had.indexOf(first) : -1;
+    if (gone < 0) gone = had.length;
+    let same = 0;
+    while (same < to && gone + same < had.length && signOf(lines.get(same)) === had[gone + same]) same++;
+    const signs = had.slice(gone, gone + same);
+    for (let i = same; i < to; i++) {
+      const line = lines.get(i);
+      if (!line._token) line._token = ++lastToken;
+      signs.push(signOf(line));
+    }
+    return { gone, same, to, signs };
+  }
+
+  /** Packs some of the lines that have left the screen now, and not when it is time. How many are left. */
+  function packSome(terminal) {
+    const buffer = normalOf(terminal);
+    packNew(buffer, LINES_AT_ONCE);
+    const { from, to } = unpacked(buffer);
+    return to - from;
+  }
+
   /** The lines of collect() for this terminal: packed before line `screen`, and with their cells from there on. Null when it is not looked after. */
   function restore(terminal, { bytes: from, at, lengths, wrapped, some, more }, screen, makeExtended) {
     if (!terminals.has(terminal)) return null;
@@ -440,5 +501,5 @@
     return found;
   }
 
-  return { attach, collect, restore, reader, count, work, PACK_AFTER_MS, MIN_LINES, LINES_AT_ONCE };
+  return { attach, collect, restore, reader, changed, packSome, count, work, PACK_AFTER_MS, MIN_LINES, LINES_AT_ONCE };
 });

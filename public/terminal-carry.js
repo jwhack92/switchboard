@@ -12,12 +12,12 @@
 // what is selected and the web addresses of links. What only a sequence can say goes as
 // text after it: the alternate screen, the modes.
 //
-//   take(entry)          { text, rows }, or null when this xterm is another one than expected
+//   take(entry, from)    { text, rows }, or null for another xterm than expected. from: only the lines from that one on
 //   give(entry, rows)    into a terminal that has just been made, at the size of the old one. False: it is not in there
 //   textOf(rows)         the same as text, as it went before: for a narrower window, where
 //                        lines have to break at another place, and for a terminal give() can't fill
 //
-// Who asks for it: session-snapshot.js, leave-text.js.
+// Who asks for it: session-snapshot.js, leave-text.js, crash-copy.js.
 // Depends on: ScrollbackPack (scrollback-pack.js), TerminalText (terminal-text.js)
 
 (function (root, factory) {
@@ -47,11 +47,11 @@
     return [...links.values()].filter(({ data }) => data);
   }
 
-  function take({ terminal, serializeAddon: addon }) {
+  function take({ terminal, serializeAddon: addon }, from = 0) {
     const buffer = normalOf(terminal);
     if (!buffer?.lines?.get || typeof addon?._serializeBufferByScrollback !== 'function' || typeof addon._serializeModes !== 'function') return null;
     const { lines, ybase, ydisp, x, y, savedX, savedY, scrollTop, scrollBottom } = buffer;
-    const carried = pack.collect(Array.from({ length: lines.length }, (_, i) => lines.get(i)));
+    const carried = pack.collect(Array.from({ length: lines.length - from }, (_, i) => lines.get(from + i)));
     if (!carried) return null;
     const isOther = terminal.buffer.active.type === 'alternate';
     const selected = isOther ? null : terminal.getSelectionPosition?.() || null;
@@ -119,5 +119,5 @@
       { length: lines.length, baseY: ybase, cursorX: x, cursorY: y }, lines, 0, lines.length - 1) + carried.styleText;
   }
 
-  return { take, give, textOf };
+  return { take, give, textOf, linksIn };
 });

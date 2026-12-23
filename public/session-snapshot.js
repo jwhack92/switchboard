@@ -89,10 +89,13 @@ function asText(entry) {
   return text === null ? null : { text, isHalf: isHalfDrawn(entry.terminal) };
 }
 
-/** The terminal as it is (terminal-carry.js), or its text where that can't be had. Null when neither can. */
-function toHandOver(entry) {
+/**
+ * The terminal as it is (terminal-carry.js), or its text where that can't be had. Null when neither can.
+ * from: only the lines from that one on, and never as text (crash-copy.js).
+ */
+function toHandOver(entry, from = null) {
   let carried = null;
-  try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
+  try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry, from ?? 0); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
   const redraw = typeof ConsoleRedraw === 'undefined' ? null : ConsoleRedraw.stateOf(entry.terminal);
   const replaced = typeof ReplacedScreen === 'undefined' ? null : ReplacedScreen.stateOf(entry.terminal);
   if (carried) {
@@ -101,7 +104,7 @@ function toHandOver(entry) {
     const isHalf = buffer.active.type === 'alternate' ? isHalfDrawn(entry.terminal) : !!_core?._charsetService?.charset;
     return { rows: { ...carried.rows, redraw, replaced }, text: carried.text + unserialized(entry), isHalf };
   }
-  return asText(entry);
+  return from === null ? asText(entry) : null;
 }
 
 /**

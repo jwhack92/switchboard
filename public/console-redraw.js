@@ -387,6 +387,7 @@
         last = '';
         due(cols, rows);
       },
+      isDrawing: () => !!before,
       stateOf: () => {
         if (!isOther()) lookNow();
         return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, isBack, goesBack };
@@ -406,6 +407,8 @@
   // so the page to come goes on where this one was. Only a drawing that is half done is not taken
   // along. It ends there as xterm makes it, as it does when the terminal goes as text.
   const stateOf = (terminal) => followed.get(terminal)?.stateOf() || null;
+  /** Is the console in the middle of a drawing? stateOf() does not have that. */
+  const isDrawing = (terminal) => !!followed.get(terminal)?.isDrawing();
   /** After the lines are in. state: from stateOf(), or null: the console has this size and draws nothing. */
   const resume = (terminal, state) => { followed.get(terminal)?.resume(state); };
   /** After they are in as text, in a terminal of another width: the console prints on at the size of before until it hears of this one. */
@@ -421,5 +424,5 @@
   /** Main gives the console a size that this terminal does not get: it draws for that one too. */
   const expect = (terminal, cols, rows) => { followed.get(terminal)?.expect(cols, rows); };
 
-  return { attach, stateOf, resume, resumeElsewhere, expect, textOf, placeOf, cut };
+  return { attach, stateOf, isDrawing, resume, resumeElsewhere, expect, textOf, placeOf, cut };
 });

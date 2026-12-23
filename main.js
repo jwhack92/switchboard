@@ -3654,6 +3654,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   activeSessions.set(sessionId, session);
   session.askedSize = `${startSize.cols}x${startSize.rows}`;
   noteSize(session, startSize.cols, startSize.rows);
+  sessionHandover.starts(session);
   if (cloud) cloudSessions.began(session, sessionId);
   sessionSignals.noteSpawn(sessionId);
   if (!isPlainTerminal) cliStatus.watch();
@@ -3919,6 +3920,11 @@ ipcMain.on('text-wanted', (event) => {
 ipcMain.on('leave-text', (event, sessionId, snapshot) => {
   const { id, session } = resolveLiveSession(sessionId);
   if (session && registry.isOwner(id, registry.windowIdOf(event))) sessionHandover.leave(session, snapshot);
+});
+// What is new in the terminal of a page, for when that crashes (public/crash-copy.js).
+ipcMain.on('copy-terminal', (event, sessionId, message) => {
+  const { id, session } = resolveLiveSession(sessionId);
+  if (session && registry.isOwner(id, registry.windowIdOf(event)) && !sessionHandover.copied(session, message)) event.sender.send('copy-again', sessionId);
 });
 ipcMain.on('text-left', (event) => { event.returnValue = true; }); // all the page sent before this is here
 
