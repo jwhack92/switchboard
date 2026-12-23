@@ -436,6 +436,15 @@ test('one that was not changed goes with the field; a changed one stays, as anyt
   assert.equal(at.text(), 'write the notes of May');
 });
 
+test('one that was emptied leaves no folder behind for the next session', () => {
+  const at = boot();
+  at.box.openWith({ text: 'write the notes', projectPath: '/w/pier', says: '' });
+  at.type('');
+  at.box.close();
+  at.box.open();
+  assert.deepEqual([at.text(), at.find('.start-box-folder-name').value], ['', 'harbor']);
+});
+
 test('a text that was typed there before is not replaced', () => {
   const at = boot();
   at.box.open();
