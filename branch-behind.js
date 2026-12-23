@@ -11,13 +11,16 @@
 //    sign-in are those of a "git fetch" in a terminal, but nobody can type a password.
 //  - Only what is known of the remotes changes, also where the settings of origin name
 //    branches or tags of the user as the place for what comes (a mirror).
-//  - All branches are counted by one git. One before 2.41 cannot, and is asked for each.
+//  - All branches are counted by one git. One before 2.41 cannot, and is asked for each. What was
+//    counted between two commits is not asked again (git-counted.js).
 
 const fsp = require('fs/promises');
 const path = require('path');
 const { asText, netEnv } = require('./pull-make');
 const { withoutFolders } = require('./log-detail');
 const { fileKey } = require('./file-identity');
+const { checkedOut } = require('./git-refs');
+const { createCounted } = require('./git-counted');
 
 const ANSWER_MS = 30_000;
 const FETCH_MS = 10 * 60_000;
@@ -26,7 +29,7 @@ const LOG_TAIL = 4096;
 const HEADS = 'refs/heads/';
 const REMOTES = 'refs/remotes/';
 
-/** The main branch that counts, out of refsOf() of git-worktrees.js: { name, branch, ref, head, remote }, or null. branch: "origin/main", or "main". */
+/** The main branch that counts, out of refsOf() or refsSeen() of git-worktrees.js: { name, branch, ref, head, remote }, or null. branch: "origin/main", or "main". */
 function mainFrom({ main, mainRefs, ids }) {
   const ref = mainRefs.find((one) => one.startsWith(REMOTES)) || mainRefs[0];
   if (!ref) return null;
@@ -61,28 +64,32 @@ function refusal(err, partly = false) {
 
 /** worktrees: git-worktrees.js of the same repositories. */
 function createBranchBehind({ git = require('./git'), worktrees, log, answerMs = ANSWER_MS }) {
-  const { read, text, refsOf } = worktrees;
+  const { read, text, refsSeen } = worktrees;
 
   let isOld = false; // a git that does not count for all at once
-  /** branch → how many commits of `head` it does not have. */
-  async function countFor(cwd, head, branches) {
-    const counts = new Map();
-    const one = async (branch) => { counts.set(branch, Number(await text(['rev-list', '--count', head, '--not', HEADS + branch, '--'], cwd))); };
+  /** [[key, number]]: how many commits of `head` each of these branches does not have. ids: branch → its commit. */
+  async function countNow(cwd, head, ids) {
     const all = async (part) => {
-      const out = await text(['for-each-ref', `--format=%(refname)%00%(ahead-behind:${head})`, ...part.map((name) => HEADS + name)], cwd);
-      for (const line of out.split(/\r?\n/).filter(Boolean)) {
-        const [ref, numbers] = line.split('\0');
-        counts.set(ref.slice(HEADS.length), Number(numbers.split(' ')[1]));
-      }
+      const out = await text(['for-each-ref', `--format=%(refname)%00%(objectname)%00%(ahead-behind:${head})`, ...part.map((name) => HEADS + name)], cwd);
+      // With the commit the branch is at now: it can be another one by this time.
+      return out.split(/\r?\n/).filter(Boolean).map((line) => { const [, id, numbers] = line.split('\0'); return [id, Number(numbers.split(' ')[1])]; });
     };
     if (!isOld) {
-      try { await Promise.all(inParts(branches).map(all)); } catch (err) {
+      try { return (await Promise.all(inParts([...ids.keys()]).map(all))).flat(); } catch (err) {
         if (!/unknown field name/.test(err.message)) throw err;
         isOld = true;
       }
     }
-    if (isOld) await Promise.all(branches.map(one));
-    return counts;
+    return Promise.all([...new Set(ids.values())].map(async (id) => [id, Number(await text(['rev-list', '--count', head, '--not', id, '--'], cwd))]));
+  }
+
+  const counted = createCounted();
+  /** branch → how many commits of `head` it does not have. refs: refsSeen(). */
+  async function countFor(cwd, head, branches, refs) {
+    const ids = new Map(branches.map((name) => [name, refs.ids.get(HEADS + name)]));
+    const place = refs.isPlain ? await git.placeOf(cwd) : null;
+    const counts = await counted(place, head, [...ids.values()], (left) => countNow(cwd, head, new Map([...ids].filter(([, id]) => left.includes(id)))));
+    return new Map([...ids].filter(([, id]) => counts.has(id)).map(([name, id]) => [name, counts.get(id)]));
   }
 
   /**
@@ -118,18 +125,19 @@ function createBranchBehind({ git = require('./git'), worktrees, log, answerMs =
   const hasOrigin = async (cwd) => (await read(['config', '--get', 'remote.origin.url'], cwd, { allowExitCodes: [1] })).stdout.trim() !== '';
 
   /**
-   * branches: those that are asked about; without them, the one the folder is on.
+   * branches: those that are asked about, or 'trees' for all that are checked out in a worktree; without them, the one the folder is on.
    * Answers { branch, main: { name, branch, remote } or null, at, canFetch, counts: { branch: number } }.
    * counts has no main branch that is counted from, and none that is not there. at: null when it is not known.
    */
   async function behind(folder, { branches } = {}) {
+    if (branches === 'trees') branches = await git.placeOf(folder).then(checkedOut) || (await worktrees.entriesOf(folder)).map((entry) => entry.branch).filter(Boolean);
     const isList = Array.isArray(branches);
     if (isList && !branches.every((name) => typeof name === 'string')) throw new Error('This is not a list of branches');
-    const [refs, own] = await Promise.all([refsOf(folder), isList ? null : git.folderBranch(folder)]);
+    const [refs, own] = await Promise.all([refsSeen(folder), isList ? null : git.folderBranch(folder)]);
     const main = mainFrom(refs);
     const wanted = main ? [...new Set(isList ? branches : [own?.branch])].filter((name) => name && refs.ids.has(HEADS + name) && HEADS + name !== main.ref) : [];
     const [counts, at, canFetch] = await Promise.all([
-      wanted.length ? countFor(folder, main.head, wanted) : new Map(),
+      wanted.length ? countFor(folder, main.head, wanted, refs) : new Map(),
       main?.remote ? askedAt(folder, main) : null,
       refs.refs.some((ref) => ref.startsWith(`${REMOTES}origin/`)) || hasOrigin(folder),
     ]);
@@ -142,7 +150,11 @@ function createBranchBehind({ git = require('./git'), worktrees, log, answerMs =
 
   /** What "git fetch" gets as its settings say, but only what goes to the branches of a remote: its last arguments. */
   async function whatToFetch(folder) {
-    const all = (await read(['config', '-z', '--get-all', 'remote.origin.fetch'], folder, { allowExitCodes: [1] })).stdout.split('\0').filter(Boolean);
+    const { stdout } = await read(['config', '-z', '--get-regexp', '^remote\\.origin\\.(url|fetch)$'], folder, { allowExitCodes: [1] });
+    const entries = stdout.split('\0').filter(Boolean).map((entry) => { const at = entry.indexOf('\n'); return at < 0 ? [entry, ''] : [entry.slice(0, at), entry.slice(at + 1)]; });
+    const valuesOf = (key) => entries.filter(([name, value]) => name === key && value.trim()).map(([, value]) => value);
+    if (!valuesOf('remote.origin.url').length) throw new Error('This repository has no remote “origin”, so there is nothing to fetch.');
+    const all = valuesOf('remote.origin.fetch');
     const isRemote = (one) => /:(?:refs\/)?remotes\//.test(one);
     if (!all.some(isRemote)) throw new Error('This repository is not set up to keep the branches of “origin” beside your own, as after “git clone --bare” or “--mirror”. Nothing was fetched.');
     const those = all.filter((one) => isRemote(one) || one.startsWith('^'));
@@ -169,7 +181,6 @@ function createBranchBehind({ git = require('./git'), worktrees, log, answerMs =
       if (run.stopped) throw new Error('stopped');
       return git.runBounded(args, folder, { env: netEnv(), timeout, onStart: (stop) => { run.end = stop; }, ...more });
     };
-    if (!await hasOrigin(folder)) throw new Error('This repository has no remote “origin”, so there is nothing to fetch.');
     const what = await whatToFetch(folder);
     let partly = false;
     try {

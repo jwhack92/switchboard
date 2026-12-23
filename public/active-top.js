@@ -11,7 +11,7 @@
 // those of a question from its screen: no model is asked. They are read after a draw of
 // the list, for the cards that show them, and only when their session went on.
 //
-// The rules are in active-model.js. Looks up when it is called: sidebarContent, activeSessionId,
+// The rules are in active-model.js. Looks up when it is called: activeSessionId,
 // sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js),
 // stateForSession, stateForId, sessionSignals (signals-client.js), SessionState, SidebarModel, SidebarMotion,
 // ListViews, ListHand, Attempts, layoutSidebar (sidebar-layout.js), handoffContextFill (ctx-handoff.js), branchText of SidebarDetails.
@@ -72,7 +72,7 @@
   /**
    * What goes on top. projects: all of the list, without a search. filtered: a search or a filter is on;
    * the pinned ones are found below then, as the others.
-   * { holds(session), build() }
+   * { isEmpty, holds(session), build() }
    */
   function take(projects, { filtered, resort }) {
     staysId = null;
@@ -85,7 +85,7 @@
       }
     }
     const held = new Set([...active.keys(), ...pinned.keys()].map((session) => session.sessionId));
-    return { holds: (session) => held.has(session.sessionId), build: () => build(active, pinned, resort) };
+    return { isEmpty: !held.size, holds: (session) => held.has(session.sessionId), build: () => build(active, pinned, resort) };
   }
 
   function build(active, pinned, resort) {
@@ -114,7 +114,7 @@
     return parts;
   }
 
-  const shownCards = () => sidebarContent.querySelector('#active-top > .active-cards');
+  const shownCards = () => document.querySelector('#active-top > .active-cards');
 
   // --- A card ---
 
@@ -272,14 +272,29 @@
 
   // --- The line of all others ---
 
+  let foundSaid = '';     // the line of the search
+  let foundOnTop = 0;
+
+  /**
+   * The line of a search stands over what it found, not above the cards, which it would push down.
+   * text: '' when no search is on. Answers whether it is said here.
+   */
+  function sayFound(text) {
+    foundSaid = isOn() ? text : '';
+    const label = document.querySelector('.others-head.is-found > .fold-label');
+    if (foundSaid && label) say(label, Model.foundText(foundSaid, foundOnTop));
+    return !!foundSaid && !!label;
+  }
+
   /** children: what stands under it, or null while it is closed. found: 'search' or 'filter' while one is on. tasks: the runs of tasks in these folders. */
-  function buildOthers(children, { sessions, folders, found, tasks }) {
+  function buildOthers(children, { sessions, folders, found, isAll, tasks, onTop = 0 }) {
     const fold = make('div', '');
     fold.id = 'others-fold';
     const head = make('div', 'others-head' + (found ? ' is-found' : children ? '' : ' collapsed'), fold);
     head.id = 'others-head';
     if (!found) make('span', 'arrow', head, '▼');
-    make('span', 'fold-label', head, Model.othersLabel({ sessions, folders, found }));
+    foundOnTop = onTop;
+    make('span', 'fold-label', head, found === 'search' && foundSaid ? Model.foundText(foundSaid, onTop) : Model.othersLabel({ sessions, folders, found, isAll }));
     // Its folder says it once this is open.
     const failed = tasks.some((run) => run?.state === 'failed');
     if (!children && (failed || tasks.some((run) => run?.running))) make('span', 'others-task' + (failed ? ' failed' : ''), head, failed ? 'a task failed' : 'a task runs');
@@ -297,7 +312,7 @@
     const cards = shownCards();
     if (!cards) return 0;
     const count = cards.children.length;
-    const size = Model.sizeOf({ count, availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length });
+    const size = Model.sizeOf({ count, availablePx: document.getElementById('sidebar-content').clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length });
     if (cards.dataset.size !== size) {
       if (hold && cards.dataset.size) SidebarMotion.owe();
       else {
@@ -374,13 +389,13 @@
     const next = ListHand.moved(before, id, overId, after);
     if (next.join() === before.join()) return null;
     localStorage.setItem(ORDER_KEY, JSON.stringify(next));
-    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
+    SidebarMotion.drawMoved();
     const isAsMoved = () => readList(ORDER_KEY).join() === next.join();
     return {
       isAsMoved,
       back() {
         localStorage.setItem(ORDER_KEY, JSON.stringify(before));
-        SidebarMotion.drawNow();
+        SidebarMotion.drawMoved();
       },
     };
   }
@@ -397,7 +412,7 @@
   });
 
   window.ActiveTop = {
-    isOn, toggle, take, buildOthers, isOthersOpen, setOthers, fit, drawn, screenChanged, tick, flowsKey, put,
+    isOn, toggle, take, buildOthers, isOthersOpen, setOthers, fit, drawn, screenChanged, tick, flowsKey, put, sayFound,
     paintContext: (id) => { const item = cardOf(id); if (item) paintContext(item, id); },
     paintState: (item, st) => { if (item.classList.contains('card')) paintState(item, st, sessionMap.get(item.dataset.sessionId)); },
   };

@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), a page that hangs and crashes (page-crash.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), twelve in the grid (calm-grid.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), and twenty seeds of the random user (random-user/seeds.js), who changed a file and a day of the week (three-wishes-4.js), the settings (calm-settings.js), the messages of a very long conversation (huge-messages.js), the end of work (three-wishes-5.js), a stop without a question (stop-at-rest.js), slips of the hand and their Undo (undo-everywhere.js), Undo after the work went on (undo-newer.js), an hour in the grid and three windows with slips and a crash (one-hour.js), the Git tab and the files beside the terminal (calm-panel.js), the pages one reads (calm-pages.js), being pulled away and coming back (three-wishes-6.js), several sessions on one thing (three-wishes-7.js), the first minute after a start (start-and-return.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), a page that hangs and crashes (page-crash.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), twelve in the grid (calm-grid.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), and twenty seeds of the random user (random-user/seeds.js), who changed a file and a day of the week (three-wishes-4.js), the settings (calm-settings.js), the messages of a very long conversation (huge-messages.js), the end of work (three-wishes-5.js), a stop without a question (stop-at-rest.js), slips of the hand and their Undo (undo-everywhere.js), Undo after the work went on (undo-newer.js), an hour in the grid and three windows with slips and a crash (one-hour.js), the Git tab and the files beside the terminal (calm-panel.js), the pages one reads (calm-pages.js), being pulled away and coming back (three-wishes-6.js), several sessions on one thing (three-wishes-7.js), the first minute after a start (start-and-return.js), a menu that is opened before a slow git has answered (slow-git.js, Linux only; alone: --slow-git-menus), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --second --part 2/6: a part of those, for several computers at the same time.
 // --more, --first-start, --random: one of those alone. The others go by their names in main() below.
@@ -32,6 +32,10 @@
 //   npm run smoke -- --busy [--cores 2] [--out <dir>]
 //
 // A day on a computer that is very slow, with a git that sleeps: whether all that is said is true (busy.js). Linux only.
+//
+//   npm run smoke -- --slow-git [--rest <seconds>] [--calls] [--out <dir>]
+//
+// All that asks Git, where each start of it takes most of a second: how many, and how long until it is right (slow-git.js). Linux only.
 //
 //   npm run smoke -- --ways [--app <dir>] [--size 1920x1080] [--light] [--out <dir>]
 //
@@ -182,6 +186,7 @@ const threeWishes7 = require('./three-wishes-7');
 const keepRunning = require('./keep-running');
 const startAndReturn = require('./start-and-return');
 const pageSpeed = require('./page-speed');
+const slowGit = require('./slow-git');
 const tour = require('./tour');
 const { partOf } = require('./parts');
 const { smokeEnv } = require('./folders');
@@ -1025,6 +1030,8 @@ async function main() {
     await runSet({ ...quits, totalMs: (count * 25 + 60) * 1000 }, out, results, { quits: count, boxes: process.argv.includes('--boxes') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
   else if (process.argv.includes('--busy')) await runSet(busy, out, results);
+  else if (process.argv.includes('--slow-git')) await runSet(slowGit, out, results);
+  else if (process.argv.includes('--slow-git-menus')) await runSet(slowGit.menus, out, results);
   else if (process.argv.includes('--ways')) await runSet(ways, out, results);
   else if (process.argv.includes('--three-wishes')) await runSet(threeWishes, out, results);
   else if (process.argv.includes('--late-comers')) await runSet(lateComers, out, results);
@@ -1139,6 +1146,7 @@ async function main() {
     await part(SETS.ipcAnswers);
     await part(SETS.twoCopies);
     await part(SETS.twoLayers);
+    if (process.platform === 'linux') await part(slowGit.menus);
     await part(tour);
     if (process.platform === 'linux' && !process.argv.includes('--program') && isMine()) results.push(await randomUser(out));
   }

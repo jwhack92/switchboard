@@ -3,7 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sizeOf, pxOf, orderOf, othersLabel, stateWords, saysOf, flowsText, flowLines, agentsText } = require('../public/active-model');
+const { sizeOf, pxOf, orderOf, othersLabel, foundText, stateWords, saysOf, flowsText, flowLines, agentsText } = require('../public/active-model');
 const { ageText } = require('../public/sidebar-model');
 const { pillFor } = require('../public/session-state');
 
@@ -56,8 +56,15 @@ test('the line of all others says how many there are, and what was found', () =>
   assert.equal(othersLabel({ sessions: 214, folders: 31 }), 'All other sessions · 214 in 31 folders');
   assert.equal(othersLabel({ sessions: 1, folders: 1 }), 'All other sessions · 1 in 1 folder');
   assert.equal(othersLabel({ sessions: 0, folders: 0 }), 'All other sessions · none in 0 folders');
+  assert.equal(othersLabel({ sessions: 18, folders: 2, isAll: true }), 'All sessions · 18 in 2 folders', 'with nothing on top there are no others');
   assert.equal(othersLabel({ sessions: 1, folders: 1, found: 'search' }), '1 other session found');
   assert.equal(othersLabel({ sessions: 0, folders: 0, found: 'filter' }), 'No other session found');
+});
+
+test('a search says how many of what it found are on top', () => {
+  assert.equal(foundText('6 sessions found.', 0), '6 sessions found.');
+  assert.equal(foundText('1 session found.', 1), '1 session found. 1 is on top.');
+  assert.equal(foundText('9 sessions found.', 2), '9 sessions found. 2 are on top.');
 });
 
 const NOW = Date.parse('2026-12-23T15:00:00Z');

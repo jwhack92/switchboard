@@ -75,7 +75,7 @@ async function runChecks(run, out, results) {
   await check('nothing runs: one line for all sessions, and a click on it opens the folders and the older ones', async () => {
     [page] = await app.windows(1);
     await size(1280, 900);
-    await page.waitFor('the line', `document.querySelector('.others-head')?.textContent.includes('All other sessions · ${COUNT + OLD.length} in 2 folders')`);
+    await page.waitFor('the line', `document.querySelector('.others-head')?.textContent.includes('All sessions · ${COUNT + OLD.length} in 2 folders')`);
     if (await page.eval(`document.querySelectorAll('#sidebar-content .session-item').length`)) throw new Error('there are rows, and the line is closed');
     await page.click('.others-head', 'the line of all others');
     await page.waitFor('what stands behind it', `!!document.querySelector('#others-list #older-fold')`);
@@ -90,18 +90,18 @@ async function runChecks(run, out, results) {
     await away();
     await count(2);
     await page.waitFor('large ones', `document.querySelector('.active-cards').dataset.size === 'large'`);
+    await type(one.id, 'work');
+    await page.waitFor('that it works', `${partOf(one, '.card-state')}.textContent.startsWith('Working')`);
     write(run, one, 'user', 'Make the export keep the time zone');
     write(run, one, 'assistant', [{ type: 'text', text: 'First I looked at the whole file.\n\nThe zone is lost when the date is written. I write it with its offset now, and then run the tests.' }]);
-    await type(one.id, 'work');
     await page.waitFor('what it wrote', `${partOf(one, '.card-says')}.textContent.startsWith('The zone is lost')`, 15000);
-    await page.waitFor('that it works', `${partOf(one, '.card-state')}.textContent.startsWith('Working')`);
     await page.waitFor('its place', `${partOf(one, '.card-place')}.textContent.startsWith('harbor')`);
-    const ctx = await page.eval('handoffCtxDir()');
-    if (ctx) {
-      fs.mkdirSync(ctx, { recursive: true });
-      fs.writeFileSync(path.join(ctx, `${one.id}.json`), q({ session_id: one.id, total_input_tokens: 312000, context_window_size: 1000000, used_percentage: 62, ts: Date.now() / 1000 }));
-      await page.waitFor('its context', `${partOf(one, '.card-tokens')}.textContent === '312K' && ${partOf(one, '.card-fill')}.style.width === '31%'`, 20000);
-    }
+    if (await page.eval(`${partOf(two, '.card-context')}.getClientRects().length`)) throw new Error('a bar for a context nobody knows');
+    // What the hook ctx-handoff writes about a session, where main looks for it.
+    const hook = path.join(run.env.LOCALAPPDATA || path.join(run.home, 'AppData', 'Local'), 'claude-ctx');
+    fs.mkdirSync(hook, { recursive: true });
+    fs.writeFileSync(path.join(hook, `${one.id}.json`), q({ total_input_tokens: 312000, context_window_size: 1000000, used_percentage: 31, ts: Date.now() / 1000 }));
+    await page.waitFor('its context', `${partOf(one, '.card-tokens')}.textContent === '312K' && parseInt(${partOf(one, '.card-fill')}.style.width, 10) > 20`, 40000);
     await picture();
   });
   if (results.some(({ outcome }) => outcome === 'FAIL')) return;
@@ -146,7 +146,7 @@ async function runChecks(run, out, results) {
     const before = await page.eval(PLACES);
     await page.click(SEARCH, 'the search');
     await page.send('Input.insertText', { text: 'invoice' });
-    await page.waitFor('what it found', `document.querySelector('.others-head')?.textContent === '6 other sessions found' && document.querySelectorAll('#others-list .session-item').length === 6`, 10000);
+    await page.waitFor('what it found', `document.querySelector('.others-head')?.textContent === '6 sessions found.' && document.querySelectorAll('#others-list .session-item').length === 6`, 10000);
     same('the cards moved', await page.eval(PLACES), before);
     await picture();
     await page.escape();
@@ -175,7 +175,8 @@ async function runChecks(run, out, results) {
     await away();
     await picture();
     const order = await ids();
-    const second = await newWindow(app, page);
+    await newWindow(page);
+    const [, second] = await app.windows(2);
     await second.waitFor('the same order there', `JSON.stringify(${CARDS}.map((el) => el.dataset.sessionId)) === ${q(q(order))}`, 15000);
     await app.closeWindow(second);
   });

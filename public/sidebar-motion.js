@@ -238,6 +238,13 @@
     try { refreshSidebar({ reason: 'sessions' }); } finally { over = was; }
   }
 
+  /** What a drag or a key has just moved is there at once, also when the drag took less time than a double click. */
+  function drawMoved() {
+    clearTimeout(pressed);
+    pressed = null;
+    drawNow();
+  }
+
   /** Draws what waits, now and with no slide: the caller is about to measure or to scroll. */
   function flush() {
     if (!owed && !stale) return;
@@ -322,7 +329,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, press, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, drawNow, flush, drawStill, letGo, places, sameBlocks, slide, outline };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, press, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, drawNow, drawMoved, flush, drawStill, letGo, places, sameBlocks, slide, outline };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;

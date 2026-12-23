@@ -34,12 +34,16 @@ What looks different then, and why:
 
 ## From `4184f0d5` to `integ/features-next`, and back
 
-`4184f0d5` is `integ/features` of 22 December. This way was tried with 1,500 sessions, 60 projects, 20 sessions open in three windows and 800,000 answers in the token numbers.
+`4184f0d5` is `integ/features` of 22 December. This way was tried with 3,000 sessions, 60 projects, 20 sessions open in three windows and 800,000 answers in the token numbers: there, back and there again. So was the way from `3671ec12` (`integ/features` of 23 December), and the one from `4184f0d5` over `3671ec12`. You can go straight to the newest one: nothing is different when you stop between.
 
 1. Quit Switchboard. Sessions can go on over the change, when **Keep sessions running when Switchboard closes** is on.
-2. In the source folder: `git merge --ff-only origin/integ/features-next`, `npm install`, `npm start`. No package is different between the two, so nothing happens when `npm install` is forgotten this time. When a package is missing, the new version names it and says what to run.
+2. In the source folder: `git merge --ff-only origin/integ/features-next`, then `npm start`. No package is different between the two, so `npm install` is not needed this time. When a package is missing, the new version names it and says what to run.
 
 Everything is as it was: names, labels, colors, pins, groups, sessions put aside or archived, saved prompts, next messages, start sets, keys, settings, projects, scheduled tasks, copies of sessions and token numbers. It asks whether to reopen the last sessions, as always. What is at another place now, or has another name, is in **Help**, **Where is it now?**. A list of next messages is paused then, as after every start. A scheduled task that was missed meanwhile, and makes up for missed runs, runs once.
+
+**The first start** shows the list up to a second and a half later than usual, once: 2 seconds and not 1.4 here. From `4184f0d5` it then works for about three seconds in the background, some 13 seconds after the start. The dot at **Help** says that there is something new to read.
+
+**Copies of sessions** have a limit (2 GB, if you never changed it). `4184f0d5` made no new ones when it was reached. The new version deletes the oldest ones for newer ones, but never one of a pinned or open session, or the last one of its session. If your copies are at the limit, the first start deletes none: the status bar says that the next start will, and **Settings** beside it leads to the limit. `3671ec12` does so already.
 
 **Two files get smaller by themselves**, and you need not wait for it:
 
@@ -52,6 +56,8 @@ Meanwhile this needs free room: beside `token-usage.db` and in the folder for te
 
 - The list is there at once. The search has the conversations, too.
 - Both files grow again: `4184f0d5` keeps what the new version left out. Coming forward makes them smaller only when a month has passed since the last time.
+- Copies of sessions that the new version has deleted for the limit are not made again there while there is no room.
+- Which window had the keyboard is not noted there: the next start gives it to the first one.
 - Your knowledge folders are kept, and not shown. Saving the settings there leaves them alone.
 - If you move or rename a folder with sessions while you use `4184f0d5`, its earlier token numbers stay under the old name. The sums are right. The new version puts them right the next time it makes that file smaller.
 
@@ -113,4 +119,4 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 
 `integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks`, `kept_sessions`, `session_links` (which session goes on from which), `limit_readings` in `token-usage.db` (how the limits of the plan rose) and `note_reads` (what was read of the notes in knowledge folders), the columns `scripted`, `pulls`, `forkedFrom` and `cloud` in the session list, the columns `labels`, `keepCopy`, `startOptions` and `color` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folders `pasted-pictures`, `compiled` (the program as the computer runs it; it can be deleted and is made again) and, for sessions that go on over a quit, `terminals` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it. Its first start reads all transcripts once more, also after `integ/next`. The older versions list runs of `claude -p` among the sessions, as they always did.
 
-`scripts/upgrade/run.js` tries all of this with the real apps, `scripts/upgrade/real.js` with 3,000 sessions, 60 projects, 20 scheduled tasks and 5 windows, `scripts/upgrade/due.js` that no scheduled task runs twice, and `scripts/upgrade/day.js` the way from a version of the last days with the data of a whole day; its parts `texts`, `atonce`, `full` and `time` change the version as a user does, with texts that were not sent, while the old one still closes, and on a full disk. How to start them stands at their top.
+`scripts/upgrade/run.js` tries all of this with the real apps, `scripts/upgrade/real.js` with 3,000 sessions, 60 projects, 20 scheduled tasks and 5 windows, `scripts/upgrade/due.js` that no scheduled task runs twice, and `scripts/upgrade/day.js` the way from a version of the last days with the data of a whole day; its parts `texts`, `atonce`, `full`, `time`, `moments`, `onalone` and `copies` change the version as a user does, with texts that were not sent, while the old one still closes, on a full disk, killed at ten moments of the first start, and with sessions that go on. `--by` puts another version between the two. How to start them stands at their top.

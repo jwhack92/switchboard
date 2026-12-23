@@ -409,7 +409,7 @@ test('a new one begins where it was told to, and follows no branch it could push
   await no({ target: repo }, /something at this path/);
   await no({ target: path.join(repo, '.git', 'x') }, /where Git keeps the repository/);
   assert.equal(gitIn(repo, 'worktree', 'list').split('\n').length, 1);
-  assert.deepEqual(await trees.add(repo, good), { path: at('new'), branch: 'feat/new' });
+  assert.deepEqual(await trees.add(repo, good), { path: at('new'), branch: 'feat/new', base: start });
   assert.equal(hashOf(at('new')), start);
   assert.equal(gitIn(repo, 'for-each-ref', '--format=%(upstream)', 'refs/heads/feat/new'), '');
   await no({ name: 'inner', target: path.join(at('new'), 'inner') }, /inside another worktree/);

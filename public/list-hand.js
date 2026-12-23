@@ -112,7 +112,7 @@
     // Read again: what another window has just moved may not be told here yet, and would be undone.
     const before = withShown(take(read()), shownIds(), priorIds);
     save(moved(before, id, overId, after));
-    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
+    SidebarMotion.drawMoved();    // asked for here, so it does not wait for the pointer to leave
     return before;
   }
 
@@ -251,7 +251,7 @@
       window.ListViews.choose({ order: 'hand' });
       if (!byDrag) showStatusNote({ key: 'list-order', text: 'The list is now in the order made by hand. View has the other orders.', ms: 8000 });
     }
-    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
+    SidebarMotion.drawMoved();    // asked for here, so it does not wait for the pointer to leave
     if (byDrag) sayMovedFolder(name, answer, wasBy);
   }
 

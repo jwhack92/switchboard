@@ -134,13 +134,13 @@ test('preload.js offers each channel and the change event', () => {
   const api = vm.runInNewContext(`({${block}})`, { ipcRenderer });
   const source = { sessionId: 's' };
   api.gitGraphLog(source, { limit: 1 });
-  api.gitGraphCommit(source, 'h');
+  api.gitGraphCommit(source, 'h', { parents: ['p'] });
   api.gitGraphCompare(source, 'a', null);
   api.gitGraphFileDiff(source, { path: 'x' });
   api.gitGraphWatch(1, source);
   api.gitGraphUnwatch(1);
   assert.deepEqual(sent, [
-    ['git-graph-log', source, { limit: 1 }], ['git-graph-commit', source, 'h'], ['git-graph-compare', source, 'a', null],
+    ['git-graph-log', source, { limit: 1 }], ['git-graph-commit', source, 'h', { parents: ['p'] }], ['git-graph-compare', source, 'a', null],
     ['git-graph-file-diff', source, { path: 'x' }], ['git-graph-watch', 1, source], ['git-graph-unwatch', 1],
   ]);
   const told = [];

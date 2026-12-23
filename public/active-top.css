@@ -65,8 +65,9 @@
   -webkit-line-clamp: 2;
 }
 .card-foot { display: flex; align-items: center; gap: 4px 12px; min-width: 0; height: 18px; margin-top: 5px; }
-.card-context { display: flex; flex: 0 1 130px; align-items: center; gap: 7px; min-width: 60px; font-variant-numeric: tabular-nums; }
+.card-context:not([hidden]) { display: flex; flex: 0 1 130px; align-items: center; gap: 7px; min-width: 60px; font-variant-numeric: tabular-nums; }
 .card-meter { flex: 1; height: 4px; border-radius: 2px; background: rgb(var(--c-veil) / 0.16); overflow: hidden; }
+.card-meter[hidden] { display: none; }
 .card-fill { display: block; height: 100%; border-radius: 2px; background: var(--c-accent-fill-82); }
 .card-context:is(.handoff-warn, .handoff-due, .handoff-danger) { color: var(--c-waiting-77); }
 .card-context:is(.handoff-warn, .handoff-due, .handoff-danger) .card-fill { background: var(--c-waiting-fill-77); }
@@ -102,6 +103,11 @@
 .active-cards[data-size="two"] .card-flows { line-height: 17px; }
 .active-cards[data-size="two"] .card-flow-lines { flex-basis: 100%; }
 
+/* The bar gives its room to the words about the workflows; the number stays. */
+@container sidebar (max-width: 420px) {
+  .active-cards[data-size="large"] .card-context:has(~ .card-flows:not([hidden])) { flex: none; min-width: 0; }
+  .active-cards[data-size="large"] .card-context:has(~ .card-flows:not([hidden])) .card-meter { display: none; }
+}
 @container sidebar (max-width: 300px) {
   #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row { padding-bottom: 0; }
   .active-cards[data-size="large"] .card-foot { gap: 8px; }
@@ -122,7 +128,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 28px;    /* no margin: fitRows() counts the height */
+  min-height: 28px;    /* no margin: fitRows() counts the height */
   padding: 0 8px;
   border-top: 1px solid rgb(var(--c-veil) / 0.09);
   background: var(--c-raised-24d);
@@ -131,6 +137,7 @@
   font-weight: 600;
   user-select: none;
 }
+.others-head.is-found { padding-block: 5px; font-weight: 500; }    /* what a search says of itself can be long */
 .others-head:not(.is-found) { cursor: pointer; }
 .others-head:not(.is-found):hover { background: var(--c-raised-27d); color: var(--c-text-89c); }
 .others-head .arrow { color: var(--c-accent-82); font-size: 9px; transition: transform 0.2s; }

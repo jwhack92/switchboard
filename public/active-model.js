@@ -52,9 +52,15 @@
   const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
   /** The line that everything else stands behind. n sessions in m folders; found: 'search' or 'filter' while one is on. */
-  function othersLabel({ sessions, folders, found = null }) {
+  function othersLabel({ sessions, folders, found = null, isAll = false }) {
     if (found) return sessions ? `${count(sessions, 'other session')} found` : 'No other session found';
-    return sessions ? `All other sessions · ${sessions} in ${count(folders, 'folder')}` : `All other sessions · none in ${count(folders, 'folder')}`;
+    return `${isAll ? 'All sessions' : 'All other sessions'} · ${sessions || 'none'} in ${count(folders, 'folder')}`;
+  }
+
+  /** What a search says of itself, and how many of what it found have a card or a line on top: those are not listed again. */
+  function foundText(text, onTop) {
+    if (!onTop) return text;
+    return `${text} ${onTop === 1 ? '1 is' : `${onTop} are`} on top.`;
   }
 
   const upper = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -104,7 +110,7 @@
   /** The agents that no workflow has started. */
   const agentsText = (st) => (st.agents > 0 ? count(st.agents, 'agent') : '');
 
-  const api = { sizeOf, pxOf, orderOf, othersLabel, stateWords, saysOf, flowsText, flowLines, agentsText, LARGE_MOST, TWO_MOST };
+  const api = { sizeOf, pxOf, orderOf, othersLabel, foundText, stateWords, saysOf, flowsText, flowLines, agentsText, LARGE_MOST, TWO_MOST };
   if (typeof window !== 'undefined') window.ActiveModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -1203,9 +1203,11 @@ searchTitlesToggle.addEventListener('click', async () => {
   if (searchInput.value.trim()) runSearch();
 });
 
-function showSearchStatus(text) {
+/** isInList: it can be read in the list, so here it is only for those who hear it. */
+function showSearchStatus(text, { isInList = false } = {}) {
   searchStatus.textContent = text;
   searchStatus.hidden = !text;
+  searchStatus.classList.toggle('in-list', isInList);
 }
 
 function sidebarFiltered() {
@@ -1217,9 +1219,11 @@ let filterLine = ''; // what the line says because the filter buttons left nothi
 /** The line for a search over sessions, after every draw of the list. */
 function showSessionsFound() {
   if (searchShown) {
-    showSearchStatus(searchStatusText({ ...searchShown, filtered: sidebarFiltered() }));
+    const text = searchStatusText({ ...searchShown, filtered: sidebarFiltered() });
+    showSearchStatus(text, { isInList: window.ActiveTop?.sayFound(text) });
     return;
   }
+  window.ActiveTop?.sayFound('');
   // The filter buttons can leave nothing. Only its own line is taken away again, not that a search failed.
   if (searchStatus.textContent !== filterLine) return;
   const empty = activeTab === 'sessions' && sidebarFiltered() && !sidebarContent.querySelector('.session-item:not(.rowless), #older-fold');

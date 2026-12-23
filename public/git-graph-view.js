@@ -545,7 +545,7 @@
       if (!sameAgain) paneText('Reading…');
       let result;
       try {
-        result = single ? await window.api.gitGraphCommit(source, what.hash) : await window.api.gitGraphCompare(source, what.from, what.to);
+        result = single ? await window.api.gitGraphCommit(source, what.hash, { parents: data?.commits.find((one) => one.hash === what.hash)?.parents }) : await window.api.gitGraphCompare(source, what.from, what.to);
       } catch (err) {
         result = { ok: false, error: err.message };
       }

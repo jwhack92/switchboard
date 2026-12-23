@@ -4,7 +4,7 @@
 // The version in use to this one, with the data of a user at the end of a day: 1,500 sessions, 60 projects,
 // 20 of them open in three windows, 800,000 answers in token-usage.db (docs/upgrade.md).
 //
-//   xvfb-run -a node scripts/upgrade/day.js <folder of the older version> [--only <part>] [--out <dir>] [--tokens <file>] [--answers <n>] [--to <folder of another newer version>]
+//   xvfb-run -a node scripts/upgrade/day.js <folder of the older version> [--only <part>] [--out <dir>] [--tokens <file>] [--answers <n>] [--to <folder of another newer version>] [--by <folder of a version between>]
 //
 // How to get that folder stands at the top of run.js; it needs a version with saved prompts and start sets.
 // Parts, each on a data folder of its own, so that several can run at once:
@@ -18,6 +18,10 @@
 //   full     the first start on a full disk with Chromium's files on it too, and then with room (Linux, as root)
 //   time     the first start against one of the older version, with the same data: the list, how long it works, and what is on screen (Linux)
 //   atonce   this version is started twice while the older one still quits, and killed while it reopens the sessions (Linux)
+//   moments  sessions that work at the quit, and the first start is killed at ten moments (day-switch.js)
+//   onalone  the same with sessions that go on without the app, and what they did meanwhile: finished, asked, ended, failed
+//   copies   more copies of sessions than their limit allows: the first start says that some go, the second deletes them (day-switch.js)
+// --by: the parts starts and goon go through this version, one start of it, before they come to this one.
 // --tokens: a token-usage.db made before, which saves a minute: ELECTRON_RUN_AS_NODE=1 SWITCHBOARD_DATA_DIR=<dir>
 //   <electron> scripts/data-size.js --data-dir <dir> --make --app <older version> --older --sessions 1 --messages 800000
 //
@@ -40,9 +44,10 @@ const { REPO, ASKED, start, keep, putBack, makeRun, unexpected, quit, settled } 
 
 const args = process.argv.slice(2);
 const option = (name, or) => (args.includes(name) ? args[args.indexOf(name) + 1] : or);
-const PARTS = ['starts', 'due', 'killed', 'goon', 'kills', 'disk', 'texts', 'atonce', 'full', 'time'];
+const PARTS = ['starts', 'due', 'killed', 'goon', 'kills', 'disk', 'texts', 'atonce', 'full', 'time', 'moments', 'onalone', 'copies'];
 const oldDir = path.resolve(args[0] || '');
 const newDir = path.resolve(option('--to', REPO));
+const byDir = option('--by') && path.resolve(option('--by'));
 const only = option('--only', PARTS.join(',')).split(',');
 const out = path.resolve(option('--out', path.join(os.tmpdir(), 'upgrade-day-output')));
 if (!args[0] || !fs.existsSync(path.join(oldDir, 'main.js')) || only.some((part) => !PARTS.includes(part))) {
@@ -157,10 +162,10 @@ async function measure(run) {
   return { shows, finds };
 }
 
-async function firstStart(run, name, old, { reopen = false, asks = true } = {}) {
+async function firstStart(run, name, old, { reopen = false, asks = true, dir = newDir } = {}) {
   fs.rmSync(path.join(out, 'app.log'), { force: true });
   const began = Date.now();
-  const at = await start(run, newDir, { out });
+  const at = await start(run, dir, { out });
   const list = Date.now() - began;
   if (asks) await at.page.waitFor('the question', "!!document.querySelector('.restore-bar')", 20000);
   await settled(run);
@@ -194,6 +199,13 @@ async function starts(run) {
   const before = held(run);
   note(`as the older version left it: ${sizes(run)}, ${JSON.stringify(before.rows.tokens)}`);
   const looks = [];
+  if (byDir) {
+    const one = await firstStart(run, 'the version between', old, { reopen: true, dir: byDir });
+    say('the version between: no error', [...one.errors, ...one.at.app.takeErrors()]);
+    await quitAll(one.at);
+    note(`the version between: ${sizes(run)}`);
+    say('the version between: both databases and the copies hold what they held', kept(before, held(run)));
+  }
   for (let n = 1; n <= 3; n++) {
     const one = await firstStart(run, `start ${n}`, old, { reopen: n === 1 });
     const errors = [...one.errors, ...one.at.app.takeErrors()];
@@ -297,9 +309,9 @@ async function goon(run) {
   const holder = holderOf(run);
   say('the older version quits and its sessions go on', holder && Object.keys(pids).length === day.OPEN.length ? [] : [`held by ${holder}, ${Object.keys(pids).length} programs`]);
   const before = held(run);
-  for (const n of [1, 2, 3]) { // the third time the older version again
+  for (const n of [...(byDir ? [0] : []), 1, 2, 3]) { // 0: the version between; the third time the older version again
     fs.rmSync(path.join(out, 'app.log'), { force: true });
-    const began = Date.now(), app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), appDir: n === 3 ? oldDir : newDir, inspect: true });
+    const began = Date.now(), app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), appDir: [byDir, newDir, newDir, oldDir][n], inspect: true });
     await app.windows(3);
     await waitFor('all twenty', async () => (await Promise.all(app.pages.map((page) => page.eval('window._openSessions?.size || 0')))).reduce((a, b) => a + b, 0) >= day.OPEN.length, 60000);
     note(`goon ${n}: all twenty are there after ${Date.now() - began} ms`);
@@ -430,8 +442,8 @@ async function disk(run) {
 
 (async () => {
   fs.mkdirSync(out, { recursive: true });
-  const { texts, atonce, full, time } = require('./day-switch').partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, sizes });
-  for (const [name, part] of Object.entries({ starts, due, killed, goon, kills, disk, texts, atonce, full, time })) {
+  const { texts, atonce, full, time, moments, onalone, copies } = require('./day-switch').partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, sizes });
+  for (const [name, part] of Object.entries({ starts, due, killed, goon, kills, disk, texts, atonce, full, time, moments, onalone, copies })) {
     if (!only.includes(name)) continue;
     const run = makeRun(data.FOLDERS);
     try { await part(run); } catch (err) { say(`the part "${name}"`, [err.stack]); } finally { await cleanUp(run); }
