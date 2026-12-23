@@ -550,7 +550,7 @@ function renderProjects(projects, resort) {
         // Opened in place it has the older sessions of those too that have no header of their own here.
         worktrees: anyFilterActive ? [] : (group.worktrees || []).filter((wt) => !wt.hasTaskBadge).map((wt) => ({ ...wt, visible: [] })) })));
   }
-  if (!anyFilterActive) ListViews.refold(newSidebar);    // else what was found would be hidden: when it ends
+  if (!anyFilterActive) ListViews.refold(newSidebar);    // else it would hide what was found: it is done once the search or the filter is over
   ListStays.fold(anyFilterActive, newSidebar);
 
   const fold = buildOlderFold(olderFolders.filter(({ path }) => !takenHere.has(path)));
