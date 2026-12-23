@@ -38,8 +38,9 @@ const ESCAPES = /\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-9;?]*[A-Za-z])/g; // 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /**
- * In a process of its own, as node-pty 1.1.0 can crash when several consoles end at about
- * the same time: starts the program, gives it the sizes, and tells what comes, in order.
+ * Starts the program, gives it the sizes, and tells what comes, in order. In a process of
+ * its own: with five consoles in one, node crashed in the only run (exit code 139). The cause
+ * is unknown.
  */
 async function recordHere(sizes, at) {
   const tell = (event) => { if (process.connected) process.send(event); };
