@@ -128,7 +128,7 @@ test('what stands beside the branch comes late: the files do not wait for it for
   ctx.renderProjectGitTab({ id: 'p1' }, body);
   await asked[0](answer);
   assert.match(body.innerHTML, /Reading repository/);
-  t.mock.timers.tick(700);
+  t.mock.timers.tick(1200);
   for (let i = 0; i < 4; i++) await new Promise(setImmediate);
   assert.match(body.innerHTML, /git-tab-head late/);
   ctx.BranchBehind.isKnown = () => true;
