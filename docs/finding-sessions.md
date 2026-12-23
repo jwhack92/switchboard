@@ -53,7 +53,7 @@ Each window has its own choice. The session on screen, and the list while the mo
 
 ### All sessions of a folder
 
-The menu of a folder has **Stop all sessions…** while some run there, which names them and asks once, and **Archive all sessions…**. With the filter **Archived** in the View menu it also has **Unarchive all sessions**, under **More**, with **Undo** afterwards. A worktree has a menu of its own: its sessions go on, and the question says how many.
+The menu of a folder has **Stop all sessions…** while some run there, which names them and asks once, and **Archive all sessions…**, which asks only when one of them runs. With the filter **Archived** in the View menu it also has **Unarchive all sessions**, under **More**, with **Undo** afterwards. A worktree has a menu of its own: its sessions go on, and the question says how many.
 
 To bring back only some, choose them in [Tidy up sessions](#tidy-up-many-old-sessions).
 
