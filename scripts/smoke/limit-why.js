@@ -140,6 +140,9 @@ async function runChecks(run, out, results) {
     await page.waitFor('the week', `document.querySelectorAll('.lw-hour').length > 70 && document.querySelectorAll('.pu-row').length === 8 && !document.querySelector('.lw-hour[aria-pressed="true"]')`);
     const lines = await text('.lw-lines');
     if (!/The limit of the week went up by .*points in this time\./.test(lines) || !/The history has .*gap.* Switchboard was not running/.test(lines)) throw new Error(`it says: ${lines}`);
+    const began = /Since (.+?), when this limit began/.exec(await text('.pu-used'))?.[1];
+    const first = await page.eval(`document.querySelector('.lw-hour').getAttribute('aria-label')`);
+    if (!began || !first.startsWith(`${began} to `)) throw new Error(`the limit began ${began}, and its first bar is: ${first}`);
     await shot('week');
     await page.click('[data-key="range hour"]', 'Last hour');
     await page.waitFor('the hour', `document.querySelectorAll('.lw-hour').length >= 12 && document.querySelectorAll('.lw-hour').length <= 13 && document.querySelectorAll('.pu-row').length === 2`);

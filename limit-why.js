@@ -54,12 +54,17 @@ function spanOf(range, key, reading, at) {
   return stepped({ fromMs: exact ? end - length : at - length, toMs: at, exact }, stepMs);
 }
 
-/** { points, fromMs, toMs } of the last hour in one span of the limit, or null when it did not rise. */
+/**
+ * { points, fromMs, toMs } of the last hour in one span of the limit, or null when it did not rise. Also null when a
+ * number in it went down: one of them was wrong, or the plan is another one.
+ */
 function lastRise(readings, key) {
   const last = readings.at(-1);
   const now = partOf(last, key);
   if (!now) return null;
-  const same = readings.filter((one) => one.atMs >= last.atMs - HOUR_MS && one.atMs <= last.atMs && partOf(one, key) && sameReset(partOf(one, key).resetsAtMs, now.resetsAtMs));
+  const recent = readings.filter((one) => one.atMs >= last.atMs - HOUR_MS && one.atMs <= last.atMs && partOf(one, key));
+  const same = recent.slice(1 + recent.findLastIndex((one) => !sameReset(partOf(one, key).resetsAtMs, now.resetsAtMs))); // another account was read before
+  if (same.some((one, i) => i > 0 && Math.floor(partOf(one, key).percent) < Math.floor(partOf(same[i - 1], key).percent))) return null;
   // The last one of those with the lowest number: before it nothing rose.
   const lowest = Math.min(...same.map((one) => Math.floor(partOf(one, key).percent)));
   const first = same.filter((one) => Math.floor(partOf(one, key).percent) === lowest).at(-1);
@@ -79,6 +84,11 @@ function createLimitWhy({ store, log, now, noticeOn, tell, titleOf, toldAtMs = 0
   let told = toldAtMs;
   let isAsking = false;
   let readings = [];
+  let startMs = -Infinity; // the last reading of the run before: what rose while the app was closed is no news
+  let unsure = null;       // a rise that the tokens here did not explain: they can be written late, so it is looked at once more
+
+  /** While the tokens on disk are not all counted, what is missing of them would seem to be from elsewhere. */
+  const isCounted = (answer) => answer.scan?.isCounted !== false;
 
   /** Who used it in this span. */
   async function used(range, key = null) {
@@ -93,23 +103,29 @@ function createLimitWhy({ store, log, now, noticeOn, tell, titleOf, toldAtMs = 0
     const span = spanOf(range, key, readings.at(-1), now());
     if (!span || typeof key !== 'string') return { error: 'bad request: no such span' };
     const { exact, ...rest } = span;
-    return store.limit({ key, family: familyOf(key), lengthMs: key === 'five' ? FIVE_MS : WEEK_MS, ...rest });
+    const answer = await store.limit({ key, family: familyOf(key), lengthMs: key === 'five' ? FIVE_MS : WEEK_MS, ...rest });
+    return answer.error || isCounted(answer) ? answer : { ...answer, here: null, outside: null };
   }
 
   async function tellRise() {
-    const quiet = now() - told;
-    if (isAsking || !noticeOn() || (quiet >= 0 && quiet < QUIET_MS)) return;
+    told = Math.min(told, now()); // the clock was set back: the hour begins again
+    if (isAsking || !noticeOn() || now() - told < QUIET_MS) return;
     const key = readings.at(-1)?.week ? 'week' : 'five';
-    const rise = lastRise(readings, key);
-    if (!rise || rise.points < RISE[key]) return;
+    const latest = lastRise(readings.filter((one) => one.atMs > startMs), key);
+    const before = unsure;
+    unsure = null;
+    if (!latest || latest.points < RISE[key]) return;
+    const isAgain = before?.key === key && before.fromMs >= latest.fromMs;
+    const rise = isAgain ? before : { key, ...latest };
     isAsking = true;
     try {
       const span = { fromMs: rise.fromMs, toMs: rise.toMs };
       const known = await rose(span, key);
-      if (known.error || !isFast(rise.points, key, known.usual)) return;
+      if (known.error || !isCounted(known) || !isFast(rise.points, key, known.usual)) return;
       const who = await used(span, key);
       if (who.error || !noticeOn()) return;
       const [first] = who.sessions;
+      if (!isAgain && (known.outside !== 0 || !(first?.share > 0))) { unsure = rise; return; }
       const isShown = tell({
         key, points: rise.points, ...span, outside: known.outside,
         session: first?.share > 0 ? { sessionId: first.sessionId, title: titleOf(first.sessionId) || first.title || '', share: first.share } : null,
@@ -127,6 +143,7 @@ function createLimitWhy({ store, log, now, noticeOn, tell, titleOf, toldAtMs = 0
     /** all: the readings of the last hours; isNew: the last of them came just now. */
     noted(all, isNew = true) {
       readings = all;
+      if (!isNew) startMs = all.at(-1)?.atMs ?? startMs;
       if (!isNew || !all.length) return;
       store.noteLimits(partsOf(all.at(-1)), all.at(-1).atMs);
       tellRise();

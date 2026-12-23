@@ -41,19 +41,21 @@
     const when = `from ${time(longest.fromMs)} to ${time(longest.toMs)}`;
     const which = gaps.length === 1 ? `The history has a gap ${when}` : `The history has ${gaps.length} gaps, the longest ${when}`;
     const least = gaps.some((gap) => gap.isLost) ? 'at least ' : '';
-    return `${which}: Switchboard was not running, or got no answer. The limit went up by ${least}${pointsText(points)} in ${gaps.length === 1 ? 'it' : 'them'}, and nobody knows at which hour.`;
+    if (!points) return `${which}: Switchboard was not running, or got no answer.`;
+    return `${which}: Switchboard was not running, or got no answer. The limit went up by ${least}${pointsText(points)} in ${gaps.length === 1 ? 'it' : 'them'}.`;
   }
 
   /** The lines over the list: how far the limit rose, and where that came from. */
-  function linesOf({ points, outside, gaps }, limit, time) {
-    if (points === null) return ['How this limit went up in this time is not known: its history begins when Switchboard first reads it.'];
+  function linesOf({ points, outside, gaps, isOther }, limit, time) {
+    if (points === null) return ['How this limit went up in this time is not known: Switchboard did not read it then.'];
     const isWhole = Number.isInteger(points);
-    const lines = [points === 0 ? `${limit} did not go up in this time.` : `${limit} went up by ${isWhole || points < 1 ? '' : 'about '}${pointsText(points)} in this time.`];
+    const lines = [points === 0 ? `${limit} did not go up ${gaps.some((gap) => gap.isLost) ? 'while it was read' : 'in this time'}.` : `${limit} went up by ${isWhole || points < 1 ? '' : 'about '}${pointsText(points)} in this time.`];
     if (points >= TELLING_POINTS) {
-      if (outside > 0) lines.push(`Not from this computer: about ${pointsText(outside)}. That is another computer, the cloud or the web.`);
+      if (outside > 0) lines.push(`Not from this computer: about ${pointsText(outside)}. That is another computer, the web, the cloud or the Claude app.`);
       else if (outside === 0) lines.push('It roughly fits what was used on this computer.');
-      else lines.push('How much of it is not from this computer cannot be told yet: that takes a longer history without gaps.');
+      else lines.push('Whether all of it is from this computer cannot be told.');
     }
+    if (isOther) lines.push('Another account or plan was read during this time. What each of them went up by is added.');
     const gap = gapText(gaps, time);
     if (gap) lines.push(gap);
     return lines;
@@ -87,7 +89,8 @@
     const first = `${nameOf(key)} rose ${pointsText(points)} in ${minutes} minutes`;
     if (outside !== null && outside * 2 >= points) return `${first}, mostly not from this computer.`;
     if (!session) return `${first}, and no session here used it.`;
-    return session.share >= 0.3 ? `${first}, most likely through “${title}”.` : `${first}: many sessions had a part in it, “${title}” the largest.`;
+    const name = title ? `“${title}”` : 'a session that is not in the list';
+    return session.share >= 0.5 ? `${first}, most likely through ${name}.` : `${first}: several sessions had a part in it, ${name} the largest.`;
   }
 
   if (typeof module !== 'undefined' && module.exports) module.exports = { familyOf, canSay, nameOf, shareText, linesOf, marksOf, riseText };
@@ -125,12 +128,14 @@
     const most = Math.max(0, ...bins.map((bin) => bin.share)) || 1;
     const marks = marksOf(bins);
     const jumps = jumpsOf(bins);
+    const startOf = (bin) => Math.max(bin.atMs, data.fromMs); // the limit can begin in the middle of an hour
     const endOf = (bin) => Math.min(bin.atMs + stepMs, toMs);
     const isIn = (bin) => !!picked && picked.fromMs < bin.atMs + stepMs && picked.toMs > bin.atMs;
     const words = (bin) => {
       const share = bin.share > 0 ? `${bin.share < 0.01 ? 'less than 1' : Math.round(bin.share * 100)}% of the use here` : 'nothing used here';
-      const rise = bin.isGap ? 'the limit was not read' : bin.points >= 0.5 ? `the limit went up by ${pointsText(bin.points)}` : '';
-      return `${time(bin.atMs)} to ${time(endOf(bin))}: ${[share, rise].filter(Boolean).join(', ')}`;
+      const up = bin.points >= 0.5 ? `the limit went up by ${pointsText(bin.points)}` : '';
+      const rise = !bin.isGap ? up : up ? `${up} and was not read all the time` : 'the limit was not read all the time';
+      return `${time(startOf(bin))} to ${time(endOf(bin))}: ${[share, rise].filter(Boolean).join(', ')}`;
     };
     const chosen = bins.filter(isIn);
     const rest = !picked ? 'Click a bar to see which sessions worked then.' : chosen.length === 1 ? words(chosen[0]) : '';
@@ -151,7 +156,7 @@
       button.addEventListener('pointerenter', () => { say.textContent = words(bin); });
       button.addEventListener('focus', () => { say.textContent = words(bin); });
       button.addEventListener('blur', () => { say.textContent = rest; });
-      button.addEventListener('click', () => onPick(isIn(bin) ? null : { fromMs: bin.atMs, toMs: endOf(bin) }));
+      button.addEventListener('click', () => onPick(isIn(bin) ? null : { fromMs: startOf(bin), toMs: endOf(bin) }));
       return button;
     });
     // One stop for the Tab key, and the arrows go along the row.

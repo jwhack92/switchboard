@@ -512,7 +512,7 @@
       }
       const time = (ms) => timeText(toMinute(ms), Date.now());
       const span = answer.pick ? `From ${time(answer.fromMs)} to ${time(answer.toMs)}.` : answer.range === 'today' ? 'Since midnight.' : answer.range === 'hour' ? 'The last hour.' : answer.exact ? `Since ${timeText(toMinute(answer.fromMs), answer.toMs)}, when this limit began.` : `The last ${answer.range === 'week' ? 'seven days' : 'five hours'}.`;
-      const text = el('p', 'pu-quiet', `${span} Shares of what was used on this computer, estimated from its tokens by the price of their model and kind.`);
+      const text = el('p', 'pu-quiet', `${span} Shares of the use on this computer, estimated from the price of its tokens.`);
       const family = window.LimitWhy.familyOf(limitKey());
       const hours = !rose ? window.LimitWhy.waitingRow() : rose.error || !rose.bins.length ? null
         : window.LimitWhy.hoursOf(rose, { picked: pick, time, onPick: (next) => look({ pick: next }) });
@@ -707,7 +707,7 @@
   });
   window.api.onPlanUseRise?.((rise) => {
     showStatusNote({
-      key: 'plan-rise', text: window.LimitWhy.riseText(rise, rise.session ? nameOf(rise.session) : ''),
+      key: 'plan-rise', text: window.LimitWhy.riseText(rise, rise.session && (rise.session.title || sessionMap.has(rise.session.sessionId)) ? nameOf(rise.session) : ''),
       action: { label: 'Show', run: () => showRise(rise) },
     });
   });
