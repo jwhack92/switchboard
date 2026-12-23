@@ -13,8 +13,9 @@
 // Where the page has a repair for it (public/console-redraw.js), the same output also goes
 // into a terminal with that, and both are in the table.
 //
-// --sizes is for that repair: 51 consoles with 286 sizes, always the same ones, of any
-// width and height. Part 1 to 5, a few minutes each.
+// --sizes is for that repair: 51 consoles with new sizes of any width and height, always
+// the same ones, in the parts 1 to 5, a minute each. How many of the sizes come while there
+// is still output depends on the computer; only those are counted.
 //
 // It only measures: it ends with 0 also when lines are lost. It opens no window, is over in
 // less than a minute without --sizes, and writes no file unless --keep says where to put
@@ -94,8 +95,8 @@ async function recordHere({ start, count, ms, steps }) {
     if (ofPage) tell({ size });
     if (lag) await sleep(lag);
     if (hasEnded) continue;
+    try { program.resize(...size); } catch { continue; } // it has just ended, and onExit has yet to say so
     tell({ told: size });
-    program.resize(...size);
   }
   await Promise.race([ended, sleep(MOST_MS)]);
   await sleep(200); // the last of it can come after the end
@@ -144,6 +145,9 @@ function keep(name, { start }, events) {
   fs.mkdirSync(KEEP, { recursive: true });
   fs.writeFileSync(path.join(KEEP, `${name}.json`), JSON.stringify([{ size: start }, ...events]));
 }
+
+/** The sizes the page got while there was still output to come: a later one can lose nothing. */
+const sizesIn = (events) => events.slice(0, events.findLastIndex(({ data }) => data)).filter(({ size }) => size).length;
 
 const numbersIn = (text) => [...text.replace(/\s+/g, '').matchAll(/#(\d+):/g)].map((found) => Number(found[1]));
 const short = (text) => (/#\d+:/.exec(text)?.[0].slice(0, -1) || JSON.stringify(text.slice(0, 12)));
@@ -246,7 +250,7 @@ async function measureSizes(part) {
     const events = await record(plan);
     keep(`sizes-${seed}`, plan, events);
     const plain = await replay(plan, events);
-    const counts = [plan.steps.length, plain.given.size, plain.missing.length, plain.twice.length, plain.changed.length];
+    const counts = [sizesIn(events), plain.given.size, plain.missing.length, plain.twice.length, plain.changed.length];
     const row = [seed, ...counts].map(String);
     if (HAS_REPAIR) {
       const repaired = await replay(plan, events, true);
