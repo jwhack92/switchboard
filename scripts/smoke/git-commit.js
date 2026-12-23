@@ -82,7 +82,7 @@ async function checkGitCommit({ page, run, out, tab, picture }) {
     // A hook that takes its time holds nobody: the page goes on, and a session is mentioned.
     write('.git/hook-waits', '');
     fs.rmSync(path.join(repo, '.git', 'hook-started'));
-    await page.eval(`sessionMap.set('smoke-at-work', { sessionId: 'smoke-at-work', name: 'Rigger', projectPath: ${JSON.stringify(repo)} }); applySessionSignal('smoke-at-work', { live: true, busy: true, busySinceMs: Date.now() })`);
+    await page.eval(`sessionMap.set('5a0e0000-0000-4000-8000-0000000000aa', { sessionId: '5a0e0000-0000-4000-8000-0000000000aa', name: 'Rigger', projectPath: ${JSON.stringify(repo)} }); applySessionSignal('5a0e0000-0000-4000-8000-0000000000aa', { live: true, busy: true, busySinceMs: Date.now() })`);
     await page.waitFor('the session that works here', `document.querySelector('.gd-commit-sessions').textContent.startsWith('A session is working in this folder, and may stage or commit too: “Rigger”')`);
     await type('Paint the hull\n\n# in green');
     await commitKey();
@@ -94,7 +94,7 @@ async function checkGitCommit({ page, run, out, tab, picture }) {
     fs.rmSync(path.join(repo, '.git', 'hook-waits'));
     await page.waitFor('the commit', `/^Committed [0-9a-f]{4,} Paint the hull$/.test(document.querySelector('.gd-commit-said').textContent)`);
     await page.waitFor('the new list', `document.querySelectorAll('.git-file-row').length === 3 && document.querySelector('${field}').value === ''`);
-    await page.eval(`applySessionSignal('smoke-at-work', null); sessionMap.delete('smoke-at-work')`);
+    await page.eval(`applySessionSignal('5a0e0000-0000-4000-8000-0000000000aa', null); sessionMap.delete('5a0e0000-0000-4000-8000-0000000000aa')`);
     if (git('log', '-1', '--format=%B') !== 'Paint the hull\n\n# in green' || git('show', '--format=', '--name-only', 'HEAD') !== 'hull.js') throw new Error('another commit than the one asked for');
     await pictures('made');
 
@@ -152,7 +152,7 @@ async function checkGitCommit({ page, run, out, tab, picture }) {
     fs.rmSync(path.join(repo, '.git', 'hook-waits'), { force: true });
     await page.eval(`if (window.smokeRefresh) refreshSideData = window.smokeRefresh;
       for (const [key, value] of ${before}) { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); }
-      sessionMap.delete('smoke-at-work'); window.api.deleteProject(${id}).then(() => loadProjects())`);
+      sessionMap.delete('5a0e0000-0000-4000-8000-0000000000aa'); window.api.deleteProject(${id}).then(() => loadProjects())`);
     await tab('sessions');
   }
 }
