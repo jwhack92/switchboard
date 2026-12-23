@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 10:20
+Last round: 2026-12-23 10:25
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 10:25 The new candidate has a clean full test suite; app checks on Windows 11 and the upgrade test are running. Six new pieces for the version after are joined on a line of their own and are being reviewed in the cloud.
 - 2026-12-23 10:20 Found and repaired: after a new terminal size on Windows 11 the cursor could stand on a wrong row. The published update never had this. The new candidate goes through all checks again on both computers.
 - 2026-12-23 09:47 Upgrade and full test suite are clean on the next update. The app checks on Windows 11 found four failures: after a size change the cursor of a terminal stands on a wrong row. Comparing three versions to find the cause before anything is published.
 - 2026-12-23 08:57 Next version is frozen (1deceaa9): all checks running here, on GitHub and on the second computer
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 18:35 Preview 91f3bb86 is out. The smaller databases passed on Windows and on a real copy; one last review.
 - 2026-12-22 18:21 Whole suite of the next update is running. The switch is released and waits for the user.
 - 2026-12-22 18:06 The switch is ready: 250 of 254 checks passed on Windows 11, the four others explained.
-- 2026-12-22 17:18 Real-app check on Windows 11 is running, nothing failed so far. Three more cloud jobs are merged and wait for their tests.
