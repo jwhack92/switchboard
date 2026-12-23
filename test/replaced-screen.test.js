@@ -46,7 +46,7 @@ const numbers = (terminal) => textOf(terminal).filter((row) => row.startsWith('l
 /** session-snapshot.js in a page that shows these terminals. */
 function pageWith(entries, api = {}) {
   const globals = {
-    window: { api: { onHistoryRows: (does) => { api.give = does; }, ...api } }, openSessions: new Map(entries), flushTerminalBuffer() {}, writeInPieces: (terminal, text, then) => terminal.write(text, then),
+    window: { api: { onHistoryRows: (does) => { api.give = does; }, ...api } }, openSessions: new Map(entries), flushTerminalBuffer() {}, readBeforeSize() {}, writeInPieces: (terminal, text, then) => terminal.write(text, then),
     takeOldSize: ({ terminal }, cols, rows) => terminal.resize(cols, rows), TerminalCarry, ConsoleRedraw, ReplacedScreen,
   };
   const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'session-snapshot.js'), 'utf8');

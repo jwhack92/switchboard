@@ -151,14 +151,14 @@ test('showing a terminal brings its font up to date before it is fitted', () => 
     file: 'public/terminal-manager.js',
     globals: {
       terminalFont: { sync: () => order.push('font') }, webglPool: { reveal: () => order.push('renderer') },
-      measurePaneRows: () => ({ rows: 40, measured: true }), isAtBottom: () => true,
+      measurePaneRows: () => ({ rows: 40, measured: true }), isAtBottom: () => true, readBeforeSize: () => order.push('read'),
     },
   });
   app.safeFit({
     fitAddon: { proposeDimensions: () => { order.push('measure'); return { cols: 100, rows: 40 }; } },
     terminal: { resize: (cols, rows) => order.push(`${cols}x${rows}`) },
   });
-  assert.deepEqual(order, ['font', 'renderer', 'measure', '100x40']);
+  assert.deepEqual(order, ['font', 'renderer', 'measure', 'read', '100x40']);
 });
 
 test('both kinds of terminal take the font, and the page loads it first', () => {
