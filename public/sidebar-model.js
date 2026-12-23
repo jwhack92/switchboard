@@ -118,14 +118,15 @@
 
   /**
    * The older sessions that stand under the name of a project opened in place, its worktrees' among
-   * them: the newest ones, or all. rows: Map path -> its sessions, the newest first; more: how many are left out.
+   * them: the newest ones, or all. rows: Map path -> its sessions, the newest first; more: how many are left out;
+   * fewer: all of them stand there, and the newest alone would be fewer.
    */
   function openHere(folders, { visibleSessionCount, all = false, usedAt = usedMs }) {
     const newestFirst = folders.flatMap(({ path, sessions }) => sessions.map((session) => ({ path, session })))
       .sort((a, b) => usedAt(b.session) - usedAt(a.session));
     const shown = all ? newestFirst : newestFirst.slice(0, visibleSessionCount);
     const rows = new Map([...Map.groupBy(shown, ({ path }) => path)].map(([path, own]) => [path, own.map(({ session }) => session)]));
-    return { rows, more: newestFirst.length - shown.length };
+    return { rows, more: newestFirst.length - shown.length, fewer: shown.length > visibleSessionCount };
   }
 
   function foldLabel({ sessionCount, folderCount, folders }) {

@@ -5,7 +5,7 @@
 // session was at its end, and its name and a fork from the Projects tab. Called by more.js, in
 // its app.
 
-const { row, shown, choose, talk, hasKeyboard, watchSent, toggleFilter, openOlder, running } = require('./checks');
+const { row, shown, choose, openDetails, closeDetails, talk, hasKeyboard, watchSent, toggleFilter, openOlder, running } = require('./checks');
 const { waitFor, sleep } = require('./app');
 const fs = require('fs');
 const path = require('path');
@@ -174,11 +174,10 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       }) + '\n');
       await tab('sessions');
       await openOlder(page);
-      const at = await page.waitFor('its row', `(() => { const el = document.querySelector(${JSON.stringify(row(ends) + ' .session-summary')}); el?.scrollIntoView({ block: 'nearest' });
-        const box = el?.getBoundingClientRect(); return box?.width && { x: box.left + 20, y: box.top + box.height / 2 }; })()`);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-      await page.waitFor('the line in the card', `[...document.querySelectorAll('#sidebar-details-card:not([hidden]) > span')].find((el) => el.textContent === 'Context')?.nextSibling.textContent === '152,010 tokens at the end'`);
+      await openDetails(page, ends);
+      await page.waitFor('the line in the card', `[...document.querySelectorAll('#sidebar-details-card:not([hidden]) .details-lines > span')].find((el) => el.textContent === 'Context')?.nextSibling.textContent === '152,010 tokens at the end'`);
       await picture();
+      await closeDetails(page);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1000, y: 650 });
       for (const one of YARD) fs.rmSync(transcriptOf(one), { force: true, maxRetries: 10, retryDelay: 100 });
       await page.waitFor('them to be gone', YARD.map(({ id }) => `!sessionMap.has(${JSON.stringify(id)})`).join(' && '), 15000);

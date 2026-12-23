@@ -13,7 +13,7 @@ function outOfReach(layersNow) {
   const named = (el) => `<${el.tagName.toLowerCase()}${el.id ? ` #${el.id}` : ''}${el.classList.length ? ` .${[...el.classList].slice(0, 2).join('.')}` : ''}> ${(el.getAttribute('aria-label') || el.textContent || el.title || el.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 40)}`;
   const all = [...(layer || document.body).querySelectorAll('button, a[href], input, select, textarea, summary, [role="button"], [role="option"], [role="menuitem"], [role="treeitem"], [tabindex="0"]')]
     .filter((el) => !el.matches(':disabled, .xterm *, .cm-editor *, [aria-hidden="true"] *') && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
-  const FLOATS = '.task-popover, .symbol-picker, #sidebar-details-card, .edge-chips'; // opened over the page, and closed again
+  const FLOATS = '.task-popover, .symbol-picker, .edge-chips'; // opened over the page, and closed again
   const found = [];
   const seen = new Set();
   for (const el of all) {

@@ -43,7 +43,7 @@ function applySessionSignal(sessionId, entry) {
   if (entry?.live && typeof activePtyIds !== 'undefined' && !activePtyIds.has(sessionId) && typeof noteRunning === 'function') noteRunning(sessionId);
   tellWhoNeedsYou();
   redrawIfStateChanged();
-  window.SidebarDetails?.signalled(sessionId);    // the card lists what no row shows
+  window.SidebarDetails?.signalled(sessionId);    // the details list what no row shows
   window.TaskList?.signalled(sessionId);          // and no row shows its tasks
 }
 

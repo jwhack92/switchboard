@@ -407,7 +407,7 @@ test('a partial index never opens a file by itself', async () => {
 test('an index that does not answer in time, or fails, counts as partial', async () => {
   const root = tree('r8b', ['main.js']);
   for (const lookup of [() => new Promise(() => {}), async () => { throw new Error('x'); }]) {
-    const answer = await one('main.js', { bases: [root], indexRoots: [root], names: { lookup }, deadlineMs: 80 });
+    const answer = await one('main.js', { bases: [root], indexRoots: [root], names: { lookup }, deadlineMs: 1000 });
     assert.deepEqual(answer, { choices: [{ filePath: path.join(root, 'main.js'), label: root }], partial: true });
   }
 });

@@ -275,7 +275,9 @@ test('Rebuild: a process that does not end, a file that is held, a reader, no ro
   assert.deepEqual(out.said.map(([error]) => /not ended|another program|not a database/.exec(error)?.[0]), ['not ended', 'another program', 'another program', 'another program', 'not a database']);
 });
 
-test('Rebuild of a store whose first read has not ended, while another program writes to it: it says so, and opens again by itself as it was', async () => {
+test('Rebuild of a store whose first read has not ended, while another program writes to it: it says so, and opens again by itself as it was', {
+  skip: process.platform !== 'win32' && 'a file in use can be deleted here, so the rebuild is simply done',
+}, async () => {
   const out = await run(`${BY_HAND}
     store.init({ ...ctx, startTidy: () => ({ stop() {} }) });
     hello();

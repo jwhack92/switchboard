@@ -1,8 +1,6 @@
 /* What a session leads to: its pull requests, and the session it was forked from
    (pull-requests.js, session-origin.js), in the details card and the terminal header. */
 
-/* The pointer can go into the card only when there is something to click. */
-#sidebar-details-card.has-links { pointer-events: auto; }
 .details-link {
   margin: 0 8px 0 0;
   padding: 0;

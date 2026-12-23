@@ -21,7 +21,7 @@ Do you open the same sessions every morning? Open them once, choose **Start sets
 
 Pin the sessions you come back to all day with **Pin** in the menu of their row. They stay in the list when they do not run, and **View** above the list can show only them. **Color**, under **More** in the menu of a pinned one, tells them apart at a glance.
 
-Rest the pointer on a row to see more of a session. The card also says which folder it works in, when that is not the one it stands under, and how much memory its processes use.
+**Details** in the menu of a row shows more of a session: its branch, its agents and its session ID, which you can select and copy. It also says which folder it works in, when that is not the one it stands under, and how much memory its processes use.
 
 ## Go to a session
 
@@ -36,7 +36,7 @@ Names help more than anything else here. Choose **Rename…** in the menu of a r
 
 ## Work that goes on in a new session
 
-After `/clear` or **Continue in new session** the list still has one row for the work: the newest session, with a small number for its parts. Rest the pointer on the row, or choose **All parts** under **More** in its menu, to see the parts and read one. The message history of a part says at its beginning which session it goes on from, and **Show** puts that one above it.
+After `/clear` or **Continue in new session** the list still has one row for the work: the newest session, with a small number for its parts. Choose **Details** in its menu, or **All parts** under **More** there, to see the parts and read one. The message history of a part says at its beginning which session it goes on from, and **Show** puts that one above it.
 
 Pinning and archiving the row is for the whole work. An earlier part has a row of its own while it runs, asks, is not read or is set aside, or when it is pinned and the newest is not. Such a part is not archived with the row of the newest. A fork always has its own row. To see every session, turn off **One row for work that goes on in a new session** under **Group and order** in the **View** menu.
 
@@ -65,7 +65,7 @@ Before a commit, open the Git tab of the project and choose **By session** in **
 
 ### Two sessions in the same file
 
-When two running sessions changed the same file in the last hour, its name stands in the row of each, and the line above the list counts them: **4 share files**. A click there goes to the next one. Rest the pointer on a row to see who the others are. A file that a shell command changed is not seen.
+When two running sessions changed the same file in the last hour, its name stands in the row of each, and the line above the list counts them: **4 share files**. A click there goes to the next one. Rest the pointer on that name to see who the others are. A file that a shell command changed is not seen.
 
 ## Let work start by itself
 

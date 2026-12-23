@@ -9,6 +9,7 @@
   const BACK_ICON = '<svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 2 2 4.5 4.5 7M2 4.5h5a2.8 2.8 0 0 1 0 5.6H5"/></svg>';
   const LABEL_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"/><path d="M7.5 7.5h.01"/></svg>';
   const GROUP_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="14" height="11" rx="2"/><path d="M17 18v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2"/></svg>';
+  const DETAILS_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>';
   const DISMISS_ICON = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
 
   // Asked when a menu is built: projects-view.js, whose glyphs these are, loads later.
@@ -91,6 +92,7 @@
         !facts.afterLimit && startedWith,
         claude && { label: 'Message history', icon: icon.messages, onClick: act.messageHistory },
         claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
+        { label: 'Details', icon: DETAILS_ICON, onClick: act.details },
         claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
       ],
       [
@@ -181,7 +183,7 @@
     };
   }
 
-  const api = { LABEL_ICON, GROUP_ICON, BACK_ICON, STOP_ICON, DISMISS_ICON, asideItems, startedWithItem, sessionItems, newSessionItems, rowActions, headerItems, inGroups };
+  const api = { LABEL_ICON, GROUP_ICON, BACK_ICON, STOP_ICON, DETAILS_ICON, DISMISS_ICON, asideItems, startedWithItem, sessionItems, newSessionItems, rowActions, headerItems, inGroups };
 
   if (typeof window !== 'undefined') window.SidebarMenu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

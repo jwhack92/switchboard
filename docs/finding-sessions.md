@@ -4,7 +4,7 @@
 
 Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
 
-A folder that has none of these, but was used in the last 7 days, still has its name in the list. A click on it shows its newest sessions right under it, those of its worktrees too, and the last line, such as "12 more", shows the rest. A second click closes it. While it is open, its sessions are not under **Older**, and the folder stays where it is when one of them starts.
+A folder that has none of these, but was used in the last 7 days, still has its name in the list. A click on it shows its newest sessions right under it, those of its worktrees too, and the last line, such as "12 more", shows the rest; **Show fewer** in its place takes them away again. A second click on the folder closes it. While it is open, its sessions are not under **Older**, and the folder stays where it is when one of them starts.
 
 A session that you open under **Older** keeps its row there while it is on screen, and goes to its folder when you open another one. So does one that ends on screen.
 
@@ -15,7 +15,7 @@ Under **Older** a folder shows its newest sessions, and **show all** the rest. *
 - A right-click on a session or a folder, or **⋯**, has everything else.
 - With the keyboard: `F6` goes from the terminal to the list and back, `Up` and `Down` go through it. With the file panel open, `F6` goes there first, and `Shift+F6` straight to the list.
 
-Rest the pointer on a session for its details: among them the folder it works in, when that is another one than it stands under, and the memory its programs use. For a session that does not run, they say how full its context was at the end.
+**Details** in the menu of a session shows what its row has no room for: its session ID, its branch, its agents, its pull requests, the memory its programs use, and the folder it works in, when that is another one than it stands under. For a session that does not run, it says how full its context was at the end. The text can be selected and copied, and `Esc` or a click elsewhere closes it.
 
 ### Filters
 

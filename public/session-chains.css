@@ -26,16 +26,13 @@
 
 .session-passage-part { font-weight: 600; }
 
-/* The card can be reached with the pointer when there is something to press in it. */
-#sidebar-details-card:has(.details-parts) { pointer-events: auto; }
-#sidebar-details-card > .details-parts {
+.details-parts {
   grid-column: 1 / -1;
   max-height: 210px;
   margin: 5px -6px -3px;
   padding-top: 6px;
   border-top: 1px solid rgb(var(--c-veil) / 0.1);
   overflow-y: auto;
-  white-space: normal;
 }
 .details-parts-head { padding: 0 6px 3px; color: var(--c-quiet-69d); }
 .details-part {

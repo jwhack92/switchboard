@@ -33,7 +33,7 @@
 const KEY_LAYERS = [
   '.modal-overlay', '.add-project-overlay', '.new-session-overlay', '.task-confirm-overlay', '.gg-overlay',
   '.process-view-overlay', '.quick-switch-overlay', '.quit-question', '.history-panel:not([hidden])',
-  '.ctx-menu', '.new-session-popover', '.session-move-menu', '.jsonl-screenshot-fullscreen',
+  '.ctx-menu', '.new-session-popover', '.session-move-menu', '.jsonl-screenshot-fullscreen', '#sidebar-details-card:not([hidden])',
 ].join(', ');
 
 /** One more, which leaves the page behind it in use: an Escape there is not for it (task-runner.js). */
@@ -75,13 +75,15 @@ const heldLayers = new WeakMap(); // layer -> { take, previous }
 /** Each layer says when it opens how it takes the keyboard, and what had it before. */
 function noteLayer(overlay, take, previous) { heldLayers.set(overlay, { take, previous }); }
 
-/** What had the keyboard before a layer, when that was in another layer that is gone by now: what had it before that one. */
+/** What had the keyboard before a layer, when that was in another layer that is gone or hidden by now: what had it before that one. */
 function placeBefore(previous) {
+  const seen = new Set(); // two that are hidden and used again can each have been opened from the other
   let at = previous;
-  while (at && !at.isConnected) {
+  while (at) {
     let layer = at;
     while (layer && !heldLayers.has(layer)) layer = layer.parentElement;
-    if (!layer) break;
+    if (!layer || seen.has(layer) || (at.isConnected && !layer.hidden)) break;
+    seen.add(layer);
     at = heldLayers.get(layer).previous;
   }
   return at;
