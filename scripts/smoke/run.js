@@ -148,6 +148,7 @@ const smallGets5 = require('./small-gets-5');
 const asExpected = require('./as-expected');
 const textKept = require('./text-kept');
 const pageCrash = require('./page-crash');
+const fullTerminal = require('./full-terminal');
 const fullScreens = require('./full-screens');
 const textTyped = require('./text-typed');
 const pullMake = require('./pull-make');
@@ -922,6 +923,7 @@ const SETS = {
   asExpected,
   textKept,
   pageCrash,
+  fullTerminal,
   fullScreens,
   textTyped,
   pullMake,
@@ -1063,6 +1065,7 @@ async function main() {
   else if (process.argv.includes('--as-expected')) await runSet(SETS.asExpected, out, results);
   else if (process.argv.includes('--text-kept')) await runSet(SETS.textKept, out, results);
   else if (process.argv.includes('--page-crash')) await runSet(SETS.pageCrash, out, results);
+  else if (process.argv.includes('--full-terminal')) await runSet(SETS.fullTerminal, out, results);
   else if (process.argv.includes('--full-screens')) await runSet(SETS.fullScreens, out, results);
   else if (process.argv.includes('--text-typed')) await runSet(SETS.textTyped, out, results);
   else if (process.argv.includes('--pull-make')) await runSet(SETS.pullMake, out, results);
@@ -1120,6 +1123,7 @@ async function main() {
     await part(startAndReturn);
     await part(SETS.textKept);
     await part(SETS.pageCrash);
+    await part(SETS.fullTerminal);
     await part(SETS.fullScreens);
     await part(SETS.textTyped);
     await part(SETS.pullMake);

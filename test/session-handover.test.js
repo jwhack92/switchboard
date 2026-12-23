@@ -5,6 +5,7 @@
 // messages between the processes are fakes.
 
 const test = require('node:test');
+require('../test-support/quick-timers').quickTurns({ resting: [1000] }); // before xterm; what packs the lines later need not come
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
@@ -1395,7 +1396,8 @@ test('a page that is loaded again has every line as it was, though the terminal 
     await wait(live);
     const anew = await loadedAnew(main, { cols: live.cols, rows: live.rows, late: round % 2 === 1 });
     const lines = (terminal) => new Set(textOf(terminal).match(/line \d+ /g));
-    const lost = [...lines(live)].filter((line) => !lines(anew).has(line));
+    const there = lines(anew);
+    const lost = [...lines(live)].filter((line) => !there.has(line));
     assert.deepEqual(lost, [], `round ${round}`);
     assert.deepEqual([anew.cols, anew.rows], [live.cols, live.rows]);
   }

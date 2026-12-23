@@ -16,14 +16,14 @@ const settle = async () => { for (let i = 0; i < 2; i++) await new Promise((reso
  * out of one of them does nothing, also one that comes out of a promise they began:
  * Electron runs those before it has come back from the event.
  */
-function setUp({ live = 0, leaving, last } = {}) {
+function setUp({ live = 0, leaving, last, endLeftMs } = {}) {
   const s = { live, creating: 0, closing: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
   const handlers = [];
   let inTick = false; // Electron does nothing for a quit() in the tick of a will-quit
   const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { if (!inTick) s.quits++; }, relaunch: () => { s.relaunches++; } };
   const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
   s.hold = holdQuitForTerminals({
-    app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving, last,
+    app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving, last, endLeftMs,
     setTimer: (run, ms) => { s.timer = { run, ms }; return s.timer; }, clearTimer: (timer) => { if (s.timer === timer) s.timer = null; },
     launches: {
       liveCount: () => s.live,
@@ -276,7 +276,7 @@ test('main.js: a second launch does not make the database smaller, which the app
     load(cut('main.js', 'const quitWait = ', '/** What a quit waits for besides the terminals'), {
       file: 'main.js',
       globals: {
-        require: () => ({ holdQuitForTerminals: (parts) => { last = parts.last; } }), app: {}, ptyLaunches: {}, log: {}, leaving: () => null,
+        require: () => ({ holdQuitForTerminals: (parts) => { last = parts.last; } }), app: {}, quitPrograms: {}, log: {}, leaving: () => null,
         gotSingleInstanceLock: isFirst, dataFolder: { packLists: () => { packed.push(isFirst); return 'packing'; } },
       },
     });
@@ -289,9 +289,18 @@ test('main.js: a second launch does not make the database smaller, which the app
 
 test('main.js: the wait listens before the handler that closes the databases, and both know of it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving(), last: () => (gotSingleInstanceLock ? dataFolder.packLists() : null) });");
+  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, ...quitPrograms, log, leaving: () => leaving(), last: () => (gotSingleInstanceLock ? dataFolder.packLists() : null) });");
   assert.ok(src.includes('const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);'));
   const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  closeDb();");
   assert.ok(made > 0 && willQuit > made);
   assert.ok(src.includes("app.on('before-quit', (event) => {\n  if (event?.defaultPrevented || quitWait.begun()) return;\n"));
+});
+
+test('what is left is ended sooner where that is asked for', async () => {
+  const s = setUp({ live: 1, endLeftMs: 5000 });
+  assert.equal(s.willQuit(), true);
+  await settle();
+  await s.pass(60000);
+  assert.deepEqual(s.endedLeftAt, [5000]);
+  assert.equal(s.quits, 1);
 });

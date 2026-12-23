@@ -3,6 +3,7 @@
 // look, on a page that is faked. What main does then: git-worktrees-loss.test.js.
 
 const test = require('node:test');
+require('../test-support/quick-timers').restingHere(1200); // so long a first list waits at most, and it has come
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

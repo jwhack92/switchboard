@@ -83,6 +83,9 @@ function assertKept(user) {
   }
 }
 
+// A folder and a thread of its own each, and most of the time a disk or a clock is waited for: some at a time.
+test.describe('from version to version', { concurrency: 4 }, () => {
+
 test('upgrade: what the user made is there unchanged, saved once more before, and the sessions stay on screen until they are read again', withDir(async (dir) => {
   await inFolder(dir, `${MAKE_OLD} start().closeDb();`);
   const now = await inFolder(dir, READ);
@@ -231,3 +234,5 @@ test('a day back in the old version: what it writes about a session, and what it
     db.closeDb();`);
   assert.deepEqual(now, { s1: { name: 'Named in the old one', starred: 0, archived: 1, labels: '["boats"]', color: 'blue', projectId: 'p1' }, runs: ['c2'] });
 }));
+
+});

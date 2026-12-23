@@ -60,6 +60,13 @@ test('a terminal has to show the end of what was printed, however it breaks the 
   assert.match(differs('one\r\ntwo\r\n', 'two one'), /it printed/);
 });
 
+test('lines that come behind a cursor that was put back stand in the picture, and not at its end', () => {
+  const box = '\x1b[2J\x1b[Hrule\r\n> \x1b7\r\nrule\r\n  status\x1b8';
+  assert.equal(differs(box, 'rule\n> \nrule\n  status'), '');
+  assert.notEqual(differs(box, 'rule\n> \nrule'), '');
+  assert.equal(differs(`${box}printed to 200\r\n`, 'rule\n> printed to 200\nrule\n  status'), '');
+});
+
 test('colors, titles and what was cleared are no part of it', () => {
   assert.equal(shownOf('\x1b]0;title\x07\x1b[1;31mred\x1b[0m\x1b7 \x1b8'), 'red ');
   assert.equal(shownOf('gone\x1b[2J\x1b[Hhere'), 'here');
@@ -103,6 +110,7 @@ test('"Archive all" takes the sessions of its folder, as many as the question sa
   assert.match(judgeArchived({ before: [], after: ['a', 'b', 'c'], inFolder, said: 2 }), /c went to the archive and is not in the folder/);
   assert.match(judgeArchived({ before: [], after: ['a'], inFolder, said: 2 }), /b of the folder did not go/);
   assert.match(judgeArchived({ before: [], after: ['a', 'b'], inFolder, said: 3 }), /named 3 sessions, and 2 went/);
+  assert.equal(judgeArchived({ before: [], after: ['a'], inFolder, said: 2, unsaid: ['b'] }), '', 'nothing was said in it: it is gone, and there is nothing to archive');
 });
 
 test('the steps name only settings, places, ways and menus that there are', () => {

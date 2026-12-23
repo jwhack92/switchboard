@@ -6,6 +6,7 @@ const path = require('path');
 
 const store = require('../driver-store');
 const custody = require('../driver-custody');
+const { quickWaits } = require('../test-support/quick-timers');
 
 // process.pid is guaranteed alive; this is guaranteed not to be ours.
 const LIVE = process.pid;
@@ -30,6 +31,13 @@ function harness({ inspectResult = null, storeOverrides = {} } = {}) {
     },
   });
   return { dir: d, calls, cleanup: () => fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) };
+}
+
+/** For a process that does not end: the looks at it, 100 ms apart, come one right after the other. Answers how long it was waited for. */
+function noPauses(t) {
+  const waited = { ms: 0 };
+  t.mock.method(Atomics, 'wait', (_cell, _index, _value, ms) => { waited.ms += ms; return 'timed-out'; });
+  return waited;
 }
 
 // ---------------------------------------------------------------- registry
@@ -146,12 +154,14 @@ test('an UNVERIFIED record is dropped and NEVER killed', () => {
   } finally { h.cleanup(); }
 });
 
-test('a verified record is killed as a tree', () => {
+test('a verified record is killed as a tree', (t) => {
+  const waited = noPauses(t);
   const h = harness({ inspectResult: { c: 1_000_000, l: 'claude -p' } });
   try {
     custody.register({ pid: LIVE, startedAtMs: 1_000_000 });
     custody.stop({ pid: LIVE, startedAtMs: 1_000_000 });
     assert.equal(h.calls.taskkill.length, 1);
+    assert.equal(waited.ms, 3000, 'Windows ends a process a moment after it says so');
     const args = h.calls.taskkill[0];
     assert.ok(args.includes('/T'), 'descendants must be included, or subagents survive');
     assert.ok(args.includes('/F'));
@@ -172,7 +182,8 @@ test('reap drops dead records and reports nothing degraded', () => {
   } finally { h.cleanup(); }
 });
 
-test('a survivor makes the reap DEGRADED rather than silently clean', () => {
+test('a survivor makes the reap DEGRADED rather than silently clean', (t) => {
+  const waited = noPauses(t);
   // taskkill "succeeds" but the process is still there. We must not report a
   // clean halt — a paper halt is the failure mode this whole module exists for.
   const h = harness({ inspectResult: { c: 1_000_000, l: 'claude -p' } });
@@ -180,6 +191,7 @@ test('a survivor makes the reap DEGRADED rather than silently clean', () => {
     custody.register({ pid: LIVE, startedAtMs: 1_000_000, cmdlineNeedle: 'claude' });
     const r = custody.reap();
     assert.equal(r.degraded, true, 'LIVE is this test process, so it cannot actually die');
+    assert.equal(waited.ms, 3000);
     assert.equal(r.survivors.length, 1);
     assert.equal(r.survivors[0].pid, LIVE);
     assert.ok(custody.list().some(x => x.pid === LIVE), 'a survivor stays on the books');
@@ -241,7 +253,7 @@ test('isPidAlive is honest about both cases', () => {
   assert.equal(custody.isPidAlive(undefined), false);
 });
 
-test('endChild does not stand still until the child is gone, also for one that ignores the first signal', { timeout: 60000 }, async () => {
+test('endChild does not stand still until the child is gone, also for one that ignores the first signal', { timeout: 60000 }, async (t) => {
   const h = harness();
   custody.init({ log: { error() {}, warn() {} } }); // this system, and a real process
   const { once } = require('node:events');
@@ -250,7 +262,9 @@ test('endChild does not stand still until the child is gone, also for one that i
     await once(child.stdout, 'data');
     custody.register({ pid: child.pid, tag: 'helper' });
     const ended = once(child, 'exit');
+    const waits = quickWaits(t, [3000]);
     custody.endChild(child);
+    assert.deepEqual(waits, process.platform === 'win32' ? [] : [3000], 'so long it has for its own end; Windows has no signal to ask with');
     assert.deepEqual(custody.list().map(({ pid }) => pid), [child.pid], 'a quit still knows of it');
     await ended;
     assert.deepEqual(custody.list(), []);
@@ -268,10 +282,12 @@ test('a run nobody could look at in time stays on record, so that a later stop f
   } finally { h.cleanup(); }
 });
 
-test('Windows: a process that ends a moment after taskkill counts as ended', { skip: process.platform === 'win32' && 'the stand-in for taskkill is a shell' }, (t) => {
-  const { spawn, spawnSync } = require('child_process');
-  // Not a child of this process: that would stay as a zombie while the thread waits.
-  const pid = Number(spawnSync('sh', ['-c', 'sleep 60 >/dev/null 2>&1 & echo $!'], { encoding: 'utf8' }).stdout);
+test('Windows: a process that ends a moment after taskkill counts as ended', { skip: process.platform === 'win32' && 'the stand-in for taskkill is a shell' }, async (t) => {
+  const { spawn } = require('child_process');
+  // Not a child of this process: that would stay as a zombie while the thread waits. Its own parent waits
+  // for it: without one it is a zombie until the first process of the computer comes to it, seconds in a container.
+  const parent = spawn('sh', ['-c', 'sleep 60 >/dev/null 2>&1 & echo $!; wait'], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const pid = Number(await new Promise((resolve) => { parent.stdout.once('data', resolve); }));
   t.after(() => { try { process.kill(pid, 'SIGKILL'); } catch {} });
   custody.init({ platform: 'win32', log: { error() {} }, execFileSync: () => { spawn('sh', ['-c', `sleep 0.3; kill -9 ${pid}`], { stdio: 'ignore' }); return ''; } });
   assert.deepEqual(custody.killTree(pid), { killed: true });

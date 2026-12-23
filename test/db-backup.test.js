@@ -81,6 +81,9 @@ test('db-backup: the seven newest are kept, and the last one of three earlier mo
   assert.deepEqual(B.backupsToKeep([]), []);
 });
 
+// A folder and a thread of its own each, and most of the time a disk or a clock is waited for: some at a time.
+test.describe('backups', { concurrency: 4 }, () => {
+
 test('db-backup: one backup a day with its tables only, old ones pruned, other files left alone', () => withDir(async (dir) => {
   const folder = path.join(dir, 'backups');
   fs.mkdirSync(folder);
@@ -317,6 +320,8 @@ test('db-backup: a second instance of the app, and an error that is not damage, 
   assert.deepEqual(B.openWithRecovery({ ...base, open: () => 'store', mayRecover: () => false }), { store: 'store', recovery: null });
   assert.deepEqual(fs.readdirSync(dir).sort(), ['switchboard.db', 'switchboard.db.mark']);
 }));
+
+});
 
 test('db-backup: in the app a recovery is reported at the start, a failing backup once, and damage by its own notice', () => {
   const reports = [];

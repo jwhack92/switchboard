@@ -61,7 +61,8 @@ const READ = (id) => `(() => {
   return { text, widths: [...entry.widthsHad], length: normal.length, full: normal.length >= ${SCROLLBACK} + rows, waits: terminalWriteBuffers.has(${JSON.stringify(id)}) || _core._writeBuffer._pendingData > 0 };
 })()`;
 
-async function runChecks(run, out, results) {
+/** isFull: with full terminals, and no steps in a random order (full-terminal.js). */
+async function runChecks(run, out, results, { isFull = false } = {}) {
   const seed = option('seed', 7), count = option('steps', 50);
   const random = createRandom(seed);
   const pick = (list) => list[Math.floor(random() * list.length)];
@@ -246,6 +247,36 @@ async function runChecks(run, out, results) {
     await picture();
   });
   if (results.at(-1).outcome !== 'PASS') return;
+
+  if (isFull) {
+    const two = [all[0], all[2]];
+    await check('two terminals are filled until they let go of their oldest lines', async () => {
+      for (const one of two) {
+        await show(one);
+        for (let i = 0; i < 3; i++) { await print(one, 4000, 0); await sleep(3000); await verify(one); }
+        if (one.length < SCROLLBACK) throw new Error(`${one.name} has ${one.length} rows`);
+      }
+    });
+    if (results.at(-1).outcome !== 'PASS') return;
+    await check(`a full terminal keeps every line, in their order, when its page is new and the window gets other sizes while it prints (seed ${seed})`, async () => {
+      for (let round = 1; round <= 8; round++) {
+        const one = two[round % 2], kind = round % 4 ? 'reload' : 'crash';
+        const say = (when) => (err) => { throw new Error(`round ${round}, ${when} a ${kind}, with ${one.length} rows: ${err.message}`); };
+        await show(one);
+        await STEPS[kind](one);
+        await show(one);
+        for (const each of all) await verify(each, { rebuilt: true }).catch(say('after'));
+        await print(one, 1200, 3);
+        for (const [w, h] of [[1300, 480], [1300, 980], [1650, 980], [1000, 620], [1500, 900], [1500, 500], [900, 1000], [1700, 1000]]) {
+          await sized(one.page, `w.setSize(${w + between(-60, 60)}, ${h - between(0, 40)})`);
+          await sleep(between(150, 500));
+        }
+        for (const each of all) await verify(each, { rebuilt: true }).catch(say('new sizes after'));
+      }
+      await picture();
+    });
+    return;
+  }
 
   await check('after a reload a line is broken where it was and none is there twice, also in a session behind another, and its cursor is shown', async () => {
     const [one] = all;

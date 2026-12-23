@@ -26,7 +26,18 @@ function folder(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   return dir;
 }
+/** Runs a program to its end without holding up this one: the tests here wait side by side. */
+async function runNode(args, options) {
+  const child = childProcess.spawn(NODE, args, { timeout: 60000, ...options, stdio: ['ignore', 'pipe', 'inherit'] });
+  let stdout = '';
+  child.stdout.setEncoding('utf8').on('data', (text) => { stdout += text; });
+  await once(child, 'close');
+  return { stdout };
+}
 const registry = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'children.json'), 'utf8')); } catch { return []; } };
+
+// Nearly all of the time here is waited for a program, and each has a folder of its own.
+test.describe('programs in the registry', { concurrency: 4 }, () => {
 
 test('an app that is killed before its main thread heard of the start leaves the program in the registry', async (t) => {
   const dir = folder(t);
@@ -62,13 +73,13 @@ test('a program that cannot be written into the registry is ended, and says so o
   if (fs.existsSync(mark)) assert.equal(await until(() => !isThere(Number(fs.readFileSync(mark, 'utf8')))), true);
 });
 
-test('its time in the registry is that of its own start: with the time of the question a stop takes it for another program', (t) => {
+test('its time in the registry is that of its own start: with the time of the question a stop takes it for another program', async (t) => {
   const dir = folder(t);
-  const run = childProcess.spawnSync(NODE, ['--require', SLOW, '-e', `const { spawn } = require(${MODULE});
+  const run = await runNode(['--require', SLOW, '-e', `const { spawn } = require(${MODULE});
     const asked = Date.now();
     spawn(process.execPath, ['-e', '']); spawn(process.execPath, ['-e', '']);
     spawn(process.execPath, ['-e', ''], { record: { dir: ${JSON.stringify(dir)}, tag: 'x' } }).on('exit', () => console.log(String(asked)));`],
-  { encoding: 'utf8', env: { ...process.env, SLOW_START_MS: '700' }, timeout: 60000 });
+  { env: { ...process.env, SLOW_START_MS: '700' } });
   const late = registry(dir)[0].startedAtMs - Number(run.stdout);
   assert.ok(late >= 1390, `${late} ms after the question, behind two starts of 700 ms`);
 });
@@ -88,9 +99,9 @@ test('a reader that is slow holds the program back, and not its output in the ap
   assert.equal(got, size);
 });
 
-test('finishStarts says whether the time was enough', () => {
-  const run = childProcess.spawnSync(NODE, ['--require', SLOW, '-e', `const { spawn, finishStarts } = require(${MODULE});
-    spawn(process.execPath, ['-e', '']); console.log(finishStarts(100), finishStarts());`], { encoding: 'utf8', env: { ...process.env, SLOW_START_MS: '1500' }, timeout: 60000 });
+test('finishStarts says whether the time was enough', async () => {
+  const run = await runNode(['--require', SLOW, '-e', `const { spawn, finishStarts } = require(${MODULE});
+    spawn(process.execPath, ['-e', '']); console.log(finishStarts(100), finishStarts());`], { env: { ...process.env, SLOW_START_MS: '1500' } });
   assert.equal(run.stdout, 'false true\n');
   assert.equal(finishStarts(), true);
 });
@@ -102,7 +113,7 @@ test('a program whose output nobody reads tells its end, also when it is ended i
   await pause(300);
   const closed = once(child, 'close');
   child.kill('SIGKILL');
-  try { assert.deepEqual(await Promise.race([closed, pause(5000)]), [null, 'SIGKILL']); } finally { child.stdout.resume(); } // or it would hold this process for good
+  try { assert.deepEqual(await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5000).unref())]), [null, 'SIGKILL']); } finally { child.stdout.resume(); } // or it would hold this process for good
 });
 
 test('the registry is loaded before the program starts: an app that is killed while it loads would leave one that nobody knows', (t) => {
@@ -118,4 +129,6 @@ test('the registry is loaded before the program starts: an app that is killed wh
     }`);
   childProcess.spawnSync(NODE, ['--require', look, '-e', `require(${MODULE}).spawn(process.execPath, ['-e', ''], { record: { dir: ${JSON.stringify(dir)}, tag: 'x' } })`], { timeout: 30000 });
   assert.deepEqual(fs.readFileSync(order, 'utf8').trim().split('\n'), ['registry', 'program']);
+});
+
 });
