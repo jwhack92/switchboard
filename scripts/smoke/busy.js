@@ -148,6 +148,13 @@ async function runChecks(run, out, results) {
         await isTrue(where);
       }));
       await picture(places[1][0]);
+      const late = places[1][0];
+      for (const scale of [1, 2]) {
+        await late.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: scale, mobile: false });
+        await sleep(400);
+        await late.screenshot(path.join(out, `late-800-at-${scale}00.png`));
+      }
+      await late.send('Emulation.clearDeviceMetricsOverride');
       slow(1, 3);
     });
 
