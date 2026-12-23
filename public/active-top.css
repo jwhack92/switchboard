@@ -95,13 +95,12 @@
 .flow-count { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 
 /* ---- Two lines: the place and the words in one ---- */
-.active-cards[data-size="two"] .card-more { display: flex; flex-wrap: wrap; gap: 0 8px; height: auto; }
-.active-cards[data-size="two"] .card-place { flex: 0 1 auto; max-width: 40%; }
-.active-cards[data-size="two"] .card-says { flex: 1 1 0; min-width: 40px; overflow: hidden; color: var(--c-text-89c); text-overflow: ellipsis; white-space: nowrap; }
+.active-cards[data-size="two"] .card-more { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto; gap: 0 8px; }    /* no width makes a third line of it */
+.active-cards[data-size="two"] .card-says { overflow: hidden; color: var(--c-text-89c); text-overflow: ellipsis; white-space: nowrap; }
 .active-cards[data-size="two"] :is(.card-branch, .card-context, .card-agents, .flows-long) { display: none; }
-.active-cards[data-size="two"] .card-foot { flex-shrink: 0; height: 17px; margin: 0; }
+.active-cards[data-size="two"] .card-foot { height: 17px; margin: 0; }
 .active-cards[data-size="two"] .card-flows { line-height: 17px; }
-.active-cards[data-size="two"] .card-flow-lines { flex-basis: 100%; }
+.active-cards[data-size="two"] .card-flow-lines { grid-column: 1 / -1; }
 
 /* The bar gives its room to the words about the workflows; the number stays. */
 @container sidebar (max-width: 420px) {
