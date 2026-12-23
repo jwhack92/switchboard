@@ -15,6 +15,7 @@ npm run smoke      # starts the real app and checks the main things
 - `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute and a half, checks what must not get lost, and says how long each click took. Not part of CI.
 - `npm run smoke -- --ways` works in 18 sessions, 8 projects and 3 windows and says how many clicks, keys and seconds six ways between them take. `--app <folder>` does the same in another version, `--size 1920x1080` and `--light` are for its pictures. Half a minute, and part of `--all`.
 - `npm run smoke -- --surprises` presses what once did something else than a person expects: the lit tab, a menu's own button, the header of the terminal. Part of `--all`.
+- `npm run smoke -- --surprises-rest` does the same for starting a session, saved prompts, messages, schedules, tokens, notes and the message history. Part of `--all`.
 - `npm run smoke -- --calm-screen` looks whether the header of the terminal keeps its height whatever is in it, and whether anything that comes by itself lies over the terminal or moves it. Part of `--all`.
 - `npm run smoke -- --keep` closes and kills the app under sessions that go on, and looks whether the next start has all of it again. Part of `--all`.
 - `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
