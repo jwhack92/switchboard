@@ -187,6 +187,11 @@ async function runChecks(run, out, results) {
           same(`behind "More" ${name} at ${where}: too large`, await page.eval(wrong), 0);
           if (name === 'of a session' && where === SIZES[2]) await picture();
         }
+        if (where === SIZES[0]) { // smaller while it is open, and large again
+          await size(SIZES[1]);
+          await page.waitFor(`the menu ${name} to come into the smaller window`, `${wrong} === 0`, 2000);
+          await size(where);
+        }
         await page.eval('closeContextMenu()');
         await mouse('mouseMoved', { x: 5, y: 5 });
       }

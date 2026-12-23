@@ -33,7 +33,7 @@ const SCRIPTED = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', title: 'Count the
 
 function smallThings({ run, out, SESSIONS, tab, open, sleep, page: now, git }) {
   // With what is behind "More".
-  const menuLabels = '[...document.querySelectorAll(".ctx-menu .ctx-item")].find((el) => el.querySelector(".ctx-label").textContent === "More")?._openSub(), document.querySelector(".ctx-menu") && [...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent).join()';
+  const menuLabels = '([...document.querySelectorAll(".ctx-menu .ctx-item")].find((el) => el.querySelector(".ctx-label").textContent === "More")?._openSub(), document.querySelector(".ctx-menu") && [...document.querySelectorAll(".ctx-menu .ctx-label")].map((el) => el.textContent).join())';
 
   return [
     ['a scripted run is listed only with its filter', async (picture) => {
