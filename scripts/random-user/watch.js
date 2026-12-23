@@ -123,6 +123,7 @@ function createWatch({ run, repo = null, folders, sessions, isStopped, nowOf = (
   const nexts = [];
   const touched = new Set();
   let rests = {};
+  const marks = new Map(); // what was typed into a file: a word of it -> the file (desk-hands.js)
   const known = new Map(); // id of a file -> where it was seen
   const wrong = [];        // of what has come: it does not get right by waiting
 
@@ -168,9 +169,11 @@ function createWatch({ run, repo = null, folders, sessions, isStopped, nowOf = (
       /** The user lets a list go on, or sends one of it by hand. */
       touched: (id) => touched.add(id),
       /** The user, or a session, writes something else into the file that had this text. */
-      replaced: (text) => known.delete(nameOfText(text)),
-      /** What was typed into a file: a word of it -> the file (desk-hands.js). */
-      marks: new Map(),
+      replaced(text) {
+        known.delete(nameOfText(text));
+        for (const mark of marks.keys()) if (text.includes(mark)) marks.delete(mark); // it was saved
+      },
+      marks,
       /** Every text that is on the disk now, or in the bin. */
       texts: () => new Set(everyFile().map(({ id }) => id)),
       /** Whether the program of this session got that text. */

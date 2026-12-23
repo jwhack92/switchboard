@@ -9,8 +9,8 @@
 // The app runs in a temporary folder with invented sessions and a stand-in for
 // claude, as in the smoke check (scripts/smoke). It has 40 sessions in four
 // folders and two windows, or as many as --windows says. What the later features do is in random-user/features.js, newest.js,
-// day.js and kept.js, what must hold of the picture in screen.js, of the terminals in terminals.js, what must
-// hold on the disk and among the programs in random-user/watch.js. The steps come from the seed (random-user/steps.js),
+// day.js, kept.js, git-hands.js and desk-hands.js, what must hold of the picture in screen.js, of the terminals in terminals.js, what must
+// hold on the disk and among the programs in random-user/watch.js, and of the repository in repo.js. The steps come from the seed (random-user/steps.js),
 // so the same seed does the same again; what a user would wait for is waited
 // for here too, but two runs never have quite the same timing. The first thing
 // that does not hold (random-user/rules.js) ends the run: it is printed with
