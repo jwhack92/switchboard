@@ -46,7 +46,7 @@ test('a session that main did not move is said, one that is there already is not
   for (const [answer, times] of [[{ ok: false, error: 'could not create a window' }, 1], [{ ok: false, error: 'already in that window', noop: true }, 0], [{ ok: true }, 0]]) {
     const said = [];
     const page = load(cut('public/session-snapshot.js', 'const movingSessions = new Set();', null), { file: 'public/session-snapshot.js', globals: {
-      window: { api: { holdOutput: async () => {}, moveSession: async () => answer } }, snapshotSession: async () => null, console: { error() {} }, sayFailure: (...args) => said.push(args) } });
+      window: { api: { holdOutput: async () => {}, moveSession: async () => answer } }, snapshotSession: async () => null, toHandOver() {}, console: { error() {} }, sayFailure: (...args) => said.push(args) } });
     await page.moveSessionTo('s', null);
     assert.equal(said.length, times, JSON.stringify(answer));
     if (times) assert.match(said[0][0], /still in this window/);

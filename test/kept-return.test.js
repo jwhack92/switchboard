@@ -114,6 +114,7 @@ test('coming back: a page that opens it later is told the size its text was made
   const then = sizeMark(100, 30);
   const sent = () => p.handover.attach(session).map(([text]) => text).join('');
   assert.equal(sent(), `${then}SCREEN two \x1b[?25l`, 'the first page');
+  p.handover.isIn(session, session.given.round);
   noteSize(session, 100, 30); // the page has the same size: no other one
   noteSize(session, 140, 50);
   keepOutput(session, 'three', 1000);

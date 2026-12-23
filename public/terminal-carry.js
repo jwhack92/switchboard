@@ -13,7 +13,7 @@
 // text after it: the alternate screen, the modes.
 //
 //   take(entry)          { text, rows }, or null when this xterm is another one than expected
-//   give(entry, rows)    into a terminal that has just been made. False: it is not in there
+//   give(entry, rows)    into a terminal that has just been made, at the size of the old one. False: it is not in there
 //   textOf(rows)         the same as text, as it went before: for a narrower window, where
 //                        lines have to break at another place, and for a terminal give() can't fill
 //
@@ -21,10 +21,8 @@
 // Depends on: ScrollbackPack (scrollback-pack.js), TerminalText (terminal-text.js)
 
 (function (root, factory) {
-  const isNode = typeof module !== 'undefined' && module.exports;
-  const api = isNode ? factory(require('./scrollback-pack'), require('./terminal-text')) : factory(root.ScrollbackPack, root.TerminalText);
-  if (isNode) module.exports = api;
-  else root.TerminalCarry = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = factory(require('./scrollback-pack'), require('./terminal-text'));
+  else root.TerminalCarry = factory(root.ScrollbackPack, root.TerminalText);
 })(typeof window !== 'undefined' ? window : globalThis, function (pack, terminalText) {
   const normalOf = (terminal) => terminal._core?._bufferService?.buffers?.normal;
 
@@ -72,16 +70,14 @@
   function give({ terminal }, carried) {
     const buffer = normalOf(terminal);
     const core = terminal._core;
-    // Only one that has nothing in it yet.
-    if (!buffer?.lines?.get || buffer.ybase || buffer.x || buffer.y || terminal.buffer.active.type !== 'normal') return false;
-    const { cols, rows } = terminal;
-    terminal.resize(carried.cols, carried.rows);
+    // Only one of the same size that has nothing in it yet.
+    if (terminal.cols !== carried.cols || terminal.rows !== carried.rows || !buffer?.lines?.get || buffer.ybase || buffer.x || buffer.y || terminal.buffer.active.type !== 'normal') return false;
     const { lines } = buffer;
     const count = carried.at.length;
     const gone = Math.max(0, count - lines.maxLength); // the terminal of another version kept more
     const Extended = core._inputHandler?._curAttrData?.extended?.constructor;
     const made = Extended && pack.restore(terminal, carried, carried.ybase, (ext, id) => new Extended(ext, id));
-    if (!made) { terminal.resize(cols, rows); return false; }
+    if (!made) return false;
     lines.length = count - gone;
     for (let i = gone; i < count; i++) lines.set(i - gone, made[i]);
     const { x, y, savedX, scrollTop, scrollBottom } = carried;

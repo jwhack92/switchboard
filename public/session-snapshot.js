@@ -5,7 +5,7 @@
 // far it reaches, and main sends the new window what came after that
 // (session-handover.js).
 //
-// Depends on globals: openSessions (app.js), flushTerminalBuffer, writeInPieces (terminal-manager.js),
+// Depends on globals: openSessions (app.js), flushTerminalBuffer, writeInPieces, takeOldSize (terminal-manager.js),
 // TerminalCarry (terminal-carry.js), UnsentText (unsent-text.js), PromptTyping (prompt-typing.js)
 
 // xterm calls back within milliseconds. Not at all when the terminal is
@@ -105,7 +105,7 @@ function takeRowsIn(entry, rows) {
   if (rows.typedAt) window.PromptTyping?.wasTyped(entry, rows.typedAt);
   const isNarrower = rows.moved && entry.fitted && entry.terminal.cols < rows.cols;
   if (history && !isNarrower) {
-    history.sized = true;
+    takeOldSize(entry, rows.cols, rows.rows);
     try {
       if (TerminalCarry.give(entry, rows)) {
         if (rows.ydisp < rows.ybase) entry.placed = {}; // a fit that began before does not go to the end
@@ -115,7 +115,6 @@ function takeRowsIn(entry, rows) {
       console.warn('[terminal] its lines come as text', e);
       entry.terminal.reset(); // half of them may be in it
     }
-    entry.terminal.resize(rows.cols, rows.rows);
   }
   writeInPieces(entry.terminal, withoutForcedWraps(TerminalCarry.textOf(rows)));
 }

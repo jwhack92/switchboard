@@ -312,7 +312,7 @@ test('a second fit before xterm has redrawn does not take more rows away', () =>
 // ------------------------------------------- the scroll position after a fit
 
 /** settleScroll against a terminal whose scroll area learns its new height only from queueSync, once drawn. */
-function settle({ toBottom, drawnAtFrame }) {
+function settle({ toBottom, drawnAtFrame, placedSince }) {
   const { cut, load } = require('../test-support/source-cut');
   const frames = [];
   const buffer = { viewportY: 146, baseY: 165 };
@@ -322,14 +322,17 @@ function settle({ toBottom, drawnAtFrame }) {
     file: 'public/terminal-manager.js',
     globals: { isAtBottom: t => t.buffer.active.viewportY >= t.buffer.active.baseY, requestAnimationFrame: cb => frames.push(cb) },
   });
-  app.settleScroll({
+  const entry = {
     closed: false,
     terminal: {
       buffer: { active: buffer },
       scrollToBottom() { buffer.viewportY = Math.min(reach, buffer.baseY); },
       _core: { _viewport: { queueSync() { if (frame >= drawnAtFrame) reach = buffer.baseY; } } },
     },
-  }, toBottom);
+  };
+  const { placed } = entry;
+  if (placedSince) entry.placed = {};
+  app.settleScroll(entry, toBottom, placed);
   while (frames.length) { frame++; frames.shift()(); }
   return { viewportY: buffer.viewportY, frame };
 }
@@ -340,6 +343,10 @@ test('a terminal shown with fewer rows ends at the bottom, once xterm has drawn 
 
 test('one that was scrolled up stays where it was, and the frames end', () => {
   assert.deepEqual(settle({ toBottom: false, drawnAtFrame: 1 }), { viewportY: 146, frame: 5 });
+});
+
+test('one that got its old place back since the fit was asked for stays there (after a reload)', () => {
+  assert.equal(settle({ toBottom: true, drawnAtFrame: 1, placedSince: true }).viewportY, 146);
 });
 
 test('the cards of a grid that opens are measured in one layout, and only then given their sizes', () => {

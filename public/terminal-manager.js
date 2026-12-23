@@ -449,14 +449,15 @@ if (typeof matchMedia === 'function') {
 // there is no public one.
 const SCROLL_SETTLE_FRAMES = 5;
 
-function settleScroll(entry, toBottom, frames = SCROLL_SETTLE_FRAMES, placed = entry.placed) {
+// placed: entry.placed of the moment in which toBottom was found out.
+function settleScroll(entry, toBottom, placed, frames = SCROLL_SETTLE_FRAMES) {
   // Throws when the terminal was disposed in the meantime.
   try {
     entry.terminal._core?._viewport?.queueSync?.();
     // Not when it has got its old place since (terminal-carry.js).
     if (toBottom && placed === entry.placed && !isAtBottom(entry.terminal)) entry.terminal.scrollToBottom();
   } catch { return; }
-  if (frames > 0) requestAnimationFrame(() => settleScroll(entry, toBottom, frames - 1, placed));
+  if (frames > 0) requestAnimationFrame(() => settleScroll(entry, toBottom, placed, frames - 1));
 }
 
 // Fit a terminal that just became visible (from display:none or reparent).
@@ -480,7 +481,7 @@ function fitAllAndScroll(all) {
     const fits = open.map(measureFit);
     open.forEach((entry, i) => applyFit(entry, fits[i]));
     entries.forEach((entry) => {
-      settleScroll(entry, wereAtBottom.get(entry), SCROLL_SETTLE_FRAMES, places.get(entry));
+      settleScroll(entry, wereAtBottom.get(entry), places.get(entry));
       // A pane that was display:none has no painted rows to damage-track against,
       // so whatever the renderer last drew can survive into the new view.
       forceRepaint(entry);
@@ -512,11 +513,16 @@ const MOST_CELLS = 1000; // in a row or a column
 // terminal would keep a size of long ago for good.
 const SENT_LIMIT_MS = 5000;
 
+/** The size of the terminal the text was in, until endHistory() gives it its own. */
+function takeOldSize(entry, cols, rows) {
+  if (entry.history) entry.history.sized = true;
+  entry.terminal.resize(cols, rows);
+}
+
 function takeHistorySizes(entry) {
   entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols, key]) => {
     if (key && key === entry.history?.sizeKey && cols > 1 && rows > 1 && cols <= MOST_CELLS && rows <= MOST_CELLS) {
-      entry.history.sized = true;
-      entry.terminal.resize(cols, rows);
+      takeOldSize(entry, cols, rows);
     }
     return true;
   });

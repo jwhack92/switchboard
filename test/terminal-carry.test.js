@@ -55,6 +55,7 @@ function stateOf(entry) {
 async function moved(t, from, options) {
   const { rows, text } = structuredClone(carry.take(from));
   const to = open(t, options);
+  to.terminal.resize(rows.cols, rows.rows);
   assert.equal(carry.give(to, rows), true);
   await write(to, text);
   return to;
@@ -142,14 +143,13 @@ test('only an empty terminal takes one in, and one that is not known is left to 
   const from = open(t);
   await write(from, 'text');
   const { rows } = carry.take(from);
-  const to = open(t, { cols: 33 });
+  assert.equal(carry.give(open(t, { cols: 33 }), rows), false, 'of another size');
+  const to = open(t);
   await write(to, 'x');
   assert.equal(carry.give(to, rows), false);
-  assert.equal(to.terminal.cols, 33);
-  const other = new Terminal({ cols: 20, rows: 5, allowProposedApi: true });
+  const other = new Terminal({ cols: 60, rows: 8, allowProposedApi: true });
   t.after(() => other.dispose());
   assert.equal(carry.give({ terminal: other }, rows), false, 'nobody looks after its lines');
-  assert.equal(other.cols, 20);
   assert.equal(carry.take({ terminal: other, serializeAddon: {} }), null);
   assert.equal(carry.take({ terminal: {}, serializeAddon: new SerializeAddon() }), null);
 });
