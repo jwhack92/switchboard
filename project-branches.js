@@ -26,6 +26,12 @@ const linesOf = (text) => text.split(/\r?\n/).filter(Boolean);
 
 const counts = new Map(); // 'commit of the branch, commits of the main one' -> how many are not merged
 
+function keepCount(key, ahead) {
+  if (counts.size >= COUNTS_KEPT) counts.clear();
+  counts.set(key, ahead);
+}
+let isOld = false;
+
 /** { base, branches: [{ name, hash, ms, subject, ahead }], more }; base null: there is no main branch to compare with. */
 async function unmergedBranches(dir) {
   const [named, refs] = await Promise.all([
@@ -45,14 +51,24 @@ async function unmergedBranches(dir) {
 
   // A name and a subject hold no NUL and no line break.
   // Asked for each of the two: older versions of git take --no-merged once.
+  const list = (field) => read(['for-each-ref', `--no-merged=${merged[0]}`, '--sort=-committerdate',
+    `--format=%(refname:lstrip=2)%00%(objectname)%00%(committerdate:unix)%00%(contents:subject)%00${field}`, 'refs/heads'], dir);
+  const isTwo = merged.length > 1 && merged[1] !== merged[0];
   const [others, all] = await Promise.all([
-    merged.length > 1 && merged[1] !== merged[0] ? read(['for-each-ref', `--no-merged=${merged[1]}`, '--format=%(refname:lstrip=2)', 'refs/heads'], dir) : null,
-    read(['for-each-ref', `--no-merged=${merged[0]}`, '--sort=-committerdate',
-      '--format=%(refname:lstrip=2)%00%(objectname)%00%(committerdate:unix)%00%(contents:subject)', 'refs/heads'], dir),
+    isTwo ? read(['for-each-ref', `--no-merged=${merged[1]}`, '--format=%(refname:lstrip=2)', 'refs/heads'], dir) : null,
+    // Counted by the same git where there is one to count from. A git before 2.41 cannot, and is asked for each below.
+    isTwo || isOld ? list('') : list(`%(ahead-behind:${merged[0]})`).catch((err) => {
+      if (!/unknown field name/.test(err.message)) throw err;
+      isOld = true;
+      return list('');
+    }),
   ]);
   const open = others === null ? null : new Set(linesOf(others));
   const found = linesOf(all)
-    .map((line) => line.split('\0')).map(([name, hash, at, subject]) => ({ name, hash, ms: Number(at) * 1000, subject }))
+    .map((line) => line.split('\0')).map(([name, hash, at, subject, numbers]) => {
+      if (numbers) keepCount([hash, ...merged].join(), Number(numbers.split(' ')[0]));
+      return { name, hash, ms: Number(at) * 1000, subject };
+    })
     .filter(({ name }) => name !== base && (!open || open.has(name)));
   const branches = found.slice(0, BRANCHES_MAX);
   const waiting = [...branches];
@@ -61,8 +77,7 @@ async function unmergedBranches(dir) {
       const key = [branch.hash, ...merged].join();
       if (!counts.has(key)) {
         const ahead = Number(await read(['rev-list', '--count', branch.hash, '--not', ...merged], dir));
-        if (counts.size >= COUNTS_KEPT) counts.clear();
-        counts.set(key, ahead);
+        keepCount(key, ahead);
       }
       branch.ahead = counts.get(key);
     }
@@ -76,8 +91,10 @@ function createProjectBranches({ foldersOf, log, branchesOf = unmergedBranches, 
   return async function projectBranches(projectId) {
     const known = new Set();
     const folders = [];
-    for (const folder of foldersOf(projectId)) {
-      const repository = await repositoryOf(folder).then((dir) => fsp.realpath(dir)).catch(() => null); // no repository, or the folder is gone
+    const all = foldersOf(projectId);
+    const places = await Promise.all(all.map((folder) => repositoryOf(folder).then((dir) => fsp.realpath(dir)).catch(() => null))); // no repository, or the folder is gone
+    for (const [i, folder] of all.entries()) {
+      const repository = places[i];
       if (!repository || known.has(repository)) continue;
       known.add(repository);
       folders.push(folder);

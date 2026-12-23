@@ -182,6 +182,9 @@ async function runChecks(run, out, results) {
     fs.writeFileSync(path.join(run.bin, 'slow'), '');
     try {
       for (const [view, rows, line] of [['changes', '.git-file-row', '.bb-line .behind'], ['worktrees', '.wt-row', '.wt-base .bb-text']]) {
+        // Another commit at origin: what was counted between the same two is known, and would not be late.
+        const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.harbor, env: run.env }).toString().trim();
+        git('update-ref', 'refs/remotes/origin/main', git('commit-tree', '-p', 'refs/remotes/origin/main', '-m', `One more for ${view}`, 'refs/remotes/origin/main^{tree}'));
         await page.send('Page.reload');
         await page.waitFor('the page again', 'document.readyState === "complete" && typeof cachedProjectTreeAll !== "undefined" && !!cachedProjectTreeAll', 20000);
         await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); 1`);
