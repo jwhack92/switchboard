@@ -70,7 +70,7 @@ test('in a narrow header "…" stands on the line of the name, which leaves it r
   assert.match(looks, /#terminal-header \{ position: relative;/);
   const [, narrow] = /@container terminal-header \(max-width: 660px\) \{([\s\S]*?)\n\}/.exec(looks);
   assert.match(narrow, /#terminal-header #header-more-btn \{ position: absolute; right: 16px; top: 6px; \}/);
-  assert.match(narrow, /#terminal-header\.of-session #terminal-header-info \{ max-width: calc\(100% - 34px\); \}/);
+  assert.match(narrow, /#terminal-header\.of-session #terminal-header-info \{ min-width: 0; max-width: calc\(100% - 34px\); \}/);
   assert.match(narrow, /\.of-session #terminal-header-controls \{ min-height: 23px; \}/);
 });
 

@@ -187,7 +187,7 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
   #terminal-header-controls .header-icon-btn { padding-inline: 7px; }
   #terminal-header-id, #terminal-header-pty-title { display: none !important; }
   /* "…" stands on the line of the name: at the end of the buttons it was the first to run out. */
-  #terminal-header.of-session #terminal-header-info { max-width: calc(100% - 34px); }
+  #terminal-header.of-session #terminal-header-info { min-width: 0; max-width: calc(100% - 34px); } /* with a least width a long name went on under "…" */
   #terminal-header #header-more-btn { position: absolute; right: 16px; top: 6px; }
   .of-session #terminal-header-controls { min-height: 23px; } /* as high without Hand off as with it: the terminal does not move */
 }
