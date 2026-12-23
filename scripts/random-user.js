@@ -8,7 +8,8 @@
 //
 // The app runs in a temporary folder with invented sessions and a stand-in for
 // claude, as in the smoke check (scripts/smoke). It has 40 sessions in four
-// folders and two windows, or as many as --windows says. What the later features do is in random-user/features.js, what must
+// folders and two windows, or as many as --windows says. What the later features do is in random-user/features.js, newest.js
+// and day.js, what must hold of the picture in screen.js, of the terminals in terminals.js, what must
 // hold on the disk and among the programs in random-user/watch.js. The steps come from the seed (random-user/steps.js),
 // so the same seed does the same again; what a user would wait for is waited
 // for here too, but two runs never have quite the same timing. The first thing
@@ -22,6 +23,7 @@
 //   --shortest       after a failure: look for the shortest list that still fails
 //   --replay <file>  do the steps of such a file, and not those of a seed
 //   --windows N      1, 2 or 3 at the start, 2 when it is left out; with 1 there is never another
+//   --day            as on a day with much work: 14 sessions run from the start, in three windows of different size and scaling
 //   --often <kind>   that kind of step (steps.js) eight times as often; can be given several times
 //   --ignore <rule>  do not stop at this one; can be given several times
 //   --tell           print every step as it is done
@@ -53,7 +55,8 @@ async function main() {
   if (!['linux', 'win32'].includes(process.platform)) throw new Error('only Windows and Linux are supported');
   const seed = number('seed', 1), count = number('steps', 300), runs = number('runs', 1), copies = number('copies', 1);
   const out = path.resolve(all('out')[0] || path.join(os.tmpdir(), 'random-user'));
-  const windows = number('windows', 2);
+  const windows = number('windows', has('day') ? 3 : 2);
+  const start = { beside: copies, ...(has('day') && { begin: 14, desk: true }) };
   if (windows < 1 || windows > 3) throw new Error('--windows is 1, 2 or 3');
   const ignore = all('ignore'), often = all('often');
   for (const kind of often) if (!KINDS.some(([, name]) => name === kind)) throw new Error(`there is no step "${kind}"`);
@@ -75,7 +78,7 @@ async function main() {
     fs.rmSync(shoot, { recursive: true, force: true });
     fs.mkdirSync(shoot);
     const told = [];
-    const { done, failure, passedOver } = await runSteps(steps, { out, ignore, windows, shoot, each: has('pictures'), logName: `${name}.log`, tell: (step, acted) => { told.push([step, acted]); if (has('tell')) console.log(line([step, acted])); } });
+    const { done, failure, passedOver } = await runSteps(steps, { ...start, out, ignore, windows, shoot, each: has('pictures'), logName: `${name}.log`, tell: (step, acted) => { told.push([step, acted]); if (has('tell')) console.log(line([step, acted])); } });
     const seconds = Math.round((Date.now() - from) / 1000);
     if (!failure) {
       clean += done;
@@ -95,7 +98,7 @@ async function main() {
     const fails = async (lists) => {
       const answers = await Promise.all(lists.map(async (list) => {
         for (let i = 0; i < (list.length < 12 ? 3 : 1); i++) {
-          const again = await runSteps(list, { out, ignore, windows, logName: `${name}-shortest-${++tries}.log` });
+          const again = await runSteps(list, { ...start, out, ignore, windows, logName: `${name}-shortest-${++tries}.log` });
           if (again.failure?.rule === failure.rule) return list.slice(0, again.done);
         }
         return null;
