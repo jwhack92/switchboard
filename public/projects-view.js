@@ -3277,13 +3277,13 @@ function closeContextMenu() {
   window.removeEventListener('resize', keepMenuInside);
 }
 
-/** The window has become smaller while a menu is open: it moves in, and is not built anew. */
+/** The window has become smaller while a menu is open: it moves in, and is not built anew. Its submenus go with their rows. */
 function keepMenuInside() {
-  for (const menu of openCtxMenu ? [openCtxMenu, ...openCtxMenu._subs] : []) {
-    const { left, top, width, height } = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
-    menu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
-  }
+  if (!openCtxMenu) return;
+  const { left, top, width, height } = openCtxMenu.getBoundingClientRect();
+  openCtxMenu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+  openCtxMenu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
+  for (const menu of [openCtxMenu, ...openCtxMenu._subs]) for (const row of menu.children) if (row._sub) placeSubmenu(row, row._sub);
 }
 
 function onCtxPointerDown(e) {
@@ -3309,6 +3309,9 @@ function placeMenu(menu, { x, y, anchor }) {
     // Too high for the room above and below: beside its button, or a second press would choose an entry.
     if (top < rect.bottom && top + h > rect.top) left = rect.right + 4 + w <= window.innerWidth - 8 ? rect.right + 4 : Math.max(8, rect.left - w - 4);
   }
+  // In the corner it would lie under the pointer, with its last entries, and those end or delete something.
+  const isInCorner = !anchor && left + w > window.innerWidth - 8 && top + h > window.innerHeight - 8;
+  if (isInCorner && x - w >= 8) left = x - w;
   if (left + w > window.innerWidth - 8) left = Math.max(8, window.innerWidth - w - 8);
   if (top + h > window.innerHeight - 8) top = Math.max(8, window.innerHeight - h - 8);
   menu.style.left = `${left}px`;
@@ -3330,6 +3333,14 @@ function submenuPlace(row, width, height, view) {
   const above = row.top - 2 - 8;
   if (height <= below || below >= above) return { left, top: row.bottom + 2, height: below };
   return { left, top: row.top - 2 - Math.min(height, above), height: above };
+}
+
+function placeSubmenu(row, sub) {
+  sub.style.maxHeight = ''; // as high as it wants to be
+  const place = submenuPlace(row.getBoundingClientRect(), sub.offsetWidth, sub.offsetHeight, window);
+  sub.style.left = `${place.left}px`;
+  sub.style.top = `${place.top}px`;
+  sub.style.maxHeight = `${place.height}px`;
 }
 
 function buildMenu(items, depth = 0) {
@@ -3366,10 +3377,7 @@ function buildMenu(items, depth = 0) {
         sub.setAttribute('aria-label', item.label);
         document.body.appendChild(sub);
         sub.onmouseenter = () => clearTimeout(submenuTimer);
-        const place = submenuPlace(row.getBoundingClientRect(), sub.offsetWidth, sub.offsetHeight, window);
-        sub.style.left = `${place.left}px`;
-        sub.style.top = `${place.top}px`;
-        sub.style.maxHeight = `${place.height}px`;
+        placeSubmenu(row, sub);
         row.classList.add('open');
         row.setAttribute('aria-expanded', 'true');
         row._sub = sub;

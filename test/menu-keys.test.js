@@ -80,6 +80,31 @@ test('letters go to the entry that begins with them, one again and again to the 
   assert.deepEqual(heard, []);
 });
 
+test('letters: accents and other alphabets, a new word after another key, and Space inside a word', () => {
+  let timeStamp = 0;
+  const { app, button, press, at, calls, document } = boot();
+  const labels = ['Archive', 'Éclair', 'Zu\u0308rich', 'Ändern', 'Журнал', 'Mark as unread', 'Stop', 'Mute', 'Message history'];
+  const open = () => { button.focus(); app.showContextMenu(labels.map((label) => ({ label, onClick: () => calls.push(label) })), { anchor: button }); };
+  const type = (...keys) => { timeStamp += 1000; for (const key of keys) press(key, { timeStamp: timeStamp += 100 }); return document.querySelector('.ctx-menu') ? at() : 'closed'; };
+  open();
+  assert.equal(type('e'), 'Éclair', 'a keyboard without the accent');
+  assert.equal(type('z', 'ü'), 'Zu\u0308rich', 'a name of a Mac has its accents apart');
+  assert.equal(type('z', 'Dead', 'ü'), 'Zu\u0308rich', 'a dead key is not another key');
+  assert.equal(type('z', 'u', '\u0308'), 'Zu\u0308rich', 'an accent that comes after its letter');
+  assert.equal(type('\u0308'), 'Zu\u0308rich', 'or alone');
+  assert.equal(type('ä'), 'Ändern');
+  assert.equal(type('ж'), 'Журнал');
+  assert.equal(type('m', 'Home', 's'), 'Stop', 'the letter after another key begins a new word');
+  assert.equal(type(...'mark as'), 'Mark as unread', 'Space belongs to the word that is typed');
+  assert.deepEqual(calls, []);
+  assert.equal(type('s', ' '), 'closed', 'where no entry goes on with a space, it chooses');
+  open();
+  type(...'mark');
+  timeStamp += 1000;
+  press(' ', { timeStamp });
+  assert.deepEqual(calls, ['Stop', 'Mark as unread'], 'and after a pause');
+});
+
 test('Enter and Space choose, close the menu and give the keyboard back', () => {
   for (const key of ['Enter', ' ']) {
     const { button, open, press, calls, document } = boot();
@@ -235,6 +260,29 @@ test('a submenu is inside the window and not over its row', () => {
   assert.deepEqual(place(row(210, 410), 320, 100), { left: 272, top: 132, height: 360 }, 'under it');
   assert.deepEqual(place(row(210, 410, 420), 320, 100), { left: 272, top: 318, height: 410 }, 'above it');
   assert.deepEqual(place(row(210, 410, 300), 320, 900), { left: 272, top: 8, height: 290 }, 'too long: it scrolls');
+});
+
+test('a menu that opens at the pointer has no entry under it, also in the corner of the window', () => {
+  const { app } = boot(); // 800 by 600
+  const place = (at, offsetWidth = 200, offsetHeight = 300) => { const menu = { offsetWidth, offsetHeight, style: {} }; app.placeMenu(menu, at); return [menu.style.left, menu.style.top]; };
+  assert.deepEqual(place({ x: 100, y: 100 }), ['100px', '100px']);
+  assert.deepEqual(place({ x: 100, y: 500 }), ['100px', '292px'], 'beside it: the pointer is at its edge');
+  assert.deepEqual(place({ x: 700, y: 100 }), ['592px', '100px'], 'under it');
+  assert.deepEqual(place({ x: 700, y: 500 }), ['500px', '292px'], 'left of it, not over it');
+});
+
+test('a window that gets smaller: the submenu stays beside its row, and is no higher than the window', () => {
+  const { app, button, window, document } = boot();
+  button.focus();
+  app.showContextMenu([{ label: 'More', submenu: [{ label: 'Fork' }] }], { anchor: button });
+  const [menu] = document.querySelectorAll('.ctx-menu');
+  menu._keys.enter(menu.children[0]);
+  const sub = menu.children[0]._sub;
+  assert.equal(sub.style.maxHeight, '584px');
+  window.innerHeight = 300;
+  app.keepMenuInside();
+  assert.equal(sub.style.maxHeight, '284px');
+  assert.equal(sub.style.left, '12px');
 });
 
 test('a second press on the button closes its menu, and the click after it does not open it again', () => {

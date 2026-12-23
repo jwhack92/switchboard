@@ -195,6 +195,9 @@ async function runChecks(run, out, results) {
         await page.eval('closeContextMenu()');
         await mouse('mouseMoved', { x: 5, y: 5 });
       }
+      // Right-clicked in the corner it opens beside the pointer: "Delete track" asks nothing.
+      const under = await page.eval(`(() => { const x = innerWidth - 20; const y = innerHeight - 20; showContextMenu(trackMenuItems(${now}, ${now}.tracks[0]), { x, y }); const label = document.elementFromPoint(x, y)?.closest('.ctx-item')?.textContent || ''; closeContextMenu(); return label; })()`);
+      same(`under the pointer in the corner at ${where}`, under, '');
     }
   });
 }
