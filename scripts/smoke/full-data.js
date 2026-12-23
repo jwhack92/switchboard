@@ -15,7 +15,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const SESSIONS = 300;
 const MESSAGES = 60000;
 const HELD_MS = 500;        // main-stall.js calls that much a stall
-const inElectron = (run, ...args) => execFileSync(require('electron'), args, { cwd: ROOT, env: { ...run.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: run.data }, stdio: 'pipe', timeout: 60000 });
+const inElectron = (run, ...args) => execFileSync(require('electron'), args, { cwd: ROOT, env: { ...run.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: run.data }, stdio: 'pipe', timeout: 60000 * PATIENCE });
 
 /** What an older version did to the search index at every session, and that nothing was done about it yet. */
 const AS_OLDER = `const db = require('./db');

@@ -217,13 +217,14 @@
           if (waiting.get(key)?.length) continue; // the newer one is on its way, or is refused and this counts
           apply(row, news);
           if (last?.key === key && String(valueOf(key)) !== was) { last = null; told({ stale: byKey.get(key) }); }
-          if (!isTouched && !asking.has(key)) put(key);
+          if (!isTouched && !asking.has(key)) put(key); else shown.delete(key); // the text from before is no longer what is stored
         }
         changed();
       },
       takeUnder(patch) {
         const still = entries.filter(({ key }) => !isBeingTyped(key) && !asking.has(key));
         Object.assign(under, patch);
+        shown.clear();
         for (const { key } of still) put(key);
         changed();
       },

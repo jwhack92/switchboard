@@ -339,6 +339,23 @@ test('what another window saves is shown, but not over what is typed, and an own
   assert.equal(p.el('sv-worktree').checked, false);
 });
 
+test('typed back to what stood there, a field is saved when another window has changed it meanwhile', async () => {
+  const p = await openPanel({ global: { terminalFontSize: 14 } });
+  p.type('sv-terminal-font-size', '1');
+  p.hear({ terminalFontSize: 17 });
+  p.type('sv-terminal-font-size', '14');
+  await p.leaveField('sv-terminal-font-size');
+  assert.deepEqual(p.patches, [[{ terminalFontSize: 14 }, []]], 'the field says 14, and so it is');
+
+  // In a folder that follows the app.
+  const folder = await openPanel({ global: { addDirs: '/a' } }, { project: '/w' });
+  folder.type('sv-add-dirs', '/');
+  folder.hear({ addDirs: '/b' });
+  folder.type('sv-add-dirs', '/a');
+  await folder.leaveField('sv-add-dirs');
+  assert.deepEqual(folder.patches, [[{ addDirs: '/a' }, []]]);
+});
+
 test('settings that come after the user has gone on stay behind', async () => {
   let wanted = true;
   const p = await openPanel({}, { turn: () => () => wanted });
