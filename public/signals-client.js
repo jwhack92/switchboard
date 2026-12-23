@@ -147,7 +147,7 @@ function checkOwnedScreens() {
       const read = handoffScreenRead(id);
       try { window.RemoteLink?.look(id, view, read); } catch (err) { console.warn('[remote-link]', err); }
       state = reader.promptScreen(read).state;
-      tellUnknownQuestion(id, signals, state, read);
+      tellUnknownQuestion(id, signals, state, { ...read, cols: view.terminal?.cols });
     } catch { continue; }
     if (state === 'unknown' || state === 'working') continue;
     const disagrees = signals.needsYou ? state !== 'question' : state === 'question';
