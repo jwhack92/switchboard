@@ -156,7 +156,9 @@
       restoreFocusAfterAppDialog(null);
     } else if (step === 'look') {
       try { window.UnsentText?.reportAll(); } catch (err) { console.error('[quit] text at the prompts:', err); }
-      window.api.replyQuitQuestion('look', token, unsavedNames());
+      const reply = () => window.api.replyQuitQuestion('look', token, unsavedNames());
+      const saving = window.settingsAnswered?.();
+      if (saving) saving.then(reply, reply); else reply();
     }
     else if (step === 'ask') {
       show(token, data);

@@ -339,6 +339,7 @@ const QUESTIONS = {
     "if (editing.isChanged() && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;",
   ],
   'settings-panel.js': [
+    "if (!await confirmDialog(…, { title, confirm: 'Allow', danger: true })) return false;",    // a permission mode that asks nothing any more
     "if (!await confirmDialog(…, { title, confirm: 'Delete', danger: true })) return false;",   // less space for the copies than they use
   ],
   'sidebar.js': [

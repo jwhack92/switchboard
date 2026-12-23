@@ -40,6 +40,7 @@ function names({ panels = [], reloaded = [], tabs = [], dialogs = [], more = {} 
   runInContext(read('public/unsaved-reload.js'), window);
   Object.assign(window, more);
   ask('look', 1);
+  if (more.settingsAnswered) return replies;
   assert.equal(replies.length, 1);
   assert.equal(replies[0][0], 'look');
   return replies[0][1].sort();
@@ -82,4 +83,15 @@ test('what is kept for the next start is not lost, so it is not named; what is o
 
 test('what was typed in a dialog, and not one with nothing in it', () => {
   assert.deepEqual(names({ dialogs: [{}, { unsavedName: () => null }, { unsavedName: () => 'a scheduled task' }] }), ['a scheduled task']);
+});
+
+test('the answer waits for what the settings are saving, for that can be refused', async () => {
+  let refused;
+  let isWrong = false;
+  const replies = names({ more: { settingsAnswered: () => new Promise((resolve) => { refused = resolve; }), settingsUnsaved: () => isWrong } });
+  assert.equal(replies.length, 0);
+  isWrong = true;
+  refused();
+  await new Promise((resolve) => { setImmediate(resolve); });
+  assert.deepEqual(replies, [['look', ['the settings']]]);
 });

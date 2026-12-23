@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { App, waitFor, sleep } = require('./app');
-const { shown, createChecks } = require('./checks');
+const { shown, newWindow, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
 
@@ -23,7 +23,7 @@ function fill(run) {
 }
 
 async function runChecks(run, out, results) {
-  const app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+  let app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), inspect: true });
   let page = null;
   const js = JSON.stringify;
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
@@ -44,6 +44,13 @@ async function runChecks(run, out, results) {
     .map((el) => { const box = el.getBoundingClientRect(); return [el.id || el.querySelector('[id]')?.id || el.className, Math.round(box.left), Math.round(box.top + document.getElementById('settings-viewer-body').scrollTop), Math.round(box.width), Math.round(box.height)].join(' '); }))`;
   /** What is in the second and not in the first. */
   const moved = (before, after) => { const were = new Set(JSON.parse(before)); return JSON.parse(after).filter((one) => !were.has(one)); };
+  // The connection goes at once: with it the process would not end.
+  const inMain = async (code) => {
+    const main = await app.main();
+    const { exceptionDetails: thrown } = await main.send('Runtime.evaluate', { expression: `((require) => { ${code}; })((name) => process.mainModule.require(name))` });
+    main.ws.terminate();
+    if (thrown) throw new Error(thrown.exception.description);
+  };
   const openMore = () => page.eval(`document.querySelectorAll('.settings-more-btn[aria-expanded="false"]').forEach((el) => el.click())`);
 
   await check('nothing moves in the settings while lists, sizes and answers come', async () => {
@@ -191,6 +198,66 @@ async function runChecks(run, out, results) {
     }
     await page.send('Emulation.clearDeviceMetricsOverride');
   });
+
+  await check('two windows show the settings of a folder as they are, and not over what is typed', async () => {
+    const scope = `project:${run.harbor}`;
+    await page.eval(folder);
+    await newWindow(page);
+    const other = (await app.windows(2)).find((one) => one !== page);
+    await other.waitFor('the list', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce', 20000);
+    await other.eval(folder);
+    await other.waitFor('the settings of the folder', `document.getElementById('settings-viewer-title').textContent.startsWith('Folder settings')`);
+    await page.click('#sv-chrome + .settings-toggle-slider', 'Chrome');
+    await other.waitFor('the switch', `document.getElementById('sv-chrome').checked`);
+    await page.waitFor('Undo', `document.getElementById('settings-undo').style.visibility === 'visible'`);
+    await other.click('.settings-field:has(#sv-chrome) .settings-reset', 'Reset');
+    await isStored('chrome', null, scope);
+    await page.waitFor('the switch as it was, and no Undo', `!document.getElementById('sv-chrome').checked && document.getElementById('settings-undo').style.visibility === 'hidden'`);
+    // One limit in each window: the file has both.
+    await page.fill('#sv-ctx-limit', '600', 'the handoff limit');
+    await other.fill('#sv-ctx-rearm', '90', 'Ask again after');
+    await page.enter();
+    await other.waitFor('the limit', `document.getElementById('sv-ctx-limit').value === '600' && document.getElementById('sv-ctx-rearm').value === '90'`);
+    await other.enter();
+    await waitFor('both limits in the file', () => page.eval(`window.api.readCtxLimits(${js(run.harbor)}).then(({ own }) => own.limit === 600000 && own.rearm === 90000)`));
+    await app.closeWindow(other);
+  });
+
+  await check('what is half typed counts for nothing while the user looks something up in another program', async () => {
+    await page.eval(`openSettingsViewer('global')`);
+    await page.eval(`SettingsFind.reveal('sv-pre-launch'); 0`);
+    await page.fill('#sv-pre-launch', 'aws-va', 'the command');
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    await inMain(`require('electron').BrowserWindow.getAllWindows()[0].blur()`);
+    await page.waitFor('the window to lose the keyboard', '!document.hasFocus()');
+    await sleep(300);
+    same('what is stored', await stored('preLaunchCmd'), null);
+    await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    await page.waitFor('the field to have it again', `document.hasFocus() && document.activeElement.id === 'sv-pre-launch' && document.activeElement.value === 'aws-va'`);
+    await page.key('Tab', { keyCode: 9 });
+    await isStored('preLaunchCmd', 'aws-va');
+    await page.eval(`window._settingsSave.reset('preLaunchCmd')`);
+    await isStored('preLaunchCmd', null);
+  });
+
+  await check('everything without asking is a question first, and what is typed as the app quits is there at the next start', async () => {
+    await page.eval(`openSettingsViewer('global')`);
+    await page.eval(`(() => { const el = document.getElementById('sv-perm-mode'); el.focus(); el.value = 'bypassPermissions'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await page.waitFor('the question', `document.querySelector('.app-dialog')?.textContent.includes('without asking')`);
+    await picture();
+    await sleep(400); // a key of before the question does not answer it
+    await page.escape();
+    await page.waitFor('the list as it was', `!document.querySelector('.app-dialog') && document.getElementById('sv-perm-mode').value === '' && document.activeElement.id === 'sv-perm-mode'`);
+    same('what is stored', await stored('permissionMode'), null);
+    await page.eval(`SettingsFind.reveal('sv-add-dirs'); 0`);
+    await page.fill('#sv-add-dirs', '/typed/last', 'the folders');
+    await inMain(`setImmediate(() => require('electron').app.quit())`);
+    await waitFor('the app to end', () => app.exit, 15000);
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log') });
+    [page] = await app.windows(1);
+    await page.waitFor('the list', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce', 20000);
+    await isStored('addDirs', '/typed/last');
+  });
 }
 
-module.exports = { projects: { harbor: 'harbor' }, fill, runChecks, totalMs: 120000 };
+module.exports = { projects: { harbor: 'harbor' }, fill, runChecks, totalMs: 180000 };

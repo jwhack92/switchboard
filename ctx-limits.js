@@ -152,7 +152,7 @@ function readProjectLimits(ctxDir, slug, fsMod = fs) {
   };
 }
 
-// null/undefined = blank (the key is removed: the default's). Anything else
+// null = blank (the key is removed: the default's), undefined = as it is. Anything else
 // must be a valid integer. → an error message, or '' when it is acceptable.
 function validationError(limit, rearm) {
   if (limit != null && !validLimit(limit)) return 'The limit must be a whole number of tokens from 100K to 950K.';
@@ -185,8 +185,8 @@ function writeProjectLimits(ctxDir, slug, limit, rearm, fsMod = fs) {
   // updated, not joined by a second.
   const key = projectKey(projects, slug) ?? slug;
   const entry = isPlainObject(projects[key]) ? { ...projects[key] } : {};
-  if (limit == null) delete entry.limit; else entry.limit = limit;
-  if (rearm == null) delete entry.rearm; else entry.rearm = rearm;
+  if (limit === null) delete entry.limit; else if (limit !== undefined) entry.limit = limit;
+  if (rearm === null) delete entry.rearm; else if (rearm !== undefined) entry.rearm = rearm;
   if (Object.keys(entry).length) projects[key] = entry; else delete projects[key];
   doc.projects = projects;
 

@@ -39,7 +39,7 @@ function parse(html) {
 const settle = () => new Promise((resolve) => { setImmediate(resolve); });
 
 /** `store`: key -> settings, shared by every page opened on it. `session`: the sessionStorage, which outlives a reload. */
-async function openPanel(store, { project = null, voices = [], api = {}, turn = null, session = new Map(), yes = false } = {}) {
+async function openPanel(store, { project = null, voices = [], api = {}, turn = null, session = new Map(), yes = false, scratch = false } = {}) {
   const patches = [];
   const notes = [];
   const body = {
@@ -48,12 +48,13 @@ async function openPanel(store, { project = null, voices = [], api = {}, turn = 
   };
   const elements = { 'settings-viewer-body': body };
   let heard = null;
+  let heardFolder = null;
   const window = {
     tts: { loadVoices: async () => voices.map((name) => ({ name })) },
     SessionKeep: { sizeText: (bytes) => `${bytes / 1e9} GB`, showOverview() {} },
     api: {
       getSetting: async (key) => (store[key] ? structuredClone(store[key]) : null),
-      getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {}, onSettingsChanged: (fn) => { heard = fn; },
+      getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {}, onSettingsChanged: (fn) => { heard = fn; }, onFolderSettingsChanged: (fn) => { heardFolder = fn; },
       mergeSetting: async (key, patch, unset = []) => {
         patches.push([JSON.parse(JSON.stringify(patch)), [...unset]]);
         store[key] = JSON.parse(JSON.stringify({ ...store[key], ...patch }));
@@ -68,10 +69,10 @@ async function openPanel(store, { project = null, voices = [], api = {}, turn = 
     ...require('../public/plain-words'), ...require('../test-support/no-notify-settings'), ...(turn && { takeViewTurn: turn }), window, console,
     sessionStorage: { getItem: (key) => session.get(key) ?? null, setItem: (key, value) => session.set(key, value), removeItem: (key) => session.delete(key) },
     nameFields() {}, escapeHtml: (s) => String(s ?? ''), shortProjectPath: String, devicePixelRatio: 1,
-    document: { getElementById: (id) => (elements[id] ||= { style: { display: '' }, contains: () => true, textContent: '' }) },
+    setTimeout, document: { hasFocus: () => true, activeElement: null, getElementById: (id) => (elements[id] ||= { style: { display: '' }, contains: () => true, textContent: '' }) },
     restoreFocusAfterAppDialog() {}, PERMISSION_MODES: [{ value: null, label: 'Default' }, { value: 'plan', label: 'Plan' }],
     TERMINAL_THEMES: { switchboard: { label: 'A' }, neutral: { label: 'B' } },
-    showStatusNote: (note) => notes.push(note.text),
+    isScratchFolder: () => scratch, showStatusNote: (note) => notes.push(note.text),
     confirmDialog: async (text) => { asked.push(text); return yes; },
   });
   // The page parts are not here: what the form tells them is kept.
@@ -97,7 +98,7 @@ async function openPanel(store, { project = null, voices = [], api = {}, turn = 
     isShown: () => elements['settings-viewer'].style.display !== 'none',
     said: () => elements['settings-said'].textContent, canUndo: () => elements['settings-undo'].style.visibility === 'visible',
     undo: async () => { elements['settings-undo'].onclick(); await settle(); },
-    hear: (patch) => heard(patch),
+    hear: (patch) => heard(patch), hearFolder: (...args) => heardFolder(...args), document: context.document,
   };
 }
 
@@ -222,7 +223,7 @@ test('what cannot be saved after the user has gone on is said in the status bar'
 
 test('Undo takes the last change back, with what was stored before it', async () => {
   const store = { global: { permissionMode: 'plan' } };
-  const p = await openPanel(store);
+  const p = await openPanel(store, { yes: true });
   assert.equal(p.canUndo(), false);
   await p.set('sv-perm-mode', '__dangerous_skip__');
   assert.deepEqual(store.global, { permissionMode: null, dangerouslySkipPermissions: true });
@@ -287,14 +288,14 @@ test('the handoff limits are saved like the others, in their own file, and a ref
   await p.set('sv-ctx-limit', '2000');
   assert.deepEqual(p.wrong, [['sv-ctx-limit', 'The handoff limit must be a number from 100 to 950.']]);
   await p.set('sv-ctx-limit', '600');
-  assert.deepEqual(written, [['/p', 600000, null]]);
+  assert.deepEqual(written, [['/p', 600000, undefined]], 'the other one is left as the file has it');
   refuses = true;
   await p.set('sv-ctx-rearm', '200');
   assert.deepEqual(p.wrong.at(-1), ['sv-ctx-rearm', 'Not saved. Too much.']);
   refuses = false;
   p.mark('sv-ctx-limit').reset();
   await settle();
-  assert.deepEqual(written.at(-1), ['/p', null, null]);
+  assert.deepEqual(written.at(-1), ['/p', null, undefined]);
   assert.deepEqual(p.patches, [], 'and nothing in the settings of the folder');
 });
 
@@ -346,4 +347,134 @@ test('a quit is told of what could not be saved only', async () => {
   assert.deepEqual(p.patches, [[{ projectBaseDir: '/work' }, []]]);
   p.type('sv-terminal-font-size', '99');
   assert.equal(p.window.settingsUnsaved(), true);
+});
+
+test('what a file holds and no field takes is neither changed nor complained of by opening and closing', async () => {
+  const odd = {
+    visibleSessionCount: 500, terminalFontSize: 'large', speechRate: '1e9', sessionMaxAgeDays: 2.5, keepCopiesGb: -1, addDirs: ' /a , /b ', preLaunchCmd: 'env  ', projectBaseDir: ['/x '],
+    look: 'pink', uiScale: 7, shellProfile: 'gone', permissionMode: 'of-tomorrow', worktree: 'yes', unknown: { deep: [1] },
+  };
+  for (const project of [null, '/p']) {
+    const store = { [project ? 'project:/p' : 'global']: structuredClone(odd) };
+    const p = await openPanel(store, { project });
+    for (const id of p.body.byId.keys()) await p.leaveField(id); // Tab through all of it
+    assert.equal(p.window.settingsUnsaved(), false);
+    await p.leave();
+    assert.deepEqual([p.patches, p.wrong, p.isShown(), Object.values(store)[0]], [[], [], false, odd]);
+  }
+});
+
+test('a window that is left keeps what is half typed, and it counts only when the field is left', async () => {
+  const p = await openPanel({});
+  p.type('sv-pre-launch', 'aws-va');
+  Object.assign(p.document, { activeElement: p.el('sv-pre-launch'), hasFocus: () => false });
+  p.el('sv-pre-launch').fire('change'); // as Chromium does it, with the keyboard still in the field
+  await p.leaveField('sv-pre-launch');
+  assert.deepEqual(p.patches, []);
+  Object.assign(p.document, { activeElement: null, hasFocus: () => true });
+  p.type('sv-pre-launch', 'aws-vault exec me --');
+  await p.leaveField('sv-pre-launch');
+  assert.deepEqual(p.patches, [[{ preLaunchCmd: 'aws-vault exec me --' }, []]]);
+});
+
+test('two refusals in a row leave a switch as main has it, and so does one after a change elsewhere', async () => {
+  const refuse = [];
+  const p = await openPanel({}, { api: { mergeSetting: () => new Promise((_, reject) => { refuse.push(reject); }) } });
+  p.set('sv-chrome', true);
+  p.set('sv-chrome', false);
+  for (const no of refuse.splice(0)) no(new Error('disk full'));
+  await settle();
+  assert.equal(p.el('sv-chrome').checked, false);
+  p.set('sv-restore-startup', 'off');
+  p.hear({ restoreOnStartup: 'auto' });
+  refuse.pop()(new Error('disk full'));
+  await settle();
+  assert.equal(p.el('sv-restore-startup').value, 'auto');
+});
+
+test('a refusal is said in plain words', async () => {
+  const p = await openPanel({}, { api: { mergeSetting: async () => { throw new Error("Error invoking remote method 'merge-setting': SqliteError: database is locked"); } } });
+  await p.set('sv-chrome', true);
+  assert.deepEqual(p.wrong, [['sv-chrome', 'Not saved. The data of Switchboard is in use by another program, such as a backup. Try again in a moment.']]);
+});
+
+test('Undo is not offered over what another window has saved since, nor for copies that are deleted', async () => {
+  const p = await openPanel({ global: { terminalFontSize: 14, keepCopiesGb: 5 } }, { yes: true, api: { sessionKeepOverview: async () => ({ bytes: 3e9 }) } });
+  await p.set('sv-terminal-font-size', '16');
+  p.hear({ chrome: true });
+  p.hear({ terminalFontSize: 16 });
+  assert.equal(p.canUndo(), true, 'another setting, and the same value');
+  p.hear({ terminalFontSize: 20 });
+  assert.equal(p.canUndo(), false);
+  await p.undo();
+  assert.equal(p.patches.length, 1);
+  await p.set('sv-keep-copies', '1');
+  assert.deepEqual([p.said(), p.canUndo()], ['Saved', false]);
+  await p.set('sv-keep-copies', '9');
+  assert.equal(p.canUndo(), true, 'more deletes nothing');
+});
+
+test('when it is not known how much the copies use, it is asked too', async () => {
+  for (const sessionKeepOverview of [async () => ({ ok: false, error: 'no' }), async () => { throw new Error('no'); }]) {
+    const p = await openPanel({ global: { keepCopiesGb: 5 } }, { api: { sessionKeepOverview } });
+    await p.set('sv-keep-copies', '1');
+    assert.deepEqual([p.asked.length, p.patches], [1, []]);
+    assert.match(p.asked[0], /could not be read/);
+  }
+});
+
+test('to let Claude do everything without asking is a question first, once, and in a folder too', async () => {
+  for (const mode of ['__dangerous_skip__', 'bypassPermissions']) {
+    const no = await openPanel({}, { project: '/p' });
+    await no.set('sv-perm-mode', mode);
+    assert.deepEqual([no.asked.length, no.patches, no.el('sv-perm-mode').value], [1, [], '']);
+    const yes = await openPanel({}, { yes: true });
+    await yes.set('sv-perm-mode', mode);
+    await yes.set('sv-perm-mode', 'plan');
+    await yes.undo(); // it was there a moment ago
+    assert.deepEqual([yes.asked.length, yes.patches.length], [1, 3]);
+  }
+});
+
+test('the permission mode is shown as it counts, also when a file has only one of its two names', async () => {
+  const skips = await openPanel({ global: { dangerouslySkipPermissions: true }, 'project:/p': { permissionMode: 'plan' } }, { project: '/p' });
+  assert.equal(skips.el('sv-perm-mode').value, '__dangerous_skip__');
+  const plans = await openPanel({ global: { permissionMode: 'plan' }, 'project:/p': { dangerouslySkipPermissions: false } }, { project: '/p' });
+  assert.equal(plans.el('sv-perm-mode').value, 'plan');
+  plans.hear({ permissionMode: 'auto' });
+  assert.equal(plans.el('sv-perm-mode').value, 'auto', 'also when that changes elsewhere');
+});
+
+test('the settings of a folder follow another window, those of the app under them, and the limits in their file', async () => {
+  const limits = { ok: true, own: { limit: null, rearm: null }, defaults: { limit: 400000, rearm: 150000 } };
+  const p = await openPanel({ global: { preLaunchCmd: 'aws' } }, { project: '/p', api: { readCtxLimits: async () => limits } });
+  p.hearFolder('project:/other', { chrome: true }, []);
+  assert.equal(p.el('sv-chrome').checked, false);
+  p.hearFolder('project:/p', { chrome: true }, []);
+  p.hear({ worktree: true, preLaunchCmd: 'env', chrome: false });
+  assert.deepEqual([p.el('sv-chrome').checked, p.el('sv-worktree').checked, p.el('sv-pre-launch').value], [true, true, 'env'], 'its own value stays');
+  p.hearFolder('project:/p', {}, ['chrome']);
+  assert.equal(p.el('sv-chrome').checked, false);
+  p.type('sv-pre-launch', 'half');
+  p.hear({ preLaunchCmd: 'late' });
+  assert.equal(p.el('sv-pre-launch').value, 'half');
+  p.hearFolder('project:/p', { ctxLimit: 700000, ctxRearm: null }, []);
+  assert.deepEqual([p.el('sv-ctx-limit').value, p.el('sv-ctx-rearm').value], ['700', '150']);
+  assert.deepEqual(p.patches, []);
+});
+
+test('the Scratch folder cannot be hidden', async () => {
+  assert.ok((await openPanel({}, { project: '/p' })).el('sv-remove-btn'));
+  assert.equal((await openPanel({}, { project: '/p', scratch: true })).el('sv-remove-btn'), undefined);
+});
+
+test('a quit hears of a refusal that comes a moment later, and asks nothing about copies itself', async () => {
+  const p = await openPanel({ global: { keepCopiesGb: 5 } }, { api: { mergeSetting: async () => { await settle(); throw new Error('disk full'); }, sessionKeepOverview: async () => ({ bytes: 3e9 }) } });
+  p.type('sv-add-dirs', '/lib');
+  await p.window.settingsAnswered();
+  assert.equal(p.window.settingsUnsaved(), true);
+  const copies = await openPanel({ global: { keepCopiesGb: 5 } }, { api: { sessionKeepOverview: async () => ({ bytes: 3e9 }) } });
+  copies.type('sv-keep-copies', '1');
+  await copies.window.settingsAnswered();
+  assert.deepEqual([copies.window.settingsUnsaved(), copies.asked], [true, []]);
 });

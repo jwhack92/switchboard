@@ -2380,13 +2380,15 @@ try {
     if (!slug) return { error: 'This folder cannot have limits of its own.' };
     return ctxLimits.readProjectLimits(claudeCtxDir(), slug);
   });
-  // limit, rearm: integers in tokens, or null for "the default's".
+  // limit, rearm: integers in tokens, null for "the default's", undefined to leave it as it is.
   ipcMain.handle('write-ctx-limits', (_event, projectPath, limit, rearm) => {
     const slug = ctxLimitsSlug(projectPath);
     if (!slug) return { ok: false, error: 'This folder cannot have limits of its own.' };
     const result = ctxLimits.writeProjectLimits(claudeCtxDir(), slug, limit, rearm);
-    if (result.ok) log.info(`[ctx-limits] ${slug} limit=${limit == null ? 'default' : limit} rearm=${rearm == null ? 'default' : rearm}`);
-    else log.warn(`[ctx-limits] ${slug} refused: ${result.error}`);
+    if (result.ok) {
+      log.info(`[ctx-limits] ${slug} limit=${result.own.limit ?? 'default'} rearm=${result.own.rearm ?? 'default'}`);
+      registry.broadcast('folder-settings-changed', 'project:' + projectPath, { ctxLimit: result.own.limit, ctxRearm: result.own.rearm }, []);
+    } else log.warn(`[ctx-limits] ${slug} refused: ${result.error}`);
     return result;
   });
 } catch (err) {
@@ -2598,6 +2600,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   // A key that was taken out counts as its default from now on.
   const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
   if (key === 'global') globalSettingsSaved(now, value);
+  else if (String(key).startsWith('project:')) registry.broadcast('folder-settings-changed', key, patch, unset);
   return { ok: true, value };
 });
 

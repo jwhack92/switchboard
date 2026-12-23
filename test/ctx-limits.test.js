@@ -79,6 +79,12 @@ test('ctx-limits: a write changes one entry and keeps other projects, unknown ke
     assert.deepEqual([r.effective.limit, r.effective.rearm, r.effective.source], [500000, 150000, 'project']);
     assert.deepEqual(fs.readdirSync(t.dir), ['limits.json'], 'the temp file was renamed, not left');
 
+    // One of the two alone: the other stays as another window, or a hand, has written it.
+    fs.writeFileSync(t.file, JSON.stringify({ version: 1, projects: { [PO]: { limit: 500000, rearm: 90000, note: 'mine' } } }));
+    ctxLimits.writeProjectLimits(t.dir, PO, 700000, undefined);
+    ctxLimits.writeProjectLimits(t.dir, OTHER, undefined, 80000);
+    assert.deepEqual(JSON.parse(fs.readFileSync(t.file, 'utf8')).projects, { [PO]: { limit: 700000, rearm: 90000, note: 'mine' }, [OTHER]: { rearm: 80000 } });
+
     // Blank = the default's: the key goes; an entry left with nothing goes too.
     assert.equal(ctxLimits.writeProjectLimits(t.dir, PO, null, null).ok, true);
     assert.deepEqual(JSON.parse(fs.readFileSync(t.file, 'utf8')).projects[PO], { note: 'mine' });

@@ -378,10 +378,11 @@ test('an import writes what is ticked and tells the windows, tasks are off, and 
     const { a: _, ...rows } = { a, global: db.getSetting('global'), folderSettings: db.getSetting('project:' + a), keys: db.getSetting('appKeys'), groups: db.getSetting('folderGroups').groups, order: db.getSetting('sidebarProjectOrder').order.map((one) => path.basename(one)),
       stars: db.getSetting('starredProjects').map((one) => path.basename(one)), colors: db.getSetting('folderColors').map((one) => [path.basename(one.folder), one.color]), prompts: db.listSavedPrompts().map((one) => [one.name, one.text, one.sortOrder]), schedules: db.listSchedules().map((one) => [one.name, one.prompt, one.enabled, one.projectId]) };
     rows.groups = rows.groups.map((group) => [group.name, group.folded, group.folders.map((one) => path.basename(one))]);
+    const first = sent[1].slice(2);
     const told = sent.splice(0).map(([name]) => name);
     const info = await call('undo-info');
     const undone = await call('undo');
-    return { items: seen.items.length, risky: seen.items.filter((item) => item.risk).map((item) => item.name), looked, result, rows, told, info, undone, back: state() === before, again: await call('undo'), toldBack: sent.map(([name]) => name), look: sent[0] };`);
+    return { items: seen.items.length, risky: seen.items.filter((item) => item.risk).map((item) => item.name), looked, result, rows, told, info, undone, back: state() === before, again: await call('undo'), toldBack: sent.map(([name]) => name), look: sent[0], folder: [first, sent[1].slice(2)] };`);
   assert.equal(out.looked, true, 'to compare writes nothing');
   assert.deepEqual(out.result, { imported: out.items, tasks: 2 });
   assert.deepEqual(out.risky, ['a: Permission mode', 'In P (P)']);
@@ -389,13 +390,14 @@ test('an import writes what is ticked and tells the windows, tasks are off, and 
     global: { look: 'light', windowLayout: 7 }, folderSettings: { permissionMode: null, dangerouslySkipPermissions: true }, keys: { switcher: '', grid: 'Ctrl+Shift+KeyP' },
     groups: [['Apps', true, ['a', 'b']]], order: ['a', 'b'], stars: ['b'], colors: [['a', 'blue']], prompts: [['Q', 'new', 4], ['N', 'n', 5]], schedules: [['S', 'new', 0, null], ['In P', 'x', 0, 'p']],
   });
-  const all = ['global', 'app-keys-changed', 'project-order', 'project-stars', 'folder-colors', 'folder-groups', 'saved-prompts-changed', 'lists'];
+  const all = ['global', 'folder-settings-changed', 'app-keys-changed', 'project-order', 'project-stars', 'folder-colors', 'folder-groups', 'saved-prompts-changed', 'lists'];
   assert.deepEqual(out.told, all);
   assert.equal(out.info.count, out.items);
   assert.equal(out.undone.left, 0);
   assert.equal(out.back, true);
   assert.deepEqual(out.toldBack, all);
   assert.deepEqual(out.look[1], { chrome: true, look: 'dark' });
+  assert.deepEqual(out.folder, [[{ permissionMode: null, dangerouslySkipPermissions: true }, []], [{}, ['dangerouslySkipPermissions', 'permissionMode']]], 'a page with the settings of the folder shows them');
   assert.match(out.again.error, /no import to undo/);
 });
 

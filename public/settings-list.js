@@ -16,6 +16,7 @@
 //   named   what a refusal calls it, where that is not the label
 //   wide    the field stands below its words, as wide as the page
 //   button  what the button says
+//   asks    saving it can need a question (mayWrite in settings-panel.js)
 //   late    a line that is known a moment later: it has its room from the start
 //
 // The order in here is the order on the page: what is changed most comes first.
@@ -64,7 +65,7 @@
     { id: 'sv-restore-startup', key: 'restoreOnStartup', group: 'sessions', kind: 'select', only: 'global', label: 'Reopen last sessions at startup', words: 'restore restart resume launch start boot reboot previous windows claude open terminals' },
     { id: 'sv-ask-quit', key: 'askBeforeQuit', group: 'sessions', more: true, kind: 'toggle', only: 'global', label: 'Ask before quitting', help: 'Only when work would stop or text would be lost.', words: 'close exit confirm confirmation warn unsaved loses runs saved' },
     { id: 'sv-start-set', key: 'startSetOnStartup', group: 'sessions', more: true, kind: 'select', only: 'global', label: 'Start a set with the app', help: 'Sets are made under Start sets, beside the +.', words: 'startup launch sessions morning automatic open group autostart boot' },
-    { id: 'sv-keep-copies', key: 'keepCopiesGb', group: 'sessions', more: true, kind: 'number', only: 'global', min: 0.5, max: 50, step: 0.5, off: true, unit: 'GB', label: 'Space for copies of sessions', help: 'Of pinned ones, and of those with “Keep a copy”. 0.5 to 50, 0 for none.', late: 'sv-keep-text', words: 'backup keep delete old cleanup cleanupPeriodDays transcripts retention disk history expire storage limit' },
+    { id: 'sv-keep-copies', key: 'keepCopiesGb', group: 'sessions', more: true, kind: 'number', only: 'global', min: 0.5, max: 50, step: 0.5, off: true, asks: true, unit: 'GB', label: 'Space for copies of sessions', help: 'Of pinned ones, and of those with “Keep a copy”. 0.5 to 50, 0 for none.', late: 'sv-keep-text', words: 'backup keep delete old cleanup cleanupPeriodDays transcripts retention disk history expire storage limit' },
 
     // --- List and folders ---
     { id: 'sv-visible-count', key: 'visibleSessionCount', group: 'list', kind: 'number', only: 'global', min: 1, max: 100, step: 1, whole: true, unit: 'sessions', label: 'Sessions shown for each folder', help: '1 to 100. The rest is behind “show all”.', words: 'max visible maximum number limit list sidebar older' },
@@ -79,7 +80,7 @@
     { id: 'sv-questionSound', key: 'questionSound', group: 'alerts', kind: 'toggle', only: 'global', label: 'Sound when a session needs you', help: 'Not when the voice says it.', words: 'alerts beep chime audio ring waiting question mute silent quiet noise volume bell' },
     { id: 'sv-taskbarCount', key: 'taskbarCount', group: 'alerts', kind: 'toggle', only: 'global', label: 'Count on the taskbar button', help: 'How many sessions need you.', words: 'badge number dock overlay icon' },
     { id: 'sv-notify-example', group: 'alerts', more: true, kind: 'button', button: 'Show an example', helpId: 'sv-notify-answer', only: 'global', label: 'Try a notification', help: 'It works with the notifications off, too.', words: 'test alerts popup toast' },
-    { id: 'sv-trayIcon', key: 'trayIcon', group: 'alerts', more: true, kind: 'toggle', only: 'global', label: 'Icon in the notification area', help: 'Beside the clock. Closing the last window still quits.', helpMac: 'In the menu bar. Without a window the app goes on running.', words: 'tray system menu bar background taskbar minimize hide count how many sessions need opens' },
+    { id: 'sv-trayIcon', key: 'trayIcon', group: 'alerts', more: true, kind: 'toggle', only: 'global', label: 'Icon in the notification area', help: 'Beside the clock. Closing the last window still quits.', helpMac: 'In the menu bar. Without a window the app goes on running.', words: 'tray system menu bar background taskbar minimize hide count how many sessions need opens close' },
     { id: 'sv-planNotice', key: 'planNotice', group: 'alerts', more: true, kind: 'toggle', only: 'global', label: 'Note when a limit will be met early', help: 'In the status bar, when your plan will not last at your pace.', words: 'usage quota warning' },
     { id: 'sv-riseNotice', key: 'riseNotice', group: 'alerts', more: true, kind: 'toggle', only: 'global', label: 'Note when a limit rises fast', help: 'In the status bar, with the session that most likely did it.', words: 'usage plan quota jump expensive tokens warning week' },
     { id: 'sv-pullChecks', key: 'pullChecks', group: 'alerts', more: true, kind: 'toggle', only: 'global', label: 'State of pull requests', help: 'Asks GitHub every five minutes, through gh and with your sign-in.', words: 'pr prs checks ci merged review comments failed' },
@@ -93,7 +94,7 @@
 
     // --- Keys ---
     { id: 'sv-keys', group: 'keys', kind: 'list', wide: true, only: 'global', label: 'Keys of the app', help: 'Click a row and press the new key.', words: 'keyboard shortcuts hotkeys bindings change remap keybindings hotkey combination' },
-    { id: 'sv-keys-btn', group: 'keys', kind: 'button', button: 'Show the list', only: 'global', label: 'All keys', help: 'Also those you cannot set.', words: 'keyboard shortcuts hotkeys keybindings bindings cheat sheet search' },
+    { id: 'sv-keys-btn', group: 'keys', kind: 'button', button: 'Show the list', only: 'global', label: 'All keys', help: 'Also those you cannot set.', words: 'keyboard shortcuts hotkeys keybindings bindings cheat sheet search help' },
     { id: 'sv-everywhereKey', key: 'everywhereKey', group: 'keys', more: true, kind: 'key', only: 'global', label: 'Key that works everywhere', help: 'From any program to the next session that needs you, and back.', words: 'global hotkey shortcut system wide keyboard front quick switcher' },
     { id: 'sv-answerKey', key: 'answerKey', group: 'keys', more: true, kind: 'key', only: 'global', label: 'Key for a small answer window', help: 'Answer what waits for you over any program.', words: 'global hotkey shortcut system wide keyboard reply question popup box' },
 

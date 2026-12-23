@@ -240,6 +240,7 @@ contextBridge.exposeInMainWorld('api', {
   getAppKeys: () => ipcRenderer.invoke('app-keys-get'),
   setAppKey: (id, key) => ipcRenderer.invoke('app-keys-set', id, key),
   onAppKeysChanged: (cb) => ipcRenderer.on('app-keys-changed', (_e, changes) => cb(changes)),
+  onFolderSettingsChanged: (cb) => ipcRenderer.on('folder-settings-changed', (_e, key, patch, unset) => cb(key, patch, unset)),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
