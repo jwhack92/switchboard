@@ -52,7 +52,7 @@ const { errorText } = require('../values');
 
 const SIG_CLOSING = 0;
 const SIG_CLOSED = 1;
-const QUERY_NAMES = ['summary', 'models', 'daily', 'sessions', 'context', 'recent', 'ofSessions'];
+const QUERY_NAMES = ['summary', 'models', 'daily', 'sessions', 'context', 'recent', 'limit', 'ofSessions'];
 const DEFAULT_BUSY_MS = 5000;
 
 function signalOf(buf) {

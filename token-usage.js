@@ -40,6 +40,7 @@ const { isGone } = require('./token-usage-gone');
 const { renameHeld, HELD } = require('./write-whole');
 const { prepareMoved, sameFile } = require('./token-usage-moved');   // no database is opened or loaded by it
 const { two, errorText: errMsg } = require('./values');
+const { TABLE_SQL: LIMITS_SQL, prepareHistory } = require('./token-usage-limits');   // the same
 const { isDue: tidyIsDue, startTidy } = require('./token-usage-tidy');   // the same
 
 const SCHEMA_VERSION = 1;
@@ -64,6 +65,7 @@ const RESPAWN_DELAYS_MS = [5000, 30000, 120000];
 const WORKER_SILENT_MS = 10 * 60 * 1000;
 const SCAN_HELLO_MS = 30000;            // no hello by then: the scanner did not start, it is replaced
 const CHANGED_SESSIONS_MAX = 500;
+const LIMITS_WAITING_MAX = 24;          // readings of the limits, one every 5 minutes, that wait for the store
 const KINDS = new Set(['main', 'subagent', 'workflow']);
 const OFF_REASON = 'disabled by ' + OFF_FILE;
 
@@ -152,7 +154,7 @@ CREATE TABLE IF NOT EXISTS compactions (
   pre_tokens  INTEGER,
   post_tokens INTEGER
 );
-`;
+${LIMITS_SQL}`;
 
 // Created only after the first backfill: a bulk load without its secondary
 // indexes is cheaper (design 2.3). One statement each, because after a backfill
@@ -174,6 +176,7 @@ DROP TABLE IF EXISTS responses;
 DROP TABLE IF EXISTS sightings;
 DROP TABLE IF EXISTS compactions;
 DROP TABLE IF EXISTS files;
+DROP TABLE IF EXISTS limit_readings;
 DROP TABLE IF EXISTS meta;
 `;
 
@@ -329,6 +332,7 @@ let heldTimer = null;
 let rescanWaits = false;      // Rebuild waits for tidyGoing
 let openTimer = null;         // the store is in use and is opened again then
 let busy = false;             // another program held the store at the last try to write
+let limitsWaiting = [];       // [{ parts, atMs }] that could not be written yet
 let movedTimer = null;        // the chain that joins renamed files to their history, one step per timer turn
 let lastBroadcastMs = -Infinity;
 
@@ -559,6 +563,7 @@ function prepareAll() {
   S.tzUpdate = db.prepare('UPDATE responses SET local_day = ? WHERE rowid = ?');
 
   S.moved = prepareMoved(db);
+  S.noteLimits = prepareHistory(db);
   S.applyTx = db.transaction(applyChunkRows);
   S.tzTx = db.transaction((rows) => {
     for (const r of rows) {
@@ -819,6 +824,7 @@ function initImpl(c) {
   // well" and "init never ran" look the same.
   logAt('info', '[token-usage] opened ' + dbPath + ' schema ' + SCHEMA_VERSION + ', ' + fileCount() + ' files');
 
+  writeLimits();
   spawnWorker();
   // 6. Deferred: the zone recompute, then the startup walk. Not inline, so the
   // first window's own start-up work is not competing with it.
@@ -2381,6 +2387,33 @@ function tzStep(afterRowid) {
   tzTimer = later(0, 'zone recompute', () => tzStep(next));
 }
 
+// The limits of the plan as the service gave them (token-usage-limits.js). A store that is
+// not open yet, or that another program has, gets them with the next reading. When the
+// counting is turned off nothing is kept.
+function noteLimitsImpl(parts, atMs) {
+  const isPart = (one) => !!one && textOrNull(one.key) !== null && isNum(one.percent) && (one.resetsAtMs === null || isNum(one.resetsAtMs));
+  if (!Array.isArray(parts) || !parts.every(isPart) || !isNum(atMs)) return { error: 'bad request: no reading' };
+  if (reasonCode() === 'kill-switch') { limitsWaiting = []; return { ok: false }; }
+  limitsWaiting = [...limitsWaiting, { parts, atMs }].slice(-LIMITS_WAITING_MAX);
+  writeLimits();
+  return { ok: true };
+}
+
+function writeLimits() {
+  if (state !== 'ok' || !db || stopped || fileTaken()) return;
+  while (limitsWaiting.length) {
+    const one = limitsWaiting.shift(); // first: one that cannot be written at all is not tried for ever
+    try {
+      if (written(() => S.noteLimits(one.parts, one.atMs))) continue;
+      limitsWaiting.unshift(one);
+      return;
+    } catch (err) {
+      if (isCorrupt(err)) throw err;
+      logOnce('warn', '[token-usage] a reading of the limits was not kept: ' + errMsg(err)); // the tokens go on
+    }
+  }
+}
+
 // At most one token-stats-changed per second. The wait is never longer than
 // that second: with the system clock set back, "one second after the last
 // message" is as far away as the clock was moved.
@@ -2505,6 +2538,7 @@ module.exports = {
   // the store off (state 'disabled') instead of repeating on every event.
   init: guard('init', initImpl, true),
   noteChanged: guard('noteChanged', noteChangedImpl, false),
+  noteLimits: guard('noteLimits', noteLimitsImpl, false),
   catchUp: guard('catchUp', catchUpImpl, false),
   flush: guard('flush', flushImpl, true),
   rescan: guard('rescan', rescanImpl, true),
@@ -2523,6 +2557,7 @@ module.exports = {
   sessions: guardQuery('sessions', (q) => runQuery('sessions', q)),
   context: guardQuery('context', (q) => runQuery('context', q)),
   recent: guardQuery('recent', (q) => runQuery('recent', q)),
+  limit: guardQuery('limit', (q) => runQuery('limit', q)),
   ofSessions: guardQuery('ofSessions', (q) => runQuery('ofSessions', q)),
   // For tests and for the queries module's tests.
   createSchema: plain((handle) => { createSchema(handle); return { ok: true }; }),
