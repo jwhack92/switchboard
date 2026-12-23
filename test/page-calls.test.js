@@ -38,7 +38,19 @@ function apiOf(preload) {
   });
   return api;
 }
+
 const api = apiOf(read('preload.js'));
+
+test('no name stands twice in preload.js', () => {
+  // Two branches each bring one, git keeps both, and the second wins without a word.
+  const twice = [];
+  visit(acorn.parse(read('preload.js'), { ecmaVersion: 'latest' }), (node) => {
+    if (node.type !== 'ObjectExpression') return;
+    const names = node.properties.filter((p) => p.type === 'Property' && !p.computed).map((p) => p.key.name ?? p.key.value);
+    twice.push(...names.filter((name, i) => names.indexOf(name) !== i));
+  });
+  assert.deepEqual(twice, []);
+});
 
 test('no function of the page is given more than it takes', () => {
   assert.ok(page.length > 150, 'the scripts were read');
