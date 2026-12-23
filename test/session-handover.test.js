@@ -555,6 +555,18 @@ test('a page that goes hands over what main has not kept, and the next one gets 
   assert.equal(h.hasLess({ ...s, exited: true }), false);
 });
 
+test('the text a page leaves comes with the size of the terminal, as what main has kept does', () => {
+  const h = createSessionHandover();
+  const s = { ...plainTerminal(), isPlainTerminal: false };
+  print(h, s, 'drawn before ');
+  keepSize(s, 170, 54);
+  print(h, s, 'drawn at 170 ');
+  assert.equal(h.leave(s, { text: 'ALL OF IT ', mark: 2, size: 'what a page says is not taken' }), true);
+  print(h, s, 'and after');
+  assert.equal(h.hasAll(s), true);
+  assert.equal(texts(h.attach(s)).join(''), `${sizeMark(170, 54)}ALL OF IT and after`);
+});
+
 test('a session whose window is gone is shown by nobody', () => {
   const h = createSessionHandover();
   const s = plainTerminal();

@@ -104,7 +104,7 @@ test('the destination is told to adopt and the source to release', () => {
   assert.ok(adopt, 'destination must receive adopt-session');
   assert.strictEqual(adopt[1], 20);
   assert.strictEqual(adopt[3].sessionId, 's1');
-  assert.deepStrictEqual(handover.attach(sessions.s1)[0], ['BUFc'],
+  assert.strictEqual(handover.attach(sessions.s1)[0][0], 'BUFc',
     'the snapshot must reach the destination when it opens the session, or history is lost');
 
   assert.ok(release, 'source must receive release-session');
@@ -184,7 +184,7 @@ test('a target window that no longer exists becomes a tear-off, not a lost sessi
   assert.ok(res.created, 'a closed target must fall back to a new window');
   assert.strictEqual(created.length, 1);
   assert.deepStrictEqual(handover.pageLoaded(99).map((m) => m.sessionId), ['s1']);
-  assert.deepStrictEqual(handover.attach(sessions.s1)[0], ['BUFc']);
+  assert.strictEqual(handover.attach(sessions.s1)[0][0], 'BUFc');
   // Still ordered: own it, then release the source.
   const kinds = calls.map(c => c[0]);
   assert.ok(kinds.indexOf('setOwner') < kinds.indexOf('sendTo'));
@@ -199,7 +199,7 @@ test('tearing off tells the new window nothing before its page has loaded', () =
   assert.ok(res.created);
   assert.ok(!calls.some(c => c[2] === 'adopt-session'), 'a page that is loading has no listener');
   assert.deepStrictEqual(handover.pageLoaded(99), [{ sessionId: 's1', projectPath: '/proj', isPlainTerminal: false }]);
-  assert.deepStrictEqual(handover.attach(sessions.s1)[0], ['BUFc']);
+  assert.strictEqual(handover.attach(sessions.s1)[0][0], 'BUFc');
   const release = calls.find(c => c[2] === 'release-session');
   assert.ok(release, 'the source still has to drop its view');
   assert.strictEqual(release[1], 10);
@@ -311,7 +311,7 @@ test('the session gets a new id while the page takes the snapshot: it is moved a
   assert.strictEqual(answer.ok, true, answer.error);
   assert.strictEqual(h.owners.get('s2'), 20);
   assert.deepStrictEqual(h.calls.filter((c) => c[2] === 'release-session'), [['sendTo', 10, 'release-session', 's2']]);
-  assert.deepStrictEqual(h.handover.attach(live)[0], ['BUFc'], 'with its snapshot');
+  assert.strictEqual(h.handover.attach(live)[0][0], 'BUFc', 'with its snapshot');
 });
 
 /** A drag from window 10, with the poll timer in the test's hands. */

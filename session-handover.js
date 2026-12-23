@@ -169,10 +169,13 @@ function createSessionHandover() {
     return true;
   }
 
-  /** The page that shows the session goes. Whoever opens it next gets this snapshot and what came after it. */
+  /**
+   * The page that shows the session goes. Whoever opens it next gets this snapshot and what
+   * came after it, at the size the program has: no page gives it another one meanwhile.
+   */
   function leave(session, snapshot) {
     if (session.move || !isUsable(session, snapshot)) return false;
-    session.move = { session, windowId: null, snapshot: { ...snapshot, begun: begunSequence(session, snapshot.mark) }, unseen: 0 };
+    session.move = { session, windowId: null, snapshot: { ...snapshot, begun: begunSequence(session, snapshot.mark), size: session.lastSize }, unseen: 0 };
     session.rendererAttached = false;
     return true;
   }
