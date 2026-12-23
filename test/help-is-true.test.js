@@ -99,3 +99,13 @@ test('the words for the newest features find them first', () => {
   const found = Object.fromEntries(Object.keys(first).map((words) => [words, inOrder.find(({ text }) => helpMatches(text, words))?.id]));
   assert.deepEqual(found, first);
 });
+
+test('what left the screen for a menu is found in Help by the words it had there', () => {
+  const found = (words) => entries.filter((entry) => helpMatches(helpEntryText(entry), words)).map(({ id }) => id);
+  const wanted = {
+    'titles only': 'search-all', Tt: 'search-all', bookmarks: 'bookmarks', export: 'messages', 'wrap lines': 'changes', inline: 'changes', 'side by side': 'changes', 'one file': 'changes',
+    'by session': 'changed-by', gitignore: 'commit-staged', 'go to line': 'symbols', 'copy path': 'symbols', 'new track': 'projects', 'attach folder': 'projects', 'mark as done': 'projects',
+    'scheduled tasks': 'projects', tasks: 'tasks-json', 'usage limits': 'stats', voice: 'voice',
+  };
+  assert.deepEqual(Object.entries(wanted).filter(([words, id]) => !found(words).includes(id)).map(([words]) => words), []);
+});
