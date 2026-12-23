@@ -169,6 +169,8 @@ if (isStats) {
       if (typed) remember(typed); // the real one takes no empty prompt
       // Like a program that will not go: then the app has to end it, not only close its terminal.
       if (typed === 'stay') { process.on('SIGHUP', () => note('', { told: 'to end' })); process.stdin.on('error', () => {}); setInterval(() => {}, 1000); }
+      // As on a computer that is very busy: for 6 s it neither reads nor draws.
+      if (typed === 'stuck') setTimeout(() => { for (const until = Date.now() + 6000; Date.now() < until;); }, 300);
       if (typed === 'work' || typed === 'rest') tellStatus(typed === 'work' ? 'busy' : 'idle');
       if (typed === 'ask') tellStatus('waiting', 'permission prompt');
       else if (asked) tellStatus('idle'); // whatever was typed is the answer
