@@ -221,9 +221,11 @@ function createDeskHands({ run, inMain, typing, promised, tools }) {
       const starts = !row || /is-project/.test(row?.kind) || !/is-(action|setting)/.test(row?.kind);
       const isTooMany = (starts && await countOpen() >= MOST_OPEN) || (/window/i.test(row?.name) && windows().length >= mostWindows) || /^Stop scheduled|^Start Set|^Set /.test(row?.name);
       if (end === 'Escape' || !row || isTooMany) {
+        // One that is just opening, from the step before, comes on screen by itself.
+        const now = await page.value('activeSessionId && [...openSessions.values()].every((e) => !e.opening) ? sessionOnScreen() : null');
         await page.escape();
         if (!await until(async () => !await isThere(page, '.quick-switch'), 1000)) return fault('no way out', 'Escape does not close the switcher');
-        return had && await page.value('sessionOnScreen()') !== had ? fault('the switcher went away by itself', `Escape led from ${had} to another session`) : true;
+        return now && now === had && await page.value('sessionOnScreen()') !== now ? fault('the switcher leads elsewhere', `Escape led from ${now} to another session`) : true;
       }
       if (/^Next messages/.test(row.name)) await page.value('window.randomUserNext = sessionOnScreen()'); // whose list is on screen then (AGREES in newest.js)
       if (row.name === 'Stop this session' && had && isStarted(had)) noteStopped(had, false);
