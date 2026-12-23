@@ -5,6 +5,11 @@
 //
 // Not by NODE_COMPILE_CACHE: the programs in the terminals would inherit it.
 //
+// Node writes them itself when the process ends, after the windows are gone. Not sooner,
+// with flushCompileCache(): that is one piece, 0.8 s for three hundred files on Windows, in
+// which no terminal gets its output. It came 10 s after the first start of each version. An
+// app that is killed has written none, and its next start compiles once more.
+//
 // Node clears nothing there: not what an older Electron left, nor what it could not
 // write to its end on a full disk. So that is done here, after each start.
 
@@ -12,7 +17,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const Module = require('module');
 
-const WRITE_AFTER_MS = 10000; // at the exit as well, but an app that is killed has none
+const TIDY_AFTER_MS = 10000;
 const MOST_FILES = 1500;      // a start leaves some three hundred, and files of the app come and go with its versions
 const HALF_WRITTEN_MS = 60000;
 
@@ -42,9 +47,8 @@ function useCompileCache(dir, { node = Module, setTimer = setTimeout, env = proc
     const { status } = node.enableCompileCache(root);
     if (status !== node.constants.compileCacheStatus.ENABLED) return false;
     setTimer(() => {
-      try { node.flushCompileCache(); } catch { /* the next start compiles again */ }
       try { tidy(root, node.getCompileCacheDir()).catch(() => {}); } catch { /* the next start tries again */ }
-    }, WRITE_AFTER_MS)?.unref?.();
+    }, TIDY_AFTER_MS)?.unref?.();
     return true;
   } catch { return false; }
 }
