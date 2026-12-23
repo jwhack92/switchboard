@@ -46,21 +46,37 @@
 /* What still has no room is cut off: it never lies under the pointer of another button. The margin is for the focus ring. */
 #bar-notices, #status-bar-note, .start-set-line { overflow: clip; overflow-clip-margin: 3px; }
 
-/* A line or a notice takes the room it needs and no more, for a notice can stay for days:
-   first that of the buttons that can wait, whose names are cut, and of the name in a hint (session-memory.css), */
-#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])) > .status-low { flex-shrink: 1e8; }
-#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))
-  > :is(#saved-prompts-btn, #process-view-btn, #session-memory, #help-btn, #keep-awake-btn) { flex-shrink: 1e8; min-width: 0; overflow-x: clip; overflow-clip-margin: 3px; text-overflow: ellipsis; }
-/* and in a narrow window all of it. Not the button of the voice: it is there only while that is on, and is what says so and silences it. */
-@media (max-width: 900px) {
-  #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))
-    > :is(#saved-prompts-btn, #process-view-btn, #session-memory, #help-btn, #keep-awake-btn) { display: none; }
+/* ---- What can wait: Help, Saved prompts, Processes, the memory, "Kept awake" ----
+   Each is there whole or not at all. The box wraps, and shows its first line only: what has no room is
+   on the next one. So the last goes first, and those before it keep their places under the pointer.
+   bar-room.js keeps the keyboard off what is not seen. */
+#bar-can-wait {
+  --between: 12px;    /* the gap of the bar */
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  row-gap: 40px;
+  min-width: 0;
+  margin-right: calc(-1 * var(--between));    /* so an empty box takes no gap: each button has its own behind it */
+  height: 24px;
+  overflow-y: clip;
 }
-/* "3 need you", "Stop scheduled tasks" and the voice stay, and leave little for the names; so does one more
-   name, "Kept awake": of "Help" there was an H. */
-@media (max-width: 1100px) {
-  #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])):has(> #waiting-count-btn:not([hidden]), > #status-bar-stop:not(:empty), > #status-bar-speech > :not([hidden]), > #keep-awake-btn:not([hidden]))
-    > :is(#saved-prompts-btn, #process-view-btn, #session-memory, #help-btn, #keep-awake-btn) { display: none; }
+/* As high as the line, and without a width: a first button that has no room goes to the next line too. */
+#bar-can-wait::before { content: ''; height: 24px; }
+#bar-can-wait > * { flex-shrink: 0; margin-right: var(--between); }
+#bar-can-wait > .no-room { visibility: hidden; }
+@media (max-width: 900px) { #bar-can-wait { --between: 7px; } }
+
+/* Who gives way first: the name in a hint (session-memory.css), then these buttons, then the text of a line
+   (9999, style.css) or of a notice (999). Without one of these, what the app says that it does goes before a button. */
+#status-bar > .status-low { flex-shrink: 1e24; }
+#status-bar > #bar-can-wait { flex-shrink: 1e16; }
+#status-bar:not(:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))) > :is(#status-bar-activity, #status-bar-updater) { flex-shrink: 1e20; }
+/* There the bar has two lines (narrow.css), and a third one would take a row from the terminal. */
+@media (max-width: 640px) {
+  #bar-can-wait { margin-block: -3px; }    /* no higher than its buttons */
+  #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])) > #bar-can-wait { display: none; }
 }
 
 /* In Settings, beside the version (program-notice.js). */
