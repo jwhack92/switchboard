@@ -1,4 +1,75 @@
-# Electron 44 upgrade: test report
+# Electron 44
+
+Electron 41.0.3 to 44.5.1 (Chromium 146 to 152, Node 24.14 to 24.21) and better-sqlite3 12.8 to 13.0.3. What was found, what was done, and what still has to be seen on Windows. The first half is about `integ/features-after` of 23 December 2026, on Linux; [the report of 21 December](#the-report-of-21-december), on Windows with a much older version of the app, is below it.
+
+## What was different, and what was done
+
+| Found | Done |
+| --- | --- |
+| **43: a file dialog without a folder begins in Downloads**, and the system no longer remembers the last one. Import settings and import saved prompts, on all systems; also the exports of settings, saved prompts and a message history on Linux, where a name alone counts as Downloads. | `file-dialogs.js` remembers the folder of the last file, for all five, also over a restart. |
+| **better-sqlite3 13 says it in other words when its program is missing**: the start showed a stack instead of "run npm install". | `missing-package.js` knows the new words. |
+| 44: `clipboard.writeBuffer` is gone. Only the stand-in of the smoke check used it, to put files on the clipboard. | It uses `ClipboardItem` where there is one. |
+| `scripts/upgrade/day.js` made the data of the older version with the Electron of this one. better-sqlite3 12 loads only in its own. | It takes the Electron of the older version. |
+| better-sqlite3 13 has its programs in `prebuilds`, not in `build/Release`. | The test of the package asks for those of all systems. |
+
+The app itself needs nothing of 44: the same source passes the first set of the smoke check on Electron 41.0.3 with better-sqlite3 12 too.
+
+## The breaking changes against this code
+
+Those that concern it. The others are in the table of 21 December.
+
+| Change | Where | |
+| --- | --- | --- |
+| 44 `clipboard` answers with promises | `main.js` (`clipboard-write-text`, `readClipboard`), `clipboard-write.js`, `saved-prompts.js` (`values`) | All three wait for it, and work with 41 too. |
+| 44 no `clipboard` in pages | `preload.js`, `answer-box-preload.js` | They ask main. Pages use the paste event. |
+| 44 ANGLE is part of the program | `terminal-holder-place.js` (`RUNTIME`) | The copy that keeps terminals running never had those libraries. The list of what `electron.exe` 44.5.1 loads at its start is the one of 41.0.3; `ffmpeg.dll` comes later, and is copied. |
+| 44 Unity support removed | `main.js` (`setBadge`), `taskbar.js` | `breaking-changes.md` says that `setBadgeCount` does nothing on Linux. The release notes and the source of 44.5.1 say otherwise: it goes to every dock that knows LauncherEntry. Left as it is. |
+| 44 macOS 12 | the README, the update feed | See [Before a release](#before-a-release). |
+| 43 dialogs begin in Downloads | `settings-carry.js`, `saved-prompts.js`, `history-export.js` | Repaired. The choice of a folder (`main.js`, `knowledge-ipc.js`) always names one. |
+| 43 round corners of frameless windows on Linux | `answer-box.js`, `drag-proxy.js` | Left as they are, as on Windows and macOS. Not seen: the test screen has no window manager. |
+| 43 `toBitmap()` | `from-anywhere.js`, `main.js` | Only `toPNG()` and `createFromBitmap()` are used. |
+| 42 notifications on macOS need a signed app | `session-notify.js` (`failed`) | A refusal is logged, and the example in the settings says that the system refused it. |
+| 42 Electron is fetched at the first use | `scripts/postinstall.js` | Fetched by `npm install`. |
+
+Not in that list, and looked at: `console-message` (both forms are read), `powerMonitor`, `powerSaveBlocker`, `globalShortcut`, `Tray`, the scheme for previews, `setZoomFactor`, and spell checking, which only the message of a commit has. No change of 42 to 44 names them.
+
+node-pty 1.1.0 is the same. It speaks N-API, so one build works in both.
+
+## The data, there and back
+
+With the real apps, `scripts/upgrade/`, from 41.0.3 to 44.5.1, back, and forward again:
+
+- `run.js --only there,keys,back`: what is on screen, the database and the keys are as before in each direction.
+- `day.js --only texts`: what the pages keep themselves (localStorage: texts not sent, sizes), there, back and there. Chromium 152 reads what 146 wrote, and the other way round.
+- `day.js --only goon`: 20 sessions of an app with Electron 41 go on without it. The one with 44 takes them over with their text, 41 takes them back, and 44 again.
+- `due.js` says FAIL for one line, "tells of nothing that was before it". It says the same from 41 to 41: it was written for `b5bfedf`, which keeps no list of runs.
+
+## Installing
+
+Tried on Linux with npm 11.16 and 12.2. npm 12 blocks the install script of node-pty and says so; `scripts/postinstall.js` builds it all the same. Older ones compile better-sqlite3, which needs the C++ tools. In a source folder: quit Switchboard first, since Windows does not replace a program that runs, then `npm install`.
+
+## To see on Windows
+
+In a source folder of this version. Each line: what to do, and what should come.
+
+1. `npm -v`: 11.16 or later. Quit Switchboard, `npm install`: it ends without an error. `node_modules\electron\dist\version` says 44.5.1.
+2. `npm test`, `npm run smoke`, `npm run smoke -- --second`: nothing fails.
+3. `npm run try`: this version beside the one in use, on a copy of its data. The list, names, pins and groups are the same.
+4. In a session type, delete, paste text with `Ctrl+V`, copy with `Ctrl+C`. Letters, box lines and symbols look as in the other window, at 125, 150 and 200 percent. Drag the window from one screen to another with a different scaling: the text gets sharp, and no line is lost.
+5. Copy a picture (`Win+Shift+S`) and paste it into a session; copy two files in the Explorer and paste them. The picture is there, and the two paths.
+6. Copy from a terminal while a clipboard manager or a remote desktop is open: the text arrives, or the note says that it did not.
+7. Settings, Export to a file, choose a folder other than Downloads. Import from a file: the dialog opens in that folder. Cancel, quit, start, Import again: the same folder.
+8. The + for a project, Browse: it opens where the last project was chosen. Escape, then type into the search: the letters arrive.
+9. Settings, Try a notification, **Show an example**: it appears, and a click on it brings the app to the front.
+10. Minimize a window while its session prints for a minute, and bring it back: the last lines are there at once, with no gap.
+11. Let the computer sleep for some minutes while a session rests, and wake it: typing works, and the plan usage is new within a minute.
+12. In the message of a commit type `teh`: the red line is there, and it goes with the right word.
+13. Drag a session out of its window, and into another one: the picture at the pointer has no black corners.
+14. With **Keep sessions running when Switchboard closes** on: in the version with Electron 41 start a session and quit. Start this one: the session goes on with its text. Task Manager shows `switchboard-terminals.exe`. Then the same back.
+15. Press and release `Alt`, twice: the menu of the window opens and closes, and the terminal has the keyboard again.
+16. Installers: `npx electron-builder --win --dir`, delete `resources\app-update.yml` in `dist\win-unpacked`, then `npm run smoke -- --program dist\win-unpacked\Switchboard.exe`: nothing fails.
+
+# The report of 21 December
 
 Branch `chore/electron-44`, 2026-12-21. Electron 41 to 44.5.1 (Chromium 152,
 Node 24.21), better-sqlite3 12 to 13.0.3. Checked on Windows 10 x64 (19045)
@@ -109,9 +180,9 @@ Read from `docs/breaking-changes.md` at tag v44.5.1, twice and independently.
 | 43 Window Controls Overlay on Linux | Not used. |
 | 43 `NativeImage.toBitmap()` colour space | Not used. Captures use `toPNG()`. |
 | 43 `chrome.scripting` CSS | Not used. |
-| 43 File dialogs start in Downloads | Not affected. The one dialog, Browse, passes the configured, last-used or home folder. |
+| 43 File dialogs start in Downloads | Not affected then: Browse, the one dialog, names a folder. See above for the later ones. |
 | 43 `showHiddenFiles` on Linux | Not used. |
-| 42 macOS notifications need a signed app | Not used. |
+| 42 macOS notifications need a signed app | Not used then. See above. |
 | 42 Offscreen rendering scale | Not used. |
 | **42** `electron` no longer downloads in `postinstall` | **Affected, fixed.** `ELECTRON_SKIP_BINARY_DOWNLOAD` no longer has any effect. |
 | 42 `clearStorageData` quotas, `createFromNamedImage` | Not used. |
@@ -136,8 +207,6 @@ Read from `docs/breaking-changes.md` at tag v44.5.1, twice and independently.
   `.viewer-panel-frame` or `.viewer-panel-media`.
 - Four copy actions ignore a failed copy (`terminal-manager.js`, twice in
   `file-actions.js`, `projects-view.js`): the user sees nothing.
-- Packaged builds warn that `build/icon.png` is missing; it is not in the
-  `files` list in `package.json`.
 
 Smaller effects of the upgrade, also left as they are: each installer carries
 the better-sqlite3 binary for all eight platforms (about 17 MB instead of 2),
