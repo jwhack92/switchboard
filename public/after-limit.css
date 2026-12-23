@@ -1,32 +1,5 @@
-/* What comes when a limit of the plan is over (after-limit.js): the notice, its list, and the mark in a row. */
-#after-limit-notice {
-  position: fixed;
-  right: 12px;
-  bottom: 32px;
-  z-index: 900; /* under every dialog */
-  max-width: calc(100vw - 24px);
-  box-sizing: border-box;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--c-text-87b);
-  background: var(--c-raised-23d);
-  border: 1px solid rgb(var(--c-waiting-tint7) / 0.4);
-  border-radius: 6px;
-  box-shadow: 0 4px 16px rgb(var(--c-shadow) / 0.4);
-}
-#after-limit-notice[hidden], #after-limit-notice button[hidden] { display: none; }
-#after-limit-notice span { margin-right: 4px; }
-/* Above the notices of an update. */
-#update-toast:not(.hidden) ~ #after-limit-notice { bottom: 92px; }
-body:has(> #program-notice:not(:empty)) #after-limit-notice { bottom: 92px; }
-body:has(> #program-notice:not(:empty)) #update-toast:not(.hidden) ~ #after-limit-notice { bottom: 152px; }
-
-#after-limit-notice button, .al-foot button {
+/* What comes when a limit of the plan is over (after-limit.js): the list and the mark in a row. The notice: bar-notices.css. */
+.al-foot button {
   padding: 4px 12px;
   font: inherit;
   color: var(--c-text-93b);
@@ -35,13 +8,13 @@ body:has(> #program-notice:not(:empty)) #update-toast:not(.hidden) ~ #after-limi
   border-radius: 4px;
   cursor: pointer;
 }
-#after-limit-notice button:hover, .al-foot button:hover:not(:disabled) { background: var(--c-raised-37); }
-#after-limit-notice .al-main, .al-foot .al-main { color: var(--c-on-bright-17); background: var(--c-accent-fill-76); border-color: var(--c-accent-76); }
-#after-limit-notice .al-main:hover, .al-foot .al-main:hover:not(:disabled) { background: var(--c-accent-fill-82); }
+.al-foot button:hover:not(:disabled) { background: var(--c-raised-37); }
+.al-foot .al-main { color: var(--c-on-bright-17); background: var(--c-accent-fill-76); border-color: var(--c-accent-76); }
+.al-foot .al-main:hover:not(:disabled) { background: var(--c-accent-fill-82); }
 .al-foot button:disabled { opacity: 0.5; cursor: default; }
-#after-limit-notice button:focus-visible, .al-box :is(button, input):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 2px; }
+.al-box :is(button, input):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 2px; }
 
-.al-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 24px 24px; background: rgb(var(--c-overlay) / 0.6); }
+.al-overlay { position: fixed; inset: 0; display: flex; align-items: flex-start; justify-content: center; padding: 8vh 24px 24px; background: rgb(var(--c-overlay) / 0.6); }
 .al-box {
   display: flex;
   flex-direction: column;

@@ -134,11 +134,11 @@ async function runChecks(run, out, results) {
 
   await check('the title of a button follows the key the user gives its action', async () => {
     const title = (id) => page.eval(`document.getElementById(${JSON.stringify(id)}).title`);
-    if (await title('new-tmp-btn') !== 'New Scratch session (Ctrl+Shift+T)') throw new Error(await title('new-tmp-btn'));
+    if (await title('new-tmp-btn') !== 'New session without a project, in the folder Scratch (Ctrl+Shift+T)') throw new Error(await title('new-tmp-btn'));
     if (await title('help-btn') !== 'What is new, and all keys (F1)') throw new Error(await title('help-btn'));
     if (await title('settings-filter') !== 'Find a setting (Ctrl+F)') throw new Error(await title('settings-filter'));
     await page.eval(`window.AppKeys.use({ scratch: 'F9' })`);
-    if (await title('new-tmp-btn') !== 'New Scratch session (F9)') throw new Error(await title('new-tmp-btn'));
+    if (await title('new-tmp-btn') !== 'New session without a project, in the folder Scratch (F9)') throw new Error(await title('new-tmp-btn'));
     await page.eval('window.AppKeys.use({})');
   });
 
@@ -206,9 +206,9 @@ async function runChecks(run, out, results) {
     await page.eval('toggleGridView()');
     await page.click('.restore-bar-btn--primary', 'Reopen');
     await page.waitFor('its name in its card of the grid', `document.querySelector('.grid-card[data-session-id=${JSON.stringify(named)}] .grid-card-name')?.textContent === 'Tide log'`, 20000);
-    await page.waitFor('a word of the one whose folder is gone', `document.querySelector('.restore-bar-text')?.textContent.startsWith('1 of 3 sessions did not reopen')`, 20000);
+    await page.waitFor('a word of the one whose folder is gone', `document.querySelector('#status-bar-note .status-note-text')?.textContent.startsWith('1 of 3 sessions did not reopen')`, 20000);
     await page.screenshot(path.join(out, 'gets-5-back-in-the-grid.png'));
-    await page.click('.restore-bar-btn:not(.restore-bar-btn--primary)', 'Forget it');
+    await page.click('#status-bar-note button', 'Forget it');
     await page.waitFor('it in its project', `cachedProjectTree.projects.find((project) => project.id === ${JSON.stringify(made.id)})?.sessions.some((one) => one.sessionId === ${JSON.stringify(named)})`);
     await page.eval('toggleGridView()');
     await pointerAway();

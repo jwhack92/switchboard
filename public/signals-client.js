@@ -35,13 +35,15 @@ function beginSessionNews() {
 }
 
 function applySessionSignal(sessionId, entry) {
+  const before = sessionSignals.get(sessionId);
   if (entry) sessionSignals.set(sessionId, entry);
   else sessionSignals.delete(sessionId);
+  window.EndedTerminals?.signalChanged(sessionId, before, entry);
   // Started in another window: the next look at who runs is seconds away (app.js).
   if (entry?.live && typeof activePtyIds !== 'undefined' && !activePtyIds.has(sessionId) && typeof noteRunning === 'function') noteRunning(sessionId);
   tellWhoNeedsYou();
   redrawIfStateChanged();
-  window.SidebarDetails?.signalled(sessionId);    // the card lists what no row shows
+  window.SidebarDetails?.signalled(sessionId);    // the details list what no row shows
   window.TaskList?.signalled(sessionId);          // and no row shows its tasks
 }
 
@@ -145,7 +147,7 @@ function checkOwnedScreens() {
       const read = handoffScreenRead(id);
       try { window.RemoteLink?.look(id, view, read); } catch (err) { console.warn('[remote-link]', err); }
       state = reader.promptScreen(read).state;
-      tellUnknownQuestion(id, signals, state, read);
+      tellUnknownQuestion(id, signals, state, { ...read, cols: view.terminal?.cols });
     } catch { continue; }
     if (state === 'unknown' || state === 'working') continue;
     const disagrees = signals.needsYou ? state !== 'question' : state === 'question';

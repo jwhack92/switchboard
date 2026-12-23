@@ -1,8 +1,8 @@
 // git-graph-panel.js: where the History view (git-graph-view.js) opens.
 //
 //   openSessionHistory(sessionId)       over the window, for the folder of a
-//                                       session: the History button in the
-//                                       terminal header, in every window
+//                                       session: "…" in the terminal header
+//                                       and the quick switcher
 //   renderProjectGitHistory(project, body, folderPath)
 //                                       in a project's Git tab
 //   openPanelOver(...)                  the panel itself, for session-files.js too
@@ -10,8 +10,8 @@
 // Depends on globals: createGitGraphView (git-graph-view.js), activeSessionId,
 // sessionMap, openSessions (app.js), cleanDisplayName (utils.js),
 // sessionOnScreenSeen (app.js), handleQuickSwitchKey, ignoreHeldKey
-// (quick-switcher.js), handleViewHistoryKey (view-history.js), alertDialog
-// (dialogs.js), holdDialogKeys, isTopLayer (dialog-keys.js).
+// (quick-switcher.js), handleViewHistoryKey (view-history.js), takeViewTurn
+// (view-turn.js), holdDialogKeys, isTopLayer (dialog-keys.js).
 // All of them are asked for at a click or a key, so only the order after
 // dialogs.js matters.
 
@@ -71,7 +71,11 @@ function openPanelOver({ sessionId, title, view: makeView }) {
     return true;
   }
   closeBtn.addEventListener('click', () => close());
-  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener('mousedown', (e) => {
+    if (e.target !== overlay) return;
+    e.preventDefault(); // or the press takes the keyboard from the terminal again
+    close();
+  });
   // Nothing else pressed here is a shortcut of the page underneath, but Alt+Left goes back from the panel.
   overlay.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || handleQuickSwitchKey(e)) return;
@@ -96,25 +100,9 @@ function openPanelOver({ sessionId, title, view: makeView }) {
 }
 
 function openSessionHistory(sessionId) {
+  takeViewTurn(); // view-turn.js
   openPanelOver({ sessionId, title: 'Git history', view: () => createGitGraphView({ sessionId }) });
 }
-
-function addHistoryButton() {
-  const controls = document.getElementById('terminal-header-controls');
-  if (!controls) return;
-  const btn = makeEl('button', 'fp-toolbar-btn header-icon-btn');
-  btn.append(makeEl('span', 'header-btn-label', 'Git history')); // hidden in a narrow header
-  btn.setAttribute('aria-label', 'Git history');
-  btn.id = 'terminal-history-btn';
-  btn.title = 'Git history of this session\'s folder';
-  btn.addEventListener('click', async () => {
-    if (activeSessionId) openSessionHistory(activeSessionId);
-    // A task's log has the header too, and belongs to no session.
-    else await alertDialog('Open a session first. Git history shows the repository of its folder.');
-  });
-  controls.appendChild(btn);
-}
-addHistoryButton();
 
 // The Projects tab rebuilds a project's page when the project changes. The
 // view is kept and moved to the new page, so the place in the list stays.

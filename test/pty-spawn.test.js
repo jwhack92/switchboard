@@ -11,7 +11,7 @@ const { EventEmitter, once } = require('events');
 const { Worker } = require('worker_threads');
 
 const { closePty } = require('../pty-close');
-const { createPtySpawner, SLOW_START_MS } = require('../pty-spawn');
+const { createPtySpawner, SLOW_START_MS, OUTPUT_WAIT_MS } = require('../pty-spawn');
 const { newLock, take, release } = require('../native-lock');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -123,6 +123,47 @@ test('pty-spawn: a console that is gone before the exit code is known: the end i
   assert.deepEqual(told, [], 'node-pty tells it, after the last output');
   term.emit('exit', 3);
   assert.deepEqual(told, [3]);
+});
+
+test('pty-spawn: a program that ends before its output is connected: node-pty hears of it after that, and the end is told once', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const begin = () => {
+    const s = setUp({ connected: false });
+    const term = s.spawner.spawn('a', '');
+    const told = [];
+    term.on('exit', (exitCode) => told.push(exitCode));
+    s.workers[0].answer({ id: 1, type: 'exit', exitCode: 3 });
+    assert.deepEqual([s.calls.exits, told], [[], []]);
+    assert.equal(s.spawner.liveCount(), 0, 'a quit does not wait for it');
+    return { s, told, term, out: term._agent._outSocket };
+  };
+  const late = begin();
+  late.out.emit('connect');
+  await tick();
+  assert.deepEqual(late.s.calls.exits, [[1, 3]]);
+  assert.deepEqual(late.told, [], 'node-pty tells it, after the last output');
+  late.term.emit('exit', 3);
+  t.mock.timers.tick(OUTPUT_WAIT_MS);
+  assert.deepEqual([late.s.calls.exits, late.told], [[[1, 3]], [3]]);
+
+  const never = begin();
+  t.mock.timers.tick(OUTPUT_WAIT_MS);
+  assert.deepEqual([never.s.calls.exits, never.told], [[[1, 3]], [3]]);
+  assert.match(never.s.log.join(), /never connected/);
+  never.out.emit('error', new Error('EPIPE'));
+});
+
+test('pty-spawn: a size that node-pty has put off is dropped when the program ended before its first output', () => {
+  const end = (isReady) => {
+    const s = setUp({ connected: false });
+    const term = s.spawner.spawn('a', '');
+    term._isReady = isReady;
+    term._agent.resize = () => { throw new Error('Cannot resize a pty that has already exited'); };
+    s.workers[0].answer({ id: 1, type: 'exit', exitCode: 0 });
+    return () => term._agent.resize(100, 30); // what node-pty does with the first output
+  };
+  assert.doesNotThrow(end(false));
+  assert.throws(end(true), /already exited/, 'a caller hears it, as before (pty-guard.js)');
 });
 
 test('pty-spawn: no more than max workers, one start each, in order', () => {
@@ -484,6 +525,18 @@ test('pty-spawn (real): output, exit code and pid of several at once', onWindows
   assert.deepEqual(all.map((r) => r.exitCode), [37, 38, 39]);
   for (const r of all) { assert.match(r.text, new RegExp('hello ' + r.exitCode)); assert.ok(r.pid > 0); }
   assert.equal(await spawner.whenAllEnded(1), true);
+  assert.deepEqual(errors, []);
+});
+
+test('pty-spawn (real): a program that has long ended when its output is connected: its text and its code', onWindows, async (t) => {
+  // The thread that connects it can be that late on a busy computer.
+  const { ConoutConnection } = require('node-pty/lib/windowsConoutConnection');
+  const { connectSocket } = ConoutConnection.prototype;
+  t.mock.method(ConoutConnection.prototype, 'connectSocket', function (socket) { setTimeout(() => connectSocket.call(this, socket), 2500); });
+  const { errors, run } = real(t);
+  const { text, exitCode } = await run("console.log('no such option'); process.exit(37)");
+  assert.equal(exitCode, 37);
+  assert.match(text, /no such option/);
   assert.deepEqual(errors, []);
 });
 

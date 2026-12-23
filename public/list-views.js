@@ -11,7 +11,7 @@
 // buildSessionItem, isSessionRunning, didNotOpen, listedFolderName (sidebar.js),
 // stateForSession (signals-client.js), runsElsewhere, elsewhereState
 // (session-elsewhere.js), buildRollup (sidebar-layout.js), sessionOnScreen
-// (quick-switcher.js), cleanDisplayName (utils.js), ListHand (list-hand.js).
+// (quick-switcher.js), cleanDisplayName (utils.js), ListHand (list-hand.js), ListStays (list-stays.js).
 (function () {
   'use strict';
 
@@ -130,7 +130,7 @@
     if (next.group === choice.group && next.order === choice.order) return;
     if (next.order === 'hand' && choice.order !== 'hand') ListHand.begin();
     if (next.group !== choice.group) {
-      for (const head of heads(sidebarContent)) noteFolded(head);
+      noteFolded();
       isOtherGrouping = true;
     }
     choice = next;
@@ -186,8 +186,8 @@
     elsewhere: runsElsewhere(session.sessionId) ? elsewhereState(session.sessionId) : null,
   });
 
-  const heads = (root) => root.querySelectorAll('.project-header[id], .worktree-header[id]');
-  const noteFolded = (head) => folded[head.classList.contains('collapsed') ? 'add' : 'delete'](head.id);
+  /** While a search or a filter is on nothing is folded: then as it was before. */
+  const noteFolded = () => { for (const [id, isFolded] of window.ListStays.folded()) folded[isFolded ? 'add' : 'delete'](id); };
 
   function rowWithFolder(session, label, path) {
     const item = buildSessionItem(session);
@@ -200,7 +200,7 @@
     return item;
   }
 
-  function buildStateGroup({ key, title, about }, rows, states) {
+  function buildStateGroup({ key, title, about }, rows, states, filtered) {
     const group = document.createElement('div');
     group.className = 'project-group state-group';
     group.id = 'list-' + key;
@@ -210,7 +210,8 @@
     head.title = about;
     // Kept by the head on the page over every render: it needs nothing of this one.
     head.onclick = () => head.classList.toggle('collapsed');
-    head.classList.toggle('collapsed', folded.has(head.id));
+    // While a search or a filter is on, a group that comes into the list is open: it may hold what was found.
+    head.classList.toggle('collapsed', !filtered && folded.has(head.id));
     stampHtml(head, '<span class="arrow">&#9660;</span> <span class="project-name"></span> <span class="state-count"></span>');
     head.querySelector('.project-name').textContent = title;
     head.querySelector('.state-count').textContent = rows.length;
@@ -228,9 +229,9 @@
    * A session whose state changes while it is on screen stays in its group until another one is,
    * but not under "Not running": opened there, it runs.
    */
-  function build(folders, { resort }) {
+  function build(folders, { resort, filtered = false }) {
     // All of them: one that goes now comes back as it was.
-    for (const head of heads(sidebarContent)) noteFolded(head);
+    noteFolded();
     const labels = new Map(folders.filter(({ visible }) => visible.length).map(({ project }) => [project.projectPath, listedFolderName(project.projectPath)]));
     const short = shortLabels(labels);
     const pathOf = new Map();
@@ -260,15 +261,17 @@
     groupOf = next;
     return STATE_GROUPS.filter(({ key }) => members.get(key).length).map((group) => {
       const sessions = sorted('state ' + group.key, members.get(group.key), { resort });
-      return buildStateGroup(group, sessions.map(row), sessions.map((session) => stateForSession(session).state));
+      return buildStateGroup(group, sessions.map(row), sessions.map((session) => stateForSession(session).state), filtered);
     });
   }
 
   /** After a change of the grouping: what was folded in it before is folded again. root: the list about to be drawn. */
   function refold(root) {
+    // A search or a filter that just ended did not see the heads that were not on the page: ListStays has to hear of them.
+    if (isOtherGrouping || choice.group === 'state') window.ListStays.remember(folded);
     if (!isOtherGrouping) return;
     isOtherGrouping = false;
-    for (const head of heads(root)) if (!document.getElementById(head.id) && folded.has(head.id) && !head.closest('.closed')) head.classList.add('collapsed');
+    for (const head of root.querySelectorAll('.project-header, .worktree-header')) if (!document.getElementById(head.id) && folded.has(head.id) && !head.closest('.closed')) head.classList.add('collapsed');
   }
 
   /** The folders in the order of the names the list shows. */

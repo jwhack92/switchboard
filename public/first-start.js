@@ -15,6 +15,7 @@
 
 const INSTALL_CLAUDE_URL = 'https://code.claude.com/docs/en/setup';
 const INSTALL_GIT_URL = 'https://git-scm.com/downloads';
+const LOOK_MS = 400;
 
 /**
  * place: 'sessions', 'projects', 'plans', 'memory', 'grid'
@@ -22,7 +23,9 @@ const INSTALL_GIT_URL = 'https://git-scm.com/downloads';
  *          sessions, projects, plans, files    whether there is one
  *          claude      false when a session would not find the program
  *          reading     the sessions of this computer are still being read
- *          canLookAgain  a program installed meanwhile can be found without a restart }
+ *          canLookAgain  a program installed meanwhile can be found without a restart
+ *          looking       claude is being looked for because the user asked
+ *          stillMissing  it was, and it is not there }
  * → { title, text, actions: [[id, label], …], box }, the first action being the next step.
  * box: the field that starts a session stands under the text (start-box.js).
  */
@@ -32,8 +35,8 @@ function firstStartWords(place, now) {
   if (now.claude === false && !now.sessions && place !== 'projects') {
     return {
       title: 'Claude Code was not found',
-      text: `Switchboard runs Claude Code, which has to be installed on this computer. ${now.canLookAgain ? 'Install it, then look again.' : 'Install it, then restart Switchboard.'}`,
-      actions: [['install', 'How to install it'], ...(now.canLookAgain ? [['look', 'Look again']] : [])],
+      text: `${now.stillMissing ? 'It is still not there.' : 'Switchboard runs Claude Code, which has to be installed on this computer.'} ${now.canLookAgain ? 'Install it, then look again.' : 'Install it, then restart Switchboard.'}`,
+      actions: [['install', 'How to install it'], ...(now.canLookAgain ? [['look', now.looking ? 'Looking…' : 'Look again']] : [])],
     };
   }
   if (place === 'projects') {
@@ -66,6 +69,8 @@ function firstStartWords(place, now) {
   let claude = null;   // what main said last: true, false, or null for not known
   let asked = false;   // once for a window: it starts a shell
   let reading = false;
+  let looking = false;
+  let stillMissing = false;
 
   const hasSession = () => cachedAllProjects.some((folder) => folder.sessions.length > 0);
   const firstFolder = () => cachedProjects.find((folder) => folder.projectPath && !folder.missing);
@@ -80,6 +85,8 @@ function firstStartWords(place, now) {
       files: cachedMemoryData.global.files.length > 0 || cachedMemoryData.projects.some((p) => p.files.length > 0),
       claude,
       reading,
+      looking,
+      stillMissing,
       canLookAgain: window.api.platform !== 'win32', // there the app keeps the PATH it was started with
     };
   }
@@ -87,6 +94,21 @@ function firstStartWords(place, now) {
   async function askForClaude() {
     asked = true;
     try { claude = await window.api.findClaude(); } catch { claude = null; }
+    show();
+  }
+
+  /** The answer can be there at once and be the same one: the button says for a moment that it looks. */
+  async function lookAgain() {
+    if (looking) return;
+    looking = true;
+    show();
+    const seen = new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+    let found = null;
+    try { found = await window.api.findClaude(); } catch { /* nobody could say */ }
+    await seen;
+    looking = false;
+    if (found !== null) claude = found;
+    stillMissing = claude === false;
     show();
   }
 
@@ -102,7 +124,7 @@ function firstStartWords(place, now) {
     keys: () => window.Help.open('keys'),
     install: () => openWebPage(INSTALL_CLAUDE_URL),
     git: () => openWebPage(INSTALL_GIT_URL),
-    look: () => askForClaude(),
+    look: () => lookAgain(),
   };
 
   function button([id, label], first) {
@@ -129,6 +151,7 @@ function firstStartWords(place, now) {
     }
     const text = document.createElement('p');
     text.textContent = words.text;
+    text.id = `${el.id}-text`;
     box.append(text);
     const typing = words.box && window.StartBox.inline().contains(document.activeElement) ? document.activeElement : null;
     if (words.box) box.append(window.StartBox.inline());
@@ -136,10 +159,13 @@ function firstStartWords(place, now) {
       const row = document.createElement('div');
       row.className = 'first-start-actions';
       row.append(...words.actions.map((action, i) => button(action, i === 0 && (words.title !== ''))));
+      row.querySelector('[data-action="look"]')?.setAttribute('aria-describedby', text.id); // read with the button, which keeps the keyboard
       box.append(row);
     }
+    const pressed = el.contains(document.activeElement) ? document.activeElement.dataset.action : null;
     el.replaceChildren(box);
     typing?.focus(); // moving the field took the keyboard from it
+    if (pressed) (box.querySelector(`[data-action="${pressed}"]`) || box.querySelector('button'))?.focus();
   }
 
   /** The page behind everything, for the tab that is open. Called when a tab opens and when a list was read. */

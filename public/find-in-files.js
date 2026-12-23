@@ -210,6 +210,8 @@
       const head = make('div', 'ff-head', box);
       head.setAttribute('role', 'presentation');
       pathInto(head, path, []);
+      // As a file that is listed for its name. Its lines have the arrow keys.
+      head.addEventListener('click', (e) => { if (!e.target.closest?.('button')) open(path, null); });
       group = { path, el: box, number: make('span', 'ff-count', head), count: 0, rows: [] };
       if (entry) replace.drawHead(head, entry);
       groups.push(group);

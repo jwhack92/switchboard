@@ -29,7 +29,7 @@ function boot() {
   h.bar = element();
   h.window = {};
   h.app = load(fs.readFileSync(path.join(__dirname, '../public/search-in.js'), 'utf8'), { file: 'public/search-in.js', globals: {
-    window: h.window, searchInput: h.input, searchBar: h.bar, activeTab: 'sessions', samePathKey, WORKTREE_PATH,
+    window: h.window, searchInput: h.input, searchBar: h.bar, activeTab: 'sessions', SEARCH_SESSIONS: 'Search sessions and notes…', samePathKey, WORKTREE_PATH,
     runSearch: () => { h.searches++; }, listedFolderName: (p) => p.split('\\').slice(-2).join('/'), SidebarModel,
     projectForSession: (session) => (session.sessionId === 'filed' ? { project: { id: 'p1' } } : null),
     cachedAllProjects: PROJECTS.map(([projectPath, sessionId]) => ({ projectPath, sessions: [{ sessionId, projectPath }] })),

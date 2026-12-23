@@ -2,7 +2,7 @@
 
 ## Find a setting
 
-The gear above the session list opens **Global settings**. `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The names of the groups lead to them. `Esc` empties the filter, then closes the page.
+The gear above the session list opens **Global settings** and closes them again. `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The names of the groups lead to them. `Esc` empties the filter, then closes the page.
 
 A setting that differs from its default says so, and **Reset** puts it back; it counts once you save. In **Folder settings**, a ticked **Use global default** shows the global value, and what the folder has of its own is marked.
 
@@ -47,11 +47,15 @@ The dialog names what stays out. Whatever looks like a password or a token is ne
 
 ## Updates
 
-The installed app looks for a new version shortly after launch and every 4 hours, and downloads it in the background. A message appears when it is ready: **Restart** installs it now, **Later** at the next quit. **Check for updates** in **Global settings** checks at once. A copy that runs from a source folder does not look for updates.
+The installed app looks for a new version shortly after launch and every 4 hours, and downloads it in the background. The status bar says when it is ready: **Restart** installs it now, **Later** at the next quit. **Check for updates** in **Global settings** checks at once. A copy that runs from a source folder does not look for updates.
 
 When the program is replaced in another way while it runs (a package manager, a `git pull` in the source folder), one window says so and offers a restart. The title of the windows names the folder when the app runs from source or when a second installed copy is known. **Global settings** always says which copy is running.
 
 A copy that runs from a source folder: [Changing the version, and going back](upgrade.md).
+
+## How large the data gets
+
+**Global settings**, **Updates and log**, names the data folder with its size, its largest parts and what the app did last to make it smaller. That happens by itself, at most once a month. The token numbers are made smaller at a start, in a process of their own; new numbers wait until it is done. The list of sessions is made smaller when you quit, in two parts, one at each of two quits: with 6,000 sessions each took less than a second on a fast disk, and the first about two when the file was not in memory. On a slow disk it can be several seconds. No session, name, setting or number goes with it. Token numbers from before a rebuild are kept too, as `token-usage.db.before-rebuild-…`: the app does not read that file. Delete it only if you do not need the numbers of conversations that are no longer on disk.
 
 ## When something goes wrong: the log
 

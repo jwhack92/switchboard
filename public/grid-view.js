@@ -154,6 +154,7 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
   // Double-click header to switch to full terminal view
   header.addEventListener('dblclick', (e) => {
     e.stopPropagation();
+    if (e.target.closest?.('button')) return; // two quick presses on one of its buttons
     gridFocusedSessionId = currentId();
     toggleGridView();
   });
@@ -408,7 +409,11 @@ function hideGridView() {
 }
 
 function toggleGridView() {
-  if (gridViewActive) {
+  if (gridViewActive && viewOnScreen()?.kind !== 'grid') {
+    // Another page lies over it: the grid was asked for, not its end.
+    const id = gridCards.has(activeSessionId) ? activeSessionId : [...gridCards.keys()][0];
+    if (id) focusGridCard(id); else uncoverGrid();
+  } else if (gridViewActive) {
     const restoreId = gridFocusedSessionId || activeSessionId;
     hideGridView();   // clears gridFocusedSessionId
     if (restoreId && openSessions.has(restoreId)) {
@@ -529,8 +534,9 @@ const WINDOW_SHORTCUTS = {
   'part-before': () => window.WindowParts.go(-1),
   // Tear the active session off into its own window.
   'tear-off': () => {
-    if (!activeSessionId || !openSessions.has(activeSessionId)) return;
-    moveSessionTo(activeSessionId, null);
+    const id = sessionOnScreen(); // not one that Settings or another page covers
+    if (!id) { showQuickSwitchNote('No session is on screen to move'); return; }
+    moveSessionTo(id, null);
   },
   away: () => { ignoreHeldKey(); window.WhileAway.open(); },
   start: () => window.StartBox.open(),

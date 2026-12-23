@@ -11,13 +11,14 @@
 // SidebarMenu: the menus of rows and headers (sidebar-menu.js); showContextMenu,
 // sessionMoveItems and PICONS (projects-view.js), openMoveMenu (session-drag.js),
 // SessionChains: one row for work with several parts (session-chains.js),
-// SidebarDetails: the card beside a row (sidebar-details.js),
+// SidebarDetails: the details of a session (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // SidebarKeys: the keyboard in the list (sidebar-keys.js),
 // Attempts: sessions that try one task stand under its name (attempts.js),
 // ListViews: other groupings and orders than by folder (list-views.js), SidebarStrip (sidebar-strip.js),
+// ListPlace, ListStays: where the list and its rows stay (list-place.js, list-stays.js),
 // FolderGroups, FolderGroupsView: folders under the name of their group (folder-groups-view.js),
-// stateForSession, isSessionSetAside, projectOrder (signals-client.js), SetAside (set-aside.js), nestWorktrees, worktreeName, samePathKey,
+// stateForSession, isSessionSetAside, projectOrder (signals-client.js), SetAside (set-aside.js), nestWorktrees, worktreeName,
 // WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
 // buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
 // dropUnopened (open-failure.js, app.js), noteArchived (archive-undo.js),
@@ -199,13 +200,14 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
 
 const OLDER_FOLD_KEY = 'olderFoldOpen';    // per window, as the groups are
 const olderSessions = new Map();    // id of a folder's list in the Older fold -> its sessions, with or without a row
+const shownAll = new Set();    // the lines of those folders that "show all" opened. A filter or a search takes them off the page
 const isOlderFoldOpen = () => sessionStorage.getItem(OLDER_FOLD_KEY) === '1';
 
 /** The one line for all sessions that have no row above, and under it, once opened, their folders. */
 function buildOlderFold(folders) {
   olderSessions.clear();
   const open = isOlderFoldOpen();
-  const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now(), closed: !open });
+  const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now(), closed: !open, usedAt: ListStays.usedAt, isKept: ListStays.isKept });
   if (!older.folders.length) return null;
   const fold = document.createElement('div');
   fold.id = 'older-fold';
@@ -243,7 +245,8 @@ function buildOlderFolder({ path, name, project, sessions, preview, total }) {
   list.id = 'older-list-' + fId;
   olderSessions.set(list.id, sessions);
   // Behind "show all" there can be hundreds: they get their rows when it is clicked.
-  const isExpanded = !!document.getElementById(line.id)?.classList.contains('expanded');
+  const isExpanded = shownAll.has(line.id);
+  line.classList.toggle('expanded', isExpanded);
   // One that others just pushed there can be under the pointer, and stays until it leaves.
   const isShownNow = (item) => {
     const el = document.getElementById(item.kind === 'slug' ? slugId(fId, item.slug) : 'si-' + item.session.sessionId);
@@ -288,9 +291,46 @@ function buildOlderFolder({ path, name, project, sessions, preview, total }) {
   return folder;
 }
 
+const OPEN_HERE_KEY = 'openHere';    // per window, as the fold is
+const A_ROW_PX = 32;
+
+/** The projects and worktrees whose older sessions stand under their own name: path -> 'newest' or 'all' of them. */
+function openedHere() {
+  try { return new Map(JSON.parse(sessionStorage.getItem(OPEN_HERE_KEY) || '[]')); } catch { return new Map(); }
+}
+
+let askedId = null;    // the group that was just clicked: what it shows does not wait for the pointer to leave the list
+
+/** how: 'newest', 'all', or null: they are in the Older fold. */
+function openHere(project, how) {
+  const opened = openedHere();
+  if (how) opened.set(project.projectPath, how);
+  else opened.delete(project.projectPath);
+  sessionStorage.setItem(OPEN_HERE_KEY, JSON.stringify([...opened]));
+  askedId = folderId(project.projectPath);
+  try { SidebarMotion.drawStill(); } finally { askedId = null; }
+}
+
+/** The last line of a folder opened in place. more: how many sessions it still leaves out. With neither it has none at all. */
+function buildHereLine(fId, { more, fewer }) {
+  const line = document.createElement('div');
+  line.className = 'sessions-more-toggle here-line';
+  if (more || fewer) {
+    line.className += ' here-more';
+    line.id = 'here-more-' + fId;
+    line.dataset.shows = more ? 'all' : 'newest'; // what a click on it opens
+  }
+  const label = document.createElement('span');
+  label.className = 'here-label';
+  label.textContent = more ? `${more} more` : fewer ? 'Show fewer' : 'no sessions';
+  line.append(label);
+  return line;
+}
+
 const boundRows = new WeakMap();    // row -> the session its clicks are for
 
 let shownView = null;    // the filters and the search the list on screen was drawn for
+let listBegun = false;   // a list with a folder was drawn. The count line and an alarm without a row can come before it
 
 function renderProjects(projects, resort) {
   SidebarMotion.drawn();
@@ -318,10 +358,12 @@ function renderProjects(projects, resort) {
   const anyFilterActive = filters.includes(true) || searchMatchIds !== null;
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
+  const opened = anyFilterActive ? new Map() : openedHere();
+  const takenHere = new Set();    // the folders whose older sessions stand under their own name instead
 
   // Process a project's sessions: filter, take out the ones that go below the
   // fold, and sort the others. A session above it is always a row of its own.
-  // Returns { project, visible, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
+  // Returns { project, visible, older, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
   function processProjectSessions(project, resort) {
     let filtered = project.sessions;
     if (showStarredOnly) filtered = filtered.filter(s => SidebarModel.passes(showStarredOnly, s.starred));
@@ -341,8 +383,10 @@ function renderProjects(projects, resort) {
     const listed = [];
     const older = [];
     let lastUsedMs = 0;
+    const olderShown = isOlderFoldOpen() || (byFolder && (opened.has(project.projectPath) || opened.has(repositoryOf(project.projectPath))));
     for (const session of filtered) {
-      (anyFilterActive || isListedAbove(session) || window.Attempts?.holds(session) ? listed : older).push(session);
+      const isListed = anyFilterActive || !ListStays.isOlder(session, !isListedAbove(session), olderShown) || window.Attempts?.holds(session);
+      (isListed ? listed : older).push(session);
       lastUsedMs = Math.max(lastUsedMs, SidebarModel.usedMs(session));
     }
     // One with no session at all goes there too: it stands nowhere else.
@@ -351,37 +395,58 @@ function renderProjects(projects, resort) {
 
     newSortedOrder.push({ projectPath: project.projectPath, itemIds: visible.map((session) => 'si-' + session.sessionId) });
     const hasTaskBadge = (project.tasks || []).some(({ run }) => run?.running || run?.state === 'failed');
-    return { project, visible, lastUsedMs, hasTaskBadge };
+    return { project, visible, older, lastUsedMs, hasTaskBadge };
   }
 
   // Build the sessions list DOM (shared between projects and worktrees)
-  function buildSessionsList(fId, visible) {
+  function buildSessionsList(fId, visible, older = []) {
     const sessionsList = document.createElement('div');
     sessionsList.className = 'project-sessions';
     sessionsList.id = 'sessions-' + fId;
     sessionsList.append(...visible.map(buildSessionItem));
+    if (older.length) {
+      // Apart from the others: they lower no row (fitRows), and none is moved by hand.
+      const list = document.createElement('div');
+      list.className = 'older-here';
+      list.id = 'older-here-' + fId;
+      list.append(...older.map(buildSessionItem));
+      sessionsList.append(list);
+    }
     return sessionsList;
   }
 
-  /** The groups to draw, each with whether it is closed: a closed one is its header alone. */
-  function placeGroups(groups) {
+  /** The older sessions of a folder opened in place and of its worktrees (SidebarModel.openHere), or null. */
+  function takeHere(group, worktrees = []) {
+    const how = opened.get(group.project.projectPath);
+    if (!how) return null;
+    const folders = [group, ...worktrees].map(({ project, older }) => ({ path: project.projectPath, sessions: older }))
+      .filter(({ path, sessions }) => sessions.length || path === group.project.projectPath);
+    for (const { path } of folders) takenHere.add(path);
+    return SidebarModel.openHere(folders, { visibleSessionCount, all: how === 'all', usedAt: ListStays.usedAt, isKept: ListStays.isKept });
+  }
+
+  /** The groups to draw, each with whether it is closed: a closed one is its header alone, until it is opened in place. here: what the project around them has opened. */
+  function placeGroups(groups, here = null) {
     const byPath = new Map(groups.map((group) => [group.project.projectPath, group]));
+    // All that a filter or a search finds is shown in its group.
+    const isOpen = (group) => anyFilterActive || group.visible.length > 0 || (group.worktrees || []).some((wt) => wt.visible.length) || !!here?.rows.has(group.project.projectPath);
     const { open, recent } = SidebarModel.classifyGroups(groups.map((group) => ({
       path: group.project.projectPath, lastUsedMs: group.lastUsedMs, hasTaskBadge: group.hasTaskBadge,
       starred: [group, ...(group.worktrees || [])].some((one) => ProjectStars.has(one.project.projectPath)),
-      // All that a filter or a search finds is shown in its group.
-      hasAboveFold: anyFilterActive || group.visible.length > 0 || (group.worktrees || []).some((wt) => wt.visible.length),
+      hasAboveFold: isOpen(group),
+      stays: !anyFilterActive && ListStays.isLow(group.project.projectPath, isOpen(group), opened.has(group.project.projectPath)),
     })), Date.now());
-    const placed = new Map([...open.map((path) => [path, { ...byPath.get(path), closed: false }]), ...recent.map((path) => [path, { ...byPath.get(path), closed: true }])]);
+    const placed = new Map([...open, ...recent].map((path) => [path, { ...byPath.get(path), closed: !isOpen(byPath.get(path)), low: !open.includes(path) }]));
     // One with a star keeps its place when its last session is closed.
     const starred = groups.map((group) => group.project.projectPath).filter((path) => ProjectStars.has(path));
     return [...new Set([...starred, ...placed.keys()])].map((path) => placed.get(path));
   }
 
-  function buildProjectGroup({ project, visible, worktrees, closed }) {
+  function buildProjectGroup({ project, visible, older, worktrees, closed, low = closed }) {
     const fId = folderId(project.projectPath);
+    const here = takeHere({ project, older }, worktrees);
     const group = document.createElement('div');
-    group.className = closed ? 'project-group closed' : 'project-group';
+    group.className = `project-group${closed ? ' closed' : ''}${low ? ' low' : ''}${here ? ' in-place' : ''}`;
     group.id = fId;
     group.dataset.projectPath = project.projectPath;
 
@@ -411,25 +476,28 @@ function renderProjects(projects, resort) {
     addHeaderButtons(header, project);
 
     group.appendChild(header);
-    if (closed) return group;
+    if (closed && !here) return group;
 
-    const sessionsList = buildSessionsList(fId, visible);
+    const sessionsList = buildSessionsList(fId, visible, here?.rows.get(project.projectPath));
     group.appendChild(sessionsList);
     const groupStates = visible.map((s) => stateForSession(s).state);    // an alarm never goes below the fold
 
     // Render nested worktree sub-groups
-    for (const { project: wt, visible: wtVisible, closed: wtClosed } of placeGroups(worktrees)) {
+    for (const { project: wt, visible: wtVisible, older: wtOlder, closed: wtClosed, hasTaskBadge } of placeGroups(worktrees, here)) {
+      // Its sessions are behind the line at the end.
+      if (here && wtClosed && !hasTaskBadge && !ProjectStars.has(wt.projectPath)) continue;
+      const wtHere = here ? null : takeHere({ project: wt, older: wtOlder });    // opened by itself
       const wtName = worktreeName(wt.projectPath);
       const wtFId = folderId(wt.projectPath);
 
       const wtGroup = document.createElement('div');
-      wtGroup.className = wtClosed ? 'worktree-group closed' : 'worktree-group';
+      wtGroup.className = `worktree-group${wtClosed ? ' closed' : ''}${wtHere ? ' in-place' : ''}`;
       wtGroup.id = wtFId;
 
       const wtHeader = document.createElement('div');
       wtHeader.className = 'worktree-header';
       wtHeader.id = 'ph-' + wtFId;
-      wtHeader.innerHTML = `<span class="worktree-branch-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8c0-2.76-2.46-5-5.5-5S2 5.24 2 8h2l1-1 1 1h4"/><path d="M13 7.14A5.82 5.82 0 0 1 16.5 6c3.04 0 5.5 2.24 5.5 5h-3l-1-1-1 1h-3"/><path d="M5.89 9.71c-2.15 2.15-2.3 5.47-.35 7.43l4.24-4.25.7-.7.71-.71 2.12-2.12c-1.95-1.96-5.27-1.8-7.42.35"/><path d="M11 15.5c.5 2.5-.17 4.5-1 6.5h4c2-5.5-.5-12-1-14"/></svg></span> <span class="worktree-name">${escapeHtml(wtName)}</span>`;
+      wtHeader.innerHTML = `<span class="arrow">&#9660;</span> <span class="worktree-branch-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8c0-2.76-2.46-5-5.5-5S2 5.24 2 8h2l1-1 1 1h4"/><path d="M13 7.14A5.82 5.82 0 0 1 16.5 6c3.04 0 5.5 2.24 5.5 5h-3l-1-1-1 1h-3"/><path d="M5.89 9.71c-2.15 2.15-2.3 5.47-.35 7.43l4.24-4.25.7-.7.71-.71 2.12-2.12c-1.95-1.96-5.27-1.8-7.42.35"/><path d="M11 15.5c.5 2.5-.17 4.5-1 6.5h4c2-5.5-.5-12-1-14"/></svg></span> <span class="worktree-name">${escapeHtml(wtName)}</span>`;
 
       // A worktree is a folder of its own, with its own tasks and schedules.
       addHeaderButtons(wtHeader, wt, { worktree: true });
@@ -445,13 +513,15 @@ function renderProjects(projects, resort) {
       wtHeader.querySelector('.worktree-name').after(buildRollup(wtStates));
 
       wtGroup.appendChild(wtHeader);
-      if (!wtClosed) {
-        const wtSessionsList = buildSessionsList(wtFId, wtVisible);
+      if (!wtClosed || wtHere) {
+        const wtSessionsList = buildSessionsList(wtFId, wtVisible, (here || wtHere)?.rows.get(wt.projectPath));
         wtSessionsList.className = 'worktree-sessions';
+        if (wtHere?.more || wtHere?.fewer) wtSessionsList.append(buildHereLine(wtFId, wtHere));
         wtGroup.appendChild(wtSessionsList);
       }
       sessionsList.appendChild(wtGroup);
     }
+    if (here?.more || here?.fewer || (closed && !here.rows.size)) sessionsList.append(buildHereLine(fId, here));
 
     header.querySelector('.project-name').after(buildRollup(groupStates));
     return group;
@@ -477,19 +547,24 @@ function renderProjects(projects, resort) {
   }
   if (byFolder) newSidebar.append(...FolderGroupsView.folderBlocks(placeGroups(groups), buildProjectGroup, { filtered: anyFilterActive }));
   else {
-    newSidebar.append(...ListViews.build([...drawn.values()], { resort }));
+    newSidebar.append(...ListViews.build([...drawn.values()], { resort, filtered: anyFilterActive }));
     // No row speaks for these: a folder found by its name alone, and one whose task runs or failed.
     newSidebar.append(...[...drawn.values()].filter(({ project, hasTaskBadge }) => project._projectMatchedOnly || hasTaskBadge)
-      .map((group) => buildProjectGroup({ ...group, visible: [], worktrees: [], closed: !group.project._projectMatchedOnly })));
+      .map((group) => buildProjectGroup({ ...group, visible: [], closed: !group.project._projectMatchedOnly,
+        // Opened in place it has the older sessions of those too that have no header of their own here.
+        worktrees: anyFilterActive ? [] : (group.worktrees || []).filter((wt) => !wt.hasTaskBadge).map((wt) => ({ ...wt, visible: [] })) })));
   }
-  ListViews.refold(newSidebar);
+  if (!anyFilterActive) ListViews.refold(newSidebar);    // else it would hide what was found: it is done once the search or the filter is over
+  ListStays.fold(anyFilterActive, newSidebar);
 
-  const fold = buildOlderFold(olderFolders);
+  const fold = buildOlderFold(olderFolders.filter(({ path }) => !takenHere.has(path)));
   if (fold) newSidebar.append(fold);
 
   const listedIds = [...newSidebar.querySelectorAll('.session-item')].map((item) => item.dataset.sessionId);
-  const rowless = buildRowlessGroup(new Set(listedIds));
-  if (rowless) topChips.after(rowless);
+  const rowless = buildRowlessGroup(new Set(listedIds), { found: searchMatchIds !== null ? 'search' : anyFilterActive ? 'filter' : null });
+  // What was asked for comes first.
+  if (rowless && anyFilterActive) newSidebar.append(rowless);
+  else if (rowless) topChips.after(rowless);
   newSidebar.append(edgeChipsAt('bottom'));
 
   // Re-apply active state
@@ -505,10 +580,19 @@ function renderProjects(projects, resort) {
   // is there so far would be saved, and the rest typed into the session on screen.
   // startRename() draws what waited for it, also the answer of a search.
   const isRenaming = !!document.activeElement?.matches('.session-rename-input');
-  const sameView = (isRenaming || view === shownView) && !!sidebarContent.firstElementChild;
+  const sameView = (isRenaming || view === shownView) && listBegun;
+  listBegun ||= projects.length > 0;
   if (!isRenaming) shownView = view;
   const hold = sameView && (SidebarMotion.isHeld() || isRenaming);
-  if (hold) SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals));
+  if (hold) {
+    // A session has one row, so the fold does not hold the ones that were just opened in place.
+    for (const path of takenHere) document.getElementById('older-folder-' + folderId(path))?.remove();
+    // Nor does the fold itself stay without any, or stay away: it is the last thing in the list, so it moves nothing.
+    const oldFold = document.getElementById('older-fold');
+    if (askedId && !fold && !oldFold?.querySelector('.session-item')) oldFold?.remove();
+    SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals), askedId);
+    if (askedId && fold && !fold.parentElement) newSidebar.lastElementChild.before(fold);
+  }
   // Most redraws move nothing, and to ask 200 rows where they are takes long.
   const before = sameView && !SidebarMotion.sameBlocks(sidebarContent, newSidebar) ? SidebarMotion.places(sidebarContent) : new Map();
 
@@ -519,6 +603,7 @@ function renderProjects(projects, resort) {
   };
   const keepKeyboard = SidebarKeys.remember();
   SidebarKeys.dress(newSidebar);
+  sidebarContent.dataset.order = orderBy;    // where a row can be dragged, its handle shows
   FolderGroupsView.seat('list', sidebarContent, newSidebar, '.project-group');
   morphdom(sidebarContent, newSidebar, {
     childrenOnly: true,
@@ -537,10 +622,7 @@ function renderProjects(projects, resort) {
       if (fromEl.classList.contains('project-group') && fromEl.isEqualNode(toEl)) return false;
       if (fromEl.matches('.project-header, .worktree-header, .slug-group')) {
         // A closed group has no rows to hide, and shows them when it opens again.
-        toEl.classList.toggle('collapsed', fromEl.classList.contains('collapsed') && !toEl.closest('.closed'));
-      }
-      if (fromEl.classList.contains('sessions-more-toggle') && fromEl.classList.contains('expanded')) {
-        toEl.classList.add('expanded');
+        toEl.classList.toggle('collapsed', fromEl.classList.contains('collapsed') && !toEl.parentElement.matches('.closed'));
       }
       if (fromEl.classList.contains('slug-group-older') && fromEl.style.display !== 'none') {
         toEl.style.display = '';
@@ -552,7 +634,7 @@ function renderProjects(projects, resort) {
       // renderProjects, so morphdom would erase it. Renders are frequent (a
       // 300ms-debounced projects watcher, every poll, every filter toggle), so
       // without this a drag started in the sidebar loses its own highlight.
-      if (fromEl.matches('.sessions-more-toggle, .project-group, .folder-group')) keepTransient(fromEl, toEl);
+      if (fromEl.matches('.project-group, .folder-group')) keepTransient(fromEl, toEl);
       return true;
     },
     getNodeKey(node) {
@@ -583,7 +665,7 @@ function renderProjects(projects, resort) {
   // text, the focus is on the page, and Escape would stop the turn behind it.
   if (typeof isDialogOpen === 'function' && isDialogOpen()) return;
   const ae = document.activeElement;
-  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel')
+  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel, #sidebar-details-card')
     // A button reached with the Tab key: its Enter would send what stands in the prompt.
     || ae.matches?.(':focus-visible')
     // Text selected to copy it would no longer be, and Ctrl+C would interrupt the session.
@@ -639,31 +721,26 @@ function bindHeader(header, project) {
   bindHeaderButtons(header, project);
   header.onclick = (e) => {
     if (e.target.closest('button')) return;
-    if (header.closest('.closed')) showInOlderFold(project);
+    const group = header.parentElement;
+    if (group.matches('.closed')) {
+      const around = group.parentElement.closest('.in-place');
+      // A worktree in a project opened in place: its sessions are behind the line at the end of the project.
+      if (around) { around.querySelector('.here-more[data-shows="all"]')?.click(); return; }
+      const wasOpen = group.matches('.in-place');
+      openHere(project, wasOpen ? null : 'newest');
+      // One of its sessions was started while the pointer held the list: it is an open project now, to be folded.
+      const now = document.getElementById(header.id);
+      if (wasOpen && now && !now.parentElement.matches('.closed')) now.classList.add('collapsed');
+      // At the lower edge, where not one row of it would be in view. Else nothing moves.
+      if (!wasOpen && now) ListPlace.showUnder(now, A_ROW_PX);
+      return;
+    }
     // With no rows under it nothing would be seen of it until they are back.
-    else if (header.nextElementSibling?.childElementCount) header.classList.toggle('collapsed');
+    if (!header.nextElementSibling?.childElementCount) return;
+    header.classList.toggle('collapsed');
+    // Folded, it is closed when its last session ends, and not opened in place again.
+    if (header.matches('.collapsed') && openedHere().has(project.projectPath)) openHere(project, null);
   };
-}
-
-/** A closed header has no rows under it: its sessions are in the Older fold. */
-function showInOlderFold(project) {
-  // It may have opened since, and wait for the pointer: then this click opens it.
-  SidebarMotion.flush();
-  const group = document.getElementById(folderId(project.projectPath));
-  if (group && !group.classList.contains('closed')) return;
-  sessionStorage.setItem(OLDER_FOLD_KEY, '1');
-  // Drawn at once and in its place, to be scrolled to.
-  SidebarMotion.owe();
-  SidebarMotion.flush();
-  // Sometimes only a worktree of it has sessions.
-  const isOfIt = (path) => path === project.projectPath
-    || samePathKey(WORKTREE_PATH.exec(path)?.[1] || '') === samePathKey(project.projectPath);
-  const lines = [project, ...cachedAllProjects].filter((p) => p.sessions.length && isOfIt(p.projectPath)).concat(project)
-    .map((p) => document.getElementById('older-' + folderId(p.projectPath)));
-  const line = lines.find(Boolean);
-  if (!line) return;
-  line.parentElement.scrollIntoView({ block: 'start' });
-  markJumped(line);
 }
 
 function rebindSidebarEvents(projects) {
@@ -673,6 +750,8 @@ function rebindSidebarEvents(projects) {
     if (header) bindHeader(header, project);
     const olderLine = document.getElementById('older-' + fId);
     if (olderLine) bindHeaderButtons(olderLine, project);
+    const moreHere = document.getElementById('here-more-' + fId);
+    if (moreHere) moreHere.onclick = () => ListPlace.keepAt(moreHere.id, () => openHere(project, moreHere.dataset.shows));
   }
 
   const foldHead = sidebarContent.querySelector('.older-fold-head');
@@ -680,8 +759,7 @@ function rebindSidebarEvents(projects) {
     foldHead.onclick = () => {
       sessionStorage.setItem(OLDER_FOLD_KEY, isOlderFoldOpen() ? '0' : '1');
       refreshSidebar({ reason: 'sessions' });
-      // It is the last thing in the list, so what it opens is often out of view.
-      if (isOlderFoldOpen()) document.getElementById('older-fold')?.scrollIntoView({ block: 'nearest' });
+      if (isOlderFoldOpen()) ListPlace.showUnder(document.querySelector('.older-fold-head'));
     };
   }
 
@@ -739,7 +817,9 @@ function rebindSidebarEvents(projects) {
     moreBtn.onclick = (e) => {
       if (e.target.closest('button')) return;
       moreBtn.classList.toggle('expanded');
-      if (moreBtn.classList.contains('expanded') && olderList.dataset.unfilled) SidebarMotion.drawStill();
+      const all = moreBtn.classList.contains('expanded');
+      shownAll[all ? 'add' : 'delete'](moreBtn.id);
+      if (all && olderList.dataset.unfilled) SidebarMotion.drawStill();
     };
 
     const archiveOlderBtn = moreBtn.querySelector('.sessions-older-archive-btn');
@@ -766,12 +846,11 @@ function rebindSidebarEvents(projects) {
 
     item.onclick = () => openFromRow(session); // read-first.js
 
-    // The drag handle has a right-click of its own ("move to another window",
-    // session-drag.js), which runs first: without the checks the second menu
+    // The drag handle of a running one has a right-click of its own ("move to another
+    // window", session-drag.js), which runs first: without the check the second menu
     // would replace it.
     item.oncontextmenu = (e) => {
       if (e.defaultPrevented) return;
-      if (e.target.closest && e.target.closest('.session-drag-handle')) return;
       if (typeof showContextMenu !== 'function') return;
       e.preventDefault();
       openSessionMenu(session, { x: e.clientX, y: e.clientY });
@@ -872,10 +951,14 @@ function dismissRow(session) {
 
 /** The entries of the one menu of a session. position: where it opens, for the list of the windows. fork: where a fork goes, if not beside it. */
 function sessionMenuEntries(session, position, { fork = () => forkRow(session) } = {}) {
-  if (session.onlyCopy) return window.SessionKeep.items(session);
   const id = session.sessionId;
   // Taken now: the button is off the page again once the pointer has left the row.
   const box = position.anchor?.getBoundingClientRect();
+  // And before the menu has the keyboard: what the menu key was pressed on. A terminal gets it back anyway.
+  const had = document.activeElement;
+  const from = had?.matches(':focus-visible') && !had.matches('input, textarea') ? had : null;
+  const details = () => SidebarDetails.open(session.sessionId, box ? { x: box.left, y: box.top } : position, from);
+  if (session.onlyCopy) return window.SessionKeep.items(session, details);
   const facts = {
     alive: isSessionRunning(id),
     ...window.SetAside.factsOf(session),
@@ -903,6 +986,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     messageHistory: () => showJsonlViewer(session),
     agents: () => window.AgentsPage.open(session.sessionId),
     changedFiles: () => openSessionFiles(session.sessionId),
+    details,
     work: () => openSessionWork(session.sessionId),    // work-page.js
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),
@@ -1115,6 +1199,8 @@ function buildSessionItem(session) {
   if (partsMark) marksEl.append(partsMark);
 
   summaryEl.textContent = displayName;
+  const sharedMark = window.SharedFiles?.buildMark(session.sessionId);
+  if (sharedMark) dataEl.before(sharedMark);
 
   // Context and last activity, at the right end. The 30s label ticker in app.js
   // updates .session-time only, so it must stay its own span.

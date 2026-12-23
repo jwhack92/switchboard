@@ -40,7 +40,7 @@ test('what only looks like it stays Markdown', () => {
 /** With the real parser and sanitiser. */
 function page() {
   const context = vm.createContext({
-    renderMarkdownSafe: (text) => renderMarkdownSafe(text, (s) => marked.parse(s)),
+    renderMarkdownSafe: (text, parse) => renderMarkdownSafe(text, parse || ((s) => marked.parse(s))),
     // The page's own one asks the browser (escape-html.test.js).
     escapeHtml: (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
   });
@@ -54,6 +54,19 @@ test('it is drawn as a table above the text, and none of it is markup', () => {
   assert.ok(html.includes('<h1>T</h1>'));
   assert.ok(!/<(?:img|script|b|hr)\b/.test(html), html);
   assert.equal(page().renderMarkdownDocument('# T'), '<h1>T</h1>\n');
+});
+
+test('a parser of the caller and a change of the Markdown before it work alone and together, and only on what is below the table', () => {
+  const { renderMarkdownDocument } = page();
+  const parse = (s) => `<p>${s.trim()}</p>`;
+  const prepare = (s) => s.replace('[[a]]', '[a](b.md)');
+  const text = '---\nlink: "[[a]]"\n---\n[[a]]';
+  const below = (html) => html.replace(/^<table.*<\/table>/, '');
+  assert.equal(below(renderMarkdownDocument(text, { parse })), '<p>[[a]]</p>');
+  assert.equal(below(renderMarkdownDocument(text, { prepare })), '<p><a href="b.md">a</a></p>\n');
+  assert.equal(below(renderMarkdownDocument(text, { parse, prepare })), '<p>[a](b.md)</p>');
+  assert.match(renderMarkdownDocument(text, { prepare }), /<td>\[\[a\]\]<\/td>/);
+  assert.equal(renderMarkdownDocument('[[a]]', { parse, prepare }), '<p>[a](b.md)</p>');
 });
 
 test('every preview of a Markdown file goes through it', () => {
@@ -71,4 +84,9 @@ test('a long block costs no time', () => {
   splitFrontMatter('---\n' + 'a: "' + '\\"'.repeat(200000) + '\n' + '  x\n'.repeat(100000) + '---\n');
   splitFrontMatter('---\n' + 'a' .repeat(1e6));
   assert.ok(Date.now() - from < 1000);
+});
+
+test('a value of 200,000 lines', () => {
+  const { rows } = splitFrontMatter(`---\na:\n${' x\n'.repeat(200000)}---\n`);
+  assert.equal(rows[0][1].length, 399999);
 });

@@ -2,7 +2,12 @@
 
 ## Projects
 
-The Projects tab puts folders, sessions, a plan, files and Git of one project on one page. Tracks divide the sessions of a project.
+The Projects tab puts folders, sessions, a plan, files and Git of one project on one page.
+
+- **New project** over the list makes one: a name, and the folders it works in, as they are or each as a new Git worktree. It gets a folder of its own for its brief, plan and todos.
+- **Plan** — This tab shows the phases that sessions keep in `plan-tracker.md`, and the open items of `todos.md`. You can tick them, and start a session on one.
+- **New track…** in the menu of a project divides its sessions into lines of work.
+- **Mark as done** in the same menu puts a finished project away, and **Reopen project** brings it back. **Remove project…** takes it out of Switchboard; its folder and its sessions stay on disk.
 
 - **Attach folder…** under **More** in the menu of a project adds a folder, as it is or as a new Git worktree.
 - A project can be set aside: it moves to **Set aside** at the end of the list until a time you choose. It is back among the others while one of its sessions needs you.

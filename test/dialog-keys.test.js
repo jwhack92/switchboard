@@ -14,7 +14,7 @@ function boot() {
   const app = load(cut('public/dialog-keys.js', '/** What can lie over the page.'), {
     file: 'public/dialog-keys.js',
     globals: {
-      ...page.globals,
+      ...page.globals, setTimeout: () => 0,
       ignoreHeldKey: () => calls.push('held key'),
       restoreFocusAfterAppDialog: (previous) => { calls.push('restore'); if (previous.isConnected) previous.focus(); },
     },
@@ -264,4 +264,15 @@ test('a dialog that opens while a message waits for its answer lies under it, an
   assert.equal(document.activeElement, later.parts[1], 'answered, the dialog has it');
   dialog('quit-question', ['Cancel']);
   assert.equal(app.isTopLayer(later.overlay), false);
+});
+
+test('two that are hidden and used again, each opened from the other, are not asked in turn for ever', () => {
+  const { app, dialog, behind } = boot();
+  const [one, two] = [dialog(), dialog()];
+  app.noteLayer(one.overlay, () => {}, behind);
+  one.overlay.hidden = two.overlay.hidden = true;
+  app.noteLayer(two.overlay, () => {}, one.parts[0]);
+  assert.equal(app.placeBefore(two.parts[0]), behind);
+  app.noteLayer(one.overlay, () => {}, two.parts[0]);
+  assert.ok(app.placeBefore(two.parts[0]));
 });

@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const { cut, load, peek } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
 const { ELEMENTS } = require('../test-support/page-elements');
+const { layerKeys } = require('../test-support/layer-keys');
 
 const SOURCE = [
   ELEMENTS,
@@ -30,10 +31,10 @@ function boot() {
   const note = (name) => () => { calls.push(name); };
   Object.assign(page.window, { api: { platform: 'win32', onViewHistory: (cb) => { page.command = cb; } }, ICONS: { fileIcon: () => '' }, FileBrowser: { breadcrumbFor: () => null } });
 
-  const app = load(`var quickSwitcher = null, historyPanel = null, processView = null;\n${SOURCE}`, {
+  const app = load(`var quickSwitcher = null, historyPanel = null, processView = null, noteGraph = null;\n${SOURCE}`, {
     file: 'public/recent-files.js',
     globals: {
-      ...page.globals, isMac: false, terminalsEl: page.make('div'),
+      ...page.globals, ...layerKeys(), isMac: false, terminalsEl: page.make('div'),
       localStorage: { getItem: () => JSON.stringify([{ id: 'a', files: ['/w/one.js', '/w/two.js'] }]), setItem() {} },
       MutationObserver: class { observe() {} },
       viewHistory: { changed() {}, go: async (step) => { calls.push(`go ${step}`); } },

@@ -22,6 +22,7 @@
 const { unfinishedEscape } = require('./escape-tail');
 const { beginsOnAlternate, inputModes } = require('./screen-switch');
 const { settleRedraw } = require('./resize-redraw');
+const { SIZE_KEY } = require('./output-tail');
 
 // Output kept while a session is shown. Before a page takes a snapshot it waits
 // for hold(), and by the answer it has got all that was printed until then: this
@@ -118,7 +119,8 @@ function replayed(session) {
   const from = Math.max(0, chunks.length - (session.move ? session.move.unseen : 0));
   const seen = chunks.slice(0, from).join('');
   const told = seen.replace(COPY, '').replace(QUESTION, '');
-  return told === seen ? chunks : [told, ...chunks.slice(from)];
+  const all = told === seen ? chunks : [told, ...chunks.slice(from)];
+  return session.sizeBefore ? [session.sizeBefore, ...all] : all;
 }
 
 function createSessionHandover() {
@@ -175,6 +177,8 @@ function createSessionHandover() {
     let chunks = [];
     let last = ''; // what the text itself may lack, after it
     if (moved !== null) {
+      // Raw output, and not only the text of a terminal: it goes on where it was drawn (output-tail.js).
+      if (session.move.snapshot.size) chunks.push(session.move.snapshot.size);
       chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
       chunks.push(...replayed(session));
@@ -213,7 +217,7 @@ function createSessionHandover() {
       if (!session.isPlainTerminal && beginsOnAlternate(text, session.altScreen)) text = ALT_SCREEN + text;
       text = text.slice(0, text.length - begun.length) + inputModes(session) + begun;
     }
-    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '' }, unseen: 0 };
+    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: session.lastSize }, unseen: 0 };
     session.rendererAttached = false;
   }
 
@@ -252,7 +256,7 @@ function createSessionHandover() {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { note, hold, hasLess, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { sizeKey: SIZE_KEY, note, hold, hasLess, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

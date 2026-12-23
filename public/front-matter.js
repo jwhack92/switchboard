@@ -42,7 +42,7 @@ function unquoteFrontMatter(value) {
 function frontMatterValue({ first, more }) {
   while (more.length && !more.at(-1)) more.pop();
   if (!more.length) return unquoteFrontMatter(first);
-  const indent = Math.min(...more.filter(Boolean).map((line) => /^[ \t]*/.exec(line)[0].length));
+  const indent = more.filter(Boolean).reduce((least, line) => Math.min(least, /^[ \t]*/.exec(line)[0].length), Infinity);
   const lines = more.map((line) => line.slice(indent));
   const block = /^([|>])[-+\d]*$/.exec(first);
   if (block && block[1] === '|') return lines.join('\n');
@@ -52,12 +52,15 @@ function frontMatterValue({ first, more }) {
   return [first, ...lines].filter((l, i) => i || l).join('\n');
 }
 
-/** A Markdown file -> HTML that is safe for innerHTML, its front matter as a table. parse: as of renderMarkdownSafe. */
-function renderMarkdownDocument(source, parse) {
+/**
+ * A Markdown file -> HTML that is safe for innerHTML, its front matter as a table.
+ * parse: as of renderMarkdownSafe. prepare: changes the Markdown below the front matter first (note-view.js).
+ */
+function renderMarkdownDocument(source, { parse, prepare = (text) => text } = {}) {
   const found = splitFrontMatter(source);
-  if (!found) return renderMarkdownSafe(source, parse);
+  if (!found) return renderMarkdownSafe(prepare(source), parse);
   const rows = found.rows.map(([name, value]) => `<tr><th scope="row">${escapeHtml(name)}</th><td>${escapeHtml(value)}</td></tr>`);
-  return `<table class="front-matter" aria-label="Properties of this file"><tbody>${rows.join('')}</tbody></table>${renderMarkdownSafe(found.body, parse)}`;
+  return `<table class="front-matter" aria-label="Properties of this file"><tbody>${rows.join('')}</tbody></table>${renderMarkdownSafe(prepare(found.body), parse)}`;
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { splitFrontMatter };

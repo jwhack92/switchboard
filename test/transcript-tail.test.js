@@ -7,7 +7,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { cut, load } = require('../test-support/source-cut');
-const { linesFromEnd, readTranscriptPage, lastAssistantMessage } = require('../transcript-tail');
+const { linesFromEnd, readTranscriptPage } = require('../transcript-tail');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-tail-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
@@ -100,23 +100,7 @@ test('a page read after the transcript grew still ends where the shown part begi
   assert.equal(previous.entries.at(-1).i, last.entries[0].i - 1);
 });
 
-test('the last reply is the last assistant text, not a tool call, a thought or what the user said about it', async () => {
-  const file = fileOf(jsonl([
-    assistant(say('old')),
-    assistant({ type: 'thinking', thinking: 'hm' }, say('one\r\n'), say('two')),
-    assistant({ type: 'tool_use', name: 'Bash', input: {} }),
-    assistant(say('  ')),
-    { type: 'user', message: { role: 'user', content: 'the assistant is done' } },
-  ]) + '{"type":"assistant","mess');
-  assert.deepEqual(await lastAssistantMessage(file), { text: 'one\n\n\ntwo', truncated: false });
-  const copied = { type: 'api-request-blob', hash: 'h', message: { role: 'assistant', content: [{ type: 'text', text: 'an older one' }] } };
-  assert.equal((await lastAssistantMessage(fileOf(jsonl([assistant({ type: 'text', text: 'the newest' }), copied])))).text, 'the newest');
-  const long = await lastAssistantMessage(fileOf(jsonl([{ message: { role: 'assistant', content: 'x'.repeat(5000) } }])));
-  assert.deepEqual([long.text.length, long.truncated], [4000, true]);
-  assert.deepEqual(await lastAssistantMessage(fileOf(jsonl([{ type: 'user' }]))), { text: '', truncated: false });
-});
-
-test('main.js: both channels answer from the end of the transcript, and an unknown session or a missing file is an { error }', async () => {
+test('main.js: the channel answers from the end of the transcript, and an unknown session or a missing file is an { error }', async () => {
   const handlers = {};
   load(cut('main.js', '// --- IPC: transcripts, read from the end', '// --- IPC: archive-session ---'), {
     file: 'main.js',
@@ -138,7 +122,6 @@ test('main.js: both channels answer from the end of the transcript, and an unkno
   assert.deepEqual([first.entries.length + last.entries.length, first.start], [6, 0]);
   for (const bad of [-1, 1.5, '7', NaN, null]) assert.equal((await read({}, id, bad)).start, last.start);
 
-  assert.ok((await handlers['get-session-last-message']({}, id)).text.startsWith('5 xxx'));
   for (const fn of Object.values(handlers)) {
     assert.deepEqual({ ...await fn({}, 'unknown') }, { error: 'This session is not in the list any more. Its transcript may have been deleted.' });
     assert.match((await fn({}, 'no-file')).error, /ENOENT/);

@@ -2,6 +2,19 @@ const { app, BrowserWindow, clipboard: electronClipboard, dialog, globalShortcut
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+
+// SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
+// db.js puts switchboard.db under it, and pointing userData there gives the
+// instance its own single-instance lock (requestSingleInstanceLock keys on
+// userData), so both can run side by side. A start from a git worktree gets a
+// folder of its own when none is named (worktree-data-dir.js).
+const worktreeData = require('./worktree-data-dir').useOwnDataDir({ appDir: __dirname });
+if (process.env.SWITCHBOARD_DATA_DIR) {
+  app.setPath('userData', path.resolve(process.env.SWITCHBOARD_DATA_DIR, 'electron'));
+}
+// Before the other files are loaded, and after the place of the data is known.
+require('./compile-cache').useCompileCache(app.getPath('userData'));
+
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
 const { startMcpServer, takeBackMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
@@ -22,16 +35,6 @@ const sessionHandover = createSessionHandover();
 // they are more than the 10 at which Node says that something leaks. A leak still passes 30.
 app.setMaxListeners(30);
 app.on('web-contents-created', (_event, contents) => contents.setMaxListeners(30));
-
-// SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
-// db.js puts switchboard.db under it, and pointing userData there gives the
-// instance its own single-instance lock (requestSingleInstanceLock keys on
-// userData), so both can run side by side. A start from a git worktree gets a
-// folder of its own when none is named (worktree-data-dir.js).
-const worktreeData = require('./worktree-data-dir').useOwnDataDir({ appDir: __dirname });
-if (process.env.SWITCHBOARD_DATA_DIR) {
-  app.setPath('userData', path.resolve(process.env.SWITCHBOARD_DATA_DIR, 'electron'));
-}
 
 log.transports.file.level = app.isPackaged ? 'info' : 'debug';
 log.transports.console.level = app.isPackaged ? 'info' : 'debug';
@@ -125,7 +128,7 @@ if (launchFacts) {
 // after the electron-reloader line: a change in pty-guard.js needs an app restart.
 const { createPtyGuard } = require('./pty-guard');
 const { closePty, releasePty } = require('./pty-close');
-const { consoleLimitReason } = require('./console-limit');
+const { consoleLimitReason, keepFirstOutput } = require('./console-limit');
 const ptyGuard = createPtyGuard({
   log,
   setTimer: setTimeout,
@@ -151,7 +154,12 @@ const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node
 // A login shell that is stopped before it is ready starts nothing any more (late-start.js).
 const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
 const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
-const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => keptSessions.leaving() });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving() });
+/** What a quit waits for besides the terminals: a promise, or null. The second is a process that has the token store open. */
+function leaving() {
+  const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);
+  return all.length ? Promise.all(all) : null;
+}
 // With "Keep sessions running when Switchboard closes" the terminals of sessions are started by another process.
 const keptSessions = require('./kept-sessions').createKeptSessions({
   dir: path.join(app.getPath('userData'), 'terminals'), stopsDir: path.join(app.getPath('userData'), 'stopped-starts'), log,
@@ -187,7 +195,7 @@ const { getHarness, DEFAULT_HARNESS, allHarnesses, progressBusyState, titleLogDu
 const claudeHarness = getHarness(DEFAULT_HARNESS);
 const { isOsc9Command, takeOscText } = require('./osc-text');
 const { noteScreen } = require('./screen-switch');
-const { keepPiece } = require('./resize-redraw');
+const { keepPiece, noteSize } = require('./resize-redraw');
 
 // Ported-feature modules, all deliberately on THIS side of the reloader line
 // for the same reason harnesses/ is (see the comment above). task-manager owns
@@ -343,6 +351,8 @@ const {
   copySessionAssignment, rekeyPlanLinks,
   closeDb,
 } = dbModule;
+const dataFolder = require('./data-folder').createDataFolder({ dir: DB_DIR, db: dbModule, log });
+ipcMain.handle('data-folder', () => dataFolder.state());
 
 const PROJECTS_DIR = path.join(os.homedir(), '.claude', 'projects');
 const PLANS_DIR = path.join(os.homedir(), '.claude', 'plans');
@@ -535,6 +545,11 @@ const sessionAnswer = require('./session-answer').createSessionAnswer({
     messageAll.typed(session, data);
     return true;
   },
+});
+
+// --- IPC: stop-turn --- One Esc for "Only this turn" (stop-turn.js).
+require('./stop-turn').createStopTurn({
+  ipcMain, registry, findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), statusNow: cliStatus.statusNow, type: typeAsUser, log, turns: typingTurns,
 });
 // Sessions that run in another program: their mark, and the question before one is opened here too.
 const { createSessionElsewhere, askClaude } = require('./session-elsewhere');
@@ -805,6 +820,8 @@ function isOnSomeDisplay(x, y) {
   });
 }
 
+function workAreas() { return screen.getAllDisplays().map((display) => display.workArea); }
+
 /** Bounds for a window we are creating with no explicit position. */
 function nextWindowBounds() {
   const global = getSetting('global') || {};
@@ -817,19 +834,16 @@ function nextWindowBounds() {
   // The layout is saved while a closing window is still there, so after a close
   // this slot can be where the window that stayed is.
   if (saved && saved.width && saved.height && !windowPlace.isTaken(saved, open)) {
-    const bounds = { width: saved.width, height: saved.height };
-    if (saved.x != null && saved.y != null && isOnSomeDisplay(saved.x, saved.y)) {
-      bounds.x = saved.x;
-      bounds.y = saved.y;
-    }
-    return bounds;
+    const { x, y, width, height } = saved;
+    if (x != null && y != null && isOnSomeDisplay(x, y)) return windowPlace.savedOn({ x, y, width, height }, workAreas());
+    return windowPlace.sizeOn(saved, screen.getPrimaryDisplay().workArea);
   }
 
   // No free saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
   const anchor = open[Math.max(0, registry.allWindows().findIndex(w => w.isFocused()))];
   if (anchor) return windowPlace.cascade(anchor, screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y }).workArea, open);
-  return { width: 1400, height: 900 };
+  return windowPlace.sizeOn(windowPlace.FIRST, screen.getPrimaryDisplay().workArea);
 }
 
 // A window whose page crashed loads it again by itself. The sessions live in
@@ -1068,7 +1082,7 @@ function createWindow(opts = {}) {
     if (process.platform !== 'darwin' && !registry.windowCount()) answerBox.destroy();
     windowReturn.closed(win.id, { sessions: released, activeSessionId: sessionRestore.activeIn(win.id), bounds: lastPlace });
     sessionHandover.windowGone(win.id, released.map((id) => activeSessions.get(id)));
-    sessionRestore.windowGone(win.id);
+    sessionRestore.windowGone(win.id, lastPlace);
     releaseFileWatchers(win.id);
     messageAll.pageGone(win.id);
     pageTurns.pageGone(win.id);
@@ -1154,6 +1168,8 @@ const sessionKeep = require('./session-keep').createSessionKeep({
   limitGb: () => getSetting('global')?.keepCopiesGb ?? SETTING_DEFAULTS.keepCopiesGb,
   changed: () => sessionCache.notifyRendererProjectsChanged('sessions'),
   indexed: (folder, id) => { searchStore.changed(folder, [id]); sessionCache.refreshFolder(folder, [id]); },
+  isOpen: (id) => runsInTerminal(id), openAnywhere: () => sessionElsewhere.maybeOpen(),
+  tell: () => registry.sendToOne('kept-copies-note'),
 });
 sessionKeep.registerIpc(ipcMain);
 app.on('will-quit', sessionKeep.close);
@@ -1253,6 +1269,13 @@ require('./changed-by').createChangedBy({
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
 
+// --- What the running sessions still have open, for Processes (session-left.js) ---
+require('./session-left').createSessionLeft({
+  sessionFiles, git: require('./git'), log,
+  runningSessions: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal)
+    .map(([key, session]) => ({ key, id: session.realSessionId || key })),
+}).registerIpc(ipcMain);
+
 // --- "Work of this session" (work-page.js) ---
 require('./work-page').createWorkPage({
   projectsDir: PROJECTS_DIR, log, sessionFiles, folderOf: getCachedFolder, allSessions: getAllCached,
@@ -1268,7 +1291,7 @@ require('./project-branches').registerProjectBranches({
   },
 });
 
-// --- The branch of a session's folder, for the card beside its row (session-branch.js) ---
+// --- The branch of a session's folder, for its details (session-branch.js) ---
 require('./session-branch').registerSessionBranch({
   ipcMain, log, branchOf: require('./git').folderBranch,
   cachedFolder: (id) => getCachedSession(id)?.projectPath, liveFolder: (id) => resolveLiveSession(id).session?.projectPath,
@@ -1290,11 +1313,19 @@ const { doingOf } = require('./quit-work');
 const gitWorktrees = require('./git-worktrees-ipc').registerGitWorktreesIpc({
   ipcMain, log, projects, allFolders: () => dbModule.listAllProjectFolders(), projectName: (id) => dbModule.getProject(id)?.name || '',
   allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), tasks: () => [...taskManager.running(), ...custody.running()],
-  schedules: () => dbModule.listSchedules().filter((one) => one.enabled && one.cwd).map(({ name, cwd }) => ({ label: name, projectPath: cwd })),
+  schedules: () => dbModule.listSchedules().filter((one) => one.enabled).map(({ id, name }) => ({ label: name, projectPath: projects.scheduleFolder(id) })), // one of a project starts in the folder of that
+  unsaved: async () => (await replaceInFiles.unsavedTexts()).map(({ filePath }) => filePath), // made below
   liveSessions: () => [...activeSessions].filter(([, session]) => !session.exited).map(([key, session]) => ({ id: session.realSessionId || key, folder: session.projectPath, working: !!doingOf(session, sessionSignals.entry(key)) })),
   withoutWatches: (top, act) => withoutWatches(top, act), // made below
+  listedFolders: () => [...getAllFolderMeta().values()].flatMap(({ projectPath, emptyPaths }) => [projectPath, ...emptyPaths]),
   gone: (place) => sessionAttempts.removed(place), // made below
   told: folderTold.tell,
+  pulls: (folder, entries) => worktreePulls.of(folder, entries),
+});
+// Which pull request each of them has, from what is known already (worktree-pulls.js).
+const worktreePulls = require('./worktree-pulls').createWorktreePulls({
+  seen: () => pullChecks.seen(), made: () => pullsMade.branches(),
+  sessions: () => getAllCached().filter(({ pulls }) => pulls).map(({ projectPath, pulls }) => ({ folder: projectPath, urls: require('./public/pull-requests').linksOf(pulls).map(({ url }) => url) })),
 });
 
 // --- One task for several sessions, each in a worktree of its own (session-attempts.js) ---
@@ -1784,7 +1815,7 @@ ipcMain.handle('resolve-terminal-files', async (_event, references, context) => 
   try { if (needsFolders(references, context)) options = await sessionFolders.forContext(context); } catch (err) { log.warn('[file-links] folders:', err?.message || String(err)); }
   return resolveFileReferences(references, { ...options, names: fileNames });
 });
-ipcMain.handle('session-folder-now', (_event, sessionId) => sessionFolders.latestCwd(sessionId)); // for the card beside its row
+ipcMain.handle('session-folder-now', (_event, sessionId) => sessionFolders.latestCwd(sessionId)); // for its details
 ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.rootsFor(sessionId));
 
 // --- IPC: project file browser + panel previews ---
@@ -1817,7 +1848,7 @@ ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.roots
 // previewType off readPreviewFile's result instead (public/file-panel.js:313,
 // :648). Wanting it back means exporting previewType from project-files.js.
 const MAX_BROWSER_ENTRIES = 2000;
-const BROWSER_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+let browserCollator = null; // made for the first folder that is shown
 
 async function listProjectDirectoryAsync(projectPath, relativePath) {
   const fsp = fs.promises;
@@ -1841,7 +1872,8 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
   // this machine, 2,000 entries 105ms, 20,000 entries 1.5s, 100,000 entries
   // 11.0s — as bad as the synchronous lstat loop it replaced. One shared
   // collator gives byte-identical ordering at 6ms / 84ms / 530ms.
-  const byName = (a, b) => BROWSER_COLLATOR.compare(a, b);
+  browserCollator ||= new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  const byName = (a, b) => browserCollator.compare(a, b);
   dirents.sort((a, b) => {
     const aDir = a.isDirectory(), bDir = b.isDirectory();
     if (aDir !== bDir) return aDir ? -1 : 1;
@@ -2075,7 +2107,7 @@ ipcMain.handle('read-plan', (_event, filename) => {
     return { ...readTextFile(filePath), filePath };
   } catch (err) {
     console.error('Error reading plan:', err);
-    return { content: '', filePath: '', error: err.code === 'ENOENT' ? 'This plan is not there any more.' : err.message };
+    return { content: '', filePath: '', missing: err.code === 'ENOENT', error: err.code === 'ENOENT' ? 'This plan is not there any more.' : err.message };
   }
 });
 
@@ -2181,6 +2213,7 @@ try {
       sidecar: sidecar.value, state: state.value,
       codes: { sidecar: sidecar.code, state: state.code, handoff: handoffCode },
       handoffReadable,
+      hook: fs.existsSync(ctxDir), // it makes the folder at its first note
     };
     // `busy` only when main actually knows: the session is running and a title
     // that says busy or idle has been read at least once (_titleBusy is set
@@ -2400,12 +2433,29 @@ try {
   try { log.error('[handoff-off] handler registration failed', err); } catch {}
 }
 
+// --- IPC: knowledge folders, handoffs and the links between notes (knowledge-ipc.js) ---
+const { registerKnowledgeIpc, KNOWLEDGE_FOLDERS } = require('./knowledge-ipc');
+const { createMemoryIndex, folderToShortPath } = require('./memory-index');
+const knowledge = registerKnowledgeIpc({
+  ipcMain, dialog, registry, log, getSetting, setSetting,
+  claudeDir: CLAUDE_DIR,
+  projectName: (slug) => (getFolderMeta(slug)?.projectPath || '').split(/[\\/]/).filter(Boolean).slice(-2).join('/') || folderToShortPath(slug),
+  reachable: folderAccess.reachable,
+  answers: (file) => folderAccess.answers(file),
+  entryIds: dbModule.searchEntryIds,
+  findRows: searchByType,
+  searchMemory: (query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, 'memory', query, titleOnly),
+  deleteRows: dbModule.deleteSearchEntries,
+  writeRows: upsertSearchEntries,
+  reads: require('./note-reads').noteReads(dbModule),
+});
+
 // --- IPC: get-memories ---
 // The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
 // written while the app was closed) and by the projects watcher (files written while it is open).
 // A pass is asynchronous: what of it holds this thread is named for the stall log here.
 const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
-const memoryIndex = require('./memory-index').createMemoryIndex({
+const memoryIndex = createMemoryIndex({
   claudeDir: CLAUDE_DIR,
   projectsDir: PROJECTS_DIR,
   hiddenProjects: () => visibleHiddenSet((getSetting('global') || {}).hiddenProjects),
@@ -2413,8 +2463,10 @@ const memoryIndex = require('./memory-index').createMemoryIndex({
   deriveProjectPath: inMemoryIndex(deriveProjectPath),
   reachable: folderAccess.reachable,
   surface: inMemoryIndex((filePath) => memoryPaths.surface(filePath)),
-  keepRows: (ids) => dbModule.keepSearchEntries('memory', ids),
-  writeRows: upsertSearchEntries,
+  // The links are read from the same rows, first: they do not need the database.
+  keepRows: (ids) => { knowledge.keepMemory(ids); dbModule.keepSearchEntries('memory', ids); },
+  writeRows: (rows) => { knowledge.memoryRows(rows); upsertSearchEntries(rows); },
+  passed: knowledge.memoryPassed,
   log,
 });
 ipcMain.handle('get-memories', () => memoryIndex.list());
@@ -2471,6 +2523,7 @@ const goneTitles = () => sessionKeep.goneRows().map((row) => (
 const { asWritten } = require('./search-rows');
 const searchedRows = asWritten(getWriteCount, () => getAllCached().map(({ sessionId, folder, created, modified, projectPath }) => ({ sessionId, folder, created, modified, projectPath })));
 const searchedTitles = asWritten(getWriteCount, () => dbModule.getSearchTitles('session'));
+const sessionStarts = require('./session-starts').createSessionStarts({ titles: () => searchedTitles(), textsAfter: dbModule.getTextsAfter });
 const conversationSearch = require('./conversation-search').createConversationSearch({
   sessions: () => {
     const isHidden = hiddenTest(visibleHiddenSet((getSetting('global') || {}).hiddenProjects));
@@ -2480,7 +2533,7 @@ const conversationSearch = require('./conversation-search').createConversationSe
   index: searchStore,
   // Of a session of which only the copy is left, the title is searched and not the conversation.
   titles: () => [...searchedTitles(), ...goneTitles()],
-  searchStart: (words, options) => [...searchByType('session', words, options),
+  searchStart: async (words, signal) => [...await sessionStarts(words, signal) || [],
     ...goneTitles().filter(({ title }) => words.every((word) => fold(title).includes(word))).map(({ id }) => id)],
   labels: () => new Map([...getAllMeta()].filter(([, meta]) => meta.labels).map(([id, meta]) => [id, readLabels(meta.labels)])),
 });
@@ -2507,7 +2560,12 @@ ipcMain.handle('get-setting', (_event, key) => {
   return getSetting(key);
 });
 
+// Main alone writes the list of knowledge folders: every folder in it is one the page may read.
+const isOwnSetting = (key) => String(key) === KNOWLEDGE_FOLDERS;
+const OWN_SETTING = { ok: false, error: 'This setting is changed with the folder picker only.' };
+
 ipcMain.handle('set-setting', (_event, key, value) => {
+  if (isOwnSetting(key)) return OWN_SETTING;
   setSetting(key, value);
   return { ok: true };
 });
@@ -2522,6 +2580,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
+  if (isOwnSetting(key)) return OWN_SETTING;
   if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
   const value = mergeSetting(key, patch, unset);
   // A key that was taken out counts as its default from now on.
@@ -2691,7 +2750,7 @@ const SETTING_DEFAULTS = {
   keepSessionsRunning: false,
   // The computer does not go to sleep while a session works (keep-awake.js).
   keepAwake: false,
-  // How much the copies of sessions may use, in GB; 0: no copies (session-keep.js).
+  // How much the copies of sessions may use, in GB: over it the oldest go; 0: no new ones (session-keep.js).
   keepCopiesGb: 2,
 };
 
@@ -2939,7 +2998,7 @@ ipcMain.handle('rename-session', (_event, sessionId, typed) => {
 });
 
 // --- IPC: transcripts, read from the end (transcript-tail.js) ---
-const { readTranscriptPage, lastAssistantMessage } = require('./transcript-tail');
+const { readTranscriptPage } = require('./transcript-tail');
 
 /** Its transcript without ".jsonl", which is also the folder of its agents. When Claude Code has deleted it, that of the copy. Or null. */
 function placeOfSession(sessionId) {
@@ -2957,9 +3016,6 @@ async function readTranscript(sessionId, read) {
     return { error: err.message };
   }
 }
-
-// The project page's turn preview.
-ipcMain.handle('get-session-last-message', (_event, sessionId) => readTranscript(sessionId, lastAssistantMessage));
 
 // One page for the message viewer: the last one, or the one that ends at byte `before`.
 const pageEnd = (before) => (Number.isSafeInteger(before) && before >= 0 ? before : undefined);
@@ -3024,7 +3080,7 @@ function terminalRecord(ptyProcess, fields) {
 }
 
 /** From here on the output and the end of a terminal reach its record and its window. sessionId: the id it is listed under now. */
-function listenTo(sessionId, session, ptyProcess) {
+function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}) {
   ptyProcess.onData(data => {
     const currentId = session.realSessionId || sessionId;
     // The first output lets the guard apply a size it was holding (pty-guard.js).
@@ -3153,6 +3209,7 @@ function listenTo(sessionId, session, ptyProcess) {
 
     // Buffer output, for a plain terminal without the redraw after a new size (resize-redraw.js)
     if (session.cloud) cloudSessions.printed(session, data);
+    keepFirstOutput(session, data);
     keepPiece(session, data, MAX_BUFFER_SIZE, MOVING_MAX);
 
     // Only the window displaying this session receives its output, and only once
@@ -3175,9 +3232,15 @@ function listenTo(sessionId, session, ptyProcess) {
     session.exited = true;
     messageAll.ended(session);
     if (session.cloud) cloudSessions.ended(session);
-    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
+    // Git Bash that got no console: the program came, but it is a start that failed like those in openTerminal.
+    const noConsole = !session.startError && consoleLimitReason(session, exitCode);
+    if (noConsole) {
+      session.startError = noConsole;
+      if (!session.stopRequested) undoOpened();
+    }
+    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested, notStarted: noConsole || null });
     cliStatus.ended(session);
-    if (lost) sessionRestore.noteLost(inRecord(session.realSessionId || sessionId, session)); // before its window lets go of it
+    if (lost) sessionRestore.noteLost(inRecord(session.realSessionId || sessionId, session), windowReturn.placeOf(session.realSessionId || sessionId)); // before its window lets go of it
     sessionRestore.schedule();
     // Clean up MCP server
     const mcpId = session.realSessionId || sessionId;
@@ -3196,7 +3259,6 @@ function listenTo(sessionId, session, ptyProcess) {
     // The owning window needs to render the exit banner. Every OTHER window
     // needs it too, because they all show this session as "running" in their
     // sidebar (activePtyIds is app-wide by design), so they must stop.
-    session.startError ||= consoleLimitReason(session, exitCode);
     registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : lost ? [null, lostWith] : []));
     // If a fork/plan-accept transition re-keyed this session under realId
     // but the PTY exited before transition detection ran, also notify the
@@ -3288,7 +3350,9 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
     // What it printed so far, and for a session that was moved the text of the
     // terminal it was moved from.
+    win.webContents.send('history-begins', sessionId, sessionHandover.sizeKey);
     for (const message of sessionHandover.attach(session)) win.webContents.send('terminal-data', sessionId, ...message);
+    win.webContents.send('history-sent', sessionId);
 
     registry.broadcast('session-owner-changed', { sessionId, windowId: win.id });
     // The busy state is sent only when it changes, so the new window is told of a turn that
@@ -3428,6 +3492,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   let startupLine = null;
   let mcpServer = null;
   let hostToken = null;
+  let startedBy = null; // for console-limit.js
   // With the setting off this waits for nothing and names nothing new.
   const terminals = keptSessions.isOn() ? await keptSessions.starter() : pty;
   try {
@@ -3436,6 +3501,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       // Inject a shell function to override `claude` with a helpful message
       const claudeShim = 'claude() { printf "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m\\n"; return 1; }; export -f claude 2>/dev/null;';
       const tplan = planTerminal({ platform: LAUNCH_HOST.platform, profile: { path: shell, args: shellExtraArgs } });
+      startedBy = { file: tplan.file, reason: 'terminal' };
       ptyProcess = terminals.spawn(tplan.file, tplan.args, {
         name: 'xterm-256color',
         cols: 120,
@@ -3512,6 +3578,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
         return { ok: false, error: plan.error };
       }
 
+      startedBy = { file: plan.file, reason: plan.reason };
+
       ptyProcess = terminals.spawn(plan.file, plan.args, {
         name: 'xterm-256color',
         cols: 120,
@@ -3541,7 +3609,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     terminalKind: sessionPaste.describeTerminal({ isPlainTerminal: isShell, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
-    hostToken,
+    hostToken, startedBy,
     startedWith: cloud ? {} : { model: sessionOptions?.model, effort: sessionOptions?.effort }, // session-model.js. A cloud session gets no options.
   });
   // A terminal starts under this id: from now on the id means this terminal.
@@ -3638,7 +3706,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   });
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
-  listenTo(sessionId, session, ptyProcess);
+  listenTo(sessionId, session, ptyProcess, { undoOpened });
   keptSessions.saveNote(session);
 
   // Windows can take seconds to create the program; until then the pid is 0
@@ -3690,7 +3758,7 @@ function toggleFullScreen(win) {
 
 /** createWindow options for a saved place. One that is on no display any more gets the usual place. */
 function savedPlace(bounds) {
-  return bounds && isOnSomeDisplay(bounds.x, bounds.y) ? { bounds } : {};
+  return bounds && isOnSomeDisplay(bounds.x, bounds.y) ? { bounds: windowPlace.savedOn(bounds, workAreas()) } : {};
 }
 
 /** Makes the other windows of the last run. Every window then fetches its own sessions (restore-take). */
@@ -3854,14 +3922,20 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
-  if (nextMessages.typed(liveId, data) === false) return; // of a message the user has just stopped
+  typeAsUser(liveId, session, data);
+});
+
+/** What the user typed goes to its program, and to all that wait for what the user does. False when it did not get there. */
+function typeAsUser(liveId, session, data) {
+  if (nextMessages.typed(liveId, data) === false) return false; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
-  ptyGuard.write(session, data);
+  const isWritten = ptyGuard.write(session, data);
   messageAll.typed(session, data);
-});
+  return isWritten;
+}
 
 // --- IPC: terminal-resize (fire-and-forget) ---
 ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
@@ -3880,7 +3954,7 @@ ipcMain.on('terminal-resize', (event, sessionId, cols, rows) => {
   // whatever the guard answers, so prompt redraws do not pile up in the
   // reattach replay (resize-redraw.js: anything else is kept).
   if (session.isPlainTerminal) session._suppressBuffer = true;
-  ptyGuard.resize(session, cols, rows);
+  if (ptyGuard.resize(session, cols, rows)) noteSize(session, cols, rows);
   if (session.isPlainTerminal) {
     setTimeout(() => { session._suppressBuffer = false; }, 200);
   }
@@ -4071,7 +4145,7 @@ require('./session-delete').registerSessionDelete({
   deleted: (id, folders) => {
     for (const folder of folders) { searchStore.changed(folder, [id]); refreshFolder(folder, [id]); }
     // Its copy (session-keep.js) would bring its row back. It is in the bin, so this is not the last one.
-    sessionKeep.deleteCopy(id).catch((err) => mainFaults.report('session', `The copy of the deleted session is still there: ${err.message}`, err));
+    sessionKeep.sessionDeleted(id).catch((err) => mainFaults.report('session', `The copy of the deleted session is still there: ${err.message}`, err));
     diskLow.forget();
     notifyRendererProjectsChanged('sessions');
   },
@@ -4362,6 +4436,8 @@ function startScheduleTicker() {
 }
 
 // --- App lifecycle ---
+const MEMORY_AFTER_LIST_MS = 1000; // the page draws the list in that time
+
 // Prevent a second Electron instance from killing active PTY sessions.
 // This happens when the user replaces the AppImage while Switchboard is running:
 // the OS spawns the new binary, which would otherwise initialise a second process
@@ -4381,7 +4457,7 @@ if (!gotSingleInstanceLock) {
   app.on('second-instance', () => {
     if (quitWait.startAgain()) return;
     if (keptReturn.isBusy() && !registry.windowCount()) return; // the first window is on its way
-    const win = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
+    const win = registry.lastUsed();
     if (win) {
       if (win.isMinimized()) win.restore();
       win.focus();
@@ -4460,6 +4536,7 @@ if (!gotSingleInstanceLock) {
           log,
           broadcast: registry.broadcast,
           projectsDir: PROJECTS_DIR,
+          tidied: dataFolder.tokensTidied,
           appVersion: app.getVersion(),
           watching: () => !!projectsWatcher?.running(),
           workerPath: path.join(__dirname, 'workers', 'scan-tokens.js'),
@@ -4493,8 +4570,8 @@ if (!gotSingleInstanceLock) {
 
     // Memory written while the app was closed would otherwise stay out of
     // search until someone opened the Memory tab. This pass reads every file, so
-    // it waits until the first window is there.
-    firstWindow.webContents.once('did-finish-load', memoryIndex.refresh);
+    // it waits until the first window has its list. The Memory tab does not wait for it: it begins a pass itself.
+    firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed().then(() => { setTimeout(memoryIndex.refresh, MEMORY_AFTER_LIST_MS); }));
     // The first time it reads every conversation, some gigabytes: after the windows, the resumed
     // sessions and the token store have started.
     setTimeout(searchStore.start, 15000);
@@ -4713,6 +4790,7 @@ app.on('before-quit', (event) => {
   sessionLinks.close();
   sessionCache.close();
   searchStore.close();
+  knowledge.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run
   // yet). Not relied on for correctness -- a reloader relaunch (only when hot
@@ -4767,6 +4845,7 @@ process.on('exit', () => pty.letGo());
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
   if (quitWait.holding()) return;
+  dataFolder.packLists();
   closeDb();
   try { tokenUsage.close(); } catch {}
   folderAccess.end();

@@ -42,6 +42,10 @@ const appWindowIds = new Set();
 // whether one of them stays.
 const closingIds = new Set();
 
+// The windows as they had the keyboard, the last one at the end. Electron does not say
+// which window lies over which, and this comes closest.
+let focusOrder = [];
+
 let log = console;
 
 // Told after every change of who shows what: the saved record of the open
@@ -67,6 +71,9 @@ function init(ctx = {}) {
 /** Call once per app window, right after construction. */
 function register(win) {
   appWindowIds.add(win.id);
+  const used = () => { focusOrder = [...focusOrder.filter((id) => id !== win.id), win.id]; };
+  if (win.isFocused?.()) used(); // it can have the front before it is here
+  win.on?.('focus', used);
   return win;
 }
 
@@ -97,6 +104,11 @@ function windowOf(event) {
 function windowIdOf(event) {
   const w = windowOf(event);
   return w ? w.id : null;
+}
+
+/** The window the user was in last, or the first one. Null without any. */
+function lastUsed() {
+  return focusOrder.map(windowById).filter(Boolean).at(-1) || allWindows()[0] || null;
 }
 
 function windowCount() {
@@ -134,6 +146,13 @@ function sendTo(windowId, channel, ...args) {
   const w = windowById(windowId);
   if (!w) return false;
   try { w.webContents.send(channel, ...args); return true; } catch { return false; }
+}
+
+/** To one window, for what is to be said once: the one in front, else one that can be seen. */
+function sendToOne(channel, ...args) {
+  const all = allWindows();
+  const win = all.find((w) => w.isFocused()) || all.find((w) => !w.isMinimized()) || all[0];
+  return !!win && sendTo(win.id, channel, ...args);
 }
 
 /**
@@ -216,6 +235,7 @@ function releaseWindow(windowId) {
   const released = sessionsOwnedBy(windowId);
   for (const sessionId of released) owners.delete(sessionId);
   appWindowIds.delete(windowId);
+  focusOrder = focusOrder.filter((id) => id !== windowId);
   closingIds.delete(windowId);
   if (released.length) {
     log.info(`[windows] window ${windowId} closed, released ${released.length} session(s): ${released.join(', ')}`);
@@ -249,9 +269,9 @@ function describeWindows() {
 
 /**
  * Which window is under a screen point? Electron exposes no z-order, so a
- * focused window wins over an unfocused one when they overlap — that matches
- * what the user sees, since they must have clicked the window they are dragging
- * from or over. Minimized windows are never targets.
+ * focused window wins over an unfocused one when they overlap, and then the
+ * one that was used later: that is what the user sees on top. Minimized windows
+ * are never targets.
  */
 function windowAtPoint(point) {
   const candidates = allWindows().filter(w => {
@@ -262,15 +282,17 @@ function windowAtPoint(point) {
   });
   if (!candidates.length) return null;
   const focused = candidates.find(w => w.isFocused());
-  return focused || candidates[candidates.length - 1];
+  if (focused) return focused;
+  const used = candidates.filter(w => focusOrder.includes(w.id)).sort((a, b) => focusOrder.indexOf(a.id) - focusOrder.indexOf(b.id));
+  return used.at(-1) || candidates[candidates.length - 1];
 }
 
 module.exports = {
   init,
   register, unregister, isAppWindow,
-  allWindows, windowById, windowOf, windowIdOf, windowCount,
+  allWindows, windowById, windowOf, windowIdOf, windowCount, lastUsed,
   noteClosing, cancelClosing, allClosing, isLastOpen,
-  broadcast, sendTo, sendToOwner,
+  broadcast, sendTo, sendToOne, sendToOwner,
   ownerId, ownerWindow, setOwner, clearOwner, isOwner, rekeyOwner,
   sessionsOwnedBy, releaseWindow, onOwnersChanged, focusSession,
   describeWindows, windowAtPoint,

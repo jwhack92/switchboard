@@ -165,6 +165,11 @@
   const flagsNow = () => ({ running: showRunningOnly, pinned: showStarredOnly, today: showTodayOnly, archived: showArchived, scheduled: showScheduledOnly });
 
   function setFlags(flags) {
+    const isFiltered = ({ running, pinned, today, scheduled }) => [running, pinned, today, scheduled].includes(true);
+    ListPlace.filter(isFiltered(flagsNow()), isFiltered(flags), () => takeFlags(flags));
+  }
+
+  function takeFlags(flags) {
     showRunningOnly = flags.running;
     showStarredOnly = flags.pinned;
     showTodayOnly = flags.today;
@@ -212,6 +217,7 @@
       resort: () => {
         window.SidebarMotion?.letGo();    // the pointer is over the sidebar
         window.ListViews.forget();
+        window.ListStays.forget();
         loadProjects({ resort: true });
       },
       tidy: () => window.TidySessions.open(),

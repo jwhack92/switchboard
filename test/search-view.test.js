@@ -104,7 +104,7 @@ function element() {
 
 /** The block of app.js, with the answers and the timers in the test's hands. */
 function searchPage(globals = {}) {
-  const els = {}, timers = new Map(), asked = [], onState = {}, passages = [];
+  const els = {}, timers = new Map(), asked = [], onState = {}, passages = [], notes = {}, also = [];
   let nextTimer = 1;
   const page = load(cut('public/app.js', '// --- Search (debounced, per-tab FTS) ---', '// --- Stop session helper ---'), {
     file: 'public/app.js',
@@ -119,12 +119,14 @@ function searchPage(globals = {}) {
         search: (...args) => new Promise((resolve, reject) => asked.push({ args, resolve: (ids, more) => resolve({ ids, shown: 200, words: [], ...more }), reject })),
       } },
       console: { error() {} },
+      searchAlso: (...args) => also.push(args), hideSearchAlso: () => also.push(null),
       searchStatusText, looseText: view.looseText, bestFirst: view.bestFirst, setSearchPassages: (...args) => passages.push(args),
       searchMatchIds: null, searchLimit: null, searchShown: null, searchMatchProjectPaths: null,
       showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false,
       activeTab: 'sessions', cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
       shortProjectPath: (p) => p,
-      renderPlans: (plans) => { page.plans = plans.map((p) => p.filename); }, renderMemories: (ids) => { page.memories = ids; },
+      renderPlans: (plans) => { page.plans = plans.map((p) => p.filename); }, renderMemories() {},
+      searchMemories: async (query, titlesOnly, isCurrent) => { notes.query = query; Object.assign(notes, { titlesOnly, isCurrent }); },
       refreshSidebar: () => { page.draws = (page.draws || 0) + 1; page.showSessionsFound(); },
       ...globals,
     },
@@ -132,7 +134,7 @@ function searchPage(globals = {}) {
   const line = () => (els['search-status'].hidden ? null : els['search-status'].textContent);
   const run = (ms) => { for (const [id, t] of [...timers]) if (t.ms === ms) { timers.delete(id); t.fn(); } };
   const type = (text) => { page.searchInput.value = text; page.searchInput.handlers.input(); };
-  return { page, els, timers, asked, passages, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(100); return asked.at(-1); } };
+  return { page, els, timers, asked, passages, notes, also, state: (s) => onState.fn(s), line, run, type, search(text) { type(text); run(100); return asked.at(-1); } };
 }
 
 test('a late answer is dropped', async () => {
@@ -168,6 +170,16 @@ test('an answer after clearing filters nothing', async () => {
   await nextTurn();
   assert.equal(page.searchMatchIds, null);
   assert.equal(line(), null);
+});
+
+test('emptying the box of the Projects tab does not end the place that is kept for the search of the Sessions tab', () => {
+  const ended = [];
+  const { page } = searchPage({ ListPlace: { searchEnded: () => ended.push(page.activeTab) } });
+  for (const tab of ['projects', 'sessions']) {
+    page.activeTab = tab;
+    page.clearSearch();
+  }
+  assert.deepEqual(ended, ['sessions']);
 });
 
 test('a slow search says that it is searching, until the answer is there', async () => {
@@ -235,7 +247,7 @@ test('the Projects tab and the Sessions tab get every id; the sidebar draws the 
   }
 });
 
-test('plans and agent files are found by their own type, and counted', async () => {
+test('plans are found by their own type, and counted; the notes are asked by their own search', async () => {
   const plans = searchPage({ activeTab: 'plans' });
   const asked = plans.search('a');
   assert.equal(asked.args[0], 'plan');
@@ -247,10 +259,14 @@ test('plans and agent files are found by their own type, and counted', async () 
   await nextTurn();
   assert.deepEqual([...plans.page.plans], ['p2', 'p1'], 'the best first');
   const files = searchPage({ activeTab: 'memory' });
-  files.search('a').resolve(['x', 'y']);
-  await nextTurn();
-  assert.deepEqual([...files.page.memories], ['x', 'y']);
-  assert.equal(files.line(), '2 files found.');
+  files.search('a');
+  assert.deepEqual([files.notes.query, files.notes.titlesOnly, files.notes.isCurrent()], ['a', false, true]);
+  files.type('ab');
+  assert.equal(files.notes.isCurrent(), false);
+  assert.equal(files.asked.length, 0);
+  assert.deepEqual(files.also, [['memory', 'a', false]], 'the other kind is asked for beside it');
+  files.page.clearSearch();
+  assert.equal(files.also.at(-1), null);
 });
 
 test('titles only: a folder is found when its name holds every word', async () => {
@@ -332,4 +348,16 @@ test('the passages are those of the list that is shown', async () => {
   projects.search('a').resolve(['1'], { passages: found, words: ['a'] });
   await nextTurn();
   assert.deepEqual({ ...projects.passages.at(-1)[0] }, {}, 'that tab has no rows of sessions');
+});
+
+test('a box that is limited to a folder searches its sessions only: no notes stand beside them', async () => {
+  let only = null;
+  const { page, asked, also, search } = searchPage();
+  page.window.SearchIn = { sessionIds: () => only };
+  search('tide');
+  assert.deepEqual(also.at(-1), ['sessions', 'tide', false]);
+  only = ['s1'];
+  search('tide');
+  assert.equal(also.at(-1), null);
+  assert.deepEqual(asked.at(-1).args, ['session', 'tide', false, ['s1']]);
 });

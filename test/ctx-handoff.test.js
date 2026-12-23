@@ -46,7 +46,6 @@ const {
 // Escapes rather than literals so the file's encoding cannot change the test.
 const ELLIPSIS = '\u2026';   // "Writing…"
 const TICK = '\u2713';       // "412K ✓"
-const MIDDOT = '\u00b7';     // "412K / 1M · 41%"
 
 const HANDOFF_PATH = 'C:\\Users\\alice\\AppData\\Local\\claude-ctx\\handoffs\\abc.md';
 
@@ -334,9 +333,9 @@ test('meterModel: a full reading', () => {
   assert.notEqual(m, null);
   assert.equal(m.tokens, 412345);
   assert.equal(m.size, 1000000);
-  assert.equal(m.pct, 41.2);
+  assert.equal(Math.round(m.pct * 10) / 10, 41.2);
   assert.equal(m.text, '412K');
-  assert.equal(m.full, `412K / 1M ${MIDDOT} 41%`);
+  assert.equal(m.full, '412K of 1M');
   assert.equal(m.level, 'danger');
   assert.equal(m.ts, 1759500000.5);
 });
@@ -355,50 +354,26 @@ test('meterModel: level follows the token thresholds, not the percentage', () =>
   }
 });
 
-test('meterModel: used_percentage wins over the computed ratio and is floored in the label', () => {
-  const m = meterModel(sidecar({ total_input_tokens: 250000, context_window_size: 1000000, used_percentage: 99.9 }));
-  assert.equal(m.pct, 99.9);
-  assert.equal(m.full, `250K / 1M ${MIDDOT} 99%`);
+test('meterModel: the bar is the part of the numbers in the words, whatever part of a limit the hook names', () => {
+  // The hook's own part was that of the handoff limit: "62%" beside "249K / 1M".
+  for (const used_percentage of [62, 0, 99.9, null, undefined]) {
+    const m = meterModel(sidecar({ total_input_tokens: 249000, context_window_size: 1000000, used_percentage }));
+    assert.equal(m.pct, 24.9);
+    assert.equal(m.full, '249K of 1M');
+  }
+  const small = meterModel(sidecar({ total_input_tokens: 150000, context_window_size: 200000 }));
+  assert.equal(small.pct, 75);
+  assert.equal(small.full, '150K of 200K');
 });
 
-test('meterModel: used_percentage 0 is a number, so it is used as is', () => {
-  const m = meterModel(sidecar({ total_input_tokens: 250000, context_window_size: 1000000, used_percentage: 0 }));
-  assert.equal(m.pct, 0);
-  assert.equal(m.full, `250K / 1M ${MIDDOT} 0%`);
-});
-
-test('meterModel: used_percentage null falls back to tokens / size', () => {
-  const m = meterModel(sidecar({ total_input_tokens: 250000, context_window_size: 1000000, used_percentage: null }));
-  assert.equal(m.pct, 25);
-  assert.equal(m.full, `250K / 1M ${MIDDOT} 25%`);
-
-  const m2 = meterModel(sidecar({ total_input_tokens: 150000, context_window_size: 200000, used_percentage: null }));
-  assert.equal(m2.pct, 75);
-  assert.equal(m2.full, `150K / 200K ${MIDDOT} 75%`);
-});
-
-test('meterModel: a missing used_percentage key behaves like null', () => {
-  const sc = sidecar({ total_input_tokens: 250000, context_window_size: 1000000 });
-  delete sc.used_percentage;
-  const m = meterModel(sc);
-  assert.equal(m.pct, 25);
-  assert.equal(m.full, `250K / 1M ${MIDDOT} 25%`);
-});
-
-test('meterModel: context_window_size 0 keeps the percentage but shortens the label', () => {
-  const m = meterModel(sidecar({ context_window_size: 0, used_percentage: 41.2 }));
-  assert.equal(m.size, 0);
-  assert.equal(m.pct, 41.2);
-  assert.equal(m.text, '412K');
-  assert.equal(m.full, '412K');
-});
-
-test('meterModel: context_window_size 0 and used_percentage null leaves pct null', () => {
-  const m = meterModel(sidecar({ context_window_size: 0, used_percentage: null }));
-  assert.equal(m.size, 0);
-  assert.equal(m.pct, null);
-  assert.equal(m.full, '412K');
-  assert.equal(m.level, 'danger');
+test('meterModel: without the size of the context there is a number and no bar', () => {
+  for (const used_percentage of [41.2, null]) {
+    const m = meterModel(sidecar({ context_window_size: 0, used_percentage }));
+    assert.equal(m.size, 0);
+    assert.equal(m.pct, null);
+    assert.equal(m.full, '412K');
+    assert.equal(m.level, 'danger');
+  }
 });
 
 test('meterModel: a size that is not a positive number counts as 0', () => {
@@ -674,6 +649,16 @@ test('buttonModel: rule 1, plain terminals never show the button', () => {
   })).visible, false);
 });
 
+test('without the hook there is no Hand off and no Ultracode, until one of its files is there', () => {
+  assert.equal(buttonModel(buttonArgs({ noHook: true, state: null })).visible, false);
+  assert.equal(buttonModel(buttonArgs({ noHook: true })).visible, true, 'a state was read');
+  assert.equal(buttonModel(buttonArgs({ noHook: false, state: null })).visible, true, 'the hook is there and has not said anything yet');
+  const ultra = (over) => require(MODULE_PATH).ultracodeModel({ running: true, ultracodeValue: null, ...over }).visible;
+  assert.equal(ultra({ noHook: true }), false);
+  assert.equal(ultra({ noHook: false }), true);
+  assert.equal(ultra({ noHook: true, ultracodeValue: true }), true);
+});
+
 test('buttonModel: rule 2, a request in flight shows a disabled "Writing…"', () => {
   const m = buttonModel(buttonArgs({ request: { phase: 'requested', atMs: 1990000 } }));
   assert.equal(m.visible, true);
@@ -791,12 +776,12 @@ test('buttonModel: rule 3, a locked Continue shows as disabled and comes back wh
   );
 });
 
-test('buttonModel: rule 3, Continue from an ultracode session says so in the label and the title', () => {
+test('buttonModel: rule 3, Continue from an ultracode session says so in the title', () => {
   const written = { state: writtenState(), handoffReadable: true };
   const plain = buttonModel(buttonArgs(written)).primary;
   const ultra = buttonModel(buttonArgs({ ...written, ultracode: true })).primary;
   assert.equal(ultra.kind, 'continue');
-  assert.equal(ultra.label, 'Continue in new session (ultracode)');
+  assert.equal(ultra.label, 'Continue in new session');
   assert.equal(ultra.title, plain.title + '. It starts in ultracode, like this one');
   assert.equal(ultra.enabled, true);
   assert.equal(ultra.override, false);
@@ -824,7 +809,7 @@ test('buttonModel: rule 3, Continue from an ultracode session says so in the lab
 
   // While the launch is out the label stays and the title is the lock's.
   const locked = buttonModel(buttonArgs({ ...written, ultracode: true, continueLocked: true })).primary;
-  assert.equal(locked.label, 'Continue in new session (ultracode)');
+  assert.equal(locked.label, 'Continue in new session');
   assert.equal(locked.title, buttonModel(buttonArgs({ ...written, continueLocked: true })).primary.title);
 });
 
@@ -2172,23 +2157,35 @@ function boot(opts = {}) {
     async ticks(count) {
       for (let i = 0; i < count; i++) { await h.advance(1000); await h.tick(); }
     },
-    async click(which) {
-      byId[which === 'update' ? 'handoff-update-btn' : 'handoff-primary-btn'].listeners.click();
+    // What the session on screen offers, wherever it stands: "…" of the header has all of it, and
+    // some of it is a button beside it too. what: 'primary', 'update', 'auto' or 'ultracode'. null: not offered.
+    control(what) {
+      return JSON.parse(run(`(() => {
+        const id = handoffActiveId();
+        const item = handoffMenuItems(id).find((one) => one.does === '${what}');
+        if (!item) return 'null';
+        const { model, ultra } = handoffControls(id);
+        const asks = { primary: model.primary, update: model.update, ultracode: ultra }['${what}']?.override === true;
+        return JSON.stringify({ label: item.label, enabled: !item.disabled, title: item.title, hint: item.hint, checked: item.checked, asks });
+      })()`));
+    },
+    // Also one that is not offered any more: the menu was open, and the session went on.
+    async click(what) {
+      run({ primary: 'handoffOnPrimaryClick()', update: 'handoffOnUpdateClick()', auto: 'handoffOnAutoClick()', ultracode: 'handoffOnUltracodeClick()' }[what]);
       await flush();
     },
     request() { return JSON.parse(run(`JSON.stringify((handoffRt.cache.get('${SID}') || {}).request || null)`)); },
     inputs() { return JSON.parse(run(`JSON.stringify(handoffInputs('${SID}'))`)); },
     header() {
-      const primary = byId['handoff-primary-btn'];
-      const update = byId['handoff-update-btn'];
+      const primary = h.control('primary');
       const note = byId['handoff-note'];
       const meter = byId['handoff-meter'];
       return {
         meter: visible(meter),
-        primary: visible(primary) ? primary.textContent : null,
-        primaryEnabled: visible(primary) && primary.getAttribute('aria-disabled') === 'false',
-        primaryOverride: visible(primary) && primary.className.includes('handoff-btn-override'),
-        update: visible(update),
+        primary: primary?.label ?? null,
+        primaryEnabled: !!primary?.enabled,
+        primaryOverride: !!primary?.asks,
+        update: !!h.control('update'),
         note: visible(note) ? note.textContent : null,
       };
     },
@@ -2237,7 +2234,7 @@ test('browser: the header shows the meter and a plain Hand off for a session who
   assert.equal(header.primaryOverride, false);
   assert.equal(header.update, false);
   assert.equal(header.note, null);
-  assert.equal(h.byId['handoff-meter'].children[1].children[0].style.width, '41%');
+  assert.equal(h.byId['handoff-meter'].children[3].children[0].style.width, '41.2%', 'the part of the numbers beside it');
 });
 
 test('browser: a plain click types the line, then Enter as a separate write, and asks nothing', async () => {
@@ -2443,6 +2440,17 @@ test('browser: a reload forgets the events the window had seen', async () => {
 function ctxReply(h, over = {}) {
   return { sidecar: VM_SIDECAR, state: endedState(h), ...over };
 }
+
+test('browser: Hand off is in the header only where main sees the folder of the hook, and comes when it is made', async () => {
+  const h = boot({ readCtxState: true });
+  const nothing = { sidecar: null, state: null, codes: { sidecar: 'ENOENT', state: 'ENOENT' } };
+  h.knobs.ctxReply = () => ({ ...nothing, hook: false });
+  await h.refresh();
+  assert.equal(h.header().primary, null);
+  h.knobs.ctxReply = () => ({ ...nothing, hook: true });
+  await h.refresh();
+  assert.equal(h.header().primary, 'Hand off');
+});
 
 test('browser: readCtxState with a boolean busy replaces the ask-first rule', async () => {
   const h = boot({ readCtxState: true });
@@ -2927,7 +2935,7 @@ test('browser: Continue from an ultracode session starts the sibling in ultracod
   h.setState(writtenVmState(h, { ultracode: true, ultra_scan: { path: 'C:\\t\\s.jsonl', offset: 1234 } }));
   await h.refresh();
   assert.equal(h.inputs().ultracode, true);
-  assert.equal(h.header().primary, 'Continue in new session (ultracode)');
+  assert.equal(h.header().primary, 'Continue in new session');
   assert.ok(h.byId['handoff-primary-btn'].getAttribute('title').endsWith('. It starts in ultracode, like this one'));
   // The default effort the settings would have given is replaced, not kept.
   h.knobs.resolveOptions = async () => ({ model: 'm', effort: 'low', worktree: true, worktreeName: 'wt' });
@@ -2974,7 +2982,7 @@ test('browser: a session that left ultracode after its handoff continues without
   h.setHandoffFile(true);
   h.setState(writtenVmState(h, { ultracode: true }));
   await h.refresh();
-  assert.equal(h.header().primary, 'Continue in new session (ultracode)');
+  assert.equal(h.header().primary, 'Continue in new session');
   h.setState(writtenVmState(h, { ultracode: false }));
   await h.refresh();
   assert.equal(h.header().primary, 'Continue in new session');
@@ -3730,21 +3738,19 @@ test('chipState: a stale reading keeps its number and colour, is flagged, and th
 const ULTRA_KEY = 'handoff-ultracode:' + SID;
 
 function ultraHeader(h) {
-  const btn = h.byId['handoff-ultracode-btn'];
-  const shown = !!btn && btn.style.display !== 'none';
+  const ultra = h.control('ultracode');
   return {
-    shown,
-    label: shown ? btn.children[1].textContent : null,
-    enabled: shown && btn.getAttribute('aria-disabled') === 'false',
-    asksFirst: shown && btn.className.includes('handoff-btn-override'),
-    look: shown ? (/handoff-btn-ultracode-(on|off|unknown)/.exec(btn.className) || [])[1] : null,
-    title: shown ? btn.getAttribute('title') : null,
+    shown: !!ultra,
+    label: ultra?.label ?? null,
+    enabled: !!ultra?.enabled,
+    asksFirst: !!ultra?.asks,
+    look: ultra ? { on: 'on', off: 'off', 'not known yet': 'unknown' }[ultra.hint] : null,
+    title: ultra?.title ?? null,
   };
 }
 
 async function clickUltra(h) {
-  h.byId['handoff-ultracode-btn'].listeners.click();
-  await flush();
+  await h.click('ultracode');
 }
 
 // A terminal as xterm.js shows it to the page. knobs.rows is the live screen,
@@ -4172,7 +4178,7 @@ test('browser: Continue in new session passes on the value the button shows, not
   h.setState(writtenVmState(h, { ultracode: false }));
   h.busyEvent(false);
   await h.refresh();
-  assert.equal(h.header().primary, 'Continue in new session (ultracode)');
+  assert.equal(h.header().primary, 'Continue in new session');
   await h.click('primary');
   assert.equal(JSON.parse(h.launches[0]).options.effort, 'ultracode');
 
@@ -4261,7 +4267,7 @@ const STALE_TITLE = staleTitle(clockOf(VM_SIDECAR.ts));
 
 function meterLook(h) {
   const meter = h.byId['handoff-meter'];
-  return { stale: meter.className === 'handoff-stale', text: meter.children[0].textContent, title: meter.children[0].getAttribute('title') };
+  return { stale: meter.className === 'handoff-stale', text: meter.children.slice(1, 3).map((el) => el.textContent).join(' '), title: meter.getAttribute('title') };
 }
 
 test('browser: without a watched turn nothing is marked, however old the reading is', async () => {
@@ -5073,7 +5079,6 @@ test('ctx-handoff: the three buttons show the same of plain, asks first, cannot 
 // ── the screen in the gate: the page ───────────────────────────────────────
 const ULTRA_BTN = 'handoff-ultracode-btn';
 const PRIMARY_BTN = 'handoff-primary-btn';
-const UPDATE_BTN = 'handoff-update-btn';
 const confirmOptions = (h) => h.confirmOptions.map((o) => ({ ...o }));
 // A running session that has written a handoff: Continue, with Update beside it.
 async function bootUltraWritten() {
@@ -5152,8 +5157,8 @@ test('browser: with the recorded question on screen, Hand off, the update button
   const w = await bootUltraWritten();
   showQuestion(w);
   await w.tick();
-  assert.equal(w.byId[UPDATE_BTN].getAttribute('aria-disabled'), 'true');
-  assert.equal(titleOf(w, UPDATE_BTN), ASKING_TIP);
+  assert.equal(w.control('update').enabled, false);
+  assert.equal(w.control('update').title, ASKING_TIP);
   await w.click('update');
   await w.advance(6000);
   assert.deepEqual(w.sent, []);
@@ -5387,11 +5392,11 @@ test('browser: Hand off and Update are dimmed while an Ultracode switch is on it
 
   const w = await bootUltraWritten();
   await clickUltra(w);
-  assert.equal(w.byId[UPDATE_BTN].getAttribute('aria-disabled'), 'true');
-  assert.equal(titleOf(w, UPDATE_BTN), 'Waiting for the session to confirm the Ultracode switch');
+  assert.equal(w.control('update').enabled, false);
+  assert.equal(w.control('update').title, 'Waiting for the session to confirm the Ultracode switch');
   // Given up after the last look: back as well.
   await w.advance(5250);
-  assert.equal(w.byId[UPDATE_BTN].getAttribute('aria-disabled'), 'false');
+  assert.equal(w.control('update').enabled, true);
 });
 
 test('browser: a session that did not stop takes no typing from the three buttons', async () => {
@@ -5402,9 +5407,9 @@ test('browser: a session that did not stop takes no typing from the three button
   // `let` here this test failed, at this boot or at the next one. In the app the set is declared when app.js loads.
   h.run('var didNotStopIds = new Set(["' + SID + '"])');
   await h.tick();
-  for (const id of [ULTRA_BTN, UPDATE_BTN]) {
-    assert.equal(h.byId[id].getAttribute('aria-disabled'), 'true', id);
-    assert.equal(titleOf(h, id), 'Session did not stop. It takes no typing. Press Stop to try once more.', id);
+  for (const what of ['ultracode', 'update']) {
+    assert.equal(h.control(what).enabled, false, what);
+    assert.equal(h.control(what).title, 'Session did not stop. It takes no typing. Press Stop to try once more.', what);
   }
   await clickUltra(h);
   await h.click('update');
@@ -5427,18 +5432,18 @@ test('browser: a session that did not stop takes no typing from the three button
 test('browser: Update asks first like Hand off, with the one box and the request line', async () => {
   const B4 = "Switchboard cannot see an empty prompt on this session's screen. Click to type the request anyway (asks first).";
   const w = await bootUltraWritten();
-  assert.equal(w.byId[UPDATE_BTN].className.includes('handoff-btn-override'), false, 'plain on an empty prompt');
+  assert.equal(w.control('update').asks, false, 'plain on an empty prompt');
   // Text in the input box: B3's reason on Update, and the amber outline.
   w.knobs.rows[PROMPT_CURSOR_ROW] = PROMPT_BOX_EMPTY + 'half a thought';
   await w.tick();
-  assert.equal(w.byId[UPDATE_BTN].className.includes('handoff-btn-override'), true);
-  assert.equal(w.byId[UPDATE_BTN].getAttribute('aria-disabled'), 'false');
-  assert.equal(titleOf(w, UPDATE_BTN), "There is text in this session's input box. Click to type the request anyway (asks first).");
+  assert.equal(w.control('update').asks, true);
+  assert.equal(w.control('update').enabled, true);
+  assert.equal(w.control('update').title, "There is text in this session's input box. Click to type the request anyway (asks first).");
   // A screen that is not recognised (the cursor is not in the box): B4's reason, and the one box with the request line.
   showEmptyPrompt(w);
   w.knobs.cursorY = 53;
   await w.tick();
-  assert.equal(titleOf(w, UPDATE_BTN), B4);
+  assert.equal(w.control('update').title, B4);
   w.knobs.confirmAnswer = false;   // Cancel
   await w.click('update');
   await w.advance(2000);
@@ -6023,7 +6028,7 @@ test('browser: Update types through the same path: its Enter is held too, and Up
   assert.equal(w.header().note, NOT_SENT);
   assert.equal(w.header().primary, 'Continue in new session');
   assert.equal(w.header().update, true);
-  assert.equal(w.byId['handoff-update-btn'].getAttribute('aria-disabled'), 'false', 'Update can be clicked again');
+  assert.equal(w.control('update').enabled, true, 'Update can be clicked again');
 }));
 
 test('browser: an Enter whose write throws does not leave the switch waiting: the looks are armed all the same', () => withHold(true, async () => {
@@ -6484,9 +6489,7 @@ const {
   autoHandoffModel, AUTO_ON_TITLE, AUTO_OFF_TITLE, AUTO_ENV_TITLE, AUTO_FAILED_OFF, AUTO_FAILED_ON, AUTO_REKEYED,
 } = require(MODULE_PATH);
 
-const AUTO_BTN = 'handoff-auto-btn';
 const AUTO_WAIT_TITLE = 'Waiting for Switchboard to write the switch';
-const AUTO_METER_TITLE = 'Automatic handoff prompts are off for this session. Hand off and Update still work.';
 
 // A running session whose hook files were read, prompts on, shown in this window.
 function autoArgs(over = {}) {
@@ -6519,24 +6522,24 @@ test('autoHandoffModel: hidden for a plain terminal, a session not running, a he
   for (const input of [undefined, null, {}]) assert.equal(autoHandoffModel(input).visible, false);
 });
 
-test('autoHandoffModel: on reads "Auto handoff on" and a click turns it off; off reads "Auto handoff off" and a click turns it on; each title says what a click does and that Hand off and Update still work', () => {
+test('autoHandoffModel: a click turns it off while it is on, and on while it is off; each title says so, and that a handoff can still be asked for by hand', () => {
   assert.deepEqual(autoHandoffModel(autoArgs({ off: false })), {
-    visible: true, label: 'Auto handoff on', look: 'on', enabled: true, target: true, title: AUTO_ON_TITLE,
+    visible: true, label: 'Auto handoff', look: 'on', enabled: true, target: true, title: AUTO_ON_TITLE,
   });
   assert.deepEqual(autoHandoffModel(autoArgs({ off: true })), {
-    visible: true, label: 'Auto handoff off', look: 'off', enabled: true, target: false, title: AUTO_OFF_TITLE,
+    visible: true, label: 'Auto handoff', look: 'off', enabled: true, target: false, title: AUTO_OFF_TITLE,
   });
   assert.match(AUTO_ON_TITLE, /^Automatic handoff prompts are on\b/);
   assert.match(AUTO_ON_TITLE, /Click to turn them off for this session\./);
   assert.match(AUTO_OFF_TITLE, /^Automatic handoff prompts are off for this session\./);
   assert.match(AUTO_OFF_TITLE, /Click to turn them back on\b/);
-  for (const title of [AUTO_ON_TITLE, AUTO_OFF_TITLE]) assert.match(title, /Hand off and Update still work\./);
+  for (const title of [AUTO_ON_TITLE, AUTO_OFF_TITLE]) assert.match(title, /A handoff can still be asked for by hand\./);
 });
 
 test('autoHandoffModel: off by CLAUDE_CTX_HANDOFF shows off, cannot be clicked, and the title names the variable', () => {
   for (const off of [false, true]) {
     assert.deepEqual(autoHandoffModel(autoArgs({ env: true, off })), {
-      visible: true, label: 'Auto handoff off', look: 'off', enabled: false, target: null, title: AUTO_ENV_TITLE,
+      visible: true, label: 'Auto handoff', look: 'off', enabled: false, target: null, title: AUTO_ENV_TITLE,
     }, `the marker ${off ? 'there' : 'not there'}`);
   }
   assert.match(AUTO_ENV_TITLE, /CLAUDE_CTX_HANDOFF/);
@@ -6547,10 +6550,10 @@ test('autoHandoffModel: off by CLAUDE_CTX_HANDOFF shows off, cannot be clicked, 
 
 test('autoHandoffModel: shown in another window, or a write on its way: not clickable', () => {
   assert.deepEqual(autoHandoffModel(autoArgs({ ownedElsewhere: true, off: false })), {
-    visible: true, label: 'Auto handoff on', look: 'on', enabled: false, target: null, title: WHY_OWNED,
+    visible: true, label: 'Auto handoff', look: 'on', enabled: false, target: null, title: WHY_OWNED,
   });
   assert.deepEqual(autoHandoffModel(autoArgs({ ownedElsewhere: true, off: true })), {
-    visible: true, label: 'Auto handoff off', look: 'off', enabled: false, target: null, title: WHY_OWNED,
+    visible: true, label: 'Auto handoff', look: 'off', enabled: false, target: null, title: WHY_OWNED,
   });
   for (const off of [false, true]) {
     assert.deepEqual(autoHandoffModel(autoArgs({ saving: true, off })), {
@@ -6586,30 +6589,16 @@ test('autoHandoffModel: busy, a turn not ended, a question on the screen, a pend
   }
 });
 
-// What the switch shows, read off its element. No element: not shown.
+// What the switch shows in the menu of the header.
 function autoSwitch(h) {
-  const btn = h.byId[AUTO_BTN];
-  const shown = !!btn && btn.style.display !== 'none';
-  return {
-    shown,
-    label: shown ? btn.textContent : null,
-    enabled: shown && btn.getAttribute('aria-disabled') === 'false',
-    look: shown ? (/handoff-auto-(on|off)/.exec(btn.className) || [])[1] : null,
-    title: shown ? btn.getAttribute('title') : null,
-  };
+  const auto = h.control('auto');
+  return { shown: !!auto, label: auto?.label ?? null, enabled: !!auto?.enabled, look: auto?.hint ?? null, title: auto?.title ?? null };
 }
-const AUTO_ON = { shown: true, label: 'Auto handoff on', enabled: true, look: 'on', title: AUTO_ON_TITLE };
-const AUTO_OFF = { shown: true, label: 'Auto handoff off', enabled: true, look: 'off', title: AUTO_OFF_TITLE };
+const AUTO_ON = { shown: true, label: 'Auto handoff', enabled: true, look: 'on', title: AUTO_ON_TITLE };
+const AUTO_OFF = { shown: true, label: 'Auto handoff', enabled: true, look: 'off', title: AUTO_OFF_TITLE };
 
 async function clickAuto(h) {
-  h.byId[AUTO_BTN].listeners.click();
-  await flush();
-}
-
-// The meter's state text ("handoff due", "handoff off") as it is on screen.
-function autoMeterState(h) {
-  const el = h.byId['handoff-meter'].children[2];
-  return { shown: el.style.display !== 'none', text: el.textContent, className: el.className, title: el.getAttribute('title') };
+  await h.click('auto');
 }
 
 // A promise the test settles when it chooses: main's answer, held back.
@@ -6665,18 +6654,67 @@ async function autoRefresh(h, id) {
   h.run('handoffRenderHeader()');
 }
 
-test('browser: the auto handoff switch sits just after the meter, and Ultracode is still just before Hand off', async () => {
+// What stands in the header itself, without its "…": the words of each part that is shown.
+function headerWords(h) {
+  const shown = (id) => h.byId[id].style.display !== 'none';
+  const wordsOf = (el) => (el.children.length ? el.children.map(wordsOf).filter(Boolean).join(' ') : el.textContent || '');
+  return ['handoff-meter', 'handoff-ultracode-btn', 'handoff-primary-btn', 'handoff-note'].filter(shown).map((id) => wordsOf(h.byId[id]));
+}
+const menuLabels = (h) => JSON.parse(h.run(`JSON.stringify(handoffMenuItems('${SID}').map((item) => [item.label, item.hint, item.disabled]))`));
+
+test('browser: far from the limit the header says only how full the context is, and its menu has the rest', async () => {
+  const h = await bootAuto({ off: true });
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 249000, used_percentage: 62 });
+  await h.refresh();
+  assert.deepEqual(headerWords(h), ['Context 249K of 1M']);
+  assert.equal(h.byId['handoff-meter'].children[3].children[0].style.width, '24.9%');
+  assert.match(h.byId['handoff-meter'].getAttribute('title'), /^Context in use: 249K of 1M tokens \(read .*\)\. A handoff to a new session is due at 400K\.$/);
+  assert.deepEqual(menuLabels(h), [['Hand off', undefined, false], ['Auto handoff', 'off', false], ['Ultracode', 'not known yet', true]].map(([a, b, c]) => [a, b ?? null, c]));
+});
+
+test('browser: near the limit Hand off is in the header, once, and only while it can be pressed', async () => {
   const h = await bootAuto();
-  const ids = h.byId['terminal-header-controls'].children.map(el => el.id);
-  assert.ok(ids.includes('handoff-meter'));
-  assert.equal(ids.indexOf('handoff-meter') + 1, ids.indexOf(AUTO_BTN));
-  assert.equal(ids.indexOf('terminal-header-status') + 1, ids.indexOf('handoff-meter'), 'the meter is where it was');
-  assert.equal(ids.indexOf('handoff-ultracode-btn') + 1, ids.indexOf('handoff-primary-btn'));
-  const btn = h.byId[AUTO_BTN];
-  assert.equal(btn.tag, 'button');
-  assert.equal(btn.type, 'button');
-  assert.ok(btn.className.split(' ').includes('handoff-btn-small'), btn.className);
-  assert.deepEqual(autoSwitch(h), AUTO_ON);
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 320000 });
+  await h.refresh();
+  assert.deepEqual(headerWords(h), ['Context 320K of 1M', 'Hand off']);
+  h.setState(endedState(h, { pending: true, crossed_at: h.sec - 60 }));
+  await h.refresh();
+  assert.deepEqual(headerWords(h), ['Context 320K of 1M', 'Hand off'], 'due says it no second time');
+  h.setState(endedState(h, { last_prompt_at: h.sec - 5 }));
+  h.busyEvent(true);
+  await h.refresh();
+  assert.deepEqual(headerWords(h), ['Context 320K of 1M']);
+  assert.equal(h.control('primary').enabled, false, 'the menu has it, and says why not');
+  assert.equal(h.control('primary').title, WHY_BUSY);
+});
+
+test('browser: a request shows until the handoff is there, then the way on is offered, and writing it again is in the menu', async () => {
+  const h = await bootAuto();
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 249000 });
+  await h.refresh();
+  await h.click('primary');
+  h.run('handoffRenderHeader()');
+  assert.deepEqual(headerWords(h), ['Context 249K of 1M', `Writing${ELLIPSIS}`]);
+  const written = await bootAuto();
+  written.setHandoffFile(true);
+  written.setState(writtenVmState(written));
+  await written.refresh();
+  assert.deepEqual(headerWords(written), ['Context 412K of 1M', 'Continue in new session']);
+  assert.match(written.byId['handoff-meter'].getAttribute('title'), /\nHandoff written .+: .*handoff.*$/i, 'when, and where it is');
+  assert.deepEqual(menuLabels(written).slice(0, 2).map(([label]) => label), ['Continue in new session', 'Write the handoff again']);
+});
+
+test('browser: Ultracode is in the header while it is on, and a button that goes does not take the keyboard along', async () => {
+  const h = await bootUltra(true);
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 100000 });
+  await h.refresh();
+  assert.deepEqual(headerWords(h), ['Context 100K of 1M', 'Ultracode']);
+  h.run(`globalThis.restored = 0; globalThis.restoreFocusAfterAppDialog = () => { restored += 1; document.activeElement = null; }; document.activeElement = document.getElementById('handoff-ultracode-btn');`);
+  h.setState(endedState(h, { ultracode: false }));
+  await h.refresh();
+  assert.deepEqual(headerWords(h), ['Context 100K of 1M']);
+  assert.equal(h.control('ultracode').hint, 'off');
+  assert.equal(h.run('restored'), 1);
 });
 
 test('browser: a click turns automatic handoff prompts off through main, and a second click turns them back on', async () => {
@@ -6709,26 +6747,6 @@ test('browser: a marker the session made itself shows as off at the next read, w
   await h.refresh();
   assert.deepEqual(autoSwitch(h), AUTO_ON);
   assert.deepEqual(h.knobs.offSets, []);
-});
-
-test('browser: while off the meter says "handoff off" where it said "handoff due"', async () => {
-  const h = await bootAuto();
-  h.setState(endedState(h, { pending: true, crossed_at: h.sec - 60 }));
-  await h.refresh();
-  assert.deepEqual(autoMeterState(h), {
-    shown: true, text: 'handoff due', className: 'handoff-meter-state handoff-due',
-    title: 'This session has passed its handoff limit and has not written one yet',
-  });
-  h.knobs.offFiles.add(SID);
-  await h.refresh();
-  assert.deepEqual(autoMeterState(h), {
-    shown: true, text: 'handoff off', className: 'handoff-meter-state handoff-off', title: AUTO_METER_TITLE,
-  });
-  assert.deepEqual(autoSwitch(h), AUTO_OFF);
-  // Back on: due again.
-  h.knobs.offFiles.delete(SID);
-  await h.refresh();
-  assert.equal(autoMeterState(h).text, 'handoff due');
 });
 
 test('browser: while off, Hand off and Update still type the request', async () => {
@@ -6847,12 +6865,11 @@ test('browser: a main without the two calls shows no switch and leaves the rest 
   assert.deepEqual(h.header(), before.header());
   assert.deepEqual(h.header(), { meter: true, primary: 'Hand off', primaryEnabled: true, primaryOverride: false, update: false, note: null });
   assert.deepEqual(meterLook(h), meterLook(before));
-  assert.equal(autoMeterState(h).text, autoMeterState(before).text);
   // The poll changes none of it, and the switch's element, where the page has
   // one, takes no click.
   await h.ticks(3);
   await before.ticks(3);
-  if (h.byId[AUTO_BTN]) await clickAuto(h);
+  await clickAuto(h);
   assert.equal(autoSwitch(h).shown, false);
   assert.deepEqual(h.header(), before.header());
   assert.deepEqual(h.knobs.offSets, []);
@@ -6862,12 +6879,11 @@ test('browser: a main without the two calls shows no switch and leaves the rest 
 
 test('browser: off by CLAUDE_CTX_HANDOFF: the switch shows off and a click writes nothing', async () => {
   const h = await bootAuto({ env: true });
-  assert.deepEqual(autoSwitch(h), { shown: true, label: 'Auto handoff off', enabled: false, look: 'off', title: AUTO_ENV_TITLE });
-  assert.equal(autoMeterState(h).text, 'handoff off');
+  assert.deepEqual(autoSwitch(h), { shown: true, label: 'Auto handoff', enabled: false, look: 'off', title: AUTO_ENV_TITLE });
   await clickAuto(h);
   await h.advance(2000);
   assert.deepEqual(h.knobs.offSets, []);
-  assert.deepEqual(autoSwitch(h), { shown: true, label: 'Auto handoff off', enabled: false, look: 'off', title: AUTO_ENV_TITLE });
+  assert.deepEqual(autoSwitch(h), { shown: true, label: 'Auto handoff', enabled: false, look: 'off', title: AUTO_ENV_TITLE });
 });
 
 test('browser: grid view and a task log hide the switch, and a click there writes nothing', async () => {
@@ -7012,23 +7028,19 @@ test('browser: a click\'s write that is on its way blocks a second click after a
   assert.deepEqual(autoSwitch(h), AUTO_OFF);
 });
 
-test('browser: while off, a Hand off request leaves the meter at "handoff off" and the button at "Writing…"', async () => {
+test('browser: while off, a Hand off request leaves the switch off and the button at "Writing…"', async () => {
   const h = await bootAuto({ off: true });
-  assert.equal(autoMeterState(h).text, 'handoff off');
   assert.deepEqual(autoSwitch(h), AUTO_OFF);
   await h.click('primary');
   await h.advance(250);
   assert.deepEqual(h.sent, [[SID, REQUEST_LINE], [SID, '\r']]);
   // The hook took the request: a crossing of its own kind (manual), pending
-  // until the file is written. With prompts on the meter would say "handoff due".
+  // until the file is written.
   const clickS = h.request().atMs / 1000;
   h.setState(endedState(h, { pending: true, manual: true, crossed_at: clickS + 0.2, last_prompt_at: clickS + 0.2 }));
   await h.refresh();
   assert.equal(h.inputs().state.manual, true);
   assert.equal(h.inputs().state.pending, true);
-  assert.deepEqual(autoMeterState(h), {
-    shown: true, text: 'handoff off', className: 'handoff-meter-state handoff-off', title: AUTO_METER_TITLE,
-  });
   assert.equal(h.header().primary, `Writing${ELLIPSIS}`);
   assert.equal(h.header().primaryEnabled, false);
   assert.deepEqual(autoSwitch(h), AUTO_OFF);
@@ -7641,3 +7653,73 @@ for (const [name, start, line] of [['Hand off', bootEnded, REQUEST_LINE], ['Ultr
     assert.deepEqual([h.sent, h.given], [[[SID, line]], [true]]);
   });
 }
+
+test('browser: a window no larger than the limit: Hand off comes when it is three quarters full, and no due point is named that it cannot reach', async () => {
+  const h = await bootEnded();
+  const title = () => h.byId['handoff-meter'].getAttribute('title');
+  for (const [tokens, words] of [[140000, ['Context 140K of 200K']], [150000, ['Context 150K of 200K', 'Hand off']], [199000, ['Context 199K of 200K', 'Hand off']]]) {
+    h.setSidecar({ ...VM_SIDECAR, total_input_tokens: tokens, context_window_size: 200000 });
+    await h.refresh();
+    assert.deepEqual(headerWords(h), words);
+    assert.match(title(), /^Context in use: \d+K of 200K tokens \(read [\d:]+\)\.$/);
+  }
+  // A window of exactly the limit cannot go past it either; one above it can.
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 100000, context_window_size: 400000 });
+  await h.refresh();
+  assert.doesNotMatch(title(), /due/);
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 100000, context_window_size: 500000 });
+  await h.refresh();
+  assert.match(title(), /A handoff to a new session is due at 400K\.$/);
+});
+
+// The entry as an open menu holds it: taken once, and pressed later.
+const takeEntry = (h, does) => h.run(`globalThis.__entry = handoffMenuItems('${SID}').find((one) => one.does === '${does}')`);
+async function pressEntry(h) {
+  h.run('__entry.onClick()');
+  await flush();
+  h.run('handoffRenderHeader()');
+}
+
+test('browser: an entry of a menu left open does only what its words still say', async () => {
+  // "Hand off", and the handoff is written meanwhile: it would start a new session.
+  const h = await bootAuto();
+  takeEntry(h, 'primary');
+  h.setHandoffFile(true);
+  h.setState(writtenVmState(h));
+  await h.refresh();
+  await pressEntry(h);
+  assert.deepEqual([h.launches.length, h.sent, h.header().note], [0, [], 'The session changed.']);
+
+  // "Auto handoff", on, and it was switched off elsewhere meanwhile: it would switch it on.
+  const auto = await bootAuto();
+  takeEntry(auto, 'auto');
+  auto.knobs.offFiles.add(SID);
+  await auto.refresh();
+  await pressEntry(auto);
+  assert.deepEqual([auto.knobs.offSets, auto.header().note], [[], 'The session changed.']);
+
+  // One that still says what it did when the menu opened does it.
+  takeEntry(auto, 'auto');
+  await auto.advance(1000);
+  await pressEntry(auto);
+  assert.deepEqual(auto.knobs.offSets, [[SID, false]]);
+
+  // Another session is on the screen by the click, and could be handed off too: nothing is done to that one.
+  const other = await bootAuto();
+  takeEntry(other, 'primary');
+  other.run(`
+    globalThis.handedOff = [];
+    handoffTypeRequest = (id) => { handedOff.push(id); };
+    handoffRt.cache.set('${NEW_SID}', { ...handoffRt.cache.get('${SID}'), id: '${NEW_SID}' });
+    sessionMap.set('${NEW_SID}', { ...sessionMap.get('${SID}'), sessionId: '${NEW_SID}' });
+    activePtyIds.add('${NEW_SID}');
+    window._openSessions.set('${NEW_SID}', window._openSessions.get('${SID}'));
+    activeSessionId = '${NEW_SID}';
+  `);
+  assert.equal(other.control('primary').enabled, true);
+  await pressEntry(other);
+  assert.deepEqual(JSON.parse(other.run('JSON.stringify([handedOff, handoffEntry(activeSessionId).ultraNote])')), [[], 'The session changed.']);
+  other.run(`globalThis.__entry = handoffMenuItems('${NEW_SID}').find((one) => one.does === 'primary')`);
+  await pressEntry(other);
+  assert.deepEqual(JSON.parse(other.run('JSON.stringify(handedOff)')), [NEW_SID], 'its own entry does it');
+});

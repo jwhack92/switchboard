@@ -250,6 +250,7 @@ function isAtBottom(terminal) {
 const MAX_FIT_RETRIES = 3;
 
 function safeFit(entry, _isRetry) {
+  if (entry.history?.sized) return; // endHistory() does it
   // Both change the size of a cell, so they come before the measuring: the font
   // may have been changed while this terminal was hidden, and WebGL cells are a
   // whole number of pixels wide where DOM cells are not. In here, and not where
@@ -473,6 +474,59 @@ const UNSEEN_FIT_MS = 1000;
 function fitUnseen(entry) {
   entry.element.classList.add('laid-out');
   setTimeout(() => entry.element.classList.remove('laid-out'), UNSEEN_FIT_MS);
+}
+
+// What a running session printed before this page showed it comes with the sizes
+// its terminal had (output-tail.js), and each part is written at its own.
+//   entry.history   { sizeKey, sized, sent, finish }, from the question to main until
+//                   the text is in. sizeKey: the number in each size that is main's.
+//                   sized: the terminal has a size from there now, not its own.
+//                   sent: main has sent all of it.
+const MOST_CELLS = 1000; // in a row or a column
+// All of it is sent before main answers. Should the word for that ever be lost, the
+// terminal would keep a size of long ago for good.
+const SENT_LIMIT_MS = 5000;
+
+function takeHistorySizes(entry) {
+  entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols, key]) => {
+    if (key && key === entry.history?.sizeKey && cols > 1 && rows > 1 && cols <= MOST_CELLS && rows <= MOST_CELLS) {
+      entry.history.sized = true;
+      entry.terminal.resize(cols, rows);
+    }
+    return true;
+  });
+}
+
+/** After main's answer. `done` runs when the text is written and a terminal on screen has its own size. */
+function endHistory(entry, done) {
+  const { history } = entry;
+  const limit = setTimeout(() => history.finish(), SENT_LIMIT_MS);
+  history.finish = () => {
+    clearTimeout(limit);
+    flushTerminalBuffer(entry.session.sessionId);
+    entry.terminal.write('', () => {
+      entry.history = null;
+      const { sessionId } = entry.session;
+      if (openSessions.get(sessionId) !== entry) return;
+      if (isPaneShown(sessionId)) safeFit(entry);
+      done();
+    });
+  };
+  if (history.sent) history.finish();
+}
+
+/**
+ * Main asks a running Claude session to draw its screen again at the first size it is
+ * told. One that opens behind the others, or gets a card, tells its size only when the
+ * fit changes it, and now it has the right one from its history: the cursor stayed
+ * hidden, and what main no longer had was missing. So it is told once the fit is over.
+ */
+function askForRedraw(entry) {
+  if (entry.session.type === 'terminal') return; // its prompt would come twice
+  setTimeout(() => {
+    const { session: { sessionId }, terminal } = entry;
+    if (openSessions.get(sessionId) === entry && !entry.closed) window.api.resizeTerminal(sessionId, terminal.cols, terminal.rows);
+  }, UNSEEN_FIT_MS);
 }
 
 /**
@@ -869,6 +923,35 @@ function markCurrentMatch(terminal) {
   return () => marks.forEach((mark) => mark?.dispose());
 }
 
+/**
+ * The search addon, on what can be seen: a line keeps what is behind the edge of a terminal
+ * that got narrower, and the addon threw at a match there, or marked it in the rows below.
+ */
+function searchOnScreen(addon) {
+  const { activate } = addon;
+  addon.activate = (terminal) => {
+    const getLine = (y) => {
+      const line = terminal.buffer.active.getLine(y);
+      const { cols } = terminal;
+      if (!line || line.length <= cols) return line;
+      return {
+        length: cols, isWrapped: line.isWrapped, getCell: (x) => line.getCell(x),
+        translateToString: (trimRight) => line.translateToString(trimRight, 0, cols),
+      };
+    };
+    // One for each screen: the addon asks for it several times per line.
+    let screen = null;
+    let view = null;
+    const buffer = { get active() {
+      const { active } = terminal.buffer;
+      if (active !== screen) { screen = active; view = Object.create(active, { getLine: { value: getLine } }); }
+      return view;
+    } };
+    activate.call(addon, Object.create(terminal, { buffer: { value: buffer } }));
+  };
+  return addon;
+}
+
 // Create an xterm instance, wire up IPC, and register in openSessions.
 // Returns the entry. Does NOT make it visible or fit it — call showSession() for that.
 function createTerminalEntry(session) {
@@ -893,7 +976,8 @@ function createTerminalEntry(session) {
     // Guarded the way the handler it replaces was: file-panel.js is loaded
     // before this file (index.html:117 then :121), but a load failure there
     // should leave the terminal working rather than throw on every click.
-    openFile: (...args) => (typeof openFileInPanel === 'function' ? openFileInPanel(...args) : undefined),
+    // The keyboard stays: a link to a line took it, one to a file did not, and the next words for Claude went into the file.
+    openFile: (sessionId, filePath, target) => (typeof openFileInPanel === 'function' ? openFileInPanel(sessionId, filePath, { ...target, focus: false }) : undefined),
     openExternal: uri => openWebPage(uri),
   };
   // `() => entry.session`, never the `sessionId` destructured above: the id is
@@ -1008,7 +1092,7 @@ function createTerminalEntry(session) {
     hover: linkHandler.hover,
     leave: linkHandler.leave,
   }));
-  const searchAddon = new SearchAddon.SearchAddon({ highlightLimit: MAX_MATCHES });
+  const searchAddon = searchOnScreen(new SearchAddon.SearchAddon({ highlightLimit: MAX_MATCHES }));
   terminal.loadAddon(searchAddon);
   // Used to hand a session's full scrollback to another window when it is torn
   // off. Main's own replay buffer is a 256KB tail, so relying on it would
@@ -1155,7 +1239,9 @@ function createTerminalEntry(session) {
   setupDragAndDrop(container, entry);
   window.SessionPaste.attach(entry);
   window.TerminalMenu?.attach(entry);
+  takeHistorySizes(entry);
   terminal.onResize(({ cols, rows }) => {
+    if (entry.history?.sized) return; // the program has long had that size
     window.api.resizeTerminal(entry.session.sessionId, cols, rows);
   });
   terminal.onTitleChange(title => {

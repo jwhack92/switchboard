@@ -3,7 +3,8 @@
 //
 // A note with `ms` goes away by itself, but not while the mouse or the keyboard
 // is on it. One without stays until it is clicked away. The newest note is the
-// one shown; when it goes, the one before it is back.
+// one shown; when it goes, the one before it is back. One that nobody asked for
+// goes in behind a note whose button would be gone by the time it is back.
 
 const statusNotes = [];
 const statusNoteUi = { el: null, hover: false, before: null }; // before: what had the keyboard until one of its buttons got it
@@ -14,25 +15,32 @@ const statusNoteUi = { el: null, hover: false, before: null }; // before: what h
  *   error    draws it in the error color
  *   ms       how long it stays; 0 or absent: until it is clicked away
  *   action   { label, run }: the button; pressing it also removes the note
+ *   behind   it goes in under a note with a button and a time, and its own time runs only while it is in front
  * What Node, SQLite or Git said comes in plain words (plain-words.js), and
  * without an action of its own the button shows what it was.
  */
-function showStatusNote({ key = null, text, error = false, ms = 0, action = null }) {
+function showStatusNote({ key = null, text, error = false, ms = 0, action = null, behind = false }) {
   if (key) clearStatusNote(key);
   const said = globalThis.plainWords?.(text) || { text: String(text), raw: '' };
-  const note = { key, text: said.text, error, ms, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw, said.text) } : null), timer: 0 };
-  statusNotes.push(note);
+  const note = { key, text: said.text, error, ms, behind, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw, said.text) } : null), timer: 0 };
+  const under = behind ? statusNotes.findIndex((n) => n.ms && n.action) : -1;
+  statusNotes.splice(under < 0 ? statusNotes.length : under, 0, note);
   armStatusNote(note);
   drawStatusNote();
   globalThis.logShown?.(error ? 'status line, an error' : 'status line', shownPlace('status-note.js'));
 }
 
+/** Says whether there was one. */
 function clearStatusNote(key) {
-  for (const note of statusNotes.filter((n) => n.key === key)) dropStatusNote(note);
+  const gone = statusNotes.filter((n) => n.key === key);
+  gone.forEach(dropStatusNote);
+  return gone.length > 0;
 }
 
 function armStatusNote(note) {
   clearTimeout(note.timer);
+  note.timer = 0;
+  if (note.behind && note !== statusNotes[statusNotes.length - 1]) return;
   if (note.ms > 0) note.timer = setTimeout(() => {
     if (statusNoteUi.el?.contains(document.activeElement)) armStatusNote(note); // nobody says when the keyboard leaves
     else if (!statusNoteUi.hover) dropStatusNote(note);
@@ -65,6 +73,8 @@ function makeStatusNote() {
 function drawStatusNote() {
   const note = statusNotes[statusNotes.length - 1];
   if (!statusNoteUi.el) makeStatusNote();
+  // One that goes behind: its time stops when it is covered, and starts when it comes to the front.
+  for (const one of statusNotes) if (one.behind && (one !== note || !one.timer)) armStatusNote(one);
   const el = statusNoteUi.el;
   if (!note) {
     // An element that goes reports no mouseleave.

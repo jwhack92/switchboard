@@ -1670,19 +1670,39 @@ test('header-and-status: a rename saved while a reload is on its way: header and
   assert.equal(page.headerName.textContent, 'New name');
 });
 
-test('header-and-status: in a narrow header Git history and Files are icons with a name, and what does not fit wraps', () => {
+test('header-and-status: in a narrow header Files is an icon with a name, and the buttons stay in their one line', () => {
   const css = cut('public/style.css', '#terminal-header {', '#terminal-header-status {');
   assert.match(css, /container: terminal-header \/ inline-size;/);
-  assert.match(css, /#terminal-header-controls \{[^}]*flex-wrap: wrap;/);
-  assert.doesNotMatch(css, /#terminal-header-controls \{[^}]*flex-shrink: 0/);
+  const controls = cut('public/style.css', '#terminal-header-controls {', '#terminal-header-controls > * {');
+  assert.doesNotMatch(controls, /flex-wrap/, 'a second line would push the terminal down');
+  // They ask for no more than the least width of the name leaves, so the header never wraps them.
+  const least = Number(/min-width: (\d+)px/.exec(cut('public/style.css', '#terminal-header-info {', '#terminal-header-name {'))[1]);
+  assert.equal(Number(/max-width: calc\(100% - (\d+)px\)/.exec(controls)[1]), least + 12);
+  assert.match(cut('public/looks.css', '#terminal-header {', '#status-bar > :empty'), /gap: 6px 12px/);
   assert.match(css, /@container terminal-header \(max-width: \d+px\) \{\s*\.header-btn-label \{ display: none; \}/);
-  const history = cut('public/git-graph-panel.js', 'function addHistoryButton() {', 'addHistoryButton();\n\n');
   const files = cut('public/file-panel.js', '  filesToggleEl = document.createElement(', '  controls.appendChild(filesToggleEl);');
-  for (const [name, code] of [['Git history', history], ['Files', files]]) {
-    assert.match(code, /header-btn-label/, name);
-    assert.match(code, new RegExp(`setAttribute\\('aria-label', '${name}'\\)`));
-    assert.match(code, /\.title = /);
-  }
+  assert.match(files, /header-btn-label/);
+  assert.match(files, /setAttribute\('aria-label', 'Files'\)/);
+  assert.match(files, /\.title = /);
+});
+
+test('header-and-status: a long note in the header gives way first, and Hand off keeps its word', () => {
+  const css = cut('public/style.css', '#terminal-header-controls {', '#terminal-header-status {');
+  assert.match(css, /#terminal-header-controls > #handoff-note \{ flex-shrink: 1000; \}/);
+  assert.match(css, /#terminal-header-controls > #handoff-primary-btn \{ min-width: 66px; \}/);
+  // What that takes in a crowded header comes from the model's name, so nothing reaches further over the title.
+  assert.match(css, /#terminal-header-controls > #model-btn \{ min-width: 30px; \}/);
+  // Of the same weight as the rule for all that shrinks: they have to come after it, the narrow one too.
+  assert.ok(css.indexOf('> #handoff-primary-btn {') > css.lastIndexOf('.mcp-toggle) { min-width: 30px; }'));
+  // The note answers a click: the name of the model gives way as far as it does, and in a narrow header all of it.
+  const noted = '#terminal-header-controls:has(> #handoff-note:not([style*="none"])) > #model-btn';
+  assert.ok(css.includes(`${noted} { flex-shrink: 1000; }`));
+  const narrow = cut('public/looks.css', '@container terminal-header (max-width: 470px) {', '@container terminal-header (max-width: 420px) {');
+  assert.ok(narrow.includes(`${noted} { display: none; }`));
+  // Without the model's name nothing pays for the 66 pixels: in one line the button gives way before it stands over the title.
+  assert.match(css, /min-width: 660\.02px\) \{\s*#terminal-header-controls:not\(:has\(> #model-btn:not\(\[hidden\]\)\)\) > #handoff-primary-btn \{ min-width: 48px; \}/);
+  // In two lines, the note and the word about the emulation go to nothing before a button leaves the header.
+  assert.match(css, /max-width: 660px\) \{\s*#terminal-header-controls > :is\(#handoff-note, \.mcp-toggle\) \{ min-width: 0; \}/);
 });
 
 test('header-and-status: the shell name of a session whose answer comes late does not go into the header of the one shown since', async () => {

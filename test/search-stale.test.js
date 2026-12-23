@@ -8,7 +8,7 @@ const { cut, load } = require('../test-support/source-cut');
 
 const APP = 'public/app.js';
 const PAGE = cut(APP, '// --- Search (debounced, per-tab FTS) ---', '// --- Stop session helper ---')
-  + cut(APP, '// --- Tab switching ---', '// Plans & viewer helpers');
+  + cut(APP, '// --- Tab switching ---', '// Plans & viewer helpers') + cut('public/lit-tab.js', '/** The terminals, or the grid');
 
 const settle = () => new Promise(setImmediate);
 
@@ -51,7 +51,11 @@ function boot() {
     loadPlans: () => { shown.plans = ['p1', 'p2']; },
     renderMemories: (ids) => { shown.memory = ids ? [...ids] : null; },
     loadMemories: () => { shown.memory = null; },
-    loadStats: nothing, hideAllViewers: nothing, loadProjects: async () => {},
+    searchMemories: async (query, titlesOnly, isCurrent) => {
+      const { ids } = await globals.window.api.search('memory', query);
+      if (isCurrent()) shown.memory = ids;
+    },
+    loadStats: nothing, hideAllViewers: nothing, showNoteGraphButton: nothing, searchAlso: nothing, hideSearchAlso: nothing, loadProjects: async () => {},
     gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => false }, activeSessionId: null, openSessions: new Map(), projectReload: { pending: () => false }, SidebarMotion: { seenAgain: nothing },
   };
   for (const name of ['sidebarContent', 'projectsContent', 'plansContent', 'statsContent', 'memoryContent', 'sessionFilters',
@@ -118,6 +122,23 @@ test('an answer that comes after a tab switch filters neither tab', async () => 
   h.requests[1].answer('p1');
   await settle();
   assert.deepEqual(h.shown.plans, ['p1', 'p2']);
+});
+
+test('the notes are asked whether the search still counts', async () => {
+  const h = boot();
+  h.tab('memory');
+  h.type('a');
+  h.type('ab');
+  h.requests[1].answer('new');
+  await settle();
+  h.requests[0].answer('old');
+  await settle();
+  assert.deepEqual(h.shown.memory, ['new']);
+  h.type('abc');
+  h.clear();
+  h.requests[2].answer('late');
+  await settle();
+  assert.equal(h.shown.memory, null);
 });
 
 test('a tab switch empties the box, so the filtered session list is drawn in full again', async () => {

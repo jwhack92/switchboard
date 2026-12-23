@@ -111,3 +111,37 @@ test('searchByType: the full-text index is asked once for all rows, not once for
   assert.equal(out.plans.length, 2);
   for (const plan of out.plans) assert.match(plan, /search_fts/);
 });
+
+test('deleteSearchEntries: only the rows named, of one type; an id that is not there is no error', async () => {
+  const out = await inDb(`
+    const e = (type, id) => ({ id, type, folder: null, title: id, body: 'tide table' });
+    db.upsertSearchEntries([e('kb', 'a'), e('kb', 'a\\u001f1'), e('kb', 'b'), e('handoff', 'a'), e('memory', 'a')]);
+    const ids = db.searchEntryIds('kb');
+    db.deleteSearchEntries('kb', ['a', 'a\\u001f1', 'none']);
+    return { ids, left: rows().map((r) => [r.type, r.id]), counts: counts(), found: ['kb', 'handoff'].map((t) => db.searchByType(t, ['tide'])) };`);
+  assert.deepEqual(out.ids, ['a', 'a\u001f1', 'b']);
+  assert.deepEqual(out.left, [['handoff', 'a'], ['kb', 'b'], ['memory', 'a']]);
+  assert.deepEqual(out.counts, [3, 3]);
+  assert.deepEqual(out.found, [['b'], ['a']]);
+});
+
+test('a note that is deleted or changed leaves no text of its own in the file', async () => {
+  const out = await inDb(`
+    const fs = require('fs');
+    const e = (i, word) => ({ id: 'n' + i, type: 'kb', folder: null, title: 't', body: word + i + ' ' + 'filler text '.repeat(i % 50 * 10) });
+    const notes = Array.from({ length: 200 }, (_, i) => i);
+    const held = (word) => {
+      const own = new (require('better-sqlite3'))(raw.name);
+      own.pragma('wal_checkpoint(TRUNCATE)');
+      own.close();
+      return fs.readFileSync(raw.name).toString('latin1').split(word).length - 1;
+    };
+    for (const i of notes) db.upsertSearchEntries([e(i, 'oldsecret')]);
+    const before = held('oldsecret');
+    for (const i of notes) db.upsertSearchEntries([e(i, 'newsecret')]);
+    const changed = held('oldsecret');
+    db.deleteSearchEntries('kb', notes.map((i) => 'n' + i));
+    return { before, changed, deleted: held('newsecret') };`);
+  assert.ok(out.before >= 200);
+  assert.deepEqual([out.changed, out.deleted], [0, 0]);
+});

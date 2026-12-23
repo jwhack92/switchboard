@@ -70,3 +70,26 @@ test('an xterm that looks other than expected is left as it is', () => {
     assert.equal(t._core?._selectionService?.refresh, t._core?._selectionService && refresh);
   }
 });
+
+test('a terminal that nobody sees is drawn when it is seen, also with a renderer it gets later', () => {
+  const t = terminal();
+  const drawn = [];
+  const dom = () => ({ _widthCache: {}, renderRows(...rows) { drawn.push([this === t.now, ...rows]); } });
+  const render = Object.assign(t._core._renderService, { _renderer: { value: dom() }, setRenderer(next) { this._renderer.value = next; } });
+  let seen = false;
+  t.element = { checkVisibility: () => seen };
+  attach(t);
+  render._renderer.value.renderRows(0, 23);
+  assert.deepEqual([drawn, t.calls], [[], [['rows', 0, 23]]], 'the usual drawing waits by itself');
+  render.setRenderer(t.now = dom());
+  render._renderer.value.renderRows(0, 23);
+  assert.equal(drawn.length, 0);
+  seen = true;
+  render._renderer.value.renderRows(3, 5);
+  assert.deepEqual(drawn, [[true, 3, 5]]);
+
+  const webgl = { renderRows() {} };
+  const { renderRows } = webgl;
+  render.setRenderer(webgl);
+  assert.equal(webgl.renderRows, renderRows, 'the one with WebGL measures nothing');
+});

@@ -7,7 +7,7 @@
 // So they are taken out. All else that is printed in that moment stays: a build that
 // runs while the window is sized loses no line.
 
-const { keepOutput } = require('./output-tail');
+const { keepOutput, keepSize } = require('./output-tail');
 
 // The screen from its first cell on, with the cursor hidden meanwhile.
 const REPAINT = /^(?:\x1b\[\?25l(?:\x1b\[[0-9;]*m)*\x1b\[(?:1;1)?H[^]*?\x1b\[\?25h)+/; // eslint-disable-line no-control-regex
@@ -24,8 +24,12 @@ function withoutRedraw(text) {
 
 /** The time for the redraw is over: it goes out of what is kept. Before the next piece, or before a page gets it all. */
 function settleRedraw(session) {
+  if (!session._suppressBuffer) takeOut(session);
+}
+
+function takeOut(session) {
   const pieces = session.redrawPieces;
-  if (!pieces || session._suppressBuffer) return;
+  if (!pieces) return;
   session.redrawPieces = 0;
   const { outputBuffer } = session;
   // More was printed than is kept, or a window is to get what came since a move: that is counted in pieces.
@@ -35,6 +39,12 @@ function settleRedraw(session) {
   if (rest === text) return;
   outputBuffer.splice(-pieces, pieces, ...(rest ? [rest] : []));
   session.outputBufferSize += rest.length - text.length;
+}
+
+/** The terminal has a new size. What was drawn for the one before goes first, as it is counted in pieces and the size is one. */
+function noteSize(session, cols, rows) {
+  takeOut(session);
+  keepSize(session, cols, rows);
 }
 
 /**
@@ -47,4 +57,4 @@ function keepPiece(session, data, max, unseenMax = max) {
   keepOutput(session, data, session.rendererAttached ? max : unseenMax);
 }
 
-module.exports = { keepPiece, settleRedraw, withoutRedraw };
+module.exports = { keepPiece, noteSize, settleRedraw, withoutRedraw };

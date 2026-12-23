@@ -1,8 +1,6 @@
 /* What a session leads to: its pull requests, and the session it was forked from
    (pull-requests.js, session-origin.js), in the details card and the terminal header. */
 
-/* The pointer can go into the card only when there is something to click. */
-#sidebar-details-card.has-links { pointer-events: auto; }
 .details-link {
   margin: 0 8px 0 0;
   padding: 0;
@@ -31,10 +29,6 @@
 #header-pull:hover { background: rgb(var(--c-veil) / 0.12); }
 #header-pull:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 #header-pull[hidden] { display: none; }
-/* The card and the menu of the row still have it. */
-@container terminal-header (max-width: 760px) {
-  #header-pull { display: none; }
-}
 
 @media (forced-colors: active) {
   #header-pull { border: 1px solid ButtonText; }

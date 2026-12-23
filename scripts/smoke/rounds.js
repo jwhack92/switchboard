@@ -151,12 +151,12 @@ function steps({ run, page, others, projectId, actions }) {
       await until('it to close', () => !document.getElementById('file-panel').classList.contains('open'));`)],
     ['search', () => inPage(`
       const field = document.getElementById('search-input');
-      const listed = () => document.querySelectorAll('#sidebar-content .session-item').length;
       field.value = ${j(RARE_WORD)};
       field.dispatchEvent(new Event('input', { bubbles: true }));
-      await until('the one session', () => listed() === 1);
+      // One that failed stays listed above what was found.
+      await until('the one session', () => document.getElementById('search-status').textContent === '1 session found.');
       clearSearch();
-      await until('the others', () => listed() > 1);`)],
+      await until('the others', () => document.getElementById('search-status').hidden && document.querySelectorAll('#sidebar-content .session-item').length > 1);`)],
     ['views', async (n) => {
       for (const key of actions.filter((_, i) => i % TURN === n % TURN)) {
         run.now = `round ${n}, ${key}`;
@@ -213,9 +213,8 @@ function databaseOf(run) {
 
 const threadsOf = (pid) => { try { return fs.readdirSync(`/proc/${pid}/task`).length; } catch { return null; } };
 
-async function runChecks(run, out, results) {
-  const { rounds, snapshots } = run.endurance;
-  const note = (outcome, name, text = '') => { results.push({ name, outcome }); console.log(`${outcome} ${name}${text}`); };
+/** The app with its three windows, and OPEN sessions at work in them. */
+async function open(run, out) {
   const outside = path.join(run.home, 'outside');
   fs.mkdirSync(outside);
   run.now = 'the start';
@@ -248,6 +247,13 @@ async function runChecks(run, out, results) {
   }
   for (const one of app.pages) await preparePage(one);
   const actions = (await page.eval(`switcherActions(${JSON.stringify(idOf(0))}).map((one) => one.key)`)).filter((key) => key.startsWith('action:') && !LEAVES.test(key));
+  return { app, main, page, others, projectId, actions };
+}
+
+async function runChecks(run, out, results) {
+  const { rounds, snapshots } = run.endurance;
+  const note = (outcome, name, text = '') => { results.push({ name, outcome }); console.log(`${outcome} ${name}${text}`); };
+  const { app, main, page, others, projectId, actions } = await open(run, out);
   note('PASS', `${OPEN} sessions work in 3 windows`, `; views opened in turn: ${actions.map((key) => key.slice(7)).join(' ')}`);
 
   const plan = steps({ run, page, others, projectId, actions });
@@ -323,4 +329,4 @@ async function runChecks(run, out, results) {
   main.ws.terminate(); // or its debugger waits for it at the end
 }
 
-module.exports = { projects: PROJECTS, fill, runChecks };
+module.exports = { projects: PROJECTS, fill, runChecks, open, steps, HELPERS, MORE_OF_MAIN, filesOf, threadsOf, idOf, folderOf, OPEN, LISTED };

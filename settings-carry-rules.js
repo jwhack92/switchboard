@@ -25,7 +25,7 @@ const NEVER = [
   'Passwords, tokens and whatever else looks like one, with the prompt, task or setting it is in',
   'Values of environment variables',
   'Sessions and their transcripts, start sets, and what waits to be sent to a session',
-  'Places that belong to this computer: where new folders are looked for, hidden folders, windows',
+  'Places that belong to this computer: where new folders are looked for, knowledge folders, hidden folders, windows',
   'The editor that files open in, and how the lists show and search the sessions',
   'Handoff limits, projects with their tracks, and which tasks of a folder may run',
 ];
@@ -101,7 +101,7 @@ const SETTINGS = {
   visibleSessionCount: number('Sessions shown for each folder', 1, 100),
   sessionMaxAgeDays: number('Days a session is shown', 1, 365),
   sidebarStrip: onOff('Open sessions in the closed sidebar'),
-  keepCopiesGb: { ...number('Space for copies of sessions (GB)', 0, 1000, false), risk: (gb, here) => (gb < here ? 'Fewer copies of sessions are kept.' : null) },
+  keepCopiesGb: { ...number('Space for copies of sessions (GB)', 0.5, 50, false), ok: (gb) => gb === 0 || (typeof gb === 'number' && gb >= 0.5 && gb <= 50), risk: (gb, here) => (gb === 0 ? 'No new copies of sessions are made.' : gb < here ? 'Fewer copies of sessions are kept: the oldest are deleted.' : null) },
   shellProfile: line('Shell', 100, { say: (value) => (value === 'auto' ? 'Auto' : value) }),
 };
 const LOOKS = {

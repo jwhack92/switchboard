@@ -244,10 +244,9 @@
     }).slice(0, PASSAGES);
   };
 
-  /** The parts at the end of the details card: each a button that opens it for reading. */
-  api.addParts = (card, session) => {
+  /** The parts for the end of the details card: each a button that opens it for reading. */
+  api.partsList = (session) => {
     const parts = api.partsOf(session);
-    if (parts.length < 2) return;
     const box = document.createElement('div');
     box.className = 'details-parts';
     const head = document.createElement('div');
@@ -268,7 +267,7 @@
       }
       return button;
     }).reverse());
-    card.append(box);
+    return box;
   };
 
   /** What main answers for the card: the tokens of every part. */

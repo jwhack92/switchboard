@@ -5,6 +5,7 @@ const { isShort, quoted } = require('./search-text');
 const dbBackup = require('./db-backup');
 const { meaningOf } = require('./db-trouble');
 const { ROW_VERSION, WRITTEN_BY_OLDER } = require('./session-row-version');
+const { packIfDue, takeOverSessionRows, rowType, SESSION_ROWS } = require('./db-pack');
 
 // SWITCHBOARD_DATA_DIR overrides the data dir so a dev/test instance can run
 // alongside the installed app without sharing its DB (main.js also isolates
@@ -630,6 +631,7 @@ db.exec(`
 `);
 
 db.exec('CREATE INDEX IF NOT EXISTS idx_search_map_type_id ON search_map(type, id)');
+takeOverSessionRows(db);
 
 const stmts = {
   get: db.prepare('SELECT * FROM session_meta WHERE sessionId = ?'),
@@ -686,6 +688,7 @@ const stmts = {
   cacheGetFolder: db.prepare('SELECT folder FROM session_cache WHERE sessionId = ?'),
   cacheGetSession: db.prepare('SELECT * FROM session_cache WHERE sessionId = ?'),
   cachePathsBySlug: db.prepare('SELECT DISTINCT projectPath FROM session_cache WHERE slug = ?'),
+  cacheTextsAfter: db.prepare('SELECT rowid, sessionId, textContent FROM session_cache WHERE rowid > ? ORDER BY rowid LIMIT ?'),
   cacheDeleteSession: db.prepare('DELETE FROM session_cache WHERE sessionId = ?'),
   cacheDeleteFolder: db.prepare('DELETE FROM session_cache WHERE folder = ?'),
   // Cache meta statements
@@ -700,10 +703,10 @@ const stmts = {
   `),
   metaDelete: db.prepare('DELETE FROM cache_meta WHERE folder = ?'),
   // FTS search statements
-  searchDeleteBySession: db.prepare('DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = \'session\' AND id = ?)'),
-  searchMapDeleteBySession: db.prepare('DELETE FROM search_map WHERE type = \'session\' AND id = ?'),
-  searchDeleteByFolder: db.prepare('DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = \'session\' AND folder = ?)'),
-  searchMapDeleteByFolder: db.prepare('DELETE FROM search_map WHERE type = \'session\' AND folder = ?'),
+  searchDeleteBySession: db.prepare(`DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = '${SESSION_ROWS}' AND id = ?)`),
+  searchMapDeleteBySession: db.prepare(`DELETE FROM search_map WHERE type = '${SESSION_ROWS}' AND id = ?`),
+  searchDeleteByFolder: db.prepare(`DELETE FROM search_fts WHERE rowid IN (SELECT rowid FROM search_map WHERE type = '${SESSION_ROWS}' AND folder = ?)`),
+  searchMapDeleteByFolder: db.prepare(`DELETE FROM search_map WHERE type = '${SESSION_ROWS}' AND folder = ?`),
   searchMapByType: db.prepare('SELECT rowid, id FROM search_map WHERE type = ?'),
   searchInsertFts: db.prepare('INSERT OR REPLACE INTO search_fts(rowid, title, body) VALUES (?, ?, ?)'),
   searchInsertMap: db.prepare('INSERT OR REPLACE INTO search_map(id, type, folder) VALUES (?, ?, ?)'),
@@ -731,6 +734,7 @@ const stmts = {
   `),
   projectDelete: db.prepare('DELETE FROM projects WHERE id = ?'),
   projectFoldersList: db.prepare('SELECT * FROM project_folders WHERE projectId = ? ORDER BY sortOrder, path'),
+  worktreeSource: db.prepare("SELECT sourcePath FROM project_folders WHERE path = ? AND mode = 'worktree' ORDER BY projectId, sortOrder LIMIT 1").pluck(),
   projectFoldersListAll: db.prepare('SELECT * FROM project_folders ORDER BY projectId, sortOrder, path'),
   projectFolderUpsert: db.prepare(`
     INSERT INTO project_folders (projectId, path, mode, sourcePath, branch, sortOrder)
@@ -814,6 +818,15 @@ const writing = (fn) => db.transaction(fn).immediate;
 const onDisk = (fn) => (...args) => {
   db.pragma('synchronous = FULL');
   try { return fn(...args); } finally { db.pragma('synchronous = NORMAL'); }
+};
+
+/**
+ * What is deleted is overwritten too: SQLite only marks the place as free, and the text stays in the
+ * file, for years perhaps. For notes: who takes a folder out does not expect its text to be kept.
+ */
+const wiping = (fn) => (...args) => {
+  db.pragma('secure_delete = ON');
+  try { return fn(...args); } finally { db.pragma('secure_delete = OFF'); }
 };
 
 function getMeta(sessionId) {
@@ -911,6 +924,11 @@ function getCachedSession(sessionId) {
   return stmts.cacheGetSession.get(sessionId) || null;
 }
 
+/** The next sessions after that rowid, with the start of their text (session-starts.js). */
+function getTextsAfter(rowid, count) {
+  return stmts.cacheTextsAfter.all(rowid, count);
+}
+
 function getProjectPathsBySlug(slug) {
   return stmts.cachePathsBySlug.all(slug).map(row => row.projectPath).filter(Boolean);
 }
@@ -961,13 +979,14 @@ const upsertSearchEntriesBatch = writing((entries) => {
     // a new one with a new rowid, but the orphaned FTS5 row keyed to the old
     // rowid would never be cleaned up — causing duplicate search results and
     // unbounded FTS table growth.
-    const existing = stmts.searchMapLookup.get(e.id, e.type);
+    const type = rowType(e.type);
+    const existing = stmts.searchMapLookup.get(e.id, type);
     if (existing) {
       if (searchContentMatches(existing, e)) continue;
       stmts.searchDeleteByRowid.run(existing.rowid);
       stmts.searchMapDeleteByRowid.run(existing.rowid);
     }
-    const result = stmts.searchInsertMap.run(e.id, e.type, e.folder || null);
+    const result = stmts.searchInsertMap.run(e.id, type, e.folder || null);
     stmts.searchInsertFts.run(result.lastInsertRowid, e.title || '', e.body || '');
   }
 });
@@ -985,12 +1004,23 @@ function deleteSearchFolder(folder) {
 /** Drops the search rows of one type whose id is not in `ids`. */
 const keepSearchEntries = writing((type, ids) => {
   const keep = new Set(ids);
-  for (const { rowid, id } of stmts.searchMapByType.all(type)) {
+  for (const { rowid, id } of stmts.searchMapByType.all(rowType(type))) {
     if (keep.has(id)) continue;
     stmts.searchDeleteByRowid.run(rowid);
     stmts.searchMapDeleteByRowid.run(rowid);
   }
 });
+
+/** The ids of the search rows of one type, and dropping some of them: for lists too long to compare in one go (knowledge-index.js). */
+const searchEntryIds = (type) => stmts.searchMapByType.all(rowType(type)).map((row) => row.id);
+const deleteSearchEntries = wiping(writing((type, ids) => {
+  for (const id of ids) {
+    const row = stmts.searchMapLookup.get(id, rowType(type));
+    if (!row) continue;
+    stmts.searchDeleteByRowid.run(row.rowid);
+    stmts.searchMapDeleteByRowid.run(row.rowid);
+  }
+}));
 
 /** Makes the search rows of one type exactly `entries`, writing only what differs. Of two entries with one id the last counts. */
 const syncSearchType = writing((type, entries) => {
@@ -999,13 +1029,16 @@ const syncSearchType = writing((type, entries) => {
   upsertSearchEntriesBatch([...byId.values()]);
 });
 
+const upsertNotesBatch = wiping(upsertSearchEntriesBatch); // a changed note leaves its old text
+
 function upsertSearchEntries(entries) {
-  upsertSearchEntriesBatch(entries);
+  if (entries.some((e) => e.type === 'kb' || e.type === 'handoff')) upsertNotesBatch(entries);
+  else upsertSearchEntriesBatch(entries);
 }
 
 function updateSearchTitle(id, type, title) {
   try {
-    stmts.searchUpdateTitle.run(title, id, type);
+    stmts.searchUpdateTitle.run(title, id, rowType(type));
   } catch {}
 }
 
@@ -1034,24 +1067,24 @@ function searchByType(type, words, { titleOnly = false } = {}) {
     FROM ${match ? 'search_fts CROSS JOIN search_map' : 'search_map CROSS JOIN search_fts'} ON search_fts.rowid = search_map.rowid
     WHERE ${where.join(' AND ')}
     ${match && type !== 'session' ? 'ORDER BY rank' : ''}
-  `).pluck().all(type, ...(match ? [titleOnly ? `title : (${match})` : match] : []), ...short);
+  `).pluck().all(rowType(type), ...(match ? [titleOnly ? `title : (${match})` : match] : []), ...short);
 }
 
 /** The titles of the entries of a type, as they are searched: [{ id, title }]. */
 function getSearchTitles(type) {
-  return stmts.searchTitles.all(type);
+  return stmts.searchTitles.all(rowType(type));
 }
 
 /** The same with the text, of these ids or of all. For plans and agent files: of sessions it would be a lot. */
 function getSearchTexts(type, ids = null) {
-  const rows = stmts.searchTexts.all(type);
+  const rows = stmts.searchTexts.all(rowType(type));
   if (!ids) return rows;
   const wanted = new Set(ids);
   return rows.filter((row) => wanted.has(row.id));
 }
 
 function isSearchIndexPopulated() {
-  const row = db.prepare('SELECT COUNT(*) as cnt FROM search_map WHERE type = ?').get('session');
+  const row = db.prepare('SELECT COUNT(*) as cnt FROM search_map WHERE type = ?').get(SESSION_ROWS);
   return row.cnt > 0;
 }
 
@@ -1175,6 +1208,11 @@ function listProjectFolders(projectId) {
 
 function listAllProjectFolders() {
   return stmts.projectFoldersListAll.all();
+}
+
+/** The repository a worktree folder of a project was made from, or null: asked for each folder of the list, so not by reading all of them. */
+function worktreeSourceOf(folderPath) {
+  return stmts.worktreeSource.get(folderPath) || null;
 }
 
 function upsertProjectFolder(row) {
@@ -1384,6 +1422,7 @@ function moveSessionAssignment(fromId, toId) {
 
 const { moveFolderData } = require('./folder-moved').folderMovedStore(db, { writing });
 const settingsCarry = require('./settings-carry-db').settingsCarryStore(db, { writing });
+const noteReads = require('./note-reads-db').noteReadsStore(db, { writing });
 
 const writeCount = db.prepare('SELECT total_changes()').pluck();
 /** Rows written through this connection so far: the same number means that nothing here was written since. */
@@ -1399,14 +1438,15 @@ const projectUndo = require('./project-undo-db').projectUndoStore(db, { writing,
 
 return {
   getMeta, getAllMeta, setName, toggleStar, setArchived, setLabels, copyLabels, setColor, setStartOptions, copyStartOptions,
-  isCachePopulated, getAllCached, listCloudReports, getCachedByFolder, getCachedFolder, getCachedSession, getProjectPathsBySlug, upsertCachedSessions,
+  isCachePopulated, getAllCached, listCloudReports, getCachedByFolder, getCachedFolder, getCachedSession, getTextsAfter, getProjectPathsBySlug, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
   upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType, keepSearchEntries,
+  searchEntryIds, deleteSearchEntries,
   searchByType, getSearchTitles, getSearchTexts, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
-  listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
+  listProjectFolders, listAllProjectFolders, worktreeSourceOf, upsertProjectFolder, deleteProjectFolder,
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,
   listSchedules, listSchedulesByProject, getSchedule, insertSchedule, updateSchedule, deleteSchedule,
   getImportedScheduleFiles, importLegacySchedule,
@@ -1414,7 +1454,7 @@ return {
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
   listSavedPrompts, putSavedPrompts, deleteSavedPrompt, moveFolderData,
-  ...sessionLinks, ...settingsCarry,
+  ...sessionLinks, ...settingsCarry, ...noteReads,
   closeDb,
 };
 }
@@ -1443,6 +1483,9 @@ try {
 }
 const { store, recovery } = opened;
 
+/** The setting with what was done to the two databases last: { lists, tokens }, each { at, before, after } (data-folder.js, db-pack.js). */
+const TIDIED = 'dataTidied';
+
 let damage = null;
 let damageListener = null;
 function noteDamage(err) {
@@ -1455,10 +1498,10 @@ function noteDamage(err) {
 // Most callers can do nothing about a full disk or a database in use, and some
 // swallow the error. So a change that got lost is told in one place. The index
 // is read out of the transcripts again, so nobody has to know about that.
-const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getProjectPathsBySlug',
+const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getTextsAfter', 'getProjectPathsBySlug',
   'upsertCachedSessions', 'deleteCachedSession', 'deleteCachedFolder', 'getFolderMeta', 'getAllFolderMeta', 'setFolderMeta',
   'upsertSearchEntries', 'updateSearchTitle', 'deleteSearchSession', 'deleteSearchFolder', 'syncSearchType', 'keepSearchEntries',
-  'searchByType', 'getSearchTitles', 'getSearchTexts', 'isSearchIndexPopulated']);
+  'searchByType', 'getSearchTitles', 'getSearchTexts', 'isSearchIndexPopulated', 'listNoteReads', 'putNoteRead', 'keepNoteReads']);
 let faultListener = null;
 const BUSY_AGAIN_WAIT_MS = 50;
 /** While another program holds the database: the write count at the first refusal. Else null. */
@@ -1505,6 +1548,12 @@ Object.assign(module.exports, {
   onDamage(listener) {
     damageListener = listener;
     if (damage) listener(damage);
+  },
+  /** At the quit, when nothing writes any more: what was done, or null when nothing is due (db-pack.js). */
+  packIfDue(nowMs = Date.now()) {
+    db.pragma('busy_timeout = 200'); // another program that has the file: next month
+    const noted = () => store.getSetting(TIDIED) || {};
+    return packIfDue(db, { file: DB_PATH, nowMs, last: noted().lists, note: (lists) => store.setSetting(TIDIED, { ...noted(), lists }) });
   },
   backupIfDue() {
     if (!db.open) return null;

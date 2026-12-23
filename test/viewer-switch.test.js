@@ -9,9 +9,9 @@ const assert = require('node:assert/strict');
 
 const { cut, load, peek } = require('../test-support/source-cut');
 
-const VIEWERS = cut('public/plans-memory-view.js', 'async function openPlan(plan) {', '// --- Memory ---');
-const MEMORY = cut('public/plans-memory-view.js', 'async function openMemory(file) {');
-const TABS = cut('public/app.js', '// --- Tab switching ---', '// Plans & viewer helpers');
+const VIEWERS = cut('public/plans-memory-view.js', 'async function openPlan(plan, ', '// --- Memory ---');
+const MEMORY = cut('public/plans-memory-view.js', 'async function openMemory(file, ');
+const TABS = cut('public/app.js', '// --- Tab switching ---', '// Plans & viewer helpers') + cut('public/lit-tab.js', '/** The terminals, or the grid');
 
 /** The page with the history of a session on screen. */
 function boot({ tab = 'sessions', search = null } = {}) {
@@ -36,10 +36,12 @@ function boot({ tab = 'sessions', search = null } = {}) {
     takeViewTurn: () => { const mine = ++turn; return () => mine === turn; },
     alertDialog: async (text) => { calls.push(['said', text]); },
     window: { api: { readPlan: async () => ({ content: '# Plan', filePath: '/plans/p.md' }), readMemory: async () => 'text' } },
+    showNoteGraphButton() {}, closeNoteGraph() {}, noteReader: null, SEARCH_SESSIONS: '',
     planPanel: { open: () => calls.push('plan opened') }, memoryPanel: { open: () => calls.push('file opened') },
     loadPlans: () => calls.push('load plans'), loadMemories: () => calls.push('load files'), loadStats: () => calls.push('load stats'),
     loadProjects: async ({ resort = false } = {}) => { calls.push(['load projects', { resort }]); },
-    showSessionsFound: () => {},
+    showSessionsFound: () => {}, isViewShown: (el) => el.style.display !== 'none', openedNote: null,
+    uncoverPage: (viewer) => { ctx.hideAllViewers(); ctx.placeholder.style.display = ctx.terminalArea.style.display = 'none'; viewer.style.display = 'flex'; },
     refreshSidebar: ({ resort = false } = {}) => calls.push(['repaint', { resort, matches: ctx.searchMatchIds }]),
   };
   const ctx = load([VIEWERS, MEMORY, TABS].join('\n'), { file: 'public/app.js', globals });
@@ -124,4 +126,23 @@ test('a plan that was deleted meanwhile is not opened as an empty one', async ()
   await ctx.openPlan({ filename: 'p.md', title: 'P' });
   assert.deepEqual(calls, [['said', 'This plan is not there any more.']]);
   assert.deepEqual(shown(), ['jsonlViewer'], 'what was on screen stays');
+});
+
+test('a click on the lit tab brings back what is covered, and does nothing else', () => {
+  const p = boot();
+  p.click('sessions');
+  assert.deepEqual(p.shown(), ['terminalArea'], 'the message history lay over it');
+  assert.deepEqual(p.calls, [], 'the list is not drawn again');
+  p.ctx.askedForLast = false;
+  p.click('sessions');
+  assert.equal(p.ctx.askedForLast, false, 'nothing covers it: nothing happens');
+
+  const stats = boot({ tab: 'stats' });
+  stats.click('stats');
+  assert.deepEqual([stats.shown(), stats.calls], [['statsViewer'], []]);
+
+  const plans = boot({ tab: 'plans' });
+  plans.ctx.openedNote = { kind: 'plan' };
+  plans.click('plans');
+  assert.deepEqual([plans.shown(), plans.calls], [['planViewer'], []]);
 });

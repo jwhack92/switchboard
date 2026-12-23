@@ -31,7 +31,7 @@ async function boot({ state = {} } = {}) {
     },
   };
   vm.runInNewContext(SOURCE, {
-    window, document: { createElement: h.element, body: { appendChild: (el) => { h.region = el; } } },
+    window, document: { createElement: h.element, getElementById: (id) => (id === 'bar-notices' ? { appendChild: (el) => { h.region = el; } } : null) },
   }, { filename: 'public/program-notice.js' });
   await settle();
   h.window = window;

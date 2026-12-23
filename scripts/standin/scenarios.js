@@ -155,6 +155,7 @@
     [{ action: 'inject', code: `document.querySelector('${header(2)} .project-name')
       .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))` }],
   ];
+  const details = (n) => ({ action: 'inject', code: rightClick(n) + "; [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent === 'Details').click()" });
   // In the menu of a session: Archive is last, and above it is what stops it or takes it off.
   const ENDS_IT = '.ctx-menu > .ctx-item:nth-last-child(2)';
   /** Clicks an item of one of the two menus above the list. */
@@ -304,8 +305,9 @@
         { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
         { ...text(ENDS_IT, 'Stop'),
           before: [...hoverRow(1), { action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-more-btn').click()` }] },
-        { ...visible('#sidebar-details-card', { equals: 1 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }] },
-        { ...visible('#sidebar-details-card', { equals: 0 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }, { action: 'hover', selector: '#search-input' }] },
+        { ...visible('#sidebar-details-card', { equals: 0 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }] },
+        { ...visible('#sidebar-details-card', { equals: 1 }), before: [details(4), ...hoverRow(5), { action: 'wait', ms: 600 }] },
+        { ...visible('#sidebar-details-card', { equals: 0 }), before: [details(4), { action: 'click', selector: '#search-input' }] },
         // Only the text box while a name is edited.
         { ...visible(actionsOf(1), { equals: 0 }),
           before: [{ action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-summary').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))` },
@@ -459,7 +461,7 @@
         data.signals[ids[3]].work = { agents: 0, more: 0, list: [shell] };
         data.places = { [ids[0]]: { branch: 'fix/checkout-total', detached: false, worktree: true } };
         data.turns = { [ids[0]]: { state: 'done', files: [{}, {}, {}] } };
-        data.inject = () => { document.querySelector('#si-' + ids[0]).dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); };
+        data.inject = () => SidebarDetails.open(ids[0], { x: 0, y: 120 });
         return data;
       },
       expect: [
@@ -472,7 +474,7 @@
         { ...visible('.session-pill.agents .pill-word', { equals: 2 }), at: [340, 444] },
         NO_ROW_CUT,
         { check: 'px', selector: `#si-${sid(1)} .session-summary`, prop: 'width', min: 32 },
-        { ...text('#said', 'fix/checkout-total · in a worktree|3 files in the last turn'), before: [...hoverRow(1), { action: 'wait', ms: 700 },
+        { ...text('#said', 'fix/checkout-total · in a worktree|3 files in the last turn'), before: [details(1), { action: 'wait', ms: 200 },
           { action: 'inject', code: say("['Branch', 'Changed'].map((label) => [...document.querySelectorAll('#sidebar-details-card span')].find((el) => el.textContent === label).nextSibling.textContent).join('|')") }] },
         count('#sidebar-details-card b', 0),
         count('#__pageErrors li', 0),
@@ -521,7 +523,7 @@
         { check: 'px', selector: `#si-${sid(2)} .session-summary`, prop: 'width', min: 32 },
         // What the narrow row leaves out, the card has.
         { ...text('#said', 'Pinned, Muted, Ultracode, Open in another window'),
-          before: [...hoverRow(2), { action: 'wait', ms: 700 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
+          before: [details(2), { action: 'wait', ms: 200 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
         // A mark must not take over the click of the one that was in its place.
         after(`speech.toggleMuted('${sid(2)}'); __standin.data.projects[0].sessions[1].starred = 0; loadProjects().then(() => {
           for (const mark of document.querySelectorAll('#si-${sid(2)} .session-marks > *')) mark.onclick?.({ stopPropagation() {} }); });`, visible('.session-pin, .session-mute', { equals: 0 })),
@@ -576,7 +578,7 @@
         { ...visible('#sidebar-content .mark-label', { equals: 0 }), at: [185] },
         { check: 'px', selector: `#si-${sid(3)} .session-summary`, prop: 'width', min: 32 },
         { ...text('#said', 'Runs in the background service of Claude Code. It waits for your answer'),
-          before: [...hoverRow(6), { action: 'wait', ms: 700 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
+          before: [details(6), { action: 'wait', ms: 200 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
         after(rightClick(7), text(ENDS_IT, 'Dismiss')),
         count('#__pageErrors li', 0),
       ],
@@ -696,9 +698,13 @@
         px(CLOSED + ' .project-header', 'height', 25), px(CLOSED, 'height', 25),
         count(CLOSED + ' .session-item', 0),
         text('.fold-label', 'Older · 5 sessions in 5 folders'),
-        // Its click goes to its folder in the fold, though the pointer is over the list.
-        ...[count('.older-folder', 6), visible(`#older-${folderKey(3)}.jumped`, { equals: 1 }), count(CLOSED, 3), count('.project-header.collapsed', 0)]
+        // Its click shows its session under it, though the pointer is over the list, and the next one closes it.
+        ...[visible(`#${folderKey(3)} .older-here > #si-${sid(22)}`, { equals: 1 }), count('.older-folder', 0), count(CLOSED, 3), count('.project-header.collapsed', 0),
+          text('.fold-label', 'Older · 4 sessions in 4 folders')]
           .map((check) => ({ ...check, before: [{ action: 'click', selector: header(3) }] })),
+        { ...count('.older-here', 0), before: [{ action: 'click', selector: header(3) }, { action: 'click', selector: header(3) }] },
+        // With the fold open too no session has two rows.
+        { ...count(`#si-${sid(22)}`, 1), before: [{ action: 'inject', code: FOLD }, { action: 'click', selector: header(3) }] },
         // Not innerText: a folder out of view is not laid out, and has none.
         after(FOLD + say("[...[...document.querySelectorAll('.older-folder .sessions-more-toggle')].at(-1).children].map((el) => el.textContent).join(' ')"), text('#said', 'work/never-used no sessions')),
         { ...visible(header(3) + ' button', { equals: 2 }), before: [{ action: 'hover', selector: header(3) }] },

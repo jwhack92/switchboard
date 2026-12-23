@@ -42,6 +42,28 @@ async function checkAfterLimit({ page, second, open, picture, stopped }) {
   for (const window of [page, second]) await window.waitFor('the notice', `${NOTICE} === 'The usage limit is over. 2 sessions were stopped by it.'`, 30000);
   await hasKeyboard(page, other.id, 'with the notice there');
 
+  // A line about something covers the notice for its time, and a click in the status bar lands on what is seen
+  // (bar-notices.css), a second one too. No line of a check before this one is left.
+  const wrong = `[...document.querySelectorAll('#status-bar button')].filter((el) => { if (!el.checkVisibility({ visibilityProperty: true })) return false; const b = el.getBoundingClientRect(); return !el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }).map((el) => el.textContent)`;
+  const visible = `document.querySelector('#after-limit-notice .bar-notice-main').checkVisibility({ visibilityProperty: true })`;
+  await page.eval('statusNotes.slice().forEach(dropStatusNote)');
+  try {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 2, mobile: false });
+    await page.waitFor('the notice after the lines before it', visible);
+    for (const line of ['', 'Archived “A session with a rather long name”.', '']) {
+      if (line) await page.eval(`showStatusNote({ key: 'smoke', text: ${JSON.stringify(line)}, ms: 60000, action: { label: 'Undo', run() {} } })`);
+      else if (await page.eval(`clearStatusNote('smoke')`)) {
+        if (await page.eval(visible)) throw new Error('the notice is back at once, under a second click');
+        await page.waitFor('the notice to be back', visible);
+      }
+      const missed = await page.eval(wrong);
+      if (missed.length) throw new Error(`with ${line ? 'a line' : 'the notice'} at 800 pixels, a click does not land on: ${missed.join(', ')}`);
+      if (await page.eval(visible) === !!line) throw new Error(line ? 'the line lies beside the notice' : 'the notice is not there');
+    }
+  } finally {
+    await page.send('Emulation.clearDeviceMetricsOverride');
+  }
+
   await page.click('#after-limit-notice button:nth-of-type(2)', 'Choose…');
   await page.waitFor('the list', `document.querySelectorAll('.al-row input:checked').length === 2 && document.activeElement?.textContent === 'Continue 2 sessions'`);
   try {
@@ -57,7 +79,7 @@ async function checkAfterLimit({ page, second, open, picture, stopped }) {
   await page.escape();
   await page.waitFor('the list to go', `!document.querySelector('.al-box')`);
 
-  await page.eval(`document.querySelector('#after-limit-notice .al-main').focus()`);
+  await page.eval(`document.querySelector('#after-limit-notice .bar-notice-main').focus()`);
   await page.enter(); // Continue all
   for (const window of [page, second]) await window.waitFor('the notice to go', `${NOTICE} === ''`);
   // The first one works, and only then the other one gets it.

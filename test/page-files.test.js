@@ -15,6 +15,8 @@ const pages = files.filter((name) => name.endsWith('.html'));
 
 /** The files a page names in its tags, without the comments. */
 const namedBy = (html) => [...html.replace(/<!--[^]*?-->/g, '').matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
+/** The files a script of the page starts as a worker, or that one loads: by their name, in quotes. */
+const startedBy = (source) => [...source.matchAll(/(?:_WORKER = |importScripts\()'([\w-]+\.js)'/g)].map((m) => m[1]);
 /** The files a module of the bundle takes in. */
 const takenBy = (source) => [...source.matchAll(/(?:\bfrom|\brequire\(|\bimport)\s*['"]\.\/([\w-]+)(?:\.js)?['"]/g)].map((m) => `${m[1]}.js`);
 
@@ -30,6 +32,7 @@ test('every script and style sheet of public/ is loaded by a page or a bundle', 
     loaded.add(name);
     waiting.push(...takenBy(read(name)));
   }
+  for (const name of loaded) if (name.endsWith('.js') && files.includes(name)) for (const one of startedBy(read(name))) loaded.add(one);
   const alone = files.filter((name) => /\.(js|css)$/.test(name) && !/-bundle\.js$/.test(name) && !loaded.has(name));
   assert.deepEqual(alone, [], 'nobody loads this');
 });

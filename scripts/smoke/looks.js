@@ -39,7 +39,7 @@ async function checkNarrow({ page, session, file, picture }) {
 async function checkLook({ pages, picture }) {
   const [page] = pages;
   const choose = async (look) => {
-    await page.eval('document.getElementById("sv-look")?.remove()'); // the form of the last time is still there
+    await page.eval('document.getElementById("settings-viewer-body").replaceChildren()'); // the form of the last time is still there
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the settings', '!!document.getElementById("sv-look")');
     await page.eval(`(() => { const el = document.getElementById('sv-look'); el.value = ${JSON.stringify(look)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);

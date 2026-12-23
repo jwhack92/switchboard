@@ -6,8 +6,8 @@
 
 const fs = require('fs');
 const path = require('path');
-const { App, waitFor } = require('./app');
-const { row, rowMenu, shown, choose, openOlder, viewMessages, newWindow, createChecks } = require('./checks');
+const { App, waitFor, sleep } = require('./app');
+const { row, openDetails, closeDetails, rowMenu, shown, choose, openOlder, viewMessages, newWindow, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
 
@@ -183,12 +183,11 @@ async function runChecks(run, out, results) {
     await waitFor('the copy', () => fs.existsSync(path.join(copy, rope.id, 'subagents', 'agent-a1.jsonl')) && fs.readFileSync(path.join(copy, `${rope.id}.jsonl`), 'utf8') === text);
 
     await page.waitFor('the pin', shown(`${row(rope)} .session-pin`));
-    const { x, y } = await page.eval(`(() => { const box = document.querySelector(${JSON.stringify(row(rope) + ' .session-summary')}).getBoundingClientRect(); return { x: box.x + 20, y: box.y + 8 }; })()`);
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x + 400, y });
-    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await openDetails(page, rope);
     const card = `document.getElementById('sidebar-details-card')`;
     await page.waitFor('the card to say when it goes, and that there is a copy', `!${card}.hidden && ${card}.textContent.includes('Claude Code deletes this in 2 days') && ${card}.textContent.includes('Copymade ')`);
     await page.screenshot(path.join(out, 'keep-card.png'));
+    await closeDetails(page);
 
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('what is set', `document.getElementById('sv-keep-text')?.textContent.includes('30 days after its last change') && document.getElementById('sv-keep-text').textContent.includes('1 copy uses')`);
@@ -208,11 +207,50 @@ async function runChecks(run, out, results) {
     await page.click(`${row(rope)} .session-more-btn`, 'the menu of the row');
     await page.waitFor('its menu', `[...document.querySelectorAll('.ctx-label')].some((el) => el.textContent === 'Delete copy…')`);
     await picture();
-    await choose(page, 'Put back');
+    await choose(page, 'Details');
+    await page.waitFor('the card to say what became of it', `!${card}.hidden && ${card}.textContent.includes('Claude Code has deleted this session')`);
+    await closeDetails(page);
+    await rowMenu(page, rope, 'Put back');
     await waitFor('the transcript to be back', () => fs.existsSync(file) && fs.readFileSync(file, 'utf8') === text && fs.existsSync(path.join(dir, 'subagents', 'agent-a1.jsonl')));
     if (Date.now() - fs.statSync(file).mtimeMs > 60000) throw new Error('Claude Code would delete it again at once');
     await page.waitFor('the row to be as before', `(${shown(row(rope))}) && !document.querySelector(${JSON.stringify(row(rope) + ' .session-copy')})`, 15000);
   });
+
+  await check('over the limit the oldest copy goes, not the pinned one, and one window says it once', async () => {
+    const { rope, buoy, fork } = SESSIONS;
+    const copyOf = (session) => path.join(run.data, 'kept-sessions', session.id, `${session.id}.jsonl`);
+    const there = () => [rope, fork, buoy].map((session) => (fs.existsSync(copyOf(session)) ? 1 : 0)).join('');
+    for (const session of [fork, buoy]) await page.eval(`window.api.setKeepCopy(${JSON.stringify(session.id)}, true)`);
+    await waitFor('a copy of all three', () => there() === '111');
+    await page.waitFor('all of them noted', 'window.api.sessionKeepOverview().then(({ count }) => count === 3)');
+    const known = [...app.pages]; // with one that a check before has closed
+    await newWindow(page);
+    const second = (await app.windows(2)).find((one) => !known.includes(one));
+    await openOlder(second);
+    // Less than the form takes: these copies are small.
+    const limitTo = (less) => page.eval(`window.api.sessionKeepOverview().then(({ bytes }) => window.api.mergeSetting('global', { keepCopiesGb: (bytes - ${less}) / 1e9 }))`);
+    const said = async () => (await Promise.all([page, second].map((one) => one.eval(`document.getElementById('status-bar-note').textContent`)))).filter((text) => /copies|copy/.test(text));
+    await limitTo(1);
+    await waitFor('the one used longest ago to go', () => there() === '101');
+    await waitFor('the line', async () => (await said()).length > 0);
+    await sleep(500);
+    const lines = await said();
+    if (lines.length !== 1 || !/^Deleted 1 old copy of a session \(\d+ KB\)/.test(lines[0])) throw new Error(`said: ${JSON.stringify(lines)}`);
+    const teller = await page.eval(`!!document.getElementById('status-bar-note').textContent`) ? page : second;
+    for (const [width, scale, name] of [[800, 2, 'keep-limit-200'], [1200, 1, 'keep-limit-100']]) {
+      await teller.send('Emulation.setDeviceMetricsOverride', { width, height: 600, deviceScaleFactor: scale, mobile: false });
+      await teller.screenshot(path.join(out, `${name}.png`));
+    }
+    await teller.send('Emulation.clearDeviceMetricsOverride');
+    await teller.eval(`document.querySelector('#status-bar-note button').click()`);
+    await teller.waitFor('the setting', `document.activeElement?.id === 'sv-keep-copies'`);
+    await teller.click('#sv-cancel-btn', 'Cancel');
+    await limitTo(1);
+    await waitFor('the next one to go', () => there() === '100');
+    await sleep(500);
+    if ((await said()).length) throw new Error(`said again: ${JSON.stringify(await said())}`);
+    if (!fs.existsSync(fileOf(run, fork)) || !fs.existsSync(fileOf(run, buoy))) throw new Error('a session went with its copy');
+  });
 }
 
-module.exports = { projects: { harbor: 'harbor' }, fill, runChecks, totalMs: 90000 };
+module.exports = { projects: { harbor: 'harbor' }, fill, runChecks, totalMs: 120000 };

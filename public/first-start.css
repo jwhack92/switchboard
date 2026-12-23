@@ -1,4 +1,6 @@
 /* What stands where there is nothing to show yet (first-start.js). */
+/* A session that ends shows it, also behind a page that is open: there Tab went through buttons that nobody sees. */
+#main:has(> :is(#stats-viewer, #memory-viewer, #plan-viewer, #project-viewer, #settings-viewer, #jsonl-viewer):not([style*="display: none"], [style*="display:none"])) > #placeholder { visibility: hidden; }
 .first-start { max-width: 460px; padding: 24px; text-align: center; line-height: 1.55; }
 .first-start h2 { margin-bottom: 8px; color: var(--c-text-92b); font-size: 17px; font-weight: 600; }
 .first-start p { color: var(--c-quiet-79); font-size: 13.5px; }
@@ -9,6 +11,10 @@
   text-overflow: ellipsis;
   cursor: pointer;
 }
+/* The area of the terminals lies over this page also when it is empty. Only what stands in it takes the mouse;
+   the grid scrolls by itself, so there the area does too. */
+#terminal-area, #terminal-split, #terminals { pointer-events: none; }
+#terminal-area > :not(#terminals, #terminal-split), #terminal-split > :not(#terminals), #terminals > *, #terminals.grid-layout { pointer-events: auto; }
 #grid-empty { display: flex; align-items: center; justify-content: center; min-height: 60vh; }
 #grid-empty[hidden] { display: none; }
 .git-empty-state .first-start-btn, .stats-refresh-error .first-start-btn, .usage-rate-limited .first-start-btn, .gg-message .first-start-btn { margin: 8px 6px 0 0; }

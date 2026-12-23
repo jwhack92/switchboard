@@ -1,0 +1,149 @@
+'use strict';
+// The Sessions list on a page without a browser: public/sidebar.js with the real
+// sidebar-model.js, list-stays.js, sidebar-motion.js, sidebar-keys.js and fold-all.js, and what is around them
+// faked. morphdom is a plain exchange of the elements, so what it does to rows that
+// move is not tested here (scripts/standin does that in a browser).
+//
+//   const page = listPage({ projects: [{ projectPath, sessions: [{ sessionId, modified }] }] });
+//   page.lines()          what one sees from top to bottom, two spaces for each level
+//   page.click('ph-…')    the element with that id
+//   page.scrolls          how often anything asked to be scrolled to
+//   page.shownUnder       the ids of the lines that asked for a row under them to be in view
+//   page.show('id')       another session comes on screen; the list is drawn when that asks for it
+
+const fs = require('fs');
+const path = require('path');
+const { ROOT, load } = require('./source-cut');
+const { keyPage } = require('./key-page');
+const { nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH } = require('../public/worktree-groups');
+
+const read = (file) => fs.readFileSync(path.join(ROOT, 'public', file), 'utf8');
+const kebab = (name) => 'data-' + name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
+
+function listPage({ projects, storage = {}, ...globals }) {
+  const page = keyPage();
+  const { document } = page;
+  const state = { projects, scrolls: 0, shownUnder: [] };
+
+  const createElement = document.createElement;
+  /** What sidebar.js needs of an element beyond what keys do. */
+  document.createElement = (tag) => {
+    const el = createElement(tag);
+    el.dataset = new Proxy(el.attrs, { get: (attrs, name) => attrs[kebab(name)], set: (attrs, name, value) => { attrs[kebab(name)] = String(value); return true; } });
+    Object.defineProperty(el.classList, 0, { get: () => el.className.split(' ')[0] });
+    Object.defineProperties(el, {
+      childElementCount: { get: () => el.children.length },
+      nextElementSibling: { get: () => el.parentElement?.children[el.parentElement.children.indexOf(el) + 1] || null },
+      innerHTML: { set: (html) => fill(el, html) },
+      getClientRects: { value: () => (isSeen(el) ? [{}] : []) },
+      scrollIntoView: { value: () => { state.scrolls += 1; } },
+      hasAttribute: { value: (name) => el.getAttribute(name) !== null },
+      before: { value: (other) => { el.after(other); other.after(el); } },
+      isEqualNode: { value: () => false },
+      cloneNode: { value: (deep) => copy(el, deep) },
+    });
+    el.append = (...all) => { for (const child of all) { if (typeof child === 'string') el.text += child; else el.appendChild(child); } };
+    return el;
+  };
+  const isSeen = (el) => {
+    for (let at = el; at; at = at.parentElement) {
+      const head = at.parentElement?.children[at.parentElement.children.indexOf(at) - 1];
+      if (at.hidden || (head && head.classList.contains('collapsed'))) return false;
+    }
+    return el.isConnected;
+  };
+  function copy(el, deep) {
+    const made = document.createElement(el.tagName);
+    Object.assign(made, { id: el.id, className: el.className, text: el.text });
+    Object.assign(made.attrs, el.attrs);
+    if (deep) made.append(...el.children.map((child) => child.cloneNode(true)));
+    return made;
+  }
+  function fill(el, html) {
+    el.replaceChildren();
+    let at = el;
+    for (const [, end, tag, attrs, text] of html.replace(/&#9660;/g, '▼').matchAll(/<(\/?)([\w-]+)([^>]*)>|([^<]+)/g)) {
+      if (text) at.text += text;
+      else if (end) at = at.parentElement;
+      else {
+        const child = document.createElement(tag);
+        child.className = /class="([^"]*)"/.exec(attrs)?.[1] || '';
+        at.append(child);
+        if (!attrs.endsWith('/')) at = child;
+      }
+    }
+  }
+
+  const make = (parent, id) => { const el = document.createElement('div'); el.id = id; parent.append(el); return el; };
+  const list = make(make(document.body, 'sidebar'), 'sidebar-content');
+  document.getElementById = (id) => document.body.querySelector('#' + id);
+  document.hidden = true;    // nothing slides
+  document.getSelection = () => ({ isCollapsed: true });
+
+  const nothing = () => {};
+  const block = () => document.createElement('div');
+  const context = load(['var window = globalThis;', ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
+    file: 'public/sidebar.js',
+    globals: {
+      document, setTimeout, clearTimeout, performance, addEventListener: nothing, SessionState: require('../public/session-state'),
+      sessionStorage: { getItem: (key) => storage[key] ?? null, setItem: (key, value) => { storage[key] = value; }, removeItem: (key) => { delete storage[key]; } },
+      MutationObserver: class { observe() {} }, ignoreHeldKey: nothing, focusSessionView: nothing,
+      sidebarContent: list, openSessions: new Map(), activeSessionId: null, activePtyIds: new Set(), pendingSessions: new Map(), sessionMap: new Map(), sessionSignals: new Map(),
+      searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
+      visibleSessionCount: 3, sessionMaxAgeDays: 3, responseReadySessions: new Set(), projectOrder: projects.map((p) => p.projectPath),
+      ICONS: { archive: () => '' }, runsElsewhere: () => false, isSessionSetAside: () => false, stateForSession: () => ({ state: '' }), stateForId: () => ({ state: '' }), showSessionState: nothing,
+      escapeHtml: (s) => s, stampHtml: nothing, folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
+      ListPlace: { showUnder: (line, enough) => { if (enough) state.shownUnder.push(line.id); else state.scrolls += 1; }, keepAt: (_id, change) => change() }, projectsLoadedOnce: true,
+      nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH, ProjectStars: { has: () => false, first: (paths) => paths },
+      ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [] },
+      FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat: nothing, foldAll: nothing },
+      buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing },
+      morphdom: (from, to, { onBeforeElUpdated }) => {
+        for (const el of to.querySelectorAll('.project-header, .worktree-header, .sessions-more-toggle')) {
+          const was = el.id && document.getElementById(el.id);
+          if (was) onBeforeElUpdated(was, el);
+        }
+        from.replaceChildren(...to.children);
+      },
+      ...globals,
+    },
+  });
+  Object.assign(context, {
+    addHeaderButtons: (header) => header.append(Object.assign(document.createElement('button'), { className: 'project-new-btn' })),
+    bindHeaderButtons: nothing,
+    buildSessionItem: ({ sessionId }) => {
+      const row = Object.assign(document.createElement('div'), { id: 'si-' + sessionId, className: 'session-item', text: sessionId });
+      row.dataset.sessionId = sessionId;
+      return row;
+    },
+    refreshSidebar: () => {
+      const found = context.searchMatchIds;
+      const left = found && state.projects.map((p) => ({ ...p, sessions: p.sessions.filter((s) => found.has(s.sessionId)) })).filter((p) => p.sessions.length);
+      context.renderProjects(left || state.projects, false);
+    },
+  });
+
+  const LINES = '.project-header, .worktree-header, .session-item, .sessions-more-toggle, .older-fold-head';
+  const lines = () => list.querySelectorAll(LINES).filter(isSeen).map((el) => {
+    let depth = 0;
+    for (let at = el.parentElement; at !== list; at = at.parentElement) if (at.matches('.project-sessions, .worktree-sessions, .older-folders, .sessions-older')) depth += 1;
+    return '  '.repeat(depth) + el.textContent.replace('▼', '').trim();
+  });
+  const click = (id) => {
+    const el = document.getElementById(id);
+    if (!el) throw new Error(`nothing with the id ${id}`);
+    el.click();
+  };
+  /** As setActiveSession() of app.js does it. Answers when what that asked for is done. */
+  const show = async (id) => {
+    context.activeSessionId = id;
+    context.window.ListStays.screenChanged();
+    await new Promise((resolve) => setTimeout(resolve));
+  };
+  context.refreshSidebar();
+  return Object.assign(state, { page, context, list, storage, lines, click, show, draw: () => context.refreshSidebar(), byId: document.getElementById,
+    ids: () => list.querySelectorAll('div').map((el) => el.id).filter(Boolean),
+    over: (yes) => page.dispatch(document.getElementById('sidebar'), { type: yes ? 'pointerenter' : 'pointerleave' }) });
+}
+
+module.exports = { listPage };

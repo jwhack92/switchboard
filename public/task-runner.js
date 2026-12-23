@@ -40,6 +40,10 @@
 // than that never compares equal.
 const TASK_OUTPUT_KEPT = 256 * 1024;
 const taskLogViews = new Map();
+// So many logs of tasks that have ended stay as they were left, with their
+// scroll position. An older one is made anew from what main keeps of it when it
+// is opened again (letGoOfOldTaskLogs).
+const ENDED_TASK_LOGS_KEPT = 5;
 let activeTaskView = null;
 let openTaskPopover = null;
 // Every folder's tasks by path, including folders that only a project knows
@@ -314,7 +318,7 @@ function confirmTaskRun(projectPath, confirmation) {
       resolve(result);
     }
     function onKey(event) {
-      if (event.key === 'Escape') { event.stopPropagation(); close(false); }
+      if (event.key === 'Escape' && isTopLayer(overlay)) { event.stopPropagation(); close(false); }
     }
     cancel.addEventListener('click', () => close(false));
     allow.addEventListener('click', () => close(true));
@@ -513,10 +517,15 @@ function renderTaskPopover(project, popover) {
 }
 
 function showTaskPopover(project, anchor) {
+  const isSecondPress = openTaskPopover?.anchor === anchor;
   closeTaskPopover();
+  if (isSecondPress) return;
   const previous = document.activeElement;
   const popover = document.createElement('div');
   popover.className = 'task-popover';
+  popover.tabIndex = -1; // one without a task has no button for the keyboard
+  popover.setAttribute('role', 'dialog');
+  popover.setAttribute('aria-label', 'Tasks');
   document.body.appendChild(popover);
   renderTaskPopover(project, popover);
 
@@ -534,6 +543,7 @@ function showTaskPopover(project, anchor) {
     projectPath: project.projectPath, element: popover, anchor, previous,
     projectPaths: project.projectPaths || null, projectId: project.id || null,
   };
+  noteLayer(popover, () => (popover.querySelector('button, [tabindex="0"]') || popover).focus({ preventScroll: true }), previous); // dialog-keys.js
   document.addEventListener('keydown', onTaskPopoverKey, true);
   // Opened with a key: the menu stands at the end of the page, a whole sidebar
   // of Tab away. The key may still be down, and would start the first task.
@@ -545,7 +555,8 @@ function showTaskPopover(project, anchor) {
 }
 
 function dismissTaskPopover(event) {
-  if (openTaskPopover?.element.contains(event.target) || openTaskPopover?.anchor.contains(event.target)) {
+  // The question before a first run is part of it: the row behind it says what became of the answer.
+  if (openTaskPopover?.element.contains(event.target) || openTaskPopover?.anchor.contains(event.target) || event.target.closest?.('.task-confirm-overlay')) {
     document.addEventListener('pointerdown', dismissTaskPopover, { once: true });
     return;
   }
@@ -652,13 +663,32 @@ function fitTaskLog(entry) {
 //
 // Note on teardown: terminal-manager clears _repaintTimer in
 // teardownSessionView() so a queued refresh cannot land on a disposed
-// terminal. Task log terminals are never disposed -- nothing removes an entry
-// from taskLogViews -- so there is no matching call to make here. If a task log
-// ever gains a teardown path, it must clear entry._repaintTimer.
+// terminal; dropTaskLogView below does the same for a task log.
 function repaintTaskLogWhenSettled(entry) {
   if (!entry || !activeTaskView) return;
   if (entry.projectPath !== activeTaskView.projectPath || entry.label !== activeTaskView.label) return;
   if (typeof scheduleSettledRepaint === 'function') scheduleSettledRepaint(entry);
+}
+
+/** Takes the terminal of a task's log away. What the task printed is still with main. */
+function dropTaskLogView(entry) {
+  clearTimeout(entry._repaintTimer);
+  clearTimeout(entry._fitTimer);
+  taskLogViews.delete(entry.key);
+  try { entry.terminal.dispose(); } catch {}
+  if (webglPool) webglPool.remove(entry);
+  entry.element.remove();
+}
+
+/**
+ * A terminal takes about a megabyte, and a day has many tasks. One that still
+ * runs keeps its log, and so does the one on screen; of the others the last
+ * ENDED_TASK_LOGS_KEPT that were looked at do (the Map is in that order).
+ */
+function letGoOfOldTaskLogs() {
+  const ended = [...taskLogViews.values()].filter((entry) => entry.ended && !entry.loading
+    && !(activeTaskView?.projectPath === entry.projectPath && activeTaskView.label === entry.label));
+  for (const entry of ended.slice(0, -ENDED_TASK_LOGS_KEPT)) dropTaskLogView(entry);
 }
 
 function updateTaskHeader(run) {
@@ -723,6 +753,10 @@ async function showTaskLog(projectPath, label) {
   }
   entry.queued = [];
   entry.loading = false;
+  entry.ended = !run?.running;
+  // Looked at last: to the end of the Map.
+  if (taskLogViews.delete(entry.key)) taskLogViews.set(entry.key, entry);
+  letGoOfOldTaskLogs();
   updateTaskHeader(run || { projectPath, label, state: 'idle', running: false });
 }
 
@@ -759,6 +793,7 @@ function leaveTaskLogView() {
   if (!previous) return;
   const entry = taskLogViews.get(taskViewKey(previous.projectPath, previous.label));
   if (entry) entry.element.classList.remove('visible');
+  letGoOfOldTaskLogs();
 }
 
 // (c) The one place a task is allowed through the gate. Both runProjectTask and
@@ -787,7 +822,7 @@ async function runProjectTask(projectPath, label, { showLog = true } = {}) {
   const run = await withTaskConfirmation(projectPath, label, opts =>
     window.api.startTask(projectPath, label, opts));
   if (!run) return;
-  applyTaskRun(run);
+  applyTaskRun(run, { confirmed: true });
   if (!showLog) return;
   await showTaskLog(projectPath, label);
   if (run.error && !run.running) {
@@ -812,11 +847,12 @@ async function restartProjectTask(projectPath, label, { showLog = true } = {}) {
     if (run?.notRestarted) await alertDialog(run.notRestarted, { title: 'The task was not started again' });
     return;
   }
-  applyTaskRun(run);
+  applyTaskRun(run, { confirmed: true });
   if (showLog) await showTaskLog(projectPath, label);
 }
 
-function applyTaskRun(run) {
+/** confirmed: it was started here, so main has the answer and does not ask again for this command. */
+function applyTaskRun(run, { confirmed = false } = {}) {
   if (!run?.projectPath || !run.label) return;
   // A confirmation prompt is not a run: writing it onto the row would show a
   // task as idle that may in fact still be running.
@@ -824,10 +860,13 @@ function applyTaskRun(run) {
   for (const projects of [cachedProjects, cachedAllProjects]) {
     const project = projects.find(item => item.projectPath === run.projectPath);
     const task = project?.tasks?.find(item => item.label === run.label);
-    if (task) task.run = run;
+    if (task) Object.assign(task, { run }, confirmed && { trusted: true });
   }
   const byPath = tasksByPath.get(run.projectPath)?.tasks?.find(item => item.label === run.label);
-  if (byPath) byPath.run = run;
+  if (byPath) Object.assign(byPath, { run }, confirmed && { trusted: true });
+  const log = taskLogViews.get(taskViewKey(run.projectPath, run.label));
+  if (log) log.ended = !run.running;
+  letGoOfOldTaskLogs();
   updateProjectTaskButtons(run.projectPath);
   updateTaskHeader(run);
   if (openTaskPopover?.projectPaths?.includes(run.projectPath)) {

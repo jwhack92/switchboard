@@ -1,6 +1,6 @@
 // session-keep.js: the page's part of keeping a copy of a session (session-keep.js
 // in main, which makes the copies and knows when Claude Code deletes one): what the
-// card beside a row and Settings say of it, and the menu and the mark of a session
+// details of a session and Settings say of it, and the menu and the mark of a session
 // of which only the copy is left.
 //
 // Reads when called: showJsonlViewer (jsonl-viewer.js), confirmDialog, alertDialog
@@ -18,7 +18,7 @@
     const copied = info.copiedAt ? `made ${timeText(info.copiedAt)}` : '';
     if (info.why === 'missing') return [['Copy', `${copied}, but it is not in the data folder any more`]];
     if (info.onlyCopy) return [['Copy', `${copied}. Claude Code has deleted this session. Put it back to go on with it`]];
-    const none = info.why === 'full' ? 'no newer one: the space for copies is full'
+    const none = info.why === 'full' ? `${copied ? 'no newer one' : 'none'}: the space for copies is full`
       : info.why === 'off' ? 'none: Settings allow no space for copies'
       : info.why ? `not made: ${info.why}` : '';
     return [
@@ -30,14 +30,15 @@
   const sizeText = (bytes) => (bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} KB` : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`);
 
   /** What Settings say, in sentences. */
-  function overviewText({ days, from, file, paused, count, bytes, full, failed = 0 }) {
+  function overviewText({ days, from, file, paused, count, bytes, full, failed = 0, stuck = false }) {
     const age = `${days} ${days === 1 ? 'day' : 'days'}`;
     const text = [paused ? `Claude Code cannot read a settings file and deletes nothing until it is repaired: ${file}`
       : `Claude Code deletes a session ${age} after its last change (cleanupPeriodDays, ${
         { default: 'not set, so its default', user: 'from your settings', managed: 'from your organization', project: 'from a project' }[from]}). Switchboard does not change that`];
     text.push(count ? `${count} ${count === 1 ? 'copy uses' : 'copies use'} ${sizeText(bytes)}` : 'There is no copy yet');
+    if (stuck) text.push('The limit is reached, and none of them may be deleted: each is of a pinned or open session, or the last one of its session');
     if (full) text.push(`${full} ${full === 1 ? 'session has' : 'sessions have'} no newest copy, because the space is full`);
-    if (failed) text.push(`${failed} ${failed === 1 ? 'session has' : 'sessions have'} no newest copy for another reason, which the card beside the row names`);
+    if (failed) text.push(`${failed} ${failed === 1 ? 'session has' : 'sessions have'} no newest copy for another reason, which Details in the menu of the session names`);
     return `${text.join('. ')}.`;
   }
 
@@ -66,10 +67,11 @@
     await ask(window.api.deleteSessionCopy(session.sessionId), 'The copy was not deleted.');
   }
 
-  /** The menu of a session of which only the copy is left: nothing that needs its transcript with Claude Code. */
-  function items(session) {
+  /** The menu of a session of which only the copy is left: nothing that needs its transcript with Claude Code. details: opens its details. */
+  function items(session, details) {
     return [
       { label: 'Message history', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) },
+      { label: 'Details', icon: SidebarMenu.DETAILS_ICON, onClick: details },
       { label: 'Put back', icon: SidebarMenu.BACK_ICON, hint: 'for Claude Code', onClick: () => putBack(session) },
       { sep: true },
       { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => askSessionName(sessionMap.get(session.sessionId) || session) },

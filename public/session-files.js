@@ -342,6 +342,7 @@ function addSessionFilesHeader() {
   const take = (overlaps) => {
     sessionFilesOverlaps = overlaps || {};
     showSessionFilesNote(activeSessionId);
+    window.SharedFiles?.changed(); // the rows of all of them
     if (sessionFilesOpen && !document.hidden) sessionFilesOpen.load();
   };
   // Not before app.js, whose variables this needs.

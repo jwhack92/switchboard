@@ -23,7 +23,7 @@ Nothing there replaces a file: when a name is taken you are told, and choose. No
 ## Plans and agent files
 
 - **Plans** — View and edit the plan files in `~/.claude/plans`. **Back to its session** opens the session that wrote the plan. If you changed it, it is saved first, and the prompt says that the plan is to be read again; you send it.
-- **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
+- **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder. Your own folders of notes stand beside them. [More about it](notes.md)
 
 ## Use Switchboard as an IDE for Claude
 
@@ -31,4 +31,4 @@ Nothing there replaces a file: when a name is taken you are told, and choose. No
 
 A file change that Claude proposes appears as a diff that you can edit, accept or reject. **Side by side** and **Inline** switch between two views; in the inline one you can accept or reject single chunks, then accept the result. When the file changes on disk meanwhile, a bar above the diff says so.
 
-This is off by default: turn on **IDE emulation** in **Global settings**. It applies to sessions started after that. Leave it off to let Claude use your own editor, such as VS Code or Cursor.
+This is off by default: turn on **IDE emulation** in **Global settings**. It applies to sessions started after that. A file that Claude only opens gets a tab, and a line in the status bar offers **Show**: the panel does not open by itself for it. Leave it off to let Claude use your own editor, such as VS Code or Cursor.

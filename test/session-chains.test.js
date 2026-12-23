@@ -237,15 +237,10 @@ test('page: the card lists the parts, the newest first, and asks for the tokens 
   const sessions = three();
   const { chains, fold, calls } = bootPage(sessions);
   fold();
-  const card = { children: [], append(...els) { this.children.push(...els); } };
-  chains.addParts(card, sessions[2]);
-  const [head, ...buttons] = card.children[0].children;
+  const [head, ...buttons] = chains.partsList(sessions[2]).children;
   assert.equal(head.textContent, '3 parts, the newest first');
   assert.deepEqual(buttons.map((b) => [b.dataset.part, b.children[1].textContent]), [['c', 'Lamp 3'], ['b', 'Lamp 2'], ['a', 'Lamp']]);
   assert.deepEqual(buttons.map((b) => b.attributes['aria-current']), ['true', undefined, undefined]);
   chains.askTokens(sessions[2]);
   assert.deepEqual(calls.at(-1), ['tokens', 'a', 'b', 'c']);
-  const alone = { append: () => assert.fail('one part needs no list') };
-  const one = [part('x', 1)];
-  bootPage(one).chains.addParts(alone, one[0]);
 });

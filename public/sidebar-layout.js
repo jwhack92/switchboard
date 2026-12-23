@@ -29,8 +29,9 @@ function buildRollup(states) {
  * The alarms that have no row in this render: the session's project is hidden,
  * a filter leaves it out, or it died in another window before anything was
  * saved. Without a row they would stay in the count line with nothing to click.
+ * found: 'search' or 'filter' while one is on.
  */
-function buildRowlessGroup(rowIds) {
+function buildRowlessGroup(rowIds, { found = null } = {}) {
   const alarms = new Map(countedStates().filter(({ st }) => st.alarm).map(({ id, st }) => [id, st]));
   const ids = SidebarModel.rowlessAlarms([...alarms.keys()], rowIds);
   if (!ids.length) return null;
@@ -38,7 +39,7 @@ function buildRowlessGroup(rowIds) {
   group.id = 'rowless-alarms';
   const header = document.createElement('div');
   header.className = 'rowless-header';
-  header.textContent = 'Not listed here';
+  header.textContent = found === 'search' ? 'Not found by the search' : found ? 'Left out by the filter' : 'Not listed here';
   group.append(header, ...ids.map((id) => buildRowlessItem(id, alarms.get(id))));
   return group;
 }
@@ -104,12 +105,15 @@ function shownFor(row) {
   return row.closest('.slug-group')?.firstElementChild || row;
 }
 
-/** Each alarm row, or what is shown for it, by its place in the list. */
-function alarmItems() {
+const ALARM_ROWS = '.session-item[data-state="error"], .session-item[data-state="attention"]';
+const SHARED_ROWS = '.session-item:has(.session-shared)'; // shared-files.js
+
+/** Each alarm row, or what is shown for it, by its place in the list. The same for the rows of another kind. */
+function alarmItems(rows = ALARM_ROWS, kindOf = (row) => row.dataset.state) {
   const origin = sidebarList.getBoundingClientRect().top - sidebarList.scrollTop;
   const items = [];
-  for (const row of SidebarMotion.outline(sidebarList, '.session-item[data-state="error"], .session-item[data-state="attention"]')) {
-    const kind = row.dataset.state;
+  for (const row of SidebarMotion.outline(sidebarList, rows)) {
+    const kind = kindOf(row);
     const shown = shownFor(row);
     const same = items.find((item) => item.shown === shown && item.kind === kind);
     if (same) { same.count += 1; continue; }
@@ -149,7 +153,7 @@ function updateEdgeChips() {
 /** A chip goes to the nearest alarm past its edge; the count line to the next one after the last jump. */
 function jumpToAlarm(kind, edge) {
   SidebarMotion.flush();    // the count line counts a session whose row still waits
-  const items = alarmItems();
+  const items = kind === 'shared' ? alarmItems(SHARED_ROWS, () => kind) : alarmItems();
   const view = listView();
   let at;
   if (edge === 'top') {
@@ -184,8 +188,8 @@ function markJumped(el) {
 
 /**
  * Lowers the rows when that is what it takes to show all of them. Of the older
- * ones only the line of their fold counts; a closed group below the last row
- * does not count at all.
+ * ones only the line of their fold counts, also of those opened in place: that
+ * moves nothing above them. A closed group below the last row does not count at all.
  * With `hold` a change waits until the pointer has left the sidebar.
  */
 function fitRows({ hold = false } = {}) {
@@ -194,9 +198,9 @@ function fitRows({ hold = false } = {}) {
   let foldsPx = 0;
   let headersSoFar = 0;
   for (const el of SidebarMotion.outline(sidebarList, '.folder-group-header, .project-header, .worktree-header, .rowless-header, .older-fold-head, .session-item')) {
-    // First, for it asks nothing of the layout: a row in the Older fold counts for nothing.
+    // First, for it asks nothing of the layout: an older row counts for nothing, nor does a worktree in a project opened in place.
     const isRow = el.classList.contains('session-item');
-    if (isRow && el.closest('#older-fold')) continue;
+    if (el.closest(isRow ? '#older-fold, .older-here' : '.closed .worktree-group')) continue;
     if (!el.getClientRects().length) continue;    // inside a closed group
     if (el.classList.contains('older-fold-head')) foldsPx += el.offsetHeight;
     else if (!isRow) headersSoFar++;
@@ -219,9 +223,23 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
   SidebarMotion.slide(sidebarList, before, updateEdgeChips);
 }
 
+// The second click of a double click is for what the first one was on. What the first one
+// opened can lie under the pointer by then, and a click on a session would start it. After one
+// that hit nothing, a press that slipped off its row, nothing was opened: then it counts.
+const NOTHING = Symbol('no part of the list');
+let clickedOn = null;
+const partAt = (el) => { const part = el.closest('.session-item, .project-header, .worktree-header, .folder-group-header, .slug-group-header, .sessions-more-toggle, .older-fold-head'); return part && (part.id || part.parentElement.id + ' ' + part.classList[0]); };
+for (const type of ['click', 'dblclick']) {
+  sidebarList.addEventListener(type, (e) => {
+    const part = partAt(e.target);
+    if (type === 'click' && e.detail < 2) clickedOn = part || (e.target.matches(GAPS) ? NOTHING : null);
+    else if (part !== clickedOn && !(type === 'click' && clickedOn === NOTHING)) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+}
+
 // Bound once on the list: its content is patched on every render.
 const JUMP = '.edge-chip, #sidebar-countline button';
-const GAPS = '#sidebar-content, .folder-group, .folder-group-folders, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .slug-group, .slug-group-sessions, .slug-group-older';
+const GAPS = '#sidebar-content, .folder-group, .folder-group-folders, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .older-here, .slug-group, .slug-group-sessions, .slug-group-older';
 // The keyboard stays where it is, also after a click where no row is. That click still ends the typing of a name.
 sidebarList.addEventListener('mousedown', (e) => {
   if (e.target.closest(JUMP) || (e.target.matches(GAPS) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();

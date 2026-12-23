@@ -163,7 +163,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
   document.body.append(controls, terminals);
   const answer = (name, make) => async (...args) => { calls.push([name, ...structuredClone(args)]); return make(...args); }; // copies: the page's objects are of its own context
   const ctx = {
-    document, console,
+    document, console, takeViewTurn() {},
     setTimeout: (fn) => { const t = { fn }; timers.push(t); return t; },
     clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
@@ -241,6 +241,48 @@ test('the list: commits with their refs, one drawing, where it is', async () => 
   assert.deepEqual(options, [['', 'All branches'], ['HEAD', 'The current branch only'], ['refs/heads/main', 'main'],
     ['refs/remotes/origin/main', 'origin/main'], ['refs/tags/v1.9', 'v1.9'], ['refs/tags/v1.10', 'v1.10']]);
   assert.deepEqual(page.named('log'), [[{ sessionId: 'sess' }, { ref: null, remotes: true, tags: true, limit: 300, skip: 0, more: false }]]);
+});
+
+test('show: a commit is chosen in the list; one that is not in it is looked for in its branch, once', async () => {
+  const old = hash('e');
+  const page = harness({ log: (_source, { ref }) => (ref === 'refs/heads/old' ? baseLog({ commits: [commitOf(old, [A])] }) : baseLog()) });
+  const view = page.ctx.createGitGraphView({ sessionId: 'sess' });
+  const host = page.document.createElement('div');
+  page.document.body.append(host);
+  view.mount(host);
+  view.show({ hash: B, ref: 'refs/heads/b' }); // before there is a list, as when the tab opens
+  page.tell(true);
+  await page.settle();
+  const chosen = () => page.byClass('gg-chosen').filter((el) => el.classList.contains('gg-row')).map((el) => el.text());
+  assert.equal(chosen().length, 1);
+  assert.match(chosen()[0], /subject b/);
+  assert.equal(page.named('log').length, 1);
+  view.show({ hash: old, ref: 'refs/heads/old' });
+  await page.settle();
+  assert.match(chosen()[0], /subject e/);
+  assert.equal(page.named('log').at(-1)[1].ref, 'refs/heads/old');
+  const before = page.named('log').length;
+  view.show({ hash: D, ref: 'refs/heads/gone' });
+  await page.settle();
+  assert.equal(page.named('log').length, before + 1, 'not again and again');
+});
+
+test('to show or hide the names of remote branches leaves the list where it is, with every page of it', async () => {
+  const many = Array.from({ length: 500 }, (_, i) => commitOf(String(i).padStart(40, '0'), []));
+  const page = harness({ log: (_source, { limit, skip }) => baseLog({ head: many[0].hash, refs: [], commits: many.slice(skip, skip + limit), hasMore: skip + limit < many.length }) });
+  await page.open();
+  const [list] = page.byClass('gg-list');
+  list.scrollHeight = 0;
+  list.scrollTop = 350 * 28;
+  list.fire('scroll');
+  await page.settle();
+  const [box] = page.document.body.all().filter((el) => el.type === 'checkbox');
+  box.checked = false;
+  box.fire('change');
+  await page.settle();
+  assert.equal(page.named('log').at(-1)[1].remotes, false);
+  assert.equal(list.scrollTop, 350 * 28);
+  assert.ok(page.subjects().length > 0, 'the rows there are drawn');
 });
 
 test('text from the repository is text, wherever it shows', async () => {
@@ -914,11 +956,10 @@ test('find: marks, counts and walks what is loaded', async () => {
 
 // --- Where it opens ---
 
-test('the header button opens the session on screen, and Escape gives the keyboard back', async () => {
+test('it opens for the session on screen, and Escape gives the keyboard back', async () => {
   const page = harness();
   page.terminal.focus();
-  const btn = page.document.getElementById('terminal-history-btn');
-  btn.fire('click');
+  page.ctx.openSessionHistory('sess');
   page.tell(true);
   await page.settle();
   assert.deepEqual(page.named('log')[0][0], { sessionId: 'sess' });
@@ -1005,7 +1046,7 @@ test('the panel has the keyboard while it reads, and when there is only a messag
   const page = harness({ log: () => new Promise((resolve) => { answer = resolve; }) });
   const open = async () => {
     page.terminal.focus();
-    page.document.getElementById('terminal-history-btn').fire('click');
+    page.ctx.openSessionHistory('sess');
     page.tell(true);
     await page.settle();
   };
@@ -1066,14 +1107,6 @@ test('opened twice there is one panel; a click on the backdrop closes it, one in
   assert.equal(page.byClass('gg-overlay').length, 1);
   page.byClass('gg-overlay')[0].fire('mousedown');
   assert.equal(page.byClass('gg-overlay').length, 0);
-});
-
-test('without a session on screen the button says so', () => {
-  const page = harness();
-  page.ctx.activeSessionId = null;
-  page.document.getElementById('terminal-history-btn').fire('click');
-  assert.equal(page.byClass('gg-overlay').length, 0);
-  assert.equal(page.named('alert').length, 1);
 });
 
 // --- The Git tab ---

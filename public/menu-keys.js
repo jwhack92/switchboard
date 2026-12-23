@@ -15,7 +15,7 @@
 // So does a shortcut, or another window, that goes on to something else.
 // An item with a submenu has _openSub and _closeSub, and _sub while it is open.
 //
-// Depends on globals, when a menu closes: ignoreHeldKey (quick-switcher.js),
+// Depends on globals: topLayer, isTopLayer, mayTakeKeyboard, noteLayer (dialog-keys.js); when a menu closes: ignoreHeldKey (quick-switcher.js),
 // restoreFocusAfterAppDialog (dialogs.js); and activeSessionId (app.js).
 
 function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
@@ -62,6 +62,8 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
   // On the document and before anybody else: the page behind has shortcuts,
   // and the dialog or view under the menu an Escape of its own.
   function onKey(e) {
+    if (over?.isConnected) return;
+    if (!onTop()) { close(); return; } // something has opened over it, and the key is for that
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const at = document.activeElement;
     const now = menus().find((one) => one.contains(at)) || menu;
@@ -84,16 +86,22 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
   }
 
   // A repaint of the sidebar gives the keyboard to the terminal, which is no
-  // reason to go. The terminal of another session is, and so is a list or dialog
-  // that has opened over the menu: its keys would all end here.
+  // reason to go. The terminal of another session is, and so is whatever has
+  // opened over the menu: its keys would all end here.
   function onFocusIn(e) {
+    if (over?.isConnected) return;
     if (menus().some((one) => one.contains(e.target))) { last = e.target; return; }
-    const over = e.target.closest?.('[class*="overlay"]');
-    if (over ? !over.contains(previous) : sessionNow() !== session && e.target.closest?.('#terminals')) close();
-    else if (!over) (last.isConnected ? last : menu).focus({ preventScroll: true });
+    const top = onTop();
+    if (!top || (sessionNow() !== session && e.target.closest?.('#terminals'))) close();
+    else if (mayTakeKeyboard(top)) take();
   }
+  // A message that was there first lies over the menu and has the keyboard. The menu gets it afterwards.
+  const over = isTopLayer(menu) ? null : topLayer();
+  const onTop = () => menus().find(isTopLayer); // dialog-keys.js
+  const take = () => (last.isConnected ? last : menu).focus({ preventScroll: true });
 
   dress(menu);
+  noteLayer(menu, take, previous);
   document.addEventListener('keydown', onKey, true);
   document.addEventListener('focusin', onFocusIn, true);
   // Opened with a key, its first item; opened with the mouse, the menu itself.
@@ -117,4 +125,24 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
   return { release, enter };
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { holdMenuKeys };
+/**
+ * e: the press on the button a menu had opened at, which has closed the menu. The click
+ * that follows would open it again, and the button would take the keyboard.
+ */
+function onlyCloses(e) {
+  e.preventDefault();
+  const done = () => {
+    window.removeEventListener('click', onClick, true);
+    window.removeEventListener('pointerdown', done, true);
+  };
+  function onClick(click) {
+    done();
+    if (!click.detail) return; // of a key: the button was let go of somewhere else
+    click.preventDefault();
+    click.stopImmediatePropagation();
+  }
+  window.addEventListener('click', onClick, true);
+  window.addEventListener('pointerdown', done, true);
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { holdMenuKeys, onlyCloses };

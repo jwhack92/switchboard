@@ -51,7 +51,13 @@ async function checkGitEdit({ page, run, out, tab, picture }) {
     await page.click('#smoke-answer', text);
     await page.waitFor('the box to close', `!document.querySelector('.app-dialog')`);
   };
-  const place = () => page.eval(`document.getElementById('git-workspace-view').scrollTop`);
+  // Of the line, not of the page: in a narrow one the list of files is above the diff, and grows.
+  // Not there for a moment while the diff is drawn again, which it is when the folder is read again.
+  const LINE80 = `[...document.querySelectorAll('.gd-code')].findLast((el) => el.textContent.startsWith('const berth80 ='))`;
+  const place = async () => {
+    await page.waitFor('the line in the diff', `!!${LINE80}`);
+    return page.eval(`${LINE80}.getBoundingClientRect().top`);
+  };
   const pictures = async (name) => {
     for (const scale of [1, 2]) {
       await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: scale, mobile: false });
@@ -82,7 +88,6 @@ async function checkGitEdit({ page, run, out, tab, picture }) {
     await page.waitFor('the second change', `document.querySelector('.gd-place').textContent === '2 of 2'`);
     await sleep(300);
     await pictures('diff');
-    const was = await place();
     // Who types on at once means the editor, which is not there yet: T would take the change back.
     const asItWas = read('src/boats.js');
     await page.eval(`for (const key of ['e', 't', 's']) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); 1`);
@@ -91,6 +96,7 @@ async function checkGitEdit({ page, run, out, tab, picture }) {
     if (read('src/boats.js') !== asItWas || git('diff', '--cached', '--name-only')) throw new Error('a key pressed after E changed the file or staged it');
     await picture();
     await pictures('editor');
+    const was = await place(); // under the editor, and after the window had another size
     await page.key('End', { keyCode: 35 });
     await page.send('Input.insertText', { text: ' // corrected' });
     await press('s', { modifiers: 2 });
@@ -99,11 +105,11 @@ async function checkGitEdit({ page, run, out, tab, picture }) {
     await isClosed();
     await diffSays('the new state in the diff', '// corrected');
     await page.waitFor('no count of the diff before', `document.querySelector('.gd-place').textContent === ''`);
-    if (Math.abs(await place() - was) > 40) throw new Error(`the diff was at ${was} and is at ${await place()}`);
+    if (Math.abs(await place() - was) > 40) throw new Error(`the line was at ${was} and is at ${await place()}`);
 
     // A double click, on a word. A session writes the file while there is unsaved text.
     const word = await page.eval(`(() => {
-      const code = [...document.querySelectorAll('.gd-half.new .gd-code')].find((el) => el.textContent.startsWith('const extra'));
+      const code = [...document.querySelectorAll('.gd-half.new .gd-code, .gd-row.add > .gd-code')].find((el) => el.textContent.startsWith('const extra'));
       const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
       while (!walk.nextNode().data.includes('extra'));
       const range = document.createRange();
@@ -141,7 +147,7 @@ async function checkGitEdit({ page, run, out, tab, picture }) {
     await waitFor('the change to be taken back', () => read('crlf.txt') === boats({ 30: 'thirty' }, '\r\n'));
     await page.waitFor('one change less', `document.querySelectorAll('.gd-take').length === 1`);
     await letter('n');
-    await page.waitFor('the change after it', `document.querySelector('.gd-place').textContent === '1 of 1' && document.querySelector('.gd-row.current').textContent.includes('thirty')`);
+    await page.waitFor('the change after it', `document.querySelector('.gd-place').textContent === '1 of 1' && [...document.querySelectorAll('.gd-row.current')].some((el) => el.textContent.includes('thirty'))`);
     await pictures('taken');
     await page.click('#status-bar-note button', 'Undo');
     await waitFor('the change to be back', () => read('crlf.txt') === whole);

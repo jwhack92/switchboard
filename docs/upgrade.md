@@ -53,6 +53,7 @@ If **Keep sessions running when Switchboard closes** is on, quit with **Close an
 Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to be undone in the data, and no packages have to be installed, also not after `integ/features`.
 
 - Settings that only the new version has are kept, and do nothing. Saving the settings in `b5bfedf` keeps them too.
+- The first start of `b5bfedf` reads all transcripts once, and the list of sessions is empty until then. It fills its search index again that way, because the new version keeps the texts of sessions elsewhere.
 - When you come forward again, sessions that went on in `b5bfedf` make the new version read all transcripts once more, in the same way.
 - `b5bfedf` replaces a name you gave a session by the title typed with `/title` in it, whenever that session goes on. The new version does not, but it cannot bring the name back.
 - **Reopen last sessions** offers the ones from the last run of the new version. `b5bfedf` does not write down which sessions are open, so the first start after it has nothing newer to offer. If the setting is **Automatically**, these are opened without a question: set it to **Ask** before you go back.
@@ -67,12 +68,13 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 | `switchboard.db`, session list | columns `cwd` and `emptyPaths`, an index; the sessions are read again once | ignores them |
 | `switchboard.db`, schedules | column `armedAt` | ignores it |
 | `switchboard.db`, settings | open sessions, project order, terminal font, and others | keeps them |
+| `switchboard.db`, search index | the titles of sessions without their texts, under another name | finds no session in it and fills it again; the new version takes these rows over |
+| `token-usage.db` | two indexes and repeated entries are gone | makes the indexes again, and goes on with the numbers |
 | `search.db` | the text of all conversations | ignores it; it can be deleted, and is made again |
 | `backups` | names, settings, projects and schedules, once a day, and at the first start | ignores it |
-| `token-usage.db` | nothing | uses it |
 | kept by the pages (muted sessions, panel sizes) | new keys, the old ones as they were | ignores the new ones |
 | handoff limits, and sessions without handoffs | nothing | uses them |
 
-`integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks`, `kept_sessions` and `session_links` (which session goes on from which), the columns `scripted`, `pulls`, `forkedFrom` and `cloud` in the session list, the columns `labels`, `keepCopy`, `startOptions` and `color` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folder `pasted-pictures` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it. Its first start reads all transcripts once more, also after `integ/next`. The older versions list runs of `claude -p` among the sessions, as they always did.
+`integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks`, `kept_sessions`, `session_links` (which session goes on from which) and `note_reads` (what was read of the notes in knowledge folders), the columns `scripted`, `pulls`, `forkedFrom` and `cloud` in the session list, the columns `labels`, `keepCopy`, `startOptions` and `color` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folders `pasted-pictures`, `compiled` (the program as the computer runs it; it can be deleted and is made again) and, for sessions that go on over a quit, `terminals` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it. Its first start reads all transcripts once more, also after `integ/next`. The older versions list runs of `claude -p` among the sessions, as they always did.
 
 `scripts/upgrade/run.js` tries all of this with the real apps, `scripts/upgrade/real.js` with 3,000 sessions, 60 projects, 20 scheduled tasks and 5 windows, and `scripts/upgrade/due.js` that no scheduled task runs twice. How to start them stands at their top.

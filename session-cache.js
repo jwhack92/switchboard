@@ -279,7 +279,7 @@ function refreshNow(folder, changedIds = null) {
       const name = typedTitle || savedName || s.aiTitle || '';
       searchEntriesToUpsert.push({
         id: s.sessionId, type: 'session', folder: s.folder,
-        title: (name ? name + ' ' : '') + s.summary, body: s.textContent,
+        title: (name ? name + ' ' : '') + s.summary, body: '', // the text is in its row: session-starts.js
       });
       if (typedTitle) namesToSet.push({ id: s.sessionId, name: typedTitle });
       if (!prev || typedTitle || looksDifferent(prev, s)) changed = true;
@@ -736,15 +736,18 @@ function* writeSearch() {
     upsertSearchEntries(rows.map((s) => {
       // Search title precedence matches the sidebar: user rename > custom-title > ai-title.
       const name = getMeta(s.sessionId)?.name || s.customTitle || s.aiTitle || '';
-      return { id: s.sessionId, type: 'session', folder: s.folder, title: (name ? name + ' ' : '') + s.summary, body: s.textContent };
+      return { id: s.sessionId, type: 'session', folder: s.folder, title: (name ? name + ' ' : '') + s.summary, body: '' };
     }));
     yield;
   }
   keepSearchEntries('session', getAllCached().map((row) => row.sessionId)); // not those of sessions that are gone
 }
 
+/** Once the first window has the list, or after a while without one. What can wait for it does not make it wait. */
+const whenListed = () => Promise.race([listIsOut, new Promise((resolve) => { setTimeout(resolve, LIST_WAIT_MS).unref?.(); })]);
+
 async function fillSearch(doneText) {
-  await Promise.race([listIsOut, new Promise((resolve) => { setTimeout(resolve, LIST_WAIT_MS).unref?.(); })]);
+  await whenListed();
   try {
     await inSlices(writeSearch(), { stopped: () => closed });
     if (closed) return;
@@ -876,6 +879,7 @@ module.exports = {
   checkFolders,
   checkedAt: () => checkedAt,
   hasScanned: () => scanned,
+  whenListed,
   reconcileInBackground,
   buildProjectLists,
   buildProjectsFromCache,

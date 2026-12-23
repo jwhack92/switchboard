@@ -1,0 +1,17 @@
+/* The file that two running sessions changed, in their rows (shared-files.js). */
+.session-shared {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--c-waiting-77);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+#sidebar-countline [data-part="shared"] { color: var(--c-waiting-77); }
+
+/* The names have no room to spare: the count over the list and the details card still say it. */
+@container sidebar (max-width: 200px) {
+  #sidebar-content .session-shared { display: none; }
+}

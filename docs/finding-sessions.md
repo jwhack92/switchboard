@@ -4,16 +4,22 @@
 
 Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
 
+A folder that has none of these, but was used in the last 7 days, still has its name in the list. A click on it shows its newest sessions right under it, those of its worktrees too, and the last line, such as "12 more", shows the rest; **Show fewer** in its place takes them away again. A second click on the folder closes it. While it is open, its sessions are not under **Older**, and the folder stays where it is when one of them starts.
+
+A session that you open under **Older** keeps its row there while it is on screen, and goes to its folder when you open another one. So does one that ends on screen.
+
+Under **Older** a folder shows its newest sessions, and **show all** the rest. **Sessions shown for each folder** (10 at first) and **Days a session is shown** (3 at first) in **Global settings** say how many.
+
 - **View** above the list filters it, and opens the session grid, a new window, the quick switcher and other lists.
 - **+** starts a session in the Scratch folder, which belongs to no project. The arrow beside it has the other ways to start one, and **Add folder…**.
 - A right-click on a session or a folder, or **⋯**, has everything else.
 - With the keyboard: `F6` goes from the terminal to the list and back, `Up` and `Down` go through it. With the file panel open, `F6` goes there first, and `Shift+F6` straight to the list.
 
-Rest the pointer on a session for its details: among them the folder it works in, when that is another one than it stands under, and the memory its programs use. For a session that does not run, they say how full its context was at the end.
+**Details** in the menu of a session shows what its row has no room for: its session ID, its branch, its agents, its pull requests, the memory its programs use, and the folder it works in, when that is another one than it stands under. For a session that does not run, it says how full its context was at the end. The text can be selected and copied, and `Esc` or a click elsewhere closes it.
 
 ### Filters
 
-**Running**, **Pinned** and **Today** in the View menu leave only these sessions in the list. **Archived** adds the archived ones.
+**Running**, **Pinned** and **Today** in the View menu leave only these sessions in the list, also those in a folder that is folded. With the filter off, the list is as it was. **Archived** adds the archived ones.
 
 `Shift`+click, or `Shift+Enter`, turns each of the first three round: **Not running** leaves all but the running ones. When there are sessions from a schedule, **More** has **From a schedule**, which can be turned round too.
 
@@ -49,9 +55,19 @@ The menu of a folder has **Stop all sessions…** while some run there, which na
 
 To bring back only some, choose them in [Tidy up sessions](#tidy-up-many-old-sessions).
 
+### Hide a folder
+
+**Hide folder** in **Folder settings…** takes a folder out of the lists, and the cross in the header of a worktree does the same for that one. Nothing is deleted. **Undo** is in the status bar for some seconds; later, **Add folder…** shows it again.
+
+**Add folder…** opens at the folder you used last, or at the one in **Where to look for new folders** in **Global settings**.
+
+### A folder that was moved or renamed
+
+A session does not open when its folder is gone. **Choose the folder…**, where the terminal would be, asks where it is now. The place in the list, the settings, scheduled tasks and saved prompts go to the new folder. The old sessions stay listed under the old one. This cannot be undone.
+
 ### The closed sidebar
 
-A narrow strip shows a sign for each open session, with its state and the first letters of its name. A click goes there, and **+** starts a session in the Scratch folder. A line at its upper or lower end means that more signs are there. It has the color of an alarm if one of them needs you or broke.
+A narrow strip shows a sign for each open session, with its state and the first letters of its name. A click goes there, and **+** starts a session in the Scratch folder. A line at its upper or lower end means that more signs are there. It has the color of an alarm if one of them needs you or broke. A click on a session that another window shows brings it to this one, as in the list.
 
 **Open sessions in the closed sidebar** in **Global settings** takes the strip away.
 
@@ -61,7 +77,7 @@ A narrow strip shows a sign for each open session, with its state and the first 
 
 `Ctrl+Shift+P` lists the sessions, up to 60 at a time. Archived ones are there only while they run, or when you type their ID or pull request. Type part of a name, folder or project and press `Enter`. If another window shows the session, that window comes to the front.
 
-Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
+Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. Sessions in whose conversation the words are come last, up to 10, with the line. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
 
 ### Back and forward
 
@@ -76,6 +92,9 @@ The box above the list finds words anywhere in your conversations, in any order,
 - **Names** — Names given in Claude Code are picked up. **Rename…** in the menu of a session changes its name, and so does a double-click on it, which also opens the session.
 - **Labels** — **Labels…** under **More** in the menu of a session gives it up to 5 short words. `label:word` in the search box finds them, and so does **Labels** under **More** in the View menu.
 - **Colors** — **Color** under **More** in the menu of a pinned session, and in the menu of a folder, gives it one of eight colors. The color of a folder shows in the list. For a session, a thin mark shows it in the list, the grid, the terminal header and the quick switcher, and a colored circle stands in front of the title of the window. Its name is in the tooltip. The color goes where the pin goes.
+
+- **Unread** — **Mark as unread** in the menu of a session puts it among those you have not read, to come back to it. **Mark as read** takes that off.
+- **The ID** — **Copy session ID** and **Copy resume command**, under **More** in the menu, are for going on in another terminal.
 
 ## Sessions from elsewhere
 

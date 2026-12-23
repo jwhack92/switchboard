@@ -14,7 +14,7 @@ const NAV = cut('public/grid-view.js', '// --- Session navigation (Cmd+Shift+[/]
 const KEYS = cut('public/terminal-manager.js', 'function setupTerminalKeyBindings(', '// Check whether a terminal is scrolled to the bottom');
 const DOCUMENT = cut('public/app.js', '  // Global keyboard shortcuts (covers non-terminal focus)', '// Ctrl+wheel over a terminal');
 
-function boot({ grid = false, mac = false, dialog = false, rows = ['s9', 's1', 's2'], filtered = false } = {}) {
+function boot({ covered = false, grid = false, mac = false, dialog = false, rows = ['s9', 's1', 's2'], filtered = false } = {}) {
   const log = [];
   let onKeydown = null;
   const context = load(NAV + KEYS + '{\n' + DOCUMENT, {
@@ -25,6 +25,8 @@ function boot({ grid = false, mac = false, dialog = false, rows = ['s9', 's1', '
       gridViewActive: grid,
       gridFocusedSessionId: null,
       activeSessionId: 's1',
+      sessionOnScreen: () => (covered ? null : 's1'),
+      showQuickSwitchNote: (text) => log.push(text),
       sidebarContent: { querySelectorAll: () => rows.map(sessionId => ({ dataset: { sessionId } })) },
       openSessions: new Map(['s1', 's2', 's9'].map(id => [id, { closed: false }])),
       searchMatchIds: null, sidebarFiltered: () => filtered,
@@ -136,6 +138,12 @@ test('Ctrl+Shift+G, N and O act once, in a terminal and elsewhere, with the capi
     b.elsewhere(chord(letter.toLowerCase(), { code: `Key${letter}`, target: { tagName: 'BODY' } }));
     assert.deepEqual(b.log, [DONE[letter], DONE[letter]], 'Caps Lock makes no difference');
   }
+});
+
+test('a session that another page covers is not moved to a window of its own', () => {
+  const { log, elsewhere } = boot({ covered: true });
+  elsewhere(chord('O', { target: { tagName: 'BODY' } }));
+  assert.deepEqual(log, ['No session is on screen to move']);
 });
 
 test('Ctrl+V and Ctrl+F work with Caps Lock on', () => {

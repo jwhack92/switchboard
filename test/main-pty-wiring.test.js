@@ -55,6 +55,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 const { createSessionHandover } = require('../session-handover');
+const { SIZE_KEY } = require('../output-tail');
 const { peek } = require('../test-support/source-cut');
 
 /** The blocks, each cut by two marker strings that are in the file once. No line numbers. */
@@ -229,6 +230,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     sessionElsewhere: { check: async () => null, attachId: () => null, changed() {} }, // test/session-elsewhere.test.js
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
     sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost() {} },
+    windowReturn: { placeOf: () => null },
     inRecord: (id, session) => ({ id, session }),
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
     // The real one with the setting off, as it is for everybody who has not turned it on:
@@ -240,7 +242,8 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     keptReturn: { waitFor: () => null, outOfReach: () => null }, // test/kept-return.test.js
     quitQuestion: { endsAll: () => false },
     sessionPaste: require('../session-paste'),
-    consoleLimitReason: require('../console-limit').consoleLimitReason,
+    ...require('../console-limit'),
+    noteSize: require('../resize-redraw').noteSize,
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -335,6 +338,8 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
 
 /** A session's pty calls of one kind, in order. */
 const ptyCalls = (session, op) => session.pty.calls.filter((c) => c.op === op);
+/** What is kept for a replay, without the sizes between it (test/output-tail.test.js). */
+const printed = (session) => [...session.outputBuffer].filter((piece) => !/^\x1b\[=\d+;\d+;\d+t$/.test(piece));
 /** [cols, rows, at] of every resize that reached the pty. */
 const resizes = (session) => ptyCalls(session, 'resize').map((c) => [c.cols, c.rows, c.at]);
 /** The data of every write that reached the pty. */
@@ -846,7 +851,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     const shown = () => got(a, 'terminal-data').map((m) => m[2]);
 
     proc.emitData('$ ');
-    assert.deepEqual([...session.outputBuffer], ['$ '], 'before any resize, output is kept for a replay');
+    assert.deepEqual(printed(session), ['$ '], 'before any resize, output is kept for a replay');
     h.emit('terminal-resize', a, 't1', 100, 40);
     proc.emitData('\r\x1b[K');
     h.timers.advance(199);
@@ -854,8 +859,8 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ '], 'the window gets it');
     h.timers.advance(1);
     proc.emitData('kept');
-    assert.deepEqual([...session.outputBuffer], ['$ ', 'kept'], 'the prompt is there once');
-    assert.equal(session.outputBufferSize, '$ '.length + 'kept'.length);
+    assert.deepEqual(printed(session), ['$ ', 'kept'], 'the prompt is there once');
+    assert.equal(session.outputBufferSize, session.outputBuffer.join('').length);
     assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ ', 'kept']);
 
     // A build goes on while the window is sized: none of its lines may be missing after a reload.
@@ -863,14 +868,14 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     proc.emitData('step 1\r\n');
     h.timers.advance(200);
     proc.emitData('step 2\r\n');
-    assert.equal(session.outputBuffer.join(''), '$ keptstep 1\r\nstep 2\r\n');
+    assert.equal(printed(session).join(''), '$ keptstep 1\r\nstep 2\r\n');
 
     // A Claude session has no hold: what it prints right after a resize is kept.
     const claude = await start(h, env, a, 's1');
     claude.proc.emitData('frame 1');
     h.emit('terminal-resize', a, 's1', 120, 30);
     claude.proc.emitData('frame 2');
-    assert.deepEqual([...claude.session.outputBuffer], ['frame 1', 'frame 2']);
+    assert.deepEqual(printed(claude.session), ['frame 1', 'frame 2']);
   });
 
   await t.test('a plain terminal: a resize that comes after an earlier hold has ended gets a hold of its own, released 200 ms after it, every time', async () => {
@@ -895,7 +900,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
       assert.equal(session._suppressBuffer, false, 'released 200 ms after the resize to ' + cols);
       proc.emitData(mark);
       kept.push(mark);
-      assert.deepEqual([...session.outputBuffer], kept, 'and its output is kept for a replay again');
+      assert.deepEqual(printed(session), kept, 'and its output is kept for a replay again');
     }
   });
 
@@ -1008,17 +1013,17 @@ test("main pty wiring (pin, changed by the crash guard): a resize before the fir
     const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
     const a = h.window();
     const { session, proc } = await start(h, env, a, 't1', { options: { type: 'terminal' } });
-    assert.deepEqual([...session.outputBuffer], [], 'nothing printed yet');
+    assert.deepEqual(printed(session), [], 'nothing printed yet');
     h.emit('terminal-resize', a, 't1', 100, 40);
     h.timers.advance(100);
     proc.emitData('first words');
-    assert.deepEqual([...session.outputBuffer], ['first words'], 'the first output is no redraw: kept for a replay');
+    assert.deepEqual(printed(session), ['first words'], 'the first output is no redraw: kept for a replay');
     assert.deepEqual(got(a, 'terminal-data').map((m) => m[2]), ['first words'], 'the window gets it');
     h.timers.advance(99);
     proc.emitData('at 199 ms');
     h.timers.advance(1);
     proc.emitData('later');
-    assert.deepEqual([...session.outputBuffer], ['first words', 'at 199 ms', 'later'], '200 ms after the call the hold is over, with or without output in between');
+    assert.deepEqual(printed(session), ['first words', 'at 199 ms', 'later'], '200 ms after the call the hold is over, with or without output in between');
   });
 
   // Added in the recheck round (second reader's R4a): the subtest above has its
@@ -1038,14 +1043,14 @@ test("main pty wiring (pin, changed by the crash guard): a resize before the fir
     h.timers.advance(250);
     assert.equal(session._suppressBuffer, false, 'the hold of the call is over');
     proc.emitData('$ ');
-    assert.deepEqual([...session.outputBuffer], ['$ '], 'the first output is kept for a replay');
+    assert.deepEqual(printed(session), ['$ '], 'the first output is kept for a replay');
     assert.notEqual(session._suppressBuffer, true, 'and it starts no hold of its own');
     h.timers.advance(50);
     proc.emitData('ls');
-    assert.deepEqual([...session.outputBuffer], ['$ ', 'ls'], 'the next output is kept too');
+    assert.deepEqual(printed(session), ['$ ', 'ls'], 'the next output is kept too');
     h.timers.advance(1000);
     proc.emitData('more');
-    assert.deepEqual([...session.outputBuffer], ['$ ', 'ls', 'more']);
+    assert.deepEqual(printed(session), ['$ ', 'ls', 'more']);
   });
 
   // Added by the crash guard (commit C): what happens AFTER the first output.
@@ -1069,7 +1074,7 @@ test("main pty wiring (pin, changed by the crash guard): a resize before the fir
     assert.deepEqual(ptyCalls(session, 'resize'), [{ op: 'resize', cols: 110, rows: 40 }], 'the last size, once');
     assert.deepEqual(heldAtResize, [false], 'no buffer hold when the held size is applied');
     assert.notEqual(session._suppressBuffer, true);
-    assert.deepEqual([...session.outputBuffer], ['$ ']);
+    assert.deepEqual(printed(session), ['$ ']);
     proc.emitData('more');
     h.timers.advance(1000);
     assert.equal(ptyCalls(session, 'resize').length, 1, 'later output applies nothing');
@@ -1519,6 +1524,55 @@ test('main pty wiring: when the first start is refused, the one that waited for 
   assert.deepEqual([env.mcpStarted, env.mcpShutdowns], [['s1', 's1'], ['s1']]);
 });
 
+test('main pty wiring: Git Bash without a free console is a start that failed', async (t) => {
+  const BASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
+  const SAID = `      0 [main] bash 19312 ${BASH}: *** fatal error - console device allocation failure - too many consoles in use, max consoles is 32\r\n`;
+  const boots = (more = {}) => {
+    const env = spawnFakes();
+    const undone = [];
+    Object.assign(env.globals, {
+      LAUNCH_HOST: { platform: 'win32', fs: null, gitBash: { bash: BASH } },
+      resolveShell: () => ({ id: 'git-bash', path: BASH, args: [] }),
+      sessionRestore: { schedule() {}, isFrozen: () => false, noteOpened: (id) => () => { undone.push(id); } },
+      ...more,
+    });
+    const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
+    return { env, h, win: h.window(), undone };
+  };
+
+  await t.test('a terminal: also when its output came while a resize kept it out of the buffer', async () => {
+    const { env, h, win, undone } = boots();
+    const { proc, session } = await start(h, env, win, 't1', { options: { type: 'terminal' } });
+    h.emit('terminal-resize', win, 't1', 100, 30);
+    assert.equal(session._suppressBuffer, true);
+    proc.emitData(SAID);
+    proc.emitExit({ exitCode: 256 });
+    const [report] = got(win, 'process-exited');
+    assert.match(report[5], /^Git Bash has no console left\. .* choose PowerShell as the shell in the settings/);
+    assert.deepEqual(undone, ['t1'], 'it goes back to those that wait for a restore');
+  });
+
+  await t.test('a session: the advice is for what sent it through Git Bash, and its schedule gets the reason', async () => {
+    const { env, h, win } = boots({ planLaunch: () => ({ how: 'shell', reason: 'pre-launch', file: BASH, args: [], shell: BASH, error: null }), launchLogLine: () => '' });
+    const { proc } = await start(h, env, win, 's1');
+    proc.emitData(SAID);
+    proc.emitExit({ exitCode: 256 });
+    const [report] = got(win, 'process-exited');
+    assert.match(report[5], /pre-launch command.*PowerShell 7 or Command Prompt/);
+    const [, , how] = h.globals.scheduleRuns.calls.find(([name]) => name === 'ended');
+    assert.equal(how.notStarted, report[5]);
+  });
+
+  await t.test('a terminal that ends for another reason stays opened, and has none', async () => {
+    const { env, h, win, undone } = boots();
+    const { proc } = await start(h, env, win, 't1', { options: { type: 'terminal' } });
+    proc.emitData('$ exit 3\r\n');
+    proc.emitExit({ exitCode: 3 });
+    assert.deepEqual(got(win, 'process-exited'), [['process-exited', 't1', 3, undefined, false]]);
+    assert.deepEqual(undone, []);
+  });
+});
+
 // --- Pin 6: the exit report ---
 
 // PIN 6, changed on purpose by the crash guard. Formerly: "main pty wiring (pin, second case changed on purpose by the crash guard): the exit report goes to every window with the stop flag under the live id and the record and owner are cleared; today, when another live terminal is stored under the first id, it is reported ended, removed and un-owned as well". Its second case changed: another live terminal stored under the first id now stays in the list with its owner and gets no exit report; the first id is reported and cleared only while it still points at the terminal that ended.
@@ -1554,12 +1608,13 @@ test('main pty wiring (pin, second case changed by the crash guard): the exit re
     const env = spawnFakes();
     const offered = [];
     const h = boot({ blocks: ['resolve', 'open'], globals: {
-      ...env.globals, sessionRestore: { schedule() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost: ({ id }) => offered.push([id, h.registry.ownerId(id)]) },
+      ...env.globals, sessionRestore: { schedule() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost: ({ id }, place) => offered.push([id, h.registry.ownerId(id), place]) },
+      windowReturn: { placeOf: (id) => 'closed with ' + id },
     } });
     const a = h.window();
     const { proc } = await start(h, env, a, 's1');
     proc.emitExit({ exitCode: 1, lost: true });
-    assert.deepEqual(offered, [['s1', a.id]], 'the next start offers it, in the window it still had then');
+    assert.deepEqual(offered, [['s1', a.id, 'closed with s1']], 'the next start offers it, in the window it still had then');
     const [, , , , , notStarted, reason] = got(a, 'process-exited')[0];
     assert.equal(notStarted, null, 'it had started: its text has to stay');
     assert.match(reason, /that keeps sessions running has ended/);
@@ -2037,7 +2092,7 @@ test('main pty wiring (pin): delete-track with archive marks and kills each live
 // --- Pin 8: before-quit ---
 
 /** The steps of before-quit that the fakes below note, in today's order, on each side of the terminal kills. */
-const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'ctxWatch.close', 'slowLook.stop', 'memoryIndex.close', 'sessionCache.close', 'searchStore.close', 'tokenUsage.shutdown'];
+const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'ctxWatch.close', 'slowLook.stop', 'memoryIndex.close', 'sessionCache.close', 'searchStore.close', 'knowledge.close', 'tokenUsage.shutdown'];
 const AFTER_THE_KILLS = ['pty.closeAll', 'projects.stopPlanWatchers', 'fileNames.stop', 'scheduleTickerStop', 'custody.reap', 'driverStore.releaseLock'];
 
 /**
@@ -2066,6 +2121,7 @@ function quitFakes({ failing = [] } = {}) {
     memoryIndex: { close: step('memoryIndex.close') },
     sessionCache: { close: step('sessionCache.close') }, sessionLinks: { close() {} },
     searchStore: { close: step('searchStore.close') },
+    knowledge: { close: step('knowledge.close') },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },
     pty: { closeAll: step('pty.closeAll') },
@@ -2248,7 +2304,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.equal(answer.reattached, true);
     assert.equal(h.registry.ownerId('s1'), b.id);
     assert.deepEqual(a.sent, [['release-session', 's1'], ownerIs('s1', b)]);
-    assert.deepEqual(b.sent, [...data('s1', 'one', 'two', 'three', HIDE_CURSOR), ownerIs('s1', b)]);
+    assert.deepEqual(b.sent, [['history-begins', 's1', SIZE_KEY], ...data('s1', 'one', 'two', 'three', HIDE_CURSOR), ['history-sent', 's1'], ownerIs('s1', b)]);
     assert.deepEqual(c.sent, [ownerIs('s1', b)], 'a third window gets neither the release nor the replay');
   });
 
@@ -2298,7 +2354,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     h.session('t1', { owner: a, isPlainTerminal: true, outputBuffer: ['$ ls\r\n', 'a.txt\r\n', '$ '] });
     const answer = await reattach(h, b, 't1', { type: 'terminal' });
     assert.equal(answer.reattached, true);
-    assert.deepEqual(b.sent, [...data('t1', '$ ls\r\n', 'a.txt\r\n', '$ '), ownerIs('t1', b)]);
+    assert.deepEqual(b.sent, [['history-begins', 't1', SIZE_KEY], ...data('t1', '$ ls\r\n', 'a.txt\r\n', '$ '), ['history-sent', 't1'], ownerIs('t1', b)]);
     assert.deepEqual(a.sent, [['release-session', 't1'], ownerIs('t1', b)]);
   });
 

@@ -113,8 +113,8 @@ function createSessionElsewhere({
     timer.unref?.();
   }
 
-  /** The files of this session as they are now. */
-  async function filesOf(sessionId) {
+  /** The files of all sessions as they are now. */
+  async function filesNow() {
     let names = [];
     try { names = await fs.promises.readdir(dir); } catch { return []; } // no Claude has run yet
     const read = await Promise.all(names.filter((name) => FILE.test(name)).map(async (name) => {
@@ -128,8 +128,12 @@ function createSessionElsewhere({
         await new Promise((resolve) => { later(resolve, HELD_MS); });
       }
     }));
-    return read.filter((file) => file && file.sessionId === sessionId);
+    return read.filter(Boolean);
   }
+  const filesOf = async (sessionId) => (await filesNow()).filter((file) => file.sessionId === sessionId);
+
+  /** A set of the sessions that a program may have open now, here or elsewhere. Also right before anybody watches; one too many when a pid was given out again. */
+  const maybeOpen = async () => new Set((await filesNow()).filter(exists).map((file) => file.sessionId));
 
   /**
    * At a click. Null: open it. Else { background, canAttach }: another program runs it.
@@ -160,7 +164,7 @@ function createSessionElsewhere({
     return { background, canAttach: attachIds.has(sessionId) };
   }
 
-  return { check, changed, snapshot: () => shown, attachId: (sessionId) => attachIds.get(sessionId) || null };
+  return { check, changed, maybeOpen, snapshot: () => shown, attachId: (sessionId) => attachIds.get(sessionId) || null };
 }
 
 /** What the row is told: { background, state }. state is 'busy' or 'waiting', and only there for one in the background: nobody may have it in view. */

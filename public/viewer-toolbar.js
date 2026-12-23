@@ -48,10 +48,19 @@ function flashButtonText(btn, text, duration = 1200) {
 /**
  * A file's Markdown as safe HTML. In a file a line break is where the writer
  * wrapped; the app's `breaks: true` is for messages.
+ * prepare: changes the Markdown first (note-view.js).
  */
-function renderFilePreview(text) {
-  return renderMarkdownDocument(text, // front-matter.js, on top of markdown-sanitize.js
-    window.marked && (source => window.marked.parse(source, { breaks: false })));
+function renderFilePreview(text, prepare) {
+  let isCut = false;
+  const html = renderMarkdownDocument(text, { // front-matter.js, on top of markdown-sanitize.js
+    parse: window.marked && (source => {
+      const parsed = window.MarkdownBounded.parseBounded(window.marked, source, { breaks: false });
+      isCut = parsed.isCut;
+      return parsed.html;
+    }),
+    prepare,
+  });
+  return (isCut ? '<p class="preview-cut">Some of this file is shown as it is written: it would take too long to draw.</p>' : '') + html;
 }
 
 // ── Code blocks of rendered Markdown ────────────────────────────────
@@ -169,16 +178,22 @@ function decorateRendered(container) {
 }
 
 /**
- * Toggle markdown preview for a viewer.
+ * Draw a Markdown file. Never window.marked.parse() straight into innerHTML — see
+ * markdown-sanitize.js. The document being previewed is whatever file the
+ * user clicked, including a README from a repository they merely cloned.
  */
-function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isPreview, storageKey }) {
+function drawMarkdownPreview(previewEl, text) {
+  previewEl.innerHTML = renderFilePreview(text);
+  window.renderDiagrams?.(previewEl);
+}
+
+/**
+ * Toggle markdown preview for a viewer. draw: what fills it.
+ */
+function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isPreview, storageKey, draw = drawMarkdownPreview }) {
   if (!isPreview) {
     const content = editorView ? editorView.state.doc.toString() : '';
-    // Never window.marked.parse() straight into innerHTML — see
-    // markdown-sanitize.js. The document being previewed is whatever file the
-    // user clicked, including a README from a repository they merely cloned.
-    previewEl.innerHTML = renderFilePreview(content);
-    window.renderDiagrams?.(previewEl);
+    draw(previewEl, content);
     editorEl.style.display = 'none';
     previewEl.style.display = 'block';
     toggleBtn.classList.add('active');
@@ -483,10 +498,11 @@ if (typeof window !== 'undefined') {
   window.flashButtonText = flashButtonText;
   window.toggleMarkdownPreview = toggleMarkdownPreview;
   window.renderFilePreview = renderFilePreview;
+  window.drawMarkdownPreview = drawMarkdownPreview;
   window.decorateRendered = decorateRendered;
   window.colorCodeBlock = colorCodeBlock;
 }
 if (typeof module !== 'undefined' && module.exports) {
   Object.assign(module.exports, { createViewerToolbar, flashButtonText, toggleMarkdownPreview,
-    renderFilePreview, decorateRendered, colorCodeBlock });
+    renderFilePreview, drawMarkdownPreview, decorateRendered, colorCodeBlock });
 }

@@ -9,10 +9,14 @@
 //   page.press('Tab', { shiftKey: true })   answers the event
 //   page.globals                            for source-cut's load() or a vm context
 
-/** One of "tag", ".class", "#id", "[name]", "[name=value]", "[class*=part]", or several of them in a row, and ":not([hidden])" at the end. */
+/** One of "tag", ".class", "#id", "[name]", "[name=value]", "[class*=part]", or several of them in a row, and ":not(…)" with one of them at the end. " > " or a space between two of these. */
 function meets(el, simple) {
-  const shown = simple.replace(':not([hidden])', '');
-  if (shown !== simple) return !el.hidden && meets(el, shown);
+  const child = simple.lastIndexOf(' > ');
+  if (child > 0) return !!el.parentElement && meets(el, simple.slice(child + 3)) && meets(el.parentElement, simple.slice(0, child));
+  const [, around, inner] = /^([^ ]+) ([^ ]+)$/.exec(simple) || [];
+  if (inner) return meets(el, inner) && !!el.parentElement?.closest(around);
+  const [, rest, not] = /^(.*):not\(([^()]+)\)$/.exec(simple) || [];
+  if (not) return !(not === '[hidden]' ? el.hidden : meets(el, not)) && meets(el, rest);
   const parts = simple.match(/^[\w-]+|[.#][\w-]+|\[[^\]]+\]/g) || [];
   return parts.length > 0 && parts.every((part) => {
     if (part[0] === '.') return el.className.split(' ').includes(part.slice(1));
@@ -76,6 +80,7 @@ function keyPage() {
     get isConnected() { return document.body.contains(this); }
     get childNodes() { return [...this.children]; }
     get firstElementChild() { return this.children[0] || null; }
+    get lastElementChild() { return this.children.at(-1) || null; }
     get textContent() { return this.text + this.children.map((c) => c.textContent).join(''); }
     set textContent(text) { this.children = []; this.text = String(text); }
     get tabIndex() { return this.attrs.tabindex !== undefined ? Number(this.attrs.tabindex) : ['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(this.tagName) ? 0 : -1; }
@@ -90,6 +95,7 @@ function keyPage() {
     querySelector(list) { return this.querySelectorAll(list)[0] || null; }
     appendChild(child) { child.parentElement?.children.splice(child.parentElement.children.indexOf(child), 1); child.parentElement = this; this.children.push(child); return child; }
     append(...all) { for (const child of all) this.appendChild(child); }
+    insertBefore(child, next) { this.appendChild(child); if (next) { this.children.pop(); this.children.splice(this.children.indexOf(next), 0, child); } return child; }
     prepend(child) { this.appendChild(child); this.children.unshift(this.children.pop()); }
     after(...all) { const list = this.parentElement.children; for (const child of all) this.parentElement.appendChild(child); list.splice(list.length - all.length, all.length); list.splice(list.indexOf(this) + 1, 0, ...all); }
     replaceChildren(...all) { for (const child of [...this.children]) child.remove(); this.append(...all); }

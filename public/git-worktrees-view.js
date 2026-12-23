@@ -5,6 +5,7 @@
 //
 //   GitWorktrees.render(project, body, folderPath)   an attached folder
 //   GitWorktrees.changed()                           read the list again, if it is on screen
+//   GitWorktrees.pullsChanged()                      a pull request stands another way
 //
 // The list comes at once; what takes a look into each worktree comes after it, a
 // few at a time, and only while the view can be seen. Nothing polls: it is read
@@ -16,7 +17,7 @@
 // launchTargetFor, PICONS (projects-view.js), rememberFocus (press-keys.js),
 // createGitGraphView, watchOnScreen (git-graph-view.js), openPanelOver
 // (git-graph-panel.js), gitEmptyState (project-git-view.js), GitLand (git-land.js), BranchBehind (branch-behind.js), FileBrowser
-// (file-browser.js), WorktreeDialogs (git-worktrees-dialogs.js), window.api.
+// (file-browser.js), WorktreePulls (worktree-pulls.js), WorktreeDialogs (git-worktrees-dialogs.js), window.api.
 
 (function (root) {
   const LOOKS_AT_ONCE = 2;
@@ -30,7 +31,7 @@
 
   function stateOf(project, folderPath) {
     const key = `${project.id}\n${folderPath}`;
-    if (!states.has(key)) states.set(key, { key, folderPath, entries: null, facts: new Map(), sizes: new Map(), busy: new Map(), left: [], merges: [], behind: null, chosen: new Set(), looking: 0, request: 0, at: 0, error: '' });
+    if (!states.has(key)) states.set(key, { key, folderPath, entries: null, facts: new Map(), sizes: new Map(), busy: new Map(), left: [], merges: [], pulls: {}, behind: null, chosen: new Set(), looking: 0, request: 0, at: 0, error: '' });
     const state = states.get(key);
     state.project = project;
     return state;
@@ -58,7 +59,7 @@
     }
     paint(state);
     lookOn(state);
-    if (result.ok) { loadMerges(state, request); loadBehind(state, request); }
+    if (result.ok) { loadMerges(state, request); loadBehind(state, request); loadPulls(state, request); }
   }
 
   /** What was merged here and can still be undone. */
@@ -69,6 +70,15 @@
     paint(state);
   }
 
+  /** Which pull request each has, from what the app knows already. GitHub is not asked. */
+  async function loadPulls(state, request = state.request) {
+    const { pulls = {} } = await ask(state, 'pulls', state.entries.map(({ path, branch, head, main }) => ({ path, branch, head, main })));
+    if (request !== state.request) return;
+    const had = state.pulls;
+    state.pulls = pulls;
+    for (const { path } of state.entries) if (had[path] || pulls[path]) paintRow(state, path);
+  }
+
   /** How far each branch is behind the main one: one question for all of them. */
   async function loadBehind(state, request = state.request) {
     const branches = state.entries.map((entry) => entry.branch).filter(Boolean);
@@ -76,12 +86,18 @@
     if (request !== state.request) return;
     const isSame = JSON.stringify(behind) === JSON.stringify(state.behind);
     state.behind = behind;
-    for (const entry of state.entries) if (!canCatchUp(state, entry)) state.chosen.delete(entry.path);
+    for (const entry of state.entries) if (!canChoose(state, entry)) state.chosen.delete(entry.path);
     if (!isSame) paint(state);
   }
 
   const behindOf = (state, entry) => (state.behind?.main ? state.behind.counts[entry.branch] : undefined);
   const canCatchUp = (state, entry) => behindOf(state, entry) > 0 && !entry.gone && !entry.foreign && !entry.absent && !entry.bare;
+  /** Its branch can go into another one. The main one is what the others go into. */
+  const canMerge = (state, entry) => !!entry.branch && !entry.gone && !entry.foreign && !entry.absent && !entry.bare
+    && (state.behind?.main ? entry.branch !== state.behind.main.name : !entry.main);
+  const mergeable = (state) => state.entries.filter((entry) => canMerge(state, entry));
+  /** With nothing to do for several there is no box: one alone has its buttons. */
+  const canChoose = (state, entry) => canCatchUp(state, entry) || (canMerge(state, entry) && mergeable(state).length > 1);
 
   /** The next ones, while somebody can see them. What is left waits until then. */
   function lookOn(state) {
@@ -115,17 +131,24 @@
 
   const placeOf = (state) => ({ projectId: state.project.id, folderPath: state.folderPath });
 
-  function mergeOne(state, entry) {
+  const removeAt = (state) => (path) => { const one = state.entries.find((other) => other.path === path && !other.main); if (one) removeOne(state, one); };
+  const mergeOne = (state, entry) => GitLand.open({ place: placeOf(state), branch: entry.branch, done: () => changed(state), remove: removeAt(state) });
+
+  /** The chosen ones into one branch, in the order of the list. The dialog can change it. */
+  function mergeSeveral(state) {
+    const those = mergeable(state).filter((entry) => state.chosen.has(entry.path));
+    if (!those.length) return;
     GitLand.open({
-      place: placeOf(state), branch: entry.branch, done: () => changed(state),
-      remove: (path) => { const one = state.entries.find((other) => other.path === path && !other.main); if (one) removeOne(state, one); },
+      place: placeOf(state), branches: those.map((entry) => entry.branch), remove: removeAt(state),
+      done: () => { state.chosen.clear(); changed(state); },
+      closed: () => { if (isShown(state) && !shown.host.contains(document.activeElement)) shown.host.querySelector('.wt-several')?.focus(); },
     });
   }
 
   const bringOne = (state, entry) => GitLand.open({ place: placeOf(state), branch: entry.branch, bring: true, done: () => changed(state) });
 
   function bringSeveral(state) {
-    const those = state.entries.filter((entry) => state.chosen.has(entry.path));
+    const those = state.entries.filter((entry) => state.chosen.has(entry.path) && canCatchUp(state, entry));
     if (!those.length) return;
     BranchBehind.several({
       place: placeOf(state), main: state.behind.main, places: state.entries.map((entry) => entry.path),
@@ -180,10 +203,11 @@
   function questionFor(check) {
     const only = check.only ? `, with ${check.only} commit${check.only === 1 ? '' : 's'} that ${check.only === 1 ? 'is' : 'are'} nowhere else` : '';
     return [
-      `This folder is deleted: ${check.path}`,
+      `This folder is deleted, and does not go to the recycle bin: ${check.path}`,
       check.branch ? `The branch “${check.branch}” stays${only}.` : 'It is on no branch, and a branch or a tag has all of its commits.',
       WorktreeDialogs.lostText(check),
       WorktreeDialogs.ignoredText(check),
+      check.sessions ? `${count(check.sessions, 'session')} worked in it. You can still read ${check.sessions === 1 ? 'its conversation' : 'their conversations'}, but ${check.sessions === 1 ? 'it' : 'they'} can go on only when there is a folder at this path again.` : '',
       check.attached.length ? `It is also detached from ${check.attached.join(', ')}.` : '',
     ].filter(Boolean).join('\n\n');
   }
@@ -252,6 +276,13 @@
     if (isShown(state)) load(state);
   }
 
+  /** One was looked at, or the switch was turned. A view that is not on screen reads all anew when it is. */
+  function pullsChanged() {
+    if (!shown) return;
+    if (!shown.visible) shown.state.at = 0;
+    else if (shown.state.entries) loadPulls(shown.state);
+  }
+
   // --- Painting ---
 
   const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
@@ -291,9 +322,9 @@
     row.dataset.path = entry.path;
     const facts = state.facts.get(entry.path);
     const top = el('div', 'wt-top');
-    if (canCatchUp(state, entry)) {
+    if (canChoose(state, entry)) {
       const choose = Object.assign(el('input', 'wt-choose'), { type: 'checkbox', checked: state.chosen.has(entry.path) });
-      choose.setAttribute('aria-label', `Choose ${name}, to bring it up to date`);
+      choose.setAttribute('aria-label', `Choose ${name}`);
       choose.onchange = () => { if (choose.checked) state.chosen.add(entry.path); else state.chosen.delete(entry.path); paintBase(state); };
       top.append(choose);
     }
@@ -302,6 +333,8 @@
     branch.innerHTML = PICONS.branch(12);
     branch.append(el('span', '', entry.bare ? 'Bare repository' : entry.branch || `No branch, at ${entry.head.slice(0, 8)}`));
     top.append(branch);
+    const pull = root.WorktreePulls?.buildFor(state.pulls[entry.path]);
+    if (pull) top.append(pull);
     for (const [is, label] of [[entry.main, 'Main folder'], [entry.locked !== null, 'Locked'], [entry.gone || entry.absent, 'Folder gone'], [entry.foreign, 'On another network folder']]) if (is) top.append(el('span', 'wt-mark', label));
     row.append(top, el('div', 'wt-path mono', entry.path));
 
@@ -367,12 +400,12 @@
     line.append(el('span', 'bb-text', !main ? 'No main branch is known here.'
       : `${those.length ? `${count(those.length, 'worktree is', 'worktrees are')} behind` : 'No worktree is behind'} ${main.branch}${since ? `, ${since}` : ''}.`));
     if (those.length > 1) {
+      const n = those.filter((entry) => state.chosen.has(entry.path)).length;
       const isAll = those.every((entry) => state.chosen.has(entry.path));
       line.append(button(isAll ? 'Choose none' : 'Choose all', isAll ? 'Choose no worktree' : `Choose all ${those.length} worktrees that are behind`, () => {
-        state.chosen = new Set(isAll ? [] : those.map((entry) => entry.path));
+        for (const { path } of those) if (isAll) state.chosen.delete(path); else state.chosen.add(path);
         paint(state);
       }));
-      const n = state.chosen.size;
       const bring = button(n ? `Bring ${main.name} into ${n}…` : `Bring ${main.name} into several…`, n ? `Bring ${main.branch} into the ${n} chosen` : `Bring ${main.branch} into several. Choose them in the list first`, () => bringSeveral(state));
       bring.setAttribute('aria-disabled', String(!n));
       if (!n) bring.title = 'Choose them in the list first';
@@ -383,9 +416,24 @@
     return box;
   }
 
+  /** "Merge 3…" for the chosen ones, once there are two that could be. */
+  function severalButton(state) {
+    const those = mergeable(state);
+    if (those.length < 2) return null;
+    const n = those.filter((entry) => state.chosen.has(entry.path)).length;
+    const several = button(n ? `Merge ${n}…` : 'Merge several…', n ? `Merge the ${count(n, 'chosen branch', 'chosen branches')} into another branch` : 'Merge several branches into one. Choose them in the list first', () => mergeSeveral(state), PICONS.branch(12));
+    several.classList.add('wt-several');
+    several.setAttribute('aria-disabled', String(!n));
+    if (!n) several.title = 'Choose them in the list first';
+    return several;
+  }
+
   function paintBase(state) {
-    const old = shown?.state === state && shown.host.querySelector('.wt-base');
+    if (shown?.state !== state) return;
+    const old = shown.host.querySelector('.wt-base');
     if (old) old.replaceWith(baseLine(state));
+    const several = shown.host.querySelector('.wt-several');
+    if (several) several.replaceWith(severalButton(state));
   }
 
   function paintRow(state, path) {
@@ -421,6 +469,8 @@
     const heading = el('div', 'git-section-heading');
     const tools = el('div', 'wt-tools');
     tools.append(button('New worktree…', 'New worktree', () => create(state), PICONS.plus(11)));
+    const several = severalButton(state);
+    if (several) tools.append(several);
     if (linked.length > gone.length) tools.append(button('Clean up…', 'Clean up worktrees', () => cleanUp(state)));
     tools.append(button('Read again', 'Read the worktrees again', () => load(state)));
     heading.append(el('span', '', `Worktrees (${linked.length})`), tools);
@@ -461,8 +511,11 @@
     body.append(host);
     shown = { state, host, visible: false, end: () => {} };
     paint(state);
+    // The page is written anew at every change of the project. Hidden, body says 0.
+    body.scrollTop = state.top || 0;
+    body.onscroll = () => { if (body.clientHeight) state.top = body.scrollTop; };
     shown.end = watchOnScreen(host, (visible) => seen(state, visible));
   }
 
-  root.GitWorktrees = { render, changed, questionFor };
+  root.GitWorktrees = { render, changed, pullsChanged, questionFor };
 })(typeof window !== 'undefined' ? window : globalThis);

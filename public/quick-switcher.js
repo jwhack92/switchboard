@@ -42,6 +42,9 @@ const QUICK_SWITCH_ORDER = { attention: 0, ready: 1, working: 2 };
 
 const quickSwitchRank = () => (typeof require === 'function' ? require('./search-rank') : SearchRank);
 
+/** So many sessions at the end of the list for what was said in them. */
+const QUICK_SWITCH_SAID = 10;
+
 /** Every dialog of the page. The switcher keeps out of their way. */
 const QUICK_SWITCH_DIALOGS = '.quit-question, .modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay';
 
@@ -121,6 +124,13 @@ function findQuickSwitchItems(items, query, { id = null, also = new Set(), inOrd
   const place = new Map(inOrder ? [...also].map((one, i) => [one, i]) : []);
   const placeOf = (item) => place.get(item.session.sessionId) ?? -1;
   return rankQuickSwitchItems(found, timeOf).sort((a, b) => worth.get(b) - worth.get(a) || placeOf(a) - placeOf(b));
+}
+
+/** The sessions in whose conversation the words are, the best first, without those that are listed for their name. */
+function saidQuickSwitchItems(items, ids, listed) {
+  const byId = new Map(items.map((item) => [item.session.sessionId, item]));
+  const has = new Set(listed.map((item) => item.session?.sessionId));
+  return [...ids].filter((id) => byId.has(id) && !has.has(id)).map((id) => ({ ...byId.get(id), isSaid: true }));
 }
 
 /** One or two letters are in nearly every conversation; two signs of Chinese are a word. */
@@ -248,8 +258,12 @@ function showFocusedSession(sessionId) {
   // The Enter that chose it may still be down, and now repeats in this window.
   ignoreHeldKey();
   const entry = openSessions.get(sessionId);
-  // An ended one stays as it is: openSession would start it again.
-  const session = entry && entry.closed ? null : sessionMap.get(sessionId) || (entry && entry.session);
+  if (entry?.closed) { // openSession would start it again: what it printed last is shown
+    showTerminalArea(sessionId);
+    showSession(sessionId);
+    return;
+  }
+  const session = sessionMap.get(sessionId) || (entry && entry.session);
   closeCoveringViews({ focus: !session });
   if (session) openSessionHere(session);
 }
@@ -357,7 +371,7 @@ function openQuickSwitcher() {
   let closed = false;
   let left = 0; // found, but not listed
   let everyItem = null; // the archived ones too: for an id or a number
-  let named = { query: null, ids: new Set() }; // the sessions whose conversation has the words or names the pull request, from main
+  let named = { query: null, ids: new Set(), isMore: false }; // the sessions whose conversation has the words or names the pull request, from main
   let asking = 0;
 
   const make = (className, parent, tag = 'div') => {
@@ -389,7 +403,11 @@ function openQuickSwitcher() {
     const row = listEl.children[index];
     if (row) input.setAttribute('aria-activedescendant', row.id);
     else input.removeAttribute('aria-activedescendant');
-    const type = shown[index]?.type;
+    tellFooter();
+  }
+
+  function tellFooter() {
+    const type = shown[selected]?.type;
     footer.textContent = !shown.length ? (input.value.trim() ? 'Nothing matches' : 'No sessions yet. Type to find a folder to start one in, or an action')
       : type === 'project' ? `Enter starts it · ${isMac ? 'Cmd' : 'Ctrl'}+Enter sets the options first · Esc closes`
       : left ? `${left} more: type to narrow the list`
@@ -403,7 +421,7 @@ function openQuickSwitcher() {
     extras ||= { projects: switcherProjects(), actions: switcherActions(here), settings: switcherSettings, picks: readPicks(localStorage) };
     const picked = (item) => Math.max(item.time, extras.picks.get('session:' + item.session.sessionId) || 0);
     const id = SessionLookup.idQuery(input.value);
-    const isNumber = named.query === input.value.trim();
+    const isNumber = named.query === input.value.trim() && !named.isMore;
     if (id || isNumber) everyItem ||= quickSwitchItems({ archived: true });
     const more = findSwitcherExtras(input.value, extras, extras.picks);
     return {
@@ -416,13 +434,26 @@ function openQuickSwitcher() {
   }
 
   /** The conversations are main's to search. Its answer comes a moment later, and only counts for what is typed then. */
-  async function askConversations() {
+  async function askConversations({ isMore = false } = {}) {
     const query = input.value.trim();
-    if (named.query === query) return;
+    if (named.query === query) { if (isMore) addSaid(); return; }
     const answer = await window.api.search('session', query, false, null, 'switcher').catch(() => null); // named, or it would end the search of the sidebar
     if (!answer || closed || input.value.trim() !== query) return;
-    named = { query, ids: new Set(answer.ids.slice(0, QUICK_SWITCH_MAX_ROWS)), passages: answer.passages || {} };
-    render();
+    named = { query, ids: new Set(answer.ids.slice(0, QUICK_SWITCH_MAX_ROWS)), passages: answer.passages || {}, isMore };
+    if (isMore) addSaid(); else render();
+  }
+
+  /** Behind all that is there: no row moves, and what is chosen stays chosen. */
+  function addSaid() {
+    if (shown.some((item) => item.isSaid)) return;
+    everyItem ||= quickSwitchItems({ archived: true });
+    const said = saidQuickSwitchItems(everyItem, named.ids, shown);
+    const room = Math.min(QUICK_SWITCH_SAID, QUICK_SWITCH_MAX_ROWS - shown.length);
+    left += Math.max(0, said.length - room);
+    const from = shown.length;
+    shown.push(...said.slice(0, Math.max(0, room)));
+    for (let i = from; i < shown.length; i++) listEl.appendChild(makeRow(shown[i], i));
+    tellFooter();
   }
 
   function fillRow(row, { name, where, state }) {
@@ -438,47 +469,51 @@ function openQuickSwitcher() {
     const sessions = result.found.slice(0, QUICK_SWITCH_MAX_ROWS - result.others.length);
     left = result.left + result.found.length - sessions.length;
     shown = [...sessions, ...result.others];
-    listEl.replaceChildren(...shown.map((item, i) => {
-      const starts = i > 0 && item.type !== shown[i - 1].type ? ' starts-group' : '';
-      const row = make(`quick-switch-row${item.type ? ' is-' + item.type : item.status ? ' is-' + item.status : ''}${starts}`);
-      row.id = 'quick-switch-row-' + i;
-      row.setAttribute('role', 'option');
-      if (item.type) {
-        fillRow(row, {
-          name: item.type === 'project' ? `New session in ${item.name}` : item.name,
-          where: [item.group, item.where === item.name ? '' : item.where].filter(Boolean).join(' · '),
-          state: item.shortcut || '',
-        });
-      } else {
-        const id = item.session.sessionId;
-        const state = id === here ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
-        fillRow(row, {
-          name: item.name,
-          where: [item.group, item.project, item.folder, result.isAsked && named.passages?.[id]?.snippet].filter(Boolean).join(' · '),
-          state: item.running && isOwnedElsewhere(id) ? `${state} · other window`
-            : !item.running && runsElsewhere(id) ? `${state} · other program`
-            : item.archived ? `${state} · archived` : state,
-        });
-        const mark = window.PinColors?.buildMark(item.session);
-        if (mark) row.prepend(mark);
-      }
-      row.addEventListener('click', (e) => go(i, e));
-      return row;
-    }));
+    listEl.replaceChildren(...shown.map((item, i) => makeRow(item, i, result.isAsked)));
     // With nothing typed the session you are in is not where you want to go.
     const skip = !input.value.trim() && shown.length > 1 && shown[0].session.sessionId === here;
     select(skip ? 1 : 0);
   }
 
+  /** isAsked: it is there for its conversation, or can be. */
+  function makeRow(item, i, isAsked = item.isSaid) {
+    const starts = i > 0 && (item.type !== shown[i - 1].type || item.isSaid !== shown[i - 1].isSaid) ? ' starts-group' : '';
+    const row = make(`quick-switch-row${item.type ? ' is-' + item.type : item.status ? ' is-' + item.status : ''}${starts}`);
+    row.id = 'quick-switch-row-' + i;
+    row.setAttribute('role', 'option');
+    if (item.type) {
+      fillRow(row, {
+        name: item.type === 'project' ? `New session in ${item.name}` : item.name,
+        where: [item.group, item.where === item.name ? '' : item.where].filter(Boolean).join(' · '),
+        state: item.shortcut || '',
+      });
+    } else {
+      const id = item.session.sessionId;
+      const state = id === here ? 'Current' : QUICK_SWITCH_LABELS[item.status] || (item.time ? formatDate(new Date(item.time)) : '');
+      fillRow(row, {
+        name: item.name,
+        where: [item.group, item.project, item.folder, isAsked && named.passages?.[id]?.snippet].filter(Boolean).join(' · '),
+        state: item.running && isOwnedElsewhere(id) ? `${state} · other window`
+          : !item.running && runsElsewhere(id) ? `${state} · other program`
+          : item.archived ? `${state} · archived` : state,
+      });
+      const mark = window.PinColors?.buildMark(item.session);
+      if (mark) row.prepend(mark);
+    }
+    row.addEventListener('click', (e) => go(i, e));
+    return row;
+  }
+
   // A session that finishes opening behind the list takes the focus; the next
   // letters would go to its shell. A dialog may have it.
   function onFocusIn(e) {
-    if (!overlay.contains(e.target) && isTopLayer(overlay)) input.focus();
+    if (!overlay.contains(e.target) && mayTakeKeyboard(overlay)) input.focus();
   }
 
   function close() {
     closed = true;
     clearTimeout(asking);
+    window.api.leaveSearch?.('switcher'); // nobody waits for what was said
     document.removeEventListener('focusin', onFocusIn, true);
     overlay.remove();
     quickSwitcher = null;
@@ -501,8 +536,8 @@ function openQuickSwitcher() {
     render();
     clearTimeout(asking);
     if (SessionLookup.pullRequestQuery(input.value)) askConversations();
-    // Words only when nothing else has them: a row that comes later would push away the one that Enter is meant for.
-    else if (!shown.length && asksConversations(input.value.trim())) asking = setTimeout(askConversations, 100);
+    // Where names have the words too, what was said comes behind them: no row goes away from the Enter that is meant for it.
+    else if (asksConversations(input.value.trim())) asking = setTimeout(askConversations, shown.length ? 250 : 100, { isMore: shown.length > 0 });
   });
   overlay.addEventListener('keydown', (e) => {
     if (handleQuickSwitchKey(e)) { e.stopPropagation(); return; }
@@ -525,6 +560,7 @@ function openQuickSwitcher() {
 
   quickSwitcher = { close };
   document.body.appendChild(overlay);
+  noteLayer(overlay, () => input.focus(), previous); // dialog-keys.js
   document.addEventListener('focusin', onFocusIn, true);
   render();
   input.focus();
@@ -535,5 +571,5 @@ if (typeof window !== 'undefined' && window.api && window.api.onShowSession) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { rankQuickSwitchItems, filterQuickSwitchItems, findQuickSwitchItems, asksConversations, quickSwitchKey, QUICK_SWITCH_MAX_ROWS };
+  module.exports = { rankQuickSwitchItems, filterQuickSwitchItems, findQuickSwitchItems, saidQuickSwitchItems, asksConversations, quickSwitchKey, QUICK_SWITCH_MAX_ROWS };
 }

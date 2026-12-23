@@ -1,7 +1,7 @@
 'use strict';
 
 // A set of its own with `--all`: no line of a terminal is lost or changed, whatever is
-// done around it. Alone: npm run smoke -- --text-kept [--seed <n>] [--steps <n>]
+// done around it. Alone: npm run smoke -- --text-kept [--seed <n>] [--steps <n>] [--go-on]
 //
 // Two sessions and a plain terminal print numbered lines (numbered.js). In an order that
 // comes from the seed they are put behind each other and into the grid, sized, zoomed,
@@ -15,6 +15,9 @@
 // Only this may take text away: the program or the user clears it, a full terminal
 // (10,000 lines) lets go of its oldest, and after a crash of the page there is what main
 // has kept, the last 256 KB.
+//
+// It stops at the first fault. With --go-on it writes each one down and goes on, and what
+// that terminal had until then is not looked at again; it fails at the end all the same.
 
 const path = require('path');
 const fs = require('fs');
@@ -89,8 +92,11 @@ async function runChecks(run, out, results) {
     return now;
   }
 
+  const says = (id, text) => `!!${READ(id)}?.text.includes(${JSON.stringify(text)})`;
+
   async function verify(one, { cleared = false, crashed = false, rebuilt = false } = {}) {
-    const { text, length, full: isFull } = await read(one);
+    const { text: whole, length, full: isFull } = await read(one);
+    const text = one.from ? whole.slice(whole.includes(`#${one.from}:`) ? whole.indexOf(`#${one.from}:`) : whole.length) : whole;
     // Full before what it printed in this step, or by that: as many lines may be gone as came, and more where a long one takes several rows.
     // The terminal of another page can be wider and have room again, or narrower and hold fewer.
     const came = (one.to - one.seen) * ROWS_MOST;
@@ -219,8 +225,40 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
+  await check('after a reload a line is broken where it was, and a session behind another draws its screen again', async () => {
+    const [one] = all;
+    // The rows of the long line. What the program prints itself that looks like a size changes nothing.
+    const rows = () => one.page.eval(`(() => {
+      const buffer = openSessions.get(${JSON.stringify(one.id)})?.terminal.buffer.normal;
+      const lines = Array.from({ length: buffer?.length || 0 }, (_, y) => buffer.getLine(y).translateToString(true));
+      return lines.filter((line) => line.includes('the mast')).map((line) => line.length).join();
+    })()`);
+    await sized(page, 'w.setSize(1000, 700)');
+    await show(one);
+    await sleep(600);
+    await type(one, 'sized');
+    await page.waitFor('the long line', `${says(one.id, 'above the quay')}`);
+    const before = await rows();
+    await show(all[2]);
+    await STEPS.reload(all[2]);
+    await page.waitFor('the session behind to draw again', `activeSessionId !== ${JSON.stringify(one.id)} && ${says(one.id, 'drawn again')}`);
+    await sleep(300);
+    const after = await rows();
+    if (!before.includes(',') || after !== before) throw new Error(`the rows of the long line were ${before} long and are now ${after}`);
+    // And at a size that it has got since.
+    await sized(page, 'w.setSize(1500, 800)');
+    await show(one);
+    await sleep(600);
+    await STEPS.reload(one);
+    await page.waitFor('the long line again', says(one.id, 'above the quay'));
+    await sleep(300);
+    const wide = await rows();
+    if (wide !== before) throw new Error(`the rows of the long line were ${before} long, and in a wider window they are ${wide}`);
+    for (const each of all) await verify(each, { rebuilt: true });
+  });
+
   await check(`nothing is lost in ${count} steps in the order of seed ${seed}`, async () => {
-    const done = [];
+    const done = [], faults = [];
     try {
       for (let i = 0; i < count; i++) {
         const one = pick(all);
@@ -233,8 +271,18 @@ async function runChecks(run, out, results) {
         if (prints) await print(one, large ? between(3000, 6000) : between(20, 400), large ? 1 : between(0, 12));
         if (prints && kind !== 'print') await sleep(between(0, 200));
         if (await STEPS[kind](one) === false) { done[done.length - 1] += ' (not possible)'; }
-        for (const other of all) await verify(other, { cleared: other === one && CLEARS.includes(kind), crashed: kind === 'crash' && other.page === one.page, rebuilt: REBUILDS.includes(kind) });
+        for (const other of all) {
+          // The console of Windows 10 draws the other screen over the normal one: there is nothing to compare until it is back.
+          if (other.aside && process.platform === 'win32') continue;
+          await verify(other, { cleared: other === one && CLEARS.includes(kind), crashed: kind === 'crash' && other.page === one.page, rebuilt: REBUILDS.includes(kind) }).catch((err) => {
+            if (!process.argv.includes('--go-on')) throw err;
+            faults.push(done.at(-1));
+            console.log(`  fault ${faults.length}, after ${done.at(-1)}: ${err.message.slice(0, 200)}`);
+            Object.assign(other, { from: other.to + 1, first: null, before: '', seen: other.to });
+          });
+        }
       }
+      if (faults.length) throw new Error(`${faults.length} faults, after: ${faults.join('; ')}`);
     } catch (err) { throw new Error(`${err.message}. The last steps: ${done.slice(-6).join('; ')}`); }
   });
 }

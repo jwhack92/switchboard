@@ -209,3 +209,14 @@ test('what is said at the end', () => {
   assert.equal(summary({}, { names: 1, lines: 1200, files: 1 }), '1 file by name, 1,200 lines in 1 file.');
   assert.match(summary({ limits: ['files'] }, none), /too many files/);
 });
+
+test('a click on the name above the lines opens the file, as one on a file listed by its name does', () => {
+  const page = field();
+  page.search('a');
+  page.say('lines', LINES);
+  const [head] = page.finder.el.all('.ff-head');
+  head.emit('click', { target: { closest: () => null } });
+  assert.deepEqual(page.opened, [['x.txt', null]]);
+  head.emit('click', { target: { closest: () => ({}) } });
+  assert.equal(page.opened.length, 1, 'its button for a replace is no click on the name');
+});

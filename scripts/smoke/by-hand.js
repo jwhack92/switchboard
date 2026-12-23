@@ -160,6 +160,11 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await box('Text in “photo 1.txt” is not saved.');
   await picture();
   if (!is('docs')) throw new Error('it went before the answer');
+  // A session makes a file while the question waits: the list is drawn anew, and the row of the folder is another one.
+  fs.writeFileSync(at('meanwhile.md'), '');
+  await page.eval(`window.oldRow = document.querySelector(${JSON.stringify(rowOf('docs'))}); document.getElementById('ws-files-refresh').click()`);
+  await page.waitFor('the list to be drawn anew', `!window.oldRow.isConnected && !!document.querySelector(${JSON.stringify(rowOf('docs'))})`);
+  fs.unlinkSync(at('meanwhile.md'));
   await answer();
   await waitFor('the folder in the bin', () => !is('docs') && binned().includes('docs'));
   await said('Moved “docs” to the');
@@ -184,6 +189,13 @@ async function checkByHand({ page, outsideFolder, tab, picture, binned, hold }) 
   await page.enter();
   await focused('calm', ' first.md');
   if (!is('calm', ' first.md')) throw new Error('F2 and Enter renamed a file');
+
+  // The page is drawn again with the keyboard on a row, and the folders have to be read again: the next key counts.
+  await page.eval('filesState(selectedProject()).cache.clear(); renderOverview()');
+  await f2();
+  await field();
+  await page.escape();
+  await focused('calm', ' first.md');
 
   // A copy that ends while a name is typed.
   fs.writeFileSync(path.join(outsideFolder, 'late.txt'), '');

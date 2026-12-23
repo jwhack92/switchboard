@@ -95,9 +95,9 @@
     });
     const listEl = el('div', 'start-box-folders', { id: `${id}-folders`, role: 'listbox', 'aria-label': 'Folders', hidden: true });
     const startBtn = el('button', 'new-session-start-btn start-box-start', { type: 'button', textContent: 'Start', onclick: (e) => start(e.ctrlKey || e.metaKey) });
-    const unsentBtn = el('button', 'new-session-cancel-btn start-box-start', { type: 'button', textContent: 'Put at the prompt', title: `Starts the session and puts the text at its prompt. It is not sent (${isMac ? 'Option' : 'Alt'}+Enter)`, onclick: (e) => start(e.ctrlKey || e.metaKey, false) });
+    const unsentBtn = el('button', 'new-session-cancel-btn start-box-start', { type: 'button', textContent: 'Start without sending', title: `Starts the session with the text at its prompt, for you to send (${isMac ? 'Option' : 'Alt'}+Enter)`, onclick: (e) => start(e.ctrlKey || e.metaKey, false) });
     const problem = el('div', 'start-box-problem', { role: 'alert' });
-    const hint = el('div', 'start-box-hint', { id: `${id}-hint`, textContent: `Enter starts it · ${isMac ? 'Option' : 'Alt'}+Enter: at the prompt, not sent · ${mod}+Enter: starts it, stays here · Shift+Enter: new line` });
+    const hint = el('div', 'start-box-hint', { id: `${id}-hint`, textContent: `Enter starts it · ${isMac ? 'Option' : 'Alt'}+Enter: starts it without sending · ${mod}+Enter: starts it, stays here · Shift+Enter: new line` });
     const foot = el('div', 'start-box-foot', {}, hint);
     const root = el('div', 'start-box', { role: 'group', 'aria-label': 'New session' },
       field,

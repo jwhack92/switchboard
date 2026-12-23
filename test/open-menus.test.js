@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 const { keyPage } = require('../test-support/key-page');
+const { layerKeys } = require('../test-support/layer-keys');
 
 const SOURCE = [
   cut('public/menu-keys.js', 'function holdMenuKeys('),
@@ -18,10 +19,11 @@ function boot() {
   const page = keyPage();
   const calls = [];
   page.globals.window.RecentFiles = { close: () => calls.push('recent files') };
+  page.globals.window.SidebarDetails = { close: () => calls.push('details') };
   const app = load(SOURCE, {
     file: 'public/dialogs.js',
     globals: {
-      ...page.globals, setTimeout: (cb) => cb(), ICONS: { claude: () => '', cloud: () => '' }, PICONS: { fork: () => '' },
+      ...page.globals, ...layerKeys(), setTimeout: (cb) => cb(), ICONS: { claude: () => '', cloud: () => '' }, PICONS: { fork: () => '' },
       ignoreHeldKey() {}, restoreFocusAfterAppDialog: (previous) => previous.focus(),
       closeContextMenu: () => calls.push('context'), closeTaskPopover: () => calls.push('tasks'), closeMoveMenu: () => calls.push('move'),
       launchTerminalSession: () => calls.push('terminal'),
@@ -63,7 +65,7 @@ test('all small menus close together, and leave the page its keys', () => {
   const { app, press, menu, calls, document } = boot();
   app.closeOpenMenus();
   assert.equal(menu(), null);
-  assert.deepEqual(calls, ['context', 'tasks', 'move', 'recent files']);
+  assert.deepEqual(calls, ['context', 'tasks', 'move', 'recent files', 'details']);
   let heard = 0;
   document.addEventListener('keydown', () => { heard += 1; });
   press('ArrowDown');

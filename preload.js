@@ -1,5 +1,39 @@
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
+// The scripts of a page run one by one, and what main sends can come between two of them: what takes it may
+// need a script that has not run yet. So everything waits until all have, messages and answers in the order
+// they came in: the output of a terminal belongs before the answer that it is open.
+//
+// So no script of a page may be a module or wait for an answer before it is through: DOMContentLoaded would
+// wait for the script, and the answer for DOMContentLoaded.
+let held = globalThis.document?.readyState === 'loading' ? [] : null;
+if (held) {
+  const on = ipcRenderer.on.bind(ipcRenderer);
+  const invoke = ipcRenderer.invoke.bind(ipcRenderer);
+  ipcRenderer.on = (channel, take) => on(channel, (...message) => {
+    if (held) held.push({ run: () => take(...message) });
+    else take(...message);
+  });
+  ipcRenderer.invoke = (...call) => {
+    const answer = invoke(...call);
+    return held ? answer.finally(() => held && new Promise((run) => { held.push({ run, answer: true }); })) : answer;
+  };
+  const { port1, port2 } = new MessageChannel();
+  const handOver = () => {
+    const until = performance.now() + 8;
+    while (held.length) {
+      const { run, answer } = held.shift();
+      try { run(); } catch (err) { globalThis.reportError(err); }
+      // What the page does with an answer comes before the next one. And with many, a key comes between.
+      if (answer || performance.now() > until) { port1.postMessage(null); return; }
+    }
+    held = null;
+    port1.close();
+  };
+  port2.onmessage = handOver;
+  globalThis.document.addEventListener('DOMContentLoaded', handOver, { once: true });
+}
+
 contextBridge.exposeInMainWorld('api', {
   // Invoke (request-response)
   getPlans: () => ipcRenderer.invoke('get-plans'),
@@ -31,6 +65,17 @@ contextBridge.exposeInMainWorld('api', {
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
   saveMemory: (filePath, content, base) => ipcRenderer.invoke('save-memory', filePath, content, base),
+  // Knowledge folders and handoffs, read only (knowledge-ipc.js). `fresh`: look at the disk again as well;
+  // onNotesChanged tells what comes of it. A folder is only ever chosen in main's own picker.
+  getNotes: (fresh) => ipcRenderer.invoke('get-notes', fresh),
+  readNote: (filePath) => ipcRenderer.invoke('read-note', filePath),
+  searchNotes: (query, titlesOnly) => ipcRenderer.invoke('search-notes', query, titlesOnly),
+  getNoteLinks: (filePath, keys) => ipcRenderer.invoke('note-links', filePath, keys),
+  getNotesGraph: () => ipcRenderer.invoke('notes-graph'),
+  getKnowledgeFolders: () => ipcRenderer.invoke('get-knowledge-folders'),
+  addKnowledgeFolder: () => ipcRenderer.invoke('add-knowledge-folder'),
+  removeKnowledgeFolder: (dir) => ipcRenderer.invoke('remove-knowledge-folder', dir),
+  onNotesChanged: (callback) => ipcRenderer.on('notes-changed', (_event, what) => callback(what)),
   // JSON text, see main.js
   getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row
@@ -90,6 +135,8 @@ contextBridge.exposeInMainWorld('api', {
   onBookmarksChanged: (cb) => ipcRenderer.on('bookmarks-changed', () => cb()),
   sessionKeepInfo: (id) => ipcRenderer.invoke('session-keep-info', id),
   sessionKeepOverview: () => ipcRenderer.invoke('session-keep-overview'),
+  takeKeptCopiesNote: () => ipcRenderer.invoke('take-kept-copies-note'),
+  onKeptCopiesNote: (cb) => ipcRenderer.on('kept-copies-note', () => cb()),
   setKeepCopy: (id, on) => ipcRenderer.invoke('set-keep-copy', id, on),
   putSessionBack: (id) => ipcRenderer.invoke('put-session-back', id),
   deleteSessionCopy: (id) => ipcRenderer.invoke('delete-session-copy', id),
@@ -142,7 +189,6 @@ contextBridge.exposeInMainWorld('api', {
   // options: { agentKey, title, tools, only: uuids or null }. Main asks where to. { messages, name }, { canceled } or { error }.
   exportHistory: (sessionId, options) => ipcRenderer.invoke('export-history', sessionId, options),
   // { text, truncated } for the project page's turn preview, or { error }.
-  getSessionLastMessage: (sessionId) => ipcRenderer.invoke('get-session-last-message', sessionId),
 
   // Settings
   getSetting: (key) => ipcRenderer.invoke('get-setting', key),
@@ -348,6 +394,7 @@ contextBridge.exposeInMainWorld('api', {
   getLogState: () => ipcRenderer.invoke('log-state'),
   setLogDetail: (on) => ipcRenderer.invoke('log-detail-set', on),
   showLog: () => ipcRenderer.invoke('log-show'),
+  getDataFolder: () => ipcRenderer.invoke('data-folder'),
   onLogDetail: (cb) => ipcRenderer.on('log-detail', (_e, on) => cb(on)),
   logShown: (kind, place) => ipcRenderer.send('shown', kind, place),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
@@ -366,6 +413,7 @@ contextBridge.exposeInMainWorld('api', {
 
   // Send (fire-and-forget)
   sendInput: (id, data) => ipcRenderer.send('terminal-input', id, data),
+  stopTurn: (id) => ipcRenderer.invoke('stop-turn', id),
   // Before a window types by itself, and after it (typing-turns-page.js): one part of the app at a time.
   takeTypingTurn: (id) => ipcRenderer.invoke('typing-turn-take', id),
   giveTypingTurn: (token, typed) => ipcRenderer.send('typing-turn-give', token, typed),
@@ -373,6 +421,14 @@ contextBridge.exposeInMainWorld('api', {
   closeTerminal: (id) => ipcRenderer.send('close-terminal', id),
 
   // Listeners (main → renderer)
+  /** What a running session has printed so far comes next. `sizeKey`: the number in the sizes main has put into it (output-tail.js). */
+  onHistoryBegins: (callback) => {
+    ipcRenderer.on('history-begins', (_event, sessionId, sizeKey) => callback(sessionId, sizeKey));
+  },
+  /** All a running session has printed so far has been sent. The answer to openTerminal can come before it. */
+  onHistorySent: (callback) => {
+    ipcRenderer.on('history-sent', (_event, sessionId) => callback(sessionId));
+  },
   onTerminalData: (callback) => {
     // `mark`: the number of the last piece of output in it (session-handover.js).
     ipcRenderer.on('terminal-data', (_event, sessionId, data, mark) => callback(sessionId, data, mark));
@@ -447,6 +503,7 @@ contextBridge.exposeInMainWorld('api', {
   onSessionMemory: (callback) => {
     ipcRenderer.on('session-memory', (_event, memory) => callback(memory));
   },
+  sessionsLeft: () => ipcRenderer.invoke('sessions-left'),
   watchProcessView: (mode) => ipcRenderer.invoke('process-view-watch', mode),
   onProcessView: (callback) => {
     ipcRenderer.on('process-view', (_event, list) => callback(list));
