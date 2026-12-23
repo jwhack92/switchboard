@@ -1,5 +1,5 @@
 /* "not sent" in the row of a session: text stands at its prompt (unsent-text.js). */
-.session-pill.unsent { border-color: var(--c-waiting-77); color: var(--c-waiting-77); font-weight: 400; }
+.session-pill.unsent { padding: 0 6px; border-color: var(--c-waiting-77); color: var(--c-waiting-77); font-weight: 400; }    /* the other quiet ones have no edge, and no room for one */
 .session-pill.unsent .pill-sym { display: none; }
 @container sidebar (max-width: 200px) {
   #sidebar-content .session-pill.unsent { display: none; }    /* the title of the symbol and the details say it */
