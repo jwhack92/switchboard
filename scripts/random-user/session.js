@@ -13,7 +13,7 @@ const { makeRunFolder, cleanUp } = require('../smoke/run-folder');
 const { openOlder, newWindow } = require('../smoke/checks');
 const { smokeEnv } = require('../smoke/folders');
 const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
-const { alive, preparePage } = require('../smoke/measure');
+const { aliveTerminals, preparePage } = require('../smoke/measure');
 const { createHands } = require('./hands');
 const { LOOK, createLasting, judge, judgeTyped, typedIn, short } = require('./rules');
 const { PROJECTS, SESSIONS } = require('./steps');
@@ -274,7 +274,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       const found = [];
       for (const page of await findWindows()) {
         await page.send('HeapProfiler.collectGarbage', {}, 60000);
-        const terminals = await alive(page, 'Terminal.prototype');
+        const terminals = await aliveTerminals(page);
         const wanted = await page.value('openSessions.size + taskLogViews.size');
         // One more can be held by what is on the way out; the debugger keeps the last error's too.
         if (terminals > wanted + 3) found.push({ rule: 'terminals grow', text: `${terminals} terminals are alive, and ${wanted} are open` });

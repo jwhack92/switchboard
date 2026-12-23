@@ -46,6 +46,12 @@ async function alive(target, prototype, count = 'all.length') {
   return counted.value;
 }
 
+/**
+ * The terminals of a page that are alive. Only those that were made as one: what was made from a
+ * terminal with Object.create(), as searchOnScreen() does for the search, has its prototype too.
+ */
+const aliveTerminals = (page) => alive(page, 'Terminal.prototype', 'all.filter((it) => !(Object.getPrototypeOf(it) instanceof Terminal)).length');
+
 /** The entries of every Map and Set together. A list by session id that nobody empties hardly shows in the size of the heap. */
 async function entriesOf(target) {
   let entries = 0;
@@ -85,7 +91,7 @@ async function measurePage(page) {
     nodes: metrics.Nodes,
     listeners: metrics.JSEventListeners,
     webgl: await alive(page, 'WebGL2RenderingContext.prototype', 'all.filter((it) => !it.isContextLost()).length'),
-    terminals: await alive(page, 'Terminal.prototype'),
+    terminals: await aliveTerminals(page),
     timers: timers.timeouts + timers.intervals,
     entries: await entriesOf(page),
     ...await namedLists(page),
@@ -182,4 +188,4 @@ function trend(values) {
   return { perRound, steady, grows: steady > 0.4 && total > Math.abs(middle(values)) / 100 };
 }
 
-module.exports = { preparePage, measurePage, measureMain, collectGarbage, heapSnapshot, alive, entriesOf, trend, middle };
+module.exports = { preparePage, measurePage, measureMain, collectGarbage, heapSnapshot, alive, aliveTerminals, entriesOf, trend, middle };
