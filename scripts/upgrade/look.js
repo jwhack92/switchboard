@@ -42,6 +42,7 @@ const SEEN = `(async () => {
 /** What the forms show: { id of the control: value }. scope: 'global', or 'project' with its folder. */
 const FORM = (scope, dir) => `(async () => {
   await openSettingsViewer(${JSON.stringify(scope)}, ${JSON.stringify(dir)});
+  await new Promise((done) => setTimeout(done, 300)); // the limits of a folder come later
   const all = [...document.querySelectorAll('#settings-viewer-body :is(input, select)')];
   const values = Object.fromEntries(all.map((el) => [el.id || 'use global ' + el.dataset.field, el.type === 'checkbox' ? el.checked : el.value]));
   closeSettingsViewer();
@@ -51,10 +52,14 @@ const FORM = (scope, dir) => `(async () => {
 async function look(page, main, folders, plain) {
   const names = `const FOLDERS = ${JSON.stringify(folders)}, PLAIN = ${JSON.stringify(plain)};`;
   const seen = await page.eval(SEEN.replace('const api', `${names} const api`), 30000);
+  // The page of a folder had a switch beside each setting, whether it is the global one, and a field that
+  // is empty for the limit that is built in. Now what counts is in the field, and `settings` has it too.
+  const projectForm = Object.fromEntries(Object.entries(await page.eval(FORM('project', folders.harbor), 30000)).filter(([key]) => !key.startsWith('use global ')));
+  for (const [key, name] of [['sv-ctx-limit', 'limit'], ['sv-ctx-rearm', 'rearm']]) if (seen.limits.defaults) projectForm[key] ||= String(seen.limits.defaults[name] / 1000);
   return {
     ...seen,
     form: await page.eval(FORM('global'), 30000),
-    projectForm: await page.eval(FORM('project', folders.harbor), 30000),
+    projectForm,
     windows: await main.eval(`process.mainModule.require('electron').BrowserWindow.getAllWindows().filter((w) => /index.html/.test(w.webContents.getURL())).map((w) => ({ ...w.getBounds(), zoom: Math.round(w.webContents.getZoomFactor() * 100) })).sort((a, b) => a.x - b.x)`),
   };
 }
