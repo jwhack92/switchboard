@@ -16,7 +16,7 @@
 
 **Claude with options…** sets the permission mode, worktree, Chrome, model, effort, allowed tools, additional system prompt, additional folders and a pre-launch command. In a folder that is not in a git repository a session starts without the worktree, and the status bar says so. With a `WorktreeCreate` hook in the settings of Claude Code it keeps the worktree.
 
-Defaults for some of these are in **Global settings**, and for one folder in **Folder settings…** in its menu.
+Defaults for some of these are in **Global settings**, and for one folder in **Folder settings…**, under **More** in its menu.
 
 **Shell** in **Global settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command. With Windows PowerShell 5.1 chosen, that command runs in Git Bash if you have it.
 
@@ -28,11 +28,11 @@ Defaults for some of these are in **Global settings**, and for one folder in **F
 
 ## Go on with an old one
 
-A click on a session that does not run resumes it. What you chose for it in the start dialog, such as the permission mode, the model or more folders, is used again. **Started with** in its menu shows it, and **Resume with options…** changes it. Everything you did not choose follows the settings. **Resume with options…** has the same fields as **Claude with options…**, without the worktree.
+A click on a session that does not run resumes it. What you chose for it in the start dialog, such as the permission mode, the model or more folders, is used again. **Started with**, under **More** in its menu, shows it, and **Resume with options…** changes it. Everything you did not choose follows the settings. **Resume with options…** has the same fields as **Claude with options…**, without the worktree.
 
 A session that failed while you were elsewhere is different: the first click shows what it printed, and the next one starts it again.
 
-**Fork** in the menu of a session starts a new session that continues from the old one. The old one stays as it is.
+**Fork**, under **More** in the menu of a session, starts a new session that continues from the old one. The old one stays as it is.
 
 ### When it goes the wrong way
 

@@ -70,7 +70,7 @@ When two running sessions changed the same file in the last hour, its name stand
 
 ## Let work start by itself
 
-**New scheduled task…** in the menu of a folder makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
+**New scheduled task…**, under **More** in the menu of a folder, makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
 
 ## When the computer gets slow
 
