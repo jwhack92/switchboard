@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 13:48
+Last round: 2026-12-23 14:16
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 14:16 3671ec12 is ready to install. The version after it passed all 561 app checks on Windows 11; suite and last reviews run.
 - 2026-12-23 13:48 3671ec12 is ready to install. The version after it: fourth Windows round runs; the crash repairs and faster Git are still being worked on.
 - 2026-12-23 13:37 3671ec12 is ready to install. The version after it: all known Windows faults repaired, third round runs.
 - 2026-12-23 13:18 3671ec12 is ready to install. The version after it is in its second full round.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 20:39 GitHub had switched the checks of the fork off after 677 runs; from now on only the main lines are checked.
 - 2026-12-22 20:20 Linux checks are clean and merged. Three cloud runs: session list, terminals, a calmer screen.
 - 2026-12-22 20:17 Nothing opens any more when the pointer rests on a session: being built, goes into the next update.
-- 2026-12-22 20:15 Preview 2a3a5e67: about 25 clicks that surprised are repaired. Suite runs; three cloud runs to come.
