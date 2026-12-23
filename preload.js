@@ -461,6 +461,7 @@ contextBridge.exposeInMainWorld('api', {
   onSessionMemory: (callback) => {
     ipcRenderer.on('session-memory', (_event, memory) => callback(memory));
   },
+  sessionsLeft: () => ipcRenderer.invoke('sessions-left'),
   watchProcessView: (mode) => ipcRenderer.invoke('process-view-watch', mode),
   onProcessView: (callback) => {
     ipcRenderer.on('process-view', (_event, list) => callback(list));

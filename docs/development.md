@@ -13,6 +13,7 @@ npm run smoke      # starts the real app and checks the main things
 
 - `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
 - `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute and a half, checks what must not get lost, and says how long each click took. Not part of CI.
+- `npm run smoke -- --ways` works in 18 sessions, 8 projects and 3 windows and says how many clicks, keys and seconds six ways between them take. `--app <folder>` does the same in another version, `--size 1920x1080` and `--light` are for its pictures. Half a minute, and part of `--all`.
 - `npm run smoke -- --keep` closes and kills the app under sessions that go on, and looks whether the next start has all of it again. Part of `--all`.
 - `npm run smoke -- --endurance 40` keeps 20 busy stand-in sessions in 3 windows for 40 minutes, does what a user does in a loop, and says what grows from round to round. Not part of CI.
 - `npm run smoke -- --long-day 200` does in about 15 minutes what a day does: sessions, tasks and windows come and end, files, Git, Plan usage and the search open and close. Every 20 rounds (`--every`) it measures memory, listeners, handles, timers and answers, and says how much each grows and which list it is. Not part of CI.

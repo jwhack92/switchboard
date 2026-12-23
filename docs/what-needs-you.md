@@ -52,6 +52,6 @@
 
 ## When the computer gets slow
 
-**Processes** in the status bar lists the running sessions of every window with the memory, CPU and number of processes each one uses, the heaviest first. A row opens into its processes, and **Stop** stops a session. Memory that processes share is counted in each of them; CPU is a share of the whole computer (100% is every core busy).
+**Processes** in the status bar lists the running sessions of every window with [what is still open in them](a-day-with-many-sessions.md#end-the-day), and the memory, CPU and number of processes each one uses, the heaviest first. A row opens into its processes, and **Stop** stops a session. Memory that processes share is counted in each of them; CPU is a share of the whole computer (100% is every core busy).
 
 Beside the button stands the memory of all of them together, read every 30 seconds, and a hint when the computer has less than 10% free (not on a Mac), or a disk is nearly full.

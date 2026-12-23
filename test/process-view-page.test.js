@@ -83,9 +83,10 @@ const item = (id, mb, more = {}) => ({
 });
 const list = (sessions, more = {}) => ({ state: 'ok', cores: 16, sessions, ...more });
 
-function setup({ answer = null, names = {} } = {}) {
+function setup({ answer = null, names = {}, signals = {}, left = async () => ({}) } = {}) {
   const document = fakePage();
   const calls = [];
+  const asked = [];
   let push = null;
   const terminal = document.body.appendChild(document.createElement('textarea'));
   const button = document.body.appendChild(document.createElement('button'));
@@ -99,16 +100,20 @@ function setup({ answer = null, names = {} } = {}) {
     handleQuickSwitchKey: (e) => e.code === 'KeyP' && !!calls.push(['switcher']), handleViewHistoryKey: (e) => e.altKey === true && !!calls.push(['back']),
     ignoreHeldKey: () => { calls.push(['ignore held key']); },
     sessionOnScreenSeen: () => { calls.push(['seen', vm.runInContext('processView', ctx)]); },
+    sessionSignals: new Map(Object.entries(signals)), stateForId: (id) => ({ state: 'idle', ...signals[id]?.st }),
     window: { api: {
+      sessionsLeft: () => { asked.push('left'); return left(); },
       watchProcessView: async (mode) => { calls.push(['watch', mode]); if (answer instanceof Error) throw answer; return mode === 'closed' ? null : answer; },
       onProcessView: (fn) => { push = fn; },
     } },
   });
   vm.runInContext(dialogKeys(document), ctx, { filename: 'dialog-keys.js' });
+  vm.runInContext(read('public/process-left.js'), ctx, { filename: 'process-left.js' });
+  ctx.ProcessLeft = ctx.window.ProcessLeft;
   vm.runInContext(read('public/process-view.js'), ctx, { filename: 'process-view.js' });
   const byClass = (c) => document.body.all().filter((el) => el.classList.contains(c));
   return {
-    ctx, document, calls, terminal, button, byClass,
+    ctx, document, calls, asked, terminal, button, byClass,
     push: (l) => push(l),
     open: () => button.click(),
     overlay: () => document.querySelector('.process-view-overlay'),
@@ -346,4 +351,25 @@ test('opened while the page still loads, a session has its id for a name until a
   assert.equal(vm.runInContext("processViewName({ sessionId: 'f0000000-1' })", page), 'Session f0000000');
   vm.runInContext("var sessionMap = new Map([['f0000000-1', { name: 'Boat' }]])", page);
   assert.equal(vm.runInContext("processViewName({ sessionId: 'f0000000-1' })", page), 'Boat');
+});
+
+test('the column says what is open in each; main is asked when it opens and when its window comes back, not with each list', async () => {
+  const t = setup({
+    answer: list([item('a', 5), item('b', 4), item('t', 3, { isPlainTerminal: true })]),
+    signals: { b: { st: { state: 'running' } } }, left: async () => ({ a: { count: 1, names: ['login.js'] }, b: { count: 0, names: [] } }),
+  });
+  t.open();
+  await settled();
+  const cells = () => t.cells('process-view-left').slice(1);
+  assert.deepEqual(cells(), ['1 file not committed', 'Works', '–']);
+  t.push(list([item('a', 5), item('b', 4)]));
+  assert.equal(t.asked.length, 1);
+  t.document.hidden = true;
+  t.document.heard.visibilitychange.forEach((fn) => fn());
+  assert.equal(t.asked.length, 1, 'nothing is asked while it is hidden');
+  t.document.hidden = false;
+  t.document.heard.visibilitychange.forEach((fn) => fn());
+  assert.equal(t.asked.length, 2);
+  t.push(list([item('b', 4)]));
+  assert.deepEqual(cells(), ['Works']);
 });

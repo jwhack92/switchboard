@@ -99,5 +99,7 @@ function buildCountLine() {
     if (alarm) el.title = 'Show the next one in the list' + (part.key === 'attention' && AppKeys.label('next-waiting') ? `. ${AppKeys.label('next-waiting')} opens it` : '');
     line.append(el);
   });
+  const shared = window.SharedFiles?.buildCount();
+  if (shared) line.append(' · ', shared);
   return line;
 }

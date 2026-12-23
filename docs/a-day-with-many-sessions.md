@@ -30,6 +30,8 @@ Rest the pointer on a row to see more of a session. The card also says which fol
 - `Ctrl+Shift+[` and `Ctrl+Shift+]` go through the sessions open in this window. `Ctrl+Shift+G` shows all of them at once.
 - The side buttons of the mouse go back to what you looked at before, and forward again.
 
+If a name does not have your word, a session where it was said may: those stand at the end of the list, with the line.
+
 Names help more than anything else here. Choose **Rename…** in the menu of a row: the session stays where it is. Or type **Rename this session** in the quick switcher.
 
 ## Work that goes on in a new session
@@ -61,6 +63,10 @@ When a turn has changed files, the terminal header says how many. A click lists 
 
 Before a commit, open the Git tab of the project and choose **By session** in **Changes**: the files are grouped by the session that changed them. `R` marks a file as reviewed. [More about it](reviewing-changes.md)
 
+### Two sessions in the same file
+
+When two running sessions changed the same file in the last hour, its name stands in the row of each, and the line above the list counts them: **4 share files**. A click there goes to the next one. Rest the pointer on a row to see who the others are. A file that a shell command changed is not seen.
+
 ## Let work start by itself
 
 **New scheduled task…** in the menu of a folder makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
@@ -68,6 +74,12 @@ Before a commit, open the Git tab of the project and choose **By session** in **
 ## When the computer gets slow
 
 The status bar shows the memory of all sessions together. **Processes** beside it lists them, the heaviest first, and **Stop** ends one. Its conversation stays, and a click on its row resumes it later.
+
+## End the day
+
+**Processes** in the status bar shows for each running session of all windows what is **Still open**: whether it works or waits for you, how many files it changed that are not committed, and its open tasks. Rest the pointer on an entry for the names of the files. **Stop** beside it ends the session.
+
+**Nothing found** is not a promise: files that a shell command changed and commits that are not pushed are not looked at. **Work of this session**, under **…** at the end of the terminal header, has more about one session.
 
 ## Close a window, or quit
 
