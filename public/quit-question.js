@@ -143,7 +143,11 @@
   for (const type of ['keydown', 'keypress', 'keyup']) window.addEventListener(type, onKey, true);
 
   window.api.onQuitQuestion?.((step, token, data) => {
-    if (step === 'look') window.api.replyQuitQuestion('look', token, unsavedNames());
+    if (step === 'close') {
+      if (open?.token !== token) return;
+      open.close();
+      restoreFocusAfterAppDialog(null);
+    } else if (step === 'look') window.api.replyQuitQuestion('look', token, unsavedNames());
     else if (step === 'ask') {
       show(token, data);
       window.api.replyQuitQuestion('ask', token, true);

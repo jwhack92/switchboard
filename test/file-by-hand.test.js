@@ -229,7 +229,9 @@ test('folders come in whole, links in them stay out, and one that fails does not
 test('a system that refuses is said in plain words, and an action nobody knows is refused', async (t) => {
   const p = project({ 'a.md': '' });
   t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' }); });
+  const began = performance.now();
   await assert.rejects(p.act('a.md', 'rename', 'b.md'), refused('EBUSY', /“a\.md”: another program has it open\./));
+  assert.ok(performance.now() - began < 5000, 'somebody waits for this answer');
   for (const action of ['toString', '__proto__', 'delete', undefined]) await assert.rejects(p.act('a.md', action), /Unknown file action/);
 });
 

@@ -2116,10 +2116,22 @@ function stopPlanWatchers() {
 const GIT_STATUS_TTL_MS = 30 * 1000;
 const gitStatusCache = new Map(); // folder path → { at, status }
 
-/** { git: false, gone? } | { git: true, branch, dirty, ahead, behind } for one folder, cached briefly. */
-async function folderGitInfo(folderPath, { force = false } = {}) {
+const gitStatusAsked = new Map(); // folder path → the answer that is on its way
+
+/**
+ * { git: false, gone? } | { git: true, branch, dirty, ahead, behind } for one folder, cached briefly.
+ * When git takes too long: what it said last, or { git: false, unknown: true }, and it is asked again the next time.
+ */
+function folderGitInfo(folderPath, { force = false } = {}) {
   const cached = gitStatusCache.get(folderPath);
-  if (!force && cached && Date.now() - cached.at < GIT_STATUS_TTL_MS) return cached.status;
+  if (!force && cached && Date.now() - cached.at < GIT_STATUS_TTL_MS) return Promise.resolve(cached.status);
+  // Every change of a session asks. On a slow computer the one before is not answered yet.
+  if (force && gitStatusAsked.has(folderPath)) return gitStatusAsked.get(folderPath).then(() => gitStatusAsked.get(folderPath) || folderGitInfo(folderPath, { force: true })); // the first of those that wait asks, for all
+  if (!gitStatusAsked.has(folderPath)) gitStatusAsked.set(folderPath, readFolderGit(folderPath).finally(() => gitStatusAsked.delete(folderPath)));
+  return gitStatusAsked.get(folderPath);
+}
+
+async function readFolderGit(folderPath) {
   let status = { git: false };
   try {
     await folderAccess.mustAnswer(folderPath);
@@ -2129,13 +2141,14 @@ async function folderGitInfo(folderPath, { force = false } = {}) {
     log.info?.('[projects] git status failed for', folderPath, err.message);
     // Not kept: the page asks again as soon as the share is back.
     if (err.code === 'NOT_REACHABLE') return status;
+    if (err.timedOut) return gitStatusCache.get(folderPath)?.status || { git: false, unknown: true };
   }
   gitStatusCache.set(folderPath, { at: Date.now(), status });
   return status;
 }
 
 /**
- * { git: false } | { git: true, branch } for a folder the user has only picked.
+ * { git: false, unknown? } | { git: true, branch } for a folder the user has only picked. unknown: git took too long to say.
  * The dialog asks no more than this, so the folder's files and its status are
  * left alone until it is attached.
  */
@@ -2145,6 +2158,7 @@ async function folderGitBranch(folderPath) {
     if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) return { git: true, branch: await git.currentBranch(folderPath) };
   } catch (err) {
     log.info?.('[projects] git branch failed for', folderPath, err.message);
+    if (err.timedOut) return { git: false, unknown: true };
   }
   return { git: false };
 }
@@ -2183,7 +2197,8 @@ const projectGitInfo = require('./shared-read').createSharedRead(async (projectI
     // One that cannot be read keeps its place, with what git says about it.
     ...(await folderSnapshot(folder.path).then(withReviewed(folder.path)).catch((err) => {
       log.info?.('[projects] git info failed for', folder.path, err.message);
-      return { git: false, error: err.message };
+      // slow: it says nothing about the folder, so the page keeps what it has.
+      return { git: false, error: err.message, ...(err.timedOut ? { slow: true } : {}) };
     })),
   })));
   return { ok: true, repositories };

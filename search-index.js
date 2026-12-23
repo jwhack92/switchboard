@@ -44,9 +44,9 @@ const SCHEMA = `
   CREATE VIRTUAL TABLE words USING fts5(text, tokenize='trigram', detail=none, content='', contentless_delete=1);
 `;
 
-/** The file cannot be trusted any more. A full disk is not that, nor is a wrong request. */
+/** The file cannot be trusted any more. A full disk is not that, nor is a wrong request, nor a file that a scanner holds. */
 function isDamage(err) {
-  return typeof err?.code === 'string' && /^(SQLITE_CORRUPT|SQLITE_NOTADB|SQLITE_IOERR|Z_)/.test(err.code);
+  return typeof err?.code === 'string' && /^(SQLITE_CORRUPT|SQLITE_NOTADB|SQLITE_IOERR_SHORT_READ|Z_)/.test(err.code);
 }
 
 const MOST_TRIGRAMS = 12;   // in one question: each more costs time and rules out little; the check in the text sees the rest

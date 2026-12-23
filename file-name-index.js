@@ -8,14 +8,16 @@ const { Worker } = require('node:worker_threads');
 const folderAccess = require('./folder-access');
 
 const WORKER = path.join(__dirname, 'workers', 'index-file-names.js');
-// Above the worker's own time limit for a walk: a worker still silent is stuck.
+// Above the worker's own time limit for a walk. One that is late goes on: thrown away, what it has read
+// would be read again from the start at the next lookup.
 const DEADLINE_MS = 8000;
+const STUCK_MS = 60000;    // but one that has said nothing for this long is stuck
 // For a share to answer: a walk of one that does not would hold threads that all of the app reads with.
 const SHARE_MS = 1000;
 
 const missed = () => ({ matches: [], total: 0, partial: true });
 
-function createFileNameIndex({ workerPath = WORKER, WorkerClass = Worker, idleMs = 60000, access = folderAccess } = {}) {
+function createFileNameIndex({ workerPath = WORKER, WorkerClass = Worker, idleMs = 60000, stuckMs = STUCK_MS, access = folderAccess } = {}) {
   let current = null; // { worker, pending: id -> finish, idle }
   let lastId = 0;
   let stopped = false;
@@ -27,11 +29,19 @@ function createFileNameIndex({ workerPath = WORKER, WorkerClass = Worker, idleMs
     try { box.worker.terminate()?.catch?.(() => {}); } catch {}
   }
 
+  function rest(box) {
+    clearTimeout(box.idle);
+    box.idle = setTimeout(() => discard(box), idleMs);
+    box.idle.unref?.();
+  }
+
   function start() {
     const worker = new WorkerClass(workerPath);
-    const box = { worker, pending: new Map(), idle: null };
+    const box = { worker, pending: new Map(), late: new Set(), heard: 0, since: 0, idle: null };
     worker.on('message', message => {
       const { id, matches, total, partial } = message || {};
+      box.heard = Date.now();
+      if (box.late.delete(id) && !box.pending.size && !box.late.size) rest(box);
       box.pending.get(id)?.({ matches, total, partial });
     });
     worker.on('error', () => discard(box));
@@ -60,14 +70,19 @@ function createFileNameIndex({ workerPath = WORKER, WorkerClass = Worker, idleMs
     return new Promise(resolve => {
       const id = ++lastId;
       clearTimeout(box.idle);
-      const timer = setTimeout(() => discard(box), deadlineMs);
+      const asked = Date.now();
+      const timer = setTimeout(() => {
+        if (Date.now() - Math.max(box.heard, box.since) >= stuckMs) { discard(box); return; }
+        box.late.add(id);
+        box.pending.get(id)?.(missed());
+      }, deadlineMs);
+      if (!box.pending.size && !box.late.size) box.since = asked;
       box.pending.set(id, answer => {
         box.pending.delete(id);
         clearTimeout(timer);
         resolve(answer);
-        if (current === box && !box.pending.size) {
-          box.idle = setTimeout(() => discard(box), idleMs);
-          box.idle.unref?.();
+        if (current === box && !box.pending.size && !box.late.size) {
+          rest(box);
         }
       });
       try { box.worker.postMessage({ id, type: 'lookup', roots, name, suffix, limit }); } catch { discard(box); }

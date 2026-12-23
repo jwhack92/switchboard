@@ -217,3 +217,8 @@ button.gd-no:hover { color: var(--c-text-90b); background: rgb(var(--c-accent-ti
 .git-file-viewer .viewer-toolbar-info { flex: 1; }
 .git-file-back { flex: none; }
 .git-file-viewer .viewer-panel-editor { min-height: 0; }
+
+/* ---- "Git is slow now" ---- */
+#git-late { margin-bottom: 10px; }
+.git-late-again { margin-left: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.git-late-again:disabled { opacity: 0.6; cursor: default; }

@@ -146,7 +146,7 @@ async function hooksBefore(root) {
 const isSeen = (one) => !!one && typeof one.path === 'string' && typeof one.code === 'string' && typeof one.inIndex === 'string';
 
 /** All that has to be so before git is started. Holds the repository when it answers with `args`. */
-async function prepare(dir, { message, amend, seen }, options, tries = 3) {
+async function prepare(dir, { message, amend, seen, branch }, options, tries = 3) {
   if (typeof message !== 'string' || !message.trim()) throw new Error('A commit needs a message');
   if (message.length > MAX_MESSAGE || message.includes('\0')) throw new Error('This message is too long, or not text');
   if (!Array.isArray(seen) || !seen.every(isSeen)) throw new Error('This is not a list of files');
@@ -160,6 +160,8 @@ async function prepare(dir, { message, amend, seen }, options, tries = 3) {
   const operation = git.gitOperation(place.gitDir);
   if (operation && operation !== 'bisect') throw new Error(`A ${operation} is in progress in this repository, and a commit would be a part of it. Finish it in a terminal.`);
   const staged = changes.filter(isStaged);
+  // On a slow computer the page can show a list from before a session changed the branch.
+  if (typeof branch === 'string' && branch !== (head.oid && head.branch)) return { root, stale: true, changes };
   if (stagedKey(staged) !== stagedKey(seen)) return { root, stale: true, changes };
   if (!staged.length && !amend) throw new Error('Nothing is staged');
   let before = head.oid ? { id: head.oid } : null;
@@ -181,7 +183,7 @@ async function prepare(dir, { message, amend, seen }, options, tries = 3) {
   await mustNameNoOther();
   // A session's git came between the look and this: look again. Its commit must not be the one that is amended.
   const moved = !!amend && await headId(root) !== amend;
-  if (moved || await stampNow() !== stamp) return tries > 1 ? prepare(dir, { message, amend, seen }, options, tries - 1) : { root, stale: true, changes };
+  if (moved || await stampNow() !== stamp) return tries > 1 ? prepare(dir, { message, amend, seen, branch }, options, tries - 1) : { root, stale: true, changes };
   committing.add(root);
   return { root, staged, before, args: ['-c', 'core.fsmonitor=', '-c', 'i18n.commitEncoding=UTF-8', ...off,
     'commit', '--quiet', '--cleanup=whitespace', ...(amend ? ['--amend'] : []), '-F', '-'] };

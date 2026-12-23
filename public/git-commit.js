@@ -224,8 +224,9 @@ const gitCommit = (() => {
     state.asked = now;
     const answer = await window.api.projectGitLastCommit(project.id, repo.path).catch(() => null);
     if (state.asked !== now) return;
-    state.last = answer?.commit || null;
-    if (!state.last) state.asked = ''; // before the first commit, or no answer: the next look asks again
+    const isKnown = !!answer && !answer.error;
+    if (isKnown || !state.draft?.amend) state.last = answer?.commit || null; // an amend stays one while git gives no answer
+    if (!isKnown || !state.last) state.asked = ''; // before the first commit, or no answer: the next look asks again
     if (answer && !answer.error && dropOldAmend(state)) keep(state);
     if (shown?.state === state) paint();
   }
@@ -255,7 +256,7 @@ const gitCommit = (() => {
     Object.assign(state, { busy: true, made: null, failed: null, note: '' });
     paint();
     let answer;
-    try { answer = await window.api.projectGitCommit(project.id, repo.path, { message, amend: amend?.id || null, seen }); } catch (err) { answer = { error: err?.message }; }
+    try { answer = await window.api.projectGitCommit(project.id, repo.path, { message, amend: amend?.id || null, seen, branch: repo.branch }); } catch (err) { answer = { error: err?.message }; }
     state.busy = false;
     state.asked = '';
     // Another window does not know of the commit, and what was written there meanwhile is newer.
@@ -274,7 +275,7 @@ const gitCommit = (() => {
       // What a hook changed stays until the next commit.
       if (!answer.made.differs.length) sayFor(state);
     }
-    if (answer?.stale) state.failed = { why: 'What is staged is not what was on screen any more, so nothing was committed. The list is new now: look at it, then commit again.', output: '', about: stagedNow(answer.changes) };
+    if (answer?.stale) state.failed = { why: 'What is staged, or the branch, is not what was on screen any more, so nothing was committed. The list is new now: look at it, then commit again.', output: '', about: stagedNow(answer.changes) };
     else if (answer?.failed) state.failed = answer.failed;
     else if (!answer?.made) state.failed = { why: answer?.error || 'Git gave no answer.', output: '' };
     if (shown?.state === state) paint();

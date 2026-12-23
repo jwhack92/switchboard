@@ -151,12 +151,12 @@
 
     function paintFacts({ facts, parts }) {
       if (!facts) return;
-      const { files: list, fileCount, filesCut, insertions, deletions, commits, open, error } = facts;
+      const { files: list, fileCount, filesCut, newUnknown, insertions, deletions, commits, open, error } = facts;
       const known = (value, text) => (value === null || value === undefined ? 'not known' : text(value));
       parts.worked.textContent = workedText(facts.workedMs === 0 && facts.text ? 1 : facts.workedMs);
       parts.tokens.textContent = known(facts.tokens, (n) => (n ? formatTokens(n) : facts.text ? 'not counted yet' : '0'));
       parts.commits.textContent = known(commits, String);
-      parts.files.replaceChildren(list ? `${fileCount}${filesCut ? ' or more' : ''}` : 'not known');
+      parts.files.replaceChildren(list ? `${fileCount}${newUnknown ? ', new files not known' : filesCut ? ' or more' : ''}` : 'not known');
       if (insertions) parts.files.append(' ', el('span', 'gg-plus', `+${insertions}`));
       if (deletions) parts.files.append(' ', el('span', 'gg-minus', `−${deletions}`));
       parts.files.append(el('div', open ? 'at-open' : 'at-tasks', open ? `${open} not committed` : open === 0 && fileCount ? 'all committed' : '\u00a0')); // always a line, so that the answers begin side by side
@@ -209,7 +209,7 @@
         line.onclick = () => choose(row);
         return line;
       }));
-      if (!rows.length) files.append(el('div', 'at-none', columns.some(({ facts }) => facts.error) ? 'No changed file is known.' : 'None of them has changed a file yet.'));
+      if (!rows.length) files.append(el('div', 'at-none', columns.some(({ facts }) => facts.error || facts.newUnknown) ? 'No changed file is known.' : 'None of them has changed a file yet.'));
       if (rows.length > shown.length) files.append(el('div', 'at-none', `${rows.length - shown.length} more files are not listed here.`));
       if (at) [...files.children].find((line) => line.dataset.path === at)?.focus({ preventScroll: true });
       const row = rows.find((one) => one.path === chosen) || rows[0];

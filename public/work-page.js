@@ -75,6 +75,8 @@ function createSessionWorkView(sessionId) {
         const [repo, i] = next;
         const answer = await window.api.sessionWorkRepository(id, repo).catch((err) => ({ error: err.message }));
         if (isOld()) return;
+        // Git gave no answer: what it said before stays, and the next change asks again.
+        if (answer.late && answers[i]?.ok) continue;
         answers[i] = answer;
         draw();
       }

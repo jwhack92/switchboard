@@ -504,7 +504,7 @@ nextMessages = require('./next-messages').createNextMessages({
 // --- The question before a quit that would stop work (quit-question.js) ---
 // Before every other handler of 'before-quit', and before the first window.
 const quitQuestion = require('./quit-wiring').askBeforeQuit({
-  app, ipcMain, registry, log, sessions: activeSessions,
+  app, dialog, ipcMain, registry, log, sessions: activeSessions,
   signals: () => sessionSignals.snapshot(),
   tasks: () => [...taskManager.running(), ...gitLand.running(), ...pullMake.running()],
   custody,
@@ -2654,7 +2654,7 @@ ipcMain.handle('driver-halt', (_event, reason) => {
     degraded: report.degraded,
     survivors: report.survivors,
   });
-  return { ok: true, degraded: report.degraded, survivors: report.survivors };
+  return { ok: true, degraded: report.degraded, survivors: report.survivors, kept: report.kept || [] };
 });
 
 ipcMain.handle('driver-clear-halt', () => {
@@ -4686,8 +4686,11 @@ if (!gotSingleInstanceLock) {
       // A process we could not kill is the one case that must be loud: the app
       // would otherwise present a clean slate while something still runs.
       log.error('[custody] SURVIVORS after reap:', JSON.stringify(reaped.survivors));
-      driverStore.halt('orphan survived reap — investigate before scheduling again');
     }
+    require('./halt-lift').haltForThoseLeft(reaped, {
+      store: driverStore, isPidAlive: custody.isPidAlive, log,
+      onLifted: () => registry.broadcast('driver-halted', { halted: driverStore.isHalted(), degraded: false, survivors: [] }),
+    });
 
     const startupHalt = driverStore.isHalted();
     if (startupHalt.halted) {

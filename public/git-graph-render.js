@@ -64,12 +64,13 @@
   const uncommittedText = ({ count, more }) => `Uncommitted changes (${count}${more ? '+' : ''})`;
 
   /** What the list does not show, a line each. all: it is the list of all branches, where HEAD has a place. */
-  function gitGraphNotes({ commits, head, uncommitted, refs, statusUnknown, refsUnknown, refsTruncated }, all) {
+  function gitGraphNotes({ commits, head, uncommitted, refs, statusUnknown, stashesUnknown, refsUnknown, refsTruncated }, all) {
     const notes = [];
     if (all && uncommitted && head && !commits.some(commit => commit.hash === head)) {
       notes.push(`${uncommittedText(uncommitted)} have no row in this list: the commit they were made on is further down and not loaded.`);
     }
     if (statusUnknown) notes.push('Uncommitted changes are not shown: git could not list them.');
+    if (stashesUnknown) notes.push('Stashes are not shown: git could not list them.');
     if (refsUnknown) notes.push('The names of the branches and tags are missing: git could not list them.');
     if (refsTruncated) notes.push(`Only ${refs.length.toLocaleString('en-US')} of the names of branches and tags are shown: this repository has more.`);
     return notes;

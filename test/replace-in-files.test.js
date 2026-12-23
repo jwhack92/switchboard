@@ -332,7 +332,7 @@ test('a file is written only when its new list is made: an expression can take f
   const replacer = createReplacer({ post: (message) => posted.push(message), write: () => order.push('write') });
   RegExp.prototype.exec = function (text) { if (text === 'new') order.push('list'); return exec.call(this, text); };
   try { await replacer.replace({ root, words: 'old', by: 'new', files: found.files }); } finally { RegExp.prototype.exec = exec; }
-  assert.deepEqual([order, posted[0].state], [['list', 'write'], 'done']);
+  assert.deepEqual([order, posted.map(({ type, state }) => state || type)], [['list', 'write'], ['writing', 'done', 'done']]);
 });
 
 test('Stop while the windows are still asked: no file is written', async () => {

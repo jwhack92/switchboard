@@ -13,6 +13,7 @@ npm run smoke      # starts the real app and checks the main things
 
 - `npm run smoke` works on Windows and Linux. It uses temporary folders, invented sessions and a stand-in for Claude, and leaves screenshots. On Linux without a screen: `xvfb-run -a npm run smoke`.
 - `npm run smoke -- --day` works a day with 30 sessions in 10 projects and 3 windows in about a minute and a half, checks what must not get lost, and says how long each click took. Not part of CI.
+- `npm run smoke -- --busy` is a day on a very slow computer: 20 sessions, busy processors, and a git that sleeps 1 to 5 seconds, for some commands longer than the app waits. It fails when anything on the screen is not true, such as "not a Git repository" of a repository, and prints how long things took. `--cores 2` is how many processors the app gets. About two minutes, Linux only, not part of CI.
 - `npm run smoke -- --ways` works in 18 sessions, 8 projects and 3 windows and says how many clicks, keys and seconds six ways between them take. `--app <folder>` does the same in another version, `--size 1920x1080` and `--light` are for its pictures. Half a minute, and part of `--all`.
 - `npm run smoke -- --surprises` presses what once did something else than a person expects: the lit tab, a menu's own button, the header of the terminal. Part of `--all`.
 - `npm run smoke -- --calm-screen` looks whether the header of the terminal keeps its height whatever is in it, and whether anything that comes by itself lies over the terminal or moves it. Part of `--all`.

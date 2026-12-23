@@ -348,8 +348,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const { working = 0, tasks = [] } = entry.sessions || {};
     if (working) notes.push(`${working === 1 ? 'A session is' : `${working} sessions are`} still working in it.`);
     if (tasks.length) notes.push(`${tasks.length === 1 ? 'A task is' : 'Tasks are'} still running in it: ${named(tasks)}.`);
-    const { names } = await worktrees.filesOf(entry.path).catch(() => ({ names: [] }));
-    if (names.length) notes.push(`${count(names.length, 'file is', 'files are')} not committed there and ${names.length === 1 ? 'does' : 'do'} not go along: ${named(names)}.`);
+    const { names } = await worktrees.filesOf(entry.path).catch(() => ({ names: null }));
+    if (!names) notes.push('Git could not say whether files are not committed there. Such files do not go along.');
+    else if (names.length) notes.push(`${count(names.length, 'file is', 'files are')} not committed there and ${names.length === 1 ? 'does' : 'do'} not go along: ${named(names)}.`);
     return notes;
   }
 

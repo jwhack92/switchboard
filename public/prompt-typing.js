@@ -29,7 +29,8 @@
 
   // When the box is looked at after the paste. In one write with the text the
   // program takes the Enter as part of the paste.
-  const LOOK_MS = [250, 150, 200, 400, 500];
+  // On a busy computer the program draws it seconds later; a key of the user ends the wait (mayEnter).
+  const LOOK_MS = [250, 150, 200, 400, 500, 1000, 2000, 4000];
   const SETTLE_TRIES = 5;
   const SETTLE_MS = 400;
   // The time Hand off and Ultracode have for their Enter (ctx-handoff.js).

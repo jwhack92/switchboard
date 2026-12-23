@@ -20,7 +20,11 @@ const inTime = (promise, otherwise, ms = ANSWER_MS) => {
   const late = new Promise((resolve) => { timer = setTimeout(resolve, ms, otherwise); });
   return Promise.race([promise.catch(() => otherwise), late]).finally(() => clearTimeout(timer));
 };
-const isFolder = (folder, fsp = fs.promises) => inTime(fsp.stat(folder).then((stat) => stat.isDirectory()), false);
+/** Null: no answer yet, which is not "no". */
+const isFolder = (folder, fsp = fs.promises) => inTime(fsp.stat(folder).then((stat) => stat.isDirectory(), (err) => {
+  if (['ENOENT', 'ENOTDIR'].includes(err.code)) return false;
+  throw err;
+}), null);
 
 /**
  * paths: the folders in the file; from: the system it was made on; known: the folders Switchboard has here.

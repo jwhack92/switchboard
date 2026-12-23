@@ -14,7 +14,7 @@ const { createSearchIndex, isDamage } = require('../search-index');
  *                                                      behind: changes the watcher did not report are not read yet
  *                   { type: 'answer', id, places, passages } or { type: 'answer', id, error }
  *                   { type: 'log', level, text }
- *                   { type: 'failed', error }          nothing works any more
+ *                   { type: 'failed', error, code }    nothing works any more, or the file is held (code)
  *
  * Searches run in slices. Between two slices messages come in, every other search has its slice,
  * and there is a short step of reading.
@@ -72,7 +72,7 @@ function createSearchWorker({ index, post, pause = () => new Promise(setImmediat
       }
       ended = true;
       try { stopSearches(); searches.clear(); index.close(); } catch {}
-      post({ type: 'failed', error: err.message });
+      post({ type: 'failed', error: err.message, code: err.code });
       return false;
     }
   }

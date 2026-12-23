@@ -371,6 +371,7 @@ function openQuickSwitcher() {
   let closed = false;
   let left = 0; // found, but not listed
   let everyItem = null; // the archived ones too: for an id or a number
+  let searching = null; // the words main searches the conversations for now
   let named = { query: null, ids: new Set(), isMore: false }; // the sessions whose conversation has the words or names the pull request, from main
   let asking = 0;
 
@@ -408,7 +409,7 @@ function openQuickSwitcher() {
 
   function tellFooter() {
     const type = shown[selected]?.type;
-    footer.textContent = !shown.length ? (input.value.trim() ? 'Nothing matches' : 'No sessions yet. Type to find a folder to start one in, or an action')
+    footer.textContent = !shown.length ? (input.value.trim() ? (searching === input.value.trim() ? 'Searching the conversations\u2026' : 'Nothing matches') : 'No sessions yet. Type to find a folder to start one in, or an action')
       : type === 'project' ? `Enter starts it · ${isMac ? 'Cmd' : 'Ctrl'}+Enter sets the options first · Esc closes`
       : left ? `${left} more: type to narrow the list`
       : type === 'action' ? 'Enter runs it · Esc closes'
@@ -437,7 +438,11 @@ function openQuickSwitcher() {
   async function askConversations({ isMore = false } = {}) {
     const query = input.value.trim();
     if (named.query === query) { if (isMore) addSaid(); return; }
+    // Not at once: on a fast computer it would only flicker.
+    const slow = setTimeout(() => { if (closed || input.value.trim() !== query) return; searching = query; tellFooter(); }, 400);
     const answer = await window.api.search('session', query, false, null, 'switcher').catch(() => null); // named, or it would end the search of the sidebar
+    clearTimeout(slow);
+    if (searching === query) { searching = null; if (!closed) tellFooter(); }
     if (!answer || closed || input.value.trim() !== query) return;
     named = { query, ids: new Set(answer.ids.slice(0, QUICK_SWITCH_MAX_ROWS)), passages: answer.passages || {}, isMore };
     if (isMore) addSaid(); else render();

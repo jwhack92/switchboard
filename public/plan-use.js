@@ -213,6 +213,7 @@
       const mine = ++loads;
       const next = await window.api.planUse().catch(() => null);
       if (gone || mine !== loads) return;
+      if (!next && state) return; // what was read before stays, with its time
       if (!next) { limits.replaceChildren(el('p', 'pu-quiet', 'The usage could not be read.')); return; }
       state = next;
       drawLimits();
