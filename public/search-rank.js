@@ -111,11 +111,13 @@
 
   const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
   const MONTH = `(${MONTHS.map((m) => `${m}|${m.slice(0, 3)}`).join('|')}|sept)`;
-  const DATES = new RegExp(`(?<![\\w/.-])(?:(\\d{4})-(\\d{2})(?:-(\\d{2}))?|(\\d{1,2})(?:st|nd|rd|th)?\\.? ${MONTH}(?: (\\d{4}))?|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?|(yesterday|today))(?![\\w/-])`, 'gi');
+  const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const DATES = new RegExp(`(?<![\\w/.-])(?:(\\d{4})-(\\d{2})(?:-(\\d{2}))?|(\\d{1,2})(?:st|nd|rd|th)?\\.? ${MONTH}(?: (\\d{4}))?|${MONTH} (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?|(yesterday|today)|(?:last )?(${WEEKDAYS.join('|')}))(?![\\w/-])`, 'gi');
 
   /**
    * The days in a query: { query, days }. Each stands in the query as one word then; days: Map of that
-   * word -> [from, to). A day without a year is the last one there was. What is in quotes is left alone.
+   * word -> [from, to). A day without a year is the last one there was, and a day of the week the last one
+   * before today, with its date as a third: whoever means today says so. What is in quotes is left alone.
    */
   function daysIn(query, nowMs) {
     const days = new Map();
@@ -127,7 +129,15 @@
       days.set(plain(text), [from.getTime(), to.getTime()]);
       return `"${text}"`;
     };
-    const changed = query.split(/("[^"]*")/).map((piece) => (piece[0] === '"' ? piece : piece.replace(DATES, (text, y, m, d, d1, m1, y1, m2, d2, y2, word) => {
+    const changed = query.split(/("[^"]*")/).map((piece) => (piece[0] === '"' ? piece : piece.replace(DATES, (text, y, m, d, d1, m1, y1, m2, d2, y2, word, weekday) => {
+      if (weekday) {
+        const back = (now.getDay() - WEEKDAYS.findIndex((name) => name.toLowerCase() === weekday.toLowerCase()) + 7) % 7 || 7;
+        const on = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back);
+        const said = add(text, on.getFullYear(), on.getMonth(), on.getDate(), true);
+        const month = MONTHS[on.getMonth()];
+        days.get(plain(text)).push(`${WEEKDAYS[on.getDay()]}, ${on.getDate()} ${month[0].toUpperCase()}${month.slice(1)}`);
+        return said;
+      }
       if (word) return add(text, now.getFullYear(), now.getMonth(), now.getDate() - (word.toLowerCase() === 'today' ? 0 : 1), true);
       if (y) return add(text, +y, m - 1, d ? +d : undefined);
       const month = MONTHS.findIndex((name) => name.startsWith((m1 || m2).toLowerCase().slice(0, 3)));
@@ -150,12 +160,12 @@
 
   // Why a session answers a word that its text need not hold: { points, note }, or null.
 
-  /** day: [from, to) of daysIn(). */
-  function dayFact(word, [from, to], { created, modified }) {
+  /** day: [from, to) of daysIn(), and how it is written, if not as it was typed. */
+  function dayFact(word, [from, to, said = word], { created, modified }) {
     const begun = Date.parse(created || modified), last = Date.parse(modified);
     const isIn = (at) => at >= from && at < to;
-    if (isIn(begun) || isIn(last)) return { points: 45, note: `${isIn(begun) ? 'Started' : 'Last used'} ${word}` };
-    return begun < from && last >= to ? { points: 15, note: `In use ${word}` } : null;
+    if (isIn(begun) || isIn(last)) return { points: 45, note: `${isIn(begun) ? 'Started' : 'Last used'} ${said}` };
+    return begun < from && last >= to ? { points: 15, note: `In use ${said}` } : null;
   }
 
   /** place: folderNames() of its project, or null. The same for all sessions of a folder. */
