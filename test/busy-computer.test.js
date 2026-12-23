@@ -393,6 +393,20 @@ test('how far a branch is behind: what was said of another branch goes at once, 
   assert.equal(line.hidden, false);
 });
 
+test('a stop of the last start stays when the list of programs could not be read: nobody has looked whether they have ended', (t) => {
+  const store = require('../driver-store');
+  const { haltForThoseLeft, REASON } = require('../halt-lift');
+  store.init({ dir: tmpDir(t), log: { error() {} } });
+  store.halt(REASON);
+  const timers = [];
+  // What reap() of driver-custody.js answers then.
+  haltForThoseLeft({ results: [], survivors: [], kept: [], degraded: false, error: 'EBUSY: resource busy or locked' }, {
+    store, isPidAlive: () => true, log: { info() {} }, setTimer: (fn) => { timers.push(fn); return 1; },
+  });
+  while (timers.length) timers.shift()();
+  assert.equal(store.isHalted().reason, REASON);
+});
+
 test('the stop that a start wrote is lifted by the next start too, when the app was closed before the program ended', (t) => {
   const store = require('../driver-store');
   const { haltForThoseLeft } = require('../halt-lift');
