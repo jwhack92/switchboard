@@ -40,7 +40,8 @@ const FOUND = { has: ['GET'], out: [{ number: 41, url: URL_OF(41), into: 'main',
 
 function setUp(t, { branch = 'claude/fix-the-login', url = `https://github.com/${REPO}.git`, files = { 'a.txt': '1\n' } } = {}) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb pull é ')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  // Not in one go: a look that failed can still read in there, and on Windows its folder stays until that is over.
+  t.after(() => { late = []; return fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const repo = repoWith(files, path.join(base, 'repo'));
   const origin = bareOf(repo, path.join(base, 'acme-harbor.git'));
   const other = bareOf(repo, path.join(base, 'other-harbor.git')); // git@github.com:other/harbor.git
@@ -133,7 +134,6 @@ test('the look says what goes and what is pushed, and changes nothing', async (t
   await assert.rejects(pulls.look(repo, { into: 'gone' }), { stale: true });
 
   // A git without an answer in time says neither that there is nothing open nor that there is no template.
-  t.after(() => { late = []; });
   const openUnknown = 'Git could not say whether files are not committed. Such files do not go along.';
   const templateUnknown = 'Git could not read the template for pull requests, if there is one. It is not in the text.';
   late = ['status', 'cat-file'];
