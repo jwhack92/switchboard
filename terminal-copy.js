@@ -137,7 +137,8 @@ function rowsOf({ pieces, count, lengths, rows }) {
     const place = (y) => y - first + line;
     for (const name of ['some', 'more']) for (const [y, cells] of piece[name]) if (y >= first && y < last) made[name].push([place(y), cells]);
     for (const { id, data, rows: inside } of piece.links) {
-      const at = inside.filter((y) => y >= first && y < last).map(place);
+      // Of the rows with the screen all: the mark of a link that is on can be below the last one, after a new size with fewer.
+      const at = (piece === tail ? inside : inside.filter((y) => y >= first && y < last)).map(place);
       if (!at.length && piece !== tail) continue; // that has those no line has: public/terminal-carry.js addLinks()
       if (links.has(id)) links.get(id).rows.push(...at); else links.set(id, { id, data, rows: at });
     }
