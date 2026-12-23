@@ -8,7 +8,7 @@
 // breaks it. Spaces are not compared: a line that was broken at another width has
 // others at the break.
 //
-// The console of Windows 10 loses a letter itself: when a program has just filled a row to
+// The console of Windows loses a letter itself: when a program has just filled a row to
 // its last column and the console gets another size, what is printed next stands over that
 // letter, on its own screen too.
 

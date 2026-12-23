@@ -14,7 +14,7 @@
 //
 // Only this may take text away: the program or the user clears it, a full terminal
 // (10,000 lines) lets go of its oldest, and after a crash of the page there is what main
-// has kept, the last 256 KB. And the console of Windows 10 loses a letter at the edge at
+// has kept, the last 256 KB. And the console of Windows loses a letter at the edge at
 // times (numbered.js): that is let through, with a NOTE.
 //
 // It stops at the first fault. With --go-on it writes each one down and goes on, and what

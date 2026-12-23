@@ -22,7 +22,7 @@ test('a line that is another one is shown where it differs, however far back tha
   assert.match(found(long, long.slice(0, -4)), /^line 23 is another one: after \d+ characters it has "\S{20}" and not "\S{24}"$/);
 });
 
-test('one letter that the console of Windows 10 loses at the edge is let through, and nothing else', () => {
+test('one letter that the console of Windows loses at the edge is let through, and nothing else', () => {
   const printed = `#46:${lineOf(46).slice(4, -1)}`; // of plain letters, several rows long
   const at = 87; // the last of 88 columns
   assert.match(printed[at], /[a-z]/);
