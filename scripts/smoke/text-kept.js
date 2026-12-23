@@ -294,8 +294,12 @@ async function runChecks(run, out, results) {
         if (await STEPS[kind](one) === false) { done[done.length - 1] += ' (not possible)'; }
         for (const other of all) {
           // The console of Windows 10 draws the other screen over the normal one: there is nothing to compare until it is back.
+          // Then it is looked at as after what happened meanwhile.
+          other.crashed ||= kind === 'crash' && other.page === one.page;
           if (other.aside && process.platform === 'win32') continue;
-          await verify(other, { cleared: other === one && CLEARS.includes(kind), crashed: kind === 'crash' && other.page === one.page, rebuilt: REBUILDS.includes(kind) }).catch((err) => {
+          const { crashed } = other;
+          other.crashed = false;
+          await verify(other, { cleared: other === one && CLEARS.includes(kind), crashed, rebuilt: REBUILDS.includes(kind) }).catch((err) => {
             if (!process.argv.includes('--go-on')) throw err;
             faults.push(done.at(-1));
             console.log(`  fault ${faults.length}, after ${done.at(-1)}: ${err.message.slice(0, 500)}`);
