@@ -15,13 +15,15 @@
 //   - every export is wrapped and answers { error } instead of throwing,
 //   - every worker handler and every timer callback is wrapped the same way,
 //   - a failure on the write path turns the store off (state 'disabled');
-//     it never propagates,
+//     it never propagates. Only a store that another program is using is not
+//     turned off: what was to be written waits, and is tried again,
 //   - the five queries return a Promise that always resolves, to the answer or
 //     to { error, scan }; it never rejects.
 // The store is derived data: a corrupt file is renamed away and rebuilt, a
 // schema or parser change (or the Rebuild button) sets the file aside as
-// token-usage.db.before-rebuild-<ms> and rebuilds. It never migrates and never
-// refuses to start.
+// token-usage.db.before-rebuild-<ms> and rebuilds. It never migrates. Of
+// transcripts that are gone it holds the only record, so while the file cannot
+// be set aside there is no rebuild: that is said, and all stays as it was.
 //
 // It does not require electron, the parser, or (at load time) the queries
 // module: log, broadcast, the worker and the clock arrive through init(ctx).
@@ -75,6 +77,12 @@ const WAITING_MAX = 200;                // queries waiting for an answer; past t
 const SIG_CLOSING = 0;                  // the two int32 shared with the query worker (see its header)
 const SIG_CLOSED = 1;
 
+const BUSY_WAIT_MS = 1000;              // this thread waits that long for another program that writes the store ...
+const BUSY_AGAIN_WAIT_MS = 50;          // ... and only that long until a write has gone through again
+const BUSY_AGAIN_MS = 5000;             // then the same is tried again
+const OPEN_AGAIN_MS = 15000;            // the same for a store that could not be opened
+const TIDY_GONE_MS = 10000;             // longest wait for the end of token-usage-tidy.js after it was stopped
+
 // ---------------------------------------------------------------- schema ----
 
 const TABLES_SQL = `
@@ -120,9 +128,7 @@ CREATE TABLE IF NOT EXISTS responses (
   cache_read      INTEGER NOT NULL,
   thinking        INTEGER,
   finalized       INTEGER NOT NULL,
-  stop_reason     TEXT,
-  n               INTEGER NOT NULL DEFAULT 1,  -- answers in this row, first_ts the time of the first:
-  first_ts        INTEGER                      -- more than one only in a sum (token-usage-tidy.js)
+  stop_reason     TEXT
 );
 
 -- Files that have an answer whose row belongs to another file. (Older versions wrote the owner here too.)
@@ -194,12 +200,6 @@ const UPSERT_SQL =
   '\nWHERE ' + BETTER + ' OR ' + TAKEOVER;
 
 function createSchema(db) { db.exec(TABLES_SQL); }
-/** Columns that came later. A new schema version would rebuild the store, and lose what only it still knows. */
-function ensureColumns(db) {
-  const has = new Set(db.prepare('PRAGMA table_info(responses)').all().map((c) => c.name));
-  if (!has.has('n')) db.exec('ALTER TABLE responses ADD COLUMN n INTEGER NOT NULL DEFAULT 1');
-  if (!has.has('first_ts')) db.exec('ALTER TABLE responses ADD COLUMN first_ts INTEGER');
-}
 function createIndexes(db) { db.exec(INDEXES_SQL); }
 
 // ------------------------------------------------------------- day helpers ----
@@ -316,6 +316,14 @@ let broadcastTimer = null;
 let tzTimer = null;
 let indexTimer = null;        // the chain that builds the secondary indexes, one per timer turn
 let tidying = null;           // { stop } while token-usage-tidy.js works on the file: nothing is written here then
+let tidyGoing = null;         // a promise while it was stopped and its process is not gone: it can still hold the file
+let tidyOwed = false;         // it is due, and starts when the scanner has answered what it was asked
+const asked = new Set();      // rel paths of scan requests without their last chunk
+let held = [];                // [{ from, msg }] of the scanner that wait until the store can be written, in their order
+let heldTimer = null;
+let rescanWaits = false;      // Rebuild waits for tidyGoing
+let openTimer = null;         // the store is in use and is opened again then
+let busy = false;             // another program held the store at the last try to write
 let movedTimer = null;        // the chain that joins renamed files to their history, one step per timer turn
 let lastBroadcastMs = -Infinity;
 
@@ -346,6 +354,36 @@ function isCorrupt(err) {
   return isCorruptCode(err ? err.code : null);
 }
 
+function isBusy(err) {
+  return !!err && typeof err.code === 'string' && (err.code.startsWith('SQLITE_BUSY') || err.code.startsWith('SQLITE_LOCKED'));
+}
+
+/**
+ * Runs a step that writes. False: another program is using the store, nothing was written, and the
+ * caller tries the same again later. Every wait stops the whole app, so after the first the next ones are short.
+ */
+function written(step) {
+  try {
+    step();
+  } catch (err) {
+    if (!isBusy(err)) throw err;
+    logOnce('warn', '[token-usage] another program is using the store; what is new is written when it is free');
+    setBusy(true);
+    return false;
+  }
+  setBusy(false);
+  return true;
+}
+
+function setBusy(now) {
+  if (busy === now) return;
+  busy = now;
+  if (db) db.pragma('busy_timeout = ' + (busy ? BUSY_AGAIN_WAIT_MS : BUSY_WAIT_MS));
+}
+
+/** token-usage-tidy.js has the file, or can have it. */
+const fileTaken = () => tidying !== null || tidyGoing !== null;
+
 function unavailable() {
   return { error: 'Token store unavailable: ' + (lastError || 'not initialised') };
 }
@@ -354,9 +392,10 @@ function fail(where, err, writePath) {
   const msg = errMsg(err);
   logOnce('error', '[token-usage] ' + where + ' failed: ' + msg);
   // A corrupt store is recovered wherever it shows itself (a query included);
-  // any other failure turns the store off only when it came from the write path.
+  // any other failure turns the store off only when it came from the write path,
+  // and not when another program is only using the file.
   if (state === 'ok' && isCorrupt(err)) recoverCorrupt(msg);
-  else if (writePath) disableWith(msg);
+  else if (writePath && !isBusy(err)) disableWith(msg);
   return { error: msg };
 }
 
@@ -447,9 +486,10 @@ function closeDbQuiet() {
   if (handle) { try { handle.close(); } catch { /* already closed or broken */ } }
 }
 
-function applyPragmas() {
+function openFile() {
+  db = new Database(dbPath, { timeout: BUSY_WAIT_MS });
+  busy = false;
   db.pragma('journal_mode = WAL');
-  db.pragma('busy_timeout = 5000');
   db.pragma('synchronous = NORMAL');   // derived data: a crash costs at most a rescan
   db.pragma('journal_size_limit = 16777216');   // a long write leaves a large file beside it, which would stay that large
 }
@@ -544,8 +584,11 @@ function removeDbFiles() {
 function quarantine() {
   closeQueryWorker();       // its open handle would make every rename fail on Windows
   const stamp = Date.now();
-  for (const sfx of ['', '-wal', '-shm']) {
-    try { renameHeld(dbPath + sfx, dbPath + '.corrupt-' + stamp + sfx); } catch { /* each one on its own */ }
+  // The main file first. While it cannot be moved its log stays with it: without
+  // the log it would lose more. The store is off then, and Try again tries it anew.
+  renameHeld(dbPath, dbPath + '.corrupt-' + stamp);
+  for (const sfx of ['-wal', '-shm']) {
+    try { renameHeld(dbPath + sfx, dbPath + '.corrupt-' + stamp + sfx); } catch { /* not there */ }
   }
 }
 
@@ -553,84 +596,101 @@ function quarantine() {
 // since been deleted would be gone for good (decision: "Keep them, marked
 // missing"). The store being replaced is therefore set aside as
 // token-usage.db.before-rebuild-<epoch ms>, and only the latest one is kept.
-// `complete` says the main file holds everything (the write-ahead log was
-// folded in): a file renamed without its log would be kept incomplete. Returns
-// false when the store was not kept; the caller then deletes it, as a rebuild
-// always did, and the warn line here is the only trace.
-function keepOldStore(complete) {
+// When it cannot be set aside there is no rebuild.
+
+/** Moves the closed store aside. { name }, or { why } when it is where it was. */
+function setAside() {
+  try {
+    // A log that is still there with bytes in it belongs to this file: another
+    // program has it open. Without it the file would be kept incomplete.
+    if (fs.statSync(dbPath + '-wal').size > 0) return { why: 'another program is using it' };
+  } catch { /* no log left: what a clean close leaves */ }
   const name = DB_FILE + KEPT_MARK + Date.now();
-  let why = 'its write-ahead log could not be folded into the main file';
-  let kept = false;
-  if (complete) {
-    try {
-      // A log that is still there with bytes in it belongs to this file.
-      if (fs.statSync(dbPath + '-wal').size > 0) complete = false;
-    } catch { /* no log left: what a clean close leaves */ }
+  try {
+    renameHeld(dbPath, path.join(dataDir, name)); // right after a large write, when a scanner looks at it
+    return { name };
+  } catch (err) {
+    return { why: errMsg(err) };
   }
-  if (complete) {
-    try {
-      renameHeld(dbPath, path.join(dataDir, name)); // right after a large write, when a scanner looks at it
-      kept = true;
-    } catch (err) {
-      why = errMsg(err);
-    }
-  }
-  if (!kept) {
-    logAt('warn', '[token-usage] rebuild: the previous store could not be kept (' + why + '); it is deleted instead');
-    return false;
-  }
-  logAt('info', '[token-usage] rebuild: the previous store is kept as ' + name);
+}
+
+function dropOlderCopies(name) {
   try {
     for (const other of fs.readdirSync(dataDir)) {
       if (!other.startsWith(DB_FILE + KEPT_MARK) || other === name) continue;
       try { fs.unlinkSync(path.join(dataDir, other)); } catch { /* tried again at the next rebuild */ }
     }
   } catch { /* the folder could not be listed: an older copy stays until the next rebuild */ }
-  return true;
 }
 
-// Set aside and rebuild (schema or parser change, Rebuild). Renaming, like the
-// delete it replaces, is cheaper than DROP on a 60 MB file; the delete is the
-// fallback for a file that could not be kept, and the DROP for one that could
-// not be deleted either, so a rebuild can never be refused.
-function wipeAndReopen() {
-  // First, and confirmed: on Windows the query worker's open handle makes the
-  // rename fail, and a reader makes the checkpoint below wait out the busy timeout.
-  const readerClosed = closeQueryWorker();
-  // Only the latest copy is kept, so a store whose first backfill never
-  // finished (the flag is still the '' stampFresh wrote) must not take the
-  // place of the copy kept before it: that one is a full store, this one holds
-  // part of what a walk was still reading. It is deleted, as a rebuild did
-  // before copies were kept. A flag that cannot be read says nothing, and the
-  // store is then kept as any other.
-  let unfinished = false;
-  try { unfinished = !!db && !!S && getMeta('backfill_done') === ''; } catch { /* unknown */ }
-  let complete = false;
-  if (db && readerClosed && !unfinished) {
-    try {
-      const r = db.pragma('wal_checkpoint(TRUNCATE)');
-      complete = Array.isArray(r) && r.length > 0 && r[0].busy === 0;
-    } catch { /* not complete: the store is deleted, not kept */ }
-  }
-  closeDbQuiet();
-  gen++;
-  if (unfinished) logAt('info', '[token-usage] rebuild: the store being replaced had not finished its first backfill; it is deleted, not kept');
-  else keepOldStore(complete);
-  removeDbFiles();          // the main file when it was not kept; what is left of its -wal and -shm either way
-  db = new Database(dbPath);
-  applyPragmas();
+function openEmpty() {
+  openFile();
   db.exec(DROP_SQL);
   createSchema(db);
   prepareMeta();
   stampFresh();
 }
 
+// Set aside and start empty (schema or parser change, Rebuild). Returns null, or
+// why the store could not be set aside: it is open and as it was then.
+function wipeAndReopen() {
+  const refuse = (why) => {
+    logAt('warn', '[token-usage] rebuild: the store could not be kept (' + why + '), so it is not rebuilt and stays as it is');
+    if (!db) { openFile(); prepareMeta(); }
+    return 'the numbers so far could not be kept aside (' + why + '), so nothing was changed';
+  };
+  // Only the latest copy is kept, so a store whose first backfill never
+  // finished (the flag is still the '' stampFresh wrote) must not take the
+  // place of the copy kept before it: that one is a full store, this one holds
+  // part of what a walk was still reading. It is deleted, as a rebuild did
+  // before copies were kept.
+  const unfinished = getMeta('backfill_done') === '';
+  // First, and confirmed: on Windows the query worker's open handle makes the
+  // rename fail, and a reader makes the checkpoint below wait out the busy timeout.
+  const readerClosed = closeQueryWorker();
+  if (unfinished) {
+    closeDbQuiet();
+    gen++;
+    logAt('info', '[token-usage] rebuild: the store being replaced had not finished its first backfill; it is deleted, not kept');
+    removeDbFiles();        // what cannot be deleted is emptied by openEmpty
+    openEmpty();
+    return null;
+  }
+  if (!readerClosed) return refuse('a query is still reading it');
+  let folded = false;
+  let why = 'another program is using it';
+  try {
+    const r = db.pragma('wal_checkpoint(TRUNCATE)');
+    folded = Array.isArray(r) && r.length > 0 && r[0].busy === 0;
+  } catch (err) {
+    if (isCorrupt(err)) throw err;
+    why = errMsg(err);      // no room on the disk, for example
+  }
+  if (!folded) return refuse(why);
+  closeDbQuiet();
+  const aside = setAside();
+  if (!aside.name) return refuse(aside.why);
+  gen++;
+  try {
+    removeDbFiles();        // what is left of its -wal and -shm
+    openEmpty();
+  } catch (err) {
+    // No room for a new one, for example: the old one comes back.
+    closeDbQuiet();
+    removeDbFiles();
+    renameHeld(path.join(dataDir, aside.name), dbPath);
+    return refuse(errMsg(err));
+  }
+  logAt('info', '[token-usage] rebuild: the previous store is kept as ' + aside.name);
+  dropOlderCopies(aside.name);
+  return null;
+}
+
 function openOnce() {
   if (!Database) Database = require('better-sqlite3');
-  db = new Database(dbPath);
   // No quick_check here: it reads the whole file on the main thread. A corrupt
   // file shows itself at the first statement that fails, now or later.
-  applyPragmas();
+  openFile();
   createSchema(db);
   prepareMeta();
   const version = getMeta('schema_version');
@@ -638,13 +698,13 @@ function openOnce() {
     stampFresh();                                   // a file we have just created
   } else if (version !== String(SCHEMA_VERSION)) {
     logAt('info', '[token-usage] schema ' + version + ' -> ' + SCHEMA_VERSION + ': rebuilding the store');
-    wipeAndReopen();
+    const refused = wipeAndReopen();
+    if (refused) throw new Error(refused);          // rows of another version cannot be used: off, with the reason
   }
-  if (ctx && ctx.appVersion !== undefined && ctx.appVersion !== null) setMeta('app_version', String(ctx.appVersion));
+  if (ctx && ctx.appVersion !== undefined && ctx.appVersion !== null) written(() => setMeta('app_version', String(ctx.appVersion)));
   const zone = getMeta('tz');
   if (zone === null || zone === '') setMeta('tz', currentZone());
   else tzPending = zone !== currentZone();          // recomputed on the deferred path, never inline
-  ensureColumns(db);
   if (getMeta('indexes_built') === '1') createIndexes(db);
   prepareAll();
 }
@@ -728,7 +788,13 @@ function initImpl(c) {
   }
   // 2-5.
   fs.mkdirSync(dataDir, { recursive: true });
-  openStore();
+  try {
+    openStore();
+  } catch (err) {
+    if (!isBusy(err)) throw err;
+    openWhenFree();
+    return { ok: false, state: 'disabled', error: unavailable().error };
+  }
   state = 'ok';
   lastError = null;
   // The info lines (this one, a walk's start and end, the query worker's
@@ -746,6 +812,19 @@ function initImpl(c) {
 
 // ------------------------------------------------------- stopping, recovery ----
 
+// The store is in use by another program: by the tidying of an app that crashed,
+// or by a backup. It is opened by itself when it is free.
+function openWhenFree() {
+  disableWith('another program is using ' + DB_FILE + '; it is tried again by itself');
+  logOnce('warn', '[token-usage] ' + lastError);
+  openTimer = later(OPEN_AGAIN_MS, 'open again', () => {
+    openTimer = null;
+    if (state === 'ok' || stopped || reasonCode() !== 'failure') return;
+    initImpl(ctx);
+    if (state === 'ok') sendBroadcast();
+  });
+}
+
 function clearFlushTimers() {
   cancel(quietTimer); quietTimer = null;
   cancel(maxTimer); maxTimer = null;
@@ -756,12 +835,20 @@ function terminateWorker() {
   worker = null;            // cleared first, so the exit event of this worker is ignored
   workerReady = false;
   unansweredSinceMs = null;
+  forgetScanner();
   cancel(helloTimer); helloTimer = null;
   if (!w) return;
   try {
     const p = w.terminate();
     if (p && typeof p.catch === 'function') p.catch(() => {});
   } catch { /* already gone */ }
+}
+
+// What a scanner that is no longer there was asked, and what it has said.
+function forgetScanner() {
+  asked.clear();
+  held = [];
+  cancel(heldTimer); heldTimer = null;
 }
 
 // What the cascade guard remembers lives for one cycle (see cascade()).
@@ -782,7 +869,8 @@ function dropInFlight() {
   cancel(respawnTimer); respawnTimer = null;
   cancel(indexTimer); indexTimer = null;    // the store it was building for is about to go
   cancel(movedTimer); movedTimer = null;
-  if (tidying) { tidying.stop(); tidying = null; }
+  tidyOwed = false;
+  endTidy();
   terminateWorker();
   walk = null;
   phase = 'idle';
@@ -797,6 +885,7 @@ function stopScanner() {
   cancel(missedTimer); missedTimer = null;
   cancel(broadcastTimer); broadcastTimer = null;
   cancel(tzTimer); tzTimer = null;
+  cancel(openTimer); openTimer = null;
   changedSessions.clear();
   walkWanted = false;
   rescanRunning = false;
@@ -828,7 +917,8 @@ function recoverCorrupt(msg) {
     spawnWorker();
     restartQueryWorker();
   } catch (err) {
-    disableWith(errMsg(err));
+    if (isBusy(err)) openWhenFree();
+    else disableWith(errMsg(err));
   }
 }
 
@@ -923,9 +1013,23 @@ function reopenAfterFailure() {
   return null;
 }
 
-// Rebuild (design 3.4): bump gen, clear pending and timers, stop the worker,
-// delete and reopen, respawn, ask for a backfill walk.
+// Rebuild. A promise when token-usage-tidy.js is at work: the file can be moved
+// only when its process is gone, not when it was told to stop.
 function rescanImpl() {
+  if (rescanWaits) return { error: 'rescan already running' };
+  const going = endTidy();
+  if (!going) return rescanNow();
+  rescanWaits = true;
+  return goneInTime(going).then((gone) => {
+    rescanWaits = false;
+    if (gone) return rescanNow();
+    return { error: 'the program that makes ' + DB_FILE + ' smaller has not ended, so nothing was changed' };
+  }).catch((err) => { rescanWaits = false; return fail('rescan', err, true); });
+}
+
+// Rebuild (design 3.4): clear pending and timers, stop the worker, set the store
+// aside and open an empty one, respawn, ask for a backfill walk.
+function rescanNow() {
   if (state !== 'ok' || !db) {
     const refused = reopenAfterFailure();
     if (refused) return refused;
@@ -934,20 +1038,19 @@ function rescanImpl() {
   if (rescanRunning) return { error: 'rescan already running' };
   gen++;
   dropInFlight();
-  wipeAndReopen();
+  const refused = wipeAndReopen();
   prepareAll();
-  tzPending = false;
   lastWalkMs = -Infinity;
-  rescanRunning = true;
   walkWanted = true;
-  if (!spawnWorker()) rescanRunning = false;   // nothing will ever report 'done'
+  if (!refused) tzPending = false;
+  rescanRunning = spawnWorker() && !refused;   // without a worker nothing will ever report 'done'
   // The worker file is read again at every spawn, so Rebuild is also the way
   // to try a query worker that could not start before.
   queryInline = false;
   qwRespawnTimes = [];
   restartQueryWorker();
   scheduleBroadcast();
-  return { ok: true };
+  return refused ? { error: refused } : { ok: true };
 }
 
 // ------------------------------------------------------------ query worker ----
@@ -1367,10 +1470,12 @@ function onWorkerGone(w, why) {
   walk = null;
   phase = 'idle';
   passes.clear();           // the offsets of unfinished passes were never committed
+  forgetScanner();
   rescanRunning = false;
   walkWanted = true;        // whatever was in flight is picked up by a walk
   scheduleRespawn();
   scheduleBroadcast();
+  tidyWhenAnswered();       // no answer comes any more
 }
 
 // Backoff, at most 3 respawns in any hour. Past that the scanner stays down
@@ -1409,24 +1514,56 @@ function onWorkerMessage(w, msg) {
   if (w !== worker || !msg || typeof msg !== 'object') return;
   lastWorkerMsgMs = clock.now();
   unansweredSinceMs = null;
-  if (msg.type === 'hello') { onHello(msg); return; }
-  if (msg.type === 'chunk') { applyChunkImpl(msg); return; }
-  if (msg.gen !== gen) return;      // progress and done of an older generation
+  if (msg.type === 'hello') { cancel(helloTimer); helloTimer = null; }
+  if (msg.type === 'hello' || msg.type === 'chunk' || msg.type === 'done') {
+    held.push({ from: w, msg });
+    if (heldTimer === null) takeHeld();
+    return;
+  }
+  if (msg.gen !== gen) return;      // of an older generation
+  if (msg.type === 'ignored') { answered(msg.rel_path); return; }
   if (msg.type === 'progress') {
     if (msg.warn) {
       walkOwed = true;
       logOnce('warn', '[token-usage] scanner: ' + String(msg.warn));
+      if (msg.rel_path) answered(msg.rel_path);
     }
     if (Number.isFinite(msg.done)) progressDone = msg.done;
     if (Number.isFinite(msg.total)) progressTotal = msg.total;
     scheduleBroadcast();
-    return;
   }
-  if (msg.type === 'done') onDone(msg);
+}
+
+// What the scanner said and what is stored for it, in its order. While the file
+// is taken or another program is using it, it stays where it is: the scanner
+// sends one chunk and waits for the answer, so this is never more than a few.
+function takeHeld() {
+  heldTimer = null;
+  while (held.length > 0 && !fileTaken() && state === 'ok' && db) {
+    const { from, msg } = held[0];
+    const now = held;
+    const done = from !== worker || written(() => {
+      if (msg.type === 'hello') onHello(msg);
+      else if (msg.type === 'chunk') {
+        applyChunkImpl(msg);
+        // The last one, or one that was refused: no other follows it.
+        if (msg.last === true || !passes.has(normRel(msg.rel_path))) answered(msg.rel_path);
+      }
+      else if (msg.gen === gen) onDone(msg);
+    });
+    if (held !== now) return;       // a rebuild or a failure has thrown all of it away
+    if (!done) { heldTimer = later(BUSY_AGAIN_MS, 'held messages', takeHeld); return; }
+    held.shift();
+  }
+  tidyWhenAnswered();
+}
+
+function answered(rel) {
+  asked.delete(normRel(rel));
+  tidyWhenAnswered();
 }
 
 function onHello(msg) {
-  cancel(helloTimer); helloTimer = null;
   const pv = Number.isInteger(msg.parseVersion) ? msg.parseVersion
     : Number.isInteger(msg.parse_version) ? msg.parse_version : null;
   if (pv === null) {
@@ -1438,7 +1575,10 @@ function onHello(msg) {
       // a new worker whose hello finds an empty parse_version and sets it.
       logAt('info', '[token-usage] parser ' + stored + ' -> ' + pv + ': rebuilding the store');
       rescanRunning = false;
-      rescanImpl();
+      const { error } = rescanNow();      // the file is not taken: a hello waits until then
+      // Rows of two parsers cannot stand side by side, and the scanner's next
+      // hello would end here again. So it is off, with the reason and Try again.
+      if (error && state === 'ok') disableWith(error);
       return;
     }
     if (stored !== String(pv)) setMeta('parse_version', String(pv));
@@ -1478,7 +1618,7 @@ function knownFiles() {
 
 function requestWalk() {
   if (state !== 'ok' || stopped || !db) return false;
-  if (!worker || !workerReady || walk || tidying) { walkWanted = true; return false; }
+  if (!worker || !workerReady || walk || tidyOwed || fileTaken()) { walkWanted = true; return false; }
   // The user has travelled since the days were stamped: the stored days first,
   // and the recompute asks for this walk again when it is done.
   if (!tzPending && zoneMoved()) {
@@ -1498,7 +1638,7 @@ function requestWalk() {
   phase = mode;
   progressDone = 0;
   progressTotal = 0;
-  if (mode === 'backfill' && !getMeta('backfill_started')) setMeta('backfill_started', iso(Date.now()));
+  if (mode === 'backfill' && !getMeta('backfill_started')) written(() => setMeta('backfill_started', iso(Date.now())));
   if (walk.level === 'info') logAt('info', '[token-usage] ' + walkName(mode) + ' started');
   scheduleBroadcast();
   return true;
@@ -1550,7 +1690,8 @@ function onDone(msg) {
   rescanRunning = false;
   lastWalkMs = clock.now();
   scheduleBroadcast();
-  if (walkWanted) requestWalk();
+  if (tidyOwed) tidyWhenAnswered();
+  else if (walkWanted) requestWalk();
 }
 
 // The secondary indexes after a backfill: ONE statement per timer turn, so the
@@ -1567,12 +1708,13 @@ function startIndexBuild() {
   const step = (i) => {
     indexTimer = null;
     if (forGen !== gen || state !== 'ok' || !db || stopped) return;
-    db.exec(INDEX_STATEMENTS[i]);
-    if (i + 1 < INDEX_STATEMENTS.length) {
-      indexTimer = later(0, 'index build', () => step(i + 1));
-      return;
-    }
-    setMeta('indexes_built', '1');
+    const last = i + 1 === INDEX_STATEMENTS.length;
+    const done = written(() => {
+      db.exec(INDEX_STATEMENTS[i]);
+      if (last) setMeta('indexes_built', '1');
+    });
+    if (!done) indexTimer = later(BUSY_AGAIN_MS, 'index build', () => step(i));
+    else if (!last) indexTimer = later(0, 'index build', () => step(i + 1));
   };
   indexTimer = later(0, 'index build', () => step(0));
 }
@@ -1590,12 +1732,18 @@ function startMoves() {
   const step = () => {
     movedTimer = null;
     if (forGen !== gen || state !== 'ok' || !db || stopped) return;
+    if (fileTaken()) { movedTimer = later(BUSY_AGAIN_MS, 'renamed files', step); return; }
     const pair = pairs[0];
     // A path that is on disk again, or is just being read, is not a path that was
     // left. Nor is one whose file is not the one at the new path.
     const left = !passes.has(pair.oldRel) && isGone(fs, ctx.projectsDir, pair.oldRel)
       && sameFile(pair, path.join(ctx.projectsDir, pair.newRel));
-    if (!left || S.moved.step(pair)) {
+    let ended = !left;
+    if (left && !written(() => { ended = S.moved.step(pair); })) {
+      movedTimer = later(BUSY_AGAIN_MS, 'renamed files', step);
+      return;
+    }
+    if (ended) {
       pairs.shift();
       if (changedSessions.size < CHANGED_SESSIONS_MAX) changedSessions.add(pair.sessionId);
       scheduleBroadcast();
@@ -1966,7 +2114,7 @@ function flushImpl() {
     requestWalk();
   }
   if (pending.size === 0) return { ok: true, scanned: 0, missing: 0 };
-  if (!worker || !workerReady || tidying) {
+  if (!worker || !workerReady || tidyOwed || fileTaken()) {
     // Nothing is parsed on the main thread. The set is bounded and is flushed
     // when the worker says hello, or the tidying ends.
     return { ok: true, scanned: 0, missing: 0, waiting: true };
@@ -1996,13 +2144,14 @@ function flushImpl() {
     files.push({ rel_path: rel, prev: S.fileByPath.get(rel) || null });
   }
   if (gone.length > 0) {
-    S.missingTx(gone, clock.now());
-    scheduleBroadcast();
+    if (written(() => S.missingTx(gone, clock.now()))) scheduleBroadcast();
+    else for (const rel of gone) queuePath(rel);       // looked at again at the next flush
   }
   if (files.length > 0 && !post({ type: 'scan', gen, files })) {
     for (const f of files) pending.add(f.rel_path);   // kept for the next attempt
     return { ok: true, scanned: 0, missing: gone.length, waiting: true };
   }
+  for (const f of files) asked.add(f.rel_path);
   return { ok: true, scanned: files.length, missing: gone.length };
 }
 
@@ -2041,6 +2190,7 @@ function catchupTick() {
   armCatchupTimer();
   if (!hasWorkerConfig()) return;
   if (!worker) { scheduleRespawn(); return; }
+  if (fileTaken() || held.length > 0) return;   // it is the scanner that waits then
   const now = clock.now();
   if (walk && now - lastWorkerMsgMs > WORKER_SILENT_MS) {
     onWorkerGone(worker, 'no message for 10 minutes during a walk');
@@ -2053,6 +2203,8 @@ function catchupTick() {
     onWorkerGone(worker, 'no message for 10 minutes after a request');
     return;
   }
+  // An answer that got lost must not keep the tidying, and every walk behind it, waiting.
+  if (tidyOwed && !walk && now - lastWorkerMsgMs >= WORKER_SILENT_MS) { asked.clear(); tidyWhenAnswered(); return; }
   if (!walk && walkDue(now)) requestWalk();
 }
 
@@ -2065,10 +2217,15 @@ function deferredStart() {
 
 // Once a month, before the walk of a start: the file is made smaller in a process
 // of its own (token-usage-tidy.js). Until it ends nothing is written here: a walk
-// and the changes wait. Queries go on.
+// and the changes wait. Queries go on. It does not start while the scanner has
+// something to answer: that would meet a locked file. Then it is owed, and no
+// new work is given out before it.
+// True: a walk is asked for when it is over.
 function tidyIfDue() {
-  if (tidying || walk || !getMeta('backfill_done') || getMeta('indexes_built') !== '1') return false;
+  if (fileTaken()) return true;
+  if (!getMeta('backfill_done') || getMeta('indexes_built') !== '1') return false;
   if (!tidyIsDue(getMeta('last_tidy'), clock.now())) return false;
+  if (walk || asked.size > 0 || heldTimer !== null) { tidyOwed = true; return true; }
   try {
     tidying = (ctx.startTidy || startTidy)({
       file: dbPath, nowMs: clock.now(),
@@ -2076,12 +2233,10 @@ function tidyIfDue() {
         tidying = null;
         if (error) logAt('warn', '[token-usage] the store could not be made smaller: ' + errMsg(error));
         else {
-          logAt('info', '[token-usage] tidied: ' + result.fewer + ' rows fewer, ' + result.before + ' -> ' + result.after + ' bytes');
+          logAt('info', '[token-usage] tidied: ' + result.before + ' -> ' + result.after + ' bytes');
           if (typeof ctx.tidied === 'function') ctx.tidied(result);
         }
-        if (state !== 'ok' || stopped) return;
-        requestWalk();
-        if (pending.size > 0) armFlush();
+        afterTidy();
       }),
     });
   } catch (err) {
@@ -2090,6 +2245,43 @@ function tidyIfDue() {
     return false;
   }
   return true;
+}
+
+/** Something the scanner was asked is answered: what is owed can start. */
+function tidyWhenAnswered() {
+  if (!tidyOwed || walk || asked.size > 0) return;
+  tidyOwed = false;
+  if (state !== 'ok' || stopped || !db) return;
+  if (!tidyIfDue()) afterTidy();
+}
+
+/** All that waited for the file. */
+function afterTidy() {
+  if (state !== 'ok' || stopped || !db || rescanWaits || fileTaken()) return;
+  if (heldTimer === null) takeHeld();
+  requestWalk();
+  if (pending.size > 0) armFlush();
+}
+
+/** What endTidy() gives, as a promise of whether it came in time. */
+function goneInTime(going) {
+  return new Promise((resolve) => {
+    const limit = later(TIDY_GONE_MS, 'end of the tidying', () => resolve(false));
+    going.then(() => { cancel(limit); resolve(true); });
+  });
+}
+
+/** Stops it. A promise that resolves when its process is gone and with it every hold on the file; null: there is none. */
+function endTidy() {
+  if (tidying) {
+    const going = Promise.resolve(tidying.stop()).catch(() => {}).then(() => {
+      tidyGoing = null;
+      safely('tidy', afterTidy);
+    });
+    tidying = null;
+    tidyGoing = going;
+  }
+  return tidyGoing;
 }
 
 function zoneMoved() { return getMeta('tz') !== currentZone(); }
@@ -2101,9 +2293,13 @@ function tzStep(afterRowid) {
   tzTimer = null;
   if (state !== 'ok' || !db) return;
   const rows = S.tzBatch.all(afterRowid, TZ_BATCH);
-  if (rows.length > 0) S.tzTx(rows);
-  if (rows.length < TZ_BATCH) {
-    setMeta('tz', currentZone());
+  const last = rows.length < TZ_BATCH;
+  const done = !fileTaken() && written(() => {
+    if (rows.length > 0) S.tzTx(rows);
+    if (last) setMeta('tz', currentZone());
+  });
+  if (!done) { tzTimer = later(BUSY_AGAIN_MS, 'zone recompute', () => tzStep(afterRowid)); return; }
+  if (last) {
     tzPending = false;
     scheduleBroadcast();
     if (!stopped) requestWalk();
@@ -2244,6 +2440,8 @@ module.exports = {
   enable: guard('enable', enableImpl, true),
   shutdown: guard('shutdown', shutdownImpl, false),
   close: guard('close', closeImpl, false),
+  // After shutdown(): a promise while a process still has the file open, or null.
+  leaving: guard('leaving', () => tidyGoing && goneInTime(tidyGoing), false),
   status: guard('status', scanObject, false),
   // Queries (each: the design section 4 shape plus `scan`, or { error, scan }).
   // Asynchronous: a Promise that always resolves and never rejects.

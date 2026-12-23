@@ -299,7 +299,7 @@ const SCENARIOS = {
     assert.equal(H.meta('tz'), Intl.DateTimeFormat().resolvedOptions().timeZone);
     assert.equal(t._handle().pragma('journal_mode', { simple: true }), 'wal');
     assert.equal(t._handle().pragma('synchronous', { simple: true }), 1);       // NORMAL
-    assert.equal(t._handle().pragma('busy_timeout', { simple: true }), 5000);
+    assert.equal(t._handle().pragma('busy_timeout', { simple: true }), 1000);
     const names = H.master().map((r) => r.type + ':' + r.name);
     for (const table of ['meta', 'files', 'responses', 'sightings', 'compactions']) assert.ok(names.includes('table:' + table), table);
     assert.equal(names.filter((n) => n.startsWith('index:idx_')).length, 0, 'secondary indexes wait for the first backfill');
@@ -1927,30 +1927,45 @@ const SCENARIOS = {
     assert.deepEqual(readKept(k[0]).ids, ['s1', 's2']);
     assert.deepEqual(warns(), [], 'nothing to warn about so far');
 
-    // 4. The rename fails: the rebuild still happens, the way it did before
-    // (the file is deleted), and one warn line says the store was not kept.
+    // 4. The rename fails: there is no rebuild, and the store is as it was.
     H.hello(workers.last, 2);
     H.apply(H.chunk(O, [H.cand('f1', O)]));
     workers.last.emit('message', { type: 'done', gen: t._gen(), mode: 'backfill', seen: 1, missing: [] });
-    const realRename = fs.renameSync;
-    fs.renameSync = (from, to) => {
-      if (String(to).includes('before-rebuild')) throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
-      return realRename(from, to);
+    const refusing = (body) => {
+      const realRename = fs.renameSync;
+      fs.renameSync = (from, to) => {
+        if (String(to).includes('before-rebuild')) throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+        return realRename(from, to);
+      };
+      try { return body(); } finally { fs.renameSync = realRename; }
     };
-    let r;
-    try {
-      assert.doesNotThrow(() => { r = t.rescan(); });
-    } finally {
-      fs.renameSync = realRename;
-    }
-    assert.deepEqual(r, { ok: true });
+    const was = H.dump();
+    const r = refusing(() => t.rescan());
+    assert.match(r.error, /could not be kept aside \(EBUSY.*nothing was changed/);
     assert.equal(t.status().state, 'ok');
-    assert.equal(H.n('responses'), 0, 'rebuilt all the same');
-    assert.equal(H.meta('backfill_done'), '');
+    assert.deepEqual(H.dump(), was);
+    assert.ok(H.meta('backfill_done'));
     assert.equal(warns().length, 1, ctx.logs.join('\n'));
     k = kept();
     assert.equal(k.length, 1, 'the copy kept before is left alone');
     assert.deepEqual(readKept(k[0]).ids, ['s1', 's2']);
+    // It goes on: a new scanner, a walk, and what it finds is stored.
+    H.hello(workers.last, 2);
+    assert.equal(workers.last.of('walk').pop().mode, 'catchup');
+    H.apply(H.chunk(H.mainRow(SID_C), [H.cand('f2', H.mainRow(SID_C))]));
+    assert.equal(H.n('responses'), 2);
+
+    // 5. Another parser version and the file is held: off with the reason, no loop, and nothing is lost.
+    t.close();
+    t.init(ctx);
+    const made = workers.made.length;
+    refusing(() => H.hello(workers.last, 3));
+    assert.equal(t.status().state, 'disabled');
+    assert.match(t.status().reason, /could not be kept aside/);
+    assert.ok(workers.made.length <= made + 1);
+    assert.deepEqual(t.enable(), { ok: true, state: 'ok' });
+    assert.equal(H.n('responses'), 2);
+
   },
 
   rebuildBeforeBackfillDone(H) {
@@ -2311,7 +2326,7 @@ function parentMain() {
     folderRenamed: 'a transcript folder renamed on disk: its history follows to the new project in small steps, the same as after a Rebuild; a copy does not',
     clockSetBack: 'a clock set back by an hour does not hold back token-stats-changed for more than a second',
     indexChain: 'the secondary indexes are built one per timer turn after a backfill; a Rebuild cancels the chain; the flag is set last',
-    rebuildKeepsOld: 'a rebuild keeps the store it replaces as token-usage.db.before-rebuild-<ms>, the latest only; a failed rename falls back to a delete',
+    rebuildKeepsOld: 'a rebuild keeps the store it replaces as token-usage.db.before-rebuild-<ms>, the latest only; without one there is no rebuild',
     rebuildBeforeBackfillDone: 'a rebuild of a store whose first backfill never finished deletes it and leaves the kept copy alone',
     corruptAtRunTime: 'corruption at run time: renamed, generation bumped, rebuilt once, then disabled',
     queryCorrupt: 'corruption that only a query meets is recovered the same way: one renamed file, a backfill; other query errors change nothing',

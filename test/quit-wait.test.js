@@ -212,7 +212,8 @@ test('main.js: a second launch asks the wait first, before it makes a window', (
 
 test('main.js: the wait listens before the handler that closes the databases, and both know of it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => keptSessions.leaving() });");
+  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving() });");
+  assert.ok(src.includes('const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);'));
   const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  dataFolder.packLists();\n  closeDb();");
   assert.ok(made > 0 && willQuit > made);
   assert.ok(src.includes("app.on('before-quit', (event) => {\n  if (event?.defaultPrevented || quitWait.begun()) return;\n"));

@@ -103,7 +103,7 @@ const SUMS = `
   COALESCE(SUM(cache_write_1h), 0) AS cache_write_1h,
   COALESCE(SUM(cache_read), 0)     AS cache_read,
   COALESCE(SUM(thinking), 0)       AS thinking,
-  COALESCE(SUM(n), 0)              AS responses,
+  COUNT(*)                         AS responses,
   COALESCE(SUM(CASE WHEN finalized = 0 THEN 1 ELSE 0 END), 0) AS unfinalized`;
 
 // local_day is a 'YYYY-MM-DD' string, so string comparison is date comparison.
@@ -134,7 +134,7 @@ const SQL = {
   // own thread); the caller ignores it for the other kinds.
   bySession: `
     SELECT session_id, kind, slug, model, ${SUMS},
-      MIN(COALESCE(first_ts, ts_ms)) AS first_ts, MAX(ts_ms) AS last_ts,
+      MIN(ts_ms) AS first_ts, MAX(ts_ms) AS last_ts,
       COALESCE(MAX(input + cache_write + cache_read), 0) AS peak
     FROM responses
     WHERE ${BETWEEN_DAYS}
@@ -143,7 +143,7 @@ const SQL = {
 
   bySessionForSlug: `
     SELECT session_id, kind, slug, model, ${SUMS},
-      MIN(COALESCE(first_ts, ts_ms)) AS first_ts, MAX(ts_ms) AS last_ts,
+      MIN(ts_ms) AS first_ts, MAX(ts_ms) AS last_ts,
       COALESCE(MAX(input + cache_write + cache_read), 0) AS peak
     FROM responses
     WHERE ${BETWEEN_DAYS} AND slug = ?

@@ -5,16 +5,13 @@
 //   - sightings that only say "the owner of this answer has it". The answer's own row says that.
 //     Only the others are read (cascade() in token-usage.js).
 //   - two indexes: no query asks by model, and a range of days is found by the time.
-//   - the answers of an agent whose transcript has been gone for a month, one row each. They become
-//     one row for each file, day and model, with the same sums; `n` says how many answers it holds and
-//     first_ts when the first was. Pages show an agent only as such sums. The answers of a session's
-//     own thread all stay: the curve of its context is drawn from them.
-//     What another file has too stays as well: read again there, it would count twice.
 // Then VACUUM, when more than a quarter of the file would come back.
+// No row of `responses` is changed or removed: for transcripts that are gone they are the only record.
 //
-// All of it runs in a process of its own: a VACUUM cannot be interrupted, and so neither a quit nor
-// Rebuild has to wait for one. Ended at any moment it leaves a whole file. token-usage.js starts it
-// and writes nothing meanwhile. This file is both sides.
+// All of it runs in a process of its own: a VACUUM cannot be interrupted, but the process can be ended,
+// and at any moment that leaves a whole file. Until the process is gone it can hold the file, so
+// whoever wants to move or close it waits for the promise of stop(). token-usage.js starts it and
+// writes nothing meanwhile. This file is both sides.
 
 const { fork } = require('child_process');
 const fs = require('fs');
@@ -23,10 +20,10 @@ const path = require('path');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EVERY_MS = 30 * DAY_MS;
-const GONE_MS = 30 * DAY_MS;
 const FREE_SHARE = 0.25;
-const LIMIT_MS = 10 * 60 * 1000;   // no end by then: it is ended, and the next start tries again
-const FILES_AT_ONCE = 100;
+// No end by then: it is ended. A million answers take 3 s on a fast computer. What was done by then stays
+// done, and last_tidy is written before the longest part, so that a slow computer does not do it at every start.
+const LIMIT_MS = 10 * 60 * 1000;
 const UNUSED_INDEXES = ['idx_resp_model', 'idx_resp_day_slug'];
 
 /** lastTidy: what meta says, a time in ISO form or nothing. One from the future was written by a wrong clock. */
@@ -49,36 +46,6 @@ function dropOwnSightings(db) {
   })();
 }
 
-/** Returns how many rows became fewer. */
-function sumGoneAgents(db, nowMs) {
-  const files = db.prepare("SELECT id FROM files WHERE kind <> 'main' AND missing_since <= ?").pluck().all(nowMs - GONE_MS);
-  const SAME = ['session_id', 'kind', 'slug', 'wf_id', 'agent_id', 'owner_birth_ms', 'model', 'local_day'];
-  // An answer without its end is counted by itself on the page.
-  const ofFile = `file_id = @file AND finalized = 1
-    AND NOT EXISTS (SELECT 1 FROM sightings s WHERE s.message_id = responses.message_id AND s.file_id <> responses.file_id)`;
-  const groups = db.prepare(`SELECT ${SAME.join(', ')}, MAX(rowid) AS top FROM responses WHERE ${ofFile} GROUP BY ${SAME.join(', ')} HAVING COUNT(*) > 1`);
-  const inGroup = `${ofFile} AND rowid <= @top AND ${SAME.map((c) => `${c} IS @${c}`).join(' AND ')}`;
-  const SUMMED = ['input', 'output', 'cache_write', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'thinking', 'n'];
-  const read = db.prepare(`SELECT 'sum:' || MIN(message_id) AS message_id, MAX(ts_ms) AS ts_ms, MIN(COALESCE(first_ts, ts_ms)) AS first_ts,
-    ${SUMMED.map((c) => `SUM(${c}) AS ${c}`).join(', ')} FROM responses WHERE ${inGroup}`);
-  const drop = db.prepare(`DELETE FROM responses WHERE ${inGroup}`);
-  const columns = ['message_id', 'file_id', ...SAME, 'ts_ms', 'first_ts', ...SUMMED];
-  const write = db.prepare(`INSERT INTO responses (${columns.join(', ')}, finalized) VALUES (${columns.map((c) => '@' + c).join(', ')}, 1)`);
-  let fewer = 0;
-  const some = db.transaction((ids) => {
-    for (const file of ids) {
-      for (const group of groups.all({ file })) {
-        const which = { file, ...group };
-        const sum = read.get(which);
-        fewer += drop.run(which).changes - 1;
-        write.run({ ...group, ...sum, file_id: file });
-      }
-    }
-  });
-  for (let i = 0; i < files.length; i += FILES_AT_ONCE) some(files.slice(i, i + FILES_AT_ONCE));
-  return fewer;
-}
-
 const sizeOf = (file) => { try { return fs.statSync(file).size; } catch { return 0; } };
 function freeOnDisk(file) {
   try { const { bavail, bsize } = fs.statfsSync(path.dirname(file)); return bavail * bsize; } catch { return 0; }
@@ -92,50 +59,61 @@ function pack(db, file, freeBytes = freeOnDisk) {
   const pages = db.pragma('page_count', { simple: true });
   const free = db.pragma('freelist_count', { simple: true });
   if (!pages || free / pages <= FREE_SHARE) return false;
-  if (freeBytes(file) < 2 * (pages - free) * db.pragma('page_size', { simple: true })) return false;
+  const needed = (pages - free) * db.pragma('page_size', { simple: true });
+  // SQLite writes the new file into the folder for temporary files first, which can be on another disk.
+  if (freeBytes(file) < 2 * needed || freeBytes(path.join(os.tmpdir(), 'new')) < needed) return false;
   db.exec('VACUUM');
   return true;
 }
 
-/** Everything, on a connection that may write. { fewer, before, after }: rows that became one with others, and the bytes of the file. */
+/** Everything, on a connection that may write. { before, after }: the bytes of the file. */
 function tidy(db, file, nowMs) {
   const before = sizeOf(file);
   dropOwnSightings(db);
   for (const name of UNUSED_INDEXES) db.exec(`DROP INDEX IF EXISTS ${name}`);
-  const fewer = sumGoneAgents(db, nowMs);
   // Before the longest part: when that fails, for want of space for example, it is not tried at every start.
   db.prepare("INSERT INTO meta (key, value) VALUES ('last_tidy', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(new Date(nowMs).toISOString());
   pack(db, file);
   db.pragma('wal_checkpoint(TRUNCATE)');
-  return { fewer, before, after: sizeOf(file) };
+  return { before, after: sizeOf(file) };
 }
 
 /**
- * Runs it in a process of its own. ended(error, result) is called once, but not after stop().
- * Returns { stop }.
+ * Runs it in a process of its own. ended(error, result) is called once, when the process is gone, but not after stop().
+ * Returns { stop }: ends the process, and gives a promise that resolves when it is gone.
  */
 function startTidy({ file, nowMs, ended, start = (args) => fork(__filename, args, { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }) }) {
   const child = start([file, String(nowMs)]);
-  let over = false;
-  const limit = setTimeout(() => { end(new Error('no end after 10 minutes')); child.kill(); }, LIMIT_MS);
+  let said = null;
+  let failed = null;
+  let stopped = false;
+  let gone;
+  const exit = new Promise((resolve) => { gone = resolve; });
+  const limit = setTimeout(() => { failed = new Error('no end after 10 minutes'); child.kill(); }, LIMIT_MS);
   limit.unref?.();
-  function end(error, result) {
+  let over = false;
+  function end(why) {
     if (over) return;
     over = true;
     clearTimeout(limit);
-    ended(error, result);
+    gone();
+    if (stopped) return;
+    if (said?.result) ended(null, said.result);
+    else ended(failed || new Error(said?.error || why));
   }
-  let said = null;
   child.on('message', (message) => { said = message; });
-  child.on('error', end);
-  // Not before it is gone: until then it can hold the file.
-  child.on('exit', (code) => {
-    if (said?.result) end(null, said.result);
-    else end(new Error(said?.error || `it ended with ${code}`));
-  });
+  // Without a pid it never began. Any other error (a kill that was refused) says nothing about its end.
+  child.on('error', (err) => { failed = failed || err; if (child.pid === undefined) end(err.message); });
+  child.on('exit', (code) => end(`it ended with ${code}`));
   child.unref?.();
   child.channel?.unref?.();
-  return { stop() { over = true; clearTimeout(limit); child.kill(); } };
+  return {
+    stop() {
+      stopped = true;
+      if (!over) child.kill();
+      return exit;
+    },
+  };
 }
 
 if (require.main === module && process.send) {
@@ -154,4 +132,4 @@ if (require.main === module && process.send) {
   process.send(answer, () => process.exit(0));
 }
 
-module.exports = { isDue, tidy, pack, freeOnDisk, startTidy, EVERY_MS, GONE_MS };
+module.exports = { isDue, tidy, pack, freeOnDisk, startTidy, EVERY_MS };

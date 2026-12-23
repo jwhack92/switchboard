@@ -30,7 +30,6 @@ const SETUP = `
     const db = new Database(file);
     store.createSchema(db);
     store.createIndexes(db);
-    db.exec('ALTER TABLE responses DROP COLUMN n; ALTER TABLE responses DROP COLUMN first_ts;');
     db.exec('CREATE INDEX idx_resp_model ON responses (model); CREATE INDEX idx_resp_day_slug ON responses (local_day, slug)');
     db.exec("INSERT INTO meta VALUES ('schema_version', '1'), ('backfill_done', 'x'), ('indexes_built', '1'), ('tz', '" + Intl.DateTimeFormat().resolvedOptions().timeZone + "')");
     return db;
@@ -49,7 +48,6 @@ const SETUP = `
     }
   }
   const some = (prefix, at, count, more = {}) => Array.from({ length: count }, (_, i) => ({ id: prefix + String(i).padStart(3, '0'), at: at + i * 60000, output: 10 + i, ...more }));
-  const upgraded = (db) => { db.exec('ALTER TABLE responses ADD COLUMN n INTEGER NOT NULL DEFAULT 1; ALTER TABLE responses ADD COLUMN first_ts INTEGER'); return db; };
   /** Every page of the Tokens tab, over all days and over some, and what a session's row says. */
   function pages(db) {
     const q = createQueries(db, { localDay: store.localDay, dayList: store.dayList, now: () => NOW });
@@ -87,57 +85,31 @@ async function run(body) {
   }
 }
 
-test('every page says the same after it, and only the answers of agents that are gone for a month became sums', async () => {
+test('every row of an answer is the same after it, and so is every page; only what repeats goes', async () => {
   const out = await run(`
-    const db = upgraded(olderStore());
+    const db = olderStore();
     everyCase(db);
-    const before = pages(db);
+    const rows = () => JSON.stringify(['responses', 'files', 'compactions'].map((t) => db.prepare('SELECT rowid, * FROM ' + t + ' ORDER BY rowid').all()));
+    const was = rows(), before = pages(db);
     const result = tidy(db, file, NOW);
-    const after = pages(db);
-    return { before, after, result, left: ids(db), sums: db.prepare("SELECT file_id, n, output, thinking FROM responses WHERE n > 1 ORDER BY message_id").all(),
+    const same = rows() === was, after = pages(db);
+    tidy(db, file, NOW + 31 * DAY);
+    return { before, after, result, count: ids(db).length, same, again: rows() === was,
       sightings: db.prepare('SELECT * FROM sightings ORDER BY 1').all(), indexes: db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'idx%' ORDER BY 1").pluck().all(),
-      again: tidy(db, file, NOW).fewer, whole: db.pragma('integrity_check', { simple: true }) };`);
-  assert.ok(out.before.summary[0].totals.responses > 80, 'the pages have something to say');
+      whole: db.pragma('integrity_check', { simple: true }) };`);
+  assert.ok(out.count > 80 && out.before.summary[0].totals.responses > 80, 'the pages have something to say');
+  assert.deepEqual([out.same, out.again], [true, true]);
   assert.deepEqual(JSON.stringify(out.before).match(/"error":"[^"]*"/g), null);
   assert.deepEqual(out.after, out.before);
-  const all = (prefix, count) => Array.from({ length: count }, (_, i) => prefix + String(i).padStart(3, '0'));
-  assert.deepEqual(out.left, [...all('main', 5), 'cut', 'single', 'one003', 'one004', ...all('late', 10), ...all('here', 10), ...all('two', 3),
-    'sum:dear000', 'sum:flow000', 'sum:next000', 'sum:one000'].sort(), 'what stays, row by row');
-  assert.deepEqual(out.sums.map(({ file_id, n }) => [file_id, n]), [[2, 4], [3, 10], [2, 20], [2, 18]]);
-  assert.equal(out.sums[3].thinking, 36);
-  assert.equal(out.result.fewer, 4 + 10 + 20 + 18 - 4);
+  assert.deepEqual(Object.keys(out.result), ['before', 'after']);
   assert.deepEqual(out.sightings, [{ message_id: 'one003', file_id: 6 }, { message_id: 'one004', file_id: 6 }]);
   assert.deepEqual(out.indexes, ['idx_comp_session', 'idx_resp_file', 'idx_resp_session_ts', 'idx_resp_ts', 'idx_sight_file']);
-  assert.equal(out.again, 0);
   assert.equal(out.whole, 'ok');
-});
-
-test('a transcript that comes back and is read again from its start does not count twice', async () => {
-  const out = await run(`
-    const db = upgraded(olderStore());
-    add(db, 2, { kind: 'subagent', agent: 'a1', gone: 40 }, some('one', NOW - 45 * DAY, 20));
-    tidy(db, file, NOW);
-    const rel = db.prepare('SELECT rel_path FROM files').pluck().get();
-    db.close();
-    const none = () => 0;
-    store.init({ projectsDir: process.env.SWITCHBOARD_DATA_DIR, dataDir: process.env.SWITCHBOARD_DATA_DIR, clock: { now: () => NOW, setTimeout: none, clearTimeout: none } });
-    const total = () => store._handle().prepare('SELECT COUNT(*) AS rows, SUM(n) AS n, SUM(output) AS output FROM responses').get();
-    const before = total();
-    const row = { rel_path: rel, kind: 'subagent', slug: 'p', session_id: S1, agent_id: 'a1', wf_id: null, size: 10, mtime_ms: 9, birthtime_ms: 9, head_hash: 'v1:other', indexed_bytes: 10, tail_hash: 't' };
-    const candidates = some('one', NOW - 45 * DAY, 20).map(({ id, at, output }) => ({ message_id: id, session_id: S1, kind: 'subagent', slug: 'p', wf_id: null, agent_id: 'a1', owner_birth_ms: 9, model: 'claude-haiku-4-5',
-      ts_ms: at, input: 3, output, cache_write: 7, cache_read: 900, finalized: 1 }));
-    store.applyChunk({ gen: store._gen(), rel_path: rel, seq: 0, last: true, fullRescan: true, fileRow: row, candidates, compactions: [], lines_skipped: 0 });
-    const after = total();
-    store.close();
-    return { before, after };`);
-  assert.equal(out.before.rows, 1);
-  assert.deepEqual(out.after, { rows: 20, n: 20, output: out.before.output });
-  assert.equal(out.before.n, 20);
 });
 
 test('the file is packed when more than a quarter comes back, and only with room for it beside the old one', async () => {
   const out = await run(`
-    const db = upgraded(olderStore());
+    const db = olderStore();
     add(db, 1, {}, some('m', NOW, 900));
     add(db, 2, {}, some('x', NOW, 900));
     const size = () => { db.pragma('wal_checkpoint(TRUNCATE)'); return fs.statSync(file).size; };
@@ -159,50 +131,190 @@ test('once a month, and not kept from it by a clock that was wrong', () => {
   assert.deepEqual([null, '', 'x', ago(EVERY_MS), ago(EVERY_MS - 1000), ago(0), ago(-1000)].map((at) => isDue(at, now)), [true, true, true, true, false, false, true]);
 });
 
-test('the store waits for it: no walk and no scan meanwhile, then both; Rebuild ends it', async () => {
-  const out = await run(`
-    olderStore().close();
+/** A store with a scanner, a clock and a tidying that the test moves by hand. */
+const BY_HAND = `
+    { const db = olderStore(); everyCase(db); db.exec('UPDATE files SET missing_since = NULL'); db.close(); }
     const EventEmitter = require('events');
-    const posted = [], timers = [], told = [], tidies = [];
-    let ended = null, stops = 0;
+    const dir = process.env.SWITCHBOARD_DATA_DIR, posted = [], timers = [], told = [], tidies = [], logs = [];
     const createWorker = (_path, data) => { const w = new EventEmitter(); w.postMessage = (m) => posted.push(m.type); w.terminate = () => {}; w.gen = data.gen; createWorker.last = w; return w; };
-    const ctx = { projectsDir: process.env.SWITCHBOARD_DATA_DIR, dataDir: process.env.SWITCHBOARD_DATA_DIR, workerPath: 'none', createWorker, tidied: (r) => told.push(r),
-      startTidy: (options) => { tidies.push(options.file === file); ended = options.ended; return { stop() { stops++; } }; },
+    const say = (type, more) => createWorker.last.emit('message', { type, gen: store._gen(), ...more });
+    const hello = () => say('hello', { parseVersion: 1 });
+    const log = Object.fromEntries(['info', 'warn', 'error', 'debug'].map((level) => [level, (m) => logs.push(level + ' ' + m)]));
+    const ctx = { projectsDir: dir, dataDir: dir, workerPath: 'none', createWorker, log, tidied: (r) => told.push(r), createQueryWorker: () => { throw new Error('none here'); },
+      startTidy: (options) => { const one = { ended: options.ended, stops: 0 }; one.gone = new Promise((resolve) => { one.exit = resolve; }); tidies.push(one); return { stop() { one.stops++; return one.gone; } }; },
       clock: { now: () => NOW, setTimeout: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; }, clearTimeout: (t) => { if (timers.includes(t)) timers.splice(timers.indexOf(t), 1); } } };
-    const run = (ms) => { const at = timers.findIndex((t) => t.ms === ms); timers.splice(at, 1)[0].fn(); };
-    const hello = () => createWorker.last.emit('message', { type: 'hello', gen: createWorker.last.gen, parseVersion: 1 });
+    const run = (ms) => { const at = timers.findIndex((t) => t.ms === ms); if (at < 0) throw new Error('no timer of ' + ms); timers.splice(at, 1)[0].fn(); };
+    const turn = () => new Promise((resolve) => setImmediate(resolve));
+    const transcript = (name) => { fs.mkdirSync(path.join(dir, 'p'), { recursive: true }); fs.writeFileSync(path.join(dir, 'p', name + '.jsonl'), '{}'); return 'p/' + name + '.jsonl'; };
+    const chunk = (rel, id) => ({ rel_path: rel, seq: 0, last: true, fullRescan: false, lines_skipped: 0, compactions: [],
+      fileRow: { rel_path: rel, kind: 'main', slug: 'p', session_id: S2, agent_id: null, wf_id: null, size: 3, mtime_ms: 9, birthtime_ms: 9, head_hash: 'v1:n', indexed_bytes: 3, tail_hash: 't' },
+      candidates: [{ message_id: id, session_id: S2, kind: 'main', slug: 'p', wf_id: null, agent_id: null, owner_birth_ms: 9, model: 'claude-haiku-4-5', ts_ms: NOW, input: 1, output: 1, cache_write: 0, cache_read: 0, finalized: 1 }] });
+    const has = (id) => !!store._handle().prepare('SELECT 1 FROM responses WHERE message_id = ?').get(id);
+    const count = () => store._handle().prepare('SELECT COUNT(*) FROM responses').pluck().get();
+    const copies = () => fs.readdirSync(dir).filter((name) => /before-rebuild-\\d+$/.test(name));
+`;
+
+test('the store waits for it: no walk and no scan meanwhile, then both', async () => {
+  const out = await run(`${BY_HAND}
     store.init(ctx);
-    const columns = store._handle().pragma('table_info(responses)').map((c) => c.name).slice(-2);
     hello();
-    fs.mkdirSync(path.join(process.env.SWITCHBOARD_DATA_DIR, 'p'));
-    fs.writeFileSync(path.join(process.env.SWITCHBOARD_DATA_DIR, 'p', 's.jsonl'), '{}');
+    const rel = transcript('s');
     run(10000);
-    store.noteChanged('p/s.jsonl');
+    store.noteChanged(rel);
     const waits = store.flush();
     const during = [...posted];
-    ended(null, { fewer: 1, before: 2, after: 1 });
+    tidies[0].ended(null, { before: 2, after: 1 });
     const after = [...posted];
     store.flush();
-    const flushed = [...posted];
     store.close();
-    // The next start: nothing wrote that it was done, so it is due again.
-    store.init(ctx);
-    hello();
-    run(10000);
-    store.rescan();
-    const later = [stops, tidies.length];
-    store.close();
-    return { columns, waits, during, after, flushed, told, later };`);
-  assert.deepEqual(out.columns, ['n', 'first_ts'], 'an older store has the new columns from its first start on');
+    return { waits, during, after, flushed: posted, told };`);
   assert.equal(out.waits.waiting, true);
   assert.deepEqual([out.during, out.after, out.flushed], [[], ['walk'], ['walk', 'scan']]);
   assert.equal(out.told.length, 1);
-  assert.deepEqual(out.later, [1, 2]);
+});
+
+test('it does not start while a scan is unanswered, but with the answer; and a chunk that comes meanwhile waits', async () => {
+  const out = await run(`${BY_HAND}
+    store.init(ctx);
+    hello();
+    const rel = transcript('s'), other = transcript('o');
+    store.noteChanged(rel);
+    store.flush();
+    run(10000);
+    const before = tidies.length;
+    store.noteChanged(other);
+    const held = store.flush().waiting;
+    say('chunk', chunk(rel, 'new1'));
+    const answered = [has('new1'), tidies.length];
+    say('chunk', chunk(other, 'new2'));
+    const meanwhile = [has('new2'), posted.filter((type) => type === 'ack').length];
+    tidies[0].ended(null, { before: 2, after: 1 });
+    const later = [has('new2'), posted.filter((type) => type === 'ack').length, store.status().state];
+    store.close();
+    // A path the scanner does not know, or one it cannot read, is an answer too.
+    const others = [];
+    for (const answer of [['ignored', { rel_path: rel }], ['progress', { warn: 'cannot scan', rel_path: rel }]]) {
+      store.init(ctx); hello(); store.noteChanged(rel); store.flush(); run(10000);
+      const at = tidies.length;
+      say(...answer);
+      others.push(tidies.length - at);
+      tidies.at(-1).exit();
+      store.close();
+      await turn();
+    }
+    return { before, held, answered, meanwhile, later, others };`);
+  assert.deepEqual(out, { before: 0, held: true, answered: [true, 1], meanwhile: [false, 1], later: [true, 2, 'ok'], others: [1, 1] });
+});
+
+test('Rebuild while it runs waits for the end of its process, and only then moves the file', async () => {
+  const out = await run(`${BY_HAND}
+    store.init(ctx);
+    hello();
+    run(10000);
+    const rows = count(), said = [];
+    const answer = store.rescan();
+    answer.then((a) => said.push(a));
+    await turn();
+    const early = [said.length, copies().length, count() === rows, tidies[0].stops, store.rescan()];
+    tidies[0].exit();
+    await answer;
+    const kept = new Database(path.join(dir, copies()[0]), { readonly: true });
+    const all = kept.prepare('SELECT COUNT(*) FROM responses').pluck().get() === rows;
+    kept.close();
+    const empty = count();
+    store.close();
+    return { early, said, all, empty };`);
+  assert.deepEqual(out.early, [0, 0, true, 1, { error: 'rescan already running' }]);
+  assert.deepEqual([out.said, out.all, out.empty], [[{ ok: true }], true, 0]);
+});
+
+test('Rebuild: a process that does not end, a file that is held, a reader, no room: it says so, and every row is still there and goes on', async () => {
+  const out = await run(`${BY_HAND}
+    store.init(ctx);
+    hello();
+    run(10000);
+    const rows = () => JSON.stringify(store._handle().prepare('SELECT * FROM responses ORDER BY 1').all());
+    const was = rows(), said = [];
+    const refused = async (answer) => { said.push([(await answer).error, rows() === was, copies().length, store.status().state]); };
+    const answer = store.rescan();
+    run(10000);
+    await refused(answer);
+    tidies[0].exit();
+    await turn();
+    const goesOn = posted.includes('walk');
+    // As Windows refuses it: for as long as it is asked.
+    const { renameSync } = fs;
+    for (const code of ['EBUSY', 'EPERM']) {
+      fs.renameSync = () => { throw Object.assign(new Error(code), { code }); };
+      try { await refused(store.rescan()); } finally { fs.renameSync = renameSync; }
+      hello();
+    }
+    const reader = new Database(file, { readonly: true });
+    const reading = reader.prepare('SELECT * FROM responses').iterate();
+    reading.next();
+    store._handle().prepare("UPDATE meta SET value = 'z' WHERE key = 'backfill_done'").run();
+    await refused(store.rescan());
+    reading.return();
+    reader.close();
+    // The old one is aside and a new one cannot be made: the old one comes back.
+    fs.renameSync = (from, to) => { renameSync(from, to); if (to.includes('before-rebuild')) fs.mkdirSync(from); };
+    try { await refused(store.rescan()); } catch (err) { said.push(err.message); } finally { fs.renameSync = renameSync; }
+    store.close();
+    return { said, goesOn };`);
+  assert.equal(out.goesOn, true);
+  for (const [error, same, copies, state] of out.said.slice(0, 4)) {
+    assert.match(error, /nothing was changed$/);
+    assert.deepEqual([same, copies, state], [true, 0, 'ok'], error);
+  }
+  assert.deepEqual(out.said.slice(0, 4).map(([error]) => /not ended|EBUSY|EPERM|another program/.exec(error)?.[0]), ['not ended', 'EBUSY', 'EPERM', 'another program']);
+});
+
+test('a store that another program writes to is not turned off: what is new waits, and an open is tried again', async () => {
+  const out = await run(`${BY_HAND}
+    store.init(ctx);
+    hello();
+    run(10000);
+    tidies[0].ended(null, { before: 2, after: 1 });
+    say('done', { mode: 'catchup', missing: [] });
+    const other = new Database(file);
+    other.exec('BEGIN IMMEDIATE');
+    const rel = transcript('s');
+    store.noteChanged(rel);
+    store.flush();
+    say('chunk', chunk(rel, 'new1'));
+    run(5000);                       // tried again, still held
+    store.noteChanged('p/gone.jsonl');
+    store.flush();
+    const during = [store.status().state, has('new1')];
+    other.exec('COMMIT');
+    run(5000);
+    const after = [store.status().state, has('new1')];
+    store.close();
+    other.exec('BEGIN IMMEDIATE');
+    const open = store.init({ ...ctx, appVersion: '1' }).state;
+    store.close();
+    other.exec('COMMIT');
+    // One that lets nobody read either, as a repair does.
+    other.pragma('locking_mode = EXCLUSIVE');
+    other.exec('BEGIN EXCLUSIVE');
+    const start = store.init(ctx);
+    const off = store.status().reason;
+    other.exec('COMMIT');
+    other.close();
+    run(15000);
+    const back = [store.status().state, has('new1')];
+    store.close();
+    return { during, after, open, start: start.error, off, back, lines: logs.filter((l) => /^(warn|error)/.test(l)) };`);
+  assert.deepEqual([out.during, out.after, out.back], [['ok', false], ['ok', true], ['ok', true]]);
+  assert.equal(out.open, 'ok', 'a start only reads');
+  assert.match(out.off, /another program is using .* tried again by itself/);
+  assert.ok(out.start.includes(out.off));
+  assert.ok(out.lines.every((l) => l.startsWith('warn')), out.lines.join('\n'));
 });
 
 test('a renamed folder takes its whole history along, from a store with the rows of an older version too', async () => {
   const out = await run(`
-    const db = upgraded(olderStore());
+    const db = olderStore();
     add(db, 1, { gone: 1 }, some('m', NOW, 1200));
     add(db, 2, {}, some('later', NOW + DAY, 3));
     add(db, 3, { session: S2 }, some('fork', NOW, 2));
@@ -222,12 +334,12 @@ test('a renamed folder takes its whole history along, from a store with the rows
   assert.deepEqual([out.others, out.ofTheOld, out.files], [[{ id: 'fork001', file: 2 }], 0, [2, 3]]);
 });
 
-test('its process answers when it is gone, once, and not after a stop', () => {
-  const child = () => Object.assign(new EventEmitter(), { killed: 0, kill() { this.killed++; } });
+test('its process answers when it is gone, once, and not after a stop, which waits for its exit', async () => {
+  const child = () => Object.assign(new EventEmitter(), { pid: 7, killed: 0, kill() { this.killed++; } });
   const said = [];
   const begin = () => { const one = child(); const handle = startTidy({ file: 'f', nowMs: 5, start: (args) => { said.push(args); return one; }, ended: (error, result) => said.push(error?.message || result) }); return { one, handle }; };
   const a = begin().one;
-  a.emit('message', { result: { fewer: 1 } });
+  a.emit('message', { result: { before: 1 } });
   assert.deepEqual(said, [['f', '5']], 'it can still hold the file');
   a.emit('exit', 0);
   a.emit('exit', 0);
@@ -235,22 +347,39 @@ test('its process answers when it is gone, once, and not after a stop', () => {
   b.emit('message', { error: 'disk full' });
   b.emit('exit', 0);
   begin().one.emit('exit', 3);
+  const never = begin().one;
+  never.pid = undefined;
+  never.emit('error', new Error('no such program'));
   const { one, handle } = begin();
-  handle.stop();
+  let gone = false;
+  const stopped = handle.stop().then(() => { gone = true; });
+  one.emit('error', new Error('kill refused'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([one.killed, gone], [1, false]);
   one.emit('exit', null);
-  assert.equal(one.killed, 1);
-  assert.deepEqual(said.filter((s) => !Array.isArray(s)), [{ fewer: 1 }, 'disk full', 'it ended with 3']);
+  await stopped;
+  assert.deepEqual(said.filter((s) => !Array.isArray(s)), [{ before: 1 }, 'disk full', 'it ended with 3', 'no such program']);
 });
 
-test('the real process does it while the store has the file open', async () => {
+test('the real process does it while the store has the file open; ended at any moment it leaves every row', async () => {
   const out = await run(`
-    const db = upgraded(olderStore());
+    const db = olderStore();
     everyCase(db);
-    const before = pages(db);
+    for (let id = 10; id < 40; id++) add(db, id, {}, some('f' + id + '-', NOW - DAY, 300));
+    const rows = () => JSON.stringify(db.prepare('SELECT * FROM responses ORDER BY 1').all());
+    const before = pages(db), was = rows();
+    const { startTidy } = require('./token-usage-tidy');
     const here = setInterval(() => {}, 1000); // the app has a window; nothing else keeps this thread
-    const result = await new Promise((resolve, reject) => require('./token-usage-tidy').startTidy({ file, nowMs: NOW, ended: (error, r) => (error ? reject(error) : resolve(r)) })).finally(() => clearInterval(here));
-    return { result, same: JSON.stringify(pages(db)) === JSON.stringify(before), due: db.prepare("SELECT value FROM meta WHERE key = 'last_tidy'").pluck().get() };`);
-  assert.equal(out.result.fewer, 48);
-  assert.equal(out.same, true);
+    const kept = [];
+    for (const ms of [0, 60, 90, 120, 160]) {
+      const one = startTidy({ file, nowMs: NOW, ended: () => {} });
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      await one.stop();
+      kept.push(rows() === was && db.pragma('quick_check', { simple: true }) === 'ok');
+    }
+    await new Promise((resolve, reject) => startTidy({ file, nowMs: NOW, ended: (error, r) => (error ? reject(error) : resolve(r)) })).finally(() => clearInterval(here));
+    return { kept, rows: rows() === was, same: JSON.stringify(pages(db)) === JSON.stringify(before), due: db.prepare("SELECT value FROM meta WHERE key = 'last_tidy'").pluck().get() };`);
+  assert.deepEqual(out.kept, [true, true, true, true, true]);
+  assert.deepEqual([out.rows, out.same], [true, true]);
   assert.equal(out.due, '2026-12-20T12:00:00.000Z');
 });
