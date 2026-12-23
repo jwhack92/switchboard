@@ -33,6 +33,8 @@ function plainParagraph(text) {
  */
 async function lastSaid(file, since = 0) {
   let left = BYTES_MAX;
+  const parts = [];    // Claude Code writes each block of a message as a line of its own, with the id of the message
+  let id = null;
   for await (const { line } of linesFromEnd(file)) {
     left -= line.length;
     if (left < 0) break;
@@ -41,18 +43,24 @@ async function lastSaid(file, since = 0) {
     try { entry = JSON.parse(line); } catch { continue; } // it is being written
     if (entry?.type !== 'assistant' || entry.isSidechain === true) continue;
     if (Date.parse(entry.timestamp) < since) break;
+    if (parts.length && entry.message?.id !== id) break;
+    // "No response requested.", written when a session is resumed: no model said it. An error or a limit is told.
+    if (entry.message?.model === '<synthetic>' && entry.isApiErrorMessage !== true) continue;
     const body = entry.message?.content;
-    const raw = Array.isArray(body) ? messageWords(body).trim() : '';
-    const plain = plainParagraph(raw);
-    if (plain) return { plain, raw };
+    const words = Array.isArray(body) ? messageWords(body).trim() : '';
+    if (!words) continue;
+    parts.unshift(words);
+    id = entry.message.id;
+    if (!id) break;
   }
-  return { plain: '', raw: '' };
+  const raw = parts.join('\n\n');
+  return { plain: plainParagraph(raw), raw };
 }
 
 const lastWords = async (file, since) => (await lastSaid(file, since)).plain;
 
-/** Whether the few lines leave something out: words, or the lines of a list or a table. */
-const hasMore = ({ raw }) => raw.length > SHORT_CHARS || raw.includes('\n');
+/** Whether the few lines leave something out: words, the lines of a list or a table, or all of it, as of a picture. */
+const hasMore = ({ plain, raw }) => raw.length > SHORT_CHARS || raw.includes('\n') || (!!raw && !plain);
 
 /** The whole answer, as Markdown: { text, isCut }. */
 async function lastAnswer(file, since) {

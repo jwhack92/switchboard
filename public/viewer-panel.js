@@ -663,15 +663,26 @@ class ViewerPanel {
     this._select(selection, focus);
   }
 
-  /** Puts text behind that of the file, as a paragraph of its own and not saved. Answers whether it could. */
-  addAtEnd(text) {
-    if (!this.editorView || this._mediaMode || this._readOnly) return false;
+  /**
+   * Puts text behind that of the file, as a paragraph of its own and not saved, and shows it from
+   * its beginning. Answers whether it could.
+   */
+  async addAtEnd(text) {
+    // A tab that was open has the text it was read with. Added to that, it could not be saved
+    // without taking away what is in the file since.
+    const shown = this._shown;
+    await this._reloadFromDisk();
+    if (shown !== this._shown || !this.editorView || this._mediaMode || this._readOnly) return false;
     if (this.previewMode) this._setPreview(false);
     const { doc } = this.editorView.state;
     const had = doc.toString();
     const gap = !had.trim() || /\n[^\S\n]*\n$/.test(had) ? '' : had.endsWith('\n') ? '\n' : '\n\n';
     this.editorView.dispatch({ changes: { from: doc.length, insert: `${gap}${text}\n` } });
-    this._select({ anchor: doc.length + gap.length + text.length });
+    const start = doc.length + gap.length;
+    this._select({ anchor: start + text.length });
+    // The user reads it before it is saved: a long one would have its beginning above the edge.
+    const centered = window.CMEditorView?.scrollIntoView;
+    if (centered) this.editorView.dispatch({ effects: centered(start, { y: 'center' }) });
     return true;
   }
 

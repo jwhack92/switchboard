@@ -713,3 +713,27 @@ test('an editor beside the text before is as safe as the other one, and keeps th
   assert.equal(panel.getContent(), 'agent\nAGAIN');
   assert.equal(panel.isDirty(), true);
 });
+
+// --- Text that is added from a terminal ---
+
+test('added text goes behind what is on the disk now, and can be saved', async () => {
+  const { page, panel } = opened('one');
+  page.disk.set(A, 'one\nof another window\n');    // no word of the watcher: another file was on screen
+  assert.equal(await panel.addAtEnd('Cents.'), true);
+  assert.equal(panel.getContent(), 'one\nof another window\n\nCents.\n');
+  assert.deepEqual([notice(panel), panel.isDirty()], [null, true]);
+  assert.equal(await panel.addAtEnd('Metres.'), true);
+  assert.equal(panel.getContent(), 'one\nof another window\n\nCents.\n\nMetres.\n', 'the first is not saved yet');
+});
+
+test('added text is shown from its beginning, and never lands in the file that is opened meanwhile', async () => {
+  const { page, panel } = opened('one\n');
+  const places = [];
+  page.window.CMEditorView.scrollIntoView = (at) => { places.push(at); return []; };
+  await panel.addAtEnd('Cents.\n'.repeat(80).trim());
+  assert.equal(places.at(-1), 'one\n\n'.length);
+  const adding = panel.addAtEnd('Late.');
+  panel.open('b.md', 'C:\\w\\b.md', 'b\n');
+  assert.equal(await adding, false);
+  assert.equal(panel.getContent(), 'b\n');
+});

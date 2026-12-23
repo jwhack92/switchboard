@@ -13,6 +13,7 @@ function element(tag, className, text = '') {
   return {
     tag, className, textContent: text, hidden: false, kids: [], listeners: {},
     setAttribute: (name, value) => attributes.set(name, value), getAttribute: (name) => attributes.get(name), hasAttribute: (name) => attributes.has(name), removeAttribute: (name) => attributes.delete(name),
+    scrollIntoView() { this.brought = (this.brought || 0) + 1; },
     addEventListener(name, fn) { this.listeners[name] = fn; }, append(...kids) { this.kids.push(...kids); }, replaceChildren() { this.kids = []; this.html = ''; },
     hasChildNodes() { return !!(this.html || this.kids.length); }, set innerHTML(html) { this.html = html; }, querySelectorAll: () => [],
   };
@@ -35,6 +36,7 @@ test('it is read once, and Less and back need no second reading', async () => {
   assert.deepEqual([at.stands(), at.whole.html, at.whole.kids.length, at.opened], [['Less', false, true, false], '<p>all</p>', 1, 1]);
   await at.press();
   assert.deepEqual(at.stands(), ['Whole answer', true, false, false]);
+  assert.equal(at.button.brought, 1, 'the button is in view after Less');
   await at.press();
   assert.deepEqual([at.stands()[0], at.replies.length], ['Less', 1]);
 });

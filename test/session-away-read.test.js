@@ -96,3 +96,23 @@ test('the whole answer is the one the few lines are from, and it is said whether
   const huge = await lastAnswer(transcript(t, [[1, 'assistant', says('word '.repeat(ANSWER_MAX))]]) + '.jsonl', 0);
   assert.deepEqual([huge.text.length, huge.isCut], [ANSWER_MAX, true]);
 });
+
+test('a message whose blocks are lines of their own is one answer, and the message before it is none of it', async (t) => {
+  const block = (minute, id, content) => [minute, 'assistant', [content], { message: { role: 'assistant', id, content: [content] } }];
+  const text = (words) => ({ type: 'text', text: words });
+  const dir = transcript(t, [
+    [0, 'user', 'go'], block(1, 'm1', text('I look first.')), block(1, 'm1', { type: 'tool_use', id: 'z', name: 'Bash', input: {} }),
+    [2, 'user', [{ type: 'tool_result', tool_use_id: 'z', content: 'ok' }]],
+    block(3, 'm2', { type: 'thinking', thinking: 'hm' }), block(3, 'm2', text('| a |\n|---|\n| 1 |')), block(3, 'm2', text('The end.')),
+  ]);
+  assert.equal((await lastAnswer(dir + '.jsonl', START)).text, '| a |\n|---|\n| 1 |\n\nThe end.');
+});
+
+test('the line of a resumed session is no answer, an error is one, and of a picture alone the whole is offered', async (t) => {
+  const own = (words, more) => [2, 'assistant', [], { message: { role: 'assistant', id: 'x', model: '<synthetic>', content: says(words) }, ...more }];
+  const answer = [1, 'assistant', says('The answer')];
+  assert.equal((await away(transcript(t, [[0, 'user', 'go'], answer, own('No response requested.')]), START)).text, 'The answer');
+  assert.equal((await away(transcript(t, [[0, 'user', 'go'], answer, own('You have hit your limit', { isApiErrorMessage: true })]), START)).text, 'You have hit your limit');
+  const { text, more } = await away(transcript(t, [[0, 'user', 'go'], answer, [3, 'assistant', says('![](chart.png)')]]), START);
+  assert.deepEqual([text, more], ['', true], 'not the answer before it');
+});
