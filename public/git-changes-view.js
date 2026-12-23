@@ -26,7 +26,7 @@
 // The tree of folders is git-file-tree.js's, staging git-stage.js's, and
 // lines that do not wrap git-diff-wrap.js's. Several files at once and the menu of
 // one are git-picked.js's, the signs of what is chosen in a menu view-menu.js's, the box for a commit git-commit.js's, and to take changes
-// back git-discard.js's.
+// back git-discard.js's. What goes from a line to the session that changed it is tell-session.js's.
 
 const GIT_LAYOUT_KEY = 'gitDiffLayout'; // 'unified' | 'split'
 const GIT_SCOPE_KEY = 'gitDiffScope';   // 'one' | 'all'
@@ -183,16 +183,41 @@ function createGitChangesView(firstProject, firstRepo) {
   function menuItems(changes) {
     const files = changes.length === 1 ? '' : ` ${changes.length} files`;
     const file = byPath.get(changes[0].path);
+    const tell = files ? [] : tellItems(file);
     const [stageable, staged, undoable] = [gitCanStage, gitCanUnstage, gitCanDiscard].map(can => changes.filter(can));
     return [
       !files && canOpen(file) && { label: 'Open file', hint: 'O', onClick: () => openFile(file) },
       !files && canOpen(file) && { label: 'Open outside Switchboard…', onClick: () => openOutside(file) },
+      ...tell,
       { label: `Stage${files}`, disabled: !stageable.length, title: stageable.length ? '' : 'Nothing is left to stage', onClick: () => stage.run(stageable, true) },
       { label: `Unstage${files}`, disabled: !staged.length, title: staged.length ? '' : 'Nothing is staged', onClick: () => stage.run(staged, false) },
       !files && changes[0].status === 'untracked' && { label: 'Add to .gitignore', onClick: () => addGitIgnore(project, repo, changes[0]) },
       { sep: true },
       { label: files ? `Discard changes of${files}…` : 'Discard changes…', danger: true, disabled: !undoable.length, title: undoable.length ? '' : 'Not possible for a conflict or a folder', onClick: () => discard.discard(undoable) },
     ];
+  }
+
+  /** For the prompt of the session that changed it: the one whose changes are shown, else each that did (tell-session.js). */
+  function tellItems(file) {
+    const ids = (who.known?.get(file.path) || []).map((one) => one.sessionId);
+    const sessions = ids.includes(review?.sessionId) ? [review.sessionId] : ids;
+    return window.TellSession?.items(sessions, `${repo.root || repo.path}/${file.path}`, window.TellSession.lineSpan(linesMeant(file))) || [];
+  }
+
+  /** The lines that are selected in its diff, else the one clicked last, else those of the change gone to. None that is not in sight. */
+  function linesMeant(file) {
+    if (!file.el || file.folded || !file.rows) return [];
+    const range = getSelection().isCollapsed || !getSelection().rangeCount ? null : getSelection().getRangeAt(0);
+    if (range && file.body.contains(range.commonAncestorContainer)) {
+      const side = split && (el.classList.contains('from-old') ? 'old' : 'new');
+      return [...file.body.querySelectorAll('.gd-code')].filter((code) => range.intersectsNode(code) && (!side || code.closest('.gd-half').classList.contains(side))
+        && !(range.endOffset === 0 && code.contains(range.endContainer))).map((code) => code._line);
+    }
+    const at = pointedInSight();
+    if (at?.file === file) return [at.line];
+    const change = current?.file === file && file.changes[current.index];
+    if (!change || !inSight(rowsBox(file, change))) return [];
+    return file.rows.slice(change.from, change.to).flatMap((row) => [row.line, row.left, row.right]).filter(Boolean);
   }
 
   const openOutside = (file) => window.FileMenu.showOpenMenu(`${repo.root || repo.path}/${file.path}`, rows.get(file.path) || file.parts.more, file.el ? lineInView(file) : null);
@@ -1273,6 +1298,16 @@ function createGitChangesView(firstProject, firstRepo) {
     if (take) takeBack(take._take.file, take._take.change);
     const code = e.target.closest('.gd-code');
     if (code) pointed = { file: code.closest('.gd-file')._file, line: code._line };
+  });
+  // Where the eye is when something is wrong: the menu of the file, for the lines that are selected or this one.
+  pane.addEventListener('contextmenu', (e) => {
+    const file = e.target.closest('.gd-file')?._file;
+    if (!file) return;
+    e.preventDefault();
+    const code = (e.target.closest('.gd-half') || e.target.closest('.gd-row'))?.querySelector('.gd-code');
+    const text = getSelection().toString();
+    if (code && !text) pointed = { file, line: code._line };
+    showContextMenu([...(text ? [{ label: 'Copy', onClick: () => copyText(text) }, { sep: true }] : []), ...menuItems([file.change])], { x: e.clientX, y: e.clientY });
   });
   pane.addEventListener('dblclick', (e) => {
     const code = e.target.closest('.gd-code');
