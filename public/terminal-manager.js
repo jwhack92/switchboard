@@ -829,12 +829,15 @@ function keepView(terminal) {
   // for each write, however little it changed.
   const place = terminal._core?._bufferService;
   if (isAtBottom(terminal)) {
-    if (place?.isUserScrolling !== false) terminal.scrollToBottom(); // takes xterm's mark "scrolled up by the user" away
+    // Takes xterm's mark "scrolled up by the user" away. Not scrollToBottom(): in a page that moves the
+    // scrollbar, which stands there already, and the mark stayed.
+    if (!place) terminal.scrollToBottom();
+    else if (place.isUserScrolling) place.scrollLines(0);
     return (shown) => {
       if (shown && !place?.isUserScrolling && !(place && isAtBottom(terminal))) terminal.scrollToBottom();
     };
   }
-  const top = terminal.buffer.active.viewportY;
+  const { viewportY: top, baseY: base } = terminal.buffer.active;
   const marker = markTopLine(terminal);
   return (shown) => {
     const cleared = !marker || marker.isDisposed;
@@ -843,6 +846,9 @@ function keepView(terminal) {
     // In a full terminal the text has gone out at the top: there is nothing to go back to.
     const isFull = active.length >= terminal.options.scrollback + terminal.rows;
     if (shown && cleared && !isFull) moveView(terminal, top - active.viewportY);
+    // xterm asks only for the rows of the screen: not for a line that was changed and then left it, into
+    // what the reader sees of the text above, nor for what he sees once that text is cleared.
+    if (shown && (cleared || top + terminal.rows > base)) terminal.refresh(0, terminal.rows - 1);
   };
 }
 

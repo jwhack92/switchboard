@@ -100,11 +100,22 @@ function historyUnfold(node) {
   if (box) historySetFold(box, false);
 }
 
-/** The writer of one history. Its entries come newest first, also the ones that show nothing. */
-function createHistoryReader() {
+/**
+ * The writer of one history. Its entries come newest first, also the ones that show nothing.
+ * replies: message.id -> the usage of that answer, for all of its entries on the page. isLater: what comes now is newer than what is there.
+ */
+function createHistoryReader({ replies = new Map(), isLater = false } = {}) {
   let next = null;    // the assistant's message whose step began with the entry that comes now
   let day = null, dayMs = 0; // of the oldest message so far
-  let reply = null, usage = null; // one answer of the model can be several entries, the last one has its whole count
+
+  /** One answer of the model can be several entries, the last one has its whole count. They share it, so that it can still come. */
+  function usageOf({ id, usage } = {}) {
+    if (!usage || typeof usage !== 'object' || !id) return usage;
+    const known = replies.get(id);
+    if (!known) replies.set(id, { ...usage });
+    else if (isLater) Object.assign(known, usage);
+    return replies.get(id);
+  }
 
   /** The elements for an entry: el, and in front of what follows it the line of a new day. */
   function take(entry, el, results) {
@@ -121,8 +132,7 @@ function createHistoryReader() {
       el.ariaLabel = facts.typed && !entry.isSidechain ? 'You' : role === 'assistant' || el.className.includes('jsonl-assistant') ? 'Claude' : 'To Claude';
     }
     if (role === 'assistant') {
-      if (entry.message?.usage && (!reply || reply !== entry.message.id)) { reply = entry.message.id; usage = entry.message.usage; }
-      facts.usage = entry.message?.usage && usage;
+      facts.usage = usageOf(entry.message);
       const call = historyBlocks(entry).findLast((block) => block.type === 'tool_use');
       const answered = call && results.has(call) ? Date.parse(results.at(call)) : NaN;
       if (answered) { facts.from = ms; facts.to = answered; } else if (!call) { facts.to = ms; next = facts; }
@@ -134,7 +144,10 @@ function createHistoryReader() {
     return line ? [el, line] : el;
   }
 
-  return { take, firstDay: () => (day === null ? null : historyDayLine(dayMs)) };
+  /** Of a page that has shown nothing yet: the first message that stands below it. */
+  function follow(ms) { if (day === null) { day = historyDay(ms); dayMs = ms; } }
+
+  return { take, follow, firstDay: () => (day === null ? null : historyDayLine(dayMs)) };
 }
 
 function historyDayLine(ms) {

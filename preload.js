@@ -184,7 +184,8 @@ contextBridge.exposeInMainWorld('api', {
   // { ready, behind, failed, done, files }: how far the conversations are read for the search.
   onSearchState: (cb) => ipcRenderer.on('search-state', (_e, state) => cb(state)),
   // One page, { entries, start }: the last one, or the one in front of it with `before` = its start.
-  readSessionJsonl: (sessionId, before) => ipcRenderer.invoke('read-session-jsonl', sessionId, before),
+  // size: that of the page behind it. The file has become shorter since: it is another conversation, which is said.
+  readSessionJsonl: (sessionId, before, size) => ipcRenderer.invoke('read-session-jsonl', sessionId, before, size),
   // place: { uuid }, { call } or { first: true }, far from the end; readSessionOn goes on from the `end` of the answer.
   readSessionPlace: (sessionId, place) => ipcRenderer.invoke('read-session-place', sessionId, place),
   readSessionOn: (sessionId, from, upTo) => ipcRenderer.invoke('read-session-on', sessionId, from, upTo),

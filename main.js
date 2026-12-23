@@ -3056,8 +3056,8 @@ async function readTranscript(sessionId, read) {
 
 // One page for the message viewer: the last one, or the one that ends at byte `before`.
 const pageEnd = (before) => (Number.isSafeInteger(before) && before >= 0 ? before : undefined);
-ipcMain.handle('read-session-jsonl', (_event, sessionId, before) => (
-  readTranscript(sessionId, (file) => readTranscriptPage(file, { before: pageEnd(before) }))));
+ipcMain.handle('read-session-jsonl', (_event, sessionId, before, size) => (
+  readTranscript(sessionId, (file) => readTranscriptPage(file, { before: pageEnd(before), size: pageEnd(size) }))));
 // The page around a message far up, and the ones that follow it: nothing between it and the end is read.
 ipcMain.handle('read-session-place', (_event, sessionId, place) => readTranscript(sessionId, (file) => readTranscriptPlace(file, place)));
 ipcMain.handle('read-session-on', (_event, sessionId, from, upTo) => (

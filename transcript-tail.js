@@ -17,12 +17,14 @@ const SHORTER = 'The conversation was written anew and is shorter now. Open it a
 /**
  * The lines of a file, last one first, as { line, start }: start is the byte the line begins at.
  * before: read only what lies before this byte (default: the size at entry). Empty lines are skipped.
+ * seen: { size } it had when the lines after that byte were read, and gets the one it has now. A transcript only grows.
  */
-async function* linesFromEnd(filePath, before) {
+async function* linesFromEnd(filePath, before, seen = {}) {
   const file = await fs.promises.open(filePath, 'r');
   try {
     const { size } = await file.stat();
-    if (before > size) throw new Error(SHORTER); // what is in front of it now is not what was
+    if (before > size || (before !== undefined && seen.size > size)) throw new Error(SHORTER); // what is in front of it now is not what was
+    seen.size = size;
     let pos = before === undefined ? size : before;
     let step = FIRST_BYTES;
     let pieces = [];   // the end of a line whose beginning is further forward in the file
@@ -75,15 +77,15 @@ function readEntry(line) {
 }
 
 /**
- * One page of a transcript for the message viewer: { entries, start }, the entries in file order.
- * The last page without `before`; the page in front of it with before = its start. start 0: the
+ * One page of a transcript for the message viewer: { entries, start, size }, the entries in file order.
+ * The last page without `before`; the page in front of it with before = its start, and its size. start 0: the
  * beginning of the file is in it. A line that is not JSON (one being written) is left out.
  */
-async function readTranscriptPage(filePath, { before, maxBytes = PAGE_BYTES } = {}) {
-  const entries = [];
+async function readTranscriptPage(filePath, { before, size, maxBytes = PAGE_BYTES } = {}) {
+  const entries = [], seen = { size };
   let start = 0;
   let bytes = 0;
-  for await (const { line, start: lineStart } of linesFromEnd(filePath, before)) {
+  for await (const { line, start: lineStart } of linesFromEnd(filePath, before, seen)) {
     try {
       const entry = readEntry(line);
       if (entry) entries.push(entry);
@@ -91,7 +93,7 @@ async function readTranscriptPage(filePath, { before, maxBytes = PAGE_BYTES } = 
     bytes += Buffer.byteLength(line);
     if (bytes >= maxBytes) { start = lineStart; break; }
   }
-  return { entries: entries.reverse(), start };
+  return { entries: entries.reverse(), start, size: seen.size };
 }
 
 /**
@@ -192,9 +194,9 @@ async function readTranscriptPlace(filePath, place) {
     await file.close();
   }
   if (missing || size - at <= NEAR_BYTES) return { ...await readTranscriptPage(filePath), missing };
-  const above = at ? await readTranscriptPage(filePath, { before: at, maxBytes: AROUND_BYTES }) : { entries: [], start: 0 };
+  const above = at ? await readTranscriptPage(filePath, { before: at, size, maxBytes: AROUND_BYTES }) : { entries: [], start: 0 };
   const here = await readTranscriptOn(filePath, at, { upTo: size, maxBytes: place.first === true ? AROUND_BYTES / 4 : 1 });
-  return { entries: [...above.entries, ...here.entries], start: above.start, end: here.end, upTo: size };
+  return { entries: [...above.entries, ...here.entries], start: above.start, end: here.end, upTo: size, size };
 }
 
 module.exports = { linesFromEnd, readTranscriptPage, readTranscriptOn, readTranscriptPlace, NEAR_BYTES };

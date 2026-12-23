@@ -48,7 +48,7 @@ test('no folder, no agents; a missing, broken or odd meta file costs only its te
 test('it reads the one that was listed, and skips a line that is not complete yet', async (t) => {
   const s = session(t);
   s.put('subagents/workflows/wf_1/agent-b2.jsonl', '{"n":1}\n\n{"n":2}\n{"n":');
-  assert.deepEqual(await readSessionAgent(s.dir, 'wf_1/agent-b2'), { entries: [{ n: 1 }, { n: 2 }], start: 0 });
+  assert.deepEqual(await readSessionAgent(s.dir, 'wf_1/agent-b2'), { entries: [{ n: 1 }, { n: 2 }], start: 0, size: 22 });
 });
 
 test('a long conversation comes in pages from its end, none of it read at once', async (t) => {
@@ -105,7 +105,7 @@ test('only a few files are open at a time, and reading one opens no meta file', 
   assert.ok(list.length === 200 && list.every((a) => a.description === 'd' + a.agentId.slice(1)));
   assert.ok(most <= 64, String(most));
   reads = opened.length = 0;
-  assert.deepEqual(await readSessionAgent(s.dir, 'agent-a7'), { entries: [{ n: 1 }], start: 0 });
+  assert.deepEqual(await readSessionAgent(s.dir, 'agent-a7'), { entries: [{ n: 1 }], start: 0, size: 8 });
   assert.deepEqual([reads, opened], [0, ['agent-a7.jsonl']]);
 });
 

@@ -372,6 +372,7 @@ const historyFind = (() => {
   function step(by) {
     if (typing) { search(); return; }
     if (!total) return;
+    if (!match) { askedFor = null; arrive(null); return; } // the message it was about is still to come: it goes on without
     const to = noOf(match) + by;
     // The next one may be in what is still read.
     if ((to < 0 || to >= total) && isLoading()) { steps = by; say('Loading\u2026'); return; }

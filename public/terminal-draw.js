@@ -27,7 +27,7 @@
 // say what belongs together. At the second mark xterm asks for the whole screen, for four lines
 // that are others. It also notes which ones changed, as for all output without the marks, and
 // asks for them when it has read the text; and what changed in a text before that one it has kept.
-// So here the second mark asks only for what was kept.
+// So here the second mark asks only for what was kept, while the view is at the bottom.
 //
 // Loaded before terminal-manager.js.
 
@@ -61,6 +61,10 @@
     if (typeof kept?.flush !== 'function' || typeof modes()?.synchronizedOutput !== 'boolean' || typeof terminal.parser?.registerCsiHandler !== 'function') return;
     terminal.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => {
       if (params.length !== 1 || params[0] !== 2026) return false; // with others beside it xterm does it all
+      // For a reader who has scrolled up xterm reckons with where the lines stand at the end: one that was
+      // changed and then left the screen is not among the rows it asks for.
+      const { buffer } = terminal._core._bufferService;
+      if (buffer.ydisp !== buffer.ybase) return false;
       modes().synchronizedOutput = false;
       const rows = kept.flush();
       if (rows) render.refreshRows(rows.start, rows.end);

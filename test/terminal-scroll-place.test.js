@@ -71,8 +71,36 @@ test('at the bottom nothing is asked to scroll: xterm would draw the whole scree
   // One who has scrolled up and is at the bottom without having gone there still follows again.
   terminal._core._bufferService.isUserScrolling = true;
   await flush(terminal, lines(200, 220));
-  assert.equal(scrolls, 1);
+  assert.equal(scrolls, 0);
   assert.equal(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
+});
+
+test('the view follows again after a program cleared, out of sight, the text the user had scrolled up to', async () => {
+  const terminal = open();
+  // In a page xterm moves its scrollbar for this, and does nothing when that stands at the end already.
+  terminal.scrollToBottom = () => {};
+  await write(terminal, lines(1, 100));
+  terminal.scrollLines(-30);
+  const settle = page().keepView(terminal);
+  await write(terminal, '\x1b[2J\x1b[3J\x1b[Hnew');
+  settle(false); // another session is on screen
+  for (let i = 0; i < 3; i++) await flush(terminal, lines(200 + i * 10, 209 + i * 10));
+  assert.equal(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
+});
+
+test('a reader right above the screen has it drawn after a write, one far above does not', async () => {
+  const terminal = open();
+  let drawn = 0;
+  terminal.refresh = () => { drawn++; };
+  await write(terminal, lines(1, 100));
+  terminal.scrollLines(-5);
+  await flush(terminal, '\x1b[1;1Hchanged\x1b[10;1H\r\n');
+  assert.equal(drawn, 1, 'the line went out of the screen into the view');
+  terminal.scrollLines(-30);
+  await flush(terminal, lines(101, 102));
+  assert.equal(drawn, 1);
+  await flush(terminal, '\x1b[2J\x1b[3J');
+  assert.equal(drawn, 2, 'the text there was cleared');
 });
 
 test('a program that clears everything and draws it again leaves the user at the same height', async () => {
