@@ -159,8 +159,10 @@ const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node
 // A login shell that is stopped before it is ready starts nothing any more (late-start.js).
 const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
 const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
+// Off Windows nothing is started off this thread, and the terminals themselves are waited for.
+const quitPrograms = process.platform === 'win32' ? { launches: ptyLaunches } : { launches: pty.launches, endLeftMs: require('./pty-quit').QUIT_WAIT_MS };
 // Not in a second launch, which quits at once: the app that runs has the database open, and could not write meanwhile.
-const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving(), last: () => (gotSingleInstanceLock ? dataFolder.packLists() : null) });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, ...quitPrograms, log, leaving: () => leaving(), last: () => (gotSingleInstanceLock ? dataFolder.packLists() : null) });
 /** What a quit waits for besides the terminals: a promise, or null. The second is a process that has the token store open. */
 function leaving() {
   const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);
