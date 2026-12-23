@@ -195,16 +195,16 @@
     };
 
     /**
-     * Where row `row` of the console stands here, counted up from the one it is in: with other
+     * Where row `row` of the console stands here, counted from the one it is in: with other
      * rows here, or lines that take more or fewer of them, it has another number. Only for a
      * size it surely has, else null.
      */
-    function rowAbove(one, row, to) {
+    function rowHere(one, row, to) {
       if (!one.isProven || !isCertain(one) || row >= one.rows || to >= one.cols || (!row && !to)) return null;
       const { lines, ybase, x, y } = buffers.normal;
       const more = Math.floor(Math.max(col - 1, 0) / one.cols); // rows it filled since it began one
       let up = Math.min(one.row + more, one.rows - 1) - row;
-      if (Number.isNaN(col) || up < 0) return null;
+      if (Number.isNaN(col)) return null;
       let end = ybase + y;
       let first = end;
       const toStart = () => { while (first > 0 && lines.get(first).isWrapped) first--; };
@@ -218,6 +218,14 @@
         const count = charsTo(first, end, lengthOf(end));
         at = Math.floor(Math.max(count - 1, 0) / one.cols) * one.cols;
       }
+      for (; up < 0; up++) { // back down, as after a line further up was written over
+        while (end + 1 < lines.length && lines.get(end + 1).isWrapped) end++;
+        if (at + one.cols < charsTo(first, end, lengthOf(end))) { at += one.cols; continue; }
+        first = end += 1;
+        at = 0;
+        if (first >= lines.length) return null;
+      }
+      while (end + 1 < lines.length && lines.get(end + 1).isWrapped) end++;
       const place = placeAt(first, end, at + to);
       return place.y < 0 ? null : place;
     }
@@ -240,7 +248,7 @@
         return col > 0 && col % one.cols === 0 && row === Math.min(one.row + col / one.cols - 1, one.rows - 1) && (to === 0 || (!behind && normal.x >= back));
       });
       isBack = at >= 0 && to > 0 && !filled?.isOver;
-      const place = at < 0 ? rowAbove(sizes[0], row, to) : null;
+      const place = at < 0 ? rowHere(sizes[0], row, to) : null;
       if (at < 0) {
         last = '';
         for (const one of sizes) {
