@@ -21,8 +21,8 @@ function element() {
     classList: { add: (...names) => names.forEach((n) => classes.add(n)), remove: (...names) => names.forEach((n) => classes.delete(n)), contains: (n) => classes.has(n) },
     appendChild(child) { this.children.push(child); },
     insertBefore(child) { this.children.push(child); },
-    attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }, addEventListener: (type, fn) => { on[type] = fn; },
-    fire: (type, target) => { const e = { target, stopPropagation() {}, preventDefault() { e.defaultPrevented = true; } }; on[type](e); return e; },
+    attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }, addEventListener: (type, fn) => { (on[type] ||= []).push(fn); },
+    fire: (type, target, detail) => { const e = { target, detail, stopPropagation() {}, preventDefault() { e.defaultPrevented = true; } }; for (const fn of on[type]) fn(e); return e; },
     querySelectorAll: () => [], scrollIntoView() {}, remove() {},
   };
 }
@@ -89,6 +89,20 @@ test('a click on the header of a card leaves the keyboard in its terminal', () =
   // Without this the browser gives the keyboard to what was pressed, after the handler, and that is the page.
   assert.equal(header.fire('mousedown').defaultPrevented, true);
   assert.equal(log.at(-1), 'keyboard to the terminal of a');
+});
+
+test('a press on a button of a card slides nothing away from under the pointer; one on its name brings the card into view', () => {
+  const { page, log } = boot();
+  page.wrapInGridCard('a');
+  const card = page.terminalsEl.children.find((el) => el.className === 'grid-card');
+  let slides = 0;
+  card.scrollIntoView = () => { slides += 1; };
+  const [header] = card.children;
+  header.fire('mousedown', { closest: (selector) => (selector === 'button' ? {} : null) });
+  assert.equal(slides, 0, 'let go somewhere else, the button is not clicked');
+  assert.ok(log.includes('active a'), 'it is the chosen one all the same');
+  header.fire('mousedown', { closest: () => null });
+  assert.equal(slides, 1);
 });
 
 test('a card is up to date when it is made: what waited for the slow timer is written, half a synchronized update is not', () => {

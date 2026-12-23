@@ -148,7 +148,7 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
   header.addEventListener('mousedown', (e) => {
     e.stopPropagation();
     e.preventDefault(); // or the browser takes the keyboard from the terminal again: a header cannot have it
-    focusGridCard(currentId());
+    focusGridCard(currentId(), { scroll: !e.target?.closest?.('button') });
   });
   // Double-click header to switch to full terminal view
   header.addEventListener('dblclick', (e) => {
@@ -205,7 +205,8 @@ function uncoverGrid() {
   if (activeTab === 'projects') hideProjectChrome();
 }
 
-function focusGridCard(sessionId, { focus = true } = {}) {
+/** scroll: false for a press on one of its buttons: that would slide away before the pointer lets go, and nothing was clicked. */
+function focusGridCard(sessionId, { focus = true, scroll = true } = {}) {
   // The user goes to this session now and its marks go: he has to see it.
   uncoverGrid();
   gridFocusedSessionId = sessionId;
@@ -221,7 +222,7 @@ function focusGridCard(sessionId, { focus = true } = {}) {
   const card = gridCards.get(sessionId);
   if (card) {
     card.classList.add('focused');
-    card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+    if (scroll) card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
   }
   const entry = openSessions.get(sessionId);
   if (entry && focus) focusSessionView(entry);

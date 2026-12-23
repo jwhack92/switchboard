@@ -178,6 +178,23 @@ async function runChecks(run, out, results) {
     await talk(page, id, 'and on');
   });
 
+  await check('a button of a card at the edge of the view does what it says, also when the press takes as long as one of a hand', async () => {
+    await page.click(`${card(order[0])} .grid-card-name`, 'the first card');
+    await settle();
+    // Only the header of the first card below the view, and a little of its terminal.
+    const id = await page.eval(`(() => { const all = [...terminalsEl.querySelectorAll('.grid-card')], one = all.find((el) => el.offsetTop > all[0].offsetTop + 2 * all[0].offsetHeight);
+      terminalsEl.scrollTo({ top: terminalsEl.scrollTop + one.getBoundingClientRect().top - terminalsEl.getBoundingClientRect().bottom + 60, behavior: 'instant' }); return one.dataset.sessionId; })()`);
+    await settle();
+    const at = await page.eval(`(() => { const box = document.querySelector(${q(`${card(id)} .grid-card-alone-btn`)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+    await sleep(120);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+    await page.waitFor('it alone', `!gridViewActive && activeSessionId === ${q(id)}`);
+    await page.click('#grid-back-btn', 'Grid');
+    await page.waitFor('the grid', 'gridViewActive');
+    await settle();
+  });
+
   // Chromium takes contexts away when there are too many of them, or when the driver starts again.
   await check('cards of one width have the same columns, drawn with the graphics card or without', async () => {
     const drawn = `[...gridCards.keys()].map((id) => [...openSessions.get(id).terminal.element.querySelectorAll('canvas')].map((el) => el.getContext('webgl2')).find((gl) => gl && !gl.isContextLost()) || null)`;
