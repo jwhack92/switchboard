@@ -127,7 +127,7 @@ test('Remove: an ignored file or a commit on no branch that comes during the loo
 test('a file among the refs that git takes for none is no branch', needsGit, async (t) => {
   const { repo } = setUp(t);
   const place = await git.placeOf(repo);
-  const names = async () => [...(await branchesOf(place))?.ids.keys() || ['git is asked']];
+  const names = async () => [...(await branchesOf(place))?.ids.keys() || ['git is asked']].sort();
   assert.deepEqual(await names(), ['refs/heads/fix', 'refs/heads/main']);
   const heads = path.join(repo, '.git', 'refs', 'heads');
   for (const [name, text] of [['main (copy)', hashOf(repo)], ['zero', '0'.repeat(40)], ['half', hashOf(repo).slice(0, 17)], ['empty', ''], ['nul', '\0'.repeat(41)]]) {

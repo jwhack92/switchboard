@@ -104,8 +104,8 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   }
   /**
    * The last look before update-ref moves a branch that is checked out nowhere: a folder that has it by now would not
-   * know of it. A rebase takes the branch off its folder and sets it at its end: one that is over when the files say so
-   * was still there before the list. Answers { inFolder, held }.
+   * know of it. A rebase takes the branch off its folder and sets it at its end. So its files are read before the list and
+   * after it: one that ends or begins meanwhile is in one of the two. Answers { inFolder, held }.
    */
   async function whoHas(folder, branch) {
     const heldNow = async () => (await heldBranches(await commonOf(folder))).get(branch);
@@ -863,11 +863,11 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       await own([...off, 'reset', '--keep', '--quiet', was], entry.path, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
       await putOnTop(entry.path, one, off);
     } else {
-      // The list is from before the other questions.
-      const [now, isPushed] = await Promise.all([whoHas(folder, into), isMergeShared(folder, one)]);
+      if (await isMergeShared(folder, one)) throw new Error(sharedText(into));
+      // By itself and last, as whyMoved(): the first list is from before the other questions.
+      const now = await whoHas(folder, into);
       if (now.inFolder) throw new Error(`“${into}” was checked out in a folder meanwhile. Nothing was undone. Try again.`);
       if (now.held) throw new Error(`“${into}”: ${heldText(now.held)} Nothing was undone.`);
-      if (isPushed) throw new Error(sharedText(into));
       await own(['update-ref', '--no-deref', '-m', 'undo a merge: made by Switchboard', refOf(into), was, is], entries[0].path);
     }
     made.delete(id);

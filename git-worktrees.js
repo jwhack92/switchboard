@@ -580,7 +580,8 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const before = await stampsNow();
     const mustBeAll = await agreedTo(entry, entries, seen, null); // a view that closes does not stop this
     // Once more and last: the look at every folder takes its time, and git says nothing of a file it was told to ignore.
-    const { names, ignoredAll } = await filesOf(entry.path, { ignored: true });
+    const { names, ignoredAll, cut } = await filesOf(entry.path, { ignored: true });
+    if (cut) throw new Error('It has too many files to look at.');
     mustBeAll([...names, ...ignoredAll]);
     // A commit on no branch goes too, and a change that git was told since not to look for. Mostly no git for that: it would leave a gap of its own.
     const [head, index] = await stampsNow();
