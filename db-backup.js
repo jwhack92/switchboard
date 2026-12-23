@@ -209,7 +209,7 @@ function setAside(dbPath, at) {
   const base = `${dbPath}.damaged-${stamp(at)}`;
   let target = base;
   for (let n = 2; ['', '-wal', '-shm'].some((end) => fs.existsSync(target + end)); n++) target = `${base}-${n}`;
-  for (const end of files) fs.renameSync(dbPath + end, target + end);
+  for (const end of files) renameHeld(dbPath + end, target + end);
   return target;
 }
 

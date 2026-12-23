@@ -37,7 +37,9 @@ function readMemoryFile(filePath, { allows, readFile = readTextFile, log } = {})
   try {
     return readFile(resolved);
   } catch (err) {
-    return err.code === 'ENOENT' ? { ...nothing, missing: true } : nothing;
+    if (err.code === 'ENOENT') return { ...nothing, missing: true };
+    // Else an editor would open empty, as if nothing stood in the file.
+    return { ...nothing, error: `This file could not be read (${err.code || err.message}). Another program may be using it. Try again in a moment.` };
   }
 }
 

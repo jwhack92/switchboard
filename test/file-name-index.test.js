@@ -249,16 +249,17 @@ test('client: a crash answers partial and the next lookup starts a new worker', 
   names.stop();
 });
 
-test('client: no answer by the deadline ends the worker', async () => {
+test('client: a worker that is late answers partial and goes on; one that says nothing for long is ended', async () => {
   const { made, WorkerClass } = fakeWorkers();
-  const names = createFileNameIndex({ WorkerClass, access: LOCAL });
-  const pending = names.lookup(['/r'], 'a.js', { deadlineMs: 20 });
-  assert.deepEqual(await pending, MISSED);
-  assert.equal(made[0].terminated, 1);
+  const names = createFileNameIndex({ WorkerClass, access: LOCAL, stuckMs: 60 });
+  assert.deepEqual(await names.lookup(['/r'], 'a.js', { deadlineMs: 20 }), MISSED);
+  assert.equal(made[0].terminated, 0, 'what it has read is not read again');
   const next = names.lookup(['/r'], 'a.js');
-  assert.equal(made.length, 2);
-  made[1].reply(0);
-  await next;
+  assert.equal(made.length, 1);
+  made[0].reply(1);
+  assert.notDeepEqual(await next, MISSED);
+  assert.deepEqual(await names.lookup(['/r'], 'b.js', { deadlineMs: 80 }), MISSED);
+  assert.equal(made[0].terminated, 1);
   names.stop();
 });
 

@@ -24,7 +24,7 @@
 const fsDefault = require('fs');
 const path = require('path');
 const os = require('os');
-const { writeWhole, pauseThread } = require('./write-whole');
+const { writeWhole, pauseThread, HELD, RETRY_AFTER_MS } = require('./write-whole');
 
 const UNREADABLE_LOCK_MS = 60 * 1000;
 // The lock of a list is held for some milliseconds.
@@ -170,10 +170,24 @@ function changeList(file, change) {
     }
   }
   try {
-    const list = readJson(file, []);
+    const list = readList(file);
     writeJsonAtomic(file, change(Array.isArray(list) ? list : []));
   } finally {
     if (held) try { _fs.unlinkSync(lock); } catch {}
+  }
+}
+
+/** A list that is held for a moment is not an empty one: written back as that, the programs in it could never be stopped. Throws then. */
+function readList(file) {
+  for (let tries = 0; ; tries++) {
+    let text;
+    try { text = _fs.readFileSync(file, 'utf8'); } catch (err) {
+      if (!HELD.has(err?.code)) return [];
+      if (tries === RETRY_AFTER_MS.length) throw err;
+      pauseThread(RETRY_AFTER_MS[tries]);
+      continue;
+    }
+    try { return JSON.parse(text); } catch { return []; }
   }
 }
 
@@ -238,12 +252,13 @@ function acquireLock(isPidAlive) {
     } finally { _fs.closeSync(fd); }
     return { ok: true, held: true };
   } catch (err) {
-    if (!err || err.code !== 'EEXIST') return { ok: false, reason: err && err.message };
+    // stale: it says nothing about who has it, so it is tried again before anybody is told.
+    if (!err || err.code !== 'EEXIST') return { ok: false, reason: err && err.message, ...(HELD.has(err?.code) ? { stale: true } : {}) };
   }
   let raw = '';
   try { raw = _fs.readFileSync(p, 'utf8'); } catch (err) {
     // A scanner holds it for a moment: that says nothing about whose it is.
-    if (err.code !== 'ENOENT') return { ok: false, reason: err.message };
+    if (err.code !== 'ENOENT') return { ok: false, reason: err.message, ...(HELD.has(err.code) ? { stale: true } : {}) };
   }
   let existing = null;
   try { existing = JSON.parse(raw); } catch { /* cut short, or being written */ }

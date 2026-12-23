@@ -225,7 +225,7 @@ function createSessionKeep({
         await send(jobs, (answer) => {
           if (answer.state === 'evicted') { gone.count++; gone.bytes += answer.bytes; }
           else if (answer.state !== 'held') open.delete(answer.id);
-          if (answer.state === 'held' || answer.left) failed = true;
+          if (answer.state === 'held' || answer.state === 'failed' || answer.left) failed = true;
           took(answer);
           states[answer.state] = (states[answer.state] || 0) + 1;
         }, { spare: spare(openIds) });

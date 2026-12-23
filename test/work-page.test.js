@@ -270,7 +270,7 @@ test('a share: asked when the user opened the session there, not when a transcri
   assert.deepEqual([facts.folder, facts.folderState, facts.repos], [share, 'share', []]);
 });
 
-test('git that hangs is given up, and three windows ask once', async (t) => {
+test('git that takes long is said to, three windows ask once, and a later question joins the same git', async (t) => {
   let looks = 0;
   const h = boot(t, { repositoryMs: 30, look: () => { looks++; return new Promise(() => {}); } });
   const repo = path.join(h.root, 'repo');
@@ -281,7 +281,10 @@ test('git that hangs is given up, and three windows ask once', async (t) => {
   h.work.registerIpc({ handle: (name, fn) => { handlers[name] = fn; } });
   await handlers['session-work']({}, A);
   const answers = await Promise.all([1, 2, 3].map(() => handlers['session-work-repository']({}, A, repo)));
-  assert.deepEqual([looks, answers[0], answers[2]], [1, { error: 'Git does not answer for this folder.' }, answers[0]]);
+  assert.deepEqual([looks, answers[0], answers[2]], [1, { error: 'Git is still looking at this folder. It takes longer than usual.', late: true }, answers[0]]);
+  await handlers['session-work']({}, A);
+  assert.equal((await handlers['session-work-repository']({}, A, repo)).late, true);
+  assert.equal(looks, 1, 'no second one beside it');
   assert.deepEqual(await handlers['session-work']({}, { not: 'an id' }), { error: 'No session given' });
 });
 
