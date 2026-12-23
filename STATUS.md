@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 10:48
+Last round: 2026-12-23 11:00
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 11:00 With the same random steps the installed line loses or doubles terminal lines about 20 times, the next update never or once. Three reviews of the next update brought four small repairs.
 - 2026-12-23 10:48 The cursor repair is joined. All app checks now run at the same time on eight Windows machines at GitHub and in four parts here, so a round no longer takes an hour.
 - 2026-12-23 10:28 Replaying 247 recorded terminals showed two lines more lost than before with the latest repair, so the candidate waits for a better one. The published update stays ready to install.
 - 2026-12-23 10:25 The new candidate has a clean full test suite; app checks on Windows 11 and the upgrade test are running. Six new pieces for the version after are joined on a line of their own and are being reviewed in the cloud.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 19:00 Preview da6d3d17: a session that Git Bash gave no console says why.
 - 2026-12-22 18:55 Smaller databases: the last review found no loss, five small faults are being repaired.
 - 2026-12-22 18:46 GitHub's checks do not run since 16:15; a cloud run checks the preview on Linux in their place.
-- 2026-12-22 18:35 Preview 91f3bb86 is out. The smaller databases passed on Windows and on a real copy; one last review.
