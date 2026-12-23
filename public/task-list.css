@@ -52,11 +52,6 @@
 .tl-rest { flex: none; padding: 4px 14px 0; color: var(--c-quiet-69d); }
 .tl-rest:empty { display: none; }
 
-/* Between the state and the time, and the first to be cut. */
-.grid-card-footer { gap: 10px; }
-.grid-card-footer > * { flex-shrink: 0; }
-.grid-card-footer > .grid-card-tasks { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-quiet-74); }
-
 /* It stands beside the name, in the part of the header that gives way: it never
    costs the terminal a line. A long name leaves room for it, and a very narrow
    part has room for the name alone. */

@@ -767,7 +767,9 @@ function isPaneShown(sessionId) {
 
 /** Somebody can see this terminal now, or would if nothing covered it. */
 function isOutputSeen(sessionId) {
-  return !windowIsHidden() && isPaneShown(sessionId);
+  if (windowIsHidden() || !isPaneShown(sessionId)) return false;
+  // A card that is scrolled out of view is written to as rarely as a terminal behind another one.
+  return sessionId === activeSessionId || typeof GridCards === 'undefined' || !GridCards.isOut(sessionId);
 }
 
 /** How much may wait. Half a synchronized update is worth waiting for longer. */

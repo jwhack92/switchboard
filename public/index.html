@@ -150,6 +150,7 @@
   <link rel="stylesheet" href="settings-carry.css">
   <link rel="stylesheet" href="at-rest.css">
   <link rel="stylesheet" href="one-look.css">
+  <link rel="stylesheet" href="grid-cards.css">
   <link rel="stylesheet" href="project-page.css">
   <link rel="stylesheet" href="calm-projects.css">
   <link rel="stylesheet" href="late-comers.css">
@@ -269,6 +270,7 @@
           <span id="terminal-header-shell" style="display:none;"></span>
         </div>
         <div id="terminal-header-controls">
+          <button id="grid-back-btn" class="fp-toolbar-btn header-icon-btn" type="button" data-key-of="grid" title="Back to its card in the session grid" hidden><span class="header-btn-label">Grid</span></button>
           <span id="terminal-header-status"></span>
           <!-- Shown only while a task log is the active view; task-runner.js
                toggles it (updateTaskHeader / leaveTaskLogView). -->
@@ -280,6 +282,7 @@
         <div id="grid-viewer-header">
           <span id="grid-viewer-title">Session grid</span>
           <span id="grid-viewer-count"></span>
+          <button id="grid-needs-btn" class="ws-btn" type="button" title="Go to the one that has waited longest" hidden></button>
           <button id="grid-read-btn" class="ws-btn ws-btn--sm" type="button" title="Take the mark of a finished turn from every session in the grid">Mark all as read</button>
           <button id="grid-stop-btn" class="ws-btn ws-btn--sm" type="button" title="Stop every session in the grid, after one question">Stop all that are shown…</button>
         </div>
@@ -475,6 +478,7 @@
   <script defer src="leave-text.js"></script>
   <script defer src="task-runner.js"></script>
   <script defer src="grid-view.js"></script>
+  <script defer src="grid-cards.js"></script>
   <script defer src="stats-view.js"></script>
   <script defer src="token-stats-view.js"></script>
   <script defer src="history-text.js"></script>

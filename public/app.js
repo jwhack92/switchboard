@@ -1567,6 +1567,7 @@ function updateGridCardDots() {
     }
     if (typeof TaskList !== 'undefined') TaskList.showOnCard(card, sid);
   }
+  if (typeof GridCards !== 'undefined') GridCards.paintAll();
 }
 
 function updateRunningIndicators() {
@@ -1597,14 +1598,6 @@ function updateRunningIndicators() {
   // window, so the project rows have to be rolled up from here too.
   if (typeof updateProjectStatusDots === 'function') updateProjectStatusDots();
   updateGridCardDots();
-  for (const [sid, card] of gridCards) {
-    const running = activePtyIds.has(sid);
-    const footer = card.querySelector('.grid-card-footer');
-    const text = running ? 'Running' : 'Stopped';
-    if (footer && footer.children[0].textContent !== text) footer.children[0].textContent = text;
-    const stopBtn = card.querySelector('.grid-card-stop-btn');
-    if (stopBtn) stopBtn.style.display = running ? '' : 'none';
-  }
 }
 
 /** Asked after every change, in every window. A text that is written again is drawn again, so only another one is written. */
