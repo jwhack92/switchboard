@@ -79,11 +79,14 @@ async function runChecks(run, out, results) {
   const size = (scale, width = 1000) => page.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: scale, mobile: false });
   const wide = (width) => page.eval(`document.getElementById('sidebar').style.width = '${width}px'; 1`);
   const look = (scheme, colors = 'none') => page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'forced-colors', value: colors }] });
+  /** Off the list: the pointer of the computer can rest there. The row under it shows its buttons, and the list waits with what is new. */
+  const pointerAway = () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 400 });
   const fail = (at, wrong) => { if (wrong.length) throw new Error(`${at}: ${wrong.slice(0, 5).map((one) => JSON.stringify({ ...one, shape: undefined })).join(' ')}`); };
   const CALLS = ['asks', 'broke'];
 
   await check('each kind of session has its shape, the names begin at one place, and nothing moves when a state changes', async () => {
     [page] = await app.windows(1);
+    await pointerAway();
     await openOlder(page);
     for (const { id, isPinned } of SESSIONS) if (isPinned) await page.eval(`toggleSessionStar(sessionMap.get('${id}'))`);
     await page.waitFor('all rows, and the pins', `document.querySelectorAll('#sidebar-content .session-item').length >= 20 && document.querySelectorAll('#sidebar-content .session-pin').length >= ${SESSIONS.filter((one) => one.isPinned).length}`);
@@ -92,6 +95,7 @@ async function runChecks(run, out, results) {
     for (const scale of SCALES) for (const width of WIDTHS) {
       await size(scale);
       await wide(width);
+      await pointerAway();
       await page.eval(paint());
       await sleep(100);
       const [before, at] = [await page.eval(ROWS), `at ${width} and ${scale * 100} percent`];
@@ -105,7 +109,7 @@ async function runChecks(run, out, results) {
       await page.eval(paint(1));
       await sleep(50);
       const after = await page.eval(ROWS);
-      fail(`moved with its state ${at}`, after.filter((one, i) => one.id !== before[i].id || one.place !== before[i].place || one.name !== before[i].name));
+      fail(`moved with its state ${at}`, after.map((one, i) => ({ ...one, was: [before[i].id, before[i].place, before[i].name].join() })).filter((one) => one.was !== [one.id, one.place, one.name].join()));
     }
     await picture();
   });
@@ -133,6 +137,7 @@ async function runChecks(run, out, results) {
     await page.eval(`document.querySelectorAll('#sidebar-content .session-item').forEach((el) => el.classList.add('has-running-pty', 'has-keyboard'))`);
     for (const width of WIDTHS) {
       await wide(width);
+      await pointerAway();
       await page.eval(paint());
       await sleep(100);
       const rows = await page.eval(ROWS);
