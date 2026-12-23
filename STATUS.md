@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 05:25
+Last round: 2026-12-23 06:10
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 06:10 Version after this update: quick reload is in (reload and move keep every line), whole suite running; 6 cloud runs
 - 2026-12-23 05:25 Quick reload: sixth cause of lost lines repaired, measuring again. Three new functions taken in: same start again, who changed a file, search by weekday.
 - 2026-12-23 05:02 Lost lines at a reload on Windows: five causes found and repaired, measuring. Menus and questions reviewed.
 - 2026-12-23 04:31 Quick reload: both causes of lost lines repaired, under comparison. Dialogs, menus, helpers merged.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 15:10 150 of 150 quits clean; the odd one cannot be reproduced
 - 2026-12-22 15:09 preview 2c1172f8, suite clean; three cloud runs
 - 2026-12-22 15:03 ready for the switch: the tested version is in place, commands given
-- 2026-12-22 14:47 suite clean with the notes in; preview f4157665
