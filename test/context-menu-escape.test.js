@@ -64,26 +64,3 @@ test('a menu that replaces another before the listeners were added still closes 
   assert.equal(escape(), true);
   assert.deepEqual(listeners, []);
 });
-
-test('a second press on the button that opened a menu closes it, and its click does not open it again', () => {
-  const { app, listeners, runTimers } = boot();
-  const inside = {};
-  const button = { matches: (selector) => selector.startsWith('button'), contains: (el) => el === inside, getAttribute: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, right: 10, bottom: 10 }), textContent: 'New' };
-  const fire = (type, more) => {
-    const e = { type, button: 0, target: inside, stopped: false, preventDefault() {}, stopPropagation() { this.stopped = true; }, ...more };
-    for (const l of [...listeners]) if (l.type === type) l.cb(e);
-    return e.stopped;
-  };
-  const open = () => { app.showContextMenu([], { anchor: button }); runTimers(); };
-  open();
-  fire('pointerdown');
-  assert.equal(fire('click', { detail: 1 }), true, 'the click of the press that closed it');
-  assert.equal(fire('click', { detail: 1 }), false, 'the next one opens it');
-  open();
-  fire('pointerdown');
-  assert.equal(fire('click', { detail: 0 }), false, 'a key is no such click');
-  open();
-  fire('pointerdown', { target: {} });
-  assert.equal(fire('click', { detail: 1 }), false, 'nor is one after a press beside it');
-  assert.deepEqual(listeners.filter((l) => l.type !== 'keydown'), []);
-});

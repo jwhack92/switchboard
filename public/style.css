@@ -7879,6 +7879,10 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .token-sort.active { color: var(--tok-ink); }
 .token-session-row { cursor: pointer; }
 .token-session-row:hover td { background: rgb(var(--c-veil) / 0.03); }
+.token-context-row > td { padding: 12px 10px 4px; }
+.token-section-sessions { container: token-sessions / inline-size; }
+/* As wide as what can be seen of the table, which scrolls sideways in a narrow window. */
+.token-context-row .token-section { position: sticky; left: 10px; box-sizing: border-box; width: calc(100cqw - 20px); margin-bottom: 12px; }
 .token-session-row.selected td { background: rgb(var(--c-accent-tint6) / 0.12); }
 .token-session-cell { max-width: 320px; }
 .token-session-title,

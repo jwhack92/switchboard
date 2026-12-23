@@ -219,3 +219,39 @@ test('a submenu is inside the window and not over its row', () => {
   assert.deepEqual(place(row(210, 410, 420), 320, 100), { left: 272, top: 318, height: 410 }, 'above it');
   assert.deepEqual(place(row(210, 410, 300), 320, 900), { left: 272, top: 8, height: 290 }, 'too long: it scrolls');
 });
+
+test('a second press on the button closes its menu, and the click after it does not open it again', () => {
+  const { app, button, document, window } = boot();
+  const matches = button.matches;
+  button.matches = (list) => list === 'button:not([aria-pressed])' || matches(list);
+  const heard = new Map();
+  window.addEventListener = (type, fn) => heard.set(type, fn);
+  window.removeEventListener = (type) => heard.delete(type);
+  const press = (target) => { const e = { button: 0, target, isPrevented: false, preventDefault() { this.isPrevented = true; } }; app.onCtxPointerDown(e); return e; };
+  const click = (detail) => { const e = { detail, isStopped: false, preventDefault() {}, stopImmediatePropagation() { this.isStopped = true; } }; heard.get('click')?.(e); return e.isStopped; };
+  const open = (position) => app.showContextMenu([{ label: 'Rename', onClick() {} }], position);
+  const isOpen = () => !!document.querySelector('.ctx-menu');
+
+  open({ anchor: button });
+  assert.equal(press(button).isPrevented, true, 'the button does not take the keyboard');
+  assert.equal(isOpen(), false);
+  assert.equal(click(1), true, 'the click of that press is used up');
+  assert.equal(click(1), false, 'the next one opens it again');
+
+  open({ anchor: button });
+  press(button);
+  assert.equal(click(0), false, 'a click made with a key is one of its own');
+
+  open({ anchor: button });
+  press(document.body);
+  assert.equal(isOpen(), false);
+  assert.equal(click(1), false, 'elsewhere the click does what it is for');
+
+  // A row whose menu came with the menu key: a click on it opens the row.
+  const row = document.createElement('div');
+  row.matches = () => false;
+  row.getBoundingClientRect = () => ({ left: 0, top: 0, bottom: 0 });
+  open({ anchor: row });
+  press(row);
+  assert.equal(click(1), false);
+});

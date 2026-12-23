@@ -125,4 +125,24 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
   return { release, enter };
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { holdMenuKeys };
+/**
+ * e: the press on the button a menu had opened at, which has closed the menu. The click
+ * that follows would open it again, and the button would take the keyboard.
+ */
+function onlyCloses(e) {
+  e.preventDefault();
+  const done = () => {
+    window.removeEventListener('click', onClick, true);
+    window.removeEventListener('pointerdown', done, true);
+  };
+  function onClick(click) {
+    done();
+    if (!click.detail) return; // of a key: the button was let go of somewhere else
+    click.preventDefault();
+    click.stopImmediatePropagation();
+  }
+  window.addEventListener('click', onClick, true);
+  window.addEventListener('pointerdown', done, true);
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { holdMenuKeys, onlyCloses };

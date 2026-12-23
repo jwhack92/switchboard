@@ -541,7 +541,8 @@ class ViewerPanel {
     }
   }
 
-  _togglePreview() {
+  /** isChosen: with the button. A link to a line needs the text once, and that is no wish for all files. */
+  _togglePreview({ isChosen = true } = {}) {
     this._closeFind();
     // A .json/.jsonc file gets the reader tree where a .md file gets rendered
     // markdown. Same button, same slot, same "second view of this text".
@@ -556,7 +557,7 @@ class ViewerPanel {
       toggleBtn: this.toolbar.previewBtn,
       editorView: this.editorView,
       isPreview: this.previewMode,
-      storageKey: this.opts.storageKey,
+      storageKey: isChosen && this.opts.storageKey,
       draw: (_el, text) => this._drawPreview(text),
     });
     if (this.previewMode) this._afterMarkdown();
@@ -1062,7 +1063,7 @@ class ViewerPanel {
 
   _setPreview(show) {
     if (this.previewMode === show) return;
-    this._togglePreview();
+    this._togglePreview({ isChosen: false });
   }
 
   _toggleWrap() {

@@ -1118,9 +1118,7 @@ window.ViewMenu?.paint();
 
 // --- Global settings gear button ---
 globalSettingsBtn.innerHTML = ICONS.gear(18);
-globalSettingsBtn.addEventListener('click', () => {
-  window.toggleGlobalSettings();
-});
+globalSettingsBtn.addEventListener('click', (e) => { if (e.detail < 2) SettingsFind.press(); }); // not for the second click of a double click: that would close them
 
 // --- Search (debounced, per-tab FTS) ---
 let searchDebounceTimer = null;

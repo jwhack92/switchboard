@@ -84,18 +84,19 @@ async function openPanel(store, { project = null, voices = [], api = {}, turn = 
   // The page parts are not here: what the form tells them is kept.
   let marks = [];
   let leave = null;
+  let isEdited = null;
   const asked = [];
   const wrong = [];
   window.SettingsSay = { show() {}, wrong: (at, text) => wrong.push([[...body.byId].find(([, one]) => one === at)?.[0], text]) };
   window.SettingsMarks = { attach: (_form, list) => { marks = list; return { update() {} }; } };
-  window.SettingsFind = { attach: (told) => { leave = told.leave; }, clear() {} };
+  window.SettingsFind = { attach: (told) => { ({ leave, isEdited } = told); }, clear() {} };
   context.confirmDialog = async (text) => { asked.push(text); return false; };
   await window.openSettingsViewer(project ? 'project' : 'global', project);
   const el = (id) => body.byId?.get(id);
   return {
     el, patches, notes, wrong, box: (field) => body.boxes.find((b) => b.dataset.field === field),
     set: (id, value) => { el(id)[typeof value === 'boolean' ? 'checked' : 'value'] = value; },
-    mark: (id) => marks.find((one) => one.id === id), marks: () => marks, leave: () => leave(), asked,
+    mark: (id) => marks.find((one) => one.id === id), marks: () => marks, leave: () => leave(), isEdited: () => isEdited(), body, asked,
     isShown: () => elements['settings-viewer'].style.display !== 'none',
     save: () => el('sv-save-btn').fire('click'), saved: () => /Saved/.test(el('sv-save-btn').textContent), error: () => el('sv-save-error')?.textContent || '',
   };
@@ -296,4 +297,13 @@ test('settings that come after the user has gone on stay behind', async () => {
   wanted = false;
   const late = await openPanel({}, { turn: () => () => wanted });
   assert.equal(late.el('sv-save-btn'), undefined, 'nothing is drawn');
+});
+
+test('the form knows whether something was typed, and says no once another one is on the page', async () => {
+  const p = await openPanel({ global: {} });
+  assert.equal(p.isEdited(), false);
+  p.set('sv-project-base', '/work');
+  assert.equal(p.isEdited(), true);
+  p.body.byId.clear(); // the next form is written, and has other fields
+  assert.equal(p.isEdited(), false);
 });

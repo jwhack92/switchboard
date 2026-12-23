@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const { ROOT } = require('../test-support/source-cut');
+const { ROOT, cut, load } = require('../test-support/source-cut');
 const { SETTINGS, settingMatches, settingsByLabel } = require('../public/settings-list');
 const { settingsGroupAt, settingsKey } = require('../public/settings-find');
 const { notifySettings } = require('../public/notify-settings');
@@ -98,4 +98,25 @@ test('Ctrl+F and "/" go to the filter, "/" not while something is typed', () => 
   assert.equal(key({ key: '/' }, { typing: true }), null);
   assert.equal(key({ key: 'Escape' }, { typing: true }), 'escape');
   assert.equal(key({ key: 'Escape', isComposing: true }), null);
+});
+
+test('the gear opens the settings and closes them again, asks before typed text goes, and finds what was left', async () => {
+  /** form: { project, edited, stays }, what is on the page; shown: whether it can be seen. */
+  const press = async (form, shown) => {
+    const did = [];
+    const viewer = { style: { display: shown ? 'flex' : 'none' } };
+    const told = form && { project: !!form.project, isEdited: () => !!form.edited, leave: async () => { did.push('leave'); if (!form.stays) viewer.style.display = 'none'; } };
+    await load(cut('public/settings-find.js', '  async function press() {', '  window.SettingsFind = {'), {
+      file: 'public/settings-find.js',
+      globals: { form: told, viewer, returnToSettings: (scope) => { did.push(`back to ${scope}`); return true; }, openSettingsViewer: async (scope) => { did.push(`open ${scope}`); } },
+    }).press();
+    return did;
+  };
+  assert.deepEqual(await press(null, false), ['open global'], 'the first time');
+  assert.deepEqual(await press({}, true), ['leave'], 'a second press closes them');
+  assert.deepEqual(await press({ edited: true, stays: true }, true), ['leave']);
+  assert.deepEqual(await press({ edited: true }, false), ['back to global'], 'typed, and left for a look at a session');
+  assert.deepEqual(await press({}, false), ['open global'], 'nothing typed: read anew');
+  assert.deepEqual(await press({ project: true }, true), ['leave', 'open global'], 'from the settings of a folder to the global ones');
+  assert.deepEqual(await press({ project: true, edited: true, stays: true }, true), ['leave'], 'not over what the user wants to keep');
 });

@@ -48,6 +48,7 @@ const { checkFind } = require('./find');
 const { checkFoundRows, checkGridPlace } = require('./found-rows');
 const { writeFolded, checkFolded } = require('./folded');
 const { checkTextLinks } = require('./text-links');
+const { checkExpected } = require('./expected');
 const { checkReplace } = require('./replace');
 const { checkByHand } = require('./by-hand');
 const { checkStartBox } = require('./start-box');
@@ -453,6 +454,10 @@ async function runChecks(run, out, results) {
 
   await check('a file named in a text opens at its line, from a preview, a code block and a message', () => checkTextLinks({
     page, run, harbor: run.harbor, session: SESSIONS.main, open, picture,
+  }));
+
+  await check('a second click takes the first back, a hit opens where it stands, and a look leaves the keyboard and typed text alone', () => checkExpected({
+    page, run, harbor: run.harbor, session: SESSIONS.main, open, tab, picture,
   }));
 
   await check('a word is replaced in the files of a folder and in text that is not saved, and Undo takes it back', () => checkReplace({
@@ -1253,6 +1258,8 @@ async function runChecks(run, out, results) {
     await page.eval(`document.querySelector('.help-search').select(); 1`);
     await page.send('Input.insertText', { text: 'cron' });
     await page.waitFor('the scheduled tasks for "cron"', `(() => { const rows = [...document.querySelectorAll('.help-row')].filter((el) => el.offsetParent); return rows.length === 1 && rows[0].textContent.includes('at set times'); })()`);
+    const jumps = await page.eval(`[...document.querySelectorAll('.help-jump')].filter((el) => el.offsetParent).map((el) => el.textContent).join()`);
+    if (jumps !== 'What else there is') throw new Error(`buttons to parts with nothing in them: ${jumps}`);
     await page.escape();
     await page.waitFor('the search to be empty', `document.querySelector('.help-search')?.value === ''`);
     await page.escape();

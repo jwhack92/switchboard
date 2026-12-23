@@ -207,6 +207,7 @@ function makeDom() {
       return child;
     }
     insertBefore(child, ref) {
+      child.remove();
       child.parent = this;
       const i = this.children.indexOf(ref);
       this.children.splice(i < 0 ? this.children.length : i, 0, child);
@@ -1291,6 +1292,47 @@ test('R-5: clicking a session row moves the highlight at once', async () => {
   app.run('loadStats()');
   await flush();
   assert.deepEqual(byClass(app.tokensBody, 'token-session-row').map(r => r.classList.contains('selected')), [false, true]);
+});
+
+test('the chart of a session opens under the row that was clicked, and a second click folds it away', async () => {
+  const app = boot();
+  await openTokens(app);
+  // What stands in the table: S a session, C the row with the chart.
+  const table = () => byClass(app.tokensBody, 'token-sessions')[0].children[1].children.map((tr) => (tr.classList.contains('token-context-row') ? 'C' : 'S')).join('');
+  const charts = () => byTag(app.tokensBody, 'svg').length;
+  const row = (n) => byClass(app.tokensBody, 'token-session-row')[n];
+  assert.equal(table(), 'SS');
+  row(0).fire('click');
+  assert.equal(table(), 'SCS', 'at once, not when its numbers are there');
+  await flush();
+  assert.equal(table(), 'SCS');
+  assert.equal(charts(), 1);
+  assert.equal(row(0).attrs['aria-expanded'], 'true');
+  row(1).fire('click');
+  await flush();
+  assert.equal(table(), 'SSC', 'one at a time');
+  app.run('loadStats()');
+  await flush();
+  assert.equal(table(), 'SSC', 'it stays there when the numbers are read again');
+  row(1).fire('click');
+  await flush();
+  assert.equal(table(), 'SS');
+  assert.equal(charts(), 0);
+  assert.equal(row(1).attrs['aria-expanded'], 'false');
+  assert.deepEqual(app.errors, []);
+});
+
+test('the row that is clicked stays under the pointer when the chart above it goes', async () => {
+  const app = boot();
+  await openTokens(app);
+  const rows = byClass(app.tokensBody, 'token-session-row');
+  rows[0].fire('click');
+  await flush();
+  const hasChartAbove = () => byClass(app.tokensBody, 'token-context-row')[0]?.parent.children[1].classList.contains('token-context-row');
+  rows[1].getBoundingClientRect = () => ({ top: hasChartAbove() ? 700 : 380 });
+  app.tokensBody.scrollTop = 900;
+  rows[1].fire('click');
+  assert.equal(app.tokensBody.scrollTop, 580);
 });
 
 test('R-6: an Enable that fails leaves a notice with a usable button and says what came back', async () => {

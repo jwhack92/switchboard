@@ -319,6 +319,8 @@ let tokSort = 'weighted';
 let tokLimit = TOK_PAGE;
 let tokSelected = null;          // session id shown in "Context over time"
 let tokSessionRows = [];         // { id, tr } of the session rows now in the table
+let tokSessionsEl = null;        // the body of that table
+let tokContextRow = null;        // the row below the selected one, with its chart in it
 // Render generations. A full load bumps all three; a header sort or Show more
 // bumps only the sessions one and a row click only the context one, so the
 // newest request for a section is the only one allowed to draw it.
@@ -515,6 +517,7 @@ function tokBuildSkeleton(body) {
   }
   ui.footer = tokEl('div', 'token-footer');
   body.appendChild(ui.footer);
+  ui.body = body;
   return ui;
 }
 
@@ -1173,6 +1176,35 @@ async function tokReloadSessions() {
 
 function tokRenderSessions(container, outcome) {
   tokSessionRows = [];
+  tokDrawSessions(container, outcome);
+  tokPlaceContext();
+}
+
+// The chart of a session opens under its row, where the click was. Without such a
+// row in the table it stands below it.
+function tokPlaceContext() {
+  const { body, context, footer } = tokUi;
+  const old = tokContextRow;
+  tokContextRow = null;
+  for (const { id, tr } of tokSessionRows) {
+    tr.classList.toggle('selected', id === tokSelected);
+    tr.setAttribute('aria-expanded', String(id === tokSelected));
+  }
+  const at = tokSessionRows.findIndex(row => row.id === tokSelected);
+  if (at < 0) body.insertBefore(context, footer);
+  else {
+    tokContextRow = tokEl('tr', 'token-context-row');
+    const cell = tokEl('td');
+    cell.setAttribute('colspan', TOK_SESSION_COLUMNS.length);
+    cell.appendChild(context);
+    tokContextRow.appendChild(cell);
+    const next = tokSessionRows[at + 1];
+    if (next) tokSessionsEl.insertBefore(tokContextRow, next.tr); else tokSessionsEl.appendChild(tokContextRow);
+  }
+  if (old) old.remove();
+}
+
+function tokDrawSessions(container, outcome) {
   const data = tokGuard(container, outcome);
   if (!data) return;
   const rows = Array.isArray(data.rows) ? data.rows : [];
@@ -1207,7 +1239,7 @@ function tokRenderSessions(container, outcome) {
   thead.appendChild(head);
   table.appendChild(thead);
 
-  const tbody = tokEl('tbody');
+  const tbody = tokSessionsEl = tokEl('tbody');
   for (const r of rows) {
     const tr = tokEl('tr', 'token-session-row' + (r.sessionId === tokSelected ? ' selected' : ''));
     tokSessionRows.push({ id: r.sessionId, tr });
@@ -1262,12 +1294,15 @@ function tokRenderSessions(container, outcome) {
 async function tokSelectSession(sessionId) {
   if (!tokUi || !sessionId) return;
   const ui = tokUi;
-  tokSelected = sessionId;
-  // The highlight moves with the click. The class is otherwise set only when
-  // the table is built, so until the next render the old row stayed lit while
-  // the chart showed another session.
-  for (const row of tokSessionRows) row.tr.classList.toggle('selected', row.id === sessionId);
+  // A second click folds it away again.
+  tokSelected = tokSelected === sessionId ? null : sessionId;
+  const clicked = tokSessionRows.find(row => row.id === sessionId)?.tr;
+  const top = clicked?.getBoundingClientRect().top;
+  tokPlaceContext();
+  // The chart above it went away: the row stays under the pointer.
+  if (clicked) ui.body.scrollTop += clicked.getBoundingClientRect().top - top;
   const ctxGen = ++tokCtxGen;
+  if (!tokSelected) { tokRenderContext(ui.context, null); return; }
   tokSpinner(ui.context, 'Loading context history…');
   const settled = (await Promise.allSettled([tokCall('getTokenStatsContext', { sessionId })]))[0];
   if (ctxGen !== tokCtxGen || tokUi !== ui) return;

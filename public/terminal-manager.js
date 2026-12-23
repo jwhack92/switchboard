@@ -956,7 +956,8 @@ function createTerminalEntry(session) {
     // Guarded the way the handler it replaces was: file-panel.js is loaded
     // before this file (index.html:117 then :121), but a load failure there
     // should leave the terminal working rather than throw on every click.
-    openFile: (...args) => (typeof openFileInPanel === 'function' ? openFileInPanel(...args) : undefined),
+    // The keyboard stays: a link to a line took it, one to a file did not, and the next words for Claude went into the file.
+    openFile: (sessionId, filePath, target) => (typeof openFileInPanel === 'function' ? openFileInPanel(sessionId, filePath, { ...target, focus: false }) : undefined),
     openExternal: uri => openWebPage(uri),
   };
   // `() => entry.session`, never the `sessionId` destructured above: the id is

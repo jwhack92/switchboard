@@ -55,7 +55,7 @@
 //   showScheduleDialog, scheduleChipHtml
 // project-git-view.js: renderProjectGitWorkspace,
 //   renderProjectGitTab, projectGitView
-// file-actions.js: bindFileEntryMenu, openUnsupportedFile,
+// file-actions.js: bindFileEntryMenu,
 //   remapFileActionPath, remapFileActionRelative
 // vendor: morphdom
 // DOM, which must exist before this script runs: #project-viewer,
@@ -2352,15 +2352,15 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false, ta
     }
   }
   if (state.openRequest !== request || !host.isConnected || selectedProject()?.id !== project.id) return;
-  if (result?.code === 'PREVIEW_UNAVAILABLE') {
-    // Restoring the Files tab must never launch another application.
+  // A click on it shows why, with the ways to open it elsewhere, as the panel beside a terminal does.
+  const unavailable = allowExternal && result?.code === 'PREVIEW_UNAVAILABLE' ? result.error : '';
+  if (result?.code === 'PREVIEW_UNAVAILABLE' && !unavailable) {
     state.selected = ed.projectId === project.id ? ed.rel : null;
     projectViewer.querySelectorAll('.ws-file-row').forEach(row => row.classList.toggle('selected', row.dataset.rel === state.selected));
-    if (allowExternal) await openUnsupportedFile(result, filePath, project.root);
-    else if (target) ed.panel.notice.say(result.error);
+    if (target) ed.panel.notice.say(result.error);
     return;
   }
-  if (!result?.ok) {
+  if (!result?.ok && !unavailable) {
     host.innerHTML = `<div class="ws-editor-empty">${escapeHtml(result?.error || 'This file could not be opened. Refresh the files and try again.')}</div>`;
     return;
   }
@@ -2368,7 +2368,7 @@ async function openFileInProjectEditor(project, rel, { allowExternal = false, ta
   ed.rel = rel;
   ed.requestedPath = filePath;
   host.replaceChildren(ed.host);
-  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content, { ...result, target });
+  ed.panel.open(`${project.name} · ${rel}`, result.filePath || filePath, result.content || '', { ...result, unavailable, target });
 }
 
 async function listProjectDir(project, state, rel) {
@@ -2480,7 +2480,7 @@ async function renderFileTree(project, list, state) {
     window.FilesByHand?.markRow(row, project);
     bindFileEntryMenu(row, project.root, entry, () => openFileInProjectEditor(project, entry.relativePath, { allowExternal: true }));
     row.style.paddingLeft = `${10 + depth * 14}px`;
-    row.title = entry.type === 'file' && entry.viewable === false ? entry.relativePath + '\nOpen in the default program' : entry.relativePath;
+    row.title = entry.type === 'file' && entry.viewable === false ? entry.relativePath + '\nCannot be shown here' : entry.relativePath;
     row.innerHTML = `<span class="ws-file-icon">${isDir ? (open ? '&#9662;' : '&#9656;') : ''}</span><span class="ws-file-name">${escapeHtml(entry.name)}</span>`;
     row.onclick = async () => {
       if (isDir) {
@@ -3321,25 +3321,9 @@ function onCtxPointerDown(e) {
   // Submenus hang off document.body, not the root menu, so they count as inside too.
   const inside = openCtxMenu.contains(e.target) || openCtxMenu._subs.some(s => s.contains(e.target));
   if (inside) return;
-  const { _anchor } = openCtxMenu;
+  const { _opener } = openCtxMenu;
   closeContextMenu();
-  // On the button that opened it, the press is there to close it: its click would open the menu again.
-  if (e.button === 0 && _anchor?.matches?.('button:not([aria-pressed])') && _anchor.contains(e.target)) skipClickOn(_anchor);
-}
-
-/** The click that belongs to the press that is under way, if it ends on the same button. */
-function skipClickOn(button) {
-  const over = () => {
-    document.removeEventListener('click', skip, true);
-    document.removeEventListener('pointerdown', over, true);
-  };
-  function skip(e) {
-    over();
-    // One from the keyboard has no count, and is not that of the press.
-    if (e.detail && button.contains(e.target)) { e.preventDefault(); e.stopPropagation(); }
-  }
-  document.addEventListener('click', skip, true);
-  document.addEventListener('pointerdown', over, true);
+  if (e.button === 0 && _opener?.contains(e.target)) onlyCloses(e); // menu-keys.js
 }
 
 function placeMenu(menu, { x, y, anchor }) {
@@ -3445,7 +3429,8 @@ function showContextMenu(items, position) {
   const { anchor } = position || {};
   menu.setAttribute('aria-label', items.find(Boolean)?.head || anchor?.getAttribute('aria-label') || (anchor?.matches('button') && (anchor.title || anchor.textContent.trim())) || 'Actions');
   menu._subs = [];
-  menu._anchor = anchor;
+  // Not a row, whose menu the menu key opens there: a click on that is for the row.
+  menu._opener = anchor?.matches?.('button:not([aria-pressed])') ? anchor : null;
   const remove = menu.remove.bind(menu);
   menu.remove = () => { for (const s of menu._subs) s.remove(); remove(); };
   document.body.appendChild(menu);
