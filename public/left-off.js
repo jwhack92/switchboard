@@ -89,6 +89,8 @@
     const entry = (id && openSessions.get(id)) || null;
     if (entry === shown) return;
     leave(at);
+    drop(last); // of one that has ended or is gone, which leave() lets be: it is no place in the next one
+    last = null;
     isCovered = false;
     shown = entry;
     arrive(at);
