@@ -200,10 +200,11 @@ async function filtersBefore(root, place) {
 /**
  * act(args) with the args of filterArgs(). They are asked for again before most looks, and nearly always they are
  * the same: so act() runs with those of last time meanwhile, and once more only when they are others now.
- * It must do nothing but look.
+ * It must do nothing but look. isLast: act() is the last look before something is changed, so it waits for them: it
+ * would be over before they are, and what somebody writes until then would be in no look.
  */
-async function withFilterArgs(read, root, place, options, act) {
-  const before = await filtersBefore(root, place).then(filters => filters && planFilters([filters]).args).catch(() => null);
+async function withFilterArgs(read, root, place, { isLast = false, ...options }, act) {
+  const before = isLast ? null : await filtersBefore(root, place).then(filters => filters && planFilters([filters]).args).catch(() => null);
   const asked = filterArgs(read, root, place, options);
   if (!before) return act(await asked);
   const early = act(before);

@@ -145,12 +145,27 @@ test('a commit that went to another branch, which was checked out right before i
 test('Remove: an ignored file or a commit on no branch that comes during the look does not go unasked', needsGit, async (t) => {
   const { repo, fix, worktrees } = setUp(t);
   fs.writeFileSync(path.join(fix, 'old.log'), 'old\n');
+  // What was written this moment is not relied on (git-place.js), and then no look goes ahead.
+  const then = new Date(Date.now() - 60_000);
+  fs.utimesSync(path.join(repo, '.git', 'config'), then, then);
+  await new Promise((done) => { setTimeout(done, 60); });
   const seen = await worktrees.check(repo, fix);
   assert.deepEqual([seen.stays, seen.ignoredNames], [[], ['old.log']]);
   let came = after(['ls-files', '-v'], 1, () => fs.writeFileSync(path.join(fix, 'mine.log'), 'mine\n'));
   await assert.rejects(worktrees.remove(repo, fix, seen), /More would go with it now/);
   assert.ok(came());
   assert.equal(fs.readFileSync(path.join(fix, 'mine.log'), 'utf8'), 'mine\n');
+  fs.rmSync(path.join(fix, 'mine.log'));
+  // The last list of the files comes after the question about the filters, not beside it.
+  let isEnd = false;
+  let asked = 0;
+  watch.end = (args) => {
+    if (args.includes('--single-worktree')) isEnd = true;
+    else if (isEnd && args.includes('config') && (asked += 1) === 1) fs.writeFileSync(path.join(fix, 'mine.log'), 'mine\n');
+  };
+  watch.late = (args) => (isEnd && args.includes('config') ? 150 : 0);
+  await assert.rejects(worktrees.remove(repo, fix, seen), /More would go with it now/);
+  assert.ok(asked);
   fs.rmSync(path.join(fix, 'mine.log'));
   came = after(['ls-files', '-v'], 1, () => { gitIn(fix, 'update-index', '--assume-unchanged', 'a.txt'); fs.writeFileSync(path.join(fix, 'a.txt'), 'hidden\n'); });
   await assert.rejects(worktrees.remove(repo, fix, seen), /told just now not to look/);

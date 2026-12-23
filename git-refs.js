@@ -11,6 +11,7 @@
 // isPlain: no commit stands for another one (refs/replace), so what was counted between two commits stays so.
 //
 // Not before a commit, a merge, an Undo or a removal: there git is asked, as it always was.
+// Only that no remote branch has moved since git was asked is seen here, right before an Undo.
 
 const fsp = require('fs/promises');
 const path = require('path');

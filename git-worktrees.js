@@ -264,13 +264,13 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   /**
    * Its files, as "git status" tells of them. ignored: those too that git was told to ignore. names: all that are not committed.
-   * fresh: the config is read in any case, as before one is removed or merged into.
+   * fresh: the config is read in any case, as before one is removed or merged into. isLast: as in git-filters.js.
    */
-  async function filesOf(dir, { ignored = false, fresh = ignored } = {}) {
+  async function filesOf(dir, { ignored = false, fresh = ignored, isLast = false } = {}) {
     // With core.ignorecase from a repository that came from Windows, git takes a new A.txt for a.txt and tells nothing of it.
     const byCase = process.platform === 'linux' ? ['-c', 'core.ignorecase=false'] : [];
     const ask = (off, ...more) => read([...off, ...byCase, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=dirty', ...(ignored ? ['--ignored=matching'] : []), ...more], dir);
-    const out = await withFilterArgs(read, dir, await worktreePlace(dir), { fresh }, (off) => ask(off).catch((err) => {
+    const out = await withFilterArgs(read, dir, await worktreePlace(dir), { fresh, isLast }, (off) => ask(off).catch((err) => {
       if (!git.MISSING.test(err.message)) throw err;
       return ask(off, '--no-renames'); // a partial clone: git.js readStatus
     }));
@@ -580,7 +580,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const before = await stampsNow();
     const mustBeAll = await agreedTo(entry, entries, seen, null); // a view that closes does not stop this
     // Once more and last: the look at every folder takes its time, and git says nothing of a file it was told to ignore.
-    const { names, ignoredAll, cut } = await filesOf(entry.path, { ignored: true });
+    const { names, ignoredAll, cut } = await filesOf(entry.path, { ignored: true, isLast: true });
     if (cut) throw new Error('It has too many files to look at.');
     mustBeAll([...names, ...ignoredAll]);
     // A commit on no branch goes too, and a change that git was told since not to look for. Mostly no git for that: it would leave a gap of its own.
