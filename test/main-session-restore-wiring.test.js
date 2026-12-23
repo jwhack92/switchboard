@@ -88,6 +88,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } }, answerBox: { destroy() { steps.push('small window'); } },
     sessionHandover: createSessionHandover(),
+    sessionOutput: { printed() {}, flush() {}, flushAll() {}, drop() {} }, // test/session-output.test.js
     messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
     scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
     taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },

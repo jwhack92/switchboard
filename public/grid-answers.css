@@ -1,9 +1,5 @@
-/* The answers over the footer of a card (grid-answers.js). They must not make it
-   higher: the terminal above would get another size. */
-.grid-card-footer { position: relative; }
+/* The answers in the header of a card (grid-answers.js; their place and color: grid-cards.css). */
 .grid-answers {
-  position: absolute;
-  inset: 0;
   display: flex;
   align-items: center;
   padding: 0 6px;

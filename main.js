@@ -530,6 +530,15 @@ const keptScreens = require('./kept-screens').createKeptScreens({
   ipcMain, registry, log, sessions: activeSessions, goesOn: keptSessions.goesOn, handover: sessionHandover,
   activeIn: (windowId) => sessionRestore.activeIn(windowId),
 });
+// What a session prints, on its way to the window that shows it.
+const sessionOutput = require('./session-output').createSessionOutput({
+  send: (id, data, mark) => registry.sendToOwner(id, 'terminal-data', id, data, mark),
+  isActive: (id) => {
+    const active = sessionRestore.activeIn(registry.ownerId(id));
+    return !active || active === id;
+  },
+});
+registry.onBeforeSend(sessionOutput.flushAll);
 // Dark, light, or as the system is.
 const { createAppLook, showWhenDrawn } = require('./app-look');
 const appLook = createAppLook({ nativeTheme, settings: () => getSetting('global'), windows: registry.allWindows });
@@ -3262,7 +3271,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
     // Only the window displaying this session receives its output, and only once
     // it has opened it: until then the output is held for it (session-handover.js).
     const mark = sessionHandover.note(session, data);
-    if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
+    sessionOutput.printed(session, currentId, data, mark);
     sessionAnswer.output(session);
     keptSessions.touch(session);
   });
@@ -3273,6 +3282,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
 
   ptyProcess.onExit(({ exitCode, signal, lost }) => {
     ptyGuard.noteExit(session);
+    sessionOutput.flush(session);
     const lostWith = lost ? 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.' : null;
     // Only one whose program had not come yet did not open. The text of the others stays.
     if (lost && !session.pty.pid) session.startError = lostWith;
@@ -3399,6 +3409,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     // What it printed so far, and for a session that was moved the text of the
     // terminal it was moved from.
     win.webContents.send('history-begins', sessionId, sessionHandover.sizeKey);
+    sessionOutput.drop(session);
     const messages = sessionHandover.attach(session);
     const { given } = session; // the snapshot, which stays here until the page says that it is in
     const rows = sessionHandover.rowsOf(given?.snapshot);
@@ -3892,6 +3903,7 @@ ipcMain.handle('restore-after-crash', (event) => {
 ipcMain.on('restore-note-active', (event, sessionId) => {
   const windowId = registry.windowIdOf(event);
   if (windowId != null) sessionRestore.noteActive(windowId, sessionId || null);
+  sessionOutput.flushAll(); // it is looked at now
 });
 
 // Metadata a destination window needs to build a view for a session it may
@@ -3922,7 +3934,7 @@ ipcMain.handle('get-session-meta', (_event, sessionId) => {
 // A page is about to take the snapshot for a move (public/session-snapshot.js).
 ipcMain.handle('hold-output', (_event, sessionId) => {
   const { session } = resolveLiveSession(sessionId);
-  if (session) sessionHandover.hold(session);
+  if (session) { sessionOutput.flush(session); sessionHandover.hold(session); }
 });
 
 // All of it is in the terminal of the page (endHistory in public/terminal-manager.js).
