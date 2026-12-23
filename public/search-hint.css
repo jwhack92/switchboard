@@ -1,23 +1,4 @@
-/* What can be typed, below the empty search box (search-hint.js), and why a row was found. */
-#search-hint {
-  position: absolute;
-  z-index: 5;
-  top: 100%;
-  left: 0;
-  width: max-content;
-  max-width: calc(100cqw - 24px); /* as wide as the sidebar: the box has buttons beside it */
-  margin-top: 3px;
-  padding: 6px 9px;
-  border: 1px solid var(--c-line-35);
-  border-radius: 6px;
-  background: var(--c-raised-21);
-  color: var(--c-quiet-79b);
-  font-size: 11px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-#search-hint[hidden] { display: none; }
-
+/* Why a row was found: the line under it. */
 .session-passage.is-note, .session-passage.is-note:hover { cursor: inherit; color: var(--c-quiet-74d); font-style: italic; }
 
 .search-line {

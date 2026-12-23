@@ -1,6 +1,6 @@
 'use strict';
 
-// The search in the real app: the hint of the empty box, the best hit on top, a word with a typing
+// The search in the real app: what the box says can be typed, the best hit on top, a word with a typing
 // error, why a session was found, and the quick switcher in the conversations.
 
 const fs = require('fs');
@@ -13,11 +13,11 @@ const LINE = "document.getElementById('search-status').textContent";
 /** titled, deep: sessions; words: of the title of `titled`, turned round; word: once in `deep`; wrong: the same with an error; folder: the name of one. */
 async function checkSearchFinds({ page, home, titled, words, deep, word, wrong, folder, picture }) {
   await page.click('#search-input', 'the search box');
-  await page.waitFor('what can be typed', `(${shown('#search-hint')}) && document.getElementById('search-hint').textContent.includes('any order')`);
+  await page.waitFor('what can be typed', `document.getElementById('search-input').title.includes('any order')`);
   await picture();
 
   await page.fill('#search-input', words, 'the search box');
-  await page.waitFor('the session with the words in its title on top', `searchMatchIds && ${FIRST} === ${JSON.stringify(titled.id)} && !(${shown('#search-hint')})`);
+  await page.waitFor('the session with the words in its title on top', `searchMatchIds && ${FIRST} === ${JSON.stringify(titled.id)}`);
 
   await page.fill('#search-input', wrong, 'the search box');
   await page.waitFor('the word that was meant', `${FIRST} === ${JSON.stringify(deep.id)} && ${LINE}.includes(${JSON.stringify(`\u201c${word}\u201d`)})`, 15000);
