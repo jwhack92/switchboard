@@ -1049,6 +1049,46 @@ const SCENARIOS = {
     assert.equal((await p).scan.queryMode, 'worker');
     t.close();
 
+    // (d2) a thread that says nothing at all, no error and no end: the second of them is the last one.
+    stubs = stubQueryWorkers();
+    clock = fakeClock();
+    ctx = H.ctx({ createQueryWorker: stubs.create, clock });
+    assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
+    for (let i = 0; i < 40 && t.status().queryMode === 'worker'; i++) {
+      p = t.sessions(ALL);
+      clock.advance(30000);
+      await p;
+    }
+    assert.equal(stubs.made.length, 2);
+    await check('threads that never begin', ctx, clock, t.sessions(ALL));
+    t.close();
+
+    // (d3) an answer that comes after everybody gave up is told of, and is there for who asks again.
+    stubs = stubQueryWorkers();
+    clock = fakeClock();
+    let told = 0;
+    ctx = H.ctx({ createQueryWorker: stubs.create, clock, broadcast: () => { told++; } });
+    assert.deepEqual(t.init(ctx), { ok: true, state: 'ok' });
+    p = t.sessions(ALL);
+    stubs.last.hello();
+    clock.advance(30000);
+    assert.match((await p).error, /^the computer is busy/);
+    told = 0;
+    clock.advance(5000);
+    stubs.last.answer(stubs.last.queries()[0].id, { range: {}, total: 3, rows: [] });
+    clock.advance(1000);
+    assert.ok(told > 0, 'the page hears of it');
+    assert.equal((await t.sessions(ALL)).total, 3);
+    assert.equal(stubs.last.queries().length, 1, 'not worked out again');
+    assert.deepEqual(t.rescan(), { ok: true });
+    p = t.sessions(ALL);
+    stubs.last.hello();
+    assert.equal(stubs.last.queries().length, 1, 'after a Rebuild it is of another store');
+    stubs.last.answer(stubs.last.queries()[0].id, { range: {}, total: 0, rows: [] });
+    assert.equal((await p).total, 0);
+    H.seed(); // for (e)
+    t.close();
+
     // (e) the worker exits before its hello.
     stubs = stubQueryWorkers();
     clock = fakeClock();

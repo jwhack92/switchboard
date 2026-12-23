@@ -70,6 +70,9 @@ const OFF_REASON = 'disabled by ' + OFF_FILE;
 // The query worker (workers/query-tokens.js).
 const QUERY_TIMEOUT_MS = 30000;         // no answer by then: { error }. The worker goes on, and who asks the same again gets its answer
 const QUERY_STUCK_MS = 5 * 60 * 1000;   // a worker that has answered nothing for this long hangs: it is replaced
+const LATE_KEPT_MS = QUERY_STUCK_MS;    // an answer that came after everybody had given up is there that long for who asks the same again
+const LATE_KEPT_MAX = 20;
+const QW_SILENT_MAX = 2;                // so many threads one after the other that never began in all of QUERY_STUCK_MS: none will
 const QW_HELLO_MS = 10000;              // no hello by then: said in the log. On a busy computer a thread starts late, and a query on this one would stop every window
 const QW_CLOSE_WAIT_MS = 5000;          // longest wait for "my connection is closed" before a delete or rename
 // Shorter than the scanner's: a query that waits for the respawn has 30 s in all.
@@ -291,6 +294,7 @@ let tzPending = false;
 let qw = null;                // { worker, signal, ready, helloTimer }
 let qwUsed = false;           // a query has asked for it since init: start it again after a rebuild
 let qwRespawnTimes = [];
+let qwSilent = 0;             // threads that never began, one after the other
 let qwRespawnTimer = null;
 let querySeq = 0;
 let queryInline = false;      // latched: the worker cannot serve, queries run on this thread's handle
@@ -790,6 +794,7 @@ function initImpl(c) {
   lastWalkMs = -Infinity;
   qwUsed = false;
   qwRespawnTimes = [];
+  qwSilent = 0;
   queryInline = false;
   gen++;
 
@@ -1067,6 +1072,7 @@ function rescanNow() {
   // to try a query worker that could not start before.
   queryInline = false;
   qwRespawnTimes = [];
+  qwSilent = 0;
   restartQueryWorker();
   scheduleBroadcast();
   return refused ? { error: refused } : { ok: true };
@@ -1286,8 +1292,8 @@ function startQueryWorker() {
       w = new Worker(workerPath, { workerData: data });
     }
     if (!w || typeof w.on !== 'function' || typeof w.postMessage !== 'function') throw new Error('no worker was created');
-    // late: queries nobody waits for any more, still at work: key -> their entry. heardMs: its last answer.
-    const cur = { worker: w, signal, ready: false, helloTimer: null, late: new Map(), heardMs: clock.now() };
+    // late: queries nobody waits for any more, still at work: key -> their id. done: their answers. heardMs: its last answer.
+    const cur = { worker: w, signal, ready: false, helloTimer: null, late: new Map(), done: new Map(), heardMs: clock.now() };
     qw = cur;
     w.on('message', (m) => reading('query worker message', () => onQueryWorkerMessage(cur, m)));
     w.on('error', (e) => reading('query worker error', () => onQueryWorkerGone(cur, 'error: ' + errMsg(e))));
@@ -1331,6 +1337,7 @@ function onQueryWorkerMessage(cur, msg) {
     cancel(cur.helloTimer);
     cur.helloTimer = null;
     cur.ready = true;
+    qwSilent = 0;
     cur.heardMs = clock.now();
     logAt('info', '[token-usage] query worker ready');
     pumpQueries();
@@ -1343,6 +1350,13 @@ function onQueryWorkerMessage(cur, msg) {
       cur.late.delete(key);
       for (const other of Array.from(waiting.values())) {
         if (other.joined === id) settle(other, workerAnswer(other.name, msg.result));
+      }
+      // Thrown away, it would be begun anew at every look, and be late each time. The page asks again now.
+      if (msg.result && typeof msg.result === 'object' && typeof msg.result.error !== 'string') {
+        cur.done.delete(key);
+        cur.done.set(key, { result: msg.result, atMs: clock.now() });
+        if (cur.done.size > LATE_KEPT_MAX) cur.done.delete(cur.done.keys().next().value);
+        scheduleBroadcast();
       }
       recoverIfCorrupt(msg.result);
       return;
@@ -1401,7 +1415,9 @@ function onQueryTimeout(entry) {
   // A thread that never began.
   if (!cur && qw && !qw.ready && clock.now() - qw.heardMs >= QUERY_STUCK_MS) {
     dropQueryWorker(qw);
-    scheduleQueryRespawn({ isSlow: true });
+    // It said nothing, no error and no end: waited for without a limit, the page would stay empty for good.
+    if (++qwSilent >= QW_SILENT_MAX) queryWorkerCannotStart(null, 'it never began');
+    else scheduleQueryRespawn({ isSlow: true });
     return;
   }
   if (!cur || qw !== cur) return;
@@ -1444,6 +1460,8 @@ function pumpQueries() {
   const cur = qw;
   for (const entry of Array.from(waiting.values())) {
     if (entry.sentTo !== null) continue;
+    const done = cur.done.get(entry.key);
+    if (done && clock.now() - done.atMs < LATE_KEPT_MS) { settle(entry, workerAnswer(entry.name, structuredClone(done.result))); continue; }
     // The same is still being worked out for one who gave up: its answer is for this one too.
     if (cur.late.has(entry.key)) { entry.joined = cur.late.get(entry.key); entry.sentTo = cur; continue; }
     // One that had nothing to do has not been silent.
