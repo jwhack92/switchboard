@@ -7,7 +7,7 @@ const { createPlanUse } = require('../plan-use');
 const T0 = Date.parse('2026-12-22T12:00:00Z');
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
-function boot({ saved = null, notice = true, auto = false, turns } = {}) {
+function boot({ saved = null, notice = true, auto = false, turns, rise = false, limit, noteLimits, recent } = {}) {
   const h = {
     auto, aside: new Set(), T: T0, map: new Map(), sent: [], limits: [], timers: [], ends: {}, usage: null, stop: '', saved, notice, queries: [], heard: new Map(), windows: [1, 2], focused: 2,
   };
@@ -28,7 +28,8 @@ function boot({ saved = null, notice = true, auto = false, turns } = {}) {
     noteLimit: (session, id, limit) => { session.sig.limit = limit; h.limits.push([id, limit?.untilMs ?? null]); if (h.map.get(id) === session) h.plan.signals(id, { live: true, busy: session.sig.busy }); },
     noteFailed: (_session, id, text) => { (h.failed ||= []).push([id, text]); },
     readLimit: async (id) => { h.onRead?.(id); return h.ends[id] ?? null; },
-    lastUsage: () => h.usage, recent: async (q) => { h.queries.push(q); return { sessions: [], hints: [], guessed: [] }; },
+    lastUsage: () => h.usage, recent: async (q) => { h.queries.push(q); return recent ? recent(q) : { sessions: [], hints: [], guessed: [] }; },
+    ...(limit && { limit }), ...(noteLimits && { noteLimits }), riseNoticeOn: () => rise,
     titleOf: (id) => `title of ${id}`, noticeOn: () => h.notice, halted: () => h.stop, programId: (session) => session.program ?? null,
     isAside: (id) => h.aside.has(id), autoOn: () => h.auto, lastDone: async (id) => `work of ${id}`,
     now: () => h.T,

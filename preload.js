@@ -462,9 +462,10 @@ contextBridge.exposeInMainWorld('api', {
   awayRead: (sessionId, since) => ipcRenderer.invoke('away-read', sessionId, since),
   onAwayMarked: (callback) => ipcRenderer.on('away-marked', (_event, ids) => callback(ids)),
   // "Plan usage" (plan-use.js). planUse: the limits, their readings and the sessions that stopped at one; planUseSessions:
-  // who used the tokens ('five' or 'week'); onPlanGoOn: main wants a message typed into a session, planWentOn is the answer.
+  // who used the tokens of a limit ('hour', 'today', 'five', 'week' or { fromMs, toMs }), planUseLimit: how it rose then; onPlanGoOn: main wants a message typed into a session, planWentOn is the answer.
   planUse: () => ipcRenderer.invoke('plan-use'),
-  planUseSessions: (range) => ipcRenderer.invoke('plan-use-sessions', range),
+  planUseSessions: (range, key) => ipcRenderer.invoke('plan-use-sessions', range, key),
+  planUseLimit: (range, key) => ipcRenderer.invoke('plan-use-limit', range, key),
   planUseGoOn: (sessionId, on) => ipcRenderer.invoke('plan-use-go-on', sessionId, on),
   planUseWords: (text) => ipcRenderer.invoke('plan-use-words', text),
   planUseHideHint: (kind) => ipcRenderer.invoke('plan-use-hide-hint', kind),
@@ -472,6 +473,7 @@ contextBridge.exposeInMainWorld('api', {
   onPlanGoOn: (callback) => ipcRenderer.on('plan-go-on', (_event, request, sessionId, text, untilMs) => callback(request, sessionId, text, untilMs)),
   onPlanUseChanged: (callback) => ipcRenderer.on('plan-use-changed', () => callback()),
   onPlanUseEarly: (callback) => ipcRenderer.on('plan-use-early', (_event, early) => callback(early)),
+  onPlanUseRise: (callback) => ipcRenderer.on('plan-use-rise', (_event, rise) => callback(rise)),
   // The notice when a limit is over (public/after-limit.js): { kind, count, ... } or null, the same in every window.
   afterLimit: () => ipcRenderer.invoke('after-limit'),
   afterLimitList: () => ipcRenderer.invoke('after-limit-list'),

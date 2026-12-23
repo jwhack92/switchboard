@@ -104,7 +104,9 @@ function hintsOf({ sessions, agents, total, prices, labelOf }) {
       });
     }
   }
-  const dearest = Math.max(0, ...[...agents.values()].map((agent) => agent.usd), ...sessions.map((session) => session.usd));
+  // No spread into Math.max: a week can have more agents than a call takes arguments.
+  let dearest = 0;
+  for (const { usd } of [...agents.values(), ...sessions]) dearest = Math.max(dearest, usd);
   if (prices.cheapest > 0 && dearest >= DEAR_TIMES * prices.cheapest) {
     const dear = [...agents.values()].filter((agent) => agent.sure && agent.usd === dearest);
     const small = dear.filter((agent) => agent.done && agent.answers <= SMALL_ANSWERS && agent.output <= SMALL_OUTPUT);
@@ -116,20 +118,21 @@ function hintsOf({ sessions, agents, total, prices, labelOf }) {
   return hints.sort((a, b) => b.share - a.share);
 }
 
-/** rows: the responses from fromMs to toMs, the oldest first. prices: token-prices.js. */
-function recentUse(rows, prices, labelOf, { fromMs, toMs }) {
+/** rows: the responses from fromMs to toMs, the oldest first. prices: token-prices.js. family: only models with this in their id. */
+function recentUse(rows, prices, labelOf, { fromMs, toMs, family = '' }) {
   const priced = createPrices(prices);
   const sessions = new Map();
   const agents = new Map();
   const models = new Map(); // id -> cost
   let total = 0;
   for (const row of rows) {
+    if (family && !prices.normalizeModel(row.model).includes(family)) continue;
     const price = priced.of(row.model);
     const cost = prices.weightedTokens(row, price.w) * price.usd;
     let session = sessions.get(row.session_id);
     if (!session) {
       sessions.set(row.session_id, session = {
-        id: row.session_id, slug: row.slug, cost: 0, main: 0, usd: 0, models: new Map(), agents: new Set(), last: null,
+        id: row.session_id, slug: row.slug, cost: 0, main: 0, usd: 0, models: new Map(), agents: new Set(), workflows: new Set(), last: null,
         largeAnswers: 0, largeReading: 0, rewrites: [], rewriteCost: 0,
       });
     }
@@ -145,6 +148,7 @@ function recentUse(rows, prices, labelOf, { fromMs, toMs }) {
     }
     const key = `${row.session_id}/${row.wf_id || ''}/${row.agent_id || ''}`;
     session.agents.add(key);
+    if (row.kind === 'workflow') session.workflows.add(row.wf_id);
     let agent = agents.get(key);
     if (!agent) agents.set(key, agent = { model: price.id, usd: price.usd, sure: true, done: true, answers: 0, output: 0, cost: 0 });
     // Of two models, or of one without a price: nothing is said of it.
@@ -167,7 +171,7 @@ function recentUse(rows, prices, labelOf, { fromMs, toMs }) {
     models: shares(models).map(({ id, share }) => ({ model: id, name: labelOf(id), share, sessions: count((one) => one.models.get(id) > 0) })),
     sessions: list.slice(0, MAX_SESSIONS).map((session) => ({
       sessionId: session.id, slug: session.slug, share: total ? session.cost / total : 0,
-      agents: session.agents.size, agentShare: session.cost ? 1 - session.main / session.cost : 0,
+      agents: session.agents.size, workflows: session.workflows.size, agentShare: session.cost ? 1 - session.main / session.cost : 0,
       models: byCost(session.models).map(([id]) => id),
     })),
     more: Math.max(0, list.length - MAX_SESSIONS),
@@ -176,4 +180,4 @@ function recentUse(rows, prices, labelOf, { fromMs, toMs }) {
   };
 }
 
-module.exports = { SQL, MAX_SPAN_MS, recentUse };
+module.exports = { SQL, MAX_SPAN_MS, recentUse, createPrices };

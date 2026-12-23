@@ -28,6 +28,7 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '22 December 2026, 22:00', entries: [
+    { id: 'limit-why', group: 'alerts', text: 'See what used a limit of your plan: the sessions by their share, hour by hour, and how much was not from this computer.', where: 'Click the usage in the status bar, then What used it on a limit. Settings: Note when a limit rises fast', show: 'action:plan-use', also: 'quota expensive jump tokens cost why spent agents week' },
     { id: 'answer-box', group: 'alerts', text: 'Answer what waits in a small window over any program, one session after the other, without leaving your work.', where: 'Settings: Key for a small answer window. It is off at first. Also in the menu of the icon beside the clock', show: 'setting:sv-answerKey', also: 'global hotkey reply question popup' },
     { id: 'knowledge', group: 'files', text: 'Read your own folders of notes, and the handoffs of your sessions, beside the agent files, with links you can follow.', where: 'The Agent files tab. Choose the folders under Knowledge folders in Global settings', key: 'note-row', show: 'setting:sv-knowledge', also: 'markdown wiki obsidian vault backlinks documentation' },
     { id: 'note-graph', group: 'files', text: 'See your notes and the links between them as a picture, or as a list.', where: 'Graph, over the list of the Agent files tab', key: 'graph-dot', also: 'map network connections orphan' },

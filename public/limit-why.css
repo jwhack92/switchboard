@@ -1,0 +1,33 @@
+/* "What used my limit" in "Plan usage" (limit-why.js): the row of hours, and the limits as buttons. */
+.pu-limit.can-ask { position: relative; }
+.pu-limit.can-ask:hover { border-color: rgb(var(--c-veil) / 0.26); }
+.pu-limit.is-chosen { border-color: rgb(var(--c-accent-tint) / 0.6); }
+.pu-limit .lw-ask { margin: 5px 0 0 -5px; }
+/* The whole card is the button. */
+.lw-ask::after { content: ''; position: absolute; inset: 0; border-radius: 7px; }
+.pu-view .lw-ask:focus-visible { outline: none; }
+.lw-ask:focus-visible::after { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+
+.lw { margin-top: 12px; }
+.lw-hours { display: flex; height: 76px; border-bottom: 1px solid rgb(var(--c-veil) / 0.2); }
+.lw-hour { position: relative; display: flex; flex: 1 1 0; align-items: flex-end; min-width: 0; padding: 16px 0 0; border: 0; border-radius: 2px 2px 0 0; background: transparent; cursor: pointer; }
+.lw-hour:hover { background: rgb(var(--c-veil) / 0.1); }
+.lw-hour[aria-pressed="true"] { background: rgb(var(--c-accent-tint) / 0.28); }
+.lw-hour.is-gap { background-image: repeating-linear-gradient(135deg, rgb(var(--c-veil) / 0.13) 0 2px, transparent 2px 6px); }
+.lw-bar { flex: 1; min-width: 0; max-height: 100%; margin: 0 max(0.5px, 6%); border-radius: 2px 2px 0 0; background: var(--c-busy-82); }
+.lw-hour.is-jump .lw-bar { background: var(--c-waiting-fill-76); }
+.lw-mark { position: absolute; top: 0; left: 50%; transform: translateX(-50%); color: var(--c-waiting-83); font-size: 11px; font-weight: 650; line-height: 14px; pointer-events: none; }
+.lw-mark.is-first { left: 0; transform: none; }
+.lw-mark.is-last { right: 0; left: auto; transform: none; }
+.lw-axis { position: relative; height: 16px; margin-top: 4px; overflow: hidden; color: var(--c-quiet-71); font-size: 10.5px; line-height: 14px; white-space: nowrap; }
+.lw-axis span { position: absolute; }
+.lw-axis .is-now { right: 0; }
+.pu-view .lw-say { min-height: 17px; color: var(--c-quiet-71); font-size: 11.5px; }
+.lw-lines { margin-top: 8px; }
+.pu-view .lw-lines p + p { margin-top: 3px; }
+
+@media (forced-colors: active) {
+  .lw-bar { background: CanvasText; forced-color-adjust: none; }
+  .lw-hour[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .pu-limit.is-chosen { border-color: Highlight; }
+}
