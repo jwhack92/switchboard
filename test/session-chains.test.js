@@ -273,9 +273,11 @@ test('page: what has a row of its own is told to main, which archives a row with
 test('page: an earlier part says which part it is, with a row of its own or not: the row of the work can have the same name', () => {
   const sessions = three();
   const page = bootPage(sessions, { open: ['a'] });
+  page.names.remember('b', 'Lamp 2');
+  page.names.remember('c', 'Lamp 3');
   page.rows();
   assert.deepEqual(Array.from(sessions, page.chains.partText), [' (part 1 of 3)', ' (part 2 of 3)', '']);
-  assert.equal(page.chains.titleOf(sessions[0]), page.chains.titleOf({ ...sessions[2], name: 'Lamp' }));
+  assert.deepEqual([sessions[0], sessions[2]].map(page.chains.titleOf), ['Lamp', 'Lamp'], 'two rows with one name');
   page.chains.setOn(false);
   page.fold();
   assert.deepEqual(Array.from(sessions, page.chains.partText), ['', '', '']);
