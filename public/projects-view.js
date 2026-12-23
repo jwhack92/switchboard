@@ -3258,6 +3258,16 @@ function closeContextMenu() {
   openCtxMenu = null;
   _keys?.release();
   document.removeEventListener('pointerdown', onCtxPointerDown, true);
+  window.removeEventListener('resize', keepMenuInside);
+}
+
+/** The window has become smaller while a menu is open: it moves in, and is not built anew. */
+function keepMenuInside() {
+  for (const menu of openCtxMenu ? [openCtxMenu, ...openCtxMenu._subs] : []) {
+    const { left, top, width, height } = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(top, window.innerHeight - height - 8))}px`;
+  }
 }
 
 function onCtxPointerDown(e) {
@@ -3386,6 +3396,7 @@ function showContextMenu(items, position) {
     // off again.
     if (openCtxMenu !== menu) return;
     document.addEventListener('pointerdown', onCtxPointerDown, true);
+    window.addEventListener('resize', keepMenuInside);
   }, 0);
   return menu;
 }

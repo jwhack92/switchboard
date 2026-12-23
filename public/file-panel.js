@@ -289,7 +289,8 @@ function showTabMenu(tab, position, before = [], after = []) {
     { label: 'Open folder', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
     ...window.FileToPrompt.items(currentPanelSessionId, folder),
     { sep: true },
-    ...window.FileMenu.copyItems(folder, roots), ...after,
+    ...window.FileMenu.copyItems(folder, roots),
+    after.length ? { sep: true } : null, ...after,
   ], position);
 }
 

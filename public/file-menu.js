@@ -119,7 +119,8 @@
         ...beside,
         rare.length > 1 ? { label: 'More', icon: root.ICONS.more(14), submenu: rare } : null,
       ],
-      [...copies, ...copyItems(filePath, roots), ...after],
+      [...copies, ...copyItems(filePath, roots)],
+      after,
     ].filter((group) => group.length).flatMap((group, i) => (i ? [{ sep: true }, ...group] : group)), position);
   }
 
