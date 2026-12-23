@@ -64,6 +64,18 @@ test('one that is opened under its project moves neither itself nor the project,
   assert.equal(page.context.window.ListStays.isLow('/w/docs', false, false), false);
 });
 
+test('grouped by state the session on screen is in the list, also when its row stood under its project', async () => {
+  const page = boot();
+  page.click(head('/w/docs'));
+  await page.show('y');
+  page.context.activePtyIds.add('y');
+  page.draw();
+  let listed;
+  page.context.ListViews = { now: () => ({ group: 'state', order: 'used' }), refold() {}, build: (folders) => { listed = folders.flatMap(({ visible }) => visible.map((session) => session.sessionId)); return []; } };
+  page.draw();
+  assert.ok(listed.includes('y'));
+});
+
 test('a session that ends while it is on screen keeps its row until another one is', async () => {
   const page = boot();
   await page.show('run');

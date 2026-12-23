@@ -379,7 +379,7 @@ function renderProjects(projects, resort) {
     const listed = [];
     const older = [];
     let lastUsedMs = 0;
-    const olderShown = isOlderFoldOpen() || opened.has(project.projectPath) || opened.has(repositoryOf(project.projectPath));
+    const olderShown = isOlderFoldOpen() || (byFolder && (opened.has(project.projectPath) || opened.has(repositoryOf(project.projectPath))));
     for (const session of filtered) {
       const isListed = anyFilterActive || !ListStays.isOlder(session, !isListedAbove(session), olderShown) || window.Attempts?.holds(session);
       (isListed ? listed : older).push(session);
