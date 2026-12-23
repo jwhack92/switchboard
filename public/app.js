@@ -2104,6 +2104,7 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   }
 
   const entry = createTerminalEntry(session);
+  entry.history = {}; // before it is shown: main hears of its size once the history is in, or none comes
   if (size) { fitForHistory(entry, size); entry.lastSize = size; }
   // On screen at once: main takes up to a second to start it, and until then the
   // click seemed lost and what was typed went to the session before.
@@ -2118,7 +2119,6 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   // Open terminal in main process
   entry.startedWith = { projectPath, ...(restored ? { known: restored } : { options: customOptions }) };
   const options = await sessionStartOptions(sessionId, projectPath, customOptions);
-  entry.history = {};
   let result = await askForTerminal(sessionId, projectPath, false, restored?.hasTranscript ? { ...options, unlessOpenElsewhere: true } : options);
   if (result.openElsewhere) {
     if (activeSessionId !== sessionId) { entry.history = null; releaseSessionView(sessionId); return; }

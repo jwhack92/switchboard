@@ -130,6 +130,20 @@ test('the console of a session is asked for with the size of its terminal, and t
   assert.deepEqual(running.calls.started, [], 'one that ran already has its own');
 });
 
+test('the size of a terminal that is on screen before its lines are there is told after them', async () => {
+  for (const reattached of [true, false]) {
+    let told = null;
+    const page = boot({ answers: [() => { told = page.calls.resized.length; return { ok: true, reattached }; }] });
+    const { showSession } = page.ctx;
+    page.ctx.showSession = (id) => { showSession(id); const entry = page.openSessions.get(id); entry.terminal.cols = 120; page.ctx.tellSize(entry); };
+    page.ctx.endHistory = () => {};
+    await page.ctx.openSession(S1);
+    assert.equal(told, 0, 'its console would draw the screen at a size that the lines on their way do not have');
+    if (reattached) assert.equal(page.openSessions.get('s1').history.untold, true, 'endHistory() tells it');
+    else assert.deepEqual(page.calls.resized[0].slice(0, 3), ['s1', 120, 41], 'none come');
+  }
+});
+
 test('a session that main has started without the worktree of the settings: one line says so', async () => {
   const page = boot({ answers: [{ ok: true, noWorktree: true }, { ok: true }] });
   assert.equal((await page.ctx.askForTerminal('s1', 'C:\\work\\alpha\\', true, { worktree: true })).ok, true);
