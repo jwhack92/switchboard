@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 16:22
+Last round: 2026-12-22 16:41
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 16:41 integ/features = 4184f0d5. One quiet run on Windows 11 is still wanted before the switch.
 - 2026-12-22 16:22 New jobs: review-newest, twenty-sessions. Real-app run on Windows 11 is going.
 - 2026-12-22 16:19 Preview 63f6fa80: stop and worktree checks, closed windows keep their place, quicker start. The smaller databases are under review.
 - 2026-12-22 15:49 New job two-layers: every pair of dialogs and menus over each other. Suite of the next preview runs.
