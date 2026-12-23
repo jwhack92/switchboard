@@ -45,7 +45,11 @@ const ListPlace = (() => {
   }
 
   /** The session that came on screen because the one there went (session-recent.js): nobody asked for it, so the list stays. */
-  const stay = (id) => { followed = id; };
+  const stay = (id) => {
+    followed = id;
+    // Nor at the end of a search or a filter.
+    for (const place of [before, unfiltered]) if (place) place.activeId = id;
+  };
 
   const UNDER_PX = 160;
   /**

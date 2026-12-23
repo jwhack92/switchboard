@@ -81,6 +81,8 @@
     }
     return {
       draw,
+      /** ids: heads that were folded before they left the list. One the search or filter did not find there is folded again at its end. */
+      remember(ids) { if (before) for (const id of ids) if (!before.has(id)) before.set(id, true); },
       /** For a reload: the heads as they are without a search or a filter. */
       state: (live) => (before ? [...before] : live.map((head) => [head.id, head.isFolded])),
       restore(states, live) {
@@ -122,6 +124,7 @@
     ...stays, screenChanged,
     fold: (filtered, next) => folds.draw(filtered, headsIn(sidebarContent), headsIn(next)),
     folded: () => folds.state(headsIn(sidebarContent)),
+    remember: folds.remember,
     refold: (states) => folds.restore(states, headsIn(sidebarContent)),
   };
 })();

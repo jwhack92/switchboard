@@ -1204,7 +1204,8 @@ function clearSearch() {
   // folder groups, the Projects tab its project rows (renderProjectList).
   if (activeTab === 'sessions' || activeTab === 'projects') {
     refreshSidebar({ resort: true });
-    if (typeof ListPlace !== 'undefined') ListPlace.searchEnded();
+    // The place is that of the Sessions list: it waits while the box of the other tab is emptied.
+    if (activeTab === 'sessions' && typeof ListPlace !== 'undefined') ListPlace.searchEnded();
   } else if (activeTab === 'plans') renderPlans(cachedPlans);
   else if (activeTab === 'memory') renderMemories();
 }
