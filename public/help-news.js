@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 20:00', entries: [
+    { id: 'notice-type-on', group: 'files', text: 'Go on typing at once after you have chosen what becomes of a file that changed on disk while you edited it.', where: 'The bar over the text: Load the file, Keep my text or Save my text', also: 'keyboard conflict newer overwrite notice' },
+  ] },
   { title: '23 December 2026, 18:00', entries: [
     { id: 'calm-panel', group: 'git', text: 'See less at once in the Git tab and in files: what is rare is in the menu … of each page.', where: 'Git tab of a project, and a file or a diff beside the terminal: …', key: 'git-refresh', show: 'git-changes', also: 'refresh reload clean up open outside' },
   ] },

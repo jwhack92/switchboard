@@ -189,11 +189,14 @@ function createGitHands({ run, repo, promised, tools }) {
         for (const kind of ['mousePressed', 'mouseReleased']) await mouse(page, kind, place, { button: 'left', clickCount: 1, modifiers: 2 });
       }
       // The list can have been drawn anew under the pointer.
-      if (await page.value('document.querySelector(".gd-picked-count")?.textContent') !== `${chosen.length} selected`) return false;
+      const picked = await page.value(`[...document.querySelectorAll('${LIST}.picked')].map((el) => el._path)`);
+      if (picked.sort().join() !== [...chosen].sort().join()) return false;
       if (!await button(page, '.gd-picked', 'Discard')) return false;
     }
     if (!await comes(page, '.app-dialog', 10)) return true; // a conflict
     if (answer === 'later') return true;
+    const question = await page.value('document.querySelector(".app-dialog")?.textContent') || '';
+    if (!chosen.every((name) => question.includes(name))) return false; // the click has met another row
     await sleep(GUARD_MS);
     if (answer === 'Enter') await page.enter(); else if (answer === 'yes') await page.sayYes(); else await page.escape();
     if (answer !== 'yes') {
@@ -201,7 +204,7 @@ function createGitHands({ run, repo, promised, tools }) {
       return JSON.stringify(status()) === JSON.stringify(before) ? true : fault('No does it all the same', `${chosen.join(', ')} was not to be discarded`);
     }
     // Done, or said why not in a dialog. What the files held is in the bin, or still there.
-    if (!await until(async () => chosen.every((name) => status()[name] !== before[name]) || await isThere(page, '.app-dialog'))) return fault('nothing was discarded', `${chosen.join(', ')}, and nothing says why`);
+    if (!await until(async () => chosen.every((name) => status()[name] !== before[name]) || await isThere(page, '.app-dialog'))) return fault('nothing was discarded', `${chosen.map((name) => `${name} (${before[name]}, now ${status()[name]})`).join(', ')}, and nothing says why. The question was "${question}"`);
     const kept = promised.texts();
     const lost = chosen.filter((name, i) => texts[i] && !kept.has(texts[i]) && !repo.has(texts[i]));
     return lost.length ? fault('file is lost', `what ${lost.join(', ')} held is not in the bin`) : true;
