@@ -263,3 +263,11 @@ test('a screen with another scaling: every terminal on screen is fitted anew, ea
   listeners.pop()();
   assert.deepEqual(fitted, ['a', 't', 'a', 't']);
 });
+
+test('another scaling while the page is still read: no error, and the next one is heard', () => {
+  const listeners = [];
+  const globals = { window: { devicePixelRatio: 1 }, matchMedia: () => ({ addEventListener: (_type, cb) => listeners.push(cb) }), fitWhenSettled: () => {} };
+  load(cut('public/terminal-manager.js', 'function onScalingChange(refit) {', '// Keep the scroll position right for the first frames'), { file: 'public/terminal-manager.js', globals });
+  assert.doesNotThrow(listeners.pop());
+  assert.equal(listeners.length, 1);
+});
