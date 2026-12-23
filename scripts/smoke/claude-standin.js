@@ -20,6 +20,7 @@
 //   run, halt         prints numbered lines, and stops
 //   lines <count> <ms>   prints so many lines that are known again (numbered.js), a piece every so many ms
 //   aside, back       goes to the alternate screen and prints there, and comes back
+//   sized             prints what looks like the sizes main keeps, and a long line; says so when it gets a new size, once
 //   wipe              clears the screen and all above it, as /clear does
 //   full    goes full screen with the mouse and the paste marks on, and prints more than the app keeps
 //   /clear, /resume   goes on under a new id, or under the one it was started with, and says so in its
@@ -172,6 +173,10 @@ if (isStats) {
       if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
       if (typed === 'aside') process.stdout.write(`\x1b[?1049h\x1b[2J\x1b[H${'the tide comes in\r\n'.repeat(80)}on the other screen`);
       if (typed === 'back') process.stdout.write('\x1b[?1049lback again\r\n');
+      if (typed === 'sized') {
+        process.stdout.write(`${'\x1b[=40;5t'.repeat(20)}${'the mast stands above the quay '.repeat(12)}\r\n`);
+        process.stdout.once('resize', () => process.stdout.write('drawn again\r\n'));
+      }
       if (typed === 'wipe') process.stdout.write('\x1b[2J\x1b[3J\x1b[Hwiped\r\n');
       if (typed === 'box') box = drawBox((rest) => { box = null; take(rest); });
       if (typed.startsWith('permit')) box = askPermission(typed.slice(6).trim(), () => { box = null; });

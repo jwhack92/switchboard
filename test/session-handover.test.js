@@ -892,6 +892,30 @@ test('a size is taken only from what main kept, and only a possible one', async 
   assert.deepEqual([entry.terminal.cols, entry.terminal.rows, entry.history.sized], [150, 40, true]);
 });
 
+test('a session that opens behind another tells its size once its fit is over, if it is still there', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const told = [];
+  const openSessions = new Map();
+  const { askForRedraw } = load(cut('public/terminal-manager.js', '/**\n * Main asks a running Claude session to draw', '/**\n * Gives a terminal that has just been shown'), { file: 'public/terminal-manager.js', globals: {
+    setTimeout, UNSEEN_FIT_MS: 1000, openSessions, window: { api: { resizeTerminal: (...args) => told.push(args) } },
+  } });
+  const open = (sessionId, more = {}) => {
+    const entry = { closed: false, terminal: { cols: 80, rows: 24 }, session: { sessionId, ...more } };
+    openSessions.set(sessionId, entry);
+    askForRedraw(entry);
+    return entry;
+  };
+  const one = open('s');
+  open('shell', { type: 'terminal' });
+  open('ended').closed = true;
+  open('moved');
+  openSessions.delete('moved');
+  Object.assign(one.terminal, { cols: 130, rows: 40 }); // the fit
+  assert.deepEqual(told, []);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(told, [['s', 130, 40]]);
+});
+
 test('main.js tells a page what was moved to it once it has loaded, each time until the session is open', () => {
   const handover = createSessionHandover();
   const s = plainTerminal();

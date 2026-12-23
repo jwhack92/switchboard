@@ -511,6 +511,20 @@ function endHistory(entry, done) {
 }
 
 /**
+ * Main asks a running Claude session to draw its screen again at the first size it is
+ * told. One that opens behind the others, or gets a card, tells its size only when the
+ * fit changes it, and now it has the right one from its history: the cursor stayed
+ * hidden, and what main no longer had was missing. So it is told once the fit is over.
+ */
+function askForRedraw(entry) {
+  if (entry.session.type === 'terminal') return; // its prompt would come twice
+  setTimeout(() => {
+    const { session: { sessionId }, terminal } = entry;
+    if (openSessions.get(sessionId) === entry && !entry.closed) window.api.resizeTerminal(sessionId, terminal.cols, terminal.rows);
+  }, UNSEEN_FIT_MS);
+}
+
+/**
  * Gives a terminal that has just been shown its size, before the text of a
  * moved session is written into it. A new one has 80 columns, and a line that
  * was broken there stays broken: re-wrapping is off (windowsPty below).

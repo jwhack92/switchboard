@@ -330,6 +330,8 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         updateGridCount: () => calls.push('count'),
         fitAndScroll: (made) => calls.push('fit ' + made.session.sessionId),
         fitUnseen: (made) => calls.push('fit unseen ' + made.session.sessionId),
+        endHistory: (_made, done) => done(),
+        askForRedraw: (made) => calls.push('redraw ' + made.session.sessionId),
         pollActiveSessions: () => calls.push('poll'),
         activePtyIds: new Set(), refreshSidebar() {}, flushTerminalBuffer() {},
         window: { api: {
@@ -351,6 +353,20 @@ test('openRestoredSession resumes from the recorded directory, and shows and foc
   await h.ctx.openRestoredSession(entry('a'));
   assert.deepEqual(h.calls, [['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true, unlessOpenElsewhere: true }], 'fit unseen a', 'poll']);
   assert.equal(h.openSessions.get('a').session, known, "the row's own session, not a copy: a re-key changes it in place");
+});
+
+test('one that ran on is asked for a new drawing when it opens behind another or gets a card, and not twice on screen', async () => {
+  const running = { ok: true, reattached: true };
+  for (const [boot, wanted] of [
+    [{ reply: running }, ['fit unseen a', 'redraw a']],
+    [{ reply: running, grid: true }, ['card a', 'count', 'fit a', 'redraw a']],
+    [{ reply: running, clicked: true }, ['size a 100x40']],
+    [{ grid: true }, ['card a', 'count', 'fit a']], // it has just started, and draws itself
+  ]) {
+    const h = bootOpen({ sessions: [entry('a')], ...boot });
+    await h.ctx.openRestoredSession(entry('a'));
+    assert.deepEqual(h.calls.slice(1, -1), wanted);
+  }
 });
 
 test('openRestoredSession starts a new shell for a terminal, under the id its name is kept by', async () => {

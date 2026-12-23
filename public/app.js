@@ -2128,13 +2128,13 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (pending?.launch) RelaunchOptions.started(pending.launch);
 
   // Shown at the click: not again, the user may be somewhere else by now.
-  if (result.reattached) endHistory(entry, () => placeOpened(entry, false));
+  if (result.reattached) endHistory(entry, () => placeOpened(entry, false, true));
   else placeOpened(entry, false);
   pollActiveSessions();
 }
 
-/** A session that has just opened comes on screen, or, when not `show`, waits behind what is there. */
-function placeOpened(entry, show) {
+/** A session that has just opened comes on screen, or, when not `show`, waits behind what is there. isRunning: it did before. */
+function placeOpened(entry, show, isRunning = false) {
   const { sessionId } = entry.session;
   if (show) {
     showSession(sessionId);
@@ -2147,8 +2147,10 @@ function placeOpened(entry, show) {
     wrapInGridCard(sessionId);
     updateGridCount();
     fitAndScroll(entry);
+    if (isRunning) askForRedraw(entry);
   } else {
     fitUnseen(entry);
+    if (isRunning) askForRedraw(entry);
   }
 }
 

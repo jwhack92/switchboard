@@ -92,6 +92,8 @@ async function runChecks(run, out, results) {
     return now;
   }
 
+  const says = (id, text) => `!!${READ(id)}?.text.includes(${JSON.stringify(text)})`;
+
   async function verify(one, { cleared = false, crashed = false, rebuilt = false } = {}) {
     const { text: whole, length, full: isFull } = await read(one);
     const text = one.from ? whole.slice(whole.includes(`#${one.from}:`) ? whole.indexOf(`#${one.from}:`) : whole.length) : whole;
@@ -222,6 +224,38 @@ async function runChecks(run, out, results) {
     await picture();
   });
   if (results.at(-1).outcome !== 'PASS') return;
+
+  await check('after a reload a line is broken where it was, and a session behind another draws its screen again', async () => {
+    const [one] = all;
+    // The rows of the long line. What the program prints itself that looks like a size changes nothing.
+    const rows = () => one.page.eval(`(() => {
+      const buffer = openSessions.get(${JSON.stringify(one.id)})?.terminal.buffer.normal;
+      const lines = Array.from({ length: buffer?.length || 0 }, (_, y) => buffer.getLine(y).translateToString(true));
+      return lines.filter((line) => line.includes('the mast')).map((line) => line.length).join();
+    })()`);
+    await sized(page, 'w.setSize(1000, 700)');
+    await show(one);
+    await sleep(600);
+    await type(one, 'sized');
+    await page.waitFor('the long line', `${says(one.id, 'above the quay')}`);
+    const before = await rows();
+    await show(all[2]);
+    await STEPS.reload(all[2]);
+    await page.waitFor('the session behind to draw again', `activeSessionId !== ${JSON.stringify(one.id)} && ${says(one.id, 'drawn again')}`);
+    await sleep(300);
+    const after = await rows();
+    if (!before.includes(',') || after !== before) throw new Error(`the rows of the long line were ${before} long and are now ${after}`);
+    // And at a size that it has got since.
+    await sized(page, 'w.setSize(1500, 800)');
+    await show(one);
+    await sleep(600);
+    await STEPS.reload(one);
+    await page.waitFor('the long line again', says(one.id, 'above the quay'));
+    await sleep(300);
+    const wide = await rows();
+    if (wide !== before) throw new Error(`the rows of the long line were ${before} long, and in a wider window they are ${wide}`);
+    for (const each of all) await verify(each, { rebuilt: true });
+  });
 
   await check(`nothing is lost in ${count} steps in the order of seed ${seed}`, async () => {
     const done = [], faults = [];
