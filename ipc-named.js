@@ -17,7 +17,6 @@ const ANSWERS = {
   'rename-session': refused,
   'archive-session': refused,
   'read-session-jsonl': refused,
-  'get-session-last-message': refused,
   'list-session-agents': () => [],
   'read-session-agent': refused,
   'get-setting': () => null,
