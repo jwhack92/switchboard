@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 02:38
+Last round: 2026-12-23 02:59
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 02:59 03:00 aa25c76f published for the version after; 8420 tests without a failure on the state before it; 8 cloud jobs, one more loss of lines is being recorded
 - 2026-12-23 02:38 02:42 c7e989e4 local: no line and no character lost at a new size or a reload (full-screens 5 of 5); suite f31 runs
 - 2026-12-23 02:05 02:06 suite f30 (497e6d23) 8374 tests 0 failed; late-comers and review-calm merged, origin/integ/features-after = 666e822c; sets late-comers, text-typed, full-screens, more run here on it; second computer: reload-text, then app check of 9e9561f8, then electron-44-features; cloud: review-text-typed started, review-joined-3 next
 - 2026-12-23 01:33 The next update is ready and published (integ/features 912ecf4c). The version after is being tested: the grid without its long stop, clearer questions before a stop, steadier header.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 13:57 new candidate 323ada45: four keep-running faults repaired
 - 2026-12-22 13:45 keep-running is in the preview (ff1ebc69); one smoke run decides
 - 2026-12-22 13:34 preview 089487e0: what is pushed is what was seen; suite f16 running
-- 2026-12-22 13:18 Knowledge comes in, Electron 44 after the switch, 2 GB for kept copies
