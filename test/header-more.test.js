@@ -63,3 +63,26 @@ test('"Next" stands in the header only while a message waits', () => {
   for (const count of [2, 0]) { tell({ id: 's', count, paused: false, why: '' }); seen.push(!buttons[0].hidden); }
   assert.deepEqual(seen, [false, true, false]);
 });
+
+test('in a narrow header "…" stands on the line of the name, which leaves it room, and the buttons\' line is as high without Hand off', () => {
+  const looks = read('looks.css').replace(/\r\n/g, '\n');
+  assert.match(looks, /#terminal-header \{ position: relative;/);
+  const [, narrow] = /@container terminal-header \(max-width: 660px\) \{([\s\S]*?)\n\}/.exec(looks);
+  assert.match(narrow, /#terminal-header #header-more-btn \{ position: absolute; right: 16px; top: 6px; \}/);
+  assert.match(narrow, /#terminal-header\.of-session #terminal-header-info \{ max-width: calc\(100% - 34px\); \}/);
+  assert.match(narrow, /\.of-session #terminal-header-controls \{ min-height: 23px; \}/);
+});
+
+test('the narrower the header, the more of what is also elsewhere makes way, and never what is pressed all the time', () => {
+  const looks = read('looks.css').replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const tiers = [...looks.matchAll(/@container terminal-header \(max-width: (\d+)px\) \{([\s\S]*?)\n\}/g)];
+  // What is not there, whatever else is, in a header with this much room inside (the header less its 32 px of padding).
+  const gone = (room) => tiers.filter(([, max]) => room <= Number(max))
+    .flatMap(([, , body]) => [...body.matchAll(/([^{}\n]+) \{ display: none; \}/g)])
+    .filter(([, selector]) => !selector.includes(':has('))
+    .flatMap(([, selector]) => selector.match(/[#.][\w-]+/g))
+    .filter((name) => name !== '#terminal-header-controls').sort();
+  assert.deepEqual(gone(600), []);
+  assert.deepEqual(gone(428), ['#elsewhere-note', '#remote-mark'], 'a window 800 wide, the Sessions tab: the bar stays while nothing crowds it');
+  assert.deepEqual(gone(232), ['#elsewhere-note', '#header-pull', '#model-btn', '#next-messages-btn', '#remote-mark', '.handoff-meter-track', '.mcp-toggle', '.sf-note'], 'and the Projects tab: a header of 264 px');
+});

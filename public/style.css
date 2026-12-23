@@ -1582,6 +1582,19 @@ body { display: flex; flex-direction: column; }
   #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) .handoff-meter-track { display: none; }
   .of-session #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) #terminal-header-status.running { font-size: 0; gap: 0; }
 }
+/* A long note gives way first, its title has the whole text: the button beside it keeps its word. */
+#terminal-header-controls > #handoff-note { flex-shrink: 1000; }
+#terminal-header-controls > #handoff-primary-btn { min-width: 66px; }
+#terminal-header-controls > #model-btn { min-width: 30px; }
+@container terminal-header (max-width: 660px) {
+  #terminal-header-controls > :is(#handoff-note, .mcp-toggle) { min-width: 0; }
+}
+/* But it answers a click, so the name of the model gives way as far as it does (looks.css). */
+#terminal-header-controls:has(> #handoff-note:not([style*="none"])) > #model-btn { flex-shrink: 1000; }
+/* Without the model there is nothing that pays for the word: the title is not written over for it. */
+@container terminal-header (min-width: 660.02px) {
+  #terminal-header-controls:not(:has(> #model-btn:not([hidden]))) > #handoff-primary-btn { min-width: 48px; }
+}
 
 #terminal-header-status {
   font-size: 11px;

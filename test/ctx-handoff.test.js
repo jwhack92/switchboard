@@ -7653,3 +7653,73 @@ for (const [name, start, line] of [['Hand off', bootEnded, REQUEST_LINE], ['Ultr
     assert.deepEqual([h.sent, h.given], [[[SID, line]], [true]]);
   });
 }
+
+test('browser: a window no larger than the limit: Hand off comes when it is three quarters full, and no due point is named that it cannot reach', async () => {
+  const h = await bootEnded();
+  const title = () => h.byId['handoff-meter'].getAttribute('title');
+  for (const [tokens, words] of [[140000, ['Context 140K of 200K']], [150000, ['Context 150K of 200K', 'Hand off']], [199000, ['Context 199K of 200K', 'Hand off']]]) {
+    h.setSidecar({ ...VM_SIDECAR, total_input_tokens: tokens, context_window_size: 200000 });
+    await h.refresh();
+    assert.deepEqual(headerWords(h), words);
+    assert.match(title(), /^Context in use: \d+K of 200K tokens \(read [\d:]+\)\.$/);
+  }
+  // A window of exactly the limit cannot go past it either; one above it can.
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 100000, context_window_size: 400000 });
+  await h.refresh();
+  assert.doesNotMatch(title(), /due/);
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 100000, context_window_size: 500000 });
+  await h.refresh();
+  assert.match(title(), /A handoff to a new session is due at 400K\.$/);
+});
+
+// The entry as an open menu holds it: taken once, and pressed later.
+const takeEntry = (h, does) => h.run(`globalThis.__entry = handoffMenuItems('${SID}').find((one) => one.does === '${does}')`);
+async function pressEntry(h) {
+  h.run('__entry.onClick()');
+  await flush();
+  h.run('handoffRenderHeader()');
+}
+
+test('browser: an entry of a menu left open does only what its words still say', async () => {
+  // "Hand off", and the handoff is written meanwhile: it would start a new session.
+  const h = await bootAuto();
+  takeEntry(h, 'primary');
+  h.setHandoffFile(true);
+  h.setState(writtenVmState(h));
+  await h.refresh();
+  await pressEntry(h);
+  assert.deepEqual([h.launches.length, h.sent, h.header().note], [0, [], 'The session changed.']);
+
+  // "Auto handoff", on, and it was switched off elsewhere meanwhile: it would switch it on.
+  const auto = await bootAuto();
+  takeEntry(auto, 'auto');
+  auto.knobs.offFiles.add(SID);
+  await auto.refresh();
+  await pressEntry(auto);
+  assert.deepEqual([auto.knobs.offSets, auto.header().note], [[], 'The session changed.']);
+
+  // One that still says what it did when the menu opened does it.
+  takeEntry(auto, 'auto');
+  await auto.advance(1000);
+  await pressEntry(auto);
+  assert.deepEqual(auto.knobs.offSets, [[SID, false]]);
+
+  // Another session is on the screen by the click, and could be handed off too: nothing is done to that one.
+  const other = await bootAuto();
+  takeEntry(other, 'primary');
+  other.run(`
+    globalThis.handedOff = [];
+    handoffTypeRequest = (id) => { handedOff.push(id); };
+    handoffRt.cache.set('${NEW_SID}', { ...handoffRt.cache.get('${SID}'), id: '${NEW_SID}' });
+    sessionMap.set('${NEW_SID}', { ...sessionMap.get('${SID}'), sessionId: '${NEW_SID}' });
+    activePtyIds.add('${NEW_SID}');
+    window._openSessions.set('${NEW_SID}', window._openSessions.get('${SID}'));
+    activeSessionId = '${NEW_SID}';
+  `);
+  assert.equal(other.control('primary').enabled, true);
+  await pressEntry(other);
+  assert.deepEqual(JSON.parse(other.run('JSON.stringify([handedOff, handoffEntry(activeSessionId).ultraNote])')), [[], 'The session changed.']);
+  other.run(`globalThis.__entry = handoffMenuItems('${NEW_SID}').find((one) => one.does === 'primary')`);
+  await pressEntry(other);
+  assert.deepEqual(JSON.parse(other.run('JSON.stringify(handedOff)')), [NEW_SID], 'its own entry does it');
+});

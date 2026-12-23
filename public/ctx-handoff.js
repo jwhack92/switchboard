@@ -115,6 +115,8 @@ const HANDOFF_NOT_LANDED = 'The session has not picked up the request yet. It ma
 const HANDOFF_NOT_WRITTEN = 'No handoff was written after 10 minutes.';
 const HANDOFF_SESSION_ENDED = 'The session ended before the handoff was written.';
 const HANDOFF_NOT_SENT = 'Typed but not sent. Look at the session\'s input box.';
+// An entry of a menu that stayed open while the session went on.
+const HANDOFF_MENU_CHANGED = 'The session changed.';
 // T1's switch. false = Enter 250 ms after the text, always, and the box shows
 // T1's line.
 const ENTER_HOLD = true;
@@ -248,22 +250,26 @@ function meterModel(sidecar, limits) {
   };
 }
 
-/** What rests behind the meter: the numbers, and what the color goes by. readAt: a clock time, or ''. */
+/**
+ * What rests behind the meter: the numbers, and what the color goes by. readAt: a clock time, or ''.
+ * A window no larger than the next trigger never gets there, so no due point is named.
+ */
 function meterTitleOf(meter, limits, readAt) {
   const l = limits || handoffLimits(null, null);
-  return 'Context in use: ' + meter.full + ' tokens' + (readAt ? ' (read ' + readAt + ')' : '')
-    + '. A handoff to a new session is due at ' + fmtTokens(l.nextTrigger) + '.';
+  const due = meter.size && meter.size <= l.nextTrigger ? '' : ' A handoff to a new session is due at ' + fmtTokens(l.nextTrigger) + '.';
+  return 'Context in use: ' + meter.full + ' tokens' + (readAt ? ' (read ' + readAt + ')' : '') + '.' + due;
 }
 
 /**
  * Which buttons stand in the header itself. What is off, or cannot be pressed now, is only in
- * the "…" menu: Hand off comes when the context is near its limit, Ultracode while it is on.
+ * the "…" menu: Hand off comes when the context is near its limit or its window is three
+ * quarters full (a small window ends before the limit), Ultracode while it is on.
  * What a click began (Writing…, a switch on its way) shows until it has ended.
  */
 function headerShows({ meter, ultra, model, isDue }) {
   const { kind, enabled } = model.primary;
   return {
-    primary: model.visible && (kind !== 'handoff' || (enabled && (isDue || !!meter?.level))),
+    primary: model.visible && (kind !== 'handoff' || (enabled && (isDue || !!meter?.level || meter?.pct >= 75))),
     ultracode: ultra.visible && (ultra.look === 'on' || ultra.label !== 'Ultracode'),
   };
 }
@@ -1929,19 +1935,29 @@ function handoffControls(id) {
 function handoffMenuItems(id) {
   if (!id || handoffHeaderOff(id)) return [];
   const { model, auto, ultra } = handoffControls(id);
-  const click = (what, run) => handoffGuard(what + ' click failed', run);
   const items = [];
+  // The menu keeps its words while the session goes on. A click acts only while they still hold.
+  const add = (what, run, item) => items.push({
+    ...item,
+    onClick: handoffGuard(what + ' click failed', () => {
+      const here = handoffActiveId();
+      const now = here === id ? handoffMenuItems(id).find((one) => one.does === item.does) : null;
+      if (now && now.label === item.label && now.hint === item.hint) return run();
+      if (here) handoffSetClickNote(handoffEntry(here), HANDOFF_MENU_CHANGED);
+      return undefined;
+    }),
+  });
   if (model.visible) {
-    items.push({ does: 'primary', label: model.primary.label, disabled: !model.primary.enabled, title: model.primary.title, onClick: click('primary', handoffOnPrimaryClick) });
+    add('primary', handoffOnPrimaryClick, { does: 'primary', label: model.primary.label, disabled: !model.primary.enabled, title: model.primary.title });
     if (model.update.visible) {
-      items.push({ does: 'update', label: 'Write the handoff again', disabled: !model.update.enabled, title: model.update.title, onClick: click('update', handoffOnUpdateClick) });
+      add('update', handoffOnUpdateClick, { does: 'update', label: 'Write the handoff again', disabled: !model.update.enabled, title: model.update.title });
     }
   }
   if (auto.visible) {
-    items.push({ does: 'auto', label: auto.label, hint: auto.look, checked: auto.look === 'on', disabled: !auto.enabled, title: auto.title, onClick: click('auto switch', handoffOnAutoClick) });
+    add('auto switch', handoffOnAutoClick, { does: 'auto', label: auto.label, hint: auto.look, checked: auto.look === 'on', disabled: !auto.enabled, title: auto.title });
   }
   if (ultra.visible) {
-    items.push({ does: 'ultracode', label: ultra.label, hint: ultra.look === 'unknown' ? 'not known yet' : ultra.look, checked: ultra.look === 'on', disabled: !ultra.enabled, title: ultra.title, onClick: click('ultracode', handoffOnUltracodeClick) });
+    add('ultracode', handoffOnUltracodeClick, { does: 'ultracode', label: ultra.label, hint: ultra.look === 'unknown' ? 'not known yet' : ultra.look, checked: ultra.look === 'on', disabled: !ultra.enabled, title: ultra.title });
   }
   return items;
 }

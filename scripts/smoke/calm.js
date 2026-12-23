@@ -58,6 +58,19 @@ async function runChecks(run, out, results) {
   })()`);
   const same = (what, is, should) => { if (JSON.stringify(is) !== JSON.stringify(should)) throw new Error(`${what}: ${JSON.stringify(is)}, not ${JSON.stringify(should)}`); };
 
+  // All at once, as on the worst day: a pull request, Remote Control, both notes about files, Ultracode, a handoff that is due.
+  const crowd = (on) => page.eval(`(() => {
+    const controls = document.getElementById('terminal-header-controls');
+    controls.querySelectorAll('.smoke-crowd').forEach((el) => el.remove());
+    document.querySelectorAll('.sf-note').forEach((note) => { note.hidden = !${on}; note.querySelectorAll('span').forEach((el, i) => { el.textContent = ['12 files changed in this turn', '12 changed', '12 files'][i]; }); });
+    if (!${on}) return;
+    for (const [id, html] of [['header-pull', '#4711 +2'], ['remote-mark', '<svg width="11" height="11"></svg><span class="remote-word">Remote</span>']]) {
+      const el = Object.assign(document.createElement('button'), { id, className: 'smoke-crowd', innerHTML: html });
+      controls.prepend(el);
+    }
+  })()`);
+  let quiet = null; // the project of the last checks
+
   await check('the header has the whole title, and says nothing of what is off', async () => {
     [page] = await app.windows(1);
     await openOlder(page);
@@ -75,17 +88,6 @@ async function runChecks(run, out, results) {
   if (results.at(-1).outcome !== 'PASS') return;
 
   await check('whatever comes and goes in the header, the terminal keeps its lines', async () => {
-    // All at once, as on the worst day: a pull request, Remote Control, both notes about files, Ultracode, a handoff that is due.
-    const crowd = (on) => page.eval(`(() => {
-      const controls = document.getElementById('terminal-header-controls');
-      controls.querySelectorAll('.smoke-crowd').forEach((el) => el.remove());
-      document.querySelectorAll('.sf-note').forEach((note) => { note.hidden = !${on}; note.querySelectorAll('span').forEach((el, i) => { el.textContent = ['12 files changed in this turn', '12 changed', '12 files'][i]; }); });
-      if (!${on}) return;
-      for (const [id, html] of [['header-pull', '#4711 +2'], ['remote-mark', '<svg width="11" height="11"></svg><span class="remote-word">Remote</span>']]) {
-        const el = Object.assign(document.createElement('button'), { id, className: 'smoke-crowd', innerHTML: html });
-        controls.prepend(el);
-      }
-    })()`);
     for (const [width, scale] of [[800, 1], [1280, 1], [1280, 1.5], [1920, 1], [1920, 1.5], [2560, 1.5]]) {
       await size(width, scale);
       await crowd(false);
@@ -162,6 +164,7 @@ async function runChecks(run, out, results) {
     const at = await page.eval(`(() => { const box = document.querySelector('#sidebar-content :is(.project-header, .session-item)').getBoundingClientRect(); return !!document.elementFromPoint(box.left + 40, box.top + 6)?.closest('#sidebar-content'); })()`);
     if (!at) throw new Error('something lies over the first line of the list');
     const { project: made } = await page.eval(`window.api.createProject({ name: 'Quiet harbor' })`);
+    quiet = made;
     await page.eval(`window.api.setSessionAssignment('${other.id}', ${JSON.stringify(made.id)}, null).then(() => loadProjects())`);
     await page.click('.sidebar-tab[data-tab="projects"]', 'Projects');
     await page.click('#projects-content .proj-name', 'the project');
@@ -173,6 +176,31 @@ async function runChecks(run, out, results) {
     await sleep(1200);
     same('elements over the page', await page.eval('document.body.children.length'), before);
     await picture();
+  });
+  if (results.at(-1).outcome !== 'PASS') return;
+
+  // Narrower than on the Sessions tab: the list of the projects stands beside the terminal too.
+  await check('at 800 on the Projects tab no button runs out of the header, with Hand off and Ultracode in it', async () => {
+    await page.eval(`window.api.setSessionAssignment('${pay.id}', ${JSON.stringify(quiet.id)}, null).then(() => loadProjects())`);
+    await page.click(`#project-viewer .tcard-session[data-session-id="${pay.id}"] .pane-title`, pay.title);
+    await page.waitFor('its header', `activeSessionId === '${pay.id}' && ${shown('#terminal-header')}`);
+    await size(800);
+    await crowd(false);
+    await context(100000);
+    await sleep(300); // the terminal takes its new size
+    const [empty, lines] = [await header(), await rows()];
+    await context(420000, { pending: true, ultracode: true });
+    for (const all of [false, true]) {
+      await crowd(all);
+      await sleep(300);
+      for (const button of ['#handoff-primary-btn', '#handoff-ultracode-btn', '#header-more-btn']) await page.waitFor(`${button} in the header`, shown(button));
+      const full = await header();
+      if (Math.abs(full.height - empty.height) > 1) throw new Error(`it grows from ${empty.height} to ${full.height}`);
+      same('out of the header or over the title', [full.out, full.over], [[], []]);
+      same('the lines of the terminal', await rows(), lines);
+      await picture();
+    }
+    await crowd(false);
   });
 }
 
