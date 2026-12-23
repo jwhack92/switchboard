@@ -375,16 +375,19 @@
     box.field.scrollTop = box.field.scrollHeight;    // a long text that was put there: one writes below it
   }
 
+  const NOT_HERE = 'The other message was not put here. Start or empty this one, then choose the entry in the menu again.';
+
   /**
    * The field over the page with a text and the folder of a session in it, for the user to read, change
    * and send. says: where it is from. A text that was typed there and not sent stays, and the field says why.
    */
   function openWith({ text, projectPath, says }) {
-    if (layer) return;
+    // Opened by hand while the text was read, which can take seconds.
+    if (layer) { layer.tell(NOT_HERE); return; }
     if (!draft.text) Object.assign(draft, window.TypedDrafts?.take('start'));
     if (draft.text.trim()) {
       open({ isOver: true });
-      layer.tell('The other message was not put here. Start or empty this one, then choose the entry in the menu again.');
+      layer.tell(NOT_HERE);
       return;
     }
     // As with any start: one from a worktree goes to its project.
