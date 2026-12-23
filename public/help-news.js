@@ -30,6 +30,7 @@ const HELP_NEWS = [
   { title: '23 December 2026, 20:00', entries: [
     { id: 'calm-pages', group: 'look', text: 'See twice as many plans and agent files at once, and read a page again with F5 without losing your place.', where: 'Plans, Agent files, Stats and the message history. Refresh is also in the menu … of a page', key: 'page-refresh', also: 'reload update new messages calm short list' },
     { id: 'calm-grid', group: 'sessions', text: 'See at once which card of the session grid needs you, and go to it with one click when it is out of view.', where: 'Session grid, in the View menu. The arrows on a card show it alone, and Grid leads back', key: 'grid', show: 'action:grid', also: 'overview tile enlarge maximize waiting' },
+    { id: 'moved', group: 'look', text: 'Miss something that was there last week: one short list says where each thing is now.', where: 'Where is it now?, at the top of Help. The quick switcher and the search in the settings know the old names too', show: 'moved', also: 'moved gone missing renamed find changed elsewhere button menu' },
   ] },
   { title: '23 December 2026, 18:00', entries: [
     { id: 'answer-to', group: 'terminal', text: 'Give the last answer of a session to another one, or start one with it: one plans, another builds.', where: 'Right click in the terminal: Take its last answer to', key: 'terminal-menu', also: 'plan copy hand over pass forward compare result' },

@@ -1,5 +1,6 @@
-// Help: what is new (help-news.js), what else there is (help-more.js), all keys
-// (keyboard-keys.js), and one search over all three.
+// Help: what is new (help-news.js), where the things of an older version are now
+// (moved-things.js), what else there is (help-more.js), all keys (keyboard-keys.js), and
+// one search over all four.
 //
 // Opened with the Help button in the status bar, from the quick switcher and with F1.
 // In a terminal F1 goes to the program: mc, htop, vim and others have their help on it.
@@ -118,6 +119,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       },
     },
     keys: { needs: () => '', inside: true, run: () => view.goTo('keys', { focus: true }) },
+    moved: { needs: () => '', inside: true, run: () => view.goTo('moved', { focus: true }) },
     folder: {
       needs: (sessionId) => (sessionMap.get(sessionId)?.projectPath ? '' : 'Open a session first'),
       run: () => openFileBrowser(sessionOnScreen(), '', { focus: true }),
@@ -221,6 +223,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
 
     // Each heading with what is under it: what the search leaves nothing of is hidden with it.
     const rows = [];     // { el, text }
+    const movedRows = new Map(); // id of moved-things.js -> its row
     const sections = []; // from the inside to the outside
 
     /** What a row shows, a line for each part: a key and the word beside it are not one word. */
@@ -242,12 +245,22 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
     const jumps = {}; // to each part
     let at = 'news'; // the part gone to last: a search shows what it found there first
     /** focus: the heading gets the keyboard, not the search box. */
-    function goTo(id, { focus = false } = {}) {
+    function goTo(id, { focus = false, entry = null } = {}) {
       at = id;
       if (id === 'news') noteSeen();
       page.scrollTop = parts[id].hidden || id === 'news' ? 0
         : page.scrollTop + parts[id].getBoundingClientRect().top - page.getBoundingClientRect().top;
       if (focus && !parts[id].hidden) parts[id].querySelector('.help-title').focus({ preventScroll: true });
+      if (entry) showRow(movedRows.get(entry));
+    }
+    /** Marked for a moment, and with the keyboard: a screen reader says what stands there. */
+    function showRow(row) {
+      if (!row) return;
+      row.tabIndex = -1;
+      row.scrollIntoView({ block: 'center' });
+      row.focus({ preventScroll: true });
+      row.classList.add('help-shown');
+      row.addEventListener('animationend', () => row.classList.remove('help-shown'), { once: true });
     }
     function part(id, title) {
       const box = parts[id] = el('section', 'help-part');
@@ -273,6 +286,13 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       news.append(box);
       sections.push(box);
     }
+    const moved = part('moved', 'Where is it now?');
+    const { MOVED_THINGS, textOf } = window.MovedThings;
+    addGroup(moved, 'h3', 'What was elsewhere, or had another name, in the version of 22 December 2026', MOVED_THINGS, (one) => {
+      const row = newsRow({ text: textOf(one), where: one.now, show: one.show }, sessionId);
+      movedRows.set(one.id, row);
+      return row;
+    }, (one, title) => helpEntryText({ text: textOf(one), where: one.now, also: one.also }, title));
     const more = part('more', 'What else there is');
     for (const { id, title } of HELP_NEWS_GROUPS) {
       const entries = HELP_MORE.filter((entry) => entry.group === id);
@@ -293,7 +313,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
         Object.assign(row, { el: drawn, text: rowText(place, drawn) });
       });
     }
-    sections.push(news, more, keys);
+    sections.push(news, moved, more, keys);
     page.append(nothing);
     bar.append(found);
     root.append(bar, page);
@@ -333,15 +353,15 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
     };
   }
 
-  /** at: the part it opens at, 'news', 'more' or 'keys'. */
-  function open(at = 'news') {
-    if (isOpen()) { view.goTo(at); return; }
+  /** at: the part it opens at, 'news', 'moved', 'more' or 'keys'. entry: the id of one of moved-things.js, to go to its row. */
+  function open(at = 'news', { entry = null } = {}) {
+    if (isOpen()) { view.goTo(at, { entry }); return; }
     closeOpenMenus();
     closeCoveringViews({ focus: false });
     const sessionId = sessionOnScreen(); // before Help covers it
     openPanelOver({ sessionId: null, title: 'Help', view: () => (view = createHelpView(sessionId)) });
     panel = historyPanel;
-    view.goTo(at);
+    view.goTo(at, { entry });
   }
 
   button.addEventListener('click', () => open());

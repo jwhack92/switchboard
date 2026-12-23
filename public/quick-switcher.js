@@ -413,13 +413,14 @@ function openQuickSwitcher() {
       : type === 'project' ? `Enter starts it · ${isMac ? 'Cmd' : 'Ctrl'}+Enter sets the options first · Esc closes`
       : left ? `${left} more: type to narrow the list`
       : type === 'action' ? 'Enter runs it · Esc closes'
+      : type === 'moved' ? 'Enter shows it in Help · Esc closes'
       : 'Enter opens · Esc closes';
   }
 
   /** The sessions first, as many as leave room for the rest. */
   function find() {
     if (!input.value.trim()) return { found: items, others: [], left: 0 };
-    extras ||= { projects: switcherProjects(), actions: switcherActions(here), settings: switcherSettings, picks: readPicks(localStorage) };
+    extras ||= { projects: switcherProjects(), actions: switcherActions(here), settings: switcherSettings, moved: switcherMoved, picks: readPicks(localStorage) };
     const picked = (item) => Math.max(item.time, extras.picks.get('session:' + item.session.sessionId) || 0);
     const id = SessionLookup.idQuery(input.value);
     const isNumber = named.query === input.value.trim() && !named.isMore;
@@ -429,7 +430,7 @@ function openQuickSwitcher() {
       isAsked: isNumber,
       found: findQuickSwitchItems(id || isNumber ? everyItem : items, input.value, { id, also: isNumber ? named.ids : undefined, inOrder: !SessionLookup.pullRequestQuery(input.value),
         isLoose: ![more.projects, more.actions, more.settings].some((list) => list.length), timeOf: picked }),
-      others: [...more.projects, ...addTypedFolder(input.value, extras.projects), ...more.actions, ...more.settings],
+      others: [...more.projects, ...addTypedFolder(input.value, extras.projects), ...more.actions, ...more.settings, ...more.moved],
       left: more.left,
     };
   }

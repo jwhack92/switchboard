@@ -1,7 +1,7 @@
 // What the quick switcher (quick-switcher.js) offers besides sessions, once
 // something is typed: a new session in a project or folder, and what the app can
-// do now, and the global settings by their names. Everything runs the function that
-// its button or key runs.
+// do now, the global settings by their names, and where a thing is now that was elsewhere
+// (moved-things.js). Everything runs the function that its button or key runs.
 //
 // The functions down to rememberPick are pure or take what they need. The rest
 // reads the page's globals when it is called:
@@ -211,6 +211,7 @@ function switcherActions(here) {
   add(!!window.speech && !!window.tts?.isAvailable(), 'voice', window.speech?.isEnabled() ? 'Voice: turn it off' : 'Voice: turn it on', () => switchVoice(), { also: 'read aloud speak speech silence mute' });
   add(!window.TidySessions.isOpen(), 'tidy', 'Tidy up sessions', () => window.TidySessions.open(), { also: 'old archive delete many clean disk size' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: AppKeys.label('help') });
+  add(true, 'moved', 'Where is it now? What is at another place', onPage(() => window.Help.open('moved')), { also: 'help moved gone missing renamed old find changed' });
   add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: AppKeys.label('help-keys') });
   add(ClosedWindow.canReopen(), 'reopen-window', 'Open the closed window again', ClosedWindow.reopen, { also: 'restore sessions last' });
   add(true, 'window', 'New window', WINDOW_SHORTCUTS['new-window'], { also: 'open', shortcut: AppKeys.label('new-window') });
@@ -228,16 +229,25 @@ function switcherSettings(query) {
   }));
 }
 
-/** Projects, then actions, then settings, for the typed text. sources: what switcherProjects and switcherActions gave, and switcherSettings. */
-function findSwitcherExtras(query, { projects, actions, settings = () => [] }, picks) {
+/** What had the typed name in an older version: the row says where it is now, and Enter goes to its line in Help. */
+function switcherMoved(query) {
+  return (window.MovedThings?.find(query) || []).map(({ entry, name }) => ({
+    type: 'moved', key: 'moved:' + entry.id, name: `${name}, ${entry.place}`, where: `Now: ${entry.now}`,
+    run: () => { closeCoveringViews({ focus: false }); window.Help.open('moved', { entry: entry.id }); },
+  }));
+}
+
+/** Projects, then actions, then settings, then what is elsewhere now, for the typed text. sources: what switcherProjects and switcherActions gave, switcherSettings and switcherMoved. */
+function findSwitcherExtras(query, { projects, actions, settings = () => [], moved = () => [] }, picks) {
   const words = switcherWords(query);
-  if (!words.length) return { projects: [], actions: [], settings: [], left: 0 };
+  if (!words.length) return { projects: [], actions: [], settings: [], moved: [], left: 0 };
   const found = rankPicked(projects.filter((p) => matchesProject(p, words)), picks);
   const named = rankPicked(settings(query), picks);
   return {
     projects: found.slice(0, SWITCHER_MAX_PROJECTS),
     actions: rankPicked(actions.filter((a) => matchesAction(a, words)), picks),
     settings: named.slice(0, SWITCHER_MAX_SETTINGS),
+    moved: moved(query),
     left: Math.max(0, found.length - SWITCHER_MAX_PROJECTS) + Math.max(0, named.length - SWITCHER_MAX_SETTINGS),
   };
 }
