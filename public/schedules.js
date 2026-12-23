@@ -562,7 +562,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save();
   }
   document.addEventListener('keydown', onKey);
-  setTimeout(() => dialog.querySelector('#sd-name').focus(), 0);
+  dialog.querySelector('#sd-name').focus(); // at once: until then a key goes to the terminal behind, an Escape too
 }
 
 // --- Wiring ---
