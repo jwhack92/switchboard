@@ -13,12 +13,12 @@ const FILE = 'public/sidebar-motion.js';
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8');
 
 /** The file on a page of fakes. draws: when the list was drawn. at(ms) lets the time pass until then. */
-function boot({ onScreen = true, loaded = true } = {}) {
+function boot({ onScreen = true, loaded = true, hovered = false } = {}) {
   let nowMs = 0;
   let timers = [];
   const listeners = {};
   const page = { draws: [], onScreen, whileDrawn() {} };
-  const node = (name) => ({ addEventListener: (type, run) => { listeners[`${name} ${type}`] = run; } });
+  const node = (name) => ({ addEventListener: (type, run) => { listeners[`${name} ${type}`] = run; }, matches: (selector) => selector === ':hover' && hovered });
   const window = {};
   load(SOURCE, { file: FILE, globals: {
     window,
@@ -149,4 +149,16 @@ test('a change that main tells of before app.js has run waits for the first list
   motion.drawn(); // the first list
   at(5000);
   assert.equal(timers(), 0);
+});
+
+test('a page that loads under the pointer holds its rows, although the pointer came in before the script ran', () => {
+  const { motion, page, tell } = boot({ hovered: true });
+  assert.equal(motion.isHeld(), true);
+  motion.owe();
+  motion.release();
+  assert.deepEqual(page.draws, [], 'no row moves under the pointer');
+  tell('sidebar pointerleave');
+  assert.equal(motion.isHeld(), false);
+  assert.deepEqual(page.draws, [0]);
+  assert.equal(boot().motion.isHeld(), false, 'nor is it held when the pointer is elsewhere');
 });
