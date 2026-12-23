@@ -169,6 +169,21 @@ test('details: another row, the gap between rows, a press, a scroll and leaving 
   assert.equal(page.card.hidden, true);
 });
 
+test('details: a scroll before it is there only puts it off, so that a row the keyboard scrolled to has its card', (t) => {
+  const page = bootCard(t);
+  page.over('a');
+  page.wait(300);
+  page.fire('scroll');
+  page.wait(300);
+  assert.equal(page.card.hidden, true, 'not while the list moves');
+  page.wait(200);
+  assert.equal(page.card.hidden, false);
+  page.fire('scroll');
+  page.fire('scroll');
+  page.wait(5000);
+  assert.equal(page.card.hidden, true, 'one that was there goes and stays away');
+});
+
 test('details: a render brings an open card up to date, opens none, and closes that of a row that is gone', (t) => {
   const page = bootCard(t);
   page.over('a');
