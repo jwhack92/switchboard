@@ -513,7 +513,7 @@ async function runChecks(run, out, results) {
     await readAgain();
     await page.waitFor('the new file in the list', `!!${rowOf('a-new-file.txt')}`);
     if (!await page.eval(`document.activeElement === ${rowOf('README.md')}`)) throw new Error('the keyboard lost its row');
-    await page.eval(`${rowOf('a-new-file.txt')}.click(); ${rowOf('a-new-file.txt')}.focus()`);
+    await page.eval(`${rowOf('a-new-file.txt')}.focus(); ${rowOf('a-new-file.txt')}.click()`);
     if (await page.eval(`${rowOf('a-new-file.txt')}.getAttribute('aria-pressed') + ${rowOf('README.md')}.getAttribute('aria-pressed')`) !== 'truefalse') throw new Error('the chosen file is not said');
     fs.rmSync(extra);
     await readAgain();
