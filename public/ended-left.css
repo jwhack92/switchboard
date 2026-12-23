@@ -1,0 +1,11 @@
+/* The sessions that have ended, below the list of Processes (ended-left.js). */
+.ended-left { display: flex; flex-direction: column; min-height: 0; flex-shrink: 0; max-height: 45%; padding-top: 10px; }
+.ended-left-btn { align-self: flex-start; margin: 0 20px; }
+.ended-left-btn[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+.ended-left-said { padding: 0 20px; color: var(--c-quiet-69); font-size: 11px; outline: none; }
+.ended-left-btn + .ended-left-said:not(:empty) { padding-top: 6px; }
+.ended-left-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
+.ended-left-list:not(:empty) { margin-top: 8px; border-top: 1px solid rgb(var(--c-veil) / 0.08); border-bottom: 1px solid rgb(var(--c-veil) / 0.08); }
+.ended-left-name { min-width: 0; padding: 7px 0 7px 16px; }
+.ended-left-show { grid-column: 6; }
+.process-view-end.ended-left-show:hover, .process-view-end.can-undo:hover:not(:disabled) { color: var(--c-text-100); border-color: rgb(var(--c-veil) / 0.35); }
