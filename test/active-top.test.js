@@ -149,6 +149,12 @@ test('turned off it is the list as before, and all windows know', () => {
   assert.deepEqual([page.cards(), stored.activeOnTop], [['run', 'a'], '1']);
 });
 
+test('sessions that come at the same time stand in the order they were started in, not in that of their folders', () => {
+  const page = boot({ running: ['x'] });
+  page.run('b', 'old', 'a');
+  assert.deepEqual(page.cards(), ['x', 'b', 'old', 'a']);
+});
+
 test('one that is unread in another window only does not make the two write the order in turns', () => {
   const stored = {};
   const options = { stored, performance: { now: () => 60000 } };
