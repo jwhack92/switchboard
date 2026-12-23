@@ -20,6 +20,7 @@ const tests = check(require('../test-support/orders-messages'), {
     'a fork after a message to all: every window names the session by the same id': [{ all: 2 }, { ms: 9000 }, { rest: 1000 }, { rest: 1000 }, { rest: 1000 }, { endsTurn: [1, 'done'] }, { fork: 1 }],
     'a fork between the text and its Enter, which comes too late: it is not said to be sent': { windows: 3, steps: [{ next: [1, 1] }, { crash: 3 }, { first: 28 }, { first: 14 }, { ms: 300 }, { fork: 1 }, { first: 15 }, { ms: 9000 }] },
     'Send now while the text of before is still on its way to the prompt: it does not stand there twice': { windows: 3, steps: [{ first: 15 }, { answers: [2, 2] }, { let: ['p2', 2] }, { let: ['m2', 1] }, { next: [3, 1] }, { first: 16 }, { ms: 9000 }, { sendNow: [2, 1] }, { first: 27 }, { ms: 1000 }] },
+    'the user presses Enter by hand as another window presses Send now: it does not go a second time': { windows: 3, steps: [{ next: [3, 1] }, { rest: 1000 }, { ms: 9000 }, { rest: 1000 }, { clears: [1, 1] }, { let: ['p1', 2] }, { let: ['i1', 2] }, { sendNow: [3, 1] }, { endsTurn: [1, 'error'] }] },
     'a prompt whose session is moved between the text and its Enter: it is not said to be sent': { windows: 3, steps: [{ prompt: [1, 1] }, { first: 10 }, { move: [1, 1, 3] }] },
   },
 });

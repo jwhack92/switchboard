@@ -449,10 +449,11 @@ function createNextMessages({
       Object.assign(list, { fromMs: now(), stop: null, waits: '', retries: 0, openSeen: 0, turn: list.turn?.began ? null : list.turn });
       commit(id, list, { paused: false, why: '' });
     },
-    /** One message at once, also out of a list that is paused, which it stays. */
-    sendNow(anyId, itemId) {
+    /** One message at once, also out of a list that is paused, which it stays. shownWhy: as for goOn(). */
+    sendNow(anyId, itemId, shownWhy) {
       const { id, list } = listFor(anyId);
       const at = placeOf(list, itemId);
+      if (shownWhy !== undefined && list.paused && list.why !== shownWhy) return { sent: false, why: 'The list is paused for another reason now. Read it, then press Send now.' };
       const why = list.job ? 'Another message is being sent now.' : blocked(id, list);
       if (why) return { sent: false, why };
       return new Promise((resolve) => { hand(id, list, list.items[at], resolve); });

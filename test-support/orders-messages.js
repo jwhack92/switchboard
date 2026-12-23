@@ -80,7 +80,7 @@ const DOES = {
   ...STEPS,
   next: (world, [window, n]) => at(world, window, async (_scope, page, id) => { const one = text(world, 'next'); const answer = await call(page, 'add', id(n), one.text); one.isAdded = !answer?.error; }),
   first: (world, [window, n]) => at(world, window, async (_scope, page, id) => { const one = text(world, 'next'); const answer = await call(page, 'add', id(n), one.text, 0); one.isAdded = !answer?.error; }),
-  sendNow: (world, [window, n]) => at(world, window, async (_scope, page, id) => { const [item] = listOf(world, id(n)).items; if (item && !MAY_BE_SENT.test(page.whys.get(id(n)))) await call(page, 'sendNow', id(n), item.id); }),
+  sendNow: (world, [window, n]) => at(world, window, async (_scope, page, id) => { const [item] = listOf(world, id(n)).items; if (item && !MAY_BE_SENT.test(page.whys.get(id(n)))) await call(page, 'sendNow', id(n), item.id, page.whys.get(id(n)) || ''); }),
   /** isUndone: and back again at once, with the button that comes then. */
   remove: (world, [window, n, isUndone]) => at(world, window, async (_scope, page, id) => {
     const [item] = listOf(world, id(n)).items;
