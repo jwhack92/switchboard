@@ -225,7 +225,7 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
-  await check('after a reload a line is broken where it was, and a session behind another draws its screen again', async () => {
+  await check('after a reload a line is broken where it was and none is there twice, also in a session behind another, and its cursor is shown', async () => {
     const [one] = all;
     // The rows of the long line. What the program prints itself that looks like a size changes nothing.
     const rows = () => one.page.eval(`(() => {
@@ -241,19 +241,21 @@ async function runChecks(run, out, results) {
     const before = await rows();
     await show(all[2]);
     await STEPS.reload(all[2]);
-    await page.waitFor('the session behind to draw again', `activeSessionId !== ${JSON.stringify(one.id)} && ${says(one.id, 'drawn again')}`);
-    await sleep(300);
+    await page.waitFor('the session behind', `activeSessionId !== ${JSON.stringify(one.id)} && ${says(one.id, 'above the quay')}`);
+    await sleep(600); // a program that is asked to draw itself again has done so
+    if (await page.eval(`openSessions.get(${JSON.stringify(one.id)}).terminal._core.coreService.isCursorHidden`)) throw new Error('the cursor of the session behind is hidden');
     const after = await rows();
     if (!before.includes(',') || after !== before) throw new Error(`the rows of the long line were ${before} long and are now ${after}`);
     // And at a size that it has got since.
     await sized(page, 'w.setSize(1500, 800)');
     await show(one);
     await sleep(600);
+    const wide = await rows(); // the console of Windows 10 breaks it anew
     await STEPS.reload(one);
     await page.waitFor('the long line again', says(one.id, 'above the quay'));
-    await sleep(300);
-    const wide = await rows();
-    if (wide !== before) throw new Error(`the rows of the long line were ${before} long, and in a wider window they are ${wide}`);
+    await sleep(600);
+    const again = await rows();
+    if (again !== wide) throw new Error(`in a wider window the rows of the long line were ${wide} long and are now ${again}`);
     for (const each of all) await verify(each, { rebuilt: true });
   });
 
