@@ -227,7 +227,8 @@ async function runChecks(run, out, results) {
       await second.enter();
       const last = () => fs.readFileSync(fileOf(run, far), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)).findLast((entry) => entry.type === 'user').message.content.replaceAll('\r', '\n'); // the console of Windows hands on the ends of lines as \n, a terminal elsewhere as \r
       const wanted = `and the fence${long}`;
-      for (const until = Date.now() + WAIT_MS; last() !== wanted;) {
+      // The console of Windows 10 takes 10 s for that much, and the stand-in draws all of it again for each part.
+      for (const until = Date.now() + 120000; last() !== wanted;) {
         if (Date.now() > until) {
           const got = last();
           let at = 0;
