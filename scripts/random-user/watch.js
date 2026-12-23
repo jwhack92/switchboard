@@ -114,7 +114,7 @@ function judgeRests(before, now, touched) {
 
 /** isStopped(pid, sessionId): it was told to end, and goes on for a while. folders: of the projects.
  * edited: files whose text changes: only that they are there is looked at. */
-function createWatch({ run, folders, sessions, isStopped, nowOf = (pid, id) => id, edited = [] }) {
+function createWatch({ run, repo = null, folders, sessions, isStopped, nowOf = (pid, id) => id, edited = [] }) {
   const work = path.dirname(run.harbor);
   const transcripts = path.join(run.home, '.claude', 'projects');
   const messages = new Map();
@@ -126,12 +126,14 @@ function createWatch({ run, folders, sessions, isStopped, nowOf = (pid, id) => i
   const known = new Map(); // id of a file -> where it was seen
   const wrong = [];        // of what has come: it does not get right by waiting
 
+  const everyFile = () => [...filesBelow(work), ...filesBelow(run.project), ...filesBelow(run.trash)];
+
   function files() {
     const found = [];
     for (const { file, id } of folders.flatMap((dir) => filesBelow(dir))) if (HALF_WRITTEN.test(path.basename(file))) found.push({ rule: 'half a file is left', text: path.relative(run.root, file) });
     else if (!edited.includes(file) && !known.has(id)) known.set(id, file);
-    const there = new Set([...filesBelow(work), ...filesBelow(run.project), ...filesBelow(run.trash)].map(({ id }) => id));
-    for (const [id, file] of known) if (!there.has(id)) found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is in no folder and not in the bin` });
+    const there = new Set(everyFile().map(({ id }) => id));
+    for (const [id, file] of known) if (!there.has(id)) if (repo?.has(id)) known.delete(id); else found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is in no folder and not in the bin` });
     for (const file of edited) if (!fs.existsSync(file)) found.push({ rule: 'file is lost', text: `${path.relative(run.root, file)} is not there` });
     const names = [...filesBelow(transcripts), ...filesBelow(run.trash)].map(({ file }) => path.basename(file));
     for (const { id } of sessions) if (!names.some((name) => name.endsWith(`${id}.jsonl`))) found.push({ rule: 'session is lost', text: `the transcript of ${id} is in no folder and not in the bin` });
@@ -165,6 +167,14 @@ function createWatch({ run, folders, sessions, isStopped, nowOf = (pid, id) => i
       },
       /** The user lets a list go on, or sends one of it by hand. */
       touched: (id) => touched.add(id),
+      /** The user, or a session, writes something else into the file that had this text. */
+      replaced: (text) => known.delete(nameOfText(text)),
+      /** What was typed into a file: a word of it -> the file (desk-hands.js). */
+      marks: new Map(),
+      /** Every text that is on the disk now, or in the bin. */
+      texts: () => new Set(everyFile().map(({ id }) => id)),
+      /** Whether the program of this session got that text. */
+      came: (text, id) => !!messages.get(text)?.got.get(id),
       /** After /clear the terminal goes on under another ID, and its list goes with it. */
       moved(from, to) {
         for (const message of messages.values()) if (message.to.includes(from)) {
@@ -186,6 +196,8 @@ function createWatch({ run, folders, sessions, isStopped, nowOf = (pid, id) => i
     },
     /** The sessions whose list has to be asked for. Also for one that was deleted: Undo brings it back. */
     asked: () => [...new Set(nexts.filter(({ added }) => added).map(({ id }) => id))],
+    /** The texts of the project's own files. */
+    projectTexts: () => filesBelow(run.project).map(({ id }) => id),
     look(looks, waiting = null) {
       const live = running(run).map((one) => ({ ...one, sessionId: nowOf(one.pid, one.sessionId) })).filter(({ pid, sessionId, isStats }) => sessionId && !isStats && !isStopped(pid, sessionId));
       if (waiting) {

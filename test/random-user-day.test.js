@@ -103,6 +103,7 @@ test('"Archive all" takes the sessions of its folder, as many as the question sa
   assert.match(judgeArchived({ before: [], after: ['a', 'b', 'c'], inFolder, said: 2 }), /c went to the archive and is not in the folder/);
   assert.match(judgeArchived({ before: [], after: ['a'], inFolder, said: 2 }), /b of the folder did not go/);
   assert.match(judgeArchived({ before: [], after: ['a', 'b'], inFolder, said: 3 }), /named 3 sessions, and 2 went/);
+  assert.equal(judgeArchived({ before: [], after: ['a'], inFolder, said: 2, unsaid: ['b'] }), '', 'nothing was said in it: it is gone, and there is nothing to archive');
 });
 
 test('the steps name only settings, places, ways and menus that there are', () => {

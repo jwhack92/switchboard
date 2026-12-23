@@ -81,14 +81,15 @@ const KEPT = `(async () => {
   return wrong;
 })()`;
 
-/** archived: ids before and after. Those that went are the ones of the folder, as many as the question said. parts: of them, those that have no row of their own but that of the work they belong to. */
-function judgeArchived({ before, after, inFolder, said, parts = [] }) {
+/** archived: ids before and after. Those that went are the ones of the folder, as many as the question said. parts: of them, those that have no row of their own but that of the work they belong to. unsaid: those in which nothing was said yet, which are gone when they are stopped. */
+function judgeArchived({ before, after, inFolder, said, parts = [], unsaid = [] }) {
   const went = after.filter((id) => !before.includes(id));
   const other = went.filter((id) => !inFolder.includes(id));
   if (other.length) return `${other.join(', ')} went to the archive and is not in the folder`;
-  const left = inFolder.filter((id) => !after.includes(id));
+  const gone = unsaid.filter((id) => inFolder.includes(id) && !after.includes(id));
+  const left = inFolder.filter((id) => !after.includes(id) && !gone.includes(id));
   if (left.length) return `${left.join(', ')} of the folder did not go to the archive`;
-  return said !== null && said !== went.filter((id) => !parts.includes(id)).length ? `the question named ${said} sessions, and ${went.length} went to the archive` : '';
+  return said !== null && said !== went.filter((id) => !parts.includes(id)).length + gone.length ? `the question named ${said} sessions, and ${went.length} went to the archive` : '';
 }
 
 function createKept({ run, promised, tools }) {
@@ -269,6 +270,7 @@ function createKept({ run, promised, tools }) {
       const title = await page.value(`document.querySelector('.app-dialog h3')?.textContent || null`);
       const inFolder = await page.value(`[...sessionMap.values()].filter((s) => s.projectPath === ${say(folder)} && !s.archived).map((s) => s.sessionId)`);
       const parts = await page.value(`${say(inFolder)}.filter((id) => { const last = SessionChains.partsOf({ sessionId: id }).at(-1).sessionId; return last !== id && !SessionChains.ownRows(last).includes(id); })`);
+      const unsaid = await page.value('[...pendingSessions.keys()]');
       const running = SESSIONS.map((one) => one.id).filter((one) => tools.isStarted(one));
       if (title && !title.startsWith('Archive all')) return false;
       if (title && answer !== 'yes') {
@@ -288,7 +290,7 @@ function createKept({ run, promised, tools }) {
       if (inFolder.some((one) => tools.isDeaf(one))) return true;
       let how = '';
       const isSaid = () => page.value('/not archived/.test(document.getElementById("status-bar-note").textContent + document.querySelector(".app-dialog")?.textContent)'); // one that began something meanwhile
-      if (!await until(async () => await isSaid() || !(how = judgeArchived({ before, after: await archived(), inFolder: wanted, said, parts })), 15000)) return fault('the archive has others', how);
+      if (!await until(async () => await isSaid() || !(how = judgeArchived({ before, after: await archived(), inFolder: wanted, said, parts, unsaid })), 15000)) return fault('the archive has others', how);
       if (await isSaid()) return true;
       if (!undo || !await until(() => page.value('/^Archived \\d+/.test(document.getElementById("status-bar-note").textContent)'))) return true;
       if (!await click(page, '#status-bar-note button')) return true;

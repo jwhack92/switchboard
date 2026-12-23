@@ -20,6 +20,9 @@ const { PROJECTS, SESSIONS } = require('./steps');
 const { createWatch } = require('./watch');
 const { AGREES } = require('./newest');
 const { KEPT } = require('./kept');
+const { createRepo } = require('./repo');
+const { fillOrigin, statusOf, judgeChanges, CHANGES } = require('./git-hands');
+const { EDITORS, judgeEditors, judgeMarks } = require('./desk-hands');
 const { agentWriter } = require('../smoke/agents-page');
 const { listMoved } = require('./screen');
 const { lookAtTerminals } = require('./terminals');
@@ -32,11 +35,11 @@ const STALL_MS = process.platform === 'win32' ? 1000 : 300; // a new window or t
 const PAGE_MS = 1000; // a page that answers nothing for longer. Twice that with 14 sessions, beside other copies
 const LATE_MS = 2000; // a key can take this long to a program
 const COUNT_EVERY = 100; // steps
-const LEADS_ON = new Set(['view', 'key', 'startSet', 'attempts', 'cloud', 'merge', 'pull', 'stopOther', 'work3', 'quit', 'headerMenu', 'details', 'notice', 'limit']); // steps after which something else can come on screen
+const LEADS_ON = new Set(['view', 'key', 'startSet', 'attempts', 'cloud', 'merge', 'pull', 'stopOther', 'work3', 'quit', 'headerMenu', 'details', 'notice', 'limit', 'switcher', 'takeBack', 'putAt', 'stopUndo', 'goOn']); // steps after which something else can come on screen
 // Steps that nobody makes to see another part of the list, and that open nothing.
 const LEAVES_LIST = new Set(['type', 'say', 'background', 'print', 'write', 'agents', 'context', 'pause', 'secondStart', 'fileFromOutside']);
 // Steps in which a session can be stopped by an answer that is not looked at one by one.
-const STOPS_SOME = new Set(['archive', 'tidy', 'startSet', 'attempts', 'worktree', 'cloud', 'key', 'tab', 'merge', 'quit']);
+const STOPS_SOME = new Set(['archive', 'tidy', 'startSet', 'attempts', 'worktree', 'cloud', 'key', 'tab', 'merge', 'quit', 'switcher']);
 const MAY_END_MS = 30000; // after one of those
 const GONE_MS = 15000; // after it was stopped a program is gone, but for one that was told "stay"
 const QUIT_MS = 45000; // programs that do not end get 20 s of it (quit-wait.js)
@@ -86,7 +89,7 @@ function fill(run) {
   run.cleared = new Set();
   for (const name of PROJECTS) fs.writeFileSync(path.join(run[name], 'README.md'), `# ${name}\n\nThe gate is red.\n`);
   const git = (...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd: run.harbor, env: run.env, stdio: 'pipe' });
-  git('init', '-q');
+  git('init', '-q', '-b', 'master');
   git('add', '.');
   git('commit', '-q', '-m', 'Open the harbor');
   // Two worktrees: one that can go and one with a file that Git does not have.
@@ -102,7 +105,7 @@ function fill(run) {
   git('config', 'user.name', 'Smoke');
   git('config', 'user.email', 'smoke@example.invalid');
   // Not on Windows, where a script is not started for gh: there the checks stay off (newest.js).
-  if (process.platform !== 'win32') fs.writeFileSync(path.join(run.bin, 'gh'), `#!/bin/sh\ncat <<'END'\n${JSON.stringify(PULL)}\nEND\n`, { mode: 0o755 });
+  if (process.platform !== 'win32') fillOrigin(run, git, PULL);
   run.carried = path.join(run.root, 'carried.json');
   run.cargo = path.join(path.dirname(run.harbor), 'berth-kept', 'cargo.txt');
   fs.writeFileSync(run.cargo, 'The cargo of the berth.\n');
@@ -182,6 +185,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     writeStandin(run);
     proveStandin(run);
     fill(run);
+    const repo = createRepo({ dir: run.harbor, env: run.env, origin: run.origin, pulls: run.pulls });
     const logFile = path.join(out, logName);
     let app = run.app = new App({ env: run.env, userData: run.userData, logFile, inspect: true });
     let main = await app.main();
@@ -226,7 +230,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     const diedAt = new Map();  // pid: when it was seen first that it is gone
     const asked = new Map();   // pid: when somebody said yes to a question about it
     const deaf = new Set();   // pids that were told "stay"
-    const watch = createWatch({ run, folders: [run.project, ...PROJECTS.map((name) => run[name])], sessions: SESSIONS, isStopped: (pid, id) => stopped.get(id) === pid, nowOf: (pid, id) => wentOn.get(pid) || id, edited: [path.join(run.harbor, 'README.md')] });
+    const watch = createWatch({ run, repo, folders: [run.project, ...PROJECTS.map((name) => run[name])], sessions: SESSIONS, isStopped: (pid, id) => stopped.get(id) === pid, nowOf: (pid, id) => wentOn.get(pid) || id, edited: [path.join(run.harbor, 'README.md')] });
     watch.keep(run.cargo);
     function heard() {
       const all = fs.readFileSync(run.heard);
@@ -249,6 +253,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       readTo = end;
       return got;
     }
+    const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
     const isAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
     const failing = new Set(); // pids that were told "fail": they are about to end
     const isStarted = (id) => started.has(id) && !failing.has(started.get(id)) && isAlive(started.get(id)) && stopped.get(id) !== started.get(id);
@@ -272,7 +277,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     }
 
     const typing = { expected: {}, maybe: {}, anything: new Map(), got: {} };
-    const hands = createHands({ run, inMain, typing, promised: watch.promised, isStarted, noteStopped: (id, surely = true) => { const pid = started.get(id); mayEnd.set(pid, Infinity); if (surely) { stopped.set(id, pid); if (!asked.has(pid)) asked.set(pid, Date.now()); } },
+    const hands = createHands({ run, repo, inMain, typing, promised: watch.promised, isStarted, noteStopped: (id, surely = true) => { const pid = started.get(id); mayEnd.set(pid, Infinity); if (surely) { stopped.set(id, pid); if (!asked.has(pid)) asked.set(pid, Date.now()); } },
       mayEndSoon: (id) => { endsSoon.set(id, Date.now() + 15000); if (started.has(id)) mayEnd.set(started.get(id), Infinity); }, hear: look, crash, gone,
       isAlive: (id) => isAlive(started.get(id)), isDeaf: (id) => deaf.has(started.get(id)), mostOpen: begin || undefined, quit, startAgain, slow, windows: () => app.pages.filter((page) => !page.leaving), mostWindows: windows === 1 ? 1 : 3 });
 
@@ -365,7 +370,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     /** What is wrong now. */
     async function look() {
       const pages = await findWindows();
-      const looks = [], differs = [];
+      const looks = [], differs = [], unsavedTexts = [];
+      let gitStatus = null;
       let waiting = null;
       if (!pages.length) return { looks, found: [{ rule: 'no window', text: 'the app runs without a window' }] };
       for (const page of pages) {
@@ -374,6 +380,11 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         page.windowId = looks.at(-1).window;
         const { wrong, next } = await page.eval(AGREES(waiting ? [] : watch.asked()));
         wrong.push(...await page.eval(KEPT));
+        const { editors, unsaved } = await page.value(EDITORS);
+        unsavedTexts.push(...unsaved);
+        differs.push(...judgeEditors(looks.at(-1).window, editors, readText));
+        const changes = await page.value(CHANGES(run.projectId, run.harbor));
+        if (changes) differs.push(...judgeChanges(looks.at(-1).window, changes, gitStatus ||= statusOf(repo)));
         waiting ||= next;
         differs.push(...wrong.map((text) => ({ rule: 'not as main has it', text: `window ${looks.at(-1).window}: ${text}` })));
       }
@@ -384,7 +395,9 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           if (SESSIONS.some((one) => one.id === id) && !stopped.has(id) && !(mayEnd.get(pid) >= diedAt.get(pid))) differs.push({ rule: 'session ended unasked', text: `nobody has stopped ${short(id)}` });
         } else if (Date.now() - asked.get(pid) > GONE_MS * slower.times && !deaf.has(pid)) differs.push({ rule: 'what was ended still runs', text: `${short(id)} was stopped, and its program ${pid} runs` });
       }
-      return { looks, found: [...judge(looks), ...differs, ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
+      const { marks } = watch.promised;
+      if (marks.size) differs.push(...judgeMarks(marks, watch.projectTexts(), unsavedTexts));
+      return { looks, found: [...judge(looks), ...differs, ...repo.look(), ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
     /** Looks until nothing is wrong. What is wrong for SETTLE_MS without a break is a fault. */
@@ -494,6 +507,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       for (const [i, text] of ['ask', 'work', 'box', 'lines 200 20', 'permit', 'stay'].entries()) await hands.sayTo(SESSIONS[i].id, text);
     }
     let countAt = COUNT_EVERY;
+    let removesUntil = 0;
     if (begin) deaf.add(started.get(SESSIONS[5].id)); // that was the one with "stay"
     const first = await settle();
     let lists = new Map(first.looks.map((look) => [look.window, look.screen.list]));
@@ -503,6 +517,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       const page = there[step.w % there.length];
       const before = app.pages.length;
       let acted;
+      if (/^(worktree|attempts)$/.test(step.kind)) removesUntil = Date.now() + MAY_END_MS * 2;
+      repo.given.anyBranch = Date.now() < removesUntil; // a branch can go with its worktree
       if (STOPS_SOME.has(step.kind)) for (const pid of started.values()) if (!(mayEnd.get(pid) > Date.now() + MAY_END_MS)) mayEnd.set(pid, Date.now() + MAY_END_MS * slower.times);
       try { acted = await hands.do(page, step); } catch (err) {
         app.assertRunning();
@@ -518,7 +534,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (acted?.found) acted = true;
       done++;
       if (!acted) passedOver.set(step.kind, (passedOver.get(step.kind) || 0) + 1);
-      else used.add(`${step.kind} ${step.act || step.view || step.how || step.end || step.text || step.key || step.label || step.set || step.field || step.which || ''}`.trim());
+      else used.add(`${step.kind} ${step.act || step.view || step.query || step.from || step.how || step.end || step.text || step.key || step.label || step.set || step.field || step.which || ''}`.trim());
       tell(step, acted);
       if (each) { await sleep(300); if (!page.closed) await page.screenshot(path.join(shoot, `step-${String(step.at).padStart(4, '0')}.png`)).catch(() => {}); }
       const isLast = step === steps.at(-1);
@@ -529,7 +545,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if ((!acted || step.hurry) && !LEAVES_LIST.has(step.kind)) lists = new Map();
       if (step.hurry && !isLast && acted && !moves && !own.length) { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
       if (!acted && !isLast) continue;
-      if (/Window|move|reload|typed|crash|setting/.test(step.kind) || app.pages.length !== before) await sleep(60);
+      if (/Window|move|reload|yped|crash|setting/.test(step.kind) || app.pages.length !== before) await sleep(60);
       let { looks, found } = own.length ? { looks: [], found: own } : await settle();
       if (!found.length) found = await terminals();
       const now = new Map(looks.map((look) => [look.window, look.screen.list]));
@@ -548,7 +564,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       // Another size comes to the page a moment after it was asked for.
       lists = /^(scale|resize|zoom|slowly)$/.test(step.kind) ? new Map() : now;
       // A page that goes takes along what it was just doing, "Archive all" for one.
-      if (/^(crash|typed|reload|setting|closeWindow|quit)$/.test(step.kind)) asked.clear();
+      if (/^(crash|typed|reload|setting|closeWindow|quit|halfTyped)$/.test(step.kind)) asked.clear();
       if (step.kind === 'open' && !page.closed) await untilStarted(page).catch(() => {});
       if (!found.length) found = await errors();
       if (!found.length && step.kind === 'leave' && step.how === 'Escape' && app.pages.includes(page)) { found = await wayOut(page).catch(() => []); if (!found.length) ({ looks, found } = await settle()); }
