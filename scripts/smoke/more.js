@@ -425,6 +425,8 @@ async function runChecks(run, out, results) {
     await page.eval('[...document.querySelectorAll("#plan-viewer .viewer-notice button")].find((b) => b.textContent === "Save my text").id = "smoke-save"');
     await page.click('#smoke-save', 'Save my text');
     await waitFor('the plan to be replaced when asked', () => onDisk().endsWith('Then the right side. Then rest.'));
+    // The button went with the notice: who typed there goes on typing.
+    await page.waitFor('the keyboard in the text again', `!!document.activeElement.closest('#plan-viewer .cm-content')`);
     await tab('sessions');
   });
 

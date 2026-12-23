@@ -220,7 +220,9 @@ function createGitHands({ run, repo, promised, tools }) {
       if (!await isThere(page, LIST)) return false;
       if (act === 'open') return clickNth(page, LIST, n);
       if (act === 'key') { await clickNth(page, LIST, n); await page.key('s', { code: 'KeyS', keyCode: 83, text: 's' }); return true; }
-      return button(page, '.gd-head', act === 'stage' ? 'Stage' : 'Unstage', n);
+      const label = act === 'stage' ? 'Stage' : 'Unstage';
+      // One file is on screen: another one of the list, if that has nothing to stage.
+      return await button(page, '.gd-head', label, n) || (await clickNth(page, LIST, n) && await sleep(150), button(page, '.gd-head', label, n));
     },
 
     /** "Not merged yet" on the Overview: a branch, and its last commit in the history. */

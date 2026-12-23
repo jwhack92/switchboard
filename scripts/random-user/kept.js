@@ -262,7 +262,7 @@ function createKept({ run, promised, tools }) {
       await onSessions(page);
       const folder = run[PROJECTS[p]];
       const archived = () => page.value('[...sessionMap.values()].filter((s) => s.archived).map((s) => s.sessionId)');
-      const id = await page.value(`[...document.querySelectorAll('#sidebar-content .project-header')].find((h) => h.textContent.includes(${say(PROJECTS[p])}))?.id || null`);
+      const id = await page.value(`document.getElementById('ph-' + folderId(${say(folder)}))?.id || null`); // not by its name: that of the project ends in one of them
       if (!id || await page.value('!!searchInput.value || showStarredOnly || showRunningOnly || showTodayOnly || showArchived || !!SessionLabels.filter()?.names?.length')) return false;
       const before = await archived();
       if (!await choose(page, `#sidebar-content #${id} .project-more-btn`, 'Archive all sessions')) return false;

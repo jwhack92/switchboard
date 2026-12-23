@@ -32,6 +32,10 @@ function shownOf(raw) {
 
 /** printed: the end of what the program printed. text: of its terminal. '' when they agree. */
 function differs(printed, text) {
+  // Printed behind a cursor that was put back into the picture, by lines that still came when the input box was
+  // drawn: they stand in the middle of it, and not at the end.
+  const back = printed.lastIndexOf('\x1b8');
+  if (back > printed.lastIndexOf('\x1b[2J') && bare(shownOf(printed.slice(back)))) return '';
   const wanted = bare(shownOf(printed)).slice(-MOST);
   if (!wanted || bare(text).includes(wanted)) return '';
   return `it printed ${JSON.stringify(wanted.slice(-120))}, and its terminal ends with ${JSON.stringify(bare(text).slice(-120))}`;

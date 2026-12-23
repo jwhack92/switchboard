@@ -60,6 +60,13 @@ test('a terminal has to show the end of what was printed, however it breaks the 
   assert.match(differs('one\r\ntwo\r\n', 'two one'), /it printed/);
 });
 
+test('lines that come behind a cursor that was put back stand in the picture, and not at its end', () => {
+  const box = '\x1b[2J\x1b[Hrule\r\n> \x1b7\r\nrule\r\n  status\x1b8';
+  assert.equal(differs(box, 'rule\n> \nrule\n  status'), '');
+  assert.notEqual(differs(box, 'rule\n> \nrule'), '');
+  assert.equal(differs(`${box}printed to 200\r\n`, 'rule\n> printed to 200\nrule\n  status'), '');
+});
+
 test('colors, titles and what was cleared are no part of it', () => {
   assert.equal(shownOf('\x1b]0;title\x07\x1b[1;31mred\x1b[0m\x1b7 \x1b8'), 'red ');
   assert.equal(shownOf('gone\x1b[2J\x1b[Hhere'), 'here');
