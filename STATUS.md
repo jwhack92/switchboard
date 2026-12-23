@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 19:08
+Last round: 2026-12-22 19:11
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 19:11 The new version runs since 19:10. Waiting for the user on how to go on.
 - 2026-12-22 19:08 Paused for the restart. Nothing new is started.
 - 2026-12-22 19:00 Preview da6d3d17: a session that Git Bash gave no console says why.
 - 2026-12-22 18:55 Smaller databases: the last review found no loss, five small faults are being repaired.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 01:49 02:00 tested 20bfe51; integ/next f062f07; integ/features with Help, looks, background marks; 9 cloud runs
 - 2026-12-22 01:39 01:42 integ/next: viewer-more, memory (part), git test repair; integ/features 21e9fa1; 11 cloud runs
 - 2026-12-22 01:28 01:30 integ/next dca5f05 (viewer, reliability, main-thread, packaged in), integ/features 0c14c9a; 12 cloud runs, sidebar lane at work
-- 2026-12-22 00:50 00:52 integ/next 0050ad3: the new file viewer, 13 settings/voice/handoff repairs and short pastes are in. integ/features 7757802.
