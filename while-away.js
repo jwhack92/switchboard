@@ -139,11 +139,15 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
         const away = awayOf(session);
         away.seenAt = Math.max(away.seenAt, when);
       } else if (ended.get(given)?.at <= when) ended.delete(given);
-      for (const [windowId, told] of notes) {
-        told.delete(given);
-        told.delete(id);
-        if (!told.size) dropNote(windowId);
-      }
+      takeFromNotes([given, id]);
+    }
+  }
+
+  /** A line in the status bar that is about nothing else goes. */
+  function takeFromNotes(ids) {
+    for (const [windowId, about] of notes) {
+      for (const id of ids) about.delete(id);
+      if (!about.size) dropNote(windowId);
     }
   }
 
@@ -165,6 +169,12 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
       const away = activeSessions.get(sessionId)?.away || ended.get(sessionId)?.away;
       if (away) away.toldAt = Math.max(away.toldAt, at);
     }
+  }
+
+  /** Another line names these (ended-unheard.js): the one for the way back does not say it again, or goes. */
+  function told(ids) {
+    markTold(rows().filter((row) => ids.includes(row.sessionId)));
+    takeFromNotes(ids);
   }
 
   /** The user is back in a window: what no window has told of yet, [{ sessionId, state }]. */
@@ -194,7 +204,7 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
     ipcMain.handle('away-answer', read(readAnswer));
   }
 
-  return { changed, rows, seen, list, back, mark, registerIpc };
+  return { changed, rows, seen, list, back, told, mark, registerIpc };
 }
 
 module.exports = { createWhileAway, WORKING_MS };

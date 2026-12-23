@@ -54,6 +54,7 @@ for (const [what, before, after] of [
   ['the cursor from before the other screen', ['one\x1b7\r\ntwo', '\x1b[?47h', 'there'], ['\x1b[?47l', '\x1b8', 'x']],
   ['a line that was longer than the terminal is now', ['the crates are on the quay', { size: [10, 5] }], [{ size: [40, 5] }, ' today']],
   ['a link that was on many lines before', [LINK, '\r\n'.repeat(90), { pack: true }], ['quay']],
+  ['a link that was on in a row that a lower window does not have', ['one\r\ntwo\r\n\r\n\r\n', LINK, '\x1b[3;7H', { size: [40, 4] }], ['\x1b[2T', '\r\nthe quay\r\n']],
   ['the lines above a half drawing of the console', [...Array.from({ length: 12 }, (_, i) => `boat ${i} brings crates to the quay\r\n`), { size: [40, 9] }, '\x1b[?25l\x1b[Hboat 9 brings crates to the quay\x1b[K\r\nboat 10 brings'],
     [' crates to the quay\x1b[K\r\nboat 11 brings crates to the quay\x1b[K\r\n\x1b[K\x1b[?25h']],
 ]) {

@@ -55,6 +55,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 const { createSessionHandover } = require('../session-handover');
+const { createEndedUnheard } = require('../ended-unheard');
 const { SIZE_KEY } = require('../output-tail');
 const { peek } = require('../test-support/source-cut');
 
@@ -219,7 +220,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     // open-terminal's reattach path
     setMcpWindow: (id, win) => { mcpWindows.push([id, win]); },
     panelPaths: { watchWindow: (win) => win },
-    sessionHandover: createSessionHandover(),
+    sessionHandover: createSessionHandover(), endedUnheard: createEndedUnheard({ lastOf: () => ({ history: '' }) }),
     sessionOutput: { printed: (session, id, data, mark) => { if (session.rendererAttached) registry.sendToOwner(id, 'terminal-data', id, data, mark); }, flush() {}, flushAll() {}, drop() {} }, // test/session-output.test.js
     sessionAnswer: { output() {} }, // test/session-answer.test.js
     TERMINAL_REPLY: require('../public/prompt-text').TERMINAL_REPLY,
