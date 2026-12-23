@@ -25,7 +25,7 @@ function boot(t) {
     PromptTyping: { typedAt: (entry) => typed[entry.session.sessionId] || 0 },
     api: {
       leaveUnsent: (ids) => { reports.push(['left', ...ids]); },
-      reportUnsentText: async (id, unsent) => { reports.push([id, unsent]); signals.set(id, { ...signals.get(id), unsent }); },
+      reportUnsentText: async (id, unsent, isLeft) => { reports.push([id, unsent, ...(isLeft ? [true] : [])]); signals.set(id, { ...signals.get(id), unsent }); },
       onSessionSignals: (fn) => { on.signals = fn; },
     },
   };
@@ -100,6 +100,22 @@ test('text typed while it works is looked at when the turn has ended', (t) => {
   page.signal('a', { busy: false });
   page.wait();
   assert.deepEqual(page.reports, [['a', true]]);
+});
+
+test('for the next page that shows it: also what was typed while it works, unless a turn has begun since', async (t) => {
+  const page = boot(t);
+  page.boxes.a = 'and then the fence';
+  page.heard.pagehide();
+  assert.deepEqual(page.reports, [], 'nobody typed it');
+  page.signal('a', { busy: true, busySinceMs: 40 });
+  page.typed.a = 50;
+  page.heard.pagehide();
+  await page.window.UnsentText.handOver('a');
+  assert.deepEqual(page.reports.splice(0), [['left', 'a'], ['a', true, true]]);
+  assert.equal(page.window.UnsentText.holds('a'), false, 'no question before a stop: it may still be sent');
+  page.signal('a', { busy: true, busySinceMs: 60 });
+  page.heard.pagehide();
+  assert.deepEqual(page.reports, [], 'that was sent');
 });
 
 test('a terminal that ended, was moved or is a plain one is let alone', (t) => {
@@ -191,7 +207,7 @@ test('a page that goes, and a session that goes to another window, leave the mar
   assert.deepEqual(page.reports.splice(0), [['left', 'a']]);
   await page.window.UnsentText.handOver('a');
   await page.window.UnsentText.handOver('b');
-  assert.deepEqual(page.reports, [['a', true]]);
+  assert.deepEqual(page.reports, [['a', true, true]]);
 });
 
 test('the page that shows it next takes the mark for the keys: before a stop, and at the next reload', (t) => {

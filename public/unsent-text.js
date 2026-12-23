@@ -78,8 +78,11 @@
   }
 
   /** Text stands at its prompt now, as far as this window can tell. */
-  function holds(entry) {
-    if (!isHere(entry) || signalsOf(entry)?.busy) return false;
+  const holds = (entry) => !signalsOf(entry)?.busy && isTyped(entry);
+
+  /** The same, also of what was typed since the turn began that runs now. */
+  function isTyped(entry) {
+    if (!isHere(entry)) return false;
     const read = handoffScreenRead(idOf(entry));
     return holdsText(read, window.PromptScreen.promptBox(read), { typedAt: typedAt(entry), busySince: busySince.get(entry) || 0 }) === true;
   }
@@ -91,7 +94,7 @@
     /** Main is to know of all of them now: a quit is about to end them (quit-question.js). */
     reportAll() { for (const entry of openSessions.values()) if (holds(entry)) report(entry, true); },
     /** Before a move: the window it goes to knows of no keys, only of the mark. Its user sees the text, and the mark goes there. */
-    async handOver(id) { const entry = openSessions.get(id); if (entry && holds(entry)) await window.api.reportUnsentText(id, true); },
+    async handOver(id) { const entry = openSessions.get(id); if (entry && isTyped(entry)) await window.api.reportUnsentText(id, true, true); },
     /** The app stays, and the user looks at some of them. */
     seen() { if (document.hasFocus()) for (const entry of openSessions.values()) if (window.sessionAlerts.isSeen(idOf(entry))) back(entry); },
   };
@@ -100,7 +103,7 @@
   window.addEventListener('blur', () => { if (!document.hasFocus()) for (const entry of openSessions.values()) leave(entry); }); // not when a preview in the page takes it
   // The next page, or the window that opens it next, knows of no keys either.
   window.addEventListener('pagehide', () => {
-    const ids = [...openSessions.values()].filter(holds).map(idOf);
+    const ids = [...openSessions.values()].filter(isTyped).map(idOf);
     if (ids.length) window.api.leaveUnsent(ids);
   });
   window.addEventListener('focus', () => { for (const entry of openSessions.values()) if (window.sessionAlerts.isSeen(idOf(entry))) back(entry); }); // every card of the grid
