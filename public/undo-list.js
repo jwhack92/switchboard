@@ -15,7 +15,7 @@
 (function () {
   'use strict';
 
-  const MOST = 20;       // as many as main keeps (projects.js)
+  const MOST = 20;       // main keeps more, for all windows (projects.js)
   const KEY = 'undoList';
 
   let entries = [];      // the newest last
