@@ -994,6 +994,34 @@ async function runChecks(run, out, results) {
     if (left) throw new Error(`${left} of ${ids.length} stand somewhere above their last line`);
   });
 
+  await check('a status line that is drawn anew changes its own lines on the screen, not all of them', async () => {
+    const { id } = SESSIONS.read;
+    await page.eval(`showSession(${JSON.stringify(id)})`);
+    await sleep(500);
+    // Written into the page, as text of a program is: what counts is which rows xterm draws for it.
+    const { rows, touched, wrong } = await page.eval(`(async () => {
+      const { terminal, element } = window._openSessions.get(${JSON.stringify(id)});
+      const write = (text) => new Promise((done) => terminal.write(text, () => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 20)))));
+      const status = (n) => '\\x1b[2A\\r\\x1b[Jworking ' + n + '\\r\\n---\\r\\n> ';
+      await write(Array.from({ length: terminal.rows + 5 }, (_, i) => 'pier ' + i + '\\r\\n').join('') + 'working\\r\\n---\\r\\n> ');
+      const lines = [...element.querySelectorAll('.xterm-rows > div')];
+      const touched = new Set();
+      const drawing = new MutationObserver((list) => { for (const { target } of list) touched.add(lines.indexOf(target)); });
+      for (const line of lines) drawing.observe(line, { childList: true });
+      for (let n = 0; n < 5; n++) await write('\\x1b[?2026h' + status(n) + '\\x1b[?2026l');
+      await write('\\x1b[?2026h\\x1b[2A\\r\\x1b[Jworking in');
+      await write(' two\\r\\n---\\r\\n> \\x1b[?2026l');
+      drawing.disconnect();
+      const { active } = terminal.buffer;
+      const plain = (text) => text.replaceAll('\u00a0', ' ').trimEnd();
+      const wrong = lines.findIndex((line, y) => plain(line.textContent) !== plain(active.getLine(active.viewportY + y).translateToString(true)));
+      return { rows: lines.length, touched: [...touched], wrong };
+    })()`);
+    if (!rows) return; // a graphics card draws it: there are no rows to look at
+    if (wrong >= 0) throw new Error(`line ${wrong} is not what was printed`);
+    if (!touched.length || touched.length > 4) throw new Error(`${touched.length} of ${rows} lines were drawn for a status line of three`);
+  });
+
   await check('a terminal nobody sees is not drawn, and what is shown is what was printed', async () => {
     const [shownId, behindId] = [SESSIONS.read.id, SESSIONS.special.id];
     const entry = (id) => `window._openSessions.get(${JSON.stringify(id)})`;

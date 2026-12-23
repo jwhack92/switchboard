@@ -825,10 +825,13 @@ function flushTerminalBuffer(sessionId) {
  *     text there and drawn it again.
  */
 function keepView(terminal) {
+  // xterm draws the whole screen for a scroll, also for one that goes nowhere. That was twice
+  // for each write, however little it changed.
+  const place = terminal._core?._bufferService;
   if (isAtBottom(terminal)) {
-    terminal.scrollToBottom(); // takes xterm's mark "scrolled up by the user" away
+    if (place?.isUserScrolling !== false) terminal.scrollToBottom(); // takes xterm's mark "scrolled up by the user" away
     return (shown) => {
-      if (shown && !terminal._core?._bufferService?.isUserScrolling) terminal.scrollToBottom();
+      if (shown && !place?.isUserScrolling && !(place && isAtBottom(terminal))) terminal.scrollToBottom();
     };
   }
   const top = terminal.buffer.active.viewportY;

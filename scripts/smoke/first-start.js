@@ -31,7 +31,12 @@ async function runChecks(run, out, results) {
       await tab(name);
       await page.waitFor(`the button in ${name}`, shown(button(id)));
     }
+    // Behind another page it is not there for Tab either.
+    const seen = 'getComputedStyle(document.getElementById("placeholder")).visibility';
+    await tab('stats');
+    await page.waitFor('the first page to be hidden behind Stats', `document.getElementById('stats-viewer').checkVisibility() && ${seen} === 'hidden'`);
     await tab('sessions');
+    await page.waitFor('the first page to be there again', `${seen} === 'visible'`);
     await page.key('G', { code: 'KeyG', keyCode: 71, modifiers: 10 });
     await page.waitFor('the words of the empty grid', shown('#grid-empty .first-start-btn'));
     await page.key('G', { code: 'KeyG', keyCode: 71, modifiers: 10 });

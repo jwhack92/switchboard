@@ -10,6 +10,10 @@
 //   --seconds 60      how long they work. --runs 1: so many times, each with a new start and the same data
 //   --cores 0         gives the app, the sessions and their git only so many processors (taskset)
 //   --hands 1         0: nobody touches anything, for what the app uses by itself
+//   --working 20      so many of them work, the others wait at their prompt. 0: all wait
+//   --spread 7,7,6    sessions of each window. 15,2,3 has 6 on screen
+//   --projects 25     and --transcripts 1200: the old ones
+//   --slow 1          3: the main thread of each process of the app has a third of a processor (slow-threads.js)
 //   --profile <dir>   processor profiles of main, its threads and the pages
 //   --cycles 0        instead: twenty sessions opened and stopped so many times, and what grows
 //   --switches "..."  for Electron, as in run.js. --json <file>: all numbers
@@ -33,19 +37,29 @@ const { summarize } = require('./numbers');
 const { DEFAULTS } = require('./options');
 const { createProfiler } = require('./profiler');
 const { pageProbeText } = require('./page-probe');
+const { holdBack } = require('./slow-threads');
 
-const SESSIONS = 20, IN_FIRST = 7, WARM_MS = 8000, MB = 1048576;
+const SESSIONS = 20, WARM_MS = 8000, MB = 1048576;
 const q = JSON.stringify;
-const windowOf = (i) => (i < IN_FIRST ? 0 : i < IN_FIRST + 7 ? 1 : 2);
+let spread = [7, 7, 6];
+const windowOf = (i) => (i < spread[0] ? 0 : i < spread[0] + spread[1] ? 1 : 2);
+/** Which ones work: as many as there may be in the small windows, but one, and the rest in the first. */
+function working(count) {
+  const order = Array.from({ length: SESSIONS }, (_, i) => i).sort((a, b) => windowOf(b) - windowOf(a) || a - b);
+  if (count < SESSIONS) order.push(order.shift()); // one that is on screen waits
+  return new Set(order.slice(0, count));
+}
 
 function parse(argv) {
-  const options = { app: path.join(__dirname, '..', '..'), seconds: 60, runs: 1, cores: 0, hands: 1, profile: null, cycles: 0, switches: null, json: null, transcripts: 1200 };
+  const options = { app: path.join(__dirname, '..', '..'), seconds: 60, runs: 1, cores: 0, hands: 1, profile: null, cycles: 0, switches: null, json: null, transcripts: 1200, projects: 25, working: SESSIONS, slow: 1, spread: '7,7,6' };
   for (let i = 0; i < argv.length; i += 2) {
     const name = argv[i].replace(/^--/, '');
     if (!(name in options) || argv[i + 1] === undefined) throw new Error(`unknown or without a value: ${argv[i]}`);
-    options[name] = typeof options[name] === 'number' ? Number(argv[i + 1]) : name === 'switches' ? argv[i + 1] : path.resolve(argv[i + 1]);
+    options[name] = typeof options[name] === 'number' ? Number(argv[i + 1]) : ['switches', 'spread'].includes(name) ? argv[i + 1] : path.resolve(argv[i + 1]);
     if (Number.isNaN(options[name])) throw new Error(`${argv[i]} needs a number`);
   }
+  spread = options.spread.split(',').map(Number);
+  if (spread.length !== 3 || !spread.every((n) => n > 0) || spread[0] + spread[1] + spread[2] !== SESSIONS) throw new Error(`--spread needs three numbers that make ${SESSIONS}`);
   return options;
 }
 
@@ -127,6 +141,8 @@ async function hands(page, ids, until, note) {
   const shows = (id) => `__bench.showsText('${id}') && document.activeElement === openSessions.get('${id}').terminal.textarea`;
   const active = () => page.value('activeSessionId');
   for (let round = 0; Date.now() < until; round++) {
+    // One that waits at its prompt keeps what is typed: a line that wraps many times has no beginning to look for.
+    if (await page.value('(__bench.box() || "").length > 40')) { await page.key('Enter', { code: 'Enter', keyCode: 13, text: '\r' }); await sleep(300); }
     for (let i = 0; i < 4; i++) {
       await page.value('window.__box = __bench.box()');
       await timed('a key until its letter', 'keydown', '__bench.box() !== window.__box', () => page.key('a', KEY));
@@ -144,6 +160,9 @@ async function hands(page, ids, until, note) {
     const at = await page.value(`(() => { const box = openSessions.get(activeSessionId).terminal.element.getBoundingClientRect(); window.__from = openSessions.get(activeSessionId).terminal.buffer.active.viewportY; return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
     if (await page.value('window.__from') > 6) await timed('a turn of the wheel in a terminal', 'wheel', 'openSessions.get(activeSessionId).terminal.buffer.active.viewportY < window.__from', () => page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...at, deltaX: 0, deltaY: -240 }));
     await page.value('openSessions.get(activeSessionId).terminal.scrollToBottom()');
+    const list = await page.value(`(() => { const box = document.getElementById('sidebar-content'); const r = box.getBoundingClientRect(); window.__top = box.scrollTop = 0; return box.scrollHeight > box.clientHeight + 200 && { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    if (list) await timed('a turn of the wheel in the list', 'wheel', `document.getElementById('sidebar-content').scrollTop > 0`, () => page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...list, deltaX: 0, deltaY: 240 }));
+    await page.value(`document.getElementById('sidebar-content').scrollTop = 0`);
     await timed('the quick switcher', 'keydown', `document.querySelector('.quick-switch-row')`, () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 }));
     await sleep(100);
     await timed('a letter in the quick switcher', 'keydown', `document.querySelector('.quick-switch-input').value === 'a'`, () => page.key('a', KEY));
@@ -205,19 +224,22 @@ async function scene(run, options, n, add) {
 
   say(`run ${n}: they work`);
   const seconds = options.seconds + WARM_MS / 1000 + 25;
-  await Promise.all(run.sessions.map(({ id }, i) => pages[windowOf(i)].eval(`window.api.sendInput('${id}', 'toil ${seconds}\\r')`)));
+  const busy = working(options.working);
+  await Promise.all(run.sessions.map(({ id }, i) => busy.has(i) && pages[windowOf(i)].eval(`window.api.sendInput('${id}', 'toil ${seconds}\\r')`)));
   await sleep(WARM_MS);
   await memory('at the start');
   if (options.profile) { await profiler.begin('main', main); for (const [i, page] of pages.entries()) await profiler.begin(`page-${i + 1}`, page); }
+  const release = options.slow > 1 ? holdBack((await kinds()).filter((p) => ['main', 'pages', 'the GPU process'].includes(p.kind)).map((p) => p.pid), options.slow) : () => {};
   await sleep(500); // the clean-up before the look at the memory is no part of the scene
   const before = await state();
   const tasks = async () => Promise.all(pages.map(async (page) => Object.fromEntries((await page.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))));
   const was = await tasks();
   const until = Date.now() + options.seconds * 1000;
-  if (options.hands) await hands(pages[0], run.sessions.slice(0, IN_FIRST).map((s) => s.id), until, (name, ms) => add(name, 'ms', ms));
+  if (options.hands) await hands(pages[0], run.sessions.slice(0, spread[0]).map((s) => s.id), until, (name, ms) => add(name, 'ms', ms));
   else await sleep(options.seconds * 1000);
   const after = await state();
   const is = await tasks();
+  release();
   await profiler.end('scene');
   const minutes = (after.at - before.at) / 60000;
   for (const [kind, one] of Object.entries(after.kinds)) {
@@ -302,7 +324,7 @@ async function main() {
       run.env = smokeEnv(process.env, { ...run, pathDirs: pathDirs(process.env.PATH, run.bin) });
       writeStandin({ ...run, program: path.join(__dirname, options.cycles ? 'hour-printer.js' : 'many-printer.js') });
       proveStandin(run);
-      const data = writeData({ ...DEFAULTS, projects: 25, transcripts: options.transcripts, sessions: SESSIONS, big: 0 }, run, Date.now());
+      const data = writeData({ ...DEFAULTS, projects: options.projects, transcripts: options.transcripts, sessions: SESSIONS, big: 0 }, run, Date.now());
       fs.mkdirSync(path.join(run.home, '.claude', 'sessions'), { recursive: true });
       run.sessions = data.transcripts.filter((t) => t.role === 'session');
       for (const cwd of new Set(run.sessions.map((s) => s.cwd))) {

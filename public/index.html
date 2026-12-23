@@ -202,9 +202,6 @@
   </div>
   <div id="sidebar-resize-handle"></div>
   <div id="main" role="main">
-    <div id="placeholder">
-      <!-- first-start.js writes what belongs here. -->
-    </div>
     <div id="stats-viewer" style="display:none;">
       <div id="stats-viewer-header">
         <div class="stats-subtabs" role="tablist" aria-label="Stats">
@@ -255,6 +252,10 @@
       <div id="jsonl-viewer-body" tabindex="0" role="region" aria-label="Messages"></div>
       <button id="history-newest-btn" type="button" hidden>&darr; Newest</button>
       <div id="history-note" role="status"></div>
+    </div>
+    <!-- After the pages: while one of them is open this is not shown (first-start.css). -->
+    <div id="placeholder">
+      <!-- first-start.js writes what belongs here. -->
     </div>
     <div id="terminal-area">
       <div id="terminal-header" style="display:none;">

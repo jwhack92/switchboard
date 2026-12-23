@@ -59,6 +59,22 @@ test('at the bottom the view follows, also after the scrollback was cleared unde
   assert.equal(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
 });
 
+test('at the bottom nothing is asked to scroll: xterm would draw the whole screen for it', async () => {
+  const terminal = open();
+  let scrolls = 0;
+  const { scrollToBottom } = terminal;
+  terminal.scrollToBottom = () => { scrolls++; scrollToBottom.call(terminal); };
+  await write(terminal, lines(1, 100));
+  for (let i = 0; i < 5; i++) await flush(terminal, `${lines(101 + i, 101 + i)}a status line\r`);
+  assert.equal(scrolls, 0);
+  assert.equal(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
+  // One who has scrolled up and is at the bottom without having gone there still follows again.
+  terminal._core._bufferService.isUserScrolling = true;
+  await flush(terminal, lines(200, 220));
+  assert.equal(scrolls, 1);
+  assert.equal(terminal.buffer.active.viewportY, terminal.buffer.active.baseY);
+});
+
 test('a program that clears everything and draws it again leaves the user at the same height', async () => {
   const terminal = open();
   await write(terminal, lines(1, 100));
