@@ -43,15 +43,18 @@ async function checkAfterLimit({ page, second, open, picture, stopped }) {
   await hasKeyboard(page, other.id, 'with the notice there');
 
   // A line about something covers the notice for its time, and a click in the status bar lands on what is seen
-  // (bar-notices.css). No line of a check before this one is left.
-  const wrong = `[...document.querySelectorAll('#status-bar button')].filter((el) => { if (!el.checkVisibility()) return false; const b = el.getBoundingClientRect(); return !el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }).map((el) => el.textContent)`;
-  const visible = `document.querySelector('#after-limit-notice .bar-notice-main').checkVisibility()`;
+  // (bar-notices.css), a second one too. No line of a check before this one is left.
+  const wrong = `[...document.querySelectorAll('#status-bar button')].filter((el) => { if (!el.checkVisibility({ visibilityProperty: true })) return false; const b = el.getBoundingClientRect(); return !el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }).map((el) => el.textContent)`;
+  const visible = `document.querySelector('#after-limit-notice .bar-notice-main').checkVisibility({ visibilityProperty: true })`;
   await page.eval('statusNotes.slice().forEach(dropStatusNote)');
   try {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 2, mobile: false });
     for (const line of ['', 'Archived “A session with a rather long name”.', '']) {
       if (line) await page.eval(`showStatusNote({ key: 'smoke', text: ${JSON.stringify(line)}, ms: 60000, action: { label: 'Undo', run() {} } })`);
-      else await page.eval(`clearStatusNote('smoke')`);
+      else if (await page.eval(`clearStatusNote('smoke')`)) {
+        if (await page.eval(visible)) throw new Error('the notice is back at once, under a second click');
+        await page.waitFor('the notice to be back', visible);
+      }
       const missed = await page.eval(wrong);
       if (missed.length) throw new Error(`with ${line ? 'a line' : 'the notice'} at 800 pixels, a click does not land on: ${missed.join(', ')}`);
       if (await page.eval(visible) === !!line) throw new Error(line ? 'the line lies beside the notice' : 'the notice is not there');

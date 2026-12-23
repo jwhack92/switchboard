@@ -38,20 +38,31 @@
 #bar-notices:has(> #program-notice:not(:empty)) > #update-toast { display: none; }
 
 /* A line about what just happened (status-note.js, start-sets.js) covers them for its time.
-   Side by side they lay on top of each other, and a click pressed the other one's button. */
-#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line) > #bar-notices { display: none; }
+   Side by side they lay on top of each other, and a click pressed the other one's button.
+   When the line goes, their place stays empty for half a second: a second click on its close sign
+   or on Undo would press "Continue all", which comes up at the same spot. */
+#bar-notices { transition: visibility 0s 0.5s; }
+#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line) > #bar-notices { position: absolute; width: 0; visibility: hidden; transition: none; }
 /* What still has no room is cut off: it never lies under the pointer of another button. The margin is for the focus ring. */
 #bar-notices, #status-bar-note, .start-set-line { overflow: clip; overflow-clip-margin: 3px; }
 
-/* A line or a notice takes the room of the counts first, */
-#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])) > #status-bar-info { flex-shrink: 10000000; }
-/* in a narrow window all of it, as a line of status-note.js does, */
+/* A line or a notice takes the room it needs and no more, for a notice can stay for days: that of the counts first, */
+#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])) > #status-bar-info { flex-shrink: 1e12; }
+/* then that of the buttons that can wait, whose names are cut, and of the name in a hint (session-memory.css), */
+#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])) > .status-low { flex-shrink: 1e8; }
+#status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))
+  > :is(#saved-prompts-btn, #status-bar-speech, #process-view-btn, #session-memory, #help-btn, #keep-awake-btn) { flex-shrink: 1e8; min-width: 0; overflow-x: clip; overflow-clip-margin: 3px; text-overflow: ellipsis; }
+/* and in a narrow window all of it. The counts go as they do for a line of status-note.js. */
 @media (max-width: 1000px) {
   #status-bar:has(#bar-notices > .bar-notice:not(.hidden, :empty, [hidden])) #status-bar-info { display: none; }
 }
-/* and below the width where a full bar has room for both, also that of the buttons that can wait. */
-@media (max-width: 1300px) {
+@media (max-width: 900px) {
   #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))
+    > :is(#saved-prompts-btn, #status-bar-speech, #process-view-btn, #session-memory, #help-btn, #keep-awake-btn) { display: none; }
+}
+/* "3 need you" and "Stop scheduled tasks" stay, and leave little for the names. */
+@media (max-width: 1100px) {
+  #status-bar:has(> #status-bar-note:not(:empty), > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden])):has(> #waiting-count-btn:not([hidden]), > #status-bar-stop:not(:empty))
     > :is(#saved-prompts-btn, #status-bar-speech, #process-view-btn, #session-memory, #help-btn, #keep-awake-btn) { display: none; }
 }
 

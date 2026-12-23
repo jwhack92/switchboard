@@ -504,6 +504,23 @@ test('a file that was looked at or closed in the meantime is not said again', as
   assert.equal(page.note, null);
 });
 
+test('Show takes away the page that covers the terminal, and touches nothing when there is none', async () => {
+  const page = panelPage({ files: { [A]: 'one' } });
+  const done = [];
+  page.context.showTerminalArea = (id) => done.push(id);
+  page.show('A');
+  const panel = page.context.document.getElementById('file-panel');
+  for (const parent of [{}, null]) {
+    claudeOpensQuietly(page, 'A', A);
+    panel.offsetParent = parent;
+    page.note.action.run();
+    await tick();
+    assert.equal(page.text(), 'one');
+    assert.deepEqual(done, parent ? [] : ['A']);
+    page.state('A').tabs.hide();
+  }
+});
+
 test('the passage Claude pointed at is selected however the tab is opened', async () => {
   const page = panelPage({ files: { [A]: 'one\ntwo three' } });
   page.show('A');

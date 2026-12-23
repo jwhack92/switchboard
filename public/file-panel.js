@@ -840,7 +840,16 @@ function sayClaudeFile() {
   showStatusNote({
     key: 'claude-file', text: `Claude opened ${basename(file.tab.filePath)}`, ms: CLAUDE_FILE_MS, behind: true,
     // The session can have a new id by now.
-    action: { label: 'Show', run: () => { if (filePanelState.get(currentPanelSessionId) === state) openFile(currentPanelSessionId, file.tab.filePath, { target: file.target, asText: true }); } },
+    action: {
+      label: 'Show',
+      run: () => {
+        if (filePanelState.get(currentPanelSessionId) !== state) return;
+        const isCovered = filePanelEl.offsetParent === null; // by Settings or another page, over the terminal and the panel
+        if (isCovered) showTerminalArea(currentPanelSessionId);
+        openFile(currentPanelSessionId, file.tab.filePath, { target: file.target, asText: true });
+        if (isCovered) focusTerminal();
+      },
+    },
   });
 }
 
