@@ -7,7 +7,7 @@
 //
 // Depends on globals: formatDate (utils.js), pathBasename, selectProject,
 // selectedProject (projects-view.js), PICONS, gitTabState, setProjectGitView
-// (project-git-view.js), changedByName (changed-by.js), rememberFocus (press-keys.js)
+// (project-git-view.js), projectHistory (git-graph-panel.js), changedByName (changed-by.js), rememberFocus (press-keys.js)
 
 const PROJECT_BRANCHES_SHOWN = 5;
 /** A session that works changes something every second, and each question starts some programs. */
@@ -93,8 +93,8 @@ function drawProjectBranches(project, state, card) {
     const line = el('div', 'pb-line');
     const name = el('button', 'pb-name', branch.name);
     name.type = 'button';
-    name.title = `${branch.name}\n${branch.subject}\n\nClick for the history of ${pathBasename(branch.path)}`;
-    name.onclick = () => openBranchHistory(project, branch.path);
+    name.title = `${branch.name}\n${branch.subject}\n\nClick to see its last commit in the history of ${pathBasename(branch.path)}`;
+    name.onclick = () => openBranchHistory(project, branch);
     line.append(name, el('span', 'ws-card-meta', projectBranchMeta(branch, state)));
     const last = el('div', 'pb-last');
     const sessionId = state.by.get(branch.hash);
@@ -126,10 +126,11 @@ function projectBranchMeta(branch, state) {
   return [state.repos > 1 && pathBasename(branch.path), `${branch.ahead} ${branch.ahead === 1 ? 'commit' : 'commits'}`, formatDate(new Date(branch.ms))].filter(Boolean).join(' · ');
 }
 
-function openBranchHistory(project, folderPath) {
-  gitTabState(project.id).selectedRepo = folderPath;
+function openBranchHistory(project, branch) {
+  gitTabState(project.id).selectedRepo = branch.path;
   setProjectGitView(project.id, 'history');
   selectProject(project.id, { tab: 'git' });
+  projectHistory?.view.show({ hash: branch.hash, ref: `refs/heads/${branch.name}` });
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { projectBranchList, showProjectBranches };
