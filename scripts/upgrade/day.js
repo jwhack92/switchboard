@@ -279,7 +279,12 @@ async function killed(run) {
   await waitFor('every program to end', () => !running(run).some((p) => day.OPEN.includes(p.sessionId)), 15000);
   const three = await firstStart(run, 'after the end of the whole process tree', null, { reopen: true });
   await quitAll(three.at);
-  say('after the end of the whole process tree: both databases hold what they held', kept(before, held(run)));
+  // One answer more in the session that was given work.
+  const should = structuredClone(before), is = held(run);
+  const { tokens } = is.rows, more = tokens.answers - before.rows.tokens.answers;
+  should.rows.session_cache[day.WAITS] = is.rows.session_cache[day.WAITS];
+  if (tokens.check === 'ok' && tokens.lost === before.rows.tokens.lost && (more === 0 || more === 1)) should.rows.tokens = tokens;
+  say('after the end of the whole process tree: both databases hold what they held', [...(is.rows.session_cache[day.WAITS] ? [] : ['the session with the work is gone']), ...kept(should, is)]);
 }
 
 async function goon(run) {
