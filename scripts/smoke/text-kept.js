@@ -26,7 +26,7 @@ const { newWindow, openOlder, programOf, createChecks } = require('./checks');
 const { createRandom } = require('../random-user/steps');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
-const { look, bare } = require('./numbered');
+const { look, bare, parted } = require('./numbered');
 
 const BOATS = [
   { id: 'f1111111-1111-4111-8111-111111111111', title: 'Count the crates' },
@@ -34,6 +34,9 @@ const BOATS = [
 ];
 const SCROLLBACK = 10000; // of a terminal (public/terminal-manager.js)
 const ROWS_ON_SCREEN = 100; // at most: with fewer of them a full terminal has room for fewer lines
+// What the stand-in prints on the other screen. The console of Windows 10 does not say that it is another one:
+// what scrolls out of it stands between the lines from then on, also in the middle of a long one.
+const ASIDE = process.platform === 'win32' ? /the tide comes in|on the other screen/g : /(?!)/g;
 const ROWS_MOST = 12; // of a numbered line, in the narrowest terminal here
 const MAIN_KEEPS = 256 * 1024; // of the output, for a page that has to draw a terminal anew (main.js)
 const option = (name, otherwise) => { const at = process.argv.indexOf(`--${name}`); return at > 0 ? Number(process.argv[at + 1]) : otherwise; };
@@ -95,13 +98,14 @@ async function runChecks(run, out, results) {
   const says = (id, text) => `!!${READ(id)}?.text.includes(${JSON.stringify(text)})`;
 
   async function verify(one, { cleared = false, crashed = false, rebuilt = false } = {}) {
-    const { text: whole, length, full: isFull } = await read(one);
+    const { text: printed, length, full: isFull } = await read(one);
+    const whole = printed.replace(ASIDE, '');
     const text = one.from ? whole.slice(whole.includes(`#${one.from}:`) ? whole.indexOf(`#${one.from}:`) : whole.length) : whole;
     // Full before what it printed in this step, or by that: as many lines may be gone as came, and more where a long one takes several rows.
     // The terminal of another page can be wider and have room again, or narrower and hold fewer.
     const came = (one.to - one.seen) * ROWS_MOST;
     const full = isFull || one.length + came >= SCROLLBACK;
-    const now = look(text);
+    const now = look(text, { wiped: one.wipes, atMost: ROWS_ON_SCREEN });
     if (now.wrong) throw new Error(`${one.name}: ${now.wrong}`);
     // The colours are in what main keeps, and not in this text.
     if (crashed && now.first > one.first && text.length < MAIN_KEEPS * 0.6) throw new Error(`${one.name}: after a crash its lines began at ${now.first} and not at ${one.first}, with ${text.length} characters`);
@@ -111,7 +115,8 @@ async function runChecks(run, out, results) {
     // The prompt of a shell is drawn again at each new size, so of a plain terminal only the numbered lines count.
     if (!cleared && !crashed && !one.isPlain && one.before) {
       const from = full ? Math.max(0, one.before.indexOf(`#${now.first}:`)) : 0;
-      if (!all.includes(one.before.slice(from))) throw new Error(`${one.name}: the lines are there, but not all of the text around them`);
+      const other = parted(one.before.slice(from), all);
+      if (other) throw new Error(`${one.name}: the lines are there, but not all of the text around them: ${other}`);
     }
     one.before = all;
     Object.assign(one, { first: now.first, length, seen: one.to });
@@ -206,7 +211,14 @@ async function runChecks(run, out, results) {
     async clear(one) { // by the user
       await one.page.eval(`(() => { const e = openSessions.get(${JSON.stringify(one.id)}); TerminalMenu.itemsFor(e).find((item) => item.label === 'Clear the scrollback')?.onClick(); return 1; })()`);
     },
-    async wipe(one) { if (one.isPlain || one.aside) return false; await type(one, 'wipe'); one.wiped = one.to; await sleep(300); },
+    async wipe(one) {
+      if (one.isPlain || one.aside) return false;
+      await type(one, 'wipe');
+      one.wiped = one.to;
+      // The console of Windows 10 clears the screen, and does not say that all above it is to go as well (CSI 3 J).
+      if (process.platform === 'win32') one.wipes.push(one.to);
+      await sleep(300);
+    },
   };
   const OFTEN = { print: 6, show: 3, behind: 3, grid: 3, size: 4, sizes: 2, zoom: 1, hide: 2, pack: 4, find: 2, scroll: 2, move: 5, tear: 2, reload: 3, twice: 2, crash: 1, close: 2, other: 3, clear: 1, wipe: 1 };
   const bag = Object.entries(OFTEN).flatMap(([kind, times]) => Array(times).fill(kind));
@@ -221,12 +233,12 @@ async function runChecks(run, out, results) {
     await ready(page);
     await inMain(`Object.assign(globalThis, process.getBuiltinModule('module').createRequire(process.execPath)('electron')); 1`);
     await openOlder(page);
-    for (const { id, title } of BOATS) all.push({ id, name: `"${title}"`, page, to: 0, wiped: 0, seen: 0, length: 0, first: null, before: '', isPlain: false, aside: false });
+    for (const { id, title } of BOATS) all.push({ id, name: `"${title}"`, page, to: 0, wiped: 0, wipes: [], seen: 0, length: 0, first: null, before: '', isPlain: false, aside: false });
     for (const one of all) { await show(one); await programOf(run, one.id); }
     const known = await page.eval('[...openSessions.keys()]');
     await page.eval(`launchTerminalSession({ projectPath: ${JSON.stringify(run.harbor)} }).then(() => 1)`);
     const id = await page.waitFor('the plain terminal', `[...openSessions.keys()].find((id) => !${JSON.stringify(known)}.includes(id))`);
-    all.push({ id, name: 'the plain terminal', page, to: 0, wiped: 0, seen: 0, length: 0, first: null, before: '', isPlain: true, aside: false });
+    all.push({ id, name: 'the plain terminal', page, to: 0, wiped: 0, wipes: [], seen: 0, length: 0, first: null, before: '', isPlain: true, aside: false });
     for (const one of all) { await print(one, 120, 0); await verify(one); }
     await picture();
   });
@@ -286,7 +298,7 @@ async function runChecks(run, out, results) {
           await verify(other, { cleared: other === one && CLEARS.includes(kind), crashed: kind === 'crash' && other.page === one.page, rebuilt: REBUILDS.includes(kind) }).catch((err) => {
             if (!process.argv.includes('--go-on')) throw err;
             faults.push(done.at(-1));
-            console.log(`  fault ${faults.length}, after ${done.at(-1)}: ${err.message.slice(0, 200)}`);
+            console.log(`  fault ${faults.length}, after ${done.at(-1)}: ${err.message.slice(0, 500)}`);
             Object.assign(other, { from: other.to + 1, first: null, before: '', seen: other.to });
           });
         }
