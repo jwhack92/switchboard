@@ -789,7 +789,7 @@ async function runChecks(run, out, results) {
       await waitFor('the files on the clipboard', () => outside().filter((o) => o.what === 'copied').length > copies);
       await page.eval(`window._openSessions.get(${JSON.stringify(id)}).terminal.focus()`);
       await paste();
-      await page.waitFor('the paths of the copied files', `${screenOf(id)}.split('the pier.txt').length === 3`);
+      await page.waitFor('the paths of the copied files', `${screenOf(id)}.replace(/\\s/g, '').split('thepier.txt').length === 3`);
     }
 
     // In a plain terminal the picture becomes a file.
