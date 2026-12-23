@@ -91,7 +91,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
     scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
     taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
-    consoleLimitReason: () => null,
+    consoleLimitReason: () => null, keepFirstOutput() {},
     keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => false },
     keptReturn: { waitFor: () => null, outOfReach: () => null, isBusy: () => false, ids: () => running, show: (id, list) => shown.push([id, list]), take: () => null, idNow: (id) => id },
   };
