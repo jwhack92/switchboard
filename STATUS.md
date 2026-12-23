@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 01:33
+Last round: 2026-12-23 02:05
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 02:05 02:06 suite f30 (497e6d23) 8374 tests 0 failed; late-comers and review-calm merged, origin/integ/features-after = 666e822c; sets late-comers, text-typed, full-screens, more run here on it; second computer: reload-text, then app check of 9e9561f8, then electron-44-features; cloud: review-text-typed started, review-joined-3 next
 - 2026-12-23 01:33 The next update is ready and published (integ/features 912ecf4c). The version after is being tested: the grid without its long stop, clearer questions before a stop, steadier header.
 - 2026-12-23 01:17 Large find: the grid with 14 full terminals stood still for 43 s on opening, now 0.2 s (in the version after). Text lost at a new window size on Windows 11: solved in the measurements. The next update is in its last check.
 - 2026-12-23 00:59 Upgrade test done: nothing is lost on the way to the next update and back. The last sets of the real-app check run again alone. Found and repaired for the version after: a Stop button that jumped in narrow windows.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 13:34 preview 089487e0: what is pushed is what was seen; suite f16 running
 - 2026-12-22 13:18 Knowledge comes in, Electron 44 after the switch, 2 GB for kept copies
 - 2026-12-22 13:03 suite clean on c26bdcf4; preview 89276560; integ/features held at d502d45d
-- 2026-12-22 12:55 terminal fault A is old; the go for the switch stands
