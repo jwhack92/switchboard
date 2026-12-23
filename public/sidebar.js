@@ -1115,6 +1115,8 @@ function buildSessionItem(session) {
   if (partsMark) marksEl.append(partsMark);
 
   summaryEl.textContent = displayName;
+  const sharedMark = window.SharedFiles?.buildMark(session.sessionId);
+  if (sharedMark) dataEl.before(sharedMark);
 
   // Context and last activity, at the right end. The 30s label ticker in app.js
   // updates .session-time only, so it must stay its own span.

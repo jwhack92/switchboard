@@ -56,7 +56,7 @@
    * or for links a list of { text, title, run, row }; with row each has a line of its own.
    * agents: [{ id, line }], their names as such links (runAgent).
    */
-  function detailsLines(session, { st, name, tokens, tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, keepLines = [], nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, shared = '', keepLines = [], nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -77,6 +77,7 @@
       ['Shells', workLines(st, 'shell', nowMs).join('\n')],
       ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
       ['Changed', changedText(turn)],
+      ['Shared files', shared],
       ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : tokensAtEnd ? `${tokensAtEnd.toLocaleString('en-US')} tokens at the end` : ''],
       ['Tokens', tokensUsed],
       ['Memory', memoryUsed],
@@ -179,6 +180,7 @@
       scheduleName: scheduleById(session.scheduleId)?.name,
       tasks: window.TaskList?.cardText(session.sessionId),
       ...asked,
+      shared: window.SharedFiles?.cardText(session.sessionId),
       keepLines: window.SessionKeep?.keepLines(asked.keep),
       worksIn: asked.folderNow ? worksInText(asked.folderNow, session.projectPath, samePathKey) : '',
       memoryUsed: asked.memory ? memoryText(asked.memory, formatProcessMemory) : '',
