@@ -4155,6 +4155,7 @@ sessionTransitions.init({
   },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
+    messageAll.rekeyed(session);
     : null),
   broadcast: registry.broadcast,
   ownerId: registry.ownerId,
