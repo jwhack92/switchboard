@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 00:59
+Last round: 2026-12-23 01:17
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 01:17 Large find: the grid with 14 full terminals stood still for 43 s on opening, now 0.2 s (in the version after). Text lost at a new window size on Windows 11: solved in the measurements. The next update is in its last check.
 - 2026-12-23 00:59 Upgrade test done: nothing is lost on the way to the next update and back. The last sets of the real-app check run again alone. Found and repaired for the version after: a Stop button that jumped in narrow windows.
 - 2026-12-23 00:32 Final version of the next update: 8,200 tests done, the real-app check runs on both computers. The version after it now has the calmer list, project page and pages, and what used a limit.
 - 2026-12-23 00:09 Final version of the next update: only the check of the narrow header is missing. For the one after: one name per session everywhere, one wording for all questions before stopping something.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 13:03 suite clean on c26bdcf4; preview 89276560; integ/features held at d502d45d
 - 2026-12-22 12:55 terminal fault A is old; the go for the switch stands
 - 2026-12-22 12:41 preview c26bdcf4; 4 cloud runs; switch released, not done yet
-- 2026-12-22 12:28 switch released: rehearsal there and back good on Windows
