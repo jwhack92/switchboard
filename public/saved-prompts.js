@@ -644,7 +644,7 @@
       editing = {
         isChanged: () => [name.value, scope.value, text.value].some((value, i) => value !== start[i]),
         async leave() {
-          if (editing.isChanged() && !await confirmDialog('Close without saving your changes?', { confirm: 'Discard', danger: true })) return;
+          if (editing.isChanged() && !await confirmDialog('What you changed is lost.', { title: 'Close without saving the prompt?', confirm: 'Discard', danger: true })) return;
           problem.textContent = '';
           if (open) back(prompt?.id);
         },

@@ -21,8 +21,8 @@ async function placeToReview(sessionId, paths, title = 'Review changes') {
     return null;
   }
   const name = repo.folderPath.split(/[\\/]/).filter(Boolean).pop() || repo.folderPath;
-  const question = `Changes are shown and committed in a project, and “${name}” is in none yet. Make a project of it?\n\nNothing in the folder changes. The project keeps its brief in a folder of its own.`;
-  if (!await confirmDialog(question, { title, confirm: 'Make the project' })) return null;
+  const question = 'Changes are shown and committed in a project. Nothing in the folder changes.';
+  if (!await confirmDialog(question, { title: `Make a project of “${name}”?`, confirm: 'Make the project' })) return null;
   const made = await ask(window.api.createProject({ name, folders: [{ path: repo.folderPath, mode: 'in-place' }] }));
   if (made?.error || !made?.project) {
     await alertDialog(made?.error || 'The project was not made.', { title });

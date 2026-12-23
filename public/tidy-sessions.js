@@ -554,7 +554,7 @@
       const { toDelete: list, archived, listed } = model.choice();
       if (!list.length) return;
       const question = deleteQuestion(list, { notArchived: listed.length, missing: archived.length - list.length, sizeText, timeText: (ms) => times.format(ms), bin: recycleBin() });
-      if (!await confirmDialog(question, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;
+      if (!await confirmDialog(question.message, { title: question.title, confirm: 'Delete', danger: true })) return;
       if (gone || running) return;
       undo = null;
       run('Deleting', list.length, async (isStopped, tell) => {

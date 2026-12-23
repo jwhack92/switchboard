@@ -133,7 +133,7 @@
     }
     /** Not with a change to a message that is not saved. What stands in the field below is kept. */
     async function leave() {
-      if (editing?.isChanged() && !await confirmDialog('Close without saving your changes?', { confirm: 'Discard', danger: true })) return;
+      if (editing?.isChanged() && !await confirmDialog('What you changed is lost.', { title: 'Close without saving the message?', confirm: 'Discard', danger: true })) return;
       editing?.forget();
       close();
     }
@@ -248,7 +248,7 @@
       editing = {
         itemId, row, save, forget, isChanged: () => input.value !== start,
         async cancel() {
-          if (editing.isChanged() && !await confirmDialog('Discard your changes to this message?', { confirm: 'Discard', danger: true })) return;
+          if (editing.isChanged() && !await confirmDialog('', { title: 'Discard your changes to this message?', confirm: 'Discard', danger: true })) return;
           problem.textContent = '';
           back();
         },

@@ -23,24 +23,23 @@
     ].filter(Boolean);
     const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
     return `This goes along: ${list}.`
-      + (schedules ? ' The tasks that are on run in the new folder from now on.' : '')
       + (sessions ? ` ${plural(sessions, 'session')} of the project stay${sessions === 1 ? 's' : ''} in it.` : '');
   }
 
-  const questionText = (from, to, count) => `${from}\nis now\n${to}\n\n${countText(count)} Switchboard cannot take this back.\n\nThe sessions of the old folder stay listed under it, and open only when there is a folder there. No file is moved or changed on the disk, but for the CLAUDE.md and AGENTS.md of a project, which name its folders.`;
+  const questionText = (from, count) => `Instead of ${from}.\n${countText(count)} Its sessions stay under the old one, and open only when that is there. This cannot be undone.`;
 
   async function choose(from) {
     const chosen = await window.api.browseFolder();
     if (!chosen) return;
     const asked = await window.api.countFolderMoved(from, chosen);
     if (!asked.ok) { await alertDialog(asked.error, { title: 'Nothing was changed' }); return; }
-    if (!await confirmDialog(questionText(from, asked.to, asked.count), { title: 'Was this folder moved?', confirm: 'Yes, use the new folder' })) return;
+    if (!await confirmDialog(questionText(from, asked.count), { title: `Use ${asked.to} from now on?`, confirm: 'Use the new folder', danger: true })) return;
     const done = await window.api.folderMoved(from, chosen);
     if (!done.ok) { await alertDialog(done.error, { title: 'Nothing was changed' }); return; }
     // The new folder gets a group in the list, also while it has no session.
     const added = await window.api.addProject(done.to);
     await loadProjects({ resort: true });
-    if (added?.error) await alertDialog(`The folder is not in the list yet: ${added.error}`);
+    if (added?.error) await alertDialog(added.error, { title: 'The folder is not in the list yet' });
   }
 
   /** The folder to choose for, or null. A worktree that is gone while its project is there was removed, not moved. */

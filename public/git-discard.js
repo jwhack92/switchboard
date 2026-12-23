@@ -26,7 +26,7 @@ function gitDiscardKind({ status, code }) {
 
 const gitCanDiscard = (change) => !['conflict', 'announced'].includes(gitDiscardKind(change)) && !change.path.endsWith('/');
 
-const GIT_DISCARD_NAMES = 8; // of each group in the question
+const GIT_DISCARD_NAMES = 6; // of each group in the question
 
 /** The question: every group of files with what becomes of it. bin: 'Recycle Bin', or 'Trash'. */
 function gitDiscardText(changes, bin) {
@@ -34,7 +34,7 @@ function gitDiscardText(changes, bin) {
     // Nothing of it is staged: then the index has what the last commit has.
     ['Back to the last commit', (change, kind) => kind === 'staged' && change.code[0] === ' '],
     ['Back to what is staged', (change, kind) => kind === 'staged' && change.code[0] !== ' '],
-    ['Back to the last commit, and what is staged goes too', (change, kind) => kind === 'committed'],
+    ['Back to the last commit, also what is staged', (change, kind) => kind === 'committed'],
     ['Back to the old name, as in the last commit', (change, kind) => kind === 'renamed'],
     [`New, to the ${bin}`, (change, kind) => kind === 'new' || kind === 'added'],
   ];
@@ -42,12 +42,13 @@ function gitDiscardText(changes, bin) {
     const names = changes.filter((change) => isIn(change, gitDiscardKind(change))).map((change) => (gitDiscardKind(change) === 'renamed' ? `${change.path} → ${change.oldPath}` : change.path));
     if (!names.length) return '';
     const shown = names.slice(0, names.length > GIT_DISCARD_NAMES + 1 ? GIT_DISCARD_NAMES : undefined);
+    if (changes.length === 1 && !names[0].includes(' → ')) return `${what}.`; // the title has its name
     return `${what}:\n${shown.join('\n')}${names.length > shown.length ? `\nand ${names.length - shown.length} more` : ''}`;
   }).filter(Boolean);
   // Without those that are gone from the disk.
   const held = changes.some((change) => ['staged', 'committed'].includes(gitDiscardKind(change)) && !change.code.includes('D'));
   if (held) parts.push(`What ${changes.length === 1 ? 'the file holds' : 'the files hold'} now goes to the ${bin} first.`);
-  return parts.join('\n\n');
+  return parts.join(changes.length === 1 ? ' ' : '\n\n');
 }
 
 /**
@@ -66,7 +67,7 @@ function createGitDiscard({ ask, seen = (change) => change.stamp, done }) {
       // As they are on screen now: the list may be read again while the question is open.
       const files = changes.map((change) => ({ path: change.path, code: change.code, oldPath: change.oldPath, inIndex: change.inIndex, stamp: seen(change), listedAt: change.listedAt }));
       const bin = window.api.platform === 'win32' ? 'Recycle Bin' : 'Trash';
-      const title = changes.length === 1 ? 'Discard changes?' : `Discard the changes of ${changes.length} files?`;
+      const title = changes.length === 1 ? `Discard the changes of “${changes[0].path}”?` : `Discard the changes of ${changes.length} files?`;
       if (!await confirmDialog(gitDiscardText(changes, bin), { title, confirm: 'Discard', danger: true })) return;
       let answer;
       try { answer = await ask(files); } catch (err) { answer = { error: err?.message }; }

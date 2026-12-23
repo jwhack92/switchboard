@@ -44,7 +44,7 @@ async function panelPage() {
   page.close = async () => { page.eval("closeTab(getSessionState('s1').tabs.active)"); await page.settle(); };
   page.asked = [];
   page.answer = true;   // what the user says to a question
-  page.window.confirmDialog = async (message) => { page.asked.push(message); return page.answer; };
+  page.window.confirmDialog = async (message, { title }) => { page.asked.push(title); return page.answer; };
   page.answers = [];
   page.api.mcpDiffResponse = (...args) => page.answers.push(args);
   await page.go('s1');

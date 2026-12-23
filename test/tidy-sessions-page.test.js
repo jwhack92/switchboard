@@ -42,7 +42,7 @@ async function openPage(names, { archived = true, ...more } = {}) {
     FileBrowser: { formatBytes: (n) => `${n} B` }, formatDate: String, shortProjectPath: (folder) => folder, cleanDisplayName: (name) => name,
     recycleBin: () => 'Trash', dismissAlarm() {}, dropUnopened() {}, closeOpenMenus() {}, closeCoveringViews() {},
     showStatusNote: (note) => seen.notes.push(note),
-    confirmDialog: async (question) => { seen.asked.push(question.split('\n')[0]); return seen.confirm(); },
+    confirmDialog: async (_text, { title }) => { seen.asked.push(title); return seen.confirm(); },
   });
   context.openPanelOver = ({ view }) => { context.view = view(); context.historyPanel = {}; context.view.mount(doc); };
   vm.runInContext(source('tidy-sessions-model.js'), context);

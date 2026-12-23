@@ -87,5 +87,5 @@ test('the question names the text at its prompt that is lost', async () => {
   assert.doesNotMatch(asked[0], /is lost/);
   globalThis.UnsentText = { holds: (id) => id === 'a' };
   try { await stop(); } finally { delete globalThis.UnsentText; }
-  assert.match(asked[1], /The text at its prompt was not sent, and is lost\./);
+  assert.match(asked[1], /The text at its prompt is lost\./);
 });

@@ -1374,7 +1374,10 @@ async function confirmAndStopSession(sessionId) {
     const what = await StopTurn.ask(name, currentId()); // stop-turn.js
     if (what === 'other') StopTurn.stop(currentId());
     if (what !== true) return;
-  } else if (!await confirmDialog([`Stop ${name}?`, ...StopWords.ofOne(sessionMap.get(sessionId) || held?.session, currentId())].join('\n\n'), { confirm: 'Stop', danger: true })) return;
+  } else {
+    const session = sessionMap.get(sessionId) || held?.session;
+    if (!await confirmDialog(StopWords.ofOne(session, currentId()), { title: `Stop ${name}?`, confirm: 'Stop', danger: StopWords.loses(session, currentId()) })) return;
+  }
   const stopping = currentId();
   noteStopping(stopping, true);
   const stopped = await stopSessionPlain(stopping);
@@ -2965,12 +2968,9 @@ async function clearStop() {
   // Confirmation belongs on the way OUT. Engaging a stop is the safe direction;
   // lifting one is not, so it should not be a single stray click.
   const reason = stopState.halted && stopState.halted.reason;
-  const msg = 'Let scheduled tasks run again?'
-    + (reason ? `\n\nThey were stopped because:\n${reason}` : '')
-    + ((stopState.survivors || []).length
-      ? `\n\n${stopState.survivors.length} of the processes stopped last time may still be running.`
-      : '');
-  if (!await confirmDialog(msg, { confirm: 'Resume' })) return;
+  const alive = (stopState.survivors || []).length;
+  const msg = [reason && `Why they were stopped: ${reason}`, alive && `${alive} of the processes stopped last time may still run.`].filter(Boolean).join('\n');
+  if (!await confirmDialog(msg, { title: 'Let scheduled tasks run again?', confirm: 'Resume' })) return;
   try {
     await window.api.clearDriverHalt();
     setStopOutcome('scheduled tasks may run again', 'ok');

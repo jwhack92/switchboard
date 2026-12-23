@@ -71,8 +71,8 @@ function createDiffFollow({ redraw }) {
   }
 
   async function mayReplace(tab, text) {
-    const question = 'This file was changed after this diff was made. The text of the diff replaces it, and those changes are lost.\n\nCompare first shows the diff against the file as it is now.';
-    const answer = await confirmDialog(question, { title: 'File changed', confirm: 'Replace the file', other: 'Compare first', danger: true });
+    const question = 'It was changed after this diff was made, and those changes are lost.';
+    const answer = await confirmDialog(question, { title: `Replace “${String(tab.filePath).split(/[\\/]/).pop()}” with the text of the diff?`, confirm: 'Replace the file', other: 'Compare first', danger: true });
     if (answer === 'other') compare(tab, text);
     return answer === true;
   }

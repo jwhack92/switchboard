@@ -153,7 +153,8 @@ test('the page: the question names title, size and last use; No and a refusal de
     return seen;
   };
   const yes = await run();
-  assert.match(yes.asked[0][0], /^Delete “Paint <b>”\?\n\n2 KB, last used .*2026/);
+  assert.match(yes.asked[0][0], /^2 KB, last used .*2026.* It goes to the Recycle Bin\.$/);
+  assert.equal(yes.asked[0][1].title, 'Delete “Paint <b>”?');
   assert.equal(yes.asked[0][1].danger, true);
   assert.deepEqual(yes.deleted, [[ID, usedMs]]);
   assert.deepEqual(yes.notes, ['Deleted “Paint <b>”. It is in the Recycle Bin.']);

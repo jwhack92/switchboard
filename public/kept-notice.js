@@ -4,8 +4,8 @@
   const key = 'kept-sessions';
 
   async function endOlder(count) {
-    const question = `${count === 1 ? 'This session is' : `These ${count} sessions are`} stopped. ${StopWords.cutOff(count)}\n\n${StopWords.stays(Array(count).fill({}))}`;
-    const sure = await confirmDialog(question, { title: 'Stop the sessions of the older version?', confirm: 'Stop', danger: true });
+    const title = `Stop ${count === 1 ? 'the session' : `${count} sessions`} of the older version?`;
+    const sure = await confirmDialog(StopWords.cutOff(count), { title, confirm: 'Stop', danger: true });
     if (sure) await window.api.endOlderSessions(); // then main says that nothing is wrong any more
     else show(await window.api.getKeptNotice());
   }

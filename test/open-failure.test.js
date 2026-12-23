@@ -368,16 +368,17 @@ test('archive undo: a stopped session with no transcript has lost its row and is
 test('archive undo: the question for one running session says that a turn under way ends', () => {
   const page = boot();
   require('../test-support/stop-words-in')(page.ctx);
-  assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nIt is running and is stopped first.\n\nIts conversation stays. The files of your project stay as they are.');
+  const asked = () => ({ ...page.ctx.archiveRunningQuestion(S1) });
+  assert.deepEqual(asked(), { message: '', title: 'Stop and archive “Alpha”?', confirm: 'Stop and archive', danger: true });
   page.ctx.sessionBusyState.set('s1', true);
-  assert.match(page.ctx.archiveRunningQuestion(S1), /stopped first\. It is working right now\. What it is doing ends unfinished\.\n\nIts conversation stays\./);
+  assert.equal(asked().message, 'It is working, and that ends unfinished.');
   // Claude Code runs it, and here is a view of it: nothing is stopped.
   page.ctx.sessionsElsewhere = { s1: { background: true } };
   page.ctx.activePtyIds = new Set(['s1']);
-  assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nOnly this view is closed. The session goes on in the background.');
+  assert.deepEqual(asked(), { message: 'Only this view closes. The session goes on in the background.', title: 'Archive “Alpha”?', confirm: 'Archive', danger: false });
   page.ctx.sessionsElsewhere = {};
   page.ctx.SessionChains = { titleOf: (session) => session.name, partText: () => ' (part 1 of 3)' };
-  assert.match(page.ctx.archiveRunningQuestion(S1), /^Archive “.+ \(part 1 of 3\)”\?/, 'another part can have the same name');
+  assert.match(asked().title, /archive “.+ \(part 1 of 3\)”\?/, 'another part can have the same name');
 });
 
 test('only a session that was running already waits for its history, in every way out', async () => {

@@ -1096,7 +1096,7 @@
     // Escape. The button Cancel says what it does; a key pressed too often does not.
     async function leave() {
       const isEdited = hasEdits();
-      if (isEdited && !await confirmDialog('Close the settings? What you changed is not saved.', { confirm: 'Discard', danger: true })) return;
+      if (isEdited && !await confirmDialog('What you changed is lost.', { title: 'Close the settings without saving?', confirm: 'Discard', danger: true })) return;
       closeSettingsViewer();
     }
     window.SettingsFind?.attach({ project: isProject, leave, isEdited: hasEdits });

@@ -203,7 +203,7 @@ test('the button: for a folder that is gone, not for a worktree that was removed
   assert.deepEqual(await labels('The terminal could not be started: no'), []);
   assert.equal(await goneFolder('/w/old/.claude/worktrees/fix'), '/w/old', 'its project was moved');
   assert.equal(countText({ settings: 1, schedules: 2, prompts: 0, projects: 1, sessions: 1 }),
-    'This goes along: its place in the list, its settings, 2 scheduled tasks and the folder of 1 project. The tasks that are on run in the new folder from now on. 1 session of the project stays in it.');
+    'This goes along: its place in the list, its settings, 2 scheduled tasks and the folder of 1 project. 1 session of the project stays in it.');
   delete global.window;
 });
 
@@ -231,9 +231,8 @@ test('after a move every window hears of the saved prompts, the stars and the gr
   assert.deepEqual(sent, [['project-order', ['/w/new']], ['saved-prompts-changed'], ['start-sets-changed'], ['project-stars', ['/w/new']], ['folder-colors', ['colors']], ['folder-groups', ['groups']], ['projects']]);
 });
 
-test('the question says that the sessions still need the old folder, and that there is no way back', () => {
+test('the question names the old folder, what goes along, that the sessions still need it, and that there is no way back', () => {
   const { questionText } = require('../public/folder-moved');
-  const text = questionText('/w/old "one"', '/w/new \u{1F6A2}', { settings: 0, schedules: 0, prompts: 0, projects: 0, sessions: 0 });
-  assert.ok(text.startsWith('/w/old "one"\nis now\n/w/new \u{1F6A2}\n\nThis goes along: its place in the list. Switchboard cannot take this back.\n\n'), text);
-  assert.match(text, /stay listed under it, and open only when there is a folder there\./);
+  const text = questionText('/w/old "one"', { settings: 0, schedules: 0, prompts: 0, projects: 0, sessions: 0 });
+  assert.equal(text, 'Instead of /w/old "one".\nThis goes along: its place in the list. Its sessions stay under the old one, and open only when that is there. This cannot be undone.');
 });

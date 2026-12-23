@@ -479,8 +479,10 @@ async function toggleArchiveSession(session) {
   // then neither stopped nor archived.
   const asked = { ...session };
   const id = asked.sessionId;
-  if (newVal && activePtyIds.has(id) && archiveAsks(asked)
-    && !await confirmDialog(archiveRunningQuestion(session), { confirm: 'Stop and archive', danger: true })) return;
+  if (newVal && activePtyIds.has(id) && archiveAsks(asked)) {
+    const question = archiveRunningQuestion(session);
+    if (!await confirmDialog(question.message, question)) return;
+  }
   const onScreen = activeSessionId === id;
   let stopped = false;
   // Asked again: it can have ended while the box was open.
@@ -1646,7 +1648,7 @@ function editItemInline(project, kind, item, textEl, afterSave) {
   async function leave() {
     if (input.value !== item.text) {
       input.disabled = true;
-      const isSure = await confirmDialog('Discard your changes to this line?', { confirm: 'Discard', danger: true });
+      const isSure = await confirmDialog('', { title: 'Discard your changes to this line?', confirm: 'Discard', danger: true });
       input.disabled = false;
       if (!isSure) { input.focus(); return; }
     }
@@ -3659,7 +3661,7 @@ function sessionMoveItems(session) {
     icon: PICONS.x(13),
     onClick: async () => {
       const name = project ? project.name : 'its project';
-      if (!await confirmDialog(`Remove ${sessionTitle(session)} from ${name}?\n\nThe session stays in the Sessions tab under its folder.`, { confirm: 'Remove' })) return;
+      if (!await confirmDialog('It stays in the Sessions tab.', { title: `Remove “${sessionTitle(session)}” from ${name}?`, confirm: 'Remove' })) return;
       move(null, null);
     },
   });
@@ -3704,8 +3706,12 @@ function sessionMenuItems(session, position) {
 // Dialog rule: a click on the backdrop does nothing. These hold typed work, and
 // a stray click used to throw it away. Escape and Cancel are the ways out.
 
+const promptLeft = new Map(); // title -> the new name that was typed when it was closed: it is there the next time
+
 /** A small modal with one text field. Resolves the trimmed value, or null on cancel. */
 function showPromptDialog({ title, label, value = '', placeholder = '', confirm = 'Save', help = '', type = 'text', min = '' }) {
+  const isNew = !value;
+  if (isNew) value = promptLeft.get(title) || '';
   return new Promise(resolve => {
     const overlay = document.createElement('div');
     overlay.className = 'add-project-overlay';
@@ -3724,7 +3730,10 @@ function showPromptDialog({ title, label, value = '', placeholder = '', confirm 
     document.body.appendChild(overlay);
     const keys = holdDialogKeys(overlay);
     const input = dialog.querySelector('#ws-prompt-input');
-    const finish = (result) => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(result); };
+    const finish = (result) => {
+      if (isNew) promptLeft.set(title, result === null ? input.value : '');
+      overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(result);
+    };
     const onKey = (e) => { if (!isTopLayer(overlay)) return; if (e.key === 'Escape') finish(null); if (e.key === 'Enter' && !e.target.matches('button')) finish(input.value.trim() || null); };
     document.addEventListener('keydown', onKey);
     dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(null);
@@ -3783,13 +3792,15 @@ async function detachFolderFlow(project, folder) {
   noteRemoved(`Detached “${name}” from ${project.name}${folder.mode === 'worktree' ? '. The worktree stays on disk' : ''}`, result.undo);
 }
 
+const WORKTREE_CHANGES = 'It is still there. These changes and its new files are lost with it.';
+
 /** Detaches a worktree and deletes its checkout. What is only there is lost, so it is asked first. */
 async function removeCheckoutFlow(project, folder) {
   const name = pathBasename(folder.path);
-  if (!await confirmDialog(`Remove the worktree “${name}” of ${project.name}?\n\nThis folder is deleted, and does not go to the recycle bin: ${folder.path}\n\nFiles that Git does not keep, such as .env, are lost. The branch “${folder.branch}” and its commits stay.`, { confirm: 'Remove', danger: true })) return;
+  if (!await confirmDialog(`Its folder is deleted for good: ${folder.path}\nFiles that Git does not keep, such as .env, go with it.`, { title: `Remove the worktree “${name}”?`, confirm: 'Remove', danger: true })) return;
   let result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true });
   if (result?.dirty) {
-    if (!await confirmDialog(`The worktree has changes that are not committed, so it is still there.\n\n${result.error}\n\nRemove it anyway? These changes are lost.`, { confirm: 'Remove anyway', danger: true })) return;
+    if (!await confirmDialog(WORKTREE_CHANGES, { title: `Remove “${name}” with changes that are not committed?`, confirm: 'Remove anyway', danger: true })) return;
     result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true, force: true });
   }
   if (result?.error) { sayFailure('The worktree is still there', result.error, `Stop what runs in ${folder.path}, close the programs that have it open, and remove it again.`); return; }
@@ -3814,22 +3825,22 @@ async function deleteTrackFlow(project, track, { archiveSessions = false } = {})
 /** Asks only when some of them run: these are stopped, and Undo does not start them again. */
 async function deleteTrackAndArchiveFlow(project, track) {
   const question = archiveQuestion(sessionsOfTrack(project, track.id), `Delete the track “${track.name}” and archive its sessions?`);
-  if (question.danger && !await confirmDialog(question.message, { confirm: 'Stop, delete and archive', danger: true })) return;
+  if (question.asks && !await confirmDialog(question.message, { ...question, confirm: 'Stop, delete and archive', danger: true })) return;
   await deleteTrackFlow(project, track, { archiveSessions: true });
 }
 
 /** After marking a project done: offer to remove its worktrees, one confirm each for dirty ones. */
 async function offerWorktreeRemoval(project, worktrees) {
   const n = worktrees.length;
-  if (!await confirmDialog(`Remove ${n === 1 ? 'the worktree' : `the ${n} worktrees`} of ${project.name}?\n\n${n === 1 ? 'This folder is deleted, and does' : 'These folders are deleted, and do'} not go to the recycle bin:\n${worktrees.join('\n')}\n\nFiles that Git does not keep, such as .env, are lost. ${n === 1 ? 'The branch and its commits stay.' : 'The branches and their commits stay.'}`, { confirm: 'Remove', cancel: 'Keep on disk', danger: true })) return;
+  if (!await confirmDialog(`${n === 1 ? 'Its folder is' : 'Their folders are'} deleted for good, with files that Git does not keep, such as .env:\n${firstNames(worktrees)}`, { title: `Remove ${n === 1 ? 'the worktree' : `the ${n} worktrees`} of ${project.name}?`, confirm: 'Remove', cancel: 'Keep on disk', danger: true })) return;
   for (const p of worktrees) {
     let result = await window.api.detachProjectFolder(project.id, p, { removeWorktree: true });
-    if (result?.dirty && await confirmDialog(`This worktree has changes that are not committed, so it is still there: ${p}\n\n${result.error}\n\nRemove it anyway? These changes are lost.`, { confirm: 'Remove anyway', danger: true })) {
+    if (result?.dirty && await confirmDialog(WORKTREE_CHANGES, { title: `Remove “${pathBasename(p)}” with changes that are not committed?`, confirm: 'Remove anyway', danger: true })) {
       result = await window.api.detachProjectFolder(project.id, p, { removeWorktree: true, force: true });
     }
     // Awaited, as the native box held the loop: one failure is read before
     // the next worktree is touched.
-    if (result?.error) await alertDialog(`${p} is still there. ${result.error}\n\nClose what has it open, then remove the worktree in the settings of the project, under Folders.`, { title: 'A worktree was not removed' });
+    if (result?.error) await alertDialog(`${result.error}\n\nClose what has it open, then remove it in the settings of the project, under Folders.`, { title: `“${pathBasename(p)}” was not removed` });
   }
 }
 
@@ -3871,62 +3882,34 @@ async function stopRunningWork(running) {
   if (failed.length) globalThis.sayFailure?.(`Not stopped: ${failed.join(', ')}`, why, 'Press Stop on the task itself, in the list of tasks of its folder.');
 }
 
+const pausesText = (count) => (count === 1 ? 'Its scheduled task pauses until you reopen it.' : `Its ${count} scheduled tasks pause until you reopen it.`);
+
+const QUESTION_NAMES = 6;
+/** The first names of a question, and how many more there are. */
+function firstNames(names, between = '\n') {
+  const shown = names.length > QUESTION_NAMES + 1 ? names.slice(0, QUESTION_NAMES) : names;
+  const more = names.length - shown.length;
+  return shown.join(between) + (more ? `${between === '\n' ? between : ' '}and ${more} more` : '');
+}
+
 /**
- * Warn before stopping a project's running work, either on its own ("Stop
- * all") or as part of marking the project done. Mid-turn sessions are called
- * out, since stopping those interrupts work in progress. Resolves true to go
- * ahead, false to leave everything as it is. goesOn: a sentence about what is
- * not stopped by it.
+ * Asks before a project's running work is stopped, on its own ("Stop all") or
+ * as part of marking the project done. It names what is stopped, those in the
+ * middle of something first. Resolves true to go ahead. goesOn: a sentence
+ * about what is not stopped by it.
  */
-function confirmStopWork(project, running, { schedules = [], markDone = false, goesOn = '' } = {}) {
-  const parts = [];
-  if (running.sessions.length) parts.push(`${running.sessions.length} running session${running.sessions.length === 1 ? '' : 's'}`);
-  if (running.tasks.length) parts.push(`${running.tasks.length} running task${running.tasks.length === 1 ? '' : 's'}`);
-  const stopping = parts.length > 0;
+async function confirmStopWork(project, running, { schedules = [], markDone = false, goesOn = '' } = {}) {
+  const { sessions, tasks } = running;
+  const counted = (some, word) => (some.length ? `${some.length} ${word}${some.length === 1 ? '' : 's'}` : '');
+  const what = [counted(sessions, 'session'), counted(tasks, 'task')].filter(Boolean).join(' and ');
   // One that asks is in the middle of a turn too, though it does not work right now.
-  const does = { working: '  · working', asking: '  · needs you', behind: '  · works in the background' };
-  const all = [
-    ...running.sessions.map(s => sessionTitle(s) + (does[StopWords.doing(s, s.sessionId)] || '')),
-    ...running.tasks.map(t => t.label),
-    ...schedules.map(s => `${s.name} (scheduled, will pause)`),
-  ];
-  const scheduleNote = schedules.length
-    ? `${schedules.length} scheduled task${schedules.length === 1 ? '' : 's'} will pause until the project is reopened.`
-    : '';
-  const lead = markDone ? 'Marking the project done stops all of it.' : '';
-  const names = all.slice(0, 8);
-  const more = all.length - names.length;
-  const title = stopping
-    ? `Stop ${parts.join(' and ')} in ${project.name}?`
-    : `Mark ${project.name} as done?`;
-  const confirmLabel = markDone ? (stopping ? 'Stop and mark as done' : 'Mark as done') : 'Stop all';
-  globalThis.logShown?.(stopping ? 'question before something is stopped or lost' : 'question', shownPlace());
-  return new Promise(resolve => {
-    const overlay = document.createElement('div');
-    overlay.className = 'add-project-overlay';
-    const dialog = document.createElement('div');
-    dialog.className = 'add-project-dialog ws-prompt';
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-labelledby', 'done-running-title');
-    dialog.innerHTML = `
-      <h3 id="done-running-title">${escapeHtml(title)}</h3>
-      <div class="add-project-hint">${escapeHtml([lead, StopWords.unfinishedOf(running.sessions), StopWords.stays(running.sessions), scheduleNote, goesOn].filter(Boolean).join(' '))}</div>
-      <div class="np-tree mono done-running-list">${names.map(n => `<span class="np-tree-item">${escapeHtml(n)}</span>`).join('')}${more > 0 ? `<span class="np-tree-item"><em>+ ${more} more</em></span>` : ''}</div>
-      <div class="add-project-actions">
-        <button class="add-project-cancel-btn" type="button">Cancel</button>
-        <button class="add-project-add-btn" type="button">${escapeHtml(confirmLabel)}</button>
-      </div>`;
-    const finish = value => { overlay.remove(); document.removeEventListener('keydown', onKey); keys.release(); resolve(value); };
-    const onKey = e => { if (e.key === 'Escape' && isTopLayer(overlay)) { e.stopPropagation(); finish(false); } };
-    dialog.querySelector('.add-project-cancel-btn').onclick = () => finish(false);
-    dialog.querySelector('.add-project-add-btn').onclick = () => finish(true);
-    overlay.appendChild(dialog);
-    document.body.appendChild(overlay);
-    const keys = holdDialogKeys(overlay);
-    document.addEventListener('keydown', onKey);
-    dialog.querySelector('.add-project-cancel-btn').focus();
-  });
+  const does = { working: ' · working', asking: ' · needs you', behind: ' · works in the background' };
+  const lines = sessions.map(s => sessionTitle(s) + (does[StopWords.doing(s, s.sessionId)] || ''));
+  const names = [...lines.filter((line, i) => StopWords.doing(sessions[i], sessions[i].sessionId)), ...lines.filter((line, i) => !StopWords.doing(sessions[i], sessions[i].sessionId)), ...tasks.map(t => t.label)];
+  const said = [markDone && what && `This stops ${what}.`, StopWords.unfinishedOf(sessions), StopWords.lost(sessions), schedules.length && pausesText(schedules.length), goesOn];
+  const title = markDone ? `Mark “${project.name}” as done?` : `Stop ${what} in ${project.name}?`;
+  const confirm = !markDone ? 'Stop all' : what ? 'Stop and mark as done' : 'Mark as done';
+  return await confirmDialog([said.filter(Boolean).join(' '), firstNames(names)].filter(Boolean).join('\n\n'), { title, confirm, danger: !!what });
 }
 
 /**
@@ -3937,7 +3920,7 @@ async function toggleTrackDone(project, track, patch) {
   const toDone = track.status !== 'done';
   if (toDone) {
     const paused = schedulesForProject(project).filter(s => s.trackId === track.id && s.enabled);
-    if (paused.length && !await confirmDialog(`Mark “${track.name}” as done?\n\n${paused.length} scheduled task${paused.length === 1 ? '' : 's'} in it will pause until the track is reopened.`, { confirm: 'Mark as done' })) return;
+    if (paused.length && !await confirmDialog(pausesText(paused.length), { title: `Mark “${track.name}” as done?`, confirm: 'Mark as done' })) return;
   }
   await patch({ status: toDone ? 'done' : 'active' });
 }
@@ -4074,17 +4057,18 @@ function unsavedProjectFiles(project) {
   return [...new Set(paths)].map(pathBasename);
 }
 
+/** Asks where something can be lost: Undo has the tracks, the tasks and the list of folders only for a while, and never the text. */
 async function removeProjectFlow(project) {
   const goes = [];
   const unsaved = unsavedProjectFiles(project);
-  if (unsaved.length) goes.push(`Unsaved text in ${unsaved.join(', ')} is lost.`);
+  if (unsaved.length) goes.push(`Unsaved text in ${firstNames(unsaved, ', ')} is lost.`);
   const schedules = schedulesForProject(project).length;
   if (schedules) goes.push(`Its ${schedules === 1 ? 'scheduled task is' : `${schedules} scheduled tasks are`} deleted.`);
   const tracks = (project.tracks || []).length;
   if (tracks) goes.push(`Its ${tracks === 1 ? 'track is' : `${tracks} tracks are`} deleted.`);
   const folders = (project.folders || []).length;
-  if (folders) goes.push(folders === 1 ? 'Its attached folder is detached, and stays on disk.' : `Its ${folders} attached folders are detached, and stay on disk.`);
-  if (goes.length && !await confirmDialog([`Remove ${project.name} from Switchboard?`, goes.join('\n'), `The folder ${project.root} and all sessions stay on disk.`].join('\n\n'), { confirm: 'Remove', danger: true })) return;
+  if (folders) goes.push(folders === 1 ? 'Its attached folder is detached.' : `Its ${folders} attached folders are detached.`);
+  if (goes.length && !await confirmDialog(goes.join('\n'), { title: `Remove “${project.name}” from Switchboard?`, confirm: 'Remove', danger: true })) return;
   const result = await window.api.deleteProject(project.id);
   if (result?.error) { sayFailure(`“${project.name}” was not removed`, result.error, TRY_AGAIN); return; }
   projectsUi.navigationByProject.delete(project.id);
@@ -4440,7 +4424,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
   }
   const typedNow = () => JSON.stringify([nameInput.value, branchInput.value, folders.map(f => [f.path, f.branch])]);
   const typedAtStart = typedNow();
-  const leave = holdFields(overlay, 'a new project', () => !creating && typedNow() !== typedAtStart, dismiss, 'Close without making the project?\n\nWhat you typed and chose here is lost.');
+  const leave = holdFields(overlay, 'a new project', () => !creating && typedNow() !== typedAtStart, dismiss, 'Close without making the project?');
 
   async function create() {
     if (creating) return;
@@ -4478,7 +4462,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     if (dismissed) {
       await loadProjects();
       const why = result?.error ? [result.error] : result?.errors || [];
-      if (why.length) await alertDialog(`${name}: ${result.error ? 'the project was not made' : 'the project was made, but some worktrees were not'}.\n\n${why.join('\n')}`);
+      if (why.length) await alertDialog(why.join('\n'), { title: result.error ? `“${name}” was not made` : `“${name}” was made without some of its worktrees` });
       return;
     }
     if (!result || result.error) { creating = false; showError(result?.error || 'The project was not made. Try again.'); return; }
@@ -4491,7 +4475,7 @@ async function showNewProjectDialog({ name: initialName = '', folders: initialFo
     if (tab && activeTab !== 'projects') tab.click();
     else showProjectOverview();
     if (result.errors?.length) {
-      await alertDialog(`The project was made, but not all of its worktrees:\n\n${result.errors.join('\n')}\n\nAttach these folders again in the settings of the project, under Folders.`, { title: 'Some worktrees are missing' });
+      await alertDialog(`${result.errors.join('\n')}\n\nAttach these folders again in the settings of the project, under Folders.`, { title: 'Some worktrees are missing' });
     }
     // A new project opens with a session in it (dialogs.js openFirstSession):
     // the same launch as Claude on the project's + menu, shown in place of the

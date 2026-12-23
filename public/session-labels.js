@@ -158,7 +158,7 @@
       if (typed.some((one) => Array.from(one).length > LABEL_LENGTH)) { wrong.textContent = `A label has at most ${LABEL_LENGTH} characters.`; input.focus(); return; }
       close();
       const { ok, error } = await window.api.setSessionLabels(id, cleanLabels(input.value), before).catch((err) => ({ ok: false, error: err.message }));
-      if (!ok) { await alertDialog(`The labels were not saved. ${error}`); return; }
+      if (!ok) { await alertDialog(error, { title: 'The labels were not saved' }); return; }
       if (labelQuery(searchInput.value).labels.length) runSearch();
     }
 
