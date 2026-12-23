@@ -126,7 +126,7 @@ async function runChecks(run, out, results) {
     await page.click('.settings-field:has(#sv-terminal-font-size) .settings-label', 'its name');
     await page.fill('#sv-terminal-font-size', '', 'the font size');
     await page.enter();
-    await page.waitFor('its default', `document.getElementById('sv-terminal-font-size').value === '12' && !document.querySelector('.settings-wrong')`);
+    await page.waitFor('its default', `document.getElementById('sv-terminal-font-size').value === '12' && !document.querySelector('.settings-field:has(#sv-terminal-font-size) .settings-wrong') && !document.getElementById('settings-said').textContent`);
     same('what is stored', await stored('terminalFontSize'), null);
   });
 

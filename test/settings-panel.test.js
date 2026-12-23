@@ -157,6 +157,13 @@ test('a number out of range is refused in words at its field, and kept there; an
     assert.equal(p.el(id).value, String(DEFAULTS[p.patches[0][1][0]]), 'and the default stands in the field');
     assert.deepEqual(p.wrong.at(-1), [id, '']);
   }
+  const plain = await openPanel({}); // nothing to write: it was the default before
+  await plain.set('sv-terminal-font-size', '99');
+  await plain.set('sv-max-age', '900');
+  await plain.set('sv-terminal-font-size', '');
+  assert.equal(plain.said(), 'Not saved', 'one is wrong still');
+  await plain.set('sv-max-age', '');
+  assert.deepEqual([plain.patches, plain.said()], [[], ''], 'and nothing says "Not saved" when all of it is right');
   const typo = await openPanel({});
   typo.el('sv-speech-rate').validity.badInput = true; // "1e": the browser gives no value for it
   await typo.set('sv-speech-rate', '');

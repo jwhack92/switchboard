@@ -182,7 +182,7 @@
         if (saved) sayDone('Saved', saved);
         if (undone) sayDone('Undone', null);
         if (!problem) return;
-        if (text) sayDone('Not saved', null);
+        if (text) sayDone('Not saved', null); else if (said.textContent === 'Not saved' && !save.problems().length) sayDone('', null);
         isWarned = false;
         window.SettingsSay?.wrong(field(problem.id), text);
         if (!text || settingsViewer.style.display !== 'none') return;
