@@ -71,10 +71,11 @@ test('a plain terminal counts only with a program in it, not with a shell in a s
   assert.equal(await make({ sessions: { idle: term(10) }, sample }).ask(), null);
 });
 
-test('without a process list a terminal alone asks nothing, but is told when the question comes anyway', async () => {
+test('without a process list a terminal alone is asked about too: a program may run in it', async () => {
   const sessions = { t: { isPlainTerminal: true, pty: { pid: 1 } }, s: {} };
   for (const more of [{ sample: new Error('no ps') }, { sampler: { sample: () => new Promise(() => {}), stop() {} }, setTimer: (fn) => { setImmediate(fn); }, clearTimer() {} }]) {
-    assert.equal(await make({ sessions, signals: { s: sig() }, ...more }).ask(), null);
+    const { lines, confirm } = await make({ sessions, signals: { s: sig() }, ...more }).ask();
+    assert.deepEqual([lines, confirm], [['1 plain terminal is open. Whether a program runs there could not be told in time'], 'Close them and quit']);
     assert.deepEqual((await make({ sessions, signals: { s: sig({ busy: true }) }, ...more }).ask()).lines, ['1 plain terminal is open']);
   }
 });

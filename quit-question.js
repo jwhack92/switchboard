@@ -33,10 +33,11 @@ const MOST_FILES = 200;
  * ending()           a quit is under way already, or the computer shuts down
  * openSession(id)    shows a session in its window
  * keeps()            sessions run that can go on without the app
+ * askNatively(question)  the same question in a box of the system, for when no page answers: 'keep', 'stop' or null
  * prepare()          what has to be done for them first: a promise, a short one
  */
 function createQuitQuestion({
-  app, ipcMain, registry, log, look, describe, enabled, ending, openSession, keeps = () => false, prepare = async () => {},
+  app, ipcMain, registry, log, look, describe, enabled, ending, openSession, askNatively = null, keeps = () => false, prepare = async () => {},
   platform = process.platform, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let round = null;  // the question that is being prepared or is open
@@ -118,8 +119,20 @@ function createQuitQuestion({
       for (const event of ends) page.on(event, lost);
       try { return await answer; } finally { for (const event of ends) page.off(event, lost); }
     }
-    log.warn('[quit] no page showed the question, so the quit goes on');
-    return 'keep';
+    return withoutPage(question, now, windows);
+  }
+
+  /** On a computer that is busy the pages can be late, and what works must not end for that. */
+  async function withoutPage(question, now, windows) {
+    if (!askNatively || !question) {
+      log.warn('[quit] no page answered, so the quit goes on without the question');
+      return 'keep';
+    }
+    log.info('[quit] no page answered in time: asked in a box of the system');
+    const answer = await askNatively(question);
+    // One that has drawn the question meanwhile: nobody waits for its answer any more.
+    if (answer === null) for (const win of windows.filter(isOpen)) try { win.webContents.send('quit-question', 'close', now.token); } catch {}
+    return answer;
   }
 
   /** 'keep': the quit goes on, and with it what can go on without the app. 'stop': that ends too. Anything else: the app stays. */
@@ -127,14 +140,12 @@ function createQuitQuestion({
     if (!windows.length) return 'keep';
     const replies = await Promise.all(windows.map(async (win) => ({ win, unsaved: await ask(now, win, 'look') })));
     const awake = replies.filter(({ unsaved }) => unsaved !== null);
-    if (!awake.length) {
-      log.warn('[quit] no page answered, so the quit goes on without the question');
-      return 'keep';
-    }
+    if (!awake.length) return withoutPage(askNatively && describe(await look([]), now.what), now, windows);
     const unsaved = awake.flatMap((reply) => (Array.isArray(reply.unsaved) ? reply.unsaved : []))
       .filter((name) => typeof name === 'string').slice(0, MOST_FILES);
     const question = describe(await look(unsaved), now.what);
     if (!question) return 'keep';
+    if (awake.length < windows.length) question.lines.push('A window gave no answer: text in it may not be saved');
     const parts = [question.goesOn, question].filter(Boolean);
     now.ids = parts.flatMap((part) => part.sessions.map((session) => session.id));
     const count = parts.reduce((sum, part) => sum + part.sessions.length + part.more, 0);

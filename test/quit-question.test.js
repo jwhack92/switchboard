@@ -13,7 +13,7 @@ const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((reso
  * An app with fake windows. A page answers by itself: replies.look is its list
  * of unsaved texts, and null for a page that hangs.
  */
-function boot({ platform = 'win32', lost = true, enabled = () => true, keeps = () => false } = {}) {
+function boot({ platform = 'win32', native = undefined, lost = true, enabled = () => true, keeps = () => false } = {}) {
   const h = { windows: [], quits: 0, opened: [], timers: [], frozen: false, log: [], work: null };
   const app = h.app = new EventEmitter();
   const event = () => ({ defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
@@ -35,6 +35,7 @@ function boot({ platform = 'win32', lost = true, enabled = () => true, keeps = (
     app, ipcMain, registry, log: { info: note, warn: note, error: note }, platform, enabled, ending: () => h.frozen,
     look: async (unsaved) => { h.work = unsaved; return unsaved; },
     describe: (unsaved, what) => (lost || unsaved.length ? { what, sessions: [{ id: 's1' }], more: 0, lines: [] } : null),
+    ...(native === undefined ? {} : { askNatively: async (question) => { h.native = question; return native; } }),
     openSession: (id) => h.opened.push(id), keeps, prepare: async () => { h.log.push('screens'); if (h.noScreens) throw new Error('no page'); },
     setTimer: (fn, ms) => { const timer = { fn, ms }; h.timers.push(timer); return timer; },
     clearTimer: (timer) => { h.timers = h.timers.filter((t) => t !== timer); },
@@ -205,6 +206,38 @@ test('a page that hangs has three seconds, then the quit goes on', async () => {
   await settle();
   await late.pass(ANSWER_MS);
   assert.equal(late.quits, 1);
+});
+
+test('when no page answers in time, a box of the system asks: what works does not end unasked', async () => {
+  for (const [answer, quits] of [['stop', 1], ['keep', 1], [null, 0]]) {
+    for (const page of [{ look: null }, { ask: null }]) {
+      const h = boot({ native: answer });
+      h.window(page);
+      h.app.quit();
+      await settle();
+      await h.pass(ANSWER_MS);
+      assert.deepEqual([h.native.sessions.length, h.quits], [1, quits]);
+    }
+  }
+  const nothing = boot({ native: null, lost: false });
+  nothing.window({ look: null });
+  nothing.app.quit();
+  await settle();
+  await nothing.pass(ANSWER_MS);
+  assert.deepEqual([nothing.native, nothing.quits], [undefined, 1], 'nothing is lost, so nothing is asked');
+});
+
+test('a window that gave no answer is named in the question of another one', async () => {
+  const h = boot({ native: null });
+  h.window({ look: null });
+  const second = h.window();
+  let told = null;
+  const { send } = second.webContents;
+  second.webContents.send = (channel, step, token, data) => { if (step === 'ask') told = data; send.call(second.webContents, channel, step, token); };
+  h.app.quit();
+  await settle();
+  await h.pass(ANSWER_MS);
+  assert.deepEqual(told.lines, ['A window gave no answer: text in it may not be saved']);
 });
 
 test('with one page that hangs, another window asks', async () => {
