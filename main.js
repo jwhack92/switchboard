@@ -25,6 +25,7 @@ const usageSource = require('./usage-source');
 const driverStore = require('./driver-store');
 const custody = require('./driver-custody');
 const { finishStarts } = require('./spawn-off-main');
+let runsAreOver = false; // the quit has begun: no scheduled run is started any more
 const registry = require('./window-registry');
 const clipboard = require('./clipboard-write').checkedClipboard(electronClipboard);
 const dragProxy = require('./drag-proxy');
@@ -4632,6 +4633,12 @@ if (!gotSingleInstanceLock) {
         return `Scheduled tasks are stopped: ${gate.reason}`;
       }
 
+      // The quit has ended what was running, and nothing would end this one.
+      if (runsAreOver) {
+        if (onDone) onDone();
+        return 'Switchboard is closing.';
+      }
+
       if (plan.how === 'none') {
         log.error(`[schedule] ${name} could not start: ${plan.error}`);
         if (onDone) onDone();
@@ -4640,12 +4647,14 @@ if (!gotSingleInstanceLock) {
 
       log.info(`[schedule] Running: ${plan.file} with ${plan.args.length} arguments`); // one of them is the prompt
       log.info(launchLogLine({ kind: 'schedule', name, plan }, LAUNCH_HOST.fs));
-      const startedAtMs = Date.now();
+      const stops = custody.stops();
       const child = cpSpawn(plan.file, plan.args, {
         cwd,
         stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...cleanPtyEnv, FORCE_COLOR: '0' },
         windowsVerbatimArguments: !!plan.verbatim,
+        // A failed write there is fatal to the run by design: if we cannot record it, we must not keep it.
+        record: { dir: driverStore.paths().dir, cwd, tag: name, cmdlineNeedle: 'claude' },
       });
 
       // First of all: a program that cannot be started reports it here, a moment
@@ -4656,35 +4665,19 @@ if (!gotSingleInstanceLock) {
         if (child.pid !== undefined) custody.unregister(child.pid);
         log.error(`[schedule] ${name} error:`, err.message);
         if (onDone) onDone();
-        sayWhy(`${plan.file} could not be started: ${err.message}`);
+        sayWhy(err.code === 'NOT_RECORDED' ? `The run could not be recorded, so it was ended: ${err.message}` : `${plan.file} could not be started: ${err.message}`);
       });
 
-      // Take custody BEFORE anything else, as soon as it has a number. Until this
-      // write lands there is no record of the child, so nothing could stop it: the
-      // registry is what makes a halt real rather than cosmetic. A failed write is
-      // fatal to the run by design — if we cannot record it, we must not keep it.
+      // It is in the registry by now (options.record): that is what makes a halt real rather than cosmetic.
+      // A stop that came while it was being started did not find it there, and can be lifted again by now.
       child.once('spawn', () => {
-        try {
-          custody.register({
-            pid: child.pid,
-            startedAtMs,
-            cwd,
-            tag: name,
-            cmdlineNeedle: 'claude',
-          });
-        } catch (err) {
-          log.error(`[schedule] could not take custody of pid ${child.pid}; killing it:`, err.message);
-          try { custody.killTree(child.pid); } catch {}
-          sayWhy(`The run could not be recorded, so it was ended: ${err.message}`);
-          return;
-        }
-        // A stop that came while it was being started did not find it in the registry.
         const since = driverStore.isHalted();
-        if (since.halted) {
-          log.warn(`[schedule] ended ${name}: the global stop came while it started: ${since.reason}`);
-          driverStore.appendEvent('SPAWN_VETOED', { name, reason: since.reason });
+        if (since.halted || custody.stops() !== stops) {
+          const why = since.reason || 'stopped while it was being started';
+          log.warn(`[schedule] ended ${name}: the global stop came while it started: ${why}`);
+          driverStore.appendEvent('SPAWN_VETOED', { name, reason: why });
           custody.endChild(child);
-          sayWhy(`Scheduled tasks are stopped: ${since.reason}`);
+          sayWhy(`Scheduled tasks are stopped: ${why}`);
           return;
         }
         sayWhy(null);
@@ -4875,8 +4868,9 @@ app.on('before-quit', (event) => {
   // a separate child process. Stop the tick first, then kill what custody is
   // holding.
   try { if (scheduleTickerStop) scheduleTickerStop(); } catch {}
-  // One that is just being started gets into the registry with this.
-  try { finishStarts(); } catch (err) { log.error('[quit] the last starts:', err.message); }
+  // One that is just being started gets into the registry with this, and none comes after it.
+  runsAreOver = true;
+  try { if (!finishStarts()) log.warn('[quit] a program was still being started, and was not waited for any longer'); } catch (err) { log.error('[quit] the last starts:', err.message); }
   try {
     const report = custody.reap();
     if (report.degraded) {

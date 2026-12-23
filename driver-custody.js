@@ -277,8 +277,13 @@ function reap({ all = false } = {}) {
   return { results, survivors, kept, degraded: survivors.length > 0 };
 }
 
+let _stops = 0;
+/** How often the global stop was pressed here. A program that was being started meanwhile was not found by it, also when the stop is lifted by now. */
+const stops = () => _stops;
+
 /** Kill everything and write the global stop, in that order. */
 function haltAndReap(reason) {
+  _stops += 1;
   _store.halt(reason);
   return reap({ all: true });
 }
@@ -297,5 +302,6 @@ module.exports = {
   stop,
   reap,
   haltAndReap,
+  stops,
   CREATION_TOLERANCE_MS,
 };

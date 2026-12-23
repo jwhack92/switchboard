@@ -48,8 +48,10 @@ function loadModule({ halted = false, startFails = false, byHand = false, planCl
   require.cache[cpPath] = {
     id: cpPath, filename: cpPath, loaded: true,
     exports: {
-      spawn: (bin, args) => {
+      spawn: (bin, args, { record }) => {
         const c = new FakeChild(startFails ? undefined : nextPid++);
+        // As workers/spawn.js: it is in the registry before anybody hears that it runs.
+        if (record?.dir === 'the registry' && record.cmdlineNeedle === 'claude' && c.pid) custodyCalls.register.push(c.pid);
         spawned.push({ bin, args, child: c });
         if (!byHand) process.nextTick(() => (startFails ? c.emit('error', new Error('spawn claude ENOENT')) : c.emit('spawn')));
         return c;
@@ -72,13 +74,9 @@ function loadModule({ halted = false, startFails = false, byHand = false, planCl
     getCachedFolder: () => 'folder',
     driverStore: {
       isHalted: () => (isHalted ? { halted: true, reason: 'test stop' } : { halted: false }),
-      appendEvent: (t, d) => events.push({ type: t, data: d }),
+      appendEvent: (t, d) => events.push({ type: t, data: d }), paths: () => ({ dir: 'the registry' }),
     },
     custody: {
-      register: (r) => {
-        if (!Number.isInteger(r.pid)) throw new Error('custody.register needs a numeric pid'); // as driver-custody.js does
-        custodyCalls.register.push(r.pid);
-      },
       unregister: (pid) => custodyCalls.unregister.push(pid),
       killTree: (pid) => custodyCalls.killTree.push(pid),
       endChild: ({ pid }) => { custodyCalls.killTree.push(pid); custodyCalls.unregister.push(pid); },

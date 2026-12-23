@@ -10,6 +10,10 @@
 //   execFile(file, args, options, done)   event 'spawn' on, and what cannot start says 'error'.
 //   finishStarts()                  waits here for the starts that are under way (before a quit)
 //
+// options.record, for a program that a stop must find: { dir, cwd, tag, cmdlineNeedle }, dir being the
+// folder of driver-store.js. It is in the registry (driver-custody.js) before 'spawn', and one that cannot
+// be written there is ended and says 'error' with the code NOT_RECORDED.
+//
 // Which programs may still be started elsewhere: test/starts-off-main.test.js. For one answer
 // of one program exec-off-main.js is enough, and git has git-off-main.js.
 //
@@ -156,7 +160,10 @@ function hear(owner, message) {
   if (!child) return;
   if (message.pid !== undefined) child._started(message.pid);
   else if (message.failed) { owner.children.delete(id); child._failed(asError(message.failed)); }
-  else if (message.out) child[message.out].write(message.chunk);
+  else if (message.out) {
+    // Said when it has gone on to who reads it, also after the program's end: the worker holds the rest back.
+    child[message.out].write(message.chunk, () => { if (!owner.isLost) owner.port.postMessage({ id, out: message.out, taken: message.chunk.length }); });
+  }
   else if (message.inputError) child.stdin?.emit('error', asError(message.inputError));
   else if ('said' in message) child.emit('message', message.said);
   else if (message.number) {
@@ -239,11 +246,11 @@ function execFile(file, args, options, done) {
 /**
  * Stands still until every start that was asked for is over, and tells what became of them ('spawn'
  * or 'error') before it is back. For the quit: a program that is just being started has no number
- * yet by which it could be ended, and would be left behind.
+ * yet by which it could be ended, and would be left behind. False: the time was over before that.
  */
 function finishStarts(ms = FINISH_MS) {
   const owner = host;
-  if (!owner) return;
+  if (!owner) return true;
   const until = Date.now() + ms;
   for (;;) {
     const now = Atomics.load(owner.returned, 0);
@@ -251,6 +258,7 @@ function finishStarts(ms = FINISH_MS) {
     Atomics.wait(owner.returned, 0, now, until - Date.now());
   }
   for (let got; (got = receiveMessageOnPort(owner.port));) hear(owner, got.message);
+  return Atomics.load(owner.returned, 0) >= owner.starts;
 }
 
 module.exports = { spawn, fork, execFile, finishStarts, theHost };

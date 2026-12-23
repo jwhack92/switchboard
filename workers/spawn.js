@@ -11,7 +11,38 @@ const tell = (id, message) => port.postMessage({ id, ...message });
 const partsOf = ({ message, code, errno, syscall, path, signal, killed }) => Object.fromEntries(
   Object.entries({ message, code, errno, syscall, path, signal, killed }).filter(([, value]) => value !== undefined));
 
-function begin(id, kind, file, args, options) {
+/**
+ * Into the registry of driver-custody.js in the moment it has a number, and not when the main thread
+ * hears of it: an app that is killed while its main thread is busy would leave a program that no later
+ * start knows. One that cannot be recorded is ended. → null, or why.
+ */
+function notRecorded(pid, startedAtMs, { dir, ...record }) {
+  const store = require('../driver-store');
+  const custody = require('../driver-custody');
+  store.init({ dir });
+  custody.init({ store });
+  try { custody.register({ ...record, pid, startedAtMs }); return null; } catch (error) {
+    try { custody.killTree(pid); } catch { /* it has ended */ }
+    return { message: error.message, code: 'NOT_RECORDED' };
+  }
+}
+
+/** Passes on what it prints, but no more than this ahead of who reads it: then the program waits, as at a full pipe. */
+const AHEAD_BYTES = 1024 * 1024;
+function passOn(id, out, stream) {
+  let ahead = 0;
+  stream.on('data', (chunk) => {
+    ahead += chunk.length;
+    if (ahead >= AHEAD_BYTES) stream.pause();
+    tell(id, { out, chunk });
+  });
+  return (bytes) => {
+    ahead -= bytes;
+    if (ahead < AHEAD_BYTES && stream.isPaused()) stream.resume();
+  };
+}
+
+function begin(id, kind, file, args, { record, ...options }) {
   if (kind === 'execFile') {
     const child = childProcess.execFile(file, args, options, (error, stdout, stderr) => tell(id, { answer: { error: error && partsOf(error), stdout, stderr } }));
     child.stdin?.on('error', () => {}); // it has ended without a look at it
@@ -20,6 +51,7 @@ function begin(id, kind, file, args, options) {
   }
   // Electron says this for a fork of the main thread; here it is said, so that no window opens.
   const asNode = kind === 'fork' && process.versions.electron ? { env: { ...(options.env || process.env), ELECTRON_RUN_AS_NODE: '1' } } : {};
+  const startedAtMs = Date.now(); // not when it was asked for: another start can have been in the way for longer than the registry forgives
   const child = childProcess[kind](file, args, { ...options, ...asNode });
   let isOver = false;
   child.on('error', (error) => {
@@ -30,16 +62,19 @@ function begin(id, kind, file, args, options) {
     tell(id, { failed: partsOf(error) });
   });
   if (child.pid === undefined) return;
+  const failed = record && notRecorded(child.pid, startedAtMs, record);
+  if (failed) { isOver = true; tell(id, { failed }); return; }
   children.set(id, child);
   tell(id, { pid: child.pid });
-  for (const out of ['stdout', 'stderr']) child[out]?.on('data', (chunk) => tell(id, { out, chunk }));
+  child.taken = {};
+  for (const out of ['stdout', 'stderr']) if (child[out]) child.taken[out] = passOn(id, out, child[out]);
   child.stdin?.on('error', (error) => tell(id, { inputError: partsOf(error) }));
   if (kind === 'fork') child.on('message', (said) => tell(id, { said }));
   child.on('exit', (code, signal) => tell(id, { exit: [code, signal] }));
   child.on('close', (code, signal) => { children.delete(id); tell(id, { close: [code, signal] }); });
 }
 
-port.on('message', ({ id, start, file, args, options, input, send, number }) => {
+port.on('message', ({ id, start, file, args, options, input, send, number, taken, out }) => {
   if (start) {
     try { begin(id, start, file, args, options); } catch (error) {
       // An argument that no program can have, as one with a zero in it.
@@ -54,6 +89,7 @@ port.on('message', ({ id, start, file, args, options, input, send, number }) => 
     if (number) tell(id, { number, error: { message: 'Channel closed', code: 'ERR_IPC_CHANNEL_CLOSED' } });
     return;
   }
+  if (taken) child.taken[out]?.(taken);
   if (input !== undefined) { if (input === null) child.stdin?.end(); else child.stdin?.write(input); }
   if (number) child.send(send, (error) => tell(id, { number, error: error && partsOf(error) }));
 });
