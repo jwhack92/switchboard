@@ -805,9 +805,22 @@ function openDiffTab(sessionId, diffId, data) {
 // not read the file, and an image or a PDF is not text. The path is read like any
 // other, but as text where it is that, so that an HTML page can be edited too.
 // The user may be typing somewhere else, so the keyboard stays there.
+//
+// Nobody asked for it: the panel does not open over what is read, and another file in it
+// stays. The file has a tab, and the status bar says so for a while.
+const CLAUDE_FILE_MS = 20000;
 function openFileTab(sessionId, data) {
   const target = data.startText ? { text: data.startText, endText: data.endText, focus: false } : undefined;
-  return openFile(sessionId, data.filePath, { target, asText: true });
+  const show = () => openFile(sessionId, data.filePath, { target, asText: true });
+  const state = getSessionState(sessionId);
+  const tab = state.tabs.addFile(data.filePath, { asText: true });
+  if (state.tabs.visible && state.tabs.active === tab) { show(); return; }
+  if (currentPanelSessionId !== sessionId) return;
+  if (state.tabs.visible) renderTabStrip(state);
+  showStatusNote({
+    key: 'claude-file', text: `Claude opened ${basename(data.filePath)}`, ms: CLAUDE_FILE_MS,
+    action: { label: 'Show', run: () => { if (filePanelState.get(sessionId) === state) show(); } },
+  });
 }
 
 /**
