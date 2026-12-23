@@ -57,9 +57,17 @@ The menu of a folder has **Stop all sessions…** while some run there, which na
 
 To bring back only some, choose them in [Tidy up sessions](#tidy-up-many-old-sessions).
 
+### Undo
+
+What is taken away or changed by mistake comes back with **Undo** in the status bar: an archive, a stop at an empty prompt, a new name, labels taken off, a session moved to another project, a folder or session dragged to another place, a bookmark with its note, a corrected line of a plan or todo list, a deleted track, scheduled task or saved prompt.
+
+- The line goes after some seconds, or when the next one comes. After that, type **undo** in the quick switcher: it lists the last 20 of this window, the newest first.
+- After a reload of the window only deleted tracks, removed projects, detached folders and deleted scheduled tasks are still in that list. When the window closes or Switchboard ends, the list is empty.
+- What cannot be brought back is asked about first, and the question says what is lost.
+
 ### Hide a folder
 
-**Hide folder** in **Folder settings…** takes a folder out of the lists, and the cross in the header of a worktree does the same for that one. Nothing is deleted. **Undo** is in the status bar for some seconds; later, **Add folder…** shows it again.
+**Hide folder** in **Folder settings…** takes a folder out of the lists, and the cross in the header of a worktree does the same for that one. Nothing is deleted. **Undo** is in the status bar; later, **Add folder…** shows it again too.
 
 **Add folder…** opens at the folder you used last, or at the one in **Where to look for new folders** in **Global settings**.
 

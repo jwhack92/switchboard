@@ -8,7 +8,7 @@ The Projects tab puts folders, sessions, a plan, files and Git of one project on
 - **Plan** — This tab shows the phases that sessions keep in `plan-tracker.md`, and the open items of `todos.md`. You can tick them, and start a session on one.
 - **New track…** in the menu of a project divides its sessions into lines of work. The Overview then shows the last sessions of each track, and all that run.
 - The menu of a project is a right-click on it in the list, or **…** on its page. What belongs to the page and is not needed every hour is there: a new track, its folder, **Mark as done**, and under **More** its scheduled tasks.
-- **Mark as done** in the same menu puts a finished project away, and **Reopen project** brings it back. **Remove project…** takes it out of Switchboard; its folder and its sessions stay on disk.
+- **Mark as done** in the same menu puts a finished project away, and **Reopen project** brings it back. **Remove project…** takes it out of Switchboard; its folder and its sessions stay on disk. [Undo](finding-sessions.md#undo) brings back its tracks, scheduled tasks and list of folders until Switchboard ends.
 
 - **Attach folder…** under **More** in the menu of a project adds a folder, as it is or as a new Git worktree. **Settings** on its page lists the folders with their branches.
 - Drag files from outside over the page to copy them into the project: **Recent files** says where to drop them.

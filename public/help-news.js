@@ -28,6 +28,7 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '23 December 2026, 18:00', entries: [
+    { id: 'undo-later', group: 'safety', text: 'Take back a slip also later: a deleted scheduled task, a new name, a move, an archive.', where: 'Undo in the status bar, or type undo in the quick switcher', key: 'switcher', also: 'restore revert mistake labels bookmark drag' },
     { id: 'calm-panel', group: 'git', text: 'See less at once in the Git tab and in files: what is rare is in the menu … of each page.', where: 'Git tab of a project, and a file or a diff beside the terminal: …', key: 'git-refresh', show: 'git-changes', also: 'refresh reload clean up open outside' },
   ] },
   { title: '23 December 2026, 17:00', entries: [
