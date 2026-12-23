@@ -39,6 +39,29 @@ test('a session opened from the Older fold keeps its row there until another one
   assert.deepEqual(seen(page).slice(0, 4), ['live', 'run', 'shop', 'c'], 'it runs, so it is with those that are open');
 });
 
+test('a folder of the Older fold that shows all still does after a filter or a search, and "show fewer" is kept too', () => {
+  const names = ['a0', 'a1', 'a2', 'a3', 'a4', 'a5'];
+  const page = listPage({ projects: [project('/w/live', ['run'], 0), project('/w/shop', names, 10)], activePtyIds: new Set(['run']), storage: { olderFoldOpen: '1' } });
+  const line = 'older-' + idOf('/w/shop');
+  const filter = (on) => { page.context.showRunningOnly = on; page.draw(); };
+  const search = (ids) => { page.context.searchMatchIds = ids && new Set(ids); page.draw(); };
+  assert.deepEqual(inFold(page), names.slice(0, 3));
+  page.click(line);
+  assert.deepEqual(inFold(page), names);
+  filter(true);
+  filter(false);
+  assert.deepEqual(inFold(page), names, 'after a filter');
+  search(['run']);
+  search(null);
+  assert.deepEqual(inFold(page), names, 'after a search');
+  assert.ok(page.byId(line).classList.contains('expanded'));
+  page.click(line);
+  filter(true);
+  filter(false);
+  assert.deepEqual(inFold(page), names.slice(0, 3));
+  assert.ok(!page.byId(line).classList.contains('expanded'));
+});
+
 test('with the fold closed the session on screen is with its project: nothing hides it', async () => {
   const page = boot({ storage: { olderFoldOpen: '1' } });
   await page.show('c');
@@ -156,8 +179,9 @@ test('a search shows what it found in a folded project, and folds it again at it
   assert.deepEqual([folded('/w/live'), folded('/w/docs')], [true, true]);
 });
 
-test('folders that were folded are folded again after a search during which the list was grouped otherwise', () => {
-  const page = boot({ localStorage: { getItem: () => null, setItem() {} }, ListHand: { places: () => () => undefined }, sessionOnScreen: () => null, stampHtml: (el, html) => { el.innerHTML = html; } });
+/** With the other groupings (list-views.js). search: the ids a search found, null to end it. */
+function bootGrouped(more) {
+  const page = boot({ localStorage: { getItem: () => null, setItem() {} }, ListHand: { places: () => () => undefined }, sessionOnScreen: () => null, stampHtml: (el, html) => { el.innerHTML = html; }, ...more });
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'public/list-views.js'), 'utf8'), page.context);
   Object.assign(page.context, { buildSessionItem: ({ sessionId }) => {
     const row = Object.assign(page.page.document.createElement('div'), { id: 'si-' + sessionId, className: 'session-item' });
@@ -165,10 +189,15 @@ test('folders that were folded are folded again after a search during which the 
     row.dataset.sessionId = sessionId;
     return row;
   } });
-  const folded = () => page.byId(head('/w/live')).classList.contains('collapsed');
+  page.draw();
   const search = (ids) => { page.context.searchMatchIds = ids && new Set(ids); page.draw(); };
   const group = (by) => page.context.window.ListViews.choose({ group: by });
-  page.draw();
+  return { page, search, group, folded: (id) => page.byId(id).classList.contains('collapsed') };
+}
+
+test('folders that were folded are folded again after a search during which the list was grouped otherwise', () => {
+  const { page, search, group, folded: isFolded } = bootGrouped();
+  const folded = () => isFolded(head('/w/live'));
   page.click(head('/w/live'));
   assert.equal(folded(), true);
   search(['run']);
@@ -182,6 +211,113 @@ test('folders that were folded are folded again after a search during which the 
   assert.equal(folded(), false, 'what was found is seen');
   search(null);
   assert.equal(folded(), true);
+});
+
+/** Grouped by state, with two sessions that run. idle: the group "Idle"; is(id, state) and draw. */
+function bootStates() {
+  const states = new Map();
+  const found = bootGrouped({ activePtyIds: new Set(['run', 'old']) });
+  const { page } = found;
+  page.context.stateForSession = ({ sessionId }) => ({ state: states.get(sessionId) || (page.context.activePtyIds.has(sessionId) ? 'idle' : '') });
+  const is = (id, state) => { states.set(id, state); page.draw(); };
+  const rowSeen = () => !!page.byId('si-run')?.getClientRects().length;
+  return { ...found, is, rowSeen, idle: 'ph-list-quiet' };
+}
+
+test('a search hit that moves into a group that was folded is seen there, and the group is folded again afterwards', () => {
+  const { page, search, group, folded, is, rowSeen, idle } = bootStates();
+  group('state');
+  page.click(idle);
+  is('run', 'running');
+  search(['run']);
+  is('run', 'idle');
+  assert.ok(rowSeen(), 'its turn ended while the search was on');
+  search(null);
+  assert.equal(folded(idle), true);
+});
+
+test('a folded group that had left the list before the search began does not hide what is found', () => {
+  const { page, search, group, folded, is, rowSeen, idle } = bootStates();
+  group('state');
+  page.click(idle);
+  is('run', 'running');
+  is('old', 'running');
+  assert.equal(page.byId(idle), null);
+  search(['run']);
+  is('run', 'idle');
+  assert.ok(rowSeen());
+  search(null);
+  assert.equal(folded(idle), true);
+});
+
+test('grouped by state while a filter is on, a group that was folded before shows what was found', () => {
+  const { page, search, group, folded, rowSeen, idle } = bootStates();
+  group('state');
+  page.click(idle);
+  group('folder');
+  search(['run']);
+  group('state');
+  assert.ok(rowSeen());
+  search(null);
+  assert.equal(folded(idle), true);
+});
+
+test('a folded folder stays folded when the grouping was changed back to Folder during a filter that found something in it', () => {
+  const { page, search, group, folded } = bootGrouped();
+  page.click(head('/w/live'));
+  group('state');
+  search(['run']);
+  group('folder');
+  search(null);
+  assert.equal(folded(head('/w/live')), true);
+});
+
+test('a folder whose last session ends during a filter is not folded afterwards: it would hide the next one that starts', () => {
+  for (const isGrouped of [false, true]) {
+    const { page, search, group } = bootGrouped({ activePtyIds: new Set(['run', 'a']) });
+    const { activePtyIds } = page.context;
+    page.click(head('/w/live'));
+    if (isGrouped) {
+      group('state');
+      activePtyIds.delete('run');
+      page.draw();
+    }
+    search(['a']);
+    if (isGrouped) group('folder');
+    activePtyIds.delete('run');
+    search(null);
+    assert.ok(page.byId(idOf('/w/live')).classList.contains('closed'));
+    activePtyIds.add('run');
+    page.draw();
+    assert.ok(page.byId('si-run').getClientRects().length, isGrouped ? 'grouped otherwise meanwhile' : 'by folder all the time');
+  }
+});
+
+test('a folder that left the list and was opened again before that is not folded by a later filter', () => {
+  const { page, search, group, folded } = bootGrouped();
+  const { projects } = page;
+  page.click(head('/w/live'));
+  group('state');
+  group('folder');
+  page.click(head('/w/live'));
+  const [live] = projects.splice(0, 1);
+  page.draw();
+  search(['run']);
+  projects.unshift(live);
+  page.draw();
+  search(null);
+  assert.equal(folded(head('/w/live')), false);
+});
+
+test('a folder that was opened again after a change of the grouping is not folded by a later filter', () => {
+  const { page, search, group, folded } = bootGrouped();
+  page.click(head('/w/live'));
+  group('state');
+  group('folder');
+  page.click(head('/w/live'));
+  search(['a']);
+  search(null);
+  assert.equal(folded(head('/w/live')), false);
 });
 
 test('a reload while a filter is on keeps how the folders were without it', () => {
@@ -231,7 +367,7 @@ function place({ rows = {} } = {}) {
       return top === undefined ? null : { getClientRects: () => [1], getBoundingClientRect: () => ({ top: top - list.scrollTop, bottom: top + 30 - list.scrollTop }) };
     } };
   const module = { exports: {} };
-  const page = load(fs.readFileSync(path.join(ROOT, 'public/list-place.js'), 'utf8'), { file: 'public/list-place.js', globals: { module, sidebarContent: list, activeSessionId: 'a', CSS: { escape: (s) => s } } });
+  const page = load(fs.readFileSync(path.join(ROOT, 'public/list-place.js'), 'utf8'), { file: 'public/list-place.js', globals: { module, sidebarContent: list, activeSessionId: 'a', openSessions: new Map(), CSS: { escape: (s) => s } } });
   return { list, page, ListPlace: page.module.exports };
 }
 
@@ -264,6 +400,47 @@ test('a filter that is turned off again leaves the list where it was', () => {
   page.activeSessionId = 'b';
   ListPlace.filter(true, false, () => {});
   assert.ok(list.scrollTop <= 5000 && list.scrollTop + 500 >= 5030);
+});
+
+test('a session that came on screen by itself does not take the list to its row when the filter or the search ends', () => {
+  for (const [how, begin, end] of [
+    ['a filter', (ListPlace) => ListPlace.filter(false, true, () => {}), (ListPlace) => ListPlace.filter(true, false, () => {})],
+    ['a search', (ListPlace) => ListPlace.searchBegins('pier'), (ListPlace) => ListPlace.searchEnded()],
+    ['a search that outlives its filter', (ListPlace) => { ListPlace.filter(false, true, () => {}); ListPlace.searchBegins('pier'); },
+      (ListPlace) => { ListPlace.filter(true, false, () => {}); ListPlace.searchEnded(); }],
+  ]) {
+    const { list, page, ListPlace } = place({ rows: { a: 700, b: 5000 } });
+    list.scrollTop = 450;
+    begin(ListPlace);
+    // session-recent.js, after a Stop.
+    ListPlace.stay('b');
+    page.activeSessionId = 'b';
+    ListPlace.follow('b');
+    end(ListPlace);
+    assert.equal(list.scrollTop, 450, how);
+  }
+});
+
+test('a session that gets another id does not take the list to its row when the filter or the search ends, one that was opened does', () => {
+  for (const [how, begin, end] of [
+    ['a filter', (ListPlace) => ListPlace.filter(false, true, () => {}), (ListPlace) => ListPlace.filter(true, false, () => {})],
+    ['a search', (ListPlace) => ListPlace.searchBegins('pier'), (ListPlace) => ListPlace.searchEnded()],
+  ]) {
+    const { list, page, ListPlace } = place({ rows: { a: 5000, a2: 5000, b: 5000 } });
+    const { openSessions } = page;
+    openSessions.set('a', {}).set('b', {});
+    list.scrollTop = 450;
+    begin(ListPlace);
+    // onSessionForked (app.js), after /clear.
+    openSessions.set('a2', openSessions.get('a')).delete('a');
+    page.activeSessionId = 'a2';
+    end(ListPlace);
+    assert.equal(list.scrollTop, 450, how);
+    begin(ListPlace);
+    page.activeSessionId = 'b';
+    end(ListPlace);
+    assert.ok(list.scrollTop <= 5000 && list.scrollTop + 500 >= 5030, how);
+  }
 });
 
 /** 60 folders of one row, 100 px each. One that was just made counts with 240 px until it comes into view. */

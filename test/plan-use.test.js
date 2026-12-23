@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { AFTER_MS } = require('../plan-use');
 const { boot, T0 } = require('../test-support/plan-use-boot');
 const { againAfter, paceText, aheadChip, hintText, goOnText, allTick, linesOf, percent } = require('../public/plan-use');
-const { sessionStateOf, pillFor, stateText } = require('../public/session-state');
+const { sessionStateOf, pillFor, stateText, limitText } = require('../public/session-state');
 
 const MIN = 60000;
 const HOUR = 60 * MIN;
@@ -462,6 +462,17 @@ test('the row of a session that stopped says so while it rests, also under a men
   assert.deepEqual(shown({ limit: { untilMs: T0 } }), ['limit over', 'Idle · stopped, limit over']);
   assert.equal(shown({ limit: { untilMs: null } })[0], 'limit reached');
   assert.equal(shown({ limit: { untilMs: T0 + HOUR }, busy: true, busySinceMs: T0 })[0], '');
+});
+
+test('in the evening a limit that ends in the night says its time without a day, and a later one with it', () => {
+  const now = new Date(2026, 11, 22, 23, 40).getTime();
+  const text = (untilMs, more) => limitText({ untilMs, ...more }, now);
+  const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  assert.equal(text(now + HOUR), `limit until ${clock(now + HOUR)}`);
+  assert.equal(text(now + HOUR, { goOn: true }), `goes on ${clock(now + HOUR)}`);
+  assert.equal(text(now + 11 * HOUR), `limit until ${clock(now + 11 * HOUR)}`);
+  assert.match(text(now + 13 * HOUR), /^limit until tomorrow /, 'twelve hours on, the same time by the clock could be meant');
+  assert.match(text(now + 72 * HOUR), /^limit until \p{L}/u);
 });
 
 test('a tick stays when the session only changed its model or effort, and goes with a turn', async () => {

@@ -200,6 +200,7 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
 
 const OLDER_FOLD_KEY = 'olderFoldOpen';    // per window, as the groups are
 const olderSessions = new Map();    // id of a folder's list in the Older fold -> its sessions, with or without a row
+const shownAll = new Set();    // the lines of those folders that "show all" opened. A filter or a search takes them off the page
 const isOlderFoldOpen = () => sessionStorage.getItem(OLDER_FOLD_KEY) === '1';
 
 /** The one line for all sessions that have no row above, and under it, once opened, their folders. */
@@ -244,7 +245,8 @@ function buildOlderFolder({ path, name, project, sessions, preview, total }) {
   list.id = 'older-list-' + fId;
   olderSessions.set(list.id, sessions);
   // Behind "show all" there can be hundreds: they get their rows when it is clicked.
-  const isExpanded = !!document.getElementById(line.id)?.classList.contains('expanded');
+  const isExpanded = shownAll.has(line.id);
+  line.classList.toggle('expanded', isExpanded);
   // One that others just pushed there can be under the pointer, and stays until it leaves.
   const isShownNow = (item) => {
     const el = document.getElementById(item.kind === 'slug' ? slugId(fId, item.slug) : 'si-' + item.session.sessionId);
@@ -545,7 +547,7 @@ function renderProjects(projects, resort) {
   }
   if (byFolder) newSidebar.append(...FolderGroupsView.folderBlocks(placeGroups(groups), buildProjectGroup, { filtered: anyFilterActive }));
   else {
-    newSidebar.append(...ListViews.build([...drawn.values()], { resort }));
+    newSidebar.append(...ListViews.build([...drawn.values()], { resort, filtered: anyFilterActive }));
     // No row speaks for these: a folder found by its name alone, and one whose task runs or failed.
     newSidebar.append(...[...drawn.values()].filter(({ project, hasTaskBadge }) => project._projectMatchedOnly || hasTaskBadge)
       .map((group) => buildProjectGroup({ ...group, visible: [], closed: !group.project._projectMatchedOnly,
@@ -621,9 +623,6 @@ function renderProjects(projects, resort) {
       if (fromEl.matches('.project-header, .worktree-header, .slug-group')) {
         // A closed group has no rows to hide, and shows them when it opens again.
         toEl.classList.toggle('collapsed', fromEl.classList.contains('collapsed') && !toEl.parentElement.matches('.closed'));
-      }
-      if (fromEl.classList.contains('sessions-more-toggle') && fromEl.classList.contains('expanded')) {
-        toEl.classList.add('expanded');
       }
       if (fromEl.classList.contains('slug-group-older') && fromEl.style.display !== 'none') {
         toEl.style.display = '';
@@ -817,7 +816,9 @@ function rebindSidebarEvents(projects) {
     moreBtn.onclick = (e) => {
       if (e.target.closest('button')) return;
       moreBtn.classList.toggle('expanded');
-      if (moreBtn.classList.contains('expanded') && olderList.dataset.unfilled) SidebarMotion.drawStill();
+      const all = moreBtn.classList.contains('expanded');
+      shownAll[all ? 'add' : 'delete'](moreBtn.id);
+      if (all && olderList.dataset.unfilled) SidebarMotion.drawStill();
     };
 
     const archiveOlderBtn = moreBtn.querySelector('.sessions-older-archive-btn');
