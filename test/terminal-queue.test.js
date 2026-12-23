@@ -160,7 +160,8 @@ test('only a terminal it is attached to is read, and twice is once', (t) => {
 function pageOf(entry) {
   const { load } = require('../test-support/source-cut');
   const sessions = new Map([['s', entry]]);
-  return load(cut('public/terminal-manager.js', '// What a running session printed before', '// --- Stale-row repaint ---')
+  return load(cut('public/terminal-manager.js', 'function applyFit(', 'function scheduleFitRetry(')
+    + cut('public/terminal-manager.js', '// What a running session printed before', '// --- Stale-row repaint ---')
     + cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
     + cut('public/terminal-manager.js', 'function cancelScheduledFlush(', 'function scheduleFlush('), { file: 'public/terminal-manager.js', globals: {
     console, setTimeout, clearTimeout, cancelAnimationFrame() {}, TerminalQueue, openSessions: sessions, activeSessionId: 's', gridViewActive: false,
@@ -192,6 +193,25 @@ test('what came behind the last of the history is read before the terminal gets 
   await read(terminal);
   assert.equal(terminal.cols, 76);
   assert.deepEqual(talkOf(terminal), ['#1:~', LONG, '#3:the while~', '#4:~']);
+});
+
+test('a fit that reads the size of the history leaves the terminal to that, and main hears of its own size at the end', async (t) => {
+  const terminal = open(t);
+  const told = [];
+  const entry = { terminal, session: { sessionId: 's' }, history: { sizeKey: 7 } };
+  const page = pageOf(entry);
+  page.window.api.resizeTerminal = (id, cols, rows) => told.push([cols, rows]);
+  page.takeHistorySizes(entry);
+  terminal.onResize(() => page.tellSize(entry));
+  page.safeFit = () => { if (!entry.history?.sized) page.applyFit(entry, { dims: { cols: 100, rows: 30 }, rows: 30, measured: true }); };
+  const { peek } = require('../test-support/source-cut');
+  peek(page, 'terminalWriteBuffers').set('s', { chunks: ['\x1b[=40;120;7tthe history\r\n'], syncDepth: 0 });
+  page.safeFit(); // shown, or its pane has got another size, before the page has read any of it
+  assert.deepEqual([terminal.cols, terminal.rows], [120, 40]);
+  entry.history.sent = true;
+  await new Promise((done) => { page.endHistory(entry, done); });
+  assert.deepEqual([terminal.cols, terminal.rows], [100, 30]);
+  assert.deepEqual(told, [[100, 30]], 'its console has the size of the history until then');
 });
 
 test('a session that is shown while its history comes in keeps the size of that, also when another terminal has one', (t) => {
