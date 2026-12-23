@@ -8,9 +8,10 @@
 // sessions that were left over lost what was above the last 256 KB.
 //
 // This reads the numbers of a line instead, and looks at the style only where it changes. The
-// text is the same to the letter: the rules are those of StringSerializeHandler in
-// @xterm/addon-serialize, and test/terminal-text.test.js compares the two. A packed line
-// (scrollback-pack.js) is read without getting its cells back for good.
+// rules are those of StringSerializeHandler in @xterm/addon-serialize, and the text is the same
+// to the letter but for two faults of it, which lost something of the screen (`repairs`).
+// test/terminal-text.test.js compares the two. A packed line (scrollback-pack.js) is read
+// without getting its cells back for good.
 //
 // When xterm looks other than expected, the addon does it as before.
 // Loaded before terminal-manager.js.
@@ -44,6 +45,12 @@
     if (n >= 16) return `${base + 8};5;${n}`;
     return `${n & 8 ? base + 60 + (n & 7) : base + (n & 7)}`;
   }
+
+  // Where the addon is wrong. 22 ends bold and dim, also when only one of them ends. And a gap is a
+  // move to the right, which does not leave a row that is full: what came after it was written over
+  // the last character, in the next row or in a window of another width. Spaces go on in the next row.
+  // False only to compare with the addon.
+  let repairs = true;
 
   const fgFlags = INVERSE | BOLD | BLINK | INVISIBLE | STRIKE, bgFlags = OVERLINE | ITALIC | DIM;
   const looksSame = (from, fg, bg, underline) => underline === from.underline
@@ -80,8 +87,15 @@
     flag(bg & ITALIC, from.bg & ITALIC, 3, 23);
     flag(bg & DIM, from.bg & DIM, 2, 22);
     flag(fg & STRIKE, from.fg & STRIKE, 9, 29);
+    if (repairs && codes.includes(22)) { // it may have come after the 1, and the one that goes on was on before
+      if (fg & BOLD) codes.push(1);
+      if (bg & DIM) codes.push(2);
+    }
     return codes.join(';');
   }
+
+  /** What of a style one sees on a space as well, as the numbers that turn it on. */
+  const seenOnSpace = ({ fg, bg, underline }) => [underline && 4, fg & INVERSE && 7, fg & STRIKE && 9, bg & OVERLINE && 53].filter(Boolean).join(';');
 
   /** Runs read(line) while the line has its cells: a packed one has them only for that time. */
   const withCells = (line, read) => (line._read ? line._read(read, []) : read());
@@ -129,6 +143,15 @@
     size = 0;
 
     const putEmpty = () => {
+      if (repairs) {
+        const seen = seenOnSpace(style);
+        if (seen) put('\x1b[24;27;29;55m');
+        room(empty);
+        units.fill(32, size, size += empty);
+        if (seen) put(`\x1b[${seen}m`);
+        empty = 0;
+        return;
+      }
       if (colorOf(style.bg) !== ground) put(`\x1b[${empty}X`);
       put(`\x1b[${empty}C`);
       empty = 0;
@@ -221,7 +244,7 @@
   }
 
   /** The serialize addon of one terminal, once it is loaded. False when it is another one than expected. */
-  function attach(addon) {
+  function attach(addon, { asAddon = false } = {}) {
     const slow = addon?._serializeBufferByRange;
     if (typeof slow !== 'function') return false;
     addon._serializeBufferByRange = function (terminal, buffer, range, ...more) {
@@ -231,6 +254,7 @@
       const isKnown = typeof lines?.get === 'function' && lines.get(lines.length - 1)?._data instanceof Uint32Array
         && terminal._core?._inputHandler?._curAttrData && Number.isInteger(start) && Number.isInteger(end) && !more[0];
       if (isKnown) {
+        repairs = !asAddon;
         try { return textOfRows(terminal, buffer, lines, start, end); } catch (err) { console.warn('[terminal] its text is read by xterm', err); }
       }
       return slow.call(this, terminal, buffer, range, ...more);
