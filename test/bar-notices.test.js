@@ -47,11 +47,11 @@ test('what has no room is cut off, so no button lies under another one', () => {
   for (const box of ['#bar-notices', '#status-bar-note', '.start-set-line']) assert.ok(cut.selector.split(', ').includes(box), box);
 });
 
-test('a line or a notice gets the room it needs: of the counts, then of the names of the buttons that can wait', () => {
+test('a line or a notice gets the room it needs: that of the names of the buttons that can wait', () => {
   const shrink = (what) => Number(/flex-shrink: ([\de]+)/.exec(rules.find((rule) => rule.selector === `${BAR} > ${what}` && rule.below === Infinity)?.body)?.[1]);
-  const [counts, names, hint] = [shrink('#status-bar-info'), shrink(`:is(${CAN_WAIT.join(', ')})`), shrink('.status-low')];
+  const [names, hint] = [shrink(`:is(${CAN_WAIT.join(', ')})`), shrink('.status-low')];
   // A line of status-note.js gives way with 9999 (style.css), a notice with 999.
-  assert.ok(counts >= names * 1000 && names >= 9999 * 1000 && hint === names, `${counts}, ${names}, ${hint}`);
+  assert.ok(names >= 9999 * 1000 && hint === names, `${names}, ${hint}`);
   const page = read('index.html') + read('session-memory.js');
   for (const one of CAN_WAIT) assert.ok(page.includes(`id="${one.slice(1)}"`) || page.includes(`id = '${one.slice(1)}'`), `${one} is in the status bar`);
 });

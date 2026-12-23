@@ -1149,7 +1149,7 @@ function buildRowShell(session, st) {
   stampHtml(dragHandle, '<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 2h0M6 2h0M2 7h0M6 7h0M2 12h0M6 12h0"/></svg>');
 
   const shell = make('div', 'session-item', make('div', 'session-row', dragHandle, buildStateSymbol(),
-    make('span', 'session-marks'), make('div', 'session-summary'), buildSessionPill(),
+    make('div', 'session-summary'), make('span', 'session-marks'), buildSessionPill(),
     make('span', 'session-data', make('span', 'session-time')), buildRowActions(shown, session.archived)));
   showSessionState(shell, st);
   // The pill is for what this one session says.
@@ -1162,7 +1162,7 @@ function buildRowShell(session, st) {
 function buildSessionItem(session) {
   const st = stateForSession(session);
   const item = buildRowShell(session, st);
-  const [, , marksEl, summaryEl, , dataEl] = item.firstChild.children;
+  const [, , summaryEl, marksEl, , dataEl] = item.firstChild.children;
   item.id = 'si-' + session.sessionId;
   if (session.type === 'terminal') item.classList.add('is-terminal');
   if (session.archived) item.classList.add('archived-item');
@@ -1174,7 +1174,7 @@ function buildSessionItem(session) {
 
   const displayName = cleanDisplayName(SessionChains.titleOf(session));
 
-  // What applies to the session, as small marks in front of its name. Asked of
+  // What applies to the session, as small marks behind its name. Asked of
   // speech here and not kept, because every render builds the row again.
   if (session.starred) marksEl.append(buildMark('session-pin', `${window.PinColors?.pinText(session) || 'Pinned'}: click to unpin`, ICONS.pin(12)));
   window.PinColors?.dressRow(item, session);
@@ -1206,10 +1206,10 @@ function buildSessionItem(session) {
   const timeEl = dataEl.firstChild;
   timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
 
-  // Context tokens of a running session, e.g. "412K", and a bar beside them
-  // (ctx-handoff.js). Both spans are always created, and the number is left
-  // empty when there is nothing to show (CSS hides both), so ctx-handoff.js can
-  // fill them in place between renders. Derived here on every render because
+  // Context tokens of a running session, e.g. "412K" (ctx-handoff.js). The span
+  // is always created, and left empty when there is nothing to show, so
+  // ctx-handoff.js can fill it in place between renders. The stylesheet shows it
+  // once a handoff is near. Derived here on every render because
   // morphdom rebuilds this element; guarded and wrapped because a missing or
   // broken meter must not cost the row.
   try {
@@ -1223,10 +1223,6 @@ function buildSessionItem(session) {
       handoffChip.title = chip.title;
     }
     dataEl.insertBefore(handoffChip, timeEl);
-    const ctxBar = document.createElement('span');
-    ctxBar.className = 'ctx-bar';
-    if (typeof handoffFillBar === 'function') handoffFillBar(ctxBar, session.sessionId);
-    dataEl.insertBefore(ctxBar, timeEl);
   } catch {}
 
   // Ultracode on: a bolt among the marks (ctx-handoff.js). Built, left empty

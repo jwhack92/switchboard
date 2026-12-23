@@ -3,7 +3,6 @@
 #status-bar button#status-bar-quota:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; border-radius: 3px; }
 #status-bar button#status-bar-quota:hover .quota-pct { text-decoration: underline; }
 
-.session-pill.limit { border-color: var(--c-waiting-77); color: var(--c-waiting-77); }
 @container sidebar (max-width: 200px) {
   #sidebar-content .session-pill.limit .pill-text { display: none; }    /* its tooltip and the details card say it */
 }

@@ -15,7 +15,9 @@ Under **Older** a folder shows its newest sessions, and **show all** the rest. *
 - A right-click on a session or a folder, or **⋯**, has everything else.
 - With the keyboard: `F6` goes from the terminal to the list and back, `Up` and `Down` go through it. With the file panel open, `F6` goes there first, and `Shift+F6` straight to the list.
 
-**Details** in the menu of a session, or behind **…** in the terminal header, shows what its row has no room for: what you asked it last and what it said, what it does now and for how long, its session ID, its branch, its agents, its pull requests, the memory its programs use, and the folder it works in, when that is another one than it stands under. For a session that does not run, it says how full its context was at the end. The text can be selected and copied, and `Esc` or a click elsewhere closes it.
+A row shows how full the context of a session is once a handoff is near, such as `312K`. The small signs behind a name say what is special: pinned, muted, started by a schedule, open in another window. Rest the pointer on one for its meaning.
+
+**Details** in the menu of a session, or behind **…** in the terminal header, shows what its row has no room for: what you asked it last and what it said, what it does now and for how long, its context, its session ID, its branch, its agents, its pull requests, the memory its programs use, and the folder it works in, when that is another one than it stands under. For a session that does not run, it says how full its context was at the end. The text can be selected and copied, and `Esc` or a click elsewhere closes it.
 
 ### Filters
 
@@ -85,7 +87,7 @@ The side buttons of the mouse, `Alt+Left` and `Alt+Right`, or **More** in the Vi
 
 ### Search
 
-The box above the list finds words anywhere in your conversations, in any order, and shows the lines. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt** searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
+The box above the list finds words anywhere in your conversations, in any order, and shows the lines. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt**, in the box while you search, searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
 
 ## Tell sessions apart
 

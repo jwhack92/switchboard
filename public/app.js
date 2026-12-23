@@ -1,4 +1,3 @@
-const statusBarInfo = document.getElementById('status-bar-info');
 const statusBarActivity = document.getElementById('status-bar-activity');
 const terminalsEl = document.getElementById('terminals');
 const sidebarContent = document.getElementById('sidebar-content');
@@ -986,6 +985,8 @@ function renderSpeechControl() {
   const btn = speechBtn || document.createElement('button');
   btn.className = 'stop-btn' + (trouble ? ' speech-fails' : on ? ' speech-on' : '');
   btn.setAttribute('aria-pressed', String(!!on));
+  // Off it is in the View menu. The one that was just pressed keeps the keyboard until that goes on.
+  btn.hidden = !on && document.activeElement !== btn;
   btn.textContent = trouble ? 'Voice fails' : on ? 'Voice on' : 'Voice off';
   btn.title = available
     ? (on ? 'Replies and alerts are read aloud, as chosen in Settings. Click to silence.'
@@ -995,12 +996,15 @@ function renderSpeechControl() {
   btn.disabled = !available;
   if (speechBtn) return;
   speechBtn = btn;
-  btn.addEventListener('click', () => {
-    if (!window.speech) return;
-    window.speech.setEnabled(!window.speech.isEnabled());
-    speechChanged('voice');
-  });
+  btn.addEventListener('click', switchVoice);
+  btn.addEventListener('blur', () => setTimeout(renderSpeechControl));
   speechEl.replaceChildren(btn);
+}
+
+function switchVoice() {
+  if (!window.speech) return;
+  window.speech.setEnabled(!window.speech.isEnabled());
+  speechChanged('voice');
 }
 
 /** The voice was switched here or in another window, or fails; or another window muted a session. */
@@ -1498,7 +1502,6 @@ function noteOutputForCheck(sessionId) {
 function showWhoRuns() {
   updateRunningIndicators();
   updateTerminalHeader();
-  if (projectsLoadedOnce) { try { renderDefaultStatus(); } catch {} }
 }
 
 /** Main says of a session that it runs, before the next check has asked (signals-client.js). */
@@ -1784,7 +1787,6 @@ async function loadProjectsNow({ resort, reason }) {
   if (!projectsLoadedOnce && typeof listReleasedSessions === 'function') listReleasedSessions();
   projectsLoadedOnce = true;
   window.FirstStart?.show();
-  renderDefaultStatus();
   syncTerminalHeaderName();
   // The corner notice names a session by the title of its row: one drawn before the rows were loaded gets its title now.
   if (typeof MainFaultNotice !== 'undefined' && MainFaultNotice && typeof MainFaultNotice.redraw === 'function') MainFaultNotice.redraw();
@@ -2539,7 +2541,8 @@ document.addEventListener('visibilitychange', projectReload.resume);
 // Status bar
 let activityTimer = null;
 
-function renderDefaultStatus() {
+/** What there is altogether, for the tooltip of the line above the list. */
+function totalsText() {
   const totalSessions = cachedAllProjects.reduce((n, p) => n + p.sessions.length, 0);
   const totalProjects = cachedAllProjects.length;
   const running = activePtyIds.size;
@@ -2552,8 +2555,7 @@ function renderDefaultStatus() {
   parts.push(`${totalProjects} folder${totalProjects === 1 ? '' : 's'}`);
   const projectCount = (cachedProjectTreeAll?.projects || []).filter(p => p.status === 'active').length;
   if (projectCount > 0) parts.push(`${projectCount} project${projectCount === 1 ? '' : 's'}`);
-  const text = parts.join(' \u00b7 ');
-  if (statusBarInfo.textContent !== text) statusBarInfo.textContent = text; // drawn again even when it is the same
+  return parts.join(' \u00b7 ');
 }
 
 window.api.onStatusUpdate((text, type) => {

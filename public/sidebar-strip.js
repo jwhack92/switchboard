@@ -73,19 +73,20 @@
   function fill(sign, id) {
     const session = sessionMap.get(id);
     const st = stateForId(id);
+    const state = SessionState.shownState(st);
     const name = (session && SessionChains.nameOf(session)) || (session ? 'New session' : id.slice(0, 8));
     const lines = [name, SessionState.stateText(st), session?.projectPath ? listedFolderName(session.projectPath) : '',
       window._isOwnedElsewhere?.(id) ? 'Open in another window — click to bring it here' : ''].filter(Boolean);
     const isHere = id === activeSessionId;
-    const key = [st.state, isHere, ...lines].join('\n');
+    const key = [state, isHere, ...lines].join('\n');
     if (sign.dataset.drawn === key) return;
     sign.dataset.drawn = key;
-    sign.dataset.state = st.state;
+    sign.dataset.state = state;
     sign.title = lines.join('\n');
     sign.setAttribute('aria-label', lines.join(', '));
     sign.classList.toggle('active', isHere);
     if (isHere) sign.setAttribute('aria-current', 'true'); else sign.removeAttribute('aria-current');
-    stampHtml(sign.firstChild, SidebarModel.stateSymbol(st.state));
+    stampHtml(sign.firstChild, SidebarModel.stateSymbol(state));
     sign.lastChild.textContent = initials(name);
   }
 

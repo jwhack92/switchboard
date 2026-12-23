@@ -22,7 +22,7 @@ const HELP_MORE = [
   { id: 'closed-window', group: 'sessions', text: 'Open a closed window again, with its sessions that still run.', where: 'The status bar of the other windows for 20 seconds, then the quick switcher', also: 'reopen restore' },
   { id: 'grid', group: 'sessions', text: 'See all open sessions of a window at once.', where: 'Session grid, in the View menu', key: 'grid', also: 'overview tile split side cards' },
 
-  { id: 'voice', group: 'alerts', text: 'Have replies and alerts read aloud.', where: 'Voice off in the status bar. Settings: Voice', show: 'setting:sv-speak-replies', also: 'speech speak talk tts audio' },
+  { id: 'voice', group: 'alerts', text: 'Have replies and alerts read aloud.', where: 'Voice, under More in the View menu. Settings: Voice', show: 'setting:sv-speak-replies', also: 'speech speak talk tts audio' },
   { id: 'mute', group: 'alerts', text: 'Turn off the voice and the notifications of one session.', where: 'Mute, under More in the menu of a session', also: 'silent quiet loud unmute' },
   { id: 'sound', group: 'alerts', text: 'Hear a sound when a session needs you.', where: 'Settings: Sound when a session needs you', show: 'setting:sv-questionSound', also: 'beep chime audio' },
   { id: 'stats', group: 'alerts', text: 'See your activity, and the tokens of each folder, day, model and session.', where: 'The Stats tab', show: 'stats', also: 'statistics usage cost heatmap' },

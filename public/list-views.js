@@ -181,7 +181,7 @@
   }
 
   const groupNow = (session) => stateGroupOf({
-    state: stateForSession(session).state,
+    state: SessionState.shownState(stateForSession(session)),
     unopened: didNotOpen(session.sessionId),
     elsewhere: runsElsewhere(session.sessionId) ? elsewhereState(session.sessionId) : null,
   });

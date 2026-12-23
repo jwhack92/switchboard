@@ -81,8 +81,7 @@
     const state = [
       SessionState.stateText(st),
       turnRuns(st) && sinceMs ? `for ${lengthText(nowMs - sinceMs)}` : st.longMinutes === null ? '' : `${st.longMinutes}m`,
-      st.waiting ? 'waiting on workflows' : '',
-      st.behind ? 'its own turn has ended' : '',
+      st.behind || st.waiting ? 'its own turn has ended' : '',
     ];
     // By the name of their folder: nothing on disk has a better one.
     const workflows = (st.workflows?.list || []).map((wf) => `${wf.id} ${wf.finished}/${wf.started}`);
@@ -266,7 +265,7 @@
     }));
     const lines = detailsLines(session, {
       st, nowMs, agents, name, timeOf: clock, sinceMs: SessionState.turnOf(sessionSignals.get(session.sessionId)).sinceMs,
-      tokens: handoffContextFill(session.sessionId)?.tokens,
+      tokens: handoffContextTokens(session.sessionId),
       tokensAtEnd: hasEnded(session.sessionId) ? asked.contextEnd : 0,
       scheduleName: scheduleById(session.scheduleId)?.name,
       tasks: window.TaskList?.cardText(session.sessionId),

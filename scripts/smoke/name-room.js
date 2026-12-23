@@ -17,7 +17,7 @@ const TAGS = {
   'a question': { state: 'attention' },
 };
 
-/** What is wrong with the room in a row, at each width and with each tag: texts. The pointer is on the row or not, as it is. withMarks: three symbols before the name, and a file it shares. */
+/** What is wrong with the room in a row, at each width and with each tag: texts. The pointer is on the row or not, as it is. withMarks: three symbols behind the name, and a file it shares. */
 const measure = (session, withMarks) => `(() => {
   const item = document.querySelector(${JSON.stringify(row(session))}), sidebar = document.getElementById('sidebar'), was = sidebar.style.width, wrong = [];
   const name = item.querySelector('.session-summary'), line = item.querySelector('.session-row');
@@ -43,7 +43,7 @@ const measure = (session, withMarks) => `(() => {
       }
       // Those that wrapped out of sight stand below the row's line.
       const symbols = [...marks.querySelectorAll('svg')].map((el) => el.getBoundingClientRect()).filter((box) => box.width && box.top < marks.getBoundingClientRect().bottom);
-      [...symbols, name.getBoundingClientRect()].forEach((box, i, all) => { if (i && box.left < all[i - 1].right - 0.5) wrong.push(width + ' wide, ' + what + ': symbol ' + i + ' lies under what follows'); });
+      [name.getBoundingClientRect(), ...symbols].forEach((box, i, all) => { if (i && box.left < all[i - 1].right - 0.5) wrong.push(width + ' wide, ' + what + ': symbol ' + i + ' lies under what follows'); });
     }
   } finally {
     sidebar.style.width = was;

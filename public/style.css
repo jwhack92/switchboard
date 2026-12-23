@@ -64,16 +64,6 @@ body { display: flex; flex-direction: column; }
   z-index: 100;
 }
 
-#status-bar-info {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* In a narrow window the note gets the place of the counts: a button alone says nothing. */
-@media (max-width: 1000px) {
-  #status-bar-info:has(+ #status-bar-note:not(:empty)) { display: none; }
-}
 #status-bar-note {
   display: flex;
   align-items: center;
@@ -1028,7 +1018,7 @@ body { display: flex; flex-direction: column; }
 #sidebar-content .session-data {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-shrink: 0;
 }
 /* The bolt is always in there and empty when it does not apply. */
@@ -1052,7 +1042,7 @@ body { display: flex; flex-direction: column; }
   #sidebar-content .session-marks { flex-shrink: 1; min-width: 12px; overflow-x: clip; }
   #sidebar-content .session-marks:has(> :nth-child(2 of :not(:empty))) { min-width: 29px; }    /* no symbol over another one */
   #sidebar-content .session-marks:has(> :nth-child(3 of :not(:empty))) { min-width: 46px; }
-  #sidebar-content .session-marks:has(> :nth-child(3 of :not(:empty))) ~ :is(.session-summary, .session-rename-input) { min-width: clamp(32px, 100% - 170px, 72px); }
+  #sidebar-content :is(.session-summary, .session-rename-input):has(~ .session-marks > :nth-child(3 of :not(:empty))) { min-width: clamp(32px, 100% - 170px, 72px); }
   #sidebar-content .session-marks > :has(.mark-label) { flex-shrink: 1; min-width: 12px; }
 }
 #sidebar-content .session-rename-input { margin: 0; }
@@ -1143,8 +1133,7 @@ body { display: flex; flex-direction: column; }
 .pill-sym svg { display: block; }
 #sidebar-content [data-state="error"] .session-state { color: var(--c-failed-63); }
 #sidebar-content [data-state="attention"] .session-state { color: var(--c-waiting-77); animation: pulse-dot 1.8s ease-in-out 3; }
-#sidebar-content [data-state="long"] .session-state { color: var(--c-waiting-77); }
-#sidebar-content [data-state="running"] .session-state { color: var(--c-busy-77); }
+#sidebar-content :is([data-state="long"], [data-state="running"]) .session-state { color: var(--c-busy-77); }
 #sidebar-content [data-state="ready"] .session-state { color: var(--c-text-100); }
 #sidebar-content [data-state="ready"] .session-summary { color: var(--c-text-100); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) {
@@ -1168,8 +1157,6 @@ body { display: flex; flex-direction: column; }
 .session-pill .pill-sym svg { width: 9px; height: 9px; }
 .session-pill.error { background: var(--c-failed-fill-56); color: var(--c-text-100); }
 .session-pill.attention { background: var(--c-waiting-fill-77); color: var(--c-on-bright-19b); }
-.session-pill.long { border-color: var(--c-waiting-77); color: var(--c-waiting-77); }
-.session-pill:is(.workflow, .agents) { background: rgb(var(--c-accent-tint11) / 0.16); color: var(--c-accent-83c); }
 
 /* ---- Details of a session, from its menu (sidebar-details.js) ---- */
 #sidebar-details-card {
@@ -1217,24 +1204,19 @@ body { display: flex; flex-direction: column; }
 
 /* ---- Sidebar at its narrowest: about 250 to 270 px on screen at a UI scale of 135% ----
    What the rows and headers can spare makes room for the names. An alarm pill
-   keeps its color and shape, its word is in the tooltip; a long turn keeps its
-   minutes. */
+   keeps its color and shape, its word is in the tooltip; one that works for
+   long keeps its minutes. */
 @container sidebar (max-width: 200px) {
   /* Under the pointer the buttons of a folder take the place of its count. */
   #sidebar-content .sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label, .older-folder-empty),
   #sidebar-content .project-parent,
-  #sidebar-content .ctx-bar,
   #sidebar-content .session-archive-btn,
-  #sidebar-content .session-pill.error .pill-text,
-  #sidebar-content .session-pill.attention .pill-text,
-  #sidebar-content .session-pill.workflow .pill-sym,    /* its text begins with 'wf' */
+  #sidebar-content .session-pill:is(.error, .attention) .pill-text,
   #sidebar-content .pill-word { display: none; }
-  #sidebar-content .session-data:has(.ctx-bar.over) .handoff-chip { color: var(--c-waiting-62b); }
   #sidebar-header { padding-left: 10px; padding-right: 10px; }
   #sidebar-tools { padding-left: 8px; padding-right: 8px; }
   #sidebar-content .session-row { gap: 4px; }
   #sidebar-content .session-summary { min-width: 32px; }
-  #sidebar-content .session-pill { padding: 0 4px; }
   #sidebar-content .session-time { min-width: 0; }
 }
 /* The name goes first. A mark that no longer fits beside it wraps out of
@@ -4271,9 +4253,6 @@ body { display: flex; flex-direction: column; }
   opacity: .45;
   background: rgb(var(--c-brand-tint) / .10);
 }
-
-/* ---- A session that is open in a different window ---- */
-.session-item.owned-elsewhere .session-summary { opacity: .8; }
 
 /* ---- While a drag is in flight ---- */
 /* The ghost that follows the cursor is a separate always-on-top window
@@ -7380,39 +7359,15 @@ body.session-drop-target #session-drop-overlay { display: flex; }
    400K and for a handoff that is due, green for one that is written. */
 
 /* ---- Token chip on a Sessions-sidebar row ----
-   Always in the row, empty unless the session is running and has a reading. */
+   Always in the row, empty unless the session is running and has a reading, and
+   shown once a handoff is near, as the button in the header is. It stays gray:
+   on a row, amber and red are for a session that needs the user. */
 .handoff-chip {
   flex-shrink: 0;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.handoff-chip:empty { display: none; }
-
-/* ---- Bar beside the chip ----
-   Full at 1M tokens, with a tick at the handoff limit; what is over it is
-   orange. The number stays gray at every level: on a row, amber and red are for
-   a session that needs the user. */
-.ctx-bar {
-  position: relative;
-  flex-shrink: 0;
-  width: 24px;
-  height: 3px;
-  background: linear-gradient(to right, var(--c-quiet-64g) calc(var(--ctx-fill) * 100%), rgb(var(--c-veil) / 0.14) 0);
-}
-.ctx-bar.over {
-  background: linear-gradient(to right, var(--c-quiet-64g) calc(var(--ctx-tick) * 100%), var(--c-waiting-fill-62) 0 calc(var(--ctx-fill) * 100%), rgb(var(--c-veil) / 0.14) 0);
-}
-.ctx-bar::after {
-  content: '';
-  position: absolute;
-  left: calc(var(--ctx-tick) * 100%);
-  top: -2px;
-  bottom: -2px;
-  width: 1px;
-  background: rgb(var(--c-veil) / 0.4);
-}
-.handoff-chip:empty + .ctx-bar { display: none; }
-.handoff-chip.handoff-stale + .ctx-bar { opacity: 0.45; }
+.handoff-chip:is(:empty, :not(.handoff-warn, .handoff-danger, .handoff-due, .handoff-written)) { display: none; }
 
 /* A reading that is no longer being updated (ctx-handoff.js staleReading; the
    visible case is a session after /clear). The number stays, dimmed, and the

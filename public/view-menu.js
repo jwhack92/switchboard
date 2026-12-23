@@ -60,9 +60,10 @@
    * scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
    * labels: { names, on } of the labels in use (session-labels.js), or null. They go into the search box.
    * oneRow: session-chains.js
+   * voice: { on, available }, or null where there is none to switch.
    * view: { group, order }, how the list is put together (list-views.js).
    */
-  function items(flags, act, { keys = {}, hasScheduled = false, scripted = null, labels = null, oneRow = true, groups = {}, view = { group: 'folder', order: 'used' } } = {}) {
+  function items(flags, act, { keys = {}, hasScheduled = false, scripted = null, labels = null, oneRow = true, groups = {}, voice = null, view = { group: 'folder', order: 'used' } } = {}) {
     const oneOf = (part, labels) => Object.entries(labels).map(([name, label]) => (
       { label, icon: view[part] === name ? CHOSEN : NOT_CHOSEN, checked: view[part] === name, role: 'menuitemradio', onClick: () => act.choose(part, name) }));
     const some = [
@@ -102,6 +103,8 @@
         { label: 'Cloud sessions', onClick: () => act.cloud() },
         { label: 'Scheduled tasks', onClick: () => act.schedules() },
         { label: 'Tidy up sessions…', icon: TIDY_ICON, onClick: () => act.tidy() },
+        ...(voice ? [{ sep: true }, { ...tick('Voice', voice.on, () => act.voice()), disabled: !voice.available,
+          title: voice.available ? 'Replies and alerts are read aloud, as chosen in Settings' : 'No voice was found on this computer' }] : []),
       ] },
     ];
   }
@@ -221,9 +224,11 @@
         loadProjects({ resort: true });
       },
       tidy: () => window.TidySessions.open(),
+      voice: switchVoice,
       fold: (fold) => window.FoldAll.setGroups(fold),
     }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window'), switcher: AppKeys.label('switcher'), answers: AppKeys.label('answers'),
-      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, scripted: scriptedNow(), hasScheduled: cachedAllProjects.some((project) => project.sessions.some((session) => session.scheduleId)), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
+      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, scripted: scriptedNow(), hasScheduled: cachedAllProjects.some((project) => project.sessions.some((session) => session.scheduleId)), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups(),
+      voice: window.speech && window.tts ? { on: window.speech.isEnabled(), available: window.tts.isAvailable() } : null }), { anchor: viewBtn });
     const lineOf = (root, label) => [...root.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === label);
     const parent = behind && lineOf(menu, behind);
     if (parent) menu._keys.enter(parent);
