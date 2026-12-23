@@ -813,6 +813,8 @@ function isOnSomeDisplay(x, y) {
   });
 }
 
+function workAreas() { return screen.getAllDisplays().map((display) => display.workArea); }
+
 /** Bounds for a window we are creating with no explicit position. */
 function nextWindowBounds() {
   const global = getSetting('global') || {};
@@ -825,19 +827,16 @@ function nextWindowBounds() {
   // The layout is saved while a closing window is still there, so after a close
   // this slot can be where the window that stayed is.
   if (saved && saved.width && saved.height && !windowPlace.isTaken(saved, open)) {
-    const bounds = { width: saved.width, height: saved.height };
-    if (saved.x != null && saved.y != null && isOnSomeDisplay(saved.x, saved.y)) {
-      bounds.x = saved.x;
-      bounds.y = saved.y;
-    }
-    return bounds;
+    const { x, y, width, height } = saved;
+    if (x != null && y != null && isOnSomeDisplay(x, y)) return windowPlace.savedOn({ x, y, width, height }, workAreas());
+    return windowPlace.sizeOn(saved, screen.getPrimaryDisplay().workArea);
   }
 
   // No free saved slot for this index: cascade off the focused window so a new
   // window never lands exactly on top of an existing one.
   const anchor = open[Math.max(0, registry.allWindows().findIndex(w => w.isFocused()))];
   if (anchor) return windowPlace.cascade(anchor, screen.getDisplayNearestPoint({ x: anchor.x, y: anchor.y }).workArea, open);
-  return { width: 1400, height: 900 };
+  return windowPlace.sizeOn(windowPlace.FIRST, screen.getPrimaryDisplay().workArea);
 }
 
 // A window whose page crashed loads it again by itself. The sessions live in
@@ -3735,7 +3734,7 @@ function toggleFullScreen(win) {
 
 /** createWindow options for a saved place. One that is on no display any more gets the usual place. */
 function savedPlace(bounds) {
-  return bounds && isOnSomeDisplay(bounds.x, bounds.y) ? { bounds } : {};
+  return bounds && isOnSomeDisplay(bounds.x, bounds.y) ? { bounds: windowPlace.savedOn(bounds, workAreas()) } : {};
 }
 
 /** Makes the other windows of the last run. Every window then fetches its own sessions (restore-take). */

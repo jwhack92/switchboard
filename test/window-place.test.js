@@ -60,7 +60,7 @@ function boot(open, layout) {
       registry: { allWindows: () => h.open, windowCount: () => h.open.length },
       mergeSetting: (_key, value) => { h.layout = value.windowLayout; },
       getSetting: () => ({ windowLayout: h.layout }),
-      screen: { getAllDisplays: () => [{ bounds: SCREEN }], getDisplayNearestPoint: () => ({ workArea: SCREEN }) },
+      screen: { getAllDisplays: () => [{ bounds: SCREEN, workArea: SCREEN }], getPrimaryDisplay: () => ({ workArea: SCREEN }), getDisplayNearestPoint: () => ({ workArea: SCREEN }) },
       setTimeout, clearTimeout,
     } });
   h.next = () => ({ ...context.nextWindowBounds() });

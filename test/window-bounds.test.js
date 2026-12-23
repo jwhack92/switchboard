@@ -24,7 +24,7 @@ function next(windowLayout, windows, workArea = WORK_AREA) {
       windowPlace: require('../window-place'),
       getSetting: () => ({ windowLayout }),
       registry: { windowCount: () => windows.length, allWindows: () => windows },
-      screen: { getAllDisplays: () => [{ bounds: workArea }], getDisplayNearestPoint: () => ({ workArea }) },
+      screen: { getAllDisplays: () => [{ bounds: workArea, workArea }], getPrimaryDisplay: () => ({ workArea }), getDisplayNearestPoint: () => ({ workArea }) },
     },
   });
   return { ...context.nextWindowBounds() };
@@ -64,4 +64,27 @@ test('a window beside another stays inside the work area', () => {
       assert.ok(got.y + got.height <= area.y + area.height, where);
     }
   }
+});
+
+const SMALL = { x: 0, y: 0, width: 1024, height: 728 };
+
+test('on a small screen the first window is as large as the screen, and on a large one 1400 by 900', () => {
+  assert.deepEqual(next([], [], SMALL), { width: 1024, height: 728 });
+  assert.deepEqual(next([], []), { width: 1400, height: 900 });
+});
+
+test('a saved place that is larger than the only screen is made to fit, one that has room is kept', () => {
+  assert.deepEqual(next([{ x: 300, y: 100, width: 1300, height: 700 }], [], SMALL), { x: 0, y: 28, width: 1024, height: 700 });
+  assert.deepEqual(next([{ x: 400, y: 300, width: 900, height: 600 }], [], SMALL), { x: 400, y: 300, width: 900, height: 600 });
+  assert.deepEqual(next([{ x: 5000, y: 100, width: 1300, height: 900 }], [], SMALL), { width: 1024, height: 728 });
+});
+
+test('a maximized window, which Windows says is a little larger than its screen, keeps its place', () => {
+  const whole = { x: -8, y: -8, width: 1040, height: 744 };
+  assert.deepEqual(next([whole], [], SMALL), whole);
+});
+
+test('a window over two screens stays as wide as it was', () => {
+  const wide = { x: 0, y: 0, width: 2000, height: 700 };
+  assert.deepEqual(require('../window-place').savedOn(wide, [SMALL, { ...SMALL, x: 1024 }]), wide);
 });
