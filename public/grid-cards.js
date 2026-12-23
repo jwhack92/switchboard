@@ -128,6 +128,14 @@
     drawButton();
   }, { root: grid, threshold: [0, 0.5] });
 
+  // A jump can take a card from below the view to above it, and it was in view in no frame: the browser tells nothing then.
+  grid.addEventListener('scrollend', () => {
+    if (!gridCards.size) return;
+    const { top } = grid.getBoundingClientRect();
+    for (const card of gridCards.values()) if (isMissed(card)) places.get(card).above = card.getBoundingClientRect().top < top;
+    drawButton();
+  });
+
   new MutationObserver((records) => {
     for (const { addedNodes, removedNodes } of records) {
       for (const el of removedNodes) if (el.classList?.contains('grid-card')) { watcher.unobserve(el); places.delete(el); }

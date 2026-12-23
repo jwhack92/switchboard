@@ -1302,11 +1302,12 @@ async function runSearch() {
     if (only) hideSearchAlso(); else searchAlso(tab, query, searchTitlesOnly, { isHeld: true });   // asked for second, shown with the list
     answer = await asked;
     if (tab === 'memory') return;
+    if (mine !== searchVersion) return; // what else was found belongs to the next one by now, and waits for its list
     if (tab === 'sessions') await searchAlsoWithList();
   } catch (err) {
     console.error('[search] failed', err);
-    searchAlsoWithList();
     if (mine !== searchVersion) return;
+    searchAlsoWithList();
     searchShown = null;   // or the next draw puts the line of the last search back
     showSearchStatus('The search failed. Try again.');
     return;

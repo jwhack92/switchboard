@@ -178,6 +178,74 @@ async function runChecks(run, out, results) {
     await talk(page, id, 'and on');
   });
 
+  await check('a button of a card at the edge of the view does what it says, also when the press takes as long as one of a hand', async () => {
+    await page.click(`${card(order[0])} .grid-card-name`, 'the first card');
+    await settle();
+    // Only the header of the first card below the view, and a little of its terminal.
+    const id = await page.eval(`(() => { const all = [...terminalsEl.querySelectorAll('.grid-card')], one = all.find((el) => el.offsetTop > all[0].offsetTop + 2 * all[0].offsetHeight);
+      terminalsEl.scrollTo({ top: terminalsEl.scrollTop + one.getBoundingClientRect().top - terminalsEl.getBoundingClientRect().bottom + 60, behavior: 'instant' }); return one.dataset.sessionId; })()`);
+    await settle();
+    const at = await page.eval(`(() => { const box = document.querySelector(${q(`${card(id)} .grid-card-alone-btn`)}).getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+    await sleep(120);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+    await page.waitFor('it alone', `!gridViewActive && activeSessionId === ${q(id)}`);
+    await page.click('#grid-back-btn', 'Grid');
+    await page.waitFor('the grid', 'gridViewActive');
+    await settle();
+  });
+
+  await check('text that is marked in a card at the edge of the view is the text under the pointer', async () => {
+    const id = order.at(-1);
+    await page.click(`${card(order[0])} .grid-card-name`, 'the first card');
+    await settle();
+    await page.eval(`terminalsEl.scrollTo({ top: terminalsEl.scrollTop + gridCards.get(${q(id)}).getBoundingClientRect().top - terminalsEl.getBoundingClientRect().bottom + 200, behavior: 'instant' })`);
+    await settle();
+    const at = await page.eval(`(() => { const { terminal } = openSessions.get(${q(id)}), box = terminal.element.querySelector('.xterm-screen').getBoundingClientRect(), { active } = terminal.buffer;
+      const line = (y) => active.getLine(active.viewportY + y).translateToString(true);
+      return { x: box.left + 2, y: box.top + 2.5 * box.height / terminal.rows, row: box.height / terminal.rows, wide: box.width, text: [2, 3, 4].map(line).join('\\n').trimEnd() }; })()`);
+    const point = (part) => ({ x: at.x + part * (at.wide - 6), y: at.y + part * 2 * at.row, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point(0) });
+    for (const part of [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]) { await sleep(30); await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point(part), buttons: 1 }); }
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point(1) });
+    same('marked', (await page.eval(`openSessions.get(${q(id)}).terminal.getSelection()`)).replace(/\r/g, '').trimEnd(), at.text);
+    await page.waitFor('the card whole in view', `gridCards.get(${q(id)}).getBoundingClientRect().bottom <= terminalsEl.getBoundingClientRect().bottom + 1`);
+    await page.eval(`openSessions.get(${q(id)}).terminal.clearSelection()`);
+  });
+
+  await check('a double click on an answer sends it, and the grid stays', async () => {
+    const id = order[1];
+    await page.click(`${card(order[0])} .grid-card-name`, 'the first card');
+    await settle();
+    await type(id, 'permit');
+    await page.waitFor('the answers', `document.querySelectorAll(${q(`${card(id)} .ao-choice`)}).length === 3`);
+    await sleep(700);
+    const at = await page.pointAt(`${card(id)} .ao-choice[data-n="1"]`, 'Yes');
+    for (const clickCount of [1, 2]) {
+      for (const kind of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type: kind, x: at.x, y: at.y, button: 'left', clickCount });
+      await sleep(120);
+    }
+    await says(page, id, 'answered: 1');
+    if (!await page.eval('gridViewActive')) throw new Error('the card is shown alone');
+    await page.waitFor('the card to be as the others', `!document.querySelector('.grid-answers')`);
+  });
+
+  await check('the arrow to one that asks out of view is right after a jump past it', async () => {
+    await page.eval(`terminalsEl.scrollTo({ top: 0, behavior: 'instant' })`);
+    await settle();
+    const id = await page.eval(`(() => { const all = [...gridCards].filter(([, el]) => el.getBoundingClientRect().top > terminalsEl.getBoundingClientRect().bottom); return all[0][0]; })()`);
+    await type(id, 'permit');
+    const says1 = (arrow) => page.waitFor(`the arrow ${arrow}`, `document.getElementById('grid-needs-btn').textContent === '1 needs you ${arrow}'`);
+    await says1('\u2193');
+    await page.eval(`terminalsEl.scrollTo({ top: terminalsEl.scrollHeight, behavior: 'instant' })`);
+    await says1('\u2191');
+    await page.click('#grid-needs-btn', '1 needs you');
+    await hasKeyboard(page, id);
+    await page.key('1', { code: 'Digit1', keyCode: 49, text: '1' });
+    await says(page, id, 'answered: 1');
+    await settle();
+  });
+
   // Chromium takes contexts away when there are too many of them, or when the driver starts again.
   await check('cards of one width have the same columns, drawn with the graphics card or without', async () => {
     const drawn = `[...gridCards.keys()].map((id) => [...openSessions.get(id).terminal.element.querySelectorAll('canvas')].map((el) => el.getContext('webgl2')).find((gl) => gl && !gl.isContextLost()) || null)`;
