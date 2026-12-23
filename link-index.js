@@ -61,9 +61,9 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
 
   /**
    * `where` says in words where the note is. `group`: the knowledge folder; notes of one group are near.
-   * `found`: the links in `text`, when they were read before (readLinks).
+   * `found`: the links in `text`, when they were read before (readLinks). `name`: its name, when the text is not here.
    */
-  function set(kind, file, { text = '', found = findLinks(text), title, where, group = '' }) {
+  function set(kind, file, { text = '', found = findLinks(text), name = noteName(text), title, where, group = '' }) {
     remove(kind, file);
     const id = idOf(file);
     const inProjects = kind === 'memory' && id.startsWith(projectsId);
@@ -71,7 +71,7 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
       kind, id, path: file, title, where, dir: paths.dirname(id),
       group: inProjects ? id.slice(projectsId.length).split(paths.sep)[0] : group,
       inProject: inProjects ? id.slice(projectsId.length).split(paths.sep).slice(1).join('/') : null,
-      name: fold(noteName(text)),
+      name: fold(name),
       tail: '/' + withoutMd(fold(id.replace(/\\/g, '/'))),
       keys: new Map(),
     };

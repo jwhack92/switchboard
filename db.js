@@ -731,6 +731,7 @@ const stmts = {
   `),
   projectDelete: db.prepare('DELETE FROM projects WHERE id = ?'),
   projectFoldersList: db.prepare('SELECT * FROM project_folders WHERE projectId = ? ORDER BY sortOrder, path'),
+  worktreeSource: db.prepare("SELECT sourcePath FROM project_folders WHERE path = ? AND mode = 'worktree' ORDER BY projectId, sortOrder LIMIT 1").pluck(),
   projectFoldersListAll: db.prepare('SELECT * FROM project_folders ORDER BY projectId, sortOrder, path'),
   projectFolderUpsert: db.prepare(`
     INSERT INTO project_folders (projectId, path, mode, sourcePath, branch, sortOrder)
@@ -1188,6 +1189,11 @@ function listAllProjectFolders() {
   return stmts.projectFoldersListAll.all();
 }
 
+/** The repository a worktree folder of a project was made from, or null: asked for each folder of the list, so not by reading all of them. */
+function worktreeSourceOf(folderPath) {
+  return stmts.worktreeSource.get(folderPath) || null;
+}
+
 function upsertProjectFolder(row) {
   stmts.projectFolderUpsert.run(
     row.projectId, row.path, row.mode || 'in-place',
@@ -1395,6 +1401,7 @@ function moveSessionAssignment(fromId, toId) {
 
 const { moveFolderData } = require('./folder-moved').folderMovedStore(db, { writing });
 const settingsCarry = require('./settings-carry-db').settingsCarryStore(db, { writing });
+const noteReads = require('./note-reads-db').noteReadsStore(db, { writing });
 
 const writeCount = db.prepare('SELECT total_changes()').pluck();
 /** Rows written through this connection so far: the same number means that nothing here was written since. */
@@ -1418,7 +1425,7 @@ return {
   searchByType, getSearchTitles, getSearchTexts, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
-  listProjectFolders, listAllProjectFolders, upsertProjectFolder, deleteProjectFolder,
+  listProjectFolders, listAllProjectFolders, worktreeSourceOf, upsertProjectFolder, deleteProjectFolder,
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,
   listSchedules, listSchedulesByProject, getSchedule, insertSchedule, updateSchedule, deleteSchedule,
   getImportedScheduleFiles, importLegacySchedule,
@@ -1426,7 +1433,7 @@ return {
   setSessionAssignment, copySessionAssignment, copyStar, moveSessionAssignment,
   insertPlanLink, listPlanLinks, rekeyPlanLinks,
   listSavedPrompts, putSavedPrompts, deleteSavedPrompt, moveFolderData,
-  ...sessionLinks, ...settingsCarry,
+  ...sessionLinks, ...settingsCarry, ...noteReads,
   closeDb,
 };
 }
@@ -1470,7 +1477,7 @@ function noteDamage(err) {
 const INDEX_CALLS = new Set(['isCachePopulated', 'getAllCached', 'getCachedByFolder', 'getCachedFolder', 'getCachedSession', 'getProjectPathsBySlug',
   'upsertCachedSessions', 'deleteCachedSession', 'deleteCachedFolder', 'getFolderMeta', 'getAllFolderMeta', 'setFolderMeta',
   'upsertSearchEntries', 'updateSearchTitle', 'deleteSearchSession', 'deleteSearchFolder', 'syncSearchType', 'keepSearchEntries',
-  'searchByType', 'getSearchTitles', 'getSearchTexts', 'isSearchIndexPopulated']);
+  'searchByType', 'getSearchTitles', 'getSearchTexts', 'isSearchIndexPopulated', 'listNoteReads', 'putNoteRead', 'keepNoteReads']);
 let faultListener = null;
 const BUSY_AGAIN_WAIT_MS = 50;
 /** While another program holds the database: the write count at the first refusal. Else null. */
