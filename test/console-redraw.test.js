@@ -217,6 +217,21 @@ test('two sizes before the console draws for the first: its rows are the ones of
   assert.equal(bareOf(textOf(terminal)), bareOf([...lines(1, 30), longLine(31, 60), ...lines(32, 33), ...[34, 35, 36].map((n) => longLine(n, 60))]));
 });
 
+test('the console draws for a size that is not the last, narrower and with fewer rows: what stood beside and below goes', async (t) => {
+  const terminal = open(t);
+  const long = 'line 33 is longer than the console is wide in between ...';
+  await write(terminal, [...lines(1, 32), long, ...lines(34, 40)].join('\r\n'));
+  terminal.resize(50, 10);
+  terminal.resize(60, 16);
+  const first = ['line 32 of the talk'.padEnd(50), `${long}\x1b[K`, ...lines(34, 40).map((row) => `\x1b[44m${row}\x1b[K\x1b[m`)]; // a full row has no erase
+  await write(terminal, `\x1b[?25l\x1b[H${first.join('\r\n')}\x1b[?25h\r\n${lines(41, 43).join('\r\n')}`);
+  const { active } = terminal.buffer;
+  assert.equal(active.getLine(active.baseY + 5).getCell(45).getBgColor(), 4, 'an erase that colors the rest of the row');
+  await write(terminal, drawing([...lines(31, 32), long, ...lines(34, 43)], 16));
+  await write(terminal, `\r\n${lines(44, 60).join('\r\n')}`);
+  assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()), [...lines(1, 32), long, ...lines(34, 60)]);
+});
+
 test('a program that goes to a row by its number itself: that stays as it is', async (t) => {
   const bothOf = async (then, size = [60, 14], first = '') => {
     const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];

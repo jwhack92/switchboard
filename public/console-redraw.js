@@ -65,14 +65,19 @@
     return { ...best, isOnly: !second };
   }
 
-  /** A line with only its first `count` characters. */
-  function cut(line, count, nullCell) {
+  /** A line with only its first `x` cells. */
+  function upTo(line, x, nullCell) {
     const kept = line.clone();
-    let x = 0;
-    for (let seen = 0; x < kept.length && seen < count; x++) seen += bare(kept.getString(x)).length;
-    while (x < kept.length && kept.getWidth(x) === 0) x++; // the second half of a wide character
     kept.replaceCells(x, kept.length, nullCell);
     return kept;
+  }
+
+  /** A line with only its first `count` characters. */
+  function cut(line, count, nullCell) {
+    let x = 0;
+    for (let seen = 0; x < line.length && seen < count; x++) seen += bare(line.getString(x)).length;
+    while (x < line.length && line.getWidth(x) === 0) x++; // the second half of a wide character
+    return upTo(line, x, nullCell);
   }
 
   /** False when the xterm of this terminal is another one than expected. */
@@ -96,15 +101,20 @@
     /** The drawing is complete: what is right above it is put right. */
     function settle() {
       if (!before) return;
-      const { lines: old, above } = before;
+      const { lines: old, above, ends } = before;
       before = null;
       const { normal } = buffers;
       if (service.buffer !== normal) return;
       const was = textOf(old);
-      const now = textOf(linesFrom(normal, normal.ybase));
+      const screen = linesFrom(normal, normal.ybase);
+      // A size before the last can be narrower and have fewer rows: then only what was printed is the drawing.
+      const drawn = ends ? screen.map((one, y) => (bare(one.translateToString(true, ends[y] || 0)) ? upTo(one, ends[y] || 0, normal.getNullCell()) : one)) : screen;
+      const now = textOf(drawn);
       const place = placeOf(was.text, now.text);
       if (!place) return;
       const { at } = place;
+      const hasAll = at + place.same === was.text.length;
+      if (ends && hasAll) drawn.forEach((one, y) => normal.lines.set(normal.ybase + y, one)); // what stood beside and below is in it
       let row = was.starts.findLastIndex((start) => start <= at);
       // It begins in the middle of a line that is wrapped another way now: the beginning stays above.
       const begun = at > was.starts[row] ? [cut(old[row], at - was.starts[row], normal.getNullCell())] : [];
@@ -112,7 +122,6 @@
       if (row < above) {
         // Only what the drawing has as well. Where it does not have all the rest, a program has
         // drawn meanwhile: then some of the screen has to fit too, and the text be there once.
-        const hasAll = at + place.same === was.text.length;
         if (!hasAll && (!place.isOnly || place.same < was.starts[above] - at + ENOUGH)) return;
         drop(normal, above - row);
       }
@@ -251,7 +260,7 @@
         }
         sizes.shift();
         sizes[0].isKnown = true;
-        before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())) };
+        before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())), ends: sizes.length > 1 ? [] : null };
       }
       return false;
     });
@@ -271,14 +280,15 @@
       follow();
       const { normal } = buffers;
       const { x, y } = normal;
-      const before = scrolled;
+      const already = scrolled;
       if (last && end > start) {
         if (String.fromCodePoint(data[start]) === last) { start++; col++; }
         last = '';
       }
       print.call(this, data, start, end);
+      if (before?.ends) for (let at = y; at <= normal.y; at++) before.ends[at] = Math.max(before.ends[at] || 0, at < normal.y ? service.cols : normal.x);
       empty = NaN;
-      col += (normal.y - y + scrolled - before) * service.cols + normal.x - x;
+      col += (normal.y - y + scrolled - already) * service.cols + normal.x - x;
       filled = null;
       behind = 0;
       saw();
