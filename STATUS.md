@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 18:21
+Last round: 2026-12-22 18:35
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 18:35 Preview 91f3bb86 is out. The smaller databases passed on Windows and on a real copy; one last review.
 - 2026-12-22 18:21 Whole suite of the next update is running. The switch is released and waits for the user.
 - 2026-12-22 18:06 The switch is ready: 250 of 254 checks passed on Windows 11, the four others explained.
 - 2026-12-22 17:18 Real-app check on Windows 11 is running, nothing failed so far. Three more cloud jobs are merged and wait for their tests.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 00:21 00:31 integ/next 114c77e (window-close in), features get paste-picture and ask-before-quit. Tested line df6b9da.
 - 2026-12-22 00:11 00:13 integ/next df6b9da, integ/features 8211cf1 (7 features). 10 cloud runs working. Viewer and reliability merges in their last tests.
 - 2026-12-21 23:54 00:00 integ/next d959382, tested line ed9ddd7 green. Viewer and reliability merges running. Features collected on integ/features.
-- 2026-12-21 23:36 integ/next: bench, git-reads, faster end of a hanging git, dialogs, broken branch. 17 cloud runs. Seven feature branches started, none merged. Waiting: CI of the newest commit.
