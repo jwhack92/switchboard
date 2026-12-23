@@ -42,7 +42,8 @@ test('main tells every window what was saved for all of them', () => {
     globals: { ipcMain: { handle: (name, cb) => handlers.set(name, cb) }, mergeSetting: (_key, patch) => patch, isOwnSetting: () => false, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, sessionKeep: { settingsSaved() {} }, appLook: { settingsSaved() {} }, fromAnywhere: { settingsSaved() {} }, planUse: { settingsSaved() {} }, pullChecks: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} }, SETTING_DEFAULTS: { uiScale: 1 } },
   });
   const merge = handlers.get('merge-setting');
-  merge(null, 'project:/p', { chrome: true });
+  merge(null, 'project:/p', { chrome: true }, ['worktree']);
+  assert.deepEqual(sent.splice(0).map(([name, folder, patch]) => [name, folder, { ...patch }]), [['folder-settings-changed', '/p', { chrome: true, worktree: undefined }]], 'the page of its settings can be open in another window');
   merge(null, 'global', {});
   assert.deepEqual(sent, []);
   merge(null, 'global', { uiScale: 1.2 });

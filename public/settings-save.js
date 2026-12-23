@@ -16,7 +16,8 @@
 //   save.flush()     saves what is typed. Its promise is there when all of it is written or refused
 //   save.problems()  the entries that are not saved: [{ entry, text }]
 //   save.reset(key), save.undo(), save.canUndo()
-//   save.take(patch) another window has saved these
+//   save.take(patch) another window has saved these. undefined: there is no value of its own any more
+//   save.baseChanged() what base() answers is another: the fields without a value of their own show it
 //   save.valueOf(key), save.isOwn(key)
 //
 // Only the one that was changed is written, never the form: another window may have saved since.
@@ -177,6 +178,10 @@
         const value = namesOf(key).every((name) => before[name] === undefined) ? undefined : pick(before, key);
         change(key, value, { values: before, isUndo: true });
         return byKey.get(key);
+      },
+      baseChanged() {
+        for (const { key } of entries) if (!isOwn(key) && !waiting.get(key) && !asking.has(key) && !problems.has(key) && !(key in drafts())) put(key);
+        changed();
       },
       take(patch) {
         for (const { key } of entries) {

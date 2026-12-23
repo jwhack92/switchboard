@@ -2385,6 +2385,7 @@ try {
     const slug = ctxLimitsSlug(projectPath);
     if (!slug) return { ok: false, error: 'This folder cannot have limits of its own.' };
     const result = ctxLimits.writeProjectLimits(claudeCtxDir(), slug, limit, rearm);
+    if (result.ok) registry.broadcast('folder-settings-changed', projectPath, null); // read again: they are in a file of their own
     if (result.ok) log.info(`[ctx-limits] ${slug} limit=${limit == null ? 'default' : limit} rearm=${rearm == null ? 'default' : rearm}`);
     else log.warn(`[ctx-limits] ${slug} refused: ${result.error}`);
     return result;
@@ -2598,6 +2599,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   // A key that was taken out counts as its default from now on.
   const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
   if (key === 'global') globalSettingsSaved(now, value);
+  else if (String(key).startsWith('project:')) registry.broadcast('folder-settings-changed', key.slice('project:'.length), { ...patch, ...Object.fromEntries(unset.map((name) => [name, undefined])) });
   return { ok: true, value };
 });
 

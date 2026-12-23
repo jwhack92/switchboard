@@ -48,12 +48,13 @@ async function openPanel(store, { project = null, voices = [], api = {}, turn = 
   };
   const elements = { 'settings-viewer-body': body };
   let heard = null;
+  let heardFolder = null;
   const window = {
     tts: { loadVoices: async () => voices.map((name) => ({ name })) },
     SessionKeep: { sizeText: (bytes) => `${bytes / 1e9} GB`, showOverview() {} },
     api: {
       getSetting: async (key) => (store[key] ? structuredClone(store[key]) : null),
-      getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {}, onSettingsChanged: (fn) => { heard = fn; },
+      getSettingDefaults: async () => ({ ...DEFAULTS }), getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {}, onSettingsChanged: (fn) => { heard = fn; }, onFolderSettingsChanged: (fn) => { heardFolder = fn; },
       mergeSetting: async (key, patch, unset = []) => {
         patches.push([JSON.parse(JSON.stringify(patch)), [...unset]]);
         store[key] = JSON.parse(JSON.stringify({ ...store[key], ...patch }));
@@ -97,7 +98,7 @@ async function openPanel(store, { project = null, voices = [], api = {}, turn = 
     isShown: () => elements['settings-viewer'].style.display !== 'none',
     said: () => elements['settings-said'].textContent, canUndo: () => elements['settings-undo'].style.visibility === 'visible',
     undo: async () => { elements['settings-undo'].onclick(); await settle(); },
-    hear: (patch) => heard(patch),
+    hear: (patch) => heard(patch), hearFolder: async (...args) => { await heardFolder(...args); await settle(); },
   };
 }
 
@@ -113,6 +114,37 @@ test('a switch is saved when it is turned, alone, and nothing is written by open
   await p.leave();
   assert.equal(p.isShown(), false);
   assert.equal(p.patches.length, 1);
+});
+
+test('the settings of a folder show what another window saves for it, and for the app where the folder has nothing', async () => {
+  const store = { global: { addDirs: '/lib' }, 'project:/w': { permissionMode: 'plan', worktreeName: 'pier' } };
+  const p = await openPanel(store, { project: '/w' });
+  await p.hearFolder('/w', { chrome: true, permissionMode: undefined, dangerouslySkipPermissions: undefined });
+  assert.deepEqual([p.el('sv-chrome').checked, p.el('sv-perm-mode').value, p.el('sv-worktree-name').value], [true, '', 'pier']);
+  await p.hearFolder('/other', { chrome: false });
+  assert.equal(p.el('sv-chrome').checked, true);
+  p.hear({ addDirs: '/lib, /oar', worktreeName: 'quay', chrome: false });
+  assert.deepEqual([p.el('sv-add-dirs').value, p.el('sv-worktree-name').value, p.el('sv-chrome').checked], ['/lib, /oar', 'pier', true], 'its own count');
+  p.type('sv-add-dirs', '/mine');
+  p.hear({ addDirs: '/yours' });
+  assert.equal(p.el('sv-add-dirs').value, '/mine', 'not over what is typed');
+  assert.deepEqual(p.patches, []);
+});
+
+test('the limits of a folder are read again when another window has changed them', async () => {
+  let own = { limit: null, rearm: null };
+  const p = await openPanel({}, { project: '/w', api: { readCtxLimits: async () => ({ own, defaults: { limit: 400000, rearm: 150000 } }) } });
+  own = { limit: 500000, rearm: null };
+  await p.hearFolder('/w', null);
+  assert.deepEqual([p.el('sv-ctx-limit').value, p.el('sv-ctx-rearm').value], ['500', '150']);
+});
+
+test('"Not saved" goes when the number is right again, also when it is the one from before', async () => {
+  const p = await openPanel({});
+  await p.set('sv-visible-count', '0');
+  assert.equal(p.said(), 'Not saved');
+  await p.set('sv-visible-count', '10');
+  assert.deepEqual([p.said(), p.patches], ['', []]);
 });
 
 test('typed text is saved when the field is left, with "change" or without, and when the page closes', async () => {

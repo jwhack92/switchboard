@@ -238,6 +238,8 @@ contextBridge.exposeInMainWorld('api', {
   setAppKey: (id, key) => ipcRenderer.invoke('app-keys-set', id, key),
   onAppKeysChanged: (cb) => ipcRenderer.on('app-keys-changed', (_e, changes) => cb(changes)),
   onSettingsChanged: (cb) => ipcRenderer.on('settings-changed', (_e, patch) => cb(patch)),
+  // Those of a folder. patch: null for its handoff limits, which are in a file of their own
+  onFolderSettingsChanged: (cb) => ipcRenderer.on('folder-settings-changed', (_e, projectPath, patch) => cb(projectPath, patch)),
   onTerminalFontChanged: (cb) => ipcRenderer.on('terminal-font-changed', (_e, settings) => cb(settings)),
   // Global stop
   getDriverStatus: () => ipcRenderer.invoke('driver-status'),

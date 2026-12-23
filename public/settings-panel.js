@@ -73,6 +73,7 @@
   let shells = [];
   let voices = [];
 
+  const thousands = (tokens) => (tokens == null ? undefined : tokens / 1000);
   const quiet = async (ask, none) => { try { return (await ask()) ?? none; } catch { return none; } };
 
   async function openSettingsViewer(scope, projectPath) {
@@ -116,7 +117,6 @@
     // The two handoff limits are in a file of their own (ctx-limits.js in main), in tokens; here in thousands.
     const LIMITS = { 'sv-ctx-limit': 'ctxLimit', 'sv-ctx-rearm': 'ctxRearm' };
     const entries = window.SettingsList.settingsOf(isProject).map((entry) => (LIMITS[entry.id] ? { ...entry, key: LIMITS[entry.id] } : entry));
-    const thousands = (tokens) => (tokens == null ? undefined : tokens / 1000);
     const row = { ...current };
     const limitDefaults = { ctxLimit: thousands(limits?.defaults?.limit) ?? 400, ctxRearm: thousands(limits?.defaults?.rearm) ?? 150 };
     if (limits?.own) Object.assign(row, { ctxLimit: thousands(limits.own.limit), ctxRearm: thousands(limits.own.rearm) });
@@ -182,7 +182,7 @@
         if (saved) sayDone('Saved', saved);
         if (undone) sayDone('Undone', null);
         if (!problem) return;
-        if (text) sayDone('Not saved', null);
+        if (text) sayDone('Not saved', null); else if (said.textContent === 'Not saved' && !save.problems().length) sayDone('', null);
         isWarned = false;
         window.SettingsSay?.wrong(field(problem.id), text);
         if (!text || settingsViewer.style.display !== 'none') return;
@@ -192,6 +192,7 @@
       },
     });
     window._settingsSave = save;
+    baseChanged = (patch) => { Object.assign(under, patch); save.baseChanged(); };
     undoButton.onclick = () => {
       const entry = save.undo();
       if (!entry) return;
@@ -321,11 +322,22 @@
   }
 
   // Another window has saved, or Ctrl+wheel: the form shows it, but not over what is typed.
+  let baseChanged = null; // of the form that is on the page: what counts where a folder has no value of its own
   let listeningForSaves = false;
   function listenForSaves() {
     if (listeningForSaves) return;
     listeningForSaves = true;
-    window.api.onSettingsChanged?.((patch) => { if (window._settingsOf?.scope === 'global') window._settingsSave?.take(patch); });
+    window.api.onSettingsChanged?.((patch) => {
+      if (window._settingsOf?.scope === 'global') window._settingsSave?.take(patch);
+      else if (window._settingsOf) baseChanged?.(patch);
+    });
+    window.api.onFolderSettingsChanged?.(async (projectPath, patch) => {
+      const isMine = () => window._settingsOf?.scope === 'project' && window._settingsOf.projectPath === projectPath;
+      if (!isMine()) return;
+      if (patch) { window._settingsSave.take(patch); return; }
+      const { own } = (await quiet(() => window.api.readCtxLimits(projectPath), null)) || {};
+      if (own && isMine()) window._settingsSave.take({ ctxLimit: thousands(own.limit), ctxRearm: thousands(own.rearm) });
+    });
   }
   // The page is loaded again, or its window closes: what is typed goes to main before that. The settings
   // of a project and a start set save a field when it is left.
