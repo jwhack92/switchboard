@@ -141,13 +141,11 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
     return foldersNow();
   });
   ipcMain.handle('put-back-knowledge-folder', (_event, dir) => {
-    if (!removed.has(dir)) return { ...foldersNow(), ok: false, error: 'This folder was not in the list.' };
-    const at = removed.get(dir);
+    const error = (typeof dir === 'string' && refusal(dir)) || (removed.has(dir) ? '' : 'This folder was not in the list.');
+    if (error) return { ...foldersNow(), ok: false, error };
+    setSetting(KNOWLEDGE_FOLDERS, folders().toSpliced(removed.get(dir), 0, dir));
     removed.delete(dir);
-    if (!refusal(dir)) {
-      setSetting(KNOWLEDGE_FOLDERS, folders().toSpliced(at, 0, dir));
-      knowledge.foldersChanged();
-    }
+    knowledge.foldersChanged();
     return foldersNow();
   });
 

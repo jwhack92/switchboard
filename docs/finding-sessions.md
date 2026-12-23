@@ -63,6 +63,7 @@ What is taken away or changed by mistake comes back with **Undo** in the status 
 
 - The line goes after some seconds, or when the next one comes. After that, type **undo** in the quick switcher: it lists the last 20 of this window, the newest first.
 - After a reload of the window only deleted tracks, removed projects, detached folders and deleted scheduled tasks are still in that list. When the window closes or Switchboard ends, the list is empty.
+- What was changed again since then, in another window too, stays as it is, and a message says so. After Undo of a new name, a move, labels, a corrected line or the archiving of several sessions, **Undo** is there again, for one pressed by mistake.
 - What cannot be brought back is asked about first, and the question says what is lost.
 
 ### Hide a folder

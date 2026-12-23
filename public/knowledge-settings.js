@@ -50,7 +50,7 @@ async function removeKnowledgeFolder(field, dir) {
   if (!await changeKnowledgeFolders(field, () => window.api.removeKnowledgeFolder(dir))) return;
   showStatusNote({ text: `Removed the folder ${dir}. Its files stay`, ms: 10000, action: { label: 'Undo', run: async () => {
     const answer = await window.api.putBackKnowledgeFolder(dir).catch((err) => ({ ok: false, error: err.message }));
-    if (!answer.ok) sayFailure('The folder was not put back', answer.error, 'Add it again with “Add folder…”.');
+    if (!answer.ok) sayFailure('The folder was not put back', answer.error, '');
     if (knowledgeField?.isConnected) refreshKnowledgeFolders(knowledgeField);
   } } });
 }

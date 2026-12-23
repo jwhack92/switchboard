@@ -572,7 +572,7 @@ require('./stop-turn').createStopTurn({
   ipcMain, registry, findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), statusNow: cliStatus.statusNow, type: typeAsUser, log, turns: typingTurns,
 });
 const whyAskFirst = require('./stop-rest').createStopRest({
-  findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), wordNow: cliStatus.wordNow, hasNext: (id) => nextMessages.goesOn(id), turns: typingTurns, log,
+  findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), wordNow: cliStatus.wordNow, hasNext: (id) => nextMessages.goesOn(id) || messageAll.goesTo(id), turns: typingTurns, log,
   work: { readNow: (key, session) => sessionWork.readNow(key, session), goesOn: (key, session) => sessionWork.goesOn(key, session) },
 });
 // Sessions that run in another program: their mark, and the question before one is opened here too.
@@ -4137,6 +4137,7 @@ sessionTransitions.init({
   rekeyNext: (oldId, newId) => nextMessages.rekey(oldId, newId),
   linkParts: (oldId, newId, kind) => sessionLinks.moved(oldId, newId, kind),
   rekeySets: (oldId, newId) => startSets.rekey(oldId, newId),
+  rekeyRemoved: (oldId, newId) => projects.sessionGoesOn(oldId, newId), // for Undo of a track or a project
   // A question that is open while the id changes stays marked, under the new id.
   // So does the session a window shows: its page may be down, and never say so.
   waitingRekeyed: (session) => {

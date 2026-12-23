@@ -1673,7 +1673,7 @@ function editItemInline(project, kind, item, textEl, afterSave) {
     finished = true;
     const was = item.text;
     // A click elsewhere saves too, so a slip is on the disk at once. Main refuses when the line is another one by then.
-    globalThis.noteChanged?.(`Changed the line “${was}”`, () => window.api.editPlanItem(project.id, kind, result.line, was, result.key));
+    globalThis.noteLineChanged?.(project.id, kind, was, text, result);
     Object.assign(item, { text, line: result.line, key: result.key });
     textEl.textContent = text;
     input.replaceWith(textEl);
@@ -3800,7 +3800,7 @@ async function renameProjectFlow(project) {
   const result = await window.api.updateProject(project.id, { name });
   if (result?.error) { sayFailure(`The project is still called “${project.name}”`, result.error, ''); return; }
   loadProjects();
-  noteChanged(`Renamed the project “${was}” to “${name}”`, () => window.api.updateProject(project.id, { name: was }), () => (cachedProjectTreeAll?.projects || []).some((p) => p.id === project.id && p.name === name));
+  noteProjectRenamed(project.id, was, name);
 }
 
 async function renameTrackFlow(project, track) {
@@ -3810,7 +3810,7 @@ async function renameTrackFlow(project, track) {
   const result = await window.api.updateTrack(track.id, { name });
   if (result?.error) { sayFailure(`The track is still called “${track.name}”`, result.error, ''); return; }
   loadProjects();
-  noteChanged(`Renamed the track “${was}” to “${name}”`, () => window.api.updateTrack(track.id, { name: was }), () => (cachedProjectTreeAll?.projects || []).some((p) => (p.tracks || []).some((t) => t.id === track.id && t.name === name)));
+  noteTrackRenamed(track.id, was, name);
 }
 
 async function attachFolderFlow(project, mode, folderPath = null) {

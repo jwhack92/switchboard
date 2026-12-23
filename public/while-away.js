@@ -90,7 +90,7 @@
    */
   function createPresence({ onScreen, seen, back, paused, hasFocus, now = () => Date.now(), later = (fn, ms) => setTimeout(fn, ms) }) {
     let front = [];
-    let lastHere = now();
+    let lastHere = -Infinity; // a start is a return: what finished without the app is not seen because its window comes up in front
     let lookedAt = -Infinity;
     let timer = null;     // a key or a click can bring another session on screen: looked at once more after it
     let heldSince = null; // the user came back then, and what was on screen is not seen yet
@@ -139,6 +139,7 @@
         const at = now();
         // Windows can give the keyboard to a window for a moment only.
         if (heldSince === null || at - heldSince > STAYED_MS) tell(front, stayed(at));
+        else lastHere = -Infinity; // and the next one that has it is where the user comes back to
         front = [];
         heldSince = null;
       },

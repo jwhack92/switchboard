@@ -13,14 +13,14 @@ function projectUndoStore(db, { writing, onDisk }) {
     schedule: rowsOf('schedules', 'id'), scheduleSessions: db.prepare('SELECT sessionId, scheduledAt FROM session_meta WHERE scheduleId = ?'),
     trackSchedules: db.prepare('SELECT id FROM schedules WHERE trackId = ?').pluck(),
   };
-  // Only one that is filed nowhere else by now.
-  const fileInProject = db.prepare('UPDATE session_meta SET projectId = ?, trackId = ? WHERE sessionId = ? AND projectId IS NULL');
+  // Only one that is filed nowhere else by now. A session that goes on under another id since then can have no row yet.
+  const fileInProject = db.prepare('INSERT INTO session_meta (projectId, trackId, sessionId) VALUES (?, ?, ?) ON CONFLICT(sessionId) DO UPDATE SET projectId = excluded.projectId, trackId = excluded.trackId WHERE projectId IS NULL');
   const fileInTrack = db.prepare('UPDATE session_meta SET trackId = @trackId, formerTrackName = @formerTrackName WHERE sessionId = @sessionId AND projectId = @projectId AND trackId IS NULL');
-  const setArchived = db.prepare('UPDATE session_meta SET archived = ? WHERE sessionId = ?');
+  const unarchive = db.prepare('UPDATE session_meta SET archived = 0 WHERE sessionId = ?');
   const scheduleInTrack = db.prepare('UPDATE schedules SET trackId = ? WHERE id = ? AND projectId = ? AND trackId IS NULL');
 
   // Not a session that another task has started again since.
-  const linkToSchedule = db.prepare('UPDATE session_meta SET scheduleId = ?, scheduledAt = ? WHERE sessionId = ? AND scheduleId IS NULL');
+  const linkToSchedule = db.prepare('INSERT INTO session_meta (scheduleId, scheduledAt, sessionId) VALUES (?, ?, ?) ON CONFLICT(sessionId) DO UPDATE SET scheduleId = excluded.scheduleId, scheduledAt = excluded.scheduledAt WHERE scheduleId IS NULL');
 
   const insert = (table, row) => {
     const columns = Object.keys(row);
@@ -49,7 +49,8 @@ function projectUndoStore(db, { writing, onDisk }) {
     putBackTrack: onDisk(writing(({ track, sessions, schedules }, { archived }) => {
       insert('tracks', track);
       const back = sessions.filter(({ sessionId, formerTrackName }) => fileInTrack.run({ trackId: track.id, projectId: track.projectId, sessionId, formerTrackName }).changes);
-      if (archived) for (const row of back) setArchived.run(row.archived, row.sessionId);
+      // One that was in the archive before can have been taken out since.
+      if (archived) for (const row of back) if (!row.archived) unarchive.run(row.sessionId);
       for (const id of schedules) scheduleInTrack.run(track.id, id, track.projectId);
       return back.map(({ sessionId }) => sessionId);
     })),

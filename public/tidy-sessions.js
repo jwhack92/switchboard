@@ -85,7 +85,7 @@
     noteResult(resultText(archived ? 'archive' : 'unarchive', { done: done.length, left: left.length }), null);
   }
   function noteResult(text, undo) {
-    showStatusNote({ key: 'archived', text, ms: NOTE_MS, action: undo && { label: 'Undo', run: () => takeBack(undo) } });
+    showStatusNote({ key: 'archived', text, ms: NOTE_MS, action: undo && { label: 'Undo', run: () => takeBack(undo), still: () => undo.ids.some((id) => !sessionMap.has(id) || !!sessionMap.get(id).archived !== !!undo.archived) } });
   }
 
   function createView() {

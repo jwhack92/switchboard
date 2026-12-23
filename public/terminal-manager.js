@@ -288,7 +288,10 @@ function applyFit(entry, fit, _isRetry) {
   entry.fitted = true;
   // xterm no-ops a resize to identical dimensions, so a fit that changes nothing
   // costs nothing — no PTY resize, no SIGWINCH, no repaint.
-  if (dims.cols !== entry.terminal.cols || rows !== entry.terminal.rows) readBeforeSize(entry);
+  if (dims.cols !== entry.terminal.cols || rows !== entry.terminal.rows) {
+    readBeforeSize(entry);
+    if (entry.history?.sized) return; // that was its history, which has a size of its own: endHistory() does it
+  }
   resizeInPlace(entry.terminal, dims.cols, rows);
 }
 

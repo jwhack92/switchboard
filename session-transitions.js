@@ -15,7 +15,7 @@ const { headLines } = require('./session-head');
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, copyLabels, rekeyPlanLinks, rekeyScheduleSession, copyStar, copyKeepCopy, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
-let copyHandoffOff, copyStartOptions, rekeyAside, rekeyNext, linkParts, waitingRekeyed, getMeta, resumed, rekeySets;
+let copyHandoffOff, copyStartOptions, rekeyAside, rekeyNext, linkParts, waitingRekeyed, getMeta, resumed, rekeySets, rekeyRemoved;
 let clearFolders = new Map(); // by folderKey
 let platform = process.platform;
 
@@ -46,6 +46,7 @@ function init(ctx) {
   rekeyNext = ctx.rekeyNext || (() => {});
   linkParts = ctx.linkParts || (() => {});
   rekeySets = ctx.rekeySets || (() => {});
+  rekeyRemoved = ctx.rekeyRemoved || (() => {});
   waitingRekeyed = ctx.waitingRekeyed || (() => {});
   getMeta = ctx.getMeta || (() => null);
   resumed = ctx.resumed || (() => {});
@@ -230,6 +231,7 @@ function rekey(session, oldId, newId, kind, signals) {
     ...(['clear', 'teleport'].includes(kind) ? [['copyStar', copyStar]] : []),
     ...(kind === 'fork' ? [] : [['copyKeepCopy', copyKeepCopy]]),
     ['copyLabels', copyLabels],
+    ['rekeyRemoved', rekeyRemoved],
     ['rekeyAside', rekeyAside],
     ['rekeyNext', rekeyNext],
     ['copyStartOptions', copyStartOptions],

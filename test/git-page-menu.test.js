@@ -82,7 +82,7 @@ function strip(behind, fetch = async () => ({ ok: true })) {
   const context = vm.createContext({
     document: { activeElement: null }, tellIn: (el, text) => { el.textContent = text; }, formatDate: () => '2h ago',
     makeEl: (tag, className = '', text = '') => Object.assign(new Part(tag), { className, textContent: text }),
-    window: { api: { gitLand: async (action) => (action === 'behind' ? { ok: true, branch: 'a', main: { name: 'main', branch: 'origin/main', remote: true }, canFetch: true, at: 1, counts: { a: behind.n } } : fetch()) } },
+    window: { api: { gitLand: async (action) => (action === 'behind' ? { ok: true, branch: 'a', main: { name: 'main', branch: 'origin/main', remote: true }, canFetch: true, at: 1, counts: behind.n === undefined ? {} : { a: behind.n } } : fetch()) } },
   });
   vm.runInContext(read('branch-behind.js'), context);
   const line = context.window.BranchBehind.strip({ place: {}, onlyBehind: true });
@@ -114,6 +114,20 @@ test('a fetch out of the menu is seen while it runs, can be stopped there, and w
   answer({ ok: false, error: 'No answer from origin.' });
   await run;
   assert.deepEqual([line.root.hidden, stop.hidden, said.textContent], [false, true, 'No answer from origin.']);
+});
+
+// On no branch (a commit that was checked out), and on the local main branch before the first fetch, main has no number for it.
+test('a fetch out of the menu is seen too where no branch is counted', async () => {
+  let answer;
+  const { line, bring, stop, said } = strip({}, () => new Promise((done) => { answer = done; }));
+  await line.load();
+  assert.equal(line.root.hidden, true);
+  const run = line.fetchState().run();
+  assert.deepEqual([line.root.hidden, stop.hidden, bring.hidden, said.textContent], [false, false, true, 'Asking origin what is new…']);
+  await nextTurn();
+  answer({ ok: false, error: 'The remote “origin” refused the sign-in.' });
+  await run;
+  assert.deepEqual([line.root.hidden, stop.hidden, said.textContent], [false, true, 'The remote “origin” refused the sign-in.']);
 });
 
 /** The Changes page with the line of branch-behind.js and the button of pull-make.js. behind, facts: main's answers. */
