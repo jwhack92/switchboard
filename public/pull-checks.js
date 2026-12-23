@@ -207,19 +207,16 @@
 
   // --- The settings ---
 
-  let line = null;
+  let control = null;
 
   function settingsLine(trouble = now.on ? now.trouble : null) {
-    if (line?.isConnected) line.textContent = TROUBLE[trouble] || '';
+    if (control?.isConnected) window.SettingsSay.wrong(control, TROUBLE[trouble] || '', { isQuiet: true });
   }
 
-  /** The settings are open: whether gh is there, below what the switch says. */
-  function inSettings(description) {
-    if (!description) return;
-    line = document.createElement('div');
-    line.id = 'sv-pullChecks-trouble';
-    line.setAttribute('role', 'status');
-    description.append(line);
+  /** The settings are open: whether gh is there, in the place of the help of the switch. */
+  function inSettings(toggle) {
+    if (!toggle) return;
+    control = toggle;
     window.api.pullChecksGh().then(settingsLine, () => {});
   }
 

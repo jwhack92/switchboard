@@ -518,7 +518,7 @@ test('the page: Undo is there after an import and gone after an Undo, also in a 
   await settled();
   const [back, about] = [parts['sv-carry-undo'], parts['sv-carry-undo-text']];
   assert.equal(back.disabled, false);
-  assert.match(about.textContent, /before a\.json was imported/);
+  assert.match(about.textContent, /before a\.json/);
   await back.on.click();
   await settled();
   assert.equal(back.disabled, true);

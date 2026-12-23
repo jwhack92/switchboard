@@ -378,7 +378,7 @@
     // Asked again after an import and an Undo: a form with something typed in it is not made anew.
     const know = () => call('undo-info').then((info) => {
       back.disabled = !info || !!info.error;
-      about.textContent = back.disabled ? 'There is no import to undo.' : `Puts back what was here before ${info.file} was imported, ${new Date(info.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. What you changed since stays.`;
+      about.textContent = back.disabled ? 'There is no import to undo.' : `Back to before ${info.file}, ${new Date(info.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}. Later changes stay.`;
     });
     know();
   }

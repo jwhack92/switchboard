@@ -339,7 +339,7 @@ const QUESTIONS = {
     "if (editing.isChanged() && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;",
   ],
   'settings-panel.js': [
-    "if (isEdited && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;",   // Escape, after something was changed
+    "if (!await confirmDialog(…, { title, confirm: 'Delete', danger: true })) return false;",   // less space for the copies than they use
   ],
   'sidebar.js': [
     // Asked only when running sessions are stopped first: archiveQuestion, tested below.

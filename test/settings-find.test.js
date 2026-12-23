@@ -1,44 +1,53 @@
 'use strict';
-// Finding a setting: the list of names (public/settings-list.js) against the real form,
-// what the filter and the quick switcher find, and which group the page is at.
+// Finding a setting: the list the form is made from (public/settings-list.js), what the filter and the quick switcher find, and which group the page is at.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
 
-const { ROOT, cut, load } = require('../test-support/source-cut');
-const { SETTINGS, settingMatches, settingsByLabel } = require('../public/settings-list');
+const { cut, load } = require('../test-support/source-cut');
+const { GROUPS, SETTINGS, settingsOf, wordsFor, settingMatches, settingsByLabel } = require('../public/settings-list');
 const { settingsGroupAt, settingsKey } = require('../public/settings-find');
-const { notifySettings } = require('../public/notify-settings');
-const { anywhereSettings } = require('../public/from-anywhere');
 const { findSwitcherExtras, SWITCHER_MAX_SETTINGS } = require('../public/switcher-actions');
 
-const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
+// Under these it was found before December 23: the names of the groups, of settings, and words of their help.
+const BEFORE = [
+  ['claude mode', 'sv-perm-mode'], ['claude chrome', 'sv-chrome'], ['context handoff', 'sv-ctx-limit'], ['context again', 'sv-ctx-rearm'], ['folders shell', 'sv-shell-profile'], ['folders knowledge', 'sv-knowledge'],
+  ['other programs key', 'sv-everywhereKey'], ['other programs icon', 'sv-trayIcon'], ['another computer', 'sv-carry-export'], ['another computer', 'sv-carry-import'], ['another computer', 'sv-carry-undo'],
+  ['updates log', 'sv-log-show'], ['updates log', 'sv-data-folder'], ['copies gb', 'sv-keep-copies'], ['reply seconds', 'sv-speech-window'], ['limit thousand tokens', 'sv-ctx-limit'], ['sessions days', 'sv-max-age'], ['sessions sidebar', 'sv-sidebar-strip'],
+];
 
-// What the page has around public/from-anywhere.js.
-Object.assign(global, { isMac: false, escapeHtml: String, window: { api: { platform: 'win32' } } });
-
-/** [{ id, label, group }] of the form, from its source. */
-function inTheForm() {
-  const source = read('public/settings-panel.js').replace('${notifySettings.html(notifyValues).trim()}', notifySettings.html({}))
-    .replace('${anywhereSettings.html(anywhereValues).trim()}', anywhereSettings.html({}));
-  return source.split('<div class="settings-section" data-group=').slice(1).flatMap((section) => {
-    const group = /settings-section-title">([^<]+)</.exec(section)[1];
-    return section.split(/<div class="settings-field(?: settings-field-wide)?">/).slice(1).flatMap((row) => {
-      const label = /settings-label"[^>]*>([^<]+)</.exec(row)?.[1];
-      const control = /settings-field-control">[^]*?\bid="([^"]+)"/.exec(row) || /settings-description" id="([^"]+)"/.exec(row); // a line that only says something
-      return label ? [{ id: control[1], label, group }] : [];
-    });
-  });
-}
-
-test('every setting of the form is in the list, by the same name and in the same group', () => {
-  const sorted = (list) => list.map(({ id, label, group }) => `${id}: ${label} (${group})`).sort();
-  const form = inTheForm();
-  assert.ok(form.length >= 30, `only ${form.length} were read`);
-  assert.deepEqual(sorted(SETTINGS), sorted(form), 'add it to public/settings-list.js');
+test('each setting has a place, a name of its own, and at most one short line of help', () => {
   assert.equal(new Set(SETTINGS.map((one) => one.id)).size, SETTINGS.length);
+  assert.equal(new Set(SETTINGS.map((one) => one.label)).size, SETTINGS.length);
+  for (const { id, group, help = '', helpMac = '', unit, kind, more } of SETTINGS) {
+    assert.ok(GROUPS.some((one) => one.id === group), id);
+    // The widest control leaves room for some 75 letters: calm-settings.js in the smoke checks measures it.
+    assert.ok(Math.max(help.length, helpMac.length) <= 76, `${id}: ${help.length}`);
+    assert.equal(kind === 'number', !!unit, `${id}: a number says its unit`);
+    assert.ok(more === undefined || more === true);
+  }
+  for (const isProject of [false, true]) {
+    for (const { id, title } of GROUPS) {
+      const rows = settingsOf(isProject).filter((one) => one.group === id);
+      assert.ok(!rows.length || rows.some((one) => !one.more), `${title} has only rare ones`);
+      const firstRare = rows.findIndex((one) => one.more);
+      assert.ok(firstRare < 0 || rows.slice(firstRare).every((one) => one.more), `${title}: the rare ones come last`);
+      assert.notEqual(rows.filter((one) => one.more).length, 1, `${title}: one alone is no reason for "More"`);
+    }
+  }
+});
+
+test('every default of the app has its setting, but the width of the sidebar and the second name of the permission mode', () => {
+  const defaults = Function(`${cut('main.js', 'const SETTING_DEFAULTS = {', '// The settings panel needs the app')} return SETTING_DEFAULTS;`)();
+  assert.deepEqual(Object.keys(defaults).filter((key) => !SETTINGS.some((one) => one.key === key)).sort(), ['dangerouslySkipPermissions', 'sidebarWidth']);
+  assert.deepEqual(SETTINGS.filter(({ key }) => key && !(key in defaults)), []);
+});
+
+test('the old names find it too', () => {
+  for (const [query, id] of BEFORE) {
+    const one = SETTINGS.find((setting) => setting.id === id);
+    assert.ok(settingMatches([one.place, one.label, one.help, one.unit, wordsFor(one)].join(' '), query), `${query}: ${id}`);
+  }
 });
 
 test('a setting is found by the beginning of its words, in any order', () => {

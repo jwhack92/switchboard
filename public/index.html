@@ -234,6 +234,9 @@
         <span id="settings-viewer-title">Settings</span>
         <input type="text" id="settings-filter" placeholder="Find a setting" aria-label="Find a setting" data-key-of="find-setting" title="Find a setting" spellcheck="false" autocomplete="off">
         <span id="settings-found" role="status"></span>
+        <span id="settings-said" role="status"></span>
+        <button id="settings-undo" type="button" style="visibility:hidden">Undo</button>
+        <button id="settings-close" type="button" title="Close the settings (Esc)">Close</button>
       </div>
       <div id="settings-viewer-main">
         <nav id="settings-groups" aria-label="Groups of settings"></nav>
@@ -400,6 +403,8 @@
   <script defer src="notify-settings.js"></script>
   <script defer src="from-anywhere.js"></script>
   <script defer src="settings-list.js"></script>
+  <script defer src="settings-rows.js"></script>
+  <script defer src="settings-save.js"></script>
   <script defer src="settings-marks.js"></script>
   <script defer src="settings-say.js"></script>
   <script defer src="settings-find.js"></script>

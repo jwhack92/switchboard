@@ -53,7 +53,7 @@ test('every entry of the menus is said in Help or in the docs', () => {
 });
 
 test('a setting that is named with its place is there, under this name', () => {
-  const labels = new Set([...SETTINGS.map(({ label }) => label), ...SETTINGS.map(({ group }) => group)]);
+  const labels = new Set([...SETTINGS.map(({ label }) => label), ...SETTINGS.map(({ place }) => place)]);
   const wrong = [];
   for (const { id, where } of entries) {
     const named = /Settings: ([^.]+)/.exec(where)?.[1];
