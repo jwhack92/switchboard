@@ -148,5 +148,6 @@
 
 @media (forced-colors: active) {
   #sidebar-content .active-cards .card.active { outline: 2px solid Highlight; outline-offset: -2px; }
-  .card-fill { background: Highlight; }
+  .card-meter { outline: 1px solid CanvasText; }
+  .card-context .card-fill.card-fill { background: Highlight; }    /* also of one that is nearly full */
 }
