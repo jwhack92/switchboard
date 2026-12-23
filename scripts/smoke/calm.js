@@ -83,7 +83,7 @@ async function runChecks(run, out, results) {
     same('where the names begin', [list.names, list.lefts], [2, 1]);
     const context = `document.querySelector('#si-${pay.id} .handoff-chip').checkVisibility()`;
     same('the context in the row, far from a handoff', await page.eval(context), false);
-    same('the switch for titles while nothing is searched', await page.eval(`getComputedStyle(document.getElementById('search-titles-toggle')).visibility`), 'hidden');
+    same('the switch for titles while nothing is searched', await page.eval(`getComputedStyle(document.getElementById('search-titles-toggle')).opacity`), '0');
     await page.click('#search-input', 'the search box');
     await page.key('Tab');
     same('the next stop of the keyboard', await page.eval(`document.activeElement.id`), 'search-titles-toggle');
