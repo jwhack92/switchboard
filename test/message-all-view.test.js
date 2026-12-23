@@ -17,12 +17,14 @@ const { ELEMENTS } = require('../test-support/page-elements');
 const { createAppKeys } = require('../public/app-keys');
 const { messageCopyText, MESSAGE_PRESETS } = require('../public/message-all-view');
 
+const { typedDrafts, pageStore } = require('../test-support/typed-drafts');
+
 const FILE = path.join(__dirname, '..', 'public', 'message-all-view.js');
 const chord = (more = {}) => ({ type: 'keydown', code: 'KeyY', key: 'Y', ctrlKey: true, shiftKey: true, altKey: false, metaKey: false, repeat: false, ...more });
 const signals = (more = {}) => ({ live: true, isTerminal: false, ...more });
 
 /** `reply`: what main answers to a message; a function is asked each time. */
-function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ ok: true, id: 1, count: ids.length }), mac = false, stored = new Map() } = {}) {
+function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ ok: true, id: 1, count: ids.length }), mac = false, drafts = null } = {}) {
   const page = keyPage();
   const calls = [];
   const terminal = page.make('textarea', { className: 'xterm-helper-textarea' });
@@ -35,7 +37,6 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
     globals: {
       ...page.globals,
       console, setTimeout: () => 0,
-      sessionStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, removeItem: (key) => { stored.delete(key); } },
       isMac: mac,
       AppKeys: createAppKeys({ mac }), KeyTitles: require('../test-support/key-titles').keyTitles({ mac }),
       messageAllList: [],
@@ -48,6 +49,7 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
       restoreFocusAfterAppDialog: (previous) => { if (previous.isConnected) previous.focus(); },
     },
   });
+  ctx.TypedDrafts = drafts;
   page.window.CompletePaths = { attach: (_field, options) => { page.completes = options; } };
   page.window.FieldFiles = { attach: (_field, options) => { page.files = options; return { isBusy: () => !!page.pasting, done: () => page.pasting }; } };
   page.window.api = {
@@ -282,22 +284,22 @@ test('a refusal that comes after the box was closed is shown when it opens, once
 });
 
 test('the text outlives a reload of the page, until it is sent', async () => {
-  const stored = new Map();
-  const first = boot({ stored });
+  const disk = pageStore();
+  const first = boot({ drafts: typedDrafts(disk) });
   first.open();
   first.type('half a thought');
-  const second = boot({ stored });
+  const second = boot({ drafts: typedDrafts(disk) });
   second.open();
   assert.equal(second.field().value, 'half a thought');
   second.send().click();
   await second.settle();
-  const third = boot({ stored });
+  const third = boot({ drafts: typedDrafts(disk) });
   third.open();
   assert.equal(third.field().value, '');
 });
 
 test('without the store of the page the box works all the same', () => {
-  const h = boot({ stored: { get() { throw new Error('off'); }, set() { throw new Error('full'); }, delete() { throw new Error('off'); } } });
+  const h = boot({ drafts: typedDrafts(pageStore({ isFull: () => true }), pageStore({ isFull: () => true })) });
   h.open();
   h.type('carry on');
   h.press('Escape');

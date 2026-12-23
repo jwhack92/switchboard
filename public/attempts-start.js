@@ -4,8 +4,7 @@
 //
 //   AttemptsStart.open(target)   target: the folder it was opened from, as the + takes it, or none
 //
-// What is typed stays in this window until it has started, and is in no file, as in
-// the field for a new session (start-box.js).
+// What is typed stays until it has started, as in the field for a new session (typed-drafts.js).
 //
 // Names, paths and branches are only ever set as text.
 //
@@ -38,6 +37,10 @@
   // One row more or less for each count: a model that was typed is there again.
   const draft = { text: '', count: 2, how: Array.from({ length: COUNTS.at(-1) }, () => ({ model: '', effort: '' })) };
   let opened = 0;
+  function write(text) {
+    draft.text = text;
+    window.TypedDrafts?.keep('attempts', text);
+  }
 
   const el = makeEl;
   const fieldOf = (key) => SessionConfig.fieldsFor('claude').find((field) => field.key === key);
@@ -72,6 +75,7 @@
 
     dialog.append(el('h3', '', 'Several attempts'), el('div', 'add-project-hint', 'Several sessions try the same task, each in a worktree with a branch of its own. You compare them and keep one.'));
 
+    draft.text ||= window.TypedDrafts?.take('attempts') || '';
     const text = Object.assign(el('textarea', 'attempts-text'), { rows: 4, placeholder: 'What are they to do?', value: draft.text });
     dialog.append(label('Task', text), text);
 
@@ -204,13 +208,13 @@
       busy = true;
       paintGo();
       // Not when they are made: the dialog can be closed and opened again before that, and would start them twice.
-      if (draft.text === words) draft.text = '';
+      if (draft.text === words) write('');
       note.textContent = 'In a large repository this takes a while. It goes on when you close this.';
       const made = await Attempts.ask('make', place.projectPath, { name: nameFrom(words), from: from.value, attempts });
       busy = false;
       if (!made.ok) {
-        if (!closed) draft.text = text.value;
-        else draft.text = draft.text.trim() ? `${words}\n\n${draft.text}` : words;
+        if (!closed) write(text.value);
+        else write(draft.text.trim() ? `${words}\n\n${draft.text}` : words);
         if (closed) { await alertDialog(`${made.error}\n\nYour text is still in “Several attempts…”.`, { title: 'The worktrees were not made' }); return; }
         note.textContent = '';
         tellIn(problem, made.error);
@@ -224,7 +228,7 @@
     cancel.onclick = () => close();
     go.onclick = submit;
     folder.onchange = readFolder;
-    text.oninput = () => { draft.text = text.value; };
+    text.oninput = () => write(text.value);
     function onKey(e) {
       if (e.key !== 'Escape' || e.defaultPrevented || !isTopLayer(overlay)) return;
       e.preventDefault();

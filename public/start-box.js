@@ -9,8 +9,7 @@
 //
 // It starts what the + of that folder starts: the same target and settings, and
 // launchNewSession. The text goes along as a first message does (saved-prompts.js).
-// What is typed stays in this window until a session has started with it, and is
-// in no file: relaunch-options.js has the same rule.
+// What is typed stays until a session has started with it (typed-drafts.js).
 //
 // The functions down to foldersByLastStart are pure. The rest reads when called:
 // switcherProjects, readPicks, rememberPick, launchInView (switcher-actions.js),
@@ -55,7 +54,8 @@
   const MAX_ROWS = 60;
   const NOTE_MS = 6000;
 
-  const draft = { text: '', key: null }; // key: the folder it is for, once there is a text or one was chosen
+  const draft = { text: '', key: null, ...window.TypedDrafts?.take('start') }; // key: the folder it is for, once there is a text or one was chosen
+  const keepDraft = () => window.TypedDrafts?.keep('start', draft.text ? { ...draft } : null);
   let inlineBox = null; // the one of the empty page: made once, so that it keeps its text and its cursor
   let layer = null;     // { close, refresh } while the field lies over the page
   let boxes = 0;
@@ -163,6 +163,7 @@
     function pick(item, { stay = false } = {}) {
       choose(item);
       draft.key = item.key;
+      keepDraft();
       problem.textContent = '';
       closeList();
       if (!stay) field.focus();
@@ -204,6 +205,7 @@
     field.addEventListener('input', () => {
       draft.text = field.value;
       if (chosen) draft.key = chosen.key;
+      keepDraft();
       problem.textContent = '';
     });
 
@@ -247,6 +249,7 @@
         // Nobody could type meanwhile, but a text that no session took can have come back below this one (keepUnsent).
         const rest = draft.text.startsWith(text) ? draft.text.slice(text.length).trimStart() : '';
         Object.assign(draft, { text: rest, key: rest ? draft.key : null });
+        keepDraft();
         field.value = rest;
         rememberPick(localStorage, item.key, Date.now());
         onStart(there);
@@ -264,7 +267,7 @@
   /** The text of a session that did not start is in the field again, unless there is a new one. Says whether it is. */
   function keep(text, key) {
     const isFree = !draft.text;
-    if (isFree) Object.assign(draft, { text, key });
+    if (isFree) { Object.assign(draft, { text, key }); keepDraft(); }
     inlineBox?.refresh();
     layer?.refresh();
     return isFree;
@@ -296,6 +299,7 @@
   function keepUnsent(text, key) {
     if (keep(text, key)) return 'again';
     draft.text += `\n\n${text}`;
+    keepDraft();
     inlineBox?.refresh();
     layer?.refresh();
     return 'below your new one';
@@ -332,6 +336,7 @@
     if (layer) return;
     // new-session-overlay: one of the classes by which the app knows a dialog.
     const overlay = el('div', 'new-session-overlay start-box-overlay');
+    if (!draft.text) Object.assign(draft, window.TypedDrafts?.take('start')); // of a window that was closed meanwhile
     const box = build({ onStart: (there) => close({ focus: !there }) });
     box.root.setAttribute('role', 'dialog');
     overlay.append(box.root);
