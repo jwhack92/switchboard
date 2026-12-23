@@ -21,7 +21,7 @@
     if (!looked) return `No session has ended in the last ${days} days.`;
     return [
       `Of ${sessions(looked)} that ended in the last ${days} days, ${list.length || 'none'} ${list.length === 1 ? 'has' : 'have'} files that are not committed${list.length ? '' : ', as far as is known'}.`,
-      unknown && `Of ${unknown} it is not known.`,
+      unknown && `Of ${unknown} it is not known: ${unknown === 1 ? 'its folder is' : 'their folders are'} gone or ${unknown === 1 ? 'does' : 'do'} not answer, or could not be read.`,
       more && `${more} older ${more === 1 ? 'one was' : 'ones were'} left out.`,
     ].filter(Boolean).join(' ');
   }

@@ -10,14 +10,16 @@ const { load, cut } = require('../test-support/source-cut');
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '../public/stop-undo.js'), 'utf8');
 
-function boot({ loses = () => false, onlyView = () => false, activeSessionId = null } = {}) {
+function boot({ loses = () => false, onlyView = () => false, activeSessionId = null, remote = false, answer } = {}) {
   const window = {};
-  const seen = { notes: [], opened: [] };
+  const seen = { notes: [], opened: [], failures: [] };
   const globals = {
     window, StopWords: { loses: (_session, id) => loses(id), isOnlyView: onlyView },
     sessionMap: new Map(['a', 'b', 'c'].map((id) => [id, { sessionId: id }])), activePtyIds: new Set(), activeSessionId,
+    sessionSignals: new Map(remote ? [['a', { remote: {} }]] : []),
     sessionNameOf: (id) => `Name ${id}`,
-    openSession: async (session, _options, { focus }) => { seen.opened.push([session.sessionId, focus]); globals.activePtyIds.add(session.sessionId); },
+    openSession: async (session, _options, { focus }) => { seen.opened.push([session.sessionId, focus]); if (answer) return answer; globals.activePtyIds.add(session.sessionId); return undefined; },
+    openSessions: new Map([['a', {}]]), sayFailure: (...words) => { seen.failures.push(words); }, openFailureReason: String,
     showStatusNote: (note) => { seen.notes.push(note); }, clearStatusNote: () => { seen.notes.push(null); },
   };
   const page = load(SOURCE, { file: 'public/stop-undo.js', globals });
@@ -29,6 +31,7 @@ test('only a session that loses nothing is stopped unasked, never a terminal, a 
   assert.equal(at()({ type: 'claude' }, 'a', 5000), true);
   assert.equal(at({ loses: () => true })({}, 'a', 5000), false);
   assert.equal(at({ onlyView: () => true })({}, 'a', 5000), false);
+  assert.equal(at({ remote: true })({}, 'a', 5000), false, 'its Remote Control would come back at another address');
   assert.equal(at()({ type: 'terminal' }, 'a', 5000), false);
   assert.equal(at()({ cloud: { attach: true } }, 'a', 5000), false);
   assert.equal(at()(undefined, 'a', 5000), false);
@@ -61,6 +64,21 @@ test('one that was on screen comes back there, over the one the app showed after
   }
 });
 
+test('one that does not start again is told, unless its terminal on screen says it, and Undo stays', async () => {
+  for (const isShown of [false, true]) {
+    const { stopped, undo, has, seen } = boot({ activeSessionId: 'c', answer: { ok: false, error: 'This folder no longer exists: /gone' } });
+    stopped('a', isShown);
+    await undo('a');
+    assert.deepEqual(seen.failures.map(([what, why]) => [what, why]), isShown ? [] : [['“Name a” did not start again', 'This folder no longer exists: /gone']]);
+    assert.equal(has('a'), true);
+  }
+  const { stopped, undo, seen, globals } = boot();
+  stopped('a', false);
+  await undo('a');
+  globals.openSessions.get('a').onNotStarted('no program');
+  assert.equal(seen.failures.length, 1, 'known only after main has answered');
+});
+
 test('one that runs again, or whose row is gone, has no Undo', async () => {
   const { stopped, has, undo, seen, globals } = boot();
   stopped('a', false);
@@ -71,6 +89,22 @@ test('one that runs again, or whose row is gone, has no Undo', async () => {
   await undo('b');
   assert.deepEqual(seen.opened, []);
   assert.match(seen.notes.at(-1).text, /Nothing to bring back/);
+});
+
+test('main finds something to lose: the user is asked after all, once, and that stop is meant', async () => {
+  const flow = cut('public/app.js', 'async function confirmAndStopSession(sessionId) {', '// --- Terminal header controls ---');
+  for (const yes of [true, false]) {
+    const seen = { asked: [], stops: [], told: 0 };
+    const ctx = load(flow, { file: 'public/app.js', globals: {
+      StopUndo: { mayStop: () => true, stopped: () => { seen.told++; } }, StopWords: { ofOne: () => '', loses: () => false, behind: 'It goes on.' }, SessionChains: require('../test-support/no-session-chains'),
+      confirmDialog: async (text, { danger }) => { seen.asked.push([text, danger]); return yes; },
+      window: { api: { stopSession: async (_id, how) => { seen.stops.push(!!how.atRest); return how.atRest ? { ok: false, error: 'not at rest', why: 'behind' } : { ok: true, ended: true }; } } },
+      activePtyIds: new Set(['a']), sessionMap: new Map([['a', { sessionId: 'a' }]]), openSessions: new Map(), gridViewActive: false, activeSessionId: 'a',
+      setActiveSession() {}, terminalHeader: { style: {} }, placeholder: { style: {} }, refreshSidebar() {},
+    } });
+    await ctx.confirmAndStopSession('a');
+    assert.deepEqual(seen, { asked: [['It goes on.', true]], stops: yes ? [true, false] : [true], told: 0 });
+  }
 });
 
 test('confirmAndStopSession asks nothing when StopUndo says so, and tells it once the session has ended', async () => {

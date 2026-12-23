@@ -34,6 +34,7 @@
     // How the text the program suggests in an empty box is drawn: the dim attribute,
     // or one RGB color. Text in any other look counts as typed.
     SUGGESTION: Object.freeze({ dim: true, rgb: null }),
+    PUT_ASIDE: /^\s*\S?\s*stashed\b/i,
     CHIP: /\[(?:Image|Pasted text|\.\.\.Truncated text) #\d/,   // something attached, however it is drawn
   });
 
@@ -177,7 +178,9 @@
 
       if (typed) return { state: 'draft', why: 'text in the input box' };
       const shown = rows[P].slice(PROMPT_MARKS.POINTER.length).trim() !== '';
-      return { state: 'empty', why: shown ? 'an empty input box with an example or a suggestion in it' : 'an empty input box' };
+      // Ctrl+S puts a draft aside, and the box is empty then. It ends with the program.
+      const isPutAside = rows.slice(Math.max(0, P - 4), P + 6).some((row) => PROMPT_MARKS.PUT_ASIDE.test(row));
+      return { state: 'empty', why: shown ? 'an empty input box with an example or a suggestion in it' : 'an empty input box', ...(shown && { isShown: true }), ...(isPutAside && { isPutAside }) };
     } catch {
       return { state: 'unknown', why: 'the screen could not be read' };
     }

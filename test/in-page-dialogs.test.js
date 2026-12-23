@@ -304,6 +304,7 @@ const QUESTIONS = {
   ],
   'projects-view.js': [
     'if (!await confirmDialog(…, question)) return;',       // a running session, from its row on either tab
+    'if (!await confirmDialog(…, question)) return;',       // the same, when main found something to lose
     "const isSure = await confirmDialog(…, { title, confirm: 'Discard', danger: true });",             // Escape in a line of the plan that was changed
     "if (!await confirmDialog(…, { title, confirm: 'Remove' })) return;",                             // a session out of its project
     "if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;",                // the folder of a worktree

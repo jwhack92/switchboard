@@ -153,6 +153,22 @@ async function runChecks(run, out, results) {
       await hasKeyboard(page, gate.id, 'after it');
       await type(gate, '\x15');
     });
+
+    await check('a file that has changed since its diff was drawn: the line has the number it has now', async () => {
+      const place = path.join(run.harbor, FILE);
+      const before = fs.readFileSync(place, 'utf8');
+      await page.eval(`window.api.sendInput(${js(gate.id)}, '\\r')`);
+      await page.waitFor('an empty prompt', `${boxText(gate)} === ''`);
+      await review({ click: (...args) => page.click(args[1], args[2]).then(() => page.waitFor(args[3], args[3], WAIT_MS)) });
+      const line = await lineAt('const tide30 = 31;');
+      fs.writeFileSync(place, '// new\n'.repeat(10) + before);
+      try {
+        await rightClick(line)();
+        await page.waitFor('the menu', menuOpen);
+        await choose(page, PUT);
+        await page.waitFor('line 40', `${boxText(gate)} === ${js(wanted('line 40'))}`);
+      } finally { fs.writeFileSync(place, before); }
+    });
   }
 
   const itemOf = ({ title }) => `[...document.querySelectorAll('.process-view-item')].find((el) => el.querySelector('.process-view-name').textContent === ${js(title)})`;

@@ -201,7 +201,14 @@ function createGitChangesView(firstProject, firstRepo) {
   function tellItems(file) {
     const ids = (who.known?.get(file.path) || []).map((one) => one.sessionId);
     const sessions = ids.includes(review?.sessionId) ? [review.sessionId] : ids;
-    return window.TellSession?.items(sessions, `${repo.root || repo.path}/${file.path}`, window.TellSession.lineSpan(linesMeant(file))) || [];
+    const lines = linesMeant(file);
+    const { diff } = file;
+    const spanNow = async () => {
+      const now = await window.api.getProjectGitDiff(project.id, repo.path, file.path);
+      if (!now?.ok) return null;
+      return now.diff === diff ? window.TellSession.lineSpan(lines) : window.TellSession.movedSpan(lines, parseGitDiff(now.diff || '').hunks.flatMap((hunk) => hunk.lines));
+    };
+    return window.TellSession?.items(sessions, `${repo.root || repo.path}/${file.path}`, window.TellSession.lineSpan(lines), spanNow) || [];
   }
 
   /** What is selected in the diff of this file, and nowhere else on the page, or null. */

@@ -10,7 +10,7 @@
 // the same step as the typing.
 //
 // Reads when called: openSessions (app.js), showCopyNote (copy-text.js),
-// handoffScreenRead (ctx-handoff.js), PromptScreen, PromptTyping, TypingTurn.
+// handoffScreenRead (ctx-handoff.js), sessionSignals (signals-client.js), PromptScreen, PromptTyping, TypingTurn.
 
 (function () {
   'use strict';
@@ -44,7 +44,9 @@
   function whyNot(entry) {
     const id = entry.session.sessionId;
     if (entry.closed || openSessions.get(id) !== entry) return 'Not pasted: the session has ended, or another window shows it.';
-    if (window.PromptScreen.promptScreen(handoffScreenRead(id)).state === 'question') return 'Not pasted: the session is asking you something. Answer it first.';
+    // The status file tells of a question before it is drawn (session-signals.js). A plain terminal has none that holds up a paste.
+    const isAsked = entry.session.type !== 'terminal' && typeof sessionSignals !== 'undefined' && !!sessionSignals.get(id)?.needsYou;
+    if (isAsked || window.PromptScreen.promptScreen(handoffScreenRead(id)).state === 'question') return 'Not pasted: the session is asking you something. Answer it first.';
     return '';
   }
 

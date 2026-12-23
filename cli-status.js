@@ -309,6 +309,15 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
       if (status !== record._cli.status) read(pid);
       return status;
     },
+    /** The word itself that the file says now, 'shell' too. Null for a terminal without a file, '' when it cannot be read. */
+    async wordNow(record) {
+      const pid = record._cli?.pid;
+      if (pid === undefined) return null;
+      try {
+        const data = JSON.parse(await fs.promises.readFile(path.join(dir, pid + '.json'), 'utf8'));
+        return data.startedAt === files.get(pid)?.startedAt ? data.status ?? null : '';
+      } catch { return ''; }
+    },
     /** The screen says something else than the file: an event of the watcher may have been missed. */
     look(record) { if (record._cli) read(record._cli.pid); },
     /** The terminal has ended. Its file can stay behind, its record should not. */

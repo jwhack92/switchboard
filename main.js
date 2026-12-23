@@ -476,6 +476,7 @@ const sessionSignals = createSessionSignals({
 });
 // Sessions set aside until later.
 const { isSetAside, errorWord } = require('./public/session-state');
+const { TERMINAL_REPLY } = require('./public/prompt-text');
 sessionAside = require('./session-aside').createSessionAside({
   ipcMain, registry, log, findSession: resolveLiveSession,
   load: () => getSetting('sessionsAside'), save: (list) => setSetting('sessionsAside', list),
@@ -559,6 +560,10 @@ const sessionAnswer = require('./session-answer').createSessionAnswer({
 // --- IPC: stop-turn --- One Esc for "Only this turn" (stop-turn.js).
 require('./stop-turn').createStopTurn({
   ipcMain, registry, findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), statusNow: cliStatus.statusNow, type: typeAsUser, log, turns: typingTurns,
+});
+const whyAskFirst = require('./stop-rest').createStopRest({
+  findSession: resolveLiveSession, signalsOf: (id) => sessionSignals.entry(id), wordNow: cliStatus.wordNow, hasNext: (id) => nextMessages.goesOn(id), turns: typingTurns, log,
+  work: { readNow: (key, session) => sessionWork.readNow(key, session), goesOn: (key, session) => sessionWork.goesOn(key, session) },
 });
 // Sessions that run in another program: their mark, and the question before one is opened here too.
 const { createSessionElsewhere, askClaude } = require('./session-elsewhere');
@@ -1286,7 +1291,7 @@ require('./session-left').createSessionLeft({
   sessionFiles, git: require('./git'), log,
   runningSessions: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal)
     .map(([key, session]) => ({ key, id: session.realSessionId || key })),
-  allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()),
+  allSessions: getAllCached, elsewhereIds: () => Object.keys(sessionElsewhere.snapshot()), reaches: async (file) => (await folderAccess.reachable([file])).length > 0,
 }).registerIpc(ipcMain);
 
 // --- "Work of this session" (work-page.js) ---
@@ -2980,6 +2985,9 @@ ipcMain.handle('get-active-terminals', () => {
 // would kill the live terminal that moved on. An old id is answered with
 // where it went. The kill itself, "once", the 8 s watch: pty-guard.js.
 ipcMain.handle('stop-session', async (_event, sessionId, options) => {
+  // atRest: nobody was asked, for nothing is lost by it. The last look at that is here (stop-rest.js).
+  const why = options?.atRest === true ? await whyAskFirst(sessionId) : '';
+  if (why) return { ok: false, error: 'not at rest', why };
   const session = activeSessions.get(sessionId);
   if (!session || session.exited) {
     const moved = resolveLiveSession(sessionId);
@@ -3118,6 +3126,7 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
     const currentId = session.realSessionId || sessionId;
     // The first output lets the guard apply a size it was holding (pty-guard.js).
     ptyGuard.markOutput(session);
+    session._saidAt = Date.now(); // stop-rest.js
 
     // Parse OSC sequences (title changes, progress, notifications, etc.)
     // Two passes over a chunk: all its titles (OSC 0) are read first, then
@@ -3978,6 +3987,7 @@ function typeAsUser(liveId, session, data) {
   if (nextMessages.typed(liveId, data) === false) return false; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
+  if (!TERMINAL_REPLY.test(data)) session._keyAt = session._typedAt; // stop-rest.js
   scheduleRuns.typed(session, data);
   // (3) The gate: nothing is typed into a terminal that is stopping, closed or ended.
   const isWritten = ptyGuard.write(session, data);

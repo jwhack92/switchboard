@@ -1065,8 +1065,9 @@ async function archiveSessionList(sessions) {
       const { agreed } = session;
       if (agreed === 'ended' || (agreed === 'rests' && StopWords.loses(session, session.sessionId))) { begun.push(session); continue; }
       const onScreen = activeSessionId === session.sessionId;
-      const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
-      if (!mayArchive) { kept.push(session); continue; }
+      let refused = false; // by main, which knew of something to lose
+      const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId, { atRest: agreed === 'rests', onRefused: () => { refused = true; } });
+      if (!mayArchive) { (refused ? begun : kept).push(session); continue; }
       stopped.push(session);
       if (onScreen) shown = session;
     }

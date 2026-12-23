@@ -26,6 +26,11 @@
 
     behind: 'What it started in the background ends unfinished.',
 
+    // What main found when nothing was seen here (stop-rest.js).
+    next: 'A message is about to go to it, and is not sent then.',
+    typed: 'What was typed into it may be lost.',
+    unseen: 'Whether something of it goes on could not be seen.',
+
     /** Claude Code runs it in its background service, and here is a view of it. */
     isOnlyView: (id) => typeof sessionsElsewhere !== 'undefined' && !!sessionsElsewhere[id]?.background && activePtyIds.has(id),
 
@@ -85,6 +90,7 @@
       const unsent = stopped.filter((session) => session?.sessionId && root.UnsentText?.holds?.(session.sessionId)).length;
       const later = talks.filter((session) => typeof sessionSignals !== 'undefined' && sessionSignals.get(session?.sessionId)?.limit?.goOn).length;
       return [
+        n === 1 && !views && typeof sessionSignals !== 'undefined' && sessionSignals.get(talks[0]?.sessionId)?.remote && 'Its Remote Control ends.',
         later && (n === 1 ? 'It does not go on by itself after the limit.' : `${later} of them ${later === 1 ? 'does' : 'do'} not go on by ${later === 1 ? 'itself' : 'themselves'} after the limit.`),
         unsent && (n === 1 ? 'The text at its prompt is lost.' : `The text at the prompt of ${unsent === 1 ? 'one' : unsent} of them is lost.`),
         views && (n === 1 ? 'Only its view closes: it goes on in the background.' : `${views} of them ${views === 1 ? 'goes' : 'go'} on in the background.`),

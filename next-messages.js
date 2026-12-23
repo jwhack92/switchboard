@@ -560,6 +560,8 @@ function createNextMessages({
       look(id, list);
       if (list.items.length) tell(id, list);
     },
+    /** One is typed now, or goes by itself once the session rests. */
+    goesOn: (id) => { const list = lists.get(id); return !!list && (!!list.job || (list.items.length > 0 && !list.paused)); },
     /**
      * What goes into a session, from the user and from the window that types a
      * message. A key that stops its turn stops the list. False: it must not reach

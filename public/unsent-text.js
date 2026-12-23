@@ -91,6 +91,8 @@
 
   const api = {
     holdsText, screenChanged, leave: (id) => leave(openSessions.get(id)),
+    /** Whether somebody typed into it since its last turn began, or left text there. Whatever its prompt looks like. */
+    mayBeTyped: (id) => { const entry = openSessions.get(id); return !entry || !!signalsOf(entry)?.unsent || typedAt(entry) > (busySince.get(entry) || 0); },
     /** Before a question whether a session may end: also of the one on screen, which has no mark. */
     holds: (id) => { const entry = openSessions.get(id); return entry && isHere(entry) ? holds(entry) : !!sessionSignals.get(id)?.unsent; },
     /** Main is to know of all of them now: a quit is about to end them (quit-question.js). */
