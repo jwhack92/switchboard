@@ -33,6 +33,7 @@ const { checkWhileAway } = require('./while-away');
 const { checkFromAnywhere } = require('./from-anywhere');
 const { checkPlanUse } = require('./plan-use');
 const { checkAfterLimit } = require('./after-limit');
+const { checkNameRoom } = require('./name-room');
 const { checkSetAside, asideOverQuit, asideStill } = require('./set-aside');
 const { checkAgents } = require('./agents');
 const { checkMessageAll } = require('./message-all');
@@ -1119,6 +1120,11 @@ async function runChecks(run, out, results) {
   await check('a session that stopped at a limit goes on by itself, and one with text at its prompt does not', () => checkPlanUse({
     page, open, picture, goes: SESSIONS.spaced, typing: SESSIONS.dashed,
   }));
+
+  await check('the name of a session keeps room in its row beside every tag and at every width', async () => {
+    await open(SESSIONS.dashed);
+    await checkNameRoom(page, SESSIONS.spaced);
+  });
 
   await check('a notice in both windows says that the limit is over, and the sessions go on one after the other', () => checkAfterLimit({
     page, second, open, picture, stopped: [SESSIONS.spaced, SESSIONS.dashed],

@@ -29,11 +29,15 @@
     return `until ${snoozeWakeDescription(new Date(aside.untilMs).toISOString(), new Date(nowMs))}`;
   }
 
-  /** 'limit until 3:00 PM' of a session that stopped at a limit of the plan, or 'limit over'. goOn: it goes on by itself (plan-use.js). */
+  /**
+   * 'limit until 3:00 PM' of a session that stopped at a limit of the plan, or 'limit over'. goOn: it goes on by itself (plan-use.js).
+   * In the next twelve hours a time says enough without its day: in the evening "tomorrow" took the room of the name.
+   */
   function limitText({ untilMs, goOn = false }, nowMs = Date.now()) {
     if (untilMs === null) return goOn ? 'goes on soon' : 'limit reached';
     if (untilMs <= nowMs) return goOn ? 'goes on soon' : 'limit over';
-    return `${goOn ? 'goes on' : 'limit until'} ${snoozeWakeDescription(new Date(Math.round(untilMs / 60000) * 60000).toISOString(), new Date(nowMs))}`;
+    const until = new Date(Math.round(untilMs / 60000) * 60000);
+    return `${goOn ? 'goes on' : 'limit until'} ${snoozeWakeDescription(until.toISOString(), until - nowMs < 12 * 3600000 ? until : new Date(nowMs))}`;
   }
 
   const isAlarm = (state) => state === 'error' || state === 'attention';

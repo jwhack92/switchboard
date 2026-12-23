@@ -1033,11 +1033,27 @@ body { display: flex; flex-direction: column; }
 }
 /* The bolt is always in there and empty when it does not apply. */
 #sidebar-content .session-marks:not(:has(> :not(:empty))) { display: none; }
+/* The name keeps room for a word or two, whatever stands beside it and with the
+   buttons under the pointer. What is in the tooltip and the details card gives way:
+   the pill down to its symbol and the shared file first, then the words of the marks. */
 #sidebar-content .session-summary,
 #sidebar-content .session-rename-input {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: clamp(32px, 100% - 135px, 72px);    /* the rest: the state, two marks, the pill's symbol and three buttons */
   font-size: 14px;
+}
+#sidebar-content .session-pill { flex-shrink: 1000; min-width: 23px; }
+#sidebar-content .session-pill .pill-sym { flex-shrink: 0; }
+#sidebar-content .session-pill .pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#sidebar-content .session-shared { flex-shrink: 1000; }
+#sidebar-content .session-marks svg { flex-shrink: 0; }
+#sidebar-content .session-marks .mark-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container sidebar (min-width: 240.1px) {
+  #sidebar-content .session-marks { flex-shrink: 1; min-width: 12px; overflow-x: clip; }
+  #sidebar-content .session-marks:has(> :nth-child(2 of :not(:empty))) { min-width: 29px; }    /* no symbol over another one */
+  #sidebar-content .session-marks:has(> :nth-child(3 of :not(:empty))) { min-width: 46px; }
+  #sidebar-content .session-marks:has(> :nth-child(3 of :not(:empty))) ~ :is(.session-summary, .session-rename-input) { min-width: clamp(32px, 100% - 170px, 72px); }
+  #sidebar-content .session-marks > :has(.mark-label) { flex-shrink: 1; min-width: 12px; }
 }
 #sidebar-content .session-rename-input { margin: 0; }
 #sidebar-content .session-data {
@@ -1208,7 +1224,6 @@ body { display: flex; flex-direction: column; }
   #sidebar-content .sessions-more-toggle:hover :is(.sessions-more-label, .sessions-fewer-label, .older-folder-empty),
   #sidebar-content .project-parent,
   #sidebar-content .ctx-bar,
-  #sidebar-content .mark-label,
   #sidebar-content .session-archive-btn,
   #sidebar-content .session-pill.error .pill-text,
   #sidebar-content .session-pill.attention .pill-text,
@@ -1217,12 +1232,15 @@ body { display: flex; flex-direction: column; }
   #sidebar-content .session-data:has(.ctx-bar.over) .handoff-chip { color: var(--c-waiting-62b); }
   #sidebar-header { padding-left: 10px; padding-right: 10px; }
   #sidebar-tools { padding-left: 8px; padding-right: 8px; }
-  /* The name goes first. A mark that no longer fits beside it wraps out of
-     sight, whole; the details card names them all. */
   #sidebar-content .session-row { gap: 4px; }
   #sidebar-content .session-summary { min-width: 32px; }
   #sidebar-content .session-pill { padding: 0 4px; }
   #sidebar-content .session-time { min-width: 0; }
+}
+/* The name goes first. A mark that no longer fits beside it wraps out of
+   sight, whole; the details card names them all. */
+@container sidebar (max-width: 240px) {
+  #sidebar-content .mark-label { display: none; }
   #sidebar-content .session-marks {
     flex: 0 1 auto;
     flex-wrap: wrap;
