@@ -1010,12 +1010,16 @@ async function runChecks(run, out, results) {
     const times = await page.eval('smokeRows.disconnect(), smokeDrawn');
     if (times) throw new Error(`the rows of the terminal behind were changed ${times} times`);
     // Its WebGL context goes to another one, and it gets another size: still nothing to draw.
+    // Only what is new counts: without a graphics card the rows are still there from when it was seen.
     const { cells, size } = await page.eval(`(async () => {
       const e = ${entry(behindId)}, { cols, rows } = e.terminal;
+      let cells = 0;
+      const drawing = new MutationObserver((list) => { for (const { addedNodes, target } of list) if (target.closest('.xterm-rows')) cells += [...addedNodes].filter((el) => el.nodeName === 'SPAN').length; });
+      drawing.observe(e.element, { childList: true, subtree: true });
       webglPool.remove(e);
       e.terminal.resize(cols - 7, rows - 2);
       await new Promise((done) => setTimeout(done, 400));
-      const cells = e.element.querySelectorAll('.xterm-rows span').length;
+      drawing.disconnect();
       e.terminal.resize(cols, rows);
       webglPool.add(e);
       return { cells, size: cols + 'x' + rows };
