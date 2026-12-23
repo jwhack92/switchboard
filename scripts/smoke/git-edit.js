@@ -52,7 +52,12 @@ async function checkGitEdit({ page, run, out, tab, picture }) {
     await page.waitFor('the box to close', `!document.querySelector('.app-dialog')`);
   };
   // Of the line, not of the page: in a narrow one the list of files is above the diff, and grows.
-  const place = () => page.eval(`[...document.querySelectorAll('.gd-code')].findLast((el) => el.textContent.startsWith('const berth80 =')).getBoundingClientRect().top`);
+  // Not there for a moment while the diff is drawn again, which it is when the folder is read again.
+  const LINE80 = `[...document.querySelectorAll('.gd-code')].findLast((el) => el.textContent.startsWith('const berth80 ='))`;
+  const place = async () => {
+    await page.waitFor('the line in the diff', `!!${LINE80}`);
+    return page.eval(`${LINE80}.getBoundingClientRect().top`);
+  };
   const pictures = async (name) => {
     for (const scale of [1, 2]) {
       await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: scale, mobile: false });
