@@ -1740,6 +1740,7 @@ async function loadProjectsNow({ resort, reason }) {
   // When sessions were only used, the lists that are here are right but for that.
   const isPatched = reason === 'activity' && activityPatch.apply();
   if (!isPatched) activityPatch.reading();
+  if (reason === 'activity') reason = 'sessions'; // what is drawn knows no other word for it
   const [answer] = await Promise.all([
     isPatched ? null : window.api.getProjectLists(),
     // Scheduled tasks ride along: the folder clocks and the session chips read
@@ -1796,7 +1797,7 @@ async function loadProjectsNow({ resort, reason }) {
     typeof hydrateProjectTasks === 'function' ? hydrateProjectTasks([cachedProjects, cachedAllProjects], extraPaths) : null,
     typeof syncProjects === 'function' ? syncProjects(cachedAllProjects) : null,
   ]);
-  refreshSidebar({ resort, reason: reason === 'activity' ? 'sessions' : reason });
+  refreshSidebar({ resort, reason });
   window.SearchIn?.refresh();
   if (!projectsLoadedOnce && typeof ListPlace !== 'undefined') ListPlace.restore();
   if (!projectsLoadedOnce && typeof listReleasedSessions === 'function') listReleasedSessions();

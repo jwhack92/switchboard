@@ -669,6 +669,7 @@ function bootTypedName() {
         },
       },
       ProjectReload: require('../public/project-reload'),
+      SessionActivity: require('../public/session-activity'),
       scriptedRuns: { leftOut: [], leaveOut() {} }, SessionChains: require('../test-support/no-session-chains'),
       // The page's own state (declared above these blocks in public/app.js).
       cachedProjects: [],
