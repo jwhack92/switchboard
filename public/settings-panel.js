@@ -43,6 +43,17 @@
     return true;
   }
 
+  let form = null; // of the form that is on the page: { leave, hasEdits }
+
+  /** The gear. Pressed again it closes them, as Escape does: it asks first when something was changed. */
+  function toggleGlobalSettings() {
+    const isGlobal = window._settingsOf?.scope === 'global';
+    if (isGlobal && settingsViewer.style.display !== 'none') return form?.leave();
+    // Left for another page with something typed in it: that is still there.
+    if (isGlobal && form?.hasEdits()) return returnToSettings('global', window._settingsOf.projectPath);
+    return openSettingsViewer('global');
+  }
+
   // One listener for the window, which finds the form that is on the page then.
   // The preload can't take one off again: one per opening kept every form.
   let listeningForUpdates = false;
@@ -1090,6 +1101,7 @@
       if (isEdited && !await confirmDialog('Close the settings? What you changed is not saved.', { confirm: 'Discard', danger: true })) return;
       closeSettingsViewer();
     }
+    form = { leave, hasEdits };
     window.SettingsFind?.attach({ project: isProject, leave });
 
     // Remove project button
@@ -1107,4 +1119,5 @@
   window.openSettingsViewer = openSettingsViewer;
   window.closeSettingsViewer = closeSettingsViewer;
   window.returnToSettings = returnToSettings;
+  window.toggleGlobalSettings = toggleGlobalSettings;
 })();
