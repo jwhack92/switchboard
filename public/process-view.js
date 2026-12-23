@@ -10,7 +10,7 @@
 // Whether a session can be stopped, and what is open in it: process-left.js.
 //
 // Depends on globals: ProcessLeft (process-left.js), sessionMap, confirmAndStopSession, sessionOnScreenSeen
-// (app.js), cleanDisplayName, shortProjectPath (utils.js),
+// (app.js), SessionChains (session-chains.js), shortProjectPath (utils.js),
 // handleQuickSwitchKey (quick-switcher.js), handleViewHistoryKey
 // (view-history.js), holdDialogKeys (dialog-keys.js)
 
@@ -30,7 +30,7 @@ function formatProcessCpu(percent) {
 function processViewName(item) {
   // Opened while the page still loads: app.js, which has the sessions, comes later. The next reading has the names.
   const session = typeof sessionMap === 'undefined' ? null : sessionMap.get(item.sessionId);
-  const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const name = session && SessionChains.nameOf(session);
   return name || (item.isPlainTerminal ? 'Terminal' : 'Session ' + item.sessionId.slice(0, 8));
 }
 

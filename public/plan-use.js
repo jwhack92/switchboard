@@ -125,7 +125,7 @@
   const isOpen = () => !!panel && historyPanel === panel;
   const nameOf = ({ sessionId, title }) => {
     const session = sessionMap.get(sessionId);
-    return cleanDisplayName(session?.name || title || session?.aiTitle || session?.summary) || 'A session';
+    return (session && SessionChains.nameOf(session)) || cleanDisplayName(title) || 'A session';
   };
 
   // --- The line of the last hours ---

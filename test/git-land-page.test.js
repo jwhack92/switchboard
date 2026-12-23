@@ -103,7 +103,7 @@ function openDialog(answers, { open = { branch: 'fix' }, more = {} } = {}) {
   const [dialog, actions] = [new Part(), new Part()];
   dialog.append(makeEl('h3'));
   const context = vm.createContext({
-    ...require('../public/plain-words'), console, Set, Map, document, makeEl, CSS: { escape: (text) => text }, formatDate: () => '', cleanDisplayName: (name) => name, sessionMap: more.sessionMap, activePtyIds: new Set(), samePathKey: (name) => name, pathBasename: (name) => name,
+    ...require('../public/plain-words'), console, Set, Map, document, makeEl, CSS: { escape: (text) => text }, formatDate: () => '', SessionChains: require('../test-support/no-session-chains'), sessionMap: more.sessionMap, activePtyIds: new Set(), samePathKey: (name) => name, pathBasename: (name) => name,
     window: {
       api: { gitLand: async (action, _place, request) => answers[action](request), ...more.api }, NextMessages: more.NextMessages,
       WorktreeDialogs: { openDialog: () => ({ dialog, actions, closed: false, close() {} }), field: (host, label, input) => { const wrap = new Part(); wrap.append(input); host.append(makeEl('label', '', label), wrap); return input; } },

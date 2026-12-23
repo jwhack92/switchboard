@@ -9,7 +9,7 @@
 //
 // Reads when called: messageAllList (message-all-delivery.js), ModelChoice
 // (model-choice.js), sessionSignals
-// (signals-client.js), sessionMap, isMac (app.js), cleanDisplayName,
+// (signals-client.js), sessionMap, isMac (app.js), SessionChains (session-chains.js),
 // shortProjectPath (utils.js), holdDialogKeys (dialog-keys.js), CompletePaths, FieldFiles.
 
 const MESSAGE_PRESETS = [
@@ -72,7 +72,7 @@ function keepMessageDraft(text) {
 function messageSessionName(sessionId) {
   const session = sessionMap.get(sessionId);
   return {
-    name: (session && cleanDisplayName(session.name || session.aiTitle || session.summary)) || 'New session',
+    name: (session && SessionChains.nameOf(session)) || 'New session',
     folder: session && session.projectPath ? shortProjectPath(session.projectPath) : '',
   };
 }

@@ -41,7 +41,7 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
       messageAllList: [],
       sessionSignals: new Map(Object.keys(sessions).map((id) => [id, signals()])),
       sessionMap: new Map(Object.entries(sessions).map(([id, name]) => [id, { sessionId: id, name, projectPath: 'C:\\work\\' + id }])),
-      cleanDisplayName: (name) => name,
+      SessionChains: require('../test-support/no-session-chains'),
       shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
       ignoreHeldKey: () => calls.push(['held key']),
       closeOpenMenus: () => calls.push(['close menus']),

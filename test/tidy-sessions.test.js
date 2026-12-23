@@ -361,7 +361,7 @@ test('the question names the number, the size and the newest, and what stays', (
 
 test('the end says what was done, what was not, and what was not tried', () => {
   assert.equal(resultText('archive', { done: 1 }), 'Archived 1 session.');
-  assert.equal(resultText('unarchive', { done: 3, left: 1 }), 'Took out of the archive: 3 sessions. 1 could not be taken out.');
+  assert.equal(resultText('unarchive', { done: 3, left: 1 }), 'Unarchived 3 sessions. 1 could not be unarchived.');
   assert.equal(resultText('delete', { done: 3, bytes: 7, left: 2, partly: 1, stopped: 4, sizeText: (n) => `${n} B`, bin: 'Trash' }),
     'Deleted 3 sessions, 7 B. They are in the Trash. Of 1 a part is still there. 2 could not be deleted. Stopped: 4 not tried.');
   assert.equal(resultText('delete', { done: 0, left: 2, bin: 'Trash' }), 'Nothing was changed. 2 could not be deleted.');

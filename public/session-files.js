@@ -11,7 +11,7 @@
 // set as text.
 //
 // Depends on globals: openPanelOver, historyPanel (git-graph-panel.js),
-// sessionMap, openSessions, activeSessionId (app.js), cleanDisplayName,
+// sessionMap, openSessions, activeSessionId (app.js), SessionChains (session-chains.js),
 // formatDate (utils.js), formatEntryTime, showJsonlViewer (jsonl-viewer.js),
 // historyAgents, historyAgentName (history-agents.js), historySeek
 // (history-seek.js), ViewerPanel (viewer-panel.js).
@@ -49,7 +49,7 @@ function sessionFilesShown(files, changedOnly) {
 
 function sessionFilesName(sessionId) {
   const session = sessionMap.get(sessionId) || openSessions.get(sessionId)?.session;
-  return cleanDisplayName(session && (session.name || session.aiTitle || session.summary)) || `Session ${sessionId.slice(0, 8)}`;
+  return (session && SessionChains.nameOf(session)) || `Session ${sessionId.slice(0, 8)}`;
 }
 
 /** What the header says about [{ path, others }], or null. */

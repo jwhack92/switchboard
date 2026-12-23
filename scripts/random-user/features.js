@@ -137,7 +137,7 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
       if (what === 'sort') return clickNth(page, '.ts-sort', n);
       await rows();
       if (what === 'choose') return true;
-      if (!await button(page, '.ts-view', { archive: 'Archive', back: 'Take out of the archive', delete: 'Delete for good' }[what])) return true;
+      if (!await button(page, '.ts-view', { archive: 'Archive', back: 'Unarchive', delete: 'Delete for good' }[what])) return true;
       if (what === 'delete') await answerQuestion(page, answer);
       return true;
     },

@@ -6,7 +6,7 @@
 // Reads when called: showJsonlViewer (jsonl-viewer.js), confirmDialog, alertDialog
 // (dialogs.js), askSessionName (switcher-actions.js), toggleSessionStar, buildMark
 // (sidebar.js), toggleArchiveSession, sessionMap (app.js), copyText (copy-text.js),
-// historySay (history-read.js), cleanDisplayName (utils.js), SessionLabels
+// historySay (history-read.js), SessionChains (session-chains.js), SessionLabels
 // (session-labels.js), SidebarMenu (sidebar-menu.js), ICONS, PICONS.
 
 (function () {
@@ -46,7 +46,7 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
-  const nameOf = (session) => cleanDisplayName(session.name || session.aiTitle || session.summary) || 'this session';
+  const nameOf = (session) => SessionChains.nameOf(session) || 'this session';
 
   async function ask(call, failed) {
     const answer = await call.catch((err) => ({ ok: false, error: err.message }));
@@ -58,12 +58,12 @@
 
   async function putBack(session) {
     if (await ask(window.api.putSessionBack(session.sessionId), 'The session was not put back.')) {
-      showQuickSwitchNote(`"${nameOf(session)}" is back. Claude Code can go on with it`);
+      showQuickSwitchNote(`“${nameOf(session)}” is back. Claude Code can go on with it`);
     }
   }
 
   async function deleteCopy(session) {
-    if (!await confirmDialog(`Delete the copy of "${nameOf(session)}"?\n\nClaude Code has deleted this session already. This is the last copy of it.`, { confirm: 'Delete', danger: true })) return;
+    if (!await confirmDialog(`Delete the copy of “${nameOf(session)}”?\n\nClaude Code has deleted this session already. This is the last copy of it.`, { confirm: 'Delete', danger: true })) return;
     await ask(window.api.deleteSessionCopy(session.sessionId), 'The copy was not deleted.');
   }
 

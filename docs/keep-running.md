@@ -6,7 +6,7 @@ It holds for sessions started after you turned it on. One that was running befor
 
 | | With the setting on |
 |---|---|
-| Close or quit | Sessions go on. The question before a quit offers **Close, sessions go on** and **Close and end them**. With **Ask before quitting** off, or when none of them works or waits for you, nothing is asked and they go on. |
+| Close or quit | Sessions go on. The question before a quit offers **Close, sessions go on** and **Close and stop them**. With **Ask before quitting** off, or when none of them works or waits for you, nothing is asked and they go on. |
 | Restart for an update | Sessions go on, without a question about them. |
 | Switchboard crashes | Sessions go on. |
 | The part that keeps them running ends or is ended | They end, and keep their text on screen. The next start offers to reopen the Claude sessions. |
@@ -30,7 +30,7 @@ It holds for sessions started after you turned it on. One that was running befor
 - **A question a program asks its terminal**, for its size or colors for example, gets no answer while Switchboard is closed. Few programs mind.
 - **The program Switchboard was started from can end them.** On Windows some programs end everything that was started from them when they end. Where that is so, the text at the setting says it. Start Switchboard from the Start menu instead.
 - **IDE emulation.** Claude Code looks for Switchboard again by itself, but only for a short time. In one try each with version 2.1.355 it was connected again after 6 and after 15 seconds, and not after 28 and 45 seconds. A restart is usually quick enough. After a longer time the session goes on, but its diffs and files no longer open in Switchboard, and its header says **No IDE emulation**. To get that back, stop the session and open it again.
-- **An update can bring a new version of the part that keeps sessions running.** Usually the two still understand each other. When they do not, the status bar says how many sessions run in the older version, and **End them…** stops them. Their conversations can be resumed.
+- **An update can bring a new version of the part that keeps sessions running.** Usually the two still understand each other. When they do not, the status bar says how many sessions run in the older version, and **Stop them…** stops them. Their conversations can be resumed.
 - **The part that keeps sessions running can hang.** The status bar then says that it does not answer. Sessions from last time may still run in it, so they are not offered for reopening, and a click on one asks first. They come back by themselves when it answers again. If it does not, restart the computer; that ends them, and their conversations can be resumed.
 - **Two Switchboards with the same data folder:** only one can have the sessions. The other says so.
 - **On macOS and Linux** a signal that ends Switchboard, such as Ctrl+C in the terminal it was started from, ends the sessions too. The setting has been tried on Windows 10 only.

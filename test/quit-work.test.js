@@ -101,7 +101,7 @@ test('sessions that can go on come first, with the choice; what stops in any cas
   assert.equal(question.title, 'Close Switchboard?');
   assert.deepEqual(question.goesOn.sessions, [{ id: 'a', name: 'Paint the pier', does: 'works' }]);
   assert.deepEqual([question.intro, question.sessions.map((s) => s.id), question.lines], ['This stops in any case:', ['c'], ['Task running: one (harbor)']]);
-  assert.deepEqual([question.keep, question.confirm], ['Close, sessions go on', 'Close and end them']);
+  assert.deepEqual([question.keep, question.confirm], ['Close, sessions go on', 'Close and stop them']);
   assert.match(question.back, /shows the sessions again.*keep their conversations.*Tasks do not come back\.$/);
 
   const alone = await make({ goesOn, sessions: { a: { kept: true } }, signals: { a: sig({ needsYou: true }) } }).ask();
@@ -114,7 +114,7 @@ test('sessions that go on and rest are no reason to ask; before a restart none i
   assert.equal(await make({ ...kept, signals: { a: sig({ busy: true }) } }).ask({ what: 'restart' }), null);
   const tasks = [{ label: 'one', projectPath: '/work/harbor' }];
   const restart = await make({ ...kept, signals: { a: sig({ busy: true }) }, tasks }).ask({ what: 'restart' });
-  assert.deepEqual([restart.keep, restart.confirm, restart.goesOn, restart.sessions], ['Stop them and restart', null, undefined, []]);
+  assert.deepEqual([restart.keep, restart.confirm, restart.goesOn, restart.sessions], ['Stop and restart', null, undefined, []]);
   assert.match(restart.back, /^The other sessions go on\./);
   // One that only rests must not end with the task.
   assert.equal((await make({ ...kept, signals: { a: sig() }, tasks }).ask()).keep, 'Close, sessions go on');
@@ -122,8 +122,8 @@ test('sessions that go on and rest are no reason to ask; before a restart none i
 
 test('the button says what happens', async () => {
   const working = make({ sessions: { a: {} }, signals: { a: sig({ busy: true }) } });
-  assert.equal((await working.ask()).confirm, 'Stop them and quit');
-  assert.equal((await working.ask({ what: 'restart' })).confirm, 'Stop them and restart');
+  assert.equal((await working.ask()).confirm, 'Stop and quit');
+  assert.equal((await working.ask({ what: 'restart' })).confirm, 'Stop and restart');
   const text = await make().ask({}, ['plan.md']);
   assert.equal(text.confirm, 'Lose the text and quit');
   assert.equal(text.back, 'Unsaved text does not come back.');

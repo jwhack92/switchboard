@@ -154,7 +154,7 @@ const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node
 // A login shell that is stopped before it is ready starts nothing any more (late-start.js).
 const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
 const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
-const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving() });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving(), last: () => dataFolder.packLists() });
 /** What a quit waits for besides the terminals: a promise, or null. The second is a process that has the token store open. */
 function leaving() {
   const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);
@@ -482,7 +482,9 @@ sessionAside = require('./session-aside').createSessionAside({
 const settingsNow = () => ({ ...SETTING_DEFAULTS, ...getSetting('global') });
 const isAside = (id) => isSetAside({ aside: sessionAside.of(id) });
 const runningIds = () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal).map(([key, session]) => session.realSessionId || key);
+const workNames = require('./work-names').createWorkNames({ ipcMain });
 const titleOf = (id) => {
+  if (workNames.of(id)) return workNames.of(id);
   const cached = getCachedSession(id);
   return getMeta(id)?.name || cached?.customTitle || cached?.aiTitle || cached?.summary || '';
 };
@@ -589,6 +591,7 @@ const answerBox = require('./answer-box').createAnswerBox({
   lastWords: async (id, since) => (await sessionFiles.away(id, since))?.text || '',
   seen: (id) => whileAway.mark([id], Date.now()),
   show: (id) => fromAnywhere.show(id),
+  hasKey: () => !!settingsNow().answerKey,
   ground: () => appLook.ground(), textSize: () => settingsNow().uiScale,
   ending: () => sessionRestore.isFrozen(),
 });
@@ -2602,6 +2605,7 @@ function globalSettingsSaved(now, value) {
   sessionKeep.settingsSaved(now);
   appLook.settingsSaved(now);
   fromAnywhere.settingsSaved(now);
+  if ('answerKey' in now) answerBox.keepReady();
   planUse.settingsSaved(now);
   pullChecks.settingsSaved(now);
   if (Object.keys(now).length) registry.broadcast('settings-changed', now);
@@ -4571,7 +4575,7 @@ if (!gotSingleInstanceLock) {
     // Memory written while the app was closed would otherwise stay out of
     // search until someone opened the Memory tab. This pass reads every file, so
     // it waits until the first window has its list. The Memory tab does not wait for it: it begins a pass itself.
-    firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed().then(() => { setTimeout(memoryIndex.refresh, MEMORY_AFTER_LIST_MS); }));
+    firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed().then(() => { setTimeout(memoryIndex.refresh, MEMORY_AFTER_LIST_MS); answerBox.keepReady(); }));
     // The first time it reads every conversation, some gigabytes: after the windows, the resumed
     // sessions and the token store have started.
     setTimeout(searchStore.start, 15000);
@@ -4848,7 +4852,6 @@ process.on('exit', () => pty.letGo());
 // Close SQLite after all windows are closed to avoid "connection is not open" errors
 app.on('will-quit', () => {
   if (quitWait.holding()) return;
-  dataFolder.packLists();
   closeDb();
   try { tokenUsage.close(); } catch {}
   folderAccess.end();

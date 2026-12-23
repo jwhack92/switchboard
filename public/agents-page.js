@@ -16,7 +16,7 @@
 // historySessionId (jsonl-viewer.js), historyAgents (history-agents.js),
 // historyGrow (history-grow.js), historySay (history-read.js), viewHistory
 // (view-history.js), showQuickSwitchNote (quick-switcher.js), makeEl,
-// HistoryMarks (history-marks.js), cleanDisplayName (utils.js), copyText (copy-text.js).
+// HistoryMarks (history-marks.js), SessionChains (session-chains.js), copyText (copy-text.js).
 (function () {
   'use strict';
 
@@ -342,8 +342,7 @@
     pointerInside = waits = false;
     take(got);
     jsonlViewer.classList.add('with-agents');
-    const { name, aiTitle, summary } = sessionOf(id);
-    session.textContent = cleanDisplayName(name || aiTitle || summary) || `Session ${id.slice(0, 8)}`;
+    session.textContent = SessionChains.nameOf(sessionOf(id)) || `Session ${id.slice(0, 8)}`;
     session.title = session.textContent;
     jsonlViewerTitle.textContent = jsonlViewerSessionId.textContent = '';
     texts.hidden = true;

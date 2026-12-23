@@ -93,7 +93,7 @@ function bootStop({ yes = true, answer = { ok: true }, grid = false, onScreen = 
       refreshSidebar: () => { seen.redraws++; seen.atRedraw.push({ inSet: activePtyIds.has('sess1'), shown: seen.shown.slice() }); },
       openSessions: new Map([['sess1', entry]]),
       sessionMap: new Map([['sess1', entry.session]]),
-      cleanDisplayName: (name) => name,
+      SessionChains: require('../test-support/no-session-chains'), StopWords: require('../public/stop-words'),
     },
   });
   return { ctx, seen, activePtyIds, terminalHeader, placeholder, terminalShown: () => classes.has('visible') };
@@ -191,16 +191,17 @@ test("stop answer (pin): after a yes the id leaves the running set, the pane cle
   }
 
   await t.test('the question names the session', async () => {
+    const stays = '\n\nIts conversation stays. The files of your project stay as they are.';
     const asks = async (session) => {
       const page = bootStop({ yes: false });
       Object.assign(page.ctx.sessionMap.get('sess1'), session);
       await page.ctx.confirmAndStopSession('sess1');
       return page.seen.asked[0];
     };
-    assert.equal(await asks({ name: 'Fix login', aiTitle: 'no' }), 'Stop "Fix login"?');
-    assert.equal(await asks({ aiTitle: 'Add tests', summary: 'no' }), 'Stop "Add tests"?');
-    assert.equal(await asks({ summary: 'word '.repeat(40) }), `Stop "${'word '.repeat(16).trim()}\u2026"?`);
-    assert.equal(await asks({}), 'Stop session sess1?');
+    assert.equal(await asks({ name: 'Fix login', aiTitle: 'no' }), `Stop “Fix login”?${stays}`);
+    assert.equal(await asks({ aiTitle: 'Add tests', summary: 'no' }), `Stop “Add tests”?${stays}`);
+    assert.equal(await asks({ summary: 'word '.repeat(40) }), `Stop “${'word '.repeat(16).trim()}\u2026”?${stays}`);
+    assert.equal(await asks({}), `Stop session sess1?${stays}`);
   });
 
   await t.test('without a yes nothing is stopped, cleared or redrawn', async () => {
@@ -268,7 +269,7 @@ function archiveWorld({ running = ['run1', 'run2'], stop = () => ({ ok: true }),
   const activePtyIds = new Set(running);
   const globals = {
     sayFailure: (...words) => said.push(words),
-    archivedName: (session) => session.sessionId,
+    StopWords: require('../public/stop-words'), archivedName: (session) => session.sessionId,
     ARCHIVE_NEXT: '',
     dismissAlarm: (id) => { dismissed.push(id); },
     activePtyIds,
@@ -655,7 +656,7 @@ function bootStopWork({ running = [], busy = [], stop = () => ({ ok: true }), st
       projectSessionsAll: (project) => project.sessions,
       isSessionRunning: (id) => activePtyIds.has(id),
       taskPseudoProject: (project) => ({ tasks: project.tasks }),
-      sessionBusyState: new Map(busy.map((id) => [id, true])),
+      StopWords: require('../public/stop-words'), sessionBusyState: new Map(busy.map((id) => [id, true])),
     },
   });
   // The real helper, cut out of public/app.js, on this context's window; undefined until the helper exists.

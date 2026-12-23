@@ -184,7 +184,7 @@ function page(answers, found = null) {
       } } },
       confirmDialog: async (message, options) => { calls.push(['ask', message.split('\n')[0], options.confirm, options.other || '']); return answers.shift(); },
       showJsonlViewer: async (s) => { calls.push(['messages', s.sessionId]); },
-      cleanDisplayName: (n) => n, openSessions: new Map(), sessionMap: new Map(), gridCards: new Map(), pendingSessions: new Map(), gridViewActive: false,
+      SessionChains: require('../test-support/no-session-chains'), openSessions: new Map(), sessionMap: new Map(), gridCards: new Map(), pendingSessions: new Map(), gridViewActive: false,
       activeSessionId: null, activePtyIds: new Set(), setActiveSession: (id) => { ctx.activeSessionId = id; }, terminalHeader: { style: {} }, placeholder: { style: {} },
       createTerminalEntry: (s) => { ctx.openSessions.set(s.sessionId, { session: s, terminal: { write() {} } }); return ctx.openSessions.get(s.sessionId); },
       destroySession: (id) => { calls.push(['drop']); ctx.openSessions.delete(id); },

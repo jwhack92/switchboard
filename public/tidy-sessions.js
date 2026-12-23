@@ -186,7 +186,7 @@
     KeyTitles.put(allBtn, 'Choose all that are shown, but none with a mark', 'tidy-all');
     const noneBtn = button('Choose none', () => { model.chooseNone(); say(''); draw(); list.focus(); });
     const archiveBtn = button('Archive', () => runArchive(true));
-    const unarchiveBtn = button('Take out of the archive', () => runArchive(false));
+    const unarchiveBtn = button('Unarchive', () => runArchive(false));
     const deleteBtn = button('Delete for good…', runDelete, 'gg-btn ts-danger');
     foot.append(chosenText, allBtn, noneBtn, archiveBtn, unarchiveBtn, deleteBtn);
 
@@ -256,7 +256,7 @@
         node.disabled = !!running || !some.length || marksWait || waits;
       };
       label(archiveBtn, 'Archive', listed, false);
-      label(unarchiveBtn, 'Take out of the archive', archived, false);
+      label(unarchiveBtn, 'Unarchive', archived, false);
       label(deleteBtn, 'Delete for good…', toDelete, deleteWaits);
       deleteBtn.title = !archived.length ? 'Only archived sessions can be deleted' : deleteWaits ? (failed ? 'Their files cannot be read' : 'Waits until their files are read')
         : !toDelete.length ? 'Its transcript is not there any more' : '';
@@ -531,7 +531,7 @@
       if (!ids.length) return;
       undo = null;
       const kind = archived ? 'archive' : 'unarchive';
-      run(archived ? 'Archiving' : 'Taking out of the archive', ids.length, async (isStopped, tell) => {
+      run(archived ? 'Archiving' : 'Unarchiving', ids.length, async (isStopped, tell) => {
         const { done, left, stopped } = await archive(ids, archived, { isStopped, progress: tell });
         const missed = new Set(left.map(({ id }) => id));
         // Those in neither list were so already.

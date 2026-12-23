@@ -31,8 +31,7 @@ function archiveAsks({ sessionId }) {
 
 function archiveRunningQuestion(session) {
   const working = sessionBusyState.get(session.sessionId) === true;
-  return `Archive “${archivedName(session)}”?\n\nIt is running and will be stopped first.`
-    + (working ? ' It is working right now, and what it is doing ends unfinished.' : '');
+  return `Archive “${archivedName(session)}”?\n\nIt is running and is stopped first.${working ? ` ${StopWords.working}` : ''}\n\n${StopWords.stays([session])}`.trim();
 }
 
 /**
@@ -44,8 +43,8 @@ function archiveRunningQuestion(session) {
 function noteArchived(sessions, { stopped = [], shown = null } = {}) {
   if (!sessions.length) return;
   const one = sessions.length === 1;
-  const what = one ? `Archived “${archivedName(sessions[0])}”` : `Archived ${sessions.length} sessions`;
-  const how = !stopped.length ? '' : one ? ' and stopped it' : `, ${stopped.length} of them stopped`;
+  const what = `${one && stopped.length ? 'Stopped and archived' : 'Archived'} ${one ? `“${archivedName(sessions[0])}”` : `${sessions.length} sessions`}`;
+  const how = one || !stopped.length ? '' : `. ${stopped.length} of them ${stopped.length === 1 ? 'was' : 'were'} stopped`;
   showStatusNote({
     key: 'archived',
     text: what + how,

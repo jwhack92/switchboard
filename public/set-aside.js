@@ -6,7 +6,7 @@
 //
 // Reads when called: stateForSession (signals-client.js), isSessionRunning
 // (sidebar.js), responseReadySessions, markUnread, isUserLookingAt, refreshSidebar (app.js),
-// cleanDisplayName (utils.js), resolveSnoozePresets, toLocalInputValue
+// SessionChains (session-chains.js), resolveSnoozePresets, toLocalInputValue
 // (snooze.js), holdDialogKeys (dialog-keys.js), alertDialog (dialogs.js),
 // SidebarMenu (sidebar-menu.js).
 
@@ -31,7 +31,7 @@
     const overlay = make('div', 'modal-overlay sa-overlay');
     const box = make('div', 'sa-box', overlay);
     make('h3', 'sa-title', box, 'Set aside');
-    make('div', 'sa-name', box, cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session');
+    make('div', 'sa-name', box, SessionChains.nameOf(session) || 'New session');
     make('p', 'sa-text', box, 'Until then it is not counted, and there is no notification or voice for it. It keeps running, and its row stays in the list.');
 
     const soonerLabel = make('label', 'sa-sooner', box);

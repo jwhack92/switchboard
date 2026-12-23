@@ -445,7 +445,8 @@
       ResizeObserver: typeof ResizeObserver === 'function' ? ResizeObserver : null,
       titleOf: (id) => {
         try {
-          return rowTitle(id,
+          const session = typeof SessionChains !== 'undefined' && typeof sessionMap !== 'undefined' && sessionMap.get(id);
+          return (session && SessionChains.nameOf(session)) || rowTitle(id,
             typeof sessionMap !== 'undefined' ? sessionMap : undefined,
             typeof cleanDisplayName !== 'undefined' ? cleanDisplayName : undefined);
         } catch {

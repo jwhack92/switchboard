@@ -1105,6 +1105,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   }
 
   renderProjects(projects, resort);
+  if (typeof nameGridCards === 'function') nameGridCards(); // a row can be called something else now
   showSessionsFound(); // a filter button draws the list again and changes what the line has to say
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
 }
@@ -1366,7 +1367,7 @@ async function confirmAndStopSession(sessionId) {
     const what = await StopTurn.ask(name); // stop-turn.js
     if (what === 'other') StopTurn.stop(currentId());
     if (what !== true) return;
-  } else if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
+  } else if (!await confirmDialog([`Stop ${name}?`, StopWords.stays([sessionMap.get(sessionId) || held?.session])].filter(Boolean).join('\n\n'), { confirm: 'Stop', danger: true })) return;
   const stopping = currentId();
   noteStopping(stopping, true);
   const stopped = await stopSessionPlain(stopping);
@@ -1400,9 +1401,9 @@ function noteStopping(id, on) {
 
 /** What the question before a stop calls a session. Without a name it is titled with its whole first prompt. */
 function stopQuestionName(session, sessionId) {
-  const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const name = session && SessionChains.nameOf(session);
   if (!name) return 'session ' + sessionId.slice(0, 8);
-  return name.length > 80 ? `"${name.slice(0, 80).trim()}\u2026"` : `"${name}"`;
+  return name.length > 80 ? `“${name.slice(0, 80).trim()}…”` : `“${name}”`;
 }
 
 // The two functions below are the only code under public/ that makes the stop
@@ -2217,7 +2218,7 @@ function showEndedAway(ended, activeId) {
   const names = ended.map(({ sessionId, type, projectPath }) => {
     const session = sessionMap.get(sessionId);
     if (type === 'terminal') return `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`;
-    return cleanDisplayName(session?.name || session?.aiTitle || session?.summary) || 'New session';
+    return (session && SessionChains.nameOf(session)) || 'New session';
   });
   const listed = names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
   showStatusNote({ key: 'ended-away', text: `Ended while Switchboard was closed: ${listed}` });

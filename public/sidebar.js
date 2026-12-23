@@ -82,7 +82,7 @@ function buildSlugGroup(fId, slug, sessions) {
 
   const mostRecent = sessions.reduce((a, b) =>
     new Date(b.modified) > new Date(a.modified) ? b : a);
-  const displayName = cleanDisplayName(mostRecent.name || mostRecent.aiTitle || mostRecent.summary || slug);
+  const displayName = SessionChains.nameOf(mostRecent) || slug;
   const age = SidebarModel.ageText(new Date(mostRecent.modified).getTime(), Date.now());
 
   const header = document.createElement('div');
@@ -685,12 +685,11 @@ function renderProjects(projects, resort) {
  * another id when its terminal moves on while the box is open.
  */
 function archiveQuestion(sessions, lead) {
-  const running = sessions.filter(s => activePtyIds.has(s.sessionId)).length;
-  const working = typeof sessionBusyState === 'undefined' ? 0
-    : sessions.filter(s => activePtyIds.has(s.sessionId) && sessionBusyState.get(s.sessionId) === true).length;
-  const stops = running ? `\n\n${running} running session${running > 1 ? 's' : ''} will be stopped first.`
-    + (working ? ` ${working} of them ${working > 1 ? 'are' : 'is'} working right now, and what ${working > 1 ? 'they are' : 'it is'} doing ends unfinished.` : '') : '';
-  return { message: lead + stops, danger: running > 0, asked: sessions.map((session) => ({ ...session })) };
+  const stopped = sessions.filter(s => activePtyIds.has(s.sessionId));
+  const running = stopped.length;
+  const working = typeof sessionBusyState === 'undefined' ? 0 : stopped.filter(s => sessionBusyState.get(s.sessionId) === true).length;
+  const stops = !running ? '' : `\n\n${[`${running} running session${running > 1 ? 's are' : ' is'} stopped first.`, StopWords.unfinished(working)].filter(Boolean).join(' ')}\n\n${StopWords.stays(stopped)}`.trimEnd();
+  return { message: lead + stops, confirm: running ? 'Stop and archive' : 'Archive', danger: running > 0, asked: sessions.map((session) => ({ ...session })) };
 }
 
 async function archiveProjectSessions(project) {
@@ -698,7 +697,7 @@ async function archiveProjectSessions(project) {
   if (sessions.length === 0) return;
   const shortName = shortProjectPath(project.projectPath);
   const question = archiveQuestion(sessions, `Archive all ${sessions.length} session${sessions.length > 1 ? 's' : ''} in ${shortName}?`);
-  if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
+  if (!await confirmDialog(question.message, { confirm: question.confirm, danger: question.danger })) return;
   await archiveSessionList(question.asked);
 }
 
@@ -791,7 +790,7 @@ function rebindSidebarEvents(projects) {
           .filter((session) => session && !session.archived);
         // Asked only when something would be stopped; the rest has Undo.
         const question = archiveQuestion(sessions, `Archive the ${sessions.length} session${sessions.length > 1 ? 's' : ''} of this group?`);
-        if (question.danger && !await confirmDialog(question.message, { confirm: 'Archive', danger: true })) return;
+        if (question.danger && !await confirmDialog(question.message, { confirm: question.confirm, danger: true })) return;
         await archiveSessionList(question.asked);
       };
     }
@@ -828,7 +827,7 @@ function rebindSidebarEvents(projects) {
         const sessions = (olderSessions.get(olderList.id) || []).filter((session) => !session.archived);
         if (sessions.length === 0) return;
         const question = archiveQuestion(sessions, `Archive all ${sessions.length} older session${sessions.length > 1 ? 's' : ''}?`);
-        if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
+        if (!await confirmDialog(question.message, { confirm: question.confirm, danger: question.danger })) return;
         await archiveSessionList(question.asked);
       };
     }
