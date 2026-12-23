@@ -309,14 +309,29 @@
     };
 
     // The drawing under way: the characters of each of its lines, and the size that was given up for it.
+    // The console hides its cursor before it draws, and with a program that draws some rows by itself it stays.
     let drawn = null;
+    let isHidden = false;
+    function tookLine(count) {
+      drawn.counts.push(count);
+      drawn.ended = 0;
+      if (drawn.counts.length > MOST_ROWS) drawn = null; // no drawing: a program prints on
+    }
+    /** So many characters since the row began, where the console has the size of this terminal. */
+    function countHere() {
+      const { lines, ybase, x, y } = buffers.normal;
+      let from = ybase + y;
+      while (from > 0 && lines.get(from).isWrapped) from--;
+      return (ybase + y - from) * service.cols + x;
+    }
     /** It is complete. The console draws once for sizes that come close together: its rows say for which of them. */
     function reveal() {
       if (!drawn) return;
       const { counts, dropped } = drawn;
       drawn = null;
       if (!counts.length) return;
-      const all = [...counts, Number.isNaN(col) ? 0 : col]; // the last line has no end
+      const ended = isAhead() ? col : countHere(); // the last line has no end
+      const all = [...counts, Number.isNaN(ended) ? 0 : ended];
       const isFor = (one) => all.reduce((sum, count) => sum + Math.max(1, Math.ceil(count / one.cols)), 0) === one.rows;
       const at = sizes.findIndex(isFor);
       if (at < 0) return;
@@ -372,6 +387,7 @@
       const { normal } = buffers;
       if (!isAhead()) {
         const [one] = sizes;
+        if (service.buffer === normal) reveal();
         if (service.buffer !== normal) for (const any of sizes) any.isKnown = false; // it can draw for a size there
         else if (normal.x === 0 && normal.y === one.rows - 1 && row === normal.y && col === one.cols && charAt(row - 1, col - 1)) goesBack = one.isKnown = true;
         return false;
@@ -387,7 +403,8 @@
           if (at > 0) sizes.splice(0, at);
           return false;
         }
-        drawn = { counts: [], dropped: sizes.shift() };
+        const dropped = sizes.shift();
+        drawn = isHidden ? { counts: [], dropped } : null;
         Object.assign(sizes[0], { isKnown: true, isProven: false });
         before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())), ends: isOther() ? [] : null };
       }
@@ -425,7 +442,10 @@
       saw();
     };
     input.carriageReturn = function () {
-      if (!isAhead()) return carriageReturn.call(this);
+      if (!isAhead()) {
+        if (drawn && service.buffer === buffers.normal) drawn.ended = countHere();
+        return carriageReturn.call(this);
+      }
       follow();
       filled = { x: behind || buffers.normal.x, count: col, isOver: false };
       behind = 0;
@@ -438,11 +458,13 @@
       return result;
     };
     input.lineFeed = function () {
-      if (!isAhead()) return lineFeed.call(this);
+      if (!isAhead()) {
+        if (drawn && service.buffer === buffers.normal) tookLine(buffers.normal.x ? 0 : drawn.ended || 0);
+        return lineFeed.call(this);
+      }
       follow();
       const isThere = atStart && passLine();
-      drawn?.counts.push(filled && !filled.isOver ? filled.count : 0);
-      if (drawn?.counts.length > MOST_ROWS) drawn = null; // no drawing: a program prints on
+      if (drawn) tookLine(filled && !filled.isOver ? filled.count : 0);
       if (filled && !filled.isOver) dropOld(filled.x);
       filled = filled && !filled.isOver ? { ...filled, isOver: true } : null;
       for (const one of sizes) down(one, 1);
@@ -452,7 +474,9 @@
       saw();
       return result;
     };
-    terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) { settle(); reveal(); } return false; });
+    terminal.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => { if (params.includes(25)) { isHidden = false; settle(); reveal(); } return false; });
+    // The console of Windows 10 leaves out the question mark.
+    for (const prefix of ['?', '']) terminal.parser.registerCsiHandler({ prefix, final: 'l' }, (params) => { if (params.includes(25)) isHidden = true; return false; });
 
     followed.set(terminal, {
       expect(cols, rows) {
@@ -464,12 +488,12 @@
       },
       stateOf: () => {
         if (!isOther()) lookNow();
-        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, atStart, isBack, goesBack, drawn, before: before && { ...before, lines: pack.collect(before.lines) } };
+        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, atStart, isBack, goesBack, drawn, isHidden, before: before && { ...before, lines: pack.collect(before.lines) } };
       },
       resume(state, linkOf) {
         const { x, y } = buffers.normal;
         const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false, isProven: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, isBack: false, goesBack: false, before: null, drawn: null };
-        ({ sizes, seen, col, filled, behind, last, empty, atStart = false, isBack, goesBack, before, drawn = null } = state || atRest);
+        ({ sizes, seen, col, filled, behind, last, empty, atStart = false, isBack, goesBack, before, drawn = null, isHidden = false } = state || atRest);
         const lines = before && pack.remembered(terminal, before.lines, linkOf);
         before = lines ? { ...before, lines } : null;
       },

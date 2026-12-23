@@ -442,6 +442,28 @@ test('a size on the way that the console never got: the cursor of a program that
   }
 });
 
+test('a drawing at the size of this terminal says which one the console has: a row it names after the next size is counted by it', async (t) => {
+  // As recorded: the drawing for 70 columns came when the terminal had them, and the next size right after it.
+  const long = `line 20 ${'of crates on the quay '.repeat(3)}`.slice(0, 66); // two rows in 60 columns
+  const terminal = open(t, { cols: 60, rows: 10 });
+  await write(terminal, [...lines(1, 19), long, ...lines(21, 24)].join('\r\n'));
+  terminal.resize(70, 8);
+  await write(terminal, `${drawing([...lines(17, 19), long, ...lines(21, 24)], 8)}\x1b[?25h`);
+  terminal.resize(66, 12);
+  await write(terminal, `\r\n${lines(25, 28).join('\r\n')}`); // the last row of the console, not of this terminal
+  await write(terminal, `\x1b[8;1Hline 28 of the talk, and more\r\n${lines(29, 34).join('\r\n')}`);
+  assert.deepEqual(textOf(terminal), [...lines(1, 19), long, ...lines(21, 27), 'line 28 of the talk, and more', ...lines(29, 34)]);
+});
+
+test('rows that a program draws from the top, as many as a size on the way has, say nothing about the console', async (t) => {
+  const terminal = open(t, { cols: 60, rows: 14 });
+  await write(terminal, lines(1, 30).join('\r\n'));
+  terminal.resize(60, 10);
+  terminal.resize(60, 12);
+  await write(terminal, `\x1b[H${lines(101, 110).map((row) => `${row}\x1b[K`).join('\r\n')}\x1b[?25h\r\n${lines(111, 113).join('\r\n')}\x1b[8;1H`);
+  assert.equal(terminal.buffer.normal.cursorY, 7, 'the row as it is named');
+});
+
 test('an empty screen with the rows of the new size is the drawing for it: from there on nothing is taken for the old one', async (t) => {
   const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];
   t.after(() => both[1].dispose());
