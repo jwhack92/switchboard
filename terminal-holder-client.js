@@ -40,7 +40,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { spawn: spawnChild } = require('child_process');
+const { spawn: spawnChild } = require('./spawn-off-main');
 const talk = require('./terminal-holder-talk');
 
 const START_MS = 60 * 1000;
