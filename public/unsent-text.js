@@ -33,6 +33,8 @@
   const marked = new WeakMap();         // terminal -> when its text was seen that had the mark: after a reload nobody knows of keys
   let shown = null;                     // the terminal the user looked at last
 
+  /** The terminals here. None while the page is loading: a window can get or lose the focus before app.js has run. */
+  const all = () => (typeof openSessions === 'undefined' ? [] : [...openSessions.values()]);
   const idOf = (entry) => entry.session.sessionId;
   const isHere = (entry) => !entry.closed && entry.session.type !== 'terminal' && openSessions.get(idOf(entry)) === entry && !isOwnedElsewhere(idOf(entry));
   const typedAt = (entry) => Math.max(window.PromptTyping.typedAt(entry), marked.get(entry) || 0);
@@ -97,15 +99,15 @@
   };
   window.UnsentText = api;
 
-  window.addEventListener('blur', () => { if (!document.hasFocus()) for (const entry of openSessions.values()) leave(entry); }); // not when a preview in the page takes it
+  window.addEventListener('blur', () => { if (!document.hasFocus()) for (const entry of all()) leave(entry); }); // not when a preview in the page takes it
   // The next page, or the window that opens it next, knows of no keys either.
   window.addEventListener('pagehide', () => {
-    const ids = [...openSessions.values()].filter(holds).map(idOf);
+    const ids = all().filter(holds).map(idOf);
     if (ids.length) window.api.leaveUnsent(ids);
   });
-  window.addEventListener('focus', () => { for (const entry of openSessions.values()) if (window.sessionAlerts.isSeen(idOf(entry))) back(entry); }); // every card of the grid
+  window.addEventListener('focus', () => { for (const entry of all()) if (window.sessionAlerts.isSeen(idOf(entry))) back(entry); }); // every card of the grid
   window.api.onSessionSignals((id, signals) => {
-    const entry = openSessions.get(id);
+    const entry = all().length ? openSessions.get(id) : null;
     if (!entry) return;
     if (signals?.busy) busySince.set(entry, signals.busySinceMs || 0);
     else if (waiting.delete(entry)) look(entry);
