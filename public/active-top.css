@@ -36,7 +36,7 @@
 .active-cards:is([data-size="large"], [data-size="two"]) .session-time,
 .active-cards[data-size="large"] .handoff-chip,
 .active-cards:is([data-size="large"], [data-size="two"]) .session-pill:is(.attention, .long, .workflow, .agents) { display: none; }
-#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-item:not(:hover) .session-data { display: flex; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.session-item:not(:hover, .has-keyboard) .session-data { display: flex; }    /* also with a long turn, whose row has its time elsewhere */
 .card-state { color: var(--c-quiet-78c); font-size: 12px; white-space: nowrap; }
 .active-cards:not([data-size="large"], [data-size="two"]) .card-state { display: none; }
 .card:is([data-state="attention"], [data-state="error"]) .card-state { color: var(--c-waiting-77); font-weight: 600; }
