@@ -410,4 +410,20 @@ test('the stop that a start wrote is lifted by the next start too, when the app 
   assert.equal(start({ survivors: [], kept: [] }), false);
   store.halt('stopped from the status bar');
   assert.equal(start({ survivors: [], kept: [] }), true);
+
+test('voices that come late are there for the next one who asks, and nobody waits for them twice', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const heard = [];
+  let list = [];
+  const ctx = { setTimeout: (...args) => setTimeout(...args), clearTimeout };
+  ctx.window = { SpeechSynthesisUtterance: class {}, speechSynthesis: { getVoices: () => list, cancel() {}, speak() {}, addEventListener: (_, fn) => heard.push(fn), removeEventListener: (_, fn) => { if (heard.includes(fn)) heard.splice(heard.indexOf(fn), 1); } } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'tts.js'), 'utf8'), ctx);
+  const { tts } = ctx.window;
+  const first = tts.loadVoices();
+  t.mock.timers.tick(5000);
+  assert.equal((await first).length, 0);
+  assert.equal((await tts.loadVoices()).length, 0, 'at once: Settings waits for this');
+  list = [{ name: 'Zira' }];
+  heard.forEach((fn) => fn());
+  assert.deepEqual([(await tts.loadVoices()).length, tts.listVoices().length], [1, 1]);
 });

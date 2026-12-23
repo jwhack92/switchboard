@@ -93,6 +93,7 @@ test('where there is no voice only the first one who asks waits, and one that co
   const again = await Promise.race([h.tts.loadVoices(), new Promise((resolve) => setImmediate(resolve, 'waits'))]);
   assert.deepEqual(again, [], 'the settings ask at every opening');
   h.setVoices([voice('Zira')]);
+  h.fire('voiceschanged');
   assert.equal((await h.tts.loadVoices()).length, 1);
   assert.deepEqual(h.tts.listVoices().map((x) => x.name), ['Zira']);
 });

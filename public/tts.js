@@ -18,7 +18,6 @@
 
   let voices = [];
   let voicesPromise = null;
-  let hasWaited = false;     // once is enough: where no voice is installed, every opening of the settings would wait
   let current = null;        // the utterance in flight, for cancel()
   let lastError = null;
 
@@ -36,12 +35,6 @@
   function loadVoices() {
     if (!isAvailable()) return Promise.resolve([]);
     if (voicesPromise) return voicesPromise;
-    if (hasWaited) {
-      voices = window.speechSynthesis.getVoices() || [];
-      const known = Promise.resolve(voices);
-      if (voices.length) voicesPromise = known;
-      return known;
-    }
 
     voicesPromise = new Promise((resolve) => {
       const read = () => window.speechSynthesis.getVoices() || [];
@@ -56,9 +49,15 @@
         resolve(read());
       };
       window.speechSynthesis.addEventListener('voiceschanged', done);
-      // Never hang the caller. On a slow computer an empty list is only late: the next one who asks looks again.
-      setTimeout(done, VOICE_WAIT_MS);
-    }).then((v) => { voices = v; if (!v.length) { voicesPromise = null; hasWaited = true; } return v; });
+      // Never hang the caller: an empty list is a valid answer. On a slow computer it is only late,
+      // and what comes later is there for the next one who asks. Nobody waits a second time.
+      setTimeout(() => {
+        if (settled) return;
+        done();
+        if (voices.length || read().length) return;
+        window.speechSynthesis.addEventListener('voiceschanged', () => { voices = read(); voicesPromise = Promise.resolve(voices); }, { once: true });
+      }, VOICE_WAIT_MS);
+    }).then((v) => { voices = v; return v; });
 
     return voicesPromise;
   }
