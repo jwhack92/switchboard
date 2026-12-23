@@ -98,10 +98,10 @@
   }
 
   /**
-   * The menu of a file. `before` and `after` are rows of the caller. `position`
+   * The menu of a file. `before`, `beside` (the path) and `after` are rows of the caller. `position`
    * is showContextMenu's: { anchor } or { x, y }.
    */
-  async function showFileMenu(filePath, position, { roots = [], before = [], after = [], line = null } = {}) {
+  async function showFileMenu(filePath, position, { roots = [], before = [], beside = [], after = [], line = null } = {}) {
     const [opens, known] = await Promise.all([canOpen(filePath), findEditors()]);
     const found = known || NO_EDITORS;
     // The tab or the toolbar can be gone by now.
@@ -112,7 +112,7 @@
       { label: SHOW, icon: root.ICONS.folder(14), onClick: () => show(filePath) },
       ...editorItems(found, filePath, line, 'Open in'),
       { sep: true },
-      ...copyItems(filePath, roots),
+      ...copyItems(filePath, roots), ...beside,
       after.length ? { sep: true } : null, ...after,
     ], position);
   }
