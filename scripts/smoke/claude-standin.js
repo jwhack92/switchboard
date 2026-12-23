@@ -111,6 +111,7 @@ if (args[0] === '--cloud') {
 }
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
+process.stdin.setEncoding('utf8'); // a long paste comes in pieces, and one can end within a letter
 const startedAt = Date.now() - Math.round(process.uptime() * 1000);
 let told = null;  // the id its status file named last
 let since = null; // when it went on to that one

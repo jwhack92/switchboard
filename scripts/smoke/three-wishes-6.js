@@ -79,7 +79,10 @@ async function runChecks(run, out, results) {
     await type(one, 'until esc\r');
     await page.waitFor('it to work', `sessionSignals.get(${js(one.id)})?.busy`, WAIT_MS);
   };
-  const stopsOf = () => (fs.readFileSync(path.join(out, 'app.log'), 'utf8').match(/\[stop-turn\]/g) || []).length;
+  // With --all the sets before this one wrote into the same file.
+  const stopsIn = () => (fs.existsSync(path.join(out, 'app.log')) ? fs.readFileSync(path.join(out, 'app.log'), 'utf8').match(/\[stop-turn\]/g) || [] : []).length;
+  const before = stopsIn();
+  const stopsOf = () => stopsIn() - before;
 
   await check('twelve sessions run in two windows', async () => {
     [page] = await app.windows(1);
@@ -225,7 +228,12 @@ async function runChecks(run, out, results) {
       const last = () => fs.readFileSync(fileOf(run, far), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)).findLast((entry) => entry.type === 'user').message.content;
       const wanted = `and the fence${long}`;
       for (const until = Date.now() + WAIT_MS; last() !== wanted.replaceAll('\n', '\r');) {
-        if (Date.now() > until) throw new Error(`${last().length} letters came of ${wanted.length}`);
+        if (Date.now() > until) {
+          const got = last(), meant = wanted.replaceAll('\n', '\r');
+          let at = 0;
+          while (got[at] === meant[at] && at < got.length) at++;
+          throw new Error(`${got.length} letters came of ${wanted.length}, other ones from ${at}: ${js(got.slice(Math.max(0, at - 10), at + 20))}`);
+        }
         await sleep(200);
       }
       await page.send('Page.bringToFront');
