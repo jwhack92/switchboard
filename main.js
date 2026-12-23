@@ -3032,7 +3032,7 @@ function placeOfSession(sessionId) {
 
 /** What `read(path)` answers about a session's transcript, or { error }. */
 async function readTranscript(sessionId, read) {
-  const place = placeOfSession(sessionId);
+  const place = typeof sessionId === 'string' && placeOfSession(sessionId);
   if (!place) return { error: 'This session is not in the list any more. Its transcript may have been deleted.' };
   try {
     return await read(place + '.jsonl');

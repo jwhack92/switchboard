@@ -125,6 +125,7 @@ test('main.js: the channel answers from the end of the transcript, and an unknow
   for (const fn of Object.values(handlers)) {
     assert.deepEqual({ ...await fn({}, 'unknown') }, { error: 'This session is not in the list any more. Its transcript may have been deleted.' });
     assert.match((await fn({}, 'no-file')).error, /ENOENT/);
+    for (const bad of [{}, [], 7, null]) assert.match((await fn({}, bad)).error, /not in the list/);
   }
 });
 
