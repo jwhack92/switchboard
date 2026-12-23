@@ -302,7 +302,8 @@ async function runChecks(run, out, results) {
     const back = () => page.click('.note-reader .note-nav button', 'Back');
     await page.eval(`document.querySelector(${JSON.stringify(row(files.red))}).click()`);
     await title('Red boats');
-    await page.eval(`document.querySelector('${reader}').scrollTop = 400`);
+    // The title is there before the text, and an empty note does not scroll.
+    await page.waitFor('the text', `(() => { const el = document.querySelector('${reader}'); el.scrollTop = 400; return el.scrollTop === 400; })()`);
     await page.click('#note-graph-btn', 'Graph');
     await page.waitFor('a settled picture', 'document.querySelector(".note-graph")?.dataset.state === "settled"');
     await press('ArrowRight');
