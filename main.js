@@ -2611,12 +2611,20 @@ ipcMain.handle('set-setting', (_event, key, value) => {
 // getSetting -> spread -> setSetting sequence in settings-panel.js loses any
 // key a second window wrote in between — the lost-update race db.js:403-410
 // already warns about. mergeSetting does the same merge inside a transaction.
-ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
+ipcMain.handle('merge-setting', (_event, key, patch, unset = [], was = null) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
   if (isOwnSetting(key)) return OWN_SETTING;
   if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
+  // Only an Undo says what it takes away: another window can have changed that in the same moment.
+  if (was) {
+    const all = getSetting(key) || {};
+    const isOther = (name, values) => JSON.stringify(all[name]) !== JSON.stringify(values[name]);
+    if (Object.keys(was).some((name) => isOther(name, was) && isOther(name, patch))) {
+      return { ok: false, now: Object.fromEntries(Object.keys(was).map((name) => [name, all[name]])), error: 'Not undone: another window has changed it since.' };
+    }
+  }
   const value = mergeSetting(key, patch, unset);
   // A key that was taken out counts as its default from now on.
   const now = !unset.length ? patch : { ...Object.fromEntries(unset.map((name) => [name, SETTING_DEFAULTS[name]])), ...patch };
@@ -2649,7 +2657,6 @@ const projectOrder = require('./project-order').createProjectOrder({ getSetting,
 // The Scratch folder joins the order at the end, not at the top like other new folders.
 const orderLastPaths = [scratchPath()];
 ipcMain.handle('sync-project-order', (_event, folders) => projectOrder.sync(folders, { lastPaths: orderLastPaths }));
-ipcMain.handle('move-project', (_event, projectPath, beforePath) => projectOrder.move(projectPath, beforePath));
 
 // --- IPC: project stars ---
 const projectStars = require('./project-stars').createProjectStars({ getSetting, setSetting, broadcast: registry.broadcast });
@@ -3038,8 +3045,10 @@ ipcMain.handle('toggle-star', (_event, sessionId) => {
 });
 
 // --- IPC: rename-session ---
-ipcMain.handle('rename-session', (_event, sessionId, typed) => {
+ipcMain.handle('rename-session', (_event, sessionId, typed, was) => {
   const name = typeof typed === 'string' ? typed : null;
+  // Only an Undo says what it takes away: another window can have given it a name in the same moment.
+  if (was !== undefined && (getMeta(sessionId)?.name || null) !== was) return { error: 'It was renamed again since then. It keeps the name it has now.' };
   setName(sessionId, name || null);
   // Update search index title to include the new name
   const cached = getCachedSession(sessionId);
@@ -3082,6 +3091,8 @@ ipcMain.handle('read-session-on', (_event, sessionId, from, upTo) => (
 // --- IPC: archive-session ---
 ipcMain.handle('archive-session', (_event, sessionId, archived, ownRows) => {
   const val = archived ? 1 : 0;
+  // A window stops it first. One that runs now was opened again since then, and would run without a row.
+  if (val && activeSessions.get(sessionId)?.exited === false) throw new Error('It was opened again in the meantime.');
   // One row is put away with all it stands for, and not with the parts the window shows in rows of their own.
   for (const id of [sessionId, ...(isOneRow() ? sessionLinks.archiveWith(sessionId, !!val, ownRows) : [])]) {
     setArchived(id, val);
@@ -3371,6 +3382,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     if (liveId !== sessionId) {
       return { ok: false, error: 'session was re-keyed during the move', rekeyedTo: liveId };
     }
+    // It was moved on, or opened in another window, before this page got to it: it stays there.
+    if (![null, win.id].includes(registry.ownerId(liveId))) return { ok: false, openElsewhere: true, error: 'session is open in another window' };
   }
 
   // Another program runs it: the page asks first (public/session-elsewhere.js).
@@ -4148,6 +4161,7 @@ sessionTransitions.init({
     // Every window has the signals by id, and only the one that shows the session hears of the new one otherwise.
     sessionSignals.changed(session.priorIds.at(-1));
     sessionSignals.changed(session.realSessionId);
+    messageAll.rekeyed(session);
     keptSessions.saveNote(session);
   },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
@@ -4155,6 +4169,7 @@ sessionTransitions.init({
     : null),
   broadcast: registry.broadcast,
   ownerId: registry.ownerId,
+  isOpening: (id) => oneLaunchPerSession.isRunning(id),
   // The hook's opt-out marker follows the session: <new id>.off is made when
   // <old id>.off exists. Nothing is deleted; one already there is kept.
   copyHandoffOff: (oldId, newId) => {

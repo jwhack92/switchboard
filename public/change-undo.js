@@ -41,10 +41,12 @@ function noteRenamed(session, had) {
   const given = session.name || null;
   noteChanged(`Renamed “${before}” to “${archivedName(session)}”`, async () => {
     const now = recordNow(session);
-    await window.api.renameSession(now.sessionId, had);
+    const result = await window.api.renameSession(now.sessionId, had, given);
+    if (result?.error) return result;
     now.name = had;
     globalThis.syncTerminalHeaderName?.();
     refreshSidebar();
+    return result;
   }, () => isListed(session) && (recordNow(session).name || null) === given, () => noteRenamed(recordNow(session), given));
 }
 

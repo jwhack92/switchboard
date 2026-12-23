@@ -106,7 +106,7 @@
     const overlay = el('div', 'new-session-overlay nm-overlay');
     const box = el('div', 'nm-box');
     const state = el('span', 'nm-state', { role: 'status' });
-    const toggle = button('nm-btn', 'Pause', () => act(() => call(view?.paused ? 'goOn' : 'pause', shown.id)));
+    const toggle = button('nm-btn', 'Pause', () => act(() => (view?.paused ? call('goOn', shown.id, view.why) : call('pause', shown.id))));
     const problem = el('div', 'nm-problem', { role: 'alert' });
     const notice = el('div', 'nm-notice', { role: 'status' });
     const list = el('ol', 'nm-list', { 'aria-label': 'Messages that wait' });

@@ -255,6 +255,22 @@ test('what somebody writes in the last moment before git begins stays where it i
   assert.deepEqual([read(repo, 'a.txt'), gitIn(repo, 'stash', 'list')], ['mine\n', '']);
 });
 
+test('a git that was ended while it wrote its note on the merge leaves nothing either, and is not somebody else', needsGit, async (t) => {
+  // It writes that note once the hook has failed, and Stop can end the hook a moment before git.
+  let note = '';
+  const { repo, land, branch, hook } = setUp(t, { git: { ...git, runBounded: (args, ...rest) => git.runBounded(args, ...rest).catch((err) => {
+    if (args.includes('--no-autostash')) fs.writeFileSync(note, '');
+    throw err;
+  }) } });
+  note = path.join(repo, '.git/MERGE_HEAD');
+  branch('fix', { 'new.txt': 'new\n' });
+  hook('pre-merge-commit', 'exit 1');
+  const { done, failed } = await land.merge(repo, askFor(repo, 'main', ['fix']));
+  assert.deepEqual([done, failed.why], [[], 'Nothing was merged. This is what Git and the hooks said:']);
+  assert.equal(gitIn(repo, 'status', '--porcelain'), '');
+  assert.ok(!fs.existsSync(note));
+});
+
 test('hooks that run on are stopped, and nothing is left', needsGit, async (t) => {
   const { repo, land, branch, hook } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });

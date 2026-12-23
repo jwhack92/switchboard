@@ -35,6 +35,7 @@ const { fileKey } = require('./file-identity');
 const { makeOwnTemp } = require('./own-temp');
 const { mainFrom } = require('./branch-behind');
 
+const NOTE_MS = 2000; // git writes a line of its own in less
 const MERGE_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_BRANCHES = 20;
 const MAX_MESSAGE = 8000; // it goes on a command line, and Windows has room for 32,000 characters
@@ -482,6 +483,17 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** As git itself sees whether a merge is going on: by its file. */
   const isMerging = async (cwd) => fs.existsSync(path.join((await git.placeOf(cwd)).gitDir, 'MERGE_HEAD'));
   const headAt = async (cwd, ref) => line((await read(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd, { allowExitCodes: [1] })).stdout);
+  /**
+   * Whether the merge that is open there is that of `head`. git writes its note on it once a hook
+   * has failed: also when it is being ended itself, and then the note can be empty, for a moment or
+   * for good. One that stays empty belongs to no merge that somebody else has at work there.
+   */
+  async function isMergeOf(cwd, head) {
+    const file = path.join((await git.placeOf(cwd)).gitDir, 'MERGE_HEAD');
+    const isEmpty = () => fs.statSync(file, { throwIfNoEntry: false })?.size === 0;
+    for (const until = Date.now() + NOTE_MS; isEmpty() && Date.now() < until;) await new Promise((resolve) => setTimeout(resolve, 50));
+    return isEmpty() || await headAt(cwd, 'MERGE_HEAD') === head;
+  }
   /** Whether a remote branch has it, as of the last fetch or push. */
   const isShared = async (cwd, id, of = '--remotes') => (await text(['rev-list', '--max-count=1', id, '--not', of, '--'], cwd)) === '';
   /** The newest commit of a branch that no remote branch has, or ''. */
@@ -528,7 +540,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const lock = await lockFile(dir);
     await indexFree(lock);
     const operation = await worktrees.operationIn((await git.placeOf(dir)).gitDir);
-    if (operation && !(operation === 'merge' && await headAt(dir, 'MERGE_HEAD') === head)) return `${OPERATIONS[operation]} was begun in the folder meanwhile, so nothing there was touched.`;
+    if (operation && !(operation === 'merge' && await isMergeOf(dir, head))) return `${OPERATIONS[operation]} was begun in the folder meanwhile, so nothing there was touched.`;
     // The user can have told git to go into submodules: what is not committed there would go.
     const more = { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) };
     const list = (...args) => text([...args, '-z'], dir, { maxBytes: MAX_LIST_BYTES }).then((out) => out.split('\0').filter(Boolean));
