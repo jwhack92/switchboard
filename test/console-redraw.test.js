@@ -177,11 +177,15 @@ test('after such lines the drawing of the console is found, and nothing is lost 
 });
 
 test('a row the console fills with blanks: the next line begins below it, not further up', async (t) => {
-  const terminal = open(t);
-  await write(terminal, `${lines(1, 30).join('\r\n')}\r\n`);
-  terminal.resize(60, 14);
-  await write(terminal, `${'line 31 of the talk'.padEnd(60)}\x1b[8;1H\n${'line 32 of the tal'.padEnd(60)}\x1b[8;19Hk\x1b[K\r\n${lines(33, 40).join('\r\n')}`);
-  assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()), lines(1, 40));
+  const talk = [full(30, 60), 'the end of line 30', ...lines(31, 40)];
+  const [before, then] = [printed(30, [60, 8]), `${'line 31 of the talk'.padEnd(60)}\x1b[8;1H\n${'line 32 of the tal'.padEnd(60)}\x1b[8;19Hk\x1b[K\r\n${lines(33, 40).join('\r\n')}`];
+  for (const isBefore of [true, false]) { // the long line that says how this console does it
+    const terminal = open(t);
+    await write(terminal, `${lines(1, 29).join('\r\n')}\r\n${isBefore ? before : ''}`);
+    terminal.resize(60, 14);
+    await write(terminal, `${isBefore ? '' : before}${then}`);
+    assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()), [...lines(1, 29), ...talk]);
+  }
 });
 
 test('the console draws an empty screen for a size it got before anything was printed: the next size is known all the same', async (t) => {
@@ -191,6 +195,15 @@ test('the console draws an empty screen for a size it got before anything was pr
   terminal.resize(60, 14);
   await write(terminal, [31, 32, 33].map((n) => printed(n, [60, 8])).join(''));
   assert.equal(bareOf(textOf(terminal)), bareOf([...lines(1, 30), ...[31, 32, 33].map((n) => longLine(n, 60))]));
+});
+
+test('no drawing is seen for a size: the way back to the end of a row tells that the console has it', async (t) => {
+  const terminal = open(t, { rows: 20 });
+  terminal.resize(60, 8);
+  await write(terminal, `${lines(1, 30).join('\r\n')}\r\n${printed(31, [60, 8])}`);
+  terminal.resize(60, 14);
+  await write(terminal, `${lines(32, 36).join('\r\n')}\r\n${'line 37 of the talk'.padEnd(60)}\x1b[8;1H\n${lines(38, 40).join('\r\n')}`);
+  assert.deepEqual(textOf(terminal).map((row) => row.trimEnd()), [...lines(1, 30), full(31, 60), 'the end of line 31', ...lines(32, 40)]);
 });
 
 test('two sizes before the console draws for the first: its rows are the ones of the size it has by then', async (t) => {
@@ -205,10 +218,10 @@ test('two sizes before the console draws for the first: its rows are the ones of
 });
 
 test('a program that goes to a row by its number itself: that stays as it is', async (t) => {
-  const bothOf = async (then, size = [60, 14]) => {
+  const bothOf = async (then, size = [60, 14], first = '') => {
     const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];
     t.after(() => both[1].dispose());
-    for (const terminal of both) { await write(terminal, `${lines(1, 30).join('\r\n')}\r\n`); if (size) terminal.resize(...size); await write(terminal, then); }
+    for (const terminal of both) { await write(terminal, `${lines(1, 30).join('\r\n')}\r\n${first}`); if (size) terminal.resize(...size); await write(terminal, then); }
     const [ours, plain] = both.map((terminal) => [rowsOf(terminal), terminal.buffer.active.cursorX, terminal.buffer.active.cursorY]);
     assert.deepEqual(ours, plain);
   };
@@ -220,6 +233,12 @@ test('a program that goes to a row by its number itself: that stays as it is', a
   await bothOf(`${full(31, 60)}\r\n\x1b7\x1b[3A\x1b[7;60H>\x1b8`);
   await bothOf(`\x1b[?1049h${full(31, 60)}\r\n\x1b[7;60H>`);
   await bothOf(printed(31, [60, 8]), null);
+  // The program began at the new size: no drawing comes, and the row that was the last one is one like any other.
+  const further = `${lines(31, 34).join('\r\n')}\r\n${full(35, 60)}`;
+  await bothOf(`${further}\x1b[8;1Hover it`);
+  await bothOf(`${further}\x1b[8;30Hover it`);
+  // It drew for the new size on the other screen.
+  await bothOf(`\x1b[?1049h\x1b[Hthe other screen\x1b[?1049l${further}\x1b[8;1Hover it`, [60, 14], printed(30, [60, 8]));
 });
 
 test('an empty screen with the rows of the new size is the drawing for it: from there on nothing is taken for the old one', async (t) => {

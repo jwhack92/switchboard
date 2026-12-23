@@ -87,7 +87,8 @@
 
     // The sizes the console can have: the last it drew for, and those it has yet to draw for.
     // row: in which its cursor is then, 0 the first, or at least that one when it is not sure.
-    let sizes = [{ cols: service.cols, rows: service.rows, row: 0, isSure: false }];
+    // isKnown: it drew for that one, or went back to the end of a full row at it.
+    let sizes = [{ cols: service.cols, rows: service.rows, row: 0, isSure: false, isKnown: false }];
     let before = null; // the lines before the drawing that is under way; above: so many of them were above the screen
 
     const linesFrom = ({ lines }, y) => Array.from({ length: lines.length - y }, (_, i) => lines.get(y + i));
@@ -142,6 +143,7 @@
     let last = '';       // the character behind the edge, at the end of a full row, that comes once more
     let empty = NaN;     // rows since the first cell, while nothing is printed in them
     let scrolled = 0;
+    let goesBack = false; // this console goes back to the end of a full row, as that of Windows 11 does
     const isAhead = () => sizes.length > 1 && service.buffer === buffers.normal;
     const saw = ({ x, y } = buffers.normal) => { seen = { x, y }; };
     const down = (one, count) => { one.row = Math.min(one.row + count + Math.floor(Math.max(col - 1, 0) / one.cols), one.rows - 1); };
@@ -166,22 +168,26 @@
     function goTo(row, to) {
       const { normal } = buffers;
       follow();
-      // Not the last size, the one here: the console draws before it prints at that one.
-      const at = !row && !to ? -1 : sizes.slice(0, -1).findIndex((one) => {
+      const at = !row && !to ? -1 : sizes.findIndex((one) => {
         if (!isCertain(one)) return false;
         if (filled?.isOver) return row === one.row - 1 && to === one.cols - 1 && filled.count > 0 && filled.count % one.cols === 0 && normal.y > 0;
+        // Along the row, only for a size it surely has: a program can go to such a place itself.
         const back = one.cols - to;
-        return col > 0 && col % one.cols === 0 && row === Math.min(one.row + col / one.cols - 1, one.rows - 1) && (to === 0 || (!behind && normal.x >= back));
+        return goesBack && one.isKnown && col > 0 && col % one.cols === 0 && row === Math.min(one.row + col / one.cols - 1, one.rows - 1) && (to === 0 || (!behind && normal.x >= back));
       });
       if (at < 0) {
         last = '';
-        for (const one of sizes) Object.assign(one, { row: Math.min(row, one.rows - 1), isSure: true });
+        for (const one of sizes) {
+          if (row >= one.rows || to >= one.cols) one.isKnown = false;
+          Object.assign(one, { row: Math.min(row, one.rows - 1), isSure: true });
+        }
         empty = row || to ? NaN : 1;
         saw({ x: Math.min(to, service.cols - 1), y: Math.min(row, service.rows - 1) });
       } else {
         const { cols } = sizes[at];
         sizes.splice(0, at); // it is past those before
         if (filled?.isOver) {
+          goesBack = true;
           normal.y--;
           last = filled.x > service.cols ? charAt(normal.y, filled.x - 1) : '';
           normal.x = Math.min(service.cols, filled.x - 1);
@@ -189,7 +195,7 @@
           last = '';
           normal.x = to && normal.x - (cols - to);
         }
-        Object.assign(sizes[0], { row, isSure: true });
+        Object.assign(sizes[0], { row, isSure: true, isKnown: true });
         saw();
       }
       col = to;
@@ -215,7 +221,7 @@
       const x = behind || normal.x;
       last = x >= cols && sizes.some((one) => one.cols === x + 1) ? charAt(normal.y, x) : '';
       if (sizes.length > MOST_SIZES) sizes.shift();
-      sizes.push({ cols, rows, row: 0, isSure: false });
+      sizes.push({ cols, rows, row: 0, isSure: false, isKnown: false });
       const result = resize.call(this, cols, rows);
       if (behind) normal.x = Math.min(x, cols);
       behind = x > cols ? x : 0;
@@ -227,7 +233,12 @@
     terminal.parser.registerCsiHandler({ final: 'H' }, ([row, col = 1]) => {
       settle();
       const { normal } = buffers;
-      if (!isAhead()) return false;
+      if (!isAhead()) {
+        const [one] = sizes;
+        if (service.buffer !== normal) for (const any of sizes) any.isKnown = false; // it can draw for a size there
+        else if (normal.x === 0 && normal.y === one.rows - 1 && row === normal.y && col === one.cols && charAt(row - 1, col - 1)) goesBack = one.isKnown = true;
+        return false;
+      }
       const drawn = empty;
       if (goTo(Math.max(row, 1) - 1, Math.max(col, 1) - 1)) return true;
       if (row <= 1 && col <= 1) {
@@ -239,6 +250,7 @@
           return false;
         }
         sizes.shift();
+        sizes[0].isKnown = true;
         before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())) };
       }
       return false;
