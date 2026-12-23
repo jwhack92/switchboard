@@ -75,6 +75,7 @@ contextBridge.exposeInMainWorld('api', {
   getKnowledgeFolders: () => ipcRenderer.invoke('get-knowledge-folders'),
   addKnowledgeFolder: () => ipcRenderer.invoke('add-knowledge-folder'),
   removeKnowledgeFolder: (dir) => ipcRenderer.invoke('remove-knowledge-folder', dir),
+  putBackKnowledgeFolder: (dir) => ipcRenderer.invoke('put-back-knowledge-folder', dir),
   onNotesChanged: (callback) => ipcRenderer.on('notes-changed', (_event, what) => callback(what)),
   // JSON text, see main.js
   getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
