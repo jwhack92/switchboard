@@ -16,15 +16,23 @@ const partsOf = ({ message, code, errno, syscall, path, signal, killed }) => Obj
  * hears of it: an app that is killed while its main thread is busy would leave a program that no later
  * start knows. One that cannot be recorded is ended. → null, or why.
  */
-function notRecorded(pid, startedAtMs, { dir, ...record }) {
+function notRecorded(custody, pid, startedAtMs, { dir, ...record }) {
+  try { custody.register({ ...record, pid, startedAtMs }); return null; } catch (error) {
+    let isGone = false;
+    try { isGone = custody.killTree(pid).killed; } catch { /* seen to below */ }
+    // taskkill has a limit of time, and nobody would find this one later.
+    if (!isGone) try { process.kill(pid, 'SIGKILL'); } catch { /* it has ended */ }
+    return { message: error.message, code: 'NOT_RECORDED' };
+  }
+}
+
+/** The registry, ready to be written. Before the program starts: to load it takes longer than all the rest, and an app killed meanwhile left a program that nobody knew. */
+function openRegistry({ dir }) {
   const store = require('../driver-store');
   const custody = require('../driver-custody');
   store.init({ dir });
   custody.init({ store });
-  try { custody.register({ ...record, pid, startedAtMs }); return null; } catch (error) {
-    try { custody.killTree(pid); } catch { /* it has ended */ }
-    return { message: error.message, code: 'NOT_RECORDED' };
-  }
+  return custody;
 }
 
 /** Passes on what it prints, but no more than this ahead of who reads it: then the program waits, as at a full pipe. */
@@ -51,6 +59,7 @@ function begin(id, kind, file, args, { record, ...options }) {
   }
   // Electron says this for a fork of the main thread; here it is said, so that no window opens.
   const asNode = kind === 'fork' && process.versions.electron ? { env: { ...(options.env || process.env), ELECTRON_RUN_AS_NODE: '1' } } : {};
+  const custody = record && openRegistry(record);
   const startedAtMs = Date.now(); // not when it was asked for: another start can have been in the way for longer than the registry forgives
   const child = childProcess[kind](file, args, { ...options, ...asNode });
   let isOver = false;
@@ -62,7 +71,7 @@ function begin(id, kind, file, args, { record, ...options }) {
     tell(id, { failed: partsOf(error) });
   });
   if (child.pid === undefined) return;
-  const failed = record && notRecorded(child.pid, startedAtMs, record);
+  const failed = record && notRecorded(custody, child.pid, startedAtMs, record);
   if (failed) { isOver = true; tell(id, { failed }); return; }
   children.set(id, child);
   tell(id, { pid: child.pid });

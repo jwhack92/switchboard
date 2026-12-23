@@ -389,7 +389,7 @@ function bootSidebar({ list = 'folder', ...options } = {}) {
     return button.onclick({ stopPropagation() {} });
   };
   const archiveAll = () => ctx.archiveProjectSessions({ projectPath: 'C:/work/tools', sessions: held.folder });
-  return { ...world, sessionMap, session: (id) => sessionMap.get(id), buttons, rowButtons, click, archiveAll };
+  return { ...world, ctx, sessionMap, session: (id) => sessionMap.get(id), buttons, rowButtons, click, archiveAll };
 }
 
 /** The Projects tab's archive function with the five sessions. */
@@ -1082,4 +1082,23 @@ test('a session that takes a while to end leaves the pane at once, and one that 
   const failed = bootStop({ answer: { ok: false, error: 'stop failed' } });
   await failed.ctx.confirmAndStopSession('sess1');
   assert.equal(failed.terminalShown(), true);
+});
+
+test('archive all: a session that began something after it was asked or clicked is neither stopped nor archived, and that is said', async () => {
+  let page = null;
+  page = bootSidebar({ yes: true, whileAsked: () => { page.activePtyIds.add('late'); } });
+  const late = { sessionId: 'late', archived: 0 };
+  page.sessionMap.set('late', late);
+  await page.archiveAll();
+  const { ctx } = page;
+  const before = page.stopCalls.length;
+  await ctx.archiveSessionList([{ ...late, agreed: 'ended' }]);
+  assert.equal(page.stopCalls.length, before);
+  assert.equal(late.archived, 0);
+  assert.match(page.said.at(-1)[0], /“late” was not archived, because it began something meanwhile/);
+  // It was seen to rest at the question, and loses something now (nobody can say that it rests).
+  await ctx.archiveSessionList([{ ...late, agreed: 'rests' }]);
+  assert.equal(page.stopCalls.length, before);
+  await ctx.archiveSessionList([{ ...late, agreed: 'loses' }]);
+  assert.equal(page.stopCalls.length, before + 1, 'that was agreed to');
 });

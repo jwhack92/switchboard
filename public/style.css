@@ -3317,7 +3317,8 @@ body { display: flex; flex-direction: column; }
    it stayed below it in this file. */
 .add-project-overlay.app-dialog-overlay { z-index: 99000; }
 
-.app-dialog h3 { margin-bottom: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+/* A name can be a whole first prompt: the buttons stay in view under it. */
+.app-dialog h3 { margin-bottom: 10px; line-height: 1.4; overflow-wrap: anywhere; max-height: 25vh; overflow-y: auto; }
 
 /* pre-wrap: the messages are written with \n\n between the question and its
    detail, and list paths one to a line. A path has nowhere to break, hence

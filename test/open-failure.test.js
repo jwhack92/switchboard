@@ -475,3 +475,18 @@ test('a session that fails to open late says so in its own place, and one that w
   await first;
   assert.equal(El.focused, twice.panel('s1'), 'the panel has the keyboard, not the dead terminal');
 });
+
+test('archive undo: many at once keep their Undo behind the line of the next archive, and what did not come back is said', async () => {
+  const rows = ['a', 'b', 'c', 'd', 'e'].map((sessionId) => ({ sessionId, projectPath: 'C:\\work\\beta', name: sessionId, archived: 1 }));
+  const page = boot({ sessions: rows });
+  page.ctx.noteArchived(rows.slice(0, 2));
+  page.ctx.noteArchived(rows.slice(2, 4));
+  page.ctx.noteArchived(rows.slice(4));
+  await page.press(page.note().button('Undo'));
+  assert.match(page.note().textContent, /^Archived 2 sessions/);
+  page.timers.at(-1).fn();
+  assert.match(page.note().textContent, /^Archived 2 sessions/, 'the first one has its time once it is in front');
+  await page.press(page.note().button('Undo'));
+  assert.equal(page.note(), null);
+  assert.deepEqual(page.calls.archived.map(([id]) => id), ['e', 'a', 'b']);
+});

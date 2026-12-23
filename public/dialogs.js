@@ -662,7 +662,7 @@ let appDialogShowing = false;
 // to be under the pointer, before the box has even been seen.
 //
 // Keys are held back for as long only when a key went down just before the box
-// opened. That is a box the user did not see coming: the next one in the
+// opened, or was the last thing the user did and the keyboard is in a terminal or a field. That is a box the user did not see coming: the next one in the
 // queue, opened by the Enter that answered the one before it, or one that
 // appeared by itself (a reply came back) while they were typing in a terminal.
 // Its focus may be on the button that does it. A box
@@ -684,8 +684,11 @@ let appDialogLastAnswerAt = -Infinity;
 
 /** When a key last went down anywhere in the window, box or no box. */
 let appDialogLastKeyAt = -Infinity;
+/** When the mouse was last pressed: a box that opens after a key and no click since came by itself, and the next key can be meant for the terminal. */
+let appDialogLastPressAt = -Infinity;
 if (typeof window !== 'undefined') {
   window.addEventListener('keydown', () => { appDialogLastKeyAt = performance.now(); keyboardPut = null; }, true);
+  window.addEventListener('pointerdown', () => { appDialogLastPressAt = performance.now(); }, true);
 }
 
 /**
@@ -820,7 +823,8 @@ function openAppDialog(request, done) {
   if (request.title) {
     const heading = document.createElement('h3');
     heading.id = 'app-dialog-title';
-    heading.textContent = String(request.title);
+    // What turns the direction of writing in a name would turn the question around it too.
+    heading.textContent = String(request.title).replace(/[\u202A-\u202E\u2066-\u2069]/g, '');
     dialog.appendChild(heading);
   }
   const text = document.createElement('div');
@@ -871,7 +875,8 @@ function openAppDialog(request, done) {
   const openedAt = performance.now();
   const tooSoon = () => performance.now() - openedAt < APP_DIALOG_GUARD_MS;
   const tooSoonToClick = () => tooSoon() || performance.now() - appDialogLastAnswerAt < APP_DIALOG_AFTER_ANSWER_MS;
-  const openedWhileTyping = openedAt - appDialogLastKeyAt < APP_DIALOG_GUARD_MS;
+  const openedWhileTyping = openedAt - appDialogLastKeyAt < APP_DIALOG_GUARD_MS
+    || (appDialogLastKeyAt > appDialogLastPressAt && !!previous && (previous.tagName === 'INPUT' || previous.tagName === 'TEXTAREA' || previous.isContentEditable === true));
   const KEY_EVENTS = ['keydown', 'keypress', 'keyup'];
   let finished = false;
   // Which of the box's buttons had the focus last, for taking it back below.

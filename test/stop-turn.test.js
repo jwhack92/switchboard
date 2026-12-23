@@ -13,7 +13,7 @@ const PAGE = fs.readFileSync(path.join(__dirname, '../public/stop-turn.js'), 'ut
   + cut('public/app.js', 'async function confirmAndStopSession(sessionId) {', '// --- Terminal header controls ---');
 
 /** answer: of the box. main: what main answers. screen: what is drawn in the terminal. */
-function page({ signals = {}, answer = 'other', open = true, main = { ok: true }, screen = 'working' } = {}) {
+function page({ signals = {}, answer = 'other', open = true, main = { ok: true }, screen = 'working', words = require('../public/stop-words') } = {}) {
   const did = [];
   const asked = [];
   const now = { live: true, busy: true, needsYou: false, isTerminal: false, ...signals };
@@ -21,7 +21,7 @@ function page({ signals = {}, answer = 'other', open = true, main = { ok: true }
     file: 'public/stop-turn.js',
     globals: {
       openSessions: new Map(open ? [['a', { session: { sessionId: 'a' }, element: { classList: { remove() {} } } }]] : []),
-      sessionSignals: new Map([['a', now]]), sessionMap: new Map([['a', { name: 'Fix it' }]]), SessionChains: require('../test-support/no-session-chains'), StopWords: require('../public/stop-words'),
+      sessionSignals: new Map([['a', now]]), sessionMap: new Map([['a', { name: 'Fix it' }]]), SessionChains: require('../test-support/no-session-chains'), StopWords: words,
       activeSessionId: 'a', gridViewActive: true, activePtyIds: new Set(['a']), SessionState, refreshSidebar() {},
       focusSessionView: () => did.push('keyboard'), showStatusNote: ({ text }) => did.push(text),
       confirmDialog: async (text, { other }) => { asked.push(text); did.push(other || 'plain question'); return answer; },
@@ -88,4 +88,12 @@ test('the question names the text at its prompt that is lost', async () => {
   globalThis.UnsentText = { holds: (id) => id === 'a' };
   try { await stop(); } finally { delete globalThis.UnsentText; }
   assert.match(asked[1], /The text at its prompt is lost\./);
+});
+
+test('a session that begins something while the question says that nothing is lost is asked about again', async () => {
+  let looks = 0;
+  const words = { ...require('../public/stop-words'), loses: () => ++looks > 1 };
+  const { did, stop } = page({ signals: { busy: false }, answer: true, words });
+  await stop();
+  assert.deepEqual(did, ['plain question', 'plain question', 'stopped']);
 });
