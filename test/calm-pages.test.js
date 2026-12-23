@@ -3,6 +3,7 @@
 // "…" of the message history (public/history-more.js). The menus in the real app: scripts/smoke/calm.js.
 
 const test = require('node:test');
+require('../test-support/quick-timers').restingHere(400); // for an answer that has come
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

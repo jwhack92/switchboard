@@ -30,7 +30,7 @@ const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git no
 const slash = (file) => file.split(path.sep).join('/');
 const write = (repo, name, text) => fs.writeFileSync(path.join(repo, name), text);
 const old = (file) => { const then = new Date(Date.now() - 60_500); fs.utimesSync(file, then, then); };
-const aMoment = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+const aMoment = () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); // twice what the clock of the files can be behind
 
 function folder(t) {
   const made = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-kept-')));
