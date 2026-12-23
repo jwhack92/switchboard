@@ -68,6 +68,7 @@ async function checkListViews({ page, second, open, picture, asks, quiet }) {
   await second.click(sign(quiet), 'the sign of a session of the other window');
   await hasKeyboard(second, quiet.id, 'in the window of the click');
   await second.click('#sidebar-expand-btn', 'Show sidebar');
+  await second.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 300 });    // over its list it would hold the rows of the checks after this
   await page.waitFor('it to be known there', `window._isOwnedElsewhere(${JSON.stringify(quiet.id)})`);
   await page.click(sign(quiet), 'its sign in the first window');
   await hasKeyboard(page, quiet.id, 'back in the first window');
