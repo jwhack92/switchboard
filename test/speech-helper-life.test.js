@@ -34,8 +34,8 @@ function boot() {
   const unregistered = [];
   mod.init({
     log: { info() {}, warn() {}, error() {} }, cleanEnv: {}, PROJECTS_DIR: __dirname, getCachedFolder: () => null,
-    driverStore: { isHalted: () => ({ halted: false }), appendEvent() {} },
-    custody: { register() {}, unregister: (pid) => unregistered.push(pid), killTree: (pid) => killed.push(pid), endChild: ({ pid }) => { killed.push(pid); unregistered.push(pid); } },
+    driverStore: { isHalted: () => ({ halted: false }), appendEvent() {}, paths: () => ({ dir: 'none' }) },
+    custody: { unregister: (pid) => unregistered.push(pid), killTree: (pid) => killed.push(pid), endChild: ({ pid }) => { killed.push(pid); unregistered.push(pid); } },
   });
   return { mod, children, killed, unregistered };
 }

@@ -334,7 +334,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
     projects: { stopPlanWatchers: noop },
     scheduleRuns: { quitting: () => h.steps.push('runs') },
     scheduleTickerStop: null,
-    finishStarts: noop, custody: { reap: () => ({ degraded: false }) },
+    runsAreOver: false, finishStarts: () => true, custody: { reap: () => ({ degraded: false }) },
     driverStore: { releaseLock: noop },
     pty: { closeAll: () => h.steps.push('close the rest') },
     quitWait: { begun: () => false },

@@ -10,6 +10,10 @@
 //   execFile(file, args, options, done)   event 'spawn' on, and what cannot start says 'error'.
 //   finishStarts()                  waits here for the starts that are under way (before a quit)
 //
+// options.record, for a program that a stop must find: { dir, cwd, tag, cmdlineNeedle }, dir being the
+// folder of driver-store.js. It is in the registry (driver-custody.js) before 'spawn', and one that cannot
+// be written there is ended and says 'error' with the code NOT_RECORDED.
+//
 // Which programs may still be started elsewhere: test/starts-off-main.test.js. For one answer
 // of one program exec-off-main.js is enough, and git has git-off-main.js.
 //
@@ -239,11 +243,11 @@ function execFile(file, args, options, done) {
 /**
  * Stands still until every start that was asked for is over, and tells what became of them ('spawn'
  * or 'error') before it is back. For the quit: a program that is just being started has no number
- * yet by which it could be ended, and would be left behind.
+ * yet by which it could be ended, and would be left behind. False: the time was over before that.
  */
 function finishStarts(ms = FINISH_MS) {
   const owner = host;
-  if (!owner) return;
+  if (!owner) return true;
   const until = Date.now() + ms;
   for (;;) {
     const now = Atomics.load(owner.returned, 0);
@@ -251,6 +255,7 @@ function finishStarts(ms = FINISH_MS) {
     Atomics.wait(owner.returned, 0, now, until - Date.now());
   }
   for (let got; (got = receiveMessageOnPort(owner.port));) hear(owner, got.message);
+  return Atomics.load(owner.returned, 0) >= owner.starts;
 }
 
 module.exports = { spawn, fork, execFile, finishStarts, theHost };

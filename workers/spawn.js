@@ -11,7 +11,23 @@ const tell = (id, message) => port.postMessage({ id, ...message });
 const partsOf = ({ message, code, errno, syscall, path, signal, killed }) => Object.fromEntries(
   Object.entries({ message, code, errno, syscall, path, signal, killed }).filter(([, value]) => value !== undefined));
 
-function begin(id, kind, file, args, options) {
+/**
+ * Into the registry of driver-custody.js in the moment it has a number, and not when the main thread
+ * hears of it: an app that is killed while its main thread is busy would leave a program that no later
+ * start knows. One that cannot be recorded is ended. → null, or why.
+ */
+function notRecorded(pid, startedAtMs, { dir, ...record }) {
+  const store = require('../driver-store');
+  const custody = require('../driver-custody');
+  store.init({ dir });
+  custody.init({ store });
+  try { custody.register({ ...record, pid, startedAtMs }); return null; } catch (error) {
+    try { custody.killTree(pid); } catch { /* it has ended */ }
+    return { message: error.message, code: 'NOT_RECORDED' };
+  }
+}
+
+function begin(id, kind, file, args, { record, ...options }) {
   if (kind === 'execFile') {
     const child = childProcess.execFile(file, args, options, (error, stdout, stderr) => tell(id, { answer: { error: error && partsOf(error), stdout, stderr } }));
     child.stdin?.on('error', () => {}); // it has ended without a look at it
@@ -20,6 +36,7 @@ function begin(id, kind, file, args, options) {
   }
   // Electron says this for a fork of the main thread; here it is said, so that no window opens.
   const asNode = kind === 'fork' && process.versions.electron ? { env: { ...(options.env || process.env), ELECTRON_RUN_AS_NODE: '1' } } : {};
+  const startedAtMs = Date.now(); // not when it was asked for: another start can have been in the way for longer than the registry forgives
   const child = childProcess[kind](file, args, { ...options, ...asNode });
   let isOver = false;
   child.on('error', (error) => {
@@ -30,6 +47,8 @@ function begin(id, kind, file, args, options) {
     tell(id, { failed: partsOf(error) });
   });
   if (child.pid === undefined) return;
+  const failed = record && notRecorded(child.pid, startedAtMs, record);
+  if (failed) { isOver = true; tell(id, { failed }); return; }
   children.set(id, child);
   tell(id, { pid: child.pid });
   for (const out of ['stdout', 'stderr']) child[out]?.on('data', (chunk) => tell(id, { out, chunk }));

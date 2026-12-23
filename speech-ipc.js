@@ -178,7 +178,6 @@ class WarmSummarizer {
       return { ok: false, error: 'halted', reason: gate.reason };
     }
 
-    const startedAtMs = Date.now();
     let plan = { file: resolveClaudeBin(), args: WARM_ARGS };
     // On Windows npm installs a claude.cmd, which cannot be started as a program.
     if (plan.file === 'claude' && planClaude) plan = planClaude(WARM_ARGS);
@@ -193,6 +192,9 @@ class WarmSummarizer {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...cleanEnv, FORCE_COLOR: '0' },
       windowsHide: true,
+      // A long-lived child that is not in the registry cannot be reaped or halted, which would
+      // make the kill switch cosmetic for this feature. One that cannot be recorded is ended.
+      record: { dir: driverStore.paths().dir, cwd: os.homedir(), tag: 'speech-summary-warm', cmdlineNeedle: 'claude' },
     });
     this.unwanted = null;
     this.starting = new Promise((resolve) => {
@@ -200,34 +202,20 @@ class WarmSummarizer {
       const failed = (err) => {
         this.failures++;
         log.error('[speech] warm summarizer could not start:', err.message);
-        over({ ok: false, error: 'spawn-failed' });
+        over({ ok: false, error: err.code === 'NOT_RECORDED' ? 'custody-failed' : 'spawn-failed' });
       };
       // Before 'spawn' it says that there is no process.
       child.once('error', failed);
       child.once('spawn', () => {
         child.off('error', failed);
-        over(this._begun(child, startedAtMs));
+        over(this._begun(child));
       });
     });
     return this.starting;
   }
 
   /** It runs. */
-  _begun(child, startedAtMs) {
-    // Custody before anything else, as runScheduleCommand does. A long-lived
-    // child that is not in the registry cannot be reaped or halted, which would
-    // make the kill switch cosmetic for this feature.
-    try {
-      custody.register({
-        pid: child.pid, startedAtMs, cwd: os.homedir(),
-        tag: 'speech-summary-warm', cmdlineNeedle: 'claude',
-      });
-    } catch (err) {
-      log.error(`[speech] could not take custody of pid ${child.pid}; killing it:`, err.message);
-      try { custody.killTree(child.pid); } catch {}
-      return { ok: false, error: 'custody-failed' };
-    }
-
+  _begun(child) {
     // Stopped while it was being started. The global stop did not find it in the registry then.
     const gate = driverStore.isHalted();
     if (this.unwanted || gate.halted) {
