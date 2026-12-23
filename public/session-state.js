@@ -156,12 +156,11 @@
   /** The count line: one part per state that has any, plus the live workflows. */
   function countLine(sts) {
     let workflows = 0;
-    const n = { attention: 0, error: 0, long: 0, running: 0, idle: 0, aside: 0 };
+    const n = { attention: 0, error: 0, long: 0, running: 0, ready: 0, idle: 0, aside: 0 };
     for (const st of sts) {
       workflows += st.workflows?.count || 0;
       if (st.waiting) continue;    // counted under workflows only
-      const key = st.state === 'ready' ? 'idle' : st.state;
-      if (Object.hasOwn(n, key)) n[key] += 1;
+      if (Object.hasOwn(n, st.state)) n[st.state] += 1;
     }
     const parts = [
       ['attention', n.attention, alarmText('attention', n.attention)],
@@ -169,6 +168,7 @@
       ['workflows', workflows, `${workflows} ${workflows === 1 ? 'workflow' : 'workflows'}`],
       ['long', n.long, `${n.long} long`],
       ['running', n.running, `${n.running} working`],
+      ['ready', n.ready, `${n.ready} finished`],
       ['idle', n.idle, `${n.idle} idle`],
       ['aside', n.aside, `${n.aside} set aside`],
     ].filter(([, count]) => count > 0)
