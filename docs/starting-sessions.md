@@ -46,7 +46,7 @@ This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repo
 
 **Ultracode**, beside it, types `/effort ultracode` for you, or turns that off. Both need the hook `ctx-handoff`: without it they are not there.
 
-The details of a session that does not run say how full its context was at the end, also without that hook.
+**Details** in the menu of a session that does not run says how full its context was at the end, also without that hook.
 
 ## Cloud sessions
 

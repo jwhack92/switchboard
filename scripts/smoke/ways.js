@@ -21,7 +21,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { App, waitFor, sleep } = require('./app');
-const { row, shown, choose, newWindow, programOf, says, createChecks } = require('./checks');
+const { row, shown, choose, openDetails, newWindow, programOf, says, createChecks } = require('./checks');
 const { makeTranscript, appendTurn } = require('./transcripts');
 
 const PROJECTS = ['shop-web', 'shop-api', 'billing', 'mobile', 'handbook', 'infra', 'design-kit', 'reports'];
@@ -373,7 +373,7 @@ async function runChecks(run, out, results) {
         at.push(await page.waitFor('the row it leads to', `(() => { const id = ${jumped}; return id !== ${JSON.stringify(at[0] || '')} && id; })()`));
       }
       if (at.join() !== [OPEN[0].id, OPEN[1].id].join()) throw new Error(`it led to ${at.join()}`);
-      await page.pointAt(`${row(OPEN[0])} .session-summary`);
+      await openDetails(page, OPEN[0]);
       await page.waitFor('the card', `(() => { const card = document.getElementById('sidebar-details-card'); return !card.hidden && card.textContent.includes('login.js: also \u201c${OPEN[1].label}\u201d'); })()`);
       await picture();
     });

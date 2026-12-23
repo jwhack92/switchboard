@@ -19,6 +19,7 @@ function boot() {
   const page = keyPage();
   const calls = [];
   page.globals.window.RecentFiles = { close: () => calls.push('recent files') };
+  page.globals.window.SidebarDetails = { close: () => calls.push('details') };
   const app = load(SOURCE, {
     file: 'public/dialogs.js',
     globals: {
@@ -64,7 +65,7 @@ test('all small menus close together, and leave the page its keys', () => {
   const { app, press, menu, calls, document } = boot();
   app.closeOpenMenus();
   assert.equal(menu(), null);
-  assert.deepEqual(calls, ['context', 'tasks', 'move', 'recent files']);
+  assert.deepEqual(calls, ['context', 'tasks', 'move', 'recent files', 'details']);
   let heard = 0;
   document.addEventListener('keydown', () => { heard += 1; });
   press('ArrowDown');

@@ -1291,7 +1291,7 @@ require('./project-branches').registerProjectBranches({
   },
 });
 
-// --- The branch of a session's folder, for the card beside its row (session-branch.js) ---
+// --- The branch of a session's folder, for its details (session-branch.js) ---
 require('./session-branch').registerSessionBranch({
   ipcMain, log, branchOf: require('./git').folderBranch,
   cachedFolder: (id) => getCachedSession(id)?.projectPath, liveFolder: (id) => resolveLiveSession(id).session?.projectPath,
@@ -1815,7 +1815,7 @@ ipcMain.handle('resolve-terminal-files', async (_event, references, context) => 
   try { if (needsFolders(references, context)) options = await sessionFolders.forContext(context); } catch (err) { log.warn('[file-links] folders:', err?.message || String(err)); }
   return resolveFileReferences(references, { ...options, names: fileNames });
 });
-ipcMain.handle('session-folder-now', (_event, sessionId) => sessionFolders.latestCwd(sessionId)); // for the card beside its row
+ipcMain.handle('session-folder-now', (_event, sessionId) => sessionFolders.latestCwd(sessionId)); // for its details
 ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.rootsFor(sessionId));
 
 // --- IPC: project file browser + panel previews ---

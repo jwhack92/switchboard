@@ -77,7 +77,7 @@
 }
 
 
-/* The names of the agents in the card beside a session (sidebar-details.js). */
+/* The names of the agents in the details of a session (sidebar-details.js). */
 #sidebar-details-card .details-agent { display: block; width: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 #sidebar-details-card .details-agent:hover { text-decoration: underline; color: var(--c-accent-82); }
 

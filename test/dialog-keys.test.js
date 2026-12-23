@@ -265,3 +265,14 @@ test('a dialog that opens while a message waits for its answer lies under it, an
   dialog('quit-question', ['Cancel']);
   assert.equal(app.isTopLayer(later.overlay), false);
 });
+
+test('two that are hidden and used again, each opened from the other, are not asked in turn for ever', () => {
+  const { app, dialog, behind } = boot();
+  const [one, two] = [dialog(), dialog()];
+  app.noteLayer(one.overlay, () => {}, behind);
+  one.overlay.hidden = two.overlay.hidden = true;
+  app.noteLayer(two.overlay, () => {}, one.parts[0]);
+  assert.equal(app.placeBefore(two.parts[0]), behind);
+  app.noteLayer(one.overlay, () => {}, two.parts[0]);
+  assert.ok(app.placeBefore(two.parts[0]));
+});
