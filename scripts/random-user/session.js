@@ -29,6 +29,7 @@ const STALL_MS = process.platform === 'win32' ? 1000 : 300; // a new window or t
 const PAGE_MS = 1000; // a page that answers nothing for longer
 const LATE_MS = 2000; // a key can take this long to a program
 const COUNT_EVERY = 100; // steps
+const LEADS_ON = new Set(['view', 'key', 'startSet', 'attempts', 'cloud', 'merge', 'pull']); // steps after which something else can come on screen
 const READY = 'document.readyState === "complete" && typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && window._getMyWindowId() != null';
 
 // The longest time in which main did nothing else. Only its own work counts: with
@@ -85,7 +86,7 @@ function fill(run) {
   // The app makes the merge, with the name of the user.
   git('config', 'user.name', 'Smoke');
   git('config', 'user.email', 'smoke@example.invalid');
-  // gh is only started as a program of its own, which a script is not on Windows: there it is not found.
+  // Not on Windows, where a script is not started for gh: there the checks stay off (newest.js).
   if (process.platform !== 'win32') fs.writeFileSync(path.join(run.bin, 'gh'), `#!/bin/sh\ncat <<'END'\n${JSON.stringify(PULL)}\nEND\n`, { mode: 0o755 });
   run.carried = path.join(run.root, 'carried.json');
   run.cargo = path.join(path.dirname(run.harbor), 'berth-kept', 'cargo.txt');
@@ -341,7 +342,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       const isLast = step === steps.at(-1);
       // Not after a move: the session comes on screen there, and who goes to another window looks first.
       // Nor before typing, after something that opens: what comes on screen takes the keyboard, as it was asked to.
-      const moves = step.kind === 'move' || (step.kind === 'key' && step.key === 'Ctrl+Shift+O') || (['view', 'key'].includes(step.kind) && ['type', 'say'].includes(steps[i + 1]?.kind));
+      const moves = step.kind === 'move' || (step.kind === 'key' && step.key === 'Ctrl+Shift+O') || (LEADS_ON.has(step.kind) && ['type', 'say'].includes(steps[i + 1]?.kind));
       if (step.hurry && !isLast && acted && !moves) { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
       if (!acted && !isLast) continue;
       if (/Window|move|reload/.test(step.kind) || app.pages.length !== before) await sleep(60);

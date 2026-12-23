@@ -46,9 +46,10 @@ function programIn(sample, shellPid) {
  * tasks()      the running tasks: [{ label, projectPath }]
  * runs()       the names of the schedules that run without a terminal ("run now")
  * titleOf(id)  the name of a session, or ''
+ * goesOn(session)  it goes on without the app (kept-sessions.js)
  * sampler      process-sampler.js; asked only when a plain terminal is open
  */
-function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log, goesOn = () => false, setTimer = setTimeout, clearTimer = clearTimeout }) {
   /** One source that fails must not hide the others, nor stop the quit. */
   const list = (what, read) => {
     try { return read(); } catch (err) {
@@ -64,7 +65,7 @@ function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log,
       // One that is attached runs in the background service of Claude Code, and goes on without this view.
       if (session.exited || session.stopRequested || session.isPlainTerminal || session.attachedTo) continue;
       const does = doingOf(session, known[id]);
-      if (does) found.push({ id, name: oneLine(titleOf(id)) || 'New session', does });
+      if (does) found.push({ id, name: oneLine(titleOf(id)) || 'New session', does, goesOn: goesOn(session) });
     }
     return found;
   }
@@ -81,15 +82,15 @@ function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log,
   /** hasOther: something else is lost already. */
   async function readTerminals(hasOther) {
     const open = [...sessions].filter(([, session]) => session.isPlainTerminal && !session.exited && !session.stopRequested);
-    if (!open.length) return { terminals: [], unknown: 0 };
+    if (!open.length) return { terminals: [], unknown: [] };
     const sample = await sampleWithin(hasOther ? LIST_MS.asking : LIST_MS.deciding);
-    if (!sample) return { terminals: [], unknown: open.length };
+    if (!sample) return { terminals: [], unknown: open.map(([, session]) => goesOn(session)) };
     return {
-      unknown: 0,
+      unknown: [],
       terminals: open.flatMap(([id, session]) => {
         const program = programIn(sample, session.pty?.pid);
         const folder = folderName(session.projectPath);
-        return program ? [{ id, name: oneLine(folder ? `Terminal in ${folder}` : 'Terminal'), does: `runs ${oneLine(program, 40)}` }] : [];
+        return program ? [{ id, name: oneLine(folder ? `Terminal in ${folder}` : 'Terminal'), does: `runs ${oneLine(program, 40)}`, goesOn: goesOn(session) }] : [];
       }),
     };
   }
@@ -101,12 +102,14 @@ function createQuitWork({ sessions, signals, tasks, runs, titleOf, sampler, log,
     const scheduled = list('the schedules', runs).map((name) => oneLine(name));
     const files = [...new Set(unsaved.map((name) => oneLine(name)).filter(Boolean))];
     const { terminals, unknown } = await readTerminals(working.length + taskRuns.length + scheduled.length + files.length > 0);
-    return {
-      // What works first, then what waits: more is lost there.
-      sessions: [...working.filter((s) => s.does !== 'waits for your answer'), ...working.filter((s) => s.does === 'waits for your answer'), ...terminals],
-      unknown, tasks: taskRuns, scheduled, unsaved: files,
-      claude: [...sessions.values()].some(isRecorded),
-    };
+    // What works first, then what waits: more is lost there.
+    const inOrder = [...working.filter((s) => s.does !== 'waits for your answer'), ...working.filter((s) => s.does === 'waits for your answer'), ...terminals];
+    const part = (on) => ({
+      sessions: inOrder.filter((s) => s.goesOn === on).map(({ goesOn: _goesOn, ...one }) => one), unknown: unknown.filter((one) => one === on).length,
+      claude: [...sessions.values()].some((session) => isRecorded(session) && goesOn(session) === on),
+    });
+    const kept = { ...part(true), any: [...sessions.values()].some((session) => !session.exited && goesOn(session)) };
+    return { ...part(false), tasks: taskRuns, scheduled, unsaved: files, kept };
   };
 }
 
@@ -132,26 +135,55 @@ function comesBack({ claude, sessions, tasks, scheduled, unsaved, unknown }, res
   return parts.join(' ');
 }
 
-/** The question the page shows, all of it text, or null when the quit costs nothing. what: 'quit' or 'restart'. */
+const terminalsOpen = (count) => (count === 1 ? '1 plain terminal is open' : `${count} plain terminals are open`);
+const firstOnes = (sessions) => ({ sessions: sessions.slice(0, MOST_NAMES), more: Math.max(0, sessions.length - MOST_NAMES) });
+
+/** The same when sessions go on without the app: these come with a choice, and the rest stops with either answer. */
+function describeClose(work, question, stops) {
+  const { kept } = work;
+  const goesOn = { ...firstOnes(kept.sessions), lines: kept.unknown ? [terminalsOpen(kept.unknown)] : [] };
+  const gone = comesBack({ ...work, claude: false }, null);
+  return {
+    ...question,
+    title: 'Close Switchboard?',
+    goesOn: goesOn.sessions.length + goesOn.lines.length ? { intro: 'These can go on while Switchboard is closed:', ...goesOn } : null,
+    intro: stops ? 'This stops in any case:' : question.lines.length ? 'This is lost in any case:' : '',
+    back: [
+      'The next start shows the sessions again, as they are then.',
+      kept.claude ? 'Claude sessions that you end keep their conversations.' : '', gone,
+    ].filter(Boolean).join(' '),
+    keep: 'Close, sessions go on',
+    confirm: 'Close and end them',
+  };
+}
+
+/**
+ * The question the page shows, all of it text, or null when the quit costs nothing. what: 'quit' or 'restart'.
+ * confirm: the button that ends everything. keep: the one that lets go on what can, only when something can.
+ */
 function describeQuit(work, { what = 'quit', restore = 'ask' } = {}) {
-  const { sessions, tasks, scheduled, unsaved, unknown } = work;
+  const { sessions, tasks, scheduled, unsaved, unknown, kept = {} } = work;
   const stops = sessions.length + tasks.length + scheduled.length > 0;
-  if (!stops && !unsaved.length) return null;
+  const restart = what === 'restart';
+  const asksOfKept = !restart && kept.sessions?.length > 0;
+  if (!stops && !unsaved.length && !asksOfKept) return null;
   const lines = [];
-  if (unknown) lines.push(unknown === 1 ? '1 plain terminal is open' : `${unknown} plain terminals are open`);
+  if (unknown) lines.push(terminalsOpen(unknown));
   if (tasks.length) lines.push(`${tasks.length === 1 ? 'Task' : `${tasks.length} tasks`} running: ${named(tasks)}`);
   if (scheduled.length) lines.push(`${scheduled.length === 1 ? 'Schedule' : `${scheduled.length} schedules`} running: ${named(scheduled)}`);
   if (unsaved.length) lines.push(`Text not saved: ${named(unsaved)}`);
-  const restart = what === 'restart';
-  return {
+  const question = {
     title: restart ? 'Restart Switchboard?' : 'Quit Switchboard?',
     intro: stops ? `This stops when you ${restart ? 'restart' : 'quit'}:` : `This is lost when you ${restart ? 'restart' : 'quit'}:`,
-    sessions: sessions.slice(0, MOST_NAMES),
-    more: Math.max(0, sessions.length - MOST_NAMES),
+    ...firstOnes(sessions),
     lines,
     back: comesBack(work, restore),
     confirm: `${stops ? 'Stop them' : 'Lose the text'} and ${restart ? 'restart' : 'quit'}`,
   };
+  if (!kept.any) return question;
+  // After a restart they are there again at once, so there is nothing to choose.
+  if (restart) return { ...question, back: `The other sessions go on. ${question.back}`.trim(), keep: question.confirm, confirm: null };
+  return describeClose(work, question, stops);
 }
 
 module.exports = { createQuitWork, describeQuit, doingOf, programIn, MOST_NAMES };

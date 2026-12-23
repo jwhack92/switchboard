@@ -4,7 +4,7 @@
 //   facts(folder)                    whether there is one to make, from this computer alone
 //   look(folder, { into })           what would go, what has to be pushed, whether there is one already
 //   make(folder, request, { by })    pushes the branch when it must be, then makes it
-//   stop(by), running()
+//   stop(by, { repo, branch }), running()
 //
 //  - facts() asks nobody. look() asks the remote "origin" for its branches (git
 //    ls-remote) and GitHub, through the user's own gh, for a pull request of this
@@ -12,6 +12,9 @@
 //  - make() is the user's own order. It pushes one commit, the one the user has
 //    seen, to the branch of the same name at "origin": never with force, no tags. The
 //    hooks of the repository run as in a terminal.
+//  - "origin" has to be the repository the user has seen, by the address git really
+//    pushes to (pushurl, insteadOf, pushInsteadOf). A session can change it at any
+//    time: it is read again right before the push.
 //  - Only into the repository "origin" is on, also when that is a fork: gh would
 //    choose the one it was forked from, which other people read.
 //  - Title and text go to gh by stdin, as JSON. gh runs in the home folder.
@@ -35,12 +38,22 @@ const BODY_MAX = 65536;  // too
 const TEMPLATE_BYTES = 64 * 1024;
 const TEMPLATE = /^(?:\.github\/|docs\/)?pull_request_template(?:\.(?:md|txt))?$/i;
 
-/** What git and gh printed, to be shown: an address in it can hold a password. */
-const asText = (output) => plain(output).replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^\s/?#'"<>]+@/gi, '$1');
+/**
+ * What git and gh printed, to be shown: an address in it can hold a password. Also one with a "/" in
+ * it, which git takes for a part of the path and does not hide, and a token behind the "?".
+ */
+const asText = (output) => plain(output).replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)(?:[^\s/?#'"<>]+@|[^\s/?#'"<>:]*:[^\s<>]*?@)/gi, '$1')
+  .replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/[^\s?'"<>]*)\?[^\s'"<>]+/gi, '$1');
+/** What git asks the other side with. Nobody can type anything here. */
+const netEnv = () => ({ ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' });
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const sentence = (text) => (/[.!?:]$/.test(text) ? text : `${text}.`);
+const isSame = (one, other) => one.toLowerCase() === other.toLowerCase(); // names of repositories
 const stale = (text) => Object.assign(new Error(text), { stale: true });
 const ORIGIN = 'refs/remotes/origin/';
+// What "git push --progress" says when it sends: from the last one on the other side can have all of it.
+const PROGRESS = /^(?:(?:Enumerating|Counting|Compressing|Writing) objects:|Delta compression using|Total \d+ \(delta)/;
+const isSent = ({ stderr, stdout }) => /^Total \d+ \(delta/m.test(stderr) && !/^!\t/m.test(stdout); // "!": it was refused
 
 /** "claude/fix-the-login" → "Fix the login" */
 function titleOfBranch(branch) {
@@ -71,22 +84,18 @@ function wordsFor(branch, commits, total, template) {
 function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   const read = async (args, cwd, more) => (await git.read(args, cwd, more)).stdout;
   const linesOf = (text) => text.split(/\r?\n/).filter(Boolean);
-  /** What git asks the other side with. Nobody can type anything here. */
-  const netEnv = () => ({ ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' });
 
   // --- What this computer knows ---
 
-  /** { repo: "owner/name" } on github.com, or { why }. The address itself can hold a password and goes nowhere. */
+  /** { repo: "owner/name" } on github.com, or { why }. The addresses as git uses them. They can hold a password and go nowhere. */
   async function repositoryOf(folder) {
-    const parts = (await read(['config', '-z', '--get-regexp', '^remote\\.origin\\.(url|pushurl)$'], folder, { allowExitCodes: [1] })).split('\0').filter(Boolean);
-    const set = (name) => parts.filter((part) => part.startsWith(`remote.origin.${name}\n`)).map((part) => part.slice(part.indexOf('\n') + 1));
-    const [urls, pushUrls] = [set('url'), set('pushurl')];
-    if (!urls.length) return { why: 'This repository has no remote “origin”.' };
+    const ways = linesOf(await read(['remote', '-v'], folder)).map((line) => /^origin\t(.*) \((fetch|push)\)(?: \[[^\]]*\])?$/.exec(line)).filter(Boolean);
+    if (!ways.length) return { why: 'This repository has no remote “origin”.' };
     const at = (url) => { const page = repoWebUrl(url); return page?.startsWith('https://github.com/') ? page.slice('https://github.com/'.length) : ''; };
-    // As it is written, or as git reads it: "gh:owner/name" can be a short form of the user's.
-    const repo = at(urls[0]) || at(await git.originUrl(folder).catch(() => ''));
-    if (!repo) return { why: 'The remote “origin” is not on github.com.' };
-    if (urls.length > 1 || pushUrls.length > 1 || (pushUrls[0] && at(pushUrls[0]).toLowerCase() !== repo.toLowerCase())) return { why: 'The remote “origin” is pushed to another place than it is read from. Make the pull request in a terminal, with “gh pr create”.' };
+    const repos = ways.map(([, url]) => at(url));
+    if (!repos.some(Boolean)) return { why: 'The remote “origin” is not on github.com.' };
+    const [repo] = repos;
+    if (ways.length !== 2 || !isSame(repos[1], repo)) return { why: 'The remote “origin” is pushed to another place than it is read from. Make the pull request in a terminal, with “gh pr create”.' };
     return { repo };
   }
 
@@ -144,6 +153,12 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
     return one ? { number: askable(one.url).number, url: one.url, into: String(one.into) } : null;
   }
 
+  /** The same. Without an answer it throws what the user can do about it. */
+  const existingOne = (repo, branch) => openOne(repo, branch).catch((err) => {
+    log.info(`[pull-make] no answer about ${err.kind || err.name}`); // not what gh wrote: it names repositories
+    throw Object.assign(new Error(err.kind && err.kind !== 'failed' ? err.message : err.timedOut || !err.said ? 'GitHub gave no answer. Look at the connection, then try again.' : 'GitHub could not be asked. gh said:'), { output: err.kind === 'failed' ? asText(err.said) : '' });
+  });
+
   /** What has to be pushed: { kind: 'none' | 'new' | 'more', count }, or { why }. */
   async function pushOf(folder, { branch, head }, there) {
     if (!there) return { kind: 'new', count: 0 };
@@ -193,13 +208,10 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
     if (into && !remotes.has(into)) throw stale(`The branch “${into}” is not at origin any more.`);
     const [there, existing] = await Promise.all([
       remoteOf(folder, [branch, ...new Set([into, here.main].filter(Boolean))]).catch((err) => {
-        log.info(`[pull-make] ls-remote: ${withoutFolders(err.message)}`);
+        log.info(`[pull-make] ls-remote ${err.timedOut ? 'gave no answer' : `ended with ${err.code}`}`); // not what git wrote: it names the address
         throw Object.assign(new Error(err.timedOut ? 'The remote “origin” gave no answer. Look at the connection, then try again.' : 'The remote “origin” could not be read. Git said:'), { output: err.timedOut ? '' : asText(err.stderr) });
       }),
-      openOne(repo, branch).catch((err) => {
-        log.info(`[pull-make] no answer about ${err.kind || err.name}`); // not what gh wrote: it names repositories
-        throw Object.assign(new Error(err.kind && err.kind !== 'failed' ? err.message : err.timedOut || !err.said ? 'GitHub gave no answer. Look at the connection, then try again.' : 'GitHub could not be asked. gh said:'), { output: err.kind === 'failed' ? asText(err.said) : '' });
-      }),
+      existingOne(repo, branch),
     ]);
     if (existing) return { existing, branch, repo };
     const main = there.main || here.main;
@@ -227,19 +239,19 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   const runs = new Set(); // { by, folder, repo, branch, stopped, end }
 
   function checked(request) {
-    const { branch, head, into, title, body, draft } = request || {};
-    if (![branch, head, into, title, body].every((one) => typeof one === 'string')) throw new Error('This is not a pull request');
+    const { repo, branch, head, into, title, body, draft } = request || {};
+    if (![repo, branch, head, into, title, body].every((one) => typeof one === 'string')) throw new Error('This is not a pull request');
     const line = title.replace(/\s+/g, ' ').trim();
     if (!line) throw new Error('A pull request needs a title.');
     if ([...line].length > TITLE_MAX) throw new Error(`The title can have ${TITLE_MAX} characters.`);
     if (body.length > BODY_MAX) throw new Error(`The text can have ${BODY_MAX} characters.`);
-    return { branch, head, into, title: line, body, draft: draft === true };
+    return { repo, branch, head, into, title: line, body, draft: draft === true };
   }
 
   /** Pushes this commit. Answers null, or { why, output, pushed }. pushed: null when nobody can say. */
   async function push(folder, { branch, head, hasUpstream }, run) {
     let error = null;
-    await git.runBounded(['-c', 'core.fsmonitor=', 'push', '--porcelain', '--no-follow-tags', '--recurse-submodules=check', 'origin', `${head}:refs/heads/${branch}`], folder, {
+    await git.runBounded(['-c', 'core.fsmonitor=', 'push', '--porcelain', '--progress', '--no-follow-tags', '--recurse-submodules=check', 'origin', `${head}:refs/heads/${branch}`], folder, {
       env: netEnv(), timeout: PUSH_TIMEOUT_MS, hooks: true,
       onStart: (stop) => { run.end = stop; if (run.stopped) stop(); },
     }).catch((err) => { error = err; });
@@ -249,9 +261,10 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
       if (!hasUpstream) await git.run(['branch', `--set-upstream-to=origin/${branch}`, branch], folder).catch((err) => log.info(`[pull-make] upstream: ${withoutFolders(err.message)}`));
       return null;
     }
-    const pushed = await remoteOf(folder, [branch]).then(({ heads }) => heads.get(branch) === head, () => null);
+    // Not there, but sent: the server can be at it still.
+    const pushed = await remoteOf(folder, [branch]).then(({ heads }) => heads.get(branch) === head || (isSent(error) ? null : false), () => null);
     if (error.timedOut) return { pushed, why: run.stopped ? 'It was stopped.' : 'The push took longer than 30 minutes and was ended.', output: '' };
-    const output = asText([error.stderr, error.stdout].filter(Boolean).join('\n'));
+    const output = asText([error.stderr, error.stdout].filter(Boolean).join('\n')).split('\n').filter((line) => !PROGRESS.test(line)).join('\n');
     if (/\[(?:remote )?rejected\].*(?:non-fast-forward|fetch first)/.test(output)) return { pushed, why: `“${branch}” at origin has commits that are not in this folder. Get them first, with “git pull” in a terminal.`, output: '' };
     return { pushed, why: 'This is what Git and the hooks said:', output };
   }
@@ -270,61 +283,79 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
     log.info(`[pull-make] not made (${kind})`);
     if (kind !== 'failed') return { why: error.message, output: kind === 'gone' ? asText(said) : '' };
     // Made after all, or meanwhile by somebody else?
-    const isRefused = /HTTP 4\d\d/.test(said);
-    let isAsked = true;
-    const found = await openOne(repo, branch).catch(() => { isAsked = false; return null; });
+    const found = await openOne(repo, branch).catch(() => null);
     if (found) return { pull: { number: found.number, url: found.url } };
-    if (isRefused) return { why: 'GitHub said:', output: asText(said) };
-    if (isAsked) return { why: said ? 'gh said:' : 'GitHub gave no answer.', output: asText(said) };
-    return { why: 'GitHub gave no answer.', output: asText(said), unknown: true };
+    if (/HTTP 4\d\d/.test(said)) return { why: 'GitHub said:', output: asText(said) };
+    if (/error connecting to|connection refused|no such host/i.test(said)) return { why: 'gh said:', output: asText(said) };
+    // It can have come to GitHub, and be in its list a moment later.
+    return { why: said ? 'gh said:' : 'GitHub gave no answer.', output: asText(said), unknown: true };
   }
 
   /**
-   * request: { branch, head, into, title, body, draft }, branch and head as the look had them.
+   * request: { repo, branch, head, into, title, body, draft }, the first three as the look had them.
    * Answers { pushed, pull } or { pushed, pull: null, failed: { why, output } }. pushed: whether this did it.
+   * { existing }, as from look(), when there is one by now: then nothing was done.
    */
   async function make(folder, request, { by = null } = {}) {
     const wanted = checked(request);
+    const { repo, branch } = wanted;
+    if ([...runs].some((one) => isSame(one.repo, repo) && one.branch === branch)) throw new Error('A pull request for this branch is being made already.');
+    const run = { by, folder, repo, branch, stopped: false, end: () => {} };
+    runs.add(run); // before anything is awaited: Stop has to find it
+    try { return await makeIt(folder, wanted, run); } finally { runs.delete(run); }
+  }
+
+  const moved = (repo, now) => `“origin” is ${now} now, and not ${repo} any more.`;
+
+  async function makeIt(folder, wanted, run) {
+    const { repo, branch, head, into } = wanted;
+    const nothing = (why, output = '') => ({ pushed: false, pull: null, failed: { why: `Nothing was pushed, and no pull request was made. ${sentence(why)}`, output } });
     const here = await local(folder);
     if (here.why) throw new Error(here.why);
-    const { repo, remotes } = here;
-    const { branch, head, into } = wanted;
+    const { remotes } = here;
+    if (!isSame(here.repo, repo)) throw stale(`${moved(repo, here.repo)} Nothing was pushed or made.`);
     if (here.branch !== branch) throw stale(`The folder is on “${here.branch}” now. Nothing was pushed or made.`);
     if (here.head !== head) throw stale(`“${branch}” has other commits by now. Nothing was pushed or made. Look at them, then press the button again.`);
     if (!remotes.has(into) || into === branch) throw stale(`The branch “${into}” is not at origin any more. Nothing was pushed or made.`);
-    if ([...runs].some((one) => one.repo === repo && one.branch === branch)) throw new Error('A pull request for this branch is being made already.');
-    const run = { by, folder, repo, branch, stopped: false, end: () => {} };
-    runs.add(run);
+    const stopped = () => nothing('It was stopped.');
+    if (run.stopped) return stopped();
+    let wants;
     try {
-      const nothing = (why, output = '') => ({ pushed: false, pull: null, failed: { why: `Nothing was pushed, and no pull request was made. ${sentence(why)}`, output } });
-      let there;
-      try { there = (await remoteOf(folder, [branch])).heads.get(branch); } catch (err) { return nothing('The remote “origin” could not be read. Git said:', asText(err.stderr)); }
-      const wants = await pushOf(folder, here, there);
+      // GitHub takes a second one of the same branch when it goes into another one.
+      const [there, existing] = await Promise.all([
+        remoteOf(folder, [branch]).catch((err) => { throw Object.assign(new Error('The remote “origin” could not be read. Git said:'), { output: asText(err.stderr) }); }),
+        existingOne(repo, branch),
+      ]);
+      if (existing) return { pushed: false, pull: null, existing, repo, branch };
+      wants = await pushOf(folder, here, there.heads.get(branch));
       if (wants.why) return nothing(wants.why);
-      if (run.stopped) return nothing('It was stopped.');
-      const pushes = wants.kind !== 'none';
-      if (pushes) {
-        const failed = await push(folder, here, run);
-        if (failed) {
-          const { pushed, why, output } = failed;
-          if (pushed === false) return nothing(why, output);
-          return { pushed: pushed === true, pull: null, failed: { why: `${pushed ? `“${branch}” was pushed` : `It is not known whether “${branch}” was pushed`}, and no pull request was made. ${why}`, output } };
-        }
+      const now = await repositoryOf(folder);
+      if (now.why) return nothing(now.why);
+      if (!isSame(now.repo, repo)) return nothing(moved(repo, now.repo));
+    } catch (err) { return nothing(asText(err.message), err.output); }
+    if (run.stopped) return stopped();
+    const pushes = wants.kind !== 'none';
+    if (pushes) {
+      const failed = await push(folder, here, run);
+      if (failed) {
+        const { pushed, why, output } = failed;
+        if (pushed === false) return nothing(why, output);
+        return { pushed: pushed === true, pull: null, failed: { why: `${pushed ? `“${branch}” was pushed` : `It is not known whether “${branch}” was pushed`}, and no pull request was made. ${why}`, output } };
       }
-      const before = pushes ? `“${branch}” was pushed` : 'Nothing had to be pushed';
-      if (run.stopped) return { pushed: pushes, pull: null, failed: { why: `${before}, and no pull request was made. It was stopped.`, output: '' } };
-      const { pull, why, output, unknown } = await create({ ...wanted, repo });
-      if (pull) {
-        log.info(`[pull-make] made${pushes ? ', after a push' : ''}`);
-        return { pushed: pushes, pull, repo, branch };
-      }
-      return { pushed: pushes, pull: null, failed: { why: `${before}, ${unknown ? 'and it is not known whether the pull request was made. Look at GitHub before you try again.' : 'but no pull request was made.'} ${why}`, output } };
-    } finally { runs.delete(run); }
+    }
+    const before = pushes ? `“${branch}” was pushed` : 'Nothing had to be pushed';
+    if (run.stopped) return { pushed: pushes, pull: null, failed: { why: `${before}, and no pull request was made. It was stopped.`, output: '' } };
+    const { pull, why, output, unknown } = await create(wanted);
+    if (pull) {
+      log.info(`[pull-make] made${pushes ? ', after a push' : ''}`);
+      return { pushed: pushes, pull, repo, branch };
+    }
+    return { pushed: pushes, pull: null, failed: { why: `${before}, ${unknown ? 'and it is not known whether the pull request was made. Look at GitHub before you try again.' : 'but no pull request was made.'} ${why}`, output } };
   }
 
-  /** Ends the push of this window. A pull request that GitHub was asked for cannot be taken back. */
-  function stop(by) {
-    for (const run of runs) if (run.by === by) { run.stopped = true; run.end(); }
+  /** Ends the push of this window for this branch, without one all of them. A pull request that GitHub was asked for cannot be taken back. */
+  function stop(by, only) {
+    for (const run of runs) if (run.by === by && (!only || (run.repo === only.repo && run.branch === only.branch))) { run.stopped = true; run.end(); }
   }
 
   const running = () => [...runs].map(({ folder, branch }) => ({ label: `Pull request for ${branch}`, projectPath: folder }));
@@ -332,4 +363,4 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   return { facts, look, make, stop, running };
 }
 
-module.exports = { createPullMake, wordsFor, titleOfBranch };
+module.exports = { createPullMake, wordsFor, titleOfBranch, asText, netEnv }; // the last two for branch-behind.js

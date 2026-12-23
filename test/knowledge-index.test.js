@@ -1,0 +1,342 @@
+'use strict';
+// The knowledge folders and handoffs of the Memory tab (knowledge-index.js) on real files: what is
+// listed, which files a pass reads and writes, what may be read, and what a removed folder leaves.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createKnowledgeIndex } = require('../knowledge-index');
+const { createLinkIndex } = require('../link-index');
+
+function setup(t, overrides = {}) {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-know-')));
+  const at = (...parts) => path.join(root, ...parts);
+  const write = (rel, text = 'x', time) => {
+    const file = at(rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    if (time) fs.utimesSync(file, time, time);
+    return file;
+  };
+  const h = {
+    at, write, folders: [at('kb')], rows: new Map(), written: [], told: [], errors: [], watched: new Map(),
+    links: createLinkIndex({ projectsDir: at('claude/projects') }),
+  };
+  fs.mkdirSync(at('kb'));
+  const index = createKnowledgeIndex({
+    links: h.links,
+    handoffsDir: at('claude/handoffs'), plansDir: at('claude/plans'),
+    folders: () => h.folders,
+    projectName: (slug) => `name of ${slug}`,
+    entryIds: (type) => [...h.rows.values()].filter((r) => r.type === type).map((r) => r.id),
+    deleteRows: (type, ids) => { for (const id of ids) h.rows.delete(id); },
+    writeRows: (rows) => { for (const r of rows) { h.rows.set(r.id, r); h.written.push(r.id); } },
+    changed: (what) => h.told.push(what),
+    log: { info() {}, warn: (...a) => h.errors.push(a), error: (...a) => h.errors.push(a) },
+    watch: (dir, options, cb) => {
+      h.watched.set(dir, cb);
+      return { on() {}, close: () => h.watched.delete(dir) };
+    },
+    ...overrides,
+  });
+  t.after(() => { index.close(); fs.rmSync(root, { recursive: true, force: true }); });
+  h.pass = async () => { h.written = []; h.told = []; await index.refresh(); return [...h.written].sort(); };
+  return { h, index };
+}
+
+test('a pass lists and indexes the notes; the next one touches only what changed', async (t) => {
+  const { h, index } = setup(t);
+  const a = h.write('kb/a.md', '# Alpha\n[[beta]] [[none]]');
+  const b = h.write('kb/sub/b.md', '---\nname: beta\n---\ntext');
+  h.write('claude/plans/p.md', 'plan');
+  assert.deepEqual(index.list().folders.map((f) => f.state), ['loading']);
+  assert.deepEqual(await h.pass(), [a, b]);
+  const { folders: [folder], dead, reading } = index.list();
+  assert.equal(reading, false);
+  assert.deepEqual([folder.path, folder.name, folder.state], [h.at('kb'), 'kb', 'ok']);
+  assert.deepEqual(folder.files.map((f) => [f.rel, f.title, f.path]), [['a.md', 'Alpha', a], ['sub/b.md', 'beta', b]]);
+  assert.deepEqual(dead, [[a, 1]]);
+  assert.deepEqual(h.rows.get(a), { id: a, type: 'kb', folder: null, title: 'Alpha a.md', body: '# Alpha\n[[beta]] [[none]]' });
+  assert.deepEqual(h.links.resolve(a, 'n:beta').map((n) => [n.path, n.where]), [[b, 'kb/sub']]);
+  assert.equal(h.links.resolve(a, 'n:p')[0].kind, 'plan');
+
+  assert.deepEqual(await h.pass(), []);
+  assert.deepEqual(h.told, [], 'nothing changed, so no window is told');
+  h.write('kb/sub/b.md', 'other text, no name', new Date(1e12));
+  assert.deepEqual(await h.pass(), [b]);
+  assert.ok(h.told.length > 0);
+  assert.deepEqual(index.list().dead, [[a, 2]]);
+  fs.unlinkSync(b);
+  assert.deepEqual(await h.pass(), []);
+  assert.deepEqual([...h.rows.keys()], [a]);
+  assert.equal(h.links.get(b), null);
+});
+
+test('a folder taken out of the setting is gone from the list and the links at once, and from the index', async (t) => {
+  const { h, index } = setup(t);
+  const a = h.write('kb/a.md');
+  h.folders.push(h.at('two'));
+  const c = h.write('two/c.md');
+  await h.pass();
+  assert.equal(h.rows.size, 2);
+  h.told = [];
+  h.folders = [h.at('two')];
+  const done = index.foldersChanged();
+  assert.deepEqual(index.list().folders.map((f) => f.path), [h.at('two')]);
+  assert.equal(h.links.get(a), null);
+  assert.equal(h.told.length, 1);
+  assert.equal((await index.read(a)).ok, false);
+  await done;
+  assert.deepEqual([...h.rows.keys()], [c]);
+  h.folders = [h.at('two'), h.at('kb')];
+  const back = index.foldersChanged();
+  assert.deepEqual(index.list().folders.map((f) => f.state), ['ok', 'loading']);
+  await back;
+  assert.equal(h.rows.size, 2, 'and it comes back');
+});
+
+test('a pass that runs while a folder is removed does not bring it back', async (t) => {
+  let release;
+  const { h, index } = setup(t, { projectName: () => '' });
+  h.write('kb/a.md');
+  const real = fs.promises.readdir;
+  t.mock.method(fs.promises, 'readdir', async (...args) => {
+    const answer = await real.apply(fs.promises, args);
+    if (args[0] === h.at('kb')) await new Promise((r) => { release = r; });
+    return answer;
+  });
+  const running = index.refresh();
+  while (!release) await new Promise(setImmediate);
+  h.folders = [];
+  const after = index.foldersChanged();
+  release();
+  await Promise.all([running, after]);
+  assert.deepEqual(index.list().folders, []);
+  assert.equal(h.rows.size, 0);
+  assert.equal(h.links.paths('kb').length, 0);
+});
+
+test('read: only a file the last scan found, and only while it is still that file', async (t) => {
+  const { h, index } = setup(t);
+  const a = h.write('kb/a.md', '\ufeff# Alpha');
+  const latin = h.write('kb/latin.md', Buffer.from([0x63, 0xe9]));
+  const secret = h.write('secret.md', 'secret');
+  await h.pass();
+  const read = await index.read(a);
+  assert.deepEqual([read.ok, read.content, read.title, read.where, read.kind], [true, '\ufeff# Alpha', 'Alpha', 'kb', 'kb']);
+  assert.equal((await index.read(latin)).notUtf8, true);
+  h.write('kb/new.md');
+  for (const bad of [secret, h.at('kb/new.md'), h.at('kb'), h.at('kb/../secret.md'), h.at('kb/a.md/../../secret.md'), '', null, 7, {}, 'kb/a.md', a + '\0']) {
+    assert.equal((await index.read(bad)).ok, false, String(bad));
+  }
+  if (process.platform !== 'win32') {
+    fs.unlinkSync(a);
+    fs.symlinkSync(secret, a);
+    assert.deepEqual((await index.read(a)).content, undefined, 'a link was put in its place');
+    fs.unlinkSync(a);
+    fs.mkdirSync(a);
+    assert.equal((await index.read(a)).ok, false);
+    fs.rmdirSync(a);
+  } else fs.unlinkSync(a);
+  assert.match((await index.read(a)).error, /no longer there/);
+});
+
+test('missing, unreadable and nested folders', async (t) => {
+  const { h, index } = setup(t);
+  h.folders = [h.at('kb'), h.at('gone'), h.at('kb/inner')];
+  h.write('kb/a.md');
+  const inner = h.write('kb/inner/b.md');
+  await h.pass();
+  assert.deepEqual(index.list().folders.map((f) => [f.state, f.files.map((x) => x.rel)]), [['ok', ['a.md']], ['missing', []], ['ok', ['b.md']]]);
+  fs.rmSync(h.at('kb/inner'), { recursive: true });
+  await h.pass();
+  assert.equal(index.list().folders[2].state, 'missing');
+  assert.ok(!h.rows.has(inner));
+  fs.rmSync(h.at('kb'), { recursive: true });
+  await h.pass();
+  assert.equal(h.rows.size, 0);
+  assert.deepEqual(h.errors, []);
+});
+
+test('handoffs: the title, the project, the date, and search rows of their own type', async (t) => {
+  const { h, index } = setup(t);
+  const one = h.write('claude/handoffs/one.md', '# First one');
+  const two = h.write('claude/handoffs/two.md', 'no heading');
+  h.write('claude/handoffs/latest/-w-app.json', JSON.stringify({ entries: [
+    { session_id: 's1', path: one, written_at: '2026-01-01T00:00:00Z', consumed_by: 's2' },
+    { session_id: 's2', path: two, written_at: '2026-01-02T00:00:00Z' }] }));
+  await h.pass();
+  assert.deepEqual(index.list().handoffs.files, [{ path: two, rel: 'two.md', title: 'two.md', project: 'name of -w-app', modified: '2026-01-02T00:00:00.000Z' }]);
+  assert.equal(h.rows.get(two).type, 'handoff');
+  assert.equal((await index.read(two)).kind, 'handoff');
+  assert.equal((await index.read(one)).ok, false);
+});
+
+test('a long note is in the index in parts that overlap, and a shorter text takes the extra parts away', async (t) => {
+  const { h } = setup(t);
+  const text = Array.from({ length: 30000 }, (_, i) => `word${i}`).join(' ');
+  const a = h.write('kb/a.md', text);
+  await h.pass();
+  assert.ok(h.rows.size > 2);
+  for (const r of h.rows.values()) assert.ok(r.body.length <= 70000 && r.id.startsWith(a));
+  for (let i = 100; i < text.length; i += 997) assert.ok([...h.rows.values()].some((r) => r.body.includes(text.slice(i, i + 60))), String(i));
+  h.write('kb/a.md', 'short');
+  await h.pass();
+  assert.deepEqual([...h.rows.keys()], [a]);
+});
+
+test('rows left by the run before go, and one file or a database that fails costs only itself', async (t) => {
+  let broken = false;
+  const { h, index } = setup(t);
+  const { h: h2, index: index2 } = setup(t, { writeRows: () => { if (broken) throw new Error('database is locked'); } });
+  h.rows.set('/old.md', { id: '/old.md', type: 'kb' });
+  h.rows.set('/m.md', { id: '/m.md', type: 'memory' });
+  h.write('kb/a.md');
+  await h.pass();
+  assert.deepEqual([...h.rows.keys()].sort(), ['/m.md', h.at('kb/a.md')].sort());
+
+  broken = true;
+  h2.write('kb/a.md', '# Title');
+  await index2.refresh();
+  assert.equal(index2.list().folders[0].files[0].title, 'Title');
+  assert.match(String(h2.errors), /database is locked/);
+  broken = false;
+  let reads = 0;
+  t.mock.method(fs.promises, 'open', ((real) => (...args) => { reads++; return real.apply(fs.promises, args); })(fs.promises.open));
+  await index2.refresh();
+  assert.equal(reads, 1, 'it is tried again');
+  await index2.refresh();
+  assert.equal(reads, 1);
+  assert.equal(index.list().folders.length, 1);
+});
+
+test('memory notes take part in the links, and a change of theirs is told', async (t) => {
+  const { h, index } = setup(t);
+  const a = h.write('kb/a.md', '[[note]]');
+  await h.pass();
+  h.told = [];
+  const note = h.at('claude/projects/-w-app/memory/note.md');
+  index.memoryRows([{ id: note, title: 'w/app note.md', body: '[[a]]' }]);
+  await index.memoryPassed();
+  assert.deepEqual(h.links.resolve(a, 'n:note').map((n) => [n.title, n.where]), [['note.md', 'w/app']]);
+  assert.deepEqual(h.told, [{ memory: true }]);
+  assert.deepEqual(index.list().dead, []);
+  index.keepMemory([note]);
+  await index.memoryPassed();
+  assert.equal(h.told.length, 1, 'a pass without a change tells nobody');
+  index.keepMemory([]);
+  await index.memoryPassed();
+  assert.equal(h.links.get(note), null);
+  assert.equal(h.told.length, 2);
+});
+
+test('the watch: a note, a list of handoffs or a folder starts a pass; other files do not', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { h, index } = setup(t);
+  await h.pass();
+  h.write('kb/new.md');
+  const poke = h.watched.get(h.at('kb'));
+  assert.ok(poke);
+  poke('change', 'x.png');
+  t.mock.timers.tick(20000);
+  await index.settled();
+  assert.equal(h.rows.size, 0);
+  poke('rename', 'new.md');
+  t.mock.timers.tick(2000);
+  await index.settled();
+  assert.equal(h.rows.size, 1);
+  h.folders = [];
+  await index.foldersChanged();
+  assert.ok(!h.watched.has(h.at('kb')), 'a folder that was taken out is no longer watched');
+});
+
+test('the watch: a folder with a dot in its name counts too, also the watched one itself', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { h, index } = setup(t, { platform: 'linux' });
+  h.folders = [h.at('v1.2')];
+  const a = h.write('v1.2/a.md');
+  await index.foldersChanged();
+  const event = async (dir, type, name) => {
+    h.watched.get(dir)(type, name);
+    for (let i = 0; i < 5; i++) await new Promise((r) => { fs.stat(a, r); }); // it may look at the disk first
+    await new Promise(setImmediate);
+    t.mock.timers.tick(2000);
+    await index.settled();
+    return index.list().folders[0].files.map((f) => f.rel);
+  };
+  h.write('v1.2/2024.01/b.md');
+  assert.deepEqual(await event(h.at('v1.2'), 'rename', '2024.01'), ['a.md', '2024.01/b.md']);
+  fs.renameSync(h.at('v1.2/2024.01'), h.at('elsewhere'));
+  assert.deepEqual(await event(h.at('v1.2'), 'rename', '2024.01'), ['a.md']);
+  h.write('v1.2/c.md');
+  h.write('v1.2/x.png');
+  assert.deepEqual(await event(h.at('v1.2'), 'rename', 'x.png'), ['a.md'], 'a file that is no note starts no pass');
+  fs.renameSync(h.at('v1.2'), h.at('v1.3'));
+  assert.deepEqual(await event(h.at('v1.2'), 'rename', 'v1.2'), []);
+  assert.equal(index.list().folders[0].state, 'missing');
+});
+
+test('a file that could not be read is tried again, and nobody is told while nothing is different', async (t) => {
+  const { h, index } = setup(t);
+  const a = h.write('kb/a.md', '# Title');
+  let isLocked = true;
+  const real = fs.promises.open;
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    if (isLocked) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return real.apply(fs.promises, args);
+  });
+  await h.pass();
+  assert.equal(index.list().folders[0].files[0].error, 'EBUSY');
+  await h.pass();
+  assert.deepEqual(h.told, []);
+  isLocked = false;
+  assert.deepEqual(await h.pass(), [a]);
+  const [file] = index.list().folders[0].files;
+  assert.deepEqual([file.title, file.error], ['Title', undefined]);
+  assert.ok(h.told.length > 0);
+});
+
+test('one changed file is told once, so the page draws its list once', async (t) => {
+  const { h } = setup(t);
+  for (let i = 0; i < 60; i++) h.write(`kb/${i}.md`);
+  await h.pass();
+  assert.equal(h.told.length, 2, 'of many files the names come first');
+  h.write('kb/3.md', '# Other title');
+  await h.pass();
+  assert.equal(h.told.length, 1);
+});
+
+test('nothing is written or told after close', async (t) => {
+  const { h, index } = setup(t);
+  h.write('kb/a.md');
+  const running = index.refresh();
+  index.close();
+  await running;
+  assert.deepEqual([h.written, h.told, h.errors, h.watched.size], [[], [], [], 0]);
+});
+
+test('thousands of files: the main thread is free in between', async (t) => {
+  const { h, index } = setup(t);
+  for (let i = 0; i < 3000; i++) h.write(`kb/${i % 30}/n${i}.md`, `# Note ${i}\n[[n${i + 1}]] [x](n${i + 30}.md)\n${'text '.repeat(200)}`);
+  let longest = 0;
+  let last = performance.now();
+  const tick = setInterval(() => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; }, 1);
+  await h.pass();
+  clearInterval(tick);
+  assert.equal(index.list().folders[0].files.length, 3000);
+  assert.ok(longest < 200, `${Math.round(longest)} ms`);
+});
+
+test('a folder on a share that does not answer is not looked at, says so, and is read once it answers', async (t) => {
+  let isThere = false;
+  const { h, index } = setup(t, { reachable: async (paths) => (isThere ? paths : []), answers: async () => isThere });
+  const a = h.write('kb/a.md', '# Alpha');
+  assert.deepEqual(await h.pass(), []);
+  assert.deepEqual([index.list().folders[0].state, index.list().folders[0].error], ['failed', 'its drive or share does not answer']);
+  isThere = true;
+  assert.deepEqual(await h.pass(), [a]);
+  isThere = false;
+  assert.match((await index.read(a)).error, /does not answer/);
+});

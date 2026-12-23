@@ -9,13 +9,15 @@ const { createViewHistory, viewHistoryStep, VIEW_HISTORY_MAX } = require('../pub
 const at = (kind, id = kind) => ({ kind, id, sessionId: kind === 'session' ? id : undefined });
 
 function harness() {
-  const h = { now: null, gone: new Set(), shown: [], nothing: [], timers: new Map(), slow: null };
+  const h = { now: null, gone: new Set(), shown: [], nothing: [], timers: new Map(), slow: null, moves: 0 };
   let ids = 0;
   h.history = createViewHistory({
     current: () => h.now,
     exists: (view) => !h.gone.has(view.id),
     show: async (view) => { h.shown.push(view.id); if (h.slow) await h.slow; h.now = { ...view }; },
     nothing: (step) => h.nothing.push(step),
+    placeOf: () => h.place,
+    moved: () => { h.moves++; },
     setTimer: (fn) => { h.timers.set(++ids, fn); return ids; },
     clearTimer: (id) => h.timers.delete(id),
   });
@@ -114,6 +116,64 @@ test('a session that goes on under a new id is found under it', async () => {
   assert.equal(await h.back(), 'new');
 });
 
+test('closing the graph is one step back, a note opened from it is a new place', async () => {
+  const h = harness();
+  h.visit(at('session', 'a'));
+  h.visit(at('graph'));
+  h.visit(at('session', 'a'));
+  assert.equal(await h.forward(), 'graph');
+  await h.history.during(async () => { h.now = at('memory', 'n'); }, at('memory', 'n'));
+  assert.equal(await h.back(), 'graph');
+  assert.equal(await h.back(), 'a');
+});
+
+test('a view that is opened by name is a place at once, and one that is still opening can be left', async () => {
+  const h = harness();
+  h.visit(at('memory', 'a'));
+  for (const id of ['b', 'c']) await h.history.during(async () => { h.now = at('memory', id); }, at('memory', id));
+  assert.equal(await h.back(), 'b');
+  assert.equal(await h.forward(), 'c');
+  let open;
+  const slow = h.history.during(async () => { await new Promise((r) => { open = r; }); }, at('memory', 'd'));
+  assert.equal(await h.back(), 'c', 'not the one before the note with the link');
+  open();
+  await slow;
+});
+
+test('a view that did not come on screen is no place', async () => {
+  const h = harness();
+  h.visit(at('memory', 'a'));
+  h.visit(at('memory', 'b'));
+  assert.equal(await h.history.during(async () => false, at('memory', 'locked')), false);
+  assert.equal(await h.back(), 'a');
+  assert.equal(await h.forward(), 'b');
+  await h.forward();
+  assert.deepEqual(h.nothing, [1]);
+});
+
+test('the place in a view is kept when it is left, and can() tells what the buttons may do', async () => {
+  const h = harness();
+  const { history } = h;
+  const can = () => [history.can(-1), history.can(1)];
+  assert.deepEqual(can(), [false, false]);
+  h.visit(at('memory', 'a'));
+  h.place = 'line 5';
+  await history.during(async () => { h.now = at('memory', 'b'); }, at('memory', 'b'));
+  assert.deepEqual(can(), [true, false]);
+  h.place = 'line 9';
+  await h.back();
+  assert.equal(h.now.place, 'line 5');
+  assert.deepEqual(can(), [false, true]);
+  h.place = undefined; // not known: the one before stays
+  await h.forward();
+  assert.equal(h.now.place, 'line 9');
+  await h.back();
+  assert.equal(h.now.place, 'line 5');
+  h.gone.add('b');
+  assert.deepEqual(can(), [false, false]);
+  assert.ok(h.moves > 4);
+});
+
 test('the list stays short', async () => {
   const h = harness();
   for (let i = 0; i < VIEW_HISTORY_MAX + 5; i++) h.visit(at('session', String(i)));
@@ -157,4 +217,18 @@ test('a conversation that is on screen when its session goes on under a new id i
     await h.back();
     assert.deepEqual([h.now.kind, h.now.id], ['session', 'new']);
   }
+});
+
+test('back in the grid the session that is on screen there has the keyboard, also when the grid was empty at first', async () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const shown = [];
+  const boot = (activeSessionId, cards) => load(cut('public/view-history.js', 'async function showGrid(', 'async function showPastView('), {
+    file: 'public/view-history.js',
+    globals: { showTerminalArea() {}, gridViewActive: true, showGridView() {}, showSession: (id) => shown.push(id), activeTab: 'sessions', onSessionShown() {}, activeSessionId, gridCards: new Map(cards.map((id) => [id, {}])) },
+  });
+  await boot('a', ['a', 'b']).showGrid('b');
+  await boot('a', ['a']).showGrid(null);
+  await boot('a', []).showGrid(null);
+  await boot(null, []).showGrid(null);
+  assert.deepEqual(shown, ['b', 'a']);
 });

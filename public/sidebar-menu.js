@@ -165,6 +165,7 @@
         { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },
         { label: 'New scheduled task…', icon: icon.schedule, onClick: act.schedule },
         act.merge && { label: 'Merge into…', icon: icon.branch, onClick: act.merge },
+        act.removeTree && { label: 'Remove worktree…', icon: icon.remove, onClick: act.removeTree },
         { sep: true },
         { label: 'Search in this folder', icon: icon.search, onClick: act.search },
         act.star, // a row of project-stars.js

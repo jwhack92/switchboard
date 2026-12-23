@@ -161,6 +161,7 @@
     const shellProfileValue = fieldValue('shellProfile', 'auto');
     const restoreValue = fieldValue('restoreOnStartup', 'ask');
     const startSetValue = fieldValue('startSetOnStartup', '');
+    const keepRunningValue = fieldValue('keepSessionsRunning', false);
     const askBeforeQuitValue = fieldValue('askBeforeQuit', true);
     const keepAwakeValue = fieldValue('keepAwake', false);
     const goOnAfterLimitValue = fieldValue('goOnAfterLimit', false);
@@ -469,7 +470,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Reopen last sessions at startup</span>
-            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. So does a plain terminal with a name, a pin or a color, as a new shell in its folder.</div>
+            <div class="settings-description">Claude sessions that were open when Switchboard last ran come back in the windows they were in. So does a plain terminal with a name, a pin or a color, as a new shell in its folder. Those that kept running are there again in any case.</div>
           </div>
           <div class="settings-field-control">
             <select class="settings-select" id="sv-restore-startup">
@@ -490,6 +491,16 @@
               <option value="">Off</option>
               ${(window.StartSets?.all() || []).map(({ id, name }) => `<option value="${escapeHtml(id)}"${startSetValue === id ? ' selected' : ''}>${escapeHtml(name)}</option>`).join('')}
             </select>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
+            <span class="settings-label" id="sv-keep-running-label">Keep sessions running when Switchboard closes</span>
+            <div class="settings-description" id="sv-keep-running-text">Claude sessions and plain terminals you start from now on go on when Switchboard is closed, is updated or crashes, and are there again when it starts. They use your plan while no window is open. Tasks still end, and so does everything when you sign out or shut down.<span id="sv-keep-running-limit" hidden> Not on this start of Switchboard: Windows ends them together with the program it was started from.</span></div>
+          </div>
+          <div class="settings-field-control">
+            <label class="settings-toggle"><input type="checkbox" id="sv-keep-running" aria-labelledby="sv-keep-running-label" aria-describedby="sv-keep-running-text"${keepRunningValue ? ' checked' : ''}><span class="settings-toggle-slider"></span></label>
           </div>
         </div>
 
@@ -556,16 +567,23 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Space for copies of sessions (GB)</span>
-            <div class="settings-description">Switchboard copies pinned sessions, and those with "Keep a copy" in their menu, before Claude Code deletes them. 0 makes no copies; the ones there are stay.</div>
+            <div class="settings-description">Switchboard copies pinned sessions, and those with "Keep a copy" in their menu, before Claude Code deletes them. Over the limit the oldest copies are deleted, but never of a pinned or open session, or the last one of a session. 0 makes no copies; the ones there are stay.</div>
             <div class="settings-description" id="sv-keep-text"></div>
           </div>
           <div class="settings-field-control">
-            <input type="number" class="settings-input settings-input-compact" id="sv-keep-copies" min="0" max="1000" step="0.5" value="${keepCopiesValue}">
+            <input type="number" class="settings-input settings-input-compact" id="sv-keep-copies" min="0" max="50" step="0.5" value="${keepCopiesValue}">
           </div>
         </div>
       </div>
       <div class="settings-section" data-group="folders">
         <div class="settings-section-title">Folders and shell</div>
+        <div class="settings-field settings-field-wide">
+          <div class="settings-field-info">
+            <span class="settings-label">Knowledge folders</span>
+            <div class="settings-description">Folders of .md files that the Agent files tab shows, read only. Folders whose name starts with . or _ are left out. A change here applies at once.</div>
+          </div>
+          <div class="settings-field-control"><div id="sv-knowledge"></div></div>
+        </div>
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Where to look for new folders</span>
@@ -713,7 +731,7 @@
       preLaunchCmd: 'sv-pre-launch', addDirs: 'sv-add-dirs',
       ...(isProject ? {} : {
         look: 'sv-look', terminalTheme: 'sv-terminal-theme', terminalFontFamily: 'sv-terminal-font', terminalFontSize: 'sv-terminal-font-size', terminalLineHeight: 'sv-terminal-line-height', uiScale: 'sv-ui-scale', readingSize: 'sv-reading-size',
-        projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup', startSetOnStartup: 'sv-start-set',
+        projectBaseDir: 'sv-project-base', mcpEmulation: 'sv-mcp-emulation', shellProfile: 'sv-shell-profile', restoreOnStartup: 'sv-restore-startup', startSetOnStartup: 'sv-start-set', keepSessionsRunning: 'sv-keep-running',
         askBeforeQuit: 'sv-ask-quit', keepAwake: 'sv-keep-awake', goOnAfterLimit: 'sv-go-on-after-limit', keepCopiesGb: 'sv-keep-copies', sidebarStrip: 'sv-sidebar-strip', speakReplies: 'sv-speak-replies', speakAlerts: 'sv-speak-alerts', speechVoice: 'sv-speech-voice',
         speechRate: 'sv-speech-rate', speechWindowSec: 'sv-speech-window', visibleSessionCount: 'sv-visible-count', sessionMaxAgeDays: 'sv-max-age',
         ...Object.fromEntries(Object.keys({ ...notifyValues, ...anywhereValues }).map((key) => [key, 'sv-' + key])),
@@ -746,14 +764,14 @@
 
     const saveError = field('sv-save-error');
 
-    // min and max on a number input are advisory only: [key, id, label, min, max, default, whole]
+    // min and max on a number input are advisory only: [key, id, label, min, max, default, whole, off: 0 is right too]
     const NUMBERS = isProject ? [] : [
       ['visibleSessionCount', 'sv-visible-count', 'Sessions shown for each folder', 1, 100, appDefaults.visibleSessionCount ?? 10, true],
       ['sessionMaxAgeDays', 'sv-max-age', 'Days a session is shown', 1, 365, 3, true],
       ['terminalFontSize', 'sv-terminal-font-size', 'Terminal font size', 8, 32, 12, true],
       ['terminalLineHeight', 'sv-terminal-line-height', 'Terminal line height', 1, 1.6, 1, false],
       ['readingSize', 'sv-reading-size', 'Text size in files and messages', 60, 250, 100, true],
-      ['keepCopiesGb', 'sv-keep-copies', 'Space for copies of sessions', 0, 1000, 2, false],
+      ['keepCopiesGb', 'sv-keep-copies', 'Space for copies of sessions', 0.5, 50, 2, false, true],
       ['speechRate', 'sv-speech-rate', 'Speech speed', 0.5, 3, 1, false],
       ['speechWindowSec', 'sv-speech-window', 'Longest spoken reply', 5, 300, 30, true],
     ];
@@ -792,6 +810,7 @@
       form.shellProfile = field('sv-shell-profile').value || 'auto';
       form.restoreOnStartup = field('sv-restore-startup').value || 'ask';
       form.startSetOnStartup = field('sv-start-set').value;
+      form.keepSessionsRunning = field('sv-keep-running').checked;
       form.askBeforeQuit = field('sv-ask-quit').checked;
       form.keepAwake = field('sv-keep-awake').checked;
       form.goOnAfterLimit = field('sv-go-on-after-limit').checked;
@@ -821,11 +840,11 @@
         settings.permissionMode = form.permissionMode;
         settings.dangerouslySkipPermissions = form.dangerouslySkipPermissions;
       }
-      for (const [key, id, label, min, max, normal, whole] of NUMBERS) {
+      for (const [key, id, label, min, max, normal, whole, off] of NUMBERS) {
         if (settings[key] === undefined) continue;
         const n = settings[key] === '' ? normal : Number(settings[key]);
-        if (!(n >= min && n <= max) || (whole && !Number.isInteger(n))) {
-          return { id, error: `${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}.` };
+        if (!((n >= min && n <= max) || (off && n === 0)) || (whole && !Number.isInteger(n))) {
+          return { id, error: `${label} must be a ${whole ? 'whole ' : ''}number from ${min} to ${max}${off ? ', or 0 for none' : ''}.` };
         }
         settings[key] = n;
       }
@@ -961,6 +980,9 @@
       setTimeout(() => { if (field('sv-save-btn') === saveBtn) closeSettingsViewer(); }, 600);
     });
 
+    // Knowledge folders: applied at once, not by Save Settings (knowledge-settings.js).
+    if (!isProject && typeof showKnowledgeFolders === 'function') await showKnowledgeFolders(settingsViewerBody.querySelector('#sv-knowledge'));
+
     // Context handoff limits: the hook's <ctx folder>/limits.json, through main
     // (read-ctx-limits / write-ctx-limits, ctx-limits.js). It is another file,
     // which Save writes too, and main may refuse a value, which is said here. The inputs are in K tokens; blank = the default's.
@@ -1024,6 +1046,17 @@
     settingsViewerBody.querySelector('#sv-keys-btn')?.addEventListener('click', () => window.Help.open('keys'));
 
     // Check for updates button + current version + inline status
+    // Some programs take all they have started with them when they end. Then the setting must not promise more.
+    const keepRunning = field('sv-keep-running');
+    const sayLimit = async () => {
+      const limit = field('sv-keep-running-limit');
+      if (keepRunning.checked && await window.api.sessionsEndWithStarter() === true) limit.hidden = false;
+    };
+    if (keepRunning) {
+      keepRunning.addEventListener('change', sayLimit);
+      sayLimit();
+    }
+
     const checkUpdatesBtn = settingsViewerBody.querySelector('#sv-check-updates-btn');
     if (checkUpdatesBtn) {
       window.api.getAppVersion().then(v => {

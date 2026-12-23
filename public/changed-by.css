@@ -25,7 +25,8 @@ span.gd-by-name, span.gd-by-group { color: var(--c-quiet-72); }
 .gd-by-rest > div { display: flex; gap: 4px; white-space: nowrap; }
 .git-file-group .gd-by-group { display: block; font-size: 11px; letter-spacing: 0; text-transform: none; }
 
-.gd-head-by { flex: 0 1 auto; min-width: 0; max-width: 30%; display: flex; gap: 3px; color: var(--c-quiet-62); white-space: nowrap; }
+/* Gives way before the name of the file does: the list beside it says it too. */
+.gd-head-by { flex: 0 10000000 auto; min-width: 0; max-width: 30%; display: flex; gap: 3px; color: var(--c-quiet-62); white-space: nowrap; }
 .gd-head-by:empty { display: none; }
 .gd-whose:empty { display: none; }
 .gd-whose .gd-switch { max-width: 100%; }

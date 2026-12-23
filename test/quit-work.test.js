@@ -90,6 +90,35 @@ test('tasks, schedules and unsaved text have a line each, and what comes back is
   assert.match((await h.ask({ restore: 'off' })).back, /do not reopen by themselves/);
 });
 
+test('sessions that can go on come first, with the choice; what stops in any case is told apart', async () => {
+  const goesOn = (session) => !!session.kept;
+  const h = make({
+    goesOn, sessions: { a: { kept: true }, b: { kept: true }, c: {} }, titles: { a: 'Paint the pier', c: 'Old one' },
+    signals: { a: sig({ busy: true }), b: sig(), c: sig({ busy: true }) }, tasks: [{ label: 'one', projectPath: '/work/harbor' }],
+  });
+  const question = await h.ask();
+  assert.equal(question.title, 'Close Switchboard?');
+  assert.deepEqual(question.goesOn.sessions, [{ id: 'a', name: 'Paint the pier', does: 'works' }]);
+  assert.deepEqual([question.intro, question.sessions.map((s) => s.id), question.lines], ['This stops in any case:', ['c'], ['Task running: one (harbor)']]);
+  assert.deepEqual([question.keep, question.confirm], ['Close, sessions go on', 'Close and end them']);
+  assert.match(question.back, /shows the sessions again.*keep their conversations.*Tasks do not come back\.$/);
+
+  const alone = await make({ goesOn, sessions: { a: { kept: true } }, signals: { a: sig({ needsYou: true }) } }).ask();
+  assert.deepEqual([alone.intro, alone.sessions, alone.lines], ['', [], []]);
+});
+
+test('sessions that go on and rest are no reason to ask; before a restart none is', async () => {
+  const kept = { goesOn: () => true, sessions: { a: {}, t: { isPlainTerminal: true, pty: { pid: 10 } } }, sample: sampleOf(proc(10, 1, 'bash.exe')) };
+  assert.equal(await make({ ...kept, signals: { a: sig() } }).ask(), null);
+  assert.equal(await make({ ...kept, signals: { a: sig({ busy: true }) } }).ask({ what: 'restart' }), null);
+  const tasks = [{ label: 'one', projectPath: '/work/harbor' }];
+  const restart = await make({ ...kept, signals: { a: sig({ busy: true }) }, tasks }).ask({ what: 'restart' });
+  assert.deepEqual([restart.keep, restart.confirm, restart.goesOn, restart.sessions], ['Stop them and restart', null, undefined, []]);
+  assert.match(restart.back, /^The other sessions go on\./);
+  // One that only rests must not end with the task.
+  assert.equal((await make({ ...kept, signals: { a: sig() }, tasks }).ask()).keep, 'Close, sessions go on');
+});
+
 test('the button says what happens', async () => {
   const working = make({ sessions: { a: {} }, signals: { a: sig({ busy: true }) } });
   assert.equal((await working.ask()).confirm, 'Stop them and quit');

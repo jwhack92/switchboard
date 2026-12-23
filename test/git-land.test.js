@@ -125,6 +125,14 @@ test('fast-forward only when it is possible', needsGit, async (t) => {
   await assert.rejects(land.merge(repo, requestOf(seen, { forward: true })), /not possible any more/);
 });
 
+test('no Undo for a fast-forward to a commit that a remote branch has', needsGit, async (t) => {
+  const { repo, land, branch, head, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  setRef(repo, 'refs/remotes/origin/fix', head('fix'));
+  const { done, undo } = await landAll('main', ['fix'], { forward: true });
+  assert.deepEqual([done, undo, await land.merges(repo)], [['fix'], null, []]);
+});
+
 test('one that does not fit names the files, and nothing is merged', needsGit, async (t) => {
   const { repo, land, branch, commit } = setUp(t);
   branch('fix', { 'a.txt': '1\nTHEIRS\n3\n4\n5\n6\n7\n8\n', 'mit größe/b c.txt': 'theirs\n', 'fine.txt': 'f\n' });
@@ -529,6 +537,83 @@ test('no Undo when a hook or a session has made a commit on top or in between: i
     assert.deepEqual([done, undo, failed, await land.merges(repo)], [branches, null, undefined, []]);
     assert.equal(read(repo, 'x.txt'), 'x\n');
   }
+});
+
+/** As long after git has written it that where it is may be kept. Checks that it is. */
+async function keptPlace(dir) {
+  const { gitDir, commonDir } = await git.placeOf(dir);
+  for (const file of [path.join(dir, '.git'), path.join(gitDir, 'config.worktree'), path.join(commonDir, 'config')]) if (fs.existsSync(file)) fs.utimesSync(file, 1_700_000_000, 1_700_000_000);
+  const place = await git.placeOf(dir);
+  assert.equal(await git.placeOf(dir), place, 'the same answer, not one that is like it');
+  return place;
+}
+
+test('a folder that was made again as one of another repository is not taken for the old one', needsGit, async (t) => {
+  const { base, repo, land, branch, landAll } = setUp(t);
+  branch('fix', { 'new.txt': 'new\n' });
+  const { undo } = await landAll('main', ['fix']);
+  const old = await keptPlace(repo);
+  fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  const second = repoWith({ 'b.txt': 'b\n' }, path.join(base, 'second'));
+  worktreeWith(second, path.join(base, 'theirs'), 'theirs', [{ 'their.txt': 't\n' }]);
+  gitIn(second, 'worktree', 'add', '-q', '-b', 'here', repo, 'main');
+  const now = path.join(second, '.git', 'worktrees', 'repo');
+  assert.notEqual(old.gitDir, now);
+  // Not only "has other commits": it is known that this is no repository of that merge.
+  await assert.rejects(land.undo(repo, undo), /cannot be undone here any more/);
+  assert.deepEqual(await land.merges(repo), []);
+  fs.writeFileSync(path.join(now, 'MERGE_HEAD'), hashOf(second, 'refs/heads/theirs') + '\n');
+  await assert.rejects(land.merge(repo, askFor(second, 'here', ['theirs'])), /^Error: A merge is not finished in its folder\.$/);
+  fs.rmSync(path.join(now, 'MERGE_HEAD'));
+  assert.deepEqual((await land.merge(repo, askFor(second, 'here', ['theirs']))).done, ['theirs']);
+  assert.equal(read(repo, 'their.txt'), 't\n');
+});
+
+test('a worktree that was removed and added again at its path is asked where it is now, before a merge and an Undo', needsGit, async (t) => {
+  const { base, repo, land, branch, head, landAll } = setUp(t);
+  const place = branch('two', { 'two.txt': '2\n' });
+  branch('fix', { 'new.txt': 'new\n' });
+  branch('one', { 'one.txt': '1\n' });
+  const was = head('two');
+  const { undo } = await landAll('two', ['fix']);
+  const old = await keptPlace(place);
+  gitIn(repo, 'worktree', 'remove', place);
+  // Another one has the name in .git/worktrees by now, and something is not finished there.
+  gitIn(repo, 'worktree', 'add', '-q', '--detach', path.join(base, 'elsewhere', 'two'));
+  gitIn(repo, 'worktree', 'add', '-q', place, 'two');
+  const now = path.join(repo, '.git', 'worktrees', 'two1');
+  assert.deepEqual([old.gitDir, fs.existsSync(now)], [path.join(repo, '.git', 'worktrees', 'two'), true]);
+  const [here, there] = [now, old.gitDir].map((dir) => path.join(dir, 'MERGE_HEAD'));
+  fs.writeFileSync(here, `${head('fix')}\n`);
+  const before = head('two');
+  await assert.rejects(land.merge(repo, askFor(repo, 'two', ['one'])), /^Error: A merge is not finished in its folder\.$/);
+  await assert.rejects(land.undo(repo, undo), /^Error: A merge is not finished in its folder\.$/);
+  assert.equal(head('two'), before);
+  fs.renameSync(here, there);
+  const next = await landAll('two', ['one']);
+  assert.deepEqual([next.done, read(place, 'one.txt')], [['one'], '1\n']);
+  await land.undo(repo, next.undo);
+  await land.undo(repo, undo);
+  assert.deepEqual([head('two'), gitIn(place, 'status', '--porcelain')], [was, '']);
+});
+
+test('after the last branch only a diff is made with what the target would be, so its tree is enough', needsGit, async (t) => {
+  const asked = [];
+  const { repo, land, branch, write } = setUp(t, { git: { ...git, runBounded: (args, ...rest) => { asked.push(args); return git.runBounded(args, ...rest); } } });
+  branch('one', { 'one.txt': '1\n' });
+  const place = branch('two', { 'two.txt': '2\n' });
+  write(place, 'keys.log', 'theirs\n');
+  gitIn(place, 'add', '-f', 'keys.log');
+  gitIn(place, 'commit', '-q', '-m', 'forced');
+  const seen = await land.look(repo, { into: 'main', branches: ['one', 'two'] });
+  assert.deepEqual([seen.target.why, seen.sources.map((one) => one.canForward)], [[], [true, false]]);
+  write(repo, 'keys.log', 'mine\n');
+  assert.match((await land.look(repo, { into: 'main', branches: ['one', 'two'] })).target.why.join(), /would be written over: keys\.log/, 'the tree says all that comes');
+  fs.rmSync(path.join(repo, 'keys.log'));
+  assert.deepEqual((await land.merge(repo, requestOf(seen))).done, ['one', 'two']);
+  const tree = gitIn(repo, 'rev-parse', 'main^{tree}');
+  const those = asked.filter((args) => args.includes(tree)).map((args) => args.find((arg) => /^[a-z]+-tree$/.test(arg)) || args.join(' '));
+  assert.deepEqual(those, Array(6).fill('diff-tree')); // twice in each: what the branch brings, and what changes in the folder
 });
 
 test('Undo moves no commit and no other branch that was made in the folder at the last moment', needsGit, async (t) => {

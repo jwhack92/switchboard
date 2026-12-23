@@ -89,6 +89,7 @@ function createGitGraphWatches({ stampOf = repoStamp, pollMs = POLL_MS, setTimer
     const end = () => stopWindow(win.id);
     const heard = [
       [win, 'minimize', hide], [win, 'hide', hide], [win, 'restore', show], [win, 'show', show], [win, 'closed', end],
+      [win, 'maximize', show], // all that Windows says of a minimized window that was maximized before
       // A reload: the page that asked is gone, and nobody else will say stop.
       [win.webContents, 'did-navigate', end], [win.webContents, 'render-process-gone', end],
     ];

@@ -31,6 +31,17 @@ contextBridge.exposeInMainWorld('api', {
   getMemories: () => ipcRenderer.invoke('get-memories'),
   readMemory: (filePath) => ipcRenderer.invoke('read-memory', filePath),
   saveMemory: (filePath, content, base) => ipcRenderer.invoke('save-memory', filePath, content, base),
+  // Knowledge folders and handoffs, read only (knowledge-ipc.js). `fresh`: look at the disk again as well;
+  // onNotesChanged tells what comes of it. A folder is only ever chosen in main's own picker.
+  getNotes: (fresh) => ipcRenderer.invoke('get-notes', fresh),
+  readNote: (filePath) => ipcRenderer.invoke('read-note', filePath),
+  searchNotes: (query, titlesOnly) => ipcRenderer.invoke('search-notes', query, titlesOnly),
+  getNoteLinks: (filePath, keys) => ipcRenderer.invoke('note-links', filePath, keys),
+  getNotesGraph: () => ipcRenderer.invoke('notes-graph'),
+  getKnowledgeFolders: () => ipcRenderer.invoke('get-knowledge-folders'),
+  addKnowledgeFolder: () => ipcRenderer.invoke('add-knowledge-folder'),
+  removeKnowledgeFolder: (dir) => ipcRenderer.invoke('remove-knowledge-folder', dir),
+  onNotesChanged: (callback) => ipcRenderer.on('notes-changed', (_event, what) => callback(what)),
   // JSON text, see main.js
   getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row
@@ -90,6 +101,8 @@ contextBridge.exposeInMainWorld('api', {
   onBookmarksChanged: (cb) => ipcRenderer.on('bookmarks-changed', () => cb()),
   sessionKeepInfo: (id) => ipcRenderer.invoke('session-keep-info', id),
   sessionKeepOverview: () => ipcRenderer.invoke('session-keep-overview'),
+  takeKeptCopiesNote: () => ipcRenderer.invoke('take-kept-copies-note'),
+  onKeptCopiesNote: (cb) => ipcRenderer.on('kept-copies-note', () => cb()),
   setKeepCopy: (id, on) => ipcRenderer.invoke('set-keep-copy', id, on),
   putSessionBack: (id) => ipcRenderer.invoke('put-session-back', id),
   deleteSessionCopy: (id) => ipcRenderer.invoke('delete-session-copy', id),
@@ -379,8 +392,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   onProcessExited: (callback) => {
     // `startError`: only when the program could not start: Windows refused it, or Git Bash had no console left.
-    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError) =>
-      callback(sessionId, exitCode, signal, userStopped, startError));
+    // `endReason`: what the exit code does not say of one that had started.
+    ipcRenderer.on('process-exited', (_event, sessionId, exitCode, signal, userStopped, startError, endReason) =>
+      callback(sessionId, exitCode, signal, userStopped, startError, endReason));
   },
   onTerminalNotification: (callback) => {
     ipcRenderer.on('terminal-notification', (_event, sessionId, message, notice) => callback(sessionId, message, notice));
@@ -484,10 +498,20 @@ contextBridge.exposeInMainWorld('api', {
   sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
+  sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
 
   // The question before a quit (quit-question.js). step 'look': which files have text that is not
   // saved; 'ask': show the question in data. The reply names the same step, or 'answer'.
+  // Before a quit that leaves sessions running: main asks for the text of their terminals.
+  onKeepScreens: (callback) => ipcRenderer.on('keep-screens', (_event, token, ids) => callback(token, ids)),
+  keepScreen: (token, sessionId, snapshot) => ipcRenderer.send('keep-screen', token, sessionId, snapshot),
+  screensKept: (token) => ipcRenderer.send('screens-kept', token),
+  // What to say of the sessions that go on without the app (kept-notice.js): { text, … } or null.
+  getKeptNotice: () => ipcRenderer.invoke('kept-notice'),
+  onKeptNotice: (callback) => ipcRenderer.on('kept-notice', (_event, notice) => callback(notice)),
+  endOlderSessions: () => ipcRenderer.invoke('kept-end-older'),
+  sessionsEndWithStarter: () => ipcRenderer.invoke('kept-end-with-starter'),
   onQuitQuestion: (callback) => ipcRenderer.on('quit-question', (_event, step, token, data) => callback(step, token, data)),
   replyQuitQuestion: (step, token, value) => ipcRenderer.send('quit-question', step, token, value),
 
@@ -607,6 +631,9 @@ contextBridge.exposeInMainWorld('api', {
   },
   onMcpCloseAllDiffs: (callback) => {
     ipcRenderer.on('mcp-close-all-diffs', (_event, sessionId) => callback(sessionId));
+  },
+  onMcpLost: (callback) => {
+    ipcRenderer.on('mcp-lost', (_event, sessionId, lost) => callback(sessionId, lost));
   },
   onMcpCloseTab: (callback) => {
     ipcRenderer.on('mcp-close-tab', (_event, sessionId, diffId) => callback(sessionId, diffId));

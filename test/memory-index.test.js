@@ -209,3 +209,12 @@ test('a skill goes by the name of its folder, the ones of the user and of a proj
   assert.ok(h.surfaced.includes(own), 'it may be read and saved');
   assert.equal(h.rows.get(own).title, 'dev/app paint SKILL.md');
 });
+
+test('the end of each pass is told, also of one that failed, and the list does not wait for what comes of it', async (t) => {
+  let passes = 0;
+  const { h, index } = setup(t, { passed: () => { passes++; return new Promise(() => {}); }, folderMeta: () => { if (passes === 1) throw new Error('no database'); return h.meta; } });
+  h.write(['claude', 'a.md'], 'text');
+  assert.equal((await index.list()).global.files.length, 1);
+  await assert.rejects(index.list());
+  assert.equal(passes, 2);
+});

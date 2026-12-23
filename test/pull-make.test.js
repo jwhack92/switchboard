@@ -1,9 +1,11 @@
 'use strict';
 // "Make a pull request…" (pull-make.js), against throwaway repositories, a bare one on
-// the disk for origin, and a stand-in for gh. git may use no other way than the disk
-// here (GIT_ALLOW_PROTOCOL), so nothing can reach a server.
+// the disk for origin, and stand-ins for gh and for ssh. git may use no other way here
+// (GIT_ALLOW_PROTOCOL, GIT_SSH_COMMAND), so nothing can reach a server.
 
-process.env.GIT_ALLOW_PROTOCOL = 'file';
+process.env.GIT_ALLOW_PROTOCOL = 'file:ssh';
+process.env.GIT_SSH_COMMAND = `sh '${require('node:path').join(__dirname, '..', 'test-support', 'ssh-standin.sh').replace(/\\/g, '/')}'`;
+process.env.GIT_SSH_VARIANT = 'simple';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -14,6 +16,7 @@ const path = require('node:path');
 require('../test-support/patient-git'); // before git.js
 const { createPullMake, wordsFor, titleOfBranch } = require('../pull-make');
 const { createGh } = require('../gh-run');
+const { withoutContent } = require('../log-detail');
 const { registerPullMakeIpc } = require('../pull-make-ipc');
 const { createPullsMade } = require('../pulls-made');
 const { linksOf } = require('../public/pull-requests');
@@ -30,11 +33,13 @@ function setUp(t, { branch = 'claude/fix-the-login', url = `https://github.com/$
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb pull é ')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const repo = repoWith(files, path.join(base, 'repo'));
-  const origin = bareOf(repo, path.join(base, 'origin.git'));
+  const origin = bareOf(repo, path.join(base, 'acme-harbor.git'));
+  const other = bareOf(repo, path.join(base, 'other-harbor.git')); // git@github.com:other/harbor.git
+  process.env.SSH_STANDIN_DIR = base.split(path.sep).join('/');
   const lines = [];
   const log = { info: (text) => lines.push(text), warn: (text) => lines.push(text) };
-  // As after "remote add", "fetch", "remote set-head" and "checkout -b": five programs for each test.
-  configure(repo, { 'remote.origin.url': url, 'remote.origin.fetch': '+refs/heads/*:refs/remotes/origin/*', [`url.${origin.split(path.sep).join('/')}.insteadOf`]: url });
+  // As after "remote add", "fetch", "remote set-head" and "checkout -b", without starting them for each test.
+  configure(repo, { 'remote.origin.url': url, 'remote.origin.fetch': '+refs/heads/*:refs/remotes/origin/*', 'url.git@github.com:acme/.insteadOf': 'https://github.com/acme/' }); // the last as many have it
   setRef(repo, 'refs/remotes/origin/main', hashOf(repo));
   fs.writeFileSync(path.join(repo, '.git/refs/remotes/origin/HEAD'), 'ref: refs/remotes/origin/main\n');
   if (branch) checkoutNew(repo, branch);
@@ -43,9 +48,17 @@ function setUp(t, { branch = 'claude/fix-the-login', url = `https://github.com/$
   const pulls = createPullMake({ log, gh });
   const commit = (name, message, text = name) => { fs.writeFileSync(path.join(repo, name), text); return commitAll(repo, message); };
   const hook = (script) => { const file = path.join(repo, '.git/hooks/pre-push'); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `#!/bin/sh\n${script}\n`, { mode: 0o755 }); };
-  const there = (name = 'claude/fix-the-login') => { try { return hashOf(origin, `refs/heads/${name}`); } catch { return ''; } };
+  const there = (name = 'claude/fix-the-login', at = origin) => { try { return hashOf(at, `refs/heads/${name}`); } catch { return ''; } };
   const makeAll = async (more, options, seen) => { seen ||= await pulls.look(repo); assert.equal(seen.stops, ''); return pulls.make(repo, { ...seen, draft: false, ...more }, options); };
-  return { base, repo, origin, pulls, commit, hook, there, says, calls, makeAll, lines, log, gh };
+  return { base, repo, origin, other, pulls, commit, hook, there, says, calls, makeAll, lines, log, gh };
+}
+
+/** Waits for a file that a hook of this push makes. Not longer than the push: when that has failed, the file never comes. */
+async function untilThere(file, making) {
+  let isOver = false;
+  making.catch(() => {}).then(() => { isOver = true; });
+  while (!isOver && !fs.existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 20));
+  if (isOver) await making; // throws why
 }
 
 test('the title and the text come from the commits, and the template stands below', () => {
@@ -189,17 +202,89 @@ test('each failure says what was done before it', async (t) => {
   says([NONE, { has: ['POST'], code: 4 }]);
   assert.match((await makeAll()).failed.why, /^Nothing had to be pushed, but no pull request was made\. gh is not signed in\. Run “gh auth login”/);
   const seen = await pulls.look(repo);
-  says([{ has: ['GET'], code: 1, err: 'connection reset' }, { has: ['POST'], code: 1, err: 'connection reset' }]);
-  assert.match((await pulls.make(repo, { ...seen, draft: false })).failed.why, /it is not known whether the pull request was made\. Look at GitHub/);
+  const again = async (...answers) => { says(answers); return (await pulls.make(repo, { ...seen, draft: false })).failed.why; };
+  const reset = (word) => ({ has: [word], code: 1, err: 'connection reset' });
+  assert.match(await again({ ...NONE, times: 1 }, reset('GET'), reset('POST')), /it is not known whether the pull request was made\. Look at GitHub/);
+  assert.match(await again(NONE, { has: ['POST'], code: 1, err: 'gh: Bad Gateway (HTTP 502)' }), /it is not known whether/, 'GitHub may have made it, and list it later');
+  assert.match(await again(NONE, { has: ['POST'], code: 1, err: 'error connecting to api.github.com' }), /but no pull request was made/);
+  assert.match(await again(reset('GET'), MADE), /^Nothing was pushed, and no pull request was made\. GitHub could not be asked/);
+});
+
+test('nothing goes to another repository than the one that was shown, whatever the config makes of the address', async (t) => {
+  const { repo, pulls, commit, there, other, calls } = setUp(t);
+  commit('b.txt', 'Add b');
+  const seen = { ...await pulls.look(repo), draft: false };
+  const nowhere = () => { assert.equal(there() + there(undefined, other), ''); assert.ok(!calls().some(({ args }) => args.includes('POST'))); };
+  for (const [key, value] of [['url.git@github.com:other/.pushInsteadOf', 'https://github.com/acme/'], ['url.https://mirror.example/.insteadOf', 'https://github.com/acme/harbor']]) {
+    configure(repo, { [key]: value });
+    assert.match((await pulls.look(repo)).why, /pushed to another place|not on github\.com/, key);
+    await assert.rejects(pulls.make(repo, seen), /pushed to another place|not on github\.com/);
+    gitIn(repo, 'config', '--unset', key);
+  }
+  // Both ways lead to the other one: then that is what the dialog names, and what was seen before does not count.
+  configure(repo, { 'url.git@github.com:other/harbor.insteadOf': 'https://github.com/acme/harbor' });
+  assert.equal((await pulls.look(repo)).repo, 'other/harbor');
+  await assert.rejects(pulls.make(repo, seen), { stale: true });
+  gitIn(repo, 'config', '--unset', 'url.git@github.com:other/harbor.insteadOf');
+  gitIn(repo, 'config', '--add', 'remote.origin.url', 'https://github.com/other/harbor.git');
+  assert.match((await pulls.look(repo)).why, /pushed to another place/, 'a push goes to both');
+  gitIn(repo, 'config', '--unset', 'remote.origin.url', 'other');
+  nowhere();
+
+  // A session gives origin another address between the look and the button.
+  gitIn(repo, 'remote', 'set-url', 'origin', 'git@github.com:other/harbor.git');
+  await assert.rejects(pulls.make(repo, seen), { stale: true, message: /“origin” is other\/harbor now, and not acme\/harbor any more\. Nothing was pushed or made/ });
+  nowhere();
+});
+
+test('origin gets another address while the other side is asked: nothing is pushed', async (t) => {
+  const { repo, pulls, commit, there, other, log, gh } = setUp(t);
+  commit('b.txt', 'Add b');
+  const seen = { ...await pulls.look(repo), draft: false };
+  const late = createPullMake({ log, gh: async (...args) => { const answer = await gh(...args); gitIn(repo, 'remote', 'set-url', 'origin', 'git@github.com:other/harbor.git'); return answer; } });
+  const { pushed, failed } = await late.make(repo, seen);
+  assert.equal(pushed, false);
+  assert.match(failed.why, /^Nothing was pushed.*“origin” is other\/harbor now/);
+  assert.equal(there() + there(undefined, other), '');
+});
+
+test('one that was made since the look is shown, and no second one is made into another branch', async (t) => {
+  const { repo, pulls, commit, says, there, calls } = setUp(t);
+  commit('b.txt', 'Add b');
+  const seen = { ...await pulls.look(repo), draft: false };
+  says([{ ...FOUND, out: [{ ...FOUND.out[0], into: 'dev' }] }, MADE]);
+  const answer = await pulls.make(repo, seen);
+  assert.deepEqual([answer.existing, answer.pushed, answer.pull], [{ number: 41, url: URL_OF(41), into: 'dev' }, false, null]);
+  assert.equal(there(), '');
+  assert.ok(!calls().some(({ args }) => args.includes('POST')));
+});
+
+test('a push that was stopped when the server had it already is not said to be none', { skip: process.platform !== 'linux' && 'setsid is of Linux' }, async (t) => {
+  const { base, repo, origin, commit, there, makeAll, pulls } = setUp(t);
+  const head = commit('b.txt', 'Add b');
+  const mark = path.join(base, 'server has it');
+  fs.writeFileSync(path.join(base, 'slow'), '');
+  fs.mkdirSync(path.join(origin, 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(origin, 'hooks', 'pre-receive'), `#!/bin/sh\ntouch '${mark}'\nfor i in $(seq 200); do [ -e '${base}/go' ] && exit 0; sleep 0.1; done\n`, { mode: 0o755 });
+  const making = makeAll({}, { by: 7 });
+  await untilThere(mark, making);
+  pulls.stop(7);
+  const { pushed, failed } = await making;
+  assert.equal(pushed, false);
+  assert.match(failed.why, /^It is not known whether “claude\/fix-the-login” was pushed, and no pull request was made\. It was stopped\.$/);
+  fs.writeFileSync(path.join(base, 'go'), '');
+  for (let i = 0; i < 200 && !there(); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(there(), head, 'which it was');
 });
 
 test('one that is there already is found: at the look, and when the answer to making it was lost', async (t) => {
   const { repo, pulls, commit, says, there } = setUp(t);
   commit('b.txt', 'Add b');
   const seen = await pulls.look(repo);
-  says([FOUND, { has: ['POST'], code: 1, err: 'EOF' }]);
+  says([FOUND]);
   assert.deepEqual((await pulls.look(repo)).existing, { number: 41, url: URL_OF(41), into: 'main' });
   assert.equal(there(), '');
+  says([{ ...NONE, times: 1 }, FOUND, { has: ['POST'], code: 1, err: 'EOF' }]);
   assert.equal((await pulls.make(repo, { ...seen, draft: false })).pull.number, 41);
 });
 
@@ -221,7 +306,7 @@ test('Stop ends the push, and nothing is made', async (t) => {
   const mark = path.join(base, 'hook runs');
   hook(`touch '${mark.split(path.sep).join('/')}'; sleep 60`);
   const making = makeAll({}, { by: 7 });
-  while (!fs.existsSync(mark)) await new Promise((resolve) => setTimeout(resolve, 20));
+  await untilThere(mark, making);
   assert.deepEqual(pulls.running(), [{ label: 'Pull request for claude/fix-the-login', projectPath: repo }]);
   pulls.stop(8); // another window
   pulls.stop(7);
@@ -231,6 +316,14 @@ test('Stop ends the push, and nothing is made', async (t) => {
   assert.equal(there(), '');
   assert.ok(!calls().some(({ args }) => args.includes('POST')));
   assert.deepEqual(pulls.running(), []);
+
+  // Pressed in the same moment, before anything was looked up; and not that of another branch.
+  hook('exit 0');
+  const early = pulls.make(repo, { ...await pulls.look(repo), draft: false }, { by: 7 });
+  pulls.stop(7, { repo: REPO, branch: 'another' });
+  pulls.stop(7, { repo: REPO, branch: 'claude/fix-the-login' });
+  assert.match((await early).failed.why, /^Nothing was pushed, and no pull request was made\. It was stopped\.$/);
+  assert.equal(there(), '');
   // main.js asks for it before a quit.
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), /tasks: \(\) => \[[^\]]*\.\.\.pullMake\.running\(\)/);
 });
@@ -245,6 +338,19 @@ test('without gh, without a sign-in and without origin the look says what to do,
   fs.renameSync(origin, `${origin}.away`);
   await assert.rejects(pulls.look(repo), (err) => /could not be read/.test(err.message) && err.output.length > 0);
   assert.doesNotMatch(lines.join('\n'), /harbor|sb pull/);
+});
+
+test('no password of an address is shown or logged, also one with a quotation mark', async (t) => {
+  const { base, repo, pulls, commit, lines } = setUp(t);
+  commit('b.txt', 'Add b');
+  const script = path.join(base, 'ssh-says.sh');
+  fs.writeFileSync(script, `echo "fatal: could not read Password for 'https://ghp_SECRET@github.com'" >&2; echo "fatal: unable to access 'https://me:it'sSECRET@github.com/acme/harbor.git/'" >&2; exit 128`);
+  const was = process.env.GIT_SSH_COMMAND;
+  t.after(() => { process.env.GIT_SSH_COMMAND = was; });
+  process.env.GIT_SSH_COMMAND = `sh '${script.split(path.sep).join('/')}'`;
+  const err = await pulls.look(repo).then(() => null, (one) => one);
+  assert.match(err.output, /https:\/\/github\.com\/acme/);
+  assert.doesNotMatch(err.output + lines.join('\n') + withoutContent("at 'https://me:it'sSECRET@github.com/'"), /SECRET/);
 });
 
 test('the sessions have it at once, between those of their transcripts, and after a restart', () => {
@@ -267,7 +373,7 @@ test('the sessions have it at once, between those of their transcripts, and afte
 });
 
 test('main looks the folder up, keeps the pull request for known sessions and tells the other windows', async () => {
-  const handlers = {}, asked = [], added = [], told = [];
+  const handlers = {}, asked = [], added = [], told = [], stopped = [];
   let changes = 0;
   registerPullMakeIpc({
     ipcMain: { handle: (name, f) => { handlers[name] = f; } }, log: { info() {} },
@@ -275,11 +381,12 @@ test('main looks the folder up, keeps the pull request for known sessions and te
     cachedFolder: (id) => ({ a: '/w/a', share: '//host/x' })[id], liveFolder: () => null, isSession: (id) => id === 'a' || id === 'b',
     made: { ofBranch: () => null, add: (pull, ids) => { added.push([pull, ids]); return true; } }, keptOf: () => null,
     changed: () => { changes += 1; }, told: (_event, folder) => told.push(folder),
-    create: () => ({ running: () => [], facts: async (folder) => { asked.push(folder); return { applies: true }; },
+    create: () => ({ running: () => [], stop: (...args) => stopped.push(args), facts: async (folder) => { asked.push(folder); return { applies: true }; },
       make: async () => ({ pushed: true, pull: { url: URL_OF(5), number: 5 }, repo: REPO, branch: 'x' }) }),
     createLog: () => ({ read: async () => { throw new Error('no'); } }),
   });
-  const event = { sender: { id: 1 } };
+  const gone = [];
+  const event = { sender: { id: 1, once: (name, run) => gone.push([name, run]), removeListener: (name, run) => gone.push(['no more', run]) } };
   assert.equal((await handlers['pull-make'](event, 'facts', { session: 'a' })).applies, true);
   await handlers['pull-make'](event, 'facts', { projectId: 'p', folderPath: '/w/project' });
   assert.deepEqual(asked, ['/w/a', '/w/project']);
@@ -288,5 +395,10 @@ test('main looks the folder up, keeps the pull request for known sessions and te
   await handlers['pull-make'](event, 'make', { session: 'a' }, { sessions: ['b', 'nobody', 3] });
   assert.deepEqual(added, [[{ url: URL_OF(5), repo: REPO, branch: 'x' }, ['a', 'b']]]);
   assert.deepEqual([changes, told], [1, ['/w/a']]);
+  const [[name, end], [over, same]] = gone;
+  assert.deepEqual([name, over, end === same], ['destroyed', 'no more', true]);
+  end(); // its window was closed: nobody could stop it or hear how it ends
+  await handlers['pull-make'](event, 'stop', { session: 'a' }, { repo: REPO, branch: 'x' });
+  assert.deepEqual(stopped, [[1], [1, { repo: REPO, branch: 'x' }]]);
   assert.deepEqual(await handlers['pull-log'](event, 'x'), { ok: false, error: 'no', output: '', stale: false });
 });

@@ -136,6 +136,13 @@ function sendTo(windowId, channel, ...args) {
   try { w.webContents.send(channel, ...args); return true; } catch { return false; }
 }
 
+/** To one window, for what is to be said once: the one in front, else one that can be seen. */
+function sendToOne(channel, ...args) {
+  const all = allWindows();
+  const win = all.find((w) => w.isFocused()) || all.find((w) => !w.isMinimized()) || all[0];
+  return !!win && sendTo(win.id, channel, ...args);
+}
+
 /**
  * Push to the single window displaying this session. Returns false when nobody
  * owns it — callers that must not silently drop (MCP diffs, which block the
@@ -270,7 +277,7 @@ module.exports = {
   register, unregister, isAppWindow,
   allWindows, windowById, windowOf, windowIdOf, windowCount,
   noteClosing, cancelClosing, allClosing, isLastOpen,
-  broadcast, sendTo, sendToOwner,
+  broadcast, sendTo, sendToOne, sendToOwner,
   ownerId, ownerWindow, setOwner, clearOwner, isOwner, rekeyOwner,
   sessionsOwnedBy, releaseWindow, onOwnersChanged, focusSession,
   describeWindows, windowAtPoint,

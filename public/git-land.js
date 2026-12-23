@@ -1,11 +1,15 @@
 // git-land.js: the dialog "Merge into…" of the Worktrees view and of a worktree's
 // menu in the list of sessions, and "Ask a session" for branches that do not fit.
+// And "Bring in main…" (branch-behind.js), the same the other way round.
 //
-//   GitLand.open({ place, branch, remove, done })
+//   GitLand.open({ place, branch, remove, done, bring })
 //     place    where the repository is, for main (git-land-ipc.js)
 //     branch   the one to merge; without it the one that is checked out in the place
 //     remove(path)  offers to remove the worktree afterwards, if given
 //     done()   something was merged or undone
+//     bring    the main branch comes into this branch, and not this one into another
+//   GitLand.askPart({ source, into, folder, places, leave })   asks the session of a folder to
+//     bring the main branch in, by its list of next messages
 //
 // What would happen is looked up in main each time the choice changes, and once
 // more right before the merge. Until then nothing in the repository is changed.
@@ -16,7 +20,7 @@
 // (dialogs.js), sessionMap, openSessions, activePtyIds, launchNewSession,
 // pathBasename (app.js, projects-view.js), openSessionHere (quick-switcher.js),
 // samePathKey (worktree-groups.js), copyText, showCopyNote (copy-text.js),
-// PromptTyping, window.api.
+// PromptTyping, cleanDisplayName (utils.js), NextMessages (next-messages.js), window.api.
 
 (function (root) {
   const FILES_IN_PROMPT = 30;
@@ -44,6 +48,11 @@
     return `“${failed.branch}” was not merged${untried && `, and ${untried}`}. ${failed.why}`;
   }
 
+  /** What Undo would take back, before the main branch comes in. The main branch itself is where origin is after a fast-forward. */
+  const undoText = ({ branch, remote }, into, isForward) => (remote && isForward && branch === `origin/${into}`
+    ? `There is no Undo here: “${into}” is then where “${branch}” is.`
+    : `Undo takes just this out of “${into}” again, until it has a newer commit or is pushed.`);
+
   const canGo = (source) => source.fits && !source.why;
 
   /** The names of files are from the repository: one line each, and nothing that a terminal would act on. */
@@ -56,6 +65,15 @@
     if (conflicts.length > FILES_IN_PROMPT) names.push(`- and ${conflicts.length - FILES_IN_PROMPT} more`);
     return [`Merge the local branch ${other} into this branch (${branch}) and solve the conflicts${names.length ? ' in these files:' : '.'}`, ...names,
       'Keep what both sides were meant to do. Then commit the merge. Do not push.'].join('\n');
+  }
+
+  /** For the session of a branch that is behind: the main branch comes into it. source: { branch, remote, conflicts }. */
+  function bringPrompt({ branch, remote, conflicts = [] }, into) {
+    const names = conflicts.slice(0, FILES_IN_PROMPT).map((name) => `- ${plainName(name)}`);
+    if (conflicts.length > FILES_IN_PROMPT) names.push(`- and ${conflicts.length - FILES_IN_PROMPT} more`);
+    return [`Merge ${remote ? '' : 'the local branch '}${plainName(branch)} into this branch (${plainName(into)}), then run the tests.`,
+      ...(names.length ? ['These files have conflicts. Solve them, and keep what both sides were meant to do:', ...names] : ['If files have conflicts, solve them, and keep what both sides were meant to do.']),
+      'Commit your open changes first, and the merge at the end. Do not rebase, and do not push.'].join('\n');
   }
 
   // --- Ask a session ---
@@ -100,35 +118,73 @@
     if (why && await copyText(text)) showCopyNote(`Nothing was typed. ${why} The text is in the clipboard instead.`);
   }
 
-  // --- The dialog ---
-
   const el = (...args) => makeEl(...args);
   let ids = 0;
 
-  function open({ place, branch = '', remove = null, done = () => {} }) {
+  /**
+   * A button and what it does. The message goes into the list of next messages, so a session that
+   * works gets it when its turn has ended. Without a session in the folder a new one is asked, at its prompt.
+   */
+  function askPart({ source, into, folder, places, leave }) {
+    const text = bringPrompt(source, into);
+    const [session] = sessionsIn(folder, sessionMap.values(), (one) => Number(activePtyIds.has(one.sessionId)), places);
+    const row = el('div', 'gl-ask');
+    const button = el('button', 'wt-btn', session ? `Ask the session to ${source.conflicts.length ? 'solve' : 'do'} it` : 'Ask a new session');
+    const hint = el('span', 'gl-note');
+    hint.setAttribute('role', 'status');
+    hint.id = `gl-hint-${++ids}`;
+    button.setAttribute('aria-describedby', hint.id);
+    row.append(button, hint);
+    if (!session) {
+      hint.textContent = 'No session is in its folder. This starts one with a message at its prompt. You send it.';
+      button.onclick = () => { leave(); askSession(folder, text, places); };
+      return row;
+    }
+    const name = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session';
+    hint.textContent = `Puts a message into the next messages of “${name}”. It is sent when no turn runs.`;
+    let isBusy = false;
+    button.onclick = async () => {
+      if (isBusy) return;
+      isBusy = true;
+      const id = session.sessionId;
+      const call = (...args) => window.api.nextMessages(...args).catch((err) => ({ error: err.message }));
+      const added = await call('add', id, text);
+      isBusy = false;
+      if (added.error) { hint.textContent = `The message was not added. ${added.error}`; return; }
+      const list = await call('list', id);
+      hint.textContent = `The message is in the next messages of “${name}”.${list.paused ? ` The list is paused. ${list.why}` : ''}`;
+      button.textContent = 'Show the list';
+      button.onclick = () => { leave(); root.NextMessages.open(id); };
+    };
+    return row;
+  }
+
+  // --- The dialog ---
+
+  function open({ place, branch = '', remove = null, done = () => {}, bring = false }) {
     const ask = async (action, ...args) => {
       try { return await window.api.gitLand(action, place, ...args); } catch (err) { return { ok: false, error: err.message }; }
     };
-    let chosen = branch ? [branch] : [];
-    let into = '';
+    let chosen = branch && !bring ? [branch] : [];
+    let into = bring ? branch : '';
     let seen = null;      // what main has said about this choice
     let request = 0;
     let busy = false;
-    let isForward = false;
+    let isForward = null;       // until there is a choice
     const messages = new Map(); // branch → what the user has written
     const opened = new Set();   // the parts that are folded out
 
-    const box = root.WorktreeDialogs.openDialog(branch ? `Merge “${branch}”` : 'Merge', 'gl-dialog', () => { request += 1; });
+    const box = root.WorktreeDialogs.openDialog(bring ? 'Bring in the main branch' : branch ? `Merge “${branch}”` : 'Merge', 'gl-dialog', () => { request += 1; });
     const { dialog, actions } = box;
     const title = dialog.querySelector('h3');
-    const target = root.WorktreeDialogs.field(dialog, 'Into', el('select', 'ws-select'));
+    const target = bring ? el('select') : root.WorktreeDialogs.field(dialog, 'Into', el('select', 'ws-select')); // to bring in, there is nothing to choose
     const status = el('div', 'gl-status');
     status.setAttribute('role', 'status');
     const body = el('div', 'gl-body');
     const problem = el('div', 'wt-problem gl-problem');
     problem.setAttribute('role', 'alert');
     const cancel = el('button', 'add-project-cancel-btn', 'Cancel');
-    const go = el('button', 'add-project-add-btn', 'Merge');
+    const go = el('button', 'add-project-add-btn', bring ? 'Bring in' : 'Merge');
     actions.append(cancel, go);
     dialog.append(status, body, problem, actions);
     target.disabled = go.disabled = true;
@@ -141,7 +197,7 @@
       status.textContent = 'Looking whether it fits…';
       go.disabled = true;
       dialog.querySelector('.gl-output')?.remove(); // of a merge before this look
-      const answer = await ask('look', { into, branches: chosen });
+      const answer = await ask('look', bring ? { into, bring } : { into, branches: chosen });
       if (mine !== request || box.closed) return;
       problem.textContent = note;
       if (!answer.ok) {
@@ -158,6 +214,7 @@
     }
 
     function fillTargets() {
+      if (bring) return;
       const had = document.activeElement === target;
       const names = [...new Set([seen.main, ...seen.targets].filter((name) => seen.targets.includes(name)))];
       const options = names.map((name) => Object.assign(el('option', '', name), { value: name }));
@@ -237,7 +294,7 @@
         part.append(list);
       }
       for (const note of source.notes) part.append(el('div', 'gl-note', note));
-      if (!source.fits && !source.why && !source.already) {
+      if (bring) { if (canAsk() && !canGo(source)) part.append(askFor(source)); } else if (!source.fits && !source.why && !source.already) {
         if (source.place) {
           const button = small('Ask a session', `Ask a session to make ${name} fit`, () => { box.close(); askSession(source.place, promptFor(source, into), seen.places); });
           const hint = el('span', 'gl-note', 'Puts a message at the prompt of the session in its folder. You send it.');
@@ -257,6 +314,10 @@
       return part;
     }
 
+    /** Its session can commit what is open, and wait for its own turn. */
+    const canAsk = () => seen.target.isThere && seen.sources.some((source) => !source.already && !source.why);
+    const askFor = (source) => askPart({ source, into, folder: seen.target.place, places: seen.places, leave: box.close });
+
     function messageFor(source) {
       const wrap = el('div', 'gl-message');
       const label = el('label', 'new-project-label', 'Message of the merge commit');
@@ -275,12 +336,13 @@
     const canForward = () => { const those = going(); return those.length === 1 && those[0].canForward; };
 
     function howParts() {
-      if (!canForward()) { isForward = false; return []; }
+      if (!canForward()) { isForward = null; return []; }
+      isForward ??= bring; // a branch without commits of its own needs no merge commit
       const group = el('fieldset', 'gl-how');
       group.append(el('legend', 'new-project-label', 'How'));
       for (const [value, text] of [[false, 'With a merge commit'], [true, `Fast-forward: “${into}” moves to the last commit of the branch, without a merge commit`]]) {
         const label = el('label', 'wt-start');
-        const radio = Object.assign(el('input'), { type: 'radio', name: 'gl-how', checked: isForward === value });
+        const radio = Object.assign(el('input'), { type: 'radio', name: 'gl-how', checked: !!isForward === value });
         radio.onchange = () => { isForward = value; refresh(); };
         label.append(radio, text);
         group.append(label);
@@ -289,6 +351,7 @@
     }
 
     function addPart() {
+      if (bring) return [];
       const free = seen.targets.filter((name) => name !== into && !chosen.includes(name));
       if (!free.length) return [];
       const select = el('select', 'ws-select gl-add');
@@ -304,19 +367,23 @@
 
     function whereText() {
       if (!seen.target.place) return `“${into}” is checked out in no folder, so no file on disk changes. The hooks of the repository do not run.`;
-      return `The merge runs in ${seen.target.place}, with hooks and signing as in a terminal.`;
+      return `${bring ? 'The files change in' : 'The merge runs in'} ${seen.target.place}, with hooks and signing as in a terminal.`;
     }
 
     function paint() {
       fillTargets();
-      if (seen.sources.length) title.textContent = chosen.length > 1 ? `Merge ${chosen.length} branches` : `Merge “${chosen[0]}”`;
+      if (bring) title.textContent = `Bring “${chosen[0]}” into “${into}”`;
+      else if (seen.sources.length) title.textContent = chosen.length > 1 ? `Merge ${chosen.length} branches` : `Merge “${chosen[0]}”`;
       if (!seen.target) { status.textContent = 'Choose the branch to merge into.'; body.replaceChildren(); refresh(); return; }
       const parts = seen.sources.map(partOf);
       const { why } = seen.target;
       const stops = why.length ? [el('div', 'gl-stops', `“${into}” cannot be merged into now. ${why.join(' ')}`)] : [];
       const programs = seen.programs.length && seen.sources.some((source) => source.conflicts.length)
         ? [el('div', 'gl-note', `This repository sets up a merge program of its own (${seen.programs[0].slice(0, 40)}). Switchboard does not run it, and takes its files for conflicts. A terminal runs it.`)] : [];
-      body.replaceChildren(...stops, ...parts, ...addPart(), ...programs, ...howParts(), el('div', 'gl-note', whereText()));
+      // Of one that would fit: what keeps it out is in the folder, and the session there can wait for it or end it.
+      if (bring && why.length && canAsk() && seen.sources.every(canGo)) stops.push(askFor(seen.sources[0]));
+      if (seen.sources[0].remote) stops.push(el('div', 'gl-note', `“${chosen[0]}” is taken as this computer has it. Nothing is fetched.`));
+      body.replaceChildren(...stops, ...parts, ...addPart(), ...programs, ...howParts(), el('div', 'gl-note', whereText()), ...(bring && going().length ? [el('div', 'gl-note gl-undo')] : []));
       refresh();
     }
 
@@ -324,9 +391,11 @@
     function refresh() {
       const those = going();
       const written = isForward || those.every((source) => messageOf(source).trim());
-      for (const part of body.querySelectorAll('.gl-message')) part.hidden = isForward;
+      for (const part of body.querySelectorAll('.gl-message')) part.hidden = !!isForward;
+      const undo = body.querySelector('.gl-undo');
+      if (undo) undo.textContent = undoText(those[0], into, isForward);
       go.disabled = busy || !those.length || !!seen.target?.why.length || !written;
-      go.textContent = those.length > 1 ? `Merge ${those.length} branches` : 'Merge';
+      go.textContent = bring ? 'Bring in' : those.length > 1 ? `Merge ${those.length} branches` : 'Merge';
       if (!seen.target) return;
       const left = seen.sources.length - those.length;
       if (seen.target.why.length) status.textContent = 'Nothing can be merged now.';
@@ -346,7 +415,7 @@
       status.textContent = 'Merging… The hooks of the repository can take a while.';
       cancel.textContent = 'Stop';
       cancel.focus();
-      const result = await ask('merge', { into: name, head, sources: those.map((source) => ({ branch: source.branch, head: source.head, forward: isForward, message: messageOf(source) })) });
+      const result = await ask('merge', { into: name, head, bring, sources: those.map((source) => ({ branch: source.branch, head: source.head, forward: !!isForward, message: messageOf(source) })) });
       busy = false;
       cancel.disabled = false;
       cancel.textContent = 'Cancel';
@@ -382,7 +451,7 @@
     function paintDone(name, those, result) {
       const { done: merged, failed, hookFailed, undo } = result;
       title.textContent = `Merged into “${name}”`;
-      for (const part of [target.parentElement, target.parentElement.previousElementSibling]) part.remove();
+      if (!bring) for (const part of [target.parentElement, target.parentElement.previousElementSibling]) part.remove();
       status.textContent = `${quoted(merged)} ${merged.length === 1 ? 'is' : 'are'} merged into “${name}”. Nothing was pushed.`;
       body.replaceChildren();
       problem.textContent = troubleOf(result, those.map((source) => source.branch));
@@ -423,7 +492,7 @@
     look();
   }
 
-  const api = { open, askSession, verdictOf, promptFor, sessionsIn, troubleOf };
+  const api = { open, askSession, askPart, verdictOf, undoText, promptFor, bringPrompt, sessionsIn, troubleOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GitLand = api;
 })(typeof window !== 'undefined' ? window : globalThis);

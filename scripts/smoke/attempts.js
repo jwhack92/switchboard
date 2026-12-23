@@ -13,6 +13,7 @@ const { App, waitFor, sleep } = require('./app');
 const { row, shown, openOlder, newWindow, programs, isAlive, hasKeyboard, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
+const { fillUsualDay2, checkUsualDay2 } = require('./usual-day-2');
 
 const SESSION = { id: 'd1111111-1111-4111-8111-111111111111', title: 'Paint the pier' };
 const TASK = 'Mend the net <b>today</b>\n\nIt has a hole at the left side.';
@@ -29,6 +30,7 @@ function fill(run) {
   const dir = path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${SESSION.id}.jsonl`), makeTranscript({ sessionId: SESSION.id, cwd: run.harbor, title: SESSION.title, startMs: Date.now() - 3600000, turns: 3 }));
+  fillUsualDay2(run, SESSION);
 }
 
 async function runChecks(run, out, results) {
@@ -159,8 +161,12 @@ async function runChecks(run, out, results) {
     const branches = git(run, run.harbor, 'branch', '--format=%(refname:short)').toString().trim().split('\n');
     if (branches.length !== 4) throw new Error(`the branches are ${branches.join()}`);
     if (git(run, run.harbor, 'log', '--format=%s', 'main').toString().trim() !== 'Tie the net') throw new Error('main has another commit');
+    await hasKeyboard(page, first.sessionId, 'once it is the one that was kept');
     await page.waitFor('the one that was kept in the list', shown(`.session-item[data-session-id="${first.sessionId}"]`));
   });
+
+  const [kept] = started();
+  await checkUsualDay2({ page, run, check, picture, session: SESSION, kept, open: trees[1] });
 }
 
-module.exports = { projects: { harbor: 'harbor' }, fill, runChecks, totalMs: 120000 };
+module.exports = { projects: { harbor: 'harbor' }, fill, runChecks, totalMs: 180000 };

@@ -16,7 +16,7 @@ A click on a session that another window shows brings it to this one.
 
 Closing one of several windows does not end its sessions. The status bar of the others offers **Open the window again** for 20 seconds, and later the quick switcher has **Open the closed window again**: the window comes back with all its sessions that still run and that no other window has taken.
 
-On Windows and Linux, closing the last window quits the app and ends all sessions.
+On Windows and Linux, closing the last window quits the app and ends all sessions, unless you let them [go on](keep-running.md). Close them one after the other: the next start has the sessions in the windows they were in.
 
 ### Full screen
 

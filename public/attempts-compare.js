@@ -17,7 +17,7 @@
 // formatTokens (token-stats-view.js), stateForSession, SessionState (signals-client.js),
 // goToSession, closeCoveringViews, ignoreHeldKey (quick-switcher.js), launchInView
 // (switcher-actions.js), launchTerminalSession, resolveDefaultSessionOptions (dialogs.js),
-// launchNewSession (app.js), closeOpenMenus (open-menus.js), TaskList (task-list.js).
+// launchNewSession (app.js), isSessionRunning (sidebar.js), closeOpenMenus (open-menus.js), TaskList (task-list.js).
 (function () {
   'use strict';
 
@@ -293,7 +293,10 @@
     }
 
     async function keep(attempt) {
-      if (await Attempts.keep(id, attempt.n) && !gone) panel.close();
+      if (!await Attempts.keep(id, attempt.n) || gone) return;
+      // On to the one that was chosen, unless its program has ended: nothing is started for that.
+      const session = Attempts.sessionOf(attempt);
+      if (session && isSessionRunning(session.sessionId)) openSessionOf(attempt); else panel.close();
     }
 
     // --- Changes ---

@@ -351,7 +351,7 @@ const callIn = (src, name) => {
 
 test('main.js: the scanner tick reads the turn markers that are due, all of them while nothing is told, brings back what was set aside and updates the taskbar, and the watch on the hook\'s folder says which', () => {
   const src = mainSource();
-  assert.match(callIn(src, 'createWorkflowScanner'), /onTick: \(\) => \{\s+if \(ctxWatch\.blind\(\)\) sessionSignals\.refreshTurns\(\); else sessionSignals\.refreshDueTurns\(\);\s+sessionAside\.look\(\);\s+taskbar\.update\(sessionSignals\.snapshot\(\)\);/);
+  assert.match(callIn(src, 'createWorkflowScanner'), /onTick: \(\) => \{\s+if \(ctxWatch\.blind\(\)\) sessionSignals\.refreshTurns\(\); else sessionSignals\.refreshDueTurns\(\);\s+if \(!keptReturn\?\.isBusy\(\)\) sessionAside\.look\(\);\s+keptSessions\.touchAll\(\);\s+taskbar\.update\(sessionSignals\.snapshot\(\)\);/);
   assert.match(callIn(src, 'createCtxWatch'), /sessionSignals\.noteMarkers\(change\.all \? null : change\.states\)/);
   assert.match(src, /ctxWatch\.start\(\);/);
   assert.match(src, /ctxWatch\.close\(\);/);

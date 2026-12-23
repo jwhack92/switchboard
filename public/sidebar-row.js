@@ -40,7 +40,7 @@ function fillSessionPill(pill, st) {
   if (!shown && pill.hidden) return;    // most have none
   pill.className = 'session-pill' + (shown ? ' ' + shown.kind : '') + (shown?.goesOn ? ' goes-on' : '');
   pill.hidden = !shown;
-  pill.title = !shown ? '' : shown.kind === 'error' ? 'Error: ' + shown.text : shown.goesOn ? PILL_TITLES.goesOn : PILL_TITLES[shown.kind] || '';
+  pill.title = !shown ? '' : shown.kind === 'error' ? SessionState.stateText(st) : shown.goesOn ? PILL_TITLES.goesOn : PILL_TITLES[shown.kind] || '';
   stampHtml(pill.querySelector('.pill-sym'), shown ? SidebarModel.pillSymbol(shown.kind) : '');
   const text = pill.querySelector('.pill-text');
   text.textContent = shown ? shown.text : '';

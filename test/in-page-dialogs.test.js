@@ -268,7 +268,7 @@ const QUESTIONS = {
   'git-discard.js': ["if (!await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
   'git-stage.js': ["if (only.length && !await confirmDialog(…, { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
   'app.js': [
-    "if (!await confirmDialog(…, { confirm: 'Stop', danger: true })) return;",                 // stop a session
+    "} else if (!await confirmDialog(…, { confirm: 'Stop', danger: true })) return;",          // stop a session
     "if (!await confirmDialog(…, { confirm: 'Resume' })) return;",                             // let scheduled tasks run again
   ],
   'keys-settings.js': ["if (!await confirmDialog(…, { confirm: 'Set all' })) return;"], // every key of the app gets its default
@@ -296,6 +296,9 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;",         // a worktree's folder
     "if (!await confirmDialog(…, { title, confirm: 'Take off the list', danger: true })) return;",   // those whose folder is gone
   ],
+  'kept-notice.js': [
+    "const sure = await confirmDialog(…, { title: 'End the sessions of the older version?', confirm: 'End them', danger: true });",
+  ],
   'projects-view.js': [
     "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
@@ -321,6 +324,7 @@ const QUESTIONS = {
   'session-delete.js': ["if (!await confirmDialog(…, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;"],
   // A session that runs in another program. The third button is the one that opens it twice.
   'session-elsewhere.js': [
+    "const answer = await confirmDialog(…, { title: 'This session may still run', confirm: 'Message history', other: 'Open here anyway' });",
     "const answer = await confirmDialog(…, { title, confirm: 'Attach', other: 'Message history' });",
     "if (!await confirmDialog(…, { title, confirm: 'Message history' })) return null;",
     "const answer = await confirmDialog(…, { title, confirm: 'Message history', other: 'Open here anyway' });",
@@ -338,6 +342,10 @@ const QUESTIONS = {
     "if (question.danger && !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",   // a group: asked only when something runs
     "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
   ],
+  'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;"],   // the folder of a worktree, from the list
+  'review-place.js': ["if (!await confirmDialog(…, { title, confirm: 'Make the project' })) return null;"],
+  // Stop a session that works. The third button stops only its turn.
+  'stop-turn.js': ["return await confirmDialog(…, { confirm: 'Stop', other: 'Only this turn', danger: true });"],
   'tidy-sessions.js': ["if (!await confirmDialog(…, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;"],
   // tokConfirm hands its label on, and answers yes for an explicit true only.
   'token-stats-view.js': ["try { return typeof confirmDialog === 'function' ? (await confirmDialog(…, { confirm })) === true : false; } catch { return false; }"],
@@ -393,13 +401,12 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // The History button and a schedule file's Run now have nothing after their
   // message, and so have a New project dialog that was canceled while main was
   // at it, a changed file that cannot be opened, the export of a history and
-  // the changes of a session that no project has the folder of.
+  // the changes of a session whose files are in no repository, or whose project was not made (review-place.js).
   // "Add to .gitignore" reads the list again after it. A Restart of a
   // task that was refused has its log back on screen before the message, and one
   // whose folder cannot be used shows its old log again after it.
   // A file that was not opened outside the app has nothing after its message, nor a Scratch folder that cannot be made,
   // nor a session that could not be set aside, nor a plan or an agent file whose editor could not be loaded, nor a file that was not staged, or whose changes were not discarded, or that could not be moved by hand,
-  // nor a file on the page of a session's work whose repository is in no project.
   // Nor a folder that was not hidden or not shown again, nor an Undo in the Projects tab that did not work,
   // nor a stop, a delete, a move or an attach (failure-note.js).
   // Nor a color that was not saved.
@@ -409,8 +416,9 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // Nor a color that was not saved.
   // Nor what a program said, word for word (plain-words.js).
   // Nor a pull request that was not made, when its dialog was closed meanwhile.
+  // Nor how several branches were brought up to date, when that dialog was closed meanwhile.
   // Of several attempts at one task: worktrees that were not made, and four on the way to keeping one.
-  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'pull-make.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'turn-files.js', 'work-page.js']);
+  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'branch-behind.js', 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-graph-panel.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(4).fill('projects-view.js'), 'pull-make.js', 'review-place.js', 'review-place.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'worktree-remove.js', 'worktree-remove.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

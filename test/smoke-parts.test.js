@@ -18,6 +18,7 @@ const { createChecks } = require('../scripts/smoke/checks');
 const { trend } = require('../scripts/smoke/measure');
 const { LOOK } = require('../scripts/smoke/growth');
 const { report } = require('../scripts/smoke/endurance');
+const { table } = require('../scripts/smoke/long-day');
 const { createLogErrors } = require('../scripts/smoke/log-errors');
 
 const linux = realFolders({ HOME: '/home/someone' }, ['/home/someone'], 'linux');
@@ -167,4 +168,12 @@ test('the rounds name a list that got longer at each of three looks, and only th
   assert.equal(found.length, 1);
   assert.deepEqual([...found[0].sizes], [1, 2, 3]);
   assert.equal(found[0].last, '"session-3" => Object {title}');
+});
+
+test('the long day says how much came with every 20 rounds once the caches are full', () => {
+  const looks = [10, 40, 60, 62, 64, 66].map((terminals, i) => ({ n: (i + 1) * 10, values: { terminals, open: 8, ...(i > 2 && { late: 1 }) } }));
+  const rows = Object.fromEntries(table(looks, 10).map((one) => [one.name, one]));
+  assert.deepEqual([rows.terminals.per20, rows.terminals.grows], [4, true]);
+  assert.deepEqual([rows.open.per20, rows.open.grows], [0, false]);
+  assert.deepEqual(rows.late.values, [0, 0, 0, 1, 1, 1], 'what was not there yet is none');
 });

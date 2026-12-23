@@ -28,6 +28,7 @@ function make({ write, collect, record = null, mode = 'off', gone = [] } = {}) {
   const h = {
     writes: [],
     errors: [],
+    archived: [],
     state: { windows: [{ id: 1, bounds: BOUNDS, activeSessionId: null }], sessions: record ? [] : [live('a')] },
     addWindow: (id) => { h.state.windows.push({ id, bounds: at(id), activeSessionId: null }); },
     /** open-terminal's part: the session runs, and the controller is told. */
@@ -47,6 +48,7 @@ function make({ write, collect, record = null, mode = 'off', gone = [] } = {}) {
     writeSnapshot: write || ((snapshot) => { h.writes.push(snapshot); }),
     collect: collect || (() => h.state),
     transcriptExists: (_folder, id) => !gone.includes(id),
+    isArchived: (id) => h.archived.includes(id),
     setTimeout: (fn, ms) => { const t = { fn, at: now + ms }; timers.push(t); return t; },
     clearTimeout: (t) => { timers = timers.filter((x) => x !== t); },
     nowIso: () => 'at ' + now,
@@ -389,6 +391,53 @@ test('noteOpened can be taken back for a program that did not start: the session
   assert.equal(h.writes.length, writes, 'a session that was not waiting');
 });
 
+test('windows of sessions that went on: made before the question is answered, they take their share only after it', () => {
+  const record = recordOf(['a', 'b'], ['c', 'd'], ['e']);
+  record.windows[1].kept = ['c'];
+  const h = make({ record, mode: null });
+  const { asking, plan } = h.controller.startup('ask', { running: ['c'] });
+  assert.equal(asking, true);
+  assert.deepEqual(plan.windows.map((w) => w.kept), [[], ['c'], []]);
+  h.controller.assign(0, 1);
+  h.addWindow(2);
+  h.controller.assign(1, 2);
+  h.state.sessions.push(live('c', 2));
+  assert.equal(h.controller.take(2), null, 'nothing is started before the answer');
+  assert.deepEqual(h.controller.status(1), { sessions: 4, windows: 3 });
+  assert.deepEqual(h.controller.accept(1).map((w) => w.windowIndex), [2], 'the second one is there already');
+  assert.deepEqual(h.controller.take(2).sessions.map((e) => e.sessionId), ['d']);
+  assert.deepEqual(h.controller.take(1).sessions.map((e) => e.sessionId), ['a', 'b']);
+});
+
+test("with 'off' only the windows of what went on come back, and nothing is asked", () => {
+  const record = recordOf(['a'], ['b']);
+  record.windows[1].kept = ['b'];
+  const h = make({ record, mode: null });
+  const { asking, plan } = h.controller.startup('off', { running: ['b'] });
+  assert.equal(asking, false);
+  assert.deepEqual(plan.windows.map((w) => [w.kept, w.sessions]), [[['b'], []]]);
+  assert.equal(h.controller.status(1), null);
+});
+
+test('sessions that may still run out of reach: nobody is asked about them, and they stay in the record until they are open', () => {
+  const record = recordOf(['a', 'b'], ['c']);
+  record.windows[0].kept = ['a'];
+  record.windows[1].kept = ['c'];
+  const h = make({ record, mode: null });
+  assert.equal(h.controller.startup('ask', { unsure: true }).asking, true);
+  assert.deepEqual([h.controller.status(1), h.controller.unreached()], [{ sessions: 1, windows: 1 }, ['a', 'c']]);
+  assert.deepEqual(h.controller.accept(1), [], 'no window for them alone');
+  assert.deepEqual(h.controller.take(1).sessions.map((e) => e.sessionId), ['b']);
+  h.open('b');
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual(h.lastIds(), [['b', 'a'], ['c']]);
+  assert.deepEqual(h.last().windows.map((w) => w.kept), [['a'], ['c']], 'the next start has the same doubt');
+  h.open('a');
+  h.controller.schedule();
+  h.advance(SNAPSHOT_DEBOUNCE_MS);
+  assert.deepEqual([h.controller.unreached(), h.last().windows[0].kept], [['c'], undefined]);
+});
+
 test('whether a session waits to be reopened: from the start until it is open, or nobody wants it', () => {
   const h = make({ record: recordOf(['a', 'b']), mode: null });
   assert.equal(h.controller.waits('x'), true, 'before the record is read nobody knows');
@@ -398,4 +447,27 @@ test('whether a session waits to be reopened: from the start until it is open, o
   assert.deepEqual(['a', 'b'].map(h.controller.waits), [false, true]);
   h.controller.dismiss();
   assert.equal(h.controller.waits('b'), false);
+});
+
+test('sessions that were lost with the process that kept them stay in the record, in their windows, until they are open or put away', () => {
+  const h = make();
+  h.addWindow(2);
+  const lose = (id, windowId, more) => h.controller.noteLost({ id, projectPath: '/p', projectFolder: '-p', ownerWindowId: windowId, exited: true, ...more });
+  lose('b', 2);
+  lose('c', 7); // of no window that is open
+  lose('d', 1, { stopRequested: true });
+  lose('e', 1, { isPlainTerminal: true });
+  h.controller.flush();
+  assert.deepEqual(h.lastIds(), [['a', 'c'], ['b']]);
+  // It may only not have answered. As long as nobody can tell, the next start must not start them a second time.
+  const nextStart = (unsure) => make({ record: h.last(), mode: null }).controller.startup('auto', { unsure }).plan.windows;
+  assert.deepEqual(nextStart(true).map((w) => [w.held, w.sessions].map((list) => list.map((e) => e.sessionId))), [[['c'], ['a']], [['b'], []]]);
+  assert.deepEqual(nextStart(false).map((w) => w.sessions.map((e) => e.sessionId)), [['a', 'c'], ['b']]);
+  h.open('b', 1);
+  h.controller.flush();
+  assert.deepEqual(h.lastIds(), [['a', 'b', 'c'], []]);
+  h.state.sessions = h.state.sessions.filter(({ id }) => id !== 'b');
+  h.archived.push('c');
+  h.controller.flush();
+  assert.deepEqual(h.lastIds(), [['a'], []]);
 });

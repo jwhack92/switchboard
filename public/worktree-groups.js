@@ -1,7 +1,9 @@
-// Which projects of the sidebar are Claude worktrees, and under which project
+// Which projects of the sidebar are worktrees, and under which project
 // each is drawn. No DOM: sidebar.js draws, session-cache.js asks which are hidden.
 
-const WORKTREE_PATH = /^(.+?)[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+)[\\/]?$/;
+// Where Claude Code makes them, <project>/.claude/worktrees/<name>, and where this app does when
+// that folder is not ignored by git, <project>-worktrees/<name> (git-worktrees.js, plan()).
+const WORKTREE_PATH = /^(.*?[^\\/])(?:[\\/]\.claude[\\/]worktrees|[\\/]\.claude-worktrees|-worktrees)[\\/]([^\\/]+)[\\/]?$/;
 
 /** 'fix-1' for <project>/.claude/worktrees/fix-1, else the last part of the path. */
 function worktreeName(projectPath) {

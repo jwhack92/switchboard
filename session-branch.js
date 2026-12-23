@@ -8,6 +8,13 @@ const { withoutFolders } = require('./log-detail');
 
 const isShare = (folder) => /^[\\/]{2}/.test(folder);
 
+/** The folder of a session, or null. A share only when the user has opened the session there: else it is a name in a transcript. */
+function sessionFolder(cached, live) {
+  const usable = (folder) => typeof folder === 'string' && path.isAbsolute(folder);
+  if (usable(cached) && (!isShare(cached) || cached === live)) return cached;
+  return usable(live) ? live : null;
+}
+
 /**
  * branchOf(folder)   git.js folderBranch
  * cachedFolder(id)   where the transcript was written: the worktree, if it has one
@@ -15,13 +22,7 @@ const isShare = (folder) => /^[\\/]{2}/.test(folder);
  */
 function createSessionBranch({ branchOf, cachedFolder, liveFolder, log }) {
   const asked = new Map(); // folder -> the answer that is on its way
-
-  function folderOf(id) {
-    const cached = cachedFolder(id), live = liveFolder(id);
-    const usable = (folder) => typeof folder === 'string' && path.isAbsolute(folder);
-    if (usable(cached) && (!isShare(cached) || cached === live)) return cached;
-    return usable(live) ? live : null;
-  }
+  const folderOf = (id) => sessionFolder(cachedFolder(id), liveFolder(id));
 
   /** { branch, detached, worktree }, or null when there is nothing to tell. */
   return function sessionBranch(id) {
@@ -42,4 +43,4 @@ function registerSessionBranch({ ipcMain, ...options }) {
   ipcMain.handle('session-branch', (_event, id) => sessionBranch(id));
 }
 
-module.exports = { createSessionBranch, registerSessionBranch };
+module.exports = { createSessionBranch, registerSessionBranch, sessionFolder };

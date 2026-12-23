@@ -30,7 +30,7 @@ function setup(t, { limitGb = 1, ids = ['a', 'b'] } = {}) {
     listKept: () => [...kept.values()], putKept: (one) => kept.set(one.sessionId, one), deleteKept: (id) => kept.delete(id),
     setKeepCopy: (id, on) => { if (on) wanted.add(id); else wanted.delete(id); }, keepIds: () => [...wanted],
     getMeta: () => ({}), getCachedFolder: (id) => cached.get(id)?.folder || null,
-    getCachedSession: (id) => cached.get(id) || null,
+    getCachedSession: (id) => cached.get(id) || null, unpinnedKept: () => [],
   };
   s.make = () => createSessionKeep({
     db: s.db, log: { info() {}, warn() {}, error: (...args) => { if (!s.mayFail) assert.fail(args.join(' ')); } }, claudeDir, dir,
@@ -43,9 +43,10 @@ function setup(t, { limitGb = 1, ids = ['a', 'b'] } = {}) {
   return s;
 }
 
-test('only the wanted ones are copied, the oldest first, and again only after a change', async (t) => {
+test('only the wanted ones are copied, the oldest pinned one first, and again only after a change', async (t) => {
   const s = setup(t, { ids: ['b', 'a', 'c'] });
   s.wanted.add('a').add('b');
+  s.db.getMeta = () => ({ starred: 1 });
   s.keep = s.make();
   await s.keep.start();
   assert.deepEqual(s.runs, [['copy a', 'copy b']]);
