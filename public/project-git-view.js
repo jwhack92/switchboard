@@ -461,7 +461,7 @@ function paintGitPage(project, state, body) {
   }
 }
 
-const GIT_ABOVE_MS = 700;
+const GIT_ABOVE_MS = 1200; // on Windows it takes 700 right after a start
 
 /** What stands beside the branch, for the first drawing: it would push the files down when it came after them. Not for long. */
 function gitAboveReady(project, state, repositories) {
