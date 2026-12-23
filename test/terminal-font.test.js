@@ -171,7 +171,7 @@ test('both kinds of terminal take the font, and the page loads it first', () => 
   assert.ok(at !== -1 && at < html.indexOf('<script defer src="terminal-manager.js">'));
 });
 
-/** Open the global settings, change some inputs, press Save. Returns what was merged. */
+/** Open the global settings and change some inputs. Returns what was merged. */
 async function saveSettings(stored, edits) {
   const element = (id) => ({
     id, style: {}, dataset: {}, value: '', checked: false, textContent: '', html: '', listeners: {},
@@ -193,20 +193,19 @@ async function saveSettings(stored, edits) {
     return inputs.get(id);
   };
   const elements = { 'settings-viewer-body': body };
-  let merged = null;
+  const merged = {};
   const window = { api: {
     getSetting: async () => stored, getSettingDefaults: async () => ({ terminalFontSize: 12, terminalFontFamily: '', mcpEmulation: false }),
     getShellProfiles: async () => [], getAppVersion: async () => '0', onUpdaterEvent() {}, updaterCheck() {},
-    mergeSetting: async (_key, patch) => { merged = patch; },
+    mergeSetting: async (_key, patch) => { Object.assign(merged, patch); },
   } };
-  vm.runInNewContext(read('public/settings-panel.js'), {
+  require('../test-support/settings-files').runSettings(vm.createContext({
     window, document: { getElementById: id => (elements[id] ||= element(id)) },
     ...require('../test-support/no-notify-settings'), escapeHtml: String, nameFields() {}, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [],
     sessionStorage: { getItem: () => null }, setTimeout() {},
-  });
+  }));
   await window.openSettingsViewer('global');
-  for (const [id, value] of Object.entries(edits)) body.querySelector('#' + id).value = value;
-  await inputs.get('sv-save-btn').listeners.click();
+  for (const [id, value] of Object.entries(edits)) { body.querySelector('#' + id).value = value; body.querySelector('#' + id).listeners.change(); }
   return { merged, shown: body.html };
 }
 

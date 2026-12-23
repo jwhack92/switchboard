@@ -40,7 +40,7 @@
   }
 
   /** It works, asks, holds text at its prompt or cannot be seen here, or it goes on by itself once a limit of the plan is over. */
-  const isInTheWay = (session) => archiveAsks(session) || !!sessionSignals.get(session.sessionId)?.limit?.goOn;
+  const isInTheWay = (session) => archiveAsks(session, { typed: false }) || !!sessionSignals.get(session.sessionId)?.limit?.goOn;
 
   /** The sessions that run in it and rest: all of them, or none when another one runs there too. */
   function resting(folder) {

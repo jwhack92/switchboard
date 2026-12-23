@@ -114,7 +114,7 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
     await write(at.page, '#git-commit-text', 'x'); await at.page.key('Backspace', { keyCode: 8 });
     await at.page.waitFor('the field to be empty', "!document.querySelector('#git-commit-text').value");
     fs.writeFileSync(file, '3; // from outside\n');
-    await day.call(at.page, "await openSettingsViewer('global'); document.getElementById('sv-save-btn').click(); await new Promise((done) => setTimeout(done, 1200)); closeSettingsViewer();");
+    await day.call(at.page, "await openSettingsViewer('global'); (document.getElementById('sv-save-btn') || document.getElementById('settings-close')).click(); await new Promise((done) => setTimeout(done, 1200)); closeSettingsViewer();");
     await sleep(9000); // and its token store is open for a while
     const old = await storeOf(at.page);
     const typed = (from) => Object.fromEntries(Object.entries(from).filter(([key]) => key.startsWith('typed|')));

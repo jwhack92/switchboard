@@ -317,6 +317,7 @@ module.exports = {
   writeJsonAtomic,
   readJson,
   changeList,
+  readList,
   appendEvent,
   readEvents,
   acquireLock,

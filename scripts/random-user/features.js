@@ -259,9 +259,9 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
     },
 
     async look(page, { look }) {
-      if (!await click(page, '#global-settings-btn') || !await comes(page, '#sv-save-btn')) return false;
+      if (!await click(page, '#global-settings-btn') || !await comes(page, '#sv-look')) return false;
       await page.value(`(() => { const el = document.getElementById('sv-look'); el.value = ${JSON.stringify(look)}; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-      return click(page, '#sv-save-btn');
+      return click(page, '#settings-close');
     },
 
     /** The buttons of a question on its card, or in "Needs you". */

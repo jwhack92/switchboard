@@ -75,8 +75,8 @@ async function runChecks(run, out, results) {
 
   await check('the settings say how large the data folder is, and what was done', async () => {
     await page.click('#global-settings-btn', 'the Settings button');
-    await page.waitFor('the line', `/ has \\d.*token numbers.*Last made smaller on .*token numbers from \\d/.test(document.getElementById('sv-data-folder')?.textContent)`);
-    await page.eval(`document.getElementById('sv-data-folder').scrollIntoView({ block: 'center' })`);
+    await page.waitFor('the line', `/^\\d.*token numbers.*Last made smaller on .*token numbers from \\d/.test(document.getElementById('sv-data-parts')?.textContent)`);
+    await page.eval(`SettingsFind.reveal('sv-data-folder'); 0`);
     await picture();
     await page.escape();
   });

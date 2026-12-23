@@ -635,3 +635,11 @@ test('the second click of a double click opens nothing that came under the point
   press('click', { closest: () => null, matches: () => false }, 1);
   assert.equal(press('click', on('si-a'), 2), false);
 });
+
+test('a new row above and one in view that goes up at the same time: the others stay', () => {
+  const { list, ListPlace, draw } = drawn(NAMES, 600);
+  const lines = ListPlace.linesInView();
+  draw(['r25', 'new', ...NAMES.filter((name) => name !== 'r25')]);
+  ListPlace.keepStill(lines, new Map());
+  assert.equal(list.scrollTop, 630);
+});

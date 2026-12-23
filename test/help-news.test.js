@@ -40,9 +40,7 @@ test('the key and the place of an entry are there', () => {
   const keys = new Set(KEY_GROUPS.flatMap((group) => group.keys.map((row) => row.id)));
   const places = [...read('help-view.js').split('const SHOW = {')[1].split('\n  };')[0].matchAll(/^ {4}'?([\w-]+)'?: \{/gm)].map((m) => m[1]);
   const actions = [...read('switcher-actions.js').matchAll(/\badd\([^\n]*?'([\w-]+)', /g)].map((m) => m[1]);
-  const settings = [...read('settings-panel.js').matchAll(/id="(sv-[\w-]+)"/g)].map((m) => m[1]);
-  settings.push(...[...read('notify-settings.js').matchAll(/key: '(\w+)'/g)].map((m) => `sv-${m[1]}`));
-  settings.push(...[...read('from-anywhere.js').matchAll(/id="(sv-\w+)"/g)].map((m) => m[1]), ...[...read('from-anywhere.js').matchAll(/\{ name: '(\w+)', label/g)].map((m) => `sv-${m[1]}`));
+  const settings = require('../public/settings-list').settingsOf(false).map((one) => one.id);
   for (const { id, key, show } of entries) {
     if (key) assert.ok(keys.has(key), `${id}: no key ${key}`);
     if (!show) continue;

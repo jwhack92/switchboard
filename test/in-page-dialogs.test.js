@@ -271,7 +271,7 @@ const QUESTIONS = {
   'git-discard.js': ["if (!await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
   'git-stage.js': ["if (only.length && !await confirmDialog(…, { title, confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
   'app.js': [
-    "if (!await confirmDialog(…, { title, confirm: 'Stop', danger: StopWords.loses(session, currentId()) })) return;",   // stop a session: red unless it was seen to rest
+    "if (!await confirmDialog(…, { title, confirm: 'Stop', danger: loses })) return;",   // stop a session: red unless it was seen to rest
     "if (!await confirmDialog(…, { title, confirm: 'Resume' })) return;",                             // let scheduled tasks run again
   ],
   'keys-settings.js': ["if (!await confirmDialog(…, { title, confirm: 'Set all', danger: true })) return;"], // every key of the app gets its default
@@ -339,7 +339,7 @@ const QUESTIONS = {
     "if (editing.isChanged() && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;",
   ],
   'settings-panel.js': [
-    "if (isEdited && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;",   // Escape, after something was changed
+    "if (!await confirmDialog(…, { title, confirm: 'Delete', danger: true })) return false;",   // less space for the copies than they use
   ],
   'sidebar.js': [
     // Asked only when running sessions are stopped first: archiveQuestion, tested below.
@@ -1051,6 +1051,29 @@ test('a key pressed as a box appears is not its answer: the next box in the queu
   assert.equal(await peek(stop), true);
 });
 
+test('a box that comes by itself does not take the Enter that was meant for the terminal, also after a pause; one asked for with the mouse takes the first', async () => {
+  for (const [byMouse, expected] of [[false, PENDING], [true, true]]) {
+    const app = boot();
+    const terminal = app.dom.body.appendChild(new app.dom.El('textarea'));
+    terminal.focus();
+    app.key('y');
+    app.wait(5000);
+    if (byMouse) app.event('pointerdown');
+    const answer = app.confirm('', { title: 'Go on?' });
+    app.key('Enter');
+    assert.equal(await peek(answer), expected);
+    app.wait(app.guardMs);
+    app.key('Enter');
+    assert.equal(await peek(answer), true);
+  }
+});
+
+test('a name in the title cannot turn the words around it', () => {
+  const app = boot();
+  app.confirm('', { title: 'Delete “\u202Egnp.a\u2066”?' });
+  assert.equal(app.box().heading.textContent, 'Delete “gnp.a”?');
+});
+
 test('the focus goes back to where it was, if that is still on the page', async () => {
   const app = boot();
   const terminal = app.dom.body.appendChild(new app.dom.El('textarea'));
@@ -1069,6 +1092,7 @@ test('the focus goes back to where it was, if that is still on the page', async 
   app.wait();
   app.confirm('one?');
   app.win.alert('two');
+  app.wait();
   app.key('Escape');
   assert.equal(app.dom.active, app.box().confirm);
   app.wait();

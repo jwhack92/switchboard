@@ -15,14 +15,15 @@ const statusNoteUi = { el: null, hover: false, before: null }; // before: what h
  *   error    draws it in the error color
  *   ms       how long it stays; 0 or absent: until it is clicked away
  *   action   { label, run }: the button; pressing it also removes the note
+ *   waits    a later note stops its time, which begins anew when it is in front again
  *   behind   it goes in under a note with a button and a time, and its own time runs only while it is in front
  * What Node, SQLite or Git said comes in plain words (plain-words.js), and
  * without an action of its own the button shows what it was.
  */
-function showStatusNote({ key = null, text, error = false, ms = 0, action = null, behind = false }) {
+function showStatusNote({ key = null, text, error = false, ms = 0, action = null, behind = false, waits = false }) {
   if (key) clearStatusNote(key);
   const said = globalThis.plainWords?.(text) || { text: String(text), raw: '' };
-  const note = { key, text: said.text, error, ms, behind, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw, said.text) } : null), timer: 0 };
+  const note = { key, text: said.text, error, ms, behind: behind || waits, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw, said.text) } : null), timer: 0 };
   const under = behind ? statusNotes.findIndex((n) => n.ms && n.action) : -1;
   statusNotes.splice(under < 0 ? statusNotes.length : under, 0, note);
   armStatusNote(note);

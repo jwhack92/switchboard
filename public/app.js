@@ -1375,7 +1375,10 @@ async function confirmAndStopSession(sessionId) {
     if (what !== true) return;
   } else {
     const session = sessionMap.get(sessionId) || held?.session;
-    if (!await confirmDialog(StopWords.ofOne(session, currentId()), { title: `Stop ${name}?`, confirm: 'Stop', danger: StopWords.loses(session, currentId()) })) return;
+    const loses = StopWords.loses(session, currentId());
+    if (!await confirmDialog(StopWords.ofOne(session, currentId()), { title: `Stop ${name}?`, confirm: 'Stop', danger: loses })) return;
+    // It began something while the question said that nothing is lost: that was not agreed to.
+    if (!loses && activePtyIds.has(currentId()) && StopWords.loses(session, currentId())) return confirmAndStopSession(currentId());
   }
   const stopping = currentId();
   noteStopping(stopping, true);

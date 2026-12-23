@@ -70,7 +70,9 @@ class Child extends EventEmitter {
     if (this._over) return false;
     this.killed = true;
     if (this.pid === undefined) { this._toEnd = signal; return true; }
-    try { return process.kill(this.pid, signal); } catch { return false; }
+    try { process.kill(this.pid, signal); } catch { return false; }
+    this._endedBy = signal;
+    return true;
   }
 
   send(message, done = () => {}) {
@@ -90,11 +92,17 @@ class Child extends EventEmitter {
     this.emit('spawn');
   }
 
-  _ended(code, signal) {
+  /** Windows only says 1 for a program that was ended. As in child_process: by which signal, when it was kill(). */
+  _told(code, signal) { return process.platform === 'win32' && this._endedBy && code === 1 && !signal ? [null, this._endedBy] : [code, signal]; }
+
+  _ended(...told) {
     if (this._over) return;
+    const [code, signal] = this._told(...told);
     Object.assign(this, { _over: true, exitCode: code, signalCode: signal });
     this._unheard();
     this.emit('exit', code, signal);
+    // As in child_process: what nobody reads is let go now, or the worker would hold it, and 'close' never come.
+    for (const stream of [this.stdout, this.stderr]) if (stream && !stream.listenerCount('data') && !stream.listenerCount('readable')) stream.resume();
   }
 
   /** It never began. */
@@ -112,7 +120,8 @@ class Child extends EventEmitter {
   }
 
   /** After the last of its output has been given to whoever listens. */
-  _closed(code, signal) {
+  _closed(...told) {
+    const [code, signal] = this._told(...told);
     let open = 1;
     const one = () => { if (--open === 0) this.emit('close', code, signal); };
     for (const stream of [this.stdout, this.stderr]) {

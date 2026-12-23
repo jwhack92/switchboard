@@ -9,7 +9,7 @@ const { waitFor, sleep } = require('./app');
 const { shown, says, hasKeyboard } = require('./checks');
 
 const FIELD = '#sv-everywhereKey';
-const SAYS = `document.getElementById('sv-everywhereKey-says').textContent`;
+const SAYS = `(document.querySelector('.settings-field:has(${FIELD}) .settings-answer')?.textContent || '')`;
 // A check before this one leaves a session that ended with an error.
 // A run has a data folder of its own, so it is a second copy to itself (app-build.js).
 const NONE = /^Switchboard \(2\): (no session needs you|a session has an error)$/;
@@ -24,10 +24,10 @@ async function checkFromAnywhere({ page, second, open, picture, outside, dir, as
     await page.click('#global-settings-btn', 'the Settings button');
     // The form of the last time may still be there: the new one has the keyboard.
     await page.waitFor('the settings', `(${shown('#settings-viewer')}) && !!document.querySelector('${FIELD}') && document.getElementById('settings-viewer').contains(document.activeElement)`);
-    await page.eval(`document.querySelector('${FIELD}').scrollIntoView({ block: 'center' }); document.querySelector('${FIELD}').focus()`);
+    await page.eval(`SettingsFind.reveal('sv-everywhereKey'); 0`);
   };
   const save = async () => {
-    await page.click('#sv-save-btn', 'Save');
+    await page.click('#settings-close', 'Close');
     await page.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
   };
 
@@ -36,12 +36,13 @@ async function checkFromAnywhere({ page, second, open, picture, outside, dir, as
   await page.key(...chord('F9', 120));
   await page.waitFor('that this one is taken', `${SAYS}.startsWith('Another program or the system has Ctrl+Alt+F9')`);
   await page.key(...chord('J', 74));
-  await page.waitFor('the key in the field', `document.querySelector('${FIELD}').value === 'Ctrl+Alt+J' && ${SAYS}.includes('is free')`);
+  await page.waitFor('the key in the field', `document.querySelector('${FIELD}').value === 'Ctrl+Alt+J' && ${SAYS}.includes('works now')`);
+  await page.eval(`SettingsFind.reveal('sv-trayIcon'); 0`);
   await page.click('#sv-trayIcon + .settings-toggle-slider', 'the switch of the icon');
   try {
     await size(800, 600, 2);
     await page.eval(`document.querySelector('${FIELD}').scrollIntoView({ block: 'center' })`);
-    const cut = await page.eval(`[...document.querySelectorAll('[data-group="anywhere"] *')].filter((el) => el.getBoundingClientRect().right > innerWidth).length`);
+    const cut = await page.eval(`[...document.querySelectorAll('[data-group="keys"] *, [data-group="alerts"] *')].filter((el) => el.getBoundingClientRect().right > innerWidth).length`);
     if (cut) throw new Error(`${cut} parts stand out of a window 800 wide`);
     await picture();
   } finally {
@@ -87,6 +88,7 @@ async function checkFromAnywhere({ page, second, open, picture, outside, dir, as
   // Off again, at once.
   await openSettings();
   await page.click(`.settings-field:has(${FIELD}) .settings-reset`, 'Reset');
+  await page.eval(`SettingsFind.reveal('sv-trayIcon'); 0`);
   await page.click('#sv-trayIcon + .settings-toggle-slider', 'the switch of the icon');
   await save();
   await waitFor('the key and the icon to go', () => last('key', 'key-gone').what === 'key-gone' && last('tray', 'tray-gone').what === 'tray-gone');

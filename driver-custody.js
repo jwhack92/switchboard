@@ -130,11 +130,12 @@ function inspect(pid) {
       return { pid, creationMs: Number(parsed.c) || null, commandLine: parsed.l || null };
     }
     const out = _exec('ps', ['-p', String(pid), '-o', 'lstart=,args='], {
-      encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'],
+      env: { ...process.env, LC_ALL: 'C' }, encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
     if (!out) return null;
-    const commandLine = out.slice(out.indexOf(' ') >= 0 ? 0 : 0);
-    return { pid, creationMs: null, commandLine };
+    // "Wed Dec 23 12:31:00 2026 claude -p ...". Without its time a number given again to the Claude of somebody else would pass for ours.
+    const [, began, commandLine] = /^(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/s.exec(out) || [null, '', out];
+    return { pid, creationMs: Date.parse(began) || null, commandLine };
   } catch {
     return null;
   }
@@ -257,11 +258,17 @@ function stop(record) {
 
 /**
  * Reap every recorded child. Call at startup BEFORE anything else runs, and on
- * halt. Returns a report; survivors are the loud case.
+ * halt. Returns a report; survivors are the loud case, and error when the registry could not be read.
  * all: also those of another Switchboard that runs, which only the global stop may end.
  */
 function reap({ all = false } = {}) {
-  const records = list().filter((record) => all || !isOfAnotherApp(record));
+  let found;
+  // Held by a scanner for a moment it is not empty: nothing would be ended, and nobody told.
+  try { found = _store.readList(_store.paths().children); } catch (err) {
+    _log.error?.('[custody] the registry could not be read, so nothing was ended:', err.message);
+    return { results: [], survivors: [], kept: [], degraded: false, error: err.message };
+  }
+  const records = (Array.isArray(found) ? found : []).filter((record) => all || !isOfAnotherApp(record));
   const results = records.map(stop);
   const survivors = results.filter(r => r.verified && !r.killed);
   const kept = results.filter(r => r.kept); // nobody could say in time what it is

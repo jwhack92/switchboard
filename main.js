@@ -2667,6 +2667,7 @@ ipcMain.handle('driver-halt', (_event, reason) => {
     degraded: report.degraded,
     survivors: report.survivors,
   });
+  if (report.error) throw new Error(`The list of running programs could not be read: ${report.error}`);
   return { ok: true, degraded: report.degraded, survivors: report.survivors, kept: report.kept || [] };
 });
 

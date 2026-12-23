@@ -42,14 +42,14 @@ function boot(shown, { active = null, open = active ? [active] : [], grid = fals
     sessionStorage: { getItem: (key) => storage[key] ?? null },
     ...require('../test-support/no-notify-settings'), escapeHtml: String, nameFields() {}, shortProjectPath: String, clampNum: (n) => n, TERMINAL_THEMES: {}, PERMISSION_MODES: [], DANGEROUS_SKIP: 'skip',
   });
-  for (const file of ['public/view-return.js', 'public/settings-panel.js']) vm.runInContext(read(file), ctx, { filename: file });
+  require('../test-support/settings-files').runSettings(ctx, { before: ['view-return.js'] });
   return {
     ctx, storage, window, page, focus,
     set: (id, display) => { elements[id].style.display = display; },
     views: () => Object.fromEntries(VIEWS.map((id) => [id, elements[id].style.display]).filter(([, display]) => display !== 'none')),
     settingsShown: () => elements['settings-viewer'].style.display !== 'none',
     openSettings: () => window.openSettingsViewer('global'),
-    cancel: () => elements['settings-viewer-body'].querySelector('#sv-cancel-btn').click(),
+    close: () => elements['settings-close'].onclick(),
   };
 }
 
@@ -72,7 +72,7 @@ test('closing Settings shows what was there before', async (t) => {
       await p.openSettings();
       assert.equal(p.settingsShown(), true);
       await p.openSettings(); // the gear again: what it covers is still the view from before
-      p.cancel();
+      await p.close();
       assert.equal(p.settingsShown(), false);
       assert.deepEqual(p.views(), shown);
     });
@@ -82,18 +82,18 @@ test('closing Settings shows what was there before', async (t) => {
 test('closing Settings gives the keyboard back, but not out of a field the user is in, or behind another view', async () => {
   const terminal = boot(TERMINAL, { active: 'a' });
   await terminal.openSettings();
-  terminal.cancel();
+  await terminal.close();
   assert.deepEqual(terminal.focus, [null], 'to the terminal: the button that was pressed is gone');
 
   const elsewhere = boot(TERMINAL, { active: 'a' });
   await elsewhere.openSettings();
   const field = elsewhere.page.activeElement = { name: 'search' };
-  elsewhere.cancel();
+  await elsewhere.close();
   assert.deepEqual(elsewhere.focus, [field]);
 
   const stats = boot({ 'stats-viewer': 'flex' }, { active: 'a' });
   await stats.openSettings();
-  stats.cancel();
+  await stats.close();
   assert.deepEqual(stats.focus, []);
 });
 
@@ -103,7 +103,7 @@ test('a session that ended behind Settings leaves the placeholder, a view that c
   single.storage.activeSessionId = null;
   single.window._openSessions.clear();
   single.set('terminal-header', 'none');
-  single.cancel();
+  await single.close();
   assert.deepEqual(single.views(), { placeholder: '', 'terminal-area': '' });
 
   const stats = boot({ 'stats-viewer': 'flex', 'terminal-header': '' }, { active: 'a' });
@@ -112,7 +112,7 @@ test('a session that ended behind Settings leaves the placeholder, a view that c
   stats.window._openSessions.clear();
   stats.set('terminal-header', 'none');
   stats.set('placeholder', '');
-  stats.cancel();
+  await stats.close();
   assert.deepEqual(stats.views(), { 'stats-viewer': 'flex' });
 });
 
@@ -123,15 +123,15 @@ test('a project page that was left behind Settings: the terminal, the grid or th
     const p = boot({ 'project-viewer': 'flex' }, page);
     await p.openSettings();
     p.set('project-viewer', 'none');
-    p.cancel();
+    await p.close();
     assert.deepEqual(p.views(), after);
   }
 });
 
-test('the close that follows a Save does nothing when the user has gone on to something else', async () => {
+test('a close that comes late does nothing when the user has gone on to something else', async () => {
   const p = boot(TERMINAL, { active: 'a' });
   await p.openSettings();
-  // Save waits a moment before it closes; a plan was opened in that time.
+  // It waits for what is being saved; a plan was opened in that time.
   p.set('settings-viewer', 'none');
   p.set('plan-viewer', 'flex');
   p.window.closeSettingsViewer();
@@ -139,7 +139,7 @@ test('the close that follows a Save does nothing when the user has gone on to so
 
   // And the next time Settings opens, it is the plan it covers.
   await p.openSettings();
-  p.cancel();
+  await p.close();
   assert.deepEqual(p.views(), { 'plan-viewer': 'flex', 'terminal-header': '' });
 });
 

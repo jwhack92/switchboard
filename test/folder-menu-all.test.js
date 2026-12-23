@@ -93,7 +93,7 @@ test('unarchive all: those in the archive come back, and Undo puts them there ag
   assert.equal(page.ctx.sessionMap.get('a').archived, 0);
   assert.deepEqual([page.notes[0].text, page.notes[0].action.label], ['Unarchived 2 sessions', 'Undo']);
   await page.notes[0].action.run();
-  assert.deepEqual(page.again, [{ sessionId: 'a', name: 'A', archived: 0 }]);
+  assert.deepEqual(page.again, [{ sessionId: 'a', name: 'A', archived: 0, agreed: 'ended' }], 'one that starts while the others are put away is not stopped');
 });
 
 test('unarchive all: what did not work is said, and Undo is for the others', async () => {

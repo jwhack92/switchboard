@@ -160,7 +160,7 @@ async function useOld(page, run) {
   await page.eval(`(async () => {
     const { S, folder } = ${JSON.stringify(at)}, api = window.api;
     const ok = async (what, promise) => { const answer = await promise; if (answer?.error) throw new Error(what + ': ' + answer.error); return answer; };
-    const save = async (...scope) => { await openSettingsViewer(...scope); document.getElementById('sv-save-btn').click(); await new Promise((done) => setTimeout(done, 1200)); };
+    const save = async (...scope) => { await openSettingsViewer(...scope); (document.getElementById('sv-save-btn') || document.getElementById('settings-close')).click(); await new Promise((done) => setTimeout(done, 1200)); };
     await save('global'); await save('project', folder);
     await ok('name', api.renameSession(S.both, 'Named in the older one'));
     await ok('star', api.toggleStar(S.colored));

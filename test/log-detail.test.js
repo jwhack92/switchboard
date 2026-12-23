@@ -154,7 +154,7 @@ test('the size is that of both files, and is said with its limit', async (t) => 
   fs.writeFileSync(path.join(dir, 'main.old.log'), 'x'.repeat(1024 * 1024 * 1.5));
   const state = await detail.state();
   assert.equal(state.most, 2 * log.transports.file.maxSize);
-  assert.match(sizeText(state), /^Now 1\.5 MB\. .* 8 MB/);
+  assert.match(sizeText(state), /^Now 1\.5 MB, 8 MB at most\.$/);
   assert.match(sizeText({ bytes: 0, most: state.most }), /less than/);
 });
 

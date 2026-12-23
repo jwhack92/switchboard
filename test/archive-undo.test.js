@@ -6,14 +6,14 @@ const assert = require('node:assert/strict');
 const { cut, load } = require('../test-support/source-cut');
 const SessionState = require('../public/session-state');
 
-const CODE = cut('public/archive-undo.js', 'function archiveAsks({ sessionId }) {', 'function archiveRunningQuestion(session) {');
+const CODE = cut('public/archive-undo.js', 'const JUST_TYPED_MS', 'function archiveRunningQuestion(session) {');
 
-function asks(signals, { screen = 'empty', busy = false } = {}) {
+function asks(signals, { screen = 'empty', busy = false, typedAgoMs = 60000, how } = {}) {
   const { archiveAsks } = load(CODE, { file: 'public/archive-undo.js', globals: {
     SessionState, sessionSignals: new Map(signals ? [['s', { live: true, ...signals }]] : []), sessionBusyState: new Map([['s', busy]]),
-    handoffScreenRead: () => screen, window: { PromptScreen: { promptScreen: (read) => ({ state: read }) } },
+    handoffScreenRead: () => screen, window: { PromptScreen: { promptScreen: (read) => ({ state: read }) }, PromptTyping: { typedAt: () => Date.now() - typedAgoMs } }, openSessions: new Map([['s', {}]]), Date,
   } });
-  return archiveAsks({ sessionId: 's' });
+  return archiveAsks({ sessionId: 's' }, how);
 }
 
 test('a session that rests at an empty prompt is archived without a question', () => {
@@ -29,5 +29,9 @@ test('one that does something, asks, has text at its prompt or cannot be seen is
   assert.equal(asks({ workflows: { count: 1 } }), true);
   assert.equal(asks({ work: { agents: 0, more: 0, list: [{ kind: 'shell', endMs: null }] } }), true, 'a server it started');
   assert.equal(asks({ isTerminal: true }), true);
+  assert.equal(asks({ limit: { goOn: true } }), true, 'it goes on by itself after the limit');
+  assert.equal(asks({ limit: { goOn: false } }), false);
+  assert.equal(asks({}, { typedAgoMs: 300 }), true, 'what was typed is not drawn yet, and a turn it began is not told yet');
+  assert.equal(asks({}, { typedAgoMs: 300, how: { typed: false } }), false, 'who looks again later need not refuse');
   for (const screen of ['draft', 'question', 'working', 'unknown']) assert.equal(asks({}, { screen }), true, screen);
 });

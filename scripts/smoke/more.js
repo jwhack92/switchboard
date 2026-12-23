@@ -650,13 +650,14 @@ async function runChecks(run, out, results) {
     const { id } = SESSIONS.main;
     const last = (what) => outside().filter((entry) => entry.what === what).at(-1);
     await page.click('#global-settings-btn', 'the Settings button');
+    await page.eval(`SettingsFind.reveal('sv-notify-example'); 0`);
     await page.click('#sv-notify-example', 'Show an example');
     await page.waitFor('the answer to it', 'document.getElementById("sv-notify-answer").textContent.startsWith("Shown.")');
     if (!last('shown')?.title.startsWith('Example')) throw new Error('no example was shown');
     await page.click('#sv-notifyNeedsYou + .settings-toggle-slider', 'the switch for the notifications');
     await page.eval('document.getElementById("sv-notify-example").scrollIntoView({ block: "center" })');
     await picture();
-    await page.click('#sv-save-btn', 'Save');
+    await page.click('#settings-close', 'Close');
     await page.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
     await open(SESSIONS.main);
     await talk(page, id, 'later');
@@ -1245,8 +1246,8 @@ async function runChecks(run, out, results) {
     await page.waitFor('the message history to close', `!(${shown('#jsonl-viewer')})`);
     await hasKeyboard(page, id, 'after the message history');
     await visit('#process-view-btn', 'the process view', '.process-view');
-    await visit('#global-settings-btn', 'Settings', '#settings-viewer #sv-save-btn', async () => {
-      await page.tabTo('#sv-cancel-btn', 'Cancel');
+    await visit('#global-settings-btn', 'Settings', '#settings-viewer #sv-perm-mode', async () => {
+      await page.tabTo('#settings-close', 'Close');
       await page.enter();
     });
     await page.enter(); // ends the line, with whatever Tab came too late for the button it was meant for
@@ -1327,7 +1328,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('Help over the settings', isOpen);
     await f1();
     await page.waitFor('it to close', `!(${isOpen})`);
-    await page.click('#sv-cancel-btn', 'Cancel');
+    await page.click('#settings-close', 'Close');
     await hasKeyboard(page, dashed.id, 'after the settings');
     // Over the recent files: two that both held the keyboard would never let go of it.
     await page.key('L', { code: 'KeyL', keyCode: 76, modifiers: 10 });
@@ -1351,7 +1352,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('Stats', shown('#stats-viewer'));
     await settled();
     await inSwitcher('open settings');
-    await page.waitFor('Settings', shown('#settings-viewer #sv-save-btn'));
+    await page.waitFor('Settings', shown('#settings-viewer #sv-perm-mode'));
     await settled();
     await page.eval('document.activeElement.blur()');
     await alt('ArrowLeft', 37);
@@ -1550,7 +1551,7 @@ async function runChecks(run, out, results) {
   await check('a setting changed in one window, a session set aside and a list of next messages are there after a quit and a new start', async () => {
     await second.click('#global-settings-btn', 'the Settings button');
     await second.fill('#sv-visible-count', '7', 'the number of sessions shown');
-    await second.click('#sv-save-btn', 'Save');
+    await second.click('#settings-close', 'Close');
     await second.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
     await asideOverQuit(page, SESSIONS.dashed);
     await nextOverQuit(page, SESSIONS.dashed);
@@ -1563,7 +1564,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the number in the form', 'document.querySelector("#sv-visible-count")?.value === "7"');
     await picture();
     if (await page.eval('visibleSessionCount') !== 7) throw new Error('it is saved but not used');
-    await page.click('#sv-cancel-btn', 'Cancel');
+    await page.click('#settings-close', 'Close');
   });
 
   await check('the tasks of a session are there again after a new start', async () => {
