@@ -5,7 +5,7 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), and twenty seeds of the random user (random-user/seeds.js), who changed a file and a day of the week (three-wishes-4.js), the settings (calm-settings.js), the messages of a very long conversation (huge-messages.js), the end of work (three-wishes-5.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), what somebody typed and did not send (text-typed.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), what comes late and takes the place of a button (late-comers.js), twenty sessions of all kinds in the list (calm-list.js), a claim and a shared file (three-wishes-2.js), whole answers and what is kept from them (three-wishes-3.js), the order of the menus and what stands where (calm-menus.js), and twenty seeds of the random user (random-user/seeds.js), who changed a file and a day of the week (three-wishes-4.js), the settings (calm-settings.js), the messages of a very long conversation (huge-messages.js), the end of work (three-wishes-5.js), being pulled away and coming back (three-wishes-6.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
 // --more, --first-start, --random: one of those alone. The others go by their names in main() below.
 // --quits <n> [--boxes]: not part of --all. Starts and closes the app n times with sessions running, and counts how it ended (quits.js).
@@ -59,6 +59,10 @@
 //   npm run smoke -- --three-wishes-5 [--app <dir>] [--out <dir>]
 //
 // A wrong line told to the session that wrote it, five that are ended, and what those that have ended left open (three-wishes-5.js).
+//
+//   npm run smoke -- --three-wishes-6 [--app <dir>] [--out <dir>]
+//
+// A message sent to the wrong session, turns that failed while nobody was there, and the last line one had read (three-wishes-6.js).
 //
 //   npm run smoke -- --page-speed [--out <dir>]
 //
@@ -137,6 +141,7 @@ const threeWishes2 = require('./three-wishes-2');
 const threeWishes3 = require('./three-wishes-3');
 const threeWishes4 = require('./three-wishes-4');
 const threeWishes5 = require('./three-wishes-5');
+const threeWishes6 = require('./three-wishes-6');
 const keepRunning = require('./keep-running');
 const pageSpeed = require('./page-speed');
 const tour = require('./tour');
@@ -984,6 +989,7 @@ async function main() {
   else if (process.argv.includes('--three-wishes-3')) await runSet(threeWishes3, out, results);
   else if (process.argv.includes('--three-wishes-4')) await runSet(threeWishes4, out, results);
   else if (process.argv.includes('--three-wishes-5')) await runSet(threeWishes5, out, results);
+  else if (process.argv.includes('--three-wishes-6')) await runSet(threeWishes6, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (process.argv.includes('--more')) await runSet(SETS.more, out, results);
   else if (process.argv.includes('--first-start')) await runSet(SETS.firstStart, out, results);
@@ -1048,6 +1054,7 @@ async function main() {
     await runSet(threeWishes3, out, results);
     await runSet(threeWishes4, out, results);
     await runSet(threeWishes5, out, results);
+    await runSet(threeWishes6, out, results);
     await runSet(SETS.textKept, out, results);
     await runSet(SETS.fullScreens, out, results);
     await runSet(SETS.textTyped, out, results);
