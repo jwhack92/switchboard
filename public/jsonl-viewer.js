@@ -896,7 +896,7 @@ function writeHistory(result, agents, read, part = null) {
     all: () => toStart || historyFind.needs(page) || historySeek.needs(page) || HistoryLeft.needs(page) || historyJump.needs(page) || HistoryMarks.needs(page),
     written: () => { historyJump.written(page); historyFind.grown(page); },
   });
-  if (result.end === undefined) page.newest = result.entries.findLast((entry) => entry.uuid)?.uuid; // where page-refresh.js goes on
+  if (result.end === undefined) page.newest = result.entries.findLast((entry) => entry?.uuid)?.uuid; // where page-refresh.js goes on
   page.parts = [];   // the earlier sessions above this one, the first one first
   const whole = part, ownAgents = agents || []; // showPart() goes on with those of an earlier session
   if (page.behind) createHistoryLater({

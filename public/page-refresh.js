@@ -20,8 +20,8 @@
    * then has to be opened anew. newest: the uuid of the last message that is shown.
    */
   function newSince(entries, newest) {
-    const at = newest ? entries.findLastIndex((entry) => entry.uuid === newest) : -1;
-    return at < 0 ? null : entries.slice(at + 1).filter((entry) => entry.uuid); // without one it is no message
+    const at = newest ? entries.findLastIndex((entry) => entry?.uuid === newest) : -1;
+    return at < 0 ? null : entries.slice(at + 1).filter((entry) => entry?.uuid); // without one it is no message
   }
 
   const api = { newSince };
