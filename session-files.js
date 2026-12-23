@@ -197,6 +197,12 @@ function createSessionFiles({
     return dir ? ask({ type: 'away', id: sessionId, dir, since }) : Promise.resolve(null);
   }
 
+  /** The whole answer the text of away() is from: { text, isCut }, or null. */
+  function awayAnswer(sessionId, since) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'away-answer', id: sessionId, dir, since }) : Promise.resolve(null);
+  }
+
   /** How the transcript of a session ends, as to the limits of the plan: { limit, atMs } of session-limit.js, or null. */
   function limit(sessionId) {
     const dir = dirOf(sessionId);
@@ -271,7 +277,7 @@ function createSessionFiles({
   }
 
   return {
-    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, limit, attempt, lastDone, pushed, setRepoView,
+    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, awayAnswer, limit, attempt, lastDone, pushed, setRepoView,
     runningChanged: update,
     shutdown() { closed = true; stop(); },
   };

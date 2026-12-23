@@ -70,13 +70,15 @@ When two running sessions changed the same file in the last hour, its name stand
 
 ## Let work start by itself
 
-**New scheduled task…** in the menu of a folder makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
+**New scheduled task…**, under **More** in the menu of a folder, makes a scheduled task: a saved prompt that starts a session at set times. Type **Scheduled tasks and their last runs** in the quick switcher in the morning to see what finished, what waits for you and what was missed. [More about it](schedules.md)
 
 ## When the computer gets slow
 
 The status bar shows the memory of all sessions together. **Processes** beside it lists them, the heaviest first, and **Stop** ends one. Its conversation stays, and a click on its row resumes it later.
 
 ## End the day
+
+What an answer leaves open goes to the todos of the project: select it, right-click, **Keep in**. [More about it](writing-to-sessions.md#keep-a-decision-or-what-is-left-for-tomorrow)
 
 **Processes** in the status bar shows for each running session of all windows what is **Still open**: whether it works or waits for you, how many files it changed that are not committed, and its open tasks. Rest the pointer on an entry for the names of the files. **Stop** beside it ends the session.
 

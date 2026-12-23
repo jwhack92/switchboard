@@ -1,7 +1,7 @@
 // "…" at the end of the terminal header: what belongs to the session on screen and is
 // not needed all the time. The buttons beside it are for what is used every hour, and for
-// what goes on just now. The entries have the words they have in the menu of the session's
-// row (sidebar-menu.js).
+// what goes on just now. The entries have the words and the order they have in the menu of
+// the session's row (sidebar-menu.js).
 //
 // Reads when called: activeSessionId, sessionMap, openSessions, terminalHeaderName,
 // terminalHeaderPtyTitle (app.js), showContextMenu,
@@ -21,16 +21,17 @@
     const git = { label: 'Git history', icon: icons.git, onClick: act.git };
     const id = { label: 'Copy session ID', icon: icons.copy, onClick: act.copyId };
     if (isTerminal) return [git, id];
+    const does = [...next, ...handoff];
     return [
-      { label: 'Details', icon: icons.details, onClick: act.details },
+      ...does,
+      ...(does.length ? [{ sep: true }] : []),
       { label: 'Message history', icon: icons.messages, onClick: act.messages },
+      { label: 'Details', icon: icons.details, onClick: act.details },
+      { label: 'Agents', icon: icons.agents, hint: agentsKey, onClick: act.agents },
       { label: 'Work of this session', icon: icons.work, onClick: act.work },
       git,
-      { label: 'Agents', icon: icons.agents, hint: agentsKey, onClick: act.agents },
-      ...next,
-      ...(handoff.length ? [{ sep: true }, ...handoff] : []),
-      { sep: true },
       ...ide,
+      { sep: true },
       id,
     ];
   }

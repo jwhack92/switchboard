@@ -21,10 +21,39 @@ const more = (items) => items.find((i) => i.label === 'More').submenu;
 /** With those behind "More". */
 const all = (items) => items.flatMap((i) => (i.submenu ? [i, ...all(i.submenu)] : [i]));
 
-test('session menu of a live Claude session: reading first, stopping and archiving last, the rest behind "More"', () => {
-  const items = M.sessionItems(s, live, act);
-  assert.deepEqual(names(items), ['Message history', 'Changed files', 'Details', 'Fork', '-', 'Rename…', 'Pin', 'Mark as unread', '-', 'Move to window…', 'More', '-', 'Stop', 'Archive']);
-  assert.deepEqual(names(more(items)), ['Agents', 'Work of this session', '-', 'Labels…', 'Mute', 'Keep a copy', '-', 'Copy session ID']);
+test('session menu of a live Claude session: go there, do something with it, look at it, put it away, end it; behind "More" the same order, then what is copied', () => {
+  const items = M.sessionItems(s, { ...live, canSetAside: true }, act);
+  assert.deepEqual(names(items), ['Move to window…', 'Rename…', 'Pin', 'Mark as unread', 'Set aside…', '-', 'Message history', 'Changed files', 'Details', 'More', '-', 'Archive', 'Stop']);
+  assert.deepEqual(names(more(items)), ['Fork', 'Labels…', 'Mute', 'Keep a copy', '-', 'Agents', 'Work of this session', '-', 'Copy session ID']);
+  assert.deepEqual(names(more(M.sessionItems(s, live, act, { more: { act: [{ label: 'Turn on Remote Control' }], look: [{ label: 'Open pull request #1' }], copy: [{ label: 'Copy link' }] } }))),
+    ['Fork', 'Labels…', 'Mute', 'Keep a copy', 'Turn on Remote Control', '-', 'Agents', 'Work of this session', 'Open pull request #1', '-', 'Copy link']);
+});
+
+/** Every state a session can be in, two at a time as one can follow the other while nobody looks. */
+const STATES = {
+  runs: { ...live, canSetAside: true }, 'runs, set aside': { ...live, canSetAside: true, aside: 'until 3:00 PM' }, 'runs, archived': { ...live, canSetAside: true, archived: true },
+  'runs, at a limit': { ...live, canSetAside: true, afterLimit: { label: 'Go on after 3:00 PM' } }, 'ended, at a limit': { ...live, alive: false, afterLimit: { label: 'Go on after 3:00 PM' } },
+  ended: { ...live, alive: false }, 'ended, its row can go': { ...live, alive: false, dismissible: true }, 'ended, asks': { ...live, alive: false, canSetAside: true },
+  'ended, archived': { ...live, alive: false, archived: true }, 'ended, archived, its row can go': { ...live, alive: false, archived: true, dismissible: true },
+};
+
+test('what ends or deletes a session never stands where another entry stood a moment before', () => {
+  const moves = { label: 'Move to project', items: [{ label: 'Tide' }] };
+  const menus = Object.entries(STATES).map(([state, facts]) => [state, names(M.sessionItems(s, facts, { ...act, deleteForGood() {}, model() {} }, { moves }))]);
+  for (const [state, menu] of menus) {
+    for (const end of ['Stop', 'Delete for good…']) {
+      const at = menu.indexOf(end);
+      if (at < 0) continue;
+      for (const [before, other] of menus) assert.ok([undefined, end, 'Dismiss'].includes(other[at]), `${end} of one that ${state} stands where ${other[at]} was while it ${before}`);
+    }
+  }
+});
+
+test('what does nothing just now but keeps its place is gray and says why', () => {
+  const of = (facts, label) => M.sessionItems(s, facts, { ...act, deleteForGood() {} }).find((item) => item.label === label);
+  assert.deepEqual([of(STATES.ended, 'Set aside…').disabled, of(STATES.runs, 'Set aside…').disabled], [true, false]);
+  assert.equal(of(STATES['ended, archived'], 'Stop').disabled, true);
+  for (const facts of Object.values(STATES)) for (const item of M.sessionItems(s, facts, { ...act, deleteForGood() {} })) if (item.disabled) assert.ok(item.title, item.label);
 });
 
 test('the model is changed only where a program runs that takes it', () => {
@@ -32,22 +61,23 @@ test('the model is changed only where a program runs that takes it', () => {
   assert.deepEqual([has({}), has({ alive: false }), has({ isTerminal: true })], [true, false, false]);
 });
 
-test('no more than eleven entries come before "More", whatever the session is', () => {
+test('no more than eight entries come before "More", whatever the session is', () => {
   const moves = { label: 'Move to project', items: [{ label: 'Tide' }] };
   for (const facts of [live, { ...live, alive: false, dismissible: true }, { ...live, aside: 'until 3:00 PM', canSetAside: true }, { ...live, alive: false, aside: 'set aside' }]) {
     const l = labels(M.sessionItems(s, facts, act, { moves, parts: [{ label: '1' }, { label: '2' }] }));
-    assert.ok(l.indexOf('More') <= 11, l.join());
+    assert.ok(l.indexOf('More') <= 8 && l.length <= 12, l.join());
   }
 });
 
-test('one that stopped at a limit has an entry to go on, and what it was started with is behind "More" then', () => {
+test('one that stopped at a limit has the entry to go on first, and what stood there is behind "More" then', () => {
   globalThis.StartOptions = { describe: () => ({ short: 'Opus', long: 'Model: Opus' }) };
   try {
     const items = M.sessionItems(s, { ...live, aside: '', canSetAside: true, afterLimit: { label: 'Go on after 3:00 PM' } }, act, { moves: { label: 'Move to project', items: [{ label: 'Tide' }] } });
     const l = labels(items);
-    assert.ok(l.includes('Go on after 3:00 PM') && l.indexOf('More') <= 11, l.join());
-    assert.ok(!l.includes('Started with: Opus') && labels(more(items)).includes('Started with: Opus'));
-    assert.ok(labels(M.sessionItems(s, live, act)).includes('Started with: Opus'));
+    assert.equal(l[0], 'Go on after 3:00 PM');
+    assert.deepEqual([l.includes('Move to window…'), labels(more(items))[0]], [false, 'Move to window…']);
+    assert.ok(labels(more(items)).includes('Started with: Opus'));
+    assert.equal(l.length, labels(M.sessionItems(s, live, act)).length, 'and the menu is as long as without it');
   } finally { delete globalThis.StartOptions; }
 });
 
@@ -58,7 +88,7 @@ test('an entry has the same place whether the session runs or not', () => {
 });
 
 test('an exited row shows Dismiss in place of Stop; a row neither live nor dismissible shows neither', () => {
-  assert.deepEqual(labels(M.sessionItems(s, { ...live, alive: false, dismissible: true }, act)).slice(-2), ['Dismiss', 'Archive']);
+  assert.deepEqual(labels(M.sessionItems(s, { ...live, alive: false, dismissible: true }, act)).slice(-2), ['Archive', 'Dismiss']);
   const none = labels(M.sessionItems(s, { ...live, alive: false }, act));
   assert.equal(none.includes('Stop') || none.includes('Dismiss'), false);
 });
@@ -78,10 +108,9 @@ test('only an archived session can be deleted for good, and not while it runs', 
 });
 
 test('set aside: offered where something could call for the user; one that is aside can be brought back, in the menu and on the row', () => {
-  const aside = (facts) => labels(M.sessionItems(s, { ...live, ...facts }, act)).filter((label) => /aside|back/i.test(label));
-  assert.deepEqual(aside({}), []);
-  assert.deepEqual(aside({ aside: '', canSetAside: true }), ['Set aside…']);
-  assert.deepEqual(aside({ aside: 'until 3:00 PM', canSetAside: true }), ['Bring back', 'Set aside until another time…']);
+  const aside = (facts) => { const items = M.sessionItems(s, { ...live, ...facts }, act); return [items, more(items)].map((some) => labels(some).filter((label) => /aside|back/i.test(label))); };
+  assert.deepEqual(aside({ aside: '', canSetAside: true }), [['Set aside…'], []]);
+  assert.deepEqual(aside({ aside: 'until 3:00 PM', canSetAside: true }), [['Bring back'], ['Set aside until another time…']]);
   assert.deepEqual(M.rowActions({ alive: true, dismissible: false, isTerminal: false, aside: true }), ['back', 'stop', 'archive', 'more']);
 });
 
@@ -96,7 +125,7 @@ test('for a session of Claude alone, behind "More": its agents, its labels, a co
 });
 
 test('a terminal has its details, and nothing to read, to fork or to archive', () => {
-  assert.deepEqual(labels(M.sessionItems(s, { ...live, isTerminal: true }, act)), ['Details', 'Rename…', 'Pin', 'Mark as unread', 'Move to window…', 'More', 'Stop']);
+  assert.deepEqual(labels(M.sessionItems(s, { ...live, isTerminal: true }, act)), ['Move to window…', 'Rename…', 'Pin', 'Mark as unread', 'Set aside…', 'Details', 'More', 'Stop']);
 });
 
 test('only one that has ended can be resumed with options, and only one that runs can change windows', () => {
@@ -106,14 +135,14 @@ test('only one that has ended can be resumed with options, and only one that run
 });
 
 test('where it can be filed is one row, and none when there is nowhere', () => {
-  const rows = (items) => M.sessionItems(s, live, act, { moves: { label: 'Move to project', items } }).filter((i) => i.label === 'Move to project');
+  const rows = (items) => more(M.sessionItems(s, live, act, { moves: { label: 'Move to project', items } })).filter((i) => i.label === 'Move to project');
   assert.deepEqual(rows([]), []);
   assert.deepEqual(labels(rows([{ label: 'Tide' }])[0].submenu), ['Tide']);
 });
 
 test('each item calls its own action once and nothing else', () => {
-  const wanted = { 'Message history': 'messageHistory', 'Changed files': 'changedFiles', Details: 'details', Fork: 'fork', 'Rename…': 'rename', Pin: 'togglePin', 'Mark as unread': 'toggleUnread',
-    'Set aside…': 'setAside', 'Move to window…': 'moveToWindow', Agents: 'agents', 'Work of this session': 'work', 'Labels…': 'labels', Mute: 'toggleMute', 'Keep a copy': 'keepCopy', 'Copy session ID': 'copyId', Stop: 'stop', Archive: 'toggleArchive' };
+  const wanted = { 'Move to window…': 'moveToWindow', 'Rename…': 'rename', Pin: 'togglePin', 'Mark as unread': 'toggleUnread', 'Set aside…': 'setAside', 'Message history': 'messageHistory', 'Changed files': 'changedFiles', Details: 'details',
+    Fork: 'fork', 'Labels…': 'labels', Mute: 'toggleMute', 'Keep a copy': 'keepCopy', Agents: 'agents', 'Work of this session': 'work', 'Copy session ID': 'copyId', Archive: 'toggleArchive', Stop: 'stop' };
   const items = all(M.sessionItems(s, { ...live, canSetAside: true }, act)).filter((i) => i.onClick);
   assert.deepEqual(items.map((i) => i.label), Object.keys(wanted));
   for (const item of items) {
@@ -135,21 +164,36 @@ test('the buttons under the pointer: a live row stops, a dead one dismisses, a t
   assert.deepEqual(M.rowActions({ ...row, alive: true, isTerminal: true }), ['stop', 'more']);
 });
 
-test('folder menu: a new session first, archiving last, each calling its action', () => {
+test('folder menu: a new session first, archiving and stopping last, what is rare behind "More", each calling its action', () => {
   const project = { projectPath: 'C:/work/tools', sessions: [{ sessionId: 's1', archived: 0 }] };
   const did = [];
   const does = (names) => Object.fromEntries(names.map((name) => [name, () => did.push(name)]));
-  const { first, last } = M.headerItems(project, { ...does(['tasks', 'schedule', 'search', 'group', 'settings', 'archiveAll']), star: { label: 'Star: keep at the top', onClick: () => did.push('star') }, start: does(['claude', 'options', 'prompt', 'attempts', 'terminal']) });
-  assert.deepEqual(names(first), ['New session', '-', 'Tasks…', 'New scheduled task…', '-', 'Search in this folder', 'Star: keep at the top', 'Group…', 'Folder settings…']);
-  assert.deepEqual(names(first[0].submenu), ['Claude', 'Claude with options…', 'Claude with a saved prompt…', 'Several attempts…', 'Terminal']);
-  assert.deepEqual(names(last), ['Archive all sessions…']);
-  for (const item of all([...first, ...last])) item.onClick?.();
-  assert.deepEqual(did, ['claude', 'options', 'prompt', 'attempts', 'terminal', 'tasks', 'schedule', 'search', 'star', 'group', 'settings', 'archiveAll']);
-  // Nothing there to archive.
-  const tree = M.headerItems(project, { start: {}, ...does(['merge', 'removeTree']) }).first.map((item) => item.label);
-  assert.deepEqual(tree.slice(tree.indexOf('Merge into…'), tree.indexOf('Merge into…') + 2), ['Merge into…', 'Remove worktree…']);
-  assert.ok(!first.some((item) => item.label === 'Remove worktree…'), 'a folder that is no worktree has none');
-  assert.deepEqual(disabled(M.headerItems({ ...project, sessions: [{ sessionId: 's1', archived: 1 }] }, { start: {} }).last), ['Archive all sessions…']);
+  const place = Object.fromEntries([['open', 'Open folder'], ['web', 'Open repository in the browser'], ['copy', 'Copy path']].map(([part, label]) => [part, [{ label, onClick: () => did.push(part) }]]));
+  const acts = { ...does(['tasks', 'schedule', 'search', 'group', 'settings', 'archiveAll']), star: { label: 'Star: keep at the top', onClick: () => did.push('star') }, start: does(['claude', 'options', 'prompt', 'attempts', 'terminal']) };
+  const items = M.headerItems(project, acts, place);
+  assert.deepEqual(names(items), ['New session', 'Tasks…', '-', 'Search in this folder', 'Open folder', 'More', '-', 'Archive all sessions…']);
+  assert.deepEqual(names(more(items)), ['New scheduled task…', 'Star: keep at the top', 'Group…', 'Folder settings…', '-', 'Open repository in the browser', '-', 'Copy path']);
+  assert.deepEqual(names(items[0].submenu), ['Claude', 'Claude with options…', 'Claude with a saved prompt…', 'Several attempts…', 'Terminal']);
+  for (const item of all(items)) item.onClick?.();
+  assert.deepEqual(did, ['claude', 'options', 'prompt', 'attempts', 'terminal', 'tasks', 'search', 'open', 'schedule', 'star', 'group', 'settings', 'web', 'copy', 'archiveAll']);
+  // A worktree. What removes it stays where it is when the last session has stopped and all are archived.
+  const tree = (sessions, stopAll) => names(M.headerItems({ ...project, sessions }, { ...acts, ...does(['merge', 'removeTree']), stopAll }, place));
+  const runs = tree(project.sessions, { label: 'Stop all sessions…' });
+  assert.deepEqual([runs[2], ...runs.slice(-3)], ['Merge into…', 'Archive all sessions…', 'Remove worktree…', 'Stop all sessions…']);
+  assert.deepEqual(tree([{ sessionId: 's1', archived: 1 }], null), runs.slice(0, -1));
+  assert.ok(!names(items).includes('Remove worktree…'), 'a folder that is no worktree has none');
+  const none = M.headerItems({ ...project, sessions: [{ sessionId: 's1', archived: 1 }] }, { start: {} });
+  assert.deepEqual(disabled(none), ['Archive all sessions…']);
+  assert.ok(none.at(-1).title);
+});
+
+test('what main says late goes to what is done with a session, also in a list without a line', () => {
+  const list = [{ label: 'Fork' }, { sep: true }, { label: 'Agents' }];
+  M.addToFirst(list, { label: 'Bring in main…' });
+  assert.deepEqual(names(list), ['Fork', 'Bring in main…', '-', 'Agents']);
+  const short = [{ label: 'Fork' }];
+  M.addToFirst(short, { label: 'Bring in main…' });
+  assert.deepEqual(names(short), ['Fork', 'Bring in main…']);
 });
 
 test('the menu code is loaded before the list that opens it', () => {

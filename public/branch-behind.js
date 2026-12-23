@@ -13,7 +13,7 @@
 //
 // Depends on globals: makeEl, formatDate (utils.js), tellIn (plain-words.js), GitLand
 // (git-land.js), WorktreeDialogs (git-worktrees-dialogs.js), alertDialog (dialogs.js),
-// PICONS (projects-view.js), window.api.
+// PICONS (projects-view.js), SidebarMenu (sidebar-menu.js), window.api.
 
 (function (root) {
   const FRESH_MS = 3000; // the Git tab is drawn twice at each change of a session
@@ -185,7 +185,7 @@
       if (at >= 0) list.splice(at, 1);
       if (!found) return;
       item = { label: bringLabel(found.main), hint: `${found.n} behind`, icon: PICONS.branch(14), onClick: () => root.GitLand.open({ place: { session: id }, bring: true }) };
-      list.splice(list.findLastIndex((one) => /^Copy (?:session ID|resume command)$/.test(one.label)) + 1, 0, item);
+      SidebarMenu.addToFirst(list, item);
     };
     put(known.get(id));
     ask('behind', { session: id }).then((answer) => {

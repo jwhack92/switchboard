@@ -180,7 +180,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Home`, `End` | same | First, last loaded commit | Git history |
 | `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare, Go to symbol |
 | `Home`, `End` | same | First, last row | Menus, My messages, Bookmarks |
-| `Right`, `Left` | same | Open, close a submenu | Menus |
+| `Right`, `Left` | same | Open, close a submenu. Typed letters go to an entry | Menus |
 | `Shift+Enter` | same | Turn the filter round: all but those. With the mouse: `Shift`+click | Running, Pinned, Today and From a schedule in the View menu |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus, the small window for answers |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; Go to symbol; dialogs; name fields |

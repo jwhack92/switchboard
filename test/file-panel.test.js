@@ -603,6 +603,8 @@ test('the tab strip shows from two tabs on, and equal names show their folder', 
 
 const rowsOf = page => Array.from(page.menus.at(-1).items).filter(item => item && !item.sep);
 const labelsOf = page => rowsOf(page).map(item => item.label);
+/** Behind "More". */
+const rareOf = page => Array.from(rowsOf(page).find(item => item.label === 'More').submenu, item => item.label);
 const choose = async (page, label) => { rowsOf(page).find(item => item.label === label).onClick(); await tick(); await tick(); };
 
 test('the menu of the toolbar: outside the app only what main allows, and both ways to copy the path', async () => {
@@ -612,8 +614,8 @@ test('the menu of the toolbar: outside the app only what main allows, and both w
   await page.open('A', file);
   const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
   await more();
-  assert.deepEqual(labelsOf(page), ['Find', 'Headings', 'Go to symbol', 'Go to line', 'Wrap lines', 'Show in folder', 'Copy path', 'Copy relative path', 'Recent files…']
-    .map(label => (label === 'Wrap lines' ? 'Do not wrap lines' : label)));
+  assert.deepEqual(labelsOf(page), ['Find', 'Headings', 'Show in folder', 'More', 'Copy path', 'Copy relative path']);
+  assert.deepEqual(rareOf(page), ['Go to symbol', 'Go to line', 'Do not wrap lines', 'Recent files…']);
   await choose(page, 'Copy relative path');
   await choose(page, 'Copy path');
   assert.deepEqual(page.copied, ['docs\\a.md', file]);
@@ -675,7 +677,7 @@ test('the file and the folder can go to the prompt of the terminal beside them, 
   const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
   await page.open('A', A);
   await more();
-  assert.deepEqual(labelsOf(page).slice(-3), ['Copy relative path', 'Put at the prompt', 'Recent files…']);
+  assert.deepEqual(labelsOf(page).slice(-4), ['Put at the prompt', 'More', 'Copy path', 'Copy relative path']);
   page.type('mine ');
   await more();
   await page.open('A', B);

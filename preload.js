@@ -455,12 +455,13 @@ contextBridge.exposeInMainWorld('api', {
   },
   // "Since you were away" (while-away.js). seen: these were on screen at that time, with the user there; mark: all
   // of these are seen, in every window; back: the user is in this window again, and gets what no window has told of
-  // yet; read: { text, files } of one session.
+  // yet; read: { text, more, files } of one session, answer: { text, isCut }, all of what the text is from.
   awaySeen: (ids, at) => ipcRenderer.send('away-seen', ids, at),
   awayMark: (ids, at) => ipcRenderer.send('away-mark', ids, at),
   awayBack: () => ipcRenderer.invoke('away-back'),
   awayList: () => ipcRenderer.invoke('away-list'),
   awayRead: (sessionId, since) => ipcRenderer.invoke('away-read', sessionId, since),
+  awayAnswer: (sessionId, since) => ipcRenderer.invoke('away-answer', sessionId, since),
   onAwayMarked: (callback) => ipcRenderer.on('away-marked', (_event, ids) => callback(ids)),
   // "Plan usage" (plan-use.js). planUse: the limits, their readings and the sessions that stopped at one; planUseSessions:
   // who used the tokens of a limit ('hour', 'today', 'five', 'week' or { fromMs, toMs }), planUseLimit: how it rose then; onPlanGoOn: main wants a message typed into a session, planWentOn is the answer.

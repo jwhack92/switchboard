@@ -591,7 +591,7 @@ function detailsEntry(session, position, had) {
     window: { SessionKeep: { items: (_session, details) => [{ label: 'Details', onClick: details }] }, SetAside: { factsOf: () => ({}), actionsOf: () => ({}) } },
     document: { activeElement: had }, SidebarDetails: { open: (...args) => opened.push(args) }, SidebarMenu: require('../public/sidebar-menu.js'),
     SessionChains: { menuItems: () => [] }, sessionMap: new Map(), responseReadySessions: new Set(),
-    isSessionRunning: () => true, isRowDismissible: () => false, copyIdItems: () => [], projectForSession: () => null, forkRow() {},
+    isSessionRunning: () => true, isRowDismissible: () => false, moreOfSession: () => ({}), projectForSession: () => null, forkRow() {},
   } });
   const entries = sidebar.sessionMenuEntries(session, position);
   sidebar.document.activeElement = null;    // the menu has the keyboard by now

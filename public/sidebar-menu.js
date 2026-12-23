@@ -52,13 +52,20 @@
       .flatMap((items, i) => (i ? [{ sep: true }, ...items] : items));
   }
 
-  /** For the menu of a session. aside: 'until 3:00 PM' or 'set aside' for one that is set aside, else ''. */
-  function asideItems({ aside, canSetAside }, act) {
+  /** Puts what is known later into items of inGroups: at the end of the first group, with what is done with a session. */
+  function addToFirst(items, item) {
+    const end = items.findIndex((one) => one.sep);
+    items.splice(end < 0 ? items.length : end, 0, item);
+  }
+
+  /**
+   * For the menu of a session: always one line, so that nothing below it moves. aside: 'until 3:00 PM' or
+   * 'set aside' for one that is set aside, else ''. Until when it is set aside is changed behind "More".
+   */
+  function asideItem({ aside, canSetAside }, act) {
     const icon = glyphs({}).aside;
-    return [
-      aside && { label: 'Bring back', icon, hint: aside, onClick: act.takeBack },
-      (aside || canSetAside) && { label: aside ? 'Set aside until another time…' : 'Set aside…', icon, onClick: act.setAside },
-    ].filter(Boolean);
+    if (aside) return { label: 'Bring back', icon, hint: aside, onClick: act.takeBack };
+    return { label: 'Set aside…', icon, disabled: !canSetAside, title: canSetAside ? '' : 'It does not run and asks nothing: there is nothing to set aside', onClick: act.setAside };
   }
 
   /** What was chosen for it at its start, and is used again at the next one. A click leads to where it is changed. */
@@ -68,69 +75,73 @@
   }
 
   /**
-   * The menu of a session, the same on the Sessions and the Projects tab. Every entry
-   * keeps its place: what one reads, what marks the row, where it is, and last what
-   * stops it or puts it away. What is rarely wanted is behind "More".
+   * The menu of a session, the same on the Sessions and the Projects tab. All menus have one order: go
+   * there, do something with it, look at it, copy, put it away, end it. What is rarely wanted is behind
+   * "More", in the same order.
    *
-   * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside, afterLimit }: aside and canSetAside for asideItems,
+   * The number of lines above Archive is the same whether the session runs or not. So Stop and Delete
+   * never stand where another entry stood when the menu was open a moment before.
+   *
+   * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside, afterLimit }: aside and canSetAside for asideItem,
    *   afterLimit the entry of one that stopped at a limit (after-limit.js), or null
    * facts.color: the item of pin-colors.js, or null without a pin
    * facts.nextMessages: the item of next-messages.js, in a list, or nothing
    * act: one function per item. The items are for showContextMenu (projects-view.js).
-   * copyItems: what can be copied of it, and its Remote Control. moves: { label, items } for where it can be filed, or null.
+   * more: { act, look, copy }, lists of what else can be done with it, looked at and copied (projects-view.js). moves: { label, items } for where it can be filed, or null.
    * parts: a menu of the parts of its work (session-chains.js), when there is more than one
    */
-  function sessionItems(session, facts, act, { copyItems = [{ label: 'Copy session ID', onClick: act.copyId }], moves = null, parts = [] } = {}) {
-    const { alive, dismissible, unread, starred, muted, isTerminal, archived, keepCopy } = facts;
+  function sessionItems(session, facts, act, { more = {}, moves = null, parts = [] } = {}) {
+    const { alive, dismissible, unread, starred, muted, isTerminal, archived, keepCopy, aside, afterLimit } = facts;
     const icon = glyphs(facts);
     const claude = !isTerminal;
-    const startedWith = claude && startedWithItem(session, alive, act.resumeWithOptions);
+    // One that runs is not to be started a second time, and only one that runs has a terminal to hand over.
+    const go = alive ? { label: 'Move to window…', icon: icon.window, onClick: act.moveToWindow }
+      : claude && { label: 'Resume with options…', icon: icon.config, onClick: act.resumeWithOptions };
     return inGroups([
       [
-        // One that runs is not to be started a second time.
-        claude && !alive && { label: 'Resume with options…', icon: icon.config, onClick: act.resumeWithOptions },
-        !facts.afterLimit && startedWith,
-        claude && { label: 'Message history', icon: icon.messages, onClick: act.messageHistory },
-        claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
-        { label: 'Details', icon: DETAILS_ICON, onClick: act.details },
-        claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
-      ],
-      [
+        afterLimit ? { icon: icon.goOn, ...afterLimit } : go,
         // Without opening it, as a double-click on the name does.
         { label: 'Rename…', icon: icon.rename, onClick: act.rename },
         { label: starred ? 'Unpin' : 'Pin', icon: icon.pin, onClick: act.togglePin },
         { label: unread ? 'Mark as read' : 'Mark as unread', icon: icon.unread, onClick: act.toggleUnread },
-        ...asideItems(facts, act),
-        facts.afterLimit && { icon: icon.goOn, ...facts.afterLimit },
+        asideItem(facts, act),
       ],
       [
-        // Only a running one has a terminal to hand over.
-        alive && { label: 'Move to window…', icon: icon.window, onClick: act.moveToWindow },
-        moves && moves.items.length > 0 && { label: moves.label, icon: icon.folder, submenu: moves.items },
+        claude && { label: 'Message history', icon: icon.messages, onClick: act.messageHistory },
+        claude && { label: 'Changed files', icon: icon.files, onClick: act.changedFiles },
+        { label: 'Details', icon: DETAILS_ICON, onClick: act.details },
         { label: 'More', icon: icon.more, submenu: inGroups([
           [
+            afterLimit && go,
             claude && alive && act.model && { label: 'Model and effort…', icon: icon.config, onClick: act.model },
-            claude && act.agents && { label: 'Agents', icon: icon.agents, onClick: act.agents },
-            claude && act.work && { label: 'Work of this session', icon: icon.work, onClick: act.work },
             ...(facts.nextMessages || []),
-            parts.length > 1 && { label: 'All parts', icon: icon.messages, submenu: parts },
-            facts.afterLimit && startedWith, // not one more before "More"
-          ],
-          [
-            facts.color, // of pin-colors.js, for a pinned one
+            claude && { label: 'Fork', icon: icon.fork, onClick: act.fork },
+            moves && moves.items.length > 0 && { label: moves.label, icon: icon.folder, submenu: moves.items },
+            aside && { label: 'Set aside until another time…', icon: icon.aside, onClick: act.setAside },
             claude && act.labels && { label: 'Labels…', icon: icon.labels, onClick: act.labels },
+            facts.color, // of pin-colors.js, for a pinned one
             { label: muted ? 'Unmute' : 'Mute', icon: icon.mute, onClick: act.toggleMute },
             // A pinned one has a copy anyway: this is for one that is not, or no longer.
             claude && act.keepCopy && { label: keepCopy ? 'Stop keeping a copy' : 'Keep a copy', icon: icon.copy, hint: starred ? 'pinned: has one' : '', onClick: act.keepCopy },
+            ...(more.act || []),
           ],
-          copyItems,
+          [
+            claude && act.agents && { label: 'Agents', icon: icon.agents, onClick: act.agents },
+            claude && act.work && { label: 'Work of this session', icon: icon.work, onClick: act.work },
+            parts.length > 1 && { label: 'All parts', icon: icon.messages, submenu: parts },
+            claude && startedWithItem(session, alive, act.resumeWithOptions),
+            ...(more.look || []),
+          ],
+          more.copy || [{ label: 'Copy session ID', onClick: act.copyId }],
         ]) },
       ],
       [
-        alive ? { label: 'Stop', icon: STOP_ICON, onClick: act.stop }
-          : dismissible && { label: 'Dismiss', icon: DISMISS_ICON, onClick: act.dismiss },
         claude && { label: archived ? 'Unarchive' : 'Archive', icon: icon.archive, onClick: act.toggleArchive },
-        claude && archived && act.deleteForGood && { label: 'Delete for good…', icon: icon.remove, danger: true, disabled: alive, onClick: act.deleteForGood },
+        alive ? { label: 'Stop', icon: STOP_ICON, onClick: act.stop }
+          : dismissible ? { label: 'Dismiss', icon: DISMISS_ICON, onClick: act.dismiss }
+            // Its place is kept: without it "Delete for good…" would come up to where Stop was.
+            : claude && archived && act.deleteForGood && { label: 'Stop', icon: STOP_ICON, disabled: true, title: 'It does not run' },
+        claude && archived && act.deleteForGood && { label: 'Delete for good…', icon: icon.remove, danger: true, disabled: alive, title: alive ? 'Stop it first' : '', onClick: act.deleteForGood },
       ],
     ]);
   }
@@ -157,33 +168,45 @@
     ];
   }
 
-  /** The menu of a folder's or a worktree's header. Between the two parts repo-link.js puts what leads to the folder. */
-  function headerItems(project, act) {
+  /**
+   * The menu of a folder's or a worktree's header. place: what leads to the folder outside the app,
+   * { open, web, copy } of repo-link.js. "Stop all sessions…", which is not always there, is the last
+   * one: nothing comes up into its place.
+   */
+  function headerItems(project, act, { open = [], web = [], copy = [] } = {}) {
     const icon = glyphs({});
-    return {
-      first: [
+    const allArchived = project.sessions.every((s) => s.archived);
+    return inGroups([
+      [
         { label: 'New session', icon: icon.plus, submenu: newSessionItems(act.start) },
-        { sep: true },
         { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },
-        { label: 'New scheduled task…', icon: icon.schedule, onClick: act.schedule },
         act.merge && { label: 'Merge into…', icon: icon.branch, onClick: act.merge },
-        act.removeTree && { label: 'Remove worktree…', icon: icon.remove, onClick: act.removeTree },
-        { sep: true },
+      ],
+      [
         { label: 'Search in this folder', icon: icon.search, onClick: act.search },
-        act.star, // a row of project-stars.js
-        act.color, // and one of pin-colors.js
-        { label: 'Group…', icon: GROUP_ICON, onClick: act.group },
-        { label: 'Folder settings…', icon: icon.settings, onClick: act.settings },
-      ].filter(Boolean),
-      last: [
+        ...open,
+        { label: 'More', icon: icon.more, submenu: inGroups([
+          [
+            { label: 'New scheduled task…', icon: icon.schedule, onClick: act.schedule },
+            act.star, // a row of project-stars.js
+            act.color, // and one of pin-colors.js
+            { label: 'Group…', icon: GROUP_ICON, onClick: act.group },
+            { label: 'Folder settings…', icon: icon.settings, onClick: act.settings },
+          ],
+          web,
+          copy,
+          [act.unarchiveAll && { label: 'Unarchive all sessions', icon: icon.archive, hint: `${project.sessions.filter((s) => s.archived).length} archived`, onClick: act.unarchiveAll }],
+        ]) },
+      ],
+      [
+        { label: 'Archive all sessions…', icon: icon.archive, disabled: allArchived, title: allArchived ? 'None is left to archive' : '', onClick: act.archiveAll },
+        act.removeTree && { label: 'Remove worktree…', icon: icon.remove, onClick: act.removeTree },
         act.stopAll, // of folder-stop.js, while something runs there
-        act.unarchiveAll && { label: 'Unarchive all sessions', icon: icon.archive, hint: `${project.sessions.filter((s) => s.archived).length} archived`, onClick: act.unarchiveAll },
-        { label: 'Archive all sessions…', icon: icon.archive, disabled: project.sessions.every((s) => s.archived), onClick: act.archiveAll },
-      ].filter(Boolean),
-    };
+      ],
+    ]);
   }
 
-  const api = { LABEL_ICON, GROUP_ICON, BACK_ICON, STOP_ICON, DETAILS_ICON, DISMISS_ICON, asideItems, startedWithItem, sessionItems, newSessionItems, rowActions, headerItems, inGroups };
+  const api = { LABEL_ICON, GROUP_ICON, BACK_ICON, STOP_ICON, DETAILS_ICON, DISMISS_ICON, startedWithItem, sessionItems, newSessionItems, rowActions, headerItems, inGroups, addToFirst };
 
   if (typeof window !== 'undefined') window.SidebarMenu = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -8,6 +8,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('events');
 const fs = require('fs');
 const path = require('path');
 
@@ -43,8 +44,10 @@ const windowsFs = (...files) => ({
   lstatSync: (p) => (files.includes(p) ? { isSymbolicLink: () => false } : undefined),
 });
 
+const fakeChild = (pid) => Object.assign(new EventEmitter(), { pid, stderr: new EventEmitter() });
+
 /** The scheduler's function, loaded with exactly the names it is handed. */
-function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe', args: [] }, halted = false, spawn = null, child = null, cleanPtyEnv = { Path: 'C:\\bin;C:\\Windows\\System32' } }) {
+function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe', args: [] }, halted = false, stays = false, spawn = null, child = null, cleanPtyEnv = { Path: 'C:\\bin;C:\\Windows\\System32' } }) {
   once(SCHEDULE_START);
   once(SCHEDULE_END);
   const log = fakeLog();
@@ -52,6 +55,8 @@ function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe
   const events = [];
   const registered = [];
   const reports = [];
+  const ended = [];
+  let last = null;
   const context = load(cut('main.js', SCHEDULE_START, SCHEDULE_END), {
     file: 'main.js',
     globals: {
@@ -65,10 +70,11 @@ function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe
       log,
       cpSpawn: (file, args, options) => {
         spawns.push({ file, args, options });
-        return child || (spawn && spawn()) || { pid: 7000 + spawns.length, stderr: { on() {} }, on() {} };
+        last = child || (spawn && spawn()) || fakeChild(7000 + spawns.length);
+        return last;
       },
       mainFaults: { report: (...args) => reports.push(args) },
-      custody: { register: (entry) => { if (typeof entry.pid !== 'number') throw new Error('no pid'); registered.push(entry); }, unregister() {}, killTree() {} },
+      custody: { register: (entry) => { if (typeof entry.pid !== 'number') throw new Error('no pid'); registered.push(entry); }, unregister() {}, killTree() {}, endChild: (one) => ended.push(one.pid) },
       cleanPtyEnv,
       LAUNCH_HOST: host,
       planLaunch: launchPlan.planLaunch,
@@ -76,8 +82,13 @@ function bootScheduler({ host, profile = { id: 'auto', path: 'C:\\pwsh\\pwsh.exe
     },
   });
   let done = 0;
-  const run = (argv = ['-p', 'the task'], name = 'nightly') => context.runScheduleCommand(argv, 'C:\\proj', name, () => { done++; });
-  return { run, log, spawns, events, registered, reports, done: () => done, cleanPtyEnv };
+  // As spawn-off-main.js: that it runs is said a moment later, here at once unless it stays in its start.
+  const run = (argv = ['-p', 'the task'], name = 'nightly') => {
+    const answer = context.runScheduleCommand(argv, 'C:\\proj', name, () => { done++; });
+    if (!stays && last?.pid !== undefined) last.emit('spawn');
+    return answer;
+  };
+  return { run, ended, halt: () => { halted = true; }, log, spawns, events, registered, reports, done: () => done, cleanPtyEnv };
 }
 
 test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decides first, a missing claude starts nothing, and every child gets an array', async (t) => {
@@ -173,14 +184,23 @@ test('main-launch-wiring: the scheduler asks launch-plan.js; the HALT gate decid
 });
 
 test('main-launch-wiring: a run that did not start or did not end well is said', async (t) => {
-  const { EventEmitter } = require('events');
-  const fakeChild = (pid) => Object.assign(new EventEmitter(), { pid, stderr: new EventEmitter() });
   const host = { platform: 'win32', fs: windowsFs(CLAUDE_EXE), gitBash: null };
 
-  await t.test('the caller gets the reason: the stop, a missing claude; and nothing when it runs', () => {
+  await t.test('the caller gets the reason: the stop, a missing claude; and nothing when it runs', async () => {
     assert.match(bootScheduler({ host, halted: true }).run(), /Scheduled tasks are stopped/);
     assert.equal(bootScheduler({ host: { ...host, fs: windowsFs() } }).run(), PATH_ERROR);
-    assert.equal(bootScheduler({ host }).run(), null);
+    assert.equal(await bootScheduler({ host }).run(), null);
+  });
+
+  await t.test('a global stop that comes while the program is being started ends it once it runs', async () => {
+    const child = fakeChild(9);
+    const s = bootScheduler({ host, child, stays: true });
+    const answer = s.run();
+    assert.equal(s.registered.length, 0);
+    s.halt();
+    child.emit('spawn');
+    assert.match(await answer, /Scheduled tasks are stopped/);
+    assert.deepEqual([s.registered.map(({ pid }) => pid), s.ended], [[9], [9]]);
   });
 
   await t.test('a program that cannot be started is an answer with the reason, not an uncaught error', async () => {

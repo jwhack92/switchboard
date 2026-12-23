@@ -61,9 +61,9 @@ test('it ends when nothing is asked for a while', async () => {
 
 test('many looks that hang hold up no other: the process has a thread for each', () => {
   const { env } = JSON.parse(spawnSync(process.execPath, ['-e', `
-    const cp = require('child_process');
-    const real = cp.fork;
-    cp.fork = (file, args, options) => { console.log(JSON.stringify({ env: options.env })); return real(file, args, options); };
+    const starts = require(${JSON.stringify(path.join(__dirname, '..', 'spawn-off-main.js'))});
+    const real = starts.fork;
+    starts.fork = (file, args, options) => { console.log(JSON.stringify({ env: options.env })); return real(file, args, options); };
     const look = require(${JSON.stringify(path.join(__dirname, '..', 'drive-look.js'))}).createDriveLook();
     look.behind(${JSON.stringify(path.parse(__dirname).root)}).then(() => look.end());
   `], { encoding: 'utf8', env: { ...process.env, KEPT: 'yes' } }).stdout);

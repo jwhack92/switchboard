@@ -48,18 +48,14 @@ async function showMenuWithRepo(folders, itemsOf, position) {
   showContextMenu(itemsOf(repoLinkItems(all)), position);
 }
 
-/** What leads to a folder outside the app. The menus of a folder and of a project have the same rows. */
-const folderPlaceItems = (folder, repo) => [
-  ...repo,
-  { label: 'Open folder', icon: PICONS.folder(14), onClick: () => window.FileMenu.openFolder(folder) },
-  { label: 'Copy path', onClick: () => copyText(folder) },
-];
+/** What leads to a folder outside the app, for the menus of a folder and of a project (sidebar-menu.js, projects-view.js). */
+const folderPlaceItems = (folder, repo) => ({
+  open: [{ label: 'Open folder', icon: PICONS.folder(14), onClick: () => window.FileMenu.openFolder(folder) }],
+  web: repo,
+  copy: [{ label: 'Copy path', onClick: () => copyText(folder) }],
+});
 
-/** The menu of a folder in the Sessions tab: these items around what leads to the folder itself. */
-function showFolderMenu(folder, { first, last = [] }, position) {
-  return showMenuWithRepo([folder], (repo) => [
-    ...first,
-    ...folderPlaceItems(folder, repo),
-    ...(last.length ? [{ sep: true }, ...last] : []),
-  ], position);
+/** The menu of a folder in the Sessions tab: what itemsOf makes of the ways to it. */
+function showFolderMenu(folder, itemsOf, position) {
+  return showMenuWithRepo([folder], (repo) => itemsOf(folderPlaceItems(folder, repo)), position);
 }

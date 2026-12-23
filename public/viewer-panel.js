@@ -444,19 +444,19 @@ class ViewerPanel {
     this._symbols = window.SymbolPicker?.open(this);
   }
 
-  /** The toolbar's buttons as rows of a menu: a narrow toolbar has no room for all of them. */
+  /** The toolbar's buttons as rows of a menu: a narrow toolbar has no room for all of them. isRare: behind "More" there (file-menu.js). */
   viewItems() {
     if (this._mediaMode || !this.editorView) return [];
     const mod = window.api.platform === 'darwin' ? 'Cmd' : 'Ctrl';
     return [
       { label: 'Find', icon: window.ICONS.find(14), hint: `${mod}+F`, onClick: () => this.find() },
       ...(this._isMarkdown(this.filePath) ? [{ label: 'Headings', icon: window.ICONS.outline(14), onClick: () => this._openOutline(this.toolbar.moreBtn) }] : []),
-      { label: 'Go to symbol', icon: window.ICONS.symbol(14), hint: `${mod}+J`, onClick: () => this.goToSymbol() },
+      { label: 'Go to symbol', isRare: true, icon: window.ICONS.symbol(14), hint: `${mod}+J`, onClick: () => this.goToSymbol() },
       ...(this.previewMode ? [] : [
-        ...(this.editorRefs ? [{ label: 'Open the file named here', icon: window.ICONS.file(14), hint: 'F12', onClick: () => this.editorRefs.openAtCursor() }] : []),
-        ...(this._options.tail ? [] : [{ label: 'Go to line', icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
+        ...(this.editorRefs ? [{ label: 'Open the file named here', isRare: true, icon: window.ICONS.file(14), hint: 'F12', onClick: () => this.editorRefs.openAtCursor() }] : []),
+        ...(this._options.tail ? [] : [{ label: 'Go to line', isRare: true, icon: window.ICONS.gotoLine(14), hint: `${mod}+G`,
           onClick: () => window.cmOpenGotoLine?.(this.editorView) }]),
-        { label: this.wrapMode ? 'Do not wrap lines' : 'Wrap lines', icon: window.ICONS.wrap(14), onClick: () => this._toggleWrap() },
+        { label: this.wrapMode ? 'Do not wrap lines' : 'Wrap lines', isRare: true, icon: window.ICONS.wrap(14), onClick: () => this._toggleWrap() },
       ]),
     ];
   }
@@ -661,6 +661,18 @@ class ViewerPanel {
       if (column && length) selection.head = Math.min(selection.anchor + length, lineInfo.to);
     }
     this._select(selection, focus);
+  }
+
+  /** Puts text behind that of the file, as a paragraph of its own and not saved. Answers whether it could. */
+  addAtEnd(text) {
+    if (!this.editorView || this._mediaMode || this._readOnly) return false;
+    if (this.previewMode) this._setPreview(false);
+    const { doc } = this.editorView.state;
+    const had = doc.toString();
+    const gap = !had.trim() || /\n[^\S\n]*\n$/.test(had) ? '' : had.endsWith('\n') ? '\n' : '\n\n';
+    this.editorView.dispatch({ changes: { from: doc.length, insert: `${gap}${text}\n` } });
+    this._select({ anchor: doc.length + gap.length + text.length });
+    return true;
   }
 
   _select(selection, focus = true) {

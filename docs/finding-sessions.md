@@ -12,7 +12,7 @@ Under **Older** a folder shows its newest sessions, and **show all** the rest. *
 
 - **View** above the list filters it, and opens the session grid, a new window, the quick switcher and other lists.
 - **+** starts a session in the Scratch folder, which belongs to no project. The arrow beside it has the other ways to start one, and **Add folder…**.
-- A right-click on a session or a folder, or **⋯**, has everything else.
+- A right-click on a session or a folder, or **⋯**, has everything else. All menus have one order: go there, do something with it, look at it, copy, put it away, and last what stops or deletes it. What is rarely wanted is under **More**, and a typed letter goes to the entry that begins with it.
 - With the keyboard: `F6` goes from the terminal to the list and back, `Up` and `Down` go through it. With the file panel open, `F6` goes there first, and `Shift+F6` straight to the list.
 
 A row shows how full the context of a session is once a handoff is near, such as `312K`. The small signs behind a name say what is special: pinned, muted, started by a schedule, open in another window. Rest the pointer on one for its meaning.
@@ -43,9 +43,9 @@ Each window has its own choice. The session on screen, and the list while the mo
 
 ### Groups of folders
 
-**Group…** in the menu of a folder puts it into a group with a name of your own. So does dragging its header onto another folder.
+**Group…**, under **More** in the menu of a folder, puts it into a group with a name of your own. So does dragging its header onto another folder.
 
-- The header of a group says how many sessions run or need you in it. A click folds it, and its menu renames or dissolves it.
+- The header of a group says how many sessions run or need you in it. A click folds it, and its menu renames it or takes it apart; the folders stay.
 - Drag folders and groups into the order you want, or press `Alt+Up` and `Alt+Down`. In the order by name a group stands at its own name, and a star on one of its folders keeps it at the top; moving one there changes the order to **By hand**.
 - Grouped by state or not at all, the list shows no groups.
 - Groups are the same in every window, folded or not. They show in the Projects tab too, and the quick switcher finds folders by the name of their group.
@@ -53,7 +53,7 @@ Each window has its own choice. The session on screen, and the list while the mo
 
 ### All sessions of a folder
 
-The menu of a folder has **Stop all sessions…** while some run there, which names them and asks once, and **Archive all sessions…**. With the filter **Archived** in the View menu it also has **Unarchive all sessions**, with **Undo** afterwards. A worktree has a menu of its own: its sessions go on, and the question says how many.
+The menu of a folder has **Stop all sessions…** while some run there, which names them and asks once, and **Archive all sessions…**. With the filter **Archived** in the View menu it also has **Unarchive all sessions**, under **More**, with **Undo** afterwards. A worktree has a menu of its own: its sessions go on, and the question says how many.
 
 To bring back only some, choose them in [Tidy up sessions](#tidy-up-many-old-sessions).
 
@@ -93,7 +93,7 @@ The box above the list finds words anywhere in your conversations, in any order,
 
 - **Names** — Names given in Claude Code are picked up. **Rename…** in the menu of a session changes its name, and so does a double-click on it, which also opens the session.
 - **Labels** — **Labels…** under **More** in the menu of a session gives it up to 5 short words. `label:word` in the search box finds them, and so does **Labels** under **More** in the View menu.
-- **Colors** — **Color** under **More** in the menu of a pinned session, and in the menu of a folder, gives it one of eight colors. The color of a folder shows in the list. For a session, a thin mark shows it in the list, the grid, the terminal header and the quick switcher, and a colored circle stands in front of the title of the window. Its name is in the tooltip. The color goes where the pin goes.
+- **Colors** — **Color**, under **More** in the menu of a pinned session or a folder, gives it one of eight colors. The color of a folder shows in the list. For a session, a thin mark shows it in the list, the grid, the terminal header and the quick switcher, and a colored circle stands in front of the title of the window. Its name is in the tooltip. The color goes where the pin goes.
 
 - **Unread** — **Mark as unread** in the menu of a session puts it among those you have not read, to come back to it. **Mark as read** takes that off.
 - **The ID** — **Copy session ID** and **Copy resume command**, under **More** in the menu, are for going on in another terminal.

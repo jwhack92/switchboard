@@ -192,7 +192,8 @@ async function runChecks(run, out, results) {
   });
 
   await check('what left the pages is behind their dots, and works from there', async () => {
-    const menu = () => page.eval(`[...document.querySelectorAll('.ctx-menu .ctx-label')].map((el) => el.textContent)`);
+    /** With what is behind "More". */
+    const menu = () => page.eval(`[...document.querySelectorAll('.ctx-menu .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'More')?._openSub(); [...document.querySelectorAll('.ctx-menu .ctx-label')].map((el) => el.textContent)`);
     const has = async (button, wanted) => {
       await page.click(button, button);
       await page.waitFor('the menu', `!!document.querySelector('.ctx-menu')`);

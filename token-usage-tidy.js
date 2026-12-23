@@ -13,10 +13,10 @@
 // whoever wants to move or close it waits for the promise of stop(). token-usage.js starts it and
 // writes nothing meanwhile. This file is both sides.
 
-const { fork } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { fork } = require('./spawn-off-main');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EVERY_MS = 30 * DAY_MS;
@@ -26,6 +26,7 @@ const LIMIT_MS = 10 * 60 * 1000;
 // An app that is closed or killed meanwhile ends it too, and then the file would stay large for a month. So the
 // next start tries it again, but only this often: a slow computer must not do it at every start.
 const MOST_TRIES = 3;
+const BEGIN = 'begin';
 const UNUSED_INDEXES = ['idx_resp_model', 'idx_resp_day_slug'];
 
 /** lastTidy: what meta says, a time in ISO form or nothing. One from the future was written by a wrong clock. */
@@ -123,6 +124,8 @@ function startTidy({ file, nowMs, ended, start = (args) => fork(__filename, args
     if (said?.result) ended(null, said.result);
     else ended(failed || new Error(said?.error || why));
   }
+  // It begins at this word: an app that is gone before it knows the process could not end it any more.
+  child.on('spawn', () => { if (!stopped) child.send(BEGIN); });
   child.on('message', (message) => { said = message; });
   // Without a pid it never began. Any other error (a kill that was refused) says nothing about its end.
   child.on('error', (err) => { failed = failed || err; if (child.pid === undefined) end(err.message); });
@@ -141,17 +144,20 @@ function startTidy({ file, nowMs, ended, start = (args) => fork(__filename, args
 if (require.main === module && process.send) {
   try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* then as fast as the rest */ }
   const [file, nowMs] = process.argv.slice(2);
-  let answer;
-  try {
-    const db = new (require('better-sqlite3'))(file, { fileMustExist: true });
-    db.pragma('synchronous = NORMAL');
-    db.pragma('busy_timeout = 1000');
-    answer = { result: tidy(db, file, Number(nowMs)) };
-    db.close();
-  } catch (err) {
-    answer = { error: err.message };
-  }
-  process.send(answer, () => process.exit(0));
+  process.on('disconnect', () => process.exit(0));
+  process.once('message', () => {
+    let answer;
+    try {
+      const db = new (require('better-sqlite3'))(file, { fileMustExist: true });
+      db.pragma('synchronous = NORMAL');
+      db.pragma('busy_timeout = 1000');
+      answer = { result: tidy(db, file, Number(nowMs)) };
+      db.close();
+    } catch (err) {
+      answer = { error: err.message };
+    }
+    process.send(answer, () => process.exit(0));
+  });
 }
 
 module.exports = { isDue, tidy, pack, freeOnDisk, startTidy, EVERY_MS };
