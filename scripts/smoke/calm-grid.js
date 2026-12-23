@@ -178,6 +178,27 @@ async function runChecks(run, out, results) {
     await talk(page, id, 'and on');
   });
 
+  // Chromium takes contexts away when there are too many of them, or when the driver starts again.
+  await check('cards of one width have the same columns, drawn with the graphics card or without', async () => {
+    const drawn = `[...gridCards.keys()].map((id) => [...openSessions.get(id).terminal.element.querySelectorAll('canvas')].map((el) => el.getContext('webgl2')).find((gl) => gl && !gl.isContextLost()) || null)`;
+    const had = await page.eval(`${drawn}.filter(Boolean).length`);
+    if (had) {
+      await page.eval(`${drawn}.filter(Boolean).slice(0, 3).forEach((gl) => gl.getExtension('WEBGL_lose_context').loseContext())`);
+      await page.waitFor('three without', `${drawn}.filter(Boolean).length <= ${Math.max(0, had - 3)}`);
+    }
+    const wrong = [];
+    for (const [width, height, scale] of [[1920, 1000, 1], [1707, 960, 1.5], [1280, 720, 2], [1536, 864, 1.25]]) {
+      await size(width, height, scale);
+      await settle();
+      const cards = await page.eval(`${drawn}.map((gl, i) => { const id = [...gridCards.keys()][i]; return [!!gl, gridCards.get(id).offsetWidth, openSessions.get(id).terminal.cols]; })`);
+      const kinds = new Set(cards.map(([, wide, cols]) => `${wide} px ${cols} columns`));
+      if (process.env.SMOKE_TELL) console.log(`  ${width} at ${scale}: ${cards.filter(([gl]) => gl).length} of ${cards.length} with a context, ${[...kinds]}`);
+      if (kinds.size !== 1) wrong.push(`at ${width}, ${scale}: ${[...kinds].join(', ')}`);
+    }
+    if (wrong.length) throw new Error(wrong.join('; '));
+    await picture();
+  });
+
   await check('what cards out of view print is held back, and is all there and in order once one looks', async () => {
     await page.eval('terminalsEl.scrollTop = 0');
     const [near, far] = [order[0], order.at(-1)];

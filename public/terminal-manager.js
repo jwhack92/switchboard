@@ -433,6 +433,13 @@ function fitWhenSettled(entry, fit = safeFit) {
 // xterm draws with its DOM renderer.
 const webglPool = typeof WebglPool === 'undefined' ? null : WebglPool.createWebglPool({
   createAddon: () => new WebglAddon.WebglAddon(),
+  onWorking: () => sameCell?.start(),
+});
+
+// The columns do not depend on which of them has a context.
+const sameCell = typeof SameCell === 'undefined' ? null : SameCell.createSameCell({
+  entries: () => [...openSessions.values(), ...taskLogViews.values()],
+  refit: fitWhenSettled,
 });
 
 // The font of every terminal here, task logs included (terminal-font.js). As
@@ -1243,6 +1250,7 @@ function createTerminalEntry(session) {
   if (typeof ConsoleRedraw !== 'undefined' && window.api.platform === 'win32') ConsoleRedraw.attach(terminal);
   terminal.open(container);
   if (typeof TerminalDraw !== 'undefined') TerminalDraw.attach(terminal);
+  if (sameCell) sameCell.attach(terminal, fitAddon);
   container.style.backgroundColor = TERMINAL_THEME.background;
 
   // --- Terminal search bar (Cmd/Ctrl+F) ---

@@ -39,7 +39,7 @@ function page() {
       terminalFont: { options: () => ({}) }, TERMINAL_THEME: {}, terminalsEl: element(), placeholder: element(), gridViewer: element(),
       terminalHeader: element(), terminalHeaderName: {}, terminalHeaderId: {}, terminalHeaderShell: element(),
       document: { createElement: element, querySelectorAll: () => [], getElementById: () => null },
-      sessionStorage: { setItem() {}, removeItem() {} }, webglPool: { add: (one) => pool.add(one), remove: (one) => pool.delete(one) },
+      sessionStorage: { setItem() {}, removeItem() {} }, webglPool: { add: (one) => pool.add(one), remove: (one) => pool.delete(one) }, sameCell: null,
       window: { api: { getTaskRun: async (_p, label) => runs.get(label) } }, tasksByPath: new Map(), openTaskPopover: null,
       cachedProjects: [], cachedAllProjects: [], setActiveSession() {}, shortProjectPath: (p) => p, updateProjectTaskButtons() {}, updateTaskHeader() {},
       fitAndScroll() {}, scheduleSettledRepaint() {}, clearTimeout, registerTaskListener: (name, fn) => { listeners[name] = fn; },

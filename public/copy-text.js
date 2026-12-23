@@ -6,6 +6,7 @@
 // row can call it and forget it.
 
 let copyNoteTimer = 0;
+let copyNoteKept = null;
 
 async function copyText(text) {
   try {
@@ -33,14 +34,24 @@ function noteTime(text) {
   return Math.max(4000, 2000 + String(text).length * 70);
 }
 
-/** A note, not a dialog: the terminal keeps the keyboard. */
-function showCopyNote(message) {
+/**
+ * A note, not a dialog: the terminal keeps the keyboard. isKept: it says what the user still has to do.
+ * Once its time is over it waits until somebody is there, and goes a moment after that.
+ */
+function showCopyNote(message, { isKept = false } = {}) {
   document.querySelector('.copy-note')?.remove();
+  copyNoteKept?.abort();
   const note = document.createElement('div');
   note.className = 'copy-note';
   note.setAttribute('role', 'alert');
   note.textContent = globalThis.plainWords?.(message).text ?? message;
   document.body.appendChild(note);
   clearTimeout(copyNoteTimer);
-  copyNoteTimer = setTimeout(() => note.remove(), noteTime(note.textContent));
+  const goAfter = (ms, then) => { copyNoteTimer = setTimeout(then, ms); };
+  if (!isKept) { goAfter(noteTime(note.textContent), () => note.remove()); return; }
+  const { signal } = copyNoteKept = new AbortController();
+  goAfter(noteTime(note.textContent), () => {
+    const isBack = () => { copyNoteKept.abort(); goAfter(4000, () => note.remove()); };
+    for (const kind of ['pointermove', 'pointerdown', 'keydown', 'wheel']) window.addEventListener(kind, isBack, { capture: true, passive: true, signal });
+  });
 }
