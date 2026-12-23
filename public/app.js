@@ -928,9 +928,9 @@ window.api.onAdoptSession(adoptSession);
 // Another window has taken this session. Drop our view WITHOUT close-terminal —
 // the new owner is already attached, and detaching would pull it out from under
 // them.
+// One that is opening was clicked here again since: as with an end, main told this before it came to that, and answers it next.
 window.api.onReleaseSession((sessionId) => {
   forgetActivity(sessionId); // also one this window has not opened again after a reload
-  // Clicked here again since it was moved away: as with an end, main told this before it came to that, and answers it next.
   if (!openSessions.has(sessionId) || openSessions.get(sessionId).opening) return;
   try { window.TermDiag && window.TermDiag.focusMark('release'); } catch {}
   const wasActive = activeSessionId === sessionId;
