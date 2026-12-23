@@ -43,7 +43,7 @@ function boot({ tab = 'sessions' } = {}) {
       hideAllViewers: () => log.push('viewers away'), hideProjectChrome: () => log.push('project page away'),
       setActiveSession: (id) => log.push('active ' + id), clearNotifications: (id) => log.push('marks away ' + id),
       confirmAndStopSession: (id) => log.push('stop ' + id),
-      updateRunningIndicators: () => log.push('marks of all cards'), updateGridCount() {}, gridWidth: () => 1000, setGridColumns: (width) => log.push('columns for ' + width), fitAndScroll: (entry) => log.push('fit ' + entry.session.sessionId), focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
+      updateRunningIndicators: () => log.push('marks of all cards'), updateGridCount() {}, gridWidth: () => 1000, setGridColumns: (width) => log.push('columns for ' + width), fitAllAndScroll: (entries) => entries.forEach((entry) => log.push('fit ' + entry.session.sessionId)), focusSessionView: (entry) => log.push('keyboard to the terminal of ' + entry.session.sessionId),
       takeViewTurn: () => () => true,
     },
   });

@@ -9,7 +9,7 @@
 // sortedOrder, sidebarContent, terminalsEl, gridViewActive, gridViewer, gridViewerCount,
 // placeholder, terminalHeader, planViewer, statsViewer, memoryViewer, settingsViewer,
 // jsonlViewer, terminalArea, cachedProjects, isMac
-// Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js),
+// Depends on: cleanDisplayName, formatDate (utils.js), fitAndScroll, fitAllAndScroll, showSession (terminal-manager.js),
 // focusSessionView (open-failure.js), PICONS (projects-view.js), openSessionMenu (sidebar.js)
 
 let gridCards = new Map(); // sessionId → card wrapper element
@@ -327,11 +327,8 @@ function showGridView() {
   gridCards.get(toFocus)?.scrollIntoView({ behavior: 'instant', block: 'nearest' });
 
   // Fit all terminals after layout resolves
-  for (const sid of sessionIds) {
-    const entry = openSessions.get(sid);
-    if (entry) fitAndScroll(entry);
-  }
-  // Deferred so fitAndScroll's rAF runs first. The active session can be another one by then.
+  fitAllAndScroll(sessionIds.map((sid) => openSessions.get(sid)).filter(Boolean));
+  // Deferred so the rAF of fitAllAndScroll runs first. The active session can be another one by then.
   requestAnimationFrame(() => {
     const now = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
     if (now) focusGridCard(now);

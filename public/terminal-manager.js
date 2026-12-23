@@ -257,13 +257,21 @@ function safeFit(entry, _isRetry) {
   // a session is shown, because the file panel's own fit runs before that one.
   if (terminalFont) terminalFont.sync(entry);
   if (webglPool) webglPool.reveal(entry);
+  applyFit(entry, measureFit(entry), _isRetry);
+}
+
+/** What safeFit() reads from the page, and nothing that changes it. */
+function measureFit(entry) {
   const dims = entry.fitAddon.proposeDimensions();
-  if (!dims || !(dims.rows > 1)) {
+  return dims?.rows > 1 ? { dims, ...measurePaneRows(entry, dims.rows) } : null;
+}
+
+function applyFit(entry, fit, _isRetry) {
+  if (!fit) {
     entry.fitAddon.fit();
     return;
   }
-
-  const { rows, measured } = measurePaneRows(entry, dims.rows);
+  const { dims, rows, measured } = fit;
 
   if (!measured) {
     // We cannot see the pane, so we do not know what fits — and applying
@@ -453,13 +461,26 @@ function settleScroll(entry, toBottom, frames = SCROLL_SETTLE_FRAMES) {
 // Fit a terminal that just became visible (from display:none or reparent).
 // Defers to requestAnimationFrame so the container has dimensions.
 function fitAndScroll(entry) {
-  const wasAtBottom = isAtBottom(entry.terminal);
+  fitAllAndScroll([entry]);
+}
+
+// Several at once, all the cards of a grid that opens. Each step for all of them before
+// the next one: where a terminal was measured after the one before had got its size, the
+// browser laid out the whole grid again for every card, twice.
+function fitAllAndScroll(entries) {
+  const wereAtBottom = entries.map((entry) => isAtBottom(entry.terminal));
   requestAnimationFrame(() => {
-    safeFit(entry);
-    settleScroll(entry, wasAtBottom);
-    // A pane that was display:none has no painted rows to damage-track against,
-    // so whatever the renderer last drew can survive into the new view.
-    forceRepaint(entry);
+    const open = entries.filter((entry) => !entry.history?.sized);
+    if (terminalFont) for (const entry of open) terminalFont.sync(entry);
+    if (webglPool) webglPool.reveal(...open);
+    const fits = open.map(measureFit);
+    open.forEach((entry, i) => applyFit(entry, fits[i]));
+    entries.forEach((entry, i) => {
+      settleScroll(entry, wereAtBottom[i]);
+      // A pane that was display:none has no painted rows to damage-track against,
+      // so whatever the renderer last drew can survive into the new view.
+      forceRepaint(entry);
+    });
   });
 }
 
@@ -1440,7 +1461,7 @@ function setupDragAndDrop(container, entry) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { wasIntentionalExit, osc7Folder, watchTerminalFolder, linkContext,
     shouldSendSpaceDirectly, modifiedEnterSequence, setupTerminalKeyBindings, decodeOsc52Payload,
-    safeFit, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS,
+    safeFit, fitAllAndScroll, rowsThatActuallyFit, fitWhenSettled, RESIZE_SETTLE_MS,
     forceRepaint, scheduleSettledRepaint, SETTLE_REPAINT_MS, MAX_REPAINT_WAIT_MS,
     applySyncMarkers, ESC_SYNC_START, ESC_SYNC_END };
 }
