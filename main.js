@@ -31,6 +31,7 @@ const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
 const { createSessionHandover, MOVING_MAX } = require('./session-handover');
 const sessionHandover = createSessionHandover();
+require('./typed-owners').createTypedOwners({ ipcMain, registry }); // what was typed and not sent (public/typed-drafts.js)
 
 // Each part of the app listens for the quit and for the end of a page by itself, and by now
 // they are more than the 10 at which Node says that something leaks. A leak still passes 30.
@@ -3896,14 +3897,6 @@ ipcMain.on('leave-text', (event, sessionId, snapshot) => {
   const { id, session } = resolveLiveSession(sessionId);
   event.returnValue = !!session && registry.isOwner(id, registry.windowIdOf(event)) && sessionHandover.leave(session, snapshot);
 });
-
-// What was typed and not sent (public/typed-drafts.js). The name of a window is never used again, not after a start either.
-const typedOwner = (id) => `${process.pid}-${Math.round(performance.timeOrigin)}-${id}`;
-ipcMain.on('typed-owners', (event) => {
-  event.returnValue = { own: typedOwner(registry.windowIdOf(event)), open: registry.allWindows().map((win) => typedOwner(win.id)) };
-});
-// Chromium writes the store of a page some seconds later, and after much typing minutes later.
-ipcMain.on('flush-typed', (event) => event.sender.session.flushStorageData());
 
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".

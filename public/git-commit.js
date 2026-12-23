@@ -61,8 +61,9 @@ const gitCommit = (() => {
   let shown = null;         // { project, repo, listed, state }
   let parts = null;
 
+  const loosePlace = (root) => `commit:${root}`; // of a message that may not be on the disk (typed-drafts.js)
   function readDraft(root) {
-    try { return { text: '', amend: null, ...JSON.parse(localStorage.getItem(GIT_COMMIT_KEY + root)) }; } catch { return { text: '', amend: null }; }
+    try { return { text: '', amend: null, ...(globalThis.TypedDrafts?.take(loosePlace(root)) || JSON.parse(localStorage.getItem(GIT_COMMIT_KEY + root))) }; } catch { return { text: '', amend: null }; }
   }
 
   function stateOf(root) {
@@ -72,10 +73,14 @@ const gitCommit = (() => {
 
   function keep(state) {
     const { text, amend } = state.draft;
+    const drafts = globalThis.TypedDrafts;
+    const place = loosePlace(state.root);
+    const isSecret = !!drafts?.isSecret(place, [text, amend?.text].filter(Boolean).join('\n'));
+    if (isSecret) drafts.keepLoose(place, { text, amend }); else if (drafts?.has(place)) drafts.drop(place);
     try {
-      if (text || amend) localStorage.setItem(GIT_COMMIT_KEY + state.root, JSON.stringify({ text, amend }));
+      if ((text || amend) && !isSecret) localStorage.setItem(GIT_COMMIT_KEY + state.root, JSON.stringify({ text, amend }));
       else localStorage.removeItem(GIT_COMMIT_KEY + state.root);
-      globalThis.TypedDrafts?.writeSoon(); // else a power failure takes it
+      drafts?.writeSoon(); // else a power failure takes it
     } catch { /* full: it stays in this window */ }
   }
 

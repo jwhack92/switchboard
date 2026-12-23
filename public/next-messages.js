@@ -23,7 +23,7 @@
   // What was written and not added, for a session, and as the new text of a message (typed-drafts.js).
   const draftOf = (id) => `next:${id}`;
   const editOf = (id, itemId) => `next-edit:${id}:${itemId}`;
-  let shown = null;          // { id, refresh, follow } of the open panel
+  let shown = null;          // { id, refresh, added } of the open panel
 
   async function call(...args) {
     const reply = await window.api.nextMessages(...args);
@@ -77,6 +77,7 @@
     if (was) {
       waiting.delete(was);
       window.TypedDrafts?.move(draftOf(was), draftOf(id));
+      for (const place of window.TypedDrafts?.adopt(editOf(was, '')) || []) window.TypedDrafts.move(place, editOf(id, place.slice(editOf(was, '').length)));
       if (shown?.id === was) shown.id = id;
     }
     waiting.set(id, info);
@@ -171,9 +172,13 @@
       adding = true;
       if (files.isBusy() && !await files.done()) { adding = false; return; }
       const text = field.value;
-      await act(() => call('add', shown.id, text), () => {
-        if (field.value === text) field.value = '';
-        keepField();
+      const { id } = shown;
+      await act(async () => {
+        await call('add', id, text);
+        // At once, also when the panel was closed meanwhile, or opened again: it is in the list now, and would go twice.
+        if (shown?.id === id) shown.added(text);
+        else if (window.TypedDrafts?.take(draftOf(id)) === text) window.TypedDrafts.drop(draftOf(id));
+      }, () => {
         field.focus();
         list.lastElementChild?.scrollIntoView({ block: 'nearest' });
       });
@@ -223,10 +228,12 @@
       if (!item) return;
       const input = el('textarea', 'settings-input nm-field', { rows: 5, value: item.text, 'aria-label': 'Message' });
       const start = input.value;
-      const place = editOf(shown.id, itemId);
-      input.value = window.TypedDrafts?.take(place) || start;
-      const forget = () => window.TypedDrafts?.drop(place);
-      input.addEventListener('input', () => { if (input.value === start) forget(); else window.TypedDrafts?.keep(place, input.value); });
+      const panel = shown; // its session can get another id
+      const place = () => editOf(panel.id, itemId);
+      const kept = window.TypedDrafts?.take(place()); // was: the message it was made from
+      input.value = kept?.text ?? kept ?? start;
+      const forget = () => window.TypedDrafts?.drop(place());
+      input.addEventListener('input', () => { if (input.value === start) forget(); else window.TypedDrafts?.keep(place(), { text: input.value, was: kept?.was ?? start }); });
       const back = () => { forget(); editing = null; draw(); focusOn(itemId, 'edit'); };
       const files = takesPaths(input);
       const save = async () => {
@@ -237,6 +244,7 @@
       KeyTitles.put(saveBtn, 'Save the message', 'dialog-save');
       const row = el('li', 'nm-item nm-editing', { 'data-id': itemId }, input,
         el('div', 'nm-tools', {}, button('nm-btn', 'Cancel', () => editing.cancel()), saveBtn));
+      if (kept) window.KeptText?.mark(input, { verb: 'save', isChanged: kept.was !== undefined && kept.was !== start });
       editing = {
         itemId, row, save, forget, isChanged: () => input.value !== start,
         async cancel() {
@@ -321,11 +329,18 @@
 
     const files = takesPaths(field);
     const safeRefresh = () => refresh().catch((err) => { if (isOpen) problem.textContent = err.message; });
-    shown = { id: sessionId, refresh: safeRefresh };
+    shown = {
+      id: sessionId, refresh: safeRefresh,
+      added(text) {
+        if (field.value === text) { field.value = ''; window.KeptText?.clear(field); }
+        keepField();
+      },
+    };
     window.SavedPrompts?.addButton(field, {
       place: () => ({ folder: session?.projectPath || '', name: (session && projectForSession(session)?.project.name) || '' }),
     });
     document.body.append(overlay);
+    window.KeptText?.mark(field);
     const keys = holdDialogKeys(overlay, { start: () => field.focus() });
     field.focus();
     safeRefresh();
@@ -337,6 +352,12 @@
   window.NextMessages = { open, menuItems, showInHeader, follow };
 
   window.api.onNextMessagesChanged(changed);
+  // The session is in another window now, and what was typed for it goes there too.
+  window.api.onReleaseSession?.((id) => {
+    if (shown?.id === id) return; // still open here
+    const drafts = window.TypedDrafts;
+    for (const place of [draftOf(id), ...(drafts?.places(editOf(id, '')) || [])]) if (drafts?.has(place)) drafts.leave(place);
+  });
   call('all').then((all) => {
     for (const [id, info] of Object.entries(all)) if (!waiting.has(id)) waiting.set(id, info);
     if (header) showInHeader(activeSessionId);

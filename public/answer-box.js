@@ -181,6 +181,7 @@
     field.maxLength = 20000; // MAX_TEXT of next-messages.js
     field.placeholder = 'Next message';
     field.value = window.TypedDrafts?.take(draftOf(row.sessionId)) || '';
+    window.KeptText?.mark(field, { after: write });
     field.addEventListener('input', () => { keepDraft(); measure(); });
     makeIn('button', 'ab-btn', write, 'Send').addEventListener('click', send);
   }

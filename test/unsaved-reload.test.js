@@ -1,7 +1,7 @@
 'use strict';
 // Text that was typed and not saved when the page is loaded again
 // (public/unsaved-reload.js): it comes back with its file. Two pages with one
-// session storage, on the page of test-support/viewer-page.js.
+// store of typed-drafts.js, on the page of test-support/viewer-page.js.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -14,16 +14,11 @@ const A = 'C:\\w\\a.md';
 const B = 'C:\\w\\b.md';
 const C = 'C:\\w\\c.md';
 
-function storage(full = false) {
-  const kept = new Map();
-  return { kept, getItem: (k) => kept.get(k) ?? null, removeItem: (k) => kept.delete(k), setItem: (k, v) => { if (full) throw new Error('QuotaExceededError'); kept.set(k, v); } };
-}
-
-function boot(sessionStorage, disk, { tabs = [], drafts } = {}) {
+function boot(drafts, disk, { tabs = [] } = {}) {
   const heard = {};
   const notes = [];
   const page = viewerPage({ disk, globals: {
-    sessionStorage, addEventListener: (event, fn) => { heard[event] = fn; }, showStatusNote: (note) => notes.push(note.text),
+    addEventListener: (event, fn) => { heard[event] = fn; }, showStatusNote: (note) => notes.push(note.text),
     filePanelState: new Map([['s', { tabs: { tabs } }]]),
   } });
   page.window.TypedDrafts = drafts;
@@ -37,10 +32,10 @@ function boot(sessionStorage, disk, { tabs = [], drafts } = {}) {
 }
 
 test('unsaved text comes back with its file after a reload: on screen, waiting, and in a tab behind', async () => {
-  const store = storage();
+  const drafts = windowsOf(['w1'])('w1');
   const disk = new Map([[A, 'a\n'], [B, 'b\n'], [C, 'c\n']]);
   const tabs = [];
-  const page = boot(store, disk, { tabs });
+  const page = boot(drafts, disk, { tabs });
   assert.deepEqual(page.notes, [], 'nothing to say at an ordinary start');
   const panel = page.panel();
   panel.open('c.md', C, 'c\n');
@@ -53,8 +48,7 @@ test('unsaved text comes back with its file after a reload: on screen, waiting, 
   type(panel, 'on screen');
   page.reload();
 
-  const next = boot(store, disk);
-  assert.equal(store.kept.size, 0);
+  const next = boot(drafts, disk);
   assert.equal(next.notes.length, 1);
   assert.match(next.notes[0], /a\.md, b\.md and c\.md/);
   const viewer = next.panel();
@@ -71,16 +65,16 @@ test('unsaved text comes back with its file after a reload: on screen, waiting, 
 });
 
 test('a file that changed since is asked about, and text that was not looked at survives the next reload too', async () => {
-  const store = storage();
+  const drafts = windowsOf(['w1'])('w1');
   const disk = new Map([[A, 'a\n']]);
-  const page = boot(store, disk);
+  const page = boot(drafts, disk);
   const panel = page.panel();
   panel.open('a.md', A, 'a\n');
   type(panel, 'mine');
   page.reload();
-  boot(store, disk).reload();
+  boot(drafts, disk).reload();
   disk.set(A, 'theirs\n');
-  const last = boot(store, disk);
+  const last = boot(drafts, disk);
   const viewer = last.panel();
   viewer.open('a.md', A, 'theirs\n');
   assert.equal(viewer.getContent(), 'a\nmine');
@@ -90,12 +84,12 @@ test('a file that changed since is asked about, and text that was not looked at 
 });
 
 test('nothing unsaved leaves nothing, and a storage that is full does not hold up the reload', () => {
-  const store = storage();
-  const page = boot(store, new Map([[A, 'a\n']]));
+  const drafts = windowsOf(['w1'])('w1');
+  const page = boot(drafts, new Map([[A, 'a\n']]));
   page.panel().open('a.md', A, 'a\n');
   page.reload();
-  assert.equal(store.kept.size, 0);
-  const full = boot(storage(true), new Map([[A, 'a\n']]));
+  assert.deepEqual(drafts.adopt('file:'), []);
+  const full = boot(windowsOf(['w1'], () => true)('w1'), new Map([[A, 'a\n']]));
   full.window.console = { warn() {} };
   const panel = full.panel();
   panel.open('a.md', A, 'a\n');
@@ -105,17 +99,17 @@ test('nothing unsaved leaves nothing, and a storage that is full does not hold u
 
 // --- Over the end of the window and of the app ---
 
-/** Windows of one computer: the drafts of each, with its own session storage. */
-function windowsOf(open) {
-  const store = pageStore();
-  return (own) => createTypedDrafts({ disk: store, here: pageStore(), windows: () => ({ own, open }), later: () => {} });
+/** Windows of one computer: the drafts of each, and what main keeps for them. */
+function windowsOf(open, isFull) {
+  const [store, loose] = [pageStore({ isFull }), pageStore()];
+  return (own) => createTypedDrafts({ disk: store, here: loose, windows: () => ({ own, open }), later: () => {} });
 }
 
 test('text typed a second ago is there after the app was killed; once it is saved, nothing is left', async () => {
   const open = ['w1'];
   const draftsOf = windowsOf(open);
   const disk = new Map([[A, 'a\n']]);
-  const page = boot(storage(), disk, { drafts: draftsOf('w1') });
+  const page = boot(draftsOf('w1'), disk);
   const panel = page.panel();
   panel.open('a.md', A, 'a\n');
   type(panel, 'mine');
@@ -123,7 +117,7 @@ test('text typed a second ago is there after the app was killed; once it is save
 
   open[0] = 'w2';
   const drafts = draftsOf('w2');
-  const next = boot(storage(), disk, { drafts });
+  const next = boot(drafts, disk);
   assert.match(next.notes[0], /Unsaved text in a\.md was kept/);
   const viewer = next.panel();
   viewer.open('a.md', A, 'a\n');
@@ -138,8 +132,8 @@ test('text of a window that was closed comes back in another one that opens the 
   const open = ['w1', 'w2'];
   const draftsOf = windowsOf(open);
   const disk = new Map([[A, 'a\n']]);
-  const first = boot(storage(), disk, { drafts: draftsOf('w1') });
-  const second = boot(storage(), disk, { drafts: draftsOf('w2') });
+  const first = boot(draftsOf('w1'), disk);
+  const second = boot(draftsOf('w2'), disk);
   const panel = first.panel();
   panel.open('a.md', A, 'a\n');
   type(panel, 'mine');
@@ -155,19 +149,22 @@ test('text of a window that was closed comes back in another one that opens the 
 
 test('a file with keys, and one that is very long, stay in the window', () => {
   const drafts = windowsOf(['w1'])('w1');
-  const store = storage();
   const env = 'C:\\w\\.env';
   const disk = new Map([[env, 'A=1\n'], [B, 'b\n']]);
-  const page = boot(store, disk, { drafts });
+  const page = boot(drafts, disk);
   const panel = page.panel();
   panel.open('.env', env, 'A=1\n');
   type(panel, 'B=2');
   panel.open('b.md', B, 'b\n');
   type(panel, 'x'.repeat(600000));
   page.soon();
-  assert.equal(store.kept.size, 0, 'not while the user types');
+  assert.deepEqual(drafts.adopt('file:'), [], 'not while the user types');
   page.reload();
-  assert.deepEqual(drafts.places('file:'), []);
+  assert.deepEqual(drafts.places('file:'), [], 'never on the disk');
   assert.equal(page.window.isTextKept(env), false);
-  assert.deepEqual(JSON.parse(store.kept.get('unsavedText')).map((one) => one.filePath).sort(), [env, B]);
+  assert.deepEqual(drafts.looseNames().sort(), ['.env', 'b.md'], 'the question before a quit has their names');
+  const viewer = boot(drafts, disk).panel();
+  assert.deepEqual(drafts.looseNames(), [], 'the page after it has them');
+  viewer.open('.env', env, 'A=1\n');
+  assert.equal(viewer.getContent(), 'A=1\nB=2');
 });

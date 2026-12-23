@@ -1,0 +1,3 @@
+/* The line of typed-kept.js below a field. */
+.typed-kept { margin: 5px 0 2px; color: var(--c-quiet-73); font-size: 11.5px; line-height: 1.4; }
+.ws-todo-input + .typed-kept { margin: 0 14px 8px; }

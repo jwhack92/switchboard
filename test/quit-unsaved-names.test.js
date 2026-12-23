@@ -77,7 +77,7 @@ test('what is kept for the next start is not lost, so it is not named; what is o
   const kept = { keepUnsavedTexts() {}, isTextKept: (file) => file !== '/w/.env' };
   const open = { ...panel, _drafts: new Map([['/w/draft.md', { text: 'is', doc }], ['/w/.env', { text: 'is', doc }]]), _aside: new Map(), _back: [], filePath: '/w/open.md' };
   assert.deepEqual(names({ panels: [open], more: kept }), ['.env']);
-  assert.deepEqual(names({ more: { TypedDrafts: { hasLoose: () => true, places: () => [], adopt: () => [] }, settingsUnsaved: () => true } }), ['a text with what looks like a password', 'the settings']);
+  assert.deepEqual(names({ more: { TypedDrafts: { looseNames: () => ['a text with what looks like a password'], places: () => [], adopt: () => [] }, settingsUnsaved: () => true } }), ['a text with what looks like a password', 'the settings']);
 });
 
 test('what was typed in a dialog, and not one with nothing in it', () => {

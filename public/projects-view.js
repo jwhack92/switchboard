@@ -1702,8 +1702,16 @@ const todosLeft = new Set(); // projectIds
 const todoPlace = (id) => `todo:${id}`;
 const todoDrafts = {
   now: new Map(),
-  get(id) { if (!this.now.has(id)) this.now.set(id, globalThis.TypedDrafts?.take(todoPlace(id)) || ''); return this.now.get(id); },
-  set(id, text) { this.now.set(id, text); globalThis.TypedDrafts?.keep(todoPlace(id), text); },
+  fields: new Map(), // project → the field that was drawn last
+  before: new Set(), // of these the text is from before, and not touched since (typed-kept.js)
+  get(id) {
+    if (!this.now.has(id)) {
+      this.now.set(id, globalThis.TypedDrafts?.take(todoPlace(id)) || '');
+      if (this.now.get(id)) this.before.add(id);
+    }
+    return this.now.get(id);
+  },
+  set(id, text) { this.now.set(id, text); this.before.delete(id); globalThis.TypedDrafts?.keep(todoPlace(id), text); },
   delete(id) { this.set(id, ''); },
   /** A window that was closed since may have left one. */
   look(id) { if (!this.get(id)) this.now.delete(id); },
@@ -1723,7 +1731,7 @@ function openTodoField(project, list, onAdded, { focus = true } = {}) {
   input.value = todoDrafts.get(project.id) || '';
   input.oninput = () => todoDrafts.set(project.id, input.value);
   input.onkeydown = async (e) => {
-    if (e.key === 'Escape') { todosLeft.add(project.id); input.remove(); return; }
+    if (e.key === 'Escape') { todosLeft.add(project.id); globalThis.KeptText?.clear(input); input.remove(); return; }
     if (e.key !== 'Enter') return;
     const text = input.value.trim();
     if (!text) return;
@@ -1731,10 +1739,16 @@ function openTodoField(project, list, onAdded, { focus = true } = {}) {
     // Gone while main writes it: a field drawn meanwhile would offer it a second time.
     todoDrafts.delete(project.id);
     if (await appendTodo(project, text)) { await onAdded(); return; }
-    todoDrafts.set(project.id, text);
+    // A field that was drawn meanwhile can have another text already: both stay.
+    const now = todoDrafts.get(project.id);
+    todoDrafts.set(project.id, now ? `${text} ${now}` : text);
+    const other = todoDrafts.fields.get(project.id);
+    if (other && other !== input) other.value = todoDrafts.get(project.id);
     input.disabled = false;
   };
+  todoDrafts.fields.set(project.id, input);
   list.prepend(input);
+  if (focus || todoDrafts.before.has(project.id)) globalThis.KeptText?.mark(input, { verb: 'save' });
   if (focus) input.focus();
 }
 
