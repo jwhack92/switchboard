@@ -98,9 +98,10 @@
       const begun = at > was.starts[row] ? [cut(old[row], at - was.starts[row], normal.getNullCell())] : [];
       for (let y = 0; now.starts[y + 1] === 0 && row > 0 && was.starts[row - 1] === at; y++) row--; // rows without text on top
       if (row < above) {
-        // Only what the drawing has as well, with some of the screen after it, and what is there once.
-        const gone = was.starts[above] - at;
-        if (!place.isOnly || place.same < Math.min(gone + ENOUGH, was.text.length - at)) return;
+        // Only what the drawing has as well. Where it does not have all the rest, a program has
+        // drawn meanwhile: then some of the screen has to fit too, and the text be there once.
+        const hasAll = at + place.same === was.text.length;
+        if (!hasAll && (!place.isOnly || place.same < was.starts[above] - at + ENOUGH)) return;
         drop(normal, above - row);
       }
       add(normal, [...old.slice(above, row), ...begun]);

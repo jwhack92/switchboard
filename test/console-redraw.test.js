@@ -57,6 +57,15 @@ test('a console that begins further up: no line is there twice', async (t) => {
   assert.equal(normal.length, normal.baseY + 12);
 });
 
+test('a console that begins further up in text that comes again and again: no row is there twice', async (t) => {
+  const terminal = open(t);
+  const rows = [...lines(1, 9), ...Array(3).fill('the boat and the crates on the quay'), ...lines(10, 14)];
+  await write(terminal, rows.join('\r\n'));
+  terminal.resize(60, 7);
+  await write(terminal, drawing(rows.slice(-8), 8));
+  assert.deepEqual(textOf(terminal), rows);
+});
+
 test('lines that a program printed twice on purpose stay, whichever of them the console begins with', async (t) => {
   // The end of the screen is another one by the time it is drawn, as with a line that counts
   // seconds: by its characters alone it goes on a little longer from the first of the two.
