@@ -60,6 +60,7 @@ function setActiveSession(id) {
   window.ListViews?.screenChanged();
   window.ListStays?.screenChanged();
   window.UnsentText?.screenChanged(id);
+  window.LeftOff?.screenChanged(id);
   window.SidebarStrip?.draw();
   // It was written to on a slow timer until now (terminal-manager.js).
   if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);
