@@ -11,7 +11,7 @@
 // openNote() is the way to all three. Which file a link leads to is main's
 // answer each time (note-links); the page only ever names what main gave it.
 //
-// Depends on: note-markup.js, note-list.js, viewer-panel.js,
+// Depends on: note-markup.js, note-list.js, note-hit.js, viewer-panel.js,
 //   viewer-toolbar.js, front-matter.js, markdown-diagrams.js
 // Depends on globals, when called: memoryPanel, planPanel, memoryViewer,
 //   planViewer and the other viewers (app.js), openMemory, openPlan,
@@ -313,8 +313,8 @@ class NotePanel extends window.ViewerPanel {
     this.links.refresh();
   }
 
-  _togglePreview() {
-    super._togglePreview();
+  _togglePreview(how) {
+    super._togglePreview(how);
     this.links.refresh();
   }
 
@@ -493,6 +493,7 @@ function viewOfNote(note) {
  * Shows a note: { kind, path, title }, as main or the list gave it.
  *   heading   go there
  *   focus     the keyboard goes into the note; without it, it stays in the list
+ *   find      the words of the search that listed it: go to where they stand (note-hit.js)
  *   step      { place }: a step back or forward, to where the reader was
  * One at a time, and of several asked for meanwhile only the last. False: it did not come on screen.
  */
@@ -500,7 +501,7 @@ function openNote(note, options = {}) {
   return viewHistory.during(() => showNote(note, options), viewOfNote(note));
 }
 
-function showNote(note, { heading = '', focus = false, step = null }) {
+function showNote(note, { heading = '', focus = false, find = [], step = null }) {
   const stillWanted = takeViewTurn(); // now: what the user asks for while another note is on its way comes after this
   closeNoteGraph({ focus: false }); // it is over the place of the note
   note = { ...note };
@@ -536,6 +537,7 @@ function showNote(note, { heading = '', focus = false, step = null }) {
     else {
       if (focus) goToPlace(undefined, true);
       if (heading) goToHeading(heading);
+      else if (find.length) window.NoteHit.show(noteOnScreen(), find);
     }
     return true;
   };

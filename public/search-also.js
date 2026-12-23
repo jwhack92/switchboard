@@ -63,11 +63,11 @@ function drawSearchAlso({ count, noun, tab, tabName, rows, mayBeMore }) {
 }
 
 async function findNotesToo(query, titlesOnly) {
-  const { count, top, reading, instead } = await window.api.searchNotes(query, titlesOnly);
+  const { count, top, reading, words, instead } = await window.api.searchNotes(query, titlesOnly);
   if (instead) return null; // other words than those in the box: "match too" would not be true
   return {
     count, noun: 'note', tab: 'memory', tabName: 'Agent files', mayBeMore: reading,
-    rows: top.slice(0, ALSO_SHOWN).map((note) => ({ title: note.title, where: note.where, open: () => openNote(note) })),
+    rows: top.slice(0, ALSO_SHOWN).map((note) => ({ title: note.title, where: note.where, open: () => openNote(note, { find: titlesOnly ? [] : words }) })),
   };
 }
 
