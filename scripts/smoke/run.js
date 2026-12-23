@@ -338,14 +338,14 @@ async function runChecks(run, out, results) {
   await check('the message history of the long transcript opens and closes', async () => {
     await viewMessages(page, SESSIONS.long);
     await page.waitFor('the newest messages', `(${shown('#jsonl-viewer')}) && document.querySelectorAll('.jsonl-slice > *').length > 5`);
-    // Main reads it in pages from the end: the earlier ones come when they are wanted.
-    // The button moves while they are written, so a click can miss it.
+    // Main reads it from the end, and for its first message the beginning: what is between is not wanted (huge-messages.js).
+    // The button moves while messages are written, so a click can miss it.
     await waitFor('Go to the first message to be pressed', async () => {
       const pressed = 'document.querySelector(".jsonl-earlier-start")?.disabled !== false';
       if (!await page.eval(pressed)) await page.click('.jsonl-earlier-start', 'Go to the first message');
       return page.eval(pressed);
     });
-    await page.waitFor('all of the transcript', 'historyPage && !historyPage.loading && historyPage.count > 1000', 20000);
+    await page.waitFor('the first message', `jsonlViewerBody.scrollTop === 0 && document.querySelector('.jsonl-slice .jsonl-entry .jsonl-text')?.textContent.trim() === ${JSON.stringify(SESSIONS.long.title)}`, 20000);
     await picture();
     await backToSession();
     await page.waitFor('it to close', `!(${shown('#jsonl-viewer')})`);
