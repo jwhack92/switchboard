@@ -882,7 +882,9 @@ async function runChecks(run, out, results) {
     await open(SESSIONS.main);
     // This computer may have no voice: what the engine would get is written down.
     await page.eval(`window.said = []; speechSynthesis.speak = (u) => { said.push(u.text); setTimeout(() => u.onend(), 20); }; 0`);
-    await page.click(button, 'the voice button');
+    if (await page.eval(shown(button))) throw new Error('the status bar speaks of a voice that is off');
+    await page.click('#view-menu-btn', 'View');
+    await choose(page, 'Voice');
     await page.waitFor('the voice to say that it is on', `said.join() === 'Voice on.'`);
     await hasKeyboard(page, id).catch(() => page.click(`#terminals .terminal-container.visible`, 'the terminal'));
     await talk(page, id, 'work');

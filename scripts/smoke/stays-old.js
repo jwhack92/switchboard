@@ -64,8 +64,7 @@ const WRONG = `(async () => {
   const asking = Object.values(signals).filter((entry) => SessionState.callsUser(entry, nowMs)).length;
   const button = document.getElementById('waiting-count-btn');
   same('the number that need you', button.hidden ? 0 : Number(/\\d+/.exec(button.textContent)?.[0]), asking);
-  const bar = document.getElementById('status-bar-info').textContent;
-  same('the number that run', Number(/(\\d+) running/.exec(bar)?.[1] || 0), active.length);
+  if (line) same('the number that run', Number(/(\\d+) running/.exec(line.title)?.[1] || 0), active.length);
   if (activeSessionId && document.getElementById('terminal-header').style.display !== 'none') {
     same('the header', document.getElementById('terminal-header-status').textContent, stops.includes(activeSessionId) ? 'Did not stop' : active.includes(activeSessionId) ? 'Running' : 'Stopped');
   }

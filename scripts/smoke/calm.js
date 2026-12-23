@@ -74,6 +74,24 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
+  await check('the list says who works in one line, its names begin at one place, and nothing is said of what is off', async () => {
+    const list = await page.eval(`(() => {
+      const line = document.getElementById('sidebar-countline'), names = [...document.querySelectorAll('#sidebar-content .session-item .session-summary')].filter((el) => el.checkVisibility());
+      return { line: line.textContent, totals: line.title.split('\\n').at(-1), lefts: new Set(names.map((el) => Math.round(el.getBoundingClientRect().left))).size, names: names.length };
+    })()`);
+    if (!/^\d+ (idle|working|finished)/.test(list.line) || !/^2 running · \d+ sessions · \d+ folders?/.test(list.totals)) throw new Error(JSON.stringify(list));
+    same('where the names begin', [list.names, list.lefts], [2, 1]);
+    const context = `document.querySelector('#si-${pay.id} .handoff-chip').checkVisibility()`;
+    same('the context in the row, far from a handoff', await page.eval(context), false);
+    same('the switch for titles while nothing is searched', await page.eval(`getComputedStyle(document.getElementById('search-titles-toggle')).visibility`), 'hidden');
+    await page.click('#search-input', 'the search box');
+    await page.key('Tab');
+    same('the next stop of the keyboard', await page.eval(`document.activeElement.id`), 'search-titles-toggle');
+    await picture();
+    await page.click(`${row(pay)} .session-summary`, pay.title);
+    await hasKeyboard(page, pay.id);
+  });
+
   await check('whatever comes and goes in the header, the terminal keeps its lines', async () => {
     // All at once, as on the worst day: a pull request, Remote Control, both notes about files, Ultracode, a handoff that is due.
     const crowd = (on) => page.eval(`(() => {

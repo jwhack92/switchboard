@@ -121,7 +121,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('a click on the header, the status bar or beside a panel leaves the keyboard in the terminal', async () => {
-    for (const place of ['#terminal-header-name', '#terminal-header-status', '#status-bar-info']) {
+    for (const place of ['#terminal-header-name', '#terminal-header-status', '#status-bar']) {
       await page.click(place);
       await hasKeyboard(page, gate.id, `after a click on ${place}`);
     }
