@@ -71,6 +71,16 @@ test('a start is a return: what finished without the app is not seen because its
   assert.deepEqual(h.take().at(-1), [['a'], h.now], 'typed into, it is');
 });
 
+test('at a start the sessions come after the window has the keyboard: that is no look at them either', () => {
+  const h = user([], { atWork: false });
+  h.presence.here({ focus: true });
+  h.after(1500, ['a']).run();
+  h.after(1500).presence.here({ focus: true });
+  assert.deepEqual(h.take(), []);
+  h.after(1500, ['b']).presence.here();
+  assert.deepEqual(h.take().map(([ids]) => ids), [['a'], ['b']], 'gone on to another one, both are seen');
+});
+
 test('a session that leaves the screen was seen until then, the next one from then on', () => {
   const h = user();
   h.after(5 * MIN).presence.here();
