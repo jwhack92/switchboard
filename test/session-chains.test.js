@@ -189,6 +189,29 @@ test('main takes only names, and forgets the ones it is not told again', () => {
   assert.equal(names.of('c'), '');
 });
 
+test('a new name counts at once in main, also while no page tells it: a window that is not seen reads no list', () => {
+  let tell;
+  const given = { c: 'Lamp 3' };
+  const names = createWorkNames({ ipcMain: { on: (_channel, run) => { tell = (told) => run({}, told); } }, givenOf: (id) => given[id] || '' });
+  tell({ c: 'Lamp' });
+  assert.equal(names.of('c'), 'Lamp');
+  given.c = 'Ship';
+  assert.equal(names.of('c'), '', 'then main says the name it has itself');
+  tell({ c: 'Ship' });
+  assert.equal(names.of('c'), 'Ship');
+});
+
+test('page: main is told again when the session gets a name and its row keeps the same one', () => {
+  const sessions = three({ c: { name: '' } });
+  const page = bootPage(sessions, { running: ['c'] });
+  page.names.remember('b', 'Lamp 2');
+  page.names.remember('c', 'Lamp 3');
+  page.fold();
+  sessions[2].name = 'Lamp 3';
+  page.fold();
+  assert.deepEqual(page.calls.filter(([what]) => what === 'names'), [['names', { c: 'Lamp' }], ['names', { c: 'Lamp' }]]);
+});
+
 test('no page names a session past its row: the same one would have two names', () => {
   // A part of a longer work by itself, the reading of names, and what shows both.
   const own = ['session-chains.js', 'history-parts.js', 'quick-switcher.js', 'ctx-handoff.js', 'main-fault-notice.js', 'archive-undo.js', 'window-title.js', 'sidebar-details.js'];
@@ -247,11 +270,15 @@ test('page: what has a row of its own is told to main, which archives a row with
   assert.deepEqual([...all.chains.ownRows('c')], []);
 });
 
-test('page: a part without a row of its own says which part it is, where sessions are listed one by one', () => {
+test('page: an earlier part says which part it is, with a row of its own or not: the row of the work can have the same name', () => {
   const sessions = three();
   const page = bootPage(sessions, { open: ['a'] });
   page.rows();
-  assert.deepEqual(Array.from(sessions, page.chains.partText), ['', ' (part 2 of 3)', '']);
+  assert.deepEqual(Array.from(sessions, page.chains.partText), [' (part 1 of 3)', ' (part 2 of 3)', '']);
+  assert.equal(page.chains.titleOf(sessions[0]), page.chains.titleOf({ ...sessions[2], name: 'Lamp' }));
+  page.chains.setOn(false);
+  page.fold();
+  assert.deepEqual(Array.from(sessions, page.chains.partText), ['', '', '']);
 });
 
 test('page: switched off, every session has its row and its own name, and the parts are still listed', () => {
