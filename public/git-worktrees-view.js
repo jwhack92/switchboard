@@ -15,12 +15,13 @@
 // launchNewSession, pathBasename (app.js), launchInView (switcher-actions.js),
 // launchTargetFor, PICONS (projects-view.js), rememberFocus (press-keys.js),
 // createGitGraphView, watchOnScreen (git-graph-view.js), openPanelOver
-// (git-graph-panel.js), gitEmptyState (project-git-view.js), GitLand (git-land.js), FileBrowser
+// (git-graph-panel.js), gitEmptyState (project-git-view.js), GitLand (git-land.js), BranchBehind (branch-behind.js), FileBrowser
 // (file-browser.js), WorktreeDialogs (git-worktrees-dialogs.js), window.api.
 
 (function (root) {
   const LOOKS_AT_ONCE = 2;
   const LOOKING = 'Looking…';
+  const MERGES_SHOWN = 3;
   const FRESH_MS = 10_000; // the page is drawn anew at each change of a session
 
   const el = makeEl;
@@ -29,7 +30,7 @@
 
   function stateOf(project, folderPath) {
     const key = `${project.id}\n${folderPath}`;
-    if (!states.has(key)) states.set(key, { key, folderPath, entries: null, facts: new Map(), sizes: new Map(), busy: new Map(), left: [], merges: [], looking: 0, request: 0, at: 0, error: '' });
+    if (!states.has(key)) states.set(key, { key, folderPath, entries: null, facts: new Map(), sizes: new Map(), busy: new Map(), left: [], merges: [], behind: null, chosen: new Set(), looking: 0, request: 0, at: 0, error: '' });
     const state = states.get(key);
     state.project = project;
     return state;
@@ -51,12 +52,13 @@
     if (result.ok) {
       state.entries = result.entries;
       const there = new Set(result.entries.map((entry) => entry.path));
+      for (const path of state.chosen) if (!there.has(path)) state.chosen.delete(path);
       for (const known of [state.facts, state.sizes]) for (const path of known.keys()) if (!there.has(path)) known.delete(path);
       state.left = result.entries.filter((entry) => !entry.foreign && !entry.bare).map((entry) => entry.path);
     }
     paint(state);
     lookOn(state);
-    if (result.ok) loadMerges(state, request);
+    if (result.ok) { loadMerges(state, request); loadBehind(state, request); }
   }
 
   /** What was merged here and can still be undone. */
@@ -66,6 +68,20 @@
     state.merges = merges;
     paint(state);
   }
+
+  /** How far each branch is behind the main one: one question for all of them. */
+  async function loadBehind(state, request = state.request) {
+    const branches = state.entries.map((entry) => entry.branch).filter(Boolean);
+    const behind = await window.api.gitLand('behind', placeOf(state), { branches }).catch((err) => ({ ok: false, error: err.message }));
+    if (request !== state.request) return;
+    const isSame = JSON.stringify(behind) === JSON.stringify(state.behind);
+    state.behind = behind;
+    for (const entry of state.entries) if (!canCatchUp(state, entry)) state.chosen.delete(entry.path);
+    if (!isSame) paint(state);
+  }
+
+  const behindOf = (state, entry) => (state.behind?.main ? state.behind.counts[entry.branch] : undefined);
+  const canCatchUp = (state, entry) => behindOf(state, entry) > 0 && !entry.gone && !entry.foreign && !entry.absent && !entry.bare;
 
   /** The next ones, while somebody can see them. What is left waits until then. */
   function lookOn(state) {
@@ -103,6 +119,19 @@
     GitLand.open({
       place: placeOf(state), branch: entry.branch, done: () => changed(state),
       remove: (path) => { const one = state.entries.find((other) => other.path === path && !other.main); if (one) removeOne(state, one); },
+    });
+  }
+
+  const bringOne = (state, entry) => GitLand.open({ place: placeOf(state), branch: entry.branch, bring: true, done: () => changed(state) });
+
+  function bringSeveral(state) {
+    const those = state.entries.filter((entry) => state.chosen.has(entry.path));
+    if (!those.length) return;
+    BranchBehind.several({
+      place: placeOf(state), main: state.behind.main, places: state.entries.map((entry) => entry.path),
+      items: those.map((entry) => ({ branch: entry.branch, path: entry.path, behind: behindOf(state, entry) })),
+      done: () => { state.chosen.clear(); changed(state); },
+      closed: () => { if (isShown(state) && !shown.host.contains(document.activeElement)) shown.host.querySelector('.wt-base button')?.focus(); },
     });
   }
 
@@ -251,6 +280,8 @@
     list.push(open ? [`${count(open, 'file')}${facts.cut ? ' or more' : ''} not committed`, 'waiting'] : ['All files committed', '']);
     if (facts.only) list.push([`${count(facts.only, 'commit')} only here`, 'waiting']);
     else if (facts.only === 0) list.push(['No commits only here', '']);
+    const behind = behindOf(state, entry);
+    if (behind !== undefined) list.push([BranchBehind.behindText(behind, state.behind.main), behind ? 'waiting' : '']);
     return list;
   }
 
@@ -260,6 +291,12 @@
     row.dataset.path = entry.path;
     const facts = state.facts.get(entry.path);
     const top = el('div', 'wt-top');
+    if (canCatchUp(state, entry)) {
+      const choose = Object.assign(el('input', 'wt-choose'), { type: 'checkbox', checked: state.chosen.has(entry.path) });
+      choose.setAttribute('aria-label', `Choose ${name}, to bring it up to date`);
+      choose.onchange = () => { if (choose.checked) state.chosen.add(entry.path); else state.chosen.delete(entry.path); paintBase(state); };
+      top.append(choose);
+    }
     top.append(el('span', 'wt-name', name));
     const branch = el('span', 'wt-branch mono');
     branch.innerHTML = PICONS.branch(12);
@@ -290,6 +327,7 @@
         button('Changes', `Changes in ${name}`, () => showChanges(state, entry)),
       );
       if (entry.branch) actions.append(button('Merge into…', `Merge ${entry.branch} into another branch`, () => mergeOne(state, entry), PICONS.branch(12)));
+      if (canCatchUp(state, entry)) actions.append(button(BranchBehind.bringLabel(state.behind.main), `Bring ${state.behind.main.branch} into ${entry.branch}`, () => bringOne(state, entry)));
     }
     if (there) {
       actions.append(button('Open folder', `Open the folder of ${name}`, () => openFolder(entry), PICONS.folder(12)));
@@ -315,6 +353,39 @@
       row.append(why);
     }
     return row;
+  }
+
+  /** Above the list: what the branches are counted from, since when that is known, and what can be done with several. */
+  function baseLine(state) {
+    const { main, canFetch } = state.behind || {};
+    if (!main && !canFetch) return null;
+    state.fetcher ||= BranchBehind.fetcher({ place: placeOf(state), done: () => loadBehind(state) });
+    const box = el('div', 'wt-base');
+    const line = el('div', 'bb-line');
+    const those = state.entries.filter((entry) => canCatchUp(state, entry));
+    const since = main && BranchBehind.sinceText(state.behind);
+    line.append(el('span', 'bb-text', !main ? 'No main branch is known here.'
+      : `${those.length ? `${count(those.length, 'worktree is', 'worktrees are')} behind` : 'No worktree is behind'} ${main.branch}${since ? `, ${since}` : ''}.`));
+    if (those.length > 1) {
+      const isAll = those.every((entry) => state.chosen.has(entry.path));
+      line.append(button(isAll ? 'Choose none' : 'Choose all', isAll ? 'Choose no worktree' : `Choose all ${those.length} worktrees that are behind`, () => {
+        state.chosen = new Set(isAll ? [] : those.map((entry) => entry.path));
+        paint(state);
+      }));
+      const n = state.chosen.size;
+      const bring = button(n ? `Bring ${main.name} into ${n}…` : `Bring ${main.name} into several…`, n ? `Bring ${main.branch} into the ${n} chosen` : `Bring ${main.branch} into several. Choose them in the list first`, () => bringSeveral(state));
+      bring.setAttribute('aria-disabled', String(!n));
+      if (!n) bring.title = 'Choose them in the list first';
+      line.append(bring);
+    }
+    if (canFetch) line.append(state.fetcher.button, state.fetcher.said);
+    box.append(line);
+    return box;
+  }
+
+  function paintBase(state) {
+    const old = shown?.state === state && shown.host.querySelector('.wt-base');
+    if (old) old.replaceWith(baseLine(state));
   }
 
   function paintRow(state, path) {
@@ -360,12 +431,20 @@
         button('Take off the list…', 'Take worktrees without a folder off the list', () => forget(state)));
       section.append(note);
     }
-    for (const merge of state.merges) {
+    const base = baseLine(state);
+    if (base) section.append(base);
+    // After several at once the list would begin below the window.
+    const older = el('details', 'wt-older');
+    older.append(el('summary', '', `${state.merges.length - MERGES_SHOWN} more that can be undone`));
+    older.open = !!state.olderOpen;
+    older.ontoggle = () => { state.olderOpen = older.open; };
+    for (const [i, merge] of state.merges.entries()) {
       const line = el('div', 'wt-landed');
       line.append(el('span', '', `${merge.branches.map((name) => `“${name}”`).join(', ')} ${merge.branches.length === 1 ? 'is' : 'are'} merged into “${merge.into}”.`),
         button('Undo', `Undo the merge into ${merge.into}`, () => undoMerge(state, merge)));
-      section.append(line);
+      (i < MERGES_SHOWN ? section : older).append(line);
     }
+    if (state.merges.length > MERGES_SHOWN) section.append(older);
     const list = el('ul', 'wt-list');
     list.append(...state.entries.map((entry) => rowFor(state, entry)));
     section.append(list);
@@ -385,5 +464,5 @@
     shown.end = watchOnScreen(host, (visible) => seen(state, visible));
   }
 
-  root.GitWorktrees = { render, changed };
+  root.GitWorktrees = { render, changed, questionFor };
 })(typeof window !== 'undefined' ? window : globalThis);

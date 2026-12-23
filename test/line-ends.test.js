@@ -73,7 +73,7 @@ test('sizes in random order, while text is printed and while it is handed to ano
   const { SerializeAddon } = require('@xterm/addon-serialize');
   const { load } = require('../test-support/source-cut');
   const { textToHandOver } = load(require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/session-snapshot.js'), 'utf8'),
-    { file: 'public/session-snapshot.js', globals: { console } });
+    { file: 'public/session-snapshot.js', globals: { console, window: { api: {} } } });
   for (let seed = 1; seed <= 12; seed++) {
     const random = createRandom(seed);
     const between = (low, high) => low + Math.floor(random() * (high - low + 1));

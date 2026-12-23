@@ -222,6 +222,17 @@ test('a start left out because the last run works is counted there', () => {
   assert.equal(h.last().skipped, 2);
 });
 
+test('the app ends: a run whose session goes on without the app is not over', () => {
+  const h = boot({ schedules: [DAILY, { ...DAILY, id: 'other' }] });
+  const stays = h.start('daily', 's1');
+  h.start('other', 's2');
+  h.runs.changed('s1', { busy: true });
+  h.runs.changed('s2', { busy: true });
+  h.runs.quitting((session) => session === stays);
+  assert.deepEqual([h.last('daily').state, h.last('other').state], ['working', 'stopped']);
+  assert.deepEqual(h.timers, []);
+});
+
 // --- Missed ---
 
 const HOUR = 60 * MIN;
@@ -394,4 +405,64 @@ test('the end of a transcript', async () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a run whose session went on without the app goes on; the others were closed with it', async () => {
+  const h = boot();
+  h.start('daily', 's1');
+  await h.signal('s1', 'busy');
+  await h.signal('s1', 'asks');
+  const kept = h.last();
+  const session = { id: 's1', projectPath: '/p' };
+  const g = boot({ db: h.db, at: h.now + MIN });
+  g.sessions.set('s1', session);
+  g.runs.resume(session, { id: kept.id, scheduleId: 'daily', state: 'waiting', seen: 'waiting' });
+  g.runs.startup();
+  assert.equal(g.last().state, 'waiting');
+  await g.signal('s1', 'busy');
+  await g.signal('s1', 'rest');
+  assert.equal(g.last().state, 'finished');
+  g.runs.resume(session, { id: 'gone', scheduleId: 'daily', state: 'working' }); // its row was deleted
+  assert.equal(g.db.getScheduleRun('gone'), null);
+});
+
+test('a run whose session goes on over a restart: the look that the quit broke off is made again', async () => {
+  /** Quits, and starts again with the session and its run as they were noted. */
+  const again = (h, session) => {
+    const { id, scheduleId, state, seen, isNew } = session._scheduleRun;
+    h.runs.quitting(() => true);
+    const g = boot({ db: h.db, at: h.now });
+    const back = { id: session.id, projectPath: '/p' };
+    g.sessions.set(back.id, back);
+    g.runs.resume(back, { id, scheduleId, state, seen, isNew });
+    g.runs.startup();
+    return g;
+  };
+  // Its turn is over, and the last line was not in the transcript yet.
+  const h = boot();
+  const session = h.start();
+  await h.signal('s1', 'busy');
+  h.end = { state: 'open', reply: '' };
+  await h.signal('s1', 'rest');
+  assert.equal(h.last().state, 'working');
+  const g = again(h, session);
+  await settle();
+  assert.deepEqual([g.last().state, g.last().reply], ['finished', 'All is well']);
+
+  // One that has not said a word: it may stand at a sign-in.
+  const n = boot();
+  const m = again(n, n.start());
+  m.end = { state: 'none', reply: '' };
+  await settle();
+  assert.equal(m.last().state, 'working');
+  await m.pass(2 * MIN);
+  assert.equal(m.last().state, 'waiting');
+
+  // One that works is left alone.
+  const w = boot();
+  const working = w.start();
+  await w.signal('s1', 'busy');
+  const v = again(w, working);
+  await v.pass(10 * MIN);
+  assert.deepEqual([v.last().state, v.reads], ['working', 0]);
 });

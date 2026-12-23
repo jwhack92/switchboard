@@ -9,7 +9,7 @@
   /** What comes sooner was meant for what was there before: the second click of a double-click, typing. */
   const GUARD_MS = 350;
 
-  let open = null; // { token, dialog, cancel, finish, openedAt } while it is on screen
+  let open = null; // { token, dialog, first, finish, openedAt } while it is on screen
 
   const el = (...args) => makeEl(...args); // utils.js
 
@@ -35,19 +35,11 @@
     return names;
   }
 
-  function build(question, finish) {
-    const dialog = el('dialog', 'quit-question');
-    dialog.setAttribute('role', 'alertdialog');
-    dialog.setAttribute('aria-labelledby', 'quit-question-title');
-    dialog.setAttribute('aria-describedby', 'quit-question-intro quit-question-back');
-    const box = el('div', 'add-project-dialog app-dialog');
-    const title = el('h3', '', question.title);
-    title.id = 'quit-question-title';
-    const intro = el('p', 'quit-question-intro', question.intro);
-    intro.id = 'quit-question-intro';
-
+  /** One paragraph and what it is about: { intro, sessions, more, lines }. */
+  function listOf(part, finish) {
+    const intro = el('p', 'quit-question-intro', part.intro);
     const list = el('ul', 'quit-question-list');
-    for (const session of question.sessions) {
+    for (const session of part.sessions) {
       const item = el('li');
       const go = el('button', 'quit-question-session');
       go.title = 'Go to this session and do not quit';
@@ -56,25 +48,49 @@
       item.append(go);
       list.append(item);
     }
-    if (question.more) list.append(el('li', 'quit-question-line', `and ${question.more} more`));
-    for (const line of question.lines) list.append(el('li', 'quit-question-line', line));
+    if (part.more) list.append(el('li', 'quit-question-line', `and ${part.more} more`));
+    for (const line of part.lines) list.append(el('li', 'quit-question-line', line));
+    return list.childElementCount ? [intro, list] : [];
+  }
+
+  function build(question, finish) {
+    const dialog = el('dialog', 'quit-question');
+    dialog.setAttribute('role', 'alertdialog');
+    dialog.setAttribute('aria-labelledby', 'quit-question-title');
+    dialog.setAttribute('aria-describedby', 'quit-question-intro quit-question-back');
+    const box = el('div', 'add-project-dialog app-dialog');
+    const title = el('h3', '', question.title);
+    title.id = 'quit-question-title';
+    // What can go on without the app stands first (quit-work.js).
+    const lists = [...(question.goesOn ? listOf(question.goesOn, finish) : []), ...listOf(question, finish)];
+    if (lists[0]) lists[0].id = 'quit-question-intro';
 
     const back = el('p', 'quit-question-back', question.back);
     back.id = 'quit-question-back';
     const actions = el('div', 'add-project-actions');
     const cancel = el('button', 'add-project-cancel-btn', 'Cancel');
     cancel.addEventListener('click', () => finish(null));
-    const confirm = el('button', 'add-project-add-btn app-dialog-danger', question.confirm);
-    confirm.addEventListener('click', () => finish('stop'));
-    actions.append(cancel, confirm);
-    box.append(title, intro, list, back, actions);
+    actions.append(cancel);
+    // The red one is always the one that ends the most.
+    const addChoice = (label, answer, danger) => {
+      if (!label) return null;
+      const button = el('button', `add-project-add-btn${danger ? ' app-dialog-danger' : ''}`, label);
+      button.addEventListener('click', () => finish(answer));
+      actions.append(button);
+      return button;
+    };
+    const keep = addChoice(question.keep, 'keep', !question.confirm);
+    addChoice(question.confirm, 'stop', true);
+    box.append(title, ...lists, back, actions);
     dialog.append(box);
-    return { dialog, cancel };
+    // Nothing is lost by the choice that lets everything go on. When something stops in any case, there is no such choice.
+    const losesNothing = question.keep && question.confirm && !question.sessions.length && !question.lines.length;
+    return { dialog, first: losesNothing ? keep : cancel };
   }
 
   function show(token, question) {
     if (open) {
-      if (open.token === token && open.dialog.isConnected) { open.cancel.focus(); return; }
+      if (open.token === token && open.dialog.isConnected) { open.first.focus(); return; }
       open.close();
     }
     const previous = document.activeElement;
@@ -93,13 +109,13 @@
       if (!document.querySelector('.app-dialog-overlay')) restoreFocusAfterAppDialog(previous);
       window.api.replyQuitQuestion('answer', token, answer);
     };
-    const { dialog, cancel } = build(question, finish);
+    const { dialog, first } = build(question, finish);
     dialog.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
     document.body.append(dialog);
     dialog.showModal();
-    open = { token, dialog, cancel, finish, close, openedAt: performance.now(), byKey: false };
+    open = { token, dialog, first, finish, close, openedAt: performance.now(), byKey: false };
     globalThis.logShown?.('question before a quit');
-    cancel.focus();
+    first.focus();
   }
 
   // Registered as the page loads, so it comes before the listeners of the
@@ -120,7 +136,7 @@
       open.byKey = true;
       if (e.key === 'Escape') open.finish(null);
       else if (at >= 0) buttons[at].click();
-      else open.cancel.focus();
+      else open.first.focus();
       if (open) open.byKey = false;
     }
   }

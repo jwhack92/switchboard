@@ -674,6 +674,16 @@ test('buttonModel: rule 1, plain terminals never show the button', () => {
   })).visible, false);
 });
 
+test('without the hook there is no Hand off and no Ultracode, until one of its files is there', () => {
+  assert.equal(buttonModel(buttonArgs({ noHook: true, state: null })).visible, false);
+  assert.equal(buttonModel(buttonArgs({ noHook: true })).visible, true, 'a state was read');
+  assert.equal(buttonModel(buttonArgs({ noHook: false, state: null })).visible, true, 'the hook is there and has not said anything yet');
+  const ultra = (over) => require(MODULE_PATH).ultracodeModel({ running: true, ultracodeValue: null, ...over }).visible;
+  assert.equal(ultra({ noHook: true }), false);
+  assert.equal(ultra({ noHook: false }), true);
+  assert.equal(ultra({ noHook: true, ultracodeValue: true }), true);
+});
+
 test('buttonModel: rule 2, a request in flight shows a disabled "Writing…"', () => {
   const m = buttonModel(buttonArgs({ request: { phase: 'requested', atMs: 1990000 } }));
   assert.equal(m.visible, true);
@@ -2443,6 +2453,17 @@ test('browser: a reload forgets the events the window had seen', async () => {
 function ctxReply(h, over = {}) {
   return { sidecar: VM_SIDECAR, state: endedState(h), ...over };
 }
+
+test('browser: Hand off is in the header only where main sees the folder of the hook, and comes when it is made', async () => {
+  const h = boot({ readCtxState: true });
+  const nothing = { sidecar: null, state: null, codes: { sidecar: 'ENOENT', state: 'ENOENT' } };
+  h.knobs.ctxReply = () => ({ ...nothing, hook: false });
+  await h.refresh();
+  assert.equal(h.header().primary, null);
+  h.knobs.ctxReply = () => ({ ...nothing, hook: true });
+  await h.refresh();
+  assert.equal(h.header().primary, 'Hand off');
+});
 
 test('browser: readCtxState with a boolean busy replaces the ask-first rule', async () => {
   const h = boot({ readCtxState: true });

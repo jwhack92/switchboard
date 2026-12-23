@@ -378,3 +378,14 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
   assert.equal(calls[0][2], ids);
   assert.equal(calls[2][2], ids);
 });
+
+test('a change the watch did not tell of goes the same way, and nothing does after the end', () => {
+  const h = boot();
+  h.watcher.missed(at('F', 'a.jsonl'));
+  assert.deepEqual(h.of('noteTranscript'), [['noteTranscript', at('F', 'a.jsonl')]]);
+  h.advance(500);
+  assert.deepEqual(h.of('refresh').map(([, folder, ids]) => [folder, [...ids]]), [['F', ['a']]]);
+  h.watcher.close();
+  h.watcher.missed(at('F', 'a.jsonl'));
+  assert.equal(h.of('noteTranscript').length, 1);
+});

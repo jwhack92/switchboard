@@ -30,7 +30,7 @@ function boot() {
   const note = (name) => () => { calls.push(name); };
   Object.assign(page.window, { api: { platform: 'win32', onViewHistory: (cb) => { page.command = cb; } }, ICONS: { fileIcon: () => '' }, FileBrowser: { breadcrumbFor: () => null } });
 
-  const app = load(`var quickSwitcher = null, historyPanel = null, processView = null;\n${SOURCE}`, {
+  const app = load(`var quickSwitcher = null, historyPanel = null, processView = null, noteGraph = null;\n${SOURCE}`, {
     file: 'public/recent-files.js',
     globals: {
       ...page.globals, isMac: false, terminalsEl: page.make('div'),

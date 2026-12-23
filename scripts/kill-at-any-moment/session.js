@@ -82,7 +82,7 @@ async function look(run) {
   const kept = await run.page.eval(`(async () => {
     const api = window.api;
     const [lists, order, stars, colors, groups, global, keys, schedules, prompts, sets, marks] = await Promise.all([
-      api.getProjectLists(), api.getSetting('sidebarProjectOrder'), api.getProjectStars(), api.getFolderColors(), api.getFolderGroups(),
+      api.getProjectLists().then(JSON.parse), api.getSetting('sidebarProjectOrder'), api.getProjectStars(), api.getFolderColors(), api.getFolderGroups(),
       api.getSetting('global'), api.getAppKeys(), api.listSchedules(), api.savedPrompts('list'), api.startSets('list'), api.getBookmarks(),
     ]);
     const { sidebarWidth, ...settings } = global || {};

@@ -28,14 +28,16 @@ const LOOK = `(() => {
     // As a text: an array for each would be one more array that grows.
     const known = ((looks.sizes.get(it) ?? '') + ' ' + size).trim().split(' ').map(Number);
     looks.sizes.set(it, known.join(' '));
-    if (known.length < 3 || !known.every((n, i) => !i || n > known[i - 1])) continue;
+    // Of many looks a few may find nothing new, but none finds less.
+    const rises = known.filter((n, i) => i && n > known[i - 1]).length;
+    if (known.length < 3 || rises < Math.max(2, (known.length - 1) * 0.6) || known.some((n, i) => i && n < known[i - 1])) continue;
     const last = kind === 'Array' ? it.slice(-1).map((v) => [show(v)]) : [...it.entries()].slice(-1).map(([k, v]) => (kind === 'Map' ? [show(k), show(v)] : [show(k)]));
     grown.push({ kind, sizes: known, last: last.flat().join(' => ') });
   }
   return grown.sort((a, b) => b.sizes.at(-1) - b.sizes[0] - a.sizes.at(-1) + a.sizes[0]).slice(0, 25);
 })()`;
 
-/** The lists that were longer at each look than at the one before, longest first. Empty at the first two looks. */
+/** The lists that were longer at each look than at the one before (at most of them, when there are many), longest first. Empty at the first two looks. */
 async function grownLists(target) {
   await collectGarbage(target);
   const found = [];

@@ -206,6 +206,19 @@ test('a click on one that runs elsewhere: open it anyway, look at its messages, 
   }
 });
 
+test('a click on one that went on and may still run: the same question in other words, and no way to attach', async () => {
+  for (const kept of ['no-answer', 'other-version', 'in-use', 'late']) {
+    const { calls, ctx, open } = page(['other'], { kept });
+    const asked = [];
+    const { confirmDialog } = ctx;
+    ctx.confirmDialog = (message, options) => { asked.push(message, options.title); return confirmDialog(message, options); };
+    await open();
+    assert.deepEqual(calls.slice(3), [['ask', 'Pier', 'Message history', 'Open here anyway'], ['show', 'S'], ['start', 'open']]);
+    assert.match(asked[0], /It went on when Switchboard closed[^]*two programs write into one conversation/);
+    assert.equal(asked[1], 'This session may still run');
+  }
+});
+
 test('a click on a background session: attach, messages, or nothing', async () => {
   const ask = ['ask', 'Pier', 'Attach', 'Message history'];
   for (const [answer, ...then] of [[true, ['show', 'S'], ['start', 'attach']], ['other', ['messages', 'S']], [false]]) {
@@ -251,4 +264,10 @@ test('a file that a scanner holds, or that is half written, does not say that no
   held = Infinity;
   assert.deepEqual(await h.elsewhere.check('live'), { background: false, canAttach: false }, 'held for long: what it said before counts');
   assert.equal(await h.elsewhere.check('other'), null);
+});
+
+test('the sessions that may be open are known before anybody watches: those whose process is there', async (t) => {
+  const h = setup(t, { files: [file(10, 'live'), file(11, 'gone'), file(12, 'other', {})], processes: { 10: NOW - 500, 12: 'other user' } });
+  assert.deepEqual([...await h.elsewhere.maybeOpen()].sort(), ['live', 'other']);
+  assert.deepEqual([h.elsewhere.snapshot(), h.samples], [{}, 0], 'no process list for that');
 });

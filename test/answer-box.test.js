@@ -43,7 +43,7 @@ function boot({ platform = 'win32' } = {}) {
     electron: { BrowserWindow, screen: { getCursorScreenPoint: () => ({ x: 1, y: 1 }), getDisplayNearestPoint: () => h.display, getDisplayMatching: () => h.display } },
     log: { warn() {}, error() {} }, platform,
     waitingIds: () => h.waiting, finished: () => h.done,
-    findSession: (id) => ({ id, session: { projectPath: `C:\\work\\${id}-folder`, isPlainTerminal: id === 'shell', sig: { needsYouSinceMs: since[id] ?? 0 } } }),
+    findSession: (id) => ({ id: h.live?.[id] || id, session: { projectPath: `C:\\work\\${id}-folder`, isPlainTerminal: id === 'shell', sig: { needsYouSinceMs: since[id] ?? 0 } } }),
     titleOf: (id) => (id === 'unnamed' ? '' : `Title\n${id}`),
     questions: async (tell) => { h.tell = tell; h.calls.push('questions'); return h.waiting.map((sessionId) => ({ sessionId, text: `ask ${sessionId}` })); },
     answer: async (wanted) => { h.calls.push(['answer', wanted]); return { ok: true }; },
@@ -185,11 +185,16 @@ test('an answer and a message go by the ways there are, and only words of a sess
   h.opened();
   const wanted = { sessionId: 'a', key: 'k', n: 1 };
   await h.say('answer', wanted);
-  await h.say('send', 'c', 'go on');
+  await h.say('send', 'c', 'go on', 2000);
+  assert.match((await h.say('send', 'c', 'go on', 1999)).why, /finished another turn/, 'for what it said before');
+  h.live = { c: 'c2' };
+  assert.match((await h.say('send', 'c', 'go on', 2000)).why, /another conversation/, 'after /clear');
+  h.live = {};
   assert.deepEqual(await h.say('send', 'c', { text: 1 }), { sent: false, why: 'This is no message.' });
   assert.equal(await h.say('words', 'c'), 'done');
   assert.equal(await h.say('words', '../../secret'), '');
-  h.say('seen', 'c');
+  h.say('seen', 'c', 1999); // it has finished again since
+  h.say('seen', 'c', 2000);
   h.say('seen', 7);
   assert.deepEqual(h.calls, [['answer', wanted], ['send', 'c', 'go on'], ['words', 'c', 77], ['seen', 'c']]);
 });

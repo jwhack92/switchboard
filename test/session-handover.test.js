@@ -918,3 +918,31 @@ test('once a window has opened the session, no more than usual is kept of it', (
     assert.ok(s.recentSize <= RECENT_MAX, `${s.recentSize} characters are kept`);
   }
 });
+
+test('the screen of a terminal that another process keeps: its text with the number of the last byte in it', () => {
+  const handover = createSessionHandover();
+  const session = { pty: { position: 0 }, outputBuffer: [] };
+  const print = (text) => { session.pty.position += Buffer.byteLength(text); return handover.note(session, text); };
+  print('ab');
+  const mark = print('\u00e9\x1b[3');
+  print('1mred');
+  assert.deepEqual(handover.screenOf(session, { text: 'ab\u00e9', mark }), { text: 'ab\u00e9\x1b[3', at: 7 });
+  assert.equal(handover.screenOf(session, { text: 'x', mark: 99 }), null, 'of another terminal');
+  assert.equal(handover.screenOf(session, null), null);
+  for (let i = 0; i < 3; i++) print('x'.repeat(200 * 1024));
+  assert.equal(handover.screenOf(session, { text: 'ab', mark }), null, 'where it ended is no longer known');
+  const own = { pty: {}, outputBuffer: [] };
+  const last = handover.note(own, 'text');
+  assert.equal(handover.screenOf(own, { text: 'text', mark: last }), null, 'a terminal of the app has no numbers');
+});
+
+test('one that went on without the app: text cut at the front gets the switches it can no longer hold, once, and no old question', () => {
+  const handover = createSessionHandover();
+  const session = { altScreen: true, outputMark: 3 };
+  handover.resume(session, { older: 'line \x1b[6n\x1b]52;c;c2VjcmV0\x07end', isWhole: false });
+  const text = handover.textOf(session);
+  assert.ok(text.startsWith('\x1b[?1049h'), JSON.stringify(text));
+  assert.ok(text.includes('line end') && !text.includes('c2VjcmV0') && !text.includes('\x1b[6n'));
+  handover.resume(session, { older: 'whole', isWhole: true });
+  assert.equal(handover.textOf(session), 'whole');
+});

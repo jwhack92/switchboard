@@ -909,6 +909,16 @@ async function runChecks(run, out, results) {
     if (text.indexOf('session exited') < text.indexOf('the harbor is closed')) throw new Error('the end is shown above the last output');
   }, { known: 'the end is shown above the last output', rare: true });
 
+  await check('Dismiss takes the terminal of a session that ended by itself away, once it is off the screen', async () => {
+    const { id } = SESSIONS.ends;
+    const kept = `openSessions.has(${JSON.stringify(id)})`;
+    await page.click(`${row(SESSIONS.special)} .session-summary`, 'another session');
+    if (!await page.eval(kept)) throw new Error('it was gone before it was dismissed');
+    await page.eval(`document.querySelector(${JSON.stringify(`${row(SESSIONS.ends)} .session-dismiss-btn`)}).click()`);
+    await page.waitFor('its terminal to go', `!(${kept})`);
+    await hasKeyboard(page, SESSIONS.special.id);
+  });
+
   await check('a session that cannot start says why', async () => {
     await page.click(`${row(SESSIONS.gone)} .session-summary`, 'the row of the session');
     await page.waitFor('the reason on screen', `document.body.innerText.includes('no longer exists') || (activeSessionId === ${JSON.stringify(SESSIONS.gone.id)} && ${screenOf(SESSIONS.gone.id)}.includes('no longer exists'))`, 3000);

@@ -105,10 +105,11 @@ test('main tells of what changes a folder, and not of what only looks', async ()
   assert.deepEqual(sent, []);
   for (const action of ['add', 'prune', 'remove']) assert.equal((await handlers['git-worktrees'](event, action, 'p', '/w/a')).ok, true);
   assert.deepEqual(sent.splice(0), Array(3).fill(['/w/a', true]));
-  require('../git-land-ipc').registerGitLandIpc({ ipcMain, log, projects, sessionFolders: () => ['/w/b'], create: () => all, told: toldOf });
-  await handlers['git-land'](event, 'merges', { folder: '/w/b' });
+  require('../git-land-ipc').registerGitLandIpc({ ipcMain, log, projects, sessionFolders: () => ['/w/b'], create: () => all, createBehind: () => all, told: toldOf });
+  for (const action of ['merges', 'behind']) await handlers['git-land'](event, action, { folder: '/w/b' });
   assert.deepEqual(sent, []);
   await handlers['git-land'](event, 'merge', { folder: '/w/b' });
   await handlers['git-land'](event, 'undo', { projectId: 'p', folderPath: '/w/a' });
-  assert.deepEqual(sent, [['/w/b', true], ['/w/a', true]]);
+  await handlers['git-land'](event, 'fetch', { folder: '/w/b' });
+  assert.deepEqual(sent, [['/w/b', true], ['/w/a', true], ['/w/b', true]]);
 });

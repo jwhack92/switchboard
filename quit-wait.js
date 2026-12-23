@@ -32,11 +32,13 @@ const BUSY_WAIT_MS = 120000;
 const STEP_MS = 1000;
 
 /**
- * holdQuitForTerminals({ app, launches, log })
+ * holdQuitForTerminals({ app, launches, log, leaving })
  *   app        Electron's; its 'will-quit' is listened to here, so this comes
  *              before any handler that asks holding()
  *   launches   pty-spawn.js: liveCount, creatingCount, closingCount, endStarting,
  *              endLeft, whenAllEnded
+ *   leaving()  a promise of the hand-over to the process that keeps sessions
+ *              running (kept-sessions.js), or null
  *   holding()  the quit is held back now: a will-quit handler does nothing
  *   begun()    the wait has begun, and may be over: every step of before-quit
  *              has been done, so another app.quit() does none again
@@ -44,7 +46,7 @@ const STEP_MS = 1000;
  *              quit is held, and the app starts anew after it; a window made now
  *              would be closed with it. false: nothing was done
  */
-function holdQuitForTerminals({ app, launches, log, now = Date.now }) {
+function holdQuitForTerminals({ app, launches, log, leaving = () => null, now = Date.now }) {
   let state = 'none'; // 'none' | 'holding' | 'over'
   let again = false;
 
@@ -65,14 +67,14 @@ function holdQuitForTerminals({ app, launches, log, now = Date.now }) {
   }
 
   app.on('will-quit', (event) => {
-    if (state === 'over' || (state === 'none' && launches.liveCount() === 0)) return;
+    if (state === 'over' || (state === 'none' && launches.liveCount() === 0 && !leaving())) return;
     event.preventDefault();
     if (state === 'holding') return;
     state = 'holding';
     const count = launches.liveCount();
     const started = now();
     launches.endStarting();
-    allEnded(started).then((all) => {
+    Promise.all([allEnded(started), leaving()]).then(([all]) => {
       if (all) log.info(`[quit] ${count} terminals ended in ${now() - started} ms`);
       else log.warn(`[quit] ${launches.liveCount()} of ${count} terminals have not ended in ${now() - started} ms`);
     }).catch((error) => log.error('[quit] waiting for the terminals failed:', error)).finally(() => {

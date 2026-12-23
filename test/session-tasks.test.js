@@ -341,3 +341,10 @@ test('100 MB: a list near the end is found there, one far back is put together, 
     fs.rmSync(h.file());
   }
 });
+
+test('main.js: every way back on the screen has the missed lists read, and so has the slow look', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  const [, names] = /for \(const name of \[([^\]]+)\]\) win\.on\(name, sessionTasks\.seen\)/.exec(src);
+  assert.deepEqual(names.match(/\w+/g), ['show', 'restore', 'maximize', 'focus'], 'a minimized window that was maximized says only that');
+  assert.match(src, /readStatuses: \(\) => \{ cliStatus\.readAgain\(\); sessionTasks\.seen\(\); \}/);
+});

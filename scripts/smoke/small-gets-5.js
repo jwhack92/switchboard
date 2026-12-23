@@ -134,11 +134,11 @@ async function runChecks(run, out, results) {
 
   await check('the title of a button follows the key the user gives its action', async () => {
     const title = (id) => page.eval(`document.getElementById(${JSON.stringify(id)}).title`);
-    if (await title('new-tmp-btn') !== 'New Scratch session (Ctrl+Shift+T)') throw new Error(await title('new-tmp-btn'));
+    if (await title('new-tmp-btn') !== 'New session without a project, in the folder Scratch (Ctrl+Shift+T)') throw new Error(await title('new-tmp-btn'));
     if (await title('help-btn') !== 'What is new, and all keys (F1)') throw new Error(await title('help-btn'));
     if (await title('settings-filter') !== 'Find a setting (Ctrl+F)') throw new Error(await title('settings-filter'));
     await page.eval(`window.AppKeys.use({ scratch: 'F9' })`);
-    if (await title('new-tmp-btn') !== 'New Scratch session (F9)') throw new Error(await title('new-tmp-btn'));
+    if (await title('new-tmp-btn') !== 'New session without a project, in the folder Scratch (F9)') throw new Error(await title('new-tmp-btn'));
     await page.eval('window.AppKeys.use({})');
   });
 

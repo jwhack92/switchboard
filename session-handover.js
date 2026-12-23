@@ -54,9 +54,15 @@ function note(session, data) {
   session.outputMark = (session.outputMark || 0) + 1;
   const recent = session.recentOutput || (session.recentOutput = []);
   recent.push(data);
+  // Where the piece ends in all that a terminal of the other process printed (terminal-holder-client.js).
+  const ends = session.pty?.position === undefined ? null : (session.recentEnds ||= []);
+  ends?.push(session.pty.position);
   session.recentSize = (session.recentSize || 0) + data.length;
   const max = session.move || Date.now() < (session.heldUntil || 0) ? MOVING_MAX : RECENT_MAX;
-  while (session.recentSize > max && recent.length > 1) session.recentSize -= recent.shift().length;
+  while (session.recentSize > max && recent.length > 1) {
+    session.recentSize -= recent.shift().length;
+    ends?.shift();
+  }
   return session.outputMark;
 }
 
@@ -77,6 +83,16 @@ function begunSequence(session, mark) {
 function isUsable(session, snapshot) {
   return !!snapshot && typeof snapshot.text === 'string'
     && Number.isInteger(snapshot.mark) && snapshot.mark > 0 && snapshot.mark <= (session.outputMark || 0);
+}
+
+/**
+ * A page's snapshot as text for a terminal that begins anew, and how far in the
+ * output of the program it reaches: { text, at }. Null when nobody can say that.
+ */
+function screenOf(session, snapshot) {
+  if (!isUsable(session, snapshot)) return null;
+  const at = session.recentEnds?.[indexAfter(session, snapshot.mark) - 1];
+  return at === undefined ? null : { text: snapshot.text + begunSequence(session, snapshot.mark), at };
 }
 
 /** The snapshot and all that came after it. Null when no page had one to give. */
@@ -160,6 +176,8 @@ function createSessionHandover() {
     let chunks = [];
     let last = ''; // what the text itself may lack, after it
     if (moved !== null) {
+      // Raw output, and not only the text of a terminal: it goes on where it was drawn (output-tail.js).
+      if (session.move.snapshot.size) chunks.push(session.move.snapshot.size);
       chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
       chunks.push(...replayed(session));
@@ -184,13 +202,34 @@ function createSessionHandover() {
     return chunks.map((data, i) => (i === end && session.outputMark ? [data, session.outputMark] : [data]));
   }
 
+  /**
+   * A session that went on without the app (kept-return.js) is there again. Whoever
+   * opens it first gets its screen of then and what it printed since.
+   *   older     what was printed without anybody to see it, or after the screen
+   *   isWhole   nothing is missing before `older`
+   */
+  function resume(session, { screen = '', older = '', isWhole }) {
+    // Done or answered at the time, or too late now: see replayed().
+    let text = screen + older.replace(COPY, '').replace(QUESTION, '');
+    if (!isWhole) {
+      const begun = unfinishedEscape(text);
+      if (!session.isPlainTerminal && beginsOnAlternate(text, session.altScreen)) text = ALT_SCREEN + text;
+      text = text.slice(0, text.length - begun.length) + inputModes(session) + begun;
+    }
+    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: session.lastSize }, unseen: 0 };
+    session.rendererAttached = false;
+  }
+
+  /** What a window would show of a session now. */
+  const textOf = (session) => movedText(session) ?? replayed(session).join('');
+
   /** All a session printed that ended on its way to this window; '' when there is none. Given once. */
   function lastOutput(sessionId, windowId) {
     for (const move of moves) {
       const { session } = move;
       if (move.windowId !== windowId || !session.exited) continue;
       if (move.sessionId !== sessionId && session.realSessionId !== sessionId) continue;
-      const text = movedText(session) ?? replayed(session).join('');
+      const text = textOf(session);
       moves.delete(move);
       session.move = null;
       return text;
@@ -216,7 +255,7 @@ function createSessionHandover() {
     for (const move of moves) if (move.windowId === windowId) moves.delete(move);
   }
 
-  return { note, hold, hasLess, leave, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
+  return { note, hold, hasLess, leave, screenOf, resume, textOf, begin, attach, lastOutput, pageLoaded, pageGone, windowGone };
 }
 
 module.exports = { createSessionHandover, RECENT_MAX, MOVING_MAX };

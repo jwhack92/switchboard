@@ -17,6 +17,9 @@ const folderAccess = require('./folder-access');
 
 const IDE_DIR = path.join(os.homedir(), '.claude', 'ide');
 
+/** Claude Code was seen to connect again by itself for about this long after its server had gone. */
+const RECONNECT_MS = 20 * 1000;
+
 // sessionId → ServerEntry
 const servers = new Map();
 
@@ -341,24 +344,30 @@ async function removeDeadLocks() {
   for (const name of names.filter((one) => one.endsWith('.lock'))) {
     const file = path.join(IDE_DIR, name);
     try {
-      const { ideName, pid } = JSON.parse(await fs.promises.readFile(file, 'utf8'));
+      const text = await fs.promises.readFile(file, 'utf8');
+      const { ideName, pid } = JSON.parse(text);
       if (ideName !== 'Switchboard' || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
-      try { process.kill(pid, 0); } catch (err) { if (err.code === 'ESRCH') await fs.promises.unlink(file); }
+      try { process.kill(pid, 0); } catch (err) {
+        // A session that went on without the app can have its server, and so this file, again by now.
+        if (err.code === 'ESRCH' && fs.readFileSync(file, 'utf8') === text) fs.unlinkSync(file);
+      }
     } catch {} // it is being written, or gone
   }
 }
 
 /**
  * Start an MCP WebSocket server for a session.
+ * known: { port, authToken } its program already has; rejects when that port is taken.
  * @returns {{ port: number, authToken: string }}
  */
-async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
+async function startMcpServer(sessionId, workspaceFolders, mainWindow, log, known = null) {
   ensureIdeDir();
 
-  const authToken = crypto.randomUUID();
+  const authToken = known ? known.authToken : crypto.randomUUID();
 
   const wss = new WebSocketServer({
-    port: 0, // The system gives a free one, and holds it: a port that was looked up first can go to another program meanwhile.
+    // The system gives a free one, and holds it: a port that was looked up first can go to another program meanwhile.
+    port: known ? known.port : 0,
     host: '127.0.0.1',
     handleProtocols: (protocols) => {
       if (protocols.has('mcp')) return 'mcp';
@@ -367,6 +376,7 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
   });
 
   // Only a port that is ours has a file of ours: another Switchboard writes into the same folder.
+  // Rejects for a known one that somebody else has by now.
   await once(wss, 'listening');
   const { port } = wss.address();
 
@@ -418,6 +428,7 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
       try { entry.ws.close(); } catch {}
     }
     entry.ws = ws;
+    setLost(entry, false);
 
     ws.on('message', (data) => {
       handleMessage(entry, data.toString(), log);
@@ -444,12 +455,50 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
   return { port, authToken };
 }
 
+/** Tells the page whether its session has lost the connection to the app for good. */
+function setLost(entry, lost) {
+  if (!!entry.lost === lost) return;
+  entry.lost = lost;
+  if (entry.mainWindow && !entry.mainWindow.isDestroyed()) entry.mainWindow.webContents.send('mcp-lost', entry.sessionId, lost);
+}
+
+/**
+ * The server of a session that went on without the app, where its program looks for
+ * it. Claude Code connects again by itself, but only for a while. Where it does not,
+ * or the port has been taken, the session goes on without diffs and files in the app.
+ * Resolves to what startMcpServer() gives, or null.
+ */
+async function takeBackMcpServer(sessionId, workspaceFolders, log, known, waitMs = RECONNECT_MS) {
+  // There from the start: a window can open the session, and the session can end, before the port answers.
+  const early = { sessionId, pendingDiffs: new Map(), mainWindow: null, lost: false };
+  servers.set(sessionId, early);
+  let made;
+  try {
+    made = await startMcpServer(sessionId, workspaceFolders, null, log, known);
+  } catch (err) {
+    log.info(`[mcp] session=${sessionId} goes on without the app's files and diffs: ${err.message}`);
+    setLost(early, true);
+    return null;
+  }
+  if (early.over) { shutdownMcpServer(sessionId); return null; }
+  const entry = servers.get(sessionId);
+  entry.mainWindow = early.mainWindow;
+  setTimeout(() => {
+    if (entry.ws || entry.over) return;
+    log.info(`[mcp] session=${entry.sessionId} did not connect again`);
+    setLost(entry, true);
+  }, waitMs).unref();
+  return made;
+}
+
 /**
  * Shut down the MCP server for a session.
  */
 function shutdownMcpServer(sessionId) {
   const entry = servers.get(sessionId);
   if (!entry) return;
+  entry.over = true;
+  setLost(entry, false); // one that is started again has a new server
 
   // Resolve all pending diffs
   for (const [, pending] of entry.pendingDiffs) {
@@ -472,10 +521,12 @@ function shutdownMcpServer(sessionId) {
 }
 
 /**
- * Shut down all MCP servers (app quit).
+ * Shut down all MCP servers (app quit). goesOn(sessionId): its program outlives
+ * the app. A diff that waits there gets no answer from here, for nobody has given one.
  */
-function shutdownAll() {
-  for (const sessionId of servers.keys()) {
+function shutdownAll(goesOn = () => false) {
+  for (const [sessionId, entry] of servers) {
+    if (goesOn(sessionId)) entry.pendingDiffs.clear();
     shutdownMcpServer(sessionId);
   }
 }
@@ -552,6 +603,7 @@ function setMcpWindow(sessionId, win) {
   entry.mainWindow = win || null;
   if (win && !win.isDestroyed()) {
     win.webContents.send('mcp-close-all-diffs', entry.sessionId);
+    if (entry.lost) win.webContents.send('mcp-lost', entry.sessionId, true);
     for (const diffId of entry.pendingDiffs.keys()) showDiff(entry, diffId);
   }
   return true;
@@ -560,6 +612,7 @@ function setMcpWindow(sessionId, win) {
 module.exports = {
   removeDeadLocks,
   startMcpServer,
+  takeBackMcpServer,
   shutdownMcpServer,
   shutdownAll,
   resolvePendingDiff,

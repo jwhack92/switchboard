@@ -450,13 +450,14 @@ function createNextMessages({
   };
 
   /** A reason, without what it says of the list. */
-  const besideList = (why) => why.replace(/ The next one goes when.*$|, then the list goes on(?=\.$)/, '');
+  const besideList = (why) => why.replace(/ The next one goes when.*$|, then the list goes on(?=\.$)|, and delete it here if so(?=\.$)| It is still in the list\.$/, '');
 
   /**
    * One message now or not at all, for the small window (answer-box.js): it goes
    * before what is in the list, by the same way. Not typed, it is taken out again:
    * later it would go when nobody expects it. One of which that is not certain
-   * stays in the list, which is paused then. → { sent, why }
+   * stays in the list, which is paused then. → { sent, why }, and with it
+   * kept: it is in the list; unsure: it may have been sent
    */
   async function sendAlone(anyId, text) {
     try {
@@ -466,11 +467,12 @@ function createNextMessages({
       const { itemId } = actions.add(id, text, 0);
       const list = lists.get(id); // made by add() when there was none
       const result = await actions.sendNow(id, itemId);
-      if (!result.sent && !(list.paused && list.why === result.why)) {
+      const isKept = !result.sent && list.paused && list.why === result.why;
+      if (!result.sent && !isKept) {
         const at = idOf(list);
         if (at && list.items.some((one) => one.id === itemId)) actions.remove(at, itemId);
       }
-      return { ...result, why: besideList(result.why) };
+      return { ...result, why: besideList(result.why), ...(isKept && { kept: true }), ...([WHY.lost, WHY.entered].includes(result.why) && { unsure: true }) };
     } catch (err) {
       if (!(err instanceof Refusal)) log.error('[next-messages] sendAlone failed:', err);
       return { sent: false, why: err instanceof Refusal ? err.message : 'Something went wrong. Open the session.' };

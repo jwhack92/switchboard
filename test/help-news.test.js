@@ -9,7 +9,7 @@ const path = require('path');
 const { HELP_NEWS, HELP_NEWS_GROUPS } = require('../public/help-news');
 const { HELP_MORE } = require('../public/help-more');
 const { KEY_GROUPS } = require('../public/keyboard-keys');
-const { helpHasNews, helpMatches, helpEntryText, helpKey: keyOfHelp, helpNewsIds } = require('../public/help-view');
+const { helpHasNews, helpMatches, helpQuestion, helpEntryText, helpKey: keyOfHelp, helpNewsIds } = require('../public/help-view');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
 const entries = [...HELP_NEWS.flatMap((batch) => batch.entries), ...HELP_MORE];
@@ -69,6 +69,16 @@ test('the search wants every word, in any order', () => {
   assert.equal(helpMatches('anything', '  '), true);
 });
 
+test('a question is searched for without its small words', () => {
+  assert.equal(helpQuestion('How do I see what a session changed?'), 'see session changed');
+  assert.equal(helpQuestion('session changed'), '', 'nothing to leave out');
+  assert.equal(helpQuestion('how do I'), '', 'nothing left to look for');
+  const found = (question) => entries.filter((entry) => helpMatches(helpEntryText(entry, ''), helpQuestion(question))).map((entry) => entry.id);
+  assert.equal(found('how do I see what a session changed')[0], 'session-files');
+  assert.ok(found('How can I open more windows?').includes('windows'));
+  assert.ok(found('where are the settings').includes('settings'));
+});
+
 test('a typed word is looked for at the start of words, not in the middle', () => {
   assert.equal(helpMatches('Everywhere, but not over a dialog', 'log'), false);
   assert.equal(helpMatches('Beside the list', 'ide'), false);
@@ -85,7 +95,7 @@ test('a typed word is looked for at the start of words, not in the middle', () =
 // What somebody types who does not know the name the app has for it.
 test('every feature is found by a word the user would type', () => {
   const words = {
-    'dark mode': 'light', theme: 'terminal-look', font: 'terminal-look', zoom: 'reading-size', snooze: 'aside', later: 'aside', mute: 'mute', voice: 'voice', speech: 'voice', sound: 'sound',
+    rewind: 'interrupt', undo: 'interrupt', 'dark mode': 'light', theme: 'terminal-look', font: 'terminal-look', zoom: 'reading-size', snooze: 'aside', later: 'aside', mute: 'mute', voice: 'voice', speech: 'voice', sound: 'sound',
     notifications: 'notify', hotkey: 'own-keys', shortcuts: 'all-keys', tray: 'everywhere', fork: 'fork', duplicate: 'fork', resume: 'restore', startup: 'restore', rename: 'name', tag: 'name',
     label: 'name', star: 'name', favorite: 'name', archive: 'archive', delete: 'tidy', cleanup: 'keep-copy', backup: 'carry', sort: 'list-views', hide: 'filter-turn', shell: 'shell', bash: 'plain-terminal',
     worktree: 'worktrees', branch: 'merge-into', commit: 'commit-staged', push: 'session-work', merge: 'merge-into', diff: 'changes', discard: 'commit-staged', revert: 'edit-change', blame: 'changed-by',
@@ -97,6 +107,7 @@ test('every feature is found by a word the user would type', () => {
     permission: 'answers', approve: 'answers', 'plan mode': 'options', dangerously: 'options', chrome: 'options', 'claude.md': 'plans', memory: 'plans', plans: 'plans', phone: 'remote', remote: 'remote', cloud: 'cloud',
     fullscreen: 'full-screen', 'full screen': 'full-screen', handoff: 'handoff', context: 'handoff', compact: 'handoff', sleep: 'awake', exit: 'quit', 'session id': 'search-id', mermaid: 'diagrams', outline: 'symbols',
     group: 'folder-groups', color: 'pin-colors', project: 'projects', track: 'projects', scratch: 'plain-terminal', explorer: 'folder', 'recent files': 'recent', 'start set': 'restore', attempts: 'attempts',
+    unread: 'unread', stop: 'stop', terminate: 'stop', 'resume command': 'copy-id', 'hide folder': 'hide-folder', 'folder moved': 'folder-moved', renamed: 'folder-moved', 'closed window': 'closed-window', notes: 'knowledge', phases: 'projects',
   };
   const text = (entry) => helpEntryText(entry, HELP_NEWS_GROUPS.find((group) => group.id === entry.group).title);
   const missed = Object.entries(words).filter(([word, id]) => !helpMatches(text(entries.find((entry) => entry.id === id)), word));

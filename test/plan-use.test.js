@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { AFTER_MS } = require('../plan-use');
 const { boot, T0 } = require('../test-support/plan-use-boot');
-const { againAfter, paceText, aheadChip, hintText, goOnText, linesOf, percent } = require('../public/plan-use');
+const { againAfter, paceText, aheadChip, hintText, goOnText, allTick, linesOf, percent } = require('../public/plan-use');
 const { sessionStateOf, pillFor, stateText } = require('../public/session-state');
 
 const MIN = 60000;
@@ -27,6 +27,29 @@ test('a turn that ends at a limit is seen once its transcript says so; another e
   await h.goTo(h.T + 500);
   assert.equal(h.row('a'), undefined);
   assert.equal(h.timers.length, 0, 'nothing is waited for any more');
+});
+
+test('a turn that the service ended for another reason is told too, once, and only when it was watched', async () => {
+  const h = boot();
+  h.add('a');
+  h.ends.a = { limit: null, atMs: h.T, failed: 'API Error: 500' };
+  await h.goTo(h.T + 5000);
+  assert.equal(h.failed, undefined, 'one from before is not told');
+  h.busy('a', true);
+  h.ends.a = { limit: null, atMs: h.T, failed: 'API Error: 529 Overloaded' };
+  h.busy('a', false);
+  await h.goTo(h.T + 5000);
+  assert.deepEqual(h.failed, [['a', 'API Error: 529 Overloaded']]);
+  assert.equal(h.row('a'), undefined, 'it is at no limit');
+});
+
+test('one tick stands for all sessions that can have one, from three on', () => {
+  const stopped = [{ sessionId: 'a', untilMs: 1, goOn: true }, { sessionId: 'b', untilMs: 1, goOn: false }, { sessionId: 'c', untilMs: 1, goOn: false }, { sessionId: 'd', untilMs: null, goOn: false }];
+  assert.equal(allTick(stopped.slice(1)), null, 'two of these can have a tick');
+  const all = allTick(stopped);
+  assert.deepEqual([all.checked, all.some], [false, true]);
+  assert.deepEqual([true, false].map((on) => all.change(on).map((one) => one.sessionId)), [['b', 'c'], ['a']]);
+  assert.equal(allTick(stopped.map((one) => ({ ...one, goOn: one.untilMs !== null }))).checked, true);
 });
 
 test('each session that was ticked gets the message once, a minute after its limit, one after the other', async () => {

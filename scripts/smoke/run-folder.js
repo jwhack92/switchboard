@@ -41,9 +41,19 @@ const programs = (run) => fs.readdirSync(run.runDir).filter((f) => f.endsWith('.
 const running = (run) => programs(run)
   .filter(({ pid }) => isAlive(pid) && Date.now() - fs.statSync(path.join(run.runDir, `${pid}.json`)).mtimeMs < 10000);
 
+/** The pid of the process that keeps the terminals of this run's app (terminal-holder.js), or null. */
+function heldBy(run) {
+  try {
+    const { pid } = JSON.parse(fs.readFileSync(path.join(run.data, 'electron', 'terminals', 'holder.json'), 'utf8'));
+    return isAlive(pid) ? pid : null;
+  } catch { return null; }
+}
+
 async function cleanUp(run) {
   run.over = true;
   if (run.app) await run.app.kill().catch((err) => console.log(`NOTE ${err.message}`));
+  const holder = heldBy(run);
+  if (holder) try { process.kill(holder); } catch { /* it has just ended */ }
   // A stand-in that is left ends when its record goes. No kill by pid: Windows gives those out again soon.
   fs.rmSync(run.runDir, { recursive: true, force: true });
   // A program that has just ended can still hold a file (Windows) or write one.
@@ -53,4 +63,4 @@ async function cleanUp(run) {
   }).catch((err) => console.log(`NOTE ${err.message}: ${run.root}`));
 }
 
-module.exports = { makeRunFolder, isAlive, programs, running, cleanUp };
+module.exports = { makeRunFolder, isAlive, programs, running, heldBy, cleanUp };
