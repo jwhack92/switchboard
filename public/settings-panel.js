@@ -1077,6 +1077,7 @@
     const itsSave = field('sv-save-btn');
     const saveBtnIsHere = () => field('sv-save-btn') === itsSave;
     function hasEdits() {
+      if (!saveBtnIsHere()) return false; // another form is on the page by now
       const { settings, error } = editedSettings();
       return !!error || Object.keys(settings).length > 0 || ctxLimitsEdited();
     }

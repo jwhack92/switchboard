@@ -1258,6 +1258,8 @@ async function runChecks(run, out, results) {
     await page.eval(`document.querySelector('.help-search').select(); 1`);
     await page.send('Input.insertText', { text: 'cron' });
     await page.waitFor('the scheduled tasks for "cron"', `(() => { const rows = [...document.querySelectorAll('.help-row')].filter((el) => el.offsetParent); return rows.length === 1 && rows[0].textContent.includes('at set times'); })()`);
+    const jumps = await page.eval(`[...document.querySelectorAll('.help-jump')].filter((el) => el.offsetParent).map((el) => el.textContent).join()`);
+    if (jumps !== 'What else there is') throw new Error(`buttons to parts with nothing in them: ${jumps}`);
     await page.escape();
     await page.waitFor('the search to be empty', `document.querySelector('.help-search')?.value === ''`);
     await page.escape();

@@ -66,13 +66,6 @@ async function checkExpected({ page, run, harbor, session, open, tab, picture })
     await page.click('#global-settings-btn', 'the gear');
     await page.waitFor('the second press to close them', `!(${settings})`);
 
-    // A part of Help in which the search found nothing has no button that leads nowhere.
-    await page.click('#help-btn', 'Help');
-    await page.fill('.help-search', 'worktree', 'the search of Help');
-    await page.waitFor('the buttons of the parts', `[...document.querySelectorAll('.help-jump')].every((el, i) => el.hidden === document.querySelectorAll('.help-part')[i].hidden) && !!document.querySelector('.help-jump[hidden]')`);
-    await page.escape();
-    await page.escape();
-
     // A plan that was found opens where the word stands.
     await tab('plans');
     await page.waitFor('the plan', `document.getElementById('plans-content').textContent.includes('Build a crane')`);
