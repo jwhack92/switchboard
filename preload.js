@@ -566,6 +566,11 @@ contextBridge.exposeInMainWorld('api', {
   sessionAsked: (sessionId) => ipcRenderer.invoke('session-asked', sessionId),
   // The message it began with: { text, hasPicture, isTooLong } of session-first-read.js, or null.
   sessionFirstAsked: (sessionId) => ipcRenderer.invoke('session-first-asked', sessionId),
+  // The message sent last: { text, hasPicture, isTooLong, atMs, how } of session-last-read.js, or null.
+  sessionLastTyped: (sessionId) => ipcRenderer.invoke('session-last-typed', sessionId),
+  // It goes to the prompt of a session that another window shows (take-back.js): false when none does.
+  passMessage: (sessionId, text, about) => ipcRenderer.invoke('pass-message', sessionId, text, about),
+  onMessagePassed: (callback) => ipcRenderer.on('message-passed', (_event, sessionId, text, about) => callback(sessionId, text, about)),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),
