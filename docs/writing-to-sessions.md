@@ -60,6 +60,15 @@ For any other command in an answer, or one that has to run beside the session, s
 
 **Put at the prompt**, behind **…** over the file beside a terminal and in the menu of its tab, puts the path of the file there and leaves the keyboard in the terminal. When lines are selected in the file, their numbers go along: `"C:\work\app.js" lines 12 to 14`. Nothing is sent. The numbers are left out while the file has text that is not saved. In the list of files it is there for the folder.
 
+## Keep a decision, or what is left for tomorrow
+
+Select text of an answer in the terminal of a session, right-click and choose **Keep in**:
+
+- **CLAUDE.md of this folder** opens that file beside the terminal, with the text at its end. Read it, change it, and save it with `Ctrl+S`; until then nothing is on the disk. Claude reads the file when a session starts. Tell the sessions that run already with **Message all sessions**. In a worktree it is the file of that worktree, so the others get it with a merge.
+- **Todos of** a project adds each point of a list as a todo, or other text as one. **Show** in the status bar leads there, and in the morning you can start a session on one. It is there when the folder of the session belongs to a project.
+
+What cannot be seen in the terminal is left out. A folder without a `CLAUDE.md` gets none by this: type `/init` in the session.
+
 ## Copy, paste and search in a terminal
 
 A right-click, or `Shift+F10`, offers what can be done now: copy, copy without the line breaks a program made at the edge, paste, find, search the selection in all sessions, open the link or file under the pointer, put the selection at the prompt of another session in this window, select all, scroll to the end, save a report on the display, and clear the scrollback.

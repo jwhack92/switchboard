@@ -663,6 +663,18 @@ class ViewerPanel {
     this._select(selection, focus);
   }
 
+  /** Puts text behind that of the file, as a paragraph of its own and not saved. Answers whether it could. */
+  addAtEnd(text) {
+    if (!this.editorView || this._mediaMode || this._readOnly) return false;
+    if (this.previewMode) this._setPreview(false);
+    const { doc } = this.editorView.state;
+    const had = doc.toString();
+    const gap = !had.trim() || /\n[^\S\n]*\n$/.test(had) ? '' : had.endsWith('\n') ? '\n' : '\n\n';
+    this.editorView.dispatch({ changes: { from: doc.length, insert: `${gap}${text}\n` } });
+    this._select({ anchor: doc.length + gap.length + text.length });
+    return true;
+  }
+
   _select(selection, focus = true) {
     const centered = window.CMEditorView?.scrollIntoView;
     // Not under the hands of someone who types here: the next key would replace it.

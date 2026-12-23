@@ -32,6 +32,7 @@
 `Ctrl+Shift+S`, or the View menu, shows what each session of all windows did since you last looked at it: waiting with its question, failed, done or still working, how long it worked, what it said last, and the files it changed.
 
 - A click on the name goes to the session, or to the message history of one that has ended. A click on the files shows their changes. **Mark all as seen** empties the list.
+- **Whole answer** shows all of what a session said last, right there, when it is more than the three lines. A finished session then counts as read, and its entry stays until you close the list.
 - One that works is there after about a minute. One that you stopped or set aside is not.
 - A session counts as looked at while it is on screen and you use the window.
 - When you come back after more than 10 minutes and something finished or waits, one line in the status bar offers the list, in one window only. Nothing is sent anywhere for it.

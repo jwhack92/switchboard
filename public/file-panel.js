@@ -885,6 +885,17 @@ function openFile(sessionId, filePath, { target, read, asText, fromFinder = fals
   return tab.loading ? tab.pending : undefined;
 }
 
+/**
+ * Shows a file of the session on screen with text added at its end, not saved, and the keyboard
+ * behind it. Answers whether it is there: not when the file cannot be edited, or the user has
+ * gone on to something else meanwhile.
+ */
+async function openFileToAdd(sessionId, filePath, text) {
+  await openFile(sessionId, filePath, { target: { line: 1 }, asText: true });
+  const isShown = currentPanelSessionId === sessionId && shownTab && fpViewerPanel.filePath === filePath;
+  return !!isShown && fpViewerPanel.addAtEnd(text);
+}
+
 function takeTarget(tab) {
   const { target } = tab;
   tab.target = null;

@@ -707,7 +707,7 @@ app.on('before-quit', (e) => { if (!e.defaultPrevented) agentsPage.shutdown(); }
 whileAway = require('./while-away').createWhileAway({
   activeSessions, registry, findSession: resolveLiveSession, waitingIds: () => sessionSignals.waitingIds(),
   isAside,
-  readAway: (id, since) => sessionFiles.away(id, since),
+  readAway: (id, since) => sessionFiles.away(id, since), readAnswer: (id, since) => sessionFiles.awayAnswer(id, since),
 });
 whileAway.registerIpc(ipcMain);
 

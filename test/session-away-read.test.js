@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { lastWords, plainParagraph, TEXT_MAX } = require('../session-away-read');
+const { lastWords, lastAnswer, plainParagraph, TEXT_MAX, ANSWER_MAX } = require('../session-away-read');
 const { createFilesOfSessions } = require('../workers/session-files');
 
 const START = Date.parse('2026-12-22T08:00:00Z');
@@ -72,7 +72,7 @@ test('the files changed since then, over several turns; a turn that began before
 
 test('no transcript yet', async (t) => {
   const dir = transcript(t, []);
-  assert.deepEqual(await away(dir, START), { text: '', files: [] });
+  assert.deepEqual(await away(dir, START), { text: '', more: false, files: [] });
   assert.equal(await away(dir + '-gone', START), null);
 });
 
@@ -82,4 +82,17 @@ test('a session that asks shows nothing of the turn before; words of the turn th
   assert.equal((await away(transcript(t, [...before, [10, 'user', 'second']]), at(11))).text, '');
   assert.equal((await away(transcript(t, [...before, [10, 'user', 'second'], [12, 'assistant', says('I look')]]), at(13))).text, 'I look');
   assert.equal((await away(transcript(t, before), at(5))).text, 'The old answer');
+});
+
+test('the whole answer is the one the few lines are from, and it is said whether there is more', async (t) => {
+  const long = `# Done\n\n- **one**\n- two ${'x'.repeat(500)}`;
+  const dir = transcript(t, [[0, 'user', 'go'], [1, 'assistant', says(long)], [2, 'assistant', [{ type: 'tool_use', id: 'y', name: 'Bash', input: {} }]]]);
+  const { text, more } = await away(dir, START);
+  assert.ok(text.startsWith('Done \u2022 one'));
+  assert.equal(more, true);
+  assert.deepEqual(await lastAnswer(dir + '.jsonl', START), { text: long, isCut: false });
+  assert.deepEqual(await lastAnswer(dir + '.jsonl', START + 5 * 60000), { text: '', isCut: false }, 'an older one is no answer to this');
+  assert.equal((await away(transcript(t, [[0, 'user', 'go'], [1, 'assistant', says('It is lit.')]]), START)).more, false);
+  const huge = await lastAnswer(transcript(t, [[1, 'assistant', says('word '.repeat(ANSWER_MAX))]]) + '.jsonl', 0);
+  assert.deepEqual([huge.text.length, huge.isCut], [ANSWER_MAX, true]);
 });

@@ -28,13 +28,14 @@ const ENDED_MAX = 200;
 const IDS_MAX = 500;
 
 /**
- * createWhileAway({ activeSessions, registry, findSession, waitingIds, isAside, readAway })
+ * createWhileAway({ activeSessions, registry, findSession, waitingIds, isAside, readAway, readAnswer })
  *   findSession(id)      { id, session } under the id it has now; session is null when it has ended
  *   waitingIds()         the sessions that wait for an answer (session-signals.js)
  *   isAside(id)          the user set it aside (session-aside.js): it is no news then, unless it failed
- *   readAway(id, since)  what it said last and the files it changed: { text, files } (session-files.js)
+ *   readAway(id, since)  what it said last and the files it changed: { text, more, files } (session-files.js)
+ *   readAnswer(id, since)  the whole answer that text is from: { text, isCut }
  */
-function createWhileAway({ activeSessions, registry, findSession, waitingIds, isAside = () => false, readAway, now = Date.now }) {
+function createWhileAway({ activeSessions, registry, findSession, waitingIds, isAside = () => false, readAway, readAnswer, now = Date.now }) {
   const records = new Map(); // the record of a session that ran -> the id it had last
   const ended = new Map();   // id -> { away, at, exit, projectPath, priorIds, since }
   const notes = new Map();   // window id -> the sessions its line in the status bar is about
@@ -180,13 +181,16 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
     registry.broadcast('away-marked', idsOf(ids));
   }
 
+  const read = (reader) => (_event, sessionId, since) => (
+    typeof sessionId === 'string' ? reader(sessionId, Number.isFinite(since) ? since : 0) : null);
+
   function registerIpc(ipcMain) {
     ipcMain.on('away-seen', (_event, ids, at) => seen(ids, at));
     ipcMain.on('away-mark', (_event, ids, at) => mark(ids, at));
     ipcMain.handle('away-back', (event) => back(registry.windowIdOf(event)));
     ipcMain.handle('away-list', () => list());
-    ipcMain.handle('away-read', (_event, sessionId, since) => (
-      typeof sessionId === 'string' ? readAway(sessionId, Number.isFinite(since) ? since : 0) : null));
+    ipcMain.handle('away-read', read(readAway));
+    ipcMain.handle('away-answer', read(readAnswer));
   }
 
   return { changed, rows, seen, list, back, mark, registerIpc };
