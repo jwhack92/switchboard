@@ -69,7 +69,7 @@ test('a removed folder comes back at its place, and no folder that was not remov
   assert.deepEqual(h.settings.get(KNOWLEDGE_FOLDERS), [b]);
   assert.equal((await h.ask('put-back-knowledge-folder', a)).ok, true);
   assert.deepEqual(h.settings.get(KNOWLEDGE_FOLDERS), [a, b]);
-  assert.equal((await h.ask('put-back-knowledge-folder', a)).ok, false, 'once');
+  assert.match((await h.ask('put-back-knowledge-folder', a)).error, /already in the list/, 'once');
 });
 
 test('a missing folder is said in Settings; a damaged setting is no folder', async (t) => {
