@@ -130,7 +130,7 @@ function createBranchBehind({ git = require('./git'), worktrees, log, answerMs =
    * counts has no main branch that is counted from, and none that is not there. at: null when it is not known.
    */
   async function behind(folder, { branches } = {}) {
-    if (branches === 'trees') branches = await git.placeOf(folder).then(checkedOut);
+    if (branches === 'trees') branches = await git.placeOf(folder).then(checkedOut) || (await worktrees.entriesOf(folder)).map((entry) => entry.branch).filter(Boolean);
     const isList = Array.isArray(branches);
     if (isList && !branches.every((name) => typeof name === 'string')) throw new Error('This is not a list of branches');
     const [refs, own] = await Promise.all([refsSeen(folder), isList ? null : git.folderBranch(folder)]);

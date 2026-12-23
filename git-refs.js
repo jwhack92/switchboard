@@ -22,6 +22,11 @@ const ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const HEADS = 'refs/heads/';
 const NONE = new Set(['ENOENT', 'ENOTDIR', 'EISDIR']);
 
+/** Whether git takes this name for a ref: "main (copy)" of a program that syncs folders is none, whatever is in the file. */
+const isName = (ref) => !/[\x00-\x20\x7f~^:?*[\\\ufffd]|\.\.|@\{|\/\/|\/\.|\.$|\.lock(?:\/|$)/.test(ref);
+/** No ref is at the commit that is all zeros: git writes that for "none", and a computer that lost its power can. */
+const isId = (text) => ID.test(text) && !/^0+$/.test(text);
+
 const isNot = (err) => { if (NONE.has(err.code)) return null; throw err; };
 /** The text of a small file, or null when there is none. */
 const textOf = (file) => fsp.readFile(file, 'utf8').then((text) => text.replace(/\r?\n$/, ''), isNot);
@@ -36,8 +41,9 @@ async function packedIn(commonDir) {
   for (const line of (await fsp.readFile(file, 'utf8')).split('\n')) {
     if (!line || line[0] === '#' || line[0] === '^') continue;
     const at = line.indexOf(' ');
-    if (!ID.test(line.slice(0, at))) return null;
-    ids.set(line.slice(at + 1), line.slice(0, at));
+    const [id, ref] = [line.slice(0, at), line.slice(at + 1).replace(/\r$/, '')];
+    if (!isId(id) || !isName(ref)) return null;
+    ids.set(ref, id);
   }
   return ids;
 }
@@ -47,12 +53,12 @@ async function headOf({ gitDir, commonDir }) {
     const file = path.join(gitDir, 'HEAD');
     if ((await fsp.lstat(file)).isSymbolicLink()) return null;
     const text = await textOf(file);
-    if (ID.test(text)) return { head: text, branch: '' };
+    if (isId(text)) return { head: text, branch: '' };
     const ref = /^ref: (refs\/heads\/[^\r\n]+)$/.exec(text || '')?.[1];
     // With reftable git leaves this name there for good.
-    if (!ref || ref === `${HEADS}.invalid` || ref.includes('\ufffd') || ref.split('/').includes('..')) return null;
+    if (!ref || !isName(ref)) return null;
     const head = await textOf(path.join(commonDir, ref)) ?? (await packedIn(commonDir))?.get(ref);
-    return head && ID.test(head) ? { head, branch: ref.slice(HEADS.length) } : null;
+    return head && isId(head) ? { head, branch: ref.slice(HEADS.length) } : null;
   } catch { return null; }
 }
 
@@ -79,7 +85,7 @@ async function branchesOf({ commonDir }) {
     if (!packed) return null;
     const ids = new Map();
     const symrefs = new Map();
-    let isPlain = !lists[2].length;
+    let isPlain = !lists[2].length && !process.env.GIT_REPLACE_REF_BASE;
     for (const [ref, id] of packed) {
       if (/^refs\/(?:heads|remotes)\//.test(ref)) ids.set(ref, id); else if (ref.startsWith('refs/replace/')) isPlain = false;
     }
@@ -87,15 +93,16 @@ async function branchesOf({ commonDir }) {
       if (text === null) continue; // git has just packed it, or somebody has deleted it
       const leadsTo = /^ref: (refs\/[^\r\n]+)$/.exec(text)?.[1];
       ids.delete(ref);
-      if (leadsTo) symrefs.set(ref, leadsTo); else if (ID.test(text)) ids.set(ref, text); else return null;
+      if (leadsTo) symrefs.set(ref, leadsTo); else if (isId(text)) ids.set(ref, text); else return null;
     }
-    // Bytes that are not UTF-8 have become U+FFFD: git would not know the name.
-    return [...ids.keys(), ...symrefs.keys()].some((ref) => ref.includes('\ufffd')) ? null : { ids, symrefs, isPlain };
+    // Bytes that are not UTF-8 have become U+FFFD, which is no name either.
+    return [...ids.keys(), ...symrefs.keys()].every(isName) ? { ids, symrefs, isPlain } : null;
   } catch { return null; }
 }
 
-/** The branches that are checked out in the main folder and in the worktrees, by their files. */
+/** The branches that are checked out in the main folder and in the worktrees, by their files. Null with reftable, which leaves no names there. */
 async function checkedOut({ commonDir }) {
+  if (await fsp.lstat(path.join(commonDir, 'reftable')).then(() => true, () => false)) return null;
   const others = await fsp.readdir(path.join(commonDir, 'worktrees')).catch(() => []);
   const heads = await Promise.all([commonDir, ...others.map((id) => path.join(commonDir, 'worktrees', id))].map((dir) => textOf(path.join(dir, 'HEAD')).catch(() => null)));
   return [...new Set(heads.map((text) => /^ref: refs\/heads\/([^\r\n]+)$/.exec(text || '')?.[1]).filter(Boolean))];
