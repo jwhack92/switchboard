@@ -317,9 +317,9 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
 }
 const running = (sessionId) => ({ sessionId, projectPath: '/work/' + sessionId, running: true });
 
-test('after a crash the page attaches to every session it showed, starts none, and shows the active one', async () => {
+test('after a crash the page attaches to every session it showed, starts none, and the active one is there first', async () => {
   const h = await page({ crashed: { sessions: [running('a'), running('b'), { ...running('t'), type: 'terminal' }], activeSessionId: 'a' }, remembered: 'a' });
-  assert.deepEqual(h.calls, [['open', 'a', { adopt: true }], ['open', 'b', { adopt: true }], ['open', 't', { adopt: true }], 'show a']);
+  assert.deepEqual(h.calls, [['open', 'a', { adopt: true }], 'show a', ['open', 'b', { adopt: true }], ['open', 't', { adopt: true }]]);
   assert.equal(h.openSessions.get('t').session.type, 'terminal');
 });
 

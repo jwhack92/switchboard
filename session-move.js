@@ -19,8 +19,8 @@
 //                                               sending close-terminal
 //
 // A DOM node cannot cross BrowserWindows, so the terminal is genuinely rebuilt
-// in the destination. Continuity comes from the source serializing its xterm
-// buffer (all 10k lines of scrollback) and handing it over — main's own
+// in the destination. Continuity comes from the source handing over the lines of
+// its xterm buffer (all 10k of them, public/terminal-carry.js) — main's own
 // outputBuffer is a 256KB tail and would visibly truncate history. How that
 // joins up with the output of the meantime: session-handover.js.
 
@@ -78,7 +78,7 @@ function releaseDisplacedOwner(prevOwner, sourceWindowId, sessionId) {
  * @param {object} p
  * @param {string} p.sessionId
  * @param {number|null} p.targetWindowId  null → tear off into a new window
- * @param {{text:string,mark:number}|null} p.snapshot
+ * @param {{text:string,mark:number,rows?:object}|null} p.snapshot
  *        the source window's terminal, null when it does not show the session
  * @param {number} p.sourceWindowId
  * @param {{x:number,y:number}} [p.point] where it was dropped, to place a new window

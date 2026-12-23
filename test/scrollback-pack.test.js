@@ -159,3 +159,14 @@ test('with another xterm than expected nothing is packed', () => {
   const lines = { get: () => ({ _cells: [] }), recycle() {} };
   assert.equal(pack.attach({ _core: { _bufferService: { buffers: { normal: { lines } } } } }), false);
 });
+
+test('a line with more colors than are kept by their number, and with colors that come back, is the same', async (t) => {
+  const packed = open(t, { packed: true, cols: 150 });
+  const plain = open(t, { packed: false, cols: 150 });
+  const line = (n) => Array.from({ length: 140 }, (_, i) => `\x1b[38;2;${(i * 5 + n) % 90};7;9m\x1b[48;5;${i % (n % 60 + 1)}m${i % 11 ? '' : '\x1b[0m'}x`).join('') + '\x1b[0m\r\n';
+  const text = Array.from({ length: 200 }, (_, n) => line(n)).join('');
+  await Promise.all([write(packed, text), write(plain, text)]);
+  settle();
+  assert.ok(pack.count(packed).packed > 150);
+  assertSame(packed, plain, 'with many colors');
+});

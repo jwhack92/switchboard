@@ -449,13 +449,15 @@ if (typeof matchMedia === 'function') {
 // there is no public one.
 const SCROLL_SETTLE_FRAMES = 5;
 
-function settleScroll(entry, toBottom, frames = SCROLL_SETTLE_FRAMES) {
+// placed: entry.placed of the moment in which toBottom was found out.
+function settleScroll(entry, toBottom, placed, frames = SCROLL_SETTLE_FRAMES) {
   // Throws when the terminal was disposed in the meantime.
   try {
     entry.terminal._core?._viewport?.queueSync?.();
-    if (toBottom && !isAtBottom(entry.terminal)) entry.terminal.scrollToBottom();
+    // Not when it has got its old place since (terminal-carry.js).
+    if (toBottom && placed === entry.placed && !isAtBottom(entry.terminal)) entry.terminal.scrollToBottom();
   } catch { return; }
-  if (frames > 0) requestAnimationFrame(() => settleScroll(entry, toBottom, frames - 1));
+  if (frames > 0) requestAnimationFrame(() => settleScroll(entry, toBottom, placed, frames - 1));
 }
 
 // Fit a terminal that just became visible (from display:none or reparent).
@@ -469,6 +471,7 @@ function fitAndScroll(entry) {
 // browser laid out the whole grid again for every card, twice.
 function fitAllAndScroll(all) {
   const wereAtBottom = new Map(all.map((entry) => [entry, isAtBottom(entry.terminal)]));
+  const places = new Map(all.map((entry) => [entry, entry.placed]));
   requestAnimationFrame(() => {
     // One that was closed since is gone from the page, and must not keep the others from their sizes.
     const entries = all.filter((entry) => entry.element?.isConnected !== false);
@@ -478,7 +481,7 @@ function fitAllAndScroll(all) {
     const fits = open.map(measureFit);
     open.forEach((entry, i) => applyFit(entry, fits[i]));
     entries.forEach((entry) => {
-      settleScroll(entry, wereAtBottom.get(entry));
+      settleScroll(entry, wereAtBottom.get(entry), places.get(entry));
       // A pane that was display:none has no painted rows to damage-track against,
       // so whatever the renderer last drew can survive into the new view.
       forceRepaint(entry);
@@ -514,17 +517,22 @@ function keepSizeUnseen(entry) {
 //   entry.history   { sizeKey, sized, sent, finish }, from the question to main until
 //                   the text is in. sizeKey: the number in each size that is main's.
 //                   sized: the terminal has a size from there now, not its own.
-//                   sent: main has sent all of it.
+//                   sent: main has sent all of it. round: what to tell main once it is in.
 const MOST_CELLS = 1000; // in a row or a column
 // All of it is sent before main answers. Should the word for that ever be lost, the
 // terminal would keep a size of long ago for good.
 const SENT_LIMIT_MS = 5000;
 
+/** The size of the terminal the text was in, until endHistory() gives it its own. */
+function takeOldSize(entry, cols, rows) {
+  if (entry.history) entry.history.sized = true;
+  entry.terminal.resize(cols, rows);
+}
+
 function takeHistorySizes(entry) {
   entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols, key]) => {
     if (key && key === entry.history?.sizeKey && cols > 1 && rows > 1 && cols <= MOST_CELLS && rows <= MOST_CELLS) {
-      entry.history.sized = true;
-      entry.terminal.resize(cols, rows);
+      takeOldSize(entry, cols, rows);
     }
     return true;
   });
@@ -543,6 +551,7 @@ function endHistory(entry, done) {
     entry.terminal.write('', () => {
       entry.history = null;
       const { sessionId } = entry.session;
+      if (history.round) window.api.historyIn(sessionId, history.round); // main has kept it until now
       if (openSessions.get(sessionId) !== entry) return;
       if (isPaneShown(sessionId)) safeFit(entry);
       done(!!(history.sent && history.sized));
