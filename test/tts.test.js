@@ -85,6 +85,18 @@ test('an initially empty voice list is filled by voiceschanged', async () => {
   assert.deepEqual(h.tts.listVoices().map(x => x.name), ['David', 'Mark', 'Zira']);
 });
 
+test('where there is no voice only the first one who asks waits, and one that comes later is found', async () => {
+  const h = load({ voices: [] });
+  const first = h.tts.loadVoices();
+  test.mock.timers.tick(5000);
+  assert.deepEqual(await first, []);
+  const again = await Promise.race([h.tts.loadVoices(), new Promise((resolve) => setImmediate(resolve, 'waits'))]);
+  assert.deepEqual(again, [], 'the settings ask at every opening');
+  h.setVoices([voice('Zira')]);
+  assert.equal((await h.tts.loadVoices()).length, 1);
+  assert.deepEqual(h.tts.listVoices().map((x) => x.name), ['Zira']);
+});
+
 test('speaking replaces whatever is already speaking', () => {
   const h = load({ voices: [voice('David')] });
   h.tts.speak('first');
