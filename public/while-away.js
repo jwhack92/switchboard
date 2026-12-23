@@ -23,7 +23,7 @@
 // showStatusNote, clearStatusNote (status-note.js), reviewChanges (changed-by.js),
 // openSessionFiles (session-files.js), showJsonlViewer (jsonl-viewer.js),
 // showSession (terminal-manager.js), ScheduleRunText (schedule-run-text.js),
-// shortProjectPath (utils.js), viewHistory (view-history.js), isMac, myWindowId.
+// AwayAnswer (away-answer.js), shortProjectPath (utils.js), viewHistory (view-history.js), isMac, myWindowId.
 
 (function () {
   'use strict';
@@ -259,14 +259,21 @@
       const node = el('li', 'wa-item');
       const parts = {
         open: el('button', 'wa-open'), name: el('span', 'wa-name'), state: el('span', 'wa-state'), where: el('div', 'wa-where'), tasks: el('div', 'wa-where'),
-        question: el('div', 'wa-question'), text: el('div', 'wa-text'), files: el('button', 'wa-files'),
+        line: el('div', 'wa-line'), question: el('div', 'wa-question'), text: el('div', 'wa-text'), files: el('button', 'wa-files'),
       };
       const item = { node, parts, row: null, key: '', name: '', files: [] };
       parts.open.append(parts.name, parts.state);
       parts.files.hidden = true;
+      let row = null;    // as it was when its answer was read: it can go on meanwhile
+      const answer = AwayAnswer.create({
+        short: parts.text, opened: () => readHere(row),
+        read: () => { row = item.row; return window.api.awayAnswer(row.sessionId, row.since); },
+      });
+      item.answer = answer;
+      parts.line.append(parts.where, answer.button);
       parts.open.addEventListener('click', () => go(item));
       parts.files.addEventListener('click', () => showFiles(item));
-      node.append(parts.open, parts.where, parts.tasks, parts.question, parts.text, parts.files);
+      node.append(parts.open, parts.line, parts.tasks, parts.question, parts.text, answer.whole, parts.files);
       return item;
     }
 
@@ -281,6 +288,11 @@
       parts.where.textContent = [took, ...place, row.windowId != null && row.windowId !== myWindowId ? 'Other window' : ''].filter(Boolean).join(' \u00b7 ');
       parts.tasks.textContent = window.TaskList?.lineOf(row.sessionId) || '';
       if (row.state !== 'waits') parts.question.textContent = '';
+    }
+
+    /** The whole of what a session that is done said was in front of the user: that is read. Its block stays until the panel closes. */
+    function readHere(row) {
+      if (groupOf(row.state) === 'done') window.api.awayMark([row.sessionId], row.at);
     }
 
     /** What they asked and said, and their files. All at once, so that the blocks move once. */
@@ -299,8 +311,9 @@
           const asked = questions.find((one) => one.sessionId === row.sessionId)?.text.replace(/\n\s*\n/g, '\n'); // the empty lines cost room
           parts.question.textContent = asked || 'Its question cannot be read from here: open the session.';
         }
-        const { text = '', files = [], error } = said[i] || {};
+        const { text = '', more = false, files = [], error } = said[i] || {};
         parts.text.textContent = error ? `What it said cannot be read: ${error}` : text;
+        item.answer.offer(more && !error, item.name);
         item.files = files;
         parts.files.hidden = !files.length;
         if (!files.length) return;

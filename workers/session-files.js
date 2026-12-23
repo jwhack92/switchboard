@@ -10,6 +10,7 @@
 //                   { type: 'changed-by', ask, root, roots, files, paths, sessions, again }  see changedBy()
 //                   { type: 'turn', ask, id, dir }  see turnOf()
 //                   { type: 'away', ask, id, dir, since }  see awayOf()
+//                   { type: 'away-answer', ask, id, dir, since }  see awayAnswerOf()
 //                   { type: 'limit', ask, id, dir }   whether it stopped at a limit of the plan (session-limit.js)
 //                   { type: 'attempt', ask, id, dir }   what it said last and how long it worked (session-attempt-read.js)
 //                   { type: 'last-done', ask, id, dir }   what it was at before that (session-limit.js)
@@ -35,7 +36,7 @@ const { filesOf } = require('../session-agents');
 const { classifyPath } = require('../token-usage-parse');
 const { sessionsNear, changedByOf, listedOf } = require('../session-changed-by');
 const { lastTurn } = require('../session-turn-read');
-const { lastWords } = require('../session-away-read');
+const { lastSaid, lastAnswer, hasMore } = require('../session-away-read');
 const { readAttempt } = require('../session-attempt-read');
 const { limitAtEnd, lastDone } = require('../session-limit');
 const { pushedSince } = require('../session-pushed-read');
@@ -286,18 +287,30 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     return [...files.values()].sort((a, b) => b.ms - a.ms);
   }
 
+  /** From when on a session is looked at. A turn that began before counts whole. */
+  function awayFrom(file, since) {
+    const turn = lastTurn(file);
+    return Math.min(since, turn ? turn.startMs || since : since);
+  }
+
   /**
-   * What a session did while the user was away: { text, files }, or null without a transcript. Its last
-   * words, and the files changed since then. A turn that began before counts whole.
+   * What a session did while the user was away: { text, more, files }, or null without a transcript. Its last
+   * words, whether it said more than these, and the files changed since then.
    */
   async function awayOf(id, dir, since) {
     const file = dir + '.jsonl';
     if (!fs.existsSync(file)) return null;
-    const turn = lastTurn(file);
-    const from = Math.min(since, turn ? turn.startMs || since : since);
+    const from = awayFrom(file, since);
     const own = createFileCalls(file, { keyOf });
     own.read({ since: from });
-    return { text: await lastWords(file, from), files: await filesSince(dir, own.calls.filter((call) => call.ms >= from), from) };
+    const said = await lastSaid(file, from);
+    return { text: said.plain, more: hasMore(said), files: await filesSince(dir, own.calls.filter((call) => call.ms >= from), from) };
+  }
+
+  /** The answer those last words are from, whole: { text, isCut }, or null. */
+  async function awayAnswerOf(dir, since) {
+    const file = dir + '.jsonl';
+    return fs.existsSync(file) ? lastAnswer(file, awayFrom(file, since)) : null;
   }
 
   /** The last tests a session ran, with how many files it or its agents changed after them, or null. */
@@ -328,6 +341,7 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
 
   const answers = { work: facts.work, 'work-changes': (msg) => facts.workChanges(msg, keyOf), list: (msg) => listOf(msg.id, msg.dir), 'changed-by': changedBy, turn: (msg) => turnOf(msg.id, msg.dir),
     away: (msg) => awayOf(msg.id, msg.dir, msg.since),
+    'away-answer': (msg) => awayAnswerOf(msg.dir, msg.since),
     limit: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? limitAtEnd(msg.dir + '.jsonl') : null),
     attempt: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? readAttempt(msg.dir + '.jsonl') : null),
     'last-done': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastDone(msg.dir + '.jsonl') : null),
