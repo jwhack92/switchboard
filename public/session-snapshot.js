@@ -6,7 +6,7 @@
 // (session-handover.js).
 //
 // Depends on globals: openSessions (app.js), flushTerminalBuffer, writeInPieces, takeOldSize (terminal-manager.js),
-// TerminalCarry (terminal-carry.js), ConsoleRedraw (console-redraw.js), UnsentText (unsent-text.js)
+// TerminalCarry (terminal-carry.js), ConsoleRedraw (console-redraw.js), ReplacedScreen (replaced-screen.js), UnsentText (unsent-text.js)
 
 // xterm calls back within milliseconds. Not at all when the terminal is
 // disposed of meanwhile; the move then goes on without a snapshot.
@@ -94,11 +94,12 @@ function toHandOver(entry) {
   let carried = null;
   try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
   const redraw = typeof ConsoleRedraw === 'undefined' ? null : ConsoleRedraw.stateOf(entry.terminal);
+  const replaced = typeof ReplacedScreen === 'undefined' ? null : ReplacedScreen.stateOf(entry.terminal);
   if (carried) {
     // Its lines have the region and the saved cursor with them. In a narrower window it gets a new size, and draws for that.
     const { buffer, _core } = entry.terminal;
     const isHalf = buffer.active.type === 'alternate' ? isHalfDrawn(entry.terminal) : !!_core?._charsetService?.charset;
-    return { rows: { ...carried.rows, redraw }, text: carried.text + unserialized(entry), isHalf };
+    return { rows: { ...carried.rows, redraw, replaced }, text: carried.text + unserialized(entry), isHalf };
   }
   return asText(entry);
 }
@@ -143,10 +144,13 @@ function takeRowsIn(entry, rows) {
       entry.terminal.reset(); // half of them may be in it
     }
     if (typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resume(entry.terminal, isIn ? rows.redraw : null);
+    if (typeof ReplacedScreen !== 'undefined') ReplacedScreen.resume(entry.terminal, rows.replaced);
     if (isIn) {
       if (rows.ydisp < rows.ybase) entry.placed = {}; // a fit that began before does not go to the end
       return;
     }
+  } else if (typeof ReplacedScreen !== 'undefined') {
+    ReplacedScreen.resume(entry.terminal, rows.replaced); // a smaller terminal is when they are needed
   }
   const { terminal } = entry;
   writeInPieces(terminal, withoutForcedWraps(TerminalCarry.textOf(rows)), () => {
@@ -164,6 +168,7 @@ window.api.onHistoryRows?.((sessionId, rows) => {
 window.api.onConsoleSize?.((sessionId, cols, rows) => {
   const entry = openSessions.get(sessionId);
   if (entry && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.expect(entry.terminal, cols, rows);
+  if (entry && typeof ReplacedScreen !== 'undefined') ReplacedScreen.expect(entry.terminal);
 });
 
 // The app ends and its sessions go on: main keeps their screens for the next start (kept-screens.js).

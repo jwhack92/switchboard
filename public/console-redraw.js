@@ -398,5 +398,5 @@
   /** Main gives the console a size that this terminal does not get: it draws for that one too. */
   const expect = (terminal, cols, rows) => { followed.get(terminal)?.expect(cols, rows); };
 
-  return { attach, stateOf, resume, resumeElsewhere, expect };
+  return { attach, stateOf, resume, resumeElsewhere, expect, textOf, placeOf, cut };
 });
