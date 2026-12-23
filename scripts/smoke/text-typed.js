@@ -341,7 +341,8 @@ async function runChecks(run, out, results) {
     await stage.type(field, 'log in with password: swordfish42');
     await sleep(1500);
     const store = path.join(await inMain('return app.getPath("sessionData")'), 'Local Storage', 'leveldb');
-    const isIn = (word) => fs.readdirSync(store).some((file) => ['latin1', 'utf16le'].some((how) => fs.readFileSync(path.join(store, file)).toString(how).includes(word)));
+    // LOCK is always empty, and Windows lets nobody read it while the app runs.
+    const isIn = (word) => fs.readdirSync(store).filter((file) => file !== 'LOCK').some((file) => ['latin1', 'utf16le'].some((how) => fs.readFileSync(path.join(store, file)).toString(how).includes(word)));
     if (!isIn('Mend the harbor wall')) throw new Error('the other texts are not found there, so this proves nothing');
     if (isIn('swordfish42')) throw new Error('it is there');
     await stage.reload();
