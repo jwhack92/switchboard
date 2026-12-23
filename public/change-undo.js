@@ -1,9 +1,8 @@
 // change-undo.js: the line in the status bar, with Undo, after a name, a todo, the labels, the
 // project or the place of something was changed: what stood there before is nowhere else.
 //
-// Depends on globals: showStatusNote (status-note.js), sayFailure (failure-note.js), alertDialog (dialogs.js),
-// archivedName (archive-undo.js), sessionMap, loadProjects, refreshSidebar (app.js),
-// saveSessionName (sidebar.js), cachedProjectTreeAll
+// Depends on globals: showStatusNote (status-note.js), alertDialog (dialogs.js),
+// archivedName (archive-undo.js), sessionMap, loadProjects, refreshSidebar (app.js)
 
 const CHANGED_UNDO_MS = 10000;
 

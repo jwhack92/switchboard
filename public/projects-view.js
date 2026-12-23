@@ -3653,7 +3653,9 @@ function trackMenuItems(project, track) {
 function whereName(projectId, trackId) {
   const project = (cachedProjectTreeAll?.projects || []).find((p) => p.id === projectId);
   const track = (project?.tracks || []).find((t) => t.id === trackId);
-  return project ? `${project.name}, ${track ? track.name : 'General'}` : '';
+  if (!project) return '';
+  if (trackId && !track) return project.name; // made a moment ago, and not in the list yet
+  return `${project.name}, ${track ? track.name : 'General'}`;
 }
 
 /** Where a session can be moved, for the submenu of its menu: tracks of its project, other projects, or no project. */
