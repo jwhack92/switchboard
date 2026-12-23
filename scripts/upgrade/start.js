@@ -68,8 +68,8 @@ function makeRun(folders) {
   return run;
 }
 
-/** Notes of the app for itself: when it wrote the open sessions down, that a scan is wanted, and which folders it ran from. */
-const unexpected = (list) => list.filter((line) => !/^settings > (sessionScanWanted|sessionRestore > savedAt|programCopies)/.test(line));
+/** Notes of the app for itself: when it wrote the open sessions down, that a scan is wanted, which folders it ran from, and when it made the databases smaller. */
+const unexpected = (list) => list.filter((line) => !/^settings > (sessionScanWanted|sessionRestore > savedAt|programCopies|dataTidied)/.test(line));
 
 /** The questions and notices a start puts over or into the page. */
 const ASKED = `[...document.querySelectorAll('.app-dialog, .restore-bar, #main-fault-notice, #status-bar-notices > *, #program-notice, .modal-overlay, [role="alertdialog"], [role="dialog"]')].filter((el) => el.offsetParent || getComputedStyle(el).position === 'fixed' && el.offsetHeight).map((el) => el.textContent.trim().replace(/\\s+/g, ' ').slice(0, 200))`;
