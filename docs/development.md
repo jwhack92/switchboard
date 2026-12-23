@@ -20,6 +20,7 @@ npm run smoke      # starts the real app and checks the main things
 - `npm run smoke -- --three-wishes-3` does that for three more: the whole answers of three finished sessions, a decision for CLAUDE.md, and open points for the todos. Part of `--all`.
 - `npm run smoke -- --surprises` presses what once did something else than a person expects: the lit tab, a menu's own button, the header of the terminal. Part of `--all`.
 - `npm run smoke -- --surprises-rest` does the same for starting a session, saved prompts, messages, schedules, tokens, notes and the message history. Part of `--all`.
+- `npm run smoke -- --huge-messages` opens a conversation of 12 MB: its first message, a bookmark, a search, a long output, and that nothing of it stays once it is closed. Part of `--all`.
 - `npm run smoke -- --calm-screen` looks whether the header of the terminal keeps its height whatever is in it, whether anything that comes by itself lies over the terminal or moves it, and whether what is behind the dots of the pages works. Part of `--all`.
 - `npm run smoke -- --calm-menus` looks whether the menus have one order and fit into the smallest window, and whether what stops or deletes something never comes up to where another entry was just clicked. Part of `--all`.
 - `npm run smoke -- --calm-projects` looks whether the page of a project says only what is so, whether the first changed file is in sight in a small window, and whether what is not on the page is behind its menus. Part of `--all`.
