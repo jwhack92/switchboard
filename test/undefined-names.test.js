@@ -20,7 +20,7 @@ const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8');
 // thousand names, "name", "status", "event" and "close" among them, and a
 // forgotten variable of such a name would not be seen. A new one is added here.
 const BROWSER = new Set(`window document navigator performance crypto localStorage sessionStorage CSS
-  setTimeout clearTimeout setInterval requestAnimationFrame cancelAnimationFrame requestIdleCallback cancelIdleCallback getComputedStyle getSelection atob
+  setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame requestIdleCallback cancelIdleCallback getComputedStyle getSelection atob
   addEventListener removeEventListener dispatchEvent innerWidth innerHeight devicePixelRatio alert confirm
   URL Blob TextDecoder TextEncoder Event Node NodeFilter Range StaticRange Highlight
   Worker CustomEvent MouseEvent DOMRect requestIdleCallback matchMedia AudioContext ResizeObserver MutationObserver IntersectionObserver speechSynthesis SpeechSynthesisUtterance`.split(/\s+/));

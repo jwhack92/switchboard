@@ -207,6 +207,6 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Graph of the notes, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol, the small window for answers |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Graph of the notes, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, the details of a session, Agents, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol, the small window for answers |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.

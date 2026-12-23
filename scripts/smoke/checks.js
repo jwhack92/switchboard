@@ -44,6 +44,17 @@ async function rowMenu(page, session, label) {
 }
 const viewMessages = (page, session) => rowMenu(page, session, 'Message history');
 
+const DETAILS = `document.getElementById('sidebar-details-card')`;
+/** The card with the details of a session, which stays until Escape. */
+async function openDetails(page, session) {
+  await rowMenu(page, session, 'Details');
+  await page.waitFor('the details', `!${DETAILS}.hidden && ${DETAILS}.contains(document.activeElement)`);
+}
+async function closeDetails(page) {
+  await page.escape();
+  await page.waitFor('the details to close', `${DETAILS}.hidden`);
+}
+
 async function newWindow(page) {
   await page.click('#view-menu-btn', 'the View menu');
   await choose(page, 'New window');
@@ -150,4 +161,4 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, closeMenu, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };
+module.exports = { row, shown, choose, rowMenu, viewMessages, openDetails, closeDetails, newWindow, closeMenu, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };

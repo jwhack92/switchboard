@@ -78,6 +78,7 @@ function layersOf(run, session) {
     ['the quick switcher', 'openQuickSwitcher()', '.quick-switch:not(:has(#recent-files-list))'],
     ['the recent files', 'RecentFiles.toggle()', '.quick-switch:has(#recent-files-list)'],
     ['a menu', `showContextMenu([{ label: 'One', onClick() {} }, { label: 'Two', onClick() {} }], ${at})`, '.ctx-menu'],
+    ['the details of a session', `SidebarDetails.open(${JSON.stringify(session.id)}, ${at})`, '#sidebar-details-card'],
     ['the menu of the + button', `showNewSessionPopover(${place}, document.getElementById('view-menu-btn'))`, '.new-session-popover'],
     ['the menu to move a session', `openMoveMenu(${JSON.stringify(session.id)}, 420, 160)`, '.session-move-menu'],
     ['a picture of the history', `showFullscreenImage('data:image/gif;base64,R0lGODlhAQABAAAAACw=')`, '.jsonl-screenshot-fullscreen'],

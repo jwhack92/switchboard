@@ -6,14 +6,15 @@
 
 const fs = require('fs');
 const path = require('path');
+const { sleep } = require('./app');
 const { encodeProjectPath } = require('../../encode-project-path');
-const { row, shown, rowMenu, choose, openOlder, viewMessages } = require('./checks');
+const { row, shown, openDetails, closeDetails, rowMenu, choose, openOlder, viewMessages } = require('./checks');
 
 const transcriptOf = (run, session) => path.join(run.home, '.claude', 'projects', encodeProjectPath(run[session.project]), session.id + '.jsonl');
 const pointAt = (page, place) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...place });
 
-/** The card beside a row, by the pointer. */
-async function cardOf(page, session) {
+/** The pointer rests on a row and the keyboard is on it: nothing comes up by itself. */
+async function restOn(page, session) {
   await pointAt(page, { x: 700, y: 400 });
   await page.eval(`document.querySelector(${JSON.stringify(row(session))}).scrollIntoView({ block: 'nearest' })`);
   // Rows slide to a new place.
@@ -24,7 +25,33 @@ async function cardOf(page, session) {
     return still && { x: box.left + 60, y: box.top + box.height / 2 };
   })()`);
   await pointAt(page, place);
-  await page.waitFor('the card beside the row', '!document.getElementById("sidebar-details-card").hidden');
+  await page.eval(`document.querySelector(${JSON.stringify(row(session))}).focus()`);
+  await sleep(900);
+  if (await page.eval('!document.getElementById("sidebar-details-card").hidden')) throw new Error('the card came up by itself');
+}
+
+/** Opened and closed with the keys alone, and with the pointer; its text can be marked, and stays marked. */
+async function checkDetailsKeys(page, session) {
+  const item = row(session);
+  await page.eval(`openSessions.get(activeSessionId).terminal.focus(); document.querySelector(${JSON.stringify(item)}).focus()`);
+  await page.key('F10', { keyCode: 121, modifiers: 8 });
+  await page.waitFor('the menu of the row to have the keyboard', '!!document.activeElement.closest(".ctx-menu")');
+  while (!await page.eval('document.activeElement.matches(".ctx-item") && document.activeElement.textContent.trim() === "Details"')) await page.key('ArrowDown', { keyCode: 40 });
+  await page.enter();
+  await page.waitFor('the card with the keyboard in it', `(() => { const card = document.getElementById('sidebar-details-card'); const box = card.getBoundingClientRect();
+    return !card.hidden && document.activeElement === card && box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth; })()`);
+  await page.key('Tab', { keyCode: 9 });
+  await page.waitFor('its first link', 'document.activeElement.matches("#sidebar-details-card .details-link")');
+  await closeDetails(page);
+  await page.waitFor('the keyboard on the row again', `document.activeElement === document.querySelector(${JSON.stringify(item)})`);
+
+  await openDetails(page, session);
+  await page.eval(`(() => { const cells = [...document.querySelectorAll('.details-lines > span')];
+    getSelection().selectAllChildren(cells[cells.findIndex((el) => el.textContent === 'Session ID') + 1]); refreshSidebar(); })()`);
+  await pointAt(page, { x: 900, y: 500 });
+  await sleep(300);
+  if (await page.eval('getSelection().toString()') !== session.id) throw new Error('the session ID is not selected any more');
+  await closeDetails(page);
 }
 
 /** Written to the transcript while the app runs: the header, the card and the menu have it, and a click opens it. */
@@ -38,7 +65,9 @@ async function checkPulls({ page, run, session, open, opened, waitFor, picture }
   const times = () => opened().filter((one) => one === url).length;
   await page.click('#header-pull');
   await waitFor('the browser to be asked for it', () => times() === 1);
-  await cardOf(page, session);
+  await restOn(page, session);
+  await checkDetailsKeys(page, session);
+  await openDetails(page, session);
   await picture();
   await page.click('.details-link', 'the number in the card');
   await waitFor('the browser to be asked from the card', () => times() === 2);
@@ -174,7 +203,7 @@ async function checkOrigin({ page, run, source, picture }) {
     + line({ type: 'user', message: { role: 'user', content: fork.title } }));
   await page.waitFor('the fork in the list', `sessionMap.get('${fork.id}')?.forkedFrom === '${source.id}'`);
   await openOlder(page);
-  await cardOf(page, fork);
+  await openDetails(page, fork);
   await page.waitFor('the name of its source', `document.querySelector('.details-link')?.textContent === ${JSON.stringify(source.title)}`);
   await picture();
   await page.click('.details-link', 'the name in the card');

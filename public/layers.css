@@ -7,4 +7,4 @@
    question before a quit, which the browser itself puts above everything. */
 .modal-overlay, .add-project-overlay, .new-session-overlay, .task-confirm-overlay, .gg-overlay,
 .process-view-overlay, .quick-switch-overlay, .ctx-menu, .new-session-popover, .session-move-menu,
-.jsonl-screenshot-fullscreen, .task-popover { z-index: 10040; }
+.jsonl-screenshot-fullscreen, #sidebar-details-card:not([hidden]), .task-popover { z-index: 10040; }

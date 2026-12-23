@@ -33,7 +33,7 @@
 const KEY_LAYERS = [
   '.modal-overlay', '.add-project-overlay', '.new-session-overlay', '.task-confirm-overlay', '.gg-overlay',
   '.process-view-overlay', '.quick-switch-overlay', '.quit-question', '.history-panel:not([hidden])',
-  '.ctx-menu', '.new-session-popover', '.session-move-menu', '.jsonl-screenshot-fullscreen',
+  '.ctx-menu', '.new-session-popover', '.session-move-menu', '.jsonl-screenshot-fullscreen', '#sidebar-details-card:not([hidden])',
 ].join(', ');
 
 /** One more, which leaves the page behind it in use: an Escape there is not for it (task-runner.js). */

@@ -1099,7 +1099,7 @@ async function runChecks(run, out, results) {
   }));
 
   await check('an agent that goes on after the turn counts as work, and the card names it', () => checkAgents({
-    run, page, second, picture, session: SESSIONS.main, there: SESSIONS.spaced,
+    run, page, second, picture, session: SESSIONS.main,
   }));
 
   await check('a session that stopped at a limit goes on by itself, and one with text at its prompt does not', () => checkPlanUse({

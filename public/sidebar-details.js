@@ -1,6 +1,6 @@
-// The details card: what a one-line row has no room for, beside the sidebar once
-// the pointer has rested on the row. Everything in it that needs attention is on
-// the row as well.
+// The details card: what a one-line row has no room for. "Details" in the menu of a
+// session opens it, nothing else does, and it stays until it is closed. Everything in
+// it that needs attention is on the row as well.
 //
 // Loaded before sidebar.js; what belongs to a later file is looked up when a card
 // is shown.
@@ -8,9 +8,8 @@
   'use strict';
 
   const SessionState = typeof window !== 'undefined' ? window.SessionState : require('./session-state.js');
-  const DETAILS_DELAY_MS = 500;
   const GAP_PX = 8;
-  const WAY_MS = 400;    // for the pointer, from the row to a link in the card
+  const AGAIN_MS = 60000;    // what main told is asked for anew, for the card may stay open for long
 
   const timeText = (iso) => (iso ? new Date(iso).toLocaleString() : '');
 
@@ -93,7 +92,7 @@
     ].filter(([, value]) => value?.length);
   }
 
-  const api = { DETAILS_DELAY_MS, detailsLines, lengthText, branchText, changedText, worksInText, memoryText };
+  const api = { detailsLines, lengthText, branchText, changedText, worksInText, memoryText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -101,35 +100,83 @@
   const card = document.createElement('div');
   card.id = 'sidebar-details-card';
   card.hidden = true;
-  card.setAttribute('role', 'tooltip');
+  card.setAttribute('role', 'dialog');
+  const box = document.createElement('div');
+  box.className = 'details-lines';
+  const closeButton = document.createElement('button');
+  closeButton.type = 'button';
+  closeButton.className = 'details-close';
+  closeButton.textContent = '×';
+  closeButton.title = 'Close (Esc)';
+  closeButton.setAttribute('aria-label', 'Close');
+  closeButton.addEventListener('click', () => close());
+  card.append(box, closeButton);
   document.body.append(card);
 
-  let restingOn = null;    // the session whose row the pointer is on
+  let shownId = null;    // the session whose details are open
+  let corner = null;     // where the card stands: { x, y }
+  let back = null;       // the row or button that had the keyboard before the menu
+  let keys = null;       // of dialog-keys.js, while it is open
   let timer = null;
-  let waits = false;       // the timer is the one that opens the card
-  let reached = false;     // the pointer has left the row for the card
-  let shown = '';          // what the card says, so that a link is not replaced under a click
-
-  let asked = {};          // what main answered for this card: { place, folderNow, memory, turn, keep, used, contextEnd }
+  let drawn = new Map(); // label -> { says, els }: only a line that says something else is replaced
+  let asked = {};        // what main answered for this card: { place, folderNow, memory, turn, keep, used, contextEnd }
   const hasEnded = (id) => !isSessionRunning(id) && !elsewhereTitle(id);
 
-  function hide() {
-    clearTimeout(timer);
-    waits = false;
-    reached = false;
-    asked = {};    // an answer that is still on its way is for a card that is gone
+  /**
+   * at: { x, y }, where its menu was. Beside the sidebar, unless that was further to the right.
+   * from: the row or button the menu was opened at with a key, if it was.
+   */
+  function open(sessionId, at, from = null) {
+    close();
+    if (!sessionMap.has(sessionId)) return;
+    shownId = sessionId;
+    drawn = new Map();
+    back = from;
+    corner = { x: Math.max(at.x, document.getElementById('sidebar').getBoundingClientRect().right + GAP_PX), y: at.y };
+    document.body.append(card);    // the last one on the page lies on top (dialog-keys.js)
+    card.hidden = false;
+    card.scrollTop = 0;
+    show();
+    const onScreen = activeSessionId;
+    keys = holdDialogKeys(card, {
+      box: card,
+      start: toCard,
+      // Another session has come on screen, and its terminal takes the keyboard.
+      leave: (target) => {
+        if (activeSessionId === onScreen || !target.closest('#terminals')) return false;
+        close({ focus: false });
+        return true;
+      },
+    });
+    toCard();
+    askMain();
+    timer = setInterval(() => { if (!document.hidden) { show(); askMain(); } }, AGAIN_MS);
+  }
+  const toCard = () => card.focus({ preventScroll: true });
+
+  function close({ focus = true } = {}) {
+    if (card.hidden) return;
     card.hidden = true;
-    document.getElementById('si-' + restingOn)?.removeAttribute('aria-describedby');
+    clearInterval(timer);
+    shownId = null;
+    asked = {};    // an answer that is still on its way is for a card that is gone
+    keys.release({ focus: focus && !goBack() });
   }
 
-  /** Once for a card: a git for the branch, the end of the transcript for the files, the folder and the context, and the list of processes. */
-  function open() {
-    waits = false;
-    if (document.hidden) return;
-    show();
-    const session = !card.hidden && sessionMap.get(restingOn);
+  /** Where the menu was opened with a key, the keyboard goes on. False when it was not, or that is gone. */
+  function goBack() {
+    if (!back?.isConnected || topLayer()) return false;
+    const row = back.closest('.session-item') || back;
+    row.focus({ preventScroll: true });    // its buttons are there only while the keyboard is on it
+    back.focus({ preventScroll: true });
+    return row.contains(document.activeElement);
+  }
+
+  /** A git for the branch, the end of the transcript for the files, the folder and the context, and the list of processes. */
+  function askMain() {
+    const session = sessionMap.get(shownId);
     if (!session) return;
-    const mine = asked = {};
+    const mine = asked;
     const ask = async (what, question) => {
       let answer = null;
       try { answer = await question; } catch {}
@@ -157,8 +204,7 @@
       if (!run) return link;
       link.className = row ? 'details-agent' : 'details-link';
       link.type = 'button';
-      link.tabIndex = -1;    // for the keyboard they are in the menu of the row
-      link.addEventListener('click', () => { hide(); run(); });
+      link.addEventListener('click', () => { close(); run(); });
       return link;
     }));
     return cell;
@@ -166,18 +212,17 @@
 
   function show() {
     if (card.matches?.(':active')) return; // a button in it is being pressed
-    const row = document.getElementById('si-' + restingOn);
-    const session = sessionMap.get(restingOn);
-    if (!row || !session) { hide(); return; }
+    const session = sessionMap.get(shownId);
+    if (!session) { close(); return; }
     const nowMs = Date.now(), st = stateForSession(session);
-    const id = restingOn;
-    // A name leads to the agent. The keyboard has the menu of the row for that.
+    const id = shownId;
+    const name = cleanDisplayName(window.SessionChains ? window.SessionChains.titleOf(session) : session.name || session.aiTitle || session.summary);
+    // A name leads to the agent.
     const agents = workOf(st, 'agent', nowMs).map((agent) => ({
-      text: agent.line, title: 'Show what this agent does', row: true, run: () => window.AgentsPage.open(id, { task: agent.id }),
+      id: agent.id, text: agent.line, title: 'Show what this agent does', row: true, run: () => window.AgentsPage.open(id, { task: agent.id }),
     }));
     const lines = detailsLines(session, {
-      st, nowMs, agents,
-      name: cleanDisplayName(window.SessionChains ? window.SessionChains.titleOf(session) : session.name || session.aiTitle || session.summary),
+      st, nowMs, agents, name,
       tokens: handoffContextFill(session.sessionId)?.tokens,
       tokensAtEnd: hasEnded(session.sessionId) ? asked.contextEnd : 0,
       scheduleName: scheduleById(session.scheduleId)?.name,
@@ -204,73 +249,66 @@
         ['Pull requests', window.PullRequests?.cardLinks(session.sessionId)],
       ],
     });
-    const parts = window.SessionChains?.partsOf(session) || [];
-    const says = JSON.stringify([restingOn, lines, parts]);
-    if (says !== shown) {
-      shown = says;
-      card.replaceChildren(...lines.flat().map(cellOf));
-      if (parts.length > 1) window.SessionChains.addParts(card, session);
-      card.classList.toggle('has-links', parts.length > 1 || lines.some(([, value]) => typeof value !== 'string' && value.some((link) => link.run)));
-    }
-    row.setAttribute('aria-describedby', card.id);    // a render takes it off
-    card.hidden = false;    // first, for its height
-    // The list is sorted when the pointer leaves it, and the card would go away with its row.
-    if (reached) return;
-    const lowest = window.innerHeight - card.offsetHeight - GAP_PX;
-    card.style.left = document.getElementById('sidebar').getBoundingClientRect().right + GAP_PX + 'px';
-    card.style.top = Math.max(GAP_PX, Math.min(row.getBoundingClientRect().top, lowest)) + 'px';
+    card.setAttribute('aria-label', `Details of ${name || 'the session'}`);
+    draw(lines, session);
+    corner = place();
   }
 
+  /** A line that is as it was stays as it is: text selected in it, and the keyboard on its link. */
+  function draw(lines, session) {
+    const had = document.activeElement;
+    const hadKeyboard = box.contains(had);
+    let next = null;    // what stands now where the keyboard was
+    const fresh = new Map();
+    const put = (label, value, make) => {
+      const was = drawn.get(label), says = JSON.stringify(value);
+      if (was?.says === says) { fresh.set(label, was); return; }
+      const els = make();
+      const nth = was ? [...was.els.at(-1).children].indexOf(had) : -1;
+      if (nth >= 0) next = els.at(-1).children[nth];
+      fresh.set(label, { says, els });
+    };
+    for (const [label, value] of lines) put(label, value, () => [cellOf(label), cellOf(value)]);
+    const parts = window.SessionChains?.partsOf(session) || [];
+    if (parts.length > 1) put('', parts, () => [window.SessionChains.partsList(session)]);
+    drawn = fresh;
+    const wanted = [...fresh.values()].flatMap(({ els }) => els);
+    for (const el of [...box.children]) if (!wanted.includes(el)) el.remove();
+    wanted.forEach((el, i) => { if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null); });
+    if (hadKeyboard && !box.contains(document.activeElement)) (next || card).focus({ preventScroll: true });
+  }
+
+  /** Wholly within the window. Answers where that is. */
+  function place() {
+    const inside = (from, size, room) => Math.max(GAP_PX, Math.min(from, room - size - GAP_PX));
+    const x = inside(corner.x, card.offsetWidth, window.innerWidth), y = inside(corner.y, card.offsetHeight, window.innerHeight);
+    card.style.left = `${x}px`;
+    card.style.top = `${y}px`;
+    return { x, y };
+  }
+
+  api.open = open;
+  api.close = close;
   /** After a render: a card that is open says what is true now. */
   api.refresh = () => { if (!card.hidden) show(); };
   /** Main says something new about a session. */
-  api.signalled = (sessionId) => { if (sessionId === restingOn) api.refresh(); };
+  api.signalled = (sessionId) => { if (sessionId === shownId) api.refresh(); };
 
-  function restOn(sessionId) {
-    if (sessionId === restingOn) {    // it does not come back after a click on the same row
-      if (reached) { clearTimeout(timer); reached = false; }    // back from the way to the card
-      return;
-    }
-    hide();
-    restingOn = sessionId;
-    if (sessionId) wait();
-  }
-  function wait() {
-    waits = true;
-    timer = setTimeout(open, DETAILS_DELAY_MS);
-  }
-
-  const list = document.getElementById('sidebar-content');
-  list.addEventListener('pointerover', (e) => restOn(e.target.closest('.session-item')?.dataset.sessionId || null));
-  // Into the card, when there is a link in it to go to.
-  list.addEventListener('pointerleave', () => {
-    if (card.hidden || !card.classList.contains('has-links')) { restOn(null); return; }
-    clearTimeout(timer);
-    reached = true;
-    timer = setTimeout(() => restOn(null), WAY_MS);
-  });
-  card.addEventListener('pointerenter', () => clearTimeout(timer));
-  card.addEventListener('pointerleave', () => restOn(null));
-  // The keyboard stays in the list: leaving it takes the card away, before the press is a click.
-  card.addEventListener('mousedown', (e) => e.preventDefault());
-  card.addEventListener('click', (e) => {
+  box.addEventListener('click', (e) => {
     const part = sessionMap.get(e.target.closest('.details-part')?.dataset.part);
     if (!part) return;
-    restOn(null);
+    close();
     showJsonlViewer(part);
   });
-  // The keyboard on a row (sidebar-keys.js): what the row has no room for is to be had without a pointer too.
-  list.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) restOn(e.target.closest('.session-item')?.dataset.sessionId || null); });
-  list.addEventListener('focusout', () => restOn(null));
-  // A press: a click, a right-click or the start of a drag.
-  list.addEventListener('pointerdown', hide);
-  // One that is still to come does so when the list stands: a row the keyboard goes to is often scrolled to first.
-  list.addEventListener('scroll', () => {
-    const wasWaiting = waits;
-    hide();
-    if (wasWaiting) wait();
-  }, { passive: true });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !isTopLayer(card)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  }, true);
+  // Not a press on a question that has opened over it.
+  document.addEventListener('pointerdown', (e) => { if (isTopLayer(card) && !card.contains(e.target)) close(); }, true);
+  window.addEventListener('resize', () => { if (!card.hidden) place(); });
 
   window.SidebarDetails = api;
 })();

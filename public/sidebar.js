@@ -11,7 +11,7 @@
 // SidebarMenu: the menus of rows and headers (sidebar-menu.js); showContextMenu,
 // sessionMoveItems and PICONS (projects-view.js), openMoveMenu (session-drag.js),
 // SessionChains: one row for work with several parts (session-chains.js),
-// SidebarDetails: the card beside a row (sidebar-details.js),
+// SidebarDetails: the details of a session (sidebar-details.js),
 // SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
 // SidebarKeys: the keyboard in the list (sidebar-keys.js),
 // Attempts: sessions that try one task stand under its name (attempts.js),
@@ -655,7 +655,7 @@ function renderProjects(projects, resort) {
   // text, the focus is on the page, and Escape would stop the turn behind it.
   if (typeof isDialogOpen === 'function' && isDialogOpen()) return;
   const ae = document.activeElement;
-  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel')
+  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel, #sidebar-details-card')
     // A button reached with the Tab key: its Enter would send what stands in the prompt.
     || ae.matches?.(':focus-visible')
     // Text selected to copy it would no longer be, and Ctrl+C would interrupt the session.
@@ -939,10 +939,14 @@ function dismissRow(session) {
 
 /** The entries of the one menu of a session. position: where it opens, for the list of the windows. fork: where a fork goes, if not beside it. */
 function sessionMenuEntries(session, position, { fork = () => forkRow(session) } = {}) {
-  if (session.onlyCopy) return window.SessionKeep.items(session);
   const id = session.sessionId;
   // Taken now: the button is off the page again once the pointer has left the row.
   const box = position.anchor?.getBoundingClientRect();
+  // And before the menu has the keyboard: what the menu key was pressed on. A terminal gets it back anyway.
+  const had = document.activeElement;
+  const from = had?.matches(':focus-visible') && !had.matches('input, textarea') ? had : null;
+  const details = () => SidebarDetails.open(session.sessionId, box ? { x: box.left, y: box.top } : position, from);
+  if (session.onlyCopy) return window.SessionKeep.items(session, details);
   const facts = {
     alive: isSessionRunning(id),
     ...window.SetAside.factsOf(session),
@@ -970,6 +974,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     messageHistory: () => showJsonlViewer(session),
     agents: () => window.AgentsPage.open(session.sessionId),
     changedFiles: () => openSessionFiles(session.sessionId),
+    details,
     work: () => openSessionWork(session.sessionId),    // work-page.js
     toggleUnread: () => toggleUnread(session),
     ...window.SetAside.actionsOf(session),

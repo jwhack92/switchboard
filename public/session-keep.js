@@ -1,6 +1,6 @@
 // session-keep.js: the page's part of keeping a copy of a session (session-keep.js
 // in main, which makes the copies and knows when Claude Code deletes one): what the
-// card beside a row and Settings say of it, and the menu and the mark of a session
+// details of a session and Settings say of it, and the menu and the mark of a session
 // of which only the copy is left.
 //
 // Reads when called: showJsonlViewer (jsonl-viewer.js), confirmDialog, alertDialog
@@ -38,7 +38,7 @@
     text.push(count ? `${count} ${count === 1 ? 'copy uses' : 'copies use'} ${sizeText(bytes)}` : 'There is no copy yet');
     if (stuck) text.push('The limit is reached, and none of them may be deleted: each is of a pinned or open session, or the last one of its session');
     if (full) text.push(`${full} ${full === 1 ? 'session has' : 'sessions have'} no newest copy, because the space is full`);
-    if (failed) text.push(`${failed} ${failed === 1 ? 'session has' : 'sessions have'} no newest copy for another reason, which the card beside the row names`);
+    if (failed) text.push(`${failed} ${failed === 1 ? 'session has' : 'sessions have'} no newest copy for another reason, which Details in the menu of the session names`);
     return `${text.join('. ')}.`;
   }
 
@@ -67,10 +67,11 @@
     await ask(window.api.deleteSessionCopy(session.sessionId), 'The copy was not deleted.');
   }
 
-  /** The menu of a session of which only the copy is left: nothing that needs its transcript with Claude Code. */
-  function items(session) {
+  /** The menu of a session of which only the copy is left: nothing that needs its transcript with Claude Code. details: opens its details. */
+  function items(session, details) {
     return [
       { label: 'Message history', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) },
+      { label: 'Details', icon: SidebarMenu.DETAILS_ICON, onClick: details },
       { label: 'Put back', icon: SidebarMenu.BACK_ICON, hint: 'for Claude Code', onClick: () => putBack(session) },
       { sep: true },
       { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => askSessionName(sessionMap.get(session.sessionId) || session) },

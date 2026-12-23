@@ -31,6 +31,7 @@ test('a repaint of the sidebar leaves the file panel alone: its keys, and the te
   // Every session that writes brings one, with twenty of them every other second.
   assert.equal(takesFocusFrom('#file-panel.open', { tag: 'DIV' }), false);
   assert.equal(takesFocusFrom('#file-panel', { tag: 'DIV' }), true, 'not when it is closed');
+  assert.equal(takesFocusFrom('#sidebar-details-card', { tag: 'DIV' }), false, 'nor the details of a session');
 });
 
 test('a repaint of the sidebar leaves a button that was reached with the Tab key, and text selected to copy it', () => {
