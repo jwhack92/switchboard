@@ -157,13 +157,14 @@
     let last = '';       // the character behind the edge, at the end of a full row, that comes once more
     let empty = NaN;     // rows since the first cell, while nothing is printed in them
     let scrolled = 0;
+    let atStart = false; // it went to the beginning of a row, which is in the middle of a line here
     let isBack = false;  // it went back along the row it is in, to print the end of it again
     let goesBack = false; // this console goes back to the end of a full row, as that of Windows 11 does
     // The console has, or can have, another size than this terminal. Main gives it one for a moment that no terminal gets.
     let own = { cols: service.cols, rows: service.rows }; // of this terminal, up to its next one
     const isOther = () => sizes.length > 1 || sizes[0].cols !== own.cols || sizes[0].rows !== own.rows;
     const isAhead = () => isOther() && service.buffer === buffers.normal;
-    const saw = ({ x, y } = buffers.normal) => { seen = { x, y }; };
+    const saw = ({ x, y } = buffers.normal) => { seen = { x, y }; atStart = false; };
     const down = (one, count) => { one.row = Math.min(one.row + count + Math.floor(Math.max(col - 1, 0) / one.cols), one.rows - 1); };
     const charAt = (y, x) => buffers.normal.lines.get(buffers.normal.ybase + y).getString(x);
     const isCertain = (one) => one.isSure || one.row === one.rows - 1; // no row is below the last
@@ -237,6 +238,7 @@
         empty = row || to ? NaN : 1;
         if (place) Object.assign(normal, place);
         saw(place || { x: Math.min(to, service.cols - 1), y: Math.min(row, service.rows - 1) });
+        atStart = !!place && !to;
       } else {
         const { cols } = sizes[at];
         sizes.splice(0, at); // it is past those before
@@ -256,6 +258,22 @@
       behind = last ? filled.x - 1 : 0;
       filled = null;
       return at >= 0 || !!place;
+    }
+
+    /**
+     * A new line from the beginning of its row. Of the last one of a line: here that line can go on for
+     * some rows more, and the new one comes below them. Of another one: into the middle of the line, true.
+     */
+    function passLine() {
+      const { normal } = buffers;
+      const { lines, ybase, x, y } = normal;
+      let end = y;
+      while (end < service.rows - 1 && lines.get(ybase + end + 1).isWrapped) end++;
+      const left = (end - y) * service.cols + lines.get(ybase + end).getTrimmedLength() - x;
+      const { cols } = sizes[0];
+      if (left > cols) Object.assign(normal, { x: (x + cols) % service.cols, y: y + Math.floor((x + cols) / service.cols) });
+      else Object.assign(normal, { x: 0, y: end });
+      return left > cols;
     }
 
     /** Where the cursor is now, for a console that has the size of this terminal: nothing was followed until here. */
@@ -408,13 +426,14 @@
     input.lineFeed = function () {
       if (!isAhead()) return lineFeed.call(this);
       follow();
+      const isThere = atStart && passLine();
       if (filled && !filled.isOver) dropOld(filled.x);
       filled = filled && !filled.isOver ? { ...filled, isOver: true } : null;
       for (const one of sizes) down(one, 1);
       isBack = false;
       empty++;
       if (drawnRows) drawnRows++;
-      const result = lineFeed.call(this);
+      const result = isThere || lineFeed.call(this);
       saw();
       return result;
     };
@@ -430,12 +449,12 @@
       },
       stateOf: () => {
         if (!isOther()) lookNow();
-        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, isBack, goesBack, drawnRows, before: before && { ...before, lines: pack.collect(before.lines) } };
+        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, atStart, isBack, goesBack, drawnRows, before: before && { ...before, lines: pack.collect(before.lines) } };
       },
       resume(state, linkOf) {
         const { x, y } = buffers.normal;
         const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, isBack: false, goesBack: false, before: null, drawnRows: 0 };
-        ({ sizes, seen, col, filled, behind, last, empty, isBack, goesBack, before, drawnRows = 0 } = state || atRest);
+        ({ sizes, seen, col, filled, behind, last, empty, atStart = false, isBack, goesBack, before, drawnRows = 0 } = state || atRest);
         const lines = before && pack.remembered(terminal, before.lines, linkOf);
         before = lines ? { ...before, lines } : null;
       },
@@ -457,7 +476,7 @@
     const sizes = state.sizes.map((one, i, { length }) => ({ ...one, isKnown: one.isKnown || length === 1 })); // it has no other
     // The end of a full row is where that row ends here: its text takes several.
     const filled = state.filled && { ...state.filled, x: ((state.filled.x - 1) % cols) + 1 };
-    resume(terminal, { ...state, sizes: [...sizes, due], seen: { x, y }, filled, behind: 0, last: '', before: null, drawnRows: 0 });
+    resume(terminal, { ...state, sizes: [...sizes, due], seen: { x, y }, filled, behind: 0, last: '', atStart: !state.col, before: null, drawnRows: 0 });
   };
 
   /** Main gives the console a size that this terminal does not get: it draws for that one too. */
