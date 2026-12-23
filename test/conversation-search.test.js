@@ -72,6 +72,8 @@ test('a day of the week with a typing error is that day, in titles and in whole 
     assert.deepEqual([answer.ids, answer.instead], [['on'], ['tuesday']]);
     assert.deepEqual((await search.search('"tuesday" hinje', titleOnly)).ids, []);
   }
+  const inText = (request) => (request.near ? { places: [], passages: [], instead: request.near } : { places: request.words[0] === 'sunday' ? [0] : [], passages: [] });
+  assert.equal((await searchOver([on], { answer: inText, state: READ, titles }).search('sundry oil')).instead, undefined, 'a word that some text has is no error');
 });
 
 test('within answers only from the ids it was given, also hidden ones', async () => {

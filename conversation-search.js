@@ -133,7 +133,7 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
     if (isThere.every(Boolean)) return null;
     if (!words.some((word, i) => !isThere[i] && canBeWrong(word))) return null;
     const answer = await index.query({ near: words }, signal);
-    const next = words.map((word, i) => (isThere[i] ? word : nearWeekday(word) ?? answer?.instead?.[i] ?? nearestWord(word, texts) ?? word));
+    const next = words.map((word, i) => (isThere[i] || answer?.instead?.[i] === word ? word : nearWeekday(word) ?? answer?.instead?.[i] ?? nearestWord(word, texts) ?? word));
     return next.some((word, i) => word !== words[i]) ? next : null;
   }
 
