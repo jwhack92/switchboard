@@ -649,6 +649,16 @@ function projectStateText(sessions) {
   ].filter(Boolean).join(' · ');
 }
 
+/**
+ * Whether the pointer is on this list. What sessions do by themselves does not move their rows
+ * then, for a click has to hit the one that stood there. It is drawn when the pointer leaves.
+ */
+function waitsForPointer(list) {
+  if (!list?.matches?.(':hover')) return false;
+  list.onmouseleave = () => { list.onmouseleave = null; refreshProjectViews({ reason: 'sessions' }); };
+  return true;
+}
+
 /** Roll running / attention up onto every project row, card and session row. */
 function updateProjectStatusDots() {
   const applyState = (el, state) => {
@@ -676,7 +686,7 @@ function updateProjectStatusDots() {
     apply(el, sessions);
     // One behind "+ 3 more" comes out as soon as it waits for the user.
     const isListed = (s) => el.querySelector(`.tcard-session[data-session-id="${CSS.escape(s.sessionId)}"]`);
-    if (sessionsOfTrack(project, key).some(s => callsForUser(s) && !isListed(s))) {
+    if (sessionsOfTrack(project, key).some(s => callsForUser(s) && !isListed(s)) && !waitsForPointer(el)) {
       el.replaceWith(buildTrackCard(project, project.tracks.find(t => t.id === key) || null));
     }
   });
@@ -697,7 +707,7 @@ function updateProjectStatusDots() {
     const project = selectedProject();
     if (project) {
       const key = projectSessionsAll(project).map(s => s.sessionId + ':' + sessionState(s)).join('|');
-      if (key !== projectsUi.lastStateKey) {
+      if (key !== projectsUi.lastStateKey && !waitsForPointer(projectPanes.querySelector('.pane-scroll'))) {
         projectsUi.lastStateKey = key;
         renderPanes(project);
       }
@@ -986,7 +996,7 @@ function refreshProjectViews({ reason = 'project' } = {}) {
     const project = info?.project || selectedProject();
     if (project) {
       renderStrip(project);
-      renderPanes(project);
+      if (reason !== 'sessions' || !waitsForPointer(projectPanes.querySelector('.pane-scroll'))) renderPanes(project);
       ensureWorkingTerminalVisible(project);
     } else leaveWorking();
   } else if (projectViewer && projectViewer.style.display !== 'none') {
@@ -1137,7 +1147,7 @@ function applySessionStatus(project) {
     const track = key === 'general' ? null : (project.tracks || []).find(t => t.id === key);
     if (key !== 'general' && !track) continue;
     const next = cardSessionKey(sessionsOfTrack(project, key));
-    if (next === card.dataset.sessionKey) continue;
+    if (next === card.dataset.sessionKey || waitsForPointer(card)) continue;
     card.replaceWith(buildTrackCard(project, track));
   }
 }
