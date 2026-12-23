@@ -41,7 +41,7 @@
   const AGAIN = 5;           // colours this line has had before, by their number in it, one byte: a few alternate in a line of code
 
   // The colours of the line that is packed or unpacked right now, by their number. None at all are number 0.
-  const MOST_STYLES = 256;
+  const MOST_STYLES = 32; // each is compared with all of them: for a picture made of colored cells more would cost time and win nothing
   const fgs = new Uint32Array(MOST_STYLES), bgs = new Uint32Array(MOST_STYLES);
   let styles = 1;
   const noteStyle = (fg, bg) => { if (styles < MOST_STYLES) { fgs[styles] = fg; bgs[styles++] = bg; } };
