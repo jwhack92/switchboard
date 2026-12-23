@@ -42,8 +42,10 @@ test('main tells every window what was saved for all of them', () => {
     globals: { ipcMain: { handle: (name, cb) => handlers.set(name, cb) }, mergeSetting: (_key, patch) => patch, isOwnSetting: () => false, registry: { broadcast: (...args) => sent.push(args) }, sessionOutside: { settingsSaved() {} }, keepAwake: { settingsSaved() {} }, sessionKeep: { settingsSaved() {} }, appLook: { settingsSaved() {} }, fromAnywhere: { settingsSaved() {} }, planUse: { settingsSaved() {} }, pullChecks: { settingsSaved() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} }, SETTING_DEFAULTS: { uiScale: 1 } },
   });
   const merge = handlers.get('merge-setting');
-  merge(null, 'project:/p', { chrome: true });
+  merge(null, 'project:/p', { chrome: true }, ['worktree']);
+  assert.deepEqual(sent.splice(0), [['folder-settings-changed', 'project:/p', { chrome: true }, ['worktree']]], 'for the pages with the settings of that folder');
   merge(null, 'global', {});
+  merge(null, 'other', { a: 1 });
   assert.deepEqual(sent, []);
   merge(null, 'global', { uiScale: 1.2 });
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['settings-changed', { uiScale: 1.2 }]]);

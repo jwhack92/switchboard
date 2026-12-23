@@ -3,21 +3,27 @@
 // the app closes. What cannot be saved, a number out of its range for one, is said at the field
 // and kept with it (sessionStorage), over another view and over a reload.
 //
-//   const save = SettingsSave.create({ entries, field, row, base, write, storeKey, told, changed, mayWrite })
+//   const save = SettingsSave.create({ entries, field, row, under, write, storeKey, told, changed, mayWrite })
 //     entries   those with a value (settings-list.js)
 //     field     the control of an id
 //     row       what is stored of its own, by key. It is kept up to date here
-//     base(key) what counts where row has nothing
+//     under     what counts where row has nothing, by key. Kept up to date here too
 //     write(patch, unset)  answers a promise; { ok: false, error } and a throw are refusals
 //     storeKey  under which the typed text that was not saved is kept
-//     told({ saved: entry } | { undone: entry } | { problem: entry, text })   text '' : it is right again
+//     told({ saved: entry, isFinal } | { undone: entry } | { stale: entry } | { problem: entry, text })
+//               isFinal: no Undo for it. stale: another window changed it since, so Undo is no longer offered.
+//               text '' : it is right again
 //     changed() after any of the values changed: the marks
-//     mayWrite(entry, value, now)  false or a promise of it: not to be written. null: no question
-//   save.flush()     saves what is typed. Its promise is there when all of it is written or refused
+//     mayWrite(entry, value, now, isUndo)  null: no question. Else a promise: false is not to be written, 'final'
+//               is written and cannot be taken back
+//   save.flush({ isLast })  saves what is typed. Its promise is there when all of it is written or refused.
+//                    isLast: the page goes, so nothing is asked, and what needs a question is left
 //   save.problems()  the entries that are not saved: [{ entry, text }]
 //   save.reset(key), save.undo(), save.canUndo()
-//   save.take(patch) another window has saved these
+//   save.take(patch, unset)  another window has saved these
+//   save.takeUnder(patch)    the same for what is under the row
 //   save.valueOf(key), save.isOwn(key)
+//   SettingsSave.valueOf(row, under, key)  what counts, as the control has it
 //
 // Only the one that was changed is written, never the form: another window may have saved since.
 (function () {
@@ -27,6 +33,9 @@
   const namesOf = (key) => (key === 'permissionMode' ? ['permissionMode', 'dangerouslySkipPermissions'] : [key]);
   /** The value of a setting among these, as its control has it. */
   const pick = (values, key) => (key === 'permissionMode' && values.dangerouslySkipPermissions ? DANGEROUS_SKIP : values[key] ?? '');
+  // Each of the two names of the permission mode counts for itself: a file of an earlier version can have only one.
+  const valueIn = (row, under, key) => pick({ ...under, ...Object.fromEntries(namesOf(key)
+    .filter((name) => row[name] !== undefined && (row[name] !== null || key === 'permissionMode')).map((name) => [name, row[name]])) }, key);
   const spread = (key, value) => {
     if (key !== 'permissionMode') return { [key]: value };
     if (value === undefined) return { permissionMode: undefined, dangerouslySkipPermissions: undefined };
@@ -34,11 +43,13 @@
     return { permissionMode: isSkip ? null : value || null, dangerouslySkipPermissions: isSkip };
   };
 
-  function create({ entries, field, row, base, write, storeKey, told, changed, mayWrite = () => null }) {
+  function create({ entries, field, row, under, write, storeKey, told, changed, mayWrite = () => null }) {
     const byKey = new Map(entries.map((entry) => [entry.key, entry]));
     const problems = new Map(); // key -> what is wrong with what is typed
     const turns = new Map();    // key -> the number of its last write: an older answer changes nothing
-    const waiting = new Map();  // key -> writes without an answer
+    const waiting = new Map();  // key -> the values that were sent and have no answer yet
+    const stored = { ...row };  // what main has, where row is ahead of it
+    const shown = new Map();    // key -> the text that was put into its field: as long as it stands there, nobody has typed
     const running = new Set();  // promises
     const asking = new Set();   // keys with a question on the screen
     let last = null;            // { key, before } of the last write, for Undo
@@ -46,17 +57,25 @@
     const el = (key) => field(byKey.get(key).id);
     // As before: null is a value of the permission mode, and of no other.
     const isOwn = (key) => (key === 'permissionMode' ? namesOf(key).some((name) => row[name] !== undefined) : row[key] !== undefined && row[key] !== null);
-    const valueOf = (key) => (isOwn(key) ? pick(row, key) : base(key));
+    const base = (key) => pick(under, key);
+    const valueOf = (key) => valueIn(row, under, key);
+    const some = (key, values) => Object.fromEntries(namesOf(key).map((name) => [name, values[name]]));
+    const apply = (all, values) => { for (const [name, value] of Object.entries(values)) if (value === undefined) delete all[name]; else all[name] = value; };
     const put = (key) => {
       const [control, value] = [el(key), valueOf(key)];
       if (control.type === 'checkbox') control.checked = value === true; else control.value = String(value);
+      shown.set(key, control.value);
     };
     const isTyped = (key) => ['number', 'text'].includes(byKey.get(key).kind);
     const differs = (key) => {
       if (!el(key)) return false; // the form is gone from the page
+      // Not looked at closer: a file can hold what no field takes, a number out of its range for one.
+      if (el(key).value === shown.get(key)) return false;
       const { value, error } = parse(byKey.get(key), el(key));
       return !!error || String(value) !== String(valueOf(key));
     };
+
+    const isBeingTyped = (key) => isTyped(key) && (problems.has(key) || differs(key));
 
     // --- What is typed and not saved ---
 
@@ -78,13 +97,12 @@
     // --- Writing ---
 
     /** values: { name: value or undefined }. Sent before this returns, or a page that goes would take it along. */
-    function send(key, values, { isUndo = false } = {}) {
-      const before = Object.fromEntries(namesOf(key).map((name) => [name, row[name]]));
-      const apply = (all) => { for (const [name, value] of Object.entries(all)) if (value === undefined) delete row[name]; else row[name] = value; };
+    function send(key, values, { isUndo = false, isFinal = false } = {}) {
       const turn = (turns.get(key) || 0) + 1;
       turns.set(key, turn);
-      waiting.set(key, (waiting.get(key) || 0) + 1);
-      apply(values);
+      waiting.set(key, [...(waiting.get(key) || []), values]);
+      apply(row, values);
+      shown.set(key, el(key).value);
       keep(key);
       setProblem(key, '');
       changed();
@@ -93,17 +111,20 @@
       let sent;
       try { sent = Promise.resolve(write(patch, unset)); } catch (err) { sent = Promise.reject(err); }
       const done = sent.then((reply) => { if (reply?.ok === false) throw new Error(reply.error || 'There was no answer.'); }).then(() => {
+        const before = some(key, stored);
+        apply(stored, values);
         if (turns.get(key) !== turn) return;
-        last = isUndo ? null : { key, before };
-        told(isUndo ? { undone: byKey.get(key) } : { saved: byKey.get(key) });
+        last = isUndo || isFinal ? null : { key, before };
+        told(isUndo ? { undone: byKey.get(key) } : { saved: byKey.get(key), isFinal });
       }, (err) => {
         if (turns.get(key) !== turn) return;
-        apply(before);
+        apply(row, some(key, stored));
+        shown.delete(key);
         // A field keeps what was typed. A switch would show what is not so.
         if (isTyped(key) && !isUndo) keep(key, el(key).value); else put(key);
-        setProblem(key, `Not saved. ${String(err?.message || err).replace(/^Not saved\.? */, '')}`);
+        setProblem(key, `Not saved. ${plainWords(err).text.replace(/^Not saved\.? */, '')}`);
         changed();
-      }).finally(() => { waiting.set(key, waiting.get(key) - 1); running.delete(done); });
+      }).finally(() => { waiting.set(key, waiting.get(key).filter((one) => one !== values)); running.delete(done); });
       running.add(done);
     }
 
@@ -111,12 +132,12 @@
     function change(key, value, more) {
       const values = more?.values || spread(key, value);
       const next = value === undefined ? base(key) : value;
-      const answer = mayWrite(byKey.get(key), next, valueOf(key));
+      const answer = mayWrite(byKey.get(key), next, valueOf(key), !!more?.isUndo);
       if (!answer) { send(key, values, more); if (value === undefined || more?.isUndo) put(key); return; }
       if (asking.has(key)) return;
       asking.add(key);
       const done = Promise.resolve(answer).then((yes) => {
-        if (yes) send(key, values, more);
+        if (yes) send(key, values, { ...more, isFinal: yes === 'final' });
         else keep(key);
         put(key);
         changed();
@@ -141,18 +162,22 @@
       change(key, value);
     }
 
+    // The window is left, not the field: what is half typed goes on when the user comes back, and counts only then.
+    const isAway = (key) => isTyped(key) && document.activeElement === el(key) && document.hasFocus?.() === false;
+
     for (const { key } of entries) {
       const control = el(key);
-      control.addEventListener('change', () => commit(key));
+      shown.set(key, control.value);
+      control.addEventListener('change', () => { if (!isAway(key)) commit(key); });
       if (!isTyped(key)) continue;
       control.addEventListener('input', () => { keep(key, differs(key) ? control.value : undefined); setProblem(key, ''); });
       // Where the browser tells no "change": the field was hidden with its page, or its text put there by the app.
-      control.addEventListener('focusout', () => { if (differs(key) && !problems.has(key)) commit(key); });
+      control.addEventListener('focusout', () => { if (differs(key) && !problems.has(key) && !isAway(key)) commit(key); });
       control.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && !e.repeat && differs(key)) commit(key); });
     }
 
-    async function flush() {
-      for (const { key } of entries) if (isTyped(key) && differs(key) && !problems.has(key)) commit(key);
+    async function flush({ isLast = false } = {}) {
+      for (const { key, asks } of entries) if (!(asks && isLast) && isTyped(key) && differs(key) && !problems.has(key)) commit(key);
       while (running.size) await Promise.all(running);
     }
 
@@ -178,19 +203,32 @@
         change(key, value, { values: before, isUndo: true });
         return byKey.get(key);
       },
-      take(patch) {
+      take(patch, unset = []) {
         for (const { key } of entries) {
-          const names = namesOf(key).filter((name) => name in patch);
+          const names = namesOf(key).filter((name) => name in patch || unset.includes(name));
+          if (!names.length) continue;
+          const news = Object.fromEntries(names.map((name) => [name, unset.includes(name) ? undefined : patch[name]]));
           // Its own write comes back too, and an older one must not undo a newer.
-          if (!names.length || waiting.get(key)) continue;
-          const wasTyped = isTyped(key) && (problems.has(key) || differs(key));
-          for (const name of names) row[name] = patch[name];
-          if (!wasTyped && !asking.has(key)) put(key);
+          const words = (values) => String(valueIn(values, under, key));
+          if (waiting.get(key)?.some((sent) => words(sent) === words(news))) continue;
+          const isTouched = isBeingTyped(key);
+          const was = String(valueOf(key));
+          apply(stored, news);
+          if (waiting.get(key)?.length) continue; // the newer one is on its way, or is refused and this counts
+          apply(row, news);
+          if (last?.key === key && String(valueOf(key)) !== was) { last = null; told({ stale: byKey.get(key) }); }
+          if (!isTouched && !asking.has(key)) put(key);
         }
+        changed();
+      },
+      takeUnder(patch) {
+        const still = entries.filter(({ key }) => !isBeingTyped(key) && !asking.has(key));
+        Object.assign(under, patch);
+        for (const { key } of still) put(key);
         changed();
       },
     };
   }
 
-  window.SettingsSave = { create, pick };
+  window.SettingsSave = { create, pick, valueOf: valueIn };
 })();

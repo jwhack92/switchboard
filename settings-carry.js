@@ -206,6 +206,10 @@ function registerSettingsCarry({ ipcMain, dialog, registry, log, defaults, appVe
     const wrote = (key) => changes.some((change) => change.key === key);
     const now = Object.fromEntries(changes.filter((change) => change.key === 'global').map(({ name, to }) => [name, to ? to.value : defaults[name]]));
     if (Object.keys(now).length) attempt(() => globalSettingsSaved(now, settings.global || {}));
+    for (const key of new Set(changes.map((change) => change.key).filter((key) => key?.startsWith('project:')))) {
+      const mine = changes.filter((change) => change.key === key && change.kind === 'field');
+      attempt(() => registry.broadcast('folder-settings-changed', key, Object.fromEntries(mine.filter(({ to }) => to).map(({ name, to }) => [name, to.value])), mine.filter(({ to }) => !to).map(({ name }) => name)));
+    }
     if (wrote('appKeys')) attempt(() => registry.broadcast('app-keys-changed', settings.appKeys || {}));
     if (wrote('sidebarProjectOrder')) attempt(() => registry.broadcast('project-order', settings.sidebarProjectOrder?.order || []));
     if (wrote(STARS_KEY)) attempt(() => registry.broadcast('project-stars', settings[STARS_KEY] || []));

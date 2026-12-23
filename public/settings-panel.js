@@ -124,11 +124,10 @@
     const under = { ...appDefaults, ...globalSettings, ...limitDefaults };
     const pick = window.SettingsSave.pick;
     const base = (key) => pick(under, key);
-    const own = (key) => (key === 'permissionMode' ? row.permissionMode !== undefined || row.dangerouslySkipPermissions !== undefined : row[key] !== undefined && row[key] !== null);
 
     const facts = {
-      valueOf: ({ key }) => (own(key) ? pick(row, key) : base(key)),
-      openGroups, mac: window.api.platform === 'darwin', shells, voices, sets: window.StartSets?.all() || [],
+      valueOf: ({ key }) => window.SettingsSave.valueOf(row, under, key),
+      hasHide: !globalThis.isScratchFolder?.(projectPath), openGroups, mac: window.api.platform === 'darwin', shells, voices, sets: window.StartSets?.all() || [],
     };
     settingsViewerBody.innerHTML = window.SettingsRows.formHtml(isProject, { ...facts, valueOf: (entry) => facts.valueOf(entries.find(({ id }) => id === entry.id)) });
 
@@ -156,31 +155,41 @@
 
     async function write(patch, unset) {
       if (!Object.keys(patch).concat(unset).some((key) => key in limitDefaults)) return window.api.mergeSetting(settingsKey, patch, unset);
-      const tokens = (key) => (row[key] == null ? null : Math.round(row[key] * 1000));
+      // Only the one that was changed: the other may be another in the file by now.
+      const tokens = (key) => (unset.includes(key) ? null : key in patch ? Math.round(patch[key] * 1000) : undefined);
       return (await window.api.writeCtxLimits(projectPath, tokens('ctxLimit'), tokens('ctxRearm'))) || { ok: false, error: '' };
     }
 
-    /** Fewer copies than there are now: the oldest are deleted, which nothing brings back. */
-    function mayWrite({ key }, gb, now) {
+    /** Before what a slip is dear for. Fewer copies than there are now: the oldest are deleted, which nothing brings back. */
+    function mayWrite({ key }, gb, now, isUndo) {
+      const isFree = (mode) => [window.SettingsRows.DANGEROUS_SKIP, 'bypassPermissions'].includes(mode);
+      if (key === 'permissionMode' && isFree(gb) && !isFree(now) && !isUndo) {
+        return (async () => {
+          const [title, text] = ['Let Claude do everything without asking?', `Sessions started ${isProject ? 'in this folder ' : ''}from now on change files and run commands without asking.`];
+          if (!await confirmDialog(text, { title, confirm: 'Allow', danger: true })) return false;
+          return true;
+        })();
+      }
       if (key !== 'keepCopiesGb' || !(gb > 0) || (now > 0 && gb >= now)) return null;
       return (async () => {
-        const { bytes = 0 } = await quiet(() => window.api.sessionKeepOverview(), {});
+        const { bytes } = await quiet(() => window.api.sessionKeepOverview(), {});
         if (bytes <= gb * 1e9) return true;
-        const [title, text] = ['Delete the oldest copies of sessions?', `The copies use ${window.SessionKeep.sizeText(bytes)} now. The oldest over ${gb} GB are deleted.`];
+        const [title, text] = ['Delete the oldest copies of sessions?', `${bytes === undefined ? 'How much the copies use now could not be read.' : `The copies use ${window.SessionKeep.sizeText(bytes)} now.`} The oldest over ${gb} GB are deleted.`];
         if (!await confirmDialog(text, { title, confirm: 'Delete', danger: true })) return false;
-        return true;
+        return 'final';
       })();
     }
 
     let marks = null;
     let isWarned = false; // Escape has said once what is not saved
     const save = window.SettingsSave.create({
-      entries: entries.filter(({ key }) => key), field, row, base, write, mayWrite, storeKey: `settings-typed:${settingsKey}`,
+      entries: entries.filter(({ key }) => key), field, row, under, write, mayWrite, storeKey: `settings-typed:${settingsKey}`,
       changed: () => marks?.update(),
-      told({ saved, undone, problem, text }) {
+      told({ saved, isFinal, undone, stale, problem, text }) {
         if (!isHere()) return;
-        if (saved) sayDone('Saved', saved);
+        if (saved) sayDone('Saved', isFinal ? null : saved);
         if (undone) sayDone('Undone', null);
+        if (stale && undoButton.style.visibility === 'visible') sayDone('', null);
         if (!problem) return;
         if (text) sayDone('Not saved', null);
         isWarned = false;
@@ -308,7 +317,9 @@
     document.getElementById('settings-close').onclick = leave;
     window.SettingsFind?.attach({ project: isProject, leave, isEdited: save.isUnsaved, setOpen: (id, isOpen) => openGroups[isOpen ? 'add' : 'delete'](id) });
     // The app is about to quit (quit-question.js): what can be saved is, and only the rest is a reason to ask.
-    window.settingsUnsaved = () => { if (!window._settingsOf) return false; save.flush(); return save.problems().length > 0; };
+    window.settingsUnsaved = () => { if (!window._settingsOf) return false; save.flush({ isLast: true }); return save.isUnsaved(); };
+    // The same, once main has answered: a full disk refuses a moment later. Not for ever: a quit waits for this.
+    window.settingsAnswered = () => (window._settingsOf ? Promise.race([save.flush({ isLast: true }), new Promise((resolve) => { setTimeout(resolve, 1000); })]) : null);
 
     field('sv-remove-btn')?.addEventListener('click', async () => {
       if (!await hideFolder(projectPath, shortName)) return; // hide-undo.js
@@ -325,12 +336,21 @@
   function listenForSaves() {
     if (listeningForSaves) return;
     listeningForSaves = true;
-    window.api.onSettingsChanged?.((patch) => { if (window._settingsOf?.scope === 'global') window._settingsSave?.take(patch); });
+    window.api.onSettingsChanged?.((patch) => {
+      if (window._settingsOf?.scope === 'global') window._settingsSave?.take(patch);
+      else if (window._settingsOf) window._settingsSave?.takeUnder(patch);
+    });
+    // Those of one folder. Its handoff limits come in tokens.
+    window.api.onFolderSettingsChanged?.((key, patch, unset) => {
+      if (window._settingsOf?.scope !== 'project' || key !== `project:${window._settingsOf.projectPath}`) return;
+      const limits = ['ctxLimit', 'ctxRearm'].filter((name) => name in patch);
+      window._settingsSave?.take({ ...patch, ...Object.fromEntries(limits.map((name) => [name, patch[name] / 1000])) }, [...unset, ...limits.filter((name) => patch[name] === null)]);
+    });
   }
   // The page is loaded again, or its window closes: what is typed goes to main before that. The settings
   // of a project and a start set save a field when it is left.
   globalThis.addEventListener?.('pagehide', () => {
-    window._settingsSave?.flush();
+    window._settingsSave?.flush({ isLast: true });
     if (document.activeElement?.closest?.('.ws-settings, .start-sets')) document.activeElement.blur();
   });
 

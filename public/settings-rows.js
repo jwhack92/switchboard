@@ -4,7 +4,7 @@
 //   SettingsRows.optionsHtml(entry, facts)      the options of one list, again when more of them are known
 //   SettingsRows.parse(entry, text)             what was typed into a field: { value } or { error }
 //
-// facts: { valueOf(entry), openGroups, shells, voices, sets, mac }. What comes late has its place
+// facts: { valueOf(entry), openGroups, shells, voices, sets, mac, hasHide }. What comes late has its place
 // from the start, so nothing moves when it is there. Everything here is pure.
 // Reads when called: escapeHtml (utils.js), PERMISSION_MODES (utils.js), TERMINAL_THEMES (terminal-themes.js).
 (function () {
@@ -89,7 +89,7 @@
 
   function formHtml(isProject, facts) {
     const { GROUPS, settingsOf } = window.SettingsList;
-    const all = settingsOf(isProject);
+    const all = settingsOf(isProject).filter(({ id }) => id !== 'sv-remove-btn' || facts.hasHide);
     const about = isProject ? '<p class="settings-about">What is not set here is as in Global settings.</p>'
       : '<p class="settings-about" id="settings-about">Some settings differ from their default. <button type="button" class="settings-show-changed" id="sv-show-changed">Show only those</button></p>';
     return `

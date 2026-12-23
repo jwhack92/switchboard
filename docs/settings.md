@@ -4,7 +4,7 @@
 
 The gear above the session list opens **Global settings** and closes them again. `Ctrl+F` or `/` goes to the filter, which knows other names too: **zoom** finds **Text size**. The names of the groups lead to them. `Esc` empties the filter, then closes the page. The settings needed most come first in each group, the rare ones are behind **More** there; the filter finds those too.
 
-There is no Save. A switch or a list is saved when you change it, a field when you press `Enter` or leave it, also with `Esc`, by a click on something else or when the window closes. **Undo** beside **Saved** takes the last change back. What cannot be saved, a number that is too large for one, is said at its field and stays there until you correct it. Most changes count at once, in every window; what counts for new sessions only says so.
+There is no Save. A switch or a list is saved when you change it, a field when you press `Enter` or leave it, also with `Esc`, by a click on something else or when the window closes. A look into another program saves nothing yet. What deletes copies of sessions or lets Claude work without asking is a question first. **Undo** beside **Saved** takes the last change back. What cannot be saved, a number that is too large for one, is said at its field and stays there until you correct it. Most changes count at once, in every window; what counts for new sessions only says so.
 
 A setting that differs from its default says so, and **Reset** puts it back. **Folder settings…**, under **More** in the menu of a folder, show the global value until you change it there; what is **Set for this folder** says so, and **Reset** gives it the global value again.
 
