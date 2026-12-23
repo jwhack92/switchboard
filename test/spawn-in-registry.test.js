@@ -44,7 +44,9 @@ test('an app that is killed before its main thread heard of the start leaves the
   assert.ok(run, 'nothing is in the registry');
   t.after(() => { try { process.kill(run.pid, 'SIGKILL'); } catch { /* gone */ } });
   assert.deepEqual([run.tag, run.app, heard], ['nightly', app.pid, '']);
-  assert.equal(isThere(run.pid), true, 'the next start has something to end');
+  // Windows ends it together with the app, however it was started: Node puts it into a job of its own.
+  if (process.platform === 'win32') assert.equal(await until(() => !isThere(run.pid)), true, 'it is left behind');
+  else assert.equal(isThere(run.pid), true, 'the next start has something to end');
 });
 
 test('a program that cannot be written into the registry is ended, and says so once', async (t) => {
