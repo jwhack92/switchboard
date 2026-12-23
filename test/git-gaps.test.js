@@ -94,6 +94,54 @@ test('Undo: what was pushed while the files were looked at stays', needsGit, asy
   }
 });
 
+test('a change that is hidden during the last look at a merge is not written over', needsGit, async (t) => {
+  const { repo, fix, head, merge } = setUp(t);
+  fs.writeFileSync(path.join(fix, 'a.txt'), 'theirs\n');
+  gitIn(fix, 'commit', '-q', '-am', 'more');
+  const was = head('main');
+  let seen = 0;
+  watch.end = (args) => {
+    if (args.includes('ls-files') && args.includes('-v')) seen += 1;
+    if (seen !== 2 || !args.includes('worktree')) return;
+    seen = 9;
+    gitIn(repo, 'update-index', '--assume-unchanged', 'a.txt');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'mine\n');
+  };
+  const { done, failed } = await merge('main');
+  assert.deepEqual([done, head('main'), fs.readFileSync(path.join(repo, 'a.txt'), 'utf8')], [[], was, 'mine\n']);
+  assert.match(failed.why, /Git was told not to look for changes in a\.txt/);
+});
+
+test('Undo that met another branch at the old commit does not say that it is done', needsGit, async (t) => {
+  const { repo, land, head, merge } = setUp(t);
+  setRef(repo, 'refs/heads/other', head('main'));
+  const { undo, is, was } = await merge('main');
+  watch.start = (args) => { if (args.includes('--keep')) { watch.start = () => {}; gitIn(repo, 'checkout', '-q', 'other'); } };
+  await assert.rejects(land.undo(repo, undo), /nothing was undone/);
+  assert.deepEqual([head('main'), head('other'), gitIn(repo, 'status', '--porcelain')], [is, was, '']);
+  gitIn(repo, 'checkout', '-q', 'main');
+  await land.undo(repo, undo);
+  assert.equal(head('main'), was);
+});
+
+test('a commit that went to another branch, which was checked out right before it, says so', needsGit, async (t) => {
+  const { repo, head } = setUp(t);
+  const was = head('main');
+  const staged = async (text) => {
+    fs.writeFileSync(path.join(repo, 'a.txt'), text);
+    return (await app.stage.setStaged(repo, (await git.snapshot(repo)).changes, true)).changes;
+  };
+  let seen = await staged('A\n');
+  watch.start = (args) => { if (args.includes('commit')) { watch.start = () => {}; gitIn(repo, 'checkout', '-q', '-b', 'side'); } };
+  const { made, failed } = await app.commit(repo, { message: 'mine', seen, branch: 'main' });
+  assert.deepEqual([made.id, head('main')], [head('side'), was]);
+  assert.match(failed.why, /made, but not on “main”: “side” was checked out/);
+  // One that is checked out after it is no reason.
+  seen = await staged('B\n');
+  watch.end = (args) => { if (args.includes('commit')) { watch.end = () => {}; gitIn(repo, 'checkout', '-q', 'main'); } };
+  assert.equal((await app.commit(repo, { message: 'again', seen, branch: 'side' })).failed, undefined);
+});
+
 test('Remove: an ignored file or a commit on no branch that comes during the look does not go unasked', needsGit, async (t) => {
   const { repo, fix, worktrees } = setUp(t);
   fs.writeFileSync(path.join(fix, 'old.log'), 'old\n');

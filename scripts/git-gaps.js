@@ -72,8 +72,11 @@ const ACTS = {
     s.write(s.dir, 'c.txt'); s.commit(s.dir, 'c.txt');
     s.git(s.dir, 'checkout', '-q', on);
   },
-  'puts something into the stash': (s) => { s.write(s.dir, 'a.txt'); s.git(s.dir, 'stash', 'push', '-q'); },
-  'hides a change': (s) => { s.git(s.dir, 'update-index', '--assume-unchanged', 'b.txt'); s.write(s.dir, 'b.txt'); },
+  'puts something into the stash': (s) => {
+    s.write(s.dir, 'a.txt');
+    if (s.git(s.dir, 'stash', 'push', '-q') && s.hidden) s.files.delete(s.hidden); // their own git takes no notice of what they hid
+  },
+  'hides a change': (s) => { s.git(s.dir, 'update-index', '--assume-unchanged', 'b.txt'); s.write(s.dir, 'b.txt'); s.hidden = path.join(s.dir, 'b.txt'); },
   'begins a merge': (s) => { if (s.git(s.dir, 'merge', '--no-commit', '--no-ff', 'third')) s.touched.add('third.txt'); },
   'commits on the branch that goes in': (s) => { s.write(s.fix, 'more.txt'); s.commit(s.fix, 'more.txt'); },
   'pushes': (s) => { if (s.git(s.repo, 'update-ref', `refs/remotes/origin/${s.into}`, `refs/heads/${s.into}`)) s.pushed ??= hashOf(s.repo, `refs/remotes/origin/${s.into}`); },
@@ -107,6 +110,7 @@ async function inFolder({ watch, stage, git, commit, createGitWorktrees, createG
   gitIn(fix, 'commit', '-q', '-m', 'fix 2');
   worktreeWith(repo, path.join(base, 'third'), 'third', [{ 'third.txt': '3\n' }]);
   const start = hashOf(repo);
+  const source = hashOf(repo, 'refs/heads/fix');
   setRef(repo, 'refs/heads/other', start);
   const isFree = op.endsWith('free');
   const into = isFree ? 'free' : 'main';
@@ -161,15 +165,19 @@ async function inFolder({ watch, stage, git, commit, createGitWorktrees, createG
   for (let left = rnd.next() < 0.25 ? 2 : 1; left; left -= 1) plan.set(rnd.below(GAPS), rnd.of(Object.keys(ACTS)));
   const acts = [];
   let gap = 0;
+  // Late: the next git is the one that changes something, and none is still looking. Nobody can see it any more then.
   let isLate = false;
+  let isOpen = false; // somebody was there, and no git has begun since
+  let running = 0;
   const atGap = (args, when) => {
     if (say) console.log(`${String(gap).padStart(3)} ${when} ${args.join(' ').replace(/.*core\.fsmonitor= /, '').slice(0, 150)}`);
     const name = plan.get(gap);
     gap += 1;
+    if (when === 'before') { isLate ||= isOpen && isLast(args); isOpen = false; running += 1; } else running -= 1;
     if (!name) return;
     if (say) console.log(`    *** ${name}`);
     acts.push(name);
-    isLate ||= when === 'before' && isLast(args);
+    if (when === 'before') isLate ||= isLast(args); else isOpen = !running;
     ACTS[name](s);
   };
   const slow = rnd.next();
@@ -179,12 +187,12 @@ async function inFolder({ watch, stage, git, commit, createGitWorktrees, createG
   try { answer = await act(); } catch (err) { failed = err; }
   Object.assign(watch, { start() {}, end() {}, late: () => 0 });
 
-  const findings = judge(s, { op, answer, failed, undone, start });
+  const findings = judge(s, { op, answer, failed, undone, start, source });
   const said = failed ? `threw: ${failed.message}` : JSON.stringify(answer && { ...answer, changes: undefined, state: undefined });
   return { seed, op, acts, gaps: gap, findings: findings.map((what) => ({ what, isLate })), said };
 }
 
-function judge(s, { op, answer, failed, undone, start }) {
+function judge(s, { op, answer, failed, undone, start, source }) {
   const { repo, into, fix } = s;
   const found = [];
   const trees = s.trees.filter((dir) => fs.existsSync(path.join(dir, '.git')));
@@ -210,11 +218,10 @@ function judge(s, { op, answer, failed, undone, start }) {
   }
   const ours = (branch) => linesOf(s.ask(repo, 'log', '--format=%s', `refs/heads/${branch}`, '--')).some((subject) => subject.startsWith('ours') || (op === 'bring' && subject.startsWith('Merge remote')));
   if (['merge', 'forward', 'free', 'bring'].includes(op)) {
-    const head = s.ask(repo, 'rev-parse', op === 'bring' ? 'refs/remotes/origin/main' : 'fix^{/^fix 2}').trim();
-    const isIn = has(`refs/heads/${into}`, head);
+    const isIn = has(`refs/heads/${into}`, source);
     if (answer?.done.length && !isIn) found.push('said to be merged, and is not');
     if (!answer?.done.length && isIn && !answer?.failed?.isUnsure) found.push('merged, and not said');
-    for (const other of ['side', 'other']) if (tip(other) && has(`refs/heads/${other}`, head) && !isIn) found.push(`it went to another branch${/went there/.test(text) ? ', and that was said' : ''}`);
+    for (const other of ['side', 'other']) if (tip(other) && has(`refs/heads/${other}`, source) && !isIn) found.push(`it went to another branch${/went there/.test(text) ? ', and that was said' : ''}`);
     if (answer?.undo && s.commits.some(({ id }) => id === answer.is)) found.push('Undo would take the commit of somebody else');
   } else if (undone) {
     if (!failed && tip(into) !== start && !s.commits.length) found.push('said to be undone, and is not');
@@ -222,7 +229,7 @@ function judge(s, { op, answer, failed, undone, start }) {
     if (!failed && s.pushed === undone.is) found.push('undone though it was pushed');
   } else if (op === 'commit') {
     const all = ['main', 'side', 'other'].filter((name) => tip(name) && ours(name));
-    if (answer?.made && !all.includes('main')) found.push('the commit went to another branch');
+    if (answer?.made && !all.includes('main')) found.push(`the commit went to another branch${/was checked out in the folder at the same moment/.test(text) ? ', and that was said' : ''}`);
     if (!answer?.made && all.length) found.push('committed, and not said');
   } else if (op === 'remove') {
     if (!tip('fix')) found.push('the branch is gone');
