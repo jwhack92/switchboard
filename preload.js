@@ -601,9 +601,10 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Asked before the snapshot for a move is taken: main keeps more output from then on.
   holdOutput: (sessionId) => ipcRenderer.invoke('hold-output', sessionId),
-  // Both wait for the answer: the page is going, and nothing it only sends is sure to arrive (leave-text.js).
+  // They wait for the answer: the page is going, and nothing it only sends is sure to arrive (leave-text.js, unsent-text.js).
   textWanted: () => ipcRenderer.sendSync('text-wanted'),
   leaveText: (sessionId, snapshot) => ipcRenderer.sendSync('leave-text', sessionId, snapshot),
+  leaveUnsent: (sessionIds) => ipcRenderer.sendSync('leave-unsent', sessionIds),
   // Which window this is and which there are; and its store is to be written to the disk (typed-drafts.js).
   typedOwners: () => ipcRenderer.sendSync('typed-owners'),
   flushTyped: () => ipcRenderer.send('flush-typed'),

@@ -21,6 +21,8 @@ async function refreshSessionSignals() {
   if (!snapshot || typeof snapshot !== 'object') return;
   sessionSignals.clear();
   for (const [id, entry] of Object.entries(snapshot)) sessionSignals.set(id, entry);
+  // A page that was loaded again has its terminal on screen before it knows of any mark.
+  if (!signalsRead) window.UnsentText?.seen();
   signalsRead = true;
   beginSessionNews();
   checkOwnedScreens();

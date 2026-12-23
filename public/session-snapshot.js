@@ -98,10 +98,12 @@ async function moveSessionTo(sessionId, targetWindowId, point) {
     // Waited for: from the last piece in the snapshot on, main must keep it all.
     await window.api.holdOutput(sessionId);
     const snapshot = await snapshotSession(sessionId);
+    await window.UnsentText?.handOver(sessionId);
     const moved = await window.api.moveSession(sessionId, targetWindowId, snapshot, point);
     if (moved && !moved.ok && !moved.noop) throw new Error(moved.error);
   } catch (err) {
     // Nothing was handed over: the session is still here.
+    window.UnsentText?.seen();
     console.error('[tearoff] the session was not moved', err);
     globalThis.sayFailure?.('The session was not moved. It is still in this window', err, 'Move it again, or to another window. Only a session that runs can be moved.');
   } finally {

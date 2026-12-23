@@ -24,6 +24,7 @@ function boot(t) {
     PromptScreen: { ...PromptScreen, promptBox: (read) => (read === null ? null : PromptScreen.promptBox(read)) },
     PromptTyping: { typedAt: (entry) => typed[entry.session.sessionId] || 0 },
     api: {
+      leaveUnsent: (ids) => { reports.push(['left', ...ids]); },
       reportUnsentText: async (id, unsent) => { reports.push([id, unsent]); signals.set(id, { ...signals.get(id), unsent }); },
       onSessionSignals: (fn) => { on.signals = fn; },
     },
@@ -178,4 +179,32 @@ test('before a quit main hears of every text, also of the one on screen; when th
   assert.equal(page.window.UnsentText.holds('a'), false, 'it was sent');
   page.signal('elsewhere', { unsent: true });
   assert.equal(page.window.UnsentText.holds('elsewhere'), true, 'as the window that shows it has said');
+});
+
+test('a page that goes, and a session that goes to another window, leave the mark: who shows it next knows of no keys', async (t) => {
+  const page = boot(t);
+  page.show('a');
+  page.heard.pagehide();
+  assert.deepEqual(page.reports, [], 'nothing stands there');
+  page.boxes.a = 'half a message'; page.typed.a = 50;
+  page.heard.pagehide();
+  assert.deepEqual(page.reports.splice(0), [['left', 'a']]);
+  await page.window.UnsentText.handOver('a');
+  await page.window.UnsentText.handOver('b');
+  assert.deepEqual(page.reports, [['a', true]]);
+});
+
+test('the page that shows it next takes the mark for the keys: before a stop, and at the next reload', (t) => {
+  const page = boot(t);
+  page.boxes.a = 'half a message';
+  page.show('a');
+  assert.equal(page.window.UnsentText.holds('a'), false, 'nobody knows whose text it is');
+  page.signals.set('a', { unsent: true });       // read after the terminal was on screen
+  page.window.UnsentText.seen();
+  assert.deepEqual(page.reports.splice(0), [['a', false]], 'the user sees it');
+  assert.equal(page.window.UnsentText.holds('a'), true);
+  page.heard.pagehide();
+  assert.deepEqual(page.reports, [['left', 'a']]);
+  page.boxes.a = '';
+  assert.equal(page.window.UnsentText.holds('a'), false);
 });
