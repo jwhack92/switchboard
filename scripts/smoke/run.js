@@ -449,7 +449,12 @@ async function runChecks(run, out, results) {
     await backToSession();
     await page.click('.fp-files-btn', 'Files');
     await page.waitFor('the file in the list', `(${shown('#file-panel-browser')}) && document.querySelector('.file-browser-list').textContent.includes('diagrams.md')`);
-    await page.eval('[...document.querySelectorAll(".file-browser-list > *")].find((el) => el.textContent.includes("diagrams.md")).id = "smoke-diagrams"');
+    // The folder is read once more after it is shown, and the row can be another one then: one that has stayed for a moment is clicked.
+    await page.waitFor('its row to stay', `(() => {
+      const row = [...document.querySelectorAll('.file-browser-list > *')].find((el) => el.textContent.includes('diagrams.md'));
+      if (row && row.id !== 'smoke-diagrams') { row.id = 'smoke-diagrams'; window.smokeMarkedAt = performance.now(); }
+      return !!row && performance.now() - window.smokeMarkedAt > 400;
+    })()`);
     await page.click('#smoke-diagrams', 'diagrams.md');
     await page.waitFor('its text', 'document.getElementById("file-panel-viewer").textContent.includes("# Diagrams")');
     const preview = '#file-panel-viewer .markdown-preview';
