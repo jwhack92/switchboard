@@ -212,6 +212,16 @@ test('replaced by a shorter one it says so, and does not take the new text for w
   await assert.rejects(readTranscriptOn(file, start), /written anew/);
 });
 
+test('shorter than it was, but longer than what is still to be read: that is another conversation too', async () => {
+  const file = fileOf(jsonl(long()));
+  const last = await readTranscriptPage(file, { maxBytes: 1 });
+  const { before, size } = { before: Math.floor(last.start / 4), size: last.size };
+  fs.appendFileSync(file, jsonl([line(500)])); // one that grew is still the same
+  assert.equal((await readTranscriptPage(file, { before: last.start, size })).size > size, true);
+  fs.writeFileSync(file, jsonl(long()).slice(0, 2 * before));
+  await assert.rejects(readTranscriptPage(file, { before, size }), /written anew/);
+});
+
 test('what a tool answered goes to the page once; which agent it was stays', async () => {
   const answer = (toolUseResult) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't', content: 'out' }] }, toolUseResult });
   const { entries } = await readTranscriptPage(fileOf(jsonl([answer({ stdout: 'out' }), answer('Error: x'), answer({ agentId: 'a', content: 'long' }), answer(null)])));

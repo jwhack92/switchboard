@@ -759,7 +759,7 @@ let historySessionId = null; // the session whose messages the view holds
 async function showJsonlViewer(session, at = null) {
   globalThis.takeViewTurn?.(); // a session that opens late stays behind this
   const mine = ++historyRequest, before = historyScreen();
-  const read = (end) => window.api.readSessionJsonl(session.sessionId, end);
+  const read = (end, size) => window.api.readSessionJsonl(session.sessionId, end, size);
   // Far from the end it opens there, and what is in between is not read.
   const place = at ? at.uuid : HistoryLeft.uuidOf(session.sessionId);
   const [result, agents, useMarks] = await Promise.all([
@@ -819,7 +819,7 @@ async function showHistoryPlace(page, place) {
 
 /**
  * result: { entries, start } or { error }, the last page of a session or of one of its agents.
- * read(before) gives the page in front of the byte `before`; start 0 means there is none.
+ * read(before, size) gives the page in front of the byte `before`; start 0 means there is none.
  * part: the session, whose earlier parts can be put above it (history-parts.js).
  */
 function writeHistory(result, agents, read, part = null) {
@@ -834,12 +834,13 @@ function writeHistory(result, agents, read, part = null) {
 
   const loose = new Map(), facts = new Map(); // what the parts that are shown still wait for
   let held = []; // entries at the edge that may belong to a local command begun on the page before
-  let start, entries, results, agentsOf;
+  let start, size, entries, results, agentsOf;
   /** What is rendered from here on: this page, which goes in front of what is shown. */
   function take(part) {
     start = part.start || 0;
     let raw = (part.entries || []).concat(held);
     held = [];
+    size = part.size;
     if (start > 0) {
       const first = raw.findIndex(e => !/<bash-input>|<bash-stdout>|<bash-stderr>/.test(getEntryText(e) || ''));
       held = raw.slice(0, first === -1 ? raw.length : first);
@@ -876,7 +877,7 @@ function writeHistory(result, agents, read, part = null) {
     },
     earlier: async () => {
       try {
-        const part = await read(start);
+        const part = await read(start, size);
         if (part.error) throw new Error(part.error);
         return take(part);
       } catch (err) {
@@ -906,7 +907,7 @@ function writeHistory(result, agents, read, part = null) {
     page.stop();
     closeHistoryPanels();
     jsonlRefs?.clear();
-    const readWhole = (end) => window.api.readSessionJsonl(whole.sessionId, end);
+    const readWhole = (end, size) => window.api.readSessionJsonl(whole.sessionId, end, size);
     writeHistory(got, ownAgents, readWhole, whole);
     const next = historyPage;
     if (next?.behind) await next.later.begin();
@@ -917,7 +918,7 @@ function writeHistory(result, agents, read, part = null) {
 
   /** Puts the messages of an earlier part above all others. Answers what went wrong, or nothing. */
   async function showPart(session) {
-    const readPart = (end) => window.api.readSessionJsonl(session.sessionId, end);
+    const readPart = (end, size) => window.api.readSessionJsonl(session.sessionId, end, size);
     let got, itsAgents;
     try {
       [got, itsAgents] = await Promise.all([readPart(), window.api.listSessionAgents(session.sessionId).catch(() => [])]);
