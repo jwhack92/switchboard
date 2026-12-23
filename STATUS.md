@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 08:32
+Last round: 2026-12-23 08:52
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 08:52 Next version: four reviews joined, one more rare text fault being recorded, two reviews still to come
 - 2026-12-23 08:32 Next version: second cause of broken lines repaired (moving to a narrower window); more trials and last reviews running
 - 2026-12-23 08:16 Next version: size-change repair holds in 6 of 6 trials, upgrade tests pass; last reviews running before the freeze
 - 2026-12-23 08:09 Next version: found and repaired one more cause of broken lines at a size change; app trials running
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 16:52 Review of the smaller databases: 8 faults found before it was merged; a cloud run repairs them.
 - 2026-12-22 16:48 Preview 338e442b: small screens and layered dialogs. Whole suite of the version before it: 0 failed.
 - 2026-12-22 16:41 integ/features = 4184f0d5. One quiet run on Windows 11 is still wanted before the switch.
-- 2026-12-22 16:22 New jobs: review-newest, twenty-sessions. Real-app run on Windows 11 is going.
