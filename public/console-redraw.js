@@ -140,7 +140,8 @@
 
     /** Lines that come between the screen and what is above it. */
     function add(normal, lines) {
-      const screen = linesFrom(normal, normal.ybase);
+      // Copies: in a full terminal scroll() packs lines that leave the screen, and they come back empty as new ones (scrollback-pack.js).
+      const screen = linesFrom(normal, normal.ybase).map((one) => one.clone());
       for (let i = 0; i < lines.length; i++) scroll.call(service, core._inputHandler._eraseAttrData());
       const from = normal.ybase - lines.length;
       [...lines, ...screen].forEach((one, i) => { if (from + i >= 0) normal.lines.set(from + i, one); });
