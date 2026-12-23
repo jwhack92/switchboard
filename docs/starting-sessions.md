@@ -32,6 +32,8 @@ A click on a session that does not run resumes it. What you chose for it in the 
 
 A session that failed while you were elsewhere is different: the first click shows what it printed, and the next one starts it again.
 
+**New session with its first message…**, under **More** in the menu of a session, is for doing the same again: it opens the field for a new session with that message and its folder. Change what is different this time, then press `Enter`. It starts with the settings that **+** uses, and pictures do not come along.
+
 **Fork**, under **More** in the menu of a session, starts a new session that continues from the old one. The old one stays as it is.
 
 ### When it goes the wrong way
