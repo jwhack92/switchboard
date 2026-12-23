@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 20:39
+Last round: 2026-12-22 20:50
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 20:50 What is clicked in the session list stays where it is; terminal review merged. Waiting for the details card and the calm screen.
 - 2026-12-22 20:39 GitHub had switched the checks of the fork off after 677 runs; from now on only the main lines are checked.
 - 2026-12-22 20:20 Linux checks are clean and merged. Three cloud runs: session list, terminals, a calmer screen.
 - 2026-12-22 20:17 Nothing opens any more when the pointer rests on a session: being built, goes into the next update.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 04:57 features 112415a local: + message all, keep history, editor 2, own keys; not pushed
 - 2026-12-22 04:40 04:42: tested line e6112d5; features on origin 86f1457, local fbda307 (from-anywhere, small-gets-2, lazy-start); 15 cloud runs incl. task-list, worktrees; smoke o runs; second computer: program that outlives a stop
 - 2026-12-22 04:36 04:45: tested line e6112d5; features on origin 86f1457 (newer merges local); 15 cloud runs incl. agents-page, one-thread, plan-use; second computer: program that outlives a stop (cause sent)
-- 2026-12-22 04:29 04:30: tested line aac1fe8; next e6112d5 (security repairs); features 86f1457 (agents behind, clean-up); 13 cloud runs; local: message-all wiring, smoke n; second computer: program after a stop, merges, real-session trial
