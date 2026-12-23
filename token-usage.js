@@ -1562,7 +1562,7 @@ function takeHeld() {
       else if (msg.type === 'chunk') {
         applyChunkImpl(msg);
         // The last one, or one that was refused: no other follows it.
-        if (msg.last === true || !passes.has(normRel(msg.rel_path))) answered(msg.rel_path);
+        if (msg.last === true || !passes.has(normRel(msg.rel_path))) asked.delete(normRel(msg.rel_path));
       }
       else if (msg.gen === gen) onDone(msg);
     });
@@ -1570,7 +1570,7 @@ function takeHeld() {
     if (!done) { heldTimer = later(BUSY_AGAIN_MS, 'held messages', takeHeld); return; }
     held.shift();
   }
-  tidyWhenAnswered();
+  tidyWhenAnswered();       // not before the message is off the list: this can come back here
 }
 
 function answered(rel) {
@@ -1708,8 +1708,7 @@ function onDone(msg) {
   rescanRunning = false;
   lastWalkMs = clock.now();
   scheduleBroadcast();
-  if (tidyOwed) tidyWhenAnswered();
-  else if (walkWanted) requestWalk();
+  if (walkWanted) requestWalk();
 }
 
 // The secondary indexes after a backfill: ONE statement per timer turn, so the

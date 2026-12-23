@@ -329,6 +329,24 @@ test('another version of the store or of the parser while another program has th
   assert.deepEqual(both.map(([off]) => off[2]), [0, 1]);
 });
 
+test('a chunk is stored once when the tidying it held up cannot start', async () => {
+  const out = await run(`${BY_HAND}
+    store.init({ ...ctx, startTidy: () => { throw new Error('no process'); } });
+    hello();
+    const rel = transcript('s');
+    store.noteChanged(rel);
+    store.flush();
+    run(10000);
+    say('chunk', { ...chunk(rel, 'new1'), last: false });
+    say('chunk', { ...chunk(rel, 'new2'), seq: 1, lines_skipped: 1 });
+    const file1 = store._handle().prepare('SELECT scan_error AS error, lines_skipped AS skipped FROM files WHERE rel_path = ?').get(rel);
+    const answer = { file1, has: [has('new1'), has('new2')], posted, lines: logs.filter((l) => l.startsWith('warn')) };
+    store.close();
+    return answer;`);
+  assert.deepEqual([out.file1, out.has, out.posted], [{ error: null, skipped: 1 }, [true, true], ['scan', 'ack', 'ack', 'walk']]);
+  assert.deepEqual(out.lines, ['warn [token-usage] the store could not be made smaller: no process']);
+});
+
 test('a store that another program writes to is not turned off: what is new waits, and an open is tried again', async () => {
   const out = await run(`${BY_HAND}
     store.init(ctx);
