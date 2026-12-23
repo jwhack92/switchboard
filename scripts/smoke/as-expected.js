@@ -202,7 +202,10 @@ async function runChecks(run, out, results) {
     await press('#ws-todos .ws-item-edit', 'Edit');
     await type('Not this');
     await page.escape();
-    await sleep(300);
+    await page.waitFor('the question before it goes', `document.querySelector('.app-dialog')?.textContent.includes('Discard your changes to this line?')`);
+    await sleep(400); // a key sooner than this is none (dialogs.js)
+    await page.enter();
+    await page.waitFor('the line as it was', `!document.querySelector('.ws-todo-edit')`);
     same(todo(1), '- [ ] Order rope 2', 'after Escape');
     // In the settings too, where leaving a field saves it.
     await open('settings');
