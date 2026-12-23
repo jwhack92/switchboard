@@ -113,10 +113,15 @@ async function checkFolded({ run, page, tab, picture }) {
   const { id } = OLD[1]; // it runs: a start would show in its row at once
   const asks = `document.getElementById('si-${id}')?.dataset.state === 'attention'`;
   await tab('stats');
-  await page.eval(`applySessionSignal('${id}', { ...sessionSignals.get('${id}'), live: true, needsYou: true })`);
-  await expect('the list was drawn with Stats in front', `!(${asks})`);
-  await tab('sessions');
-  await expect('the question that came behind Stats does not show in the list', asks);
+  // In one go: what the program itself says meanwhile would take the question back.
+  const [behind, back] = await page.eval(`(() => {
+    applySessionSignal('${id}', { ...sessionSignals.get('${id}'), live: true, needsYou: true });
+    const behind = ${asks};
+    document.querySelector('.sidebar-tab[data-tab="sessions"]').click();
+    return [behind, ${asks}];
+  })()`);
+  if (behind) throw new Error('the list was drawn with Stats in front');
+  if (!back) throw new Error('the question that came behind Stats does not show in the list');
   await expect('the question is not counted', `!!document.querySelector('#sidebar-countline [data-part="attention"]')`);
   await page.eval('sessionSignals.clear(); refreshSessionSignals()');
   await page.waitFor('the question to go', `!(${asks})`);

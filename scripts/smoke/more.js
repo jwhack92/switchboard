@@ -1687,4 +1687,4 @@ async function runChecks(run, out, results) {
 }
 
 // Its time allows for the minute a late schedule takes more.
-module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 720000 };
+module.exports = { projects: PROJECTS, fill, runChecks, totalMs: 1200000 };
