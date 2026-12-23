@@ -39,7 +39,7 @@ async function checkTerminalMenu({ page, session, other, sleep, picture }) {
   const rowOf = (label) => `[...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ${JSON.stringify(label)})`;
   const choose = async (label) => {
     await page.waitFor(`"${label}" in the menu`, `!!(${rowOf(label)})`);
-    await page.eval(`(${rowOf(label)}).id = 'smoke-choice'; 0`);
+    await page.eval(`document.getElementById('smoke-choice')?.removeAttribute('id'); (${rowOf(label)}).id = 'smoke-choice'; 0`);
     await page.click('#smoke-choice', label);
   };
   const noMenu = async (why) => { await sleep(200); if (await page.eval('!!document.querySelector(".ctx-menu")')) throw new Error(`a menu ${why}`); };
