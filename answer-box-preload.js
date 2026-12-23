@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('api', {
     cb(what, rows);
   }),
   ready: () => ipcRenderer.send('answer-box-ready'),
+  flushTyped: () => ipcRenderer.send('answer-box-flush'),
   height: (px) => ipcRenderer.send('answer-box-height', px),
   close: () => ipcRenderer.send('answer-box-close'),
   show: (id) => ipcRenderer.send('answer-box-show', id),

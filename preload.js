@@ -604,6 +604,9 @@ contextBridge.exposeInMainWorld('api', {
   // Both wait for the answer: the page is going, and nothing it only sends is sure to arrive (leave-text.js).
   textWanted: () => ipcRenderer.sendSync('text-wanted'),
   leaveText: (sessionId, snapshot) => ipcRenderer.sendSync('leave-text', sessionId, snapshot),
+  // Which window this is and which there are; and its store is to be written to the disk (typed-drafts.js).
+  typedOwners: () => ipcRenderer.sendSync('typed-owners'),
+  flushTyped: () => ipcRenderer.send('flush-typed'),
   // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
   moveSession: (sessionId, targetWindowId, snapshot, point) =>
     ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),
