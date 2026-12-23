@@ -305,14 +305,14 @@ async function currentBranch(dir) {
  * neither the index nor the files. branch: '' when detached, and before the first commit.
  */
 async function folderBranch(dir) {
-  // Without a commit it prints the word HEAD, and fails before the folders.
-  const { stdout } = await read(['rev-parse', '--abbrev-ref', 'HEAD', '--git-dir', '--git-common-dir'], dir, { allowExitCodes: [128] });
+  // Without a commit it prints the word HEAD, and fails before the folders. Not --abbrev-ref: with a tag of the same name that says "heads/name".
+  const { stdout } = await read(['rev-parse', '--symbolic-full-name', 'HEAD', '--git-dir', '--git-common-dir'], dir, { allowExitCodes: [128] });
   const [head, gitDir, commonDir] = stdout.split(/\r?\n/);
   if (!head) return null;
   if (!commonDir) return { branch: '', detached: false, worktree: false };
   // The one of a worktree is <common>/worktrees/<name>. In a subfolder one of the two can be relative.
   const worktree = path.resolve(dir, gitDir) !== path.resolve(dir, commonDir) && /[\\/]worktrees[\\/][^\\/]+$/.test(gitDir);
-  return { branch: head === 'HEAD' ? '' : head, detached: head === 'HEAD', worktree };
+  return { branch: head === 'HEAD' ? '' : head.replace(/^refs\/heads\//, ''), detached: head === 'HEAD', worktree };
 }
 
 /** Branch ('HEAD' when detached), whether anything is modified or untracked, and ahead/behind upstream. */
@@ -903,6 +903,6 @@ async function appendIgnoreLine(dir, filePath) {
 module.exports = {
   run, runBounded, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
-  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, filtersLeftOff, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
+  parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, filtersLeftOff, NO_REPOSITORY, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, listChanges, read, placeOf,
 };

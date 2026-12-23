@@ -51,6 +51,7 @@ const sentence = (text) => (/[.!?:]$/.test(text) ? text : `${text}.`);
 const isSame = (one, other) => one.toLowerCase() === other.toLowerCase(); // names of repositories
 const stale = (text) => Object.assign(new Error(text), { stale: true });
 const ORIGIN = 'refs/remotes/origin/';
+const NOT_HERE = /bad object|bad revision|Invalid symmetric difference/i;
 // What "git push --progress" says when it sends: from the last one on the other side can have all of it.
 const PROGRESS = /^(?:(?:Enumerating|Counting|Compressing|Writing) objects:|Delta compression using|Total \d+ \(delta)/;
 const isSent = ({ stderr, stdout }) => /^Total \d+ \(delta/m.test(stderr) && !/^!\t/m.test(stdout); // "!": it was refused
@@ -105,7 +106,12 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
    */
   async function local(folder) {
     const at = await git.folderBranch(folder);
-    if (!at) return { why: 'This folder is in no Git repository.' };
+    if (!at) {
+      // Git failed, and that can have another reason: a config it cannot read, or a folder of somebody else.
+      const reason = await read(['rev-parse', '--git-dir'], folder).then(() => 'Git could not say which branch this folder is on.', (err) => err.message);
+      if (!git.NO_REPOSITORY.test(reason)) throw new Error(reason);
+      return { why: 'This folder is in no Git repository.' };
+    }
     if (!at.branch) return { why: at.detached ? 'This folder is on no branch. Make a branch in it first.' : 'There is no commit yet.' };
     const { branch } = at;
     const { repo, why } = await repositoryOf(folder);
@@ -163,9 +169,10 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   async function pushOf(folder, { branch, head }, there) {
     if (!there) return { kind: 'new', count: 0 };
     if (there === head) return { kind: 'none', count: 0 };
-    // What only one of the two has, in one git. 128: it is a commit this computer does not have.
-    const { stdout } = await git.read(['rev-list', '--count', '--left-right', `${there}...${head}`, '--'], folder, { allowExitCodes: [128] });
-    const [, behind, ahead] = /^(\d+)\t(\d+)\s*$/.exec(stdout) || [];
+    // What only one of the two has, in one git. It fails for a commit that this computer does not have.
+    const counts = await read(['rev-list', '--count', '--left-right', `${there}...${head}`, '--'], folder)
+      .catch((err) => { if (err.code === 128 && NOT_HERE.test(err.message)) return ''; throw err; });
+    const [, behind, ahead] = /^(\d+)\t(\d+)\s*$/.exec(counts) || [];
     if (behind !== '0') return { why: `“${branch}” at origin has commits that are not in this folder. Get them first, with “git pull” in a terminal.` };
     return { kind: 'more', count: Number(ahead) };
   }
