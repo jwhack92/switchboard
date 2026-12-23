@@ -1,0 +1,481 @@
+'use strict';
+// The message viewer shows a transcript from its last page backwards: public/jsonl-viewer.js with
+// history-page.js and history-agents.js. They run in a vm context with a small stand-in for the DOM:
+// every message is 100 px high, and the view is kept still like a browser does it, by what is seen.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const FILES = ['history-text.js', 'history-page.js', 'history-read.js', 'history-agents.js', 'history-parts.js', 'jsonl-viewer.js'].map((name) => (
+  new vm.Script(fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8'), { filename: name })));
+
+class El {
+  focus() {}
+  constructor() {
+    this.children = [];
+    this.parentElement = null;
+    this.className = '';
+    this.dataset = {};
+    this.style = {};
+    this.classList = { toggle() {} };
+    this.own = '';
+    this.on = {};
+  }
+  set textContent(v) { this.children = []; this.own = v; }
+  get textContent() { return this.own + this.children.map((c) => c.textContent).join(' '); }
+  // Only the tags go: enough to read what is shown. A tool's header and content are made of real elements.
+  set innerHTML(v) { this.textContent = v.replace(/<[^>]*>/g, ''); }
+  addEventListener(name, fn) { this.on[name] = fn; }
+  is(selector) { return selector.split(',').some((s) => this.className.split(' ').includes(s.trim().slice(1))); }
+  closest(selector) { return this.is(selector) ? this : this.parentElement && this.parentElement.closest(selector); }
+  get root() { return this.parentElement ? this.parentElement.root : this; }
+  get isConnected() { return !!this.root.isBody; }
+  change(fn) { const { root } = this; if (root.isBody) root.keepStill(fn); else fn(); }
+  insert(at, list) {
+    this.change(() => {
+      for (const c of list) c.parentElement = this;
+      this.children.splice(at, 0, ...list);
+    });
+  }
+  append(...list) { this.insert(this.children.length, list); }
+  appendChild(el) { this.append(el); }
+  prepend(...list) { this.insert(0, list); }
+  before(el) { this.parentElement.insert(this.parentElement.children.indexOf(this), [el]); }
+  after(el) { this.parentElement.insert(this.parentElement.children.indexOf(this) + 1, [el]); }
+  replaceChildren(...list) {
+    for (const c of this.children) c.parentElement = null;
+    this.children = [];
+    this.insert(0, list);
+  }
+  remove() {
+    const from = this.parentElement;
+    from.change(() => { from.children.splice(from.children.indexOf(this), 1); this.parentElement = null; });
+  }
+  beside(by) { return (this.parentElement && this.parentElement.children[this.parentElement.children.indexOf(this) + by]) || null; }
+  get previousElementSibling() { return this.beside(-1); }
+  get nextElementSibling() { return this.beside(1); }
+  get firstElementChild() { return this.children[0] || null; }
+  get lastElementChild() { return this.children[this.children.length - 1] || null; }
+  querySelectorAll(selector) { return this.children.flatMap((c) => [...(c.is(selector) ? [c] : []), ...c.querySelectorAll(selector)]); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+
+  /** What has a height of its own: the messages, the row above them, and a text in their place. */
+  get rows() { return this.is('.jsonl-page, .jsonl-slice') || this.isBody ? [...(this.own ? [this] : []), ...this.children.flatMap((c) => c.rows)] : [this]; }
+  get offsetHeight() { return this.isConnected ? this.rows.length * 100 : 0; }
+  get scrollHeight() { return this.rows.length * 100; }
+  get scrollTop() { return this.at || 0; }
+  set scrollTop(v) { this.at = Math.max(0, Math.min(v, this.scrollHeight - this.clientHeight)); }
+  getBoundingClientRect() {
+    const { root } = this;
+    if (this === root) return { top: 0, bottom: this.clientHeight };
+    const top = root.rows.indexOf(this.rows[0]) * 100 - root.scrollTop;
+    return { top, bottom: top + this.rows.length * 100 };
+  }
+  getClientRects() { return [1]; }
+  /** The first message in view stays where it is, unless the view is at the very top. */
+  keepStill(fn) {
+    const { rows, scrollTop } = this;
+    const seen = scrollTop > 0 && rows.find((el, i) => !el.is('.jsonl-earlier') && (i + 1) * 100 > scrollTop);
+    fn();
+    const at = this.rows.indexOf(seen);
+    if (seen && at >= 0) this.scrollTop += (at - rows.indexOf(seen)) * 100;
+  }
+}
+
+/** The viewer on a transcript given as pages of entries, oldest page first. agents: { key: pages }. parts: other sessions, { id: pages }. */
+function viewer(pages, { height = 300, agents = {}, list = [], page = {}, parts = {}, sessions = [] } = {}) {
+  const body = Object.assign(new El(), { isBody: true, clientHeight: height });
+  const asked = [];
+  const gate = { wait: null };
+  const find = { waits: false, calls: [] };
+  const names = ['placeholder', 'terminalArea', 'jsonlViewer', 'jsonlViewerTitle', 'jsonlViewerSessionId', 'projectViewer'];
+  const els = Object.fromEntries(names.map((n) => [n, new El()]));
+  const header = new El();
+  header.append(els.jsonlViewerTitle);
+  const byId = { 'jsonl-viewer-title': els.jsonlViewerTitle, 'jsonl-viewer': els.jsonlViewer, 'jsonl-viewer-body': body, terminals: new El() };
+  const timers = [];
+  const heard = {}; // what the document listens to
+  let clock = 0;
+  // `start` of a page is its number: the page before it ends there.
+  const answer = async (from, id, before) => {
+    asked.push([id, before]);
+    if (gate.wait) await gate.wait;
+    const n = (before === undefined ? from.length : before) - 1;
+    const page = from[n];
+    if (page instanceof Error) return { error: page.message };
+    return { entries: page, start: n };
+  };
+  const context = vm.createContext({
+    window: {
+      api: {
+        readSessionJsonl: (id, before) => answer(parts[id] || pages, id, before),
+        listSessionAgents: async (id) => (parts[id] ? [] : list),
+        readSessionAgent: (id, key, before) => answer(agents[key], key, before),
+      },
+      SessionChains: { whenText: () => 'day one' },
+      ...page,
+    },
+    sessionMap: new Map(sessions.map((one) => [one.sessionId, one])), cleanDisplayName: (name) => name,
+    document: { createElement: () => new El(), addEventListener: (type, fn) => { (heard[type] ||= []).push(fn); }, getElementById: (id) => byId[id] || new El(), querySelectorAll: () => [] },
+    MutationObserver: class { observe() {} },
+    // Every look at the clock takes 4 ms, so a page is written in slices.
+    performance: { now: () => (clock += 4) },
+    setTimeout: (fn) => { timers.push(fn); }, clearTimeout() {}, requestAnimationFrame: (fn) => { timers.push(fn); },
+    activeSessionId: null, console,
+    historyFind: {
+      reset() { find.waits = false; find.calls.push('reset'); }, needs: () => find.waits, again() { find.calls.push('again'); },
+      // What the real one does: with a text in its bar it has the rest loaded.
+      openAt(at) { find.waits = true; find.calls.push(['openAt', at, body.rows.length]); vm.runInContext('historyPage', context).readOn(); },
+    },
+    historySeek: { reset() {}, needs: () => false },
+    HistoryMarks: { load: async () => () => {}, dress() {}, needs: () => false },
+    HistoryLeft: { reset() {}, needs: () => false, scrolled() {}, goBack() {} },
+    historyJump: { needs: () => false, written() {} },
+    ...require('../public/plain-words'), hideAllViewers() {}, escapeHtml: (t) => String(t), localImageUrl: () => null, renderMarkdownSafe: (t) => String(t),
+    ...els, jsonlViewerBody: body,
+  });
+  for (const script of FILES) script.runInContext(context);
+  const settled = async () => {
+    do {
+      while (timers.length) timers.shift()();
+      await new Promise((resolve) => setImmediate(resolve));
+    } while (timers.length);
+  };
+  return {
+    body, asked, gate, pages, settled, find, title: els.jsonlViewerTitle, els, back: header.children[0],
+    page: () => vm.runInContext('historyPage', context),
+    step: (el) => context.historyStepText(vm.runInContext('historyFacts', context).get(el)),
+    open: (id) => context.showJsonlViewer({ sessionId: id }),
+    key: (key, more) => heard.keydown.forEach((fn) => fn({ key, target: { matches: (selector) => selector === '.xterm-helper-textarea' }, ...more })),
+    show: async (id = 's', at) => { await context.showJsonlViewer(sessions.find((one) => one.sessionId === id) || { sessionId: id }, at); await settled(); },
+    press: async (button) => { await button.on.click(); await settled(); },
+    render: (entry) => context.renderJsonlEntry(entry, context.historyResults([entry])),
+    scroll: async (top) => { body.scrollTop = top; body.onscroll(); await settled(); },
+    items: () => body.rows,
+    shown: () => body.rows.map((c) => c.textContent.trim()),
+  };
+}
+
+const user = (text) => ({ type: 'user', message: { content: text } });
+const many = (name, n) => Array.from({ length: n }, (_, i) => user(`${name}${i}`));
+const call = (id) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: 'run ' + id } }] } });
+const result = (id) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'output ' + id }] } });
+
+test('the messages take the place of the page of a project', async () => {
+  const v = viewer([many('a', 3)]);
+  v.els.projectViewer.style.display = 'flex';
+  await v.show();
+  assert.deepEqual([v.els.projectViewer, v.els.jsonlViewer].map((el) => el.style.display), ['none', 'flex']);
+});
+
+test('who goes on typing in a session while the messages are read keeps the keyboard, and they do not come', async () => {
+  for (const [key, more, comes] of [['w', {}, false], ['w', { target: { matches: () => false } }, true], ['X', { ctrlKey: true }, true], ['Shift', {}, true]]) {
+    const v = viewer([many('a', 3)]);
+    let go;
+    v.gate.wait = new Promise((resolve) => { go = resolve; });
+    const opened = v.open('s');
+    v.key(key, more);
+    go();
+    await opened;
+    assert.equal(v.els.jsonlViewer.style.display === 'flex', comes, `${key} ${JSON.stringify(Object.keys(more))}`);
+  }
+});
+
+test('the last page is shown first, at its end; earlier pages come while the reader is within a screen of the top', async () => {
+  const v = viewer([many('a', 3), many('b', 8), many('c', 8)]);
+  await v.show();
+  assert.deepEqual(v.asked, [['s', undefined]]);
+  assert.equal(v.body.scrollTop, 900 - 300);
+  assert.equal(v.shown()[0], 'Go to the first message');
+  await v.scroll(400);
+  assert.equal(v.asked.length, 1);
+
+  const seen = v.items()[2];
+  await v.scroll(200);
+  assert.deepEqual(v.asked.slice(1), [['s', 2]], 'one page is enough');
+  assert.equal(v.items().indexOf(seen) * 100 - v.body.scrollTop, 0, 'what the reader looks at stays where it is');
+
+  await v.scroll(0);
+  assert.deepEqual(v.shown(), [...many('a', 3), ...many('b', 8), ...many('c', 8)].map((e) => e.message.content));
+  await v.scroll(0);
+  assert.equal(v.asked.length, 3, 'nothing is asked for past the beginning');
+});
+
+test('pages with little to show are followed by more until the screen is full; one without any message says so', async () => {
+  const noise = [{ type: 'file-history-snapshot' }, null];
+  const v = viewer([many('a', 9), many('b', 9), noise, noise, many('c', 1)]);
+  await v.show();
+  assert.equal(v.asked.length, 4);
+  assert.equal(v.shown().length, 11);
+  const empty = viewer([noise, noise]);
+  await empty.show();
+  assert.equal(empty.body.textContent, 'This session has no messages yet.');
+});
+
+test('a tool result whose call is on the page before moves under the call', async () => {
+  const v = viewer([[...many('a', 9), call('t1'), call('t2'), result('t2')], [result('t1'), result('gone'), ...many('b', 9)]]);
+  await v.show();
+  assert.match(v.shown()[1], /^Tool result \(1 line, 9 characters\) output t1$/);
+  await v.scroll(0);
+  const text = v.shown();
+  assert.match(text[9], /run t1.*output t1/);
+  assert.match(text[10], /run t2.*output t2/);
+  assert.equal(text.filter((s) => s.includes('output t1')).length, 1);
+  assert.equal(text.filter((s) => s.includes('output gone')).length, 1, 'a result without a call stays');
+});
+
+test('a local command cut by the page edge is one command', async () => {
+  const v = viewer([[...many('a', 9), user('<bash-input>ls</bash-input>')], [user('<bash-stdout>files</bash-stdout>'), ...many('b', 9)]]);
+  await v.show();
+  assert.ok(!v.shown().some((s) => s.includes('files')), 'its output waits for the page the command is on');
+  await v.scroll(0);
+  assert.match(v.shown()[9], /Bash.*local.*ls +files/);
+  assert.equal(v.shown().length, 19);
+});
+
+test('"Go to the first message" loads everything and shows the top', async () => {
+  const v = viewer([many('a', 9), many('b', 9), many('c', 9), many('d', 9)]);
+  await v.show();
+  const button = v.body.querySelector('.jsonl-earlier-start');
+  button.onclick();
+  assert.deepEqual([button.disabled, button.textContent], [true, 'Loading earlier messages…']);
+  while (v.body.querySelector('.jsonl-earlier')) await v.settled();
+  assert.deepEqual([v.body.scrollTop, v.shown().length, v.shown()[0]], [0, 36, 'a0']);
+});
+
+test('a page that cannot be read says why and leaves the messages', async () => {
+  const v = viewer([new Error('file is gone'), many('b', 9)]);
+  await v.show();
+  await v.scroll(0);
+  assert.equal(v.shown()[0], 'Earlier messages could not be loaded. file is gone');
+  assert.match(v.body.querySelector('.jsonl-earlier').className, / failed$/, 'it does not stay over the messages');
+  assert.equal(v.shown().length, 10);
+  const none = viewer([new Error('file is gone')]);
+  await none.show();
+  assert.equal(none.body.textContent, 'The messages could not be read: file is gone');
+});
+
+test('the answer for a session that was left does not touch the one now shown', async () => {
+  const v = viewer([many('a', 9), many('b', 9)]);
+  await v.show('one');
+  let open;
+  v.gate.wait = new Promise((resolve) => { open = resolve; });
+  await v.scroll(0);
+  const next = v.open('two');
+  v.gate.wait = null;
+  open();
+  await next;
+  await v.settled();
+  assert.deepEqual(v.shown().slice(1), many('b', 9).map((e) => e.message.content));
+  assert.deepEqual(v.asked.map(([id]) => id), ['one', 'one', 'two']);
+
+  v.body.clientHeight = 0;
+  await v.scroll(0);
+  assert.equal(v.asked.length, 3, 'nothing is loaded while another view is shown');
+});
+
+test('messages that do not fill the view keep the newest one in sight as earlier ones come', async () => {
+  const v = viewer([many('a', 20), many('b', 1), many('c', 1)]);
+  await v.show();
+  assert.equal(v.items()[(v.body.scrollTop + 300) / 100 - 1].textContent.trim(), 'c0');
+});
+
+test('a search that waits loads all of it, and a reader who scrolled up keeps his place', async () => {
+  const v = viewer([many('a', 9), many('b', 9), many('c', 9), many('d', 9)]);
+  await v.show();
+  await v.scroll(500);
+  assert.equal(v.asked.length, 1);
+  assert.equal(v.page().loading, true, 'the search says that it is still loading');
+  const seen = v.items()[5];
+  let done = 0;
+  v.page().whenDone(() => done++);
+  v.find.waits = true;
+  v.page().readOn();
+  await v.settled();
+  assert.deepEqual([v.asked.length, done, v.page().loading], [4, 1, false]);
+  assert.deepEqual(v.shown().length, 36);
+  assert.equal(v.items().indexOf(seen) * 100, v.body.scrollTop);
+});
+
+test('a search over a page that cannot be read ends, and the page says what is missing', async () => {
+  const v = viewer([new Error('file is gone'), [user('<bash-stdout>files</bash-stdout>'), ...many('b', 9)]]);
+  await v.show();
+  let done = 0;
+  v.page().whenDone(() => done++);
+  v.find.waits = true;
+  v.page().readOn();
+  await v.settled();
+  assert.deepEqual([done, v.page().loading, v.page().failed], [1, false, 'file is gone']);
+  assert.ok(v.shown()[1].includes('files'), 'what waited for that page is shown');
+});
+
+test('the conversation of an agent comes in pages too, and Back goes to the place the reader left', async () => {
+  const list = [{ key: 'agent-x', agentId: 'x', run: null, type: 'Explore', description: '', phase: '', toolUseId: '' }];
+  const started = { ...result('t1'), toolUseResult: { agentId: 'x' } };
+  // The call is on one page, and the result that says which agent it was on the next.
+  const v = viewer([many('a', 9), [...many('b', 9), call('t1')], [started, ...many('c', 9)]],
+    { list, agents: { 'agent-x': [many('p', 9), many('q', 9)] } });
+  await v.show();
+  await v.scroll(200);
+  assert.deepEqual(v.asked.length, 2);
+  const link = v.body.querySelector('.jsonl-agent-link');
+  const seen = v.items()[Math.floor(v.body.scrollTop / 100)];
+  link.on.click();
+  await v.settled();
+  assert.equal(v.title.textContent, 'Explore');
+  assert.deepEqual(v.asked.slice(2), [['agent-x', undefined]]);
+  assert.deepEqual(v.shown().slice(1), many('q', 9).map((e) => e.message.content));
+  await v.scroll(0);
+  assert.deepEqual(v.shown(), [...many('p', 9), ...many('q', 9)].map((e) => e.message.content));
+
+  v.back.on.click();
+  await v.settled();
+  assert.equal(v.items()[Math.floor(v.body.scrollTop / 100)], seen);
+  assert.deepEqual(v.asked.length, 4);
+  await v.scroll(0);
+  assert.equal(v.shown()[0], 'a0');
+  assert.deepEqual(v.asked.at(-1), ['s', 1], 'the session is read on, not the agent');
+});
+
+test('opened at a search result: the bar gets it once the page is written, and the whole transcript comes, in order', async () => {
+  const at = { uuid: 'u1', find: 'a1' };
+  const v = viewer([many('a', 9), many('b', 9), many('c', 9)]);
+  await v.show('s', at);
+  assert.equal(v.find.calls[0], 'reset');
+  assert.equal(v.find.calls.length, 2);
+  assert.equal(v.find.calls[1][1], at);
+  assert.ok(v.find.calls[1][2] > 1, 'there are messages by then');
+  assert.deepEqual(v.asked, [['s', undefined], ['s', 2], ['s', 1]]);
+  assert.deepEqual(v.shown(), [...many('a', 9), ...many('b', 9), ...many('c', 9)].map((e) => e.message.content));
+  assert.equal(v.page().loading, false);
+});
+
+test('opened without a search result, or when the transcript cannot be read, there is no bar', async () => {
+  const v = viewer([many('a', 9)]);
+  await v.show();
+  assert.deepEqual(v.find.calls, ['reset']);
+  const broken = viewer([new Error('no such file')]);
+  await broken.show('s', { uuid: 'u', find: 'x' });
+  assert.deepEqual(broken.find.calls, ['reset']);
+  assert.match(broken.body.textContent, /no such file/);
+});
+
+test('a message carries its uuid, so that a search result can name it', () => {
+  const v = viewer([[]]);
+  assert.equal(v.render({ ...user('hi'), uuid: 'u1' }).dataset.uuid, 'u1');
+  assert.equal('uuid' in v.render(user('hi')).dataset, false);
+});
+
+test('a new day has a line in front of its first message, over the edge of a page too, and a step says how long it took', async () => {
+  const on = (day, second, entry) => ({ ...entry, timestamp: new Date(2026, 0, day, 12, 0, second).toISOString() });
+  const says = (text, usage) => ({ type: 'assistant', message: { id: text, content: [{ type: 'text', text }], usage } });
+  const v = viewer([
+    [on(1, 0, user('first')), on(1, 5, says('answer', { output_tokens: 7 }))],
+    [on(2, 0, user('second')), on(2, 1, call('t1')), on(2, 9, result('t1')), on(2, 20, says('done')), on(4, 0, user('third'))],
+  ]);
+  await v.show();
+  await v.scroll(0);
+  const days = v.body.querySelectorAll('.jsonl-day');
+  const after = (el) => { const list = v.items(); return list[list.indexOf(el) + 1].textContent; };
+  assert.deepEqual(days.map((el) => /(\d+), 2026/.exec(el.textContent)?.[1] ?? el.textContent), ['1', '2', '4']);
+  assert.deepEqual(days.map((el) => /first|second|third/.exec(after(el))[0]), ['first', 'second', 'third']);
+  const entry = (text) => v.items().find((el) => el.textContent.includes(text));
+  assert.equal(v.step(entry('answer')), 'Took 5.0 s \u00b7 7 tokens out, 0 in');
+  assert.equal(v.step(entry('run t1')), 'Took 8.0 s', 'from the call to its result');
+  assert.equal(v.step(entry('done')), 'Took 11 s', 'from the result to the answer');
+  assert.equal(v.step(entry('second')), '', 'the time the user took says nothing');
+  assert.equal(v.items().length, 5 + 1 + 3, 'a result under its call leaves no row with only a time');
+});
+
+test('each message says whose it is, for who does not see its side: the user, Claude, or a text nobody typed', async () => {
+  const v = viewer([[user('hello'), { ...user('a skill'), isMeta: true }, { type: 'assistant', message: { content: [{ type: 'text', text: 'good day' }] } },
+    result('t9'), { ...user('the task of an agent'), isSidechain: true }]]);
+  await v.show();
+  assert.deepEqual(v.items().filter((el) => el.role === 'article').map((el) => el.ariaLabel), ['You', 'To Claude', 'Claude', 'Claude', 'To Claude']);
+});
+
+test('links and code are looked for in every slice, once, before it is shown; another session starts anew', async () => {
+  const seen = { slices: [], headings: [], added: [], cleared: 0 };
+  const texts = (el) => el.children.map((c) => c.textContent.trim());
+  const v = viewer([many('a', 9), many('b', 9)], { page: {
+    decorateRendered: (slice) => { assert.equal(slice.isConnected, false); seen.slices.push(...texts(slice)); },
+    FileRefs: {
+      markHeadings: (el) => seen.headings.push(el.textContent.trim()),
+      attach: () => ({ add: (slice) => seen.added.push(...texts(slice)), clear: () => { seen.cleared++; } }),
+    },
+  } });
+  await v.show();
+  await v.scroll(0);
+  const all = [...many('a', 9), ...many('b', 9)].map((e) => e.message.content);
+  for (const which of ['slices', 'headings', 'added']) assert.deepEqual([...seen[which]].sort(), all, which);
+  assert.equal(seen.cleared, 0);
+  await v.show('other');
+  assert.equal(seen.cleared, 1);
+});
+
+/** Three parts of one piece of work: c goes on from b, and that from a. */
+const PARTS = [
+  { sessionId: 'a', name: 'Lamp' }, { sessionId: 'b', summary: 'more', goesOn: { id: 'a', kind: 'clear', gap: true } },
+  { sessionId: 'c', goesOn: { id: 'b', kind: 'handoff', gap: false } },
+];
+const lineOf = (v) => v.body.querySelectorAll('.jsonl-part');
+
+test('at the beginning of a part stands which session it goes on from; Show puts that one above it, and what is in view stays', async () => {
+  const v = viewer([many('c', 4), many('d', 6)], { sessions: PARTS, parts: { a: [many('x', 5)], b: [many('m', 7), many('n', 6)] } });
+  await v.show('c');
+  assert.equal(lineOf(v).length, 0, 'the beginning is not there yet');
+  await v.scroll(0);
+  assert.match(v.shown()[0], /^Goes on from \u201cmore\u201d, day one Show$/);
+  assert.deepEqual([lineOf(v)[0].role, lineOf(v)[0].ariaLabel], ['group', 'Goes on from \u201cmore\u201d, day one'], 'it gets the keyboard when its button goes');
+  assert.equal(v.asked.some(([id]) => id !== 'c'), false, 'nothing of it is read before it is wanted');
+
+  const [line] = lineOf(v);
+  v.body.scrollTop = 50;
+  const before = line.getBoundingClientRect().top;
+  await v.press(line.children[1]);
+  assert.equal(line.getBoundingClientRect().top, before, 'no jump');
+  assert.equal(line.children.length, 1, 'the line stays as the border, without its button');
+  const shown = v.shown();
+  assert.deepEqual(shown.slice(shown.indexOf('n5')), ['n5', line.textContent.trim(), 'c0', 'c1', 'c2', 'c3', 'd0', 'd1', 'd2', 'd3', 'd4', 'd5']);
+  assert.deepEqual([...v.page().parts], ['b']);
+  assert.ok(v.find.calls.includes('again'), 'a search that is open goes over it too');
+
+  // Its own beginning leads on to the first part, over one that is gone.
+  await v.scroll(0);
+  assert.match(v.shown()[0], /^Goes on from \u201cLamp\u201d, day one \(a part in between is not listed\) Show$/);
+  await v.press(lineOf(v)[0].children[1]);
+  await v.scroll(0);
+  assert.deepEqual(v.shown().slice(0, 5), ['x0', 'x1', 'x2', 'x3', 'x4']);
+  assert.equal(lineOf(v).length, 2);
+  assert.equal(v.shown().length, 5 + 1 + 13 + 1 + 10);
+});
+
+test('a part that cannot be read says so and can be tried again; one with no earlier part has no line', async () => {
+  const parts = { b: [new Error('it is locked')] };
+  const v = viewer([many('c', 2)], { sessions: PARTS, parts });
+  await v.show('c');
+  const button = lineOf(v)[0].children[1];
+  await v.press(button);
+  assert.deepEqual([button.textContent, button.disabled, lineOf(v).length], ['Try again', false, 1]);
+  parts.b = [many('m', 3)];
+  await v.press(button);
+  assert.equal(v.shown().filter((text) => /^m\d$/.test(text)).length, 3);
+
+  const alone = viewer([many('x', 2)], { sessions: PARTS });
+  await alone.show('a');
+  assert.equal(lineOf(alone).length, 0);
+  // The one it goes on from is not in the list any more.
+  const gone = viewer([many('x', 2)], { sessions: [PARTS[1]] });
+  await gone.show('b');
+  assert.equal(lineOf(gone).length, 0);
+});
+
+test('a part without any message still leads to the one before it', async () => {
+  const v = viewer([[]], { sessions: PARTS, parts: { b: [many('m', 2)] } });
+  await v.show('c');
+  await v.press(lineOf(v)[0].children[1]);
+  assert.deepEqual(v.shown().filter((text) => /^m\d$/.test(text)), ['m0', 'm1']);
+});

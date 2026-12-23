@@ -1,0 +1,233 @@
+/* The History view (git-graph-view.js), its panel over the window, and the
+   Changes / History switch of the Git tab. After style.css, and with the
+   colors of the Git tab there. Ported in part from doctly/switchboard fedffd5. */
+
+/* ---- The Git tab's two views ---- */
+.git-workspace-body { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+
+.git-workspace-subnav {
+  flex: 0 0 auto;
+  padding: 10px 28px;
+  border-bottom: 1px solid rgb(var(--c-veil) / 0.055);
+}
+
+.git-workspace-nav {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 7px;
+  background: rgb(var(--c-veil) / 0.035);
+}
+
+.git-workspace-nav-btn {
+  border: 0;
+  border-radius: 5px;
+  padding: 5px 12px;
+  background: transparent;
+  color: var(--c-quiet-66b);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.git-workspace-nav-btn:hover { color: var(--c-text-80); }
+.git-workspace-nav-btn.active { color: var(--c-text-89b); background: rgb(var(--c-accent-tint) / 0.16); }
+
+.git-workspace-view { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.git-tab-body { padding: 20px 28px 28px; }
+.git-history-body { display: flex; flex-direction: column; gap: 10px; padding: 12px 16px 16px; overflow: hidden; }
+.git-history-body .git-repo-picker { flex: 0 0 auto; }
+
+/* ---- The panel over the window ---- */
+/* Under the dialogs and menus (1000 and up), over the status bar (100). */
+.gg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  padding: 28px;
+  background: rgb(var(--c-overlay) / 0.5);
+}
+
+.gg-panel {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgb(var(--c-veil) / 0.12);
+  border-radius: 10px;
+  background: var(--c-raised-19);
+  box-shadow: 0 20px 60px rgb(var(--c-shadow) / 0.5);
+  overflow: hidden;
+}
+
+.gg-panel-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px 9px 16px;
+  background: var(--c-raised-21);
+  border-bottom: 1px solid rgb(var(--c-veil) / 0.06);
+}
+.gg-panel-title { color: var(--c-text-91); font-size: 13px; font-weight: 650; }
+.gg-panel-name { flex: 1; min-width: 0; color: var(--c-quiet-66b); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gg-panel-body { flex: 1; min-height: 0; display: flex; padding: 12px; }
+
+/* ---- The view ---- */
+.gg-view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--c-text-84b);
+  font-size: 11.5px;
+  container-type: inline-size;
+  color-scheme: var(--scheme); /* the scrollbars */
+}
+
+.gg-view:focus { outline: none; }
+
+.gg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+.gg-ref, .gg-find {
+  height: 28px;
+  border: 1px solid rgb(var(--c-veil) / 0.1);
+  border-radius: 6px;
+  padding: 0 8px;
+  background: var(--c-raised-23b);
+  color: var(--c-text-86b);
+  font-family: inherit;
+  font-size: 11.5px;
+}
+.gg-ref { max-width: 240px; }
+.gg-find { flex: 1 1 160px; min-width: 120px; max-width: 340px; }
+.gg-ref:focus, .gg-find:focus { outline: none; border-color: rgb(var(--c-accent-tint2) / 0.5); }
+.gg-find-count { min-width: 48px; color: var(--c-quiet-66b); }
+.gg-check { display: inline-flex; align-items: center; gap: 5px; color: var(--c-quiet-74); cursor: pointer; white-space: nowrap; }
+
+.gg-btn {
+  margin-left: auto;
+  border: 1px solid rgb(var(--c-veil) / 0.1);
+  border-radius: 6px;
+  padding: 5px 11px;
+  background: rgb(var(--c-veil) / 0.035);
+  color: var(--c-text-82b);
+  font-family: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.gg-btn:hover { background: rgb(var(--c-veil) / 0.07); color: var(--c-text-91); }
+.gg-btn.gg-busy { opacity: 0.55; }
+
+.gg-where { display: flex; gap: 10px; min-width: 0; color: var(--c-quiet-64c); font-size: 11px; }
+.gg-root { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.gg-at { flex-shrink: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-running-78b); unicode-bidi: isolate; }
+.gg-detached { color: var(--c-waiting-78b); }
+.gg-note { color: var(--c-waiting-78b); white-space: pre-line; }
+.gg-note:empty { display: none; }
+
+.gg-message { padding: 60px 20px; text-align: center; color: var(--c-quiet-66b); }
+.gg-message-title { color: var(--c-text-84b); font-size: 14px; font-weight: 650; }
+.gg-message-detail { margin: 6px 0 14px; overflow-wrap: anywhere; unicode-bidi: isolate; }
+
+.gg-split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); gap: 10px; }
+@container (max-width: 820px) {
+  .gg-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+}
+
+.gg-list, .gg-pane {
+  position: relative;
+  min-width: 0;
+  overflow: auto;
+  border: 1px solid rgb(var(--c-veil) / 0.065);
+  border-radius: 8px;
+  background: var(--c-raised-19);
+}
+.gg-list { overflow-x: hidden; overflow-anchor: none; } /* the view keeps the place itself */
+.gg-list:focus { outline: none; }
+.gg-list:focus-visible { border-color: rgb(var(--c-accent-tint2) / 0.5); }
+
+/* ---- The list ---- */
+.gg-canvas { position: relative; }
+.gg-drawn { position: absolute; left: 0; right: 0; }
+/* A wide graph is cut, so that the text keeps its place. */
+.gg-graph, .gg-lane { width: min(var(--gg-lanes, 24px), 200px); }
+.gg-graph { position: absolute; top: 0; left: 0; overflow: hidden; pointer-events: none; }
+.gg-graph svg { display: block; }
+.gg-lane { flex: 0 0 auto; }
+
+/* The height is also GG_ROW_HEIGHT in git-graph-render.js. */
+.gg-row { box-sizing: border-box; height: 28px; display: flex; align-items: center; gap: 10px; padding-right: 10px; cursor: pointer; user-select: none; white-space: nowrap; }
+.gg-row:hover { background: rgb(var(--c-veil) / 0.035); }
+.gg-row.gg-found { background: rgb(var(--c-waiting-tint4) / 0.12); }
+.gg-row.gg-chosen { background: rgb(var(--c-accent-tint) / 0.2); }
+.gg-text { flex: 1; min-width: 0; display: flex; align-items: center; gap: 5px; overflow: hidden; }
+/* The subject gives way first: sharing the loss, a long one leaves "m…" of "main". */
+.gg-subject { flex: 0 1000 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
+.gg-row-uncommitted .gg-subject, .gg-row-stash .gg-subject { color: var(--c-quiet-74); font-style: italic; }
+.gg-date, .gg-author, .gg-hash { flex: 0 0 auto; color: var(--c-quiet-64c); font-size: 11px; }
+.gg-author { width: 96px; overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
+.gg-hash, .gg-full-hash, .gg-link, .gg-path, .gg-diff-title, .gg-lines { font-family: 'SF Mono', 'Fira Code', Menlo, Consolas, monospace; }
+@container (max-width: 1000px) { .gg-author, .gg-hash { display: none; } }
+
+.gg-pill {
+  flex: 0 1 auto;
+  max-width: 170px;
+  min-width: 24px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 9px;
+  padding: 1px 7px;
+  background: rgb(var(--c-running-tint) / 0.13);
+  color: var(--c-running-78b);
+  font-size: 10px;
+  font-weight: 600;
+  unicode-bidi: isolate;
+}
+.gg-pill-remote { background: rgb(var(--c-veil) / 0.07); color: var(--c-quiet-74); }
+.gg-pill-tag { background: rgb(var(--c-waiting-tint4) / 0.14); color: var(--c-waiting-77b); }
+.gg-pill-stash { background: rgb(var(--c-accent-tint4) / 0.16); color: var(--c-accent-75); }
+.gg-pill-current { background: var(--c-running-fill-78); color: var(--c-on-bright-19); }
+
+.gg-more { display: block; width: 100%; box-sizing: border-box; border: 0; padding: 10px; background: transparent; color: var(--c-accent-74); font-family: inherit; font-size: 11.5px; text-align: center; }
+button.gg-more { cursor: pointer; }
+button.gg-more:hover { background: rgb(var(--c-veil) / 0.04); }
+
+/* ---- The pane ---- */
+.gg-pane-text { padding: 26px 18px; color: var(--c-quiet-64c); text-align: center; overflow-wrap: anywhere; }
+.gg-head { padding: 13px 15px; border-bottom: 1px solid rgb(var(--c-veil) / 0.055); }
+.gg-title { margin-bottom: 7px; color: var(--c-text-91); font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.gg-body { max-height: 220px; margin-bottom: 9px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--c-text-80); line-height: 1.5; }
+.gg-field { display: flex; flex-wrap: wrap; gap: 3px 8px; padding: 2px 0; }
+.gg-label { width: 66px; color: var(--c-quiet-64c); }
+.gg-full-hash, .gg-person { overflow-wrap: anywhere; unicode-bidi: isolate; }
+.gg-when { color: var(--c-quiet-64c); }
+.gg-link { border: 0; padding: 0; background: transparent; color: var(--c-accent-74); font-size: 11px; cursor: pointer; }
+.gg-link:hover { text-decoration: underline; }
+.gg-hint { padding: 7px 0 0; color: var(--c-quiet-64c); font-size: 11px; }
+.gg-diff > .gg-hint { padding: 8px 14px 14px; }
+
+.gg-files { padding: 8px 0; border-bottom: 1px solid rgb(var(--c-veil) / 0.055); max-height: 260px; overflow: auto; }
+.gg-files-title { padding: 3px 15px 6px; color: var(--c-quiet-64c); }
+.gg-file { width: 100%; display: flex; align-items: baseline; gap: 8px; border: 0; padding: 4px 15px; background: transparent; color: var(--c-text-80b); font-family: inherit; font-size: 11px; text-align: left; cursor: pointer; }
+.gg-file:hover { background: rgb(var(--c-veil) / 0.035); }
+.gg-file.gg-chosen { background: rgb(var(--c-accent-tint) / 0.14); }
+.gg-code { flex: 0 0 12px; font-weight: 700; color: var(--c-waiting-75); }
+.gg-code-added, .gg-code-untracked { color: var(--c-running-75); }
+.gg-code-deleted, .gg-code-conflicted { color: var(--c-failed-68); }
+.gg-code-renamed { color: var(--c-accent-74b); }
+.gg-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: isolate; }
+.gg-numbers { color: var(--c-quiet-64c); }
+.gg-chosen .gg-numbers { color: var(--c-quiet-69); }
+.gg-plus { color: var(--c-running-76); }
+.gg-minus { color: var(--c-failed-69); }
+
+.gg-diff-title { position: sticky; top: 0; z-index: 1; padding: 8px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--c-raised-21b); border-bottom: 1px solid rgb(var(--c-veil) / 0.055); color: var(--c-quiet-71); font-size: 10.5px; }
+.gg-lines { padding: 6px 0 14px; color: var(--c-quiet-72b); font-size: 10.5px; line-height: 1.55; tab-size: 4; }
+.gg-line { min-height: 1.55em; padding: 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gg-line-header { color: var(--c-quiet-64c); }
+.gg-line-hunk { color: var(--c-accent-74); background: rgb(var(--c-accent-tint3) / 0.07); }
+.gg-line-add { color: var(--c-running-80); background: rgb(var(--c-running-tint2) / 0.075); }
+.gg-line-remove { color: var(--c-failed-75); background: rgb(var(--c-failed-tint) / 0.075); }

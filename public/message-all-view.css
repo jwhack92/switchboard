@@ -1,0 +1,85 @@
+/* "Message all sessions" (message-all-view.js). */
+
+/* The chip lies over the right end of the count line and takes no height of its own. */
+#message-all-slot { position: relative; height: 0; flex-shrink: 0; z-index: 4; }
+#message-all-slot:has(+ #sidebar-content[style*="display: none"]) { display: none; }
+#message-all-slot:has(> :not([hidden])) + #sidebar-content #sidebar-countline { padding-right: 92px; }
+#message-all-chip {
+  position: absolute;
+  top: 2px;
+  right: 10px;
+  height: 18px;
+  padding: 0 8px;
+  background: var(--c-raised-24);
+  border: 1px solid rgb(var(--c-waiting-tint) / 0.55);
+  border-radius: 9px;
+  color: var(--c-waiting-77);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#message-all-chip:hover { color: var(--c-waiting-85); border-color: var(--c-waiting-77); }
+#message-all-chip:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+#message-all-chip[hidden] { display: none; }
+
+.message-all-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 8vh 24px 24px;
+  background: rgb(var(--c-overlay) / 0.6);
+}
+.message-all {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 620px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 16px 18px;
+  background: var(--c-raised-24);
+  border: 1px solid rgb(var(--c-veil) / 0.1);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgb(var(--c-shadow) / 0.4);
+  color: var(--c-text-87);
+  color-scheme: var(--scheme);
+  font-size: 12.5px;
+}
+.message-all > * { flex-shrink: 0; }
+.message-all-every { display: flex; align-items: center; gap: 8px; padding: 0 4px 6px; border-bottom: 1px solid rgb(var(--c-veil) / 0.08); font-weight: 600; cursor: pointer; }
+.message-all-every[hidden] { display: none; }
+.message-all-every input { margin: 0; accent-color: var(--c-accent-82); cursor: inherit; }
+.message-all-title { margin: 0; font-size: 15px; font-weight: 600; }
+.message-all-text {
+  resize: vertical;
+  padding: 8px 10px;
+  background: rgb(var(--c-veil) / 0.05);
+  border: 1px solid rgb(var(--c-veil) / 0.16);
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+}
+.message-all-btn { flex-shrink: 0; cursor: pointer; }
+.message-all-btn:disabled { opacity: 0.5; cursor: default; }
+.message-all :is(button, input, textarea):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+.message-all-presets, .message-all-actions, .message-all-message-head { display: flex; align-items: center; gap: 8px; }
+.message-all-presets { flex-wrap: wrap; }
+.message-all-recipients, .message-all-list { max-height: 200px; overflow-y: auto; overscroll-behavior: contain; }
+.message-all-list:empty { display: none; }
+.message-all-recipient, .message-all-copy { display: flex; align-items: center; gap: 8px; padding: 3px 4px; }
+.message-all-tick { margin: 0; }
+.message-all-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-all-folder, .message-all-hint, .message-all-state, .message-all-none { color: var(--c-quiet-73); font-size: 11.5px; }
+.message-all-hint { flex: 1; }
+.message-all-error { color: var(--c-failed-73); }
+.message-all-error:empty { display: none; }
+.message-all-message + .message-all-message { margin-top: 10px; border-top: 1px solid rgb(var(--c-veil) / 0.08); padding-top: 8px; }
+.message-all-message-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.message-all-copy.is-waiting .message-all-state { color: var(--c-waiting-77); }
+.message-all-copy.is-sent .message-all-state { color: var(--c-running-79); }
+.message-all-copy.is-dropped .message-all-state { color: var(--c-failed-73); }

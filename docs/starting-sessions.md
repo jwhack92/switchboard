@@ -1,0 +1,75 @@
+# Starting, resuming and ending sessions
+
+## Start one with its first message
+
+`Ctrl+Shift+B`, **New session with a first message…** beside the **+**, or the field on the page without a session: type what the session is to do and press `Enter`.
+
+- The folder beside the field is the one you started in last. Type a few letters there to find another.
+- It starts with the settings that **+** uses.
+- `Ctrl+Enter` starts it and leaves the view as it is. `Alt+Enter` starts it with the text at its prompt, not sent. `Shift+Enter` makes a new line.
+- A pasted picture becomes a file, and its path is in the text. `@` lists files, `/` commands.
+- The text stays in the window until a session has started with it.
+
+## Start one with options
+
+**+** on a folder starts Claude, Claude with options, Claude with a saved prompt, several attempts at one task, a cloud session, or a plain terminal.
+
+**Claude with options…** sets the permission mode, worktree, Chrome, model, effort, allowed tools, additional system prompt, additional folders and a pre-launch command. In a folder that is not in a git repository a session starts without the worktree, and the status bar says so. With a `WorktreeCreate` hook in the settings of Claude Code it keeps the worktree.
+
+Defaults for some of these are in **Global settings**, and for one folder in **Folder settings…** in its menu.
+
+**Shell** in **Global settings** sets the shell for plain terminals, shell tasks and pre-launch commands. On macOS and Linux, Claude starts in it too. On Windows, `claude.exe` starts without a shell unless there is a pre-launch command. With Windows PowerShell 5.1 chosen, that command runs in Git Bash if you have it.
+
+## Start several at once
+
+- **The same ones every day** — Save the sessions that are open as a set with a name, and start all of them with one click: **Start sets**, beside the **+**, or the quick switcher. What runs already is only shown. Plain terminals are not part of a set. **Start a set with the app** in **Global settings** does it at every start.
+- **Several tries at one task** — [Several attempts](reviewing-changes.md#several-attempts-at-one-task) gives two to four sessions the same text, each in a worktree of its own.
+- **At set times** — [Scheduled tasks](schedules.md) start sessions by themselves.
+
+## Go on with an old one
+
+A click on a session that does not run resumes it. What you chose for it in the start dialog, such as the permission mode, the model or more folders, is used again. **Started with** in its menu shows it, and **Resume with options…** changes it. Everything you did not choose follows the settings. **Resume with options…** has the same fields as **Claude with options…**, without the worktree.
+
+A session that failed while you were elsewhere is different: the first click shows what it printed, and the next one starts it again.
+
+**Fork** in the menu of a session starts a new session that continues from the old one. The old one stays as it is.
+
+### When it goes the wrong way
+
+`Esc` in the session stops what Claude is doing, and `Esc` twice at an empty prompt lists your messages, to go back to before one and say it differently. **Stop** ends the whole session; while it works, its question also offers **Only this turn**, which is that `Esc`.
+
+### When the context is full
+
+A meter in the terminal header shows how full the context of a session is. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it, with the options, the labels and the pin of the old one.
+
+This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repository. Its limits are in **Folder settings**. With the hook the header also has **Auto handoff**, which says whether it may ask this session by itself.
+
+**Ultracode**, beside it, types `/effort ultracode` for you, or turns that off.
+
+The details of a session that does not run say how full its context was at the end, also without that hook.
+
+## Cloud sessions
+
+**New cloud session…**, in the menu beside the **+** above the session list and behind the **+** of a folder, starts a [cloud session of Claude Code](https://code.claude.com/docs/en/claude-code-on-the-web) with your text, on the repository of that folder. If Claude Code cannot get the repository from GitHub, it uploads it from your computer, with changes to tracked files that are not committed.
+
+**Cloud sessions**, under **More** in the View menu or in the quick switcher, lists those the app knows: started or attached to here, added by a link, or reported in a session by a tool of Claude Code. Claude Code has no command that lists all of them with their state; a button opens claude.ai/code, where they are.
+
+- **Attach** shows one in a terminal here. Claude Code offers that only to some accounts, and says so in the terminal.
+- **Take it over here…** goes on with a copy of the conversation in a new session on your computer. The folder has to be a clone of the same repository, without uncommitted changes.
+- **Remove from this list** leaves the session itself alone.
+
+This needs Claude Code signed in with a claude.ai account.
+
+## Quit, and start the app again
+
+When quitting would stop a session that works or waits for your answer, a terminal with a running program or a task, or would lose text that is not saved, one question names them first. **Ask before quitting** in **Global settings** turns it off.
+
+After a restart a bar offers to reopen the Claude sessions of the last run, in the windows they were in. **Reopen last sessions at startup** in **Global settings** makes this automatic or turns it off. A plain terminal comes back when you gave it a name, a pin or a color: as a new shell in its folder. What ran in it does not.
+
+To let sessions go on while Switchboard is closed instead, turn on **Keep sessions running when Switchboard closes** in **Global settings**. It is off at first. [What to know first](keep-running.md)
+
+## Keep or delete old ones
+
+Claude Code deletes a transcript that nobody has used for 30 days (its setting `cleanupPeriodDays`). Switchboard copies pinned sessions, and those with **Keep a copy** under **More** in their menu, before that. When the original is gone the row stays: a click reads the copy, and **Put back** gives it to Claude Code again. **Global settings**, **Sessions**, says what is set and how much space the copies may use: 2 GB at first. When it is full no newer copies are made, and 0 turns them off.
+
+**Delete for good…** in the menu of an archived session moves its conversation to the recycle bin. Your project files stay. To delete many, use [Tidy up sessions](finding-sessions.md#tidy-up-many-old-sessions).

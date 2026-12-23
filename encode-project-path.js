@@ -11,4 +11,11 @@ function encodeProjectPath(projectPath) {
   return sanitized.slice(0, 200) + '-' + Math.abs(h).toString(36);
 }
 
-module.exports = { encodeProjectPath };
+/** Whether transcripts of this project go into this folder. Windows folder names ignore case. */
+function belongsToFolder(projectPath, folder, platform = process.platform) {
+  if (!projectPath) return false;
+  const name = encodeProjectPath(projectPath);
+  return name === folder || (platform === 'win32' && name.toLowerCase() === folder.toLowerCase());
+}
+
+module.exports = { encodeProjectPath, belongsToFolder };

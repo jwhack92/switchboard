@@ -1,0 +1,120 @@
+// The keyboard in a menu that opens at a button or under the pointer: the menu
+// of every "…" button and right-click (projects-view.js showContextMenu) and
+// the one of the + button (dialogs.js showNewSessionPopover).
+//
+//   const keys = holdMenuKeys(menu, { items, close, menus });
+//   keys.release();          when the menu is off the page
+//   keys.enter(item);        opens its submenu, with the keyboard in it
+//
+//   items  selector of what can be chosen
+//   close  closes the menu, all of it; it calls release()
+//   menus  the menu and the submenus that are open now, for a menu that has some
+//
+// Up and Down go round, Home and End to the ends, Enter and Space choose, Right
+// opens a submenu and Left closes it, Escape closes the menu on top, Tab all.
+// So does a shortcut, or another window, that goes on to something else.
+// An item with a submenu has _openSub and _closeSub, and _sub while it is open.
+//
+// Depends on globals, when a menu closes: ignoreHeldKey (quick-switcher.js),
+// restoreFocusAfterAppDialog (dialogs.js); and activeSessionId (app.js).
+
+function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
+  const previous = document.activeElement;
+  const sessionNow = () => (typeof activeSessionId === 'undefined' ? null : activeSessionId);
+  const session = sessionNow();
+  let last = menu;
+
+  const itemsOf = (one) => [...one.querySelectorAll(items)].filter((el) => !el.disabled && el.getAttribute('aria-disabled') !== 'true');
+
+  function dress(one) {
+    one.tabIndex = -1;
+    one.setAttribute('role', 'menu');
+    for (const el of one.querySelectorAll(items)) {
+      el.tabIndex = -1;
+      if (!el.getAttribute('role')) el.setAttribute('role', 'menuitem'); // one with a tick or a dot has its own
+    }
+  }
+
+  function choose(el, shift) {
+    // The next menu, or a question, may open with its focus on an answer.
+    ignoreHeldKey();
+    if (el._openSub) enter(el);
+    else if (shift && el._press) el._press(true);
+    else el.click();
+  }
+
+  function enter(el) {
+    el._openSub();
+    dress(el._sub);
+    itemsOf(el._sub)[0]?.focus();
+  }
+
+  /** Closes the submenu that has the keyboard. False when it is the menu itself. */
+  function leave() {
+    const inside = menus().find((one) => one.contains(document.activeElement));
+    const opener = menus().flatMap((one) => [...one.querySelectorAll(items)]).find((el) => el._sub && el._sub === inside);
+    if (!opener) return false;
+    opener.focus();
+    opener._closeSub();
+    return true;
+  }
+
+  // On the document and before anybody else: the page behind has shortcuts,
+  // and the dialog or view under the menu an Escape of its own.
+  function onKey(e) {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const at = document.activeElement;
+    const now = menus().find((one) => one.contains(at)) || menu;
+    const all = itemsOf(now);
+    const i = all.indexOf(at);
+    const go = (n) => all[(n + all.length) % all.length]?.focus();
+    if (e.key === 'ArrowDown') go(i + 1);
+    else if (e.key === 'ArrowUp') go(i < 0 ? -1 : i - 1);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(-1);
+    else if (e.key === 'ArrowRight') { if (i >= 0 && at._openSub) enter(at); }
+    else if (e.key === 'ArrowLeft') leave();
+    // The Enter that opened the menu may still be down.
+    else if (e.key === 'Enter' || e.key === ' ') { if (!e.repeat && i >= 0) choose(at, e.shiftKey); }
+    else if (e.key === 'Escape') { if (!leave()) close(); }
+    else if (e.key === 'Tab') close();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  // A repaint of the sidebar gives the keyboard to the terminal, which is no
+  // reason to go. The terminal of another session is, and so is a list or dialog
+  // that has opened over the menu: its keys would all end here.
+  function onFocusIn(e) {
+    if (menus().some((one) => one.contains(e.target))) { last = e.target; return; }
+    const over = e.target.closest?.('[class*="overlay"]');
+    if (over ? !over.contains(previous) : sessionNow() !== session && e.target.closest?.('#terminals')) close();
+    else if (!over) (last.isConnected ? last : menu).focus({ preventScroll: true });
+  }
+
+  dress(menu);
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('focusin', onFocusIn, true);
+  // Opened with a key, its first item; opened with the mouse, the menu itself.
+  const withKey = previous && previous !== document.body && previous.matches('button:focus-visible, [role="button"]:focus-visible');
+  ((withKey && itemsOf(menu)[0]) || menu).focus({ preventScroll: true });
+
+  let held = true;
+  /** Called with the menu already gone: the focus went with it, unless the user has put it elsewhere. */
+  function release({ focus = true } = {}) {
+    if (!held) return;
+    held = false;
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('focusin', onFocusIn, true);
+    if (!focus || (document.activeElement && document.activeElement !== document.body)) return;
+    ignoreHeldKey();
+    // Back to the button, also beside a terminal: another item may be next.
+    if (withKey && previous.isConnected) previous.focus({ preventScroll: true });
+    else restoreFocusAfterAppDialog(previous);
+  }
+
+  return { release, enter };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { holdMenuKeys };

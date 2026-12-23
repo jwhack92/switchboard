@@ -1,0 +1,6 @@
+/* The text size of files and messages (reading-size.js). The editor has the same in
+   codemirror-setup.js. */
+.markdown-preview { font-size: calc(14px * var(--read-scale, 1)); }
+/* Its sizes are pixels all the way down. Not the box itself: what is worked out from
+   its scroll place would be in other pixels than the rest. */
+#jsonl-viewer-body > * { zoom: var(--read-scale, 1); }

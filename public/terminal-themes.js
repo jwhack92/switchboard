@@ -3,8 +3,26 @@ const TERMINAL_THEMES = {
   switchboard: {
     label: 'Switchboard',
     background: '#1a1a2e', foreground: '#e0e0e0', cursor: '#e94560', selectionBackground: '#3a3a5e',
-    black: '#1a1a2e', red: '#e94560', green: '#0dff00', yellow: '#f5a623', blue: '#7b68ee', magenta: '#c678dd', cyan: '#56b6c2', white: '#c5c8c6',
-    brightBlack: '#555568', brightRed: '#ff6b81', brightGreen: '#69ff69', brightYellow: '#ffd93d', brightBlue: '#8fa8ff', brightMagenta: '#d19afc', brightCyan: '#7ee8e8', brightWhite: '#eaeaea',
+    black: '#1a1a2e', red: '#e94560', green: '#0dff00', yellow: '#f5a623', blue: '#7fa6f0', magenta: '#c678dd', cyan: '#56b6c2', white: '#c5c8c6',
+    brightBlack: '#8e8ea3', brightRed: '#ff6b81', brightGreen: '#69ff69', brightYellow: '#ffd93d', brightBlue: '#8fa8ff', brightMagenta: '#d19afc', brightCyan: '#7ee8e8', brightWhite: '#eaeaea',
+  },
+  switchboardNeutral: {
+    label: 'Switchboard Neutral',
+    background: '#1a1a1a', foreground: '#e0e0e0', cursor: '#e94560', selectionBackground: '#3a3a3a',
+    black: '#1a1a1a', red: '#e94560', green: '#3ddc4a', yellow: '#f5a623', blue: '#7fa6f0', magenta: '#c678dd', cyan: '#56b6c2', white: '#c5c8c6',
+    brightBlack: '#a3a3b4', brightRed: '#ff6b81', brightGreen: '#69ff69', brightYellow: '#ffd93d', brightBlue: '#8fa8ff', brightMagenta: '#d19afc', brightCyan: '#7ee8e8', brightWhite: '#eaeaea',
+  },
+  // What Switchboard Neutral is while the app is light, and a theme like the others.
+  // contrast: Claude Code and other programs pick colors for a dark ground, some
+  // of them as fixed values. xterm darkens those that could not be read, but not
+  // dim text: that is plain text at half its strength, so plain text is black.
+  switchboardLight: {
+    label: 'Switchboard Light', contrast: 4.5,
+    background: '#ffffff', foreground: '#000000', cursor: '#c2274a', selectionBackground: '#cfd6f2',
+    black: '#26262f', red: '#b8243f', green: '#1a7430', yellow: '#8a5a00', blue: '#2a56b8', magenta: '#8a37ab', cyan: '#0b6b7a', white: '#6a6a78',
+    brightBlack: '#62626f', brightRed: '#c93450', brightGreen: '#1f7f36', brightYellow: '#946200', brightBlue: '#3a5fd0', brightMagenta: '#9a46bd', brightCyan: '#0a7585', brightWhite: '#3c3c48',
+    // A line that was found is marked with these two, under text in the colors above.
+    matchBackground: '#c3cfe6', activeMatchBackground: '#eaa549',
   },
   ghostty: {
     label: 'Ghostty',
@@ -44,8 +62,12 @@ const TERMINAL_THEMES = {
   },
 };
 
-let currentThemeName = 'switchboard';
+let currentThemeName = 'switchboardNeutral';
+/** The app is light: chosen, or because the system is (app-look.js). */
+const isLightLook = () => typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches;
 function getTerminalTheme() {
+  // The default one goes with the app. A theme that was chosen stays.
+  if (currentThemeName === 'switchboardNeutral' && isLightLook()) return TERMINAL_THEMES.switchboardLight;
   return TERMINAL_THEMES[currentThemeName] || TERMINAL_THEMES.switchboard;
 }
 let TERMINAL_THEME = getTerminalTheme();

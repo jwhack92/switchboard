@@ -1,0 +1,33 @@
+/* The project the search box is limited to (search-in.js): a word inside the box. */
+#search-in {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  height: 18px;
+  max-width: 55%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 5px;
+  background: rgb(var(--c-accent-tint2) / 0.18);
+  color: var(--c-accent-82);
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  cursor: pointer;
+}
+#search-in[hidden] { display: none; }
+#search-in:hover { background: rgb(var(--c-accent-tint2) / 0.3); }
+#search-in:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
+.search-in-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* No room for a name and for what is typed: the cross says that there is a limit, its tooltip which. */
+@container sidebar (max-width: 230px) {
+  .search-in-name { display: none; }
+}
+
+@media (forced-colors: active) {
+  #search-in { border: 1px solid ButtonText; }
+}

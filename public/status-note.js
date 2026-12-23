@@ -1,0 +1,101 @@
+// status-note.js: one line in the status bar with at most one button, for what
+// just happened and can be undone or looked at.
+//
+// A note with `ms` goes away by itself, but not while the mouse or the keyboard
+// is on it. One without stays until it is clicked away. The newest note is the
+// one shown; when it goes, the one before it is back.
+
+const statusNotes = [];
+const statusNoteUi = { el: null, hover: false, before: null }; // before: what had the keyboard until one of its buttons got it
+
+/**
+ *   key      a later note with the same key replaces this one
+ *   text     what happened (text, never markup)
+ *   error    draws it in the error color
+ *   ms       how long it stays; 0 or absent: until it is clicked away
+ *   action   { label, run }: the button; pressing it also removes the note
+ * What Node, SQLite or Git said comes in plain words (plain-words.js), and
+ * without an action of its own the button shows what it was.
+ */
+function showStatusNote({ key = null, text, error = false, ms = 0, action = null }) {
+  if (key) clearStatusNote(key);
+  const said = globalThis.plainWords?.(text) || { text: String(text), raw: '' };
+  const note = { key, text: said.text, error, ms, action: action || (said.raw ? { label: 'Details', run: () => showRaw(said.raw, said.text) } : null), timer: 0 };
+  statusNotes.push(note);
+  armStatusNote(note);
+  drawStatusNote();
+  globalThis.logShown?.(error ? 'status line, an error' : 'status line', shownPlace('status-note.js'));
+}
+
+function clearStatusNote(key) {
+  for (const note of statusNotes.filter((n) => n.key === key)) dropStatusNote(note);
+}
+
+function armStatusNote(note) {
+  clearTimeout(note.timer);
+  if (note.ms > 0) note.timer = setTimeout(() => {
+    if (statusNoteUi.el?.contains(document.activeElement)) armStatusNote(note); // nobody says when the keyboard leaves
+    else if (!statusNoteUi.hover) dropStatusNote(note);
+  }, note.ms);
+}
+
+function dropStatusNote(note) {
+  clearTimeout(note.timer);
+  const at = statusNotes.indexOf(note);
+  if (at === -1) return;
+  statusNotes.splice(at, 1);
+  drawStatusNote();
+}
+
+/** There from the start and empty between two notes, not hidden: a region that comes with its text is not read by a screen reader. */
+function makeStatusNote() {
+  const el = document.createElement('span');
+  el.id = 'status-bar-note';
+  el.setAttribute('role', 'status');
+  el.addEventListener('mouseenter', () => { statusNoteUi.hover = true; });
+  el.addEventListener('mouseleave', () => {
+    statusNoteUi.hover = false;
+    statusNotes.forEach(armStatusNote);
+  });
+  el.addEventListener('focusin', (e) => { if (!el.contains(e.relatedTarget)) statusNoteUi.before = e.relatedTarget; });
+  document.getElementById('status-bar-info').insertAdjacentElement('afterend', el);
+  statusNoteUi.el = el;
+}
+
+function drawStatusNote() {
+  const note = statusNotes[statusNotes.length - 1];
+  if (!statusNoteUi.el) makeStatusNote();
+  const el = statusNoteUi.el;
+  if (!note) {
+    // An element that goes reports no mouseleave.
+    statusNoteUi.hover = false;
+    el.replaceChildren();
+    return;
+  }
+  el.className = note.error ? 'error' : '';
+  const text = document.createElement('span');
+  text.className = 'status-note-text';
+  text.textContent = note.text;
+  text.title = note.text;
+  const kids = [text];
+  const button = (label, title, onClick) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    if (title) {
+      btn.title = title;
+      btn.setAttribute('aria-label', title); // the text is only a sign
+    }
+    btn.addEventListener('click', () => {
+      // The button goes, and the keyboard would be nowhere.
+      if (statusNoteUi.before?.isConnected && el.contains(document.activeElement)) statusNoteUi.before.focus({ preventScroll: true });
+      onClick();
+    });
+    kids.push(btn);
+  };
+  if (note.action) button(note.action.label, '', () => { dropStatusNote(note); note.action.run(); });
+  if (!note.ms) button('\u00d7', 'Dismiss', () => dropStatusNote(note));
+  el.replaceChildren(...kids);
+}
+
+drawStatusNote();

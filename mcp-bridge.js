@@ -11,9 +11,14 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const net = require('net');
+const { once } = require('events');
+const { readTextFile } = require('./text-file');
+const folderAccess = require('./folder-access');
 
 const IDE_DIR = path.join(os.homedir(), '.claude', 'ide');
+
+/** Claude Code was seen to connect again by itself for about this long after its server had gone. */
+const RECONNECT_MS = 20 * 1000;
 
 // sessionId → ServerEntry
 const servers = new Map();
@@ -22,18 +27,6 @@ const servers = new Map();
 
 function ensureIdeDir() {
   fs.mkdirSync(IDE_DIR, { recursive: true });
-}
-
-/** Get a random free port from the OS. */
-function findFreePort() {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-    srv.on('error', reject);
-  });
 }
 
 /** Build the JSON-RPC 2.0 response envelope. */
@@ -178,8 +171,45 @@ async function handleToolCall(entry, rpcId, params, log) {
   }
 }
 
+/** Gives the page of the session's window an open diff. False when there is no window. */
+function showDiff(entry, diffId) {
+  if (!entry.mainWindow || entry.mainWindow.isDestroyed()) return false;
+  entry.mainWindow.webContents.send('mcp-open-diff', entry.sessionId, diffId, entry.pendingDiffs.get(diffId).data);
+  return true;
+}
+
+/** The connection a diff came over is gone, so nobody can be given the answer any more. */
+function dropDiffsOf(entry, ws) {
+  for (const [diffId, pending] of entry.pendingDiffs) {
+    if (pending.ws !== ws) continue;
+    entry.pendingDiffs.delete(diffId);
+    if (entry.mainWindow && !entry.mainWindow.isDestroyed()) {
+      entry.mainWindow.webContents.send('mcp-close-tab', entry.sessionId, diffId);
+    }
+  }
+}
+
+/** Whether the file may be read now. If its share does not answer, the CLI is told; it asks in the terminal too. */
+async function mayRead(entry, rpcId, filePath, log) {
+  const { ws } = entry;
+  const there = await folderAccess.answers(filePath);
+  if (entry.ws !== ws) return false;   // nobody is there to be answered
+  if (there) return true;
+  log.warn(`[mcp] session=${entry.sessionId} ${folderAccess.whyNot(filePath)}`);
+  sendError(entry, rpcId, -32000, folderAccess.whyNot(filePath));
+  return false;
+}
+
 async function handleOpenDiff(entry, rpcId, args, log) {
   const { old_file_path, new_file_contents, tab_name } = args;
+
+  // The question can be answered in the terminal while the share is asked.
+  const asked = { tabName: tab_name, closed: false };
+  entry.asked.add(asked);
+  const there = await mayRead(entry, rpcId, old_file_path, log);
+  entry.asked.delete(asked);
+  if (!there) return;
+  if (asked.closed) { sendResult(entry, rpcId, { content: [{ type: 'text', text: 'TAB_CLOSED' }] }); return; }
 
   // Read the current file from disk
   let oldContent = '';
@@ -191,20 +221,17 @@ async function handleOpenDiff(entry, rpcId, args, log) {
 
   const diffId = crypto.randomUUID();
 
-  // Create a promise that will be resolved when the user acts on the diff
+  // Kept until the user answers it or the CLI closes it. A session with no
+  // window (its window was closed, or it is on its way to another one) is a
+  // normal state: whichever page opens the session is given the diff then
+  // (setMcpWindow). Till then the question waits, as one in the terminal does.
   const diffPromise = new Promise((resolve) => {
-    entry.pendingDiffs.set(diffId, { resolve, rpcId, tabName: tab_name });
-  });
-
-  // Send to renderer
-  if (entry.mainWindow && !entry.mainWindow.isDestroyed()) {
-    entry.mainWindow.webContents.send('mcp-open-diff', entry.sessionId, diffId, {
-      oldFilePath: old_file_path,
-      oldContent,
-      newContent: new_file_contents,
-      tabName: tab_name,
+    entry.pendingDiffs.set(diffId, {
+      resolve, rpcId, tabName: tab_name, ws: entry.ws,
+      data: { oldFilePath: old_file_path, oldContent, newContent: new_file_contents, tabName: tab_name },
     });
-  }
+  });
+  if (!showDiff(entry, diffId)) log.info(`[mcp] openDiff for ${entry.sessionId} waits: no window shows the session`);
 
   // Await user action
   const result = await diffPromise;
@@ -233,10 +260,11 @@ async function handleOpenDiff(entry, rpcId, args, log) {
 
 async function handleOpenFile(entry, rpcId, args, log) {
   const { filePath, preview, startText, endText } = args;
+  if (!await mayRead(entry, rpcId, filePath, log)) return;
 
-  let content = '';
+  let text = { content: '' };
   try {
-    content = fs.readFileSync(filePath, 'utf8');
+    text = readTextFile(filePath);
   } catch (err) {
     log.debug(`[mcp] Could not read ${filePath}: ${err.message}`);
   }
@@ -244,7 +272,7 @@ async function handleOpenFile(entry, rpcId, args, log) {
   if (entry.mainWindow && !entry.mainWindow.isDestroyed()) {
     entry.mainWindow.webContents.send('mcp-open-file', entry.sessionId, {
       filePath,
-      content,
+      ...text,
       preview: preview ?? false,
       startText: startText || '',
       endText: endText || '',
@@ -260,6 +288,7 @@ async function handleCloseTab(entry, rpcId, args, log) {
   const { tab_name } = args;
   log.debug(`[mcp] session=${entry.sessionId} close_tab: ${tab_name}`);
 
+  for (const asked of entry.asked) if (asked.tabName === tab_name) asked.closed = true;
   // Find the pending diff by tab_name
   for (const [diffId, pending] of entry.pendingDiffs) {
     if (pending.tabName === tab_name) {
@@ -282,6 +311,7 @@ async function handleCloseTab(entry, rpcId, args, log) {
 async function handleCloseAllDiffTabs(entry, rpcId, log) {
   log.debug(`[mcp] session=${entry.sessionId} closeAllDiffTabs`);
 
+  for (const asked of entry.asked) asked.closed = true;
   // Resolve all pending diffs as TAB_CLOSED
   for (const [diffId, pending] of entry.pendingDiffs) {
     pending.resolve({ action: 'accept' });
@@ -306,23 +336,49 @@ async function handleGetDiagnostics(entry, rpcId) {
 // ── Public API ───────────────────────────────────────────────────────
 
 /**
+ * For the start of the app: the lock files of runs that were killed, by which Claude Code
+ * would look for an editor that is not there. Only our own, and only of a process that is gone.
+ */
+async function removeDeadLocks() {
+  const names = await fs.promises.readdir(IDE_DIR).catch(() => []);
+  for (const name of names.filter((one) => one.endsWith('.lock'))) {
+    const file = path.join(IDE_DIR, name);
+    try {
+      const text = await fs.promises.readFile(file, 'utf8');
+      const { ideName, pid } = JSON.parse(text);
+      if (ideName !== 'Switchboard' || !Number.isInteger(pid) || pid <= 0 || pid === process.pid) continue;
+      try { process.kill(pid, 0); } catch (err) {
+        // A session that went on without the app can have its server, and so this file, again by now.
+        if (err.code === 'ESRCH' && fs.readFileSync(file, 'utf8') === text) fs.unlinkSync(file);
+      }
+    } catch {} // it is being written, or gone
+  }
+}
+
+/**
  * Start an MCP WebSocket server for a session.
+ * known: { port, authToken } its program already has; rejects when that port is taken.
  * @returns {{ port: number, authToken: string }}
  */
-async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
+async function startMcpServer(sessionId, workspaceFolders, mainWindow, log, known = null) {
   ensureIdeDir();
 
-  const port = await findFreePort();
-  const authToken = crypto.randomUUID();
+  const authToken = known ? known.authToken : crypto.randomUUID();
 
   const wss = new WebSocketServer({
-    port,
+    // The system gives a free one, and holds it: a port that was looked up first can go to another program meanwhile.
+    port: known ? known.port : 0,
     host: '127.0.0.1',
     handleProtocols: (protocols) => {
       if (protocols.has('mcp')) return 'mcp';
       return false;
     },
   });
+
+  // Only a port that is ours has a file of ours: another Switchboard writes into the same folder.
+  // Rejects for a known one that somebody else has by now.
+  await once(wss, 'listening');
+  const { port } = wss.address();
 
   const lockFilePath = path.join(IDE_DIR, `${port}.lock`);
   const lockData = JSON.stringify({
@@ -334,7 +390,15 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
     authToken,
   });
   // Create lockfile only readable by user (it contains the MCP auth token)
-  fs.writeFileSync(lockFilePath, lockData, { encoding: 'utf8', mode: 0o600 });
+  try {
+    fs.writeFileSync(lockFilePath, lockData, { encoding: 'utf8', mode: 0o600 });
+  } catch (err) {
+    // Nobody gets to know this server, so nobody would ever end it.
+    wss.on('error', () => {});
+    wss.close();
+    try { fs.unlinkSync(lockFilePath); } catch {}
+    throw err;
+  }
 
   const entry = {
     sessionId,
@@ -345,6 +409,7 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
     mainWindow,
     ws: null,
     pendingDiffs: new Map(),
+    asked: new Set(),   // diffs whose share is being asked: { tabName, closed }
   };
 
   wss.on('connection', (ws, req) => {
@@ -363,6 +428,7 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
       try { entry.ws.close(); } catch {}
     }
     entry.ws = ws;
+    setLost(entry, false);
 
     ws.on('message', (data) => {
       handleMessage(entry, data.toString(), log);
@@ -370,6 +436,7 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
 
     ws.on('close', () => {
       if (entry.ws === ws) entry.ws = null;
+      dropDiffsOf(entry, ws);
       log.debug(`[mcp] session=${sessionId} CLI disconnected`);
     });
 
@@ -388,12 +455,50 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log) {
   return { port, authToken };
 }
 
+/** Tells the page whether its session has lost the connection to the app for good. */
+function setLost(entry, lost) {
+  if (!!entry.lost === lost) return;
+  entry.lost = lost;
+  if (entry.mainWindow && !entry.mainWindow.isDestroyed()) entry.mainWindow.webContents.send('mcp-lost', entry.sessionId, lost);
+}
+
+/**
+ * The server of a session that went on without the app, where its program looks for
+ * it. Claude Code connects again by itself, but only for a while. Where it does not,
+ * or the port has been taken, the session goes on without diffs and files in the app.
+ * Resolves to what startMcpServer() gives, or null.
+ */
+async function takeBackMcpServer(sessionId, workspaceFolders, log, known, waitMs = RECONNECT_MS) {
+  // There from the start: a window can open the session, and the session can end, before the port answers.
+  const early = { sessionId, pendingDiffs: new Map(), mainWindow: null, lost: false };
+  servers.set(sessionId, early);
+  let made;
+  try {
+    made = await startMcpServer(sessionId, workspaceFolders, null, log, known);
+  } catch (err) {
+    log.info(`[mcp] session=${sessionId} goes on without the app's files and diffs: ${err.message}`);
+    setLost(early, true);
+    return null;
+  }
+  if (early.over) { shutdownMcpServer(sessionId); return null; }
+  const entry = servers.get(sessionId);
+  entry.mainWindow = early.mainWindow;
+  setTimeout(() => {
+    if (entry.ws || entry.over) return;
+    log.info(`[mcp] session=${entry.sessionId} did not connect again`);
+    setLost(entry, true);
+  }, waitMs).unref();
+  return made;
+}
+
 /**
  * Shut down the MCP server for a session.
  */
 function shutdownMcpServer(sessionId) {
   const entry = servers.get(sessionId);
   if (!entry) return;
+  entry.over = true;
+  setLost(entry, false); // one that is started again has a new server
 
   // Resolve all pending diffs
   for (const [, pending] of entry.pendingDiffs) {
@@ -416,10 +521,12 @@ function shutdownMcpServer(sessionId) {
 }
 
 /**
- * Shut down all MCP servers (app quit).
+ * Shut down all MCP servers (app quit). goesOn(sessionId): its program outlives
+ * the app. A diff that waits there gets no answer from here, for nobody has given one.
  */
-function shutdownAll() {
-  for (const sessionId of servers.keys()) {
+function shutdownAll(goesOn = () => false) {
+  for (const [sessionId, entry] of servers) {
+    if (goesOn(sessionId)) entry.pendingDiffs.clear();
     shutdownMcpServer(sessionId);
   }
 }
@@ -441,6 +548,31 @@ function resolvePendingDiff(sessionId, diffId, action, editedContent) {
 }
 
 /**
+ * What the user has made of an open diff so far. The page that opens the
+ * session next shows it: a move and a reload do not cost what was typed.
+ */
+function keepDiffDraft(sessionId, diffId, text) {
+  const pending = servers.get(sessionId)?.pendingDiffs.get(diffId);
+  if (pending && typeof text === 'string') pending.data.draft = text;
+}
+
+/**
+ * A file or a folder was renamed. The page follows in what it shows
+ * (public/file-renames.js); the one that is given an open diff next has to get
+ * the new name too, or Save there finds no file.
+ */
+function moveDiffFiles(from, to) {
+  const key = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  for (const { pendingDiffs } of servers.values()) {
+    for (const { data } of pendingDiffs.values()) {
+      if (!data.oldFilePath) continue;
+      const file = path.resolve(data.oldFilePath);
+      if (key(file) === key(from) || key(file).startsWith(key(from + path.sep))) data.oldFilePath = to + file.slice(from.length);
+    }
+  }
+}
+
+/**
  * Re-key a server entry when session ID changes (e.g. fork).
  */
 function rekeyMcpServer(oldId, newId) {
@@ -453,36 +585,39 @@ function rekeyMcpServer(oldId, newId) {
 }
 
 /**
- * Clean up stale lock files from previous Switchboard runs.
+ * Point a session's IDE messages at a different window.
+ *
+ * `entry.mainWindow` was captured once when the PTY spawned and never refreshed,
+ * so after a session moved windows its diffs kept going to the window it came
+ * from — and were silently dropped by the isDestroyed() guards if that window
+ * had closed. Called on every attach, so the diff panel always opens where the
+ * session actually is.
+ *
+ * The page is a new one, or has not shown the session for a while. So it first
+ * drops what it may still have, which can be answered by now, and then gets
+ * every diff that is still open.
  */
-function cleanStaleLockFiles(log) {
-  try {
-    ensureIdeDir();
-    const files = fs.readdirSync(IDE_DIR);
-    for (const file of files) {
-      if (!file.endsWith('.lock')) continue;
-      const lockPath = path.join(IDE_DIR, file);
-      try {
-        const data = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-        if (data.ideName === 'Switchboard' && data.pid === process.pid) {
-          // Our PID but we didn't start it — stale from crash
-          fs.unlinkSync(lockPath);
-          if (log) log.info(`[mcp] Cleaned stale lock file: ${file}`);
-        }
-      } catch {
-        // Not our lock file or can't parse — skip
-      }
-    }
-  } catch {
-    // IDE dir may not exist yet
+function setMcpWindow(sessionId, win) {
+  const entry = servers.get(sessionId);
+  if (!entry) return false;
+  entry.mainWindow = win || null;
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('mcp-close-all-diffs', entry.sessionId);
+    if (entry.lost) win.webContents.send('mcp-lost', entry.sessionId, true);
+    for (const diffId of entry.pendingDiffs.keys()) showDiff(entry, diffId);
   }
+  return true;
 }
 
 module.exports = {
+  removeDeadLocks,
   startMcpServer,
+  takeBackMcpServer,
   shutdownMcpServer,
   shutdownAll,
   resolvePendingDiff,
+  keepDiffDraft,
+  moveDiffFiles,
   rekeyMcpServer,
-  cleanStaleLockFiles,
+  setMcpWindow,
 };

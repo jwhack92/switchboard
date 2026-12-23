@@ -1,0 +1,38 @@
+/* The notice that the program on disk is another one (program-notice.js). */
+#program-notice {
+  position: fixed;
+  right: 12px;
+  bottom: 32px;
+  z-index: 9998;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--c-text-87b);
+  background: var(--c-raised-23d);
+  border: 1px solid rgb(var(--c-accent-tint6) / 0.3);
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(var(--c-shadow) / 0.4);
+}
+#program-notice:empty { display: none; }
+/* Above the one of a downloaded update. */
+#update-toast:not(.hidden) ~ #program-notice { bottom: 92px; }
+#program-notice span { margin-right: 4px; }
+#program-notice button, .program-place-restart {
+  padding: 4px 12px;
+  font: inherit;
+  color: var(--c-text-93b);
+  background: var(--c-raised-33b);
+  border: 1px solid rgb(var(--c-veil) / 0.18);
+  border-radius: 4px;
+  cursor: pointer;
+}
+#program-notice button:hover, .program-place-restart:hover { background: var(--c-raised-37); }
+#program-notice .program-notice-restart { color: var(--c-on-bright-17); background: var(--c-accent-fill-76); border-color: var(--c-accent-76); }
+#program-notice .program-notice-restart:hover { background: var(--c-accent-fill-82); }
+#sv-program { overflow-wrap: anywhere; }

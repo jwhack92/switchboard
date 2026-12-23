@@ -1,0 +1,37 @@
+/* A session that is connected to Remote Control (remote-link.js): the mark in its
+   row and the button in the terminal header. Quiet: it is no state to act on. */
+
+.session-remote {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  color: var(--c-remote-78);
+}
+
+#remote-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: none;
+  border-radius: 4px;
+  background: rgb(var(--c-remote-tint) / 0.1);
+  color: var(--c-remote-82);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#remote-mark[hidden] { display: none; }
+#remote-mark:hover { background: rgb(var(--c-remote-tint) / 0.2); }
+
+/* The sign alone where the header is narrow. */
+@container terminal-header (max-width: 760px) {
+  #remote-mark .remote-word { display: none; }
+  #remote-mark { padding: 4px 6px; }
+}
+
+@media (forced-colors: active) {
+  #remote-mark { border: 1px solid ButtonText; }
+}

@@ -1,0 +1,16 @@
+// The small menus of the page: they are closed when a key or a notification
+// opens something else, for they lie above every layer. Their keys are in
+// menu-keys.js.
+//
+// Depends on, when called: closeContextMenu (projects-view.js),
+// closeTaskPopover (task-runner.js), closeMoveMenu (session-drag.js),
+// RecentFiles (recent-files.js), TaskList (task-list.js)
+
+function closeOpenMenus() {
+  document.querySelectorAll('.new-session-popover').forEach((el) => el.remove());
+  closeContextMenu();
+  closeTaskPopover();
+  closeMoveMenu();
+  window.RecentFiles?.close();
+  window.TaskList?.close();
+}

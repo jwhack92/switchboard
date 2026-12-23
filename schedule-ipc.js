@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { encodeProjectPath } = require('./encode-project-path');
+const folderAccess = require('./folder-access');
 
 const CLAUDE_DIR = path.join(os.homedir(), '.claude');
 const PROJECTS_DIR = path.join(CLAUDE_DIR, 'projects');
@@ -23,7 +24,7 @@ Welcome! I'll help you set up a scheduled task for this project. Tell me:
 - **What** the task should do
 - **When** it should run (e.g. "every weekday at 9am", "hourly", "every Sunday night")
 
-I'll generate the schedule file and save it. You can always edit it later from the brain tab.
+I'll generate the schedule file and save it. You can always edit it later from the Agent files tab.
 
 ## How to create the task
 
@@ -82,7 +83,7 @@ Default permission-mode is \`acceptEdits\`. Always include at least \`Read\` and
 - The slug must be kebab-case, short, and descriptive
 - The prompt in the body must be fully self-contained — it runs without any conversation history
 - If the \`.claude/commands/\` directory doesn't exist, create it
-- After saving, tell the user: "Your scheduled task is saved! It will appear in Switchboard's brain tab with a schedule icon. You can enable/disable it or edit the schedule from there."
+- After saving, tell the user: "Your scheduled task is saved! It will appear in Switchboard's Agent files tab with a schedule icon. Switchboard imports it the next time it starts, switched off: turn it on in the schedule list when you want it to run."
 - If the user wants to see existing schedules, list any \`schedule-*.md\` files in \`.claude/commands/\`
 `;
 
@@ -94,9 +95,9 @@ Welcome! This session will help you create a **scheduled task** that runs automa
 - Describe **what** you want the task to do and **when** it should run
 - I'll generate a schedule file with the right cron expression and prompt
 - The schedule file gets saved to this project's \`.claude/commands/\` directory as a command — so it can also be run manually from any Claude session using \`/schedule-<name>\`
-- Once saved, it appears in the **brain tab** with a clock icon where you can edit it directly
+- Once saved, it appears in the **Agent files tab** with a clock icon where you can edit it directly
 - To edit, you can also ask use this schedule claude session to ask to edit existing commands.
-- Switchboard runs matching schedules automatically in the background — each run creates a session grouped under the task's slug
+- Switchboard imports a new schedule file the next time it starts, switched off; once you turn it on in the schedule list it runs in the background — each run creates a session grouped under the task's slug
 
 ### What you can configure
 - **The prompt** — what Claude should do each time the task runs
@@ -124,17 +125,7 @@ function ensureScheduleCreatorCommand() {
 
 function init(log, runCommand) {
   const { parseFrontmatter, createScheduleSession, buildScheduleCommand } = require('./schedule-runner');
-
-  ipcMain.handle('get-schedule-creator-command', () => {
-    try {
-      const commandPath = path.join(SCHEDULE_COMMANDS_DIR, 'create-switchboard-schedule.md');
-      ensureScheduleCreatorCommand();
-      return fs.readFileSync(commandPath, 'utf8');
-    } catch (err) {
-      log.error('[schedule] Failed to read schedule command:', err);
-      return null;
-    }
-  });
+  const running = new Set(); // the files whose run has not ended
 
   ipcMain.handle('create-schedule-session', (_event, projectPath) => {
     try {
@@ -179,14 +170,20 @@ function init(log, runCommand) {
       return { sessionId, systemPrompt };
     } catch (err) {
       log.error('[schedule] Failed to create schedule session:', err);
-      return null;
+      return { error: err.message };
     }
   });
-  ipcMain.handle('run-schedule-now', (_event, filePath) => {
+  ipcMain.handle('run-schedule-now', async (_event, filePath) => {
     try {
+      await folderAccess.mustAnswer(filePath);
       const content = fs.readFileSync(filePath, 'utf8');
-      const { meta, body } = parseFrontmatter(content);
-      if (!body) return { ok: false, error: 'No prompt in schedule file' };
+      const { meta, body, unread } = parseFrontmatter(content);
+      if (unread) {
+        return { ok: false, error: `The settings at the top of ${path.basename(filePath)} could not be read, so it was not run. `
+          + 'They must start on the first line with ---, end with a line ---, and have each option under cli: on a line of its own, indented, as name: value (allowed-tools: Read,Glob). '
+          + 'The options are permission-mode, allowed-tools, max-budget-usd, model, append-system-prompt and add-dirs. The file must be UTF-8.' };
+      }
+      if (!body) return { ok: false, error: `${path.basename(filePath)} has no text below its settings, so there is nothing for Claude to do. Write the task there, then run it again.` };
 
       const commandsDir = path.dirname(filePath);
       const dotClaudeDir = path.dirname(commandsDir);
@@ -203,10 +200,25 @@ function init(log, runCommand) {
         prompt: body,
       };
 
-      const { sessionId } = createScheduleSession(schedule);
-      const { claudeArgs } = buildScheduleCommand(sessionId, schedule);
+      // A second press would be a second Claude on the same files, and the same bill.
+      if (running.has(filePath)) {
+        return { ok: false, error: `“${schedule.name}” is still running, so it was not started again. “Stop scheduled tasks” in the status bar ends it.` };
+      }
 
-      runCommand(claudeArgs, projectPath, `Manual run ${schedule.name}`, () => {});
+      const { sessionId, jsonlPath } = createScheduleSession(schedule);
+      let error;
+      try {
+        const { claudeArgs } = buildScheduleCommand(sessionId, schedule);
+        running.add(filePath);
+        error = await runCommand(claudeArgs, projectPath, `Manual run ${schedule.name}`, () => running.delete(filePath));
+      } catch (err) { error = err.message; }
+      if (error) {
+        running.delete(filePath);
+        log.error(`[schedule] ${schedule.name} was not started: ${error}`);
+        // Nobody will ever write to the session that was made for it.
+        fs.rmSync(jsonlPath, { force: true });
+        return { ok: false, error };
+      }
 
       log.info(`[schedule] Manual run triggered: ${schedule.name} (session ${sessionId})`);
       return { ok: true, sessionId };

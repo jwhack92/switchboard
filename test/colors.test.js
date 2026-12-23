@@ -1,0 +1,139 @@
+'use strict';
+// public/colors.css has every color of the pages, for both looks. One that is
+// written out elsewhere stays as it is when the look changes, and nobody sees
+// that in the dark look.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { dark } = require('../test-support/colors');
+
+const PUBLIC = path.join(__dirname, '..', 'public');
+const read = (name) => fs.readFileSync(path.join(PUBLIC, name), 'utf8');
+const names = fs.readdirSync(PUBLIC).filter((name) => /\.(css|js)$/.test(name) && !name.endsWith('-bundle.js'));
+const withoutComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, (all) => all.replace(/[^\n]/g, ' '));
+
+test('no style sheet but colors.css writes a color out', () => {
+  const found = [];
+  for (const name of names.filter((one) => one.endsWith('.css') && one !== 'colors.css')) {
+    const css = withoutComments(read(name));
+    for (const block of css.matchAll(/\{([^{}]*)\}/g)) {
+      // A picture in the sheet cannot use a variable, and a mask has no color.
+      const plain = block[1].replace(/url\("[^"]*"\)|mask-image:[^;]*/g, (all) => ' '.repeat(all.length));
+      for (const color of plain.matchAll(/(?:rgb|hsl)a?\(\s*\d[^)]*\)|#[\da-f]{3,8}\b/gi)) {
+        found.push(`${name}:${css.slice(0, block.index + 1 + color.index).split('\n').length} ${color[0]}`);
+      }
+    }
+  }
+  assert.deepEqual(found, [], 'take a variable of colors.css that says the same, or add one there with a value for each look');
+});
+
+test('every color that is asked for is there', () => {
+  const missing = new Set();
+  for (const name of names) for (const [, asked] of read(name).matchAll(/var\((--c-[\w-]*\w)\)/g)) if (!(asked in dark)) missing.add(`${name}: ${asked}`);
+  const editor = read('editor-colors-setup.js');
+  for (const [, part] of editor.matchAll(/color\('([\w-]+)'\)/g)) if (!(`--c-code-${part}` in dark)) missing.add(`the editor: ${part}`);
+  assert.deepEqual([...missing], []);
+});
+
+test('colors.css comes before the sheets that use it', () => {
+  const html = read('index.html');
+  assert.ok(html.indexOf('href="colors.css"') > 0 && html.indexOf('href="colors.css"') < html.indexOf('href="style.css"'));
+});
+
+// ── The light look ──────────────────────────────────────────────────
+
+const { light } = require('../test-support/colors');
+const channels = (color) => (color.startsWith('#') ? [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16)) : color.split(' ').map(Number));
+const brightness = (color) => channels(color).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [high, low] = [brightness(a), brightness(b)].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+function hue(color) {
+  const [r, g, b] = channels(color), max = Math.max(r, g, b), spread = max - Math.min(r, g, b);
+  return 60 * (max === r ? ((g - b) / spread + 6) % 6 : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4);
+}
+
+test('every color has a value for the light look', () => {
+  assert.deepEqual(Object.keys(dark).filter((name) => !(name in light)), []);
+  assert.deepEqual(Object.keys(light).filter((name) => !(name in dark)), []);
+});
+
+test('text in light can be read on the ground and on a raised part', () => {
+  const text = Object.entries(light).filter(([name]) => /^--c-(text|quiet|accent|busy|waiting|failed|running|added|removed|violet|teal|brand)-\d/.test(name));
+  assert.ok(text.length > 200);
+  // Under 57 are what is switched off, and signs. The eight of the chart are bars, with a table beside them.
+  const chart = [...read('style.css').matchAll(/--tok-s\d: var\((--c-[\w-]+)\)/g)].map((match) => match[1]);
+  const weak = text.filter(([name]) => !/^--c-quiet-[45]\d/.test(name) && !chart.includes(name) && !/^--c-(added|removed)-[23]\d$/.test(name))
+    .filter(([, color]) => contrast(color, light['--c-raised-21']) < 4.5 || contrast(color, light['--c-ground']) < 4.5);
+  assert.deepEqual(weak, []);
+  const code = ['text', 'keyword', 'type', 'string', 'function', 'constant', 'comment', 'invalid'].filter((part) => contrast(light[`--c-code-${part}`], light['--c-code-ground']) < 4.5);
+  assert.deepEqual(code, []);
+});
+
+/** The grounds of a changed line and of a changed word in it, in a diff in light. */
+function diffGrounds(row, kind) {
+  const over = (tint, alpha, ground) => tint.map((v, i) => v * alpha + ground[i] * (1 - alpha)).join(' ');
+  const alphaOf = (rule) => Number(new RegExp(`${rule} \\{ background: rgb\\([^/]+/ ([\\d.]+)`).exec(read('git-changes.css'))[1]);
+  const line = over(channels(light[`--c-${kind}-tint`]), alphaOf(`\\.gd-half\\.${row}`), channels(light['--c-raised-21']));
+  return { line, word: over(channels(light[`--c-${kind}-tint2`]), alphaOf(`\\.${row} > \\.gd-code \\.gd-word`), channels(line)) };
+}
+
+test('code can be read in light on what marks it: a changed word of a diff, the selection, a match', () => {
+  const css = read('git-changes.css');
+  const tokens = [...new Set([...css.matchAll(/\.tok-[^{]*\{ color: var\((--c-[\w-]+)\)/g)].map((match) => match[1]))];
+  assert.ok(tokens.length > 5);
+  const weak = [];
+  for (const [row, kind] of [['add', 'added'], ['del', 'removed']]) {
+    const { word } = diffGrounds(row, kind);
+    for (const name of tokens) if (contrast(light[name], word) < 4.5) weak.push(`${name} on a word that was ${kind}`);
+  }
+  for (const part of ['text', 'keyword', 'type', 'string', 'function', 'constant', 'comment']) {
+    for (const mark of ['selection', 'find']) if (contrast(light[`--c-code-${part}`], light[`--c-code-${mark}`]) < 4.5) weak.push(`${part} on ${mark}`);
+  }
+  assert.deepEqual(weak, []);
+});
+
+test('a changed word of a diff can be told from its line in light: by the line under it', () => {
+  for (const [row, kind] of [['add', 'added'], ['del', 'removed']]) {
+    // The ground of the word is light, for the code on it: no more than 1.2 to 1 to its line.
+    const under = new RegExp(`\\.${row} > \\.gd-code \\.gd-word \\{[^}]*box-shadow: inset 0 -[1-9]\\d*px 0 var\\((--c-[\\w-]+)\\)`).exec(read('git-changes.css'))?.[1];
+    assert.ok(under, `a line under a word that was ${kind}`);
+    for (const [name, ground] of Object.entries(diffGrounds(row, kind))) assert.ok(contrast(light[under], ground) >= 3, `${under} on the ${name}`);
+  }
+});
+
+test('the time of a message can be read on the ground of a question, in both looks', () => {
+  const css = read('style.css');
+  const rule = (selector) => css.slice(css.indexOf(`\n${selector} {`)).split('}')[0];
+  const alpha = (text) => Number(/(?:opacity:|\/) ([\d.]+)/.exec(text)[1]);
+  const over = (color, k, ground) => channels(color).map((v, i) => v * k + channels(ground)[i] * (1 - k)).join(' ');
+  for (const look of [dark, light]) {
+    const ground = over(look['--c-veil'], alpha(rule('.jsonl-user')), look['--c-ground']);
+    const time = look[/var\((--c-[\w-]+)\)/.exec(rule('.jsonl-ts'))[1]];
+    assert.ok(contrast(over(time, alpha(rule('.jsonl-ts-msg')), ground), ground) >= 4.5);
+  }
+});
+
+test('the dots of the states can be seen in light, told apart, and keep their hue', () => {
+  const dots = ['--c-running-fill-75', '--c-busy-fill-77', '--c-waiting-fill-77', '--c-failed-fill-69'];
+  for (const name of dots) {
+    assert.ok(contrast(light[name], light['--c-ground']) >= 3, name);
+    const apart = Math.abs(hue(light[name]) - hue(dark[name]));
+    assert.ok(Math.min(apart, 360 - apart) < 20, `${name}: ${hue(dark[name])} and ${hue(light[name])}`);
+  }
+  const hues = dots.map((name) => hue(light[name])).sort((a, b) => a - b);
+  hues.forEach((one, i) => assert.ok(((hues[(i + 1) % hues.length] - one + 360) % 360) > 25, `hues ${hues}`));
+});
+
+test('the light terminal: each of its colors can be read, and plain text that a program dims', () => {
+  const theme = require('node:vm').runInNewContext(`${read('terminal-themes.js')}\nTERMINAL_THEMES.switchboardLight`);
+  for (const name of ['foreground', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']) {
+    assert.ok(contrast(theme[name], theme.background) >= 4.5, name);
+    const bright = `bright${name[0].toUpperCase()}${name.slice(1)}`;
+    if (theme[bright]) assert.ok(contrast(theme[bright], theme.background) >= 4.5, bright);
+  }
+  // xterm draws dim text at half its strength (DIM_OPACITY), and leaves it out of the contrast it sees to.
+  const half = channels(theme.foreground).map((v, i) => (v + channels(theme.background)[i]) / 2).join(' ');
+  assert.ok(contrast(half, theme.background) >= 3.9);
+});

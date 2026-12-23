@@ -1,0 +1,21 @@
+/* The memory of all sessions, beside "Processes" (session-memory.js). */
+#session-memory { margin-left: -4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#session-memory[hidden], .status-low:empty { display: none; }
+.status-low {
+  flex: 0 1 auto;
+  min-width: 13ch;    /* what is short */
+  max-width: 44ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: rgb(var(--c-waiting-tint6) / 0.16);
+  color: var(--c-waiting-84);
+  white-space: nowrap;
+}
+@media (max-width: 1100px) {
+  .status-low { flex-shrink: 0; }
+  .status-low-who { display: none; }
+  /* Both at once: what is short is worth more than the counts. */
+  #status-bar:has(.status-low:not(:empty)) #status-bar-info { display: none; }
+}

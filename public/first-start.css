@@ -1,0 +1,18 @@
+/* What stands where there is nothing to show yet (first-start.js). */
+.first-start { max-width: 460px; padding: 24px; text-align: center; line-height: 1.55; }
+.first-start h2 { margin-bottom: 8px; color: var(--c-text-92b); font-size: 17px; font-weight: 600; }
+.first-start p { color: var(--c-quiet-79); font-size: 13.5px; }
+.first-start-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 18px; }
+.first-start-btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+#grid-empty { display: flex; align-items: center; justify-content: center; min-height: 60vh; }
+#grid-empty[hidden] { display: none; }
+.git-empty-state .first-start-btn, .stats-refresh-error .first-start-btn, .usage-rate-limited .first-start-btn, .gg-message .first-start-btn { margin: 8px 6px 0 0; }
+/* A long option does not push the words of its setting into a corner. */
+.settings-field:not(.settings-field-wide) > .settings-field-control:has(> .settings-select) { max-width: 50%; }
+.settings-field-control > .settings-select { max-width: 100%; text-overflow: ellipsis; }
+.gg-message .gg-btn + .gg-btn { margin-left: 8px; }

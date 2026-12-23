@@ -1,0 +1,61 @@
+/* The file viewer: text that comes from the disk while it is read
+   (viewer-follow.js, disk-marks.js). Loaded after style.css. */
+
+/* What a program has just written. The mark goes by itself. */
+@keyframes from-disk { from { background-color: rgb(var(--c-running-tint8) / 0.3); } to { background-color: rgb(var(--c-running-tint8) / 0.1); } }
+.cm-editor .cm-line.cm-from-disk,
+.markdown-preview .from-disk { background-color: rgb(var(--c-running-tint8) / 0.1); box-shadow: inset 3px 0 0 var(--c-running-84); animation: from-disk 1.2s ease-out; }
+/* Lines went away above this one. */
+.cm-editor .cm-line.cm-gone-from-disk { box-shadow: inset 0 1px 0 var(--c-failed-82); }
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-editor .cm-line.cm-from-disk,
+  .markdown-preview .from-disk { animation: none; }
+}
+@media (forced-colors: active) {
+  .cm-editor .cm-line.cm-from-disk,
+  .markdown-preview .from-disk { outline: 1px solid Highlight; }
+}
+
+/* Only the end of a long file: its first line is not line 1. */
+.viewer-panel-editor.only-tail .cm-lineNumbers { display: none !important; }
+
+/* What can be done with a file that has no preview. */
+.viewer-panel-unavailable { flex-direction: column; gap: 14px; }
+.viewer-outside { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.viewer-outside-btn { height: 28px; padding: 0 12px; border-color: rgb(var(--c-veil) / 0.35); }
+.viewer-outside-btn:focus-visible { outline: 1px solid var(--c-accent-82); outline-offset: -1px; }
+
+/* "Open…": a word between icons. */
+.viewer-open-btn, .plan-session-btn { flex-shrink: 0; white-space: nowrap; }
+.plan-session-btn[hidden] { display: none; }
+
+/* The list of recent files (recent-files.js); the rest is the quick switcher's. */
+.recent-file-icon { display: inline-flex; flex-shrink: 0; color: var(--c-quiet-73); }
+
+/* The place that waits for the editor (editor-load.js). */
+.editor-waits { padding: 12px; text-align: center; color: var(--c-quiet-79); font-size: 13px; }
+
+/* The headings of a Markdown file (preview-place.js). */
+.ctx-menu.outline-menu { max-width: min(460px, 92vw); scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
+.outline-menu .ctx-item { flex-shrink: 0; }
+.outline-menu .ctx-label { white-space: nowrap; }
+.outline-menu .ctx-item[aria-current] { box-shadow: inset 3px 0 0 var(--c-accent-71); }
+.outline-menu .ctx-item:focus { background: rgb(var(--c-accent-tint2) / 0.14); outline: 1px solid var(--c-accent-82); outline-offset: -1px; }
+@container (max-width: 420px) {
+  .viewer-outline-btn { display: none !important; }
+}
+
+/* A check box takes the place of the bullet. */
+.markdown-preview li:has(> input[type="checkbox"]:first-child),
+.markdown-preview li:has(> p:first-child > input[type="checkbox"]:first-child) { list-style: none; }
+.markdown-preview li > input[type="checkbox"]:first-child,
+.markdown-preview li > p:first-child > input[type="checkbox"]:first-child { margin-left: -1.4em; vertical-align: -2px; accent-color: var(--c-accent-62); }
+
+/* A column that its writer set to the right or the middle stays there. */
+.markdown-preview :is(th, td)[align="right"], .jsonl-text :is(th, td)[align="right"] { text-align: right; }
+.markdown-preview :is(th, td)[align="center"], .jsonl-text :is(th, td)[align="center"] { text-align: center; }
+
+/* A picture that is not there says so. */
+.markdown-preview img.image-missing { display: inline-block; padding: 2px 6px; border: 1px dashed rgb(var(--c-veil) / 0.16); border-radius: 4px; font-size: 11px; color: var(--c-quiet-79); }
+.markdown-preview img.image-missing::after { content: " (picture not found)"; }

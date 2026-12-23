@@ -4,9 +4,15 @@ dist/
 *.db-wal
 *.db-shm
 public/codemirror-bundle.js
+public/diagram-bundle.js
 .DS_Store
 .idea/
 *.pem
 .env
 .cache/
 dev-app-update.yml
+
+# Editing backups left by scripted patches
+*.bak
+# Built by scripts/build-launcher.ps1 — regenerate rather than commit
+scripts/Switchboard.exe

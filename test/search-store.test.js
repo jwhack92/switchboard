@@ -1,0 +1,154 @@
+'use strict';
+// search-store.js: main's side of the search worker, on a fake worker and fake timers.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const EventEmitter = require('node:events');
+const { READING_THREAD } = require('../reading-thread');
+const { createSearchStore } = require('../search-store');
+
+function boot(over = {}) {
+  const workers = [], timers = new Map(), logged = [], states = [];
+  let clock = 0, nextTimer = 1;
+  const store = createSearchStore({
+    workerPath: '/app/workers/search.js', workerData: { dbPath: 'd' },
+    log: { info: (m) => logged.push('info ' + m), warn: (m) => logged.push('warn ' + m), error: (m) => logged.push('error ' + m) },
+    onState: (s) => states.push(s),
+    spawn(file, options) {
+      const worker = Object.assign(new EventEmitter(), { file, options, sent: [], ended: 0, postMessage(m) { this.sent.push(m); }, async terminate() { this.ended++; } });
+      workers.push(worker);
+      return worker;
+    },
+    setTimer: (fn, ms) => { timers.set(nextTimer, { fn, ms }); return nextTimer++; },
+    clearTimer: (id) => timers.delete(id),
+    now: () => clock,
+    ...over,
+  });
+  const run = (ms) => { for (const [id, t] of [...timers]) if (t.ms === ms) { timers.delete(id); clock += ms; t.fn(); } };
+  return { store, workers, timers, logged, states, run };
+}
+
+test('answers go to the search that asked', async () => {
+  const { store, workers, timers } = boot();
+  const one = store.query({ n: 1 }), two = store.query({ n: 2 });
+  const [worker] = workers;
+  assert.equal(workers.length, 1);
+  assert.deepEqual([worker.file, worker.options], ['/app/workers/search.js', { workerData: { dbPath: 'd' }, ...READING_THREAD }]);
+  assert.deepEqual(worker.sent.map((m) => m.request), [{ n: 1 }, { n: 2 }]);
+  worker.emit('message', { type: 'answer', id: worker.sent[1].id, places: [2], passages: [] });
+  worker.emit('message', { type: 'answer', id: worker.sent[0].id, places: [1], passages: [] });
+  assert.deepEqual([await one, await two], [{ places: [1], passages: [] }, { places: [2], passages: [] }]);
+  assert.equal(timers.size, 0);
+});
+
+test('a search that failed in the worker is null', async () => {
+  const { store, workers, logged } = boot();
+  const one = store.query({});
+  workers[0].emit('message', { type: 'answer', id: 1, error: 'bad' });
+  assert.equal(await one, null);
+  assert.match(logged[0], /^warn .*bad/);
+});
+
+test('a worker that ends answers null and is started again, three times in an hour', async () => {
+  const { store, workers, timers, run, logged } = boot();
+  const open = store.query({});
+  workers[0].emit('exit', 1);
+  assert.equal(await open, null);
+  for (const [i, ms] of [1000, 10000, 60000].entries()) {
+    assert.deepEqual([...timers.values()].map((t) => t.ms), [ms]);
+    run(ms);
+    assert.equal(workers.length, i + 2);
+    workers.at(-1).emit('exit', 1);
+  }
+  assert.equal(store.state().failed, true);
+  assert.equal(timers.size, 0);
+  assert.equal(await store.query({}), null);
+  assert.equal(workers.length, 4);
+  assert.equal(logged.filter((m) => m.startsWith('error')).length, 1);
+});
+
+test('error and exit of one worker count once', () => {
+  const { workers, timers, store } = boot();
+  store.start();
+  workers[0].emit('error', new Error('x'));
+  workers[0].emit('exit', 1);
+  assert.equal(timers.size, 1);
+});
+
+test('a thread that cannot be made is tried again', () => {
+  let n = 0;
+  const { store, timers } = boot({ spawn: () => { n++; throw new Error('no'); } });
+  store.start();
+  store.start();
+  assert.equal(n, 1);
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [1000]);
+});
+
+test('a Set of ids arrives as an array, null as null; without a worker nothing is sent', () => {
+  const { store, workers } = boot();
+  store.changed('f', null);
+  store.check();
+  store.start();
+  store.changed('f', new Set(['a', 'b']));
+  store.changed('g', null);
+  store.check();
+  assert.deepEqual(workers[0].sent, [{ type: 'changed', folder: 'f', ids: ['a', 'b'] }, { type: 'changed', folder: 'g', ids: null }, { type: 'check' }]);
+});
+
+test('no answer in 10 s is null, and a late one does nothing', async () => {
+  const { store, workers, run } = boot();
+  const one = store.query({});
+  run(10000);
+  assert.equal(await one, null);
+  assert.deepEqual(workers[0].sent.at(-1), { type: 'cancel', id: 1 }, 'the worker need not go on');
+  workers[0].emit('message', { type: 'answer', id: 1, places: [], passages: [] });
+  assert.equal(workers[0].ended, 0, 'it is only slow');
+});
+
+test('a search nobody waits for is null at once, and the worker is told, each once', async () => {
+  const { store, workers, timers, logged } = boot();
+  const left = new AbortController(), other = new AbortController();
+  const one = store.query({}, left.signal), two = store.query({}, other.signal);
+  left.abort();
+  assert.equal(await one, null);
+  assert.deepEqual(workers[0].sent.slice(2), [{ type: 'cancel', id: 1 }]);
+  assert.equal(timers.size, 1);
+  workers[0].emit('message', { type: 'answer', id: 2, places: [2], passages: [] });
+  assert.deepEqual(await two, { places: [2], passages: [] });
+  other.abort();
+  assert.equal(workers[0].sent.length, 3, 'what has its answer needs no end');
+  assert.deepEqual(logged, []);
+});
+
+test('the state is passed on when it is another one', () => {
+  const { store, workers, states } = boot();
+  store.start();
+  const state = { type: 'state', ready: false, behind: true, done: 1, files: 2 };
+  workers[0].emit('message', state);
+  workers[0].emit('message', { ...state });
+  workers[0].emit('message', { ...state, ready: true, behind: false, done: 2 });
+  assert.deepEqual(states, [{ ready: false, behind: true, failed: false, done: 1, files: 2 }, { ready: true, behind: false, failed: false, done: 2, files: 2 }]);
+  assert.equal(store.state(), states[1]);
+  workers[0].emit('message', { type: 'failed', error: 'full' });
+  assert.deepEqual([store.state().failed, store.state().ready, workers[0].ended], [true, false, 1]);
+});
+
+test('after close nothing starts, also not from a timer that was set', async () => {
+  const { store, workers, timers } = boot();
+  const open = store.query({});
+  workers[0].emit('exit', 1);
+  const [restart] = timers.values();
+  store.close();
+  assert.equal(timers.size, 0);
+  restart.fn();
+  store.start();
+  assert.equal(await store.query({}), null);
+  assert.equal(await open, null);
+  assert.equal(workers.length, 1);
+  const other = boot();
+  other.store.start();
+  const asked = other.store.query({});
+  other.store.close();
+  assert.equal(await asked, null);
+  assert.equal(other.workers[0].ended, 1);
+});

@@ -6,6 +6,8 @@
 
 ---
 
+> **Un mode clair est maintenant intégré** : **Global settings → Appearance → Look** (Dark, Light, As the system says). Il s'applique aussitôt à toutes les fenêtres, sans rien modifier et sans être écrasé par une mise à jour. Ce guide ne sert plus qu'à choisir ses *propres* couleurs, en laissant **Look** sur **Dark**.
+
 ## 1. Présentation
 
 **Switchboard** (dépôt : `doctly/switchboard`, licence MIT) est une application de bureau qui centralise toutes vos sessions Claude Code dans une seule fenêtre : navigateur de sessions par projet, recherche plein texte, terminal intégré, fork/reprise de session, édition des fichiers `CLAUDE.md`, statistiques d'activité.
@@ -39,7 +41,7 @@ L'interface est livrée avec un **thème sombre** bleu-violet. Comme l'applicati
 
 ## 4. Comprendre la personnalisation (`app.asar`)
 
-La CSS de l'interface se trouve dans `public/style.css`, **empaquetée** dans :
+Toutes les couleurs de l'interface se trouvent dans `public/colors.css` : d'abord celles du mode sombre, puis celles du mode clair. Les règles qui les utilisent sont dans `public/style.css` et les autres feuilles de `public/`. Tout est **empaqueté** dans l'archive ci-dessous.
 
 ```
 <dossier d'installation>\resources\app.asar
@@ -52,7 +54,7 @@ Chemins par défaut selon l'installation :
 
 Pour modifier la CSS, il faut **extraire** l'archive, éditer le fichier, puis **ré-empaqueter**. Point crucial : les **modules natifs** (`better-sqlite3`, `node-pty`) doivent rester **hors** de l'archive (`--unpack-dir`), faute de quoi l'application ne démarre plus (Electron ne sait pas charger un module natif depuis l'intérieur d'un `.asar`).
 
-> Un `app.asar` reconstruit doit peser **~15-16 Mo**. S'il monte à ~50 Mo, c'est que les modules natifs ont été aspirés dans l'archive : l'option `--unpack-dir` a été oubliée.
+> Un `app.asar` reconstruit doit peser **~15-16 Mo** (v0.0.30). S'il monte à ~50 Mo, c'est que les modules natifs ont été aspirés dans l'archive : l'option `--unpack-dir` a été oubliée.
 
 ---
 
@@ -66,7 +68,7 @@ Ouvrez **PowerShell en administrateur**, puis adaptez le chemin d'installation :
 cd "D:\Program Files\Switchboard\resources"      # adaptez ce chemin
 Copy-Item app.asar app.asar.bak                   # sauvegarde (1re fois seulement)
 npx @electron/asar extract app.asar app_src
-(Get-Content app_src\public\style.css -Raw) -replace '#111118','#1e1e2e' | Set-Content app_src\public\style.css
+(Get-Content app_src\public\colors.css -Raw) -replace '#111118','#1e1e2e' | Set-Content app_src\public\colors.css
 npx @electron/asar pack app_src app.asar --unpack-dir "node_modules/{better-sqlite3,node-pty}"
 ```
 
@@ -100,7 +102,7 @@ Cette transformation touche des dizaines de couleurs ; le plus simple et le plus
 
 ## 7. Script automatique (recommandé)
 
-Le script `…_Switchboard-Personnalisation.ps1` (fourni avec ce guide) gère trois modes :
+Le script [`scripts/apply-theme.ps1`](../scripts/apply-theme.ps1) (dans ce dépôt) gère trois modes :
 
 | Mode | Effet |
 |------|-------|
@@ -114,16 +116,16 @@ Ouvrez **PowerShell en administrateur**, placez-vous dans le dossier du script, 
 
 ```powershell
 # Thème clair Cowork
-.\2026-05-23_14-00-36_Switchboard-Personnalisation.ps1 -Mode Cowork
+.\apply-theme.ps1 -Mode Cowork
 
 # Fond uni d'une couleur précise
-.\2026-05-23_14-00-36_Switchboard-Personnalisation.ps1 -Mode Solid -Color '#101820'
+.\apply-theme.ps1 -Mode Solid -Color '#101820'
 
 # Revenir à l'original
-.\2026-05-23_14-00-36_Switchboard-Personnalisation.ps1 -Mode Revert
+.\apply-theme.ps1 -Mode Revert
 
 # Forcer un dossier d'installation particulier
-.\2026-05-23_14-00-36_Switchboard-Personnalisation.ps1 -Mode Cowork -InstallDir 'D:\Program Files\Switchboard'
+.\apply-theme.ps1 -Mode Cowork -InstallDir 'D:\Program Files\Switchboard'
 ```
 
 Si l'exécution de scripts est bloquée, autorisez-la pour la session courante :
@@ -144,7 +146,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
   Copy-Item app.asar.bak app.asar -Force
   ```
 
-  ou `.\…_Switchboard-Personnalisation.ps1 -Mode Revert`.
+  ou `.\apply-theme.ps1 -Mode Revert`.
 
 - **Sécurité** : conservez toujours `app.asar.bak`. C'est votre filet de secours.
 
@@ -154,7 +156,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 - **Mise à jour automatique** : Switchboard se met à jour seul (au lancement et toutes les 4 h) ; chaque nouvelle version réécrit `app.asar` et **annule** la personnalisation. Relancez alors le script.
 - **Application non signée** : l'avertissement Windows à l'installation est normal.
-- **Terminal** : la zone terminal (xterm) a son propre thème, réglable directement dans **Réglages → Terminal Theme** (Switchboard, Ghostty, Tokyo Night, Catppuccin Mocha, Dracula, Nord, Solarized Dark).
+- **Terminal** : la zone terminal (xterm) a son propre thème, réglable directement dans **Global settings → Terminal theme** (Switchboard, Switchboard Neutral, Ghostty, Tokyo Night, Catppuccin Mocha, Dracula, Nord, Solarized Dark).
 - **Thème clair = premier jet** : la conversion sombre → clair est volontairement « best-effort ». Si une zone vous paraît peu lisible, ajustez le bloc de correctifs en fin de `style.css` (section « correctifs zone conversation » du script).
 - **Version testée** : Switchboard v0.0.30. Une refonte de la CSS dans une version future peut nécessiter d'adapter la table de correspondance.
 

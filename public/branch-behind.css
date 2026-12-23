@@ -1,0 +1,20 @@
+/* How far a branch is behind the main one (branch-behind.js). After git-worktrees.css
+   and git-land.css, whose buttons and dialogs it has. */
+
+.bb-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; color: var(--c-quiet-69b); font-size: 11.5px; line-height: 1.45; }
+.bb-line[hidden], .bb-line .wt-btn[hidden], .bb-said:empty { display: none; }
+.bb-text { min-width: 0; overflow-wrap: anywhere; }
+.bb-text.behind { color: var(--c-waiting-78b); }
+.bb-said { flex-basis: 100%; max-height: 140px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-line; }
+.bb-said.bad { color: var(--c-failed-84); }
+
+/* In the Worktrees view: what is counted from, and those that are chosen. */
+.wt-base { padding: 8px 14px; border-bottom: 1px solid rgb(var(--c-veil) / 0.055); }
+.wt-base .bb-line { margin: 0; }
+.wt-base .bb-text { flex: 1; min-width: 180px; }
+.wt-choose { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--c-accent-82); }
+.wt-choose:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 2px; }
+.wt-older summary { padding: 8px 14px; color: var(--c-text-82b); font-size: 11.5px; cursor: pointer; }
+.wt-older summary:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+
+.bb-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }

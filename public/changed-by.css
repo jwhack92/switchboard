@@ -1,0 +1,77 @@
+/* Which session changed what: in the Changes view (changed-by.js), and the note
+   and the list about the last turn of a session (turn-files.js). After
+   git-changes.css and session-files.css. */
+
+.gd-by-hint { padding: 7px 12px; border-right: 1px solid rgb(var(--c-veil) / 0.055); border-bottom: 1px solid rgb(var(--c-veil) / 0.055); background: rgb(var(--c-well) / 0.08); color: var(--c-quiet-64); font-size: 10.5px; line-height: 1.4; }
+
+.gd-by { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 5px; padding: 0 10px 7px 36px; color: var(--c-quiet-69); font-size: 10.5px; line-height: 1.5; }
+.gd .git-file-line .git-file-row { padding-bottom: 2px; }
+.gd .git-file-line:not(:has(.gd-by)) .git-file-row { padding-bottom: 7px; }
+/* The row and what is below it look like one. */
+.gd .git-file-line:hover { background: rgb(var(--c-veil) / 0.035); }
+.gd .git-file-line:has(.git-file-row.selected) { background: rgb(var(--c-accent-tint) / 0.11); }
+.gd .git-file-line .git-file-row { background: transparent; }
+
+.gd-by-name, .gd-by-more, .gd-by-group { min-width: 0; max-width: 100%; border: 0; border-radius: 3px; padding: 0 2px; background: transparent; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gd-by-name, .gd-by-group { color: var(--c-accent-78); }
+button.gd-by-name, button.gd-by-group, .gd-by-more { cursor: pointer; }
+button.gd-by-name:hover, button.gd-by-group:hover { text-decoration: underline; }
+span.gd-by-name, span.gd-by-group { color: var(--c-quiet-72); }
+.gd-by .gd-by-name { flex: 0 1 auto; }
+.gd-by-more { flex: none; background: rgb(var(--c-veil) / 0.06); color: var(--c-quiet-78); padding: 0 5px; }
+.gd-by-more:hover { background: rgb(var(--c-veil) / 0.12); }
+.gd-by-rest { flex-basis: 100%; min-width: 0; }
+.gd-by-rest:empty { display: none; }
+.gd-by-rest > div { display: flex; gap: 4px; white-space: nowrap; }
+.git-file-group .gd-by-group { display: block; font-size: 11px; letter-spacing: 0; text-transform: none; }
+
+/* Gives way before the name of the file does: the list beside it says it too. */
+.gd-head-by { flex: 0 10000000 auto; min-width: 0; max-width: 30%; display: flex; gap: 3px; color: var(--c-quiet-62); white-space: nowrap; }
+.gd-head-by:empty { display: none; }
+.gd-whose:empty { display: none; }
+.gd-whose .gd-switch { max-width: 100%; }
+.gd-whose .gd-switch-btn { max-width: 240px; overflow: hidden; text-overflow: ellipsis; }
+
+@container (max-width: 720px) {
+  .gd-by-hint { border-right: 0; }
+  .gd-head-by { max-width: 60%; padding-left: 22px; }
+  .gd-head-by:not(:empty) + .gd-since + .gd-lines, .gd-head-by:not(:empty) + .gd-lines { padding-left: 0; }
+}
+
+/* ---- The last turn ---- */
+.tf-note { background: rgb(var(--c-accent-tint) / 0.12); color: var(--c-accent-80); }
+.tf-note:hover { background: rgb(var(--c-accent-tint) / 0.22); }
+/* The two notes together take no more room than one did: a second line in the
+   header would resize the terminal each time a turn ends. */
+.tf-short, .tf-shorter { display: none; }
+.tf-note.ended { background: rgb(var(--c-waiting-tint2) / 0.1); color: var(--c-waiting-78); }
+.tf-note.ended:hover { background: rgb(var(--c-waiting-tint2) / 0.2); }
+.sf-note:not([hidden]) + .tf-note:not([hidden]) .tf-text { display: none; }
+.sf-note:not([hidden]) + .tf-note:not([hidden]) .tf-short { display: block; }
+.sf-note:not(.tf-note):has(+ .tf-note:not([hidden])) { max-width: 100px; }
+.sf-note + .tf-note { max-width: 190px; }
+.sf-note:not([hidden]) + .tf-note { max-width: 112px; }
+@container terminal-header (max-width: 940px) {
+  .tf-note .tf-text { display: none; }
+  .tf-note .tf-short { display: block; }
+  .sf-note + .tf-note { max-width: 130px; }
+  .sf-note:not([hidden]) + .tf-note:not([hidden]) .tf-short { display: none; }
+  .sf-note:not([hidden]) + .tf-note:not([hidden]) .tf-shorter { display: block; }
+  .sf-note:not(.tf-note):has(+ .tf-note:not([hidden])) { max-width: 64px; }
+}
+@container terminal-header (max-width: 760px) {
+  .tf-note .tf-short { display: none; }
+  .tf-note .tf-shorter { display: block; }
+}
+.sf-review { margin-left: auto; }
+.sf-review[hidden] { display: none; }
+.tf-panel { flex: 0 1 640px; align-self: flex-start; max-height: 100%; margin: 0 auto; }
+.tf-status { color: var(--c-text-84b); }
+.tf-status.ended { color: var(--c-waiting-78); }
+.tf-view .sf-list { flex: 0 1 auto; }
+.tf-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 6px 4px; }
+.tf-row .sf-name { max-width: 100%; }
+.tf-outside { color: var(--c-waiting-78); }
+.tf-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tf-actions .gg-btn { margin-left: 0; }
+.tf-actions .gg-btn:disabled { opacity: 0.45; cursor: default; }

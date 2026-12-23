@@ -1,15 +1,22 @@
 /**
  * file-panel.js — Renderer-side file/diff side panel for Switchboard.
  *
- * Manages a collapsible panel to the right of the terminal that shows
- * files and diffs received from the MCP bridge.
+ * Manages a collapsible panel to the right of the terminal that shows files and
+ * diffs: opened from a link or the folder list, or received from the MCP bridge.
+ * Each session has its own tabs and history (panel-tabs.js).
  *
- * For files: delegates to a ViewerPanel instance (shared component).
+ * For files: one ViewerPanel instance (shared component) shows the active tab;
+ * a tab that is left keeps a snapshot, edits included.
  * For diffs: uses its own MergeView rendering with accept/reject.
  *
- * Globals expected: window.api, window.ViewerPanel,
- *   window.createMergeViewer, window.createUnifiedMergeViewer,
- *   window.createViewerToolbar, openSessions (from app.js)
+ * The folder list and the breadcrumb are file-browser.js's.
+ *
+ * Globals expected: window.api, window.ViewerPanel, createPanelTabs,
+ *   window.FileBrowser, window.createMergeViewer, window.createUnifiedMergeViewer,
+ *   window.createViewerToolbar, confirmDialog, window.TextBase (text-base.js),
+ *   DiffDraft (diff-draft.js), createDiffFollow (diff-follow.js), openSessions (from app.js),
+ *   focusSessionView (open-failure.js),
+ *   showContextMenu (from projects-view.js)
  */
 
 // ── Per-Session State ───────────────────────────────────────────────
@@ -24,18 +31,34 @@ let filePanelResizeHandle = null;
 let terminalSplitEl = null;
 let currentPanelSessionId = null;
 
-// ViewerPanel instance for file-type tabs
+// ViewerPanel instance for file-type tabs, and the tab it holds now
 let fpViewerPanel = null;
+let shownTab = null;
+
+// Tab strip, and the view of a file that is loading or could not be read
+let panelStripEl = null;
+let messageToolbar = null;
+let messageBodyEl = null;
 
 // Diff-specific DOM
 let diffToolbarEl = null;
 let diffBodyEl = null;
 let diffActionsEl = null;
 let diffToggleBtn = null;
+let diffFollow = null;
 
+// Project file browser DOM
+let browserToolbar = null;
+let folderList = null;
+let browserListEl = null;
+let filesToggleEl = null;
+
+// One width for all sessions: the last one dragged.
 const PANEL_WIDTH_KEY = 'filePanelWidth';
-const DEFAULT_PANEL_WIDTH = parseInt(localStorage.getItem(PANEL_WIDTH_KEY), 10) || 450;
+const DEFAULT_PANEL_WIDTH = 450;
 const MIN_PANEL_WIDTH = 280;
+const MIN_TERMINAL_WIDTH = 200;
+const RESIZE_HANDLE_WIDTH = 4;
 
 const DIFF_MODE_KEY = 'filePanelDiffMode';
 let diffMode = localStorage.getItem(DIFF_MODE_KEY) || 'side-by-side';
@@ -63,6 +86,18 @@ function initFilePanel() {
   filePanelEl = document.createElement('div');
   filePanelEl.id = 'file-panel';
 
+  panelStripEl = document.createElement('div');
+  panelStripEl.id = 'file-panel-tabs';
+  panelStripEl.setAttribute('role', 'tablist');
+  panelStripEl.setAttribute('aria-label', 'Open files');
+  panelStripEl.style.display = 'none';
+  filePanelEl.appendChild(panelStripEl);
+  setupStripScroll();
+  // Alt+Left and Alt+Right are meant for the panel once it was clicked.
+  filePanelEl.tabIndex = -1;
+  filePanelEl.setAttribute('role', 'region');
+  filePanelEl.setAttribute('aria-label', 'Files beside the session');
+
   // Content container — holds either ViewerPanel or diff UI
   filePanelContentEl = document.createElement('div');
   filePanelContentEl.id = 'file-panel-content';
@@ -76,9 +111,77 @@ function initFilePanel() {
 
   fpViewerPanel = new ViewerPanel(vpContainer, {
     language: 'auto',
-    onSave: (filePath, content) => window.api.saveFileForPanel(filePath, content),
+    onSave: (filePath, content, base) => window.api.saveFileForPanel(filePath, content, base),
     onClose: handleClose,
+    linkContext: () => ({ sessionId: currentPanelSessionId }),
+    openTarget: openLinkInPanel,
+    openFolder: target => openFolderInPanel(currentPanelSessionId, target.filePath),
+    history: {
+      back: () => navigate('back'),
+      forward: () => navigate('forward'),
+      folder: openCurrentFolder,
+      state: historyState,
+    },
+    fileMenu: (anchor, before) => showPanelMenu(anchor, before),
+    onDirtyChange: handleDirtyChange,
+    showPath,
   });
+
+  // ── A file that is loading, or could not be read ──
+  const messageContainer = document.createElement('div');
+  messageContainer.id = 'file-panel-message';
+  messageContainer.style.display = 'none';
+  filePanelContentEl.appendChild(messageContainer);
+
+  messageToolbar = createPanelToolbar();
+  messageContainer.appendChild(messageToolbar.el);
+
+  messageBodyEl = document.createElement('div');
+  messageBodyEl.className = 'fp-message';
+  messageBodyEl.setAttribute('role', 'status');
+  messageContainer.appendChild(messageBodyEl);
+
+  // ── Project file browser ──
+  const browserContainer = document.createElement('div');
+  browserContainer.id = 'file-panel-browser';
+  browserContainer.className = 'file-browser';
+  browserContainer.style.display = 'none';
+  filePanelContentEl.appendChild(browserContainer);
+
+  browserToolbar = createPanelToolbar({ refresh: true });
+  browserToolbar.setTitle('Files');
+  browserContainer.appendChild(browserToolbar.el);
+
+  browserListEl = document.createElement('div');
+  browserListEl.className = 'file-browser-list';
+  browserContainer.appendChild(browserListEl);
+  const browserFootEl = document.createElement('div');
+  browserFootEl.className = 'file-browser-foot';
+  browserContainer.appendChild(browserFootEl);
+
+  folderList = window.FileBrowser.createFileBrowser({
+    listEl: browserListEl,
+    footEl: browserFootEl,
+    document,
+    platform: window.api.platform,
+    storage: localStorage,
+    list: (root, path) => window.api.listProjectDirectory(root, path),
+    isCurrent: tab => {
+      const state = filePanelState.get(currentPanelSessionId);
+      return !!state && isOnScreen(state, tab);
+    },
+    openDir: (root, path) => openFileBrowser(currentPanelSessionId, path, { root, focus: true }),
+    openFile: (root, path) => {
+      openProjectFile(currentPanelSessionId, root, path);
+      // The list is hidden now; the panel keeps the keyboard.
+      filePanelEl.focus();
+    },
+    leave: focusTerminal,
+    openPath: lastShownFile,
+  });
+  browserToolbar.refreshBtn.addEventListener('click', () => folderList.refresh());
+  window.FindInFiles.onFindKey(browserContainer, () => shownFinder?.focus());
+  window.FindInFiles.onReplaceKey(browserContainer, () => shownFinder?.replace());
 
   // ── Diff-specific UI ──
   const diffContainer = document.createElement('div');
@@ -100,27 +203,41 @@ function initFilePanel() {
 
   diffToggleBtn = document.createElement('button');
   diffToggleBtn.className = 'fp-toolbar-btn';
-  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side-by-Side' : 'Inline';
-  diffToggleBtn.title = diffMode === 'inline' ? 'Switch to side-by-side diff' : 'Switch to inline diff';
+  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side by side' : 'Inline';
+  diffToggleBtn.title = diffMode === 'inline' ? 'Show the diff side by side' : 'Show the diff in one column';
   diffToggleBtn.addEventListener('click', handleDiffModeToggle);
   diffControls.appendChild(diffToggleBtn);
 
+  const diffOpenBtn = document.createElement('button');
+  diffOpenBtn.className = 'fp-toolbar-btn viewer-open-btn';
+  diffOpenBtn.textContent = 'Open\u2026';
+  diffOpenBtn.title = 'Open the file outside Switchboard';
+  diffOpenBtn.setAttribute('aria-haspopup', 'menu');
+  diffOpenBtn.addEventListener('click', () => {
+    const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
+    if (tab?.filePath) window.FileMenu.showOpenMenu(tab.filePath, diffOpenBtn, window.FileMenu.lineInView(tab.editorView?.b || tab.editorView));
+  });
+  diffControls.appendChild(diffOpenBtn);
+
   const diffSaveBtn = document.createElement('button');
   diffSaveBtn.className = 'fp-toolbar-btn fp-save-btn fp-icon-btn';
-  diffSaveBtn.title = 'Save changes';
-  diffSaveBtn.innerHTML = '<svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 448 512" width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path d="M433.941 129.941l-83.882-83.882A48 48 0 0 0 316.118 32H48C21.49 32 0 53.49 0 80v352c0 26.51 21.49 48 48 48h352c26.51 0 48-21.49 48-48V163.882a48 48 0 0 0-14.059-33.941zM272 80v80H144V80h128zm122 352H54a6 6 0 0 1-6-6V86a6 6 0 0 1 6-6h42v104c0 13.255 10.745 24 24 24h176c13.255 0 24-10.745 24-24V83.882l78.243 78.243a6 6 0 0 1 1.757 4.243V426a6 6 0 0 1-6 6zM224 232c-48.523 0-88 39.477-88 88s39.477 88 88 88 88-39.477 88-88-39.477-88-88-88zm0 128c-22.056 0-40-17.944-40-40s17.944-40 40-40 40 17.944 40 40-17.944 40-40 40z"></path></svg>';
+  KeyTitles.put(diffSaveBtn, 'Save changes', 'save');
+  diffSaveBtn.innerHTML = window.ICONS.save(14);
   diffSaveBtn.addEventListener('click', handleDiffSave);
   diffControls.appendChild(diffSaveBtn);
 
   const diffCloseBtn = document.createElement('button');
   diffCloseBtn.className = 'fp-toolbar-btn fp-close-btn fp-icon-btn';
-  diffCloseBtn.innerHTML = '<svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 512 512" width="14" height="14" xmlns="http://www.w3.org/2000/svg"><path d="M400 145.49 366.51 112 256 222.51 145.49 112 112 145.49 222.51 256 112 366.51 145.49 400 256 289.49 366.51 400 400 366.51 289.49 256 400 145.49z"></path></svg>';
+  diffCloseBtn.innerHTML = window.ICONS.close(14);
   diffCloseBtn.title = 'Close panel';
   diffCloseBtn.addEventListener('click', handleClose);
   diffControls.appendChild(diffCloseBtn);
 
   diffToolbarEl.appendChild(diffControls);
   diffContainer.appendChild(diffToolbarEl);
+
+  diffFollow = createDiffFollow({ redraw: (tab) => { dropDiffView(tab); renderPanel(); } });
+  diffContainer.appendChild(diffFollow.el);
 
   diffBodyEl = document.createElement('div');
   diffBodyEl.id = 'file-panel-body';
@@ -136,68 +253,392 @@ function initFilePanel() {
 
   wireIpcListeners();
   setupPanelResizeHandle();
+  setupHistoryInput();
+  setupFindInput();
+  watchCrumbWidths(fpViewerPanel.toolbar, messageToolbar, browserToolbar);
   addMcpToggle();
+}
+
+/** The toolbar of the two views that are not the ViewerPanel's. */
+function createPanelToolbar(extra) {
+  const toolbar = window.createViewerToolbar({ back: true, forward: true, close: true, more: true, ...extra });
+  toolbar.backBtn.addEventListener('click', () => navigate('back'));
+  toolbar.forwardBtn.addEventListener('click', () => navigate('forward'));
+  toolbar.closeBtn.addEventListener('click', handleClose);
+  toolbar.moreBtn.addEventListener('click', () => showPanelMenu(toolbar.moreBtn));
+  return toolbar;
+}
+
+// ── Menus ───────────────────────────────────────────────────────────
+
+/** The menu of the "..." button, for the file or the folder on screen. */
+function showPanelMenu(anchor, before = []) {
+  const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
+  const recent = { label: 'Recent files…', hint: AppKeys.label('recent-files'),
+    onClick: () => window.RecentFiles.toggle() };
+  if (tab) return showTabMenu(tab, { anchor }, before, [recent]);
+}
+
+function showTabMenu(tab, position, before = [], after = []) {
+  const roots = sessionRoots(currentPanelSessionId);
+  if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, after, line: tab === filePanelState.get(currentPanelSessionId).tabs.active ? fpViewerPanel.lineInView() : null });
+  const folder = tab.path ? below(tab.root, tab.path) : tab.root;
+  return showContextMenu([
+    { label: 'Open folder', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
+    { sep: true },
+    ...window.FileMenu.copyItems(folder, roots),
+    after.length ? { sep: true } : null, ...after,
+  ], position);
+}
+
+/** What only a tab of the strip has. */
+function closeItems(tab) {
+  const others = filePanelState.get(currentPanelSessionId).tabs.tabs
+    // Neither unsaved text nor an unanswered diff goes away in passing.
+    .filter(one => one !== tab && !one.dirty && !isUnanswered(one));
+  return [
+    { label: 'Close', icon: window.ICONS.close(14), onClick: () => closeTab(tab) },
+    { label: 'Close the others', disabled: !others.length, onClick: async () => { for (const one of others) await closeTab(one); } },
+  ];
+}
+
+// A link in a previewed file opens as a terminal link does, in a tab of its own.
+function openLinkInPanel(target) {
+  return openFileInPanel(currentPanelSessionId, target.filePath, target);
 }
 
 // ── Handlers ────────────────────────────────────────────────────────
 
+// One that was accepted a moment ago is answered as soon as its file was looked at.
+const isUnanswered = tab => tab.type === 'diff' && !tab.resolved && !tab.asking;
+
+function answerDiff(tab, action, content = null, sessionId = currentPanelSessionId) {
+  tab.resolved = true;
+  window.api.mcpDiffResponse(sessionId, tab.diffId, action, content);
+}
+
 function handleClose() {
-  if (!currentPanelSessionId) return;
-  const state = getSessionState(currentPanelSessionId);
-  const tab = state.currentTab;
+  const state = filePanelState.get(currentPanelSessionId);
+  if (!state) return;
+  markShown();
+  // Every one of them, not only the one on screen: the CLI must not wait for an
+  // answer to something out of sight.
+  for (const tab of state.tabs.tabs.filter(isUnanswered)) answerDiff(tab, 'reject');
+  state.tabs.hide();
+  renderAfterClose();
+}
 
-  if (tab) {
-    if (tab.type === 'diff' && !tab.resolved) {
-      window.api.mcpDiffResponse(currentPanelSessionId, tab.diffId, 'reject', null);
-    }
-    if (tab.type === 'diff' && tab.editorView) {
-      tab.editorView.destroy();
-      tab.editorView = null;
-    }
-    if (tab.type === 'file') {
-      fpViewerPanel.destroy();
-    }
-    state.currentTab = null;
+/** The keyboard was in the panel, and the panel is gone: it goes to the terminal. */
+function renderAfterClose() {
+  const focused = filePanelEl.contains(document.activeElement);
+  renderPanel();
+  if (!focused || filePanelEl.classList.contains('open')) return;
+  ignoreHeldKey();
+  focusTerminal();
+}
+
+async function closeTab(tab) {
+  const state = filePanelState.get(currentPanelSessionId);
+  if (!state) return;
+  markShown();
+  if (tab.type === 'file' && tab.dirty) {
+    const question = `${basename(tab.filePath)} has unsaved text. Close it? The text comes back when you open the file here again, but only until this window is closed.`;
+    if (!await confirmDialog(question, { title: 'Unsaved text', confirm: 'Close the file' })) return;
   }
+  if (!state.tabs.tabs.includes(tab)) return;
+  if (isUnanswered(tab)) answerDiff(tab, 'reject');
+  state.tabs.close(tab);
+  renderAfterClose();
+}
 
-  state.panelVisible = false;
-  hidePanel();
+function activateTab(tab) {
+  const state = filePanelState.get(currentPanelSessionId);
+  if (!state) return;
+  markShown();
+  state.tabs.activate(tab);
+  renderPanel();
+}
+
+// ── Back and Forward ────────────────────────────────────────────────
+
+function historyState() {
+  const tabs = filePanelState.get(currentPanelSessionId)?.tabs;
+  return { back: !!tabs?.canBack(), forward: !!tabs?.canForward(), folder: !!sessionProjectPath(currentPanelSessionId) };
+}
+
+function navigate(direction) {
+  const state = filePanelState.get(currentPanelSessionId);
+  if (!state?.tabs.visible) return;
+  const focused = filePanelEl.contains(document.activeElement);
+  markShown();
+  if (!state.tabs[direction]()) return;
+  renderPanel();
+  if (focused && state.tabs.active?.type === 'folder') focusFolder(state);
+  // The element that had the focus may be gone, or hidden with the view it belongs to; the panel keeps it.
+  else if (focused && (!filePanelEl.contains(document.activeElement) || document.activeElement.getClientRects?.().length === 0)) filePanelEl.focus();
+}
+
+function setupHistoryInput() {
+  // Capture: the editor binds Alt+Left, and the terminal would send it on.
+  document.addEventListener('keydown', (e) => {
+    // anywhere: with the pointer over the panel also what a terminal or an editor would take.
+    const direction = { back: 'back', forward: 'forward' }[AppKeys.actionOf(e, { anywhere: true })];
+    if (!direction) return;
+    if (!filePanelState.get(currentPanelSessionId)?.tabs.visible) return;
+    if (!filePanelEl.contains(document.activeElement) && !filePanelEl.matches(':hover')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    navigate(direction);
+  }, true);
+
+  // The mouse's back and forward buttons.
+  filePanelEl.addEventListener('mousedown', (e) => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
+  filePanelEl.addEventListener('mouseup', (e) => {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault();
+    navigate(e.button === 3 ? 'back' : 'forward');
+  });
+}
+
+// ── Tab strip scrolling ─────────────────────────────────────────────
+
+const WHEEL_LINE_PX = 24;
+
+// The wheel moves the strip, and an end with more tabs behind it is faded
+// (style.css).
+function setupStripScroll() {
+  panelStripEl.addEventListener('wheel', (e) => {
+    const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    if (sideways || e.ctrlKey || e.shiftKey || !(panelStripEl.scrollWidth > panelStripEl.clientWidth)) return;
+    e.preventDefault();
+    panelStripEl.scrollLeft += e.deltaMode ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
+  }, { passive: false });
+  panelStripEl.addEventListener('scroll', markStripEnds, { passive: true });
+  if (window.ResizeObserver) new window.ResizeObserver(markStripEnds).observe(panelStripEl);
+}
+
+function markStripEnds() {
+  const { scrollLeft, clientWidth, scrollWidth } = panelStripEl;
+  panelStripEl.classList.toggle('more-left', scrollLeft > 1);
+  panelStripEl.classList.toggle('more-right', scrollLeft + clientWidth < scrollWidth - 1);
+}
+
+// ── Find ────────────────────────────────────────────────────────────
+
+// For the focus on the panel itself: the views take Ctrl+F on their own. Escape
+// is the way back to the terminal, when nothing in the panel had a use for it.
+function setupFindInput() {
+  filePanelEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && !e.repeat && !e.isComposing) {
+      e.preventDefault();
+      // Held, it would interrupt the session.
+      ignoreHeldKey();
+      focusTerminal();
+      return;
+    }
+    if (e.key === 'F7' && !e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const diff = filePanelState.get(currentPanelSessionId)?.tabs.active;
+      if (diff?.type !== 'diff' || !diff.editorView) return;
+      e.preventDefault();
+      window.cmGoToChange?.(diff.editorView.b || diff.editorView, e.shiftKey ? -1 : 1);
+      return;
+    }
+    const mod = window.api.platform === 'darwin' ? e.metaKey : e.ctrlKey;
+    if (e.defaultPrevented || !mod || e.shiftKey || e.altKey || e.key?.toLowerCase() !== 'f') return;
+    const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
+    if (shownTab) fpViewerPanel.find();
+    else if (tab?.type === 'diff' && tab.editorView) window.cmOpenSearch?.(tab.editorView.b || tab.editorView);
+    else return;
+    e.preventDefault();
+  });
+}
+
+// ── Find in the files of the folder (find-in-files.js) ──────────────
+
+let shownFinder = null;
+
+/** The field of a session, with what it has found. */
+function finderOf(state) {
+  return state.finder ||= window.FindInFiles.create({
+    document,
+    open: (path, place) => openFound(state, path, place),
+    leave: () => folderList.focus(),
+    // Above a file: the file gets the height back, and the keyboard.
+    onClear: () => {
+      const above = !!state.tabs.active?.fromFinder;
+      for (const tab of state.tabs.tabs) tab.fromFinder = false;
+      if (!above) return;
+      renderPanel();
+      focusPanel();
+    },
+  });
+}
+
+/** A file from the list. The list stays above it, and the keyboard in the list. */
+function openFound(state, path, place) {
+  openProjectFile(currentPanelSessionId, state.finder.folder, path, { asText: !!place, target: place ? { ...place, focus: false } : undefined, fromFinder: true });
+}
+
+function dropFinder(state) {
+  if (!state?.finder) return;
+  if (shownFinder === state.finder) shownFinder = null;
+  state.finder.dispose();
+  state.finder = null;
+}
+
+/** Over the folder list, and over a file that was opened from what it found. */
+function showFinder(state, tab) {
+  let next = null;
+  if (tab?.type === 'folder') {
+    next = finderOf(state);
+    next.setFolder(tab.root);
+    next.mount(document.getElementById('file-panel-browser'), browserListEl);
+  } else if (tab?.fromFinder && state.finder) {
+    next = state.finder;
+    next.mount(filePanelContentEl, filePanelContentEl.firstChild);
+  }
+  if (shownFinder !== next) shownFinder?.unmount();
+  shownFinder = next;
+  next?.setVisible(true);
+}
+
+// ── Breadcrumb ──────────────────────────────────────────────────────
+
+/** The launch folder and the other folders main names for the session. */
+function sessionRoots(sessionId) {
+  const launch = sessionProjectPath(sessionId);
+  const others = (filePanelState.get(sessionId)?.roots || []).filter(root => root.path !== launch);
+  return [...(launch ? [{ path: launch, label: 'Launch folder' }] : []), ...others];
+}
+
+// Asked for on each open: the session's folder moves as it works.
+async function loadRoots(sessionId) {
+  const state = filePanelState.get(sessionId);
+  if (!state || !window.api.getSessionFileRoots) return;
+  const request = state.rootsRequest = (state.rootsRequest || 0) + 1;
+  let roots;
+  try { roots = await window.api.getSessionFileRoots(sessionId); } catch { return; }
+  if (request !== state.rootsRequest || !Array.isArray(roots)) return;
+  if (JSON.stringify(roots) === JSON.stringify(state.roots || [])) return;
+  state.roots = roots;
+  if (filePanelState.get(currentPanelSessionId) === state) redrawPaths();
+}
+
+function redrawPaths() {
+  const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
+  if (!tab) return;
+  if (shownTab === tab) fpViewerPanel.showPath();
+  else if (tab.type === 'folder') showFolderPath(tab);
+  else if (tab.type === 'file') showPath(messageToolbar, tab.filePath);
+}
+
+function watchCrumbWidths(...toolbars) {
+  if (!window.ResizeObserver) return;
+  const observer = new window.ResizeObserver(entries => {
+    for (const { target } of entries) window.FileBrowser.fitCrumbs(target);
+  });
+  for (const toolbar of toolbars) observer.observe(toolbar.pathEl);
+}
+
+/** A file's path in a toolbar: a breadcrumb inside the session's folders, else plain text. */
+function showPath(toolbar, filePath) {
+  const sessionId = currentPanelSessionId;
+  const roots = sessionRoots(sessionId);
+  const crumb = window.FileBrowser.breadcrumbFor(filePath, roots, window.api.platform);
+  if (!crumb) toolbar.setPath(filePath);
+  else drawCrumbs(toolbar, crumb, sessionId, roots);
+}
+
+function showFolderPath(tab) {
+  const roots = sessionRoots(currentPanelSessionId);
+  const inside = tab.path ? `${tab.root.replace(/[\\/]+$/, '')}/${tab.path}` : tab.root;
+  const crumb = window.FileBrowser.breadcrumbFor(inside, [{ path: tab.root }], window.api.platform);
+  if (!crumb) browserToolbar.setPath(tab.path || '.');
+  else drawCrumbs(browserToolbar, crumb, currentPanelSessionId, roots);
+}
+
+function drawCrumbs(toolbar, crumb, sessionId, roots) {
+  const root = crumb.root.path;
+  window.FileBrowser.renderBreadcrumb(toolbar, crumb, {
+    document,
+    menu: roots.length > 1,
+    onFolder: path => openFileBrowser(sessionId, path, { root, focus: true }),
+    onRoot: event => pickRoot(event, sessionId, roots, root),
+  });
+}
+
+// With one folder the root opens it; with several it asks which.
+function pickRoot(event, sessionId, roots, current) {
+  const open = root => openFileBrowser(sessionId, '', { root, focus: true });
+  if (roots.length < 2 || typeof showContextMenu !== 'function') return open(current);
+  const anchor = event.currentTarget;
+  const menu = showContextMenu([
+    { head: 'List the files of' },
+    // Filled below: a path goes in as text, never as markup.
+    ...roots.map(root => ({ label: ' ', hint: ' ', onClick: () => open(root.path) })),
+  ], { anchor });
+  // Long paths are cut on the left, as in the chooser of a file name.
+  menu.classList.add('file-choice-menu');
+  [...menu.querySelectorAll('.ctx-item')].forEach((row, i) => {
+    const path = document.createElement('bdi');
+    path.dir = 'ltr';
+    path.textContent = roots[i].path;
+    row.querySelector('.ctx-label').replaceChildren(path);
+    row.querySelector('.ctx-hint').textContent = roots[i].label || '';
+    row.title = roots[i].path;
+  });
+  // Again, now that it has its width.
+  if (typeof placeMenu === 'function') placeMenu(menu, { anchor });
+}
+
+// ── Diff toolbar ────────────────────────────────────────────────────
+
+/** Main keeps what was changed in an open diff, for the page that shows the session next. */
+function sendDraft(tab, draft) {
+  // Looked up now: the session's id can have changed since the diff was drawn,
+  // and another session can be on screen.
+  for (const [sessionId, state] of filePanelState) {
+    if (state.tabs.tabs.includes(tab)) window.api.mcpDiffDraft(sessionId, tab.diffId, draft);
+  }
+}
+
+/** Take a diff's editor away. What was changed in it is kept, and main is told. */
+function dropDiffView(tab) {
+  if (!tab.editorView) return;
+  tab.lookForDraft();
+  tab.draft = DiffDraft.diffText(tab);
+  tab.editorView.destroy();
+  tab.editorView = null;
 }
 
 async function handleDiffSave() {
-  const state = currentPanelSessionId ? getSessionState(currentPanelSessionId) : null;
-  const tab = state?.currentTab;
-  if (!tab || tab.type !== 'diff' || !tab.editorView || !tab.filePath) return;
+  const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
+  if (!tab || tab.type !== 'diff' || !tab.filePath) return;
 
-  let content;
-  if (tab._diffMode === 'inline') {
-    content = tab.editorView.state.doc.toString();
-  } else if (tab.editorView.b) {
-    content = tab.editorView.b.state.doc.toString();
-  }
+  const content = DiffDraft.diffText(tab);
   if (content == null) return;
 
-  const result = await window.api.saveFileForPanel(tab.filePath, content);
-  if (result.ok) {
-    const btn = diffToolbarEl.querySelector('.fp-save-btn');
-    if (btn) flashButtonText(btn, 'Saved!');
+  // The left side of the diff is the file as it was when the diff came in.
+  let result = await window.api.saveFileForPanel(tab.filePath, content, tab.savedContent ?? tab.oldContent);
+  if (result.code === 'CONFLICT') {
+    if (tab.keptOver !== result.disk && !await diffFollow.mayReplace(tab, result.disk)) return;
+    result = await window.api.saveFileForPanel(tab.filePath, content, result.disk);
   }
+  if (!result.ok) {
+    alert('Not saved. Your text is still here. ' + (result.error || 'The file could not be written.'));
+    return;
+  }
+  tab.savedContent = content;
+  const btn = diffToolbarEl.querySelector('.fp-save-btn');
+  if (btn) flashButtonText(btn, 'Saved');
 }
 
 function handleDiffModeToggle() {
   diffMode = diffMode === 'inline' ? 'side-by-side' : 'inline';
   localStorage.setItem(DIFF_MODE_KEY, diffMode);
-  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side-by-Side' : 'Inline';
-  diffToggleBtn.title = diffMode === 'inline' ? 'Switch to side-by-side diff' : 'Switch to inline diff';
-
-  if (currentPanelSessionId) {
-    const state = getSessionState(currentPanelSessionId);
-    const tab = state.currentTab;
-    if (tab && tab.type === 'diff') {
-      if (tab.editorView) { tab.editorView.destroy(); tab.editorView = null; }
-      renderTabContent(currentPanelSessionId, tab);
-    }
-  }
+  diffToggleBtn.textContent = diffMode === 'inline' ? 'Side by side' : 'Inline';
+  diffToggleBtn.title = diffMode === 'inline' ? 'Show the diff side by side' : 'Show the diff in one column';
+  renderPanel();
 }
 
 // ── IPC Wiring ──────────────────────────────────────────────────────
@@ -215,6 +656,11 @@ function wireIpcListeners() {
     closeAllDiffs(sessionId);
   });
 
+  window.api.onMcpLost((sessionId, lost) => {
+    getSessionState(sessionId).mcpLost = lost;
+    if (currentPanelSessionId === sessionId) updateMcpIndicator();
+  });
+
   window.api.onMcpCloseTab((sessionId, diffId) => {
     closeDiffByDiffId(sessionId, diffId);
   });
@@ -225,9 +671,7 @@ function wireIpcListeners() {
 function getSessionState(sessionId) {
   if (!filePanelState.has(sessionId)) {
     filePanelState.set(sessionId, {
-      currentTab: null,
-      panelVisible: false,
-      panelWidth: DEFAULT_PANEL_WIDTH,
+      tabs: createPanelTabs({ foldCase: window.api.platform === 'win32', onRemove: disposeTab }),
       mcpActive: false,
     });
   }
@@ -242,119 +686,382 @@ function setSessionMcpActive(sessionId, active) {
 
 function rekeyFilePanelState(oldId, newId) {
   const state = filePanelState.get(oldId);
-  if (state) {
-    filePanelState.delete(oldId);
-    filePanelState.set(newId, state);
-  }
+  if (!state) return;
+  filePanelState.delete(oldId);
+  filePanelState.set(newId, state);
+  window.RecentFiles.rekey(oldId, newId);
+  // app.js makes the new id the active one before it calls this.
+  if (currentPanelSessionId === oldId || currentPanelSessionId === newId) switchPanel(newId);
 }
 
 // ── Tab Operations ──────────────────────────────────────────────────
 
+/** Note on the session's tabs whether they have edits, before the model is asked. A
+ *  save can end after its tab was left. */
+function markShown() {
+  if (shownTab) shownTab.dirty = fpViewerPanel.isDirty();
+  for (const tab of filePanelState.get(currentPanelSessionId)?.tabs.tabs || []) {
+    if (tab.snapshot) tab.dirty = unsavedIn(tab.snapshot) !== null;
+  }
+}
+
+/** Take the file off the viewer, keeping what is needed to put it back. */
+function leaveShown() {
+  const tab = shownTab;
+  if (!tab) return;
+  markShown();
+  shownTab = null;
+  // An image or a PDF keeps only its path, and is read again.
+  const snapshot = fpViewerPanel.snapshot();
+  tab.snapshot = snapshot?.state && (tab.dirty || !tab.released) ? snapshot : null;
+  fpViewerPanel.destroy({ discard: true });
+}
+
+/**
+ * The session's terminal is gone. Its tabs stay for when it is opened again, but
+ * a file without edits keeps only its path: the text and the undo history of
+ * every closed session would add up while the window lives.
+ */
+function releaseFilePanel(sessionId) {
+  const state = filePanelState.get(sessionId);
+  if (state?.finder && state.finder !== shownFinder) dropFinder(state);
+  for (const tab of filePanelState.get(sessionId)?.tabs.tabs || []) {
+    if (tab.type !== 'file') continue;
+    tab.released = true;
+    if (tab !== shownTab && !tab.dirty) tab.snapshot = null;
+  }
+}
+
+/** The session is gone for good, and its tabs with it (app.js forgetGoneSessions). */
+function forgetFilePanel(sessionId) {
+  for (const tab of filePanelState.get(sessionId)?.tabs.tabs || []) {
+    tab.closed = true;
+    disposeTab(tab);
+  }
+  dropFinder(filePanelState.get(sessionId));
+  filePanelState.delete(sessionId);
+}
+
+/** A tab the model removed. Unsaved text in it waits in the viewer for the file. */
+function disposeTab(tab) {
+  if (tab.type === 'diff') dropDiffView(tab);
+  if (tab.snapshot) fpViewerPanel.keepDraft(tab.snapshot);
+  if (shownTab === tab) {
+    shownTab = null;
+    fpViewerPanel.destroy();
+  }
+}
+
+/**
+ * Files were renamed: `newPath(filePath)` is where one is now. The viewer's own
+ * paths are the caller's part (file-renames.js), which then calls renderPanel()
+ * if this answers true: a tab of the session on screen moved, or the folder list
+ * is on screen, whose rows may have the old name.
+ */
+function moveTabs(newPath) {
+  const current = filePanelState.get(currentPanelSessionId);
+  let redraw = !!current?.tabs.visible && current.tabs.active?.type === 'folder';
+  for (const state of filePanelState.values()) {
+    for (const tab of state.tabs.tabs) {
+      if (!tab.filePath || newPath(tab.filePath) === tab.filePath) continue;
+      if (tab.snapshot) moveSnapshot(tab.snapshot, newPath);
+      // What is being read, or was read through the project's list, is at the old path.
+      tab.read = null;
+      tab.error = null;
+      tab.loading = false;
+      tab.request = (tab.request || 0) + 1;
+    }
+    if (state.tabs.rename(newPath) && state === current) redraw = true;
+  }
+  window.RecentFiles.rename(newPath);
+  return redraw;
+}
+
+function handleDirtyChange(dirty) {
+  if (!shownTab || !!shownTab.dirty === dirty) return;
+  shownTab.dirty = dirty;
+  const state = filePanelState.get(currentPanelSessionId);
+  if (state) renderTabStrip(state);
+}
+
 function openDiffTab(sessionId, diffId, data) {
   const state = getSessionState(sessionId);
-
-  // Destroy previous
-  destroyCurrentTab(state);
-
-  state.currentTab = {
-    type: 'diff',
+  markShown();
+  state.tabs.openDiff({
     label: data.tabName || basename(data.oldFilePath),
     filePath: data.oldFilePath,
     diffId,
     oldContent: data.oldContent,
     newContent: data.newContent,
+    // What the user had made of it in a page that is gone (diff-draft.js).
+    draft: data.draft,
     resolved: false,
     editorView: null,
-  };
-
-  state.panelVisible = true;
-
-  if (currentPanelSessionId === sessionId) {
-    showPanel(state);
-    renderPanel(sessionId);
-  }
+  });
+  if (currentPanelSessionId === sessionId) renderPanel();
 }
 
+// A file Claude opens. The pushed `content` is not used: it is '' when main could
+// not read the file, and an image or a PDF is not text. The path is read like any
+// other, but as text where it is that, so that an HTML page can be edited too.
+// The user may be typing somewhere else, so the keyboard stays there.
 function openFileTab(sessionId, data) {
-  const state = getSessionState(sessionId);
-
-  // Destroy previous
-  destroyCurrentTab(state);
-
-  state.currentTab = {
-    type: 'file',
-    label: basename(data.filePath),
-    filePath: data.filePath,
-    content: data.content,
-  };
-
-  state.panelVisible = true;
-
-  if (currentPanelSessionId === sessionId) {
-    showPanel(state);
-    renderPanel(sessionId);
-  }
+  const target = data.startText ? { text: data.startText, endText: data.endText, focus: false } : undefined;
+  return openFile(sessionId, data.filePath, { target, asText: true });
 }
 
-function destroyCurrentTab(state) {
-  const tab = state.currentTab;
-  if (!tab) return;
-  if (tab.type === 'diff' && tab.editorView) {
-    tab.editorView.destroy();
-    tab.editorView = null;
-    // Clear stale search/goto-line bar references
-    if (diffBodyEl) {
-      delete diffBodyEl._cmSearchBar;
-      delete diffBodyEl._cmGotoLine;
+/**
+ * Show a file's tab, making it if there is none. `read` replaces the plain read
+ * by path, `asText` asks that read for the source of a page, `fromFinder` keeps
+ * the list of what was found above it; the promise is for the read, when one was
+ * needed.
+ */
+function openFile(sessionId, filePath, { target, read, asText, fromFinder = false } = {}) {
+  const state = getSessionState(sessionId);
+  markShown();
+  const tab = state.tabs.openFile(filePath, read ? { read } : undefined);
+  // Where to land: { line, column } from a terminal link, for one showing.
+  if (target) tab.target = target;
+  tab.fromFinder = fromFinder;
+  tab.error = null;
+  if (asText && !tab.asText) {
+    // What is shown or being read may be the page. Text that is open stays.
+    Object.assign(tab, { asText, read: read || null, loading: false });
+    if (shownTab === tab && !fpViewerPanel.showsText()) leaveShown();
+  }
+  if (currentPanelSessionId === sessionId) renderPanel();
+  loadRoots(sessionId);
+  return tab.loading ? tab.pending : undefined;
+}
+
+function takeTarget(tab) {
+  const { target } = tab;
+  tab.target = null;
+  return target || undefined;
+}
+
+/** Whether the tab is what the panel shows now. */
+function isOnScreen(state, tab) {
+  return filePanelState.get(currentPanelSessionId) === state && state.tabs.visible && state.tabs.active === tab;
+}
+
+/**
+ * A file with a place to go to takes the keyboard. When it comes late, the user may
+ * be in the middle of a sentence to the session, whose rest would go into the file.
+ * Answers what ends the listening and says whether something was typed in a field.
+ */
+function hearTyping() {
+  let typed = false;
+  const hear = (e) => {
+    // Ctrl and Alt together are AltGr, which types.
+    if (e.key.length === 1 && e.ctrlKey === e.altKey && !e.metaKey && e.target.closest?.('input, textarea')) typed = true;
+  };
+  document.addEventListener('keydown', hear, true);
+  return () => {
+    document.removeEventListener('keydown', hear, true);
+    return typed;
+  };
+}
+
+function loadTab(state, tab) {
+  const request = tab.request = (tab.request || 0) + 1;
+  tab.loading = true;
+  const typedElsewhere = hearTyping();
+  tab.pending = (async () => {
+    let result;
+    try { result = await readWithEditor(tab.read ? tab.read() : window.api.readFileForPanel(tab.filePath, { asText: !!tab.asText }), messageBodyEl); }
+    catch (err) { result = { ok: false, error: err.message }; }
+    const typed = typedElsewhere();
+    if (request !== tab.request) return;
+    if (typed && tab.target) tab.target = { ...tab.target, focus: false };
+    tab.loading = false;
+    if (!tab.closed) showLoaded(state, tab, result);
+  })();
+  return tab.pending;
+}
+
+function showLoaded(state, tab, result) {
+  // PREVIEW_UNAVAILABLE means "a real file, just not one we can show": a
+  // placeholder, not a failure.
+  const unavailable = !result.ok && result.code === 'PREVIEW_UNAVAILABLE';
+  if (!result.ok && !unavailable) {
+    tab.error = result.error || 'The file could not be read.';
+    if (isOnScreen(state, tab)) renderPanel();
+    return;
+  }
+  if (result.filePath) {
+    const kept = state.tabs.settlePath(tab, result.filePath);
+    if (kept !== tab) {
+      kept.target = tab.target || kept.target;
+      if (isOnScreen(state, kept)) renderPanel();
+      return;
     }
   }
-  if (tab.type === 'file') {
-    fpViewerPanel.destroy();
+  // Not on screen any more: it is read again when it is next shown.
+  if (!isOnScreen(state, tab)) return;
+  const { ok, content, filePath: _filePath, error, code: _code, ...preview } = result;
+  shownTab = tab;
+  window.RecentFiles.note(currentPanelSessionId, tab.filePath);
+  showView('file-panel-viewer');
+  fpViewerPanel.open(basename(tab.filePath), tab.filePath, content || '', {
+    ...preview,
+    ...(ok ? {} : { unavailable: error }),
+    asText: tab.asText,
+    target: takeTarget(tab),
+  });
+  renderTabStrip(state);
+}
+
+/**
+ * Open an absolute path in the panel.
+ *
+ * @param {string} sessionId
+ * @param {string} filePath  absolute
+ * @param {Object} [target]  { line, column } — where to put the cursor. The
+ *   terminal link provider passes its resolved target here as the third
+ *   argument (public/terminal-links.js:121), which is how a click on
+ *   `main.js:523` lands on line 523 instead of at the top of the file.
+ */
+async function openFileInPanel(sessionId, filePath, target) {
+  if (target?.directory) return openFolderInPanel(sessionId, filePath);
+  await openFile(sessionId, filePath, { target });
+}
+
+// ── Project File Browser ────────────────────────────────────────────
+//
+// Session-scoped: the root is the session's own project path, and every path
+// crossing IPC is RELATIVE to it. project-files.js resolves and re-checks it
+// against that root (resolveProjectEntry), so a `..` or a symlink out of the
+// tree is refused in the main process rather than trusted from here.
+
+/**
+ * The project root for a session, or '' if it has none yet.
+ *
+ * try/catch rather than `typeof sessionMap === 'undefined'`: sessionMap is a
+ * top-level `const` in app.js (app.js:902), and `typeof` on a const still in
+ * its temporal dead zone THROWS a ReferenceError instead of answering
+ * 'undefined'. Today initFilePanel() is invoked at app.js:1837, below that
+ * declaration, so the window never opens — but that is a fact about the line
+ * order of a file this one does not own.
+ */
+function sessionProjectPath(sessionId) {
+  try {
+    const session = sessionMap.get(sessionId);
+    return (session && session.projectPath) || '';
+  } catch {
+    return '';
   }
 }
 
-async function openFileInPanel(sessionId, filePath) {
-  const result = await window.api.readFileForPanel(filePath);
-  if (!result.ok) return;
-  openFileTab(sessionId, { filePath, content: result.content });
+function openFileBrowser(sessionId, relativePath = '', { root, focus } = {}) {
+  const projectPath = root || sessionProjectPath(sessionId);
+  if (!projectPath) return;
+
+  const state = getSessionState(sessionId);
+  markShown();
+  state.tabs.openFolder({ root: projectPath, path: relativePath });
+  if (currentPanelSessionId === sessionId) {
+    renderPanel();
+    if (focus) focusFolder(state);
+  }
+  loadRoots(sessionId);
+}
+
+/** List an absolute folder: below the session's folder that holds it, else on its own. */
+function openFolderInPanel(sessionId, folder) {
+  const crumb = window.FileBrowser.breadcrumbFor(folder, sessionRoots(sessionId), window.api.platform);
+  openFileBrowser(sessionId, crumb?.segments.at(-1)?.path || '', { root: crumb ? crumb.root.path : folder, focus: true });
+}
+
+/** The folder of the file on screen, or the launch folder. */
+function openCurrentFolder() {
+  const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
+  const crumb = tab?.type === 'file'
+    ? window.FileBrowser.breadcrumbFor(tab.filePath, sessionRoots(currentPanelSessionId), window.api.platform) : null;
+  openFileBrowser(currentPanelSessionId, crumb?.segments.at(-2)?.path || '', { root: crumb?.root.path, focus: true });
+}
+
+/** The file the panel showed last, which the list marks. */
+function lastShownFile() {
+  const files = filePanelState.get(currentPanelSessionId)?.tabs.tabs.filter(tab => tab.type === 'file') || [];
+  return files.sort((a, b) => b.shownAt - a.shownAt)[0]?.filePath || null;
+}
+
+/** The file the session's panel shows, or null. */
+function fileOnScreen(sessionId) {
+  const tabs = filePanelState.get(sessionId)?.tabs;
+  return (tabs?.visible && tabs.active?.type === 'file' && tabs.active.filePath) || null;
+}
+
+/** The keyboard goes to what the panel shows, so that the arrows move in it. */
+function focusPanel() {
+  if (shownTab && fpViewerPanel.editorView && !fpViewerPanel.previewMode) fpViewerPanel.editorView.focus();
+  else if (shownTab && fpViewerPanel.previewMode) fpViewerPanel.previewEl.focus();
+  else filePanelEl.focus();
+}
+
+/** What a search has found lies over the list, which can take no keys then. */
+function focusFolder(state) {
+  if (state.finder?.active) state.finder.focus();
+  else folderList.focus();
+}
+
+function focusTerminal() {
+  const entry = typeof openSessions !== 'undefined' && openSessions.get(currentPanelSessionId);
+  if (entry) focusSessionView(entry);
+}
+
+const below = (folder, relativePath) => (folder.includes('\\')
+  ? `${folder}\\${relativePath.replace(/\//g, '\\')}` : `${folder}/${relativePath}`);
+
+// The first read goes through read-project-file, which keeps the path inside
+// the project; its tab is keyed by the absolute path like any other.
+function openProjectFile(sessionId, projectPath, relativePath, { asText = false, ...options } = {}) {
+  return openFile(sessionId, below(projectPath, relativePath), { ...options, asText,
+    read: () => window.api.readProjectFile(projectPath, relativePath, { asText }) });
+}
+
+// The CLI closed these itself, so there is nothing to answer.
+function closeDiffs(sessionId, wanted) {
+  const state = filePanelState.get(sessionId);
+  if (!state) return;
+  const diffs = state.tabs.tabs.filter(tab => tab.type === 'diff' && wanted(tab));
+  if (!diffs.length) return;
+  markShown();
+  for (const tab of diffs) {
+    tab.resolved = true;
+    state.tabs.closeDiff(tab);
+  }
+  if (currentPanelSessionId === sessionId) renderPanel();
 }
 
 function closeAllDiffs(sessionId) {
-  const state = filePanelState.get(sessionId);
-  if (!state) return;
-
-  if (state.currentTab?.type === 'diff') {
-    destroyCurrentTab(state);
-    state.currentTab = null;
-    state.panelVisible = false;
-    if (currentPanelSessionId === sessionId) hidePanel();
-  }
+  closeDiffs(sessionId, () => true);
 }
 
 function closeDiffByDiffId(sessionId, diffId) {
-  const state = filePanelState.get(sessionId);
-  if (!state || !state.currentTab) return;
-  if (state.currentTab.type !== 'diff' || state.currentTab.diffId !== diffId) return;
-
-  state.currentTab.resolved = true;
-  destroyCurrentTab(state);
-  state.currentTab = null;
-  state.panelVisible = false;
-  if (currentPanelSessionId === sessionId) hidePanel();
+  closeDiffs(sessionId, tab => tab.diffId === diffId);
 }
 
 // ── Panel Show/Hide ─────────────────────────────────────────────────
 
-function showPanel(state) {
-  if (!filePanelEl) return;
+/** The stored or wanted width, leaving the terminal its share of the split. */
+function panelWidth(wanted = parseInt(localStorage.getItem(PANEL_WIDTH_KEY), 10) || DEFAULT_PANEL_WIDTH) {
+  const split = terminalSplitEl.clientWidth;
+  const most = split ? split - MIN_TERMINAL_WIDTH - RESIZE_HANDLE_WIDTH : Infinity;
+  return Math.max(MIN_PANEL_WIDTH, Math.min(wanted, most));
+}
+
+function showPanel() {
   filePanelEl.classList.add('open');
-  filePanelEl.style.width = (state.panelWidth || DEFAULT_PANEL_WIDTH) + 'px';
+  filePanelEl.style.width = panelWidth() + 'px';
   filePanelResizeHandle.style.display = 'block';
   refitActiveTerminal();
 }
 
 function hidePanel() {
-  if (!filePanelEl) return;
+  // Its session can leave this window while the keyboard is in the panel.
+  if (filePanelEl.contains(document.activeElement)) document.activeElement.blur?.();
   filePanelEl.classList.remove('open');
   filePanelEl.style.width = '0';
   filePanelResizeHandle.style.display = 'none';
@@ -362,70 +1069,238 @@ function hidePanel() {
 }
 
 function switchPanel(sessionId) {
+  markShown();
   currentPanelSessionId = sessionId;
   updateMcpIndicator();
-
-  if (!sessionId) {
-    hidePanel();
-    return;
-  }
-
-  const state = getSessionState(sessionId);
-
-  if (state.panelVisible && state.currentTab) {
-    showPanel(state);
-    renderPanel(sessionId);
-  } else {
-    hidePanel();
-  }
+  renderPanel();
+  if (filePanelState.get(sessionId)?.tabs.visible) loadRoots(sessionId);
 }
 
 function updateMcpIndicator() {
+  // The Files button is only meaningful for a session that has a project
+  // root to browse — a bare terminal session has none.
+  if (filesToggleEl) {
+    filesToggleEl.style.display = (currentPanelSessionId && sessionProjectPath(currentPanelSessionId))
+      ? '' : 'none';
+  }
   if (!mcpIndicatorEl) return;
   if (!currentPanelSessionId) {
     mcpIndicatorEl.style.display = 'none';
     return;
   }
   const state = filePanelState.get(currentPanelSessionId);
-  mcpIndicatorEl.style.display = (state && state.mcpActive) ? '' : 'none';
+  mcpIndicatorEl.style.display = (state && (state.mcpActive || state.mcpLost)) ? '' : 'none';
+  mcpIndicatorEl.className = `mcp-toggle${state?.mcpLost ? '' : ' enabled'}`;
+  mcpIndicatorEl.textContent = state?.mcpLost ? 'No IDE emulation' : 'IDE emulation';
+  mcpIndicatorEl.title = state?.mcpLost
+    ? 'This session went on while Switchboard was closed, and Claude Code did not connect to it again. Diffs and files of this session do not open here. To get that back, stop the session and open it again.'
+    : 'IDE emulation is on. Global settings turns it off.';
 }
 
 // ── Panel Rendering ─────────────────────────────────────────────────
 
-function renderPanel(sessionId) {
-  if (!filePanelEl || currentPanelSessionId !== sessionId) return;
+/** Draw the current session's active tab, or hide the panel. */
+function renderPanel() {
+  if (!filePanelEl) return;
+  const state = filePanelState.get(currentPanelSessionId);
+  const tab = state?.tabs.visible ? state.tabs.active : null;
+  // Before anything is hidden: a hidden element forgets where it was scrolled.
+  if (shownTab && shownTab !== tab) leaveShown();
+  diffFollow.show(tab?.type === 'diff' ? tab : null);
+  showFinder(state, tab);
+  if (!tab) {
+    hidePanel();
+    return;
+  }
+  showPanel();
+  renderTabStrip(state);
 
-  const state = getSessionState(sessionId);
-  if (!state) return;
-
-  renderTabContent(sessionId, state.currentTab);
+  if (tab.type === 'diff' && !window.createMergeViewer) {
+    showView('file-panel-message');
+    renderMessage(tab);
+    if (!tab.error) waitForDiffEditor(state, tab);
+  } else if (tab.type === 'diff') {
+    showView('file-panel-diff');
+    renderDiffContent(tab);
+  } else if (tab.type === 'folder') {
+    showView('file-panel-browser');
+    browserToolbar.setNav(historyState());
+    browserToolbar.setTitle(basename(tab.root));
+    showFolderPath(tab);
+    folderList.show(tab);
+  } else {
+    renderFileTab(state, tab);
+  }
 }
 
-function renderTabContent(sessionId, tab) {
-  const vpContainer = document.getElementById('file-panel-viewer');
-  const diffContainer = document.getElementById('file-panel-diff');
+/** The first diff of the window can come before the editor (editor-load.js). */
+async function waitForDiffEditor(state, tab) {
+  tab.error = await needEditor(messageBodyEl) || null;
+  if (isOnScreen(state, tab)) renderPanel();
+}
 
-  if (!tab) {
-    vpContainer.style.display = 'none';
-    diffContainer.style.display = 'none';
+function showView(id) {
+  for (const view of ['file-panel-viewer', 'file-panel-message', 'file-panel-browser', 'file-panel-diff']) {
+    document.getElementById(view).style.display = view === id ? 'flex' : 'none';
+  }
+}
+
+function renderFileTab(state, tab) {
+  tab.released = false;
+  if (shownTab === tab || tab.snapshot) window.RecentFiles.note(currentPanelSessionId, tab.filePath);
+  if (shownTab === tab) {
+    showView('file-panel-viewer');
+    const target = takeTarget(tab);
+    if (target) fpViewerPanel.reveal(target);
+    fpViewerPanel.showNav();
+  } else if (tab.snapshot) {
+    showView('file-panel-viewer');
+    const { snapshot } = tab;
+    tab.snapshot = null;
+    shownTab = tab;
+    fpViewerPanel.restore(snapshot, { target: takeTarget(tab) });
+  } else {
+    showView('file-panel-message');
+    renderMessage(tab);
+    if (!tab.error && !tab.loading) loadTab(state, tab);
+  }
+}
+
+function renderMessage(tab) {
+  messageToolbar.setTitle(basename(tab.filePath));
+  showPath(messageToolbar, tab.filePath);
+  messageToolbar.setNav(historyState());
+  messageBodyEl.replaceChildren();
+  // The system's own message ends in the path, which has a line of its own.
+  const reason = /^ENOENT\b/.test(tab.error || '') ? 'This file does not exist any more.'
+    : tab.error?.replace(/, \w+ '([^']*)'$/, (end, named) => (named === tab.filePath ? '' : end));
+  for (const text of [reason || 'Loading…', tab.filePath]) {
+    const line = document.createElement('div');
+    line.className = 'fp-message-line';
+    line.textContent = text;
+    messageBodyEl.appendChild(line);
+  }
+  if (!tab.error) return;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.className = 'fp-toolbar-btn fp-message-retry';
+  retry.textContent = 'Try again';
+  retry.addEventListener('click', () => {
+    tab.error = null;
+    renderPanel();
+  });
+  messageBodyEl.appendChild(retry);
+}
+
+const tabName = tab => (tab.type === 'folder' ? 'Files' : tab.type === 'diff' ? tab.label : basename(tab.filePath));
+
+const stripTabOf = new WeakMap(); // element of the strip -> its tab
+
+/** From two tabs on. */
+function renderTabStrip(state) {
+  const { tabs, active } = state.tabs;
+  markShown();
+  const scrolled = panelStripEl.scrollLeft;
+  // A tab that was clicked or picked has the keyboard, and is drawn anew.
+  const focused = panelStripEl.contains(document.activeElement) ? document.activeElement.closest('.fp-tab') : null;
+  const focusedTab = stripTabOf.get(focused);
+  panelStripEl.replaceChildren();
+  panelStripEl.style.display = tabs.length > 1 ? 'flex' : 'none';
+  if (tabs.length < 2) {
+    if (focused) filePanelEl.focus();
     return;
   }
 
-  if (tab.type === 'file') {
-    // Use ViewerPanel
-    diffContainer.style.display = 'none';
-    vpContainer.style.display = 'flex';
-    fpViewerPanel.open(tab.label, tab.filePath, tab.content);
-  } else {
-    // Diff mode
-    vpContainer.style.display = 'none';
-    diffContainer.style.display = 'flex';
-    renderDiffContent(sessionId, tab);
+  const names = tabs.map(tabName);
+  let current = null;
+  let refocus = null;
+  for (const [i, tab] of tabs.entries()) {
+    const el = stripTab(tab, names[i], names.indexOf(names[i]) !== names.lastIndexOf(names[i]));
+    if (tab === active) {
+      el.classList.add('active');
+      current = el;
+    }
+    el.setAttribute('aria-selected', String(tab === active));
+    stripTabOf.set(el, tab);
+    if (tab === focusedTab) refocus = el;
+    panelStripEl.appendChild(el);
   }
+  if (focused) (refocus || current || filePanelEl).focus({ preventScroll: true });
+
+  // By hand: scrollIntoView would also shift the app around the strip.
+  panelStripEl.scrollLeft = scrolled;
+  if (current) {
+    const left = current.offsetLeft;
+    const right = left + current.offsetWidth;
+    if (left < panelStripEl.scrollLeft) panelStripEl.scrollLeft = left;
+    else if (right > panelStripEl.scrollLeft + panelStripEl.clientWidth) panelStripEl.scrollLeft = right - panelStripEl.clientWidth;
+  }
+  markStripEnds();
 }
 
-function renderDiffContent(sessionId, tab) {
-  diffBodyEl.innerHTML = '';
+function stripTab(tab, name, shared) {
+  const el = document.createElement('div');
+  el.className = 'fp-tab';
+  el.tabIndex = 0;
+  el.setAttribute('role', 'tab');
+  el.title = tab.type === 'folder' ? (tab.path || tab.root) : tab.filePath;
+
+  const part = (className, text) => {
+    const span = document.createElement('span');
+    span.className = className;
+    if (text) span.textContent = text;
+    el.appendChild(span);
+    return span;
+  };
+  part('fp-tab-icon').innerHTML = tab.type === 'file'
+    ? window.ICONS.fileIcon(basename(tab.filePath), 'file', 12) : window.ICONS[tab.type](12);
+  part('fp-tab-name', name);
+  if (shared && tab.type === 'file') {
+    part('fp-tab-dir', basename(tab.filePath.replace(/[\\/][^\\/]*$/, '')));
+  }
+  if (tab.dirty) part('fp-tab-dot').title = 'Unsaved changes';
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'fp-tab-close';
+  close.title = 'Close tab';
+  close.innerHTML = window.ICONS.close(11);
+  close.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeTab(tab);
+  });
+  el.appendChild(close);
+
+  el.addEventListener('click', () => activateTab(tab));
+  el.addEventListener('keydown', (e) => {
+    if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    activateTab(tab);
+  });
+  const menu = position => showTabMenu(tab, position, [], closeItems(tab));
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    // The menu key has no place of its own.
+    menu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { anchor: el });
+  });
+  // Middle click closes; its mousedown would start autoscrolling.
+  el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+  el.addEventListener('auxclick', (e) => { if (e.button === 1) closeTab(tab); });
+  return el;
+}
+
+function renderDiffContent(tab) {
+  // Drawn in the other layout while another tab was on screen.
+  if (tab.editorView && tab._diffMode !== diffMode) dropDiffView(tab);
+  // One that is in place stays untouched: put in again, it would lose its scroll
+  // position and the keyboard.
+  const inPlace = !!tab.editorView && tab.editorView.dom.parentElement === diffBodyEl;
+  if (!inPlace) {
+    diffBodyEl.innerHTML = '';
+    // The search and go-to-line bars went with that, and belonged to one view.
+    delete diffBodyEl._cmSearchBar;
+    delete diffBodyEl._cmGotoLine;
+  }
 
   // Update diff toolbar info
   const titleEl = diffToolbarEl.querySelector('#diff-title');
@@ -434,19 +1309,14 @@ function renderDiffContent(sessionId, tab) {
   if (pathEl) pathEl.textContent = tab.filePath || '';
 
   if (!tab.editorView) {
-    if (diffMode === 'inline') {
-      tab.editorView = window.createUnifiedMergeViewer(
-        diffBodyEl, tab.oldContent, tab.newContent, tab.filePath,
-      );
-      tab._diffMode = 'inline';
-    } else {
-      tab.editorView = window.createMergeViewer(
-        diffBodyEl, tab.oldContent, tab.newContent, tab.filePath,
-      );
-      tab._diffMode = 'side-by-side';
-    }
+    const content = tab.draft ?? tab.newContent;
+    const create = diffMode === 'inline' ? window.createUnifiedMergeViewer : window.createMergeViewer;
+    tab.editorView = create(diffBodyEl, tab.oldContent, content, tab.filePath);
+    if (diffMode === 'inline' && tab.editorView.contentDOM) tab.editorView.contentDOM.ariaLabel = `The file as Claude wants it, with the lines from before: ${tab.label}`;
+    tab._diffMode = diffMode === 'inline' ? 'inline' : 'side-by-side';
     tab.editorView.dom.addEventListener('click', () => tab.editorView.dom.focus());
-  } else {
+    tab.lookForDraft = DiffDraft.watchDiffDraft(tab, draft => sendDraft(tab, draft));
+  } else if (!inPlace) {
     diffBodyEl.appendChild(tab.editorView.dom);
   }
 
@@ -458,12 +1328,12 @@ function renderDiffContent(sessionId, tab) {
     const acceptBtn = document.createElement('button');
     acceptBtn.className = 'file-panel-accept-btn';
     acceptBtn.textContent = 'Accept';
-    acceptBtn.addEventListener('click', () => handleDiffAction(sessionId, tab, 'accept'));
+    acceptBtn.addEventListener('click', () => handleDiffAction(tab, 'accept'));
 
     const rejectBtn = document.createElement('button');
     rejectBtn.className = 'file-panel-reject-btn';
     rejectBtn.textContent = 'Reject';
-    rejectBtn.addEventListener('click', () => handleDiffAction(sessionId, tab, 'reject'));
+    rejectBtn.addEventListener('click', () => handleDiffAction(tab, 'reject'));
 
     diffActionsEl.appendChild(acceptBtn);
     diffActionsEl.appendChild(rejectBtn);
@@ -474,33 +1344,37 @@ function renderDiffContent(sessionId, tab) {
 
 // ── Diff Actions ────────────────────────────────────────────────────
 
-function handleDiffAction(sessionId, tab, action) {
-  if (tab.resolved) return;
-  tab.resolved = true;
-
+async function handleDiffAction(tab, action) {
+  if (tab.resolved || tab.asking) return;
+  const sessionId = currentPanelSessionId;
+  const { tabs } = getSessionState(sessionId);
+  // Accept makes the session write the file, over what is in it by then.
   if (action === 'accept') {
-    let editedContent = null;
-    if (tab.editorView) {
-      if (tab._diffMode === 'inline') {
-        editedContent = tab.editorView.state.doc.toString();
-      } else if (tab.editorView.b) {
-        editedContent = tab.editorView.b.state.doc.toString();
+    tab.asking = true;
+    try {
+      const newer = await diffFollow.newerText(tab);
+      if (newer !== null && !await diffFollow.mayReplace(tab, newer)) {
+        // Closed in the meantime: nobody can answer it any more, and the CLI waits.
+        if (!tab.resolved && !tabs.tabs.includes(tab)) answerDiff(tab, 'reject', null, sessionId);
+        return;
       }
-    }
-
-    if (editedContent && editedContent !== tab.newContent) {
-      window.api.mcpDiffResponse(sessionId, tab.diffId, 'accept-edited', editedContent);
-    } else {
-      window.api.mcpDiffResponse(sessionId, tab.diffId, 'accept', null);
-    }
-  } else {
-    window.api.mcpDiffResponse(sessionId, tab.diffId, 'reject', null);
+    } finally { tab.asking = false; }
+    if (tab.resolved) return; // the CLI has closed it
   }
 
-  diffActionsEl.style.display = 'none';
+  // The editor gives "\n" line ends only. Without this an accepted CRLF file
+  // always counted as edited, and went back to the CLI with "\n".
+  let edited = action === 'accept' ? DiffDraft.diffText(tab) ?? tab.draft ?? null : null;
+  // '' is an answer too: the user emptied the file.
+  if (edited !== null) edited = window.TextBase.keepFileFormat(edited, tab.newContent);
+  if (edited !== null && edited !== tab.newContent) answerDiff(tab, 'accept-edited', edited, sessionId);
+  else answerDiff(tab, action, null, sessionId);
+
+  // Another diff can be on screen by now.
+  if (filePanelState.get(currentPanelSessionId)?.tabs.active === tab) diffActionsEl.style.display = 'none';
 }
 
-// ── IDE Emulation Indicator ─────────────────────────────────────────
+// ── IDE emulation Indicator ─────────────────────────────────────────
 
 let mcpIndicatorEl = null;
 
@@ -508,10 +1382,20 @@ function addMcpToggle() {
   const controls = document.getElementById('terminal-header-controls');
   if (!controls) return;
 
+  // Entry point for the project file browser. Nothing else opens it — the
+  // panel is otherwise only ever pushed open by the MCP bridge.
+  filesToggleEl = document.createElement('button');
+  filesToggleEl.className = 'fp-toolbar-btn header-icon-btn fp-files-btn';
+  filesToggleEl.title = 'Browse the folder of the session';
+  filesToggleEl.setAttribute('aria-label', 'Files');
+  const label = document.createElement('span');
+  label.className = 'header-btn-label'; // hidden in a narrow header
+  label.textContent = 'Files';
+  filesToggleEl.appendChild(label);
+  filesToggleEl.addEventListener('click', handleFilesButton);
+  controls.appendChild(filesToggleEl);
+
   mcpIndicatorEl = document.createElement('span');
-  mcpIndicatorEl.className = 'mcp-toggle enabled';
-  mcpIndicatorEl.title = 'IDE Emulation is active. Go to Global Settings to disable.';
-  mcpIndicatorEl.textContent = 'IDE Emulation';
   mcpIndicatorEl.style.display = 'none';
 
   const stopBtn = document.getElementById('terminal-stop-btn');
@@ -519,6 +1403,30 @@ function addMcpToggle() {
     controls.insertBefore(mcpIndicatorEl, stopBtn);
   } else {
     controls.appendChild(mcpIndicatorEl);
+  }
+}
+
+/**
+ * Shows the panel as it was left, or the folder list at the launch folder;
+ * pressed again it hides the panel. While a diff waits for an answer it goes
+ * between that diff and the folder list instead: hiding would reject the diff,
+ * and only the X does that.
+ */
+function handleFilesButton() {
+  if (!currentPanelSessionId) return;
+  const { tabs } = getSessionState(currentPanelSessionId);
+  const [waiting] = tabs.tabs.filter(isUnanswered).sort((a, b) => b.shownAt - a.shownAt);
+  if (tabs.visible && waiting && tabs.active?.type === 'folder') {
+    activateTab(waiting);
+  } else if (tabs.visible && !waiting) {
+    handleClose();
+  } else if (!tabs.visible && tabs.active) {
+    tabs.show();
+    renderPanel();
+    if (tabs.active.type === 'folder') focusFolder(filePanelState.get(currentPanelSessionId));
+  } else {
+    const folder = tabs.tabs.find(tab => tab.type === 'folder');
+    openFileBrowser(currentPanelSessionId, folder?.path || '', { root: folder?.root, focus: true });
   }
 }
 
@@ -531,6 +1439,7 @@ function setupPanelResizeHandle() {
   let startWidth = 0;
 
   function onMouseDown(e) {
+    if (e.button) return;
     e.preventDefault();
     startX = e.clientX;
     startWidth = filePanelEl.offsetWidth;
@@ -543,8 +1452,7 @@ function setupPanelResizeHandle() {
 
   function onMouseMove(e) {
     const delta = startX - e.clientX;
-    const newWidth = Math.max(MIN_PANEL_WIDTH, startWidth + delta);
-    filePanelEl.style.width = newWidth + 'px';
+    filePanelEl.style.width = panelWidth(startWidth + delta) + 'px';
   }
 
   function onMouseUp() {
@@ -554,17 +1462,18 @@ function setupPanelResizeHandle() {
     document.removeEventListener('mousemove', onMouseMove);
     document.removeEventListener('mouseup', onMouseUp);
 
-    const w = filePanelEl.offsetWidth;
-    localStorage.setItem(PANEL_WIDTH_KEY, w);
-    if (currentPanelSessionId) {
-      const state = getSessionState(currentPanelSessionId);
-      state.panelWidth = w;
-    }
+    // A click that moved nothing must not store a width that was held in.
+    if (filePanelEl.offsetWidth !== startWidth) localStorage.setItem(PANEL_WIDTH_KEY, filePanelEl.offsetWidth);
 
     refitActiveTerminal();
   }
 
   filePanelResizeHandle.addEventListener('mousedown', onMouseDown);
+  filePanelResizeHandle.addEventListener('dblclick', () => {
+    localStorage.setItem(PANEL_WIDTH_KEY, DEFAULT_PANEL_WIDTH);
+    filePanelEl.style.width = panelWidth() + 'px';
+    refitActiveTerminal();
+  });
 }
 
 // ── Terminal Refit ──────────────────────────────────────────────────
@@ -573,9 +1482,25 @@ function refitActiveTerminal() {
   requestAnimationFrame(() => {
     if (typeof openSessions !== 'undefined' && currentPanelSessionId) {
       const entry = openSessions.get(currentPanelSessionId);
-      if (entry && entry.fitAddon) {
-        try { entry.fitAddon.fit(); } catch {}
-      }
+      if (!entry) return;
+      // Must go through safeFit, never fitAddon.fit() directly.
+      //
+      // FitAddon.fit() applies proposeDimensions() verbatim, and that number
+      // overshoots for `.terminal-container`: it is measured from the border
+      // box, which includes 8px of padding and the 5px the element is pulled up
+      // by its negative top inset, while overflow:hidden clips at that border
+      // box. The last row then straddles the clip edge and renders as a
+      // half-height sliver.
+      //
+      // This ran on every session switch — switchPanel() calls showPanel() or
+      // hidePanel(), both of which land here — one frame after showSession()
+      // had already fitted correctly, silently overwriting the good value with
+      // the bad one. Symptom: the bottom line cut in half after switching
+      // sessions, and staying that way until the window was resized (which goes
+      // through safeFit and repairs it).
+      // No fallback to fitAddon.fit() on purpose: if safeFit is somehow not
+      // there, leaving the pane alone is better than sizing it wrongly.
+      try { if (typeof safeFit === 'function') safeFit(entry); } catch {}
     }
   });
 }

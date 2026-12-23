@@ -1,0 +1,194 @@
+name: Test
+
+on:
+  push:
+    # integ/2026-12-21 only gets commits whose run on another branch is over.
+    branches: ['**', '!integ/2026-12-21']
+  pull_request:
+    branches: [main]
+
+# A new push to a working branch ends the run of the one before. Every other run
+# has a group of its own: in a shared one a waiting run is dropped for a newer
+# one even without cancel-in-progress, and integ/* and main run to their end.
+concurrency:
+  group: >-
+    test-${{ (startsWith(github.ref, 'refs/heads/claude/') || startsWith(github.ref, 'refs/heads/fix/')
+    || startsWith(github.ref, 'refs/heads/perf/')) && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # windows-2022 is pinned for the reason build.yml gives.
+        os: [windows-2022, ubuntu-latest]
+
+    runs-on: ${{ matrix.os }}
+    # About twice the slowest leg seen: windows-2022 took 3.0 min (run
+    # 40809535728) and 4.8 min (run 40811269778), npm ci 122 s and 185 s.
+    timeout-minutes: 10
+
+    env:
+      # Lets test/schedule-dst.test.js run; it skips where the zone has no
+      # 2026-11-01 fall-back. SWITCHBOARD_DATA_DIR is not set: tests set their own.
+      TZ: America/Los_Angeles
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # node_modules as npm ci left it, with Electron and the native modules built
+      # for it: on Windows node-pty alone compiles for a minute and a half. GitHub
+      # shows a branch only its own caches and those of the default branch.
+      - name: Installed packages of an earlier run
+        id: packages
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: packages-1-${{ matrix.os }}-node24-${{ hashFiles('package-lock.json', 'package.json', 'scripts/postinstall.js') }}
+
+      - uses: actions/setup-python@v5
+        if: steps.packages.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Install setuptools (node-gyp distutils fix)
+        if: steps.packages.outputs.cache-hit != 'true'
+        run: python -m pip install setuptools
+
+      # No --ignore-scripts: postinstall rebuilds better-sqlite3 for Electron,
+      # and several tests run it under ELECTRON_RUN_AS_NODE.
+      - name: Install dependencies
+        if: steps.packages.outputs.cache-hit != 'true'
+        env:
+          JOBS: max # node-gyp compiles with all processors
+        run: npm ci
+
+      # scripts/postinstall.js ends well also when a build failed. Such packages
+      # must not be kept for the next runs.
+      - name: Check the packages
+        id: built
+        if: steps.packages.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          ls node_modules/node-pty/build/Release/*.node
+          ELECTRON_RUN_AS_NODE=1 "$(node -p 'require("electron")')" -e '
+            new (require("better-sqlite3"))(":memory:").close(); require("node-pty");'
+
+      - name: Full suite
+        shell: bash
+        run: |
+          set -o pipefail
+          # Six files at a time, not one less than the processors: most of them wait for git or a shell.
+          # A test that never ends is named after two minutes; before, the job stood until its own limit
+          # and named none. The slowest one took 44 s on a slow Windows runner.
+          npm test -- --test-concurrency=6 --test-timeout=120000 2>&1 | tee "$RUNNER_TEMP/suite.log"
+
+      # Also after a failed test. The smoke job of the same system has the same packages.
+      - name: Keep the packages for the next run
+        if: always() && steps.built.outcome == 'success' && !cancelled()
+        uses: actions/cache/save@v4
+        with:
+          path: node_modules
+          key: ${{ steps.packages.outputs.cache-primary-key }}
+
+      # The totals as a notice on the run page: the public API serves notices
+      # without a login, job logs only with one. Covers tap and spec output.
+      - name: Suite counts
+        if: always()
+        shell: bash
+        run: |
+          c=$(grep -E '^(# |ℹ )(tests|pass|fail|cancelled|skipped|todo) [0-9]+' "$RUNNER_TEMP/suite.log" \
+              | sed -E 's/^(# |ℹ )//' | paste -sd' ' -)
+          echo "::notice title=Suite counts (${{ matrix.os }})::${c:-no summary found}"
+
+      # The failed tests by name, with the start of each error, as annotations:
+      # they are readable without a login too. Spec output only (Node 20+).
+      - name: Failed tests
+        if: failure()
+        shell: bash
+        run: |
+          sed -n '/^✖ failing tests:/,$p' "$RUNNER_TEMP/suite.log" | awk '
+            function flush() { if (name != "") printf "::error title=Failed test::%s%%0A%s\n", name, body }
+            /^✖ failing tests:/ { next }
+            /^✖ / { flush(); name = substr($0, index($0, " ") + 1); body = ""; n = 0; gsub(/%/, "%25", name); next }
+            name != "" && n < 12 && NF { line = $0; gsub(/%/, "%25", line); gsub(/\r/, "", line); body = body line "%0A"; n++ }
+            END { flush() }' | head -10
+
+  # The real app on a real screen (scripts/smoke), which the suite above cannot
+  # see. It does not block a merge for now: see how steady it is first.
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-latest]
+
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Installed packages of an earlier run
+        id: packages
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: packages-1-${{ matrix.os }}-node24-${{ hashFiles('package-lock.json', 'package.json', 'scripts/postinstall.js') }}
+
+      - uses: actions/setup-python@v5
+        if: steps.packages.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Install setuptools (node-gyp distutils fix)
+        if: steps.packages.outputs.cache-hit != 'true'
+        run: python -m pip install setuptools
+
+      - name: Install dependencies
+        if: steps.packages.outputs.cache-hit != 'true'
+        env:
+          JOBS: max # node-gyp compiles with all processors
+        run: npm ci
+
+      - name: Smoke check
+        shell: bash
+        # Both sets at the same time, each with folders, an app and a screen of its own.
+        run: |
+          npm run bundle:codemirror
+          one() { ${{ runner.os == 'Linux' && 'xvfb-run -a -n "$1"' || '' }} node scripts/smoke/run.js "${@:2}"; }
+          one 100 --out smoke-output/first > first.log 2>&1 & first=$!
+          failed=0
+          one 200 --second --out smoke-output/second > second.log 2>&1 || failed=1
+          wait $first || failed=1
+          cat first.log second.log
+          exit $failed
+
+      # One notice with all the lines, because a step may only make ten. What
+      # failed comes first: GitHub cuts a notice after 4096 characters.
+      - name: Smoke results
+        if: always()
+        shell: bash
+        run: |
+          c=$({ grep -hE '^(FAIL|NOTE) |checks passed' first.log second.log; grep -hE '^PASS ' first.log second.log; } | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
+          echo "::notice title=Smoke (${{ matrix.os }})::${c:-no result lines found}"
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.os }}
+          path: smoke-output
+          retention-days: 5

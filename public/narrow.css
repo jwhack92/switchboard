@@ -1,0 +1,55 @@
+/* A small window, or a normal one at 200 to 300 percent. What stood in one line
+   went out of the window or under its neighbor: buttons nobody could reach.
+   Loaded after style.css. */
+
+/* The head of a project page: the buttons go under the name. */
+.ws-title-row { flex-wrap: wrap; }
+.ws-title-text { flex: 1 1 200px; }
+.ws-actions { flex-wrap: wrap; flex-shrink: 1; }
+.ws-tabs { flex-wrap: wrap; row-gap: 0; }
+
+/* The strip over a project's session has one line: only the signs stay. The
+   words are still there for a screen reader. */
+#project-strip { container: project-strip / inline-size; }
+#project-strip .ws-btn { flex-shrink: 0; }
+#project-strip .strip-branch { min-width: 0; overflow: hidden; }
+@container project-strip (max-width: 680px) {
+  #project-strip .ws-btn > span:not(.ws-badge, .project-task-count, .schedule-count) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+}
+@container project-strip (max-width: 430px) { #project-strip .strip-branch, #project-strip .proj-mark { display: none; } }
+
+/* The bar of a file: the buttons go under the name before they leave the window. */
+.viewer-toolbar { flex-wrap: wrap; row-gap: 6px; }
+.viewer-toolbar-info { flex: 1 1 140px; }
+.viewer-toolbar-controls { flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; }
+
+/* The Files tab of a project: the list over the editor, and the page scrolls. */
+@container (max-width: 560px) {
+  .ws-files { display: flex; flex-direction: column; overflow-y: auto; }
+  .ws-files-side { flex: none; max-height: 240px; }
+  .ws-editor { flex: none; height: 300px; }
+}
+
+/* New project: what does not fit can be scrolled to. */
+.add-project-dialog.np-dialog { overflow-y: auto; }
+@media (max-width: 760px) {
+  .add-project-dialog.np-dialog { grid-template-columns: minmax(0, 1fr); }
+  .np-preview { border-left: 0; border-top: 1px solid rgb(var(--c-veil) / 0.06); }
+  .np-ask-opts, .np-inline { flex-wrap: wrap; }
+}
+
+/* So low that the head of the page takes all of it: the whole page scrolls. */
+@media (max-height: 420px) {
+  #project-viewer { overflow-y: auto; }
+  #project-viewer > .ws-header, #project-viewer > .ws-body { flex: none; }
+  #project-viewer > .ws-body { min-height: 240px; }
+}
+.ws-files, .add-project-dialog.np-dialog, #project-viewer { scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
+
+/* The bar at the foot of the window takes a second line, not half of each button. */
+@media (max-width: 640px) {
+  #status-bar { flex-wrap: wrap; height: auto; row-gap: 2px; }
+  #status-bar .stop-btn { flex-shrink: 0; white-space: nowrap; }
+}

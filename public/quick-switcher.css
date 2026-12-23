@@ -1,0 +1,87 @@
+/* The quick switcher (quick-switcher.js). The status colours are the
+   sidebar's (.session-status-dot in style.css). */
+.quick-switch-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 24px 24px;
+  background: rgb(var(--c-overlay) / 0.5);
+}
+.quick-switch {
+  display: flex;
+  flex-direction: column;
+  width: 600px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: hidden;
+  background: var(--c-raised-24c);
+  border: 1px solid rgb(var(--c-veil) / 0.1);
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgb(var(--c-shadow) / 0.5);
+}
+.quick-switch-input {
+  flex-shrink: 0;
+  padding: 14px 16px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgb(var(--c-veil) / 0.1);
+  outline: none;
+  color: var(--c-text-86b);
+  font: inherit;
+  font-size: 14px;
+}
+.quick-switch-list { overflow-y: auto; min-height: 0; max-height: 420px; padding: 6px; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
+.quick-switch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.quick-switch-row:hover { background: rgb(var(--c-veil) / 0.04); }
+.quick-switch-row.selected { background: rgb(var(--c-busy-tint) / 0.16); }
+.quick-switch-dot { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: rgb(var(--c-veil) / 0.18); }
+.is-attention .quick-switch-dot { background: var(--c-waiting-fill-77); }
+.is-ready .quick-switch-dot { background: var(--c-busy-fill-77); }
+.is-working .quick-switch-dot { background: transparent; box-shadow: 0 0 0 1.5px var(--c-busy-77); }
+/* A plus starts something, an arrow does something: neither is a state. */
+.quick-switch-row.starts-group { position: relative; margin-top: 13px; }
+.quick-switch-row.starts-group::before { content: ''; position: absolute; top: -7px; left: 4px; right: 4px; border-top: 1px solid rgb(var(--c-veil) / 0.1); }
+.is-project .quick-switch-dot, .is-action .quick-switch-dot, .is-setting .quick-switch-dot {
+  background: none;
+  height: auto;
+  color: var(--c-quiet-64d);
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  justify-content: center;
+}
+.is-project .quick-switch-dot::before { content: '+'; }
+.is-action .quick-switch-dot::before, .is-setting .quick-switch-dot::before { content: '\203a'; }
+.quick-switch-text { flex: 1; min-width: 0; }
+.quick-switch-name, .quick-switch-where { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-switch-name { color: var(--c-text-86b); font-size: 13px; }
+.quick-switch-where { color: var(--c-quiet-73); font-size: 11px; }
+.quick-switch-state { flex-shrink: 0; color: var(--c-quiet-73); font-size: 11px; }
+.is-attention .quick-switch-state { color: var(--c-waiting-77); }
+.is-ready .quick-switch-state { color: var(--c-busy-85); }
+.quick-switch-list:empty { display: none; }
+.quick-switch-footer { flex-shrink: 0; padding: 8px 16px; border-top: 1px solid rgb(var(--c-veil) / 0.06); color: var(--c-quiet-73); font-size: 11px; }
+.quick-switch-note {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  z-index: 9999;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  background: var(--c-raised-24c);
+  border: 1px solid rgb(var(--c-veil) / 0.1);
+  border-radius: 8px;
+  color: var(--c-text-86b);
+  font-size: 12px;
+  pointer-events: none;
+}

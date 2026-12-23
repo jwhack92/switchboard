@@ -1,0 +1,196 @@
+// What state a session is in, from main's signals. Every window's surfaces read
+// this, and main requires it too, so the taskbar and the rows cannot disagree.
+(function () {
+  const { snoozeWakeDescription } = typeof window !== 'undefined' ? window : require('./snooze.js');
+  const LONG_TURN_MS = 30 * 60 * 1000;
+  // How long the hook may lag the title before a marker read overrules it.
+  const TURN_LAG_MS = 2000;
+
+  const STATE_ORDER = ['error', 'attention', 'long', 'running', 'ready', 'idle', 'aside'];
+  const STATE_LABEL = {
+    error: 'Error', attention: 'Needs you', long: 'Long turn', running: 'Working',
+    ready: 'Finished, not read yet', idle: 'Idle', aside: 'Set aside',
+  };
+
+  /** The user set it aside (session-aside.js) and it has not come back. Then it calls for nobody, whatever it does. */
+  const isSetAside = (signals, nowMs = Date.now()) => !!signals?.aside
+    && (signals.aside.untilMs === null || signals.aside.untilMs > nowMs);
+
+  /**
+   * The one rule whether a session waits for the user: every count, list,
+   * shortcut, notification and the voice go by it. needsYou alone says that a
+   * question is open.
+   */
+  const callsUser = (signals, nowMs) => !!signals?.needsYou && !isSetAside(signals, nowMs);
+
+  /** 'until 3:00 PM', or 'set aside' with no time. */
+  function asideText(aside, nowMs = Date.now()) {
+    if (aside.untilMs === null) return 'set aside';
+    return `until ${snoozeWakeDescription(new Date(aside.untilMs).toISOString(), new Date(nowMs))}`;
+  }
+
+  /** 'limit until 3:00 PM' of a session that stopped at a limit of the plan, or 'limit over'. goOn: it goes on by itself (plan-use.js). */
+  function limitText({ untilMs, goOn = false }, nowMs = Date.now()) {
+    if (untilMs === null) return goOn ? 'goes on soon' : 'limit reached';
+    if (untilMs <= nowMs) return goOn ? 'goes on soon' : 'limit over';
+    return `${goOn ? 'goes on' : 'limit until'} ${snoozeWakeDescription(new Date(Math.round(untilMs / 60000) * 60000).toISOString(), new Date(nowMs))}`;
+  }
+
+  const isAlarm = (state) => state === 'error' || state === 'attention';
+
+  /**
+   * Whether a turn is running and since when. A busy title is needed, and
+   * the hook's turn marker decides when there is one, because the title stays
+   * busy while a workflow is pending.
+   */
+  function turnOf(signals) {
+    const busy = !!signals?.busy;
+    const since = signals?.busySinceMs ?? null;
+    const t = signals?.turn || null;
+    if (!t) return { running: busy, sinceMs: busy ? since : null, by: 'title' };
+    // An idle title ends a turn too: no Stop hook runs when the user interrupts.
+    if (!busy) return { running: false, sinceMs: null, by: 'marker' };
+    // A turn cannot outlive its process: one begun before this PTY has ended.
+    if (t.promptAtMs !== null && t.promptAtMs > t.stopAtMs && t.promptAtMs >= (signals.spawnedAtMs ?? -Infinity)) {
+      return { running: true, sinceMs: t.promptAtMs, by: 'marker' };
+    }
+    // The title went busy after the last stop and the marker has not been read
+    // late enough since to say otherwise.
+    if (since !== null && since > t.stopAtMs && (t.readAtMs ?? -Infinity) < since + TURN_LAG_MS) {
+      return { running: true, sinceMs: since, by: 'marker' };
+    }
+    return { running: false, sinceMs: null, by: 'marker' };
+  }
+
+  function errorWord(signals) {
+    const exit = signals?.exit;
+    if (exit) return exit.signal ? 'exited sig ' + exit.signal : 'exited ' + exit.code;
+    if (signals?.stop) return 'did not stop';
+    if (signals?.faultId) return 'fault';
+    if (signals?.failed) return 'turn failed'; // its program runs: the service ended the turn
+    return '';
+  }
+
+  /** The state in words: "Working", "Error: exited 1". */
+  function stateText(st) {
+    if (st.state === 'aside') return `Set aside ${st.aside.untilMs === null ? 'until it does something new' : st.asideText}`;
+    return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '') + (st.errorText ? `. ${st.errorText}` : '') + (st.limitText ? ` · stopped, ${st.limitText}` : '');
+  }
+
+  function sessionStateOf({ signals, alive, responseReady, nowMs }) {
+    // The renderer can see a resumed session running before main's next
+    // snapshot drops the kept exit.
+    const sig = signals && alive ? { ...signals, exit: null } : signals || {};
+    const turn = turnOf(sig);
+    const running = !!alive && turn.running;
+    const elapsed = running && turn.sinceMs !== null ? nowMs - turn.sinceMs : 0;
+    const aside = isSetAside(sig, nowMs) ? sig.aside : null;
+    // The error it had when it was set aside is part of what was set aside.
+    const found = errorWord(sig);
+    const word = aside && found === aside.error ? '' : found;
+
+    // Its own turn is over and agents it started go on: that is work, and nothing to read yet.
+    const agents = alive && sig.work ? sig.work.agents : 0;
+
+    let state = '';
+    if (word) state = 'error';
+    else if (aside) state = 'aside';
+    else if (callsUser(sig, nowMs)) state = 'attention';
+    else if (elapsed >= LONG_TURN_MS) state = 'long';
+    else if (running || agents) state = 'running';
+    else if (responseReady) state = 'ready';
+    else if (alive) state = 'idle';
+
+    const workflows = sig.workflows || null;
+    const waiting = !!alive && (state === 'ready' || state === 'idle')
+      && turn.by === 'marker' && !turn.running && !!workflows && workflows.count > 0;
+
+    return {
+      state,
+      alarm: isAlarm(state),
+      word,
+      longMinutes: state === 'long' ? Math.floor(elapsed / 60000) : null,
+      workflows,
+      waiting,
+      aside,
+      asideText: aside ? asideText(aside, nowMs) : '',
+      agents,
+      // Only while it rests: also under the menu Claude Code shows then.
+      limitText: alive && sig.limit && ['attention', 'ready', 'idle'].includes(state) ? limitText(sig.limit, nowMs) : '',
+      ...(word === 'turn failed' && { errorText: sig.failed }),
+      ...(alive && sig.limit?.goOn && { goesOn: true }),
+      behind: state === 'running' && !running,    // only the agents work
+      work: sig.work || null,
+    };
+  }
+
+  function pillFor(st) {
+    if (st.state === 'error') return { kind: 'error', text: st.word };
+    if (st.limitText) return { kind: 'limit', text: st.limitText, ...(st.goesOn && { goesOn: true }) };
+    if (st.state === 'attention') return { kind: 'attention', text: 'needs you' };
+    if (st.state === 'aside') return { kind: 'aside', text: st.asideText };
+    if (st.state === 'long') return { kind: 'long', text: `long turn ${st.longMinutes}m` };
+    const wf = st.workflows;
+    if (wf && wf.count > 0) return { kind: 'workflow', text: `wf ${wf.finished}/${wf.started}` };
+    if (st.agents > 0) return { kind: 'agents', text: st.agents === 1 ? '1 agent' : `${st.agents} agents` };
+    return null;
+  }
+
+  function groupStateOf(states) {
+    return STATE_ORDER.find((s) => states.includes(s)) || '';
+  }
+
+  /** The worst alarm among the states and how many are in it, or null. */
+  function rollupOf(states) {
+    const worst = groupStateOf(states);
+    if (!isAlarm(worst)) return null;
+    return { state: worst, count: states.filter((s) => s === worst).length };
+  }
+
+  /** "2 errors", "1 needs you". */
+  function alarmText(state, n) {
+    if (state === 'attention') return n === 1 ? '1 needs you' : `${n} need you`;
+    return n === 1 ? '1 error' : `${n} errors`;
+  }
+
+  /** The count line: one part per state that has any, plus the live workflows. */
+  function countLine(sts) {
+    let workflows = 0;
+    const n = { attention: 0, error: 0, long: 0, running: 0, idle: 0, aside: 0 };
+    for (const st of sts) {
+      workflows += st.workflows?.count || 0;
+      if (st.waiting) continue;    // counted under workflows only
+      const key = st.state === 'ready' ? 'idle' : st.state;
+      if (Object.hasOwn(n, key)) n[key] += 1;
+    }
+    const parts = [
+      ['attention', n.attention, alarmText('attention', n.attention)],
+      ['error', n.error, alarmText('error', n.error)],
+      ['workflows', workflows, `${workflows} ${workflows === 1 ? 'workflow' : 'workflows'}`],
+      ['long', n.long, `${n.long} long`],
+      ['running', n.running, `${n.running} working`],
+      ['idle', n.idle, `${n.idle} idle`],
+      ['aside', n.aside, `${n.aside} set aside`],
+    ].filter(([, count]) => count > 0)
+      .map(([key, count, text]) => ({ key, n: count, text }));
+    return { parts, text: parts.map((p) => p.text).join(' · ') || 'Nothing running' };
+  }
+
+  /** The alarms of a snapshot of main's signals, by the same rule as a row. */
+  function snapshotAlarms(snapshot, nowMs) {
+    const alarms = [];
+    for (const [id, entry] of Object.entries(snapshot || {})) {
+      const { state, alarm } = sessionStateOf({ signals: entry, alive: entry.live, responseReady: false, nowMs });
+      if (alarm) alarms.push({ id, state, priorIds: entry.priorIds || [] });
+    }
+    return alarms;
+  }
+
+  const api = {
+    LONG_TURN_MS, TURN_LAG_MS, STATE_ORDER, STATE_LABEL,
+    turnOf, sessionStateOf, isSetAside, callsUser, asideText, limitText, errorWord, stateText, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
+  };
+
+  if (typeof window !== 'undefined') window.SessionState = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

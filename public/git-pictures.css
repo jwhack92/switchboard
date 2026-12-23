@@ -1,0 +1,21 @@
+/* A changed picture, before and after (git-pictures.js). */
+.git-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  gap: 12px;
+  padding: 12px;
+}
+.git-picture { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; }
+.git-picture figcaption { color: var(--c-quiet-74b); font: 11px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+.git-picture b { color: var(--c-text-86b); font-weight: 650; }
+.git-picture img {
+  box-sizing: border-box;
+  align-self: flex-start;
+  max-width: 100%;
+  max-height: 420px;
+  border: 1px solid rgb(var(--c-veil) / 0.12);
+  /* As in the file viewer: what is transparent shows the squares. */
+  background: var(--c-raised-20b) conic-gradient(var(--c-raised-25) 25%, transparent 0 50%, var(--c-raised-25) 0 75%, transparent 0) 0 0 / 16px 16px;
+  object-fit: contain;
+}
+.git-picture-none { padding: 20px 12px; border: 1px dashed rgb(var(--c-veil) / 0.14); border-radius: 4px; color: var(--c-quiet-71); font-size: 11px; text-align: center; overflow-wrap: anywhere; }

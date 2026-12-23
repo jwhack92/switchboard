@@ -1,16 +1,26 @@
-// --- JSONL Message History Viewer ---
+// --- JSONL Message history Viewer ---
 // Depends on globals: escapeHtml (utils.js), hideAllViewers, placeholder,
 // terminalArea, jsonlViewer, jsonlViewerTitle, jsonlViewerSessionId, jsonlViewerBody (app.js)
+// Depends on: renderMarkdownSafe, localImageUrl (markdown-sanitize.js),
+// createHistoryPage, historyResults (history-page.js), history-read.js,
+// historyJump (history-jump.js), ViewerPanel (viewer-panel.js),
+// window.FileRefs (file-refs.js), window.decorateRendered (viewer-toolbar.js)
 
 function renderJsonlText(text) {
   if (window.marked) {
-    // Escape XML/HTML-like tags so they render as visible text,
-    // but preserve markdown code blocks (which may contain HTML examples).
-    const escaped = text.replace(/<(\/?[a-zA-Z][a-zA-Z0-9_-]*(?:\s[^>]*)?\/?)\>/g, '&lt;$1&gt;');
-    let html = window.marked.parse(escaped);
-    return html;
+    // Escape XML/HTML-like tags so they render as visible text, then allowlist
+    // the parser's output. This used to be a local regex that only caught
+    // `<tag ...>` shapes and left the parse result untouched; renderMarkdownSafe
+    // is that same idea generalised (comments and declarations too) plus the
+    // URL-scheme check, which the local regex could not do — `[x](javascript:…)`
+    // is pure markdown with no tag in it. A transcript is attacker-reachable:
+    // it is the verbatim text of whatever the session read, including a file
+    // fetched from the network.
+    return renderMarkdownSafe(text);
   }
-  // Fallback if marked isn't loaded
+  // Fallback if marked isn't loaded. Everything below is built from
+  // escapeHtml() output, so the interpolations cannot carry markup and this
+  // path needs no further sanitising.
   let html = escapeHtml(text);
   html = html.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre class="jsonl-code-block"><code>$2</code></pre>');
   html = html.replace(/`([^`]+)`/g, '<code class="jsonl-inline-code">$1</code>');
@@ -35,15 +45,18 @@ function makeInlineContent(className, bodyContent) {
   } else {
     try { body.textContent = JSON.stringify(bodyContent, null, 2); } catch { body.textContent = String(bodyContent); }
   }
-  wrapper.appendChild(body);
+  wrapper.append(body, historyCopyButton('Copy'));
+  historyFold(wrapper, body.textContent);
   return wrapper;
 }
 
 function makeCollapsible(className, headerText, bodyContent, startExpanded) {
   const wrapper = document.createElement('div');
   wrapper.className = className;
-  const header = document.createElement('div');
+  const header = document.createElement('button');
+  header.type = 'button';
   header.className = 'jsonl-toggle' + (startExpanded ? ' expanded' : '');
+  header.ariaExpanded = String(!!startExpanded);
   header.textContent = headerText;
   const body = document.createElement('pre');
   body.className = 'jsonl-tool-body';
@@ -57,9 +70,10 @@ function makeCollapsible(className, headerText, bodyContent, startExpanded) {
     const showing = body.style.display !== 'none';
     body.style.display = showing ? 'none' : '';
     header.classList.toggle('expanded', !showing);
+    header.ariaExpanded = String(!showing);
   };
-  wrapper.appendChild(header);
-  wrapper.appendChild(body);
+  wrapper.append(header, body);
+  if (className === 'jsonl-tool-result') wrapper.append(historyCopyButton('Copy'));
   return wrapper;
 }
 
@@ -100,7 +114,7 @@ function renderToolUse(block) {
     try { return renderMcpAction(name, input, block); } catch {}
   }
   // Default: collapsible JSON
-  return toolBlock('#8888a0', name, '', makeCollapsible('jsonl-tool-result', 'Input', input, true));
+  return toolBlock('var(--c-quiet-64d)', name, '', makeCollapsible('jsonl-tool-result', 'Input', input, true));
 }
 
 function renderMcpAction(name, input, block) {
@@ -142,11 +156,18 @@ function renderMcpAction(name, input, block) {
     content = pre;
   }
 
-  return toolBlock('#c090e0', label, summary, content);
+  return toolBlock('var(--c-violet-74)', label, summary, content);
 }
 
 function shortPath(p) {
-  return (p || '').split('/').slice(-3).join('/');
+  return (p || '').split(/[\\/]/).slice(-3).join('/');
+}
+
+// The header shows a short path, so the full one goes in as data for the click.
+function markFileRef(el, filePath, line) {
+  const code = filePath && el.querySelector('.jsonl-tool-summary code');
+  if (code) code.dataset.fileRef = line > 0 ? `${filePath}:${line}` : filePath;
+  return el;
 }
 
 const toolRenderers = {
@@ -157,7 +178,8 @@ const toolRenderers = {
       const start = input.offset || 0;
       range = input.limit ? `:${start}-${start + input.limit}` : `:${start}`;
     }
-    return toolBlock('#8888a0', 'Read', '<code>' + escapeHtml(shortPath(path) + range) + '</code>', null);
+    return markFileRef(toolBlock('var(--c-quiet-64d)', 'Read', '<code>' + escapeHtml(shortPath(path) + range) + '</code>', null),
+      path, input.offset);
   },
 
   Edit(input) {
@@ -176,7 +198,7 @@ const toolRenderers = {
       diff.innerHTML = html;
       content = diff;
     }
-    return toolBlock('#e0a040', 'Edit', '<code>' + escapeHtml(shortPath(path)) + '</code>', content);
+    return markFileRef(toolBlock('var(--c-waiting-76)', 'Edit', '<code>' + escapeHtml(shortPath(path)) + '</code>', content), path);
   },
 
   Write(input) {
@@ -187,7 +209,7 @@ const toolRenderers = {
     if (input.content) {
       content = makeCollapsible('jsonl-tool-result', 'Content', input.content, true);
     }
-    return toolBlock('#60c060', 'Write', detail, content);
+    return markFileRef(toolBlock('var(--c-running-73)', 'Write', detail, content), path);
   },
 
   Bash(input) {
@@ -195,7 +217,7 @@ const toolRenderers = {
     const pre = document.createElement('pre');
     pre.className = 'jsonl-tool-cmd-block';
     pre.textContent = cmd;
-    return toolBlock('#80c0e0', 'Bash', null, pre);
+    return toolBlock('var(--c-busy-78)', 'Bash', null, historyCodeBox(pre));
   },
 
   Grep(input) {
@@ -203,12 +225,12 @@ const toolRenderers = {
     const path = input.path || '';
     const sp = path ? shortPath(path) : '';
     const summary = '<code>' + escapeHtml(pattern) + (sp ? ' in ' + escapeHtml(sp) : '') + '</code>';
-    return toolBlock('#c090e0', 'Grep', summary, null);
+    return toolBlock('var(--c-violet-74)', 'Grep', summary, null);
   },
 
   Glob(input) {
     const pattern = input.pattern || '';
-    return toolBlock('#c090e0', 'Glob', '<code>' + escapeHtml(pattern) + '</code>', null);
+    return toolBlock('var(--c-violet-74)', 'Glob', '<code>' + escapeHtml(pattern) + '</code>', null);
   },
 
   Agent(input) {
@@ -216,7 +238,7 @@ const toolRenderers = {
     const type = input.subagent_type || '';
     const summary = (type ? '<span class="jsonl-tool-detail">' + escapeHtml(type) + '</span> ' : '')
       + escapeHtml(desc);
-    return toolBlock('#f0a050', 'Agent', summary, null);
+    return toolBlock('var(--c-waiting-77)', 'Agent', summary, null);
   },
 };
 
@@ -226,7 +248,7 @@ function renderLocalCommand({ cmd, output }) {
   pre.className = 'jsonl-tool-cmd-block';
   pre.textContent = cmd;
 
-  const el = toolBlock('#80c0e0', 'Bash', '<span class="jsonl-tool-detail">local</span>', pre);
+  const el = toolBlock('var(--c-busy-78)', 'Bash', '<span class="jsonl-tool-detail">local</span>', historyCodeBox(pre));
 
   if (output) {
     let contentEl = el.querySelector('.jsonl-tool-content');
@@ -235,10 +257,7 @@ function renderLocalCommand({ cmd, output }) {
       contentEl.className = 'jsonl-tool-content';
       el.appendChild(contentEl);
     }
-    const resultPre = document.createElement('pre');
-    resultPre.className = 'jsonl-tool-cmd-block';
-    resultPre.textContent = output;
-    contentEl.appendChild(resultPre);
+    contentEl.appendChild(makeInlineContent('jsonl-tool-result', output));
   }
 
   return el;
@@ -277,7 +296,9 @@ function mergeLocalCommandEntries(entries) {
         const stderr = stderrMatch ? stderrMatch[1].trim() : '';
         const output = [stdout, stderr].filter(Boolean).join('\n');
         // Create a synthetic entry
-        result.push({ _localCmd: { cmd, output }, type: 'local-command' });
+        const parts = entries.slice(start, i);
+        const { timestamp } = parts.find((e) => /<bash-input>/.test(getEntryText(e) || ''));
+        result.push({ _localCmd: { cmd, output }, type: 'local-command', timestamp, uuids: parts.map((e) => e.uuid) });
       } else {
         // Couldn't parse, keep original entries
         for (let j = start; j < i; j++) result.push(entries[j]);
@@ -341,28 +362,22 @@ function mergeLocalCommandBlocks(blocks) {
 }
 
 // Render a tool result into a container, handling images, text, and mixed content
-function renderToolResult(resultData, container) {
+function renderToolResult(resultData, container, toolName) {
   // Try to extract image data from the result
   const images = extractImages(resultData);
   const textParts = extractResultText(resultData);
 
   if (textParts) {
-    container.appendChild(makeInlineContent('jsonl-tool-result', textParts));
+    const el = makeInlineContent('jsonl-tool-result', textParts);
+    el.firstElementChild.dataset.from = toolName;
+    container.appendChild(el);
   }
   for (const img of images) {
     const imgEl = document.createElement('img');
     imgEl.className = 'jsonl-tool-screenshot';
     imgEl.src = img.src;
     if (img.alt) imgEl.alt = img.alt;
-    imgEl.onclick = () => {
-      const overlay = document.createElement('div');
-      overlay.className = 'jsonl-screenshot-fullscreen';
-      const fullImg = document.createElement('img');
-      fullImg.src = img.src;
-      overlay.appendChild(fullImg);
-      overlay.onclick = () => overlay.remove();
-      document.body.appendChild(overlay);
-    };
+    imgEl.onclick = () => showFullscreenImage(img.src);
     container.appendChild(imgEl);
   }
 }
@@ -401,7 +416,8 @@ function extractResultText(data) {
   if (!data) return null;
   if (typeof data === 'string') {
     // Strip the image JSON blobs from the display text
-    const cleaned = data.replace(/\{"type"\s*:\s*"image"\s*,\s*"source"\s*:\s*\{[^}]*\}\s*\}/g, '').trim();
+    const cleaned = data.replace(/\{"type"\s*:\s*"image"\s*,\s*"source"\s*:\s*\{[^}]*\}\s*\}/g, '')
+      .replace(/^\s*\n/, '').trimEnd(); // the first line keeps its indent, like the others
     return cleaned || null;
   }
   if (Array.isArray(data)) {
@@ -411,14 +427,83 @@ function extractResultText(data) {
   return JSON.stringify(data, null, 2);
 }
 
-function renderJsonlEntry(entry, toolResultMap) {
+/**
+ * Format a transcript timestamp for display.
+ *
+ * Every line in a .jsonl carries an ISO `timestamp`, so nothing needs storing —
+ * it only needed rendering. The previous version used toLocaleTimeString(),
+ * which drops the date; in a session spanning weeks (this repo has one running
+ * since 22 Aug) "15:42" is ambiguous across every day it covers.
+ *
+ * Same-day entries stay bare so the common case is uncluttered; anything older
+ * carries the date, and the year only when it is not the current one.
+ */
+function formatEntryTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '';
+
+  const now = new Date();
+  const sameDay = d.getDate() === now.getDate()
+    && d.getMonth() === now.getMonth()
+    && d.getFullYear() === now.getFullYear();
+  if (sameDay) return entryTimeFormat('today', { hour: 'numeric', minute: 'numeric', second: 'numeric' }).format(d);
+
+  const time = entryTimeFormat('time', { hour: '2-digit', minute: '2-digit' }).format(d);
+  const date = d.getFullYear() === now.getFullYear()
+    ? entryTimeFormat('day', { day: 'numeric', month: 'short' }).format(d)
+    : entryTimeFormat('year', { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+  return `${date} ${time}`;
+}
+
+// Made once: toLocaleString() and its kind make a formatter at every call, and
+// a long history asks for tens of thousands of times. Dropped when a history
+// opens, for a computer that has changed its time zone.
+let entryTimeFormats = {};
+function entryTimeFormat(name, options) {
+  return entryTimeFormats[name] || (entryTimeFormats[name] = new Intl.DateTimeFormat([], options));
+}
+
+/** Full instant plus how long ago, for the hover title. */
+function formatEntryTimeTitle(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (isNaN(d.getTime())) return '';
+  const mins = Math.round((Date.now() - d.getTime()) / 60000);
+  const plural = (n, unit) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+  let ago;
+  if (mins < 0) ago = 'in the future';          // clock skew across machines
+  else if (mins < 1) ago = 'just now';
+  else if (mins < 60) ago = plural(mins, 'min');
+  else if (mins < 60 * 24) ago = plural(Math.round(mins / 60), 'hour');
+  else ago = plural(Math.round(mins / (60 * 24)), 'day');
+  const full = entryTimeFormat('full', { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+  return `${full.format(d)} — ${ago}`;
+}
+
+/** The timestamp chip shown on a message. Its title comes with the pointer (history-read.js). */
+function buildTimeChip(ts) {
+  const text = formatEntryTime(ts);
+  if (!text) return null;
+  const el = document.createElement('span');
+  el.className = 'jsonl-ts jsonl-ts-msg';
+  el.textContent = text;
+  return el;
+}
+
+/** results: historyResults (history-page.js). agentsOf: which agents a tool_use block started (history-agents.js). */
+function renderJsonlEntry(entry, results, agentsOf) {
   // Synthetic local command entry from mergeLocalCommandEntries
   if (entry._localCmd) {
-    return renderLocalCommand(entry._localCmd);
+    const div = document.createElement('div');
+    div.className = 'jsonl-entry jsonl-user';
+    const time = buildTimeChip(entry.timestamp);
+    if (time) div.append(time);
+    div.append(renderLocalCommand(entry._localCmd));
+    return div;
   }
 
   const ts = entry.timestamp;
-  const timeStr = ts ? new Date(ts).toLocaleTimeString() : '';
 
   // --- custom-title ---
   if (entry.type === 'custom-title') {
@@ -430,6 +515,7 @@ function renderJsonlEntry(entry, toolResultMap) {
 
   // --- system entries ---
   if (entry.type === 'system') {
+    const timeStr = formatEntryTime(ts);
     const div = document.createElement('div');
     div.className = 'jsonl-entry jsonl-meta-entry';
     if (entry.subtype === 'turn_duration') {
@@ -496,7 +582,16 @@ function renderJsonlEntry(entry, toolResultMap) {
 
   const div = document.createElement('div');
   div.className = 'jsonl-entry ' + (visualRole === 'user' ? 'jsonl-user' : 'jsonl-assistant');
+  if (entry.uuid) div.dataset.uuid = entry.uuid; // a search result names its message by it
+  // A relative name in this message was written from here.
+  if (entry.cwd) div.dataset.cwd = entry.cwd;
 
+  // Messages carried no timestamp at all before this — only turn-duration and
+  // local-command rows did. "When did this reply come in" was the one question
+  // the transcript could not answer, despite every line carrying the instant.
+  // It goes in front once there is something to show.
+  const timeChip = buildTimeChip(ts);
+  let hasText = false;
 
   for (const block of contentBlocks) {
     if (block.type === 'thinking' && block.thinking) {
@@ -509,109 +604,367 @@ function renderJsonlEntry(entry, toolResultMap) {
       }
       // Render [Image: source: /path] as an inline image if the entire block is just that
       const imgMatch = block.text.trim().match(/^\[Image:\s*source:\s*([^\]]+)\]$/);
-      if (imgMatch) {
+      // A path that is not on this computer gives no URL and stays readable text.
+      const imgUrl = imgMatch && localImageUrl(imgMatch[1]);
+      if (imgUrl) {
         const imgEl = document.createElement('img');
         imgEl.className = 'jsonl-tool-screenshot jsonl-clickable-img';
-        imgEl.src = 'file://' + imgMatch[1].trim();
+        imgEl.src = imgUrl;
+        imgEl.onclick = () => showFullscreenImage(imgEl.src);
         div.appendChild(imgEl);
         continue;
       }
       const textEl = document.createElement('div');
       textEl.className = 'jsonl-text';
       textEl.innerHTML = renderJsonlText(block.text.trim());
+      window.renderDiagrams?.(textEl, { fixedHeight: true });
+      // A slice (history-page.js) cuts off what is wider than it, so a wide table scrolls by itself.
+      for (const table of textEl.querySelectorAll('table')) {
+        const box = document.createElement('div');
+        box.className = 'jsonl-table';
+        table.replaceWith(box);
+        box.append(table);
+      }
+      hasText = true;
       div.appendChild(textEl);
     } else if (block.type === 'tool_use') {
       const toolEl = renderToolUse(block);
+      if (block.id) toolEl.dataset.toolUseId = block.id; // for history-seek.js
+      const agentLinks = agentsOf && historyAgents.links(agentsOf(block));
+      if (agentLinks) toolEl.querySelector('.jsonl-tool-header').after(agentLinks);
       // Attach matched tool result into the tool block's content area
-      if (block.id && toolResultMap && toolResultMap.has(block.id)) {
-        const resultData = toolResultMap.get(block.id);
-        toolResultMap.delete(block.id); // mark as claimed
+      if (results.has(block)) {
+        const resultData = results.of(block);
         let contentEl = toolEl.querySelector('.jsonl-tool-content');
         if (!contentEl) {
           contentEl = document.createElement('div');
           contentEl.className = 'jsonl-tool-content';
           toolEl.appendChild(contentEl);
         }
-        renderToolResult(resultData, contentEl);
+        renderToolResult(resultData, contentEl, block.name);
+        results.joined(block);
       }
       div.appendChild(toolEl);
     } else if (block.type === 'tool_result') {
-      // Skip if already claimed by a tool_use above
-      if (block.tool_use_id && toolResultMap && !toolResultMap.has(block.tool_use_id)) continue;
+      if (results.shownWithCall(block)) continue;
       const resultContent = block.content || block.output || '';
-      div.appendChild(makeCollapsible('jsonl-tool-result',
-        'Tool Result',
-        resultContent,
-        false));
+      const resultEl = makeCollapsible('jsonl-tool-result', 'Tool result', resultContent, false);
+      const [header, pre] = resultEl.children;
+      header.textContent += ` (${historySize(pre.textContent).label})`;
+      results.shownAlone(block, resultEl);
+      div.appendChild(resultEl);
     }
   }
 
   // Skip entries with no visible content
   if (!div.children.length) return null;
+  if (hasText) div.prepend(historyCopyButton('Copy message'));
+  if (timeChip) div.prepend(timeChip);
+  if (hasText) HistoryMarks.dress(div, entry);
 
   return div;
 }
 
-async function showJsonlViewer(session) {
-  const result = await window.api.readSessionJsonl(session.sessionId);
+// ── Files opened from a message ─────────────────────────────────────
+
+let jsonlSessionId = null;
+let jsonlRefs = null;
+let jsonlDrawer = null; // { el, panel }
+let jsonlNoticeTimer = null;
+
+/** A read-only viewer over the right side of the messages. */
+function openInJsonlDrawer(target) {
+  if (!jsonlDrawer) {
+    const el = document.createElement('div');
+    el.id = 'jsonl-file-drawer';
+    jsonlViewer.appendChild(el);
+    const panel = new ViewerPanel(el, {
+      language: 'auto', storageKey: 'markdownPreviewMode', copyPath: true,
+      onClose: closeJsonlDrawer,
+      fileMenu: (anchor, before) => window.FileMenu.showFileMenu(jsonlDrawer.panel.filePath, { anchor }, { before }),
+      linkContext: () => ({ sessionId: jsonlSessionId }),
+    });
+    jsonlDrawer = { el, panel };
+  }
+  jsonlDrawer.el.style.display = 'flex';
+  window.RecentFiles.note(jsonlSessionId, target.filePath);
+  window.addEventListener('keydown', onJsonlDrawerKey, true);
+  return jsonlDrawer.panel.openLinked(target);
+}
+
+function closeJsonlDrawer() {
+  if (!jsonlDrawer || jsonlDrawer.el.style.display === 'none') return;
+  window.removeEventListener('keydown', onJsonlDrawerKey, true);
+  jsonlDrawer.panel.destroy();
+  jsonlDrawer.el.style.display = 'none';
+}
+
+// Taken on the window before anything behind the drawer, and only while the
+// keys are the message viewer's: a dialog, a menu, the find bar and a terminal
+// keep their own Escape.
+function onJsonlDrawerKey(event) {
+  if (event.key !== 'Escape' || jsonlViewer.style.display === 'none') return;
+  if (event.target !== document.body && !jsonlViewer.contains(event.target)) return;
+  if (event.target?.closest?.('.terminal-search-bar')) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeJsonlDrawer();
+}
+
+function showJsonlNotice(message) {
+  let line = document.getElementById('jsonl-viewer-notice');
+  if (!line) {
+    line = document.createElement('span');
+    line.id = 'jsonl-viewer-notice';
+    line.setAttribute('role', 'status');
+    document.getElementById('jsonl-viewer-header').appendChild(line);
+  }
+  line.textContent = message;
+  clearTimeout(jsonlNoticeTimer);
+  jsonlNoticeTimer = setTimeout(() => { line.textContent = ''; }, 6000);
+}
+
+function watchJsonlReferences() {
+  jsonlRefs ||= window.FileRefs?.attach(jsonlViewerBody, {
+    getContext: (element) => {
+      let node = element;
+      while (node && node !== jsonlViewerBody && !node.dataset.cwd) node = node.parentNode;
+      return { sessionId: jsonlSessionId, ...(node?.dataset.cwd ? { cwd: node.dataset.cwd } : {}) };
+    },
+    anchorScope: element => element.closest('.jsonl-entry') || jsonlViewerBody,
+    open: openInJsonlDrawer,
+    notice: showJsonlNotice,
+  });
+  return jsonlRefs;
+}
+
+/** What a slice of the history gets on top before it is shown (history-page.js). */
+function dressHistorySlice(slice) {
+  // Headings are found inside their own message; only its text has Markdown.
+  for (const el of slice.children) window.FileRefs?.markHeadings(el);
+  window.decorateRendered?.(slice);
+  for (const frame of slice.querySelectorAll?.('.jsonl-text .code-block') || []) window.RunCommand?.addButton(frame);
+  watchJsonlReferences()?.add(slice);
+}
+
+let historyRequest = 0;
+
+// Who goes on typing in a session has gone on too: what comes then would take the keyboard in the middle of a word.
+let typedInTerminals = 0;
+if (typeof document !== 'undefined') document.addEventListener('keydown', (e) => {
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches?.('.xterm-helper-textarea')) typedInTerminals++;
+}, true);
+
+/** What the window shows, and what was typed in it. When it has changed by the time a history is read, the user has moved on. Also for the Agents page. */
+function historyScreen() {
+  const views = [...document.querySelectorAll('#main > *')].map((el) => el.id + el.style.display);
+  return [activeSessionId, document.getElementById('terminals').className, typedInTerminals, ...views].join();
+}
+
+let historySessionId = null; // the session whose messages the view holds
+
+/** at: { uuid, find } of a search result, to open the history there. */
+async function showJsonlViewer(session, at = null) {
+  globalThis.takeViewTurn?.(); // a session that opens late stays behind this
+  const mine = ++historyRequest, before = historyScreen();
+  const read = (end) => window.api.readSessionJsonl(session.sessionId, end);
+  const [result, agents, useMarks] = await Promise.all([
+    read(),
+    window.api.listSessionAgents(session.sessionId).catch(() => []),
+    HistoryMarks.load(session.sessionId),
+  ]);
+  if (mine !== historyRequest || historyScreen() !== before) return;
+  window.AgentsPage?.leave();
+  enterHistory(session, agents, useMarks);
+  jsonlViewerTitle.textContent = session.name || session.aiTitle || session.summary || session.sessionId;
+  jsonlViewerSessionId.textContent = session.sessionId;
+  writeHistory(result, agents, read, session);
+  // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
+  if (at && historyPage) historyFind.openAt(at);
+  else HistoryLeft.goBack(session.sessionId);
+  if (!at) jsonlViewerBody.focus({ preventScroll: true }); // the arrows scroll it, and its links are next
+}
+
+/** The view comes on screen for this session, with nothing in it yet. Also for the Agents page (agents-page.js). */
+function enterHistory(session, agents, useMarks) {
   hideAllViewers();
+  // The page of a project is none of those. Its strip and its pane stay beside the messages.
+  if (typeof projectViewer !== 'undefined' && projectViewer) projectViewer.style.display = 'none';
+  globalThis.showWindowTitle?.(); // it had the name of the project
   placeholder.style.display = 'none';
   terminalArea.style.display = 'none';
   jsonlViewer.style.display = 'flex';
+  closeJsonlDrawer();
+  jsonlSessionId = session.sessionId;
+  jsonlRefs?.clear();   // not for an agent's page: Back shows this one again
 
-  const displayName = session.name || session.aiTitle || session.summary || session.sessionId;
-  jsonlViewerTitle.textContent = displayName;
-  jsonlViewerSessionId.textContent = session.sessionId;
-  jsonlViewerBody.innerHTML = '';
+  historyFind.reset();
+  historySeek.reset();
+  HistoryLeft.reset();
+  historyAgents.start(session.sessionId, agents);
+  useMarks();
+  historySessionId = session.sessionId;
+  window.SessionLabels?.showInHistory(session);
+}
 
+let historyPage = null; // the page that is shown (history-page.js), or null
+
+/**
+ * result: { entries, start } or { error }, the last page of a session or of one of its agents.
+ * read(before) gives the page in front of the byte `before`; start 0 means there is none.
+ * part: the session, whose earlier parts can be put above it (history-parts.js).
+ */
+function writeHistory(result, agents, read, part = null) {
+  historyPage = null;
+  const body = jsonlViewerBody;
+  body.onscroll = () => { if (historyPage) historyPage.readOn(); HistoryLeft.scrolled(); };
   if (result.error) {
-    jsonlViewerBody.innerHTML = '<div class="plans-empty">Error loading messages: ' + escapeHtml(result.error) + '</div>';
+    body.innerHTML = '<div class="plans-empty">The messages could not be read: ' + escapeHtml(result.error) + '</div>';
     return;
   }
+  entryTimeFormats = {};
 
-  const rawEntries = result.entries || [];
+  const loose = new Map(), facts = new Map(); // what the parts that are shown still wait for
+  let held = []; // entries at the edge that may belong to a local command begun on the page before
+  let start, entries, results, agentsOf;
+  /** What is rendered from here on: this page, which goes in front of what is shown. */
+  function take(part) {
+    start = part.start || 0;
+    let raw = (part.entries || []).concat(held);
+    held = [];
+    if (start > 0) {
+      const first = raw.findIndex(e => !/<bash-input>|<bash-stdout>|<bash-stderr>/.test(getEntryText(e) || ''));
+      held = raw.slice(0, first === -1 ? raw.length : first);
+      raw = raw.slice(held.length);
+    }
+    // Merge consecutive local command entries (caveat + bash-input + stdout/stderr)
+    entries = mergeLocalCommandEntries(raw);
+    results = historyResults(entries, loose);
+    agentsOf = agents && agents.length ? historyAgentLookup(agents, entries, facts) : null;
+    return { total: entries.length, more: start > 0 };
+  }
 
-  // Merge consecutive local command entries (caveat + bash-input + stdout/stderr)
-  const entries = mergeLocalCommandEntries(rawEntries);
-
-  // Build tool_use_id → result content map so results render under their tool call
-  const toolResultMap = new Map();
-  for (const entry of entries) {
-    const blocks = entry.message?.content || entry.content;
-    if (!Array.isArray(blocks)) continue;
-    for (const block of blocks) {
-      if (block.type === 'tool_result' && block.tool_use_id) {
-        toolResultMap.set(block.tool_use_id, block.content || block.output || '');
+  const { total, more } = take(result);
+  let reader = createHistoryReader();
+  let toStart = false;
+  const earlierRow = (isMore) => (isMore ? buildJsonlEarlierRow(() => { toStart = true; page.readOn(); }) : null);
+  let row = earlierRow(more);
+  const page = historyPage = createHistoryPage({
+    total, more, head: row,
+    render: (i) => entries[i] && reader.take(entries[i], renderJsonlEntry(entries[i], results, agentsOf), results),
+    dress: dressHistorySlice,
+    isTall: () => !page.el.isConnected || page.el.offsetHeight > 2 * body.clientHeight,
+    beforeAdd: () => {
+      if (!page.el.isConnected || !page.count || body.scrollTop >= 1) return null;
+      // Nothing to scroll yet: the newest message stays in view.
+      if (body.scrollHeight <= body.clientHeight) return () => { body.scrollTop = body.scrollHeight; };
+      // The browser keeps the view still when something is added above it, but not at the very top.
+      body.scrollTop = 1;
+      return null;
+    },
+    earlier: async () => {
+      try {
+        const part = await read(start);
+        if (part.error) throw new Error(part.error);
+        return take(part);
+      } catch (err) {
+        page.failed = err.message;
+        return take({ entries: [] });
       }
-    }
-  }
-
-  let rendered = 0;
-  for (const entry of entries) {
-    const el = renderJsonlEntry(entry, toolResultMap);
-    if (el) {
-      jsonlViewerBody.appendChild(el);
-      rendered++;
-    }
-  }
-
-  if (rendered === 0) {
-    jsonlViewerBody.innerHTML = '<div class="plans-empty">No messages found in this session.</div>';
-  }
-
-  // Click-to-fullscreen for inline images
-  jsonlViewerBody.querySelectorAll('.jsonl-clickable-img').forEach(img => {
-    img.onclick = () => {
-      const overlay = document.createElement('div');
-      overlay.className = 'jsonl-screenshot-fullscreen';
-      const fullImg = document.createElement('img');
-      fullImg.src = img.src;
-      overlay.appendChild(fullImg);
-      overlay.onclick = () => overlay.remove();
-      document.body.appendChild(overlay);
-    };
+    },
+    near: () => page.el.isConnected && body.clientHeight > 0 && body.scrollTop < body.clientHeight,
+    all: () => toStart || historyFind.needs(page) || historySeek.needs(page) || HistoryLeft.needs(page) || historyJump.needs(page) || HistoryMarks.needs(page),
+    written: () => historyJump.written(page),
   });
+  page.parts = [];   // the earlier sessions above this one, the first one first
 
+  /** Puts the messages of an earlier part above all others. Answers what went wrong, or nothing. */
+  async function showPart(session) {
+    const readPart = (end) => window.api.readSessionJsonl(session.sessionId, end);
+    let got, itsAgents;
+    try {
+      [got, itsAgents] = await Promise.all([readPart(), window.api.listSessionAgents(session.sessionId).catch(() => [])]);
+    } catch (err) { got = { error: err.message }; }
+    if (got.error) return got.error;
+    if (!page.el.isConnected) return undefined; // the reader went elsewhere
+    const of = { sessionId: session.sessionId, list: itsAgents };
+    agents = itsAgents.map((agent) => ({ ...agent, of }));
+    read = readPart;
+    part = session;
+    loose.clear();
+    facts.clear();
+    reader = createHistoryReader();
+    toStart = false;
+    page.parts.unshift(session.sessionId);
+    const taken = take(got);
+    row = earlierRow(taken.more);
+    page.goOn(taken, row);
+    page.whenDone(atBeginning);
+    historyFind.again();
+    return undefined;
+  }
+
+  body.replaceChildren(page.el);
+  page.start();
   // Scroll to the bottom so the most recent messages are visible
-  jsonlViewerBody.scrollTop = jsonlViewerBody.scrollHeight;
+  body.scrollTop = body.scrollHeight;
+  const atBeginning = () => {
+    if (page.failed) {
+      tellIn(row.querySelector('.jsonl-earlier-text'), 'Earlier messages could not be loaded. ' + page.failed);
+      row.querySelector('.jsonl-earlier-start').remove();
+      row.className += ' failed';
+      return;
+    }
+    if (row) row.remove();
+    const firstDay = reader.firstDay();
+    if (firstDay && page.count) {
+      const short = body.scrollHeight <= body.clientHeight;
+      page.el.prepend(firstDay);
+      if (short) body.scrollTop = body.scrollHeight; // the newest message stays in view
+    }
+    if (!page.count) page.el.innerHTML = '<div class="plans-empty">This session has no messages yet.</div>';
+    const before = historyParts.before(part);
+    if (before) {
+      const short = body.scrollHeight <= body.clientHeight;
+      page.el.prepend(historyParts.line(before, () => showPart(before.session)));
+      if (short) body.scrollTop = body.scrollHeight;
+    }
+    if (toStart && page.count && page.el.isConnected) body.scrollTop = 0;
+  };
+  page.whenDone(atBeginning);
+}
+
+/** The row at the top of the view while there are earlier messages. */
+function buildJsonlEarlierRow(goToStart) {
+  const row = document.createElement('div');
+  row.className = 'jsonl-earlier';
+  const text = document.createElement('span');
+  text.className = 'jsonl-earlier-text';
+  const button = document.createElement('button');
+  button.className = 'jsonl-earlier-start';
+  button.textContent = 'Go to the first message';
+  button.onclick = () => {
+    button.disabled = true;
+    button.textContent = 'Loading earlier messages\u2026';
+    goToStart();
+  };
+  row.appendChild(text);
+  row.appendChild(button);
+  return row;
+}
+
+function showFullscreenImage(src) {
+  const overlay = document.createElement('div');
+  overlay.className = 'jsonl-screenshot-fullscreen';
+  const fullImg = document.createElement('img');
+  fullImg.src = src;
+  overlay.appendChild(fullImg);
+  overlay.onclick = () => overlay.remove();
+  document.body.appendChild(overlay);
+}
+
+// Pure date helpers, exported for tests. The file touches no DOM at load time,
+// so it can be required directly.
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { formatEntryTime, formatEntryTimeTitle };
 }

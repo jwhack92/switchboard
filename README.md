@@ -1,67 +1,12 @@
 # Switchboard
 
-Your command center for Claude Code sessions.
+One desktop app for all your Claude Code sessions.
 
-Switchboard is a desktop app that gives you a unified view of all your Claude Code sessions across every project. Launch, resume, fork, and monitor sessions from a single window — no more juggling terminal tabs or digging through `~/.claude/projects` to find that one conversation from last week.
+Switchboard lists the Claude Code sessions of every folder on your computer. You can start, resume, fork and watch them there, in one window or in several. It runs on Windows, macOS and Linux, and uses the `claude` program that you have installed.
 
 ![Switchboard](build/screenshot.png)
 
-### Key Features
-
-- **Session Browser** — All your Claude Code sessions, organized by project, searchable by content
-- **Built-in Terminal** — Connect to running sessions or launch new ones without leaving the app
-- **Status Notifications** — In-app alerts when a session is waiting for permission approval or user input
-- **Fork & Resume** — Branch off from any point in a session's history
-- **Full-Text Search** — Find any session by what was discussed, not just when it happened
-- **IDE Emulation** — Switchboard acts as an IDE for Claude CLI, showing file diffs and opens in a side panel where you can accept, reject, or edit changes before they're applied. Supports both inline and side-by-side diff views. Disable this in Global Settings if you prefer Claude to use your own editor (VS Code, Cursor, etc.)
-- **Plans & Memory** — Browse and edit your plan files and CLAUDE.md memory in one place
-- **Activity Stats** — Heatmap of your coding activity across all projects
-- **Session Names** — Picks up session names from Claude Code's `/rename` command automatically
-
-## Session Grid Overview
-
-Toggle the grid overview from the sidebar for a bird's-eye view of all your open sessions at once, grouped by project.
-
-![Session Grid Overview](build/screenshot-grid.png)
-
-- **Live terminals** — Every open session renders its full terminal in a card, so you can monitor multiple Claude agents simultaneously.
-- **Status at a glance** — Each card shows a running/stopped/busy indicator dot and last-activity timestamp.
-- **Click to focus, double-click to expand** — Click a card header to focus it; double-click to switch back to single-terminal view for that session.
-- **Persistent** — Grid preference is saved across restarts.
-
-## File Preview Side Panel & Claude IDE MCP Emulator
-
-Switchboard can act as an IDE for your Claude Code sessions. When enabled, Claude's file opens and proposed edits appear in a side panel next to the terminal instead of being sent to an external editor.
-
-![IDE Emulation](build/screenshot-ide.png)
-
-- **Diff review** — When Claude proposes a file change, it shows up as a diff in the side panel. You can review the changes and accept or reject them directly.
-- **Inline & side-by-side** — Toggle between inline (unified) and side-by-side diff views. Your preference is remembered across sessions.
-- **Partial acceptance** — In inline mode, you can accept or reject individual chunks within a diff, then submit the final result.
-- **File viewer** — Clickable file links in terminal output (OSC 8 hyperlinks) open in the side panel with syntax highlighting.
-
-To disable IDE emulation entirely (e.g. if you want Claude to use VS Code or Cursor instead), uncheck **IDE Emulation** in **Global Settings**. This stops Switchboard from registering as an IDE, so Claude CLI will discover and connect to your real editor. Changes take effect on new sessions — running sessions are not affected.
-
-## Status Notifications
-
-Switchboard monitors all your sessions in the background and shows status indicators in the sidebar so you can tell at a glance which sessions need attention — even when you're working in a different one.
-
-![Status Notifications](build/screenshot-notifications.png)
-
-- **Waiting for input** — A session that needs your response is highlighted so you don't miss it.
-- **Permission approval** — When Claude is blocked waiting for a permission grant, the session badge lets you know immediately.
-- **Activity indicators** — See which sessions are actively running, idle, or finished.
-
-## Editor
-
-| Shortcut | Action |
-|----------|--------|
-| `Cmd+F` / `Ctrl+F` | Find in file (also works in terminal) |
-| `Cmd+G` / `Ctrl+G` | Go to line |
-
 ## Download
-
-Grab the latest release for your platform:
 
 **[Download Switchboard](https://github.com/doctly/switchboard/releases/latest)**
 
@@ -69,109 +14,191 @@ Grab the latest release for your platform:
 - **Windows**: `.exe` installer
 - **Linux**: `.AppImage`, `.deb`, or `.pacman` (Arch/Manjaro)
 
-## Prerequisites
-
-- **Node.js** 20+
-- **npm** 10+
-- Platform build tools for native modules:
-  - **macOS**: Xcode Command Line Tools (`xcode-select --install`)
-  - **Linux**: `build-essential`, `python3` (`sudo apt install build-essential python3`)
-  - **Windows**: Visual Studio Build Tools or `npm install -g windows-build-tools`
-
-## Development Setup
+These are the releases of the upstream project, `doctly/switchboard`. They do not have everything that is described here. For that, run Switchboard from this source folder:
 
 ```bash
-# Install dependencies (runs postinstall automatically)
-npm install
-
-# Start the app
-npm start
+npm install        # also builds the native modules for Electron
+npm start          # bundles CodeMirror and Mermaid and starts the app
 ```
 
-`npm start` bundles CodeMirror and launches Electron. For faster iteration after the first run:
+It needs Node.js 22.12+, npm 10+ and the build tools for native modules:
 
-```bash
-npm run electron
-```
+- **macOS**: Xcode Command Line Tools (`xcode-select --install`)
+- **Linux**: `sudo apt install build-essential python3`
+- **Windows**: Visual Studio Build Tools with the C++ tools, and Python
 
-## Building
+## What you do every day
 
-All build commands bundle CodeMirror first, then invoke electron-builder.
+On a Mac, use `Cmd` for `Ctrl`.
 
-```bash
-# Current platform
-npm run build
+1. **Start a session.** `Ctrl+Shift+B`: type what it is to do, choose the folder, press `Enter`. **+** on a folder starts one there.
+2. **Go to a session.** Click it in the list, or press `Ctrl+Shift+P` and type a part of its name or folder. One that does not run is resumed.
+3. **Answer what waits.** `Ctrl+Shift+A` lists every open question with its choices as buttons. `Ctrl+Shift+J` goes to the session that has waited longest.
+4. **See what happened while you were away.** `Ctrl+Shift+S` shows what each session did since you last looked at it.
+5. **Use a text again.** `Ctrl+Shift+E` puts a saved prompt, a command or a skill at the prompt of the session.
+6. **Tell all of them something.** `Ctrl+Shift+Y` sends one message to all running sessions, each when it can take it.
+7. **Look at what changed.** **Changed files** in the terminal header lists the files of a session. The Git tab of a project has all changes, and commits them.
+8. **Watch several at once.** `Ctrl+Shift+G` shows the open sessions as a grid. `Ctrl+Shift+N` opens another window.
+9. **Find an old conversation.** The box above the list finds words in all of them. **Message history** in the menu of a session shows one without starting it.
+10. **Stop for today.** Quitting asks first when a session still works. The next start offers to reopen your sessions.
 
-# Platform-specific
-npm run build:mac     # DMG + zip (arm64 + x64)
-npm run build:win     # NSIS installer (x64 + arm64)
-npm run build:linux   # AppImage + deb + pacman (x64 + arm64)
-```
+**Help** in the status bar, or `F1` outside a terminal, has every feature and all keys, with one search. Type a word for what you want, such as `queue` or `dark`.
 
-Output goes to `dist/`.
+## Everything else
 
-### Building on Arch / Manjaro
+- [A day with many sessions](docs/a-day-with-many-sessions.md): how to work with 10 to 20 sessions in three windows
+- [Finding and sorting sessions](docs/finding-sessions.md): the list, filters, groups, search, labels and colors, tidying up
+- [Starting, resuming and ending sessions](docs/starting-sessions.md): options, start sets, forks, handoffs, cloud sessions, copies, deleting
+- [Writing to sessions](docs/writing-to-sessions.md): saved prompts, next messages, the menu of the terminal, model and effort, Remote Control
+- [Seeing what needs you](docs/what-needs-you.md): notifications, setting aside, voice, usage limits, memory and CPU
+- [Several windows and the session grid](docs/windows-and-grid.md): moving sessions, closing windows, full screen
+- [Reviewing what sessions changed](docs/reviewing-changes.md): message history, changed files, commits, worktrees, several attempts, merging, pull requests
+- [Files beside the terminal, and IDE emulation](docs/files-and-ide.md): find and replace, files by hand, plans and agent files
+- [Projects and tasks](docs/projects.md): folders, tracks, and the tasks of `tasks.json`
+- [Scheduled tasks](docs/schedules.md): sessions that start at set times
+- [Settings, keys and another computer](docs/settings.md): look, own keys, export and import, updates, the log
+- [Keeping sessions over a quit or an update](docs/keep-running.md): how they go on while Switchboard is closed, and the limits
+- [Changing the version, and going back](docs/upgrade.md), for a copy that runs from a source folder
+- [Changing the colors](docs/customizing-colors.md), in French
+- [Development, building and releasing](docs/development.md)
 
-The `deb` and `pacman` targets are built via the `fpm` binary bundled by
-electron-builder, which links against `libcrypt.so.1`. Arch ships `libxcrypt`
-without that legacy ABI, so install the compat shim once:
+## Keyboard
 
-```bash
-sudo pacman -S libxcrypt-compat
-```
+These are the keys as they are at first. You can [change](docs/settings.md#keys) those that work everywhere in the app. `Ctrl+Shift+H` opens Help at the keys, from a terminal too.
 
-`AppImage` builds without it.
+<!-- The table is written by scripts/readme-keys.js from public/keyboard-keys.js. -->
 
-The pacman package is published as **`switchboard-doctly`** rather than
-`switchboard` because the Arch `extra` repo already ships a package named
-`switchboard` (elementary OS's Pantheon Control Center). Renaming avoids the
-file-conflict that would block installation alongside it. The app itself is
-still called Switchboard everywhere users see it — only the package identity
-changes. Uninstall later with `sudo pacman -R switchboard-doctly`.
+On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means that the app has no such key there.
 
-## Releasing
+| Key | Mac | What it does | Where |
+|-----|-----|--------------|-------|
+| `Ctrl+Shift+P` | | Open or close the quick switcher | Everywhere, but not over a dialog |
+| `Ctrl+Shift+J` | | **Up next**: go to the session that has waited longest for you; when none needs you, to the one of this window that finished first and is not read | Everywhere, but not over a dialog |
+| `Ctrl+Shift+A` | | Open or close **Needs you**: answer the open questions of all sessions | Everywhere, but not over a dialog |
+| `Ctrl+Shift+S` | | Open or close **Since you were away**: what each session did since you last looked at it | Everywhere, but not over a dialog |
+| `Ctrl+Shift+Y` | | Open or close **Message all sessions** | Everywhere, but not over a dialog |
+| `Ctrl+Shift+E` | | Open the saved prompts, commands, skills and agents of the session; close them again | Everywhere, but not over a dialog |
+| `Ctrl+Shift+B` | | Start a session: type what it is to do; close the field again | Everywhere, but not over a dialog |
+| `Ctrl+Shift+G` | | Show or leave the session grid | Everywhere, but not over a dialog |
+| `Ctrl+Shift+L` | | Open or close the list of the files last opened in this session | Everywhere, but not over a dialog |
+| `Ctrl+Shift+M` | | New session in the project or folder of the current one, with the usual settings | Everywhere, but not over a dialog |
+| `Ctrl+Shift+N` | | New window | Everywhere, but not over a dialog |
+| `Ctrl+Shift+T` | | New Scratch session, one that belongs to no project | Everywhere, but not over a dialog |
+| `Ctrl+Shift+O` | | Move the current session to a new window | Everywhere, but not over a dialog |
+| `Ctrl+Shift+[`, `Ctrl+Shift+]` | | Previous, next open session | Everywhere except the editors, where they fold |
+| `Ctrl+Up`, `Ctrl+Down` | | Previous, next open session. In the grid: the card above, below | Everywhere except text fields and editors |
+| `Ctrl+Left`, `Ctrl+Right` | | In a terminal: one word back, forward (Windows and Linux). Elsewhere: previous, next open session. In the grid: the card on that side | Everywhere except text fields and editors |
+| `F6`, `Shift+F6` | same | From the terminal to the list of sessions and back. With the file panel open: to the next, previous of the three | Everywhere, but not over a dialog |
+| `Alt+Left`, `Alt+Right`, side buttons of the mouse | `Option+Left`, `Option+Right` | Back, forward through the sessions and pages of this window. In the file panel: through its files | Keys: outside terminals and text fields. Mouse: everywhere, but not over a dialog |
+| `Ctrl+Shift+X` | | Open or close **Agents**: what the agents of the current session do | Everywhere, but not over a dialog |
+| `F1` | same | Open or close Help | Everywhere, but not over a dialog. In a terminal the key goes to the program |
+| `Ctrl+Shift+H` | | Open Help at the keys; close it again | Everywhere, but not over a dialog |
+| `Ctrl++`, `Ctrl+-`, `Ctrl+0` | | Zoom in, zoom out, normal size | Everywhere else |
+| `Ctrl++`, `Ctrl+-`, `Ctrl+0`, `Ctrl+mouse wheel` | `Cmd++`, `Cmd+-`, `Cmd+0`, `Ctrl+mouse wheel` | Text size of files, previews and the message history | While the keyboard or the pointer is there |
+| `F11` | `Ctrl+Cmd+F` | Full screen | Everywhere |
+| `Ctrl+R` | – | Reload the window. Sessions keep running | Outside a terminal |
+| `Ctrl+Q` (Linux only) | `Cmd+Q` | Quit | Outside a terminal; Mac: everywhere |
+| – | `Cmd+H`, `Option+Cmd+H` | Hide the app, hide the others | Everywhere |
+| `Ctrl+Shift+D` | | Save a report on the terminal display and repaint it | Everywhere |
+| `Ctrl+Shift+I` | `Option+Cmd+I` | Developer tools | Everywhere |
+| `Shift+Enter` | same | New line | Terminal |
+| `Ctrl+Enter` | – | Send now, without waiting for the current turn. In a plain terminal: new line | Terminal |
+| `Ctrl+C` | | Copy the selected text. On Windows and Linux without a selection it goes to the program | Terminal |
+| `Ctrl+V` | | Paste text, a picture, or the paths of copied files | Terminal |
+| `Menu`, `Shift+F10` | same | Open the menu of the terminal at the cursor | Terminal |
+| `Shift+PageUp`, `Shift+PageDown` | same | Scroll one page up, down | Terminal |
+| `Esc`, or hold `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
+| `Ctrl+mouse wheel` | same | Font size of the terminals | Over a terminal |
+| `Ctrl+F` | | Find. In a list of files: in all files of the folder | Terminal, editors, diffs, files, message history |
+| `Ctrl+F`, `/` | `Cmd+F`, `/` | Find a setting. `Enter` goes to the first one found | Settings |
+| `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
+| `B` | same | Bookmark the message, or take the bookmark off | Message history |
+| `N`, `P` | same | Next, previous bookmark | Message history |
+| `Ctrl+A` | | Select all loaded messages | Message history |
+| `Up`, `Down`, `Home`, `End` | same | Go through the agents. `Enter` shows the conversation of one | List of agents |
+| `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown` | same | Go to a row. With `Shift`: choose up to there | Tidy up sessions |
+| `Space` | same | Choose the session, or not | Tidy up sessions |
+| `Ctrl+A` | | Choose all sessions that are shown, but none with a mark | Tidy up sessions |
+| `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown` | same | Choose a file or folder. Typed letters go to a name | The Files panel next to a terminal |
+| `Enter`, `Right` | same | Open it. `Right`: folders only | The Files panel next to a terminal |
+| `Left`, `Backspace` | same | Go to the folder above | The Files panel next to a terminal |
+| `F5` | same | Read the folder again | The Files panel next to a terminal |
+| `Esc` | same | Back to the terminal | The Files panel next to a terminal |
+| `Up`, `Down`, `PageUp`, `PageDown` | same | Choose a file or line that was found | Find field of a list of files |
+| `Enter` | same | Open it. The keyboard stays in the list | Find field of a list of files |
+| `F5` | same | Search again | Find field of a list of files |
+| `Ctrl+H` | `Option+Cmd+F` | Replace in the files of the folder | A list of files, and its find field |
+| `Enter` | same | Replace the chosen match and go to the next. `Shift+Enter`: all in this file. `Ctrl+Enter`: all | Replace field of a list of files |
+| `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
+| `F2` | same | Rename the file or folder | Files tab of a project |
+| `Delete` | `Delete`, `Cmd+Backspace` | Move it to the recycle bin, after a question | Files tab of a project |
+| `Ctrl+X`, then `Ctrl+V` | | Move it to the chosen folder; `Esc` before that lets go of it. `Ctrl+V` alone copies in the files that were copied outside | Files tab of a project |
+| `Ctrl+Z` | | Take back the last rename or move | Files tab of a project |
+| `Up`, `Down`, `Home`, `End` | same | Go through sessions and folders. `Tab` goes to the buttons of a session | Sessions list |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu) | Sessions list |
+| `Enter` | same | Open the session; open or close the folder | Sessions list |
+| `Right`, `Left` | same | Open, close a folder; `Left` on a session goes to its folder | Sessions list |
+| `Menu`, `Shift+F10` | same | Open the menu of the session or folder | Sessions list |
+| `Esc` | same | Back to the session on screen | Sessions list |
+| `Ctrl+S` | | Save | Editors, not the diffs of a session |
+| `Ctrl+G` | | Go to line | Editors, inline diff |
+| `Tab`, `Shift+Tab` | same | Indent more, less | Editors |
+| `Ctrl+M` | `Shift+Option+M` | `Tab` goes to the next button; press it again and `Tab` indents. For once: `Esc`, then `Tab` | Editors |
+| `Ctrl+D` | | Select the word, then the next same one too | Editors |
+| `Alt+click`, `Ctrl+Alt+Up`, `Ctrl+Alt+Down` | `Option+click`, `Option+Cmd+Up`, `Option+Cmd+Down` | One more cursor: there, above, below. `Esc` leaves one | Editors |
+| `Alt+drag` | `Option+drag` | Select a column | Editors |
+| `Ctrl+/` | | Turn the lines into a comment, or back | Editors |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the lines up, down. With `Shift`: copy them | Editors |
+| `Ctrl+Shift+K` | | Delete the lines | Editors |
+| `Ctrl+Shift+[`, `Ctrl+Shift+]` | `Option+Cmd+[`, `Option+Cmd+]` | Fold, unfold | Editors, diffs |
+| `Ctrl+Alt+[`, `Ctrl+Alt+]` | `Ctrl+Option+[`, `Ctrl+Option+]` | Fold all, unfold all | Editors, diffs |
+| `Ctrl+Z`, `Ctrl+Y` | `Cmd+Z`, `Cmd+Shift+Z` | Undo, redo | Editors, text fields |
+| `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
+| `Ctrl+click`, `F12` | `Cmd+click`, `F12` | Open the file that is named there, or at the cursor | Editors |
+| `Ctrl+J` | | Go to symbol: a function, class or heading of the file. `Esc` goes back | Editors, previews |
+| `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
+| `F7`, `Shift+F7` | same | Next, previous change | A diff that a session shows next to its terminal |
+| `O` | same | Open the file at this change | Changes, on the Git tab of a project |
+| `E` | same | Edit the file in its diff, at this line. `Esc` goes back | Changes, on the Git tab of a project |
+| `T` | same | Take back this change: the file gets the lines from before | Changes, on the Git tab of a project |
+| `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
+| `S` | same | Stage the file; take it out of the index again | Changes, on the Git tab of a project |
+| `Ctrl+Enter` | | Commit what is staged | Commit message in Changes |
+| `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Ctrl+A` | `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Cmd+A` | Select up to a file, one more, all. `Escape` selects none | List of files in Changes |
+| `Up`, `Down`, `Home`, `End` | same | Go through the files and folders. `Enter` shows a file | List of files in Changes |
+| `Right`, `Left` | same | Open, close a folder; `Left` on a file goes to its folder | List of files in Changes, by folder |
+| `Up`, `Down` | same | Choose a commit | Git history |
+| `Home`, `End` | same | First, last loaded commit | Git history |
+| `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare, Go to symbol |
+| `Home`, `End` | same | First, last row | Menus, My messages, Bookmarks |
+| `Right`, `Left` | same | Open, close a submenu | Menus |
+| `Shift+Enter` | same | Turn the filter round: all but those. With the mouse: `Shift`+click | Running, Pinned, Today and From a schedule in the View menu |
+| `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus, the small window for answers |
+| `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; Go to symbol; dialogs; name fields |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Start the sessions | Several attempts… |
+| `Ctrl+Enter` | | On **New session in …**: set the options first | Quick switcher |
+| `Enter` | same | Start the session and go there. In the folder field: take the folder | New session field |
+| `Alt+Enter` | `Option+Enter` | Start the session with the text at its prompt, not sent | New session field |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Start the session and stay here | New session field |
+| `Shift+Enter` | same | New line | New session field |
+| `Up`, `Down` | same | Choose a file, folder, command or skill | List of files or commands in a text for Claude |
+| `Enter` | same | Take it. Nothing is sent while the list is open | List of files or commands in a text for Claude |
+| `Tab` | same | Take it; of a folder list what is in it | List of files or commands in a text for Claude |
+| `Enter` | same | Put the prompt at the prompt of the session, into the field, or start with it | Saved prompts |
+| `Enter` | same | Save the set, or its new name | Start sets |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Send it too. In the list for a new session: show the options first | Saved prompts |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Save | Scheduled task dialog, a saved prompt you edit, Next messages |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Start it. `Enter` makes a new line | New cloud session |
+| `Ctrl+Enter` | same, or `Cmd+Enter` | Send the message to the ticked sessions | Message all sessions |
+| `Enter`, `Space` | same | Show the context of a session | Session table on the Tokens page |
+| `Up`, `Down` | same | Previous, next session. `Tab` goes to its buttons | Needs you, Since you were away |
+| `1` to `9` | same | Go to the choice with that number. `Enter` sends it | Needs you, the small window for answers |
+| `Up`, `Down`, `Page Up`, `Page Down` | same | Previous, next answer or button; previous, next session that waits | The small window for answers |
+| `Left`, `Right`, `Home`, `End` | same | Previous, next, first, last value of the line | Plan usage |
+| `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
+| `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
+| `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol, the small window for answers |
 
-Releases are driven by git tags:
-
-```bash
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-The GitHub Actions workflow builds for all platforms and publishes to GitHub Releases. You can also release locally:
-
-```bash
-npm run release   # builds + publishes to GitHub Releases
-```
-
-Set `GH_TOKEN` in your environment (a GitHub personal access token with `repo` scope).
-
-## Auto-Updates
-
-The app uses `electron-updater` to check for updates from GitHub Releases on launch and every 4 hours. Updates are only checked in packaged builds (not during development). The flow:
-
-1. App auto-downloads updates in the background
-2. A toast notification appears when the update is ready
-3. User can restart immediately or dismiss (installs on next quit)
-
-## Code Signing
-
-For distribution, set these environment variables:
-
-- **macOS**: `CSC_LINK` (p12 certificate) and `CSC_KEY_PASSWORD`, or sign via Keychain
-- **Windows**: `CSC_LINK` and `CSC_KEY_PASSWORD` for EV/OV code signing
-- Set `CSC_IDENTITY_AUTO_DISCOVERY=false` to skip signing (CI artifact builds)
-
-The macOS build uses custom entitlements (`build/entitlements.mac.plist`) to allow JIT and unsigned memory execution, required by native modules (node-pty, better-sqlite3).
-
-## Project Structure
-
-```
-main.js            Electron main process
-preload.js         Context bridge (IPC bindings)
-db.js              SQLite session cache & metadata
-public/            Renderer (HTML/CSS/JS)
-scripts/           Build & postinstall scripts
-build/             Icons, entitlements, builder resources
-.github/workflows/ CI/CD
-```
+An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.

@@ -1,26 +1,80 @@
 // --- Sidebar rendering ---
 // Depends on globals: sidebarContent, openSessions, activeSessionId, activePtyIds,
 // pendingSessions, sessionMap, sortedOrder, searchMatchIds,
-// searchMatchProjectPaths, showStarredOnly, showRunningOnly, showTodayOnly,
+// searchMatchProjectPaths, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly,
 // visibleSessionCount, sessionMaxAgeDays, attentionSessions, responseReadySessions,
 // sessionBusyState, cachedProjects, cachedAllProjects, gridCards, gridViewActive (app.js)
-// Depends on: cleanDisplayName, formatDate, escapeHtml (utils.js), ICONS (icons.js),
+// Depends on: cleanDisplayName, escapeHtml (utils.js), ICONS (icons.js), stampHtml (stamp-html.js),
+// folderDisplayName, isScratchFolder (scratch-session.js),
+// SidebarModel (sidebar-model.js), the row's state and the count line (sidebar-row.js),
+// roll-ups, edge chips, rows of unlisted alarms and the row height (sidebar-layout.js),
+// SidebarMenu: the menus of rows and headers (sidebar-menu.js); showContextMenu,
+// sessionMoveItems and PICONS (projects-view.js), openMoveMenu (session-drag.js),
+// SessionChains: one row for work with several parts (session-chains.js),
+// SidebarDetails: the card beside a row (sidebar-details.js),
+// SidebarMotion: what waits under the pointer, and the slide (sidebar-motion.js),
+// SidebarKeys: the keyboard in the list (sidebar-keys.js),
+// Attempts: sessions that try one task stand under its name (attempts.js),
+// ListViews: other groupings and orders than by folder (list-views.js), SidebarStrip (sidebar-strip.js),
+// FolderGroups, FolderGroupsView: folders under the name of their group (folder-groups-view.js),
+// stateForSession, isSessionSetAside, projectOrder (signals-client.js), SetAside (set-aside.js), nestWorktrees, worktreeName, samePathKey,
+// WORKTREE_PATH (worktree-groups.js), runsElsewhere, buildElsewhereMark (session-elsewhere.js),
+// buildSearchPassage, bindSearchPassage (search-view.js), focusSessionView,
+// dropUnopened (open-failure.js, app.js), noteArchived (archive-undo.js),
+// toggleArchiveSession, copyIdItems (projects-view.js), askSessionName (switcher-actions.js),
 // showSession (terminal-manager.js), confirmAndStopSession, pollActiveSessions,
 // showNewSessionPopover, openSettingsViewer, showResumeSessionDialog,
 // showJsonlViewer, forkSession, openSession, loadProjects, markUnread,
-// clearUnread, refreshSidebar (app.js/dialogs.js)
+// clearUnread, refreshSidebar, stopSessionForArchive (app.js/dialogs.js)
 
-function slugId(slug) {
-  return 'slug-' + slug.replace(/[^a-zA-Z0-9_-]/g, '_');
+// A session counts as running while its PTY is alive, or while it's pending —
+// a just-launched session has no PTY in activePtyIds until the next poll. A
+// pending session whose process died is marked exited and no longer counts.
+function isSessionRunning(sessionId) {
+  if (activePtyIds.has(sessionId)) return true;
+  const pending = pendingSessions.get(sessionId);
+  return !!pending && !pending.exited;
+}
+
+/** Its terminal could not be started, and the reason is on screen in its place (open-failure.js). */
+const didNotOpen = (sessionId) => !!openSessions.get(sessionId)?.openFailure;
+
+/** Whether a session has a row in its project's group, or is one of the older ones. */
+function isListedAbove(session) {
+  const id = session.sessionId;
+  return SidebarModel.isAboveFold({
+    // A signal can report a start before this window's list of running ids has it.
+    // One in another program runs too, and nobody may have it in view.
+    alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live || runsElsewhere(id),
+    // What did not open is for the user to settle, as an alarm is.
+    // With no signals there is none, and thousands have none.
+    alarm: (sessionSignals.has(id) && stateForSession(session).alarm) || didNotOpen(id),
+    starred: !!session.starred,
+    unread: responseReadySessions.has(id),
+    aside: isSessionSetAside(id),
+  });
+}
+
+/** What a folder is called where it does not stand under its parent. */
+function listedFolderName(projectPath) {
+  const worktree = WORKTREE_PATH.exec(projectPath);
+  return worktree ? `${folderDisplayName(worktree[1])} · ${worktree[2]}` : folderDisplayName(projectPath);
+}
+
+/** With its folder: one plan can have old sessions in two of them, and an id is on the page once. */
+function slugId(fId, slug) {
+  return 'slug-' + fId + '-' + slug.replace(/[^a-zA-Z0-9_-]/g, '_');
 }
 
 function folderId(projectPath) {
-  return 'project-' + projectPath.replace(/[^a-zA-Z0-9_-]/g, '_');
+  // Every other character by its number, not as one and the same "_": two
+  // projects with one id would share their rows and buttons.
+  return 'project-' + projectPath.replace(/[^a-zA-Z0-9-]/g, (c) => '_' + c.charCodeAt(0).toString(16) + '_');
 }
 
-function buildSlugGroup(slug, sessions) {
+function buildSlugGroup(fId, slug, sessions) {
   const group = document.createElement('div');
-  const id = slugId(slug);
+  const id = slugId(fId, slug);
   const expanded = getExpandedSlugs().has(id);
   group.className = expanded ? 'slug-group' : 'slug-group collapsed';
   group.id = id;
@@ -28,8 +82,7 @@ function buildSlugGroup(slug, sessions) {
   const mostRecent = sessions.reduce((a, b) =>
     new Date(b.modified) > new Date(a.modified) ? b : a);
   const displayName = cleanDisplayName(mostRecent.name || mostRecent.aiTitle || mostRecent.summary || slug);
-  const mostRecentTime = new Date(mostRecent.modified);
-  const timeStr = formatDate(mostRecentTime);
+  const age = SidebarModel.ageText(new Date(mostRecent.modified).getTime(), Date.now());
 
   const header = document.createElement('div');
   header.className = 'slug-group-header';
@@ -52,12 +105,12 @@ function buildSlugGroup(slug, sessions) {
 
   const meta = document.createElement('div');
   meta.className = 'slug-group-meta';
-  meta.innerHTML = `<span class="slug-group-dot${hasRunning ? ' running' : ''}"></span><span class="slug-group-count">${sessions.length} sessions</span> ${escapeHtml(timeStr)}`;
+  meta.innerHTML = `<span class="slug-group-dot${hasRunning ? ' running' : ''}"></span><span class="slug-group-count" title="${sessions.length} sessions of one plan">${sessions.length}</span><span class="slug-group-age">${age}</span>`;
 
   const archiveSlugBtn = document.createElement('button');
   archiveSlugBtn.className = 'slug-group-archive-btn';
   archiveSlugBtn.title = 'Archive all sessions in group';
-  archiveSlugBtn.innerHTML = ICONS.archive(14);
+  stampHtml(archiveSlugBtn, ICONS.archive(14));
 
   info.appendChild(nameEl);
   info.appendChild(meta);
@@ -111,231 +164,266 @@ function buildSlugGroup(slug, sessions) {
   return group;
 }
 
-function renderProjects(projects, resort) {
-  const newSidebar = document.createElement('div');
+/**
+ * What the header of a project or a worktree, and a folder's line in the Older
+ * fold, has at the right: badges, there only while they say something, and "+"
+ * and the menu, there under the pointer.
+ */
+function addHeaderButtons(header, project, { worktree = false } = {}) {
+  window.PinColors?.dressFolder(header, project.projectPath);
+  // Built by task-runner.js, which also repaints it between renders: a task that
+  // starts or fails shows at once. So it is always in the header, and the
+  // stylesheet hides one with nothing to say.
+  if (typeof createProjectTaskButton === 'function') header.appendChild(createProjectTaskButton(project, worktree));
 
-  // Sort project groups using sortedOrder as source of truth
-  if (!resort && sortedOrder.length > 0) {
-    const orderIndex = new Map(sortedOrder.map((e, i) => [e.projectPath, i]));
-    projects = [...projects].sort((a, b) => {
-      const aPos = orderIndex.get(a.projectPath);
-      const bPos = orderIndex.get(b.projectPath);
-      if (aPos !== undefined && bPos !== undefined) return aPos - bPos;
-      if (aPos === undefined && bPos !== undefined) return -1;
-      if (aPos !== undefined && bPos === undefined) return 1;
-      return 0;
-    });
+  const schedules = typeof schedulesForFolder === 'function' ? schedulesForFolder(project.projectPath) : [];
+  if (schedules.length) {
+    const scheduleBtn = document.createElement('button');
+    scheduleBtn.className = 'project-schedule-btn';
+    scheduleBtn.innerHTML = ICONS.schedule(14);
+    decorateScheduleButton(scheduleBtn, schedules);
+    header.appendChild(scheduleBtn);
   }
-  // projects are now in the correct order (data order for resort, preserved order otherwise)
 
-  // Detect worktree projects and group them under their parent
-  const worktreePattern = /^(.+?)\/\.claude\/worktrees\/([^/]+)\/?$/;
-  const worktreeMap = new Map(); // parentPath → [worktreeProject, ...]
-  const worktreeSet = new Set();
-  for (const project of projects) {
-    const match = project.projectPath.match(worktreePattern);
-    if (match) {
-      const parentPath = match[1];
-      if (!worktreeMap.has(parentPath)) worktreeMap.set(parentPath, []);
-      worktreeMap.get(parentPath).push(project);
-      worktreeSet.add(project.projectPath);
+  const button = (className, title, html) => {
+    const btn = document.createElement('button');
+    btn.className = className;
+    btn.title = title;
+    btn.setAttribute('aria-label', title);
+    stampHtml(btn, html);
+    header.appendChild(btn);
+  };
+  button('project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
+  button('project-more-btn', 'More actions', PICONS.dots(14));
+}
+
+const OLDER_FOLD_KEY = 'olderFoldOpen';    // per window, as the groups are
+const olderSessions = new Map();    // id of a folder's list in the Older fold -> its sessions, with or without a row
+const isOlderFoldOpen = () => sessionStorage.getItem(OLDER_FOLD_KEY) === '1';
+
+/** The one line for all sessions that have no row above, and under it, once opened, their folders. */
+function buildOlderFold(folders) {
+  olderSessions.clear();
+  const open = isOlderFoldOpen();
+  const older = SidebarModel.olderFold(folders, { visibleSessionCount, sessionMaxAgeDays, nowMs: Date.now(), closed: !open });
+  if (!older.folders.length) return null;
+  const fold = document.createElement('div');
+  fold.id = 'older-fold';
+  const head = document.createElement('div');
+  head.className = 'older-fold-head' + (open ? '' : ' collapsed');
+  head.innerHTML = `<span class="arrow">&#9660;</span> <span class="fold-label">${SidebarModel.foldLabel(older)}</span>`;
+  fold.append(head);
+  // Closed it holds no rows: there can be hundreds, and a render would build them all.
+  if (open) {
+    const list = document.createElement('div');
+    list.className = 'older-folders';
+    list.append(...older.folders.map(buildOlderFolder));
+    fold.append(list);
+  }
+  return fold;
+}
+
+function buildOlderFolder({ path, name, project, sessions, preview, total }) {
+  const fId = folderId(path);
+  const folder = document.createElement('div');
+  folder.className = 'older-folder';
+  folder.id = 'older-folder-' + fId;
+
+  const line = document.createElement('div');
+  line.className = 'sessions-more-toggle';
+  line.id = 'older-' + fId;
+  line.title = path;
+  const label = document.createElement('span');
+  label.className = 'older-folder-name';
+  label.textContent = name;
+  line.append(label);
+
+  const list = document.createElement('div');
+  list.className = 'sessions-older';
+  list.id = 'older-list-' + fId;
+  olderSessions.set(list.id, sessions);
+  // Behind "show all" there can be hundreds: they get their rows when it is clicked.
+  const isExpanded = !!document.getElementById(line.id)?.classList.contains('expanded');
+  // One that others just pushed there can be under the pointer, and stays until it leaves.
+  const isShownNow = (item) => {
+    const el = document.getElementById(item.kind === 'slug' ? slugId(fId, item.slug) : 'si-' + item.session.sessionId);
+    return el?.parentElement.id === list.id && !el.classList.contains('older-rest');
+  };
+  const shown = new Set(preview);
+  let hasRest = false;
+  for (const item of SidebarModel.groupBySlug(sessions, { fold: true })) {
+    const isShown = item.kind === 'slug' ? item.sessions.some((s) => shown.has(s)) : shown.has(item.session);
+    if (!isShown) {
+      hasRest = true;
+      if (!isExpanded && !isShownNow(item)) { list.dataset.unfilled = '1'; continue; }
     }
+    const el = item.kind === 'slug' ? buildSlugGroup(fId, item.slug, item.sessions) : buildSessionItem(item.session);
+    if (!isShown) el.classList.add('older-rest');
+    list.append(el);
   }
 
-  const newSortedOrder = [];
+  const addLabel = (className, text) => {
+    const el = document.createElement('span');
+    el.className = className;
+    el.textContent = text;
+    line.append(el);
+  };
+  // The stylesheet shows the one that applies.
+  if (hasRest) {
+    addLabel('sessions-more-label', `show all ${total}`);
+    addLabel('sessions-fewer-label', 'show fewer');
+  }
+  if (!total) addLabel('older-folder-empty', 'no sessions');
+  addHeaderButtons(line, project);
+  // Last, so that it does not move when the others come under the pointer.
+  if (sessions.some((s) => !s.archived)) {
+    const archiveBtn = document.createElement('button');
+    archiveBtn.className = 'sessions-older-archive-btn';
+    archiveBtn.title = 'Archive older sessions of this folder';
+    archiveBtn.setAttribute('aria-label', archiveBtn.title);
+    stampHtml(archiveBtn, ICONS.archive(14));
+    line.append(archiveBtn);
+  }
+  folder.append(line, list);
+  return folder;
+}
 
-  // Process a project's sessions: filter, sort, slug-group, order, and truncate.
-  // Returns { filtered, visible, older, sortOrderEntry } or null if project should be skipped.
+const boundRows = new WeakMap();    // row -> the session its clicks are for
+
+let shownView = null;    // the filters and the search the list on screen was drawn for
+
+function renderProjects(projects, resort) {
+  SidebarMotion.drawn();
+  const newSidebar = document.createElement('div');
+  const edgeChipsAt = (edge) => {
+    const el = document.createElement('div');
+    el.className = 'edge-chips edge-chips-' + edge;
+    el.id = 'edge-chips-' + edge;
+    return el;
+  };
+  const topChips = edgeChipsAt('top');
+  newSidebar.append(buildCountLine(), topChips);
+
+  const byPath = new Map(projects.map((project) => [project.projectPath, project]));
+  const paths = [...byPath.keys()];
+  const { group: groupBy, order: orderBy } = ListViews.now();
+  const byFolder = groupBy === 'folder';
+  const ordered = orderBy === 'name' ? ListViews.foldersByName(paths, byFolder ? FolderGroups.nameOf : undefined)
+    : SidebarModel.arrangeGroups(projectOrder, paths, { lastPaths: paths.filter(isScratchFolder) });
+  projects = (window.SearchOrder?.isOn() ? window.SearchOrder.folders(ordered, (path) => byPath.get(path).sessions) : ProjectStars.first(ordered, (path) => path))
+    .map((path) => byPath.get(path));
+
+  // One that is turned round only takes some out: nearly all are left, and stay in the Older fold.
+  const filters = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly];
+  const anyFilterActive = filters.includes(true) || searchMatchIds !== null;
+  const newSortedOrder = [];
+  const olderFolders = [];    // what stays below the fold, by folder
+
+  // Process a project's sessions: filter, take out the ones that go below the
+  // fold, and sort the others. A session above it is always a row of its own.
+  // Returns { project, visible, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
   function processProjectSessions(project, resort) {
     let filtered = project.sessions;
-    if (showStarredOnly) filtered = filtered.filter(s => s.starred);
-    if (showRunningOnly) filtered = filtered.filter(s => activePtyIds.has(s.sessionId));
+    if (showStarredOnly) filtered = filtered.filter(s => SidebarModel.passes(showStarredOnly, s.starred));
+    if (showRunningOnly) filtered = filtered.filter(s => SidebarModel.passes(showRunningOnly, activePtyIds.has(s.sessionId)));
+    if (showScheduledOnly) filtered = filtered.filter(s => SidebarModel.passes(showScheduledOnly, s.scheduleId));
     if (showTodayOnly) {
       const now = new Date();
       const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
       filtered = filtered.filter(s => {
-        if (!s.modified) return false;
-        const d = new Date(s.modified);
-        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayStr;
+        const d = new Date(s.modified || NaN);
+        return SidebarModel.passes(showTodayOnly, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayStr);
       });
     }
-    const anyFilterActive = showStarredOnly || showRunningOnly || showTodayOnly || searchMatchIds !== null;
     if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
 
-    // Sort
-    filtered = [...filtered].sort((a, b) => {
-      const aRunning = activePtyIds.has(a.sessionId) || pendingSessions.has(a.sessionId);
-      const bRunning = activePtyIds.has(b.sessionId) || pendingSessions.has(b.sessionId);
-      const aPri = (a.starred && aRunning ? 3 : aRunning ? 2 : a.starred ? 1 : 0);
-      const bPri = (b.starred && bRunning ? 3 : bRunning ? 2 : b.starred ? 1 : 0);
-      if (aPri !== bPri) return bPri - aPri;
-      return new Date(b.modified) - new Date(a.modified);
-    });
-
-    // Slug grouping
-    const slugMap = new Map();
-    const ungrouped = [];
+    // With a search or a filter on, everything it finds is in its group.
+    const listed = [];
+    const older = [];
+    let lastUsedMs = 0;
     for (const session of filtered) {
-      if (session.slug) {
-        if (!slugMap.has(session.slug)) slugMap.set(session.slug, []);
-        slugMap.get(session.slug).push(session);
-      } else {
-        ungrouped.push(session);
-      }
+      (anyFilterActive || isListedAbove(session) || window.Attempts?.holds(session) ? listed : older).push(session);
+      lastUsedMs = Math.max(lastUsedMs, SidebarModel.usedMs(session));
     }
-    const allItems = [];
-    for (const session of ungrouped) {
-      const isRunning = activePtyIds.has(session.sessionId) || pendingSessions.has(session.sessionId);
-      allItems.push({ sortTime: new Date(session.modified).getTime(), pinned: !!session.starred, running: isRunning, element: buildSessionItem(session) });
-    }
-    for (const [slug, sessions] of slugMap) {
-      const mostRecentTime = Math.max(...sessions.map(s => new Date(s.modified).getTime()));
-      const hasRunning = sessions.some(s => activePtyIds.has(s.sessionId) || pendingSessions.has(s.sessionId));
-      const hasPinned = sessions.some(s => s.starred);
-      const element = sessions.length === 1 ? buildSessionItem(sessions[0]) : buildSlugGroup(slug, sessions);
-      allItems.push({ sortTime: mostRecentTime, pinned: hasPinned, running: hasRunning, element });
-    }
+    // One with no session at all goes there too: it stands nowhere else.
+    if (older.length || (!filtered.length && !anyFilterActive && !(byFolder && ProjectStars.has(project.projectPath)))) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
+    const visible = byFolder ? ListViews.sorted(project.projectPath, listed, { resort, older }) : listed;
 
-    // Sort render items
-    const prevEntry = sortedOrder.find(e => e.projectPath === project.projectPath);
-    if (resort || !prevEntry) {
-      allItems.sort((a, b) => {
-        const aPri = (a.pinned && a.running ? 3 : a.running ? 2 : a.pinned ? 1 : 0);
-        const bPri = (b.pinned && b.running ? 3 : b.running ? 2 : b.pinned ? 1 : 0);
-        if (aPri !== bPri) return bPri - aPri;
-        return b.sortTime - a.sortTime;
-      });
-    } else {
-      const orderIndex = new Map(prevEntry.itemIds.map((id, i) => [id, i]));
-      allItems.sort((a, b) => {
-        const aPos = orderIndex.get(a.element.id);
-        const bPos = orderIndex.get(b.element.id);
-        if (aPos !== undefined && bPos !== undefined) return aPos - bPos;
-        if (aPos === undefined && bPos !== undefined) return -1;
-        if (aPos !== undefined && bPos === undefined) return 1;
-        return b.sortTime - a.sortTime;
-      });
-    }
-
-    // Truncate
-    let visible = [];
-    let older = [];
-    if (searchMatchIds !== null || showStarredOnly || showRunningOnly || showTodayOnly) {
-      visible = allItems;
-    } else {
-      let count = 0;
-      const ageCutoff = Date.now() - sessionMaxAgeDays * 86400000;
-      for (const item of allItems) {
-        if (item.running || item.pinned || (count < visibleSessionCount && item.sortTime >= ageCutoff)) {
-          visible.push(item);
-          count++;
-        } else {
-          older.push(item);
-        }
-      }
-      if (visible.length === 0 && older.length > 0) { visible = older; older = []; }
-    }
-
-    return {
-      filtered, visible, older,
-      sortOrderEntry: { projectPath: project.projectPath, itemIds: allItems.map(item => item.element.id) },
-    };
+    newSortedOrder.push({ projectPath: project.projectPath, itemIds: visible.map((session) => 'si-' + session.sessionId) });
+    const hasTaskBadge = (project.tasks || []).some(({ run }) => run?.running || run?.state === 'failed');
+    return { project, visible, lastUsedMs, hasTaskBadge };
   }
 
   // Build the sessions list DOM (shared between projects and worktrees)
-  function buildSessionsList(fId, visible, older) {
+  function buildSessionsList(fId, visible) {
     const sessionsList = document.createElement('div');
     sessionsList.className = 'project-sessions';
     sessionsList.id = 'sessions-' + fId;
-    for (const item of visible) sessionsList.appendChild(item.element);
-    if (older.length > 0) {
-      const moreBtn = document.createElement('div');
-      moreBtn.className = 'sessions-more-toggle';
-      moreBtn.id = 'older-' + fId;
-      moreBtn.textContent = `+ ${older.length} older`;
-      const olderList = document.createElement('div');
-      olderList.className = 'sessions-older';
-      olderList.id = 'older-list-' + fId;
-      olderList.style.display = 'none';
-      for (const item of older) olderList.appendChild(item.element);
-      sessionsList.appendChild(moreBtn);
-      sessionsList.appendChild(olderList);
-    }
+    sessionsList.append(...visible.map(buildSessionItem));
     return sessionsList;
   }
 
-  for (const project of projects) {
-    // Skip worktree projects — they'll be rendered nested under their parent
-    if (worktreeSet.has(project.projectPath)) continue;
+  /** The groups to draw, each with whether it is closed: a closed one is its header alone. */
+  function placeGroups(groups) {
+    const byPath = new Map(groups.map((group) => [group.project.projectPath, group]));
+    const { open, recent } = SidebarModel.classifyGroups(groups.map((group) => ({
+      path: group.project.projectPath, lastUsedMs: group.lastUsedMs, hasTaskBadge: group.hasTaskBadge,
+      starred: [group, ...(group.worktrees || [])].some((one) => ProjectStars.has(one.project.projectPath)),
+      // All that a filter or a search finds is shown in its group.
+      hasAboveFold: anyFilterActive || group.visible.length > 0 || (group.worktrees || []).some((wt) => wt.visible.length),
+    })), Date.now());
+    const placed = new Map([...open.map((path) => [path, { ...byPath.get(path), closed: false }]), ...recent.map((path) => [path, { ...byPath.get(path), closed: true }])]);
+    // One with a star keeps its place when its last session is closed.
+    const starred = groups.map((group) => group.project.projectPath).filter((path) => ProjectStars.has(path));
+    return [...new Set([...starred, ...placed.keys()])].map((path) => placed.get(path));
+  }
 
-    const result = processProjectSessions(project, resort);
-    if (!result) continue;
-    const { filtered, visible, older, sortOrderEntry } = result;
-    newSortedOrder.push(sortOrderEntry);
+  function buildProjectGroup({ project, visible, worktrees, closed }) {
     const fId = folderId(project.projectPath);
-
-    // Build DOM
     const group = document.createElement('div');
-    group.className = 'project-group';
+    group.className = closed ? 'project-group closed' : 'project-group';
     group.id = fId;
+    group.dataset.projectPath = project.projectPath;
 
     const header = document.createElement('div');
     header.className = 'project-header';
     header.id = 'ph-' + fId;
-    const shortName = shortProjectPath(project.projectPath);
-    header.innerHTML = `<span class="arrow">&#9660;</span> <span class="project-name">${shortName}</span>`;
+    header.draggable = true;    // project-drag.js
+    // A folder that belongs to a project (its root, or one attached to it) is
+    // labelled by the project — "<project> · repos/website" — instead of by its
+    // last two path segments, so the Sessions tab and the Projects tab agree on
+    // what a folder is called.
+    // A worktree is here when its project is not in the list.
+    const label = listedFolderName(project.projectPath);
+    const { parent, leaf } = SidebarModel.splitFolderLabel(label);
+    header.title = project.projectPath;
+    if (folderDisplayName(project.projectPath) !== shortProjectPath(project.projectPath)) header.classList.add('project-header--in-project');
+    // A project worktree (checked out under <project>/repos/) gets the same
+    // branch mark a Claude worktree has.
+    const folderMode = typeof projectFolderMode === 'function' ? projectFolderMode(project.projectPath) : null;
+    const branchMark = folderMode === 'worktree'
+      ? '<span class="worktree-branch-icon project-worktree-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8c0-2.76-2.46-5-5.5-5S2 5.24 2 8h2l1-1 1 1h4"/><path d="M13 7.14A5.82 5.82 0 0 1 16.5 6c3.04 0 5.5 2.24 5.5 5h-3l-1-1-1 1h-3"/><path d="M5.89 9.71c-2.15 2.15-2.3 5.47-.35 7.43l4.24-4.25.7-.7.71-.71 2.12-2.12c-1.95-1.96-5.27-1.8-7.42.35"/><path d="M11 15.5c.5 2.5-.17 4.5-1 6.5h4c2-5.5-.5-12-1-14"/></svg></span> '
+      : '';
+    // escapeHtml: shortProjectPath was already trusted here, but a project NAME
+    // is user-typed and reaches this line through folderDisplayName.
+    header.innerHTML = `<span class="arrow">&#9660;</span> ${branchMark}<span class="project-name">${parent ? `<span class="project-parent">${escapeHtml(parent)}</span>` : ''}<span class="project-leaf">${escapeHtml(leaf)}</span></span>`;
 
-    const scheduleBtn = document.createElement('button');
-    scheduleBtn.className = 'project-schedule-btn';
-    scheduleBtn.title = 'Create scheduled task';
-    scheduleBtn.innerHTML = ICONS.schedule(16);
-    header.appendChild(scheduleBtn);
-
-    const settingsBtn = document.createElement('button');
-    settingsBtn.className = 'project-settings-btn';
-    settingsBtn.title = 'Project settings';
-    settingsBtn.innerHTML = ICONS.gear(16);
-    header.appendChild(settingsBtn);
-
-    const archiveGroupBtn = document.createElement('button');
-    archiveGroupBtn.className = 'project-archive-btn';
-    archiveGroupBtn.title = 'Archive all sessions';
-    archiveGroupBtn.innerHTML = ICONS.archive(18);
-    header.appendChild(archiveGroupBtn);
-
-    const newBtn = document.createElement('button');
-    newBtn.className = 'project-new-btn';
-    newBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="2" x2="6" y2="10"/><line x1="2" y1="6" x2="10" y2="6"/></svg>';
-    newBtn.title = 'New session';
-    header.appendChild(newBtn);
-
-    const sessionsList = buildSessionsList(fId, visible, older);
-
-    // Auto-collapse if most recent session is older than threshold, or project matched with no sessions
-    if (project._projectMatchedOnly) {
-      header.classList.add('collapsed');
-    } else if (searchMatchIds === null && !showStarredOnly && !showRunningOnly) {
-      const mostRecent = filtered[0]?.modified;
-      if (mostRecent && (Date.now() - new Date(mostRecent)) > sessionMaxAgeDays * 86400000) {
-        header.classList.add('collapsed');
-      }
-    }
+    addHeaderButtons(header, project);
 
     group.appendChild(header);
+    if (closed) return group;
+
+    const sessionsList = buildSessionsList(fId, visible);
     group.appendChild(sessionsList);
+    const groupStates = visible.map((s) => stateForSession(s).state);    // an alarm never goes below the fold
 
     // Render nested worktree sub-groups
-    const childWorktrees = worktreeMap.get(project.projectPath) || [];
-    for (const wt of childWorktrees) {
-      const wtResult = processProjectSessions(wt, resort);
-      if (!wtResult) continue;
-      newSortedOrder.push(wtResult.sortOrderEntry);
-
-      const wtName = wt.projectPath.match(worktreePattern)?.[2] || wt.projectPath.split('/').pop();
+    for (const { project: wt, visible: wtVisible, closed: wtClosed } of placeGroups(worktrees)) {
+      const wtName = worktreeName(wt.projectPath);
       const wtFId = folderId(wt.projectPath);
 
       const wtGroup = document.createElement('div');
-      wtGroup.className = 'worktree-group';
+      wtGroup.className = wtClosed ? 'worktree-group closed' : 'worktree-group';
       wtGroup.id = wtFId;
 
       const wtHeader = document.createElement('div');
@@ -343,36 +431,66 @@ function renderProjects(projects, resort) {
       wtHeader.id = 'ph-' + wtFId;
       wtHeader.innerHTML = `<span class="worktree-branch-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8c0-2.76-2.46-5-5.5-5S2 5.24 2 8h2l1-1 1 1h4"/><path d="M13 7.14A5.82 5.82 0 0 1 16.5 6c3.04 0 5.5 2.24 5.5 5h-3l-1-1-1 1h-3"/><path d="M5.89 9.71c-2.15 2.15-2.3 5.47-.35 7.43l4.24-4.25.7-.7.71-.71 2.12-2.12c-1.95-1.96-5.27-1.8-7.42.35"/><path d="M11 15.5c.5 2.5-.17 4.5-1 6.5h4c2-5.5-.5-12-1-14"/></svg></span> <span class="worktree-name">${escapeHtml(wtName)}</span>`;
 
+      // A worktree is a folder of its own, with its own tasks and schedules.
+      addHeaderButtons(wtHeader, wt, { worktree: true });
+
       const wtHideBtn = document.createElement('button');
       wtHideBtn.className = 'worktree-hide-btn';
       wtHideBtn.title = 'Hide worktree';
       wtHideBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-      wtHeader.appendChild(wtHideBtn);
+      wtHeader.querySelector('.project-new-btn').before(wtHideBtn);
 
-      const wtNewBtn = document.createElement('button');
-      wtNewBtn.className = 'project-new-btn worktree-new-btn';
-      wtNewBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="6" y1="2" x2="6" y2="10"/><line x1="2" y1="6" x2="10" y2="6"/></svg>';
-      wtNewBtn.title = 'New session in worktree';
-      wtHeader.appendChild(wtNewBtn);
-
-      const wtSessionsList = buildSessionsList(wtFId, wtResult.visible, wtResult.older);
-      wtSessionsList.className = 'worktree-sessions';
-
-      // Auto-collapse worktree if stale
-      if (searchMatchIds === null && !showStarredOnly && !showRunningOnly) {
-        const mostRecent = wtResult.filtered[0]?.modified;
-        if (mostRecent && (Date.now() - new Date(mostRecent)) > sessionMaxAgeDays * 86400000) {
-          wtHeader.classList.add('collapsed');
-        }
-      }
+      const wtStates = wtVisible.map((s) => stateForSession(s).state);
+      groupStates.push(...wtStates);
+      wtHeader.querySelector('.worktree-name').after(buildRollup(wtStates));
 
       wtGroup.appendChild(wtHeader);
-      wtGroup.appendChild(wtSessionsList);
+      if (!wtClosed) {
+        const wtSessionsList = buildSessionsList(wtFId, wtVisible);
+        wtSessionsList.className = 'worktree-sessions';
+        wtGroup.appendChild(wtSessionsList);
+      }
       sessionsList.appendChild(wtGroup);
     }
 
-    newSidebar.appendChild(group);
+    header.querySelector('.project-name').after(buildRollup(groupStates));
+    return group;
   }
+
+  // Projects the filters leave something of. Only under one of these can a
+  // worktree be nested; any other is drawn by itself (worktree-groups.js).
+  const drawn = new Map();
+  for (const project of projects) {
+    const group = processProjectSessions(project, resort);
+    if (group) drawn.set(project, group);
+  }
+  newSidebar.append(...window.Attempts?.takeOut(drawn, { filtered: anyFilterActive || filters.includes('not') }) || []);
+  const worktreesOf = nestWorktrees([...drawn.keys()]);
+  const nested = new Set([...worktreesOf.values()].flat());
+  const groups = [];
+  for (const [project, group] of drawn) {
+    if (nested.has(project)) continue; // drawn with its parent
+    group.worktrees = (worktreesOf.get(project) || []).map((wt) => drawn.get(wt));
+    group.lastUsedMs = Math.max(group.lastUsedMs, ...group.worktrees.map((wt) => wt.lastUsedMs));
+    group.hasTaskBadge ||= group.worktrees.some((wt) => wt.hasTaskBadge);
+    groups.push(group);
+  }
+  if (byFolder) newSidebar.append(...FolderGroupsView.folderBlocks(placeGroups(groups), buildProjectGroup, { filtered: anyFilterActive }));
+  else {
+    newSidebar.append(...ListViews.build([...drawn.values()], { resort }));
+    // No row speaks for these: a folder found by its name alone, and one whose task runs or failed.
+    newSidebar.append(...[...drawn.values()].filter(({ project, hasTaskBadge }) => project._projectMatchedOnly || hasTaskBadge)
+      .map((group) => buildProjectGroup({ ...group, visible: [], worktrees: [], closed: !group.project._projectMatchedOnly })));
+  }
+  ListViews.refold(newSidebar);
+
+  const fold = buildOlderFold(olderFolders);
+  if (fold) newSidebar.append(fold);
+
+  const listedIds = [...newSidebar.querySelectorAll('.session-item')].map((item) => item.dataset.sessionId);
+  const rowless = buildRowlessGroup(new Set(listedIds));
+  if (rowless) topChips.after(rowless);
+  newSidebar.append(edgeChipsAt('bottom'));
 
   // Re-apply active state
   if (activeSessionId) {
@@ -380,33 +498,49 @@ function renderProjects(projects, resort) {
     if (activeItem) activeItem.classList.add('active');
   }
 
+  // Another filter or search is another list, asked for just now: it is there at
+  // once, and nothing slides. So is the first one.
+  const view = [groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
+  // A row that moves takes the keyboard from the name being typed in it, and what
+  // is there so far would be saved, and the rest typed into the session on screen.
+  // startRename() draws what waited for it, also the answer of a search.
+  const isRenaming = !!document.activeElement?.matches('.session-rename-input');
+  const sameView = (isRenaming || view === shownView) && !!sidebarContent.firstElementChild;
+  if (!isRenaming) shownView = view;
+  const hold = sameView && (SidebarMotion.isHeld() || isRenaming);
+  if (hold) SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals));
+  // Most redraws move nothing, and to ask 200 rows where they are takes long.
+  const before = sameView && !SidebarMotion.sameBlocks(sidebarContent, newSidebar) ? SidebarMotion.places(sidebarContent) : new Map();
+
+  const keepTransient = (fromEl, toEl) => {
+    for (const cls of ['dragging', 'drop-before', 'drop-after', 'drop-into', 'jumped']) {
+      if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
+    }
+  };
+  const keepKeyboard = SidebarKeys.remember();
+  SidebarKeys.dress(newSidebar);
+  FolderGroupsView.seat('list', sidebarContent, newSidebar, '.project-group');
   morphdom(sidebarContent, newSidebar, {
     childrenOnly: true,
     onBeforeElUpdated(fromEl, toEl) {
-      // Skip updating session items that have an active rename input
-      if (fromEl.classList.contains('session-item') && fromEl.querySelector('.session-rename-input')) {
-        return false;
+      if (fromEl.localName === 'svg') return true;    // the browser compares it (morph-same.js)
+      if (fromEl.classList.contains('session-item')) {
+        // Skip updating session items that have an active rename input
+        if (fromEl.querySelector('.session-rename-input')) return false;
+        keepTransient(fromEl, toEl);
+        if (fromEl.isEqualNode(toEl)) return false;
+        boundRows.delete(fromEl);
+        return true;
       }
-      if (fromEl.classList.contains('project-header')) {
-        if (fromEl.classList.contains('collapsed')) {
-          toEl.classList.add('collapsed');
-        } else {
-          toEl.classList.remove('collapsed');
-        }
-      }
-      if (fromEl.classList.contains('slug-group') || fromEl.classList.contains('worktree-header')) {
-        if (fromEl.classList.contains('collapsed')) {
-          toEl.classList.add('collapsed');
-        } else {
-          toEl.classList.remove('collapsed');
-        }
-      }
-      if (fromEl.classList.contains('sessions-older') && fromEl.style.display !== 'none') {
-        toEl.style.display = '';
+      // Filled from where the rows are on the page, once they are there.
+      if (fromEl.classList.contains('edge-chips')) return false;
+      if (fromEl.classList.contains('project-group') && fromEl.isEqualNode(toEl)) return false;
+      if (fromEl.matches('.project-header, .worktree-header, .slug-group')) {
+        // A closed group has no rows to hide, and shows them when it opens again.
+        toEl.classList.toggle('collapsed', fromEl.classList.contains('collapsed') && !toEl.closest('.closed'));
       }
       if (fromEl.classList.contains('sessions-more-toggle') && fromEl.classList.contains('expanded')) {
         toEl.classList.add('expanded');
-        toEl.textContent = '- hide older';
       }
       if (fromEl.classList.contains('slug-group-older') && fromEl.style.display !== 'none') {
         toEl.style.display = '';
@@ -414,6 +548,11 @@ function renderProjects(projects, resort) {
       if (fromEl.classList.contains('slug-group-more') && fromEl.classList.contains('expanded')) {
         toEl.classList.add('expanded');
       }
+      // Transient state (a drag, a jump) lives on live elements and is not rebuilt by
+      // renderProjects, so morphdom would erase it. Renders are frequent (a
+      // 300ms-debounced projects watcher, every poll, every filter toggle), so
+      // without this a drag started in the sidebar loses its own highlight.
+      if (fromEl.matches('.sessions-more-toggle, .project-group, .folder-group')) keepTransient(fromEl, toEl);
       return true;
     },
     getNodeKey(node) {
@@ -421,59 +560,128 @@ function renderProjects(projects, resort) {
     }
   });
 
-  // Save the full sorted order (project order + item order) as source of truth
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(projects);
+  layoutSidebar({ hold, before });
+  SidebarDetails.refresh();
+  window.PullChecks?.shown();
+  if (typeof SessionLabels !== 'undefined') SessionLabels.refresh();
+  window.PinColors?.refresh();
+  SidebarKeys.sync();
+  window.SidebarStrip?.draw();
+
+  // The user walks through the list: a redraw is no reason to take the keyboard from there.
+  if (keepKeyboard()) return;
 
   // Restore terminal focus after morphdom DOM updates, but not if the user is
   // interacting with an input/textarea (search box, rename input, dialogs, etc.)
+  // .add-project-overlay is every dialog dialogs.js builds, the in-page
+  // confirm included: its focus sits on a button, not a field, and a repaint
+  // that took it away left "click Stop, press Enter" typing into the terminal.
+  // Nor while any dialog is open: right after it opens, or after a click on its
+  // text, the focus is on the page, and Escape would stop the turn behind it.
+  if (typeof isDialogOpen === 'function' && isDialogOpen()) return;
   const ae = document.activeElement;
-  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable || ae.closest('.modal-overlay'));
+  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel')
+    // A button reached with the Tab key: its Enter would send what stands in the prompt.
+    || ae.matches?.(':focus-visible')
+    // Text selected to copy it would no longer be, and Ctrl+C would interrupt the session.
+    || (ae === document.body && document.getSelection().isCollapsed === false));
   if (activeSessionId && openSessions.has(activeSessionId) && !isUserTyping) {
-    openSessions.get(activeSessionId).terminal.focus();
+    focusSessionView(openSessions.get(activeSessionId));
   }
+}
+
+/**
+ * What the two "archive all" buttons ask. Their loops stop a running session
+ * before archiving it: the question says so, and is a red one, only when
+ * there is one to stop.
+ *   lead   the question itself ('Archive all 3 sessions in tools?')
+ * asked: the sessions as they are now, for archiveSessionList. A record gets
+ * another id when its terminal moves on while the box is open.
+ */
+function archiveQuestion(sessions, lead) {
+  const running = sessions.filter(s => activePtyIds.has(s.sessionId)).length;
+  const working = typeof sessionBusyState === 'undefined' ? 0
+    : sessions.filter(s => activePtyIds.has(s.sessionId) && sessionBusyState.get(s.sessionId) === true).length;
+  const stops = running ? `\n\n${running} running session${running > 1 ? 's' : ''} will be stopped first.`
+    + (working ? ` ${working} of them ${working > 1 ? 'are' : 'is'} working right now, and what ${working > 1 ? 'they are' : 'it is'} doing ends unfinished.` : '') : '';
+  return { message: lead + stops, danger: running > 0, asked: sessions.map((session) => ({ ...session })) };
+}
+
+async function archiveProjectSessions(project) {
+  const sessions = project.sessions.filter(s => !s.archived);
+  if (sessions.length === 0) return;
+  const shortName = shortProjectPath(project.projectPath);
+  const question = archiveQuestion(sessions, `Archive all ${sessions.length} session${sessions.length > 1 ? 's' : ''} in ${shortName}?`);
+  if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
+  await archiveSessionList(question.asked);
+}
+
+/** The buttons and the menu of a header or a folder's line. Bound at each render: a button is reused where another stood. */
+function bindHeaderButtons(header, project) {
+  const bind = (selector, run) => {
+    const btn = header.querySelector(selector);
+    if (btn) btn.onclick = (e) => { e.stopPropagation(); run(btn); };
+  };
+  bind('.project-new-btn', (btn) => showNewSessionPopover(project, btn));
+  bind('.project-more-btn', (btn) => openHeaderMenu(project, { anchor: btn }));
+  bind('.project-task-btn', (btn) => showTaskPopover(project, btn));
+  bind('.project-schedule-btn', (btn) => showFolderScheduleMenu(project.projectPath, btn));
+  header.oncontextmenu = (e) => {
+    e.preventDefault();
+    openHeaderMenu(project, { x: e.clientX, y: e.clientY });
+  };
+}
+
+function bindHeader(header, project) {
+  bindHeaderButtons(header, project);
+  header.onclick = (e) => {
+    if (e.target.closest('button')) return;
+    if (header.closest('.closed')) showInOlderFold(project);
+    // With no rows under it nothing would be seen of it until they are back.
+    else if (header.nextElementSibling?.childElementCount) header.classList.toggle('collapsed');
+  };
+}
+
+/** A closed header has no rows under it: its sessions are in the Older fold. */
+function showInOlderFold(project) {
+  // It may have opened since, and wait for the pointer: then this click opens it.
+  SidebarMotion.flush();
+  const group = document.getElementById(folderId(project.projectPath));
+  if (group && !group.classList.contains('closed')) return;
+  sessionStorage.setItem(OLDER_FOLD_KEY, '1');
+  // Drawn at once and in its place, to be scrolled to.
+  SidebarMotion.owe();
+  SidebarMotion.flush();
+  // Sometimes only a worktree of it has sessions.
+  const isOfIt = (path) => path === project.projectPath
+    || samePathKey(WORKTREE_PATH.exec(path)?.[1] || '') === samePathKey(project.projectPath);
+  const lines = [project, ...cachedAllProjects].filter((p) => p.sessions.length && isOfIt(p.projectPath)).concat(project)
+    .map((p) => document.getElementById('older-' + folderId(p.projectPath)));
+  const line = lines.find(Boolean);
+  if (!line) return;
+  line.parentElement.scrollIntoView({ block: 'start' });
+  markJumped(line);
 }
 
 function rebindSidebarEvents(projects) {
   for (const project of projects) {
     const fId = folderId(project.projectPath);
     const header = document.getElementById('ph-' + fId);
-    if (!header) continue;
-    const newBtn = header.querySelector('.project-new-btn');
-    if (newBtn) {
-      newBtn.onclick = (e) => { e.stopPropagation(); showNewSessionPopover(project, newBtn); };
-    }
-    const scheduleBtn = header.querySelector('.project-schedule-btn');
-    if (scheduleBtn) {
-      scheduleBtn.onclick = (e) => { e.stopPropagation(); launchScheduleCreator(project); };
-    }
-    const settingsBtn = header.querySelector('.project-settings-btn');
-    if (settingsBtn) {
-      settingsBtn.onclick = (e) => { e.stopPropagation(); openSettingsViewer('project', project.projectPath); };
-    }
-    const archiveGroupBtn = header.querySelector('.project-archive-btn');
-    if (archiveGroupBtn) {
-      archiveGroupBtn.onclick = async (e) => {
-        e.stopPropagation();
-        const sessions = project.sessions.filter(s => !s.archived);
-        if (sessions.length === 0) return;
-        const shortName = shortProjectPath(project.projectPath);
-        if (!confirm(`Archive all ${sessions.length} session${sessions.length > 1 ? 's' : ''} in ${shortName}?`)) return;
-        for (const s of sessions) {
-          if (activePtyIds.has(s.sessionId)) {
-            await window.api.stopSession(s.sessionId);
-          }
-          await window.api.archiveSession(s.sessionId, 1);
-          s.archived = 1;
-        }
-        pollActiveSessions();
-        loadProjects();
-      };
-    }
-    header.onclick = (e) => {
-      if (e.target.closest('.project-new-btn') || e.target.closest('.project-archive-btn') || e.target.closest('.project-settings-btn') || e.target.closest('.project-schedule-btn')) return;
-      header.classList.toggle('collapsed');
+    if (header) bindHeader(header, project);
+    const olderLine = document.getElementById('older-' + fId);
+    if (olderLine) bindHeaderButtons(olderLine, project);
+  }
+
+  const foldHead = sidebarContent.querySelector('.older-fold-head');
+  if (foldHead) {
+    foldHead.onclick = () => {
+      sessionStorage.setItem(OLDER_FOLD_KEY, isOlderFoldOpen() ? '0' : '1');
+      refreshSidebar({ reason: 'sessions' });
+      // It is the last thing in the list, so what it opens is often out of view.
+      if (isOlderFoldOpen()) document.getElementById('older-fold')?.scrollIntoView({ block: 'nearest' });
     };
   }
 
@@ -483,24 +691,14 @@ function rebindSidebarEvents(projects) {
     const wtProject = projects.find(p => folderId(p.projectPath) === wtFId);
     if (!wtProject) return;
 
-    const wtNewBtn = wtHeader.querySelector('.worktree-new-btn');
-    if (wtNewBtn) {
-      wtNewBtn.onclick = (e) => { e.stopPropagation(); showNewSessionPopover(wtProject, wtNewBtn); };
-    }
+    bindHeader(wtHeader, wtProject);
     const wtHideBtn = wtHeader.querySelector('.worktree-hide-btn');
     if (wtHideBtn) {
       wtHideBtn.onclick = async (e) => {
         e.stopPropagation();
-        const name = wtProject.projectPath.split('/').pop();
-        if (!confirm(`Hide worktree "${name}"?\n\nSession files are not deleted.`)) return;
-        await window.api.removeProject(wtProject.projectPath);
-        loadProjects();
+        await hideFolder(wtProject.projectPath, worktreeName(wtProject.projectPath), 'worktree'); // hide-undo.js
       };
     }
-    wtHeader.onclick = (e) => {
-      if (e.target.closest('.worktree-new-btn') || e.target.closest('.worktree-hide-btn')) return;
-      wtHeader.classList.toggle('collapsed');
-    };
   });
 
   sidebarContent.querySelectorAll('.slug-group-header').forEach(header => {
@@ -509,17 +707,13 @@ function rebindSidebarEvents(projects) {
       archiveBtn.onclick = async (e) => {
         e.stopPropagation();
         const group = header.parentElement;
-        const sessionItems = group.querySelectorAll('.session-item');
-        for (const item of sessionItems) {
-          const sid = item.dataset.sessionId;
-          const session = sessionMap.get(sid);
-          if (!session || session.archived) continue;
-          if (activePtyIds.has(sid)) await window.api.stopSession(sid);
-          await window.api.archiveSession(sid, 1);
-          session.archived = 1;
-        }
-        pollActiveSessions();
-        loadProjects();
+        const sessions = [...group.querySelectorAll('.session-item')]
+          .map((item) => sessionMap.get(item.dataset.sessionId))
+          .filter((session) => session && !session.archived);
+        // Asked only when something would be stopped; the rest has Undo.
+        const question = archiveQuestion(sessions, `Archive the ${sessions.length} session${sessions.length > 1 ? 's' : ''} of this group?`);
+        if (question.danger && !await confirmDialog(question.message, { confirm: 'Archive', danger: true })) return;
+        await archiveSessionList(question.asked);
       };
     }
     header.onclick = (e) => {
@@ -542,102 +736,86 @@ function rebindSidebarEvents(projects) {
   sidebarContent.querySelectorAll('.sessions-more-toggle').forEach(moreBtn => {
     const olderList = moreBtn.nextElementSibling;
     if (!olderList || !olderList.classList.contains('sessions-older')) return;
-    const count = olderList.children.length;
-    moreBtn.onclick = () => {
-      const showing = olderList.style.display !== 'none';
-      olderList.style.display = showing ? 'none' : '';
-      moreBtn.classList.toggle('expanded', !showing);
-      moreBtn.textContent = showing ? `+ ${count} older` : '- hide older';
+    moreBtn.onclick = (e) => {
+      if (e.target.closest('button')) return;
+      moreBtn.classList.toggle('expanded');
+      if (moreBtn.classList.contains('expanded') && olderList.dataset.unfilled) SidebarMotion.drawStill();
     };
+
+    const archiveOlderBtn = moreBtn.querySelector('.sessions-older-archive-btn');
+    if (archiveOlderBtn) {
+      archiveOlderBtn.onclick = async (e) => {
+        e.stopPropagation();
+        const sessions = (olderSessions.get(olderList.id) || []).filter((session) => !session.archived);
+        if (sessions.length === 0) return;
+        const question = archiveQuestion(sessions, `Archive all ${sessions.length} older session${sessions.length > 1 ? 's' : ''}?`);
+        if (!await confirmDialog(question.message, { confirm: 'Archive', danger: question.danger })) return;
+        await archiveSessionList(question.asked);
+      };
+    }
   });
 
   sidebarContent.querySelectorAll('.session-item').forEach(item => {
     const sessionId = item.dataset.sessionId;
+    // Before the check: the session of an unlisted alarm may be unknown here.
+    const dismissBtn = item.querySelector('.rowless-dismiss');
+    if (dismissBtn) dismissBtn.onclick = (e) => { e.stopPropagation(); dismissAlarm(sessionId); };
     const session = sessionMap.get(sessionId);
-    if (!session) return;
+    if (!session || boundRows.get(item) === session) return;
+    boundRows.set(item, session);
 
-    item.onclick = () => openSession(session);
+    item.onclick = () => openFromRow(session); // read-first.js
 
+    // The drag handle has a right-click of its own ("move to another window",
+    // session-drag.js), which runs first: without the checks the second menu
+    // would replace it.
+    item.oncontextmenu = (e) => {
+      if (e.defaultPrevented) return;
+      if (e.target.closest && e.target.closest('.session-drag-handle')) return;
+      if (typeof showContextMenu !== 'function') return;
+      e.preventDefault();
+      openSessionMenu(session, { x: e.clientX, y: e.clientY });
+    };
+
+    // A render reuses the elements of the marks by their place, clicks included:
+    // the mark that stands where the pin was would still unpin.
+    item.querySelectorAll('.session-marks > *').forEach((mark) => { mark.onclick = null; });
     const pin = item.querySelector('.session-pin');
-    if (pin) {
-      pin.onclick = async (e) => {
-        e.stopPropagation();
-        const { starred } = await window.api.toggleStar(session.sessionId);
-        session.starred = starred;
-        refreshSidebar({ resort: true });
-      };
-    }
+    if (pin) pin.onclick = (e) => { e.stopPropagation(); toggleSessionStar(session); };
+
+    const parts = item.querySelector('.session-parts');
+    if (parts) parts.onclick = (e) => { e.stopPropagation(); SessionChains.openMenu(session, parts); };
+
+    const pull = item.querySelector('.session-pull');
+    if (pull) pull.onclick = (e) => { e.stopPropagation(); window.PullRequests.openMenu(session.sessionId, pull); };
+
+    const mute = item.querySelector('.session-mute');
+    if (mute) mute.onclick = (e) => { e.stopPropagation(); toggleSessionMute(session); };
 
     const summaryEl = item.querySelector('.session-summary');
     if (summaryEl) {
       summaryEl.ondblclick = (e) => { e.stopPropagation(); startRename(summaryEl, session); };
     }
 
-    const stopBtn = item.querySelector('.session-stop-btn');
+    const stopBtn = item.querySelector('.session-stop-btn, .session-dismiss-btn');
     if (stopBtn) {
       stopBtn.onclick = (e) => {
         e.stopPropagation();
-        confirmAndStopSession(session.sessionId);
+        // Asked at the click: it may have ended since the row was drawn.
+        if (isRowDismissible(sessionId)) dismissRow(session);
+        else confirmAndStopSession(sessionId);
       };
     }
 
-    const unreadBtn = item.querySelector('.session-unread-btn');
-    if (unreadBtn) {
-      unreadBtn.onclick = (e) => {
-        e.stopPropagation();
-        if (responseReadySessions.has(session.sessionId)) {
-          clearUnread(session.sessionId);
-        } else {
-          markUnread(session.sessionId);
-        }
-        refreshSidebar();
-      };
-    }
+    const backBtn = item.querySelector('.session-back-btn');
+    if (backBtn) backBtn.onclick = (e) => { e.stopPropagation(); window.SetAside.takeBack(session.sessionId); };
 
-    const launchConfigBtn = item.querySelector('.session-launch-config-btn');
-    if (launchConfigBtn) {
-      launchConfigBtn.onclick = (e) => {
-        e.stopPropagation();
-        showResumeSessionDialog(session);
-      };
-    }
-
-    const forkBtn = item.querySelector('.session-fork-btn');
-    if (forkBtn) {
-      forkBtn.onclick = async (e) => {
-        e.stopPropagation();
-        // Find the project for this session
-        const project = [...cachedAllProjects, ...cachedProjects].find(p =>
-          p.sessions.some(s => s.sessionId === session.sessionId)
-        );
-        if (project) {
-          forkSession(session, project);
-        }
-      };
-    }
-
-    const jsonlBtn = item.querySelector('.session-jsonl-btn');
-    if (jsonlBtn) {
-      jsonlBtn.onclick = (e) => {
-        e.stopPropagation();
-        showJsonlViewer(session);
-      };
-    }
+    const moreBtn = item.querySelector('.session-more-btn');
+    if (moreBtn) moreBtn.onclick = (e) => { e.stopPropagation(); openSessionMenu(session, { anchor: moreBtn }); };
 
     const archiveBtn = item.querySelector('.session-archive-btn');
-    if (archiveBtn) {
-      archiveBtn.onclick = async (e) => {
-        e.stopPropagation();
-        const newVal = session.archived ? 0 : 1;
-        if (newVal && activePtyIds.has(session.sessionId)) {
-          await window.api.stopSession(session.sessionId);
-          pollActiveSessions();
-        }
-        await window.api.archiveSession(session.sessionId, newVal);
-        session.archived = newVal;
-        loadProjects();
-      };
-    }
+    if (archiveBtn) archiveBtn.onclick = (e) => { e.stopPropagation(); return toggleArchiveSession(session); };
+    if (typeof bindSearchPassage === 'function') bindSearchPassage(item, session);
   });
 
   // Auto-expand slug group if it contains the active session
@@ -651,9 +829,257 @@ function rebindSidebarEvents(projects) {
   }
 }
 
+// --- What the row's buttons and its menu do ---
+
+async function toggleSessionStar(session) {
+  let starred;
+  try { ({ starred } = await window.api.toggleStar(session.sessionId)); } catch (err) {
+    globalThis.sayFailure?.(`“${archivedName(session)}” is ${session.starred ? 'still pinned' : 'not pinned'}`, err, '');
+    return;
+  }
+  session.starred = starred;
+  refreshSidebar({ resort: true });
+}
+
+function toggleSessionMute(session) {
+  if (!window.speech) return;
+  window.speech.toggleMuted(session.sessionId);
+  refreshSidebar();
+}
+
+function toggleUnread(session) {
+  if (responseReadySessions.has(session.sessionId)) clearUnread(session.sessionId);
+  else markUnread(session.sessionId);
+  refreshSidebar();
+}
+
+function forkRow(session) {
+  const project = [...cachedAllProjects, ...cachedProjects].find((p) => p.sessions.some((s) => s.sessionId === session.sessionId));
+  if (project) forkSession(session, project);
+}
+
+/** Nothing of it runs, and something would otherwise keep the row there: a kept exit, a fault, a start that never was. */
+function isRowDismissible(sessionId) {
+  const signals = sessionSignals.get(sessionId);
+  return !isSessionRunning(sessionId) && !!(signals?.exit || signals?.faultId || isDismissibleSession(sessionId) || didNotOpen(sessionId));
+}
+
+function dismissRow(session) {
+  dismissAlarm(session.sessionId);
+  if (isDismissibleSession(session.sessionId)) dismissSession(session.sessionId);
+  else if (didNotOpen(session.sessionId)) { dropUnopened(session.sessionId); refreshSidebar(); }
+}
+
+/** The entries of the one menu of a session. position: where it opens, for the list of the windows. fork: where a fork goes, if not beside it. */
+function sessionMenuEntries(session, position, { fork = () => forkRow(session) } = {}) {
+  if (session.onlyCopy) return window.SessionKeep.items(session);
+  const id = session.sessionId;
+  // Taken now: the button is off the page again once the pointer has left the row.
+  const box = position.anchor?.getBoundingClientRect();
+  const facts = {
+    alive: isSessionRunning(id),
+    ...window.SetAside.factsOf(session),
+    afterLimit: window.AfterLimit?.menuItem(id),
+    dismissible: isRowDismissible(id),
+    unread: responseReadySessions.has(id),
+    starred: !!session.starred,
+    muted: !!(window.speech && window.speech.isMuted(id)),
+    isTerminal: session.type === 'terminal',
+    archived: !!session.archived,
+    keepCopy: !!session.keepCopy,
+    nextMessages: window.NextMessages?.menuItems(session),
+    color: window.PinColors?.sessionItem(sessionMap.get(id) || session),
+  };
+  // Not for a terminal: filing one needs persistTerminalSession(), which
+  // terminal-manager.js does not have.
+  const moves = facts.isTerminal || typeof sessionMoveItems !== 'function' ? [] : sessionMoveItems(session);
+  // As it is now: a row waits with its new content while the pointer is on the list.
+  const items = SidebarMenu.sessionItems(sessionMap.get(id) || session, facts, {
+    stop: () => confirmAndStopSession(session.sessionId),
+    dismiss: () => dismissRow(session),
+    rename: () => askSessionName(sessionMap.get(session.sessionId) || session),    // switcher-actions.js
+    fork,
+    model: () => window.ModelChoice.open(session.sessionId, box ? { x: box.left, y: box.bottom } : position),
+    messageHistory: () => showJsonlViewer(session),
+    agents: () => window.AgentsPage.open(session.sessionId),
+    changedFiles: () => openSessionFiles(session.sessionId),
+    work: () => openSessionWork(session.sessionId),    // work-page.js
+    toggleUnread: () => toggleUnread(session),
+    ...window.SetAside.actionsOf(session),
+    labels: () => window.SessionLabels.open(session),
+    keepCopy: () => window.SessionKeep.toggle(session),
+    resumeWithOptions: () => showResumeSessionDialog(session),
+    togglePin: () => toggleSessionStar(session),
+    toggleMute: () => toggleSessionMute(session),
+    moveToWindow: () => openMoveMenu(session.sessionId, box ? box.left : position.x, box ? box.bottom : position.y),
+    toggleArchive: () => toggleArchiveSession(session),
+    deleteForGood: () => deleteSessionForGood(session),    // session-delete.js
+  }, {
+    copyItems: copyIdItems(session),
+    parts: SessionChains.menuItems(session),
+    moves: { label: projectForSession(session) ? 'Move to track or project' : 'Move to project', items: moves },
+  });
+  window.BranchBehind?.addTo(items, session);    // "Bring in main…"
+  return window.PullMake?.addTo(items, session) || items;    // "Make a pull request…"
+}
+
+/** The menu of a row. position: { x, y } or { anchor }, as showContextMenu takes it. */
+function openSessionMenu(session, position) {
+  showContextMenu(sessionMenuEntries(session, position), position);
+}
+
+/** The menu of a header; position as for a row's. */
+function openHeaderMenu(project, { anchor, x, y }) {
+  // Taken now, as for a row: by the time an item is picked the button is off the page.
+  const box = anchor ? anchor.getBoundingClientRect() : new DOMRect(x, y, 0, 0);
+  // Whether the menu was opened with a key: the list of tasks then takes the keyboard.
+  const byKey = !!document.activeElement?.matches?.('#sidebar-content :focus-visible');
+  const items = SidebarMenu.headerItems(project, {
+    start: {
+      claude: async () => launchNewSession(project, await resolveDefaultSessionOptions(project)),
+      options: () => showNewSessionDialog(project),
+      prompt: () => window.SavedPrompts.startSession(project),
+      attempts: () => window.AttemptsStart.open(project),
+      terminal: () => launchTerminalSession(project),
+    },
+    tasks: () => showTaskPopover(project, { getBoundingClientRect: () => box, contains: () => false, matches: () => byKey }),
+    schedule: () => (typeof showScheduleDialog === 'function' ? showScheduleDialog({ cwd: project.projectPath }) : launchScheduleCreator(project)),
+    search: () => window.SearchIn.folder(project.projectPath),
+    settings: () => openSettingsViewer('project', project.projectPath),
+    group: () => FolderGroupsView.choose(project.projectPath),
+    stopAll: window.FolderStop?.item(project.projectPath),
+    // Where they are in the list: with the filter Archived.
+    unarchiveAll: showArchived && project.sessions.some((s) => s.archived) ? () => unarchiveAll(project.sessions) : null, // of a search, only what it found
+    archiveAll: () => archiveProjectSessions(project),
+    star: ProjectStars.item(project.projectPath),
+    color: window.PinColors?.folderItem(project.projectPath),
+    // The branch that is checked out there: git-land.js.
+    merge: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.merge(project.projectPath) : null,
+    removeTree: WORKTREE_PATH.test(project.projectPath) ? () => WorktreeRemove.remove(project.projectPath) : null, // worktree-remove.js
+  });
+  showFolderMenu(project.projectPath, items, anchor ? { anchor } : { x, y }); // repo-link.js
+}
+
+async function archiveSessionList(sessions) {
+  const done = [];
+  const stopped = [];
+  const kept = []; // did not stop
+  const failed = []; // main could not archive them
+  let why = null;
+  let shown = null;
+  for (const session of sessions) {
+    if (!session || session.archived) continue;
+    if (activePtyIds.has(session.sessionId)) {
+      const onScreen = activeSessionId === session.sessionId;
+      const mayArchive = typeof stopSessionForArchive === 'function' && await stopSessionForArchive(session.sessionId);
+      if (!mayArchive) { kept.push(session); continue; }
+      stopped.push(session);
+      if (onScreen) shown = session;
+    }
+    try {
+      await window.api.archiveSession(session.sessionId, 1, window.SessionChains?.ownRows(session.sessionId));
+    } catch (err) {
+      console.error('[archive] not archived:', session.sessionId, err);
+      failed.push(session);
+      why = err;
+      continue;
+    }
+    // Else its error would come back at once under "Not listed here".
+    if (typeof dismissAlarm === 'function') dismissAlarm(session.sessionId);
+    const row = sessionMap.get(session.sessionId);
+    if (row) row.archived = 1;
+    done.push(session);
+  }
+  pollActiveSessions();
+  loadProjects();
+  noteArchived(done, { stopped: stopped.filter((s) => done.includes(s)), shown: done.includes(shown) ? shown : null });
+  if (failed.length) globalThis.sayFailure?.(`${failed.length === 1 ? `“${archivedName(failed[0])}” was` : `${failed.length} sessions were`} not archived`, why, failed.some((s) => stopped.includes(s)) ? 'What ran in there was stopped. Nothing of the conversation is lost. Archive it again.' : 'Archive it again.');
+  if (kept.length) globalThis.sayFailure?.(`${kept.length === 1 ? `“${archivedName(kept[0])}” was` : `${kept.length} sessions were`} not archived, because ${kept.length === 1 ? 'it' : 'they'} did not stop`, '', ARCHIVE_NEXT);
+}
+
+function buildMark(className, title, html) {
+  const mark = document.createElement('span');
+  mark.className = className;
+  mark.title = title;
+  if (title) { mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', title); }
+  mark.innerHTML = html;
+  return mark;
+}
+
+/** The buttons at the right end of the row. The stylesheet shows them under the pointer, in place of context and age. */
+function buildRowActions(shown, archived) {
+  const looks = {
+    back: ['session-back-btn', 'Bring back', SidebarMenu.BACK_ICON],
+    stop: ['session-stop-btn', 'Stop session', SidebarMenu.STOP_ICON],
+    dismiss: ['session-dismiss-btn', 'Dismiss', SidebarMenu.DISMISS_ICON],
+    archive: ['session-archive-btn', archived ? 'Unarchive' : 'Archive', ICONS.archive(15)],
+    more: ['session-more-btn', 'More', PICONS.dots(14)],
+  };
+  const actions = document.createElement('div');
+  actions.className = 'session-actions';
+  for (const action of shown) {
+    const button = document.createElement('button');
+    const [className, title, html] = looks[action];
+    button.className = className;
+    button.title = title;
+    stampHtml(button, html);
+    actions.append(button);
+  }
+  return actions;
+}
+
+const UNREAD_MARK = '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="6" r="1.5" fill="currentColor"/></svg>';
+const UNOPENED_MARK = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="5"/><path d="M6 3.2v3.4M6 8.8v0"/></svg>';
+
+const rowShells = new Map();    // which buttons and state -> an empty row with them. A render needs one for every session, and a copy is quick
+
+/** A row with all its parts, and nothing in them but the handle, the sign of its state and the buttons. */
+function buildRowShell(session, st) {
+  const id = session.sessionId;
+  const shown = SidebarMenu.rowActions({
+    alive: isSessionRunning(id) || !!sessionSignals.get(id)?.live,    // as in isListedAbove
+    dismissible: isRowDismissible(id),
+    isTerminal: session.type === 'terminal',
+    aside: isSessionSetAside(id),
+  });
+  const key = [shown, !!session.archived, st.state, SessionState.stateText(st)].join('|');
+  if (rowShells.has(key)) return rowShells.get(key).cloneNode(true);
+
+  const make = (tag, className, ...children) => {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.append(...children);
+    return el;
+  };
+  // Drag handle for tearing the session into another window.
+  //
+  // On the LEFT: under the pointer the right end of the row is for its buttons.
+  //
+  // A handle rather than the whole row: the row's click-to-open is an
+  // on-property (see rebindSidebarEvents), and making the entire row a drag
+  // source makes ordinary clicking feel unreliable.
+  const dragHandle = document.createElement('span');
+  dragHandle.className = 'session-drag-handle';
+  dragHandle.title = 'Drag to another window, or outside all of them for a new one. In the order By hand: to another place in its group. A right-click lists the windows';
+  dragHandle.setAttribute('aria-hidden', 'true');    // for the pointer; the menu moves a session too
+  // One path: a render copies and compares it for every row.
+  stampHtml(dragHandle, '<svg width="8" height="14" viewBox="0 0 8 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 2h0M6 2h0M2 7h0M6 7h0M2 12h0M6 12h0"/></svg>');
+
+  const shell = make('div', 'session-item', make('div', 'session-row', dragHandle, buildStateSymbol(),
+    make('span', 'session-marks'), make('div', 'session-summary'), buildSessionPill(),
+    make('span', 'session-data', make('span', 'session-time')), buildRowActions(shown, session.archived)));
+  showSessionState(shell, st);
+  // The pill is for what this one session says.
+  shell.querySelector('.session-pill').replaceWith(buildSessionPill());
+  if (rowShells.size > 200) rowShells.clear();    // the times of those set aside add up
+  rowShells.set(key, shell);
+  return shell.cloneNode(true);
+}
+
 function buildSessionItem(session) {
-  const item = document.createElement('div');
-  item.className = 'session-item';
+  const st = stateForSession(session);
+  const item = buildRowShell(session, st);
+  const [, , marksEl, summaryEl, , dataEl] = item.firstChild.children;
   item.id = 'si-' + session.sessionId;
   if (session.type === 'terminal') item.classList.add('is-terminal');
   if (session.archived) item.classList.add('archived-item');
@@ -663,45 +1089,80 @@ function buildSessionItem(session) {
   if (sessionBusyState.get(session.sessionId)) item.classList.add('cli-busy');
   item.dataset.sessionId = session.sessionId;
 
-  const modified = new Date(session.modified);
-  const timeStr = formatDate(modified);
-  const displayName = cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const displayName = cleanDisplayName(SessionChains.titleOf(session));
 
-  const row = document.createElement('div');
-  row.className = 'session-row';
+  // What applies to the session, as small marks in front of its name. Asked of
+  // speech here and not kept, because every render builds the row again.
+  if (session.starred) marksEl.append(buildMark('session-pin', `${window.PinColors?.pinText(session) || 'Pinned'}: click to unpin`, ICONS.pin(12)));
+  window.PinColors?.dressRow(item, session);
+  if (window.speech && window.speech.isMuted(session.sessionId)) {
+    marksEl.append(buildMark('session-mute', 'Muted: no voice, no notifications. Click to undo', ICONS.speakerMuted(12)));
+  }
 
-  // Pin
-  const pin = document.createElement('span');
-  pin.className = 'session-pin' + (session.starred ? ' pinned' : '');
-  pin.innerHTML = session.starred
-    ? '<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1-.707.707c-.28-.28-.576-.49-.888-.656L10.073 9.333l-.07 3.181a.5.5 0 0 1-.853.354l-3.535-3.536-4.243 4.243a.5.5 0 1 1-.707-.707l4.243-4.243L1.372 5.11a.5.5 0 0 1 .354-.854l3.18-.07L8.37 .722A3.37 3.37 0 0 1 9.12.074a.5.5 0 0 1 .708.002l-.707.707z"/></svg>'
-    : '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M9.828.722a.5.5 0 0 1 .354.146l4.95 4.95a.5.5 0 0 1-.707.707c-.28-.28-.576-.49-.888-.656L10.073 9.333l-.07 3.181a.5.5 0 0 1-.853.354l-3.535-3.536-4.243 4.243a.5.5 0 1 1-.707-.707l4.243-4.243L1.372 5.11a.5.5 0 0 1 .354-.854l3.18-.07L8.37 .722A3.37 3.37 0 0 1 9.12.074a.5.5 0 0 1 .708.002l-.707.707z"/></svg>';
+  // A reminder set by hand. The ring of the state says it as well, but not while the session works or asks.
+  if (unreadByHand.has(session.sessionId)) marksEl.append(buildMark('session-unread', 'Marked as unread', UNREAD_MARK));
+  if (didNotOpen(session.sessionId)) {
+    marksEl.append(buildMark('session-unopened', 'It did not open: click to see why', `${UNOPENED_MARK}<span class="mark-label">failed to start</span>`));
+  }
+  const elsewhereMark = buildElsewhereMark(session.sessionId);
+  if (elsewhereMark) marksEl.append(elsewhereMark);
+  const remoteMark = window.RemoteLink?.buildMark(session.sessionId);
+  if (remoteMark) marksEl.append(remoteMark);
+  const pullMark = window.PullChecks?.buildMark(session.sessionId);
+  if (pullMark) marksEl.append(pullMark);
+  if (session.onlyCopy) marksEl.append(window.SessionKeep.mark(session));
+  const partsMark = SessionChains.buildMark(session);
+  if (partsMark) marksEl.append(partsMark);
 
-  // Running status dot
-  const dot = document.createElement('span');
-  dot.className = 'session-status-dot' + (activePtyIds.has(session.sessionId) ? ' running' : '');
-
-  // Info block
-  const info = document.createElement('div');
-  info.className = 'session-info';
-
-  const summaryEl = document.createElement('div');
-  summaryEl.className = 'session-summary';
   summaryEl.textContent = displayName;
 
-  // Compact meta line: time + msgs on the left, first UUID segment on the right
-  // (replaces the full-width session-id line). The 30s label ticker in app.js
+  // Context and last activity, at the right end. The 30s label ticker in app.js
   // updates .session-time only, so it must stay its own span.
-  const metaEl = document.createElement('div');
-  metaEl.className = 'session-meta';
-  const timeEl = document.createElement('span');
-  timeEl.className = 'session-time';
-  timeEl.textContent = timeStr + (session.messageCount ? ' \u00b7 ' + session.messageCount + ' msgs' : '');
-  const shortIdEl = document.createElement('span');
-  shortIdEl.className = 'session-short-id';
-  shortIdEl.title = session.sessionId;
-  shortIdEl.textContent = session.sessionId.split('-')[0];
-  metaEl.append(timeEl, shortIdEl);
+  const timeEl = dataEl.firstChild;
+  timeEl.textContent = SidebarModel.ageText(new Date(session.modified).getTime(), Date.now());
+
+  // Context tokens of a running session, e.g. "412K", and a bar beside them
+  // (ctx-handoff.js). Both spans are always created, and the number is left
+  // empty when there is nothing to show (CSS hides both), so ctx-handoff.js can
+  // fill them in place between renders. Derived here on every render because
+  // morphdom rebuilds this element; guarded and wrapped because a missing or
+  // broken meter must not cost the row.
+  try {
+    const handoffChip = document.createElement('span');
+    handoffChip.className = 'handoff-chip';
+    const chip = typeof handoffChipState === 'function' ? handoffChipState(session.sessionId) : null;
+    if (chip) {
+      handoffChip.textContent = chip.text;
+      if (chip.level) handoffChip.className += ' handoff-' + chip.level;
+      if (chip.stale) handoffChip.className += ' handoff-stale';
+      handoffChip.title = chip.title;
+    }
+    dataEl.insertBefore(handoffChip, timeEl);
+    const ctxBar = document.createElement('span');
+    ctxBar.className = 'ctx-bar';
+    if (typeof handoffFillBar === 'function') handoffFillBar(ctxBar, session.sessionId);
+    dataEl.insertBefore(ctxBar, timeEl);
+  } catch {}
+
+  // Ultracode on: a bolt among the marks (ctx-handoff.js). Built, left empty
+  // and filled in place the same way, and guarded for the same reason.
+  try {
+    const boltEl = document.createElement('span');
+    boltEl.className = 'handoff-bolt';
+    const bolt = typeof handoffBoltState === 'function' ? handoffBoltState(session.sessionId) : null;
+    if (bolt) {
+      boltEl.innerHTML = bolt.html;
+      boltEl.title = bolt.title;
+      boltEl.setAttribute('role', 'img');
+      boltEl.setAttribute('aria-label', bolt.title);
+    }
+    marksEl.append(boltEl);
+  } catch {}
+
+  // Started by a scheduled task: a clock with its name.
+  if (session.scheduleId && typeof scheduleChipHtml === 'function') {
+    marksEl.append(buildMark('session-schedule-chip', '', scheduleChipHtml(session, { compact: true })));
+  }
 
   if (session.type === 'terminal') {
     const badge = document.createElement('span');
@@ -709,102 +1170,111 @@ function buildSessionItem(session) {
     badge.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>';
     summaryEl.prepend(badge);
   }
-  info.appendChild(summaryEl);
-  info.appendChild(metaEl);
 
-  // Action buttons container
-  const actions = document.createElement('div');
-  actions.className = 'session-actions';
-
-  const stopBtn = document.createElement('button');
-  stopBtn.className = 'session-stop-btn';
-  stopBtn.title = 'Stop session';
-  stopBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>';
-
-  const archiveBtn = document.createElement('button');
-  archiveBtn.className = 'session-archive-btn';
-  archiveBtn.title = session.archived ? 'Unarchive' : 'Archive';
-  archiveBtn.innerHTML = ICONS.archive(16);
-
-  const forkBtn = document.createElement('button');
-  forkBtn.className = 'session-fork-btn';
-  forkBtn.title = 'Fork session';
-  forkBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M8 3h-5v5"/><path d="M21 3l-7.536 7.536a5 5 0 0 0-1.464 3.534v6.93"/><path d="M3 3l7.536 7.536a5 5 0 0 1 1.464 3.534v.93"/></svg>';
-
-  const jsonlBtn = document.createElement('button');
-  jsonlBtn.className = 'session-jsonl-btn';
-  jsonlBtn.title = 'View messages';
-  jsonlBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9a2 2 0 0 1-2 2H6l-4 4V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z"/><path d="M18 9h2a2 2 0 0 1 2 2v11l-4-4h-6a2 2 0 0 1-2-2v-1"/></svg>';
-
-  const launchConfigBtn = document.createElement('button');
-  launchConfigBtn.className = 'session-launch-config-btn';
-  launchConfigBtn.title = 'Resume with config';
-  launchConfigBtn.innerHTML = ICONS.launchConfig(14);
-
-  const isUnread = responseReadySessions.has(session.sessionId);
-  const unreadBtn = document.createElement('button');
-  unreadBtn.className = 'session-unread-btn';
-  unreadBtn.title = isUnread ? 'Mark as read' : 'Mark as unread';
-  unreadBtn.innerHTML = isUnread ? ICONS.markRead(14) : ICONS.markUnread(14);
-
-  actions.appendChild(stopBtn);
-  actions.appendChild(unreadBtn);
-  if (session.type !== 'terminal') {
-    actions.appendChild(forkBtn);
-    actions.appendChild(jsonlBtn);
-    actions.appendChild(archiveBtn);
-    actions.appendChild(launchConfigBtn);
+  // Marks a session that is running and displayed in a DIFFERENT window, so
+  // clicking it here is understood as "bring it to this window".
+  if (typeof window._isOwnedElsewhere === 'function' && window._isOwnedElsewhere(session.sessionId)) {
+    item.classList.add('owned-elsewhere');
+    marksEl.append(buildMark('session-elsewhere', 'Open in another window — click to bring it here',
+      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>'));
   }
 
-  row.appendChild(pin);
-  row.appendChild(dot);
-  row.appendChild(info);
-  row.appendChild(actions);
-  item.appendChild(row);
+  // While a search is on: a second line with the place where it matches, and one for an earlier part.
+  const passages = SessionChains.passages(session);
+  if (passages.length) { item.classList.add('has-passage'); item.append(...passages); }
+  showSessionState(item, st);
 
   return item;
+}
+
+/** The automatic title typed as a name is no name. Resolves to the title that shows now. */
+async function saveSessionName(session, typed) {
+  const newName = typed.trim();
+  const fallback = session.aiTitle || session.summary;
+  const nameToSave = (newName && newName !== fallback) ? newName : null;
+  try { await window.api.renameSession(session.sessionId, nameToSave); } catch (err) {
+    globalThis.sayFailure?.('The new name was not saved. The session keeps the old one', err, `What you typed: ${newName || '(nothing)'}`);
+    return session.name || fallback;
+  }
+  session.name = nameToSave;
+  if (typeof syncTerminalHeaderName === 'function') syncTerminalHeaderName();
+  return nameToSave || fallback;
 }
 
 function startRename(summaryEl, session) {
   const input = document.createElement('input');
   input.type = 'text';
   input.className = 'session-rename-input';
-  input.value = session.name || session.aiTitle || session.summary;
+  input.ariaLabel = 'Name of the session';
+  input.value = SessionChains.titleOf(session) || '';
+  // Read back, not kept from above: a text input drops line breaks from what
+  // it is given, and it is the box's own text that "unchanged" is judged by.
+  const openedWith = input.value;
+  // The box sits inside the session row, whose click opens the session and
+  // moves the keyboard to its terminal: that blurs the box and closes it.
+  input.addEventListener('click', (e) => e.stopPropagation());
+  // A right-click in the box (to paste) is not one on the row either: the
+  // row's would open its menu on top of the half-typed name.
+  input.addEventListener('contextmenu', (e) => e.stopPropagation());
 
   summaryEl.replaceWith(input);
   input.focus();
   input.select();
 
+  // The list waits while a name is typed (renderProjects). Not from inside the
+  // blur: a render gives the keyboard to the terminal, and what was clicked to
+  // leave the box would not get it.
+  const drawList = () => {
+    if (typeof refreshSidebar === 'function') setTimeout(() => refreshSidebar({ reason: 'sessions' }));
+  };
+
   const save = async () => {
-    const newName = input.value.trim();
-    const fallback = session.aiTitle || session.summary;
-    const nameToSave = (newName && newName !== fallback) ? newName : null;
-    await window.api.renameSession(session.sessionId, nameToSave);
-    session.name = nameToSave;
+    // Left as it was opened: nothing was typed, so nothing is saved and the
+    // row goes back as it was. Without this an automatic title that changed
+    // while the box was open, or one the box could not hold exactly, no longer
+    // matched `fallback` below and was saved as a typed name.
+    if (input.value === openedWith) {
+      input.replaceWith(summaryEl);
+      drawList();
+      return;
+    }
+    const title = await saveSessionName(session, input.value); // the old one when that failed
 
     const newSummary = document.createElement('div');
     newSummary.className = 'session-summary';
-    newSummary.textContent = nameToSave || fallback;
+    newSummary.textContent = title;
     newSummary.addEventListener('dblclick', (e) => {
       e.stopPropagation();
       startRename(newSummary, session);
     });
     input.replaceWith(newSummary);
+    drawList();
+  };
+
+  // The box goes, and the keyboard with it. Held, the key would go on into the session.
+  const keyboardBack = () => {
+    ignoreHeldKey();
+    restoreFocusAfterAppDialog(null);
   };
 
   input.addEventListener('blur', save);
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') input.blur();
+    if (e.key !== 'Enter' && e.key !== 'Escape') return;
+    // The terminal has the keyboard before the key is over: its Enter would send what stands at the prompt.
+    e.preventDefault();
+    if (e.key === 'Enter') { input.blur(); keyboardBack(); }
     if (e.key === 'Escape') {
       input.removeEventListener('blur', save);
       const restored = document.createElement('div');
       restored.className = 'session-summary';
-      restored.textContent = session.name || session.aiTitle || session.summary;
+      restored.textContent = SessionChains.titleOf(session);
       restored.addEventListener('dblclick', (ev) => {
         ev.stopPropagation();
         startRename(restored, session);
       });
       input.replaceWith(restored);
+      drawList();
+      keyboardBack();
     }
   });
 }

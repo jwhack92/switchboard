@@ -24,6 +24,7 @@ function makeFakeDb(metaMap) {
     db: {
       deleteCachedFolder() {},
       getCachedByFolder() { return []; },
+      getCachedSession() { return null; },
       upsertCachedSessions(sessions) { for (const s of sessions) indexedFolders.add(s.folder); },
       deleteCachedSession() {},
       deleteSearchFolder() {},
@@ -59,7 +60,9 @@ test('reconcileCacheFromFilesystem indexes new and stale folders but skips up-to
     sessionCache.init({
       PROJECTS_DIR: projectsDir,
       activeSessions: new Map(),
-      getMainWindow: () => null,
+      // session-cache pushes to every window now, so it takes a broadcast fn
+      // instead of a single-window getter.
+      broadcast: () => {},
       log: console,
       db: fake.db,
     });
@@ -70,6 +73,6 @@ test('reconcileCacheFromFilesystem indexes new and stale folders but skips up-to
     assert.ok(fake.indexedFolders.has('proj-stale'), 'stale folder (older indexMtimeMs) should be re-indexed');
     assert.ok(!fake.indexedFolders.has('proj-current'), 'up-to-date folder should be skipped');
   } finally {
-    fs.rmSync(projectsDir, { recursive: true, force: true });
+    fs.rmSync(projectsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
