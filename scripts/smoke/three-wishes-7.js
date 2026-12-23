@@ -67,6 +67,7 @@ async function runChecks(run, out, results) {
   const mouse = (kind, place, more) => page.send('Input.dispatchMouseEvent', { type: kind, ...place, ...more });
   const size = (width, height, deviceScaleFactor) => page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
   const shoot = async (name) => {
+    await mouse('mouseMoved', { x: 1, y: 1 });    // the menu moves with the window, and a row that comes under the pointer closes the submenu
     for (const [width, scale] of [[800, 1], [1280, 2]]) { await size(width, 700, scale); await sleep(150); await page.screenshot(path.join(out, `wish7-${name}-${width}-${scale}.png`)); }
     await page.send('Emulation.clearDeviceMetricsOverride');
   };

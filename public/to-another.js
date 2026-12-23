@@ -21,6 +21,10 @@
   'use strict';
 
   const FILES_MAX = 50;    // a reviewer finds the rest with Git
+  // The last lines of a turn are written after its title says that it ended (turn-files.js): until then
+  // the last words are those before its last tool.
+  const WRITTEN_MS = 500;
+  const WRITTEN_TRIES = 4;
 
   const nameOf = (id) => (sessionNameOf(id) || 'New session').replace(/\s+/g, ' ').trim();
   const folderOf = (id) => (sessionMap.get(id) || openSessions.get(id)?.session)?.projectPath;
@@ -43,6 +47,9 @@
 
   async function takeAnswer(from, to) {
     const name = nameOf(from);
+    for (let i = 0; i < WRITTEN_TRIES && (await window.api.sessionTurnFiles(from).catch(() => null))?.state === 'open'; i++) {
+      await new Promise((resolve) => setTimeout(resolve, WRITTEN_MS));
+    }
     // Of its last turn only: after one without a word, an older answer would be taken for the last one.
     const got = await window.api.awayAnswer(from, Date.now()).catch((err) => ({ error: err.message }));
     const no = got?.error ? `Its last answer cannot be read. ${got.error}`

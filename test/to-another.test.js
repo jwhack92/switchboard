@@ -8,17 +8,17 @@ const path = require('path');
 const { load } = require('../test-support/source-cut');
 const { reviewText } = require('../public/to-another');
 
-function boot({ answer = { text: 'Build it in two steps.' }, signals = { live: true }, works = false, others = ['builder'], paste = (to, [file]) => ({ text: `"${file}" ` }) } = {}) {
-  const h = { given: [], started: [], notes: [], order: [], asked: [] };
+function boot({ answer = { text: 'Build it in two steps.' }, signals = { live: true }, works = false, others = ['builder'], states = ['done'], paste = (to, [file]) => ({ text: `"${file}" ` }) } = {}) {
+  const h = { waited: 0, given: [], started: [], notes: [], order: [], asked: [] };
   const window = {
-    api: { awayAnswer: async (...args) => { h.asked.push(args); if (answer instanceof Error) throw answer; return answer; }, sessionPastePaths: async (...args) => paste(...args) },
+    api: { sessionTurnFiles: async () => ({ state: states.length > 1 ? states.shift() : states[0] }), awayAnswer: async (...args) => { h.asked.push([...args, h.waited]); if (answer instanceof Error) throw answer; return answer; }, sessionPastePaths: async (...args) => paste(...args) },
     TakeBack: { rows: (from, go) => others.map((id) => ({ label: id, onClick: () => go(id) })), deliver: async (to, text) => { h.order.push('deliver'); h.given.push([to, text]); return { ok: true, said: 'There.' }; } },
     StartBox: { openWith: (what) => { h.order.push('field'); h.started.push(what); } },
     StopTurn: { works: () => works }, PromptText: { LIMITS: { firstMessage: 30000 } },
   };
   load(fs.readFileSync(path.join(__dirname, '../public/to-another.js'), 'utf8'), { file: 'public/to-another.js', globals: {
     window, sessionSignals: new Map([['planner', signals]]), sessionMap: new Map([['planner', { projectPath: '/w' }]]), openSessions: new Map(),
-    sessionNameOf: () => 'The\nplan', historyPanel: { close: () => h.order.push('close') }, ignoreHeldKey() {}, showCopyNote: (text) => h.notes.push(text), console: { warn() {} },
+    sessionNameOf: () => 'The\nplan', historyPanel: { close: () => h.order.push('close') }, ignoreHeldKey() {}, showCopyNote: (text) => h.notes.push(text), console: { warn() {} }, setTimeout: (fn) => { h.waited++; fn(); },
   } });
   const entry = { session: { sessionId: 'planner' }, closed: false };
   const pick = (rows, label) => rows.find((row) => row.label === label).onClick();
@@ -82,4 +82,13 @@ test('a file goes to another session with its lines, apart from a word that stan
   await h.pick(h.api.fileItem('planner', '/w/a b.js', '').submenu, 'builder');
   assert.deepEqual(h.given.map((one) => one[1]), [' "/w/a b.js" lines 2 to 3 ', ' "/w/a b.js" ']);
   assert.equal(boot({ others: [] }).api.fileItem('planner', '/w/a.js', ''), null);
+});
+
+test('an answer that is not written down yet is waited for, and not for ever', async () => {
+  const h = boot({ states: ['open', 'open', 'done'] });
+  await h.take('builder');
+  assert.deepEqual([h.asked[0][2], h.given.length], [2, 1], 'read once the turn has its end');
+  const never = boot({ states: ['open'] });
+  await never.take('builder');
+  assert.deepEqual([never.asked[0][2], never.given.length], [4, 1]);
 });
