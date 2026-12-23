@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { load } = require('../test-support/source-cut');
-const { lineSpan, spanText } = require('../public/tell-session');
+const { lineSpan, movedSpan, spanText } = require('../public/tell-session');
 const { parseGitDiff, gitDiffRows } = require('../public/git-diff-model');
 
 const DIFF = '--- a/a.js\n+++ b/a.js\n@@ -4,4 +4,4 @@\n four\n-five\n-six\n+FIVE\n+SIX\n seven\n@@ -20,3 +20,2 @@\n twenty\n-gone\n last\n';
@@ -48,6 +48,23 @@ test('one session has its name in the entry, several are behind it, and one that
   assert.deepEqual([one.label, one.hint, one.submenu], ['Put at the prompt of “Name a”', 'lines 3 to 4', undefined]);
   const [several] = items(['b', 'a'], '/r/a.js');
   assert.deepEqual([several.label, [...several.submenu.map((row) => row.label)].join()], ['Put at the prompt of', 'Name b,Name a']);
+});
+
+test('lines of a diff that changed since are found where they are now, and only when there is no doubt', async () => {
+  const later = (diff) => parseGitDiff(diff).hunks.flatMap((hunk) => hunk.lines);
+  const moved = later(DIFF.replace('@@ -4,4 +4,4 @@', '@@ -4,4 +14,4 @@').replace('@@ -20,3 +20,2 @@', '@@ -20,3 +30,2 @@'));
+  const some = (test) => lines.filter((line) => test.test(line.text));
+  assert.equal(spanText(movedSpan(some(/FIVE|SIX/), moved)), 'lines 15 to 16');
+  assert.equal(spanText(movedSpan(some(/gone/), moved)), 'at line 31, what was removed');
+  assert.equal(movedSpan(some(/SIX/), later(DIFF.replace('+SIX', '+sicks'))), null, 'it is another line now');
+  assert.equal(movedSpan(some(/SIX/), later(DIFF.replace('+FIVE', '+SIX'))), null, 'there are two');
+  const { items, seen } = boot();
+  const span = { first: 3, last: 3, gone: false };
+  await items(['a'], '/r/a.js', span, async () => ({ ...span, first: 13, last: 13 }))[0].onClick();
+  await items(['a'], '/r/a.js', span, async () => null)[0].onClick();
+  await items(['a'], '/r/a.js', span, async () => { throw new Error('no git'); })[0].onClick();
+  assert.deepEqual(seen.pasted.map((one) => one[2]), ['line 13: ', '', '']);
+  assert.match(seen.notes[0], /^The file has changed since/);
 });
 
 test('one that runs gets it at once, one that does not when it is ready', async () => {
