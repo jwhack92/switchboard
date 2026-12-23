@@ -2096,7 +2096,7 @@ test('main pty wiring (pin): delete-track with archive marks and kills each live
 
 /** The steps of before-quit that the fakes below note, in today's order, on each side of the terminal kills. */
 const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'ctxWatch.close', 'slowLook.stop', 'memoryIndex.close', 'sessionCache.close', 'searchStore.close', 'knowledge.close', 'tokenUsage.shutdown'];
-const AFTER_THE_KILLS = ['pty.closeAll', 'projects.stopPlanWatchers', 'fileNames.stop', 'scheduleTickerStop', 'custody.reap', 'driverStore.releaseLock'];
+const AFTER_THE_KILLS = ['pty.closeAll', 'projects.stopPlanWatchers', 'fileNames.stop', 'scheduleTickerStop', 'finishStarts', 'custody.reap', 'driverStore.releaseLock'];
 
 /**
  * Fakes for the before-quit block. `steps` is every step that ran, in order;
@@ -2133,6 +2133,7 @@ function quitFakes({ failing = [] } = {}) {
     projects: { stopPlanWatchers: step('projects.stopPlanWatchers') },
     fileNames: { stop: step('fileNames.stop') },
     scheduleTickerStop: step('scheduleTickerStop'),
+    finishStarts: step('finishStarts'),
     custody: { reap: step('custody.reap', { degraded: false, survivors: [] }) },
     driverStore: { releaseLock: step('driverStore.releaseLock') },
   };
