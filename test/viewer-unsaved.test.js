@@ -485,6 +485,28 @@ test('the plan editor starts with the text it is given', () => {
   assert.ok(config.extensions.some((e) => e?.readOnly === true));
 });
 
+// --- The Save button ---
+
+test('Save is there exactly while there is something to save, also for kept text of a file that changed meanwhile', async () => {
+  const { page, panel } = opened();
+  page.disk.set(B, 'two\n');
+  const isThere = () => !panel.toolbar.saveBtn.classList.contains('nothing-to-save');
+  assert.equal(isThere(), false);
+  type(panel, 'MINE');
+  assert.equal(isThere(), true);
+  panel.open('b.md', B, 'two\n');
+  assert.equal(isThere(), false, 'another file, with nothing typed');
+  page.disk.set(A, 'agent\n');
+  panel.open('a.md', A, 'agent\n');
+  assert.ok(panel.getContent().includes('MINE'));
+  assert.equal(notice(panel), 'changed');
+  assert.equal(isThere(), true, 'the text that was kept');
+  panel.open('b.md', B, 'two\n');
+  type(panel, 'x');
+  await panel._save();
+  assert.equal(isThere(), false, 'saved');
+});
+
 // --- A file that is not UTF-8 ---
 
 test('a file that is not UTF-8 is shown, and can be neither edited nor saved', async () => {

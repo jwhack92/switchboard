@@ -117,14 +117,14 @@ async function runChecks(run, out, results) {
     await size(SIZES[2]);
     await picture();
     await size(SIZES[0]);
-    same('how', await menuOf('.gd-steps .gd-more'), ['One file', 'All files', 'Inline', 'Side by side', 'Wrap lines', 'By kind', 'By session', 'By folder']);
+    same('how', await menuOf('.gd-steps .gd-more'), ['One file', 'All files', 'Inline', 'Side by side', 'Wrap lines', 'By kind', 'By session', 'By folder', 'Refresh']);
     await page.click('.gd-steps .gd-more', 'How the changes are shown');
     await choose(page, 'Side by side');
     await page.waitFor('both sides', `!!document.querySelector('.gd.split')`);
     same('what is chosen', await page.eval(`(() => { document.querySelector('.gd-steps .gd-more').click(); return [...document.querySelectorAll('.ctx-item[aria-checked="true"] .ctx-label')].map((el) => el.textContent); })()`), ['One file', 'Side by side', 'Wrap lines', 'By kind']);
     await choose(page, 'Inline');
     await page.click('.git-file-row[title="crew.log"]', 'the new file');
-    same('its menu', await menuOf('.gd-file [aria-label="More for crew.log"]'), ['Open file', 'Open outside Switchboard…', 'Stage', 'Unstage', 'Add to .gitignore', 'Discard changes…']);
+    same('its menu', await menuOf('.gd-file [aria-label="More for crew.log"]'), ['Open file', 'Open outside Switchboard…', 'Copy path', 'Stage', 'Unstage', 'Add to .gitignore', 'Discard changes…']);
     await page.click('.gd-file [aria-label="More for crew.log"]', 'its menu');
     await choose(page, 'Open outside');
     await page.waitFor('the ways out', `[...document.querySelectorAll('.ctx-label')].some((el) => el.textContent === 'In its usual program')`, 15000);
@@ -150,7 +150,7 @@ async function runChecks(run, out, results) {
     same('the repository', await page.eval(`[...document.querySelectorAll('.git-repo-option.active')].map((el) => el.title)`), [run.pier]);
     const said = await page.eval(`document.querySelector('.wt').innerText`);
     if (/No sessions|All files committed|No commits only here|Has all of/.test(said)) throw new Error(`it says what is not: ${said}`);
-    same('behind the dots', await menuOf('.wt-row:last-child .wt-more'), ['Terminal', 'Open folder', 'Size on disk', 'Remove…']);
+    same('behind the dots', await menuOf('.wt-row:last-child .wt-more'), ['Terminal', 'Open folder', 'Copy path', 'Size on disk', 'Remove…']);
     await picture();
     await page.click('#git-workspace-history-tab', 'History');
     await page.waitFor('the commits', `!!document.querySelector('.gg-row')`, 15000);

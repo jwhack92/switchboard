@@ -77,7 +77,8 @@ async function checkWorktrees({ page, run, out, tab, picture, sleep, git }) {
   await page.waitFor('it to leave the list', `!${rowOf(gone)} && document.querySelectorAll('.wt-row').length === 4`, 15000);
 
   // Clean up: nothing is chosen, and nothing goes before it is.
-  await press('Clean up worktrees');
+  await press('More for the worktrees');
+  await choose(page, 'Clean up…');
   await page.waitFor('the one that can go, and those that stay', `document.querySelectorAll('.wt-clean-row').length === 1 && document.querySelectorAll('.wt-clean-stay').length === 2`, 15000);
   await page.waitFor('nothing chosen', `!document.querySelector('.wt-clean-row input').checked && document.querySelector('.wt-clean .add-project-add-btn').disabled`);
   await says('the ignored file', '.wt-clean-note', 'scratch.tmp');

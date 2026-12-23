@@ -178,6 +178,7 @@ function switcherActions(here) {
   if (typesInto) add(true, 'prompts', 'Put a saved prompt, a command or an agent into this session', WINDOW_SHORTCUTS.prompts, { also: 'text snippet template slash skills', shortcut: AppKeys.label('prompts') });
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
+  for (const { id, name, also, shortcut, run } of covered ? [] : window.GitPageMenu?.actions() || []) add(true, id, name, run, { also, shortcut });
   add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });

@@ -9,6 +9,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { Element } = require('../test-support/fake-page');
 
+const idleFetcher = () => ({ forMenu: () => null, isActive: () => false, isBusy: () => false, said: '' });
 const nextTurn = () => new Promise(setImmediate);
 
 /** The view with one worktree in it; asked: what the page asked of main. check() waits until it is told. */
@@ -39,6 +40,9 @@ function openView({ entries, details, gitLand = async () => ({ ok: true, merges:
     WorktreeDialogs: { ignoredText: () => '', lostText: () => '' },
     confirmDialog: async () => { shown.push('question'); return false; }, alertDialog: async (text) => { shown.push(text); },
     watchOnScreen: (_host, tell) => { tells.push(tell); return () => {}; },
+    GitPageMenu: { button: (_label, _title, items) => Object.assign(new Part('button'), { className: 'gp-more', onclick: () => { menu = items().filter(Boolean); } }), fetch: () => null, refresh: () => ({ label: 'Refresh' }) },
+    BranchBehind: { fetcher: idleFetcher },
+    setTimeout,
     ...globals,
     window: { ...globals, api: { gitLand, gitWorktrees: async (action) => { asked.push(action); return action === 'check' ? new Promise((resolve) => { answer = resolve; }) : answers[action]; } } },
   });
@@ -92,7 +96,7 @@ async function several() {
     entries, pulls,
     gitLand: async (action) => (action === 'behind' ? { ok: true, main: { name: 'main', branch: 'origin/main', remote: true }, counts: { main: 0, a: 2, b: 0 } } : { ok: true, merges: [] }),
     globals: {
-      BranchBehind: { fetcher: () => ({}), sinceText: () => '', behindText: () => '', bringLabel: () => 'Bring', several: (what) => opened.push(['bring', what.items.map(({ branch }) => branch)]) },
+      BranchBehind: { fetcher: () => ({ ...idleFetcher(), said: '' }), sinceText: () => '', behindText: () => '', bringLabel: () => 'Bring', several: (what) => opened.push(['bring', what.items.map(({ branch }) => branch)]) },
       GitLand: { open: (what) => opened.push(['merge', what.branches]) }, WorktreePulls: { buildFor: (one) => one && Object.assign(new Element('button'), { className: 'wt-pull', all: () => [] }) },
     },
   });
@@ -135,7 +139,7 @@ async function rowsOf(entries, { counts = {}, ...facts } = {}) {
   const view = openView({
     entries,
     gitLand: async (action) => (action === 'behind' ? { ok: true, main: { name: 'main', branch: 'origin/main', remote: true }, counts } : { ok: true, merges: [] }),
-    globals: { BranchBehind: { fetcher: () => ({}), sinceText: () => 'last fetched 2h ago', behindText: (n) => `${n} behind`, bringLabel: () => 'Bring' } },
+    globals: { BranchBehind: { fetcher: () => ({ ...idleFetcher(), said: '' }), sinceText: () => 'last fetched 2h ago', behindText: (n) => `${n} behind`, bringLabel: () => 'Bring' } },
     details: { ok: true, changed: 0, untracked: 0, only: 0, stays: [], ...facts },
   });
   view.draw('p');
@@ -156,7 +160,7 @@ test('a row says what is open in a worktree, and nothing of what is not', async 
 
 test('what is behind the dots of a worktree: its path, a terminal, its folder, its size and the way out, but no way out for the main folder', async () => {
   const { view } = await rowsOf([entry('/r'), entry('/w/a')]);
-  assert.deepEqual(Array.from(view.more(), (item) => item.head || item.label || '-'), ['/w/a', 'Terminal', 'Open folder', 'Size on disk', '-', 'Remove…']);
+  assert.deepEqual(Array.from(view.more(), (item) => item.head || item.label || '-'), ['/w/a', 'Terminal', 'Open folder', 'Copy path', 'Size on disk', '-', 'Remove…']);
   const main = await rowsOf([entry('/r')]);
-  assert.deepEqual(Array.from(main.view.more(), (item) => item.head || item.label), ['/r', 'Terminal', 'Open folder', 'Size on disk']);
+  assert.deepEqual(Array.from(main.view.more(), (item) => item.head || item.label), ['/r', 'Terminal', 'Open folder', 'Copy path', 'Size on disk']);
 });

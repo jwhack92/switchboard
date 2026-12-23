@@ -91,7 +91,8 @@ async function checkReplace({ page, tab, picture }) {
     await page.waitFor('the text to go along', `${line}.includes('open()')`);
     await page.escape();
     await page.waitFor('the place from before', `${line} === ${JSON.stringify(before)} && !document.querySelector('.symbol-picker') && !!document.activeElement.closest('.cm-editor')`);
-    await page.click('#ws-editor .viewer-symbol-btn', 'Go to symbol');
+    await page.click('#ws-editor .viewer-more-btn', 'More');
+    await choose(page, 'Go to symbol');
     await page.send('Input.insertText', { text: 'dock' });
     await page.enter();
     await page.waitFor('the class to have the cursor', `${line}.includes('class Dock') && !!document.activeElement.closest('.cm-editor')`);

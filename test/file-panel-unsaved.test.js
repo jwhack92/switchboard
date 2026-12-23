@@ -602,7 +602,7 @@ test('what was changed in a diff is still there after a look at another tab, and
   assert.deepEqual(page.answers, [], 'it still waits');
   page.eval('activateTab')(diff);
   assert.equal(diff.editorView.b.state.doc.toString(), 'new\nx\n');
-  page.eval('handleDiffModeToggle')();
+  page.eval('setDiffMode')('inline');
   assert.deepEqual(drafts, [['s1', 'd1', 'new\nx\n']]);
   await page.eval('handleDiffAction')(diff, 'accept');
   assert.deepEqual(page.answers, [['s1', 'd1', 'accept-edited', 'new\r\nx\r\n']]);

@@ -59,8 +59,8 @@
 
   // --- Fetch ---
 
-  /** { button, said }. busy(on): it has begun or ended. done(): there may be something new. */
-  function fetcher({ place, done }) {
+  /** { button, said, isActive(), run() }. changed(): it has begun or ended. done(): there may be something new. */
+  function fetcher({ place, done, changed = () => {} }) {
     const button = el('button', 'wt-btn', 'Fetch');
     const said = el('div', 'bb-said');
     said.setAttribute('role', 'status');
@@ -68,13 +68,13 @@
     const name = (text, label, title) => { button.textContent = text; button.setAttribute('aria-label', label); button.title = title; };
     const rest = () => name('Fetch', 'Fetch from origin', 'Ask origin what is new. No file and no branch of yours changes');
     rest();
-    button.onclick = async (e) => {
-      if (e?.detail > 1) return; // the second click of a double click would stop it
+    async function run() {
       if (isBusy) { ask('stop-fetch', place); return; }
       isBusy = true;
       name('Stop', 'Stop fetching', '');
       said.className = 'bb-said';
       said.textContent = 'Asking origin what is new…';
+      changed();
       const answer = await ask('fetch', place);
       isBusy = false;
       rest();
@@ -83,19 +83,25 @@
         if (answer.output) said.textContent = `${answer.error}\n${answer.output.slice(-OUTPUT_TOLD)}`; // as git wrote it
         else tellIn(said, answer.error);
         if (answer.partly) done();
+        changed();
         return;
       }
       said.textContent = 'Fetched.';
       done();
-    };
-    return { button, said };
+      changed();
+    }
+    button.onclick = (e) => { if (!(e?.detail > 1)) run(); }; // the second click of a double click would stop it
+    /** state: main's answer to 'behind'. For the entry in a menu (git-page-menu.js). */
+    const forMenu = (state) => ({ canFetch: !!state?.canFetch, since: state?.main ? sinceText(state) : '', isBusy, run });
+    // What it says stays until the page is another one: it is the answer to a click.
+    return { button, said, forMenu, isBusy: () => isBusy, isActive: () => isBusy || !!said.textContent };
   }
 
   // --- One branch ---
 
   /**
    * leave(): the dialog it stands in closes before another one opens. done(): something was merged,
-   * undone or fetched. onlyBehind: that it has all of the main branch is not said, only since when that is known. Answers { root, load }: load() asks main again.
+   * undone or fetched. onlyBehind: nothing is there while it has all of the main branch; "Fetch" is in the menu of the page then. Answers { root, load }: load() asks main again.
    */
   function strip({ place, leave = () => {}, done = () => {}, onlyBehind = false }) {
     const line = el('div', 'bb-line');
@@ -103,7 +109,9 @@
     const text = el('span', 'bb-text');
     const bring = el('button', 'wt-btn');
     bring.dataset.key = 'bring-in';
-    const { button, said } = fetcher({ place, done: () => { load(); done(); } });
+    const fetching = fetcher({ place, done: () => { load(); done(); }, changed: () => { if (last) paint(last); } });
+    const { button, said } = fetching;
+    let last = null; // main's last answer
     button.dataset.key = 'fetch';
     line.append(text, bring, button, said);
     let wanted = null; // the branch the page shows, when it says so
@@ -113,13 +121,16 @@
       wanted = branch;
       if (painted !== null && painted !== branch) line.hidden = true;
     }
-    function paint({ branch, main, counts, canFetch, at }) {
+    function paint(answer) {
+      const { branch, main, counts, canFetch, at } = answer;
       if (wanted !== null && branch !== wanted) return; // from before or after the list that is on screen: that one asks for itself
       painted = branch;
+      last = answer;
       const n = counts[branch];
-      line.hidden = n === undefined;
+      line.hidden = n === undefined || (onlyBehind && !n && !fetching.isActive());
       if (line.hidden) return;
       const had = document.activeElement === bring;
+      const hadStop = document.activeElement === button;
       const since = sinceText({ main, at });
       text.textContent = onlyBehind && !n ? since.replace(/^./, (first) => first.toUpperCase()) : [behindText(n, main), since].filter(Boolean).join(', ');
       text.classList.toggle('behind', n > 0);
@@ -128,9 +139,12 @@
       bring.textContent = bringLabel(main);
       bring.setAttribute('aria-label', `Bring ${main.branch} into ${branch}`);
       bring.onclick = () => { leave(); root.GitLand.open({ place, branch, bring: true, done: () => { load(); done(); } }); };
-      button.hidden = !canFetch;
+      // In the Git tab it is in the menu; here is the way to stop it, for as long as it runs.
+      button.hidden = !canFetch || (onlyBehind && !fetching.isBusy());
       if (!text.textContent && !canFetch) line.hidden = true;
-      if (had && bring.hidden && canFetch) button.focus();
+      if (had && bring.hidden && !button.hidden) button.focus();
+      // The keyboard was on Stop, and the fetch is over.
+      if (hadStop && button.hidden) (bring.hidden ? line.closest('.git-workspace-view')?.querySelector('.gd-steps .gd-more, .gp-more') : bring)?.focus();
     }
 
     /** One question at a time, and one more after it: the next change can come before the answer. */
@@ -146,28 +160,44 @@
       // Without an answer what it said before stays.
       if (answer.ok) { if (answer.main) paint(answer); else line.hidden = true; }
     }
-    return { root: line, load, showsBranch };
+    return { root: line, load, showsBranch, fetchState: () => (last && (wanted === null || last.branch === wanted) ? fetching.forMenu(last) : null) };
   }
 
   // --- The Git tab ---
 
   let shown = null; // { key, at, line }
+  const lines = new Map(); // project and repository → the same, so that nothing comes late a second time
+
+  function lineOf(project, repo) {
+    const key = `${project.id}\n${repo.path}`;
+    if (!lines.has(key)) lines.set(key, { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path }, onlyBehind: true }) });
+    return lines.get(key);
+  }
+
+  /** The question to main, unless it was asked just now. Resolves when that is answered. */
+  function askFor(mine, repo) {
+    mine.line.showsBranch(repo.branch);
+    const state = JSON.stringify([repo.branch, repo.commits[0]?.hash]);
+    if (state === mine.state && Date.now() - mine.at < FRESH_MS) return Promise.resolve();
+    Object.assign(mine, { state, at: Infinity }); // from its answer on, not from the question
+    return mine.line.load().then(() => { mine.at = Date.now(); });
+  }
+
+  /** Before the page is drawn for the first time: what stands above the list is known then, and does not push it down. */
+  const ready = (project, repo) => askFor(lineOf(project, repo), repo);
+  /** For the menu of the page: { canFetch, since, isBusy, run }, or null. */
+  const fetchState = () => shown?.line.fetchState() || null;
 
   /** After PullMake.place(), whose button stays next to the branch. */
   function place(body, project, { repositories = [], selectedRepo }) {
     const repo = repositories.find((one) => one.path === selectedRepo);
     const overview = body.querySelector('#git-overview');
     if (!repo?.git || !overview) return;
-    const key = `${project.id}\n${repo.path}`;
-    if (shown?.key !== key) shown = { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path }, onlyBehind: true }) };
+    shown = lineOf(project, repo);
+    for (const { line } of lines.values()) if (line !== shown.line && body.contains?.(line.root)) line.root.remove();
     const before = overview.nextElementSibling?.classList.contains('pm-slot') ? overview.nextElementSibling : overview;
     if (before.nextElementSibling !== shown.line.root) before.after(shown.line.root);
-    shown.line.showsBranch(repo.branch);
-    const state = JSON.stringify([repo.branch, repo.commits[0]?.hash]);
-    if (state === shown.state && Date.now() - shown.at < FRESH_MS) return;
-    const mine = shown;
-    Object.assign(mine, { state, at: Infinity }); // from its answer on, not from the question
-    mine.line.load().then(() => { mine.at = Date.now(); });
+    askFor(shown, repo);
   }
 
   // --- The menu of a session ---
@@ -279,7 +309,7 @@
     };
   }
 
-  const api = { strip, place, addTo, fetcher, several, behindText, sinceText, bringLabel, outcomeOf, endText };
+  const api = { strip, place, ready, fetchState, addTo, fetcher, several, behindText, sinceText, bringLabel, outcomeOf, endText };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BranchBehind = api;
 })(typeof window !== 'undefined' ? window : globalThis);

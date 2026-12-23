@@ -78,7 +78,8 @@ function sessionFilesViewer() {
   const host = sessionFilesEl('div', 'sf-viewer');
   const viewer = sessionFileViewer = { host, back: () => {} };
   viewer.panel = new ViewerPanel(host, {
-    copyPath: true, language: 'auto',
+    fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
+    language: 'auto',
     onSave: (filePath, content, base) => window.api.saveFileForPanel(filePath, content, base),
     onClose: () => viewer.back(),
   });

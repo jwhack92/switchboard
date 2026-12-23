@@ -479,7 +479,7 @@ async function runChecks(run, out, results) {
     const countIs = (text) => page.waitFor(`"${text}"`, `document.querySelector('.gd-count')?.textContent === ${JSON.stringify(text)}`);
     const readme = `[...document.querySelectorAll('.gd-file')].find((el) => el.getAttribute('aria-label') === 'README.md')`;
     await tab('projects');
-    await page.click('.gd-steps [aria-label="How the changes are shown"]', 'How the changes are shown');
+    await page.click('.gd-steps [aria-label="More for the changes"]', 'How the changes are shown');
     await choose(page, 'All files');
     await page.waitFor('both files below each other', `document.querySelectorAll('.gd-file').length === 2 && document.querySelectorAll('.gd-row.add').length === 2`);
     await press('n');
@@ -569,7 +569,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('its session first', `${by('README.md')} === '${SESSIONS.main.title}+2'`);
     await button('All changes');
     await listIs('all files', 'README.md,.gitignore');
-    const shown = async (name) => { await page.click('.gd-steps [aria-label="How the changes are shown"]', 'How the changes are shown'); await choose(page, name); };
+    const shown = async (name) => { await page.click('.gd-steps [aria-label="More for the changes"]', 'How the changes are shown'); await choose(page, name); };
     await shown('By session');
     await page.waitFor('the groups', `[...document.querySelectorAll('.git-file-group')].map((el) => el.textContent).join() === '${SESSIONS.main.title},No session known'`);
     await shown('By kind');

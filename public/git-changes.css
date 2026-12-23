@@ -79,7 +79,7 @@
 .git-file-reviewed { display: none; color: var(--c-running-78); }
 .git-file-row.reviewed .git-file-reviewed { display: inline; }
 
-.gd .git-file-row { content-visibility: auto; contain-intrinsic-height: auto 40px; }
+.gd .git-file-row { content-visibility: auto; contain-intrinsic-height: auto 13px; }
 
 .gd-files { min-width: 0; min-height: 200px; background: var(--c-raised-19); }
 .gd-file + .gd-file { border-top: 1px solid rgb(var(--c-veil) / 0.09); }

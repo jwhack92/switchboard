@@ -135,6 +135,7 @@
       { id: 'go-to-symbol', key: '`Ctrl+J`', mac: '', what: 'Go to symbol: a function, class or heading of the file. `Esc` goes back', where: 'Editors, previews', from: ['viewer-panel: j'] },
     ] },
     { place: 'Git', keys: [
+      { id: 'git-refresh', key: '`F5`', mac: 'same', what: 'Read the changes, the history or the worktrees again', where: 'Git tab of a project, and the Git history of a session', from: ['git-page-menu: F5', 'git-graph-view: F5'] },
       { id: 'next-change', key: '`N`, `P`', mac: 'same', what: 'Next, previous change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: n p'] },
       { id: 'panel-change', key: '`F7`, `Shift+F7`', mac: 'same', what: 'Next, previous change', where: 'A diff that a session shows next to its terminal', from: ['file-panel: F7'] },
       { id: 'open-change', key: '`O`', mac: 'same', what: 'Open the file at this change', where: 'Changes, on the Git tab of a project', from: ['git-changes-view: o'] },
