@@ -252,6 +252,7 @@ test('a paused list stays so when the turn is of something else: of "Send now", 
   for (const [begin, sent] of [
     [async (h) => { h.call('sendNow', 'a', (await h.view()).items[0].id); await tick(); h.done('sent'); }, ['one', 'two']],
     [async (h) => { h.next.typed('a', 'm'); h.next.typed('a', '\r'); }, ['one']],
+    [async (h) => { h.next.typed('a', '\x1b[A'); h.next.typed('a', '\r'); }, ['one']], // an earlier message, with the arrow
   ]) {
     const h = rig();
     await h.add('one', 'two', 'three');

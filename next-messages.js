@@ -568,8 +568,8 @@ function createNextMessages({
     typed(id, data) {
       const list = lists.get(id);
       const job = list?.job;
-      // The user writes something: the next turn is theirs, and not a sign that the list may go on.
-      if (list?.lateTurn && /^(?:[^\x00-\x1f\x7f]|\x1b\[200~)/.test(data)) list.lateTurn = null;
+      // The user writes something, or takes an earlier message with the arrows: the next turn is theirs, and not a sign that the list may go on.
+      if (list?.lateTurn && /^(?:[^\x00-\x1f\x7f]|\x1b\[200~|\x1b[[O][AB]$)/.test(data)) list.lateTurn = null;
       if (job && !job.entered) {
         if (job.pasted && STOP_KEYS[data]) job.held = true;
         const isPaste = data === bracketedPaste(job.text); // not one of the user
