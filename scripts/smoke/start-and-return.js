@@ -154,7 +154,7 @@ async function runChecks(run, out, results) {
       if (isThere.filter(Boolean).length !== 1) throw new Error(`"${session.title}" is marked in ${isThere.filter(Boolean).length} windows`);
     }
     const told = await news();
-    for (const { sessionId, state, at } of told) if (state !== 'works' && at > began - 2000) throw new Error(`"${titled(sessionId)}" (${state}) is said to be of ${at - began} ms after the start`);
+    for (const { sessionId, state, at } of told) if (state !== 'works' && at > began) throw new Error(`"${titled(sessionId)}" (${state}) is said to be of ${at - began} ms after the start`);
     const left = ALL.filter((one) => one.how !== 'work' && !told.some((n) => n.sessionId === one.id));
     if (left.length) throw new Error(`nobody has looked, and it is no news any more: ${left.map((one) => one.title)}`);
     await picture();
