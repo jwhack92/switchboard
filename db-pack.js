@@ -1,14 +1,20 @@
 'use strict';
-// db-pack.js: makes switchboard.db smaller, when the app quits and at most once a month.
+// db-pack.js: makes switchboard.db smaller, when the app quits and at most once a month; and the rows of
+// the search index that belong to sessions.
 //
 // At the quit and not at a start: whoever writes this file waits while it is packed, and that is the
 // thread every terminal goes through. When this runs the windows are closed and nothing writes any
 // more. Ended in the middle it leaves the file as it was.
 //
-//   - The start of each session's text was in the trigram index too, which was more than half of the
-//     file. It is in the session's row, and is looked for there (session-starts.js). The index is
-//     made anew without it. Titles, plans, agent files and notes stay in it.
-//   - VACUUM, when more than a quarter of the file comes back.
+// Two steps, one at a quit, so that none of them takes long:
+//   1. The start of each session's text was in the trigram index too, which was more than half of the
+//      file. It is in the session's row, and is looked for there (session-starts.js). The index is
+//      made anew without it. Titles, plans, agent files and notes stay in it.
+//   2. VACUUM, when more than a quarter of the file comes back: at the quit after the first step.
+// With 6,000 sessions (273 MB, then 54 MB) on a fast disk: 0.4 s and 0.2 s, and 1.9 s and 0.6 s when
+// nothing of the file is in memory. Most of the first is reading the old index, to give it back. Both
+// take several times as long on a slow disk. `synchronous` stays as it is: these are the only copies of
+// names and settings, and OFF could lose them in a power cut.
 //
 // db.js hands over the connection, so the tests can use files of their own.
 
@@ -16,40 +22,78 @@ const fs = require('fs');
 const { pack, freeOnDisk } = require('./token-usage-tidy');
 
 const EVERY_MS = 30 * 24 * 60 * 60 * 1000;
-/** About a second of work. More than this is left as it is: a quit must not take long. */
-const MOST_BYTES = 300e6;
+/** What may be written in one quit, and how large the file may be that is read. More is left as it is: a quit must not take long. */
+const MOST_BYTES = 150e6;
+const MOST_FILE_BYTES = 1e9;
+
+/**
+ * The type of a session's row in search_map. It was 'session' while the row had the text. Under another
+ * name an older version finds no session there (its isSearchIndexPopulated), and so fills its index again
+ * by itself. With the old name it would search titles only, and never know.
+ */
+const SESSION_ROWS = 'session-title';
+const rowType = (type) => (type === 'session' ? SESSION_ROWS : type);
+
+const olderRow = "FROM search_map WHERE type = 'session'";
+/** At the start: what an older version wrote is ours. Of a session in both the older version's is newer. */
+function takeOverSessionRows(db) {
+  if (!db.prepare(`SELECT 1 ${olderRow} LIMIT 1`).get()) return;
+  db.transaction(() => {
+    // The text of such a row stays in the index, where nothing finds it, until the index is made anew:
+    // to take texts out one by one takes minutes.
+    db.exec(`DELETE FROM search_map WHERE type = '${SESSION_ROWS}' AND id IN (SELECT id ${olderRow})`);
+    db.exec(`UPDATE search_map SET type = '${SESSION_ROWS}' WHERE type = 'session'`);
+  }).immediate();
+}
 
 const ROWS = 'FROM search_map JOIN search_fts_content ON search_fts_content.id = search_map.rowid'; // c0: title, c1: body
-/** Whether the index has the text of a session: from before db-pack.js, or from an older version that ran since. */
-const hasTexts = (db) => !!db.prepare(`SELECT 1 ${ROWS} WHERE type = 'session' AND c1 <> '' LIMIT 1`).get();
-const charsThatStay = (db) => db.prepare(`SELECT COALESCE(SUM(LENGTH(c0) + CASE WHEN type = 'session' THEN 0 ELSE LENGTH(c1) END), 0) ${ROWS}`).pluck().get();
+/** Whether the index has what it needs not have: the text of a session, or an entry that belongs to no row. */
+const hasTexts = (db) => !!db.prepare(`SELECT 1 ${ROWS} WHERE type = '${SESSION_ROWS}' AND c1 <> '' LIMIT 1`).get()
+  || db.prepare('SELECT (SELECT COUNT(*) FROM search_fts_docsize) > (SELECT COUNT(*) FROM search_map)').pluck().get() === 1;
+const charsThatStay = (db) => db.prepare(`SELECT COALESCE(SUM(LENGTH(c0) + CASE WHEN type = '${SESSION_ROWS}' THEN 0 ELSE LENGTH(c1) END), 0) ${ROWS}`).pluck().get();
 
 function indexWithoutTexts(db) {
   db.transaction(() => {
     db.exec("CREATE VIRTUAL TABLE search_fts_new USING fts5(title, body, tokenize='trigram case_sensitive 0')");
     db.exec(`INSERT INTO search_fts_new (rowid, title, body)
-      SELECT search_map.rowid, search_fts.title, CASE WHEN search_map.type = 'session' THEN '' ELSE search_fts.body END
+      SELECT search_map.rowid, search_fts.title, CASE WHEN search_map.type = '${SESSION_ROWS}' THEN '' ELSE search_fts.body END
       FROM search_map JOIN search_fts ON search_fts.rowid = search_map.rowid`);
     db.exec('DROP TABLE search_fts');
     db.exec('ALTER TABLE search_fts_new RENAME TO search_fts');
   })();
 }
 
-/** Null: not due, or nothing to do. Else { before, after } in bytes. lastMs: when it ran last, or null. */
-function packIfDue(db, { file, nowMs, lastMs, noteStart, freeBytes = freeOnDisk, mostBytes = MOST_BYTES }) {
-  if (lastMs <= nowMs && nowMs - lastMs < EVERY_MS) return null;
+/**
+ * One step, or null when there is none to do: { step: 'index' | 'file', before, after } in bytes.
+ * last: what was noted last, or nothing. note(what) keeps it: { at, before, after }, and { at, before, owed: true }
+ * between the two steps.
+ */
+function packIfDue(db, { file, nowMs, last, note, freeBytes = freeOnDisk, mostBytes = MOST_BYTES }) {
+  const owed = last?.owed === true;
+  if (!owed && last?.at <= nowMs && nowMs - last.at < EVERY_MS) return null;
   const sizeNow = () => { db.pragma('wal_checkpoint(TRUNCATE)'); return fs.statSync(file).size; };
-  const texts = hasTexts(db);
-  const share = db.pragma('freelist_count', { simple: true }) / db.pragma('page_count', { simple: true });
-  if (!texts && !(share > 0.25)) return null;
-  // The index of a text is about three times the text.
-  if (texts && charsThatStay(db) * 4 > mostBytes) return null;
-  noteStart(); // first: what fails, for want of space for example, is not tried at every quit
-  const before = sizeNow();
-  if (texts) indexWithoutTexts(db);
-  const live = (db.pragma('page_count', { simple: true }) - db.pragma('freelist_count', { simple: true })) * db.pragma('page_size', { simple: true });
-  if (live <= mostBytes) pack(db, file, freeBytes);
-  return { before, after: sizeNow() };
+  const pragma = (name) => db.pragma(name, { simple: true });
+
+  if (!owed && hasTexts(db)) {
+    // The index of a text is about three times the text.
+    if (fs.statSync(file).size > MOST_FILE_BYTES || charsThatStay(db) * 4 > mostBytes) return null;
+    note({ at: nowMs }); // first: what fails, for want of space for example, is not tried at every quit
+    const before = sizeNow();
+    indexWithoutTexts(db);
+    note({ at: nowMs, before, owed: true });
+    return { step: 'index', before, after: sizeNow() };
+  }
+
+  const pages = pragma('page_count');
+  const free = pragma('freelist_count');
+  if (!owed && !(free / pages > 0.25)) return null;
+  note({ at: nowMs });
+  if ((pages - free) * pragma('page_size') > mostBytes) return null;
+  const now = sizeNow();
+  if (!pack(db, file, freeBytes)) return null;
+  const sizes = { before: owed ? last.before : now, after: sizeNow() };
+  note({ at: nowMs, ...sizes });
+  return { step: 'file', ...sizes };
 }
 
-module.exports = { packIfDue, EVERY_MS };
+module.exports = { packIfDue, takeOverSessionRows, rowType, SESSION_ROWS, EVERY_MS };

@@ -85,8 +85,12 @@ async function runChecks(run, out, results) {
     await quit();
     inElectron(run, '-e', AS_OLDER);
     const before = sizeOf('switchboard.db');
-    await start();
-    await quit();
+    // The index at one quit, the file at the next.
+    for (const done of [/switchboard\.db: the search index was made anew/, /switchboard\.db: \d+ -> \d+ bytes/]) {
+      await start();
+      await quit();
+      if (!done.test(log())) throw new Error(`the log does not say ${done}`);
+    }
     const line = /\[data\] switchboard\.db: (\d+) -> (\d+) bytes/g;
     const [, from, to] = [...log().matchAll(line)].at(-1) || [];
     if (!(Number(to) < Number(from) * 0.7)) throw new Error(`${before} bytes, then ${from} -> ${to}`);

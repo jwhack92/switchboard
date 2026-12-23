@@ -47,7 +47,8 @@ function createDataFolder({ dir, db, log }) {
     const from = Date.now();
     try {
       const done = db.packIfDue();
-      if (done) log.info(`[data] switchboard.db: ${done.before} -> ${done.after} bytes in ${Date.now() - from} ms`);
+      const what = { index: 'the search index was made anew without the texts of sessions; the file is made smaller at the next quit', file: `${done?.before} -> ${done?.after} bytes` };
+      if (done) log.info(`[data] switchboard.db: ${what[done.step]}, in ${Date.now() - from} ms`);
     } catch (err) {
       log.warn(`[data] switchboard.db could not be made smaller: ${err.message}`);
     }
