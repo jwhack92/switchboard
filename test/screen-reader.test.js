@@ -37,10 +37,10 @@ function somewhere({ sidebar = true, ignoreHeldKey = () => {} } = {}) {
   const expand = seen(page.make('button', { attrs: { id: 'sidebar-expand-btn' } }), !sidebar);
   page.document.querySelector = () => tab;
   page.document.getElementById = () => expand;
-  const { keyboardSomewhere } = load(cut('public/dialogs.js', 'function keyboardSomewhere() {', 'function openAppDialog(request, done) {'), {
+  const { keyboardSomewhere, keyboardIsFree } = load(cut('public/dialogs.js', 'function keyboardSomewhere() {', 'function openAppDialog(request, done) {'), {
     file: 'public/dialogs.js', globals: { ...page.globals, ignoreHeldKey },
   });
-  return { page, tab, expand, seen, keyboardSomewhere };
+  return { page, tab, expand, seen, keyboardSomewhere, keyboardIsFree };
 }
 
 test('what had the keyboard went out of sight: the tab that is open gets it, or the button that shows the sidebar', () => {
@@ -58,6 +58,18 @@ test('the key that closed a dialog may still be down, and does not press the but
   keyboardSomewhere();
   assert.deepEqual(at, [page.document.body], 'before it gets it');
   assert.equal(page.document.activeElement, expand);
+});
+
+test('the keyboard on that tab is still free for whoever asked, but not when the user went there', () => {
+  const { page, tab, seen, keyboardSomewhere, keyboardIsFree } = somewhere();
+  assert.equal(keyboardIsFree(), true, 'nobody has it');
+  tab.focus();
+  assert.equal(keyboardIsFree(), false, 'the user went there');
+  seen(page.make('button'), false).focus();
+  keyboardSomewhere();
+  assert.deepEqual([page.document.activeElement === tab, keyboardIsFree()], [true, true]);
+  seen(page.make('input'), true).focus();
+  assert.equal(keyboardIsFree(), false);
 });
 
 test('nobody loses the keyboard who has it', () => {

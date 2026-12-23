@@ -592,7 +592,7 @@ let appDialogLastAnswerAt = -Infinity;
 /** When a key last went down anywhere in the window, box or no box. */
 let appDialogLastKeyAt = -Infinity;
 if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', () => { appDialogLastKeyAt = performance.now(); }, true);
+  window.addEventListener('keydown', () => { appDialogLastKeyAt = performance.now(); keyboardPut = null; }, true);
 }
 
 /**
@@ -694,6 +694,15 @@ function keyboardSomewhere() {
   const tab = document.querySelector?.('.sidebar-tab.active');
   if (typeof ignoreHeldKey === 'function') ignoreHeldKey(); // quick-switcher.js
   (seen(tab) ? tab : document.getElementById?.('sidebar-expand-btn'))?.focus({ preventScroll: true });
+  keyboardPut = document.activeElement;
+}
+
+let keyboardPut = null; // where the function above put it, until the next key
+
+/** Nothing has the keyboard, or only that tab: whoever asked may take it. After a key the user goes on from there. */
+function keyboardIsFree() {
+  const at = document.activeElement;
+  return !at || at === document.body || at === keyboardPut;
 }
 
 function openAppDialog(request, done) {
