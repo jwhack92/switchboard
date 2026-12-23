@@ -9,9 +9,14 @@
 // The active session is sent at once: what is typed there is answered there. So is a question to
 // the terminal, which programs wait for. And before a window is sent anything else, all that is
 // held goes out: whoever hears that a turn is over or a session has ended has read its text by then.
+//
+// A page that is about to give its terminals another size says so (hurry()), and for a moment nothing is
+// held: what is printed for the old size has to be read before the new one (public/terminal-queue.js).
 
 const HOLD_MS = 50;
 const HOLD_MAX = 64 * 1024; // characters of one session
+// Longer than a page waits before it says it again, and until the size has stood still (sizesSoon in public/terminal-manager.js).
+const HURRY_MS = 400;
 
 // As ASKS in public/terminal-manager.js. One that is spread over two pieces waits for the timer.
 // eslint-disable-next-line no-control-regex
@@ -21,9 +26,10 @@ const ASKS = /\x1b(?:\[[?>=]?[0-9;]*(?:[cn]|\$p)|\[>[0-9]*q|P\$q|\](?:52;|1[0-9]
  * send(id, data, mark): to the window that shows it.
  * isActive(id): its window has the keyboard in it, or nobody knows.
  */
-function createSessionOutput({ send, isActive, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createSessionOutput({ send, isActive, setTimer = setTimeout, clearTimer = clearTimeout, now = Date.now }) {
   const held = new Map(); // session → { id, pieces, size, mark }
   let timer = null;
+  let hurryUntil = 0;
 
   function flush(session) {
     const bundle = held.get(session);
@@ -49,14 +55,20 @@ function createSessionOutput({ send, isActive, setTimer = setTimeout, clearTimer
     bundle.size += data.length;
     bundle.mark = mark;
     held.set(session, bundle);
-    if (isActive(id) || bundle.size >= HOLD_MAX || ASKS.test(data)) { flush(session); return; }
+    if (now() < hurryUntil || isActive(id) || bundle.size >= HOLD_MAX || ASKS.test(data)) { flush(session); return; }
     timer ??= setTimer(() => { timer = null; flushAll(); }, HOLD_MS);
+  }
+
+  /** Terminals get another size soon: all goes out, and what comes next at once. */
+  function hurry() {
+    hurryUntil = now() + HURRY_MS;
+    flushAll();
   }
 
   /** A window opens the session, and what it is sent then has all of it. */
   const drop = (session) => { held.delete(session); };
 
-  return { printed, flush, flushAll, drop };
+  return { printed, flush, flushAll, hurry, drop };
 }
 
-module.exports = { createSessionOutput, HOLD_MS, HOLD_MAX };
+module.exports = { createSessionOutput, HOLD_MS, HOLD_MAX, HURRY_MS };

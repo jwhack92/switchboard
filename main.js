@@ -3938,6 +3938,9 @@ ipcMain.handle('hold-output', (_event, sessionId) => {
   if (session) { sessionOutput.flush(session); sessionHandover.hold(session); }
 });
 
+// Terminals of a page get another size in a moment: what was printed for the old one has to be there first.
+ipcMain.on('sizes-soon', () => sessionOutput.hurry());
+
 // All of it is in the terminal of the page (endHistory in public/terminal-manager.js).
 ipcMain.on('history-in', (event, sessionId, round) => {
   const { id, session } = resolveLiveSession(sessionId);

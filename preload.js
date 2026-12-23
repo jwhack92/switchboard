@@ -426,6 +426,8 @@ contextBridge.exposeInMainWorld('api', {
   // Before a window types by itself, and after it (typing-turns-page.js): one part of the app at a time.
   takeTypingTurn: (id) => ipcRenderer.invoke('typing-turn-take', id),
   giveTypingTurn: (token, typed) => ipcRenderer.send('typing-turn-give', token, typed),
+  // Terminals get another size in a moment: main holds no output back meanwhile (session-output.js).
+  sizesSoon: () => ipcRenderer.send('sizes-soon'),
   resizeTerminal: (id, cols, rows) => ipcRenderer.send('terminal-resize', id, cols, rows),
   closeTerminal: (id) => ipcRenderer.send('close-terminal', id),
 
