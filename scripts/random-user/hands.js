@@ -200,7 +200,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, wi
     processes: (page) => click(page, '#process-view-btn'),
     files: (page) => click(page, '.fp-files-btn'),
     messages: (page, { s }) => inRowMenu(page, SESSIONS[s].id, 'Message history'),
-    git: (page) => click(page, '#terminal-history-btn'),
+    git: (page) => choose(page, '#header-more-btn', 'Git history'),
     changed: (page) => click(page, '#session-files-btn'),
     switcher: (page) => press(page, 'Ctrl+Shift+P'),
     prompts: (page) => press(page, 'Ctrl+Shift+E'),

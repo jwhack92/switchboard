@@ -63,11 +63,12 @@
   // There from the start: a screen reader only reads out what is put into a region it knows.
   const region = el('div');
   region.id = 'after-limit-notice';
-  const words = el('span');
+  region.className = 'bar-notice';
+  const words = el('span', 'bar-notice-text');
   words.setAttribute('role', 'status');
   region.append(words);
   region.hidden = true;
-  document.body.append(region);
+  document.getElementById('bar-notices').append(region); // bar-notices.css
 
   // Where the keyboard was before a button here took it. Back from another window it came from nowhere.
   let before = null;
@@ -79,7 +80,7 @@
     return one;
   };
   const buttons = {
-    all: button('Continue all', 'al-main', () => ask(() => window.api.afterLimitContinue(null))),
+    all: button('Continue all', 'bar-notice-main', () => ask(() => window.api.afterLimitContinue(null))),
     choose: button('Choose…', '', () => choose()),
     dismiss: button('Dismiss', '', () => window.api.afterLimitDismiss()),
   };
@@ -94,7 +95,7 @@
       return;
     }
     const text = noticeText(notice);
-    if (words.textContent !== text) words.textContent = text;
+    if (words.textContent !== text) words.textContent = words.title = text;
     buttons.all.textContent = notice.count === 1 ? 'Continue' : 'Continue all';
     buttons.all.hidden = buttons.choose.hidden = notice.kind !== 'over';
     if (had && document.activeElement?.hidden) buttons.dismiss.focus();

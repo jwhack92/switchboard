@@ -49,65 +49,6 @@ body { display: flex; flex-direction: column; }
 .restore-bar-btn--primary:hover { background: rgb(var(--c-accent-tint2) / 0.3); }
 .restore-bar-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 
-/* ========== UPDATE TOAST ========== */
-#update-toast {
-  position: fixed;
-  bottom: 32px;
-  right: 12px;
-  background: var(--c-raised-23d);
-  border: 1px solid rgb(var(--c-accent-tint6) / 0.3);
-  border-radius: 6px;
-  padding: 8px 12px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--c-text-87b);
-  z-index: 9999;
-  box-shadow: 0 4px 16px rgb(var(--c-shadow) / 0.4);
-  animation: toast-slide-in 0.3s ease-out;
-}
-#update-toast.hidden { display: none; }
-#update-toast-msg { white-space: nowrap; line-height: 1.4; margin-right: 6px; }
-.update-version { color: var(--c-accent-82); font-size: 11px; }
-.update-notes-link {
-  color: var(--c-accent-82);
-  font-size: 11px;
-  text-decoration: none;
-}
-.update-notes-link:hover { text-decoration: underline; }
-.update-summary {
-  display: block;
-  margin-top: 4px;
-  font-size: 10.5px;
-  color: var(--c-text-82c);
-  white-space: normal;
-  line-height: 1.3;
-}
-#update-restart-btn {
-  background: var(--c-accent-fill-76);
-  color: var(--c-text-100);
-  border: none;
-  border-radius: 4px;
-  padding: 3px 10px;
-  font-size: 11px;
-  cursor: pointer;
-}
-#update-restart-btn:hover { background: var(--c-accent-fill-60); }
-#update-dismiss-btn {
-  background: none;
-  border: none;
-  color: var(--c-quiet-78b);
-  font-size: 11px;
-  cursor: pointer;
-  padding: 3px 4px;
-}
-#update-dismiss-btn:hover { color: var(--c-text-83c); }
-@keyframes toast-slide-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 /* ========== STATUS BAR ========== */
 #status-bar {
   height: 22px;
@@ -1516,9 +1457,9 @@ body { display: flex; flex-direction: column; }
   display: flex;
   align-items: center;
   gap: 10px;
-  /* Room for the name: the buttons go to a second line before it is gone. */
-  min-width: 110px;
-  flex: 1;
+  /* The name has all the room there is, and some of it always. */
+  min-width: 160px;
+  flex: 1 0 0;
   overflow: hidden;
 }
 
@@ -1569,16 +1510,25 @@ body { display: flex; flex-direction: column; }
   flex-shrink: 0;
 }
 
-/* What does not fit goes to a second line: a button is never cut off. */
+/* One line, whatever comes and goes in it: a second one would push the terminal down. What is
+   only words gives way, a button with a sign never does. */
 #terminal-header-controls {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px 8px;
+  gap: 8px;
+  max-width: calc(100% - 172px); /* the least of the name and the gap: so they never go to a second line */
+}
+#terminal-header-controls > * { flex-shrink: 0; }
+#terminal-header-controls > :is(#model-btn, #elsewhere-note, #handoff-note, #handoff-primary-btn, .sf-note, .mcp-toggle) {
+  flex-shrink: 1;
+  min-width: 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* History and Files: an icon and a label, the icon alone in a narrow header. */
+/* Changed files and Files: an icon and a label, the icon alone in a narrow header. */
 #terminal-header-controls .header-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -1594,17 +1544,25 @@ body { display: flex; flex-direction: column; }
   mask: var(--header-icon) center / contain no-repeat;
 }
 .header-icon-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
-#terminal-history-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='6' cy='5' r='3'/%3E%3Ccircle cx='6' cy='19' r='3'/%3E%3Ccircle cx='18' cy='8' r='3'/%3E%3Cpath d='M6 8v8M18 11c0 4-12 2-12 5'/%3E%3C/svg%3E"); }
 .fp-files-btn { --header-icon: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3 6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z'/%3E%3C/svg%3E"); }
-/* Four buttons with their words, the state and the handoff take some 650 pixels. The
-   words go while the name still has room for itself and for the count of the tasks
+/* The words go while the name still has room for itself and for the count of the tasks
    beside it (task-list.css); earlier when a note about files or a pull request
    stands there too. The title of the button says the word. */
-@container terminal-header (max-width: 860px) {
+@container terminal-header (max-width: 1000px) {
   .header-btn-label { display: none; }
 }
+@container terminal-header (max-width: 760px) {
+  .handoff-meter-word { display: none; }
+}
 @container terminal-header (max-width: 1120px) {
-  #terminal-header-controls:has(> :is(.sf-note, #header-pull):not([hidden])) .header-btn-label { display: none; }
+  #terminal-header-controls:has(> :is(.sf-note, #header-pull):not([hidden])) :is(.header-btn-label, .handoff-meter-word, .remote-word) { display: none; }
+}
+/* Two lines: what the row in the list says too goes first. */
+@container terminal-header (max-width: 660px) {
+  #terminal-header-controls > :is(#model-btn, #elsewhere-note, #handoff-note, #handoff-primary-btn, .sf-note, .mcp-toggle) { min-width: 30px; }
+  #terminal-header-controls > .sf-note:not(.tf-note) { display: none; }
+  #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) .handoff-meter-track { display: none; }
+  .of-session #terminal-header-controls:has(> :is(.tf-note, #header-pull):not([hidden])) #terminal-header-status.running { font-size: 0; gap: 0; }
 }
 
 #terminal-header-status {
@@ -4241,28 +4199,11 @@ body { display: flex; flex-direction: column; }
   background: rgb(var(--c-failed-tint4) / 0.1);
 }
 
-/* MCP toggle in terminal header */
+/* No IDE emulation, in the terminal header (file-panel.js) */
 .mcp-toggle {
-  font-size: 10px;
-  color: var(--c-text-80c);
-  margin-right: 8px;
+  font-size: 11px;
+  color: var(--c-waiting-79);
 }
-
-.mcp-toggle.enabled {
-  color: var(--c-accent-82);
-}
-
-.mcp-toggle.enabled::before {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--c-accent-fill-76);
-  margin-right: 5px;
-  vertical-align: middle;
-}
-
 
 /* ========== SESSION TEAR-OFF ========== */
 
@@ -6639,104 +6580,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .tcard .tcard-session:hover { background: rgb(var(--c-veil) / 0.035); }
 .tcard .tcard-session .pane-meta { margin-top: 1px; }
 
-/* Lazy transcript preview for session rows on the project Overview page. */
-.session-turn-preview {
-  position: fixed;
-  z-index: 10030;
-  box-sizing: border-box;
-  display: none;
-  padding: 11px 13px 13px;
-  border: 1px solid rgb(var(--c-veil) / 0.12);
-  border-radius: 9px;
-  background: var(--c-raised-22);
-  box-shadow: 0 10px 32px rgb(var(--c-shadow) / 0.38);
-  pointer-events: none;
-}
-.session-turn-preview.visible { display: block; }
-.session-turn-preview-label {
-  margin-bottom: 7px;
-  color: var(--c-quiet-67);
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.session-turn-preview-body { position: relative; }
-/* The message runs past the box: fade the last line so the cut reads as a cut. */
-.session-turn-preview-body.clipped::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 44px;
-  pointer-events: none;
-  background: linear-gradient(to bottom, rgb(var(--c-ground-tint2) / 0), var(--c-raised-22));
-}
-.session-turn-preview-more {
-  margin-top: 8px;
-  color: var(--c-quiet-67);
-  font-size: 10.5px;
-  font-style: italic;
-}
-.session-turn-preview-more[hidden] { display: none; }
-.session-turn-preview-text {
-  max-height: 342px;
-  overflow: hidden;
-  color: var(--c-text-84f);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.session-turn-preview-text > :first-child { margin-top: 0; }
-.session-turn-preview-text > :last-child { margin-bottom: 0; }
-.session-turn-preview-text p { margin: 0 0 7px; }
-.session-turn-preview-text h1,
-.session-turn-preview-text h2,
-.session-turn-preview-text h3,
-.session-turn-preview-text h4,
-.session-turn-preview-text h5,
-.session-turn-preview-text h6 {
-  margin: 9px 0 4px;
-  font-size: inherit;
-  line-height: inherit;
-  font-weight: 700;
-}
-.session-turn-preview-text h1 { color: var(--c-accent-78b); }
-.session-turn-preview-text h2 { color: var(--c-teal-79); }
-.session-turn-preview-text h3 { color: var(--c-violet-75); }
-.session-turn-preview-text h4 { color: var(--c-waiting-78c); }
-.session-turn-preview-text h5 { color: var(--c-failed-74b); }
-.session-turn-preview-text h6 { color: var(--c-accent-73); }
-.session-turn-preview-text strong { color: var(--c-text-91); font-weight: 700; }
-.session-turn-preview-text em { color: var(--c-text-87e); }
-.session-turn-preview-text ul,
-.session-turn-preview-text ol { margin: 3px 0 7px; padding-left: 19px; }
-.session-turn-preview-text li { margin: 1px 0; }
-.session-turn-preview-text code {
-  padding: 1px 3px;
-  border-radius: 3px;
-  background: rgb(var(--c-veil) / 0.07);
-  color: var(--c-text-88c);
-  font-family: 'SFMono-Regular', Consolas, monospace;
-  font-size: 0.92em;
-}
-.session-turn-preview-text pre {
-  margin: 5px 0 8px;
-  padding: 7px 8px;
-  border-radius: 5px;
-  background: rgb(var(--c-well) / 0.24);
-  white-space: pre-wrap;
-}
-.session-turn-preview-text pre code { padding: 0; background: none; }
-.session-turn-preview-text blockquote {
-  margin: 5px 0 8px;
-  padding-left: 9px;
-  border-left: 2px solid rgb(var(--c-veil) / 0.16);
-  color: var(--c-quiet-74b);
-}
-.session-turn-preview-text a { color: var(--c-accent-77c); text-decoration: none; }
-
 /* ========== PROJECT PAGE: FILES TAB ========== */
 .ws-body--files {
   display: flex;
@@ -7558,7 +7401,7 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 #handoff-meter {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   font-size: 11px;
   color: var(--c-text-86c);
   white-space: nowrap;
@@ -7582,13 +7425,10 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 .handoff-meter-fill.handoff-warn { background: var(--c-waiting-fill-79b); }
 .handoff-meter-fill.handoff-danger { background: var(--c-failed-fill-63); }
-.handoff-meter-state { font-weight: 500; }
-.handoff-meter-state.handoff-due { color: var(--c-failed-63); }
-.handoff-meter-state.handoff-written { color: var(--c-running-75b); }
 #handoff-meter.handoff-stale .handoff-meter-text,
 #handoff-meter.handoff-stale .handoff-meter-track { opacity: 0.45; }
 
-/* ---- Hand off / Continue / Update buttons in the terminal header ---- */
+/* ---- Hand off / Continue in the terminal header ---- */
 .handoff-btn {
   background: transparent;
   border: 1px solid rgb(var(--c-veil) / 0.08);
@@ -7616,10 +7456,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   color: var(--c-running-84);
   background: rgb(var(--c-running-tint4) / 0.08);
 }
-.handoff-btn-small {
-  font-size: 10px;
-  padding: 2px 7px;
-}
 /* Clickable, but it asks first: the session has not reported the end of its
    turn (ctx-handoff.js buttonModel, override). Amber and dashed so it does not
    read as the plain button. */
@@ -7646,16 +7482,15 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .handoff-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 
 /* ---- Ultracode button, just before Hand off ----
-   Filled while ultracode is on, the plain outline while it is off, and the
-   outline dimmed (.handoff-btn-disabled) while it is not known. Violet: not
+   Its sign alone where the header is narrow. Here only while ultracode is on or a switch is on its way. Violet: not
    Continue's green, and not the amber of a button that asks first, whose
    dashed border it keeps when it asks first itself. "On" stays filled while
    the button is disabled (switching, session working), under the pointer too. */
 .handoff-btn-icon {
   display: inline-flex;
   vertical-align: -1px;
-  margin-right: 4px;
 }
+.handoff-btn-icon + span { margin-left: 4px; }
 .handoff-btn.handoff-btn-ultracode-on,
 .handoff-btn.handoff-btn-ultracode-on.handoff-btn-disabled:hover {
   background: rgb(var(--c-violet-tint4) / 0.2);
@@ -7677,14 +7512,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* ---- Auto handoff switch, just after the meter (ctx-handoff.js autoHandoffModel) ----
-   On: the plain small outline. Off: filled grey, so a session left with its
-   prompts off is seen at a glance. The meter's "handoff off" is dim, as the
-   hook's own status line prints it. Not amber: amber means "asks first" here. */
-.handoff-btn.handoff-auto-off,
-.handoff-btn.handoff-auto-off.handoff-btn-disabled:hover { background: rgb(var(--c-veil) / 0.10); border-color: rgb(var(--c-veil) / 0.22); color: var(--c-quiet-69c); }
-.handoff-meter-state.handoff-off { color: var(--c-quiet-64c); }
 
 /* ---- Stats sub-tabs and the Tokens tab (token-stats-view.js) ----
    One appended section; nothing above is changed. The app has one (dark)

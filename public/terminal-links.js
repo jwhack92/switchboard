@@ -272,36 +272,42 @@
   // coordinates, so it needs `.terminal-link-tooltip { position: fixed }` from
   // the stylesheet; without that rule it would lay itself out inside the
   // terminal instead of floating over it. `hint` says what a click does, apart
-  // from the text, which is the program's.
+  // from the text, which is the program's. It lies over the terminal, so it is
+  // for a pointer that rests on the link, not for one that passes.
+  const REST_MS = 400;
   function createTooltip(container) {
     const doc = container.ownerDocument;
     const view = doc.defaultView;
     let element = null;
     let disposed = false;
-    const hide = () => { element?.remove(); element = null; };
+    let timer = null;
+    const hide = () => { clearTimeout(timer); element?.remove(); element = null; };
+    function draw(event, text, hint) {
+      if (disposed || !container.isConnected) return;
+      element = doc.createElement('div');
+      element.className = 'xterm-hover terminal-link-tooltip';
+      element.setAttribute('role', 'tooltip');
+      element.textContent = text;
+      if (hint) {
+        const line = doc.createElement('div');
+        line.className = 'terminal-link-hint';
+        line.textContent = hint;
+        element.appendChild(line);
+      }
+      element.style.left = '0px';
+      element.style.top = '0px';
+      (container.querySelector('.xterm') || container).appendChild(element);
+      const rect = element.getBoundingClientRect();
+      const x = Math.max(8, Math.min(event.clientX + 12, view.innerWidth - rect.width - 8));
+      let y = event.clientY + 20;
+      if (y + rect.height > view.innerHeight - 8) y = event.clientY - rect.height - 12;
+      element.style.left = `${x}px`;
+      element.style.top = `${Math.max(8, y)}px`;
+    }
     return {
       show(event, text, hint = '') {
         hide();
-        if (disposed || !container.isConnected) return;
-        element = doc.createElement('div');
-        element.className = 'xterm-hover terminal-link-tooltip';
-        element.setAttribute('role', 'tooltip');
-        element.textContent = text;
-        if (hint) {
-          const line = doc.createElement('div');
-          line.className = 'terminal-link-hint';
-          line.textContent = hint;
-          element.appendChild(line);
-        }
-        element.style.left = '0px';
-        element.style.top = '0px';
-        (container.querySelector('.xterm') || container).appendChild(element);
-        const rect = element.getBoundingClientRect();
-        const x = Math.max(8, Math.min(event.clientX + 12, view.innerWidth - rect.width - 8));
-        let y = event.clientY + 20;
-        if (y + rect.height > view.innerHeight - 8) y = event.clientY - rect.height - 12;
-        element.style.left = `${x}px`;
-        element.style.top = `${Math.max(8, y)}px`;
+        if (!disposed) timer = setTimeout(draw, REST_MS, event, text, hint);
       },
       hide,
       dispose() { disposed = true; hide(); },

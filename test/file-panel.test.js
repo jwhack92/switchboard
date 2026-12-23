@@ -175,6 +175,9 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   page.handle = root.querySelector('#file-panel-resize-handle');
   page.viewer = get('fpViewerPanel');
   page.show = id => context.switchPanel(id);
+  // What Claude opens is only said, and shown with the button beside it.
+  context.showStatusNote = (note) => { page.note = note; };
+  page.claudeOpens = (sessionId, data) => { page.note = null; page.mcp.openFile(sessionId, data); page.note?.action.run(); };
   page.open = async (sessionId, filePath, target) => { await context.openFileInPanel(sessionId, filePath, target); await tick(); };
   page.state = id => get('filePanelState').get(id);
   page.tabs = id => page.state(id).tabs.tabs;
@@ -323,12 +326,12 @@ test('mcp-open-file reads the path itself and selects the start text', async () 
   const image = 'C:\\work\\app\\p.png';
   const page = panelPage({ files: { [A]: 'one\ntwo three', [image]: PNG } });
   page.show('A');
-  page.mcp.openFile('A', { filePath: A, content: '', startText: 'two', endText: '' });
+  page.claudeOpens('A', { filePath: A, content: '', startText: 'two', endText: '' });
   await tick();
   assert.equal(page.text(), 'one\ntwo three');
   assert.deepEqual({ ...page.viewer.editorView.state.selection }, { anchor: 4, head: 7 });
 
-  page.mcp.openFile('A', { filePath: image, content: 'PNG as text', startText: '' });
+  page.claudeOpens('A', { filePath: image, content: 'PNG as text', startText: '' });
   await tick();
   assert.equal(page.viewer.mediaEl.querySelector('.viewer-panel-image').src, 'data:image/png;base64,AA==');
   assert.equal(page.viewer.toolbar.saveBtn.style.display, 'none');
@@ -351,7 +354,7 @@ test('an HTML page or a large text that Claude opens can be edited and saved, al
   for (const [file, text] of [[PAGE, '<p>'], [LOG, 'long']]) {
     const page = panelPage({ files: sourceFiles() });
     page.show('A');
-    page.mcp.openFile('A', { filePath: file, content: text, startText: '' });
+    page.claudeOpens('A', { filePath: file, content: text, startText: '' });
     await tick();
     assert.equal(page.text(), text);
     assert.equal(page.viewer.toolbar.saveBtn.style.display, '');
@@ -377,7 +380,7 @@ test('a page the user opened is a page, and its source when Claude opens it then
   page.show('A');
   await page.open('A', PAGE);
   assert.ok(page.viewer.mediaEl.querySelector('.viewer-frame-html'));
-  page.mcp.openFile('A', { filePath: PAGE, content: '<p>', startText: 'p' });
+  page.claudeOpens('A', { filePath: PAGE, content: '<p>', startText: 'p' });
   await tick();
   assert.equal(page.text(), '<p>');
   assert.deepEqual({ ...page.viewer.editorView.state.selection }, { anchor: 1, head: 2 });
@@ -388,10 +391,33 @@ test('a page the user opened is a page, and its source when Claude opens it then
   const held = [];
   page.held.set(PAGE, held);
   page.open('A', PAGE);
-  page.mcp.openFile('A', { filePath: PAGE, content: '<p>', startText: '' });
+  page.claudeOpens('A', { filePath: PAGE, content: '<p>', startText: '' });
   for (const answer of held) answer();
   await tick();
   assert.equal(page.text(), '<p>');
+});
+
+test('a file Claude opens does not open the panel, and takes no place in it', async () => {
+  const page = panelPage({ files: { [A]: 'one', [B]: 'two' } });
+  const told = (file) => page.mcp.openFile('A', { filePath: file, content: '', startText: '' });
+  const isOpen = () => page.state('A').tabs.visible;
+  page.show('A');
+  told(A);
+  await tick();
+  assert.equal(isOpen(), false, 'the terminal keeps its width');
+  assert.deepEqual([page.note.text, page.note.action.label, page.note.ms > 0], [`Claude opened ${A.split('\\').pop()}`, 'Show', true]);
+  assert.equal(page.tabs('A').length, 1, 'Files shows it, also when the line is gone');
+  page.note.action.run();
+  await tick();
+  assert.deepEqual([isOpen(), page.text()], [true, 'one']);
+
+  told(B);
+  await tick();
+  assert.equal(page.text(), 'one', 'what is read stays');
+  assert.equal(page.tabs('A').length, 2);
+  page.note = null;
+  page.mcp.openFile('other', { filePath: A, content: '', startText: '' });
+  assert.equal(page.note, null, 'a session that is not on screen says nothing');
 });
 
 test('a file Claude opens does not take the keyboard; one the user opens at a line does', async () => {
@@ -400,7 +426,7 @@ test('a file Claude opens does not take the keyboard; one the user opens at a li
   const create = page.context.window.createEditableViewer;
   page.context.window.createEditableViewer = (...args) => Object.assign(create(...args), { focus: () => { focused++; } });
   page.show('A');
-  const push = async startText => { page.mcp.openFile('A', { filePath: A, content: '', startText }); await tick(); };
+  const push = async startText => { page.claudeOpens('A', { filePath: A, content: '', startText }); await tick(); };
   await push('two');
   await push('three');
   assert.equal(focused, 0);

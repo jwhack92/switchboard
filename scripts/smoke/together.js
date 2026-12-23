@@ -3,7 +3,7 @@
 // Where the quick switcher, notifications, changed files and saved prompts meet
 // each other, the dialogs and the menus. Called by more.js, in its app.
 
-const { row, shown, hasKeyboard, talk } = require('./checks');
+const { row, shown, openGitHistory, hasKeyboard, talk } = require('./checks');
 
 /**
  * at: { page, run, SESSIONS, open, outsideShown, clickNotification, headerOf, picture }
@@ -44,8 +44,8 @@ async function checkTogether({ page, run, SESSIONS, open, waitFor, sleep, outsid
   await talk(page, main.id, 'yes');
 
   await open(special);
-  for (const [button, what, view] of [['#session-files-btn', 'the changed files', '.sf-view'], ['#terminal-history-btn', 'the Git history', '.gg-view'], ['#process-view-btn', 'the process view', '.process-view']]) {
-    await page.click(button, what);
+  for (const [press, what, view] of [[() => page.click('#session-files-btn'), 'the changed files', '.sf-view'], [() => openGitHistory(page), 'the Git history', '.gg-view'], [() => page.click('#process-view-btn'), 'the process view', '.process-view']]) {
+    await press();
     await page.waitFor(what, has(view));
     await chord('P');
     await page.waitFor(`the quick switcher over ${what}`, shown('.quick-switch'));

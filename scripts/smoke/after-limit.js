@@ -57,7 +57,7 @@ async function checkAfterLimit({ page, second, open, picture, stopped }) {
   await page.escape();
   await page.waitFor('the list to go', `!document.querySelector('.al-box')`);
 
-  await page.eval(`document.querySelector('#after-limit-notice .al-main').focus()`);
+  await page.eval(`document.querySelector('#after-limit-notice .bar-notice-main').focus()`);
   await page.enter(); // Continue all
   for (const window of [page, second]) await window.waitFor('the notice to go', `${NOTICE} === ''`);
   // The first one works, and only then the other one gets it.

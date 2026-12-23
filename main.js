@@ -2998,7 +2998,7 @@ ipcMain.handle('rename-session', (_event, sessionId, typed) => {
 });
 
 // --- IPC: transcripts, read from the end (transcript-tail.js) ---
-const { readTranscriptPage, lastAssistantMessage } = require('./transcript-tail');
+const { readTranscriptPage } = require('./transcript-tail');
 
 /** Its transcript without ".jsonl", which is also the folder of its agents. When Claude Code has deleted it, that of the copy. Or null. */
 function placeOfSession(sessionId) {
@@ -3016,9 +3016,6 @@ async function readTranscript(sessionId, read) {
     return { error: err.message };
   }
 }
-
-// The project page's turn preview.
-ipcMain.handle('get-session-last-message', (_event, sessionId) => readTranscript(sessionId, lastAssistantMessage));
 
 // One page for the message viewer: the last one, or the one that ends at byte `before`.
 const pageEnd = (before) => (Number.isSafeInteger(before) && before >= 0 ? before : undefined);

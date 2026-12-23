@@ -20,6 +20,9 @@ async function panelPage() {
   for (const id of ['terminal-area', 'terminal-header-controls']) page.body.appendChild(Object.assign(new page.El(), { id }));
   page.body.querySelector('#terminal-area').appendChild(Object.assign(new page.El(), { id: 'terminals' }));
   page.mcp = {};
+  // What Claude opens is only said, and shown with the button beside it.
+  page.window.showStatusNote = (note) => { page.note = note; };
+  page.claudeOpens = (sessionId, data) => { page.note = null; page.mcp.onMcpOpenFile(sessionId, data); page.note?.action.run(); };
   for (const name of ['onMcpOpenDiff', 'onMcpOpenFile', 'onMcpCloseAllDiffs', 'onMcpCloseTab', 'onMcpLost']) page.api[name] = (cb) => { page.mcp[name] = cb; };
   // The right side of the diff is an editor too; `b` is where file-panel.js looks for it.
   page.window.createMergeViewer = (parent, _old, text) => {
@@ -131,7 +134,7 @@ test('a file opened in a background session leaves the one on screen alone', asy
   const page = await panelPage();
   await page.openIn('s2', OTHER);
   type(page.viewer, 'typed');
-  page.mcp.onMcpOpenFile('s2', { filePath: OTHER, content: 'other\n' });
+  page.claudeOpens('s2', { filePath: OTHER, content: 'other\n' });
   await page.settle();
   assert.equal(page.viewer.getContent(), 'v1\ntyped');
   await page.go('s2');
@@ -140,9 +143,12 @@ test('a file opened in a background session leaves the one on screen alone', asy
 
 test('a file opened in a background session and written since is shown as it is now', async () => {
   const page = await panelPage();
-  page.mcp.onMcpOpenFile('s2', { filePath: OTHER, content: 'other\n' });
+  page.claudeOpens('s2', { filePath: OTHER, content: 'other\n' });
   page.disk.set(OTHER, 'agent\n');
   await page.go('s2');
+  assert.equal(page.isOpen(), false, 'nobody asked for the panel');
+  page.eval('handleFilesButton()');
+  await page.settle();
   assert.equal(page.viewer.getContent(), 'agent\n');
   type(page.viewer, 'typed');
   await page.viewer._save();
@@ -168,8 +174,10 @@ test('a picture drawn again while its tab was away is the new one', async () => 
   assert.equal(src(), 'data:image/png;base64,CCCC', 'shown before');
 
   // Claude's openFile knows text only. The panel shows the picture all the same.
-  page.mcp.onMcpOpenFile('s1', { filePath: P, content: '\uFFFDPNG', notUtf8: true });
+  page.claudeOpens('s1', { filePath: P, content: '\uFFFDPNG', notUtf8: true });
   await page.go('s1');
+  page.eval("activateTab(getSessionState('s1').tabs.tabs.at(-1))");
+  await page.settle();
   assert.equal(src(), 'data:image/png;base64,CCCC');
 });
 
@@ -269,7 +277,7 @@ test('a diff in a background session: its file waits there, the one on screen st
 test('files Claude opens one over the other come back in turn, each only once', async () => {
   const page = await panelPage();
   type(page.viewer, 'typed');
-  page.mcp.onMcpOpenFile('s1', { filePath: OTHER, content: 'other\n' });
+  page.claudeOpens('s1', { filePath: OTHER, content: 'other\n' });
   await page.settle();
   type(page.viewer, 'typed too');
   page.mcp.onMcpOpenDiff('s1', 'd1', DIFF);

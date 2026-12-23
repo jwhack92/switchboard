@@ -1653,7 +1653,6 @@ function forgetGoneSessions() {
   const kept = [sessionMap, sessionEventTimes];
   // Not dropped as they are: a file beside the session can have unsaved text.
   if (typeof filePanelState !== 'undefined') kept.push({ keys: () => filePanelState.keys(), delete: forgetFilePanel });
-  if (typeof sessionHoverPreviewCache !== 'undefined') kept.push(sessionHoverPreviewCache);
   const gone = dropGoneSessions(kept, {
     lists: [...cachedAllProjects.map((p) => p.sessions), scriptedRuns.leftOut, ...inProjects],
     held: [...pendingSessions.keys(), ...openSessions.keys(), ...activePtyIds, activeSessionId],
@@ -2527,6 +2526,7 @@ const sessionRestore = startSessionRestore({
   openOne: openRestoredSession,
   showActive: showRestoredSession,
   wait: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
+  say: (text, action) => showStatusNote({ key: 'not-reopened', error: true, text, action }),
 });
 
 // Live-reload sidebar when filesystem changes are detected
@@ -2590,18 +2590,20 @@ const updaterHandler = (type, data) => {
       setUpdaterStatus(`Updating… ${Math.round(data.percent)}%`);
       break;
     case 'update-downloaded': {
-      setUpdaterStatus(`v${data.version} ready — restart to update`);
+      const ready = () => setUpdaterStatus(`v${data.version} ready — restart to update`);
       const dismissed = localStorage.getItem('update-dismissed');
-      if (dismissed === data.version) return;
+      if (dismissed === data.version) { ready(); return; }
+      setUpdaterStatus(''); // the line beside it says so
       const toast = document.getElementById('update-toast');
       const msg = document.getElementById('update-toast-msg');
-      const notice = (data.releaseName && data.releaseName !== `v${data.version}` && data.releaseName !== data.version) ? `<span class="update-summary">${escapeHtml(data.releaseName)}</span>` : '';
-      msg.innerHTML = `A new version is ready<br><span class="update-version">v${data.version}</span> (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)${notice}`;
+      msg.innerHTML = `v${escapeHtml(data.version)} is ready (<a href="https://github.com/doctly/switchboard/releases" target="_blank" class="update-notes-link">release notes</a>)`;
+      msg.title = data.releaseName || '';
       toast.classList.remove('hidden');
       logShown('notice of an update');
       document.getElementById('update-restart-btn').onclick = () => window.api.updaterInstall();
       document.getElementById('update-dismiss-btn').onclick = () => {
         toast.classList.add('hidden');
+        ready();
         localStorage.setItem('update-dismissed', data.version);
       };
       break;

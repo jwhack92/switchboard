@@ -54,7 +54,7 @@ Looking changes nothing in the repository. Staging, committing, discarding and m
 
 ## The commits: History
 
-**History** is another view of the Git tab, and **Git history** a button in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
+**History** is another view of the Git tab, and **Git history** is behind **…** in the terminal header. It shows the commit graph, the files of a commit and their diffs. `Ctrl`+click (`Cmd`+click) a second commit to compare two.
 
 ## Many folders of one repository: Worktrees
 

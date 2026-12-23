@@ -102,111 +102,8 @@ const projectsUi = {
   paneWidth: null, // working-mode session pane width in px; also kept in the global setting projectPaneWidth
 };
 
-// Last completed assistant turns are loaded lazily when an overview row is
-// hovered. The event clock changes at the end of every turn, so it also makes a
-// natural cache key without polling or rereading a transcript on mouse moves.
-const sessionHoverPreviewCache = new Map(); // sessionId -> { eventTime, text }
-let sessionHoverPreviewEl = null;
-let sessionHoverPreviewRow = null;
-let sessionHoverPreviewTimer = null;
-let sessionHoverPreviewRequest = 0;
-
 function sessionIsBusy(sessionId) {
   return typeof sessionBusyState !== 'undefined' && sessionBusyState.get(sessionId) === true;
-}
-
-function ensureSessionHoverPreview() {
-  if (sessionHoverPreviewEl) return sessionHoverPreviewEl;
-  const el = document.createElement('div');
-  el.className = 'session-turn-preview';
-  el.setAttribute('role', 'tooltip');
-  el.setAttribute('aria-hidden', 'true');
-  el.innerHTML = '<div class="session-turn-preview-label">Last AI message</div>'
-    + '<div class="session-turn-preview-body"><div class="session-turn-preview-text"></div></div>'
-    + '<div class="session-turn-preview-more" hidden>\u2026 message continues</div>';
-  document.body.appendChild(el);
-  sessionHoverPreviewEl = el;
-  return el;
-}
-
-function positionSessionHoverPreview(row) {
-  const el = ensureSessionHoverPreview();
-  const rowRect = row.getBoundingClientRect();
-  const margin = 12;
-  const gap = 5;
-  const maxWidth = Math.min(620, window.innerWidth - margin * 2);
-  const width = Math.min(maxWidth, Math.max(360, rowRect.width + 80));
-  el.style.width = width + 'px';
-
-  // Keep the preview visually attached to the row instead of sending the eye
-  // across the page to a side-aligned tooltip.
-  const left = Math.max(margin, Math.min(rowRect.left, window.innerWidth - width - margin));
-  el.style.left = Math.round(left) + 'px';
-
-  const height = el.offsetHeight;
-  let top = rowRect.bottom + gap;
-  if (top + height > window.innerHeight - margin) top = rowRect.top - height - gap;
-  top = Math.max(margin, top);
-  el.style.top = Math.round(top) + 'px';
-}
-
-function hideSessionHoverPreview(sessionId = null) {
-  if (sessionId && sessionHoverPreviewRow?.dataset.sessionId !== sessionId) return;
-  if (sessionHoverPreviewTimer) clearTimeout(sessionHoverPreviewTimer);
-  sessionHoverPreviewTimer = null;
-  sessionHoverPreviewRow = null;
-  sessionHoverPreviewRequest++;
-  if (!sessionHoverPreviewEl) return;
-  sessionHoverPreviewEl.classList.remove('visible');
-  sessionHoverPreviewEl.setAttribute('aria-hidden', 'true');
-}
-
-async function showSessionHoverPreview(row, session) {
-  const id = session.sessionId;
-  if (sessionIsBusy(id) || !row.matches(':hover')) return;
-
-  const eventTime = sessionEventTime(session);
-  let cached = sessionHoverPreviewCache.get(id);
-  const request = ++sessionHoverPreviewRequest;
-  if (!cached || cached.eventTime !== eventTime) {
-    let result;
-    try { result = await window.api.getSessionLastMessage(id); } catch { return; }
-    if (request !== sessionHoverPreviewRequest) return;
-    if (result?.error) return;
-    cached = { eventTime, text: result?.text || '', truncated: !!result?.truncated };
-    sessionHoverPreviewCache.set(id, cached);
-  }
-
-  if (!cached.text || sessionIsBusy(id) || !row.matches(':hover')) return;
-  const el = ensureSessionHoverPreview();
-  const textEl = el.querySelector('.session-turn-preview-text');
-  textEl.innerHTML = typeof renderJsonlText === 'function'
-    ? renderJsonlText(cached.text)
-    : escapeHtml(cached.text);
-  sessionHoverPreviewRow = row;
-  el.classList.add('visible');
-  el.setAttribute('aria-hidden', 'false');
-  // Two ways the preview can be short of the real message: the reader capped
-  // the text, or it is taller than the box and CSS clipped it. Both used to
-  // end mid-sentence with nothing to show for it. Measuring needs the box
-  // laid out, so it happens after .visible.
-  const clipped = textEl.scrollHeight > textEl.clientHeight + 1;
-  el.querySelector('.session-turn-preview-body').classList.toggle('clipped', clipped);
-  el.querySelector('.session-turn-preview-more').hidden = !(clipped || cached.truncated);
-  positionSessionHoverPreview(row);
-}
-
-function attachSessionHoverPreview(row, session) {
-  row.addEventListener('mouseenter', () => {
-    hideSessionHoverPreview();
-    if (sessionIsBusy(session.sessionId)) return;
-    sessionHoverPreviewRow = row;
-    sessionHoverPreviewTimer = setTimeout(() => {
-      sessionHoverPreviewTimer = null;
-      showSessionHoverPreview(row, session);
-    }, 350);
-  });
-  row.addEventListener('mouseleave', () => hideSessionHoverPreview(session.sessionId));
 }
 
 function saveProjectsUi() {
@@ -614,7 +511,7 @@ async function toggleArchiveSession(session) {
 }
 
 /** The J row: title over one meta line (dot, track label, CLI, age, size). */
-function buildSessionRow(project, session, { showTrack = true, className = 'pane-session', hoverPreview = false } = {}) {
+function buildSessionRow(project, session, { showTrack = true, className = 'pane-session' } = {}) {
   const row = document.createElement('div');
   const id = session.sessionId;
   // The same state classes the Sessions tab uses, so the two rows read alike.
@@ -667,15 +564,13 @@ function buildSessionRow(project, session, { showTrack = true, className = 'pane
     btn.onclick = (e) => { e.stopPropagation(); if (dismissible) dismissSession(id); else toggleArchiveSession(session); };
     row.appendChild(btn);
   }
-  row.onclick = () => { if (hoverPreview) hideSessionHoverPreview(id); openFromRow(session); };
+  row.onclick = () => openFromRow(session);
   row.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (hoverPreview) hideSessionHoverPreview(id);
     const at = { x: e.clientX, y: e.clientY };
     showContextMenu(sessionMenuItems(session, at), at);
   };
-  if (hoverPreview) attachSessionHoverPreview(row, session);
   return row;
 }
 
@@ -1252,7 +1147,6 @@ function applySessionStatus(project) {
     if (key !== 'general' && !track) continue;
     const next = cardSessionKey(sessionsOfTrack(project, key));
     if (next === card.dataset.sessionKey) continue;
-    hideSessionHoverPreview();
     card.replaceWith(buildTrackCard(project, track));
   }
 }
@@ -1467,7 +1361,6 @@ function keepPagePlace(project, tab) {
 function renderOverview() {
   const project = selectedProject();
   if (!project || !projectViewer) return;
-  hideSessionHoverPreview();
   const tabName = projectTab(project);
   const running = runningTasksFor(project);
   const sessions = projectSessionsAll(project);
@@ -1566,7 +1459,7 @@ function sessionsOfTrack(project, trackKey) {
 }
 
 function buildCardSessionRow(project, session) {
-  return buildSessionRow(project, session, { showTrack: false, className: 'pane-session tcard-session', hoverPreview: true });
+  return buildSessionRow(project, session, { showTrack: false, className: 'pane-session tcard-session' });
 }
 
 function buildTrackCard(project, track) {
@@ -1632,7 +1525,7 @@ function buildTrackCard(project, track) {
     if (open) {
       const list = document.createElement('div');
       list.className = 'tcard-archived-list';
-      for (const s of archived) list.appendChild(buildSessionRow(project, s, { showTrack: false, className: 'pane-session tcard-session pane-session--archived', hoverPreview: true }));
+      for (const s of archived) list.appendChild(buildSessionRow(project, s, { showTrack: false, className: 'pane-session tcard-session pane-session--archived' }));
       card.appendChild(list);
     }
   }
@@ -1661,7 +1554,6 @@ function redrawTrackCard(project, key) {
   const now = findTreeProject(project.id) || project;
   const card = projectViewer?.querySelector(`.tcard[data-track-key="${CSS.escape(key)}"]`);
   if (!card) return;
-  hideSessionHoverPreview();
   const back = rememberFocus(card.parentElement);
   const next = buildTrackCard(now, (now.tracks || []).find(t => t.id === key) || null);
   card.replaceWith(next);

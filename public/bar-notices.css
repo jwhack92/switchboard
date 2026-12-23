@@ -1,0 +1,56 @@
+/* What waits for a decision and is not urgent: a new version (app.js), another program on disk
+   (program-notice.js), the end of a usage limit (after-limit.js). They stand in the status bar
+   until they are answered. Before, they lay over the last lines of the terminal, where one types. */
+#bar-notices {
+  display: flex;
+  gap: 12px;
+  flex: 0 999 auto;
+  min-width: 0;
+}
+#bar-notices:not(:has(> .bar-notice:not(.hidden, :empty, [hidden]))) { display: none; }
+.bar-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--c-text-93b);
+}
+.bar-notice:is(.hidden, :empty, [hidden]), .bar-notice [hidden] { display: none; }
+.bar-notice-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-notice button {
+  flex-shrink: 0;
+  padding: 0 6px;
+  font: inherit;
+  line-height: 16px;
+  color: var(--c-text-93b);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.bar-notice button:hover { background: rgb(var(--c-veil) / 0.1); }
+.bar-notice .bar-notice-main { color: var(--c-accent-82); border-color: rgb(var(--c-accent-tint2) / 0.45); font-weight: 600; }
+.bar-notice button:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
+.update-notes-link { color: var(--c-accent-82); }
+
+/* One at a time: the sessions that wait first. The rest is there when that one is answered. */
+#bar-notices:has(> #after-limit-notice:not([hidden])) > :not(#after-limit-notice),
+#bar-notices:has(> #program-notice:not(:empty)) > #update-toast { display: none; }
+
+/* In a narrow window they get the place of the counts, as a line of status-note.js does. */
+@media (max-width: 1000px) {
+  #status-bar:has(#bar-notices > .bar-notice:not(.hidden, :empty, [hidden])) #status-bar-info { display: none; }
+}
+
+/* In Settings, beside the version (program-notice.js). */
+.program-place-restart {
+  padding: 4px 12px;
+  font: inherit;
+  color: var(--c-text-93b);
+  background: var(--c-raised-33b);
+  border: 1px solid rgb(var(--c-veil) / 0.18);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.program-place-restart:hover { background: var(--c-raised-37); }
+#sv-program { overflow-wrap: anywhere; }

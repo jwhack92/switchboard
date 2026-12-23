@@ -170,7 +170,8 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   const winHeard = [];
   const tabButton = { click() { calls.push(['sessions tab']); ctx.activeTab = 'sessions'; } };
   const query = document.querySelector;
-  document.getElementById = (id) => (id === 'handoff-primary-btn' ? handoff : null);
+  document.getElementById = () => null;
+  ctx.handoffMenuItems = () => (handoff ? [handoff] : []);
   document.querySelector = (selector) => (selector.startsWith('.sidebar-tab') ? tabButton : query(selector));
   ctx.window = { CloudSessions: { isOpen: () => false, open: did('cloud'), startNew: did('new cloud') }, PlanUse: { isOpen: () => false, open: did('plan-use') }, WhileAway: { isOpen: () => false, open: did('away') }, SchedulesPage: { isOpen: () => false, open: did('schedules') }, TidySessions: { isOpen: () => false, open: did('tidy') }, Help: { isOpen: () => false, open: (at) => calls.push(['help', at]) }, addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
     getSessionMeta: async (id) => {
@@ -856,7 +857,7 @@ test('only what makes sense now is offered', () => {
   ended.openSessions.get('fix the tools').closed = true;
   ended.messageRecipients = () => [];
   assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'settings', 'stats', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'keys', 'window']);
-  const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
+  const button = (label, disabled) => ({ does: 'primary', label, disabled, onClick() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
   assert.equal(named(here({ handoff: button('Hand off', true) })), undefined, 'the button is off');

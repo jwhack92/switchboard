@@ -40,11 +40,11 @@ A session that failed while you were elsewhere is different: the first click sho
 
 ### When the context is full
 
-A meter in the terminal header shows how full the context of a session is. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it, with the options, the labels and the pin of the old one.
+The terminal header shows how full the context of a session is, “Context 249K of 1M” for example. Rest the pointer on it to see when a handoff is due. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it, with the options, the labels and the pin of the old one.
 
-This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repository. Its limits are in **Folder settings**. With the hook the header also has **Auto handoff**, which says whether it may ask this session by itself.
+This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repository. Its limits are in **Folder settings**. Near the limit **Hand off** is a button in the header; before that, and while the session works, it is behind **…** there. **Auto handoff**, also there, says whether the hook may ask this session by itself.
 
-**Ultracode**, beside it, types `/effort ultracode` for you, or turns that off. Both need the hook `ctx-handoff`: without it they are not there.
+**Ultracode**, behind **…** too, types `/effort ultracode` for you, or turns that off. While it is on, the header says so. Both need the hook `ctx-handoff`: without it they are not there.
 
 **Details** in the menu of a session that does not run says how full its context was at the end, also without that hook.
 

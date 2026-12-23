@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, waitFor, sleep } = require('./app');
-const { row, shown, choose, viewMessages, newWindow, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks, watchSent } = require('./checks');
+const { row, shown, choose, viewMessages, openGitHistory, newWindow, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks, watchSent } = require('./checks');
 const { checkLayers, checkListKeys } = require('./keyboard');
 const { checkTogether } = require('./together');
 const { checkMeetings } = require('./meetings');
@@ -1192,7 +1192,14 @@ async function runChecks(run, out, results) {
     await switcher();
     await page.escape();
     await hasKeyboard(page, id, 'after Escape in the quick switcher');
-    await visit('#terminal-history-btn', 'History', '.gg-panel');
+    await reach('#header-more-btn', 'More in the header');
+    await page.waitFor('its menu to have the keyboard', '!!document.activeElement.closest(".ctx-menu")');
+    for (let i = 0; i < 12 && !await page.eval('document.activeElement.textContent.trim().startsWith("Git history")'); i++) await page.key('ArrowDown', { keyCode: 40 });
+    await page.enter();
+    await page.waitFor('it to open', shown('.gg-panel'));
+    await page.escape();
+    await page.waitFor('it to close', `!(${shown('.gg-panel')})`);
+    await hasKeyboard(page, id, 'after the Git history');
     await visit('#session-files-btn', 'the changed files', '.sf-view');
     // From the row, by its menu.
     await page.eval(`document.querySelector(${JSON.stringify(row(SESSIONS.words))}).focus()`);
@@ -1361,7 +1368,7 @@ async function runChecks(run, out, results) {
 
     // The switcher opens over the history and over a menu, and its keys are its own.
     const switcher = () => page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });
-    await page.click('#terminal-history-btn', 'History');
+    await openGitHistory(page);
     await focused('the history', '.gg-panel *');
     await switcher();
     await focused('the switcher over the history', '.quick-switch-input');
