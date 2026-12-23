@@ -75,7 +75,7 @@ function createSearchStore({
   function giveUp(why) {
     log.error(`[search] only the start of each conversation is searched until the next app start: ${why}`);
     letGo();
-    setState({ ready: false, failed: true });
+    setState({ ready: false, failed: true, late: false });
   }
 
   function ended(why) {

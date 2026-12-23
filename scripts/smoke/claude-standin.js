@@ -111,6 +111,8 @@ if (args[0] === '--cloud') {
 }
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
+// Windows tells nobody when a console is killed (the end of a process tree). Claude Code sees it within a second and ends.
+if (process.platform === 'win32' && process.stdout.isTTY) setInterval(() => { if (process.stdout._handle?.getWindowSize([0, 0])) process.exit(0); }, 1000).unref();
 const startedAt = Date.now() - Math.round(process.uptime() * 1000);
 let told = null;  // the id its status file named last
 let since = null; // when it went on to that one

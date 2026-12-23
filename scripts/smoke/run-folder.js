@@ -43,10 +43,14 @@ const running = (run) => programs(run)
 
 /** The pid of the process that keeps the terminals of this run's app (terminal-holder.js), or null. */
 function heldBy(run) {
-  try {
-    const { pid } = JSON.parse(fs.readFileSync(path.join(run.data, 'electron', 'terminals', 'holder.json'), 'utf8'));
-    return isAlive(pid) ? pid : null;
-  } catch { return null; }
+  // With a data folder of its own Chromium's files are in that, else where a user has them (scripts/upgrade).
+  for (const dir of [path.join(run.data, 'electron'), run.userData]) {
+    try {
+      const { pid } = JSON.parse(fs.readFileSync(path.join(dir, 'terminals', 'holder.json'), 'utf8'));
+      if (isAlive(pid)) return pid;
+    } catch { /* none was there */ }
+  }
+  return null;
 }
 
 async function cleanUp(run) {

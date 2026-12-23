@@ -114,6 +114,16 @@ test('no answer in 10 s is null, the search goes on, and its answer says that a 
   assert.deepEqual([workers[0].sent.at(-1), store.state().late], [{ type: 'cancel', id: 3 }, false]);
 });
 
+test('a worker that gives up while a search is late: nothing is still being searched then', async () => {
+  const { store, workers, run, states } = boot();
+  const one = store.query({});
+  run(10000);
+  await one;
+  assert.equal(store.state().late, true);
+  workers[0].emit('message', { type: 'failed', error: 'database or disk is full', code: 'SQLITE_FULL' });
+  assert.deepEqual([store.state().failed, store.state().late, states.at(-1).late], [true, false, false]);
+});
+
 test('a search nobody waits for is null at once, and the worker is told, each once', async () => {
   const { store, workers, timers, logged } = boot();
   const left = new AbortController(), other = new AbortController();

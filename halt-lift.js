@@ -30,7 +30,8 @@ function liftWhenGone({ survivors, store, isPidAlive, onLifted = () => {}, log, 
 }
 
 /** After the look at the start (driver-custody.js reap): writes the stop when something did not end, and lifts it again. Also one of a run that was closed before its program ended. */
-function haltForThoseLeft({ survivors, kept }, parts) {
+function haltForThoseLeft({ survivors, kept, error }, parts) {
+  if (error) return null; // the list could not be read, so nobody knows whether they have ended
   if (survivors.length) parts.store.halt(REASON);
   else if (parts.store.isHalted().reason !== REASON) return null;
   return liftWhenGone({ survivors: [...survivors, ...kept], ...parts });

@@ -170,6 +170,7 @@ window.api.onHistoryRows?.((sessionId, rows) => {
 // Main makes a program draw itself again: its console gets a size that the terminal here does not get.
 window.api.onConsoleSize?.((sessionId, cols, rows) => {
   const entry = openSessions.get(sessionId);
+  if (entry) readBeforeSize(entry);
   if (entry && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.expect(entry.terminal, cols, rows);
   if (entry && typeof ReplacedScreen !== 'undefined') ReplacedScreen.expect(entry.terminal);
 });

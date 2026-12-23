@@ -123,7 +123,8 @@ async function findable(at) {
 
 /** What the app shows and what it holds. */
 async function seen(run, at) {
-  return { ...await look(at.page, at.main, run.folders, data.id(0)), ...await at.page.eval(day.SEEN_MORE, 60000) };
+  // harbor: the folder whose page is opened, one with limits of its own.
+  return { ...await look(at.page, at.main, { ...run.folders, harbor: run.f0 }, data.id(0)), ...await at.page.eval(day.SEEN_MORE, 60000) };
 }
 const held = (run) => ({ rows: day.rowsOf(run.data), copies: day.filesOf(path.join(run.data, 'kept-sessions')) });
 
@@ -261,7 +262,8 @@ async function killed(run) {
   const at = await fill(run);
   // The last things before a power cut, more or less.
   await day.call(at.page, `await ok('name', api.renameSession('${data.id(101)}', 'Named at the last moment')); await ok('message', api.nextMessages('add', '${day.PAUSED}', 'the fourth'));`);
-  await at.app.kill();
+  // On Windows the app alone, as in a crash. With all that is below it the consoles go too: that is the second case.
+  if (process.platform === 'win32') { process.kill(at.app.child.pid); await waitFor('the end', () => at.app.exit); } else await at.app.kill();
   await waitFor('every program to end', () => !running(run).some((p) => day.OPEN.includes(p.sessionId)), 15000).catch(() => {});
   const before = held(run);
   const one = await firstStart(run, 'after a kill', null, { reopen: true });
@@ -269,6 +271,20 @@ async function killed(run) {
   note(`after a kill it says: ${JSON.stringify(one.errors)}`);
   await quitAll(one.at);
   say('after a kill: both databases hold what they held', kept(before, held(run)));
+  if (process.platform !== 'win32') return;
+  const two = await firstStart(run, 'after a kill, once more', null, { reopen: true });
+  await day.call(two.at.page, `await api.sendInput('${day.WAITS}', 'work\\r');`); // now a file says in which process it runs
+  await sleep(1500);
+  await two.at.app.kill();
+  await waitFor('every program to end', () => !running(run).some((p) => day.OPEN.includes(p.sessionId)), 15000);
+  const three = await firstStart(run, 'after the end of the whole process tree', null, { reopen: true });
+  await quitAll(three.at);
+  // One answer more in the session that was given work.
+  const should = structuredClone(before), is = held(run);
+  const { tokens } = is.rows, more = tokens.answers - before.rows.tokens.answers;
+  should.rows.session_cache[day.WAITS] = is.rows.session_cache[day.WAITS];
+  if (tokens.check === 'ok' && tokens.lost === before.rows.tokens.lost && (more === 0 || more === 1)) should.rows.tokens = tokens;
+  say('after the end of the whole process tree: both databases hold what they held', [...(is.rows.session_cache[day.WAITS] ? [] : ['the session with the work is gone']), ...kept(should, is)]);
 }
 
 async function goon(run) {
@@ -308,9 +324,10 @@ async function goon(run) {
 async function killWhen(at, when, ms = 60000, alone = false) {
   const until = Date.now() + ms;
   while (!at.app.exit && Date.now() < until) {
-    if (when()) { try { process.kill(alone ? at.app.child.pid : -at.app.child.pid, 'SIGKILL'); } catch {} await waitFor('the end', () => at.app.exit); return true; }
+    if (when()) { try { process.kill(alone || process.platform === 'win32' ? at.app.child.pid : -at.app.child.pid, 'SIGKILL'); } catch {} await waitFor('the end', () => at.app.exit); return true; }
     await new Promise((done) => { setImmediate(done); });
   }
+  await at.app.kill(); // else the next start would find it
   return false;
 }
 
@@ -318,6 +335,7 @@ async function kills(run) {
   await quitAll(await fill(run));
   keep(run, 'old');
   const before = held(run);
+  if (before.rows.settings.dataTidied?.value.tokens) { note('kills: the older version has made the databases smaller itself, so there is no such moment. run.js --only kills has others.'); return; }
   const files = (name) => [path.join(run.data, name), path.join(run.data, `${name}-wal`)];
   const [tokens, tokensWal] = files('token-usage.db'), [, listsWal] = files('switchboard.db');
   const some = option('--moments', '0-10').split('-').map(Number);

@@ -113,7 +113,7 @@ function openPage({ cols, rows, scrollback, isWindows = false, repairs = {} }) {
   terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rowsOf, colsOf, key]) => { if (key === SIZE_KEY && entry.history) terminal.resize(colsOf, rowsOf); return true; });
   const on = {};
   const globals = {
-    window: { api: { onHistoryRows: (does) => { on.rows = does; }, onConsoleSize: (does) => { on.size = does; } } }, openSessions: new Map([['s', entry]]), flushTerminalBuffer() {},
+    window: { api: { onHistoryRows: (does) => { on.rows = does; }, onConsoleSize: (does) => { on.size = does; } } }, openSessions: new Map([['s', entry]]), flushTerminalBuffer() {}, readBeforeSize() {},
     writeInPieces: (to, text, then) => { for (let at = 0; at < text.length; at += 100) to.write(text.slice(at, at + 100)); to.write('', then); },
     takeOldSize: (_entry, colsOf, rowsOf) => terminal.resize(colsOf, rowsOf),
     TerminalCarry, ...(isWindows && { ConsoleRedraw, ReplacedScreen }), lineEnds, ...repairs,

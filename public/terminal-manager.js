@@ -288,6 +288,7 @@ function applyFit(entry, fit, _isRetry) {
   entry.fitted = true;
   // xterm no-ops a resize to identical dimensions, so a fit that changes nothing
   // costs nothing — no PTY resize, no SIGWINCH, no repaint.
+  if (dims.cols !== entry.terminal.cols || rows !== entry.terminal.rows) readBeforeSize(entry);
   resizeInPlace(entry.terminal, dims.cols, rows);
 }
 
@@ -814,6 +815,16 @@ function flushTerminalBuffer(sessionId) {
   });
 }
 
+const READ_MS = 100; // some MB: with more than that waiting, the size does not wait for all of it
+
+/** What came until now was printed for the size of now (terminal-queue.js). */
+function readBeforeSize(entry) {
+  if (typeof TerminalQueue === 'undefined' || TerminalQueue.isReading(entry.terminal)) return;
+  const sessionId = entry.session?.sessionId;
+  if (!(terminalWriteBuffers.get(sessionId)?.syncDepth > 0)) flushTerminalBuffer(sessionId);
+  TerminalQueue.readAll(entry.terminal, Date.now() + READ_MS);
+}
+
 /**
  * Call it before a write, and what it returns once the write is parsed. xterm
  * follows the output, or holds the text the user has scrolled up to, on its
@@ -1195,6 +1206,7 @@ function createTerminalEntry(session) {
   if (typeof TerminalText !== 'undefined') TerminalText.attach(serializeAddon);
   terminal.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   terminal.unicode.activeVersion = '15';
+  if (typeof TerminalQueue !== 'undefined') TerminalQueue.attach(terminal);
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
   if (typeof LineEnds !== 'undefined') LineEnds.attach(terminal);
   if (typeof ReplacedScreen !== 'undefined' && window.api.platform === 'win32') ReplacedScreen.attach(terminal); // first, so that it is asked last
