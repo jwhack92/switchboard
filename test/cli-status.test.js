@@ -74,9 +74,6 @@ test('what the file says at this moment, before its event has come', async (t) =
   s.put(700, 'A', 'waiting', { ...same, waitingFor: 'permission prompt' });
   assert.equal(await s.status.statusNow(a), 'waiting');
   await s.says('A waiting permission prompt');
-  // Nobody reads the file any more: else the new one can be known already, and its event is not on its way.
-  s.status.stop();
-  await quiet();
   s.put(700, 'A', 'busy', { startedAt: same.startedAt + 1 });
   // Read at once, as the event can come while the disk is slow, and the new program is known then.
   const text = fs.readFileSync(path.join(s.dir, '700.json'), 'utf8');
