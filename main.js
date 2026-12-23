@@ -31,6 +31,7 @@ const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
 const { createSessionHandover, MOVING_MAX } = require('./session-handover');
 const sessionHandover = createSessionHandover();
+require('./typed-owners').createTypedOwners({ ipcMain, registry }); // what was typed and not sent (public/typed-drafts.js)
 
 // Each part of the app listens for the quit and for the end of a page by itself, and by now
 // they are more than the 10 at which Node says that something leaks. A leak still passes 30.
@@ -818,8 +819,6 @@ registry.onOwnersChanged(sessionRestore.schedule);
 const windowReturn = require('./window-return').createWindowReturn({
   find: (sessionId) => resolveLiveSession(sessionId), isShown: (id) => registry.ownerId(id) != null,
 });
-
-require('./typed-owners').createTypedOwners({ ipcMain, registry }); // what was typed and not sent (public/typed-drafts.js)
 
 function isOnSomeDisplay(x, y) {
   return screen.getAllDisplays().some(d => {
