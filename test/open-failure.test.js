@@ -358,6 +358,36 @@ test('archive undo: the question for one running session says that a turn under 
   assert.match(page.ctx.archiveRunningQuestion(S1), /working right now, and what it is doing ends unfinished\.$/);
 });
 
+test('only a session that was running already waits for its history, in every way out', async () => {
+  const elsewhere = { ok: false, elsewhere: { pid: 1 } };
+  const ways = {
+    'it did not run': [{ ok: true }],
+    'main refuses': [GONE],
+    'the call fails': [() => { throw new Error('no answer'); }],
+    'it runs in another program': [elsewhere],
+    'another window has it, and the user has gone on': [{ ok: false, openElsewhere: true }],
+    'another window has it, and it does not come': [{ ok: false, openElsewhere: true }, GONE],
+    'it was running': [{ ok: true, reattached: true }],
+  };
+  for (const [way, answers] of Object.entries(ways)) {
+    const page = boot({ answers });
+    let entry = null;
+    const { openTerminal } = page.ctx.window.api;
+    page.ctx.window.api.openTerminal = (...args) => {
+      entry = page.openSessions.get('s1');
+      assert.ok(entry.history, `${way}: asked for with a place for it`);
+      if (way.endsWith('gone on')) page.ctx.activeSessionId = 's2';
+      return openTerminal(...args);
+    };
+    Object.assign(page.ctx, {
+      releaseSessionView: (id) => page.openSessions.delete(id), dropUnopened: (id) => page.openSessions.delete(id), fitUnseen() {}, noteElsewhere() {}, settleElsewhere() {}, endHistory() {},
+    });
+    await page.ctx.openSession(S1, undefined, { restored: way.startsWith('another window') ? { hasTranscript: true } : null });
+    if (way === 'it was running') assert.ok(entry.history, 'endHistory() ends it');
+    else assert.equal(entry.history, null, way);
+  }
+});
+
 // --- A session that takes long to open ---
 
 test('a session that opens late stays behind the one the user has gone to since', async () => {

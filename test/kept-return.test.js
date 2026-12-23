@@ -6,6 +6,8 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('events');
 const { createKeptReturn, LIMIT_MS, GIVE_UP_MS, AGAIN_MS, CLICK_MS } = require('../kept-return');
 const { createSessionHandover } = require('../session-handover');
+const { keepOutput } = require('../output-tail');
+const { noteSize } = require('../resize-redraw');
 const { noteOf } = require('../kept-note');
 const { handTimers, quiet } = require('../test-support/holder-parts');
 
@@ -26,7 +28,7 @@ function parts({ left = true } = {}) {
   const handover = createSessionHandover();
   p.handover = handover;
   p.listenTo = (id, session, terminal) => {
-    terminal.onData((data) => { p.told.push([id, data]); (session.outputBuffer ||= []).push(data); handover.note(session, data); });
+    terminal.onData((data) => { p.told.push([id, data]); keepOutput(session, data, 256 * 1024); handover.note(session, data); });
     terminal.onExit((exit) => { session.exited = true; p.ends.push([id, exit]); p.sessions.delete(id); });
   };
   p.kept = {
@@ -104,6 +106,21 @@ test('coming back: a stored screen stands for all before it', async () => {
   assert.deepEqual(p.told, [['s', 'three']]);
 });
 
+test('coming back: a page that opens it later is told the size its text was made for, and each one since', async () => {
+  const p = parts();
+  p.leave('s', { before: 'one ', after: 'two ', screen: { at: 4, data: 'SCREEN ' } });
+  await come(p);
+  const session = p.sessions.get('s');
+  const then = '\x1b[=30;100t';
+  const sent = () => p.handover.attach(session).map(([text]) => text).join('');
+  assert.equal(sent(), `${then}SCREEN two \x1b[?25l`, 'the first page');
+  noteSize(session, 100, 30); // the page has the same size: no other one
+  noteSize(session, 140, 50);
+  keepOutput(session, 'three', 1000);
+  assert.equal(sent(), `${then}SCREEN two \x1b[=50;140tthree\x1b[?25l`, 'a page that is loaded again');
+  assert.equal(session.outputBufferSize, session.outputBuffer.join('').length);
+});
+
 test('coming back: a terminal that printed nothing meanwhile is there without a word of it', async () => {
   const p = parts();
   p.leave('s', { before: 'done', screen: { at: 4, data: 'done' } });
@@ -126,7 +143,7 @@ test('coming back: a screen with a hole after it is no beginning; what the progr
   p.leave('s', { before: '', after: 'row 9', screen: { at: 5, data: 'hello' }, gap: true, session: { altScreen: true, inputModes: [null, '2004'] } });
   await come(p);
   assert.equal(p.handover.textOf(p.sessions.get('s')), '\x1b[?1049hrow 9\x1b[?2004h');
-  assert.deepEqual(p.sessions.get('s').outputBuffer, ['row 9']);
+  assert.deepEqual(p.sessions.get('s').outputBuffer, ['\x1b[=30;100t', 'row 9']);
 });
 
 test('coming back: one that ended meanwhile takes the way of every end, and its window can show it, once', async () => {

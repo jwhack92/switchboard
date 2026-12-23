@@ -118,7 +118,8 @@ function replayed(session) {
   const from = Math.max(0, chunks.length - (session.move ? session.move.unseen : 0));
   const seen = chunks.slice(0, from).join('');
   const told = seen.replace(COPY, '').replace(QUESTION, '');
-  return told === seen ? chunks : [told, ...chunks.slice(from)];
+  const all = told === seen ? chunks : [told, ...chunks.slice(from)];
+  return session.sizeBefore ? [session.sizeBefore, ...all] : all;
 }
 
 function createSessionHandover() {
@@ -175,6 +176,8 @@ function createSessionHandover() {
     let chunks = [];
     let last = ''; // what the text itself may lack, after it
     if (moved !== null) {
+      // Raw output, and not only the text of a terminal: it goes on where it was drawn (output-tail.js).
+      if (session.move.snapshot.size) chunks.push(session.move.snapshot.size);
       chunks.push(moved); // it has the switch to the alternate screen in it
     } else {
       chunks.push(...replayed(session));
@@ -213,7 +216,7 @@ function createSessionHandover() {
       if (!session.isPlainTerminal && beginsOnAlternate(text, session.altScreen)) text = ALT_SCREEN + text;
       text = text.slice(0, text.length - begun.length) + inputModes(session) + begun;
     }
-    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '' }, unseen: 0 };
+    session.move = { session, snapshot: { text, mark: session.outputMark || 0, begun: '', size: session.lastSize }, unseen: 0 };
     session.rendererAttached = false;
   }
 

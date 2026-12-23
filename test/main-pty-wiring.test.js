@@ -242,6 +242,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     quitQuestion: { endsAll: () => false },
     sessionPaste: require('../session-paste'),
     ...require('../console-limit'),
+    noteSize: require('../resize-redraw').noteSize,
     ...globals,
   };
   // The open-terminal block asks for one module by name: a Claude terminal's
@@ -336,6 +337,8 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
 
 /** A session's pty calls of one kind, in order. */
 const ptyCalls = (session, op) => session.pty.calls.filter((c) => c.op === op);
+/** What is kept for a replay, without the sizes between it (test/output-tail.test.js). */
+const printed = (session) => [...session.outputBuffer].filter((piece) => !/^\x1b\[=\d+;\d+t$/.test(piece));
 /** [cols, rows, at] of every resize that reached the pty. */
 const resizes = (session) => ptyCalls(session, 'resize').map((c) => [c.cols, c.rows, c.at]);
 /** The data of every write that reached the pty. */
@@ -847,7 +850,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     const shown = () => got(a, 'terminal-data').map((m) => m[2]);
 
     proc.emitData('$ ');
-    assert.deepEqual([...session.outputBuffer], ['$ '], 'before any resize, output is kept for a replay');
+    assert.deepEqual(printed(session), ['$ '], 'before any resize, output is kept for a replay');
     h.emit('terminal-resize', a, 't1', 100, 40);
     proc.emitData('\r\x1b[K');
     h.timers.advance(199);
@@ -855,8 +858,8 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ '], 'the window gets it');
     h.timers.advance(1);
     proc.emitData('kept');
-    assert.deepEqual([...session.outputBuffer], ['$ ', 'kept'], 'the prompt is there once');
-    assert.equal(session.outputBufferSize, '$ '.length + 'kept'.length);
+    assert.deepEqual(printed(session), ['$ ', 'kept'], 'the prompt is there once');
+    assert.equal(session.outputBufferSize, session.outputBuffer.join('').length);
     assert.deepEqual(shown(), ['$ ', '\r\x1b[K', '$ ', 'kept']);
 
     // A build goes on while the window is sized: none of its lines may be missing after a reload.
@@ -864,14 +867,14 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
     proc.emitData('step 1\r\n');
     h.timers.advance(200);
     proc.emitData('step 2\r\n');
-    assert.equal(session.outputBuffer.join(''), '$ keptstep 1\r\nstep 2\r\n');
+    assert.equal(printed(session).join(''), '$ keptstep 1\r\nstep 2\r\n');
 
     // A Claude session has no hold: what it prints right after a resize is kept.
     const claude = await start(h, env, a, 's1');
     claude.proc.emitData('frame 1');
     h.emit('terminal-resize', a, 's1', 120, 30);
     claude.proc.emitData('frame 2');
-    assert.deepEqual([...claude.session.outputBuffer], ['frame 1', 'frame 2']);
+    assert.deepEqual(printed(claude.session), ['frame 1', 'frame 2']);
   });
 
   await t.test('a plain terminal: a resize that comes after an earlier hold has ended gets a hold of its own, released 200 ms after it, every time', async () => {
@@ -896,7 +899,7 @@ test('main pty wiring (pin): terminal-resize keeps the owner rule, the 200 ms bu
       assert.equal(session._suppressBuffer, false, 'released 200 ms after the resize to ' + cols);
       proc.emitData(mark);
       kept.push(mark);
-      assert.deepEqual([...session.outputBuffer], kept, 'and its output is kept for a replay again');
+      assert.deepEqual(printed(session), kept, 'and its output is kept for a replay again');
     }
   });
 
@@ -1009,17 +1012,17 @@ test("main pty wiring (pin, changed by the crash guard): a resize before the fir
     const h = boot({ blocks: ['resolve', 'open', 'resize'], globals: env.globals });
     const a = h.window();
     const { session, proc } = await start(h, env, a, 't1', { options: { type: 'terminal' } });
-    assert.deepEqual([...session.outputBuffer], [], 'nothing printed yet');
+    assert.deepEqual(printed(session), [], 'nothing printed yet');
     h.emit('terminal-resize', a, 't1', 100, 40);
     h.timers.advance(100);
     proc.emitData('first words');
-    assert.deepEqual([...session.outputBuffer], ['first words'], 'the first output is no redraw: kept for a replay');
+    assert.deepEqual(printed(session), ['first words'], 'the first output is no redraw: kept for a replay');
     assert.deepEqual(got(a, 'terminal-data').map((m) => m[2]), ['first words'], 'the window gets it');
     h.timers.advance(99);
     proc.emitData('at 199 ms');
     h.timers.advance(1);
     proc.emitData('later');
-    assert.deepEqual([...session.outputBuffer], ['first words', 'at 199 ms', 'later'], '200 ms after the call the hold is over, with or without output in between');
+    assert.deepEqual(printed(session), ['first words', 'at 199 ms', 'later'], '200 ms after the call the hold is over, with or without output in between');
   });
 
   // Added in the recheck round (second reader's R4a): the subtest above has its
@@ -1039,14 +1042,14 @@ test("main pty wiring (pin, changed by the crash guard): a resize before the fir
     h.timers.advance(250);
     assert.equal(session._suppressBuffer, false, 'the hold of the call is over');
     proc.emitData('$ ');
-    assert.deepEqual([...session.outputBuffer], ['$ '], 'the first output is kept for a replay');
+    assert.deepEqual(printed(session), ['$ '], 'the first output is kept for a replay');
     assert.notEqual(session._suppressBuffer, true, 'and it starts no hold of its own');
     h.timers.advance(50);
     proc.emitData('ls');
-    assert.deepEqual([...session.outputBuffer], ['$ ', 'ls'], 'the next output is kept too');
+    assert.deepEqual(printed(session), ['$ ', 'ls'], 'the next output is kept too');
     h.timers.advance(1000);
     proc.emitData('more');
-    assert.deepEqual([...session.outputBuffer], ['$ ', 'ls', 'more']);
+    assert.deepEqual(printed(session), ['$ ', 'ls', 'more']);
   });
 
   // Added by the crash guard (commit C): what happens AFTER the first output.
@@ -1070,7 +1073,7 @@ test("main pty wiring (pin, changed by the crash guard): a resize before the fir
     assert.deepEqual(ptyCalls(session, 'resize'), [{ op: 'resize', cols: 110, rows: 40 }], 'the last size, once');
     assert.deepEqual(heldAtResize, [false], 'no buffer hold when the held size is applied');
     assert.notEqual(session._suppressBuffer, true);
-    assert.deepEqual([...session.outputBuffer], ['$ ']);
+    assert.deepEqual(printed(session), ['$ ']);
     proc.emitData('more');
     h.timers.advance(1000);
     assert.equal(ptyCalls(session, 'resize').length, 1, 'later output applies nothing');
@@ -2300,7 +2303,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.equal(answer.reattached, true);
     assert.equal(h.registry.ownerId('s1'), b.id);
     assert.deepEqual(a.sent, [['release-session', 's1'], ownerIs('s1', b)]);
-    assert.deepEqual(b.sent, [...data('s1', 'one', 'two', 'three', HIDE_CURSOR), ownerIs('s1', b)]);
+    assert.deepEqual(b.sent, [...data('s1', 'one', 'two', 'three', HIDE_CURSOR), ['history-sent', 's1'], ownerIs('s1', b)]);
     assert.deepEqual(c.sent, [ownerIs('s1', b)], 'a third window gets neither the release nor the replay');
   });
 
@@ -2350,7 +2353,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     h.session('t1', { owner: a, isPlainTerminal: true, outputBuffer: ['$ ls\r\n', 'a.txt\r\n', '$ '] });
     const answer = await reattach(h, b, 't1', { type: 'terminal' });
     assert.equal(answer.reattached, true);
-    assert.deepEqual(b.sent, [...data('t1', '$ ls\r\n', 'a.txt\r\n', '$ '), ownerIs('t1', b)]);
+    assert.deepEqual(b.sent, [...data('t1', '$ ls\r\n', 'a.txt\r\n', '$ '), ['history-sent', 't1'], ownerIs('t1', b)]);
     assert.deepEqual(a.sent, [['release-session', 't1'], ownerIs('t1', b)]);
   });
 
