@@ -338,6 +338,13 @@
   const stateOf = (terminal) => followed.get(terminal)?.stateOf() || null;
   /** After the lines are in. state: from stateOf(), or null: the console has this size and draws nothing. */
   const resume = (terminal, state) => { followed.get(terminal)?.resume(state); };
+  /** After they are in as text, in a terminal of another width: the console prints on at the size of before until it hears of this one. */
+  const resumeElsewhere = (terminal, state) => {
+    if (!state) return;
+    const { cols, rows, buffer: { active: { cursorX: x, cursorY: y } } } = terminal;
+    const due = { cols, rows, row: 0, isSure: false, isKnown: false };
+    resume(terminal, { ...state, sizes: [...state.sizes, due], seen: { x, y }, filled: null, behind: 0, last: '' });
+  };
 
-  return { attach, stateOf, resume };
+  return { attach, stateOf, resume, resumeElsewhere };
 });

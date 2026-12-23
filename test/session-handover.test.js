@@ -934,6 +934,39 @@ test('Windows: main hears of a size only when the lines of a terminal are in, an
   }
 });
 
+test('Windows: what is printed at the width of before while a session goes to a narrower window is all there, once', async () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `line ${i + 1} of the talk`);
+  const full = (n) => `line ${n} ${'of crates on the quay '.repeat(9)}`.slice(0, 59) + '>';
+  const end = (n) => `the end of line ${n}`;
+  // The console has 60 columns and 8 rows until it hears of 40: it ends a full row, and goes back to its last column.
+  const long = (n) => `${full(n)}\r\n\x1b[7;60H>${end(n)}\r\n`;
+  const row = (n) => [full(n).slice(0, 40), full(n).slice(40) + end(n)];
+  for (const [name, before, whole] of [['between two lines', '', ''], ['in the middle of a long one', full(30), end(30)], ['behind its new line', `${full(30)}\r\n`, `\x1b[7;60H>${end(30)}`]]) {
+    const from = page({ cols: 60, rows: 8, carry: true, redraw: true });
+    from.open('s').history = {};
+    from.receive('s', `${lines.join('\r\n')}\r\n`, 1);
+    await from.lines('s');
+    // It went back to the end of a full row before, so this page knows its console does that.
+    from.receive('s', long(29), 1);
+    from.receive('s', before, 1);
+    await from.lines('s');
+    const { rows, text } = structuredClone(from.context.toHandOver(from.sessions.get('s')));
+    const to = page({ cols: 40, rows: 8, carry: true, redraw: true });
+    const entry = Object.assign(to.open('s'), { history: {}, fitted: true });
+    to.rows('s', { ...rows, moved: true });
+    to.receive('s', text, 1);
+    if (whole) to.receive('s', `${whole.startsWith('\x1b') ? '' : '\r\n\x1b[7;60H>'}${whole}\r\n`, 1);
+    to.receive('s', long(31), 1);
+    to.receive('s', long(32), 1);
+    await to.lines('s');
+    const drawn = [...(whole ? row(30) : row(29)), ...row(31), ...row(32), ''];
+    to.receive('s', `\x1b[?25l\x1b[H${drawn.map((one) => `${one}\x1b[K`).join('\r\n')}\x1b[K\x1b[?25h`, 1);
+    const wanted = [...lines, full(29), end(29), ...(whole ? [full(30), end(30)] : []), full(31), end(31), full(32), end(32)];
+    assert.equal((await to.lines('s')).join('').replace(/\s/g, ''), wanted.join('').replace(/\s/g, ''), name);
+    assert.equal(entry.terminal.cols, 40);
+  }
+});
+
 test('a size that was not told while the text was on the way is told when no text with a size came', async () => {
   const p = page({ cols: 80, rows: 24 });
   const entry = Object.assign(p.open('s'), { history: {} });

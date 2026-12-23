@@ -143,7 +143,10 @@ function takeRowsIn(entry, rows) {
       return;
     }
   }
-  writeInPieces(entry.terminal, withoutForcedWraps(TerminalCarry.textOf(rows)));
+  const { terminal } = entry;
+  writeInPieces(terminal, withoutForcedWraps(TerminalCarry.textOf(rows)), () => {
+    if (history && isNarrower && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resumeElsewhere(terminal, rows.redraw);
+  });
 }
 
 // Main sends them before all other text, so that comes behind them.
