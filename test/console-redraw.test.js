@@ -421,6 +421,36 @@ test('a prompt drawn again by the number of its row, after a move to a window of
   }
 });
 
+test('a program writes over a line further up before the console has the new size: the wrapped rows between are as long as they were', async (t) => {
+  // They were printed at the width of then, and are not wrapped anew: a wider or narrower terminal still has them so.
+  const talk = [1, 2, 3].map((n) => `line ${n} ${'of crates on the quay '.repeat(5)}end ${n}`);
+  /** As the console of Windows 11 prints a line in the last of its 14 rows. */
+  const said = (line, cols) => `${line.match(new RegExp(`.{1,${cols}}`, 'g')).reduce((all, part) => `${all}\r\n\x1b[13;${cols}H${all.at(-1)}${part}`)}\r\n`;
+  for (const [cols, others] of [[50, [[90, 14], [120, 14], [90, 20], [70, 17]]], [90, [[50, 14], [60, 11], [70, 20]]]]) {
+    const row = 14 - 3 * Math.ceil(talk[0].length / cols) - 1; // of the console, in which the status stands
+    for (const size of others) {
+      const terminal = open(t, { cols, rows: 14 });
+      await write(terminal, `${lines(1, 20).join('\r\n')}\r\n10 % done\r\n${talk.slice(0, 2).map((line) => said(line, cols)).join('')}`);
+      terminal.resize(...size);
+      await write(terminal, `${said(talk[2], cols)}\x1b[${row};1H20 % done`);
+      assert.equal(bareOf(textOf(terminal)), bareOf([...lines(1, 20), '20 % done', ...talk]), `${cols} columns to ${size}`);
+    }
+  }
+});
+
+test('and back down from there: what comes next goes below the text, not over it', async (t) => {
+  const talk = [1, 2].map((n) => `line ${n} ${'of crates on the quay '.repeat(5)}end ${n}`); // of three rows there
+  for (const size of [[90, 20], [60, 25], [40, 20], [40, 30]]) {
+    const terminal = open(t, { cols: 50, rows: 14 });
+    await write(terminal, `${lines(1, 20).join('\r\n')}\r\n10 % done\r\n${talk[0]}\r\n`);
+    terminal.resize(...size);
+    await write(terminal, `${talk[1].slice(0, 50)}\r\n\x1b[13;50H${talk[1].slice(49, 100)}\r\n\x1b[13;50H${talk[1].slice(99)}\r\n`);
+    for (const n of [20, 30]) await write(terminal, `\x1b[7;1H${n} % done\x1b[14;1H`);
+    await write(terminal, 'the end');
+    assert.equal(bareOf(textOf(terminal)), bareOf([...lines(1, 20), '30 % done', ...talk, 'the end']), `50 columns to ${size}`);
+  }
+});
+
 test('a size on the way that the console never got: the cursor of a program that draws all again stands where the console says', async (t) => {
   // As recorded on Windows 11: a panel opens beside the terminal, or the window is dragged. The program draws at the
   // new size too, so all comes twice. A draft of two rows; the console names the row of its cursor.

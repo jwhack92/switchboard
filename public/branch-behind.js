@@ -135,7 +135,7 @@
       painted = branch;
       last = answer;
       const n = counts[branch];
-      line.hidden = n === undefined || (onlyBehind && !n && !fetching.isActive());
+      line.hidden = onlyBehind ? !n && !fetching.isActive() : n === undefined;
       if (line.hidden) return;
       const had = document.activeElement === bring;
       const hadStop = document.activeElement === button;
