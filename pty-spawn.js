@@ -99,6 +99,8 @@ function createPtySpawner({
   function ended(job, exitCode) {
     if (job.ended) return;
     job.ended = true;
+    // node-pty puts a size off until the first output, and throws at it then, where nobody can catch it.
+    if (!job.term._isReady) job.term._agent.resize = () => {};
     forgetIfOver(job);
     onceConnected(job, (isConnected) => {
       job.told = true;

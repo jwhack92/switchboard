@@ -153,6 +153,19 @@ test('pty-spawn: a program that ends before its output is connected: node-pty he
   never.out.emit('error', new Error('EPIPE'));
 });
 
+test('pty-spawn: a size that node-pty has put off is dropped when the program ended before its first output', () => {
+  const end = (isReady) => {
+    const s = setUp({ connected: false });
+    const term = s.spawner.spawn('a', '');
+    term._isReady = isReady;
+    term._agent.resize = () => { throw new Error('Cannot resize a pty that has already exited'); };
+    s.workers[0].answer({ id: 1, type: 'exit', exitCode: 0 });
+    return () => term._agent.resize(100, 30); // what node-pty does with the first output
+  };
+  assert.doesNotThrow(end(false));
+  assert.throws(end(true), /already exited/, 'a caller hears it, as before (pty-guard.js)');
+});
+
 test('pty-spawn: no more than max workers, one start each, in order', () => {
   const s = setUp({ max: 2 });
   for (let i = 0; i < 5; i++) s.spawner.spawn('a', '');

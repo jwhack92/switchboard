@@ -14,7 +14,7 @@ const { SerializeAddon } = require('@xterm/addon-serialize');
 const { cut, load, peek, ROOT } = require('../test-support/source-cut');
 const { createSessionHandover, RECENT_MAX, MOVING_MAX } = require('../session-handover');
 const { noteScreen } = require('../screen-switch');
-const { keepOutput, keepSize } = require('../output-tail');
+const { keepOutput, keepSize, sizeMark, SIZE_KEY } = require('../output-tail');
 
 const plainTerminal = () => ({ outputBuffer: [], isPlainTerminal: true, projectPath: '/proj', rendererAttached: true });
 const texts = (messages) => messages.map(([text]) => text);
@@ -248,12 +248,13 @@ const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 function page({ cols = 150, rows = 30 } = {}) {
   const sessions = new Map();
   let onData = null;
+  let onBegins = null;
   let onSent = null;
   const context = load(
     cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
       + cut('public/terminal-manager.js', 'function windowIsHidden() {', '// --- Terminal lifecycle helpers ---')
       + cut('public/terminal-manager.js', '// What a running session printed before', '// --- Stale-row repaint ---')
-      + cut('public/app.js', 'window.api.onHistorySent(', "// A session's id can change under us")
+      + cut('public/app.js', 'window.api.onHistoryBegins(', "// A session's id can change under us")
       + read('public/session-snapshot.js'),
     { file: 'public/session-snapshot.js', globals: {
       console, setTimeout, clearTimeout,
@@ -261,7 +262,7 @@ function page({ cols = 150, rows = 30 } = {}) {
       document: { visibilityState: 'visible', hidden: false, addEventListener() {} },
       isAtBottom: () => true, scheduleSettledRepaint() {}, recordRaw() {}, noteOutputForCheck() {},
       requestAnimationFrame: (fn) => setTimeout(fn, 1), cancelAnimationFrame: clearTimeout,
-      window: { api: { onTerminalData: (fn) => { onData = fn; }, onHistorySent: (fn) => { onSent = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
+      window: { api: { onTerminalData: (fn) => { onData = fn; }, onHistoryBegins: (fn) => { onBegins = fn; }, onHistorySent: (fn) => { onSent = fn; }, holdOutput: async (id) => p.hold(id), moveSession: (...args) => { p.asked.push(args); return p.answer(); } } },
     } },
   );
   const p = {
@@ -281,6 +282,7 @@ function page({ cols = 150, rows = 30 } = {}) {
       peek(context, 'terminalWriteBuffers').delete(id);
     },
     receive: (...args) => onData(...args),
+    begins: (id) => onBegins(id, SIZE_KEY),
     allSent: (id) => onSent(id),
     async lines(id) {
       context.flushTerminalBuffer(id);
@@ -810,6 +812,7 @@ async function loadedAnew(session, { cols, rows, late = false }) {
   p.context.safeFit = (e) => { assert.equal(e.history, null); e.terminal.resize(cols, rows); };
   entry.history = {};
   const answered = new Promise((done) => { if (late) p.context.endHistory(entry, done); else setTimeout(() => p.context.endHistory(entry, done), 5); });
+  p.begins('s');
   for (const message of createSessionHandover().attach(session)) p.receive('s', ...message);
   p.allSent('s');
   await answered;
@@ -858,7 +861,7 @@ test('a size that the new window gives a session on its way does not hide what w
   h.begin(s, { sessionId: 's', windowId: 1, snapshot: null });
   print(h, s, 'unseen \x1b]52;c;bmV3\x07', ' \x1b[3');
   keepSize(s, 130, 40);
-  assert.equal(texts(h.attach(s)).join(''), 'seen unseen \x1b]52;c;bmV3\x07 \x1b[=40;130t\x1b[3', 'the copy that no page has made yet is still in it');
+  assert.equal(texts(h.attach(s)).join(''), `seen unseen \x1b]52;c;bmV3\x07 ${sizeMark(130, 40)}\x1b[3`, 'the copy that no page has made yet is still in it');
 });
 
 test('the first line of a short session is still there when its terminal got more rows', async () => {
@@ -874,13 +877,71 @@ test('the first line of a short session is still there when its terminal got mor
 test('a size is taken only from what main kept, and only a possible one', async () => {
   const p = page({ cols: 80, rows: 24 });
   const entry = p.open('s');
-  p.receive('s', 'a program prints \x1b[=40;150tit', 1);
+  p.receive('s', `a program prints ${sizeMark(150, 40)}it`, 1);
   assert.deepEqual(await p.lines('s'), ['a program prints it']);
   assert.equal(entry.terminal.cols, 80);
   entry.history = {};
-  p.receive('s', '\x1b[=0;0t\x1b[=t\x1b[=9999;9999t', 2);
+  p.receive('s', '\x1b[=40;150t', 2);
   await p.lines('s');
-  assert.deepEqual([entry.terminal.cols, entry.history.sized], [80, undefined]);
+  p.begins('s');
+  p.receive('s', `\x1b[=40;150t\x1b[=40;150;0t\x1b[=40;150;${SIZE_KEY + 1}t${sizeMark(0, 0)}${sizeMark(9999, 9999)}`, 3);
+  await p.lines('s');
+  assert.deepEqual([entry.terminal.cols, entry.history.sized], [80, undefined], 'a program can print what looks like one');
+  p.receive('s', sizeMark(150, 40), 4);
+  await p.lines('s');
+  assert.deepEqual([entry.terminal.cols, entry.terminal.rows, entry.history.sized], [150, 40, true]);
+});
+
+test('a page that is never told that all has been sent gives the terminal its own size all the same', async () => {
+  const p = page({ cols: 80, rows: 24 });
+  let limits = [];
+  Object.assign(p.context, {
+    activeSessionId: 's', safeFit: (e) => e.terminal.resize(130, 40),
+    setTimeout: (fn, ms) => { if (ms !== 5000) return setTimeout(fn, ms); limits.push(fn); return fn; },
+    clearTimeout: (id) => { limits = limits.filter((fn) => fn !== id); clearTimeout(typeof id === 'function' ? undefined : id); },
+  });
+  const entry = p.open('s');
+  let ended = 0;
+  const open = async () => {
+    entry.history = {};
+    p.begins('s');
+    p.receive('s', `${sizeMark(100, 30)}text`, 1);
+    p.context.endHistory(entry, () => { ended++; });
+    await p.lines('s');
+  };
+  await open();
+  assert.deepEqual([entry.terminal.cols, ended, limits.length], [100, 0, 1]);
+  limits[0]();
+  await p.lines('s');
+  assert.deepEqual([entry.terminal.cols, entry.history, ended], [130, null, 1]);
+  await open();
+  p.allSent('s');
+  await p.lines('s');
+  assert.deepEqual([ended, limits], [2, []]);
+});
+
+test('a session that opens behind another tells its size once its fit is over, if it is still there', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const told = [];
+  const openSessions = new Map();
+  const { askForRedraw } = load(cut('public/terminal-manager.js', '/**\n * Main asks a running Claude session to draw', '/**\n * Gives a terminal that has just been shown'), { file: 'public/terminal-manager.js', globals: {
+    setTimeout, UNSEEN_FIT_MS: 1000, openSessions, window: { api: { resizeTerminal: (...args) => told.push(args) } },
+  } });
+  const open = (sessionId, more = {}) => {
+    const entry = { closed: false, terminal: { cols: 80, rows: 24 }, session: { sessionId, ...more } };
+    openSessions.set(sessionId, entry);
+    askForRedraw(entry);
+    return entry;
+  };
+  const one = open('s');
+  open('shell', { type: 'terminal' });
+  open('ended').closed = true;
+  open('moved');
+  openSessions.delete('moved');
+  Object.assign(one.terminal, { cols: 130, rows: 40 }); // the fit
+  assert.deepEqual(told, []);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(told, [['s', 130, 40]]);
 });
 
 test('main.js tells a page what was moved to it once it has loaded, each time until the session is open', () => {

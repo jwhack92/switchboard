@@ -478,14 +478,18 @@ function fitUnseen(entry) {
 
 // What a running session printed before this page showed it comes with the sizes
 // its terminal had (output-tail.js), and each part is written at its own.
-//   entry.history   { sized, sent, finish }, from the question to main until the
-//                   text is in. sized: the terminal has a size from there now,
-//                   not its own. sent: main has sent all of it.
+//   entry.history   { sizeKey, sized, sent, finish }, from the question to main until
+//                   the text is in. sizeKey: the number in each size that is main's.
+//                   sized: the terminal has a size from there now, not its own.
+//                   sent: main has sent all of it.
 const MOST_CELLS = 1000; // in a row or a column
+// All of it is sent before main answers. Should the word for that ever be lost, the
+// terminal would keep a size of long ago for good.
+const SENT_LIMIT_MS = 5000;
 
 function takeHistorySizes(entry) {
-  entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols]) => {
-    if (entry.history && cols > 1 && rows > 1 && cols <= MOST_CELLS && rows <= MOST_CELLS) {
+  entry.terminal.parser.registerCsiHandler({ prefix: '=', final: 't' }, ([rows, cols, key]) => {
+    if (key && key === entry.history?.sizeKey && cols > 1 && rows > 1 && cols <= MOST_CELLS && rows <= MOST_CELLS) {
       entry.history.sized = true;
       entry.terminal.resize(cols, rows);
     }
@@ -496,7 +500,9 @@ function takeHistorySizes(entry) {
 /** After main's answer. `done` runs when the text is written and a terminal on screen has its own size. */
 function endHistory(entry, done) {
   const { history } = entry;
+  const limit = setTimeout(() => history.finish(), SENT_LIMIT_MS);
   history.finish = () => {
+    clearTimeout(limit);
     flushTerminalBuffer(entry.session.sessionId);
     entry.terminal.write('', () => {
       entry.history = null;
@@ -507,6 +513,20 @@ function endHistory(entry, done) {
     });
   };
   if (history.sent) history.finish();
+}
+
+/**
+ * Main asks a running Claude session to draw its screen again at the first size it is
+ * told. One that opens behind the others, or gets a card, tells its size only when the
+ * fit changes it, and now it has the right one from its history: the cursor stayed
+ * hidden, and what main no longer had was missing. So it is told once the fit is over.
+ */
+function askForRedraw(entry) {
+  if (entry.session.type === 'terminal') return; // its prompt would come twice
+  setTimeout(() => {
+    const { session: { sessionId }, terminal } = entry;
+    if (openSessions.get(sessionId) === entry && !entry.closed) window.api.resizeTerminal(sessionId, terminal.cols, terminal.rows);
+  }, UNSEEN_FIT_MS);
 }
 
 /**

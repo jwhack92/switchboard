@@ -3353,6 +3353,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
 
     // What it printed so far, and for a session that was moved the text of the
     // terminal it was moved from.
+    win.webContents.send('history-begins', sessionId, sessionHandover.sizeKey);
     for (const message of sessionHandover.attach(session)) win.webContents.send('terminal-data', sessionId, ...message);
     win.webContents.send('history-sent', sessionId);
 

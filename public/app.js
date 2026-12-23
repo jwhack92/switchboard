@@ -446,6 +446,11 @@ function forgetActivity(sessionId) {
 
 // --- IPC listeners from main process ---
 
+window.api.onHistoryBegins((sessionId, sizeKey) => {
+  const history = openSessions.get(sessionId)?.history;
+  if (history) history.sizeKey = sizeKey;
+});
+
 window.api.onHistorySent((sessionId) => {
   const history = openSessions.get(sessionId)?.history;
   if (!history) return;
@@ -2120,14 +2125,14 @@ async function openSession(session, customOptions, { focus = true, projectPath =
   if (pending) pending.exited = false;
   if (pending?.launch) RelaunchOptions.started(pending.launch);
 
-  const place = () => placeOpened(entry, false); // shown at the click: not again, the user may be somewhere else by now
-  if (result.reattached) endHistory(entry, place);
-  else place();
+  // Shown at the click: not again, the user may be somewhere else by now.
+  if (result.reattached) endHistory(entry, () => placeOpened(entry, false, true));
+  else placeOpened(entry, false);
   pollActiveSessions();
 }
 
-/** A session that has just opened comes on screen, or, when not `show`, waits behind what is there. */
-function placeOpened(entry, show) {
+/** A session that has just opened comes on screen, or, when not `show`, waits behind what is there. isRunning: it did before. */
+function placeOpened(entry, show, isRunning = false) {
   const { sessionId } = entry.session;
   if (show) {
     showSession(sessionId);
@@ -2140,8 +2145,10 @@ function placeOpened(entry, show) {
     wrapInGridCard(sessionId);
     updateGridCount();
     fitAndScroll(entry);
+    if (isRunning) askForRedraw(entry);
   } else {
     fitUnseen(entry);
+    if (isRunning) askForRedraw(entry);
   }
 }
 
