@@ -258,6 +258,54 @@ test('a drawing for a wider size than the last: a line that fills the screen her
   assert.equal(textOf(terminal).join('').replace(/\s/g, ''), [...lines(1, 30), long, ...lines(32, 33)].join('').replace(/\s/g, ''));
 });
 
+const GULLS = 'the while and boat a nobody unloads gull counts its looks them crates on ';
+/** A console that has 100 columns gets others, and the terminal still others before it draws. Twelve long rows stand here. */
+async function lateDrawing(t, inConsole, here) {
+  const terminal = open(t, { cols: 100, rows: 12 });
+  await write(terminal, Array.from({ length: 12 }, (_, i) => `#${1970 + i}:${GULLS.slice(0, 68)}~`).join('\r\n'));
+  if (inConsole) terminal.resize(inConsole, 12);
+  terminal.resize(here, 12);
+  return terminal;
+}
+
+test('a late drawing for another width: no old text stands behind a row that was full there', async (t) => {
+  // A full row has no erase, and here it ends in the middle of a row.
+  const long = `#1978:${GULLS.repeat(3)}~`;
+  const wide = `${long.slice(0, 39)}\u6e2f\u53e3${long.slice(39)}`; // no room for the first of them at the edge of 40
+  const inColours = (row) => row.replace(/.{1,7}/g, '$&\x1b[1m\x1b[m');
+  for (const [name, line, inConsole, here, first = inConsole, as = (row) => row] of [
+    ['narrower here', long, 90, 40], ['in colours', long, 90, 40, 90, inColours], ['a wide character at the edge', wide, 90, 40, 88],
+    ['full here as well', long, 80, 40], ['wider here', long, 90, 120],
+  ]) {
+    const terminal = await lateDrawing(t, inConsole, here);
+    const rows = [as(line.slice(0, first)), line.slice(first, first + inConsole), `${line.slice(first + inConsole)}\x1b[K`, '#1979:gull\x1b[K'];
+    await write(terminal, `\x1b[25l\x1b[H${rows.join('\r\n')}`);
+    const now = textOf(terminal).join('').replace(/\s/g, '');
+    assert.ok(now.includes(`${line}#1979:gull`.replace(/\s/g, '')), `${name}: ${now}`);
+  }
+});
+
+test('what a program prints over a row in part leaves the end of it, also when a new size is due', async (t) => {
+  const full = GULLS.repeat(2).slice(0, 90);
+  const END = /looks them crate~/;
+  for (const [name, inConsole, printed, row] of [
+    ['a row that is not full', 90, '\x1b[Hthe gull\r\n', 0],
+    ['no new line follows', 90, `\x1b[H${full}`, 2],
+    ['a return alone', 90, `\x1b[H${full}\r`, 2],
+    ['longer than the row of the console', 90, `\x1b[H${full}the\r\n`, 2],
+    ['at a place it went to by its number', 90, `\x1b[H\x1b[1;5H${full.slice(4)}\r\n`, 2],
+    ['no drawing', 90, `\x1b[2;1H${full}\r\n`, 3],
+    ['no size is due', 0, `\x1b[H\x1b[?25h\x1b[H${full}\r\n`, 2],
+  ]) {
+    const terminal = await lateDrawing(t, inConsole, 40);
+    if (!inConsole) await write(terminal, '\x1b[H\x1b[?25h'); // that was the drawing for it
+    await write(terminal, printed);
+    terminal.resize(100, 12);
+    const { normal } = terminal.buffer;
+    assert.match(normal.getLine(normal.baseY + row).translateToString(true), END, name);
+  }
+});
+
 test('a program that goes to a row by its number itself: that stays as it is', async (t) => {
   const bothOf = async (then, size = [60, 14], first = '') => {
     const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];

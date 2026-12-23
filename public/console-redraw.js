@@ -21,6 +21,10 @@
 // back to the row it is in, or to the end of the one it just filled, the cursor goes there
 // here. Every other place, and all of it when that row is not certain, stays as it was.
 //
+// A drawing for another width can come late. The console erases nothing behind a row that is
+// full for it, and here such a row ends somewhere: the old text behind it goes when the next
+// row begins, or it stood in the middle of a line that goes on there.
+//
 // There is no public way to do this in xterm: when it looks other than expected, it is
 // left as it is. The alternate screen is left alone: it has nothing above it.
 //
@@ -265,6 +269,20 @@
     const drew = (y, x) => {
       if (before?.ends) for (let at = y; at <= buffers.normal.y; at++) before.ends[at] = Math.max(before.ends[at] || 0, at < buffers.normal.y ? service.cols : x);
     };
+    /** A row of the drawing ended in column `x` here. Was it full where it was drawn for? */
+    function dropOld(x) {
+      const { lines, ybase, y } = buffers.normal;
+      if (!before?.ends || x >= service.cols) return;
+      let count = x;
+      for (let at = ybase + y; at > ybase && lines.get(at).isWrapped; at--) {
+        const above = lines.get(at - 1);
+        const isGap = !above.getString(service.cols - 1) && above.getWidth(service.cols - 1) > 0; // no room for a wide character
+        count += service.cols - (isGap ? 1 : 0);
+      }
+      const line = lines.get(ybase + y);
+      if (sizes.some((one) => one.cols === count)) line.replaceCells(x, line.length, buffers.normal.getNullCell());
+    }
+
     let printing = null; // the row where the text began that is being printed
     const { scroll } = service;
     service.scroll = function (...args) {
@@ -346,6 +364,7 @@
     input.lineFeed = function () {
       if (!isAhead()) return lineFeed.call(this);
       follow();
+      if (filled && !filled.isOver) dropOld(filled.x);
       filled = filled && !filled.isOver ? { ...filled, isOver: true } : null;
       for (const one of sizes) down(one, 1);
       isBack = false;
