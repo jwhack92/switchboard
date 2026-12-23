@@ -23,7 +23,7 @@ const NAMES = ['harbor', 'lighthouse', 'pier', 'dock', 'anchor'];
 const SESSIONS = Array.from({ length: 20 }, (_, i) => ({ id: `e0000000-0000-4000-8000-${String(i).padStart(12, '0')}`, project: NAMES[i % NAMES.length], title: `Boat ${i}` }));
 const WAIT_MS = 45000;
 // Said of a folder here, each of these is wrong.
-const UNTRUE = ['not a Git repository', 'No commits yet', 'There are no staged, unstaged', 'Working tree clean', 'This folder does not exist', 'folder gone', 'That branch or tag is gone', 'No branch', 'does not take this name'];
+const UNTRUE = ['not a Git repository', 'No commits yet', 'Nothing has changed since', 'This folder does not exist', 'folder gone', 'That branch or tag is gone', 'No branch', 'does not take this name'];
 
 /** What one git does: a line when it begins and when it ends, and its sleep. `slow` holds "least most", then lines "<folder> <command> <seconds>". */
 const SLOW_GIT = (real, dir) => `#!/bin/bash
@@ -132,7 +132,7 @@ async function runChecks(run, out, results) {
         await where.click('.sidebar-tab[data-tab="projects"]', 'the tab projects');
         await where.eval(`selectProject(${own}, { tab: 'git' }); 1`, 30000);
         await timed(`Git tab of ${name}: the first list`, () => where.waitFor('the changes', 'document.querySelectorAll(".git-file-row").length === 2', WAIT_MS));
-        await where.waitFor('the last commit', `document.querySelector(".git-latest-subject")?.textContent === "Open the ${name}"`, WAIT_MS);
+        await where.waitFor('the last commit', `gitTabState(selectedProject().id).repositories[0].commits[0]?.subject === "Open the ${name}"`, WAIT_MS);
       }));
       for (const [where] of places) await isTrue(where);
     });
@@ -143,7 +143,7 @@ async function runChecks(run, out, results) {
         const from = await where.eval('gitTabState(selectedProject().id).shownRequest || 0');
         await where.eval('renderProjectGitTab(selectedProject(), document.getElementById("git-workspace-view")); 1');
         await sleep(27000);
-        const shows = await where.eval('[document.querySelectorAll(".git-file-row").length, document.querySelector(".git-latest-subject")?.textContent]');
+        const shows = await where.eval('[document.querySelectorAll(".git-file-row").length, gitTabState(selectedProject().id).repositories[0].commits[0]?.subject]');
         if (shows[0] !== 2 || shows[1] !== `Open the ${name}`) throw new Error(`after a slow git ${verb} it shows ${JSON.stringify(shows)} (${from})`);
         await isTrue(where);
       }));

@@ -443,7 +443,9 @@ async function runChecks(run, out, results) {
     await page.waitFor('the word that changed to be marked', `document.querySelector('.gd-row.add .gd-word')?.textContent.includes('green')`);
     await page.waitFor('the colors of the language', `!!document.querySelector('.gd-code .tok-heading')`);
     await picture();
-    await page.click('.git-file-ignore', 'Add to .gitignore');
+    await page.click('.git-file-row[title="crew.log"]', 'the new file');
+    await page.click('.gd-file button[aria-label="More for crew.log"]', 'its menu');
+    await choose(page, 'Add to .gitignore');
     await page.waitFor('the ignored file to go from the list', `!document.querySelector('.git-file-row[title="crew.log"]') && !!document.querySelector('.git-file-row[title=".gitignore"]')`);
     await tab('sessions');
   });
@@ -475,7 +477,8 @@ async function runChecks(run, out, results) {
     const countIs = (text) => page.waitFor(`"${text}"`, `document.querySelector('.gd-count')?.textContent === ${JSON.stringify(text)}`);
     const readme = `[...document.querySelectorAll('.gd-file')].find((el) => el.getAttribute('aria-label') === 'README.md')`;
     await tab('projects');
-    await page.click('.gd-switch-btn:nth-child(2)', 'All files');
+    await page.click('.gd-steps [aria-label="How the changes are shown"]', 'How the changes are shown');
+    await choose(page, 'All files');
     await page.waitFor('both files below each other', `document.querySelectorAll('.gd-file').length === 2 && document.querySelectorAll('.gd-row.add').length === 2`);
     await press('n');
     await page.waitFor('the first change', `document.querySelector('.gd-row.current')?.closest('.gd-file') === ${readme}`);
@@ -484,7 +487,7 @@ async function runChecks(run, out, results) {
     await picture();
     await page.escape();
     await page.waitFor('the changes again', `!document.querySelector('.git-file-viewer')`);
-    await countIs('0 of 2 reviewed');
+    await countIs('2 changed files');
     await press('r');
     await countIs('1 of 2 reviewed');
     await page.waitFor('it to be folded', `${readme}.classList.contains('folded')`);
@@ -500,7 +503,7 @@ async function runChecks(run, out, results) {
     const inMain = (mark) => page.eval(`window.api.setProjectGitReviewed(selectedProject().id, gitTabState(selectedProject().id).selectedRepo, 'README.md', ${mark})`);
     await inMain('null');
     await readAgain();
-    await countIs('0 of 2 reviewed');
+    await countIs('2 changed files');
     await page.waitFor('it to be unfolded', `!!${readme}.querySelector('.gd-row.add')`);
     await inMain('window._smokeMark[1]');
     await readAgain();
@@ -508,7 +511,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('it to be folded again', `!${readme}.querySelector('.gd-row')`);
     fs.writeFileSync(path.join(run.harbor, 'README.md'), '# Harbor\n\nThe gate is blue.\n');
     await readAgain();
-    await countIs('0 of 2 reviewed');
+    await countIs('2 changed files');
     await page.waitFor('its new text', `${readme}.textContent.includes('The gate is blue.') && !${readme}.querySelector('.gd-since').hidden`);
     // The list is drawn again when a file comes or goes: the keyboard stays at its row, or goes to what is next.
     const rowOf = (name) => `[...document.querySelectorAll('.git-file-row')].find((el) => el.title === '${name}')`;
@@ -534,8 +537,8 @@ async function runChecks(run, out, results) {
     const by = (name) => `[...document.querySelectorAll('.git-file-line')].find((el) => el.firstChild.title === ${JSON.stringify(name)})?.querySelector('.gd-by')?.textContent`;
     await tab('projects');
     // Both changed it in the same moment: either can be the last.
-    await page.waitFor('both sessions at the file', `[${JSON.stringify(SESSIONS.spaced.title)}, ${JSON.stringify(SESSIONS.special.title)}].some((name) => ${by('README.md')} === 'Changed by' + name + '+1')`);
-    await page.waitFor('none at the other', `${by('.gitignore')} === 'No session known'`);
+    await page.waitFor('both sessions at the file', `[${JSON.stringify(SESSIONS.spaced.title)}, ${JSON.stringify(SESSIONS.special.title)}].some((name) => ${by('README.md')} === name + '+1')`);
+    await page.waitFor('none at the other', `${by('.gitignore')} === undefined`);
     await tab('sessions');
     // A turn of another session, as its program tells of it.
     const { pid } = await open(SESSIONS.main);
@@ -561,12 +564,13 @@ async function runChecks(run, out, results) {
     await picture();
     await page.click('.tf-review', 'Review');
     await listIs('only the file of the turn', 'README.md');
-    await page.waitFor('its session first', `${by('README.md')} === 'Changed by${SESSIONS.main.title}+2'`);
+    await page.waitFor('its session first', `${by('README.md')} === '${SESSIONS.main.title}+2'`);
     await button('All changes');
     await listIs('all files', 'README.md,.gitignore');
-    await button('By session');
+    const shown = async (name) => { await page.click('.gd-steps [aria-label="How the changes are shown"]', 'How the changes are shown'); await choose(page, name); };
+    await shown('By session');
     await page.waitFor('the groups', `[...document.querySelectorAll('.git-file-group')].map((el) => el.textContent).join() === '${SESSIONS.main.title},No session known'`);
-    await button('By kind');
+    await shown('By kind');
     await page.click('.gd-by .gd-by-name', 'the name of the session');
     await hasKeyboard(page, SESSIONS.main.id);
     fs.rmSync(status, { force: true });

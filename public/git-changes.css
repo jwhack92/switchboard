@@ -25,7 +25,6 @@
   color: var(--c-quiet-69b);
   font-size: 11px;
 }
-.gd-title { color: var(--c-text-84b); font-size: 12px; font-weight: 650; }
 .gd-count { font-variant-numeric: tabular-nums; }
 .gd-steps { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .gd-place { margin-right: 2px; font-variant-numeric: tabular-nums; }

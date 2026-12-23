@@ -54,3 +54,35 @@ body.files-dragged .ws-recent-files-card { border-color: rgb(var(--c-accent-tint
 /* ---- Beside a session ---- */
 .pane-label { padding-bottom: 6px; }
 .pane-foot[hidden], .pane-foot-row[hidden] { display: none; }
+
+/* ---- Git: the view and the repository in one line, then the branch, then the files ---- */
+.git-workspace-subnav { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.git-repo-slot { min-width: 0; }
+.git-repo-slot:empty { display: none; }
+.git-tab-body:not(.git-tab-body--changes), .git-tab-body--changes .git-tab-shell { padding-top: 12px; }
+.git-tab-shell { gap: 10px; }
+.git-tab-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 26px; }
+.git-tab-head .git-overview { flex: 1 1 300px; min-width: 0; }
+.git-tab-head :is(.pm-slot, .bb-line) { margin: 0; }
+.git-tab-head .pm-slot .ws-btn { height: 26px; font-weight: 500; }
+.git-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; color: var(--c-quiet-69b); font-size: 11.5px; }
+.git-summary .git-branch { align-self: center; font-size: 12.5px; }
+.git-overview .git-alert { margin-bottom: 8px; }
+.git-latest { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.git-latest-subject { color: var(--c-text-84b); }
+.gd-by > .gd-by-name:first-child { margin-left: -2px; }
+/* Room for the count and both of its buttons in one line. */
+.gd-main { grid-template-columns: minmax(244px, 26%) minmax(0, 1fr); }
+@container (max-width: 720px) { .gd-main { grid-template-columns: minmax(0, 1fr); } }
+.git-file-meta--none { display: none; }
+.git-file-row.reviewed .git-file-meta--none { display: inline; }
+.gd-count { color: var(--c-text-84b); font-size: 12px; font-weight: 600; }
+/* A page without changes has no use for a box to write in, until the last commit is to be changed. */
+.gd-commit--rest > :not(.gd-commit-amend) { display: none; }
+#git-clean .gd-commit--rest { border-top: 0; padding-top: 0; }
+/* One that is pushed already, or none yet: then there is nothing to do here at all. */
+#git-clean .gd-commit--rest:has(> .gd-commit-amend[hidden]) { display: none; }
+
+/* The history has the same edge as the views beside it, and its folder is in the line above. */
+.git-history-body { padding: 12px 28px 16px; }
+.git-history-body .gg-where:not(:has(.gg-detached)) { display: none; }
