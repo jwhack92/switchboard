@@ -213,8 +213,8 @@ function switcherActions(here) {
 
 /** The global settings with the typed words in their label. */
 function switcherSettings(query) {
-  return (window.SettingsList?.settingsByLabel(query) || []).map(({ id, label, group }) => ({
-    type: 'setting', key: 'setting:' + id, name: label, where: `Setting · ${group}`,
+  return (window.SettingsList?.settingsByLabel(query) || []).map(({ id, label, place }) => ({
+    type: 'setting', key: 'setting:' + id, name: label, where: `Setting · ${place}`,
     run: () => viewHistory.during(() => {
       closeCoveringViews({ focus: false });
       return window.SettingsFind.show(id);

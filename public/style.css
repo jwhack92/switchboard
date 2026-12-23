@@ -3511,13 +3511,6 @@ body { display: flex; flex-direction: column; }
   min-width: 0;
 }
 
-.settings-field-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 0;
-}
-
 .settings-label {
   font-size: 13.5px;
   color: var(--c-text-91c);
@@ -3537,23 +3530,6 @@ body { display: flex; flex-direction: column; }
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-/* --- Hint (below control area, full-width) --- */
-/* --- Use-global checkbox --- */
-.settings-use-global {
-  font-size: 11px;
-  color: var(--c-text-80c);
-  display: flex;
-  align-items: center;
-  margin-left: 12px;
-  gap: 4px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.settings-use-global input {
-  accent-color: var(--c-accent-82);
 }
 
 /* --- Toggle switch --- */
@@ -3681,56 +3657,6 @@ body { display: flex; flex-direction: column; }
 }
 
 /* --- Buttons --- */
-.settings-btn-row {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-top: 8px;
-}
-
-.settings-cancel-btn {
-  background: transparent;
-  border: 1px solid rgb(var(--c-veil) / 0.12);
-  color: var(--c-text-82b);
-  font-size: 13px;
-  padding: 8px 24px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-family: inherit;
-  font-weight: 500;
-  transition: all 0.15s;
-}
-
-.settings-cancel-btn:hover {
-  background: rgb(var(--c-veil) / 0.06);
-  border-color: rgb(var(--c-veil) / 0.2);
-  color: var(--c-text-87b);
-}
-
-.settings-save-btn {
-  background: rgb(var(--c-accent-tint2) / 0.12);
-  border: 1px solid rgb(var(--c-accent-tint2) / 0.3);
-  color: var(--c-accent-82);
-  font-size: 13px;
-  padding: 8px 24px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-family: inherit;
-  font-weight: 500;
-  transition: all 0.15s;
-}
-
-.settings-save-btn:hover {
-  background: rgb(var(--c-accent-tint2) / 0.2);
-  border-color: rgb(var(--c-accent-tint2) / 0.5);
-}
-
-.settings-save-btn.saved {
-  background: rgb(var(--c-running-tint4) / 0.12);
-  border-color: rgb(var(--c-running-tint4) / 0.3);
-  color: var(--c-running-84);
-}
-
 .settings-remove-btn {
   background: rgb(var(--c-failed-tint6) / 0.08);
   border: 1px solid rgb(var(--c-failed-tint6) / 0.2);

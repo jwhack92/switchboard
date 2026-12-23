@@ -207,13 +207,16 @@ async function runChecks(run, out, results) {
     await page.sayYes();
     await page.waitFor('the line as it was', `!document.querySelector('.ws-todo-edit')`);
     same(todo(1), '- [ ] Order rope 2', 'after Escape');
-    // In the settings too, where leaving a field saves it.
+    // In the settings leaving a field saves it, and Escape leaves it: nothing typed is lost.
     await open('settings');
     await page.click('#ws-set-name', 'the name');
     await type('XX');
     await page.escape();
     await sleep(300);
-    same(await page.eval(`[document.querySelector('#ws-set-name').value, findTreeProject(${js(project)}).name]`), ['Harbor', 'Harbor'], 'the name after Escape');
+    same(await page.eval(`[document.querySelector('#ws-set-name').value, findTreeProject(${js(project)}).name]`), ['HarborXX', 'HarborXX'], 'the name after Escape');
+    await page.fill('#ws-set-name', 'Harbor', 'the name');
+    await page.enter();
+    await page.waitFor('the name as it was', `findTreeProject(${js(project)}).name === 'Harbor'`);
   });
 
   await check('beside a session: the list stays, Todos leads to the todos, and the project to its page', async () => {

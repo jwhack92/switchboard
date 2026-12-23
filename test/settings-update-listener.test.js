@@ -1,14 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
 const vm = require('vm');
 
 // Found with `npm run smoke -- --endurance`: every opening of Settings added a
 // listener for update events, and each one kept the form of its opening. The
 // preload has no way to take a listener off, so there may only be one.
-
-const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'settings-panel.js'), 'utf8');
 
 test('Settings opened many times listen for updates once, and the form on the page is told', async () => {
   const listeners = [];
@@ -26,11 +22,11 @@ test('Settings opened many times listen for updates once, and the form on the pa
       onUpdaterEvent: (listener) => listeners.push(listener), updaterCheck() {},
     },
   };
-  vm.runInContext(SOURCE, vm.createContext({
+  require('../test-support/settings-files').runSettings(vm.createContext({
     ...require('../test-support/no-notify-settings'),
     window, document: { getElementById: (id) => (elements[id] ||= fakeEl()) },
     escapeHtml: String, nameFields() {}, shortProjectPath: String, TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
-  }), { filename: 'public/settings-panel.js' });
+  }));
 
   await window.openSettingsViewer('global');
   const before = body.querySelector('#sv-update-status');

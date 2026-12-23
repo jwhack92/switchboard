@@ -68,7 +68,7 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       await page.eval(`document.getElementById('waiting-count-btn').blur(); document.activeElement.blur(); 1`);
       await key('F6', SHIFT);
       await page.waitFor('the settings to have the keyboard', `!!document.activeElement.closest('#settings-viewer')`);
-      await page.click('#sv-cancel-btn', 'Cancel');
+      await page.click('#settings-close', 'Close');
       await hasKeyboard(page, main.id, 'after the settings');
       const sent = await page.eval('window.smokeSent');
       if (sent.length) throw new Error(`the session got ${JSON.stringify(sent)}`);
@@ -106,8 +106,9 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       const before = await page.eval(rows);
       const set = async (value) => {
         await page.eval(`openSettingsViewer('global')`);
+        await page.eval(`SettingsFind.reveal('sv-terminal-line-height'); 0`);
         await page.fill('#sv-terminal-line-height', value, 'the line height');
-        await page.click('#sv-save-btn', 'Save');
+        await page.click('#settings-close', 'Close');
       };
       await set('1.5');
       await page.waitFor('fewer rows', `${rows} < ${Math.ceil(before * 0.8)}`);

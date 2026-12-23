@@ -27,7 +27,7 @@ const VIEWS = [
   page('Agent Files', `${visible('#memory-content')} && document.querySelector('#memory-content').childElementCount > 0`),
   page('Stats', `${visible('#stats-viewer')} && document.querySelector('#stats-viewer').textContent.trim() !== ''`),
   { name: 'Project, tab Git', open: `${tab('projects')}; selectProject(__benchCtx.project, { tab: 'git' })`, shown: there('.git-file-row'), close: tab('sessions'), gone: `!(${visible('#project-viewer')})` },
-  { name: 'Settings', open: `document.getElementById('global-settings-btn').click()`, shown: there('#sv-save-btn'), close: `document.getElementById('sv-cancel-btn').click()`, gone: `!(${visible('#settings-viewer')})` },
+  { name: 'Settings', open: `document.getElementById('global-settings-btn').click()`, shown: there('#sv-perm-mode'), close: `(document.getElementById('sv-cancel-btn') || document.getElementById('settings-close')).click()`, gone: `!(${visible('#settings-viewer')})` },
   { name: 'Message history', open: 'showJsonlViewer(sessionMap.get(__benchCtx.id))', shown: `${visible('#jsonl-viewer')} && document.getElementById('jsonl-viewer-body').textContent.includes('Answer')`, close: 'hideAllViewers(); showSession(__benchCtx.id)', gone: TERMINAL },
   { name: 'Grid', open: 'toggleGridView()', shown: there('.grid-card'), close: 'toggleGridView()', gone: `!document.querySelector('.grid-card')` },
   { name: 'Files panel', open: `document.querySelector('.fp-files-btn').click()`, shown: there('.file-browser-row'), close: `document.querySelector('.fp-files-btn').click()`, gone: `!document.getElementById('file-panel').classList.contains('open')` },

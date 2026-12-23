@@ -138,7 +138,7 @@ async function checkKeepAwake({ page, session, waitFor, picture, last }) {
   const wordShown = shown('#keep-awake-btn');
   const setting = '#sv-keep-awake + .settings-toggle-slider';
   const save = async () => {
-    await page.click('#sv-save-btn', 'Save');
+    await page.click('#settings-close', 'Close');
     await page.waitFor('them to be saved and closed', `!(${shown('#settings-viewer')})`);
   };
   await openOlder(page);

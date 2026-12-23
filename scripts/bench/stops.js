@@ -207,7 +207,7 @@ async function measure(run, options, sessions, spare) {
     await page.value('void (closeAllDiffs(activeSessionId), hidePanel())', WAIT_MS).catch(() => {});
     await action('Message all', async () => { await key('Y', 'KeyY', 89, 10); await sleep(800); await page.escape(); });
     await action('the quick switcher', async () => { await key('P', 'KeyP', 80, 10); await sleep(300); for (const ch of 'boa') { await page.key(ch, { code: `Key${ch.toUpperCase()}`, keyCode: ch.toUpperCase().charCodeAt(0), text: ch }); await sleep(100); } await page.escape(); await page.escape(); });
-    await action('Settings', async () => { await page.click('#global-settings-btn', 'Settings'); await sleep(800); await page.click('#sv-cancel-btn', 'Cancel'); });
+    await action('Settings', async () => { await page.click('#global-settings-btn', 'Settings'); await sleep(800); await page.eval(`(document.getElementById('sv-cancel-btn') || document.getElementById('settings-close')).click()`); });
     await action('find in the terminal', async () => {
       await page.eval(`showSession(${q(second.id)}); 1`, WAIT_MS);
       await sleep(300);

@@ -3,7 +3,6 @@
 // Finding a setting in the real page: the filter and its keys, the list of groups, the
 // marks, and the quick switcher. Called by run.js, in its app, with a session behind it.
 
-const { sleep } = require('./app');
 const { shown } = require('./checks');
 
 async function checkSettings({ page, project, picture }) {
@@ -16,7 +15,7 @@ async function checkSettings({ page, project, picture }) {
     const got = await page.eval(expression);
     if (got !== wanted) throw new Error(`${what}: ${JSON.stringify(got)}, not ${JSON.stringify(wanted)}`);
   };
-  const mark = (id) => `(() => { const el = document.getElementById(${JSON.stringify(id)}).closest('.settings-field').querySelector('.settings-mark'); return el.hidden ? '' : el.firstChild.textContent; })()`;
+  const mark = (id) => `(() => { const row = document.getElementById(${JSON.stringify(id)}).closest('.settings-field'); return row.classList.contains('is-marked') ? row.querySelector('.settings-mark-text').textContent : ''; })()`;
   const open = async () => {
     await page.click('#global-settings-btn', 'the Settings button');
     await page.waitFor('the settings', `(${isOpen}) && !!document.querySelector('.settings-group-btn')
@@ -45,10 +44,10 @@ async function checkSettings({ page, project, picture }) {
   await page.escape();
   await page.waitFor('the settings to close', `!(${isOpen})`);
 
-  // A refusal is above the row with Save, for a key and for a number, wherever the page stood.
+  // A refusal is in view, for a key and for a number, wherever the page stood.
   const inView = (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el?.textContent) return false;
     const at = el.getBoundingClientRect(), page = document.getElementById('settings-viewer-body').getBoundingClientRect();
-    return at.height > 0 && at.top >= page.top && at.bottom <= document.querySelector('.settings-foot').getBoundingClientRect().top; })()`;
+    return at.height > 0 && at.top >= page.top && at.bottom <= page.bottom; })()`;
   await open();
   await page.eval(`document.querySelector('#ks-row-switcher').scrollIntoView({ block: 'end' }); document.querySelector('#ks-row-switcher .ks-main').click()`);
   await page.key('C', { code: 'KeyC', keyCode: 67, modifiers: 2 });
@@ -57,51 +56,51 @@ async function checkSettings({ page, project, picture }) {
   await page.escape();
   await page.fill('#sv-terminal-font-size', '99', 'the font size');
   await page.eval(`document.getElementById('settings-viewer-body').scrollTop = 1e6`);
-  await page.click('#sv-save-btn', 'Save');
+  await page.click('#settings-close', 'Close');
   await page.waitFor('what is wrong with the number, in view', inView('.settings-field:has(#sv-terminal-font-size) .settings-wrong'));
   await expect('the keyboard at the number', has('sv-terminal-font-size'), true);
-  await page.click('#sv-cancel-btn', 'Cancel');
+  await page.click('.settings-field:has(#sv-terminal-font-size) .settings-label', 'its name');
+  await page.fill('#sv-terminal-font-size', '', 'the font size');
+  await page.click('#settings-close', 'Close');
   await page.waitFor('the settings to close', `!(${isOpen})`);
 
   // The groups.
   const at = `document.querySelector('.settings-group-btn[aria-current]')?.textContent`;
   await open();
-  await expect('the group at the top', at, 'Claude');
+  await expect('the group at the top', at, 'New sessions');
   await expect('the order of the groups', `[...document.querySelectorAll('.settings-group-btn')].map((el) => el.textContent).join()`,
-    'Claude,Appearance,Sessions,Notifications,Folders and shell,Keys,Voice,From other programs,Another computer,Updates and log');
+    'New sessions,Appearance,Sessions,List and folders,Notifications,Voice,Keys,Updates and data');
   await page.eval(`[...document.querySelectorAll('.settings-group-btn')].find((el) => el.textContent === 'Voice').id = 'smoke-group'`);
   await page.click('#smoke-group', 'the group Voice');
   await page.waitFor('the group Voice', `${at} === 'Voice' && document.activeElement.textContent === 'Voice'`);
   await page.eval(`document.getElementById('settings-viewer-body').scrollTop = 1e6`);
-  await page.waitFor('the last group at the end', `${at} === 'Updates and log'`);
+  await page.waitFor('the last group at the end', `${at} === 'Updates and data'`);
 
-  // What was typed is asked about, and a default comes back without a trace in the store.
-  const save = async () => { await page.click('#sv-save-btn', 'Save'); await page.waitFor('them to be saved and closed', `!(${isOpen})`); };
+  // What was typed is saved by Escape, and a default comes back without a trace in the store.
+  const close = async () => { await page.click('#settings-close', 'Close'); await page.waitFor('them to be saved and closed', `!(${isOpen})`); };
   await page.fill('#sv-terminal-font-size', '15', 'the font size');
-  await expect('the mark', mark('sv-terminal-font-size'), 'Changed. Default: 12');
   await page.escape();
-  await page.waitFor('the question', shown('.app-dialog'));
-  await sleep(700); // a key sooner than this is taken for a slip (dialogs.js)
-  await page.escape();
-  await page.waitFor('the question to go', '!document.querySelector(".app-dialog")');
-  if (!await page.eval(isOpen)) throw new Error('Escape in the question closed the settings too');
-  await save();
+  await page.waitFor('them to be saved and closed', `!(${isOpen})`);
   await expect('the stored size', stored, 15);
   await open();
   await page.click('#sv-show-changed', 'Show only those');
   await page.waitFor('only what is changed', `${found} === 'Terminal font size'`);
+  await expect('the mark', mark('sv-terminal-font-size'), 'Changed. Default: 12 px');
   await page.click('.settings-field:has(#sv-terminal-font-size) .settings-reset', 'Reset');
   await expect('the mark after Reset', mark('sv-terminal-font-size'), '');
   await expect('the keyboard after Reset', has('sv-terminal-font-size'), true);
-  await save();
+  await close();
   await expect('the stored size after Reset', stored, 'none');
   await page.waitFor('the terminals to follow', 'openSessions.size === 0 || [...openSessions.values()][0].terminal.options.fontSize === 12');
 
   // A project, and what the global settings have to do with it.
   await page.eval(`openSettingsViewer('project', ${JSON.stringify(project)})`);
-  await expect('a value of the global settings', `${mark('sv-chrome')} + document.getElementById('sv-chrome').disabled`, 'true');
-  await page.click('.use-global-cb[data-field="chrome"]', 'Use global default');
+  await page.waitFor('the settings of the folder', "document.getElementById('settings-viewer-title').textContent.startsWith('Folder settings')");
+  await expect('a value of the global settings', `${mark('sv-chrome')} + document.getElementById('sv-chrome').checked`, 'false');
+  await page.click('#sv-chrome + .settings-toggle-slider', 'Chrome');
   await expect('a value of its own', mark('sv-chrome'), 'Set for this folder. Global: Off');
+  await page.click('.settings-field:has(#sv-chrome) .settings-reset', 'Reset');
+  await expect('the value of the global settings again', `${mark('sv-chrome')} + document.getElementById('sv-chrome').checked`, 'false');
   await slash();
   await type('theme');
   await page.waitFor('where that is', `document.querySelector('.settings-nothing').textContent.match(/In Global settings: .*Terminal theme/) !== null`);

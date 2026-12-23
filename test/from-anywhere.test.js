@@ -301,15 +301,13 @@ test('an icon the system refuses stops nothing', () => {
 // --- The field in the settings ---
 
 test('the settings say that the last window quits the app only where it does', (t) => {
-  const { anywhereSettings } = require('../public/from-anywhere');
-  t.after(() => { for (const name of ['isMac', 'window', 'escapeHtml']) delete globalThis[name]; });
-  const text = (platform) => {
-    Object.assign(globalThis, { isMac: platform === 'darwin', window: { api: { platform } }, escapeHtml: (value) => value });
-    return anywhereSettings.html({ everywhereKey: '', trayIcon: false });
-  };
-  for (const platform of ['win32', 'linux']) assert.match(text(platform), /Closing the last window still quits\./);
-  assert.doesNotMatch(text('darwin'), /last window still quits/);
-  assert.match(text('darwin'), /goes on running without a window/);
+  const { formHtml } = require('../public/settings-rows');
+  t.after(() => { for (const name of ['window', 'escapeHtml', 'PERMISSION_MODES', 'TERMINAL_THEMES']) delete globalThis[name]; });
+  Object.assign(globalThis, { window: { SettingsList: require('../public/settings-list') }, escapeHtml: String, PERMISSION_MODES: [], TERMINAL_THEMES: {} });
+  const text = (mac) => formHtml(false, { mac, valueOf: () => '' });
+  assert.match(text(false), /Closing the last window still quits\./);
+  assert.doesNotMatch(text(true), /last window still quits/);
+  assert.match(text(true), /Without a window the app goes on running/);
 });
 
 const { everywhereKeyOf } = require('../public/from-anywhere');

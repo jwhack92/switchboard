@@ -341,7 +341,7 @@ async function runChecks(run, out, results) {
   await check('Settings show the folders, and one that is removed is gone at once', async () => {
     await page.eval('openSettingsViewer("global")');
     await page.waitFor('the folders', 'document.querySelectorAll(".knowledge-folder").length === 2');
-    await page.eval('document.querySelector("#sv-knowledge .knowledge-add").focus()');
+    await page.eval('SettingsFind.reveal("sv-knowledge"); document.querySelector("#sv-knowledge .knowledge-add").focus()');
     await page.screenshot(path.join(out, 'notes-settings.png'));
     await page.click('.knowledge-folder button');
     await page.waitFor('it to go', `document.querySelectorAll('.knowledge-folder').length === 1 && !document.querySelector(${JSON.stringify(row(files.index))}) && !document.getElementById('memory-content').textContent.includes('harbor-book')`, 1000);

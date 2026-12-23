@@ -215,6 +215,7 @@
   // --- Save as a set ---
 
   /** fromList: it was opened there, and Cancel and Escape lead back. */
+  let nameTyped = ''; // what Escape left behind
   async function save({ fromList = false } = {}) {
     let open;
     try { open = await call('counts'); } catch (err) { failed(err); return; }
@@ -227,7 +228,7 @@
     });
     const label = el('label', 'sp-field');
     const name = el('input', 'settings-input');
-    Object.assign(name, { type: 'text', maxLength: 60, spellcheck: false, placeholder: 'Morning' });
+    Object.assign(name, { type: 'text', maxLength: 60, spellcheck: false, placeholder: 'Morning', value: nameTyped });
     label.append(el('span', 'settings-label', 'Name'), name);
 
     const choices = el('div', 'start-sets-choices');
@@ -258,6 +259,7 @@
         view.problem.textContent = `There is a set “${wanted}”. Press Replace to save over it, or choose another name.`;
         return;
       }
+      nameTyped = '';
       view.close();
       showStatusNote({
         key: 'start-set', ms: NOTE_MS, text: `“${wanted}” is saved. It is under Start sets, beside the +.`,
@@ -265,6 +267,7 @@
       });
     });
     if (!open.all) go.setAttribute('aria-disabled', 'true');
+    name.addEventListener('input', () => { nameTyped = name.value; });
     name.addEventListener('input', () => { if (replace !== null) { replace = null; go.textContent = 'Save'; view.problem.textContent = ''; } });
     name.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); if (!e.repeat) { ignoreHeldKey(); go.click(); } } });
     view.body.append(label, choices,

@@ -555,24 +555,24 @@ async function settingsPanel(stored) {
     onUpdaterEvent() {}, updaterCheck() {},
     mergeSetting: async (key, value) => { saved.push([key, value]); },
   } };
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'public', 'settings-panel.js'), 'utf8'), vm.createContext({
+  require('../test-support/settings-files').runSettings(vm.createContext({
     window, document: { getElementById: el, createElement: () => el('new') },
     escapeHtml: String, nameFields() {}, shortProjectPath: String, setTimeout() {},
     ...require('../test-support/no-notify-settings'), TERMINAL_THEMES: {}, PERMISSION_MODES: [], sessionStorage: { getItem: () => null },
-  }), { filename: 'public/settings-panel.js' });
+  }));
   await window.openSettingsViewer('global');
   return {
     html: el('settings-viewer-body').innerHTML,
     save: async (choice) => {
       el('#sv-restore-startup').value = choice;
-      await el('#sv-save-btn').listeners.click();
-      return saved[0][1].restoreOnStartup;
+      await el('#sv-restore-startup').listeners.change();
+      return saved[0]?.[1].restoreOnStartup;
     },
   };
 }
 
 test('settings: "Reopen last sessions at startup" shows the stored choice and saves a changed one', async () => {
-  const selected = (html) => /id="sv-restore-startup">([\s\S]*?)<\/select>/.exec(html)[1]
+  const selected = (html) => /id="sv-restore-startup"[^>]*>([\s\S]*?)<\/select>/.exec(html)[1]
     .match(/<option value="\w+" selected>[^<]+/g);
   const fresh = await settingsPanel({});
   assert.match(fresh.html, /Reopen last sessions at startup/);

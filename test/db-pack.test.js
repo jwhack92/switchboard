@@ -248,7 +248,7 @@ test('what the settings say of it', () => {
   const at = new Date(2026, 11, 22).getTime();
   const on = new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
   const state = { dir: 'C:\\Data', bytes: 1.5e9, parts: { lists: 289e6, tokens: 811e6, search: 350e6, other: 1e6 }, tidied: {} };
-  assert.equal(folderText(state), 'C:\\Data has 1.5 GB: token numbers 811 MB, search 350 MB, list of sessions 289 MB.');
+  assert.equal(folderText(state), '1.5 GB: token numbers 811 MB, search 350 MB, list of sessions 289 MB.');
   assert.equal(folderText({ ...state, tidied: { lists: { at: 5, before: 289e6, after: 56e6 }, tokens: { at, before: 811e6, after: 430e6 } } }).split('. ')[1],
     `Last made smaller on ${on}: token numbers from 811 MB to 430 MB, list of sessions from 289 MB to 56 MB.`);
 });
