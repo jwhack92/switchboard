@@ -486,7 +486,7 @@ async function toggleArchiveSession(session) {
   const asked = { ...session };
   const id = asked.sessionId;
   if (newVal && activePtyIds.has(id) && archiveAsks(asked)
-    && !await confirmDialog(archiveRunningQuestion(session), { confirm: 'Archive', danger: true })) return;
+    && !await confirmDialog(archiveRunningQuestion(session), { confirm: 'Stop and archive', danger: true })) return;
   const onScreen = activeSessionId === id;
   let stopped = false;
   // Asked again: it can have ended while the box was open.
@@ -500,7 +500,7 @@ async function toggleArchiveSession(session) {
     stopped = true;
   }
   try { await window.api.archiveSession(id, newVal, window.SessionChains?.ownRows(id)); } catch (err) {
-    globalThis.sayFailure?.(`“${archivedName(asked)}” was not ${newVal ? 'archived' : 'taken out of the archive'}`, err, stopped ? 'It was stopped. Nothing of the conversation is lost. Archive it again.' : 'Try it again.');
+    globalThis.sayFailure?.(`“${archivedName(asked)}” was not ${newVal ? 'archived' : 'unarchived'}`, err, stopped ? 'It was stopped. Nothing of the conversation is lost. Archive it again.' : 'Try it again.');
     return;
   }
   // Else its error would come back at once under "Not listed here".
@@ -2734,7 +2734,7 @@ function renderSettings(project, body) {
       `<span class="ws-frow-name">${escapeHtml(pathBasename(folder.path))}</span>` +
       `<span class="ws-card-meta mono ws-frow-detail">${escapeHtml(folderSettingsText(project, folder))}</span>` +
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-open" title="Open folder">${PICONS.open(11)}<span>Open</span></button>` +
-      (isWorktree ? `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-checkout" title="Delete the worktree…" aria-label="Delete the worktree…">${PICONS.trash(12)}</button>` : '') +
+      (isWorktree ? `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-checkout" title="Remove the worktree…" aria-label="Remove the worktree…">${PICONS.trash(12)}</button>` : '') +
       `<button type="button" class="ws-ghost ws-ghost--sm ws-item-x ws-item-detach" title="Detach. Nothing on disk changes">${PICONS.x(12)}</button>`;
     row.querySelector('.ws-item-open').onclick = () => window.FileMenu.openFolder(folder.path);
     row.querySelector('.ws-item-detach').onclick = () => detachFolderFlow(project, folder);
@@ -3689,13 +3689,13 @@ async function detachFolderFlow(project, folder) {
 /** Detaches a worktree and deletes its checkout. What is only there is lost, so it is asked first. */
 async function removeCheckoutFlow(project, folder) {
   const name = pathBasename(folder.path);
-  if (!await confirmDialog(`Delete the worktree “${name}” of ${project.name}?\n\n${folder.path}\n\nThe folder is deleted. Files that Git does not keep, such as .env, are lost. The branch “${folder.branch}” and its commits stay.`, { confirm: 'Delete worktree', danger: true })) return;
+  if (!await confirmDialog(`Remove the worktree “${name}” of ${project.name}?\n\nThis folder is deleted, and does not go to the recycle bin: ${folder.path}\n\nFiles that Git does not keep, such as .env, are lost. The branch “${folder.branch}” and its commits stay.`, { confirm: 'Remove', danger: true })) return;
   let result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true });
   if (result?.dirty) {
-    if (!await confirmDialog(`The worktree has changes that are not committed, so it is still there.\n\n${result.error}\n\nDelete it anyway? These changes are lost.`, { confirm: 'Delete anyway', danger: true })) return;
+    if (!await confirmDialog(`The worktree has changes that are not committed, so it is still there.\n\n${result.error}\n\nRemove it anyway? These changes are lost.`, { confirm: 'Remove anyway', danger: true })) return;
     result = await window.api.detachProjectFolder(project.id, folder.path, { removeWorktree: true, force: true });
   }
-  if (result?.error) { sayFailure('The worktree is still there', result.error, `Stop what runs in ${folder.path}, close the programs that have it open, and delete it again.`); return; }
+  if (result?.error) { sayFailure('The worktree is still there', result.error, `Stop what runs in ${folder.path}, close the programs that have it open, and remove it again.`); return; }
   loadProjects();
 }
 
@@ -3717,22 +3717,22 @@ async function deleteTrackFlow(project, track, { archiveSessions = false } = {})
 /** Asks only when some of them run: these are stopped, and Undo does not start them again. */
 async function deleteTrackAndArchiveFlow(project, track) {
   const question = archiveQuestion(sessionsOfTrack(project, track.id), `Delete the track “${track.name}” and archive its sessions?`);
-  if (question.danger && !await confirmDialog(question.message, { confirm: 'Delete and archive', danger: true })) return;
+  if (question.danger && !await confirmDialog(question.message, { confirm: 'Stop, delete and archive', danger: true })) return;
   await deleteTrackFlow(project, track, { archiveSessions: true });
 }
 
 /** After marking a project done: offer to remove its worktrees, one confirm each for dirty ones. */
 async function offerWorktreeRemoval(project, worktrees) {
   const n = worktrees.length;
-  if (!await confirmDialog(`Delete ${n === 1 ? 'the worktree' : `the ${n} worktrees`} of ${project.name}?\n\n${worktrees.join('\n')}\n\nThe folders are deleted. The branches and their commits stay.`, { confirm: 'Delete', cancel: 'Keep on disk', danger: true })) return;
+  if (!await confirmDialog(`Remove ${n === 1 ? 'the worktree' : `the ${n} worktrees`} of ${project.name}?\n\n${n === 1 ? 'This folder is deleted, and does' : 'These folders are deleted, and do'} not go to the recycle bin:\n${worktrees.join('\n')}\n\nFiles that Git does not keep, such as .env, are lost. ${n === 1 ? 'The branch and its commits stay.' : 'The branches and their commits stay.'}`, { confirm: 'Remove', cancel: 'Keep on disk', danger: true })) return;
   for (const p of worktrees) {
     let result = await window.api.detachProjectFolder(project.id, p, { removeWorktree: true });
-    if (result?.dirty && await confirmDialog(`This worktree has changes that are not committed, so it is still there: ${p}\n\n${result.error}\n\nDelete it anyway? These changes are lost.`, { confirm: 'Delete anyway', danger: true })) {
+    if (result?.dirty && await confirmDialog(`This worktree has changes that are not committed, so it is still there: ${p}\n\n${result.error}\n\nRemove it anyway? These changes are lost.`, { confirm: 'Remove anyway', danger: true })) {
       result = await window.api.detachProjectFolder(project.id, p, { removeWorktree: true, force: true });
     }
     // Awaited, as the native box held the loop: one failure is read before
     // the next worktree is touched.
-    if (result?.error) await alertDialog(`${p} is still there. ${result.error}\n\nClose what has it open, then delete the worktree in the settings of the project, under Folders.`, { title: 'A worktree was not deleted' });
+    if (result?.error) await alertDialog(`${p} is still there. ${result.error}\n\nClose what has it open, then remove the worktree in the settings of the project, under Folders.`, { title: 'A worktree was not removed' });
   }
 }
 
@@ -3795,14 +3795,8 @@ function confirmStopWork(project, running, { schedules = [], markDone = false, g
     ...running.tasks.map(t => t.label),
     ...schedules.map(s => `${s.name} (scheduled, will pause)`),
   ];
-  const busyNote = busyIds.size
-    ? ` ${busyIds.size} session${busyIds.size === 1 ? ' is' : 's are'} working right now, and what ${busyIds.size === 1 ? 'it is' : 'they are'} doing ends unfinished.`
-    : '';
-  const askingNote = askingIds.size
-    ? ` ${askingIds.size} session${askingIds.size === 1 ? ' waits' : 's wait'} for your answer, and what ${askingIds.size === 1 ? 'it was' : 'they were'} doing ends unfinished.`
-    : '';
   const scheduleNote = schedules.length
-    ? ` ${schedules.length} scheduled task${schedules.length === 1 ? '' : 's'} will pause until the project is reopened.`
+    ? `${schedules.length} scheduled task${schedules.length === 1 ? '' : 's'} will pause until the project is reopened.`
     : '';
   const lead = markDone ? 'Marking the project done stops all of it.' : '';
   const names = all.slice(0, 8);
@@ -3822,7 +3816,7 @@ function confirmStopWork(project, running, { schedules = [], markDone = false, g
     dialog.setAttribute('aria-labelledby', 'done-running-title');
     dialog.innerHTML = `
       <h3 id="done-running-title">${escapeHtml(title)}</h3>
-      <div class="add-project-hint">${escapeHtml(`${lead}${busyNote}${askingNote}${scheduleNote} ${goesOn}`.trim())}</div>
+      <div class="add-project-hint">${escapeHtml([lead, StopWords.unfinished(busyIds.size, askingIds.size), StopWords.stays(running.sessions), scheduleNote, goesOn].filter(Boolean).join(' '))}</div>
       <div class="np-tree mono done-running-list">${names.map(n => `<span class="np-tree-item">${escapeHtml(n)}</span>`).join('')}${more > 0 ? `<span class="np-tree-item"><em>+ ${more} more</em></span>` : ''}</div>
       <div class="add-project-actions">
         <button class="add-project-cancel-btn" type="button">Cancel</button>

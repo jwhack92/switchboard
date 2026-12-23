@@ -1660,7 +1660,7 @@ async function runChecks(run, out, results) {
     if (!isAlive(pid)) throw new Error('the session was stopped');
 
     await closeLast();
-    await page.click(`${question} .app-dialog-danger`, 'Stop them and quit');
+    await page.click(`${question} .app-dialog-danger`, 'Stop and quit');
     app.pages = [];
     await waitFor('the process of the app to end', () => app.exit, 15000);
     if (app.exit.code !== 0) throw new Error(`the app ended with code ${app.exit.code}, signal ${app.exit.signal}`);

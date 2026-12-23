@@ -150,10 +150,10 @@ function describeClose(work, question, stops) {
     intro: stops ? 'This stops in any case:' : question.lines.length ? 'This is lost in any case:' : '',
     back: [
       'The next start shows the sessions again, as they are then.',
-      kept.claude ? 'Claude sessions that you end keep their conversations.' : '', gone,
+      kept.claude ? 'Claude sessions that you stop keep their conversations.' : '', gone,
     ].filter(Boolean).join(' '),
     keep: 'Close, sessions go on',
-    confirm: 'Close and end them',
+    confirm: 'Close and stop them',
   };
 }
 
@@ -179,7 +179,7 @@ function describeQuit(work, { what = 'quit', restore = 'ask' } = {}) {
     ...firstOnes(sessions),
     lines,
     back: comesBack(work, restore),
-    confirm: `${stops ? 'Stop them' : unsaved.length ? 'Lose the text' : 'Close them'} and ${restart ? 'restart' : 'quit'}`,
+    confirm: `${stops ? 'Stop' : unsaved.length ? 'Lose the text' : 'Close them'} and ${restart ? 'restart' : 'quit'}`,
   };
   if (!kept.any) return question;
   // After a restart they are there again at once, so there is nothing to choose.

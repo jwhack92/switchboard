@@ -48,7 +48,7 @@ Names, pins, archived sessions, projects, scheduled tasks and all settings are a
 
 ## Back to `b5bfedf`
 
-If **Keep sessions running when Switchboard closes** is on, quit with **Close and end them** first. An older version does not know of sessions that went on, and they would work unseen until the new version starts again.
+If **Keep sessions running when Switchboard closes** is on, quit with **Close and stop them** first. An older version does not know of sessions that went on, and they would work unseen until the new version starts again.
 
 Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to be undone in the data, and no packages have to be installed, also not after `integ/features`.
 

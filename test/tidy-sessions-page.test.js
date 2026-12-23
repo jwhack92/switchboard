@@ -110,7 +110,7 @@ test('an Undo that is stopped, or closed over, can be gone on with', async () =>
   const { archiveSessions } = page.api;
   page.api.archiveSessions = async (...args) => { page.button('Stop').click(); return archiveSessions(...args); };
   await page.press('Undo');
-  assert.equal(page.result(), 'Took out of the archive: 50 sessions. Stopped: 70 not tried.');
+  assert.equal(page.result(), 'Unarchived 50 sessions. Stopped: 70 not tried.');
   page.api.archiveSessions = async (...args) => { page.close(); return archiveSessions(...args); };
   await page.press('Undo');
   assert.equal(inTheArchive(), 20);

@@ -55,7 +55,7 @@ test('the session that rests in it is named, looked for once more, and stopped o
   await remove(TREE);
   assert.deepEqual(plain(did), [
     ['check', null, TREE, TREE, { atRest: ['s0'] }],
-    'ask Stop it and remove: “Task 0” runs in it and rests at an empty prompt. It is stopped first.\n\nThis folder is deleted.',
+    'ask Stop and remove: “Task 0” runs in it and rests at an empty prompt. It is stopped first.\n\nThis folder is deleted.',
     ['check', null, TREE, TREE, { atRest: ['s0'], seen: SEEN }],
     'stop s0',
     ['remove', null, TREE, TREE, SEEN],

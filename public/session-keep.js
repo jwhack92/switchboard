@@ -58,12 +58,12 @@
 
   async function putBack(session) {
     if (await ask(window.api.putSessionBack(session.sessionId), 'The session was not put back.')) {
-      showQuickSwitchNote(`"${nameOf(session)}" is back. Claude Code can go on with it`);
+      showQuickSwitchNote(`“${nameOf(session)}” is back. Claude Code can go on with it`);
     }
   }
 
   async function deleteCopy(session) {
-    if (!await confirmDialog(`Delete the copy of "${nameOf(session)}"?\n\nClaude Code has deleted this session already. This is the last copy of it.`, { confirm: 'Delete', danger: true })) return;
+    if (!await confirmDialog(`Delete the copy of “${nameOf(session)}”?\n\nClaude Code has deleted this session already. This is the last copy of it.`, { confirm: 'Delete', danger: true })) return;
     await ask(window.api.deleteSessionCopy(session.sessionId), 'The copy was not deleted.');
   }
 

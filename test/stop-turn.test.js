@@ -20,7 +20,7 @@ function page({ signals = {}, answer = 'other', open = true, main = { ok: true }
     file: 'public/stop-turn.js',
     globals: {
       openSessions: new Map(open ? [['a', { session: { sessionId: 'a' }, element: { classList: { remove() {} } } }]] : []),
-      sessionSignals: new Map([['a', now]]), sessionMap: new Map([['a', { name: 'Fix it' }]]), SessionChains: require('../test-support/no-session-chains'),
+      sessionSignals: new Map([['a', now]]), sessionMap: new Map([['a', { name: 'Fix it' }]]), SessionChains: require('../test-support/no-session-chains'), StopWords: require('../public/stop-words'),
       activeSessionId: 'a', gridViewActive: true, activePtyIds: new Set(['a']), SessionState, refreshSidebar() {},
       focusSessionView: () => did.push('keyboard'), showStatusNote: ({ text }) => did.push(text),
       confirmDialog: async (text, { other }) => { did.push(other || 'plain question'); return answer; },

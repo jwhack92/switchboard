@@ -300,16 +300,16 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title, confirm: 'Take off the list', danger: true })) return;",   // those whose folder is gone
   ],
   'kept-notice.js': [
-    "const sure = await confirmDialog(…, { title: 'End the sessions of the older version?', confirm: 'End them', danger: true });",
+    "const sure = await confirmDialog(…, { title: 'Stop the sessions of the older version?', confirm: 'Stop', danger: true });",
   ],
   'projects-view.js': [
-    "&& !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",                // a running session, from its row on either tab
+    "&& !await confirmDialog(…, { confirm: 'Stop and archive', danger: true })) return;",       // a running session, from its row on either tab
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
-    "if (!await confirmDialog(…, { confirm: 'Delete worktree', danger: true })) return;",       // the folder of a worktree
-    "if (!await confirmDialog(…, { confirm: 'Delete anyway', danger: true })) return;",         // with uncommitted changes
-    "if (question.danger && !await confirmDialog(…, { confirm: 'Delete and archive', danger: true })) return;",   // a track with running sessions
-    "if (!await confirmDialog(…, { confirm: 'Delete', cancel: 'Keep on disk', danger: true })) return;",   // a done project's worktrees
-    "if (result?.dirty && await confirmDialog(…, { confirm: 'Delete anyway', danger: true })) {",   // with uncommitted changes
+    "if (!await confirmDialog(…, { confirm: 'Remove', danger: true })) return;",                // the folder of a worktree
+    "if (!await confirmDialog(…, { confirm: 'Remove anyway', danger: true })) return;",         // with uncommitted changes
+    "if (question.danger && !await confirmDialog(…, { confirm: 'Stop, delete and archive', danger: true })) return;",   // a track with running sessions
+    "if (!await confirmDialog(…, { confirm: 'Remove', cancel: 'Keep on disk', danger: true })) return;",   // a done project's worktrees
+    "if (result?.dirty && await confirmDialog(…, { confirm: 'Remove anyway', danger: true })) {",   // with uncommitted changes
     "if (paused.length && !await confirmDialog(…, { confirm: 'Mark as done' })) return;",      // a track with scheduled tasks
     "if (goes.length && !await confirmDialog(…, { confirm: 'Remove', danger: true })) return;", // the project itself, when something is lost
   ],
@@ -341,11 +341,11 @@ const QUESTIONS = {
   ],
   'sidebar.js': [
     // Red when running sessions are stopped first: archiveQuestion, tested below.
-    "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
-    "if (question.danger && !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",   // a group: asked only when something runs
-    "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
+    "if (!await confirmDialog(…, { confirm: question.confirm, danger: question.danger })) return;",
+    "if (question.danger && !await confirmDialog(…, { confirm: question.confirm, danger: true })) return;",   // a group: asked only when something runs
+    "if (!await confirmDialog(…, { confirm: question.confirm, danger: question.danger })) return;",
   ],
-  'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm, danger: true })) return;"],   // the folder of a worktree, from the list: "Remove", or "Stop it and remove"
+  'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm, danger: true })) return;"],   // the folder of a worktree, from the list: "Remove", or "Stop and remove"
   'review-place.js': ["if (!await confirmDialog(…, { title, confirm: 'Make the project' })) return null;"],
   // Stop a session that works. The third button stops only its turn.
   'stop-turn.js': ["return await confirmDialog(…, { confirm: 'Stop', other: 'Only this turn', danger: true });"],
@@ -367,25 +367,25 @@ test('each question names its action on the confirm button, is red where the act
   assert.deepEqual(found, QUESTIONS);
 });
 
-test('the archive question says how many running sessions will be stopped, and is red only when there are any', () => {
+test('the archive question says how many running sessions are stopped, and is red only when there are any', () => {
   const code = cut('sidebar.js', 'function archiveQuestion(sessions, lead) {', 'function rebindSidebarEvents(projects) {');
   const ask = (running, lead = 'Archive all 3 sessions in tools?', busy = []) => {
-    const ctx = { activePtyIds: new Set(running), sessionBusyState: new Map(busy.map((id) => [id, true])) };
+    const ctx = { StopWords: require('../public/stop-words'), activePtyIds: new Set(running), sessionBusyState: new Map(busy.map((id) => [id, true])) };
     vm.createContext(ctx);
     vm.runInContext(code, ctx, { filename: path.join(PUBLIC, 'sidebar.js') });
     const { asked, ...question } = plain(ctx.archiveQuestion([{ sessionId: 'a' }, { sessionId: 'b' }, { sessionId: 'c' }], lead));
     assert.deepEqual(asked.map((session) => session.sessionId), ['a', 'b', 'c']);
     return question;
   };
-  assert.deepEqual(ask([]), { message: 'Archive all 3 sessions in tools?', danger: false });
+  assert.deepEqual(ask([]), { message: 'Archive all 3 sessions in tools?', confirm: 'Archive', danger: false });
   // A session of some other project is running: not one of these.
-  assert.deepEqual(ask(['z']), { message: 'Archive all 3 sessions in tools?', danger: false });
-  assert.deepEqual(ask(['b', 'z']), { message: 'Archive all 3 sessions in tools?\n\n1 running session will be stopped first.', danger: true });
-  assert.deepEqual(ask(['a', 'c'], 'Archive all 3 older sessions?'), { message: 'Archive all 3 older sessions?\n\n2 running sessions will be stopped first.', danger: true });
+  assert.deepEqual(ask(['z']), { message: 'Archive all 3 sessions in tools?', confirm: 'Archive', danger: false });
+  assert.deepEqual(ask(['b', 'z']), { message: 'Archive all 3 sessions in tools?\n\n1 running session is stopped first.\n\nIts conversation stays. The files of your project stay as they are.', confirm: 'Stop and archive', danger: true });
+  assert.deepEqual(ask(['a', 'c'], 'Archive all 3 older sessions?'), { message: 'Archive all 3 older sessions?\n\n2 running sessions are stopped first.\n\nTheir conversations stay. The files of your project stay as they are.', confirm: 'Stop and archive', danger: true });
   assert.deepEqual(ask(['a', 'b', 'c']).danger, true);
   // One in the middle of a turn is named: Undo cannot bring that turn back.
-  assert.equal(ask(['a', 'c'], 'Archive?', ['c', 'b']).message, 'Archive?\n\n2 running sessions will be stopped first. 1 of them is working right now, and what it is doing ends unfinished.');
-  assert.equal(ask(['a', 'c'], 'Archive?', ['a', 'c']).message, 'Archive?\n\n2 running sessions will be stopped first. 2 of them are working right now, and what they are doing ends unfinished.');
+  assert.equal(ask(['a', 'c'], 'Archive?', ['c', 'b']).message, 'Archive?\n\n2 running sessions are stopped first. 1 session is working right now. What it is doing ends unfinished.\n\nTheir conversations stay. The files of your project stay as they are.');
+  assert.equal(ask(['a', 'c'], 'Archive?', ['a', 'c']).message, 'Archive?\n\n2 running sessions are stopped first. 2 sessions are working right now. What they are doing ends unfinished.\n\nTheir conversations stay. The files of your project stay as they are.');
   // Both buttons ask through it, with their own first line.
   const sidebar = fs.readFileSync(path.join(PUBLIC, 'sidebar.js'), 'utf8');
   assert.equal(sidebar.split('const question = archiveQuestion(sessions, `Archive all ${sessions.length} ').length - 1, 2);
@@ -1373,23 +1373,23 @@ test('detaching asks nothing, changes nothing on disk, and has Undo', async () =
   }
 });
 
-test('the checkout of a worktree goes only for "Delete worktree", and what is lost with it is said', async () => {
+test('the checkout of a worktree goes only for "Remove", and what is lost with it is said', async () => {
   for (const yes of [false, true]) {
     const flow = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [yes], api: { detachProjectFolder: () => ({ ok: true }) } });
     await flow.ctx.removeCheckoutFlow(BUILD, WORKTREE);
-    assert.match(flow.calls.asked[0].message, /The folder is deleted\. Files that Git does not keep, such as \.env, are lost\. The branch “build” and its commits stay\./);
-    assert.deepEqual(flow.calls.asked[0].options, { confirm: 'Delete worktree', danger: true });
+    assert.match(flow.calls.asked[0].message, /This folder is deleted, and does not go to the recycle bin: [^\n]+\n\nFiles that Git does not keep, such as \.env, are lost\. The branch “build” and its commits stay\./);
+    assert.deepEqual(flow.calls.asked[0].options, { confirm: 'Remove', danger: true });
     assert.deepEqual(flow.calls.api, yes ? [['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true }]] : []);
     assert.equal(flow.calls.reloads, yes ? 1 : 0);
   }
 });
 
-test('a checkout with uncommitted changes: forced only for "Delete anyway"', async () => {
+test('a checkout with uncommitted changes: forced only for "Remove anyway"', async () => {
   const dirty = (id, folderPath, opts) => (opts.force ? { ok: true } : { dirty: true, error: ' M src/api.js' });
   const forced = bootFlow(DETACH_FLOW, 'projects-view.js', { answers: [true, true], api: { detachProjectFolder: dirty } });
   await forced.ctx.removeCheckoutFlow(BUILD, WORKTREE);
-  assert.match(forced.calls.asked[1].message, /not committed, so it is still there\.\n\n M src\/api\.js\n\nDelete it anyway\? These changes are lost\./);
-  assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Delete anyway', danger: true });
+  assert.match(forced.calls.asked[1].message, /not committed, so it is still there\.\n\n M src\/api\.js\n\nRemove it anyway\? These changes are lost\./);
+  assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Remove anyway', danger: true });
   assert.deepEqual(forced.calls.api[1], ['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true, force: true }]);
   assert.deepEqual(forced.calls.alerts, []);
   assert.equal(forced.calls.reloads, 1);
@@ -1405,8 +1405,8 @@ test('removing a done project\'s worktrees: nothing without a yes, and one failu
   const refused = bootFlow(OFFER_FLOW, 'projects-view.js', { answers: [false], api: { detachProjectFolder: () => ({ ok: true }) } });
   await refused.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api', 'C:\\wt\\web']);
   assert.deepEqual(refused.calls.api, []);
-  assert.match(refused.calls.asked[0].message, /^Delete the 2 worktrees of Build\?\n\nC:\\wt\\api\nC:\\wt\\web\n\n/);
-  assert.deepEqual(refused.calls.asked[0].options, { confirm: 'Delete', cancel: 'Keep on disk', danger: true });
+  assert.match(refused.calls.asked[0].message, /^Remove the 2 worktrees of Build\?\n\nThese folders are deleted, and do not go to the recycle bin:\nC:\\wt\\api\nC:\\wt\\web\n\n/);
+  assert.deepEqual(refused.calls.asked[0].options, { confirm: 'Remove', cancel: 'Keep on disk', danger: true });
 
   // The native alert held the loop until OK. The in-page one does not, so the
   // loop awaits it: the second checkout waits for the first message to go.
@@ -1426,12 +1426,12 @@ test('removing a done project\'s worktrees: nothing without a yes, and one failu
   assert.deepEqual(flow.calls.api.map((call) => call[2]), ['C:\\wt\\api', 'C:\\wt\\web']);
 });
 
-test('removing a done project\'s worktrees: a dirty one is forced only for "Delete anyway"', async () => {
+test('removing a done project\'s worktrees: a dirty one is forced only for "Remove anyway"', async () => {
   const dirty = (id, p, opts) => (opts.force ? { ok: true } : { dirty: true, error: ' M notes.md' });
   const forced = bootFlow(OFFER_FLOW, 'projects-view.js', { answers: [true, true], api: { detachProjectFolder: dirty } });
   await forced.ctx.offerWorktreeRemoval(BUILD, ['C:\\wt\\api']);
   assert.match(forced.calls.asked[1].message, /not committed, so it is still there: C:\\wt\\api\n/);
-  assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Delete anyway', danger: true });
+  assert.deepEqual(forced.calls.asked[1].options, { confirm: 'Remove anyway', danger: true });
   assert.deepEqual(forced.calls.api[1], ['detachProjectFolder', 'p1', 'C:\\wt\\api', { removeWorktree: true, force: true }]);
   assert.deepEqual(forced.calls.alerts, []);
 
@@ -1463,12 +1463,12 @@ test('deleting a scheduled task, removing a project and stopping a session each 
       code: STOP_FLOW, file: 'app.js',
       api: 'stopSession', globals: (calls) => ({
         activePtyIds: new Set(['sess1']), gridViewActive: true, activeSessionId: 'sess1',
-        sessionMap: new Map([['sess1', { name: 'Fix login' }]]), SessionChains: require('../test-support/no-session-chains'),
+        sessionMap: new Map([['sess1', { name: 'Fix login' }]]), StopWords: require('../public/stop-words'), SessionChains: require('../test-support/no-session-chains'),
         setActiveSession() {}, terminalHeader: { style: {} }, placeholder: { style: {} },
         refreshSidebar: () => { calls.reloads++; },
       }),
       run: (ctx) => ctx.confirmAndStopSession('sess1'),
-      asks: /^Stop "Fix login"\?$/, options: { confirm: 'Stop', danger: true }, call: ['stopSession', 'sess1', { wait: true }],
+      asks: /^Stop “Fix login”\?\n\nIts conversation stays\./, options: { confirm: 'Stop', danger: true }, call: ['stopSession', 'sess1', { wait: true }],
     },
   };
   for (const [name, flow] of Object.entries(flows)) {

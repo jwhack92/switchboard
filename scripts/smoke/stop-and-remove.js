@@ -187,7 +187,7 @@ async function runChecks(run, out, results) {
     await picture();
     await sizes('remove');
     fs.writeFileSync(path.join(TREES.news.folder, 'new.txt'), 'mine\n');
-    await press('Stop it and remove');
+    await press('Stop and remove');
     await dialog('was not removed');
     if (!(await boxText()).includes('new.txt')) throw new Error(`the box says ${await boxText()}`);
     await press('OK');
@@ -199,7 +199,7 @@ async function runChecks(run, out, results) {
     await remove(TREES.joined.folder);
     await dialog('It is stopped first');
     const second = await start(SECOND);
-    await press('Stop it and remove');
+    await press('Stop and remove');
     await dialog('was not removed');
     await press('OK');
     if (!isAlive(second)) throw new Error('the session that nobody was asked about was stopped');
@@ -270,7 +270,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('its empty prompt', `!archiveAsks({ sessionId: ${JSON.stringify(TREES.stays.id)} })`, 15000);
     await remove(TREES.stays.folder);
     await dialog('It is stopped first');
-    await press('Stop it and remove');
+    await press('Stop and remove');
     const end = await page.waitFor('what came of it', `document.querySelector('.app-dialog')?.innerText || (document.getElementById('status-bar-note')?.textContent.includes('Removed the worktree “stays”') && 'removed')`, 20000);
     if (end === 'removed' ? isAlive(pid) : !end.includes(TREES.stays.title)) throw new Error(`the program ${isAlive(pid) ? 'runs' : 'has ended'}, and the app says ${end}`);
     if (end !== 'removed') {
@@ -285,7 +285,7 @@ async function runChecks(run, out, results) {
     const pid = await start(TREES.good);
     await remove(TREES.good.folder);
     await dialog('It is stopped first');
-    await press('Stop it and remove');
+    await press('Stop and remove');
     await note('Removed the worktree “good”');
     if (isAlive(pid) || fs.existsSync(TREES.good.folder)) throw new Error('it is still there');
     if (!git(run, run.harbor, 'branch', '--list', 'good').trim()) throw new Error('its branch is gone');

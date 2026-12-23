@@ -93,7 +93,7 @@ test('text that is not saved, in any window, is a reason', async () => {
   assert.equal(h.windows[0].asked.concat(second.asked).filter((step) => step === 'ask').length, 1, 'one window asks');
 });
 
-test('Stop them and quit: it quits once, and is not asked again on the way out', async () => {
+test('Stop and quit: it quits once, and is not asked again on the way out', async () => {
   const h = boot();
   const win = h.window();
   h.app.quit();

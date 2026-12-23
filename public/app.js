@@ -1366,7 +1366,7 @@ async function confirmAndStopSession(sessionId) {
     const what = await StopTurn.ask(name); // stop-turn.js
     if (what === 'other') StopTurn.stop(currentId());
     if (what !== true) return;
-  } else if (!await confirmDialog(`Stop ${name}?`, { confirm: 'Stop', danger: true })) return;
+  } else if (!await confirmDialog([`Stop ${name}?`, StopWords.stays([sessionMap.get(sessionId) || held?.session])].filter(Boolean).join('\n\n'), { confirm: 'Stop', danger: true })) return;
   const stopping = currentId();
   noteStopping(stopping, true);
   const stopped = await stopSessionPlain(stopping);
@@ -1402,7 +1402,7 @@ function noteStopping(id, on) {
 function stopQuestionName(session, sessionId) {
   const name = session && SessionChains.nameOf(session);
   if (!name) return 'session ' + sessionId.slice(0, 8);
-  return name.length > 80 ? `"${name.slice(0, 80).trim()}\u2026"` : `"${name}"`;
+  return name.length > 80 ? `“${name.slice(0, 80).trim()}…”` : `“${name}”`;
 }
 
 // The two functions below are the only code under public/ that makes the stop
