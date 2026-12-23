@@ -74,7 +74,8 @@ function textForPaths(paths, terminal, platform) {
   if (!Array.isArray(paths) || !paths.length || paths.some((p) => typeof p !== 'string' || p === '')) return { error: 'Not pasted: there is no path.' };
   // Typed into a terminal these are keys: Enter, Ctrl+C, the start of a sequence.
   if (paths.some((p) => /[\x00-\x1f\x7f-\x9f]/.test(p))) return { error: 'Not pasted: a file name has a line break or a control character in it.' };
-  const seen = terminal.wsl && platform === 'win32' ? paths.map((p) => pathInWsl(p, terminal.distro)) : paths;
+  // On Windows with one kind of slash: a page puts a folder and a name that Git gave together with the other one.
+  const seen = platform !== 'win32' ? paths : paths.map((p) => (terminal.wsl ? pathInWsl(p, terminal.distro) : p.replace(/\//g, '\\')));
   if (seen.includes(null)) return { error: 'Not pasted: this WSL session cannot reach that folder.' };
   // The space at the end keeps the next paste, or the next word, apart from the last path.
   return { text: seen.map((p) => `${quotePath(p, terminal, platform)} `).join('') };
