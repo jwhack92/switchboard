@@ -1091,6 +1091,6 @@ async function main() {
 }
 
 main().then((code) => process.exit(code), (err) => {
-  console.log(`FAIL the smoke check could not run to its end: ${err.message}`);
+  console.log(`FAIL the smoke check could not run to its end: ${err.message.trim().replace(/\s*\n\s*/g, ' / ')}`); // one line: GitHub shows only that
   process.exit(2);
 });
