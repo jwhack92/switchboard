@@ -7,7 +7,8 @@
 // same list, and Back goes one step at a time.
 //
 // Depends on globals: jsonlViewer, jsonlViewerBody, jsonlViewerTitle,
-// jsonlViewerSessionId (app.js), historyFind (history-find.js), writeHistory,
+// jsonlViewerSessionId (app.js), historyFind (history-find.js), historySeek (history-seek.js),
+// HistoryLeft (history-place.js), HistoryMarks (history-marks.js), writeHistory,
 // historyPage, jsonlRefs (jsonl-viewer.js), historyPlace, historyGoTo, historyLayOut
 // (history-page.js).
 
@@ -80,6 +81,10 @@ const historyAgents = (() => {
     if (jsonlViewer.style.display !== 'none') return;
     giveUp();
     historyFind.reset();
+    // What still looked for a place in it holds on to the page.
+    historySeek.reset();
+    HistoryLeft.reset();
+    HistoryMarks.forget();
     // Nor is it shown again: it is read anew. Here and in what listens to the scrollbar 200 MB would stay in memory.
     jsonlViewerBody.replaceChildren();
     jsonlViewerBody.onscroll = null;

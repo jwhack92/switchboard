@@ -360,7 +360,10 @@ const HistoryMarks = (() => {
     to?.focus();
   });
 
-  return { load, dress, needs, openList: panel.open };
+  /** The history is closed: what a mark waited for would keep the whole page. */
+  function forget() { seeking = turning = null; }
+
+  return { load, dress, needs, forget, openList: panel.open };
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { historyMarkIds, historyMarkOrder, historyNextMark };

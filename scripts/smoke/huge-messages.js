@@ -126,6 +126,38 @@ async function runChecks(run, out, results) {
     await few();
   });
 
+  await check('closed while a place is still looked for, nothing of it stays either', async () => {
+    await page.eval('window.smokePage = new WeakRef(historyPage.el); void historySeek.start("toolu_none"); 1');
+    await page.eval('hideAllViewers(); 1');
+    for (let i = 0; i < 20 && await page.eval('!!smokePage.deref()'); i++) { await page.send('HeapProfiler.collectGarbage'); await sleep(100); }
+    say('something still holds its messages', await page.eval('!smokePage.deref()'));
+    await open();
+  });
+
+  await check('a narrower window leaves the reader at the message', async () => {
+    await page.eval(`showHistoryPlace(historyPage, { uuid: '${uuid(401)}' }).then(() => historyGoTo({ entry: document.querySelector('[data-uuid="${uuid(401)}"]'), from: 50 }))`);
+    await sleep(300);
+    for (const width of [800, 1100, 700]) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width, height: 700, deviceScaleFactor: 1, mobile: false });
+      await sleep(300);
+      say(`at ${width} px it is out of view`, await page.eval(inView(401)));
+    }
+    await picture();
+    await page.send('Emulation.clearDeviceMetricsOverride');
+    await sleep(300);
+    say('it is out of view', await page.eval(inView(401)));
+  });
+
+  await check('Enter in a search whose message is not there yet goes to the next match', async () => {
+    await newest();
+    await page.eval(`historyFind.openAt({ find: 'about the harbor', uuid: 'none' })`);
+    for (let i = 0; i < 10; i++) { await page.enter(); await sleep(20); } // an error of the page ends the check
+    await page.waitFor('the whole number', `/^\\d+ of \\d+$/.test(${count})`, 20000);
+    await page.escape();
+    await page.eval('hideAllViewers()'); // what is read is read: the next one begins anew
+    await open();
+  });
+
   await check('a search goes to what it has while it reads the rest, and then has the whole number', async () => {
     await newest();
     await page.click('#history-find-btn', 'Find');

@@ -806,6 +806,7 @@ function enterHistory(session, agents, useMarks) {
 }
 
 let historyPage = null; // the page that is shown (history-page.js), or null
+let historyFarRequest = 0;
 const HISTORY_FAR_BYTES = 2 * 1024 * 1024; // with more than this in front, a place in it is read by itself
 
 /**
@@ -902,10 +903,12 @@ function writeHistory(result, agents, read, part = null) {
   if (part) page.goFar = async (place) => {
     let got;
     try { got = await (place ? window.api.readSessionPlace(whole.sessionId, place) : window.api.readSessionJsonl(whole.sessionId)); } catch (err) { got = { error: err.message }; }
-    if (historyPage !== page || (got.error && place)) return false; // reading on says what is wrong
+    // Of two that are looked for at once the later one is wanted.
+    if (historyPage !== page || mine !== historyFarRequest || (got.error && place)) return false; // reading on says what is wrong
     if (place && got.end === undefined && (got.missing || !page.behind)) return false;
     page.stop();
     closeHistoryPanels();
+    const mine = ++historyFarRequest;
     jsonlRefs?.clear();
     const readWhole = (end, size) => window.api.readSessionJsonl(whole.sessionId, end, size);
     writeHistory(got, ownAgents, readWhole, whole);
@@ -975,6 +978,7 @@ function writeHistory(result, agents, read, part = null) {
 
 /** The row at the top of the view while there are earlier messages. */
 function buildJsonlEarlierRow(goToStart) {
+    historyFind.grown(page); // the line of the first day has a text too
   const row = document.createElement('div');
   row.className = 'jsonl-earlier';
   const text = document.createElement('span');
