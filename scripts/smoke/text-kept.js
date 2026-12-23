@@ -162,6 +162,13 @@ async function runChecks(run, out, results) {
       await ready(one.page);
       await back(one.page);
     },
+    async twice(one) { // the second one while the first page is still taking its sessions in
+      await one.page.eval('window.oldPage = true');
+      await one.page.send('Page.reload');
+      await one.page.waitFor('the new page', '!window.oldPage && typeof openSessions !== "undefined"', 15000);
+      await sleep(between(0, 400));
+      return STEPS.reload(one);
+    },
     async crash(one) {
       if (crashes === 2) return false; // after the third in two minutes the app leaves the page as it is (main.js)
       crashes++;
@@ -201,10 +208,10 @@ async function runChecks(run, out, results) {
     },
     async wipe(one) { if (one.isPlain || one.aside) return false; await type(one, 'wipe'); one.wiped = one.to; await sleep(300); },
   };
-  const OFTEN = { print: 6, show: 3, behind: 3, grid: 3, size: 4, sizes: 2, zoom: 1, hide: 2, pack: 4, find: 2, scroll: 2, move: 5, tear: 2, reload: 3, crash: 1, close: 2, other: 3, clear: 1, wipe: 1 };
+  const OFTEN = { print: 6, show: 3, behind: 3, grid: 3, size: 4, sizes: 2, zoom: 1, hide: 2, pack: 4, find: 2, scroll: 2, move: 5, tear: 2, reload: 3, twice: 2, crash: 1, close: 2, other: 3, clear: 1, wipe: 1 };
   const bag = Object.entries(OFTEN).flatMap(([kind, times]) => Array(times).fill(kind));
   const CLEARS = ['clear', 'wipe'];
-  const REBUILDS = ['move', 'tear', 'reload', 'crash', 'close'];
+  const REBUILDS = ['move', 'tear', 'reload', 'twice', 'crash', 'close'];
 
   await check('three terminals print lines that are known again', async () => {
     app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), inspect: true });

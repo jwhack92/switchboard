@@ -452,10 +452,11 @@ window.api.onHistoryBegins((sessionId, sizeKey) => {
   if (history) history.sizeKey = sizeKey;
 });
 
-window.api.onHistorySent((sessionId) => {
+window.api.onHistorySent((sessionId, round) => {
   const history = openSessions.get(sessionId)?.history;
   if (!history) return;
   history.sent = true;
+  history.round = round;
   history.finish?.();
 });
 
@@ -737,7 +738,7 @@ const ADOPT_EXIT_BANNER = '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\r\n\x1b[33m
  * empty window. Nothing here attaches: there is no PTY left to attach to, and
  * asking for one would spawn a replacement.
  */
-function showAdoptedCorpse(sessionId, { history, projectPath, isPlainTerminal, size = null, banner = ADOPT_EXIT_BANNER }) {
+function showAdoptedCorpse(sessionId, { history, rows = null, projectPath, isPlainTerminal, size = null, banner = ADOPT_EXIT_BANNER }) {
   let session = sessionMap.get(sessionId);
   if (!session) {
     session = {
@@ -758,6 +759,7 @@ function showAdoptedCorpse(sessionId, { history, projectPath, isPlainTerminal, s
   showSession(sessionId);
   fitForHistory(entry, size);
   try {
+    if (rows) takeRowsIn(entry, rows);
     if (history) entry.terminal.write(history);
     entry.terminal.write(banner);
   } catch (e) {
@@ -853,6 +855,7 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
         if (pending) pending.exited = true; // its row must not go on saying that it runs
         showAdoptedCorpse(sessionId, {
           history: result.history,
+          rows: result.rows,
           projectPath: session.projectPath,
           isPlainTerminal: isPlainTerminal || session.type === 'terminal',
           banner: entry.exitBanner,
@@ -2198,7 +2201,11 @@ async function reattachAfterCrash(list) {
   // session ended while the page was down, it would be started again. One that is
   // open by now was moved here meanwhile (adoptSession), and stays on screen.
   if (!openSessions.has(activeSessionId)) activeSessionId = null;
-  await runRestore(list, { openOne: openRestoredSession, showActive: showRestoredSession, wait: async () => {}, gapMs: 0 });
+  // The one on screen first, and the others behind it. In the grid all are on screen, and the cards keep their order.
+  const first = gridViewActive ? [] : list.sessions.filter((s) => s.sessionId === list.activeSessionId);
+  for (const sessions of [first, list.sessions.filter((s) => !first.includes(s))]) {
+    await runRestore({ ...list, sessions }, { openOne: openRestoredSession, showActive: showRestoredSession, wait: async () => {}, gapMs: 0 });
+  }
   if (list.sessions.some((s) => pendingSessions.has(s.sessionId))) loadProjects();
   if (list.ended) showEndedAway(list.ended, list.activeSessionId);
   if (!activeSessionId) setActiveSession(null);

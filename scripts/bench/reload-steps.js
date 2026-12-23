@@ -119,7 +119,7 @@ const MAIN_STEPS = `(() => {
     const from = performance.now(), add = () => { steps.main += performance.now() - from; };
     try { return fn.apply(this, args); } finally { add(); }
   };
-  for (const name of ['text-wanted', 'leave-text']) for (const fn of ipcMain.listeners(name)) { ipcMain.removeListener(name, fn); ipcMain.on(name, timed(fn)); }
+  for (const name of ['text-wanted', 'leave-text', 'text-left']) for (const fn of ipcMain.listeners(name)) { ipcMain.removeListener(name, fn); ipcMain.on(name, timed(fn)); }
   const open = ipcMain._invokeHandlers?.get('open-terminal');
   if (open) ipcMain._invokeHandlers.set('open-terminal', timed(open));
   return !!open;

@@ -10,7 +10,7 @@
 // What is counted fails first: how often a character was measured, and how often the page was
 // laid out. Those are the same on every computer. The longest stop has a limit as well, a
 // generous one, for a cause that nobody has thought of; SMOKE_PATIENCE makes it longer.
-// And after it all, the text of every terminal is what it was.
+// And after it all, and after reloads, the text of every terminal is what it was.
 
 const fs = require('fs');
 const path = require('path');
@@ -23,6 +23,7 @@ const LINES = 3000; // more than main keeps, so that a reload has to take the te
 const COUNT = 14;
 const NOTES = 150;
 const SESSIONS = Array.from({ length: COUNT }, (_, i) => ({ id: `b${String(i).padStart(7, '0')}-1111-4111-8111-111111111111`, title: `Full screen ${i + 1}` }));
+const q = JSON.stringify;
 const STOP_MS = 1000 * PATIENCE;
 const WAIT_MS = 60000;
 // SwiftShader stands in for the graphics card: without one no terminal has a WebGL context to give away.
@@ -154,13 +155,40 @@ async function runChecks(run, out, results) {
         throw new Error(`${title}, ${when}: ${is.length} lines, before ${was.length}. Line ${at + 1} is ${JSON.stringify(is[at])} and was ${JSON.stringify(was[at])}`);
       }
     };
+    const reload = async () => {
+      await page.eval('window.beforeReload = true');
+      await page.send('Page.reload', {}, WAIT_MS);
+      await page.waitFor('the new page', 'typeof openSessions !== "undefined" && !window.beforeReload', WAIT_MS);
+    };
+    const all = () => page.waitFor('all sessions', `openSessions.size === ${COUNT} && [...openSessions.values()].every((e) => !e.history && !terminalWriteBuffers.has(e.session.sessionId) && e.terminal.buffer.active.length > ${LINES})`, WAIT_MS);
     await same('after the switches');
-    await page.eval('window.beforeReload = true');
-    await page.send('Page.reload');
-    await page.waitFor('the new page', 'typeof openSessions !== "undefined" && !window.beforeReload', WAIT_MS);
-    await page.waitFor('all sessions', `openSessions.size === ${COUNT} && [...openSessions.values()].every((e) => !e.history && !terminalWriteBuffers.has(e.session.sessionId) && e.terminal.buffer.active.length > ${LINES})`, WAIT_MS);
+    // One reads far up in the session on screen, and in one behind it.
+    const [behind, shown] = SESSIONS;
+    await go(shown);
+    await sleep(500); // for some frames it goes to its end
+    const PLACES = `[${q(shown.id)}, ${q(behind.id)}].map((id) => { const { terminal } = openSessions.get(id), { active } = terminal.buffer; return [active.baseY - active.viewportY, active.getLine(active.viewportY).translateToString(true)]; })`;
+    await page.value(`void (openSessions.get(${q(shown.id)}).terminal.scrollLines(-1200), openSessions.get(${q(behind.id)}).terminal.scrollLines(-700))`, WAIT_MS);
+    await sleep(300);
+    const places = await page.value(PLACES, WAIT_MS);
+    if (places[0][0] < 1000 || places[1][0] < 500) throw new Error(`the terminals were not scrolled: ${JSON.stringify(places)}`);
+    // On a computer eight times slower the time ran out here, and most sessions lost what main had not kept.
+    await page.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+    await reload();
+    await page.send('Emulation.setCPUThrottlingRate', { rate: 1 }, WAIT_MS);
+    await all();
+    await sleep(1500); // the sizes, and what is done after them
+    await same('after a reload of a slow page');
+    const now = await page.value(PLACES, WAIT_MS);
+    if (JSON.stringify(now) !== JSON.stringify(places)) throw new Error(`after a reload one reads at another place: ${JSON.stringify(now)}, before ${JSON.stringify(places)}`);
+    if (await page.value('activeSessionId') !== shown.id) throw new Error('after a reload another session is on screen');
+    // Again before the page has all of it: what it was given has to be there for the next one.
+    await reload();
+    await page.waitFor('some of the sessions', 'openSessions.size > 1', WAIT_MS);
+    const had = await page.value('openSessions.size');
+    await reload();
+    await all();
     await sleep(500);
-    await same('after a reload');
+    await same(`after two reloads at once, the second with ${had} sessions open`);
   });
   fs.writeFileSync(path.join(out, 'full-screens.txt'), said.join('\n') + '\n');
 }

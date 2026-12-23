@@ -429,8 +429,14 @@ contextBridge.exposeInMainWorld('api', {
   },
   /** All a running session has printed so far has been sent. The answer to openTerminal can come before it. */
   onHistorySent: (callback) => {
-    ipcRenderer.on('history-sent', (_event, sessionId) => callback(sessionId));
+    // `round`: only with the terminal of another page in it, for historyIn().
+    ipcRenderer.on('history-sent', (_event, sessionId, round) => callback(sessionId, round));
   },
+  /** The lines of the terminal it was in before (terminal-carry.js). The text comes after them. */
+  onHistoryRows: (callback) => {
+    ipcRenderer.on('history-rows', (_event, sessionId, rows) => callback(sessionId, rows));
+  },
+  historyIn: (sessionId, round) => ipcRenderer.send('history-in', sessionId, round),
   onTerminalData: (callback) => {
     // `mark`: the number of the last piece of output in it (session-handover.js).
     ipcRenderer.on('terminal-data', (_event, sessionId, data, mark) => callback(sessionId, data, mark));
@@ -601,9 +607,11 @@ contextBridge.exposeInMainWorld('api', {
   },
   // Asked before the snapshot for a move is taken: main keeps more output from then on.
   holdOutput: (sessionId) => ipcRenderer.invoke('hold-output', sessionId),
-  // Both wait for the answer: the page is going, and nothing it only sends is sure to arrive (leave-text.js).
+  // The page is going, and nothing it only sends is sure to arrive. But what it sends arrives in its order, so
+  // one question at the end that waits for its answer is enough for all before it (leave-text.js).
   textWanted: () => ipcRenderer.sendSync('text-wanted'),
-  leaveText: (sessionId, snapshot) => ipcRenderer.sendSync('leave-text', sessionId, snapshot),
+  leaveText: (sessionId, snapshot) => ipcRenderer.send('leave-text', sessionId, snapshot),
+  textLeft: () => ipcRenderer.sendSync('text-left'),
   // targetWindowId null → tear off into a new window. Pages use moveSessionTo (session-snapshot.js).
   moveSession: (sessionId, targetWindowId, snapshot, point) =>
     ipcRenderer.invoke('move-session', { sessionId, targetWindowId, snapshot, point }),

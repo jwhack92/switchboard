@@ -5,7 +5,8 @@
 // far it reaches, and main sends the new window what came after that
 // (session-handover.js).
 //
-// Depends on globals: openSessions (app.js), flushTerminalBuffer (terminal-manager.js)
+// Depends on globals: openSessions (app.js), flushTerminalBuffer, writeInPieces (terminal-manager.js),
+// TerminalCarry (terminal-carry.js)
 
 // xterm calls back within milliseconds. Not at all when the terminal is
 // disposed of meanwhile; the move then goes on without a snapshot.
@@ -55,12 +56,25 @@ function textToHandOver(entry) {
   }
 }
 
+function asText(entry) {
+  const text = textToHandOver(entry);
+  return text === null ? null : { text };
+}
+
+/** The terminal as it is (terminal-carry.js), or its text where that can't be had. Null when neither can. */
+function toHandOver(entry) {
+  let carried = null;
+  try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
+  if (carried) return { ...carried, text: carried.text + unserialized(entry) };
+  return asText(entry);
+}
+
 /**
  * The terminal's whole text as escape sequences, and the number of the last
  * piece of output in it. Null when this window has nothing to hand over: main
- * then replays what it kept itself.
+ * then replays what it kept itself. read: what of the terminal is wanted.
  */
-function snapshotSession(sessionId) {
+function snapshotSession(sessionId, read = asText) {
   const entry = openSessions.get(sessionId);
   if (!entry || entry.closed || !entry.outputMark) return Promise.resolve(null);
   // All that has arrived is given to xterm first. write() only queues it, so
@@ -72,11 +86,37 @@ function snapshotSession(sessionId) {
     const timer = setTimeout(() => resolve(null), SNAPSHOT_WAIT_MS);
     entry.terminal.write('', () => {
       clearTimeout(timer);
-      const text = textToHandOver(entry);
-      resolve(text === null ? null : { text, mark });
+      const taken = read(entry);
+      resolve(taken && { ...taken, mark });
     });
   });
 }
+
+/**
+ * The lines of the terminal it was in before, for one that has just been made. They are its
+ * lines as they were, at the size of then; endHistory() gives it its own size afterwards,
+ * which is like a window that gets another size. In a narrower window the ends of the lines
+ * would be out of sight then, so there it is written as text and breaks where it has to.
+ */
+function takeRowsIn(entry, rows) {
+  const { history } = entry;
+  const isNarrower = rows.moved && entry.fitted && entry.terminal.cols < rows.cols;
+  if (history && !isNarrower) {
+    history.sized = true;
+    if (TerminalCarry.give(entry, rows)) {
+      if (rows.ydisp < rows.ybase) entry.placed = {}; // a fit that began before does not go to the end
+      return;
+    }
+    entry.terminal.resize(rows.cols, rows.rows);
+  }
+  writeInPieces(entry.terminal, withoutForcedWraps(TerminalCarry.textOf(rows)));
+}
+
+// Main sends them before all other text, so that comes behind them.
+window.api.onHistoryRows?.((sessionId, rows) => {
+  const entry = openSessions.get(sessionId);
+  if (entry) takeRowsIn(entry, rows);
+});
 
 // The app ends and its sessions go on: main keeps their screens for the next start (kept-screens.js).
 window.api.onKeepScreens?.(async (token, ids) => {
@@ -97,7 +137,7 @@ async function moveSessionTo(sessionId, targetWindowId, point) {
   try {
     // Waited for: from the last piece in the snapshot on, main must keep it all.
     await window.api.holdOutput(sessionId);
-    const snapshot = await snapshotSession(sessionId);
+    const snapshot = await snapshotSession(sessionId, toHandOver);
     const moved = await window.api.moveSession(sessionId, targetWindowId, snapshot, point);
     if (moved && !moved.ok && !moved.noop) throw new Error(moved.error);
   } catch (err) {

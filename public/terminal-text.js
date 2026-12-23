@@ -220,6 +220,13 @@
     return text;
   }
 
+  /** The sequence for the colors and styles that what comes next is printed in, '' when it is none. */
+  function styleNow(terminal) {
+    const { fg, bg, extended } = terminal._core._inputHandler._curAttrData;
+    const codes = between({ fg: 0, bg: 0, underline: 0 }, fg | 0, bg | 0, underlineOf(fg, bg, extended));
+    return codes && `\x1b[${codes}m`;
+  }
+
   /** The serialize addon of one terminal, once it is loaded. False when it is another one than expected. */
   function attach(addon) {
     const slow = addon?._serializeBufferByRange;
@@ -238,5 +245,5 @@
     return true;
   }
 
-  return { attach };
+  return { attach, textOfRows, styleNow };
 });
