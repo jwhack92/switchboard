@@ -98,7 +98,7 @@ async function moveSessionTo(sessionId, targetWindowId, point) {
     // Waited for: from the last piece in the snapshot on, main must keep it all.
     await window.api.holdOutput(sessionId);
     const snapshot = await snapshotSession(sessionId);
-    await window.UnsentText?.handOver(sessionId);
+    await window.UnsentText?.handOver(sessionId).catch(() => {}); // it moves without the mark
     const moved = await window.api.moveSession(sessionId, targetWindowId, snapshot, point);
     if (moved && !moved.ok && !moved.noop) throw new Error(moved.error);
   } catch (err) {
