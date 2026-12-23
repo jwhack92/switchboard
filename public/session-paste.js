@@ -85,10 +85,16 @@
   // xterm's own paste: with the marks of a bracketed paste when the program asked for them.
   const pasteText = (entry, text) => whenFree(entry, () => entry.terminal.paste(text));
 
-  /** after: words that follow the last path. */
-  const pastePaths = (entry, paths, after = '') => run(async () => {
+  /** Does the cursor stand right behind a word? Not behind "=", "/" or a quote: what follows may belong to that. */
+  function isBehindWord({ session }) {
+    const { rows, cursorX, cursorY } = handoffScreenRead(session.sessionId) || {};
+    return cursorX > 0 && /[\p{L}\p{N}.,:;!?)]/u.test(rows[cursorY]?.[cursorX - 1] || '');
+  }
+
+  /** after: words that follow the last path. isApart: a space goes in front when a word stands there. */
+  const pastePaths = (entry, paths, after = '', { isApart = false } = {}) => run(async () => {
     const made = await ask(window.api.sessionPastePaths(entry.session.sessionId, paths));
-    await pasteText(entry, made.text + after);
+    await whenFree(entry, () => entry.terminal.paste((isApart && isBehindWord(entry) ? ' ' : '') + made.text + after));
     return made;
   });
 

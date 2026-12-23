@@ -172,3 +172,18 @@ test('another part of the app types: a file waits for it, or a note says why it 
   assert.equal(seen.pasted.length, 1);
   assert.match(seen.notes.at(-1), /stood still/);
 });
+
+test('a path put behind a word keeps apart from it, and one behind "=" does not', async (t) => {
+  const { entry, seen, now } = page(t);
+  const put = async (typed, options) => {
+    now.screen = { rows: ['', RULE, `\u276f ${typed}`.trimEnd(), RULE, ''], cursorX: 2 + typed.length, cursorY: 2 };
+    await SessionPaste.pastePaths(entry, ['/a'], '', options);
+    return seen.pasted.at(-1);
+  };
+  const isApart = true;
+  assert.equal(await put('look at', { isApart }), ' /a');
+  assert.equal(await put('look at ', { isApart }), '/a');
+  assert.equal(await put('', { isApart }), '/a');
+  assert.equal(await put('--file=', { isApart }), '/a');
+  assert.equal(await put('look at'), '/a', 'a file that is dropped goes where it is dropped');
+});
