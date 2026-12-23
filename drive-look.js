@@ -25,6 +25,7 @@ function createDriveLook({ start = startProcess, quietMs = QUIET_MS, limitMs = L
   let child = null;
   let quiet = null;
   let ended = false;
+  let begun = null;            // { at, promise, resolve }: when the process of now ran. To start it takes seconds on a busy computer
   const waiting = new Map();   // root -> { resolve, reject }, of the last question about it
 
   function stop() {
@@ -36,7 +37,12 @@ function createDriveLook({ start = startProcess, quietMs = QUIET_MS, limitMs = L
 
   function open() {
     const mine = child = start();
-    mine.on('message', ({ root, real, code }) => {
+    begun = { at: null };
+    begun.promise = new Promise((resolve) => { begun.resolve = resolve; });
+    const own = begun;
+    mine.on('message', ({ root, real, code, runs }) => {
+      if (own.at === null) { own.at = performance.now(); own.resolve(); }
+      if (runs) return;
       const asked = waiting.get(root);
       waiting.delete(root);
       if (code) asked?.reject(Object.assign(new Error(code), { code }));
@@ -87,6 +93,9 @@ function createDriveLook({ start = startProcess, quietMs = QUIET_MS, limitMs = L
       waiting.set(root, { resolve: ends(resolve), reject: ends(reject) });
       ask(root);
     }),
+    /** When the process that looks began to run, or null; and a promise of that. */
+    begunAt: () => begun?.at ?? null,
+    whenBegun: () => begun?.promise ?? new Promise(() => {}),
     /** For the end of the app. */
     end() { ended = true; stop(); },
   };
@@ -94,6 +103,7 @@ function createDriveLook({ start = startProcess, quietMs = QUIET_MS, limitMs = L
 
 if (require.main === module) {
   process.on('message', (root) => fs.realpath.native(root, (err, real) => process.send({ root, real, code: err ? err.code : null }, () => {})));
+  process.send({ runs: true }, () => {});
   // The app is gone. Not exit(): that waits for the look.
   process.on('disconnect', () => process.kill(process.pid));
 }

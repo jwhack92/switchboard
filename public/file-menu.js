@@ -21,7 +21,11 @@
     const late = new Promise(resolve => { setTimeout(resolve, ANSWER_MS, other); });
     return Promise.race([asked.catch(() => other), late]);
   }
-  const canOpen = filePath => inTime(root.api.canOpenInDefaultProgram(filePath), false);
+  // Null: not known yet. The row is there then, and main looks again at the click.
+  const canOpen = filePath => inTime(root.api.canOpenInDefaultProgram(filePath), null);
+  const NO_EDITORS = { editors: [], chosen: null };
+  let lastEditors = null; // what main said last, for when it is slow
+  const findEditors = () => inTime(root.api.listEditors().then(found => (lastEditors = found)), lastEditors);
 
   async function run(call, filePath) {
     // The other program takes the focus: a marker for the focus watch.
@@ -49,12 +53,13 @@
    * or null. The labels go on from the word on the button.
    */
   async function showOpenMenu(filePath, anchor, line = null) {
-    const [opens, found] = await Promise.all([canOpen(filePath), inTime(root.api.listEditors(), { editors: [], chosen: null })]);
+    const [opens, known] = await Promise.all([canOpen(filePath), findEditors()]);
+    const found = known || NO_EDITORS;
     if (anchor.isConnected === false) return null;
     return showContextMenu([
-      { label: 'In its usual program', icon: root.ICONS.outside(14), disabled: !opens, hint: opens ? '' : 'could start something', onClick: () => open(filePath) },
+      { label: 'In its usual program', icon: root.ICONS.outside(14), disabled: opens === false, hint: opens === false ? 'could start something' : '', onClick: () => open(filePath) },
       { label: SHOW, icon: root.ICONS.folder(14), onClick: () => show(filePath) },
-      ...(found.editors.length ? editorItems(found, filePath, line, 'In') : [{ label: 'In an editor', disabled: true, hint: 'none found' }]),
+      ...(found.editors.length ? editorItems(found, filePath, line, 'In') : [{ label: 'In an editor', disabled: true, hint: known ? 'none found' : 'still looking, open this menu again' }]),
     ].filter(Boolean), { anchor });
   }
 
@@ -97,12 +102,13 @@
    * is showContextMenu's: { anchor } or { x, y }.
    */
   async function showFileMenu(filePath, position, { roots = [], before = [], after = [], line = null } = {}) {
-    const [opens, found] = await Promise.all([canOpen(filePath), inTime(root.api.listEditors(), { editors: [], chosen: null })]);
+    const [opens, known] = await Promise.all([canOpen(filePath), findEditors()]);
+    const found = known || NO_EDITORS;
     // The tab or the toolbar can be gone by now.
     if (position.anchor?.isConnected === false) return null;
     return showContextMenu([
       ...before, before.length ? { sep: true } : null,
-      opens ? { label: OPEN, icon: root.ICONS.outside(14), onClick: () => open(filePath) } : null,
+      opens !== false ? { label: OPEN, icon: root.ICONS.outside(14), onClick: () => open(filePath) } : null,
       { label: SHOW, icon: root.ICONS.folder(14), onClick: () => show(filePath) },
       ...editorItems(found, filePath, line, 'Open in'),
       { sep: true },

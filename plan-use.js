@@ -28,7 +28,8 @@ const { createGoOnQueue, NO_ANSWER_MS } = require('./go-on-queue');
 const { ALONE } = require('./typing-turns');
 
 const EARLY_MS = 45 * 60 * 1000;       // a limit met only shortly before it begins anew is no news
-const LOOK_AGAIN_MS = [400, 2000];     // the state of the program can come before its last line
+const LOOK_AGAIN_MS = [400, 2000, 5000, 15000, 40000]; // the state of the program can come before its last line, on a busy computer long before
+const ONE_LOOK_MS = [2000];            // at one that rests already
 const AFTER_MS = 60 * 1000;            // the service's clock and this one are not the same
 const AWAKE_MS = 15 * 1000;            // the network needs a moment after sleep
 const LATE_MS = 30 * 1000;             // a timer that comes so late: the computer slept
@@ -277,8 +278,11 @@ function createPlanUse({
       if (!isRest()) return;
       let end = null;
       try { end = await readLimit(lookedAt); } catch (err) { log.warn('[plan] not read:', err.message); }
-      if (!end || end.error || !isRest()) return;
-      if ((end.isOpen || (end.limit && end.limit.atMs < sinceMs)) && i < tries.length - 1) continue; // its last line is not written yet, or it is the one before this turn
+      if (!isRest()) return;
+      if (end?.error && i < tries.length - 1) continue; // the file was held for a moment
+      if (!end || end.error) return;
+      if (end.isOpen && i < tries.length - 1) continue; // its last line is not written yet
+      if (end.limit && end.limit.atMs < sinceMs && !i) continue; // or it is the one before this turn
       if (end.limit) {
         const { which, atMs, untilMs } = end.limit;
         if (onlyOpen && !(untilMs > now())) return;
@@ -363,8 +367,8 @@ function createPlanUse({
     if (!seen.has(session)) {
       seen.add(session);
       const last = readings.at(-1);
-      if (before.delete(id)) look(session, 0, { tries: LOOK_AGAIN_MS.slice(-1) });
-      else if ([last?.five, last?.week].some((part) => part?.percent >= 100 && part.resetsAtMs > now())) look(session, 0, { tries: LOOK_AGAIN_MS.slice(-1), onlyOpen: true });
+      if (before.delete(id)) look(session, 0, { tries: ONE_LOOK_MS });
+      else if ([last?.five, last?.week].some((part) => part?.percent >= 100 && part.resetsAtMs > now())) look(session, 0, { tries: ONE_LOOK_MS, onlyOpen: true });
     }
     if (!wasBusy.has(session)) return;
     const since = wasBusy.get(session);

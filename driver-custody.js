@@ -264,6 +264,7 @@ function reap({ all = false } = {}) {
   const records = list().filter((record) => all || !isOfAnotherApp(record));
   const results = records.map(stop);
   const survivors = results.filter(r => r.verified && !r.killed);
+  const kept = results.filter(r => r.kept); // nobody could say in time what it is
   if (records.length) {
     _store.appendEvent('REAPED', {
       considered: records.length,
@@ -273,7 +274,7 @@ function reap({ all = false } = {}) {
       survivors: survivors.map(s => ({ pid: s.pid, commandLine: s.commandLine })),
     });
   }
-  return { results, survivors, degraded: survivors.length > 0 };
+  return { results, survivors, kept, degraded: survivors.length > 0 };
 }
 
 /** Kill everything and write the global stop, in that order. */

@@ -49,9 +49,9 @@
         resolve(read());
       };
       window.speechSynthesis.addEventListener('voiceschanged', done);
-      // Never hang the caller: an empty list is a valid answer.
+      // Never hang the caller. On a slow computer an empty list is only late: the next one who asks looks again.
       setTimeout(done, VOICE_WAIT_MS);
-    }).then((v) => { voices = v; return v; });
+    }).then((v) => { voices = v; if (!v.length) voicesPromise = null; return v; });
 
     return voicesPromise;
   }

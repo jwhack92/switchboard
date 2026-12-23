@@ -24,8 +24,8 @@ async function loadSchedules() {
   try {
     const list = await window.api.listSchedules();
     schedulesRead = Array.isArray(list);
-    cachedSchedules = schedulesRead ? list : [];
-  } catch { cachedSchedules = []; schedulesRead = false; }
+    if (schedulesRead) cachedSchedules = list; // no answer: the last list stays
+  } catch { schedulesRead = false; }
   if (typeof schedulesToStopChanged === 'function') schedulesToStopChanged();
   window.SchedulesPage?.schedulesChanged();
   return cachedSchedules;
