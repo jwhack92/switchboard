@@ -522,6 +522,8 @@ function showTaskPopover(project, anchor) {
   const popover = document.createElement('div');
   popover.className = 'task-popover';
   popover.tabIndex = -1; // one without a task has no button for the keyboard
+  popover.setAttribute('role', 'dialog');
+  popover.setAttribute('aria-label', 'Tasks');
   document.body.appendChild(popover);
   renderTaskPopover(project, popover);
 

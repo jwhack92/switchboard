@@ -104,7 +104,7 @@ test('the task menu answers the keyboard: Enter on a row, Escape to close', () =
     file: FILE,
     globals: {
       document: {
-        createElement: () => ({ style: {}, offsetHeight: 10, contains: () => false, remove() { this.gone = true; }, querySelector: () => ({ focus: () => { first++; } }) }), body,
+        createElement: () => ({ setAttribute() {}, style: {}, offsetHeight: 10, contains: () => false, remove() { this.gone = true; }, querySelector: () => ({ focus: () => { first++; } }) }), body,
         addEventListener: (type, fn) => { listeners[type] = fn; }, removeEventListener: (type) => { delete listeners[type]; },
         activeElement: row2,
       },
