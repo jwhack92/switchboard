@@ -162,15 +162,16 @@ async function runChecks(run, out, results) {
     };
     const all = () => page.waitFor('all sessions', `openSessions.size === ${COUNT} && [...openSessions.values()].every((e) => !e.history && !terminalWriteBuffers.has(e.session.sessionId) && e.terminal.buffer.active.length > ${LINES})`, WAIT_MS);
     await same('after the switches');
-    // One reads far up in the session on screen, and in one behind it.
+    // One reads far up in the session on screen, where something is selected, and in one behind it.
     const [behind, shown] = SESSIONS;
     await go(shown);
     await sleep(500); // for some frames it goes to its end
-    const PLACES = `[${q(shown.id)}, ${q(behind.id)}].map((id) => { const { terminal } = openSessions.get(id), { active } = terminal.buffer; return [active.baseY - active.viewportY, active.getLine(active.viewportY).translateToString(true)]; })`;
+    const PLACES = `[${q(shown.id)}, ${q(behind.id)}].map((id) => { const { terminal } = openSessions.get(id), { active } = terminal.buffer; return [active.baseY - active.viewportY, active.getLine(active.viewportY).translateToString(true), terminal.getSelection()]; })`;
     await page.value(`void (openSessions.get(${q(shown.id)}).terminal.scrollLines(-1200), openSessions.get(${q(behind.id)}).terminal.scrollLines(-700))`, WAIT_MS);
+    await page.value(`(() => { const { terminal } = openSessions.get(${q(shown.id)}); terminal.select(3, terminal.buffer.active.viewportY + 2, 40); })()`, WAIT_MS);
     await sleep(300);
     const places = await page.value(PLACES, WAIT_MS);
-    if (places[0][0] < 1000 || places[1][0] < 500) throw new Error(`the terminals were not scrolled: ${JSON.stringify(places)}`);
+    if (places[0][0] < 1000 || places[1][0] < 500 || !places[0][2]) throw new Error(`the terminals were not scrolled: ${JSON.stringify(places)}`);
     // On a computer eight times slower the time ran out here, and most sessions lost what main had not kept.
     await page.send('Emulation.setCPUThrottlingRate', { rate: 8 });
     await reload();

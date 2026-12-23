@@ -70,7 +70,13 @@
     if (document.hasFocus()) back(entry);
   }
 
-  const api = { holdsText, screenChanged, leave: (id) => leave(openSessions.get(id)) };
+  /** When a line that may still be unsent was typed, or 0: for the page that shows the session next (session-snapshot.js). */
+  function typedSinceTurn(entry) {
+    const typedAt = window.PromptTyping.typedAt(entry);
+    return typedAt > (busySince.get(entry) || 0) ? typedAt : 0;
+  }
+
+  const api = { holdsText, screenChanged, typedSinceTurn, leave: (id) => leave(openSessions.get(id)) };
   window.UnsentText = api;
 
   window.addEventListener('blur', () => { if (!document.hasFocus()) for (const entry of openSessions.values()) leave(entry); }); // not when a preview in the page takes it

@@ -6,7 +6,7 @@
 // (session-handover.js).
 //
 // Depends on globals: openSessions (app.js), flushTerminalBuffer, writeInPieces (terminal-manager.js),
-// TerminalCarry (terminal-carry.js)
+// TerminalCarry (terminal-carry.js), UnsentText (unsent-text.js), PromptTyping (prompt-typing.js)
 
 // xterm calls back within milliseconds. Not at all when the terminal is
 // disposed of meanwhile; the move then goes on without a snapshot.
@@ -65,7 +65,9 @@ function asText(entry) {
 function toHandOver(entry) {
   let carried = null;
   try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
-  if (carried) return { ...carried, text: carried.text + unserialized(entry) };
+  // Or a line that was typed and never sent would no longer be told from one the program suggests.
+  const typedAt = window.UnsentText?.typedSinceTurn(entry) || 0;
+  if (carried) return { rows: { ...carried.rows, typedAt }, text: carried.text + unserialized(entry) };
   return asText(entry);
 }
 
@@ -100,12 +102,18 @@ function snapshotSession(sessionId, read = asText) {
  */
 function takeRowsIn(entry, rows) {
   const { history } = entry;
+  if (rows.typedAt) window.PromptTyping?.wasTyped(entry, rows.typedAt);
   const isNarrower = rows.moved && entry.fitted && entry.terminal.cols < rows.cols;
   if (history && !isNarrower) {
     history.sized = true;
-    if (TerminalCarry.give(entry, rows)) {
-      if (rows.ydisp < rows.ybase) entry.placed = {}; // a fit that began before does not go to the end
-      return;
+    try {
+      if (TerminalCarry.give(entry, rows)) {
+        if (rows.ydisp < rows.ybase) entry.placed = {}; // a fit that began before does not go to the end
+        return;
+      }
+    } catch (e) {
+      console.warn('[terminal] its lines come as text', e);
+      entry.terminal.reset(); // half of them may be in it
     }
     entry.terminal.resize(rows.cols, rows.rows);
   }

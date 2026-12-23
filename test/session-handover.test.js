@@ -733,6 +733,30 @@ test('the same when the terminals go as they are: slow pages, two reloads at onc
   assert.ok(carried > 100 && twice > 10, `${carried} went as they are, ${twice} pages went before they had it`);
 });
 
+test('what a page can not put in as it is comes as text, and an unsent line stays one', async () => {
+  const from = page({ cols: 60, rows: 10, carry: true });
+  const { terminal } = Object.assign(from.open('s'), { outputMark: 1 });
+  await new Promise((done) => terminal.write('one\r\n'.repeat(200) + '> half a line', done));
+  from.context.window.UnsentText = { typedSinceTurn: () => 77 };
+  const { rows, text } = structuredClone(await from.context.snapshotSession('s', from.context.toHandOver));
+  assert.equal(rows.typedAt, 77);
+  for (const fails of [false, true]) {
+    const to = page({ cols: 80, rows: 24, carry: true });
+    const entry = to.open('s');
+    const typed = [];
+    to.context.window.PromptTyping = { wasTyped: (...args) => typed.push(args) };
+    entry.history = {};
+    // In the middle of it: some lines are in the terminal already.
+    if (fails) { const { lines } = entry.terminal._core.buffers.normal; const { set } = lines; let left = 9; lines.set = function (...args) { if (left-- === 0) { lines.set = set; throw new Error('another xterm'); } return set.apply(this, args); }; }
+    to.context.console = { warn() {} };
+    to.rows('s', rows);
+    to.receive('s', text, 1);
+    assert.deepEqual(await to.lines('s'), [...Array(200).fill('one'), '> half a line'], fails ? 'as text' : 'as they are');
+    assert.equal(entry.terminal.cols, 60);
+    assert.deepEqual(typed, [[entry, 77]]);
+  }
+});
+
 // --- The page takes a session over (app.js) ---
 
 const ADOPT = "/** The banner an adopt shows when the session it was carrying is already gone. */";

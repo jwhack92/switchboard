@@ -98,6 +98,11 @@
   /** When the user or the app last put text or a key into it, or 0. */
   const typedAt = (entry) => Math.max(keys.get(entry)?.atMs || 0, pasted.get(entry)?.atMs || 0);
 
+  /** It was typed into before it came to this page. */
+  function wasTyped(entry, atMs) {
+    if (!keys.has(entry)) keys.set(entry, { count: 0, atMs });
+  }
+
   const countOf = (entry) => keys.get(entry)?.count || 0;
   const asks = (entry) => typeof sessionSignals !== 'undefined' && !!sessionSignals.get(entry.session.sessionId)?.needsYou;
 
@@ -310,7 +315,7 @@
     return false;
   }
 
-  const api = { noteKey, typedAt, isTyping, atRest, notePaste, mayEnter, settled, targetOnScreen, whyNot, check, typeText, typeWhenReady, send, typeCommand, typeSlashCommand, sendCommand };
+  const api = { noteKey, wasTyped, typedAt, isTyping, atRest, notePaste, mayEnter, settled, targetOnScreen, whyNot, check, typeText, typeWhenReady, send, typeCommand, typeSlashCommand, sendCommand };
   if (typeof window !== 'undefined') window.PromptTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

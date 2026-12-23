@@ -101,6 +101,16 @@ test('text typed while it works is looked at when the turn has ended', (t) => {
   assert.deepEqual(page.reports, [['a', true]]);
 });
 
+test('for the next page that shows it: when the line was typed, unless a turn has begun since', (t) => {
+  const page = boot(t);
+  const a = page.openSessions.get('a');
+  assert.equal(page.window.UnsentText.typedSinceTurn(a), 0);
+  page.typed.a = 50;
+  assert.equal(page.window.UnsentText.typedSinceTurn(a), 50);
+  page.signal('a', { busy: true, busySinceMs: 60 });
+  assert.equal(page.window.UnsentText.typedSinceTurn(a), 0, 'that was sent');
+});
+
 test('a terminal that ended, was moved or is a plain one is let alone', (t) => {
   const page = boot(t);
   for (const more of [{ closed: true }, { session: { sessionId: 'a', type: 'terminal' } }]) {
