@@ -45,7 +45,7 @@ function createWindowReturn({ find, isShown }) {
       returning.delete(windowId);
       const sessions = had ? [...new Set([...record.sessions, ...waiting(had)])] : record.sessions;
       if (!sessions.length) return;
-      closedWindows.push({ ...record, sessions, activeSessionId: record.activeSessionId || had?.activeSessionId || null, id: windowId });
+      closedWindows.push({ ...record, bounds: record.bounds || had?.bounds || null, sessions, activeSessionId: record.activeSessionId || had?.activeSessionId || null, id: windowId });
       while (closedWindows.length > CLOSED_MAX) {
         // First one that has nothing to bring back: its place is taken for nothing.
         const empty = closedWindows.findIndex((one) => !waiting(one).length);
