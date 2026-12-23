@@ -95,6 +95,9 @@
     keys.set(entry, { count: countOf(entry) + 1, atMs: Date.now() });
   }
 
+  /** When the user or the app last put text or a key into it, or 0. */
+  const typedAt = (entry) => Math.max(keys.get(entry)?.atMs || 0, pasted.get(entry)?.atMs || 0);
+
   const countOf = (entry) => keys.get(entry)?.count || 0;
   const asks = (entry) => typeof sessionSignals !== 'undefined' && !!sessionSignals.get(entry.session.sessionId)?.needsYou;
 
@@ -307,7 +310,7 @@
     return false;
   }
 
-  const api = { noteKey, isTyping, atRest, notePaste, mayEnter, settled, targetOnScreen, whyNot, check, typeText, typeWhenReady, send, typeCommand, typeSlashCommand, sendCommand };
+  const api = { noteKey, typedAt, isTyping, atRest, notePaste, mayEnter, settled, targetOnScreen, whyNot, check, typeText, typeWhenReady, send, typeCommand, typeSlashCommand, sendCommand };
   if (typeof window !== 'undefined') window.PromptTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

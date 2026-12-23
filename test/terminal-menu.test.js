@@ -217,3 +217,40 @@ test('the Menu key and Shift+F10 open it once, and the program gets neither', ()
   assert.equal(press('F10', { shiftKey: true, ctrlKey: true }), true);
   assert.equal(opened.length, 2);
 });
+
+test('a selected command goes into a new terminal of the folder: whole, only of a session, and only when it is one line', async () => {
+  const page = await setup(lines('  npm run build -- --mode', '  production'), { cols: 30 });
+  const put = [];
+  page.ctx.window.RunInTerminal = { commandIn: (text) => (text.includes('\n') ? '' : text.trim()), putIntoNew: (...args) => put.push(args) };
+  page.entry.session.projectPath = '/work/harbor';
+  const has = (...args) => page.labels(...args).includes('Put into a new terminal');
+  assert.equal(has(), false, 'nothing is selected');
+  page.select('npm test');
+  page.press('Put into a new terminal');
+  page.select('one\ntwo', { start: { x: 0, y: 5 }, end: { x: 3, y: 6 } });
+  assert.equal(has(), false);
+  page.select('npm run build -- --mode\n  production', { start: { x: 2, y: 0 }, end: { x: 12, y: 1 } });
+  page.press('Put into a new terminal');
+  assert.deepEqual(put, [['/work/harbor', 'npm test'], ['/work/harbor', 'npm run build -- --mode production']]);
+  // The suggested command under the pointer needs no selection.
+  page.ctx.window.RunInTerminal.commandIn = (text) => text;
+  page.terminal.clearSelection();
+  assert.equal(has({ link: { kind: 'command', text: 'lamp on' } }), true);
+  assert.equal(has({ link: { kind: 'file', text: 'lamp.js' } }), false);
+  page.entry.session.type = 'terminal';
+  page.select('npm test');
+  assert.equal(has(), false);
+});
+
+test('text put at the prompt of a session that is not on screen is marked there as not sent', async () => {
+  const page = await setup('hello');
+  const left = [];
+  page.ctx.window.UnsentText = { leave: (id) => left.push(id) };
+  page.add('other');
+  page.select('hello');
+  const target = page.items().find((one) => one.label === 'Put at the prompt of').submenu[0];
+  await target.onClick();
+  page.seen.answer = { typed: false, why: 'x' };
+  await target.onClick();
+  assert.deepEqual(left, ['other']);
+});

@@ -161,7 +161,7 @@ function showNewSessionPopover(project, anchorEl) {
   setTimeout(() => { if (popover.isConnected) document.addEventListener('mousedown', onClickOutside); }, 0);
 }
 
-/** cloud: the terminal is one for a cloud session, and runs claude (cloud-sessions.js). */
+/** Answers its ID, or nothing when it did not open. cloud: the terminal is one for a cloud session, and runs claude (cloud-sessions.js). */
 async function launchTerminalSession(project, { cloud = null } = {}) {
   const stillWanted = takeViewTurn();
   const sessionId = crypto.randomUUID();
@@ -208,6 +208,7 @@ async function launchTerminalSession(project, { cloud = null } = {}) {
 
   placeOpened(entry, stillWanted());
   pollActiveSessions();
+  return sessionId;
 }
 
 /**
