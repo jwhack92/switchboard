@@ -212,6 +212,22 @@ async function runChecks(run, out, results) {
     await page.waitFor('the card to be as the others', `!document.querySelector('.grid-answers')`);
   });
 
+  await check('the arrow to one that asks out of view is right after a jump past it', async () => {
+    await page.eval(`terminalsEl.scrollTo({ top: 0, behavior: 'instant' })`);
+    await settle();
+    const id = await page.eval(`(() => { const all = [...gridCards].filter(([, el]) => el.getBoundingClientRect().top > terminalsEl.getBoundingClientRect().bottom); return all[0][0]; })()`);
+    await type(id, 'permit');
+    const says1 = (arrow) => page.waitFor(`the arrow ${arrow}`, `document.getElementById('grid-needs-btn').textContent === '1 needs you ${arrow}'`);
+    await says1('\u2193');
+    await page.eval(`terminalsEl.scrollTo({ top: terminalsEl.scrollHeight, behavior: 'instant' })`);
+    await says1('\u2191');
+    await page.click('#grid-needs-btn', '1 needs you');
+    await hasKeyboard(page, id);
+    await page.key('1', { code: 'Digit1', keyCode: 49, text: '1' });
+    await says(page, id, 'answered: 1');
+    await settle();
+  });
+
   // Chromium takes contexts away when there are too many of them, or when the driver starts again.
   await check('cards of one width have the same columns, drawn with the graphics card or without', async () => {
     const drawn = `[...gridCards.keys()].map((id) => [...openSessions.get(id).terminal.element.querySelectorAll('canvas')].map((el) => el.getContext('webgl2')).find((gl) => gl && !gl.isContextLost()) || null)`;
