@@ -361,6 +361,7 @@ contextBridge.exposeInMainWorld('api', {
   getLogState: () => ipcRenderer.invoke('log-state'),
   setLogDetail: (on) => ipcRenderer.invoke('log-detail-set', on),
   showLog: () => ipcRenderer.invoke('log-show'),
+  getDataFolder: () => ipcRenderer.invoke('data-folder'),
   onLogDetail: (cb) => ipcRenderer.on('log-detail', (_e, on) => cb(on)),
   logShown: (kind, place) => ipcRenderer.send('shown', kind, place),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),

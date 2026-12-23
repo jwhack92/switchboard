@@ -681,6 +681,13 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label">Data folder</span>
+            <div class="settings-description" id="sv-data-folder"></div>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label">Log</span>
             <div class="settings-description">What the app did and what went wrong, for looking for a fault. <span id="sv-log-size"></span></div>
           </div>
@@ -760,7 +767,7 @@
     notifySettings.wire(settingsViewerBody);
     anywhereSettings.wire(settingsViewerBody);
     if (!isProject) window.SessionKeep?.showOverview(field('sv-keep-text'));
-    if (!isProject) { window.KeysSettings?.attach(field('sv-keys')); window.LogSettings?.attach(settingsViewerBody); }
+    if (!isProject) { window.KeysSettings?.attach(field('sv-keys')); window.LogSettings?.attach(settingsViewerBody); window.DataFolderSettings?.attach(settingsViewerBody); }
 
     const saveError = field('sv-save-error');
 

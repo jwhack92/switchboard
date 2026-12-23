@@ -22,7 +22,7 @@ const NO_TITLE = { plain: '', stems: new Set() };
  * titles()                           [{ id, title }] of every session, as db.js keeps them
  * sessions()                         every session: [{ sessionId, folder, projectPath, created, modified, listed }];
  *                                    listed: the sidebar can show it
- * searchStart(words)                 the session ids db.js finds: title and the start of the text
+ * searchStart(words, signal)         a promise of the ids of the sessions with all words in the title or the start of the text
  * labels()                           Map of session id -> its labels, of those that have some
  */
 function createConversationSearch({ index, sessions, titles, searchStart, labels = () => new Map(), now = Date.now }) {
@@ -154,7 +154,8 @@ function createConversationSearch({ index, sessions, titles, searchStart, labels
     if (signal.aborted) return null;
     const { ready, behind, failed, done, files } = index.state();
     const whole = !!answer && ready;
-    const start = new Set((whole && !behind && !before.behind) || more.some ? [] : searchStart(words));
+    const start = new Set((whole && !behind && !before.behind) || more.some ? [] : await searchStart(words, signal));
+    if (signal.aborted) return null;
     const worth = new Map(answer ? answer.places.map((place, i) => [place, answer.points?.[i] ?? 0]) : []);
     const passageAt = new Map(answer ? answer.passages.map((p, i) => [answer.places[i], p]) : []);
 

@@ -53,6 +53,10 @@ When the program is replaced in another way while it runs (a package manager, a 
 
 A copy that runs from a source folder: [Changing the version, and going back](upgrade.md).
 
+## How large the data gets
+
+**Global settings**, **Updates and log**, names the data folder with its size, its largest parts and what the app did last to make it smaller. That happens by itself, at most once a month: the token numbers at a start, in a process of their own, the list of sessions when you quit, which then takes about a second longer. No session, name, setting or number goes with it. Of an agent whose transcript has been gone for a month the numbers are kept per day instead of per answer, which no page showed. Token numbers from before a rebuild are kept too, as `token-usage.db.before-rebuild-…`: the app does not read that file, and you can delete it.
+
 ## When something goes wrong: the log
 
 **Global settings**, **Updates and log**, says how large the log is, up to 8 MB, and shows its file. **Write more detail until the app closes** holds at once in every window and is off again after a restart: use it before you repeat a fault.
