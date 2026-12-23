@@ -14,7 +14,8 @@
 //
 // Only this may take text away: the program or the user clears it, a full terminal
 // (10,000 lines) lets go of its oldest, and after a crash of the page there is what main
-// has kept, the last 256 KB.
+// has kept, the last 256 KB. And the console of Windows 10 loses a letter at the edge at
+// times (numbered.js): that is let through, with a NOTE.
 //
 // It stops at the first fault. With --go-on it writes each one down and goes on, and what
 // that terminal had until then is not looked at again; it fails at the end all the same.
@@ -57,7 +58,8 @@ const READ = (id) => `(() => {
   const { buffer: { normal }, rows, _core } = entry.terminal;
   let text = '';
   for (let y = 0; y < normal.length; y++) { const line = normal.getLine(y); text += (line.isWrapped ? '' : '\\n') + line.translateToString(true); }
-  return { text, length: normal.length, full: normal.length >= ${SCROLLBACK} + rows, waits: terminalWriteBuffers.has(${JSON.stringify(id)}) || _core._writeBuffer._pendingData > 0 };
+  if (!entry.widthsHad) { const had = entry.widthsHad = new Set([entry.terminal.cols]); entry.terminal.onResize(({ cols }) => had.add(cols)); }
+  return { text, widths: [...entry.widthsHad], length: normal.length, full: normal.length >= ${SCROLLBACK} + rows, waits: terminalWriteBuffers.has(${JSON.stringify(id)}) || _core._writeBuffer._pendingData > 0 };
 })()`;
 
 async function runChecks(run, out, results) {
@@ -98,14 +100,16 @@ async function runChecks(run, out, results) {
   const says = (id, text) => `!!${READ(id)}?.text.includes(${JSON.stringify(text)})`;
 
   async function verify(one, { cleared = false, crashed = false, rebuilt = false } = {}) {
-    const { text: printed, length, full: isFull } = await read(one);
+    const { text: printed, length, full: isFull, widths } = await read(one);
+    for (const cols of widths) one.widths.add(cols).add(cols + 1); // main gives the console a column more at times
     const whole = printed.replace(ASIDE, '');
     const text = one.from ? whole.slice(whole.includes(`#${one.from}:`) ? whole.indexOf(`#${one.from}:`) : whole.length) : whole;
     // Full before what it printed in this step, or by that: as many lines may be gone as came, and more where a long one takes several rows.
     // The terminal of another page can be wider and have room again, or narrower and hold fewer.
     const came = (one.to - one.seen) * ROWS_MOST;
     const full = isFull || one.length + came >= SCROLLBACK;
-    const now = look(text, { wiped: one.wipes, atMost: ROWS_ON_SCREEN });
+    const now = look(text, { wiped: one.wipes, atMost: ROWS_ON_SCREEN, widths: [...one.widths] });
+    for (const [n, note] of now.notes) if (!one.noted.has(n)) { one.noted.add(n); console.log(`NOTE ${one.name}: ${note}`); }
     if (now.wrong) throw new Error(`${one.name}: ${now.wrong}`);
     // The colours are in what main keeps, and not in this text.
     if (crashed && now.first > one.first && text.length < MAIN_KEEPS * 0.6) throw new Error(`${one.name}: after a crash its lines began at ${now.first} and not at ${one.first}, with ${text.length} characters`);
@@ -233,12 +237,12 @@ async function runChecks(run, out, results) {
     await ready(page);
     await inMain(`Object.assign(globalThis, process.getBuiltinModule('module').createRequire(process.execPath)('electron')); 1`);
     await openOlder(page);
-    for (const { id, title } of BOATS) all.push({ id, name: `"${title}"`, page, to: 0, wiped: 0, wipes: [], seen: 0, length: 0, first: null, before: '', isPlain: false, aside: false });
+    for (const { id, title } of BOATS) all.push({ id, name: `"${title}"`, page, to: 0, wiped: 0, wipes: [], widths: new Set(), noted: new Set(), seen: 0, length: 0, first: null, before: '', isPlain: false, aside: false });
     for (const one of all) { await show(one); await programOf(run, one.id); }
     const known = await page.eval('[...openSessions.keys()]');
     await page.eval(`launchTerminalSession({ projectPath: ${JSON.stringify(run.harbor)} }).then(() => 1)`);
     const id = await page.waitFor('the plain terminal', `[...openSessions.keys()].find((id) => !${JSON.stringify(known)}.includes(id))`);
-    all.push({ id, name: 'the plain terminal', page, to: 0, wiped: 0, wipes: [], seen: 0, length: 0, first: null, before: '', isPlain: true, aside: false });
+    all.push({ id, name: 'the plain terminal', page, to: 0, wiped: 0, wipes: [], widths: new Set(), noted: new Set(), seen: 0, length: 0, first: null, before: '', isPlain: true, aside: false });
     for (const one of all) { await print(one, 120, 0); await verify(one); }
     await picture();
   });
