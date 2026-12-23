@@ -79,15 +79,14 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
     await commit(at.page);
     await write(at.page, '#git-commit-text', MESSAGE);
     await sleep(6000); // Chromium by itself writes the store after five seconds
-    const before = { store: await storeOf(at.page), held: null };
+    const before = await storeOf(at.page);
     await quitAll(at);
-    before.held = held(run);
 
     // This one.
     at = await go(newDir);
     await reopen(at);
-    let store = await storeOf(at.page);
-    say('texts: this version has the store of the pages as it was', differences(before.store, store));
+    const store = await storeOf(at.page);
+    say('texts: this version has the store of the pages as it was', differences(before, store));
     say('texts: the message of a commit from the older version stands in its field', differences(MESSAGE, await commit(at.page)));
     await write(at.page, '#git-commit-text', `${MESSAGE}, and the gate`);
     let page = await pageOf(at.app, drafted);
@@ -148,6 +147,7 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
   }
 
   async function atonce(run) {
+    if (process.platform !== 'linux') { console.log('NOTE atonce: not tried, it reads /proc'); return; }
     const app = path.join(run.root, 'app');
     await quitAll(await fill(run));
     const mains = () => fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid)).filter((pid) => {
@@ -222,6 +222,7 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
   const ON_SCREEN = `[document.getElementById('status-bar')?.innerText.replace(/\\s+/g, ' '), ...[...document.querySelectorAll('.has-news, [class*="-dot"]')].filter((el) => el.offsetParent).map((el) => el.id || el.className), ...${ASKED}]`;
 
   async function time(run) {
+    if (process.platform !== 'linux') { console.log('NOTE time: not tried, it reads /proc'); return; }
     const app = path.join(run.root, 'app'), WATCH_MS = 32000;
     await quitAll(await fill(run));
     putVersion(oldDir, app);
