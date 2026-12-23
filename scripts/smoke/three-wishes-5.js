@@ -129,7 +129,7 @@ async function runChecks(run, out, results) {
       await mouse('mousePressed', from, { button: 'left', clickCount: 1 });
       await mouse('mouseMoved', to, { button: 'left', buttons: 1 });
       await mouse('mouseReleased', to, { button: 'left', clickCount: 1 });
-      await rightClick(to)();
+      await rightClick({ x: to.x - 20, y: to.y })(); // on what is selected: beside it, the browser would drop the selection
       await page.waitFor('the lines in the menu', `[...document.querySelectorAll('.ctx-item')].some((el) => el.textContent.includes('lines 28 to 29'))`);
       await page.escape();
       await page.waitFor('the menu to close', `!(${menuOpen})`);

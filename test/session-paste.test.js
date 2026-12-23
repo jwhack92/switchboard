@@ -156,6 +156,14 @@ test('a picture that cannot be written says so', async (t) => {
   assert.match(made.error, /could not be saved/);
 });
 
+test('on Windows a path has one kind of slash, also one that was put together with the name Git gives', () => {
+  const at = (kind, file, platform = 'win32') => textForPaths([file], kind, platform).text;
+  assert.equal(at(claude(), 'C:\\work\\harbor/src/tide table.js'), '"C:\\work\\harbor\\src\\tide table.js" ');
+  assert.equal(at(plain('cmd.exe'), 'C:/work/harbor/a.js'), '"C:\\work\\harbor\\a.js" ');
+  assert.equal(at(claude('wsl --'), 'C:\\work\\harbor/a.js'), "'/mnt/c/work/harbor/a.js' ");
+  assert.equal(at(plain('/bin/sh'), '/work/a\\b/c.js', 'linux'), "'/work/a\\b/c.js' ", 'elsewhere the other one is part of a name');
+});
+
 test('over SSH it is said that the file is not there', async () => {
   const made = handlers({ terminalKind: claude('ssh h --') })['session-paste-paths']('s', ['C:\\x']);
   assert.equal(made.text, "'C:\\x' ");
