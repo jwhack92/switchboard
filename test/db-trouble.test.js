@@ -34,8 +34,9 @@ const HELPERS = `
     const say = (what) => { Atomics.store(until, 0, what); Atomics.notify(until, 0); };
     return { free: once(other, 'exit'), release() { say(1); }, count() { say(2); } };
   }
-  /** A start whose db.js failed with this code. Ends when the app would. during(n) runs while box n is open; quit: the user presses Quit. */
-  function start(code, { lock = true, quit = false, during = () => {}, load = () => require('./db') } = {}) {
+  /** A start whose db.js failed with this code. Ends when the app would. during(n) runs while box n is open; quit: the user presses Quit;
+   *  closesIn: how long a box takes to go, null: it never says so. */
+  function start(code, { lock = true, quit = false, during = () => {}, load = () => require('./db'), closesIn = 0 } = {}) {
     return new Promise((resolve) => {
       const seen = { boxes: [], did: [] };
       const app = { requestSingleInstanceLock: () => lock, whenReady: async () => {}, relaunch: () => seen.did.push('relaunch'),
@@ -45,13 +46,13 @@ const HELPERS = `
         showMessageBox: (box) => new Promise((done) => {
           seen.boxes.push(box.message + ' ' + (box.detail || ''));
           if (quit || !box.signal) { done({ response: 0 }); return; }
-          box.signal.addEventListener('abort', () => done({ response: 0 }));
+          box.signal.addEventListener('abort', () => { if (closesIn !== null) setTimeout(() => { seen.did.push('box gone'); done({ response: 0 }); }, closesIn); });
           during(seen.boxes.length);
         }),
       };
       const log = { info() {}, warn() {}, error() {} };
       const took = require('./db-trouble').waitForDatabase(Object.assign(new Error(code), { code }),
-        { app, dialog, log, mainFaults: { noteMainLoaded() {}, noteExitPath() {} }, dbPath: FILE, load, lookEveryMs: 10 });
+        { app, dialog, log, mainFaults: { noteMainLoaded() {}, noteExitPath() {} }, dbPath: FILE, load, lookEveryMs: 10, boxGoneMs: 1500 });
       if (!took) resolve(null);
     });
   }
@@ -101,7 +102,7 @@ test('a start on a database in use waits, and goes on by itself', async () => {
     out.left = fs.readdirSync(path.dirname(FILE)).filter((n) => /tmp|damaged/.test(n))`);
   assert.equal(out.start.boxes.length, 1);
   assert.match(out.start.boxes[0], /^Another program is using Switchboard's database\. .*\(SQLITE_BUSY\)/s);
-  assert.deepEqual([out.start.did, out.name, out.left], [['relaunch', 'exit 0'], 'Mine', []]);
+  assert.deepEqual([out.start.did, out.name, out.left], [['box gone', 'relaunch', 'exit 0'], 'Mine', []]);
 });
 
 test('a full disk is waited for until something fits on it again', async () => {
@@ -110,14 +111,14 @@ test('a full disk is waited for until something fits on it again', async () => {
     out.start = await start('SQLITE_FULL'); out.tries = tries; out.left = fs.readdirSync(path.dirname(FILE)).filter((n) => /tmp/.test(n))`);
   assert.equal(out.start.boxes.length, 1);
   assert.match(out.start.boxes[0], /^The disk is full/);
-  assert.deepEqual([out.start.did, out.tries, out.left], [['relaunch', 'exit 0'], 4, []]);
+  assert.deepEqual([out.start.did, out.tries, out.left], [['box gone', 'relaunch', 'exit 0'], 4, []]);
 });
 
 test('when something else is wrong by then, the box says that', async () => {
   const out = await run(`let tries = 0; const busy = () => { if (++tries === 1) throw Object.assign(new Error(), { code: 'SQLITE_READONLY' }); return { recovery: null, closeDb() {} }; };
     out.start = await start('SQLITE_BUSY', { load: busy })`);
   assert.deepEqual(out.start.boxes.map((b) => b.split('.')[0]), ["Another program is using Switchboard's database", 'Switchboard cannot read and write its database']);
-  assert.deepEqual(out.start.did, ['relaunch', 'exit 0']);
+  assert.deepEqual(out.start.did, ['box gone', 'box gone', 'relaunch', 'exit 0']);
 });
 
 test('a recovery made on the way is told, for the next start does not know of it', async () => {
@@ -135,7 +136,15 @@ test('Quit ends the app, a second instance does not ask, and other errors stay w
   assert.deepEqual(out.second, { boxes: [], did: ['exit 0'] });
   assert.deepEqual(out.others, [null, null]);
   assert.match(out.odd.boxes[1], /^Switchboard cannot open its database something new/);
-  assert.deepEqual(out.odd.did, ['exit 1']);
+  assert.deepEqual(out.odd.did, ['box gone', 'exit 1']);
+});
+
+// On Windows a thread of its own shows the box. A process that ends under it can crash.
+test('the app does not end before its box is gone, but does not wait for ever', async () => {
+  const out = await run(`const load = () => ({ recovery: null, closeDb() {} });
+    [out.slow, out.never] = await Promise.all([start('SQLITE_BUSY', { load, closesIn: 300 }), start('SQLITE_BUSY', { load, closesIn: null })])`);
+  assert.deepEqual(out.slow.did, ['box gone', 'relaunch', 'exit 0']);
+  assert.deepEqual(out.never.did, ['relaunch', 'exit 0']);
 });
 
 test('a file that should be repaired but is in use is not taken for unreadable', async () => {

@@ -244,3 +244,24 @@ test('two that both hold the keyboard do not pass it to each other for ever: the
   lower.parts[0].focus();
   assert.equal(document.activeElement, upper.parts[0]);
 });
+
+test('a dialog that opens while a message waits for its answer lies under it, and neither fights for the keyboard', () => {
+  const { app, dialog, document, terminal } = boot();
+  const message = dialog('add-project-overlay app-dialog-overlay', ['OK']);
+  let taken = 0;
+  document.addEventListener('focusin', (e) => { // as dialogs.js does
+    if (message.overlay.isConnected && !message.overlay.contains(e.target)) { assert.ok(++taken < 10, 'for ever'); message.parts[0].focus(); }
+  }, true);
+  message.parts[0].focus();
+  const later = dialog();
+  app.holdDialogKeys(later.overlay);
+  assert.deepEqual([message, later].map(({ overlay }) => app.isTopLayer(overlay)), [true, false]);
+  later.parts[0].focus();
+  assert.equal(document.activeElement, message.parts[0]);
+  message.overlay.remove();
+  later.parts[1].focus();
+  terminal.focus();
+  assert.equal(document.activeElement, later.parts[1], 'answered, the dialog has it');
+  dialog('quit-question', ['Cancel']);
+  assert.equal(app.isTopLayer(later.overlay), false);
+});

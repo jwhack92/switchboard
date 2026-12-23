@@ -42,7 +42,7 @@ const TEMPLATE = /^(?:\.github\/|docs\/)?pull_request_template(?:\.(?:md|txt))?$
  * What git and gh printed, to be shown: an address in it can hold a password. Also one with a "/" in
  * it, which git takes for a part of the path and does not hide, and a token behind the "?".
  */
-const asText = (output) => plain(output).replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)(?:[^\s/?#'"<>]+@|[^\s/?#'"<>:]*:[^\s<>]*?@)/gi, '$1')
+const asText = (output) => plain(output).replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)(?:[^\s/?#'"<>]+@|[^\s/?#'"<>:]*:[^\s<>]*?@)(?:[^\s/?#'"<>]*@)*/gi, '$1')
   .replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/[^\s?'"<>]*)\?[^\s'"<>]+/gi, '$1');
 /** What git asks the other side with. Nobody can type anything here. */
 const netEnv = () => ({ ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' });

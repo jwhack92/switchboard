@@ -231,8 +231,6 @@ function createProjectFile(projectId, name, content) {
   return { ok: true, filePath, created: true };
 }
 
-// One for all: localeCompare with options makes a new one for every comparison.
-const BY_NAME = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /** Files the user has dropped into this project's durable context folder. */
 function addedFilesAtRoot(root) {
@@ -249,7 +247,9 @@ function addedFilesAtRoot(root) {
     // and nothing shows its size or date.
     files.push({ name: entry.name, relativePath: path.join(ADDED_FILES_DIR, entry.name), type: 'file' });
   }
-  files.sort((a, b) => BY_NAME.compare(a.name, b.name));
+  // One for all: localeCompare with options makes a new one for every comparison.
+  const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  files.sort((a, b) => byName.compare(a.name, b.name));
   return { dirPath, files };
 }
 
@@ -1007,9 +1007,7 @@ async function removeCheckout({ path: checkout, sourcePath }, force) {
 
 /** Source repository of a project worktree folder, for task inheritance. */
 function worktreeParentFor(folderPath) {
-  if (!folderPath) return null;
-  const folder = db.listAllProjectFolders().find(f => f.mode === 'worktree' && f.path === folderPath);
-  return folder?.sourcePath || null;
+  return folderPath ? db.worktreeSourceOf(folderPath) : null;
 }
 
 // --- Launch context ---

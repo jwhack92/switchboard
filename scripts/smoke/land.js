@@ -110,6 +110,25 @@ async function checkLand({ page, run, out, tab, picture }) {
     await page.waitFor('the line to go', `!document.querySelector('.wt-landed')`, 15000);
     if (head('main') !== start || git(repo, 'status', '--porcelain') || fs.existsSync(path.join(repo, 'pier.js'))) throw new Error('main is not as it was');
 
+    // Several from the list: those that fit go in one after the other, and each has its line at the end.
+    for (const name of ['dock pier', 'dock crane', 'dock buoy']) await page.eval(`(() => { const box = document.querySelector('.wt [aria-label="Choose ${name}"]'); box.focus(); box.click(); })()`);
+    await pictures('chosen');
+    await press('Merge the 3 chosen branches into another branch');
+    await isReady('Merge 2 branches');
+    await page.eval(`document.querySelector('${goButton}').focus()`);
+    await page.enter();
+    await page.waitFor('a line for each', `[...document.querySelectorAll('.gl-ends li')].map((row) => [...row.children].map((part) => part.textContent).join(' ')).join('|') === 'work/buoy Merged.|work/crane Merged.|work/pier Left out. Does not fit with “work/crane”. 1 file would have a conflict.'`, 15000);
+    if (git(repo, 'rev-list', '--count', '--merges', `${start}..main`) !== '2' || !fs.existsSync(path.join(repo, 'buoy.js'))) throw new Error('not both are merged');
+    await pictures('several-done');
+    await page.eval(`document.querySelector('.gl-dialog [aria-label="Undo the merge into main"]').focus()`); // the list below has one too
+    await page.enter();
+    await says('that all of it is undone', '.gl-status', 'is where it was before the merge');
+    if (head('main') !== start || git(repo, 'status', '--porcelain')) throw new Error('main is not as it was after several');
+    await page.escape();
+    await page.waitFor('the dialog to close', `!document.querySelector('.gl-dialog')`);
+    await page.waitFor('nothing to be chosen', `!!document.querySelector('.wt') && !document.querySelector('.wt-choose:checked')`, 15000);
+    await page.waitFor('the keyboard to be in the list', `document.querySelector('.wt').contains(document.activeElement)`);
+
     // Two that fit with main and not with each other: the session of the second one is asked.
     await press('Merge work/pier into another branch');
     await isReady('Merge');

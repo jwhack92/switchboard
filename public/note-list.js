@@ -15,7 +15,7 @@
   function leftOutText(leftOut) {
     const { more, large, links, unread } = leftOut || {};
     const parts = [
-      more && 'files past the first 5,000',
+      more && 'files past the first 5,000 or 100 MB',
       large && `${plural(large, 'file', 'files')} over 2 MB`,
       links && plural(links, 'symbolic link', 'symbolic links'),
       unread && `${plural(unread, 'file or folder', 'files or folders')} that could not be read`,

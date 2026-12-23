@@ -181,6 +181,10 @@ test('a target that is checked out nowhere is merged into without a folder', nee
   assert.equal(gitIn(repo, 'log', '-1', '--format=%B', 'release/1-ü'), 'Größe\n\nmore');
   assert.equal(gitIn(repo, 'show', 'release/1-ü:new.txt'), 'new');
   assert.equal(gitIn(repo, 'status', '--porcelain'), before);
+  setRef(repo, 'refs/heads/release/1-ü', head('fix')); // somebody moves it
+  await assert.rejects(land.undo(repo, done.undo), /has other commits now/);
+  assert.equal(head('release/1-ü'), head('fix'));
+  setRef(repo, 'refs/heads/release/1-ü', done.is);
   await land.undo(repo, done.undo);
   assert.equal(head('release/1-ü'), was);
   await landAll('release/1-ü', ['fix'], { forward: true });

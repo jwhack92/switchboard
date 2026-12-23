@@ -147,6 +147,7 @@
     now = news;
     refreshSidebar();
     window.PullRequests.showInHeader(activeSessionId);
+    window.GitWorktrees?.pullsChanged();
     settingsLine();
     if (now.on !== wasOn) say();
   }

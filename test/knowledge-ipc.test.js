@@ -125,7 +125,10 @@ test('notes-graph: the notes and links for the picture, and whether more are bei
   assert.equal((await h.ask('notes-graph')).reading, true);
   await h.knowledge.settled();
   const graph = await h.ask('notes-graph');
-  assert.deepEqual([graph.reading, graph.folders, graph.notes.map((n) => n.title), graph.missing, graph.links], [false, ['notes'], ['A', 'B'], ['none'], [0, 1, 0, 2]]);
+  // The notes come in the order in which their files were read, and a link names both ends by their places.
+  const names = [...graph.notes.map((n) => n.title), ...graph.missing];
+  const links = graph.links.flatMap((from, i) => (i % 2 ? [] : [`${names[from]} -> ${names[graph.links[i + 1]]}`]));
+  assert.deepEqual([graph.reading, graph.folders, graph.notes.map((n) => n.title).sort(), graph.missing, links.sort()], [false, ['notes'], ['A', 'B'], ['none'], ['A -> B', 'A -> none']]);
 });
 
 // --- The parts of main.js ---

@@ -12,6 +12,8 @@ const fs = require('fs');
 const path = require('path');
 
 const LOOK_EVERY_MS = 2000;
+/** A box goes at once. A start that waits must end also when it never says that it has gone. */
+const BOX_GONE_MS = 3000;
 const ROOM_BYTES = 1024 * 1024; // what must fit on the disk before a start is tried again
 
 /** What an error of SQLite or of the disk means here: 'busy', 'full', 'closed' (cannot be read or written), or null. */
@@ -66,7 +68,7 @@ function probe(dbPath) {
  * False when the error is of another kind: then it is the caller's. After true
  * main.js must not go on.
  */
-function waitForDatabase(err, { app, dialog, log, mainFaults, dbPath, load, lookEveryMs = LOOK_EVERY_MS }) {
+function waitForDatabase(err, { app, dialog, log, mainFaults, dbPath, load, lookEveryMs = LOOK_EVERY_MS, boxGoneMs = BOX_GONE_MS }) {
   let state = meaningOf(err);
   if (!state) return false;
   let { code } = err;
@@ -105,12 +107,23 @@ function waitForDatabase(err, { app, dialog, log, mainFaults, dbPath, load, look
         try { db = attempt(); } catch (failed) { end(() => reject(failed)); return; }
         if (db || state !== shown) end(() => resolve({ db }));
       }, lookEveryMs);
-      // Nothing waits for the box to say that it is closed: without a window or
-      // another timer that answer can stay away for good.
-      const end = (settle) => { clearInterval(timer); settle(); box.abort(); };
+      // On Windows a thread of its own shows the box, and is still at it when abort() returns: a process
+      // that ends under it can crash. So the app goes on once the box is gone. Without a window or
+      // another timer that answer can stay away for good, hence the ticks, and the limit.
+      let isOver = false;
+      let gone;
+      const end = (settle) => {
+        clearInterval(timer);
+        isOver = true;
+        const until = Date.now() + boxGoneMs;
+        const ticks = setInterval(() => { if (Date.now() >= until) gone(); }, 50);
+        gone = () => { clearInterval(ticks); settle(); };
+        box.abort();
+      };
+      const boxClosed = (settle) => { if (isOver) { gone(); return; } clearInterval(timer); settle(); };
       dialog.showMessageBox({
         type: 'warning', title: 'Switchboard', message, detail: `${what}\n\n${path.dirname(dbPath)} (${code})`, buttons: ['Quit'], noLink: true, signal: box.signal,
-      }).then(() => { clearInterval(timer); resolve(null); }, reject);
+      }).then(() => boxClosed(() => resolve(null)), (failed) => boxClosed(() => reject(failed)));
     });
   }
 

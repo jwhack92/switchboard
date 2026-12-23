@@ -342,7 +342,7 @@ const QUESTIONS = {
     "if (question.danger && !await confirmDialog(…, { confirm: 'Archive', danger: true })) return;",   // a group: asked only when something runs
     "if (!await confirmDialog(…, { confirm: 'Archive', danger: question.danger })) return;",
   ],
-  'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;"],   // the folder of a worktree, from the list
+  'worktree-remove.js': ["if (!await confirmDialog(…, { title, confirm, danger: true })) return;"],   // the folder of a worktree, from the list: "Remove", or "Stop it and remove"
   'review-place.js': ["if (!await confirmDialog(…, { title, confirm: 'Make the project' })) return null;"],
   // Stop a session that works. The third button stops only its turn.
   'stop-turn.js': ["return await confirmDialog(…, { confirm: 'Stop', other: 'Only this turn', danger: true });"],

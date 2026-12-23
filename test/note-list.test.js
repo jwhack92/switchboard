@@ -50,7 +50,7 @@ test('every state is said in words', () => {
 test('what was left out', () => {
   assert.equal(leftOutText({ more: false, large: 0, links: 0, unread: 0 }), '');
   assert.equal(leftOutText({ more: true, large: 1, links: 2, unread: 1 }),
-    'Left out: files past the first 5,000; 1 file over 2 MB; 2 symbolic links; 1 file or folder that could not be read.');
+    'Left out: files past the first 5,000 or 100 MB; 1 file over 2 MB; 2 symbolic links; 1 file or folder that could not be read.');
   assert.equal(leftOutText(null), '');
 });
 

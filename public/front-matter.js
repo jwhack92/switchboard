@@ -42,7 +42,7 @@ function unquoteFrontMatter(value) {
 function frontMatterValue({ first, more }) {
   while (more.length && !more.at(-1)) more.pop();
   if (!more.length) return unquoteFrontMatter(first);
-  const indent = Math.min(...more.filter(Boolean).map((line) => /^[ \t]*/.exec(line)[0].length));
+  const indent = more.filter(Boolean).reduce((least, line) => Math.min(least, /^[ \t]*/.exec(line)[0].length), Infinity);
   const lines = more.map((line) => line.slice(indent));
   const block = /^([|>])[-+\d]*$/.exec(first);
   if (block && block[1] === '|') return lines.join('\n');

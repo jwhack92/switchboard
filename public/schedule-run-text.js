@@ -3,8 +3,12 @@
 (function (root) {
   const DAY_MS = 24 * 60 * 60 * 1000;
   // "9:00 AM" as the rest of the app has it, and "09:00" where the day has 24 hours.
-  const HOUR = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ? 'numeric' : '2-digit';
-  const clockTime = (at) => at.toLocaleTimeString(undefined, { hour: HOUR, minute: '2-digit' });
+  // Asked for with the first time that is written: the question takes 15 ms, and main loads this file before its first window.
+  let hour = null;
+  const clockTime = (at) => {
+    hour ||= new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12 ? 'numeric' : '2-digit';
+    return at.toLocaleTimeString(undefined, { hour, minute: '2-digit' });
+  };
 
   /** "today 09:00", "yesterday 09:00", "tomorrow 09:00", "Mon 09:00", else "Sep 20, 09:00". */
   function runTime(ms, nowMs) {
