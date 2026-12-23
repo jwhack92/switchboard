@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 22:18
+Last round: 2026-12-22 22:29
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 22:29 The Escape repair and the filter repair are in. Two repairs left: early messages and the freeze with many sessions.
 - 2026-12-22 22:18 Found: with many sessions open the window can freeze for seconds. The repair is being tested and goes into this update if no text is lost.
 - 2026-12-22 22:15 Waiting for two small repairs, then the final check. The next search for confusing clicks starts for the update after.
 - 2026-12-22 21:47 The calmer header and the last of today's click repairs are merged. Only four small things are still missing for the next update.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 11:32 11:35 preview 59467b47, suite f12 running, 8 cloud runs
 - 2026-12-22 11:07 11:14: eleven more branches joined and pushed (f17229c9), whole test run is going, at most 10 cloud sessions from now on
 - 2026-12-22 10:46 10:46: preview 21c3035c pushed, whole test run on it is going, 16 cloud jobs started, report at 11:00
-- 2026-12-22 10:18 10:20: 7005 tests, 2 test-only failures repaired; npm run try; 10 cloud jobs run, 16 wait for 11:03
