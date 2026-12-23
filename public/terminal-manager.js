@@ -1099,6 +1099,7 @@ function createTerminalEntry(session) {
   // visibly truncate history on every move.
   const serializeAddon = new SerializeAddon.SerializeAddon();
   terminal.loadAddon(serializeAddon);
+  if (typeof TerminalText !== 'undefined') TerminalText.attach(serializeAddon);
   terminal.loadAddon(new UnicodeGraphemesAddon.UnicodeGraphemesAddon());
   terminal.unicode.activeVersion = '15';
   if (typeof ScrollbackPack !== 'undefined') ScrollbackPack.attach(terminal);
