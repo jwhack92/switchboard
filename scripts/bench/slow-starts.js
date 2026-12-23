@@ -19,7 +19,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { App, waitFor } = require('../smoke/app');
+const { App, waitFor, sleep } = require('../smoke/app');
 const { smokeEnv } = require('../smoke/folders');
 const { makeRunFolder, cleanUp, heldBy } = require('../smoke/run-folder');
 const { writeStandin, pathDirs, proveStandin } = require('../smoke/standin');
@@ -67,9 +67,12 @@ async function measure(run, dir, at, ms) {
   await page.waitFor('the session', `__bench.showsText(${JSON.stringify(id)})`, 20000);
   await waitFor('the token store to have read everything, before which it is not tidied', () => /backfill done/.test(logged()), 40000);
   await page.eval(`window.api.getSetting('global').then((all) => window.api.setSetting('global', { ...all, keepSessionsRunning: true }))`);
+  await sleep(1000); // its indexes come after that, without a word in the log. Without them it is not tidied either
   await close(app, page);
   // As a month later. By Electron, for which better-sqlite3 was built.
-  execFileSync(require(require.resolve('electron', { paths: [dir] })), ['-e', `new (require('better-sqlite3'))(${JSON.stringify(path.join(at.data, 'token-usage.db'))}).exec("DELETE FROM meta WHERE key = 'last_tidy'")`],
+  execFileSync(require(require.resolve('electron', { paths: [dir] })), ['-e', `const db = new (require('better-sqlite3'))(${JSON.stringify(path.join(at.data, 'token-usage.db'))});
+    if (db.prepare("SELECT value FROM meta WHERE key = 'indexes_built'").pluck().get() !== '1') throw new Error('the first start ended before the indexes of the token store were there');
+    db.exec("DELETE FROM meta WHERE key = 'last_tidy'")`],
     { cwd: dir, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
 
   app = run.app = new App({ ...base, env: { ...env, SLOW_START_MS: String(ms) }, extraArgs: ['--require', PROBE] });
@@ -97,8 +100,6 @@ async function measure(run, dir, at, ms) {
   })()`);
   main.ws.terminate();
   await close(app, page);
-  const holder = heldBy({ data: path.dirname(at.userData), ...at });
-  if (holder) process.kill(holder);
   return { start, tidy, drive };
 }
 
@@ -121,7 +122,11 @@ async function main() {
       const at = { data: path.join(run.data, String(i)), userData: path.join(run.userData, String(i)) };
       for (const folder of Object.values(at)) fs.mkdirSync(folder);
       fs.rmSync(path.join(run.root, 'app.log'), { force: true });
-      const { start, tidy, drive } = await measure(run, dir, at, ms);
+      const { start, tidy, drive } = await measure(run, dir, at, ms).finally(async () => {
+        await run.app?.kill().catch(() => {}); // it can be running still when something failed
+        const holder = heldBy(at);
+        if (holder) try { process.kill(holder); } catch { /* it has just ended */ }
+      });
       console.log(`${dir}, each start of a program ${ms} ms slower`);
       console.log(`  start of the app until a session shows its text, with the holder: ${say(start)}`);
       console.log(`  after that, with the tidy-up: ${say(tidy)}`);
