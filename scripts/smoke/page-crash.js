@@ -83,7 +83,8 @@ async function runChecks(run, out, results) {
     if (now.baseY !== place.baseY || now.viewportY !== place.viewportY) throw new Error(`one was at line ${place.viewportY} of ${place.baseY}, and is at ${now.viewportY} of ${now.baseY}`);
     if ((await at(CLEARED)).baseY > 0) throw new Error('what was cleared is there again');
     await page.click('#status-bar-note button', 'Dismiss');
-    if (await page.eval(note)) throw new Error('it is said twice');
+    const more = await page.eval(note);
+    if (more) throw new Error(`more is said: ${more}`);
   });
 }
 

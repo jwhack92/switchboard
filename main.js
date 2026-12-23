@@ -3908,7 +3908,11 @@ ipcMain.handle('restore-after-crash', (event) => {
 });
 
 // Those of its window that ended while no page was there to hear it, once. Asked when the others are back.
-ipcMain.handle('ended-unheard', (event) => endedUnheard.take(registry.windowIdOf(event)));
+ipcMain.handle('ended-unheard', (event) => {
+  const ended = endedUnheard.take(registry.windowIdOf(event));
+  whileAway.told(ended.map(({ sessionId }) => sessionId));
+  return ended;
+});
 ipcMain.on('end-heard', (event, sessionId) => endedUnheard.heard(registry.windowIdOf(event), sessionId));
 
 ipcMain.on('restore-note-active', (event, sessionId) => {

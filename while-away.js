@@ -166,6 +166,9 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
     }
   }
 
+  /** Another line names these (ended-unheard.js): the one for the way back does not say it again. */
+  const told = (ids) => markTold(rows().filter((row) => ids.includes(row.sessionId)));
+
   /** The user is back in a window: what no window has told of yet, [{ sessionId, state }]. */
   function back(windowId) {
     const news = rows().filter((row) => row.state !== 'works'
@@ -193,7 +196,7 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
     ipcMain.handle('away-answer', read(readAnswer));
   }
 
-  return { changed, rows, seen, list, back, mark, registerIpc };
+  return { changed, rows, seen, list, back, told, mark, registerIpc };
 }
 
 module.exports = { createWhileAway, WORKING_MS };
