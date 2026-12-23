@@ -87,6 +87,34 @@ test('an older version that wrote texts again: once a month, not at every quit; 
   assert.deepEqual(out, { soon: null, later: true, large: null, started: 0 });
 });
 
+test('a step that did not end goes on at the next quit, three times; its note is written with the index or not at all', async () => {
+  const out = await inDb(`
+    const { packIfDue } = require('./db-pack');
+    const own = new (require('better-sqlite3'))(file);
+    let last, ends = null; // ends: the note at which the process is gone
+    const note = (what) => { if (ends?.(what)) throw new Error('gone'); last = what; };
+    const quit = (day, more) => { try { return packIfDue(own, { file, nowMs: NOW + day * DAY, last, note, ...more })?.step ?? null; } catch (err) { return err.message; } };
+    const vacuumEnds = { freeBytes: () => { throw new Error('gone'); } };
+    const texts = () => own.prepare("SELECT COUNT(*) FROM search_map m JOIN search_fts_content c ON c.id = m.rowid WHERE c1 <> ''").pluck().get();
+    for (let n = 0; n < 60; n++) session(n);
+    ends = (what) => what.owed && !what.tries;
+    const index = [quit(0), texts(), last.tries];
+    ends = null;
+    index.push(quit(0), texts());
+    const { before } = last;
+    const file1 = [quit(0, vacuumEnds), last.owed, last.before === before, quit(0, vacuumEnds), quit(0, vacuumEnds), last.tries, quit(0), quit(29)];
+    const month = [quit(32), last.before === before, last.after < before / 2, last.owed, last.tries];
+    // Ended after the work and before the note: once more it is looked at, and that is all.
+    last = { at: NOW, tries: 1 };
+    const nothingLeft = [quit(1), last.tries];
+    own.close();
+    return { index, file1, month, nothingLeft };`);
+  assert.deepEqual(out.index, ['gone', 60, 1, 'index', 0]);
+  assert.deepEqual(out.file1, ['gone', true, true, 'gone', 'gone', 3, null, null]);
+  assert.deepEqual(out.month, ['file', true, true, null, null]);
+  assert.deepEqual(out.nothingLeft, [null, null]);
+});
+
 test('an older version finds its index empty and fills it; back again, every session is there once', async () => {
   const out = await inDb(`
     // What b5bfedf asks before it lists anything, and how it writes a session (its db.js).

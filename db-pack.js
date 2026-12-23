@@ -22,6 +22,8 @@ const fs = require('fs');
 const { pack, freeOnDisk } = require('./token-usage-tidy');
 
 const EVERY_MS = 30 * 24 * 60 * 60 * 1000;
+/** So often a step is begun that is ended in the middle, by a shutdown for example, or fails; then it waits a month. */
+const MOST_TRIES = 3;
 /** What may be written in one quit, and how large the file may be that is read. More is left as it is: a quit must not take long. */
 const MOST_BYTES = 150e6;
 const MOST_FILE_BYTES = 1e9;
@@ -52,7 +54,8 @@ const hasTexts = (db) => !!db.prepare(`SELECT 1 ${ROWS} WHERE type = '${SESSION_
   || db.prepare('SELECT (SELECT COUNT(*) FROM search_fts_docsize) > (SELECT COUNT(*) FROM search_map)').pluck().get() === 1;
 const charsThatStay = (db) => db.prepare(`SELECT COALESCE(SUM(LENGTH(c0) + CASE WHEN type = '${SESSION_ROWS}' THEN 0 ELSE LENGTH(c1) END), 0) ${ROWS}`).pluck().get();
 
-function indexWithoutTexts(db) {
+/** done() writes the note, with the index or not at all. */
+function indexWithoutTexts(db, done) {
   db.transaction(() => {
     db.exec("CREATE VIRTUAL TABLE search_fts_new USING fts5(title, body, tokenize='trigram case_sensitive 0')");
     db.exec(`INSERT INTO search_fts_new (rowid, title, body)
@@ -60,37 +63,41 @@ function indexWithoutTexts(db) {
       FROM search_map JOIN search_fts ON search_fts.rowid = search_map.rowid`);
     db.exec('DROP TABLE search_fts');
     db.exec('ALTER TABLE search_fts_new RENAME TO search_fts');
+    done();
   })();
 }
 
 /**
  * One step, or null when there is none to do: { step: 'index' | 'file', before, after } in bytes.
- * last: what was noted last, or nothing. note(what) keeps it: { at, before, after }, and { at, before, owed: true }
- * between the two steps.
+ * last: what was noted last, or nothing. note(what) keeps it, in the same database: { at, before, after }, and
+ * { at, before, owed: true } between the two steps. With `tries` while a step runs: found at a quit, it did not end.
  */
 function packIfDue(db, { file, nowMs, last, note, freeBytes = freeOnDisk, mostBytes = MOST_BYTES }) {
+  const recent = last?.at <= nowMs && nowMs - last.at < EVERY_MS;
   const owed = last?.owed === true;
-  if (!owed && last?.at <= nowMs && nowMs - last.at < EVERY_MS) return null;
+  const tries = (recent && last.tries) || 0;
+  if (recent && (tries >= MOST_TRIES || !(owed || tries))) return null;
+  const begin = () => note({ at: nowMs, ...(owed && { before: last.before, owed }), tries: tries + 1 });
   const sizeNow = () => { db.pragma('wal_checkpoint(TRUNCATE)'); return fs.statSync(file).size; };
   const pragma = (name) => db.pragma(name, { simple: true });
 
   if (!owed && hasTexts(db)) {
     // The index of a text is about three times the text.
     if (fs.statSync(file).size > MOST_FILE_BYTES || charsThatStay(db) * 4 > mostBytes) return null;
-    note({ at: nowMs }); // first: what fails, for want of space for example, is not tried at every quit
+    begin();
     const before = sizeNow();
-    indexWithoutTexts(db);
-    note({ at: nowMs, before, owed: true });
+    indexWithoutTexts(db, () => note({ at: nowMs, before, owed: true }));
     return { step: 'index', before, after: sizeNow() };
   }
 
   const pages = pragma('page_count');
   const free = pragma('freelist_count');
-  if (!owed && !(free / pages > 0.25)) return null;
-  note({ at: nowMs });
-  if ((pages - free) * pragma('page_size') > mostBytes) return null;
+  const later = () => { note({ at: nowMs }); return null; };
+  if (!owed && !(free / pages > 0.25)) return tries ? later() : null;
+  if ((pages - free) * pragma('page_size') > mostBytes) return later();
+  begin();
   const now = sizeNow();
-  if (!pack(db, file, freeBytes)) return null;
+  if (!pack(db, file, freeBytes)) return later();
   const sizes = { before: owed ? last.before : now, after: sizeNow() };
   note({ at: nowMs, ...sizes });
   return { step: 'file', ...sizes };
