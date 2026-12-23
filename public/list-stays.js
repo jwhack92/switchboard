@@ -99,7 +99,9 @@
 
   const HEADS = '.project-header, .worktree-header';
   const headsIn = (root) => [...root.querySelectorAll(HEADS)].filter((el) => el.id).map((el) => ({
-    id: el.id, isFolded: el.classList.contains('collapsed'), fold: (yes) => el.classList.toggle('collapsed', yes),
+    id: el.id, isFolded: el.classList.contains('collapsed'),
+    // Not one with nothing open: folded, it would hide the next session that starts in it.
+    fold: (yes) => el.classList.toggle('collapsed', yes && !el.parentElement.matches('.closed')),
   }));
   const stays = createStays({
     activeId: () => activeSessionId,

@@ -13,12 +13,12 @@
 //                    the filters, the folded folders and the place
 //
 // Depends on globals: sidebarContent, activeSessionId, showStarredOnly,
-// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived (app.js), ListStays (list-stays.js)
+// showRunningOnly, showTodayOnly, showScheduledOnly, showArchived, openSessions (app.js), ListStays (list-stays.js)
 
 const ListPlace = (() => {
   const KEY = 'listPlace';
   const MARGIN = 8;
-  let before = null; // { top, rows, activeId, text } while a search is on
+  let before = null; // { top, rows, activeId, view, text } while a search is on
   let unfiltered = null; // the same while a filter is on
   let followed = null;
   const queries = new Map(); // tab -> text
@@ -44,11 +44,14 @@ const ListPlace = (() => {
     if (by) sidebarContent.scrollTop += by;
   }
 
+  /** view: its record in openSessions, which outlives the id: after /clear the same terminal has another one. */
+  const onScreen = (id) => ({ activeId: id, view: openSessions.get(id) });
+
   /** The session that came on screen because the one there went (session-recent.js): nobody asked for it, so the list stays. */
   const stay = (id) => {
     followed = id;
     // Nor at the end of a search or a filter.
-    for (const place of [before, unfiltered]) if (place) place.activeId = id;
+    for (const place of [before, unfiltered]) if (place) Object.assign(place, onScreen(id));
   };
 
   const UNDER_PX = 160;
@@ -87,7 +90,7 @@ const ListPlace = (() => {
     return found;
   }
 
-  const placeNow = () => ({ top: sidebarContent.scrollTop, rows: linesInView(), activeId: activeSessionId, text: null });
+  const placeNow = () => ({ top: sidebarContent.scrollTop, rows: linesInView(), ...onScreen(activeSessionId), text: null });
 
   /** Around a change of the filters. filtered: whether one is on afterwards. With the last one off the list is where it was. */
   function filter(wasFiltered, filtered, change) {
@@ -116,7 +119,8 @@ const ListPlace = (() => {
     const by = lines.map(({ el, at }) => el.getBoundingClientRect().top - top - at).sort((a, b) => a - b);
     if (by.length) sidebarContent.scrollTop += by[by.length >> 1];
     for (const folder of guessed) folder.removeAttribute('style');
-    if (activeSessionId !== was.activeId) follow(activeSessionId, true);
+    const isSame = activeSessionId === was.activeId || (was.view && openSessions.get(activeSessionId) === was.view);
+    if (!isSame) follow(activeSessionId, true);
   }
 
   function searchBegins(text) {
