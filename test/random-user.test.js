@@ -109,6 +109,9 @@ test('what all windows share has to be the same in both, as far as both show it'
   for (const differs of [{ colors: 'light' }, { keys: { grid: '' } }, { groups: ['Harbor: a'] }, { sessions: { b: { name: 'B', labels: 'paint' } } }, { sessions: {} }]) assert.deepEqual(found({}, differs), ['lists differ']);
   assert.deepEqual(found({}, { sessions: {} }, { tab: 'plans' }), [], 'its lists are read again when they come on screen');
   assert.deepEqual(found({ begins: ['b'] }, { sessions: {} }), [], 'nothing said yet: only its own window knows it');
+  const named = (name, beside) => ({ rows: { b: { name, group: '', older: false, beside } } });
+  assert.deepEqual(found(named('B', ''), named('B 2', '')), ['lists differ']);
+  assert.deepEqual(found(named('B', ''), named('B 2', 'a')), [], 'not read in one of them: there the part before has its own row');
   const row = (group, older) => ({ rows: { b: { name: 'B', group, older } } });
   assert.deepEqual(found(row('Harbor', false), row('', false)), ['lists differ']);
   assert.deepEqual(found(row('Harbor', false), row('', true)), [], 'the Older fold has no groups');

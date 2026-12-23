@@ -78,6 +78,9 @@ const COLORS = ['None', 'Red', 'Green', 'Blue'];
 /** What stands in the menu of the model button, and the line it types. */
 const MODELS = [['Opus', '/model opus'], ['Haiku', '/model haiku'], ['Low', '/effort low'], ['High', '/effort high']];
 
+/** What stands behind "…" in the header (header-more.js). Not "Hand off": what it writes is the hook's business. */
+const HEADER_MENU = ['Message history', 'Work of this session', 'Git history', 'Agents', 'Next messages', 'Auto handoff', 'Copy session ID'];
+
 /** how often, name, what else it needs. The window `w` is chosen for every one. */
 const KINDS = [
   [22, 'open', (r) => ({ s: r.below(COUNT), how: r.one(['click', 'click', 'switcher']) })],
@@ -143,6 +146,24 @@ const KINDS = [
   [4, 'work', (r) => ({ act: r.one(['open', 'copy', 'file', 'button']), s: r.below(COUNT), n: r.below(6) })],
   [4, 'agentsPage', (r) => ({ act: r.one(['open', 'row', 'row', 'filter', 'search', 'close']), n: r.below(6) })],
   [4, 'carry', (r) => ({ act: r.one(['export', 'export', 'import', 'import', 'undo', 'cancel']), n: r.below(6), end: r.one(ENDS) })],
+  // What day.js does.
+  [6, 'headerMenu', (r) => ({ label: r.one(HEADER_MENU), way: r.one(['click', 'click', 'click', 'Escape', 'twice']) })],
+  [3, 'context', (r) => ({ part: 10 + r.below(85), ultracode: r.chance(0.4), due: r.chance(0.4) })],
+  [5, 'notice', (r) => ({ act: r.one(['update', 'later', 'line', 'line', 'any']), n: r.below(4) })],
+  [5, 'details', (r) => ({ s: r.below(COUNT), end: r.one(['Escape', 'x', 'outside', 'link', 'nothing']) })],
+  [6, 'fewer', (r) => ({ n: r.below(6), what: r.one(['line', 'line', 'line', 'project']) })],
+  [6, 'placeKept', (r) => ({ n: r.below(7), how: r.one(['search', 'search', 'Pinned', 'Running', 'Today']) })],
+  [5, 'claudeFile', (r) => ({ file: r.below(3), show: r.chance(0.5) })],
+  [8, 'limit', (r) => ({ act: r.one(['meet', 'met', 'met', 'menu', 'mark', 'all', 'choose', 'dismiss']), s: r.below(COUNT), n: r.below(6) })],
+  [4, 'work3', (r) => ({ act: r.one(['open', 'part', 'rename', 'rename', 'fold']), end: r.one(['Enter', 'Enter', 'Escape']) })],
+  [2, 'clearIt', (r) => ({ s: r.below(COUNT) })],
+  [8, 'print', (r) => ({ s: r.below(COUNT), lines: r.one([5, 40, 300]), ms: r.one([0, 5, 20]) })],
+  [5, 'graph', (r) => ({ act: r.one(['open', 'close', 'filter', 'note', 'button', 'button']), n: r.below(4) })],
+  [4, 'scale', (r) => ({ scale: r.one([1, 1.25, 1.5, 2]), ...r.one([{ width: 1920, height: 1080 }, { width: 2560, height: 1440 }, { width: 1600, height: 1200 }]) })],
+  [2, 'slowly', (r) => ({ times: r.one([2, 4]), steps: 3 + r.below(8) })],
+  [4, 'stopOther', (r) => ({ s: r.below(COUNT), answer: r.one(['yes', 'yes', 'no']) })],
+  [1, 'quit', (r) => ({ answer: r.one(['Escape', 'Cancel', 'session', 'stop', 'stop']), restore: r.one(['auto', 'auto', 'ask', 'off']) })],
+  [2, 'secondStart', () => ({})],
   [1, 'pause', (r) => ({ ms: 200 + 100 * r.below(14) })],
 ];
 const OFTEN = 8;

@@ -87,6 +87,7 @@ function createFeatures({ run, inMain, typing, promised, tools }) {
   }
 
   return {
+    tools: { comes, isThere, insert, all, button }, // for day.js
     async group(page, { act: what, p, n, end: how, at }) {
       if (what === 'fold') return clickNth(page, '.folder-group-header .folder-group-name', n);
       if (what === 'undo') return await page.value('/^Took the group/.test(document.querySelector("#status-bar-note")?.textContent)') && click(page, '#status-bar-note button');

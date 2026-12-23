@@ -6,7 +6,8 @@
 // next went nowhere. A grid card's header has always kept it (grid-view.js). Text that
 // was marked with the mouse stays marked, so that it can be copied.
 //
-// Reads when called: activeSessionId, sessionMap, openSessions (app.js), openSessionMenu (sidebar.js).
+// Reads when called: activeSessionId, sessionMap, openSessions (app.js), openSessionMenu (sidebar.js),
+// restoreFocusAfterAppDialog (dialogs.js).
 (function () {
   'use strict';
 
@@ -30,6 +31,13 @@
     if (!document.getSelection().isCollapsed) return;
     field.focus({ preventScroll: true });
   }, true);
+
+  // A notice of the status bar goes with the button that was pressed on it. One that was pressed while the
+  // keyboard was elsewhere, or that a key pressed, would leave it nowhere.
+  const isGone = (el) => !el || el === document.body || !el.isConnected || !el.getClientRects().length;
+  let onBar = false; // asked before the click takes the button away
+  window.addEventListener('click', (e) => { onBar = !!e.target.closest?.('#status-bar'); }, true);
+  window.addEventListener('click', () => { if (onBar && isGone(document.activeElement)) restoreFocusAfterAppDialog(null); });
 
   // The same as on the header of a card in the grid and on the row in the list.
   document.getElementById('terminal-header').addEventListener('contextmenu', (e) => {

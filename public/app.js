@@ -160,11 +160,7 @@ window._setSessionMaxAge = (v) => { sessionMaxAgeDays = v; };
 window._applyTerminalTheme = (themeName) => {
   currentThemeName = themeName;
   TERMINAL_THEME = getTerminalTheme();
-  for (const entry of [...openSessions.values(), ...taskLogViews.values()]) {
-    entry.terminal.options.theme = TERMINAL_THEME;
-    entry.terminal.options.minimumContrastRatio = TERMINAL_THEME.contrast || 1;
-    entry.element.style.backgroundColor = TERMINAL_THEME.background;
-  }
+  recolorTerminals(() => [...openSessions.values(), ...taskLogViews.values()], TERMINAL_THEME, openSessions.get(activeSessionId)); // look-change.js
 };
 
 /** Global settings at startup, and what any window has just saved. A damaged value is left out: this window keeps what it has. */

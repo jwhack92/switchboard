@@ -502,6 +502,63 @@ test('a session that was used meanwhile does not take the list along to where it
   assert.equal(at(32), 220);
 });
 
+for (const [how, leaveAndReturn] of [
+  ['a filter', (ListPlace) => { ListPlace.filter(false, true, () => {}); ListPlace.filter(true, false, () => {}); }],
+  ['a search', (ListPlace) => { ListPlace.searchBegins('pier'); ListPlace.searchEnded(); }],
+]) {
+  test(`after ${how} the rows have their own height before the place is looked for, also while the pointer holds the list`, () => {
+    let height = 30;
+    const { list, page, ListPlace } = place();
+    const rows = Array.from({ length: 60 }, (_, n) => ({
+      id: `si-${n}`, closest: () => null, checkVisibility: () => true, getClientRects: () => [1],
+      getBoundingClientRect: () => ({ top: n * height - list.scrollTop, bottom: (n + 1) * height - list.scrollTop }),
+    }));
+    list.querySelectorAll = () => rows;
+    page.document = { getElementById: (id) => rows.find((row) => row.id === id) || null };
+    page.fitRows = () => { height = 30; };
+    list.scrollTop = 600;
+    const { filter, searchBegins } = ListPlace;
+    // The shorter list has taller rows.
+    ListPlace.filter = (was, is, change) => filter(was, is, () => { change(); height = 31; });
+    ListPlace.searchBegins = (text) => { searchBegins(text); height = 31; };
+    leaveAndReturn(ListPlace);
+    page.fitRows(); // the pointer leaves
+    assert.equal(list.scrollTop, 600);
+  });
+}
+
+/** Rows of 30 px, by their names from top to bottom. */
+function drawn(names, scrollTop) {
+  const { list, page, ListPlace } = place();
+  let order = names;
+  const row = (name) => ({ id: `si-${name}`, checkVisibility: () => true, getClientRects: () => [1], getBoundingClientRect: () => ({ top: order.indexOf(name) * 30 - list.scrollTop, bottom: (order.indexOf(name) + 1) * 30 - list.scrollTop }) });
+  list.querySelectorAll = () => order.map(row);
+  page.document = { getElementById: (id) => (order.includes(id.slice(3)) ? row(id.slice(3)) : null) };
+  list.scrollTop = scrollTop;
+  return { list, ListPlace, draw: (next) => { order = next; } };
+}
+const NAMES = Array.from({ length: 60 }, (_, n) => `r${n}`);
+
+test('rows that come or go above those in view do not move them', () => {
+  for (const [next, top] of [[['new', 'newer', ...NAMES], 660], [NAMES.slice(3), 510]]) {
+    const { list, ListPlace, draw } = drawn(NAMES, 600);
+    const lines = ListPlace.linesInView();
+    draw(next);
+    const places = new Map([['a group', { around: null, top: 0 }], ['a row in it', { around: {}, top: 0 }]]);
+    ListPlace.keepStill(lines, places);
+    assert.equal(list.scrollTop, top);
+    assert.deepEqual([...places.values()].map((one) => one.top), [top - 600, 0], 'what stands still on screen does not slide');
+  }
+});
+
+test('a row in view that goes elsewhere moves those behind it, and the list stays', () => {
+  const { list, ListPlace, draw } = drawn(NAMES, 600);
+  const lines = ListPlace.linesInView();
+  draw(['r25', ...NAMES.filter((name) => name !== 'r25')]);
+  ListPlace.keepStill(lines, new Map());
+  assert.equal(list.scrollTop, 600);
+});
+
 test('at its top the list goes back to its top', () => {
   const { list, ListPlace, layOut, draw } = guessedList();
   layOut();

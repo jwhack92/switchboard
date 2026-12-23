@@ -596,6 +596,9 @@ function renderProjects(projects, resort) {
   // Most redraws move nothing, and to ask 200 rows where they are takes long.
   const before = sameView && !SidebarMotion.sameBlocks(sidebarContent, newSidebar) ? SidebarMotion.places(sidebarContent) : new Map();
 
+  // What was asked for in the list itself may move it (keepAt, showUnder).
+  const lines = before.size && !askedId ? ListPlace.linesInView() : [];
+
   const keepTransient = (fromEl, toEl) => {
     for (const cls of ['dragging', 'drop-before', 'drop-after', 'drop-into', 'jumped']) {
       if (fromEl.classList.contains(cls)) toEl.classList.add(cls);
@@ -645,6 +648,10 @@ function renderProjects(projects, resort) {
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(projects);
+  if (lines.length) {
+    fitRows({ hold });    // the height of the rows moves them too
+    ListPlace.keepStill(lines, before);
+  }
   layoutSidebar({ hold, before });
   SidebarDetails.refresh();
   window.PullChecks?.shown();

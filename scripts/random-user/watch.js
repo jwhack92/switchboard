@@ -99,15 +99,27 @@ function judgeNexts(nexts, waiting, messages) {
     .map(({ text, id }) => ({ rule: 'next message is lost', text: `"${text}" is not in the list of ${id}, and it did not get it` }));
 }
 
+/**
+ * A list that rests sends nothing until the user lets it go on.
+ *   before, now   { id of a session: { rests, sent } } of two looks. sent: how many of its messages have come
+ *   touched       Set of the ids whose list the user has used since the look before
+ */
+function judgeRests(before, now, touched) {
+  return Object.keys(now).filter((id) => before[id]?.rests && now[id].rests && !touched.has(id) && now[id].sent > before[id].sent)
+    .map((id) => ({ rule: 'a paused list went on', text: `${id} got a next message while its list was paused` }));
+}
+
 /** isStopped(pid, sessionId): it was told to end, and goes on for a while. folders: of the projects.
  * edited: files whose text changes: only that they are there is looked at. */
-function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
+function createWatch({ run, folders, sessions, isStopped, nowOf = (pid, id) => id, edited = [] }) {
   const work = path.dirname(run.harbor);
   const transcripts = path.join(run.home, '.claude', 'projects');
   const messages = new Map();
   const due = new Set();
   const starts = [];
   const nexts = [];
+  const touched = new Set();
+  let rests = {};
   const known = new Map(); // id of a file -> where it was seen
   const wrong = [];        // of what has come: it does not get right by waiting
 
@@ -146,6 +158,17 @@ function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
         if (to.includes(id)) most.set(id, (most.get(id) ?? 1) + 1);
         messages.set(text, { to: [...to, id], got, most });
         nexts.push({ text, id });
+        touched.add(id);
+      },
+      /** The user lets a list go on, or sends one of it by hand. */
+      touched: (id) => touched.add(id),
+      /** After /clear the terminal goes on under another ID, and its list goes with it. */
+      moved(from, to) {
+        for (const message of messages.values()) if (message.to.includes(from)) {
+          message.to.push(to);
+          if (message.most?.has(from)) message.most.set(to, message.most.get(from));
+        }
+        for (const next of nexts) if (next.id === from) next.id = to;
       },
       added: (text) => { const one = nexts.find((next) => next.text === text); if (one) one.added = true; },
       deleted: (text) => { const one = nexts.find((next) => next.text === text); if (one) one.deleted = true; },
@@ -161,10 +184,16 @@ function createWatch({ run, folders, sessions, isStopped, edited = [] }) {
     /** The sessions whose list has to be asked for. Also for one that was deleted: Undo brings it back. */
     asked: () => [...new Set(nexts.filter(({ added }) => added).map(({ id }) => id))],
     look(looks, waiting = null) {
-      const live = running(run).filter(({ pid, sessionId, isStats }) => sessionId && !isStats && !isStopped(pid, sessionId));
+      const live = running(run).map((one) => ({ ...one, sessionId: nowOf(one.pid, one.sessionId) })).filter(({ pid, sessionId, isStats }) => sessionId && !isStats && !isStopped(pid, sessionId));
+      if (waiting) {
+        const now = Object.fromEntries(Object.entries(waiting).map(([id, { why }]) => [id, { rests: !!why, sent: nexts.filter((next) => next.id === id).reduce((sum, { text }) => sum + (messages.get(text).got.get(id) || 0), 0) }]));
+        wrong.push(...judgeRests(rests, now, touched));
+        rests = now;
+        touched.clear();
+      }
       return [...wrong, ...files(), ...judgePrograms(live, looks), ...judgeNexts(nexts, waiting, messages), ...judgeStarts(starts, programs().map(({ args }) => args.at(-1)), Date.now())];
     },
   };
 }
 
-module.exports = { createWatch, takeMessages, judgePrograms, judgeStarts, judgeNexts, filesBelow };
+module.exports = { createWatch, takeMessages, judgePrograms, judgeStarts, judgeNexts, judgeRests, filesBelow };
