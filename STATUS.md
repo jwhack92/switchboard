@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 16:48
+Last round: 2026-12-22 16:52
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 16:52 Review of the smaller databases: 8 faults found before it was merged; a cloud run repairs them.
 - 2026-12-22 16:48 Preview 338e442b: small screens and layered dialogs. Whole suite of the version before it: 0 failed.
 - 2026-12-22 16:41 integ/features = 4184f0d5. One quiet run on Windows 11 is still wanted before the switch.
 - 2026-12-22 16:22 New jobs: review-newest, twenty-sessions. Real-app run on Windows 11 is going.
