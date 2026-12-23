@@ -1,0 +1,7 @@
+# random-user-7: Git, files and three windows used at random
+
+Start from `origin/integ/features-after`. scripts/random-user.js clicks and types at random and checks after each step what must always hold (docs/development.md, claude/random-user-1 to -6). Its hands hardly reach: the Git tab (stage, commit, discard, branches, worktrees, merge, pull requests made against a stand-in), files that change on disk while they are open or edited, the grid, moving and tearing sessions between windows, a window that closes with something half typed, the quick switcher used for everything, and what came last: take-back.js, away-go-on.js, stop with Undo, "Put at the prompt of", settings without Save.
+1. Teach it those, with what must hold after every step: no file, commit, branch or stash is lost that the user did not discard; what is typed is there or was sent; the same thing says the same in all windows; one keyboard, in what is on top; no error in the log; what is ended is gone.
+2. 200 seeds with 300 steps. Make each fault it finds as short as possible, repair the cause and not the sign, and keep its seed.
+3. Twenty new seeds go into the smoke check, not longer than the ones today together.
+Each repair or change with a test that fails without it and, where it can break by wiring, a smoke check with real clicks. One line in HELP_NEWS for what the user can do now, docs corrected. Before you push: the WHOLE suite (`npm test`), `npm run smoke` and `npm run smoke -- --second`, and `git fetch` with a merge of the newest origin/integ/features-after if it moved.

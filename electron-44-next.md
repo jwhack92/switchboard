@@ -1,0 +1,8 @@
+# electron-44-next: the newest version of the app on Electron 44
+
+Start from `origin/integ/features-after` and merge `origin/chore/electron-44` into it. Here package.json and the lock file change, as that branch has them; nothing else of the dependencies. This becomes an update of its own later.
+1. Resolve what conflicts by reading both sides. After the merge look for what git kept twice without a word: names in an object, listeners, handlers, rules in CSS.
+2. The whole suite, `npm run smoke` and `npm run smoke -- --second` on Linux with Electron 44. What fails there and not on 41: find the cause in the release notes of 42, 43 and 44 and in the sources, and repair it so that it works with 41 too where that costs nothing.
+3. Read the breaking changes of 42 to 44 against this code, one by one: each that concerns it, with file and line and what was done. Mind the terminals (node-pty, fonts, the drawing of xterm), dialogs, menus, the clipboard, notifications, windows that are hidden, sleep and waking, spell checking, zoom, session storage of an app that is updated from 41 to 44, and back.
+4. A list of what can only be seen on Windows, as commands and clicks with what should come.
+Commit the merge and each repair by itself. Each repair or change with a test that fails without it and, where it can break by wiring, a smoke check with real clicks. One line in HELP_NEWS for what the user can do now, docs corrected. Before you push: the WHOLE suite (`npm test`), `npm run smoke` and `npm run smoke -- --second`, and `git fetch` with a merge of the newest origin/integ/features-after if it moved.

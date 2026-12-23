@@ -1,0 +1,8 @@
+# calm-grid: many sessions side by side, read in one look
+
+Start from `origin/integ/features-after`. The grid shows several terminals as cards. The user runs 5 to 20 sessions on Windows in three windows, some of them in the grid. Read docs/windows-and-grid.md, grid-view.js and what claude/calm-* did elsewhere.
+1. In the real app with 4, 6, 9, 12 and 20 stand-in sessions that work, ask, rest, fail and print fast; windows of 1,000 to 2,560 pixels; 125 to 200 percent. What does one want to know of a card in one look: whose it is, does it need me, what does it do? How long does it take to find the one that asks? What on a card is read never, what takes lines from the terminal?
+2. Make that better with less on the card, not more. The one that needs the user is seen from the corner of the eye, without blinking and without moving any card: cards change their place only when the user says so.
+3. Text in a small card stays readable, and a card costs no line of text when it is made larger and back. Answering in place, going to the full terminal and back to the same card with one key or one click each; the keyboard is always where one looks.
+4. Cards that nobody sees cost nothing: measure processor time with 20 printing cards before and after.
+Each repair or change with a test that fails without it and, where it can break by wiring, a smoke check with real clicks. One line in HELP_NEWS for what the user can do now, docs corrected. Before you push: the WHOLE suite (`npm test`), `npm run smoke` and `npm run smoke -- --second`, and `git fetch` with a merge of the newest origin/integ/features-after if it moved.
