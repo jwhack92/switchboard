@@ -461,6 +461,10 @@
         begin();
         last = '';
         due(cols, rows);
+        // Main says it for a size it has from here, a column more, and back. A size that this terminal got since is on
+        // its way there still: the console draws for that one later.
+        const at = sizes.slice(0, -1).findLastIndex((one) => one.rows === rows && Math.abs(one.cols - cols) <= 1);
+        sizes.splice(Math.max(at, 0) + 1, 0, sizes.pop());
       },
       stateOf: () => {
         if (!isOther()) lookNow();
