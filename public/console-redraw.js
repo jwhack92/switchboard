@@ -160,7 +160,10 @@
     let scrolled = 0;
     let isBack = false;  // it went back along the row it is in, to print the end of it again
     let goesBack = false; // this console goes back to the end of a full row, as that of Windows 11 does
-    const isAhead = () => sizes.length > 1 && service.buffer === buffers.normal;
+    // The console has, or can have, another size than this terminal. Main gives it one for a moment that no terminal gets.
+    let own = { cols: service.cols, rows: service.rows }; // of this terminal, up to its next one
+    const isOther = () => sizes.length > 1 || sizes[0].cols !== own.cols || sizes[0].rows !== own.rows;
+    const isAhead = () => isOther() && service.buffer === buffers.normal;
     const saw = ({ x, y } = buffers.normal) => { seen = { x, y }; };
     const down = (one, count) => { one.row = Math.min(one.row + count + Math.floor(Math.max(col - 1, 0) / one.cols), one.rows - 1); };
     const charAt = (y, x) => buffers.normal.lines.get(buffers.normal.ybase + y).getString(x);
@@ -244,7 +247,7 @@
     /** The console gets another size next. From here on it is followed. */
     function begin() {
       settle();
-      if (sizes.length === 1) lookNow(); else follow();
+      if (!isOther()) lookNow(); else follow();
     }
 
     const due = (cols, rows) => {
@@ -259,6 +262,7 @@
       const x = behind || normal.x;
       last = x >= cols && sizes.some((one) => one.cols === x + 1) ? charAt(normal.y, x) : '';
       due(cols, rows);
+      own = { cols, rows };
       const result = resize.call(this, cols, rows);
       if (behind) normal.x = Math.min(x, cols);
       behind = x > cols ? x : 0;
@@ -303,7 +307,7 @@
       }
       const drawn = empty;
       if (goTo(Math.max(row, 1) - 1, Math.max(col, 1) - 1)) return true;
-      if (row <= 1 && col <= 1) {
+      if (row <= 1 && col <= 1 && sizes.length > 1) {
         const from = Math.max(0, normal.ybase - 2 * terminal.rows);
         if (!linesFrom(normal, from).some((one) => bare(one.translateToString(true)))) {
           // The first of all, not the one for the size. But one that drew as many empty rows as a size has was for that.
@@ -313,7 +317,7 @@
         }
         sizes.shift();
         sizes[0].isKnown = true;
-        before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())), ends: sizes.length > 1 ? [] : null };
+        before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())), ends: isOther() ? [] : null };
       }
       return false;
     });
@@ -384,7 +388,7 @@
         due(cols, rows);
       },
       stateOf: () => {
-        if (sizes.length === 1) lookNow();
+        if (!isOther()) lookNow();
         return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, isBack, goesBack };
       },
       resume(state) {

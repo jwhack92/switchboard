@@ -317,6 +317,23 @@ test('what a program prints over a row in part leaves the end of it, also when a
   }
 });
 
+test('after a crash both sizes are announced before the console draws for the first: the last is still not the one of this terminal', async (t) => {
+  // The text comes again every 73 characters: with an old row left in between, the next drawing found another place.
+  const long = `line 9 ${'a gull counts its looks on the crates and the boat while nobody unloads. '.repeat(5)}`.slice(0, 340);
+  const shown = (width) => [`${long.slice(73)}\x1b[K`, 'line 10 of the talk'.padEnd(width), 'line 11 of the talk\x1b[K', 'line 12\x1b[K', '\x1b[K'];
+  const terminal = open(t, { cols: 73, rows: 8 });
+  const talk = [...lines(1, 8), long, 'line 10 of the talk', 'line 11 of the talk', 'line 12'];
+  await write(terminal, `${talk.join('\r\n')}\r\n`);
+  const draw = (width) => `\x1b[?25l\x1b[H${shown(width).join('\r\n')}\x1b[?25h`;
+  ConsoleRedraw.expect(terminal, 73, 8);
+  ConsoleRedraw.expect(terminal, 74, 8);
+  await write(terminal, draw(73));
+  await write(terminal, draw(74));
+  ConsoleRedraw.expect(terminal, 73, 8);
+  await write(terminal, draw(73));
+  assert.equal(bareOf(textOf(terminal)), bareOf(talk));
+});
+
 test('a program that goes to a row by its number itself: that stays as it is', async (t) => {
   const bothOf = async (then, size = [60, 14], first = '') => {
     const both = [open(t), new Terminal({ cols: 60, rows: 8, scrollback: 400, allowProposedApi: true, windowsPty: { backend: 'winpty', buildNumber: 26200 } })];
