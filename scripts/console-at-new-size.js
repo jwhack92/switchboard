@@ -238,7 +238,7 @@ async function measureKinds() {
 
 /** One part of the consoles with sizes of any kind, one after the other: how busy the computer is decides what is lost. */
 async function measureSizes(part) {
-  const rows = [['console', 'sizes', 'given', 'missing', 'twice', 'changed', ...(HAS_REPAIR ? ['missing, repaired', 'twice, repaired', 'changed, repaired', 'only with the repair'] : [])]];
+  const rows = [['console', 'sizes', 'given', 'missing', 'twice', 'changed', ...(HAS_REPAIR ? ['missing, repaired', 'twice, repaired', 'changed, repaired', 'right without it alone'] : [])]];
   const sum = rows[0].map(() => 0);
   const startedAt = Date.now();
   for (const seed of SEEDS.filter((_, i) => i % PARTS === part - 1)) {
@@ -250,9 +250,11 @@ async function measureSizes(part) {
     const row = [seed, ...counts].map(String);
     if (HAS_REPAIR) {
       const repaired = await replay(plan, events, true);
-      const only = ['missing', 'twice', 'changed'].map((what) => [what, repaired[what].filter((n) => !plain[what].includes(n))]).filter(([, list]) => list.length);
+      // A line that the console damaged and then drew over is missing without the repair, and there, but changed, with it.
+      const wrong = ({ missing, twice, changed }) => [...missing, ...twice, ...changed];
+      const only = wrong(repaired).filter((n) => !wrong(plain).includes(n)).sort((a, b) => a - b);
       counts.push(repaired.missing.length, repaired.twice.length, repaired.changed.length, only.length);
-      row.push(ranges(repaired.missing), ranges(repaired.twice), ranges(repaired.changed), only.map(([what, list]) => `${what} ${ranges(list)}`).join('; ') || '-');
+      row.push(ranges(repaired.missing), ranges(repaired.twice), ranges(repaired.changed), ranges(only));
     }
     counts.forEach((count, i) => { sum[i + 1] += count; });
     rows.push(row);
