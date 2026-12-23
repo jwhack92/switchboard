@@ -208,7 +208,8 @@ test('the history of a session that ended on its way has no old copy in it, but 
   print(h, s, '\x1b]52;c;bmV3\x07c');
   s.exited = true;
   assert.deepEqual(h.lastOutput('s', 1), { history: 'ab\x1b]52;c;bmV3\x07c' });
-  assert.deepEqual(h.lastOutput('s', 1), { history: '' }, 'once');
+  assert.deepEqual(h.lastOutput('s', 1), { history: '', wentOn: true }, 'once');
+  assert.equal(h.lastOf(s).history, 'ab\x1b]52;c;bmV3\x07c', 'the page can crash with it: the next one asks for it like this');
 });
 
 test('the page of the new window is told when it has loaded, and again after a reload, until it opens the session', () => {
@@ -1577,4 +1578,19 @@ test('one that went on without the app: text cut at the front gets the switches 
   assert.ok(text.includes('line end') && !text.includes('c2VjcmV0') && !text.includes('\x1b[6n'));
   handover.resume(session, { older: 'whole', isWhole: true });
   assert.equal(handover.textOf(session), 'whole');
+});
+
+test('a session that ended while its page was down, or before that hung page did, has the lines the page had told of and all since', () => {
+  for (const isGone of [true, false]) {
+    const h = createSessionHandover();
+    const s = { ...plainTerminal(), rendererAttached: true };
+    h.starts(s);
+    h.note(s, 'one ');
+    s.copy = { base: { text: 'one ', mark: 1, begun: '', isHalf: false }, mark: 1, sizes: [] };
+    h.note(s, 'two ');
+    if (isGone) h.pageGone(1, [s]);
+    h.note(s, 'three');
+    s.exited = true;
+    assert.deepEqual(h.lastOf(s), { history: 'one two three' });
+  }
 });

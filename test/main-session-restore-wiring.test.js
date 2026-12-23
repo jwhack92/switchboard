@@ -14,6 +14,7 @@ const path = require('node:path');
 const { cut, load, peek } = require('../test-support/source-cut');
 const { SNAPSHOT_DEBOUNCE_MS } = require('../session-restore');
 const { createSessionHandover } = require('../session-handover');
+const { createEndedUnheard } = require('../ended-unheard');
 
 const BLOCKS = {
   registry: ['window-registry.js', "const { BrowserWindow } = require('electron');", null],
@@ -87,7 +88,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     flushWindowLayout() { steps.push('layout'); },
     releaseFileWatchers() {},
     dragProxy: { destroy() { steps.push('ghost'); } }, answerBox: { destroy() { steps.push('small window'); } },
-    sessionHandover: createSessionHandover(),
+    sessionHandover: createSessionHandover(), endedUnheard: createEndedUnheard({ lastOf: () => ({ history: '' }) }),
     sessionOutput: { printed() {}, flush() {}, flushAll() {}, drop() {} }, // test/session-output.test.js
     messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
     scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },

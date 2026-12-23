@@ -616,6 +616,9 @@ contextBridge.exposeInMainWorld('api', {
   restoreForget: () => ipcRenderer.invoke('restore-forget'),
   // After a crash of this window's page: { sessions, activeSessionId }, the running sessions it showed. Else null.
   restoreAfterCrash: () => ipcRenderer.invoke('restore-after-crash'),
+  // Sessions that ended while no page of this window could hear it, and the word that this page has the end of one.
+  endedUnheard: () => ipcRenderer.invoke('ended-unheard'),
+  endHeard: (sessionId) => ipcRenderer.send('end-heard', sessionId),
   // The button of window-down.html.
   reloadAfterCrash: () => ipcRenderer.send('reload-after-crash'),
   noteActiveSession: (sessionId) => ipcRenderer.send('restore-note-active', sessionId),

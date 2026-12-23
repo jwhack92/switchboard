@@ -61,6 +61,13 @@
     if (states.has(entry)) later(entry, Math.max(AFTER_MS, states.get(entry).at + BETWEEN_MS - now()));
   }
 
+  /** The user has cleared it: what is gone must not be there again after a crash, so main is told at once. */
+  function noteCleared(entry) {
+    if (!states.has(entry)) return;
+    due.set(entry, now());
+    plan();
+  }
+
   function later(entry, ms = AGAIN_MS) {
     if (due.has(entry)) return;
     due.set(entry, now() + ms);
@@ -142,7 +149,8 @@
     // Also after the empty write of copy(), which brings nothing new.
     terminal.onWriteParsed(() => { if (entry.outputMark !== states.get(entry)?.mark) note(); });
     terminal.onResize(note);
+    terminal.onScroll(() => { if (!due.has(entry)) note(); }); // also by the user, in one that prints nothing
   }
 
-  return { attach, again, noteChange };
+  return { attach, again, noteChange, noteCleared };
 });

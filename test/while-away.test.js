@@ -260,6 +260,23 @@ test('odd words from a page do nothing', async () => {
   assert.deepEqual(h.states(), { a: 'done' });
 });
 
+test('a session that ended while its window was down is named in the line about that, and in no second one', () => {
+  const h = setUp();
+  h.begin('a');
+  h.begin('b');
+  h.turn('b', MIN);
+  h.exit('a', { exitCode: 4 });
+  h.away.told(['a', 'unknown']);
+  assert.deepEqual(h.away.back(1), [{ sessionId: 'b', state: 'done' }]);
+  assert.equal(h.states().a, 'failed', 'it is in the list all the same');
+  h.now += MIN;
+  h.exit('b', { exitCode: 1 });
+  assert.deepEqual(h.away.back(1), [{ sessionId: 'b', state: 'failed' }], 'a page asks for that line as soon as it has the keyboard');
+  h.sent.length = 0;
+  h.away.told(['b']);
+  assert.deepEqual(h.sent, [[1, 'away-note-over']]);
+});
+
 test('one that ended while the app was closed did so then: its time, and how long it worked', () => {
   const h = setUp();
   h.begin('a');

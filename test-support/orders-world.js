@@ -62,7 +62,15 @@ const fromMain = () => [
   cut(MAIN, '// --- IPC: archive-session ---', "// --- IPC: the conversations of a session's agents"),
   `const oneLaunchPerSession = require('./launch-gate').createLaunchGate();`,
   cut(MAIN, "ipcMain.handle('open-terminal', async (event, sessionId, ...rest) => {", '// Go to a session another window is showing'),
-  cut(MAIN, '// Metadata a destination window needs to build', '// The drag gesture. HTML5'),
+  cut(MAIN, 'const CRASH_LIMIT = 3;', '/**\n * Create an app window.'),
+  // What createWindow() listens for, of all that it does.
+  `function listenToWindow(win) {
+    recoverFromCrashes(win);
+    let lastPlace = null;
+    ${cut(MAIN, "  const pageId = win.webContents.id;   // 'closed'", "  win.on('closed', () => conversationSearch.leave(pageId));")}
+    ${cut(MAIN, "  win.on('closed', () => {\n    // Sessions this window was showing", "  registry.broadcast('windows-changed', registry.describeWindows());\n  return win;")}
+  }`,
+  cut(MAIN, '// What a page that replaces a crashed one attaches to:', '// The drag gesture. HTML5'),
   cut(MAIN, '// --- IPC: terminal-input (fire-and-forget) ---', '// The sessions that went on while the app was closed.'),
 ];
 
@@ -85,8 +93,8 @@ const fromPage = () => [
   cut(APP, 'async function stopSessionPlain(', '// --- Terminal header controls ---'),
   cut(APP, '// --- Poll for active PTY sessions ---', 'function updateGridCardDots() {'),
   cut(APP, '// Shared session map so all caches reference the same objects', '// Sidebar rendering (slugId, folderId'),
-  cut(APP, '/** Takes away the terminal of a session main did not open.', '/**\n * Sessions of this window that ended while'),
-  cut(APP, '/** Shows the session this window showed last time', '// Handle window resize.'),
+  cut(APP, 'function markUnread(sessionId) {', 'function clearNotifications(sessionId) {'),
+  cut(APP, '/** Takes away the terminal of a session main did not open.', '// Handle window resize.'),
   cut(APP, '// Learn our own window id before anything', 'initSessionDrag();'),
   cut(APP, 'const crashedView = window.api.restoreAfterCrash()', '// The bar, and the list of what this window reopens'),
   cut(APP, '// Live-reload sidebar when filesystem changes are detected', '// Status bar\n'),
@@ -110,7 +118,7 @@ const LISTS = {
   pageGives: ['FolderGroups', 'projectOrder', 'dropFolder', 'hideFolder', 'noteLabels'],
 };
 
-const MAIN_GIVES = ['resolveLiveSession', 'typingTurns', 'pageTurns', 'messageAll', 'sessionTransitions', 'sessionOutput'];
+const MAIN_GIVES = ['resolveLiveSession', 'typingTurns', 'pageTurns', 'messageAll', 'sessionTransitions', 'sessionOutput', 'listenToWindow'];
 const PAGE_GIVES = ['openSessions', 'activeSessionId', 'setActiveSession', 'sessionOwners', 'activePtyIds', 'pendingSessions', 'sessionMap', 'sessionSignals', 'cachedAllProjects', 'cachedProjects',
   'messageAllList', 'moveSessionTo', 'openSession', 'saveSessionName', 'toggleArchiveSession', 'stopSessionPlain', 'loadProjects', 'pollActiveSessions', 'isOwnedElsewhere',
   'ownerOf', 'destroySession', 'snapshotSession', 'movingSessions'];
@@ -183,8 +191,11 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   globalThis.clearTimeout = (timer) => { timers.delete(timer?.id); };
   Date.now = () => now;
   world.now = () => now;
-  world.end = () => { globalThis.setTimeout = real.setTimeout; globalThis.clearTimeout = real.clearTimeout; Date.now = real.now; process.off('unhandledRejection', unhandled); };
+  world.end = () => { globalThis.setTimeout = real.setTimeout; globalThis.clearTimeout = real.clearTimeout; Date.now = real.now; process.off('unhandledRejection', unhandled); for (const one of others) process.on('unhandledRejection', one); };
   const unhandled = (err) => world.errors.push(err);
+  // That of node:test would end the test there, with the clock of this world still in the process for the next one.
+  const others = process.listeners('unhandledRejection');
+  for (const one of others) process.off('unhandledRejection', one);
   process.on('unhandledRejection', unhandled);
 
   /** All that follows from the last thing without a message or a timer. */
@@ -223,13 +234,26 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   /** All that was sent arrives, one after the other from each way, and time goes on for `ms`. */
   world.rest = async (ms) => {
     const until = now + ms;
-    for (;;) {
-      let isMoving = false;
-      for (const name of [...ways.keys()]) isMoving = await arrive(name) || isMoving;
-      if (!isMoving && !await runTimer(until)) break;
-    }
+    while (await round(until, Infinity));
     now = until;
   };
+  /** The same, but it stops after so many messages. False: there were not so many. */
+  world.first = async (many) => {
+    const until = now + 4000;
+    let left = many;
+    while (left > 0) {
+      const done = await round(until, left);
+      if (!done) return false;
+      left -= done;
+    }
+    return true;
+  };
+  /** One message of each way, or when there is none a timer. How many things that were. */
+  async function round(until, most) {
+    let done = 0;
+    for (const name of [...ways.keys()]) if (done < most && await arrive(name)) done++;
+    return done || (await runTimer(until) ? 1 : 0);
+  }
 
   // --- Main ---
 
@@ -244,7 +268,7 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   };
   /** What main has to wait for: in that time the page can go, and the session too. */
   const soon = (value, ms = 30) => new Promise((resolve) => { setTimeout(resolve, ms, value); });
-  const log = { info: nothing, debug: nothing, warn: nothing, error: (...args) => { world.errors.push(args.find((one) => one instanceof Error) || new Error(args.join(' '))); } };
+  const log = { info: nothing, debug: nothing, warn: nothing, error: (...args) => { if (/^\[window\] the page of window \d+ crashed/.test(args[0])) return; world.errors.push(args.find((one) => one instanceof Error) || new Error(args.join(' '))); } };
   const requireHere = (name) => {
     if (name === 'electron') return electron;
     if (name === './next-messages-turn') return { transcriptOf: async (_dir, _folder, id) => id, lastTurnEnd: async (id) => world.programOf(id)?.lastTurn(id) ?? null };
@@ -267,21 +291,32 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   const metaOf = (id) => { if (!meta.has(id)) meta.set(id, { name: null, starred: 0, archived: 0 }); return meta.get(id); };
   const changed = (reason) => registry.broadcast('projects-changed', reason);
   const handover = require('../session-handover').createSessionHandover({ platform: 'linux' });
+  const endedUnheard = require('../ended-unheard').createEndedUnheard(handover);
+  // The ends that a window has to tell of, kept apart from the module: what that lets go of too early is seen.
+  world.untold = []; // { windowId, ids }
+  const keep = (isIt) => { world.untold = world.untold.filter(isIt); };
+  const { note, runs, windowGone } = endedUnheard;
+  Object.assign(endedUnheard, {
+    note(windowId, ids, ...how) { if (windowId !== null) world.untold.push({ windowId, ids }); note(windowId, ids, ...how); },
+    runs(id) { keep(({ ids }) => ids[0] !== id); runs(id); },
+    windowGone(id) { keep(({ windowId }) => windowId !== id); windowGone(id); },
+  });
   const move = asModule(runMove);
   const ptyGuard = require('../pty-guard').createPtyGuard({ log, setTimer: (...args) => setTimeout(...args), clearTimer: (timer) => clearTimeout(timer), onStall: nothing });
   const cliStatus = { watch: nothing, ended: nothing, titleSaid: nothing, knows: () => false, look: nothing, weigh: (_session, notice) => notice, statusNow: () => null, wordNow: () => soon(null) };
   const outside = {
     require: requireHere, ipcMain, registry, log, activeSessions, ptyGuard, cliStatus, path, os: { homedir: () => '/nobody' }, console: { log: nothing, warn: nothing, error: log.error },
-    sessionAside: null, nextMessages: null, keptReturn: { waitFor: () => null, outOfReach: () => null }, planUse: null, isDbClosed: false, sessionWork: { readNow: async () => true, goesOn: () => false },
+    sessionAside: null, nextMessages: null, keptReturn: { waitFor: () => null, outOfReach: () => null, take: () => null, idNow: (id) => id }, planUse: null, isDbClosed: false, sessionWork: { readNow: async () => true, goesOn: () => false },
     getSetting: (key) => (settings.has(key) ? JSON.parse(settings.get(key)) : null), setSetting: (key, value) => { settings.set(key, JSON.stringify(value)); }, deleteSetting: (key) => { settings.delete(key); },
     getMeta: (id) => meta.get(id) || null, setName: (id, name) => { metaOf(id).name = name; }, setArchived: (id, on) => { metaOf(id).archived = on; },
     toggleStar: (id) => { const one = metaOf(id); one.starred = one.starred ? 0 : 1; return one.starred; },
     getCachedSession: (id) => (world.transcripts.has(id) ? { sessionId: id, summary: id, slug: null } : null), updateSearchTitle: nothing,
     notifyRendererProjectsChanged: changed, isOneRow: () => false, sessionKeep: { choiceChanged: nothing, isKept: () => false }, sessionLinks: { pinnedBehind: () => [], archiveWith: () => [], moved: nothing, started: nothing },
-    sessionRestore: { schedule: nothing, isFrozen: () => false, noteOpened: () => nothing, noteLost: nothing, waits: () => false, noteRekeyed: nothing, activeIn: (id) => world.windows.find((win) => win.id === id)?.active ?? null, noteActive: nothing },
+    sessionRestore: { schedule: nothing, isFrozen: () => false, noteOpened: () => nothing, noteLost: nothing, waits: () => false, noteRekeyed: nothing, activeIn: (id) => world.windows.find((win) => win.id === id)?.active ?? null, noteActive: (id, active) => { const win = world.windows.find((one) => one.id === id); if (win) win.active = active; }, windowGone: nothing },
     keptSessions: { isUnsure: () => false, goesOn: () => false, saveNote: nothing, touch: nothing, isOn: () => false, onStarted: (_pty, then) => then(true) },
-    sessionHandover: handover, sessionMove: move, scheduleRuns: { typed: nothing, ended: nothing, claim: () => null, notStarted: nothing, started: nothing }, startSizes: require('../start-size').createStartSizes(),
-    mainFaults: { report: (kind, err) => world.errors.push(err instanceof Error ? err : new Error(`${kind} ${err}`)), list: () => [] }, sessionAnswer: { output: nothing }, remoteLink: { registerRemoteLink: nothing }, shell: {}, cloudSessions: {}, windowReturn: { placeOf: () => null }, inRecord: () => ({}),
+    sessionHandover: handover, endedUnheard, sessionMove: move, scheduleRuns: { typed: nothing, ended: nothing, claim: () => null, notStarted: nothing, started: nothing }, startSizes: require('../start-size').createStartSizes(), setImmediate: (fn) => setTimeout(fn, 0), __dirname: ROOT,
+    conversationSearch: { leave: nothing }, releaseFileWatchers: nothing, answerBox: { destroy: nothing }, whileAway: { told: (ids) => { for (const id of ids) if (activeSessions.has(id)) world.errors.push(new Error(`${id} is told of as ended, and runs`)); } },
+    mainFaults: { report: (kind, err) => world.errors.push(err instanceof Error ? err : new Error(`${kind} ${err}`)), list: () => [] }, sessionAnswer: { output: nothing }, remoteLink: { registerRemoteLink: nothing }, shell: {}, cloudSessions: {}, windowReturn: { placeOf: () => null, take: () => null, closed: nothing, last: () => null }, inRecord: () => ({}),
     folderAccess: { answers: () => soon(true), mayLook: () => true, whatIsWrong: () => null, whyNot: () => '' }, sessionElsewhere: { check: () => soon(null), attachId: () => null },
     panelPaths: { watchWindow: (win) => win }, setMcpWindow: nothing, rekeyMcpServer: nothing, shutdownMcpServer: nothing, startMcpServer: () => soon(null), consoleLimitReason: () => null, keepFirstOutput: nothing,
     ...require('../resize-redraw'), ...require('../osc-text'), ...require('../screen-switch'), ...require('../launch-plan'), MAX_BUFFER_SIZE: 256 * 1024, MOVING_MAX: 4 * 1024 * 1024,
@@ -315,15 +350,7 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
     onChange: (id, entry) => { registry.broadcast('session-signals', id, entry); outside.nextMessages?.changed(id, entry); },
   });
   handlers.set('get-project-lists', async () => { const lists = world.lists(); await soon(null, 10); return lists; });
-  handlers.set('restore-after-crash', (event) => {
-    const win = world.windows.find((one) => one.id === registry.windowIdOf(event));
-    if (!win.isReloaded) return null;
-    win.isReloaded = false;
-    const mine = registry.sessionsOwnedBy(win.id).filter((id) => activeSessions.has(id) && !activeSessions.get(id).exited);
-    return { sessions: mine.map((sessionId) => ({ sessionId, projectPath: PROJECT, running: true })), activeSessionId: win.active };
-  });
   if (!folders) handlers.set('sync-project-order', (_event, all) => all);
-  ipcMain.on('restore-note-active', (event, id) => { const win = world.windows.find((one) => one.id === registry.windowIdOf(event)); if (win) win.active = id || null; });
   ipcMain.on('text-wanted', (event) => { event.returnValue = registry.sessionsOwnedBy(registry.windowIdOf(event)).filter((id) => activeSessions.has(id) && handover.isShown(activeSessions.get(id))); });
   const main = runMain(scopeOf(outside, 'main'));
   world.main = Object.assign(main, { handlers, registry, activeSessions, handover, signals: outside.sessionSignals, meta: metaOf, changed, outside, get nextMessages() { return outside.nextMessages; } });
@@ -342,10 +369,15 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
 
   function openWindow() {
     const id = all.length + 1;
+    const events = new Map(); // what main listens for at this window
+    const listensTo = (where) => ({ on: (name, fn) => { const key = `${where} ${name}`; events.set(key, [...(events.get(key) || []), fn]); } });
+    const happens = (what, ...args) => { for (const fn of events.get(what) || []) attempt(() => fn(...args)); };
     const win = {
-      id, isGone: false, isDestroyed: () => win.isGone, isMinimized: () => false, isFocused: () => world.focused === id, focus: () => { world.focused = id; }, restore: nothing, show: nothing, moveTop: nothing, on: nothing,
+      id, isGone: false, isDestroyed: () => win.isGone, isMinimized: () => false, isFocused: () => world.focused === id, focus: () => { world.focused = id; }, restore: nothing, show: nothing, moveTop: nothing, ...listensTo('win'),
+      loadFile: (file) => { navigate(seat, path.basename(file)); return Promise.resolve(); }, // as Electron does it: the page is there once it has loaded
       getBounds: () => ({ x: 0, y: 0, width: 800, height: 600 }), getTitle: () => '', setAlwaysOnTop: nothing, isVisible: () => true,
       webContents: {
+        id, ...listensTo('contents'), ipc: listensTo('ipc'),
         send(channel, ...args) {
           const { page } = seat;
           const sent = args.map(copy);
@@ -355,10 +387,23 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
     };
     all.push(win);
     registry.register(win);
-    const seat = { id, win, page: null, active: null, isReloaded: false, store: pageStore() };
+    const seat = { id, win, page: null, active: null, store: pageStore(), happens };
     world.windows.push(seat);
-    load(seat);
+    main.listenToWindow(win);
+    navigate(seat);
     return win;
+  }
+
+  const NO_PAGE = () => ({ isRunning: false, hears: nothing });
+  /** Another page comes into the window. That of one that crashes too often has one button, and the user presses it. */
+  function navigate(seat, file = 'index.html') {
+    if (seat.win.isGone) return;
+    seat.page = NO_PAGE();
+    ways.set(`m${seat.id}`, []);
+    ways.set(`p${seat.id}`, []); // what had not arrived by then does not come from a page that is gone
+    seat.happens('contents did-navigate');
+    if (file === 'index.html') load(seat);
+    else setTimeout(() => seat.happens('ipc reload-after-crash'), 1000);
   }
 
   /** The page of a window, new or loaded again. Its scripts run when 'm…' brings that to it: what main sends until then waits, as in preload.js. */
@@ -397,6 +442,16 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
     };
     let api = null;
     runPreload(() => ({ ipcRenderer, contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'api') api = value; } }, webFrame: {}, webUtils: {} }), process, { document: { readyState: 'complete' } });
+    /** What a page says to have shown is closed there, or gone. */
+    const { endHeard } = api;
+    api.endHeard = (id) => {
+      endHeard(id);
+      queueMicrotask(() => {
+        const entry = page.scope.openSessions.get(id);
+        if (entry && (!entry.closed || entry.adopting)) world.errors.push(new Error(`window ${seat.id} says that it shows the end of ${id}, and does not`));
+        world.untold = world.untold.filter(({ windowId, ids }) => windowId !== seat.id || !ids.includes(id));
+      });
+    };
     page.api = api;
     page.ipc = ipcRenderer;
     post(`m${seat.id}`, ['the page has loaded'], () => {
@@ -516,11 +571,6 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
     await settled();
   };
 
-  const gone = (seat) => {
-    main.messageAll.pageGone(seat.id);
-    main.pageTurns.pageGone(seat.id);
-    handover.pageGone(seat.id, registry.sessionsOwnedBy(seat.id).map((id) => activeSessions.get(id)));
-  };
   /** What leave-text.js does before a page goes. */
   function leaveText(seat) {
     if (!seat.page.isRunning) return;
@@ -537,13 +587,16 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   world.reload = async (id, { isCrash = false } = {}) => {
     const seat = world.windows.find((win) => win.id === id);
     if (!seat || seat.win.isGone) return;
-    if (!isCrash) { await world.let(`p${id}`, Infinity); leaveText(seat); }
-    seat.page = {};
-    ways.set(`m${id}`, []);
-    ways.set(`p${id}`, []); // what had not arrived by then does not come from a page that is gone
-    gone(seat);
-    seat.isReloaded = registry.sessionsOwnedBy(id).length > 0;
-    load(seat);
+    if (!isCrash) {
+      await world.let(`p${id}`, Infinity);
+      leaveText(seat);
+      navigate(seat);
+    } else if (seat.page.api) { // one that is down can't crash
+      seat.page = NO_PAGE();
+      ways.set(`m${id}`, []);
+      ways.set(`p${id}`, []);
+      seat.happens('contents render-process-gone', {}, { reason: 'crashed', exitCode: 5 });
+    }
     await settled();
   };
   world.close = async (id) => {
@@ -551,15 +604,10 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
     if (!seat || seat.win.isGone || electron.BrowserWindow.getAllWindows().length < 2) return;
     await world.let(`p${id}`, Infinity);
     leaveText(seat);
-    seat.page = {};
+    seat.page = NO_PAGE();
     seat.win.isGone = true;
     ways.set(`m${id}`, []);
-    const released = registry.releaseWindow(id);
-    handover.windowGone(id, released.map((one) => activeSessions.get(one)));
-    main.messageAll.pageGone(id);
-    main.pageTurns.pageGone(id);
-    for (const sessionId of released) registry.broadcast('session-owner-changed', { sessionId, windowId: null });
-    registry.broadcast('windows-changed', registry.describeWindows());
+    seat.happens('win closed');
     await settled();
   };
 
