@@ -76,6 +76,7 @@
       state.waits = true;
       await Promise.race([above, new Promise((done) => { setTimeout(done, ABOVE_MS); })]);
       state.waits = false;
+      state.isLate = !state.behind;
     }
     paint(state);
     lookOn(state);
@@ -434,16 +435,21 @@
   /** Above the list: what the branches are counted from, since when that is known, and what can be done with several. */
   function baseLine(state) {
     const { main, canFetch } = state.behind || {};
-    if (!main && !canFetch) return null;
-    const fetcher = fetcherOf(state);
-    const box = el('div', 'wt-base');
+    const box = el('div', `wt-base${state.isLate ? ' late' : ''}`);
     const line = el('div', 'bb-line');
+    box.append(line);
+    // Its place was kept free: it stays, also when there is nothing to say.
+    const nothing = state.isLate ? box : null;
+    if (!main && !canFetch) return nothing;
+    const fetcher = fetcherOf(state);
     const those = state.entries.filter((entry) => canCatchUp(state, entry));
     const since = main && BranchBehind.sinceText(state.behind);
-    if (!those.length && !fetcher.isActive()) return null; // "Fetch" and since when it is known are in the menu
-    line.append(el('span', 'bb-text', !main ? 'No main branch is known here.'
+    if (!those.length && !fetcher.isActive()) return nothing; // "Fetch" and since when it is known are in the menu
+    const text = el('span', 'bb-text', !main ? 'No main branch is known here.'
       : !those.length ? since.replace(/^./, (first) => first.toUpperCase())
-        : `${count(those.length, 'worktree is', 'worktrees are')} behind ${main.branch}${since ? `, ${since}` : ''}.`));
+        : `${count(those.length, 'worktree is', 'worktrees are')} behind ${main.branch}${since ? `, ${since}` : ''}.`);
+    text.title = text.textContent; // cut where its place was kept free
+    line.append(text);
     if (those.length > 1) {
       const n = those.filter((entry) => state.chosen.has(entry.path)).length;
       const isAll = those.every((entry) => state.chosen.has(entry.path));
@@ -455,7 +461,6 @@
     }
     if (fetcher.isBusy()) line.append(fetcher.button);
     line.append(fetcher.said);
-    box.append(line);
     return box;
   }
 
@@ -551,7 +556,10 @@
 
   function render(project, body, folderPath) {
     const state = stateOf(project, folderPath);
-    if (shown && shown.state !== state) seen(shown.state, false); // it is not told any more
+    const isOther = !!shown && shown.state !== state;
+    if (isOther) seen(shown.state, false); // it is not told any more
+    state.fetcher?.forget(isOther);
+    if (state.behind) state.isLate = false;
     shown?.end();
     const host = el('div', 'git-tab-shell wt');
     body.append(host);

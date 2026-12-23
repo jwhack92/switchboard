@@ -16,6 +16,13 @@ const { makeTranscript } = require('./transcripts');
 const BOAT = { id: 'cc011111-1111-4111-8111-111111111111', title: 'Paint the boats' };
 const planks = (color) => `${Array.from({ length: 150 }, (_, i) => `const plank${i} = "${i % 15 ? 'oak' : color}";`).join('\n')}\n`;
 
+/** A git before the real one that sleeps two seconds when it counts how far branches are behind, while <bin>/slow is there. Not on Windows, where a script is no program. */
+function slowGit(run) {
+  if (process.platform === 'win32') return;
+  const real = execFileSync('sh', ['-c', 'command -v git'], { env: { ...run.env, PATH: process.env.PATH } }).toString().trim();
+  fs.writeFileSync(path.join(run.bin, 'git'), `#!/bin/sh\ncase "$*" in *ahead-behind*) [ -f '${path.join(run.bin, 'slow')}' ] && sleep 2;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+}
+
 function fill(run) {
   const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', ...args], { cwd, env: run.env, stdio: 'pipe' });
   git(run.origin, 'init', '-q', '--bare', '-b', 'main');
@@ -31,6 +38,7 @@ function fill(run) {
   git(run.harbor, 'reset', '-q', '--hard', 'HEAD~1');
   for (let i = 0; i < 12; i++) git(run.harbor, 'worktree', 'add', '-q', '-b', `berth${i}`, path.join(path.dirname(run.harbor), `berth${i}`));
   for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(run.harbor, `plank${String(i).padStart(2, '0')}.js`), planks('green'));
+  slowGit(run);
   const dir = path.join(run.home, '.claude', 'projects', encodeProjectPath(run.harbor));
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${BOAT.id}.jsonl`), makeTranscript({ sessionId: BOAT.id, cwd: run.harbor, title: BOAT.title, startMs: Date.now() - 3600000 }));
@@ -167,6 +175,27 @@ async function runChecks(run, out, results) {
     await page.eval(`selectProject(${js(project)}, { tab: 'git' }); 1`);
     await sleep(500);
     same('after another tab', await top(), before);
+  });
+
+  if (process.platform !== 'win32') await check('a Git that is slow moves nothing either: a line is kept free for what comes after the files and the worktrees', async () => {
+    await size(800);
+    fs.writeFileSync(path.join(run.bin, 'slow'), '');
+    try {
+      for (const [view, rows, line] of [['changes', '.git-file-row', '.bb-line .behind'], ['worktrees', '.wt-row', '.wt-base .bb-text']]) {
+        await page.send('Page.reload');
+        await page.waitFor('the page again', 'document.readyState === "complete" && typeof cachedProjectTreeAll !== "undefined" && !!cachedProjectTreeAll', 20000);
+        await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); 1`);
+        // Again when the list of projects has come only now and has drawn its empty page over it.
+        await page.waitFor('the project', `!!document.getElementById('git-workspace-view') || (setProjectGitView(${js(project)}, '${view}'), selectProject(${js(project)}, { tab: 'git' }), false)`, 20000);
+        await page.waitFor('the rows', shown(rows), 20000);
+        if (await page.eval(shown(line))) throw new Error('it was not late, so nothing was looked at');
+        const top = () => page.eval(`Math.round(document.querySelector('${rows}').getBoundingClientRect().top)`);
+        const before = await top();
+        await page.waitFor('how far it is behind', shown(line), 20000);
+        same(`the first row of ${view}`, await top(), before);
+      }
+      await picture();
+    } finally { fs.rmSync(path.join(run.bin, 'slow')); }
   });
 
   await check('the quick switcher has Refresh, Fetch and Clean up for the page on screen', async () => {

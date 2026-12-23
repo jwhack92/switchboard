@@ -7,3 +7,16 @@
 .gg-bar .gp-more { flex: none; height: 28px; margin-left: auto; }
 .gg-bar .gg-ref { flex: 1 1 110px; min-width: 90px; }
 .gg-bar .gg-find { flex: 2 1 120px; min-width: 100px; }
+
+/* Drawn before it was known how far the branch is behind and whether there is a pull request to make
+   (project-git-view.js, git-worktrees-view.js): one line is kept free, and what comes fits into it. */
+.git-tab-head.late { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(26px, auto); }
+.git-tab-head.late .git-overview { grid-area: 1 / 1 / auto / span 2; }
+.git-tab-head.late:has(> .gp-more) .git-overview { grid-column-end: 2; }
+.git-tab-head.late > .gp-more { grid-area: 1 / 2; justify-self: end; }
+.git-tab-head.late .bb-line { grid-area: 2 / 1; }
+.git-tab-head.late .pm-slot { grid-area: 2 / 2; }
+.wt-base.late .bb-line { min-height: 25px; }
+:is(.git-tab-head, .wt-base).late .bb-line:not(:has(.bb-said:not(:empty))) { flex-wrap: nowrap; }
+:is(.git-tab-head, .wt-base).late .bb-text { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:is(.git-tab-head, .wt-base).late .bb-line > button { flex: none; }

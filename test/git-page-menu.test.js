@@ -115,3 +115,107 @@ test('a fetch out of the menu is seen while it runs, can be stopped there, and w
   await run;
   assert.deepEqual([line.root.hidden, stop.hidden, said.textContent], [false, true, 'No answer from origin.']);
 });
+
+/** The Changes page with the line of branch-behind.js and the button of pull-make.js. behind, facts: main's answers. */
+function changesPage({ behind = async () => ({ n: 0 }), facts = async () => ({ ok: true, applies: false }) } = {}) {
+  class Part extends Element {
+    append(...nodes) { for (const node of nodes) this.appendChild(node); }
+    after(node) { const { parentElement } = this; node.remove(); parentElement.insertBefore(node, this.nextElementSibling); }
+    get nextElementSibling() { const all = this.parentElement?.children || []; return all[all.indexOf(this) + 1] || null; }
+    get previousElementSibling() { const all = this.parentElement?.children || []; return all[all.indexOf(this) - 1] || null; }
+    get isConnected() { return this.isPage || !!this.parentElement?.isConnected; }
+  }
+  const clock = { now: 1e6 };
+  const asked = [];
+  const context = vm.createContext({
+    Date: class extends Date { static now() { return clock.now; } }, document: { activeElement: null }, tellIn: (el, text) => { el.textContent = text; }, formatDate: () => '2h ago', sessionMap: new Map(), activePtyIds: new Set(),
+    makeEl: (tag, className = '', text = '') => Object.assign(new Part(tag), { className, textContent: text }),
+    window: { api: {
+      gitLand: async (action, { projectId }) => {
+        asked.push(`${action} ${projectId}`);
+        if (action !== 'behind') return { ok: true };
+        const { n } = await behind();
+        return { ok: true, branch: 'a', main: { name: 'main', branch: 'origin/main', remote: true }, canFetch: true, at: 1, counts: { a: n } };
+      },
+      pullMake: async (action, { projectId }) => { asked.push(`${action} ${projectId}`); return facts(); },
+    } },
+  });
+  for (const file of ['branch-behind.js', 'pull-make.js']) vm.runInContext(read(file), context);
+  const body = new Part();
+  body.isPage = true;
+  const { BranchBehind, PullMake } = context.window;
+  const repo = { path: '/r', git: true, branch: 'a', commits: [{ hash: '1' }], ahead: 0, behind: 0 };
+  const settle = async () => { for (let i = 0; i < 8; i += 1) await nextTurn(); };
+  return {
+    clock, asked, repo, settle, BranchBehind, PullMake,
+    /** As renderProjectGitTab does it: a page that is read, or one that is written anew. */
+    reading() { body.innerHTML = ''; },
+    draw(id) {
+      body.innerHTML = '';
+      const head = new Part();
+      const overview = new Part();
+      overview.id = 'git-overview';
+      body.append(head);
+      head.append(overview);
+      for (const part of [PullMake, BranchBehind]) part.place(body, { id }, { repositories: [repo], selectedRepo: '/r' });
+    },
+    said: () => body.querySelector('.bb-said').textContent,
+    line: () => body.querySelector('.bb-line'),
+  };
+}
+
+test('two that wait for how far a branch is behind wait for the same answer', async () => {
+  let answer;
+  const { BranchBehind, repo, settle, asked } = changesPage({ behind: () => new Promise((done) => { answer = done; }) });
+  const done = [];
+  BranchBehind.ready({ id: 'p' }, repo).then(() => done.push(1));
+  BranchBehind.ready({ id: 'p' }, repo).then(() => done.push(2));
+  await settle();
+  assert.deepEqual([done, BranchBehind.isKnown({ id: 'p' }, repo), asked], [[], false, ['behind p']]);
+  answer({ n: 1 });
+  await settle();
+  assert.deepEqual([done, BranchBehind.isKnown({ id: 'p' }, repo)], [[1, 2], true]);
+  assert.equal(BranchBehind.isKnown({ id: 'p' }, { ...repo, branch: 'b' }), false, 'not for another branch');
+});
+
+test('while another project is read, the quick switcher does not fetch in the one before', async () => {
+  const { BranchBehind, draw, reading, settle } = changesPage();
+  draw('p');
+  await settle();
+  assert.equal(BranchBehind.fetchState().canFetch, true);
+  reading();
+  assert.equal(BranchBehind.fetchState(), null);
+});
+
+test('"Fetched." goes with a look at another project, and a minute later when the page is written anew', async () => {
+  const { BranchBehind, draw, settle, said, line, clock } = changesPage();
+  const fetchNow = async () => { await settle(); await BranchBehind.fetchState().run(); await settle(); };
+  draw('p');
+  await fetchNow();
+  draw('p');
+  assert.equal(said(), 'Fetched.', 'the page is written anew at each change of a session');
+  draw('q');
+  draw('p');
+  assert.deepEqual([said(), line().hidden], ['', true]);
+  await fetchNow();
+  assert.equal(said(), 'Fetched.');
+  clock.now += 61_000;
+  draw('p');
+  assert.equal(said(), '');
+});
+
+test('what was asked about a pull request for a page that nobody saw is asked again', async () => {
+  const { PullMake, repo, draw, settle, asked, clock } = changesPage();
+  const count = () => asked.filter((what) => what === 'facts p').length;
+  PullMake.ready({ id: 'p' }, repo);
+  await settle();
+  draw('p');
+  assert.equal(count(), 1, 'the page that waited for it');
+  draw('q');
+  PullMake.ready({ id: 'p' }, repo);
+  await settle();
+  clock.now += 60_000;
+  const before = count();
+  draw('p');
+  assert.equal(count(), before + 1);
+});
