@@ -1,6 +1,6 @@
 'use strict';
 
-// Four parts of day.js. All change the version as the user does: in one folder, whose files are
+// Seven parts of day.js. All change the version as the user does: in one folder, whose files are
 // replaced, so that what was kept of the program (compile-cache.js) meets the other files under the same names.
 //
 //   texts    texts that were typed and not sent, the size of each terminal, how the limits rose, and
@@ -9,6 +9,9 @@
 //            then it is killed while it reopens the sessions, and started again
 //   full     the first start on a disk that is full, with Chromium's files on it too, as on the drive of a user
 //   time     how long the first start works, against one of the older version on the same data, and what is on screen then
+//   moments  the sessions work at the quit, and the first start is killed at ten moments, then started again
+//   onalone  the same with sessions that go on without the app; meanwhile they finish, ask, end or fail
+//   copies   the older version has more copies of sessions than their limit allows, and has deleted none
 
 const fs = require('fs');
 const path = require('path');
@@ -24,6 +27,10 @@ const { ASKED, LISTED, start, keep, putBack } = require('./start');
 const js = JSON.stringify;
 const LIMITS = [['week', 1000, 2000, 41.5, 9e12], ['five', 3000, 4000, 7, null]];
 const MESSAGE = 'Mend the harbor wall';
+
+const KILLS_MS = [150, 300, 450, 600, 800, 1000, 1400, 1900, 2500, 3200];
+/** What five of them do once the app is gone (`away` in claude-standin.js), and how the list says it. */
+const ALONE = [[day.OPEN[9], 'rest'], [day.OPEN[10], 'ask'], [day.OPEN[11], 'end'], [day.OPEN[12], 'fail'], [day.OPEN[16], 'rest']];
 
 /** The files of a version, as a checkout leaves them: the packages stay. from: a folder with the packages in it too. */
 function putVersion(from, app) {
@@ -122,9 +129,9 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
     errors.push(...at.app.takeErrors());
     await quitAll(at);
     say('texts: back, the limits are kept', differences(readings, rose()));
-    // It writes the record of the open sessions without the sizes, which it does not know, and the project page was on screen.
+    // It writes the record of the open sessions without the sizes, which it does not know, nor which window was in front, and the project page was on screen.
     // Its search index was empty for it, and it has filled it beside the one of this version (docs/upgrade.md).
-    say('texts: back, the databases hold what they held', kept(between, held(run)).filter((line) => !/^searchTitles: |^settings > sessionRestore > value > windows > \d+ > (sessions > \d+ > (cols|rows)|activeSessionId): /.test(line)));
+    say('texts: back, the databases hold what they held', kept(between, held(run)).filter((line) => !/^searchTitles: |^settings > sessionRestore > value > windows > \d+ > (sessions > \d+ > (cols|rows)|activeSessionId|isFront): /.test(line)));
 
     // And this one.
     at = await go(newDir);
@@ -308,7 +315,103 @@ function partsOf({ oldDir, newDir, out, say, note, fill, held, kept, quitAll, si
     }
   }
 
-  return { texts, atonce, full, time };
+  const typeIn = async (app, id, text) => (await pageOf(app, id)).eval(`void window.api.sendInput('${id}', ${js(`${text}\r`)})`);
+  const rowCount = (page) => page.eval('cachedAllProjects.flatMap((p) => p.sessions).length');
+  /** Starts it and kills it with all that belongs to it after so many ms. */
+  async function killedAfter(run, app, ms) {
+    const one = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), appDir: app });
+    await sleep(ms);
+    await one.kill();
+  }
+
+  async function moments(run) {
+    const app = path.join(run.root, 'app');
+    const at = await fill(run);
+    const working = day.OPEN.filter((one) => ![day.PAUSED, day.WAITS, day.DRAFT].includes(one));
+    for (const id of working) await typeIn(at.app, id, 'work');
+    await sleep(2000);
+    await quitAll(at);
+    const before = held(run);
+    keep(run, 'old');
+    putVersion(newDir, app);
+    for (const ms of KILLS_MS) {
+      putBack(run, 'old');
+      await killedAfter(run, app, ms);
+      const left = held(run);
+      const again = await start(run, app, { out });
+      const asks = await again.page.waitFor('the question', "document.querySelector('.restore-bar-text')?.textContent", 20000).catch((err) => err.message);
+      const count = await rowCount(again.page), errors = again.app.takeErrors();
+      await quitAll(again); // not answered: the next start has to offer them once more
+      const windows = held(run).rows.settings.sessionRestore.value.windows.map((w) => w.sessions.map((one) => one.sessionId).sort().join()).sort();
+      say(`moments: killed after ${ms} ms, all is there and the twenty are offered`, [...(/20 sessions/.test(asks) ? [] : [`it asks: ${asks}`]), ...(count >= data.COUNT * 0.9 ? [] : [`${count} sessions in the list`]), ...errors,
+        ...kept(before, left).map((line) => `right after it: ${line}`), // A pinned one that worked gets a newer copy.
+        ...kept(before, held(run)).filter((line) => !(/^(kept_sessions|copies) > /.test(line) && working.some((id) => line.includes(id)))), ...differences(day.WINDOWS.map((ids) => [...ids].sort().join()).sort(), windows)]);
+    }
+  }
+
+  async function onalone(run) {
+    const app = path.join(run.root, 'app'), signal = path.join(run.root, 'away');
+    const at = await fill(run, { keepSessionsRunning: true });
+    for (const [id, how] of ALONE) await typeIn(at.app, id, `away ${how}`);
+    await sleep(2000);
+    const pids = () => Object.fromEntries(running(run).filter((p) => day.OPEN.includes(p.sessionId)).map((p) => [p.sessionId, p.pid]));
+    const all = pids();
+    await quitAll(at);
+    const before = held(run);
+    fs.writeFileSync(signal, '');
+    await sleep(2500);
+    const ended = ALONE.filter(([, how]) => ['end', 'fail'].includes(how)).map(([id]) => id);
+    const stay = Object.fromEntries(Object.entries(all).filter(([id]) => !ended.includes(id)));
+    say('onalone: the older version is closed and the others go on', differences(stay, pids()));
+    putVersion(newDir, app);
+    for (const ms of KILLS_MS) {
+      await killedAfter(run, app, ms);
+      say(`onalone: killed after ${ms} ms, the same programs run`, differences(stay, pids()));
+    }
+    const now = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), appDir: app, inspect: true });
+    await now.windows(3);
+    await sleep(6000);
+    const shown = (await Promise.all(now.pages.map((page) => page.eval('[...window._openSessions.keys()]')))).flat();
+    const texts = (await Promise.all(now.pages.map((page) => page.eval(`${js(Object.keys(stay))}.filter((id) => window._openSessions.has(id) && !${screenOf('ID').replace('"ID"', 'id')}.includes('stand-in ready') && id !== '${day.DRAFT}')`)))).flat();
+    const news = await now.pages[0].eval('window.api.awayList()');
+    const told = Object.fromEntries(news.map((one) => [one.sessionId, one.state]));
+    say('onalone: then all are in their windows, with their text', [...Object.keys(stay).filter((id) => !shown.includes(id)).map((id) => `${id} is in no window`), ...texts.map((id) => `no text in ${id}`), ...differences(stay, pids()), ...now.takeErrors()]);
+    const WORDS = { rest: 'done', ask: 'waits', end: 'ended', fail: 'failed' };
+    // An end is told once: a start that was killed with its windows there has told it.
+    const should = ALONE.filter(([id]) => told[id] || !ended.includes(id)).map(([id, how]) => [id, WORDS[how]]).sort();
+    if (should.length < ALONE.length) note('onalone: a killed start had shown which ones ended');
+    say('onalone: what happened meanwhile is said, and nothing else', differences(js(should), js(Object.entries(told).sort())));
+    for (const [i, page] of now.pages.entries()) { note(`onalone: window ${i + 1} says ${js(await page.eval(`[...${ON_SCREEN}, ...statusNotes.map((n) => n.text)]`))}`); await page.screenshot(path.join(out, `onalone-${i + 1}.png`)); }
+    await quitAll({ app: now, main: await now.main() });
+    // The two that ended are not open any more, and what the five wrote is in their rows and their copies.
+    for (const w of before.rows.settings.sessionRestore.value.windows) { w.sessions = w.sessions.filter((one) => !ended.includes(one.sessionId)); w.kept = w.kept?.filter((id) => !ended.includes(id)); }
+    say('onalone: both databases hold what they held', kept(before, held(run)).filter((line) => !(/^(session_cache|kept_sessions|copies) > /.test(line) && ALONE.some(([id]) => line.includes(id)))));
+  }
+
+  async function copies(run) {
+    const at = await fill(run), overview = (page) => page.eval('window.api.sessionKeepOverview()');
+    const chosen = Array.from({ length: 20 }, (_, i) => data.id(101 + i * 14)).filter((id) => !data.STARRED.map(data.id).includes(id));
+    const { count } = await overview(at.page);
+    await day.call(at.page, `for (const id of ${js(chosen)}) await ok('copy', api.setKeepCopy(id, true));`);
+    await waitFor('the copies', async () => (await overview(at.page)).count === count + chosen.length, 30000);
+    const { bytes } = await overview(at.page);
+    await day.call(at.page, `await ok('limit', api.mergeSetting('global', { keepCopiesGb: ${(bytes - 1000) / 1e9} }))`);
+    await sleep(2000);
+    await quitAll(at);
+    const before = held(run), had = Object.keys(before.copies).length;
+    for (const n of [1, 2]) {
+      const now = await start(run, newDir, { out });
+      await sleep(9000);
+      const said = await now.page.eval('statusNotes.map((n) => n.text)');
+      await now.page.screenshot(path.join(out, `copies-${n}.png`));
+      await quitAll(now);
+      const has = Object.keys(held(run).copies).length;
+      if (n === 1) say('copies: the first start deletes none, and says that the next one will', [...kept(before, held(run)), ...(said.some((text) => text.startsWith('Old copies of sessions will be deleted from the next start on')) ? [] : [`it says ${js(said)}`])]);
+      else say('copies: the second one deletes some, and says so', has < had && said.some((text) => /^Deleted \d+ old cop/.test(text)) ? [] : [`${had} files are now ${has}, and it says ${js(said)}`]);
+    }
+  }
+
+  return { texts, atonce, full, time, moments, onalone, copies };
 }
 
 module.exports = { partsOf };
