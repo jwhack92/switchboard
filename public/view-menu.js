@@ -76,7 +76,6 @@
     ];
     return [
       ...Object.keys(LABELS).map((name) => filterLine(name, flags[name], act)),
-      { sep: true },
       { label: HOW, icon: HOW_ICON, hint: `${GROUPINGS[view.group]}, ${ORDERS[view.order].toLowerCase()}`, submenu: [
         { head: 'Group by' },
         ...oneOf('group', GROUPINGS),
@@ -86,13 +85,12 @@
         { ...tick(ONE_ROW, oneRow, () => act.oneRow()), title: 'After /clear or Hand off, the list has one row: the newest session' },
         { sep: true },
         { label: 'Sort the list now', icon: RESORT_ICON, onClick: () => act.resort() },
-        { label: 'Fold all groups', icon: FOLD_ICON, disabled: !groups.open, onClick: () => act.fold(true) },
-        { label: 'Unfold all groups', icon: UNFOLD_ICON, disabled: !groups.folded, onClick: () => act.fold(false) },
+        { label: 'Fold all groups', icon: FOLD_ICON, disabled: !groups.open, title: groups.open ? '' : 'All are folded', onClick: () => act.fold(true) },
+        { label: 'Unfold all groups', icon: UNFOLD_ICON, disabled: !groups.folded, title: groups.folded ? '' : 'None is folded', onClick: () => act.fold(false) },
       ] },
       { sep: true },
       { label: 'Session grid', icon: GRID_ICON, hint: keys.grid, onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: keys.window, onClick: () => act.newWindow() },
-      { sep: true },
       // What otherwise only a key opens.
       { label: 'Quick switcher', icon: SEARCH_ICON, hint: keys.switcher, onClick: () => act.switcher() },
       { label: 'Needs you', icon: QUESTION_ICON, hint: keys.answers, onClick: () => act.needsYou() },
@@ -130,10 +128,9 @@
       { label: 'Several attempts…', onClick: () => act.attempts() },
       { label: 'New cloud session…', onClick: () => act.cloudSession() },
       { label: 'New terminal', onClick: () => act.terminal() },
-      ...(sets ? [{ sep: true }, { label: 'Start sets', title: 'Sessions that start together', submenu: sets }] : []),
+      ...(sets ? [{ label: 'Start sets', title: 'Sessions that start together', submenu: sets }] : []),
       { sep: true },
       { label: 'Add folder…', onClick: () => act.addFolder() },
-      { sep: true },
       { label: 'Message all sessions…', hint: keys.messageAll, onClick: () => act.messageAll() },
     ];
   }

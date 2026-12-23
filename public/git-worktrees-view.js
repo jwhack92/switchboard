@@ -330,11 +330,13 @@
   /** What is not needed at each look, behind "⋯" and a right-click. Remove… asks, or says why it stays. */
   function moreItems(state, entry) {
     const there = !entry.foreign && !entry.absent;
+    const isMeasured = typeof state.sizes.get(entry.path) === 'string';
     return [
       { head: entry.path, isPath: true },
       there && !entry.bare && { label: 'Terminal', icon: PICONS.terminal(13), onClick: () => startTerminal(state, entry) },
       there && { label: 'Open folder', icon: PICONS.folder(13), onClick: () => openFolder(entry) },
-      there && typeof state.sizes.get(entry.path) !== 'string' && { label: 'Size on disk', onClick: () => measure(state, entry) },
+      // Also when it is known: "Remove…" would come up to where it stood.
+      there && { label: 'Size on disk', disabled: isMeasured, hint: isMeasured ? state.sizes.get(entry.path) : '', title: isMeasured ? 'It was measured, and stands in the row' : '', onClick: () => measure(state, entry) },
       !entry.main && { sep: true },
       !entry.main && { label: 'Remove…', icon: PICONS.trash(13), danger: true, onClick: () => removeOne(state, entry) },
     ].filter(Boolean);

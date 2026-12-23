@@ -15,7 +15,7 @@
 // searchBar, searchTitlesOnly, searchTitlesToggle, runSearch (app.js), settleScroll,
 // isAtBottom (terminal-manager.js), clickTab (view-history.js), showContextMenu
 // (projects-view.js), copyText, showCopyNote (copy-text.js), PromptTyping,
-// RunInTerminal (run-in-terminal.js), UnsentText (unsent-text.js).
+// RunInTerminal (run-in-terminal.js), UnsentText (unsent-text.js), SidebarMenu (sidebar-menu.js).
 
 (function () {
   'use strict';
@@ -192,21 +192,22 @@
         text && { label: 'Copy', hint: key('C'), onClick: () => copy(entry, text) },
         whole !== null && { label: 'Copy without line breaks', onClick: () => copy(entry, whole) },
         !entry.closed && { label: 'Paste', hint: key('V'), onClick: () => paste(entry) },
-        { label: 'Select all', onClick: () => terminal.selectAll() },
-      ],
-      [
-        { label: 'Find', hint: key('F'), onClick: () => entry.openSearchBar() },
-        words && words.length <= MAX_SEARCH && { label: 'Search the selection in all sessions', onClick: () => searchAll(words) },
         others.length > 0 && { label: 'Put at the prompt of', submenu: others },
         command && { label: 'Put into a new terminal', onClick: () => window.RunInTerminal.putIntoNew(entry.session.projectPath, command) },
       ],
       [
+        { label: 'Find', hint: key('F'), onClick: () => entry.openSearchBar() },
+        words && words.length <= MAX_SEARCH && { label: 'Search the selection in all sessions', onClick: () => searchAll(words) },
         !isAtBottom(terminal) && { label: 'Scroll to the end', onClick: () => terminal.scrollToBottom() },
-        { label: 'Repaint and save a report', hint: AppKeys.label('terminal-report'), onClick: () => window.TermDiag?.reportAndRepair() },
-        terminal.buffer.active.baseY > 0 && { label: 'Clear the scrollback', onClick: () => clearScrollback(entry) },
+        { label: 'More', submenu: window.SidebarMenu.inGroups([[
+          { label: 'Select all', onClick: () => terminal.selectAll() },
+          { label: 'Repaint and save a report', hint: AppKeys.label('terminal-report'), onClick: () => window.TermDiag?.reportAndRepair() },
+        ], [
+          terminal.buffer.active.baseY > 0 && { label: 'Clear the scrollback', onClick: () => clearScrollback(entry) },
+        ]]) },
       ],
-    ].map((group) => group.filter(Boolean)).filter((group) => group.length);
-    return groups.flatMap((group, i) => (i ? [{ sep: true }, ...group] : group));
+    ];
+    return window.SidebarMenu.inGroups(groups);
   }
 
   /** Below the cursor, or at the nearest edge when it is scrolled out of view. */
