@@ -37,7 +37,6 @@
   const ENOUGH = 60; // characters that have to be the same, or all there are
   const LEAST = 12;  // fewer say nothing
   const MOST_SIZES = 20;
-  const MOST_ROWS = 1000; // of a terminal
 
   const bare = (text) => text.replace(/\s+/g, '');
 
@@ -98,10 +97,8 @@
 
     // The sizes the console can have: the last it drew for, and those it has yet to draw for.
     // row: in which its cursor is then, 0 the first, or at least that one when it is not sure.
-    // isKnown: it drew for that one, or went back to the end of a full row at it. Or for a later one: while
-    // a window is dragged this terminal gets sizes that the console never does.
-    // isProven: it is that one and no other: rows are only counted by it then.
-    let sizes = [{ cols: service.cols, rows: service.rows, row: 0, isSure: false, isKnown: false, isProven: false }];
+    // isKnown: it drew for that one, or went back to the end of a full row at it.
+    let sizes = [{ cols: service.cols, rows: service.rows, row: 0, isSure: false, isKnown: false }];
     let before = null; // the lines before the drawing that is under way; above: so many of them were above the screen
 
     const linesFrom = ({ lines }, y) => Array.from({ length: lines.length - y }, (_, i) => lines.get(y + i));
@@ -190,7 +187,7 @@
      * size it surely has, else null.
      */
     function rowAbove(one, row, to) {
-      if (!one.isProven || !isCertain(one) || row >= one.rows || to >= one.cols || (!row && !to)) return null;
+      if (!one.isKnown || !isCertain(one) || row >= one.rows || to >= one.cols || (!row && !to)) return null;
       const { lines, ybase, x, y } = buffers.normal;
       const more = Math.floor(Math.max(col - 1, 0) / one.cols); // rows it filled since it began one
       let up = Math.min(one.row + more, one.rows - 1) - row;
@@ -243,7 +240,7 @@
         saw(place || { x: Math.min(to, service.cols - 1), y: Math.min(row, service.rows - 1) });
         atStart = !!place && !to;
       } else {
-        const { cols, rows } = sizes[at];
+        const { cols } = sizes[at];
         sizes.splice(0, at); // it is past those before
         if (filled?.isOver) {
           goesBack = true;
@@ -254,9 +251,7 @@
           last = '';
           normal.x = to && normal.x - (cols - to);
         }
-        // The end of a full row is there in no other width.
-        const isProven = sizes[0].isProven || sizes.every((one) => one.cols !== cols || one.rows === rows);
-        Object.assign(sizes[0], { row, isSure: true, isKnown: true, isProven });
+        Object.assign(sizes[0], { row, isSure: true, isKnown: true });
         saw();
       }
       col = to;
@@ -305,25 +300,15 @@
 
     const due = (cols, rows) => {
       if (sizes.length > MOST_SIZES) sizes.shift();
-      sizes.push({ cols, rows, row: 0, isSure: false, isKnown: false, isProven: false });
+      sizes.push({ cols, rows, row: 0, isSure: false, isKnown: false });
     };
 
-    // The drawing under way: the characters of each of its lines, and the size that was given up for it.
-    let drawn = null;
+    let drawnRows = 0; // of the drawing under way, by its new lines
     /** It is complete. The console draws once for sizes that come close together: its rows say for which of them. */
     function reveal() {
-      if (!drawn) return;
-      const { counts, dropped } = drawn;
-      drawn = null;
-      if (!counts.length) return;
-      const all = [...counts, Number.isNaN(col) ? 0 : col]; // the last line has no end
-      const isFor = (one) => all.reduce((sum, count) => sum + Math.max(1, Math.ceil(count / one.cols)), 0) === one.rows;
-      const at = sizes.findIndex(isFor);
-      if (at < 0) return;
+      const at = drawnRows > 1 && sizes[0].rows !== drawnRows ? sizes.findIndex((one) => one.rows === drawnRows) : 0;
+      drawnRows = 0;
       if (at > 0) { sizes.splice(0, at); sizes[0].isKnown = true; }
-      // A program that clears the screen makes it draw as well, for the size it has had all along.
-      const [{ cols, rows }] = sizes;
-      sizes[0].isProven = [dropped, ...sizes].every((one) => !isFor(one) || (one.cols === cols && one.rows === rows));
     }
 
     const { resize } = buffers;
@@ -376,19 +361,20 @@
         else if (normal.x === 0 && normal.y === one.rows - 1 && row === normal.y && col === one.cols && charAt(row - 1, col - 1)) goesBack = one.isKnown = true;
         return false;
       }
-      const emptyRows = empty;
+      const drawn = empty;
       reveal();
       if (goTo(Math.max(row, 1) - 1, Math.max(col, 1) - 1)) return true;
       if (row <= 1 && col <= 1 && sizes.length > 1) {
         const from = Math.max(0, normal.ybase - 2 * terminal.rows);
         if (!linesFrom(normal, from).some((one) => bare(one.translateToString(true)))) {
           // The first of all, not the one for the size. But one that drew as many empty rows as a size has was for that.
-          const at = sizes.findIndex((one, i) => i > 0 && one.rows === emptyRows);
+          const at = sizes.findIndex((one, i) => i > 0 && one.rows === drawn);
           if (at > 0) sizes.splice(0, at);
           return false;
         }
-        drawn = { counts: [], dropped: sizes.shift() };
-        Object.assign(sizes[0], { isKnown: true, isProven: false });
+        sizes.shift();
+        sizes[0].isKnown = true;
+        drawnRows = 1;
         before = { above: normal.ybase - from, lines: linesFrom(normal, from).map((one, i) => (from + i < normal.ybase ? one : one.clone())), ends: isOther() ? [] : null };
       }
       return false;
@@ -441,13 +427,12 @@
       if (!isAhead()) return lineFeed.call(this);
       follow();
       const isThere = atStart && passLine();
-      drawn?.counts.push(filled && !filled.isOver ? filled.count : 0);
-      if (drawn?.counts.length > MOST_ROWS) drawn = null; // no drawing: a program prints on
       if (filled && !filled.isOver) dropOld(filled.x);
       filled = filled && !filled.isOver ? { ...filled, isOver: true } : null;
       for (const one of sizes) down(one, 1);
       isBack = false;
       empty++;
+      if (drawnRows) drawnRows++;
       const result = isThere || lineFeed.call(this);
       saw();
       return result;
@@ -464,12 +449,12 @@
       },
       stateOf: () => {
         if (!isOther()) lookNow();
-        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, atStart, isBack, goesBack, drawn, before: before && { ...before, lines: pack.collect(before.lines) } };
+        return { sizes: sizes.map((one) => ({ ...one })), seen, col, filled, behind, last, empty, atStart, isBack, goesBack, drawnRows, before: before && { ...before, lines: pack.collect(before.lines) } };
       },
       resume(state, linkOf) {
         const { x, y } = buffers.normal;
-        const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false, isProven: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, isBack: false, goesBack: false, before: null, drawn: null };
-        ({ sizes, seen, col, filled, behind, last, empty, atStart = false, isBack, goesBack, before, drawn = null } = state || atRest);
+        const atRest = { sizes: [{ cols: service.cols, rows: service.rows, row: y, isSure: true, isKnown: false }], seen: { x, y }, col: x, filled: null, behind: 0, last: '', empty: NaN, isBack: false, goesBack: false, before: null, drawnRows: 0 };
+        ({ sizes, seen, col, filled, behind, last, empty, atStart = false, isBack, goesBack, before, drawnRows = 0 } = state || atRest);
         const lines = before && pack.remembered(terminal, before.lines, linkOf);
         before = lines ? { ...before, lines } : null;
       },
@@ -487,12 +472,11 @@
   const resumeElsewhere = (terminal, state) => {
     if (!state) return;
     const { cols, rows, buffer: { active: { cursorX: x, cursorY: y } } } = terminal;
-    const due = { cols, rows, row: 0, isSure: false, isKnown: false, isProven: false };
-    const isOnly = state.sizes.length === 1; // it has no other
-    const sizes = state.sizes.map((one) => ({ ...one, isKnown: one.isKnown || isOnly, isProven: one.isProven || isOnly }));
+    const due = { cols, rows, row: 0, isSure: false, isKnown: false };
+    const sizes = state.sizes.map((one, i, { length }) => ({ ...one, isKnown: one.isKnown || length === 1 })); // it has no other
     // The end of a full row is where that row ends here: its text takes several.
     const filled = state.filled && { ...state.filled, x: ((state.filled.x - 1) % cols) + 1 };
-    resume(terminal, { ...state, sizes: [...sizes, due], seen: { x, y }, filled, behind: 0, last: '', atStart: !state.col, before: null, drawn: null });
+    resume(terminal, { ...state, sizes: [...sizes, due], seen: { x, y }, filled, behind: 0, last: '', atStart: !state.col, before: null, drawnRows: 0 });
   };
 
   /** Main gives the console a size that this terminal does not get: it draws for that one too. */
