@@ -149,3 +149,15 @@ test('it is not offered when the place is gone, or on a whole screen', async () 
   await whole.raw('a', '\x1b[?1049l');
   assert.ok(whole.show('a').item('a'), 'the place from before is still there');
 });
+
+test('the place in a session that has ended is not taken for one in the session that is opened next', async () => {
+  const h = boot();
+  await h.print('a', 200);
+  await h.print('b', 50);
+  h.show('b').after(MIN).show('a').after(MIN).touch();
+  h.openSessions.get('a').closed = true;
+  h.after(SEC).touch().show('b');   // the click on its row, and then nobody is there
+  await h.print('b', 300);
+  h.after(5 * MIN).touch();
+  assert.equal(h.go('b')[5], 'b 251', 'where the user was in it, not the line that "a" was at');
+});
