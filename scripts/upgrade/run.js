@@ -95,8 +95,6 @@ function meant(run, seen) {
   Object.assign(want.sessions[SESSIONS.tracked.id], { projectId: lamp.id, trackId: glass.id });
   lamp.sessions = [SESSIONS.assigned.id];
   glass.sessions = [SESSIONS.tracked.id];
-  // A project that skips the permissions says that this is its own choice.
-  want.projectForm['use global permissionMode'] = false;
   return want;
 }
 async function there(run, old) {

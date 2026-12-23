@@ -123,15 +123,8 @@ async function findable(at) {
 
 /** What the app shows and what it holds. */
 async function seen(run, at) {
-  const all = { ...await look(at.page, at.main, { ...run.folders, harbor: run.f0 }, data.id(0)), ...await at.page.eval(day.SEEN_MORE, 60000) };
   // harbor: the folder whose page is opened, one with limits of its own.
-  // The settings of a folder had a switch beside each, whether it is the global one, and a field that
-  // is empty for the limit that is built in. Now what counts is in the field, and `settings` has it too.
-  const { limit, rearm } = all.limits.defaults;
-  for (const key of Object.keys(all.projectForm)) if (key.startsWith('use global ')) delete all.projectForm[key];
-  all.projectForm['sv-ctx-limit'] ||= String(limit / 1000);
-  all.projectForm['sv-ctx-rearm'] ||= String(rearm / 1000);
-  return all;
+  return { ...await look(at.page, at.main, { ...run.folders, harbor: run.f0 }, data.id(0)), ...await at.page.eval(day.SEEN_MORE, 60000) };
 }
 const held = (run) => ({ rows: day.rowsOf(run.data), copies: day.filesOf(path.join(run.data, 'kept-sessions')) });
 
