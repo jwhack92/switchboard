@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 03:33
+Last round: 2026-12-23 04:31
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 04:31 Quick reload: both causes of lost lines repaired, under comparison. Dialogs, menus, helpers merged.
 - 2026-12-23 03:33 03:34 fdf8bd35 published: status bar names whole or not at all; the quick reload is on trial next
 - 2026-12-23 03:25 03:27 8487 tests without a failure on 6bde2428; b6a52b0f with shorter menus published; twelve app sets run
 - 2026-12-23 03:13 03:15 6bde2428: the longest stop at the start is 0.7 s instead of 2.2 s; two more losses of lines repaired; suite f32 runs; 8 cloud jobs
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 14:47 suite clean with the notes in; preview f4157665
 - 2026-12-22 14:28 candidate frozen at cfa9fa99; its run decides
 - 2026-12-22 14:26 the notes are in the preview (d48a0103); suite f18 running
-- 2026-12-22 14:21 suite f17: every failure explained, one real one of mine repaired
