@@ -33,6 +33,7 @@ const piecesIn = (text) => [...text.matchAll(/#(\d+);/g)].map(([, n]) => Number(
 function createProgram({ world, no, post }) {
   const onData = [];
   const onExit = [];
+  const unwritten = new Set(); // transcripts that it is still to write
   const ends = new Map(); // conversation -> how its last turn ended
   const program = { no, ids: [], received: [], answers: 0, stopped: 0, state: 'idle', box: '', queue: [], printed: 0, isOver: false };
 
@@ -68,7 +69,11 @@ function createProgram({ world, no, post }) {
     const at = world.now();
     const session = () => [...world.main.activeSessions.values()].find((one) => one.pty === program.pty);
     post(`f${no}`, ['the status file says', id], () => { if (session()) world.main.sessionTransitions.followProgram(session(), id, at); });
-    if (head) post(`f${no}`, ['a transcript is written', id], () => world.writes(id, head(from), at));
+    if (head) {
+      const writes = () => { if (unwritten.delete(writes)) world.writes(id, head(from), at); };
+      unwritten.add(writes);
+      post(`f${no}`, ['a transcript is written', id], writes);
+    }
     post(`f${no}`, ['the watch reports'], () => { world.main.sessionTransitions.detectSessionTransitions(FOLDER); world.main.changed('sessions'); });
   }
   program.clear = () => { if (!program.isOver && program.state === 'idle') { program.box = ''; goesTo(world.newId(), () => ({})); draw(); } };
@@ -108,6 +113,7 @@ function createProgram({ world, no, post }) {
 
   program.end = (exitCode = 0, signal = 0) => {
     if (program.isOver) return;
+    for (const writes of [...unwritten]) writes(); // it does that itself: nothing is written once it has ended
     program.isOver = true;
     program.state = 'ended';
     post(`o${no}`, ['ends', exitCode], () => { for (const fn of onExit) fn({ exitCode, signal }); });

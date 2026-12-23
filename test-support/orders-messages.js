@@ -109,7 +109,7 @@ const DOES = {
     const one = text(world, 'prompt');
     const entry = scope.openSessions.get(id(n));
     if (!entry) { one.isRemoved = true; return; }
-    one.id = id(n);
+    Object.assign(one, { id: id(n), page });
     const target = { id: id(n), entry };
     const { PromptTyping } = page.names;
     const answer = await PromptTyping.typeText(target, one.text, { onScreen: false, keep: true });
@@ -146,13 +146,15 @@ function messageFault(world) {
       if (!any.length && !places.length && one.isAdded && !one.isRemoved && !wasSaid) return { kind: 'next: gone without a word', text: one.text };
       if (exact.length !== any.length && !world.hasEnter) return { kind: 'next: sent with something else', text: one.text, got: any };
     }
-    // Enter was pressed for it. Of a program that was stopped or ended in that moment nobody can say more.
-    const isOver = world.programs.some((program) => program.isOver && program.ids.includes(one.id));
+    // Enter was pressed for it. Of a program, or a page, that has ended in that moment nobody can say more.
+    const isOver = world.programs.some((program) => program.isOver && program.ids.includes(one.id)) || !world.windows.some(({ page }) => page === one.page);
     if (one.kind === 'prompt' && one.said?.isSent && !any.length && !isOver) return { kind: 'prompt: said to be sent, and was not', text: one.text };
   }
   for (const message of main.messageAll.snapshot()) {
     for (const copy of message.copies) {
-      const program = world.programs.find((other) => other.ids.includes(copy.sessionId) && other.received.some((got) => got.text.includes(message.text)));
+      // A program that went on under another id has the copy of that one, and not of whoever runs under its first id by now.
+      const isOfAnother = (other) => message.copies.some(({ sessionId }) => sessionId !== copy.sessionId && sessionId === other.ids.at(-1));
+      const program = world.programs.find((other) => other.ids.includes(copy.sessionId) && !isOfAnother(other) && other.received.some((got) => got.text.includes(message.text)));
       const count = program ? program.received.filter((got) => got.text.includes(message.text)).length : 0;
       if (count > 1) return { kind: 'all: sent twice', text: message.text, got: program.received };
       const isUnsure = copy.state === 'dropped' && ['lost', 'stuck', 'asks'].includes(copy.reason);

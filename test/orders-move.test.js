@@ -35,6 +35,14 @@ const tests = check(require('../test-support/orders-move'), {
     'it goes on to a third window before the second has it, and ends there: the second shows no empty terminal': { windows: 3, steps: [{ move: [3, 1, 0] }, { first: 4 }, { move: [1, 1, 3] }, { archive: [1, 1] }] },
     'it ends on its way: the window says so only when its text is there': { windows: 3, steps: [{ move: [3, 1, 2] }, { let: ['p3', 1] }, { ends: [1, 1] }] },
     'it is moved away and clicked again in the same moment, and ends before it has a terminal': { windows: 3, steps: [{ move: [3, 1, 0] }, { prints: 1 }, { let: ['p3', 1] }, { let: ['m3', 1] }, { ends: [1, 0] }, { let: ['p3', 1] }, { open: [3, 1] }] },
+    'it is clicked again before the window has heard that it was moved away: its text is there once': [{ move: [1, 1, 0] }, { stop: [2, 1] }, { first: 32 }, { open: [2, 1] }, { ms: 3000 }, { let: ['p2', 2] }, { ms: 300 }, { open: [1, 1] }, { first: 30 }, { open: [1, 1] }],
+    'the same with more output meanwhile': { windows: 3, steps: [{ move: [3, 1, 2] }, { let: ['p3', 1] }, { let: ['m3', 1] }, { open: [3, 1] }, { first: 29 }, { prints: 1 }, { open: [3, 1] }] },
+    'it is clicked again while the window hears that it ended on its way there: the new one stays': { windows: 3, steps: [{ move: [3, 1, 2] }, { archive: [3, 1] }, { first: 22 }, { open: [2, 1] }] },
+    'it ends on its way to a page that asks for the ends just then: it is told of once': [{ reload: 2 }, { first: 18 }, { move: [1, 1, 2] }, { first: 20 }, { ms: 300 }, { ends: [1, 1] }],
+    'main starts it for a page that is loaded again, and the new page opens it as well: what it has printed is there once': { windows: 3, steps: [{ ends: [1, 1] }, { move: [1, 1, 3] }, { first: 33 }, { open: [1, 1] }, { reload: 1 }, { first: 27 }, { ms: 1000 }] },
+    'main starts it for a page that is loaded again, before the new page knows its window': [{ stop: [1, 2] }, { rest: 1000 }, { move: [1, 1, 2] }, { open: [2, 2] }, { reload: 2 }, { ms: 300 }],
+    'a /clear on its way to a new window, and another one goes to the conversation it left': [{ move: [1, 2, 2] }, { clear: 2 }, { first: 1 }, { close: 2 }, { first: 15 }, { resume: 1 }],
+    'its terminal went to this conversation by /resume and ended as it was clicked: the new program is shown': [{ clear: 1 }, { rest: 1000 }, { resume: 1 }, { let: ['f1', 1] }, { ends: [1, 1] }, { let: ['o1', 1] }, { open: [1, 1] }],
   },
 });
 for (const [about, run] of Object.entries(tests)) test(about, run);

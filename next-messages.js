@@ -278,7 +278,8 @@ function createNextMessages({
     if (outcome === 'typed' && job.entered) return { outcome, why: WHY.entered };
     // The rule of terminal-input in main.js.
     const owner = registry.ownerId(id);
-    if (outcome === 'sent' && !job.entered && (!isLive(findSession(id).session) || (owner !== null && owner !== job.owner))) return { outcome: 'typed', why: WHY.refused };
+    // One whose text it saw go in has not been sent before it saw the Enter: that can come too late for the id it was typed under.
+    if (outcome === 'sent' && !job.entered && (job.pasted || !isLive(findSession(id).session) || (owner !== null && owner !== job.owner))) return { outcome: 'typed', why: WHY.refused };
     return { outcome, why };
   }
 
