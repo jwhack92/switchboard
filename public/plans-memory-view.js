@@ -22,6 +22,9 @@ async function loadPlans() {
 /** lines, words: of a search, where each matches (search-small.js). */
 function renderPlans(plans, lines = {}, words = []) {
   plans = plans || cachedPlans;
+  // Written anew at each look at the tab: the place and the keyboard stay where they were.
+  const { scrollTop } = plansContent;
+  const focused = plansContent.contains(document.activeElement) ? document.activeElement.dataset.filename : null;
   plansContent.innerHTML = '';
   if (plans.length === 0) {
     const empty = document.createElement('div');
@@ -30,14 +33,31 @@ function renderPlans(plans, lines = {}, words = []) {
     plansContent.appendChild(empty);
     return;
   }
+  const isTwin = window.NoteList.twins(plans, (plan) => plan.title);
   for (const plan of plans) {
-    plansContent.appendChild(withSearchLine(buildPlanItem(plan, words), lines[plan.filename], words));
+    plansContent.appendChild(withSearchLine(buildPlanItem(plan, words, isTwin(plan)), lines[plan.filename], words));
+  }
+  plansContent.scrollTop = words.length ? 0 : scrollTop; // the best hit of a search is on top
+  markOpenPlan();
+  if (focused != null) [...plansContent.children].find((item) => item.dataset.filename === focused)?.focus({ preventScroll: true });
+}
+
+/** The row of the plan that is open is marked. */
+function markOpenPlan() {
+  const open = openedNote?.kind === 'plan' ? openedNote.path : null;
+  for (const item of plansContent.querySelectorAll('.plan-item')) {
+    const isOpen = item.dataset.filename === open;
+    item.classList.toggle('active', isOpen);
+    item.ariaCurrent = isOpen ? 'true' : null;
   }
 }
 
-function buildPlanItem(plan, words = []) {
+/** isTwin: another plan has this title too, so the name of the file is said, made of words that mean nothing else. */
+function buildPlanItem(plan, words = [], isTwin = false) {
   const item = document.createElement('div');
   item.className = 'session-item plan-item';
+  item.dataset.filename = plan.filename;
+  item.title = `${plan.title}\n${plan.filename}`;
 
   const row = document.createElement('div');
   row.className = 'session-row';
@@ -54,13 +74,13 @@ function buildPlanItem(plan, words = []) {
   filenameEl.textContent = plan.filename;
 
   const metaEl = document.createElement('div');
-  metaEl.className = 'session-meta';
+  metaEl.className = 'note-time';
   metaEl.textContent = formatDate(new Date(plan.modified));
 
   info.appendChild(titleEl);
-  info.appendChild(filenameEl);
-  info.appendChild(metaEl);
+  if (isTwin) info.appendChild(filenameEl);
   row.appendChild(info);
+  row.appendChild(metaEl);
   item.appendChild(row);
 
   pressable(item);
@@ -75,7 +95,7 @@ async function openPlan(plan, stillWanted = takeViewTurn()) { // the first one w
   plansContent.querySelectorAll('.plan-item.active').forEach(el => { el.classList.remove('active'); el.ariaCurrent = null; });
   const items = plansContent.querySelectorAll('.plan-item');
   items.forEach(el => {
-    if (el.querySelector('.session-id')?.textContent === plan.filename) {
+    if (el.dataset.filename === plan.filename) {
       el.classList.add('active');
       el.ariaCurrent = 'true';
     }
@@ -196,6 +216,8 @@ async function searchMemories(query, titlesOnly, isCurrent) {
     search.failed = true;
   }
   if (!isCurrent()) return;
+  await searchAlsoWithList(); // search-also.js: the sessions that match stand over the list
+  if (!isCurrent()) return;
   memorySearch = search;
   drawMemories();
   // That there is none, or that it failed, is said in the list.
@@ -259,8 +281,9 @@ function buildMemoryGroup(group, section, words) {
   header.setAttribute('role', 'button');
   header.tabIndex = -1;
   if (group.tooltip) header.title = group.tooltip;
-  // The same path on every row says nothing: it is said where it tells two files apart.
-  const hasPlaces = !!memorySearch || new Set(group.files.map((file) => file.displayPath)).size > 1;
+  // Nearly always the group says where a file is: its place is said where that tells two files apart.
+  const nameOf = (file) => file.name || file.filename;
+  const isTwin = window.NoteList.twins(group.files, nameOf);
 
   const arrow = document.createElement('span');
   arrow.className = 'arrow';
@@ -289,7 +312,7 @@ function buildMemoryGroup(group, section, words) {
     if (!isOpen || filesList.firstChild) return;
     if (group.words) filesList.appendChild(words(group.words));
     for (const file of group.files) {
-      const item = section.kind === 'memory' ? buildMemoryItem(file, hasPlaces) : buildNoteItem(file, section);
+      const item = section.kind === 'memory' ? buildMemoryItem(file, !!memorySearch || isTwin(file)) : buildNoteItem(file, section);
       filesList.appendChild(memorySearch ? withSearchLine(item, memorySearch.lines[item.dataset.filepath], memorySearch.words) : item);
     }
     for (const inner of group.groups) filesList.appendChild(buildMemoryGroup(inner, section, words));
@@ -385,10 +408,14 @@ function buildNoteRow(path, title, below, modified) {
   const metaEl = document.createElement('div');
   metaEl.className = 'session-meta';
   const dead = memoryDeadLinks.get(path);
-  metaEl.textContent = formatDate(new Date(modified)) + (dead ? ` \u00b7 ${window.NoteList.plural(dead, 'link leads', 'links lead')} nowhere` : '');
+  metaEl.textContent = dead ? `${window.NoteList.plural(dead, 'link leads', 'links lead')} nowhere` : '';
 
-  info.append(titleEl, ...(below ? [pathEl] : []), metaEl);
-  row.appendChild(info);
+  const timeEl = document.createElement('div');
+  timeEl.className = 'note-time';
+  timeEl.textContent = formatDate(new Date(modified));
+
+  info.append(titleEl, ...(below ? [pathEl] : []), metaEl); // without words it takes no line (calm-pages.css)
+  row.append(info, timeEl);
   item.appendChild(row);
   return { item, row, metaEl };
 }
@@ -417,14 +444,14 @@ function buildMemoryItem(file, hasPlace) {
   item.title = file.filePath;
   addSourceBadge(metaEl, 'Agent file');
 
-  // Icon: schedule clock for schedule-*.md files, brain for everything else
+  // A sign only for what is not just a file to read: schedule-*.md. Behind the name, so that all names begin at one place.
   const isSchedule = file.filename.startsWith('schedule-');
-  const icon = document.createElement('span');
-  icon.className = isSchedule ? 'memory-schedule-icon' : 'memory-brain-icon';
-  icon.innerHTML = isSchedule
-    ? ICONS.schedule(15)
-    : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/><path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"/><path d="M17.599 6.5a3 3 0 0 0 .399-1.375"/><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"/><path d="M3.477 10.896a4 4 0 0 1 .585-.396"/><path d="M19.938 10.5a4 4 0 0 1 .585.396"/><path d="M6 18a4 4 0 0 1-1.967-.516"/><path d="M19.967 17.484A4 4 0 0 1 18 18"/></svg>';
-  row.prepend(icon);
+  if (isSchedule) {
+    const icon = document.createElement('span');
+    icon.className = 'memory-schedule-icon';
+    icon.innerHTML = ICONS.schedule(15);
+    row.appendChild(icon);
+  }
 
   // Play button for schedule files
   if (isSchedule) {

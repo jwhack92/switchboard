@@ -7,7 +7,8 @@
 // reads the page's globals when it is called:
 //   app.js: cachedProjects, cachedProjectTree, sessionMap, openSessions,
 //     sessionEventTime, confirmAndStopSession, refreshSidebar, gridViewActive
-//   view-history.js: viewOnScreen, showStats, showGrid
+//   view-history.js: viewOnScreen, showStats, showGrid, clickTab; note-graph-view.js: openNoteGraph
+//   page-refresh.js: PageRefresh
 //   dialogs.js: openFirstSession, showNewSessionDialog, showAddProjectDialog, launchNewSession (app.js)
 //   worktree-groups.js: samePathKey
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
@@ -181,6 +182,7 @@ function switcherActions(here) {
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
   for (const { id, name, also, shortcut, run } of covered ? [] : window.GitPageMenu?.actions() || []) add(true, id, name, run, { also, shortcut });
   for (const { id, name, where, also, run } of window.UndoList?.actions() || []) add(true, id, name, run, { where, also });
+  for (const { id, name, also, shortcut, run } of covered ? [] : window.PageRefresh?.actions() || []) add(true, id, name, run, { also, shortcut });
   add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
@@ -200,6 +202,7 @@ function switcherActions(here) {
     { also: 'overview', shortcut: view === 'session' && !covered ? AppKeys.label('grid') : '' });
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
+  add(true, 'note-graph', 'Graph of the notes and their links', onPage(() => { clickTab('memory'); openNoteGraph(); }), { also: 'map network connections agent files' });
   add(!processView, 'processes', 'Processes: what is still open, memory and CPU', onPage(openProcessView), { also: 'show stop close end of day uncommitted' });
   add(!window.CloudSessions.isOpen(), 'cloud', 'Cloud sessions', () => window.CloudSessions.open(), { also: 'claude.ai web remote attach teleport' });
   add(true, 'cloud-new', 'New cloud session…', () => window.CloudSessions.startNew(), { also: 'claude.ai web remote start' });
