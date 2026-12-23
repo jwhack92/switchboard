@@ -10,6 +10,7 @@
 // --more, --first-start, --random: one of those alone. The others go by their names in main() below.
 // --quits <n> [--boxes]: not part of --all. Starts and closes the app n times with sessions running, and counts how it ended (quits.js).
 // --keep: only the sessions that go on while the app is closed (keep-running.js), which --all has too.
+// --full-screens: only 14 sessions with full screens, and how long a click on one stops the page (full-screens.js), which --all has too.
 //
 //   npm run smoke -- --endurance <minutes> [--snapshots] [--out <dir>]
 //
@@ -89,6 +90,7 @@ const calmProjects = require('./calm-projects');
 const smallGets5 = require('./small-gets-5');
 const asExpected = require('./as-expected');
 const textKept = require('./text-kept');
+const fullScreens = require('./full-screens');
 const pullMake = require('./pull-make');
 const catchUp = require('./catch-up');
 const answerBox = require('./answer-box');
@@ -837,6 +839,7 @@ const SETS = {
   smallGets5,
   asExpected,
   textKept,
+  fullScreens,
   pullMake,
   catchUp,
   answerBox,
@@ -948,6 +951,7 @@ async function main() {
   else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
   else if (process.argv.includes('--as-expected')) await runSet(SETS.asExpected, out, results);
   else if (process.argv.includes('--text-kept')) await runSet(SETS.textKept, out, results);
+  else if (process.argv.includes('--full-screens')) await runSet(SETS.fullScreens, out, results);
   else if (process.argv.includes('--pull-make')) await runSet(SETS.pullMake, out, results);
   else if (process.argv.includes('--catch-up')) await runSet(SETS.catchUp, out, results);
   else if (process.argv.includes('--answer-box')) await runSet(SETS.answerBox, out, results);
@@ -980,6 +984,7 @@ async function main() {
     await runSet(ways, out, results);
     await runSet(threeWishes, out, results);
     await runSet(SETS.textKept, out, results);
+    await runSet(SETS.fullScreens, out, results);
     await runSet(SETS.pullMake, out, results);
     await runSet(SETS.catchUp, out, results);
     await runSet(SETS.answerBox, out, results);

@@ -328,11 +328,8 @@ function showGridView() {
   gridCards.get(toFocus)?.scrollIntoView({ behavior: 'instant', block: 'nearest' });
 
   // Fit all terminals after layout resolves
-  for (const sid of sessionIds) {
-    const entry = openSessions.get(sid);
-    if (entry) fitAndScroll(entry);
-  }
-  // Deferred so fitAndScroll's rAF runs first. The active session can be another one by then.
+  fitAllAndScroll(sessionIds.map((sid) => openSessions.get(sid)).filter(Boolean));
+  // Deferred so the rAF of fitAllAndScroll runs first. The active session can be another one by then.
   requestAnimationFrame(() => {
     const now = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
     if (now) focusGridCard(now);
