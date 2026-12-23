@@ -204,11 +204,18 @@ function createGitChangesView(firstProject, firstRepo) {
     return window.TellSession?.items(sessions, `${repo.root || repo.path}/${file.path}`, window.TellSession.lineSpan(linesMeant(file))) || [];
   }
 
+  /** What is selected in the diff of this file, and nowhere else on the page, or null. */
+  function selectedIn(file) {
+    const selection = getSelection();
+    const range = selection.isCollapsed || !selection.rangeCount ? null : selection.getRangeAt(0);
+    return range && file.body.contains(range.commonAncestorContainer) ? range : null;
+  }
+
   /** The lines that are selected in its diff, else the one clicked last, else those of the change gone to. None that is not in sight. */
   function linesMeant(file) {
     if (!file.el || file.folded || !file.rows) return [];
-    const range = getSelection().isCollapsed || !getSelection().rangeCount ? null : getSelection().getRangeAt(0);
-    if (range && file.body.contains(range.commonAncestorContainer)) {
+    const range = selectedIn(file);
+    if (range) {
       const side = split && (el.classList.contains('from-old') ? 'old' : 'new');
       return [...file.body.querySelectorAll('.gd-code')].filter((code) => range.intersectsNode(code) && (!side || code.closest('.gd-half').classList.contains(side))
         && !(range.endOffset === 0 && code.contains(range.endContainer))).map((code) => code._line);
@@ -1305,7 +1312,7 @@ function createGitChangesView(firstProject, firstRepo) {
     if (!file) return;
     e.preventDefault();
     const code = (e.target.closest('.gd-half') || e.target.closest('.gd-row'))?.querySelector('.gd-code');
-    const text = getSelection().toString();
+    const text = selectedIn(file) ? getSelection().toString() : '';
     if (code && !text) pointed = { file, line: code._line };
     showContextMenu([...(text ? [{ label: 'Copy', onClick: () => copyText(text) }, { sep: true }] : []), ...menuItems([file.change])], { x: e.clientX, y: e.clientY });
   });
