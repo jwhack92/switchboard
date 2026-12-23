@@ -118,15 +118,18 @@
       .sort((a, b) => b.rank - a.rank || a.name.localeCompare(b.name));
   }
 
+  /** A row of a menu for each of them. go(id) */
+  const rows = (id, go) => others(id).map((one) => ({ label: one.name, hint: isOwnedElsewhere(one.id) ? 'other window' : '', onClick: () => go(one.id) }));
+
   /** The entry of the menu, or null. */
   function item(entry) {
     if (entry.closed || entry.session.type === 'terminal') return null;
     const stops = beganWithIt(entry);
-    const rows = others(entry.session.sessionId).map(({ id, name }) => ({ label: name, hint: isOwnedElsewhere(id) ? 'other window' : '', onClick: () => take(entry, id, stops) }));
-    return rows.length ? { label: stops ? 'Stop, and take my last message to' : 'Take my last message to', submenu: rows } : null;
+    const submenu = rows(entry.session.sessionId, (id) => take(entry, id, stops));
+    return submenu.length ? { label: stops ? 'Stop, and take my last message to' : 'Take my last message to', submenu } : null;
   }
 
-  const api = { item, isThatTurn };
+  const api = { item, isThatTurn, rows, deliver };    // the last two for to-another.js
   if (typeof window !== 'undefined') {
     window.TakeBack = api;
     window.api?.onMessagePassed?.(async (id, text) => {
