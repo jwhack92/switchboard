@@ -48,7 +48,10 @@
 .wt-dialog button:disabled { opacity: 0.45; cursor: default; }
 .wt-problem { min-height: 17px; margin-top: 10px; color: var(--c-failed-84); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-line; }
 .wt-start { display: flex; align-items: center; gap: 7px; margin-top: 8px; color: var(--c-text-82b); font-size: 12.5px; }
-.wt-clean-list { max-height: 50vh; overflow-y: auto; }
+/* As high from the start as with a list: what is found comes later, and the buttons stay where they are. */
+.wt-clean.add-project-dialog { display: flex; flex-direction: column; height: min(400px, 100%); }
+.wt-clean > .add-project-actions { flex: none; }
+.wt-clean-list { flex: 1; min-height: 0; overflow-y: auto; }
 .wt-clean-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 9px; align-items: start; padding: 8px 2px; border-top: 1px solid rgb(var(--c-veil) / 0.055); }
 .wt-clean-row input { margin: 2px 0 0; }
 .wt-clean-row label { display: flex; flex-wrap: wrap; gap: 2px 9px; align-items: baseline; min-width: 0; color: var(--c-text-88b); font-size: 12.5px; overflow-wrap: anywhere; }

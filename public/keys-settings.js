@@ -202,7 +202,7 @@
       filter();
     });
     all.addEventListener('click', async () => {
-      if (!await confirmDialog('Set every key of the app to its default?', { confirm: 'Set all' })) return;
+      if (!await confirmDialog('The keys you chose are lost.', { title: 'Set every key to its default?', confirm: 'Set all', danger: true })) return;
       const problem = await save(null, null);
       tell(allSay, problem || 'Every key has its default now, in every window.', !problem);
       if (all.hidden) allSay.focus({ preventScroll: true }); // the button is gone, and had the keyboard

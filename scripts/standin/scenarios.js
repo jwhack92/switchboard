@@ -347,7 +347,7 @@
         // The menu of a folder that has no group of its own.
         after(FOLD + "document.querySelector('.older-folder .sessions-more-toggle').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 300 }))",
           text('.ctx-menu', 'New sessionTasks…New scheduled task…Search in this folderStar: keep at the topGroup…Folder settings…Open folderCopy pathArchive all sessions…')),
-        { ...text('.app-dialog-message', 'Archive all 15 older sessions?'), before: [{ action: 'inject', code: FOLD + "document.querySelector('.sessions-older-archive-btn').click()" }] },
+        { ...text('#status-bar-note', 'Archived 15 sessionsUndo'), before: [{ action: 'inject', code: FOLD + "document.querySelector('.sessions-older-archive-btn').click()" }] },
         // With a search or a filter on, what matches is in its group.
         after(`searchLimit = 200; searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('#older-fold', 0)),
         after(`searchLimit = 200; searchMatchIds = new Set(['${sid(30)}', '${sid(1)}']); refreshSidebar();`, count('.project-sessions > .session-item', 2)),

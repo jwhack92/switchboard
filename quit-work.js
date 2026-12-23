@@ -137,9 +137,9 @@ function comesBack({ claude, sessions, tasks, scheduled, unsaved, unknown, unsen
   const parts = [];
   if (claude) {
     parts.push({
-      auto: 'The next start reopens the Claude sessions with their conversations.',
-      off: 'The Claude sessions keep their conversations. They stay in the list, and do not reopen by themselves.',
-    }[restore] || 'The next start offers to reopen the Claude sessions with their conversations.');
+      auto: 'The next start reopens the Claude sessions.',
+      off: 'The Claude sessions stay in the list, and do not reopen by themselves.',
+    }[restore] || 'The next start offers to reopen the Claude sessions.');
   }
   if (gone) parts.push(gone[0].toUpperCase() + gone.slice(1));
   return parts.join(' ');
@@ -156,11 +156,10 @@ function describeClose(work, question, stops) {
   return {
     ...question,
     title: 'Close Switchboard?',
-    goesOn: goesOn.sessions.length + goesOn.lines.length ? { intro: 'These can go on while Switchboard is closed:', ...goesOn } : null,
+    goesOn: goesOn.sessions.length + goesOn.lines.length ? { intro: 'These can go on:', ...goesOn } : null,
     intro: stops ? 'This stops in any case:' : question.lines.length ? 'This is lost in any case:' : '',
     back: [
-      'The next start shows the sessions again, as they are then.',
-      kept.claude ? `Claude sessions that you stop keep their conversations${kept.unsent ? ', but not text at a prompt that was not sent' : ''}.` : '', gone,
+      'The next start shows the sessions again.', kept.unsent ? 'Those that you stop lose text at a prompt that was not sent.' : '', gone,
     ].filter(Boolean).join(' '),
     keep: 'Close, sessions go on',
     confirm: 'Close and stop them',
@@ -185,7 +184,7 @@ function describeQuit(work, { what = 'quit', restore = 'ask' } = {}) {
   if (unsaved.length) lines.push(`Text not saved: ${named(unsaved)}`);
   const question = {
     title: restart ? 'Restart Switchboard?' : 'Quit Switchboard?',
-    intro: stops ? `This stops when you ${restart ? 'restart' : 'quit'}:` : `This is lost when you ${restart ? 'restart' : 'quit'}:`,
+    intro: stops ? 'This stops:' : 'This is lost:',
     ...firstOnes(sessions),
     lines,
     back: comesBack(work, restore),

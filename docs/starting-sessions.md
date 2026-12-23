@@ -38,6 +38,8 @@ A session that failed while you were elsewhere is different: the first click sho
 
 `Esc` in the session stops what Claude is doing, and `Esc` twice at an empty prompt lists your messages, to go back to before one and say it differently. **Stop** ends the whole session; while it works, its question also offers **Only this turn**, which is that `Esc`. It is sent only while the session still works: when the turn is over by then, the session asks something, or it is in another window, nothing is sent, and a line in the status bar says so.
 
+A question about something that cannot be undone, such as the stop of a session that works, starts on **Cancel**, so `Enter` alone changes nothing. `Tab` goes to its other buttons.
+
 ### When the context is full
 
 The terminal header shows how full the context of a session is, “Context 249K of 1M” for example. Rest the pointer on it to see when a handoff is due. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it, with the options, the labels and the pin of the old one.

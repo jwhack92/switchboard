@@ -292,8 +292,8 @@
       return;
     }
     if (answer.code === 'taken') {
-      const question = `${quoted(nameOf(rel))} is already in ${inFolder(folder)}. Nothing was moved.`;
-      const again = await confirmDialog(question, { title: 'The name is taken', confirm: 'Move with a number', cancel: 'Leave it' });
+      const question = `One of this name is already in ${inFolder(folder)}.`;
+      const again = await confirmDialog(question, { title: `Move ${quoted(nameOf(rel))} with a number behind its name?`, confirm: 'Move with a number' });
       if (again) await move(project, rel, folder, true);
       return;
     }
@@ -343,7 +343,7 @@
       if (found.code === 'gone') say(found.error); else await refuse('Not moved', found.error);
       return;
     }
-    const lines = [`Move ${quoted(name)} to the ${bin}?`];
+    const lines = [];
     if (found.isFolder) {
       lines.push(found.more ? `More than ${count(found.files, 'file')} are in it.`
         : found.files || found.folders ? `It has ${count(found.files, 'file')}${found.folders ? ` and ${count(found.folders, 'folder')}` : ''} in it.`
@@ -352,9 +352,9 @@
     const unsaved = [...new Set(window.unsavedTexts().map((one) => one.filePath)
       .filter((filePath) => remapFileActionPath(filePath, found) === null))].map((filePath) => filePath.split(/[\\/]/).pop());
     if (unsaved.length) {
-      lines.push(`Text in ${unsaved.slice(0, 5).map(quoted).join(', ')}${unsaved.length > 5 ? ` and ${unsaved.length - 5} more` : ''} is not saved. It does not go to the ${bin}, and is lost.`);
+      lines.push(`Text in ${unsaved.slice(0, 5).map(quoted).join(', ')}${unsaved.length > 5 ? ` and ${unsaved.length - 5} more` : ''} is not saved, and is lost.`);
     }
-    if (!await confirmDialog(lines.join('\n\n'), { confirm: moveToBin, danger: true })) return;
+    if (!await confirmDialog(lines.join('\n'), { title: `Move ${quoted(name)} to the ${bin}?`, confirm: moveToBin, danger: true })) return;
 
     const rows = [...shown.list.querySelectorAll('.ws-file-row')];
     const at = rows.findIndex((row) => row.dataset.rel === rel);
@@ -393,8 +393,8 @@
     if (errors.length) await refuse('Not copied', errors.slice(0, 10).join('\n') + (errors.length > 10 ? `\nand ${errors.length - 10} more` : ''));
     if (!taken.length) return;
     const names = taken.map((source) => quoted(source.split(separator).pop()));
-    const question = `Already in ${inFolder(folder)}, and not copied: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}.`;
-    const again = await confirmDialog(question, { title: 'The name is taken', confirm: 'Copy with a number', cancel: 'Leave out' });
+    const question = `Already in ${inFolder(folder)}: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}.`;
+    const again = await confirmDialog(question, { title: `Copy ${taken.length === 1 ? names[0] : count(taken.length, 'item')} with a number behind the name?`, confirm: 'Copy with a number', cancel: 'Leave out' });
     if (again) await copyIn(project, folder, taken, true);
   }
 

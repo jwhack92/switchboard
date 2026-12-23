@@ -118,15 +118,18 @@ async function runChecks(run, out, results) {
     if (await unread() !== before) throw new Error(`Undo left ${await unread()}`);
     await narrow('grid', '#grid-viewer-header, #grid-viewer-header *');
     await page.click('#grid-stop-btn', 'Stop all that are shown');
-    await page.waitFor('the question', `document.querySelector('.ws-prompt h3')?.textContent === 'Stop 3 running sessions in the grid?'`);
-    if (!await page.eval(`document.querySelector('.ws-prompt').textContent.includes('Ask about the buoy  · needs you')`)) throw new Error('it does not say that one of them asks');
-    await narrow('stop', '.ws-prompt, .ws-prompt *');
+    await page.waitFor('the question', `document.querySelector('.app-dialog h3')?.textContent === 'Stop 3 sessions in the grid?'`);
+    if (!await page.eval(`document.querySelector('.app-dialog').textContent.includes('Ask about the buoy · needs you')`)) throw new Error('it does not say that one of them asks');
+    await narrow('stop', '.app-dialog, .app-dialog *');
     await picture();
-    await page.escape();
+    await sleep(700); // a key sooner than this is no answer (dialogs.js)
+    await page.enter(); // on Cancel
     await sleep(300);
-    if (running(run).length !== 3) throw new Error('some were stopped without a yes');
+    if (running(run).length !== 3 || await page.eval('!!document.querySelector(".app-dialog")')) throw new Error('Enter alone was not Cancel');
     await page.click('#grid-stop-btn', 'Stop all that are shown');
-    await page.click('.ws-prompt .add-project-add-btn', 'Stop all');
+    await page.waitFor('the question again', `!!document.querySelector('.app-dialog')`);
+    await sleep(750); // a click sooner than this is taken for a slip (dialogs.js)
+    await page.click('.app-dialog .add-project-add-btn', 'Stop all');
     await waitFor('all to end', () => running(run).length === 0, 20000);
     await page.waitFor('the grid without cards', 'gridCards.size === 0');
     await page.eval('toggleGridView()');

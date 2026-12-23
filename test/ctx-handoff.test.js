@@ -1921,14 +1921,14 @@ const ASKING = 'Session is asking you something';
 const ASKING_TIP = 'Session is asking you something. Answer it in the terminal first.';
 const DID_NOT_STOP_TIP = 'Session did not stop. It takes no typing. Press Stop to try once more.';
 const SWITCH_WAIT = 'Waiting for the session to confirm the Ultracode switch';
-const BOX_CANCEL_LINE = 'If the terminal is asking you something, cancel: the typed line could answer it.';
-const BOX_SENT_LINE = 'If your own text is there, it is sent together with this line.';            // T1
-const BOX_HELD_LINE = 'If your own text is there, the line is typed after it and is not sent.';    // B6, shown from task 08
+const BOX_CANCEL_LINE = 'If the terminal asks you something, the line could answer it.';
+const BOX_SENT_LINE = 'It is sent together with the line.';            // T1
+const BOX_HELD_LINE = 'The line is typed after it, and is not sent.';    // B6, shown from task 08
 const NOT_TYPED_CHANGED = 'Not typed. The session changed while the box was open.';
 const scr = (state) => ({ state, why: 'test' });
-// The one box's text: the reason, the question, the last line.
+// The one box: its title with the line, and the reason and the last line.
 function boxText(reason, line, last = BOX_CANCEL_LINE) {
-  return (reason ? reason + '.\n\n' : '') + 'Type "' + line + '" into this session anyway?\n\n' + last;
+  return 'Type “' + line + '” anyway?\n' + (reason ? reason + '. ' : '') + last;
 }
 // The empty prompt with these lines in the conversation above it.
 function promptScreenWith(lines) {
@@ -2060,7 +2060,7 @@ function boot(opts = {}) {
     window: { api, whileVisible: opts.page?.whileVisible },
     // dialogs.js's in-page confirm: it answers through a Promise, where the
     // native box this stood for returned a boolean.
-    confirmDialog: async (message, options) => { confirms.push(message); confirmOptions.push(options); return knobs.confirmAnswer; },
+    confirmDialog: async (message, { title, ...options }) => { confirms.push(title + '\n' + message); confirmOptions.push(options); return knobs.confirmAnswer; },
     document: {
       getElementById: (id) => byId[id] || null,
       createElement: (tag) => fakeElement(tag, byId),
@@ -2276,7 +2276,7 @@ test('browser: an override asks first, and "no" types nothing', async () => {
   await h.click('primary');
   await h.advance(5000);
   assert.deepEqual(h.confirms, [boxText(REASON_NOT_ENDED, REQUEST_LINE)]);
-  assert.deepEqual(h.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Type it anyway' }]);
+  assert.deepEqual(h.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Type it anyway', danger: true }]);
   assert.deepEqual(h.sent, []);
   assert.equal(h.header().primary, 'Hand off');
 });
@@ -4061,7 +4061,7 @@ test('browser: where Hand off asks first, so does this: the question names the t
   assert.equal(ultraHeader(h).title, 'Ultracode is on. This window has seen no busy or idle event for this session since it loaded. Click to switch it off anyway (asks first).');
   await clickUltra(h);
   assert.deepEqual(h.confirms, [boxText(REASON_NOT_TOLD, '/effort ultracode off')]);
-  assert.deepEqual(h.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Type it anyway' }]);
+  assert.deepEqual(h.confirmOptions.map((o) => ({ ...o })), [{ confirm: 'Type it anyway', danger: true }]);
   assert.deepEqual(h.sent, [], 'nothing is typed in the same task as the yes');
   await h.advance(499);
   assert.deepEqual(h.sent, []);
@@ -4890,24 +4890,17 @@ test('ctx-handoff: gateText builds the tooltip, the asks-first title, the box an
   // No reason (only the hand-typed rule asks): the title as it was built.
   assert.equal(gateText(plain, 'asks-first', off), 'Ultracode is off. Click to switch it on (asks first).');
 
-  // B6: the reason, the question with the exact text, the last line.
+  // B6: the reason and the last line. The title has the line itself.
   assert.equal(gateText(draft, 'box', { line: REQUEST_LINE, hold: false }),
-    "There is text in this session's input box.\n\n"
-    + 'Type "Write the context handoff now. [ctx-handoff:request]" into this session anyway?\n\n'
-    + 'If your own text is there, it is sent together with this line.');                                                     // T1's last line
+    "There is text in this session's input box. It is sent together with the line.");                                                     // T1's last line
   assert.equal(gateText(draft, 'box', { line: '/effort ultracode', hold: true }),
-    "There is text in this session's input box.\n\n"
-    + 'Type "/effort ultracode" into this session anyway?\n\n'
-    + 'If your own text is there, the line is typed after it and is not sent.');                                             // B6's last line
+    "There is text in this session's input box. The line is typed after it, and is not sent.");                                             // B6's last line
   assert.equal(gateText(unseen, 'box', { line: '/effort ultracode off', hold: false }),
-    "Switchboard cannot see an empty prompt on this session's screen.\n\n"
-    + 'Type "/effort ultracode off" into this session anyway?\n\n'
-    + 'If the terminal is asking you something, cancel: the typed line could answer it.');
+    "Switchboard cannot see an empty prompt on this session's screen. If the terminal asks you something, the line could answer it.");
   assert.equal(gateText(unseen, 'box', { line: '/effort ultracode off', hold: true }),
     gateText(unseen, 'box', { line: '/effort ultracode off', hold: false }), 'the hold changes the text-in-the-box line only');
   assert.equal(gateText(plain, 'box', { line: '/effort ultracode', hold: false }),
-    'Type "/effort ultracode" into this session anyway?\n\n'
-    + 'If the terminal is asking you something, cancel: the typed line could answer it.');
+    'If the terminal asks you something, the line could answer it.');
 
   assert.equal(gateText(asking, 'note'), 'Not typed. Session is asking you something. Answer it in the terminal first.');    // B9
   assert.equal(gateText(working, 'note'), 'Not typed. Session is working.');                                                 // B9
@@ -5169,11 +5162,10 @@ test('browser: Hand off asks first over text in the input box', () => withHold(t
   await h.advance(1000);
   // The one box. With the Enter hold its last line is B6's.
   assert.deepEqual(h.confirms, [
-    "There is text in this session's input box.\n\n"
-    + 'Type "Write the context handoff now. [ctx-handoff:request]" into this session anyway?\n\n'
-    + 'If your own text is there, the line is typed after it and is not sent.',
+    'Type “Write the context handoff now. [ctx-handoff:request]” anyway?\n'
+    + "There is text in this session's input box. The line is typed after it, and is not sent.",
   ]);
-  assert.deepEqual(confirmOptions(h), [{ confirm: 'Type it anyway' }], 'a plain button: no danger flag');
+  assert.deepEqual(confirmOptions(h), [{ confirm: 'Type it anyway', danger: true }], 'the line cannot be taken back');
   assert.deepEqual(h.sent, []);
   assert.equal(h.header().note, null, 'Cancel leaves no note');
 
@@ -5193,7 +5185,7 @@ test('browser: Hand off asks first over text in the input box', () => withHold(t
   u.knobs.confirmAnswer = false;
   await clickUltra(u);   // no tick: the click decides afresh
   assert.deepEqual(u.confirms, [boxText(TEXT_IN_BOX, '/effort ultracode', BOX_HELD_LINE)]);
-  assert.deepEqual(confirmOptions(u), [{ confirm: 'Type it anyway' }]);
+  assert.deepEqual(confirmOptions(u), [{ confirm: 'Type it anyway', danger: true }]);
   assert.deepEqual(u.sent, []);
 }));
 
@@ -5430,7 +5422,7 @@ test('browser: Update asks first like Hand off, with the one box and the request
   await w.click('update');
   await w.advance(2000);
   assert.deepEqual(w.confirms, [boxText(NO_PROMPT, REQUEST_LINE)]);
-  assert.deepEqual(confirmOptions(w), [{ confirm: 'Type it anyway' }]);
+  assert.deepEqual(confirmOptions(w), [{ confirm: 'Type it anyway', danger: true }]);
   assert.deepEqual(w.sent, []);
   assert.equal(w.header().note, null, 'Cancel leaves no note');
   w.knobs.confirmAnswer = true;    // Type it anyway
@@ -5665,8 +5657,8 @@ test('browser: Enter is held until the typed text is seen (only with the Enter h
     assert.equal(h.header().primaryOverride, true);
     await h.click('primary');
     assert.equal(h.confirms.length, 1);
-    assert.ok(h.confirms[0].startsWith('There is text in this session\'s input box.'), h.confirms[0]);
-    assert.ok(h.confirms[0].includes('Type "Write the context handoff now. [ctx-handoff:request]" into this session anyway?'), h.confirms[0]);
+    assert.ok(h.confirms[0].includes('\nThere is text in this session\'s input box. '), h.confirms[0]);
+    assert.ok(h.confirms[0].startsWith('Type “Write the context handoff now. [ctx-handoff:request]” anyway?'), h.confirms[0]);
     assert.ok(h.confirms[0].endsWith(BOX_HELD_LINE), h.confirms[0]);
     await h.advance(500);
     assert.deepEqual(h.sent, [[SID, REQUEST_LINE]]);
@@ -5862,7 +5854,7 @@ test('browser: with ENTER_HOLD off the Enter follows 250 ms after the text whate
     h.knobs.rows[PROMPT_CURSOR_ROW] = PROMPT_BOX_EMPTY + 'my own text';
     await h.tick();
     await h.click('primary');
-    assert.ok(h.confirms[0].startsWith('There is text in this session\'s input box.'), h.confirms[0]);
+    assert.ok(h.confirms[0].includes('\nThere is text in this session\'s input box. '), h.confirms[0]);
     assert.ok(h.confirms[0].endsWith(BOX_SENT_LINE), h.confirms[0]);
     await h.advance(750);
     assert.deepEqual(h.sent, [[SID, REQUEST_LINE], [SID, '\r']]);
@@ -6141,7 +6133,7 @@ test('typingGate: busy, turn ended, text in the box: asks first and names the te
   const gate = typingGate(args);
   assert.deepEqual(gateFacts(gate), { allowed: true, override: true, reason: TEXT_IN_BOX, advice: '' });
   assert.equal(buttonModel(args).primary.title, TEXT_IN_BOX + '. Click to type the request anyway (asks first).');
-  assert.equal(gateText(gate, 'box', { line: REQUEST_LINE, hold: true }).split('\n\n')[0], TEXT_IN_BOX + '.');
+  assert.equal(gateText(gate, 'box', { line: REQUEST_LINE, hold: true }), TEXT_IN_BOX + '. ' + BOX_HELD_LINE);
 });
 
 test('typingGate: busy, turn ended, a screen it cannot read: asks first', () => {
@@ -7559,10 +7551,9 @@ test('browser: Continue looks at the handoff file once more, and starts nothing 
 test('gateText: the box names a draft in the input box beside the stronger reason', () => {
   const box = (over) => gateText(typingGate(buttonArgs(over)), 'box', { line: 'LINE', hold: true });
   assert.equal(box({ state: null, screen: scr('draft') }),
-    'This session has not reported the end of its turn.\n\n'
-    + "There is also text in this session's input box.\n\n"
-    + 'Type "LINE" into this session anyway?\n\n'
-    + 'If your own text is there, the line is typed after it and is not sent.');
+    'This session has not reported the end of its turn. '
+    + "There is also text in this session's input box. "
+    + 'The line is typed after it, and is not sent.');
   assert.doesNotMatch(box({ state: null, screen: scr('empty') }), /input box/);
 });
 

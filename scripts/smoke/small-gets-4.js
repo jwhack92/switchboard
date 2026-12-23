@@ -138,14 +138,16 @@ function smallGets({ run, SESSIONS, headerOf, tab, open, page: now }) {
       await away();
       await menu('Stop all sessions…');
       // A session that a schedule started may run there as well.
-      const named = `[...document.querySelectorAll('.done-running-list .np-tree-item')].map((el) => el.textContent.split('  ')[0])`;
+      const named = `(document.querySelector('.app-dialog-message')?.textContent.split('\\n') || []).map((line) => line.split(' · ')[0])`;
       await page.waitFor('the question with both names', `${JSON.stringify(both.map((one) => one.title))}.every((title) => ${named}.includes(title)) && !${named}.includes(${JSON.stringify(dashed.title)})`);
       await picture();
       await page.escape();
       await sleep(300);
       if (running(run).filter((one) => both.some(({ id }) => id === one.sessionId)).length !== 2) throw new Error('stopped without a yes');
       await menu('Stop all sessions…');
-      await page.click('.ws-prompt .add-project-add-btn', 'Stop all');
+      await page.waitFor('the question again', `!!document.querySelector('.app-dialog')`);
+      await sleep(750); // a click sooner than this is taken for a slip (dialogs.js)
+      await page.click('.app-dialog .add-project-add-btn', 'Stop all');
       await waitFor('both programs to end', () => !running(run).some((one) => both.some(({ id }) => id === one.sessionId)));
       if (!running(run).some((one) => one.sessionId === dashed.id)) throw new Error('a session of another folder was stopped');
       await page.waitFor('the rows to know', both.map(({ id }) => `!isSessionRunning(${JSON.stringify(id)})`).join(' && '));

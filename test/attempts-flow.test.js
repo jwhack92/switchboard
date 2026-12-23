@@ -92,7 +92,7 @@ test('the question which one to keep names those of the others that work and tho
   let text = '';
   page.confirm = async (said) => { text = said; return false; };
   await page.window.Attempts.keep('t', 1);
-  assert.match(text, /^2 sessions of the other attempts are stopped\. 1 session is working right now\. What it is doing ends unfinished\. 1 session waits for your answer\. What it was doing ends unfinished\.\n\n/);
+  assert.match(text, /^2 sessions of the other attempts are stopped\. 1 session is working, 1 waits for your answer\. What they are doing ends unfinished\. /);
 });
 
 test('a box about the worktrees of the others comes only when one of them can go', async () => {

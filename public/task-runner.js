@@ -246,7 +246,7 @@ function appendResolvedFacts(container, task, projectPath, { short = false } = {
 // Resolves true when the user allows the run. The dialog is the only place the
 // whole graph is visible at once, which is the point for a compound: "dev" may
 // look harmless and launch four other commands.
-function confirmTaskRun(projectPath, confirmation) {
+function confirmTaskRun(projectPath, confirmation, label = confirmation.steps?.at(-1)?.label || 'this task') {
   globalThis.logShown?.('question', shownPlace());
   return new Promise(resolve => {
     const overlay = document.createElement('div');
@@ -256,12 +256,12 @@ function confirmTaskRun(projectPath, confirmation) {
     overlay.appendChild(dialog);
 
     const heading = document.createElement('h3');
-    heading.textContent = 'Run this task?';
+    heading.textContent = `Run “${label}”?`;
     dialog.appendChild(heading);
 
     const hint = document.createElement('div');
     hint.className = 'task-confirm-hint';
-    hint.textContent = 'These commands come from .vscode/tasks.json in this folder, which others may have written. Read them before you run them.';
+    hint.textContent = 'From .vscode/tasks.json in this folder, which others may have written.';
     dialog.appendChild(hint);
 
     const where = document.createElement('div');
@@ -311,7 +311,7 @@ function confirmTaskRun(projectPath, confirmation) {
 
     const remember = document.createElement('div');
     remember.className = 'task-confirm-remember';
-    remember.textContent = 'This is asked again only when the command, its folder or its environment changes.';
+    remember.textContent = 'Asked again only when the command, its folder or its environment changes.';
     dialog.appendChild(remember);
 
     function close(result) {
@@ -807,13 +807,13 @@ async function withTaskConfirmation(projectPath, label, invoke) {
   if (run?.refused) { await alertDialog(run.refused, { title: 'The task was not started' }); return null; }
   if (run?.needsConfirmation) {
     const confirmation = run.confirmation || { steps: [] };
-    const allowed = await confirmTaskRun(projectPath, confirmation);
+    const allowed = await confirmTaskRun(projectPath, confirmation, label);
     if (!allowed) return null;
     run = await invoke({ confirmed: true, fingerprint: confirmation.fingerprint });
     // The file changed between the dialog and the click: show it again rather
     // than run something that was never on screen.
     if (run?.needsConfirmation) {
-      const again = await confirmTaskRun(projectPath, run.confirmation || { steps: [] });
+      const again = await confirmTaskRun(projectPath, run.confirmation || { steps: [] }, label);
       if (!again) return null;
       run = await invoke({ confirmed: true, fingerprint: run.confirmation?.fingerprint });
       if (run?.needsConfirmation) return null;

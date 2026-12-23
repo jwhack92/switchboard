@@ -3317,7 +3317,7 @@ body { display: flex; flex-direction: column; }
    it stayed below it in this file. */
 .add-project-overlay.app-dialog-overlay { z-index: 99000; }
 
-.app-dialog h3 { margin-bottom: 10px; }
+.app-dialog h3 { margin-bottom: 10px; line-height: 1.4; overflow-wrap: anywhere; }
 
 /* pre-wrap: the messages are written with \n\n between the question and its
    detail, and list paths one to a line. A path has nowhere to break, hence
@@ -6442,9 +6442,6 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 }
 
 .ws-prompt { width: 420px; }
-/* The running-work list in "mark as done": long titles stay inside the dialog. */
-.done-running-list { max-height: 150px; overflow-y: auto; }
-.done-running-list .np-tree-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-prompt .folder-input-row input { width: 100%; }
 
 /* Thin scrollbars on the project pages, matching the sidebar. */

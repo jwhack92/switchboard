@@ -350,13 +350,14 @@ test('10,000 sessions are filtered, sorted and chosen in a moment', () => {
 
 // --- The words ---
 
-test('the question names the number, the size and the newest, and what stays', () => {
+test('the question names the number, the size and the newest, and what does not go', () => {
   const list = [session('x', { used: 1, bytes: 10, usedMs: 99 }), session('y', { used: 3, bytes: 5, marks: ['pinned'] })];
   const ask = (some, more) => deleteQuestion(some, { sizeText: (n) => `${n} B`, timeText: (ms) => `day ${ms}`, bin: 'Trash', ...more });
-  const text = ask(list, { notArchived: 2 });
-  assert.match(text, /^Delete 2 sessions\?\n\n15 B\. The newest of them is “y”, last used day 3\.\n1 of them has a mark.*\n2 sessions you chose are not archived and will stay\.\n\n.*Trash/);
-  assert.match(ask([list[0]], { missing: 1 }), /\n1 session you chose has no transcript any more and will stay\.\n/);
-  assert.match(ask([list[0]]), /^Delete 1 session\?\n\n10 B\. It is “x”, last used day 1\.\n\n/);
+  const { title, message } = ask(list, { notArchived: 2 });
+  assert.equal(title, 'Delete 2 sessions?');
+  assert.match(message, /^15 B\. The newest of them is “y”, last used day 3\.\n1 of them has a mark.*\n2 sessions you chose are not archived and will stay\.\nThey go to the Trash\.$/);
+  assert.match(ask([list[0]], { missing: 1 }).message, /\n1 session you chose has no transcript any more and will stay\.\n/);
+  assert.deepEqual(ask([list[0]]), { title: 'Delete 1 session?', message: '10 B. It is “x”, last used day 1.\nIt goes to the Trash.' });
 });
 
 test('the end says what was done, what was not, and what was not tried', () => {

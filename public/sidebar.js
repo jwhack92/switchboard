@@ -683,9 +683,8 @@ function renderProjects(projects, resort) {
 }
 
 /**
- * What the two "archive all" buttons ask. Their loops stop a running session
- * before archiving it: the question says so, and is a red one, only when
- * there is one to stop.
+ * What the two "archive all" buttons ask. Their loops stop the running ones first, and
+ * they ask only when there is one (asks): the rest has Undo, and nothing is lost by it.
  *   lead   the question itself ('Archive all 3 sessions in tools?')
  * asked: the sessions as they are now, for archiveSessionList. A record gets
  * another id when its terminal moves on while the box is open.
@@ -694,9 +693,9 @@ function archiveQuestion(sessions, lead) {
   const stopped = sessions.filter(s => activePtyIds.has(s.sessionId));
   const running = stopped.length;
   const ended = stopped.filter(s => !StopWords.isOnlyView(s.sessionId)).length;
-  const first = [ended && `${ended} running session${ended > 1 ? 's are' : ' is'} stopped first.`, StopWords.unfinishedOf(stopped)].filter(Boolean).join(' ');
-  const stops = [first, StopWords.stays(stopped)].filter(Boolean).map(text => `\n\n${text}`).join('');
-  return { message: lead + stops, confirm: running ? 'Stop and archive' : 'Archive', danger: running > 0, asked: sessions.map((session) => ({ ...session })) };
+  const first = ended && (sessions.length === 1 ? 'It is stopped first.' : ended === sessions.length ? 'All of them are stopped first.' : `${ended} of them ${ended === 1 ? 'is' : 'are'} stopped first.`);
+  const message = [first, StopWords.unfinishedOf(stopped), StopWords.lost(stopped)].filter(Boolean).join(' ');
+  return { message, title: lead, confirm: running ? 'Stop and archive' : 'Archive', danger: stopped.some(s => StopWords.loses(s, s.sessionId)), asks: running > 0, asked: sessions.map((session) => ({ ...session })) };
 }
 
 async function archiveProjectSessions(project) {
@@ -704,7 +703,7 @@ async function archiveProjectSessions(project) {
   if (sessions.length === 0) return;
   const shortName = shortProjectPath(project.projectPath);
   const question = archiveQuestion(sessions, `Archive all ${sessions.length} session${sessions.length > 1 ? 's' : ''} in ${shortName}?`);
-  if (!await confirmDialog(question.message, { confirm: question.confirm, danger: question.danger })) return;
+  if (question.asks && !await confirmDialog(question.message, question)) return;
   await archiveSessionList(question.asked);
 }
 
@@ -797,7 +796,7 @@ function rebindSidebarEvents(projects) {
           .filter((session) => session && !session.archived);
         // Asked only when something would be stopped; the rest has Undo.
         const question = archiveQuestion(sessions, `Archive the ${sessions.length} session${sessions.length > 1 ? 's' : ''} of this group?`);
-        if (question.danger && !await confirmDialog(question.message, { confirm: question.confirm, danger: true })) return;
+        if (question.asks && !await confirmDialog(question.message, question)) return;
         await archiveSessionList(question.asked);
       };
     }
@@ -836,7 +835,7 @@ function rebindSidebarEvents(projects) {
         const sessions = (olderSessions.get(olderList.id) || []).filter((session) => !session.archived);
         if (sessions.length === 0) return;
         const question = archiveQuestion(sessions, `Archive all ${sessions.length} older session${sessions.length > 1 ? 's' : ''}?`);
-        if (!await confirmDialog(question.message, { confirm: question.confirm, danger: question.danger })) return;
+        if (question.asks && !await confirmDialog(question.message, question)) return;
         await archiveSessionList(question.asked);
       };
     }

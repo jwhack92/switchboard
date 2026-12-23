@@ -130,7 +130,7 @@ async function checkFolded({ run, page, tab, picture }) {
   await page.eval(`void confirmAndStopSession('${OLD[1].id}')`);
   await page.waitFor('the question before a stop', shown('.app-dialog'));
   await sleep(700); // a click sooner than this is taken for a slip (dialogs.js)
-  await page.enter();
+  await page.sayYes();
   await waitFor('the program to end', () => !isAlive(pid));
 }
 

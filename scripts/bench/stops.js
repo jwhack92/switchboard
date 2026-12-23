@@ -156,7 +156,7 @@ async function measure(run, options, sessions, spare) {
     await action('stop it', async () => {
       await page.click('#terminal-stop-btn', 'Stop');
       await sleep(900); // a click sooner than this is taken for a slip (dialogs.js)
-      await page.enter();
+      await page.sayYes();
       await until('its end', `!openSessions.has(${q(spare.id)})`);
     });
     await action('start it again', async () => { await openSpare(); await until('it', onScreen(spare.id)); await sleep(1500); }, {
