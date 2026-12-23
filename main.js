@@ -2,6 +2,7 @@ const { app, BrowserWindow, clipboard: electronClipboard, dialog, globalShortcut
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const endEarlyWatch = require('./missing-package').watchTheStart({ app, dialog });
 
 // SWITCHBOARD_DATA_DIR isolates a dev/test instance from the installed app:
 // db.js puts switchboard.db under it, and pointing userData there gives the
@@ -90,7 +91,7 @@ log.info(process.env.SWITCHBOARD_HOT_RELOAD === '1' ? '[hot-reload] on' : '[hot-
 // hence the guarded require and a stand-in with the same method names. From here
 // on an uncaught error and an unhandled rejection are handled by main-faults,
 // and Electron's own box no longer shows for them; errors raised by the
-// requires above the reloader line still get Electron's box.
+// requires above the reloader line are told by missing-package.js.
 const MAIN_FAULTS_METHODS = ['report', 'list', 'dismiss', 'clear', 'noteWindow', 'noteMainLoaded', 'noteExitPath', 'flush',
   'installBreadcrumbs', 'installListeners', 'logFile'];
 let mainFaults;
@@ -112,6 +113,7 @@ mainFaults.installListeners(process);
 // Code session markers stripped, and a UTF-8 LC_CTYPE guaranteed when the
 // parent handed us no locale. See pty-env.js for why each of those matters;
 // the Claude-marker strip in particular is ours and has no upstream equivalent.
+endEarlyWatch(); // main-faults.js listens now
 const { buildPtyEnv, TERMINAL_IDENTITY_ENV, statsPtyEnv } = require('./pty-env');
 
 const { windowsEnvFacts } = require('./shell-profiles');
