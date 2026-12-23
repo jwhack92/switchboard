@@ -163,7 +163,7 @@ function harness({ log = () => baseLog(), stamps = ['s1'], ...api } = {}) {
   document.body.append(controls, terminals);
   const answer = (name, make) => async (...args) => { calls.push([name, ...structuredClone(args)]); return make(...args); }; // copies: the page's objects are of its own context
   const ctx = {
-    document, console,
+    document, console, takeViewTurn() {},
     setTimeout: (fn) => { const t = { fn }; timers.push(t); return t; },
     clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
     localStorage: { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v; } },
@@ -956,11 +956,10 @@ test('find: marks, counts and walks what is loaded', async () => {
 
 // --- Where it opens ---
 
-test('the header button opens the session on screen, and Escape gives the keyboard back', async () => {
+test('it opens for the session on screen, and Escape gives the keyboard back', async () => {
   const page = harness();
   page.terminal.focus();
-  const btn = page.document.getElementById('terminal-history-btn');
-  btn.fire('click');
+  page.ctx.openSessionHistory('sess');
   page.tell(true);
   await page.settle();
   assert.deepEqual(page.named('log')[0][0], { sessionId: 'sess' });
@@ -1047,7 +1046,7 @@ test('the panel has the keyboard while it reads, and when there is only a messag
   const page = harness({ log: () => new Promise((resolve) => { answer = resolve; }) });
   const open = async () => {
     page.terminal.focus();
-    page.document.getElementById('terminal-history-btn').fire('click');
+    page.ctx.openSessionHistory('sess');
     page.tell(true);
     await page.settle();
   };
@@ -1108,14 +1107,6 @@ test('opened twice there is one panel; a click on the backdrop closes it, one in
   assert.equal(page.byClass('gg-overlay').length, 1);
   page.byClass('gg-overlay')[0].fire('mousedown');
   assert.equal(page.byClass('gg-overlay').length, 0);
-});
-
-test('without a session on screen the button says so', () => {
-  const page = harness();
-  page.ctx.activeSessionId = null;
-  page.document.getElementById('terminal-history-btn').fire('click');
-  assert.equal(page.byClass('gg-overlay').length, 0);
-  assert.equal(page.named('alert').length, 1);
 });
 
 // --- The Git tab ---

@@ -236,17 +236,35 @@ function meterModel(sidecar, limits) {
   if (!Number.isInteger(tokens) || tokens <= 0) return null;
   const rawSize = sidecar.context_window_size;
   const size = typeof rawSize === 'number' && rawSize > 0 ? rawSize : 0;
-  let pct = null;
-  if (typeof sidecar.used_percentage === 'number' && isFinite(sidecar.used_percentage)) pct = sidecar.used_percentage;
-  else if (size > 0) pct = tokens / size * 100;
+  // Not the hook's used_percentage: that is a part of the handoff limit, so "62%"
+  // stood beside "249K / 1M". The bar is the part of what the words name.
+  const pct = size > 0 ? tokens / size * 100 : null;
   const text = fmtTokens(tokens);
-  const full = size > 0 && pct !== null
-    ? text + ' / ' + fmtTokens(size) + ' · ' + Math.floor(pct) + '%'
-    : text;
+  const full = size > 0 ? text + ' of ' + fmtTokens(size) : text;
   return {
     tokens, size, pct, text, full,
     level: chipLevel(tokens, limits),
     ts: typeof sidecar.ts === 'number' ? sidecar.ts : null,
+  };
+}
+
+/** What rests behind the meter: the numbers, and what the color goes by. readAt: a clock time, or ''. */
+function meterTitleOf(meter, limits, readAt) {
+  const l = limits || handoffLimits(null, null);
+  return 'Context in use: ' + meter.full + ' tokens' + (readAt ? ' (read ' + readAt + ')' : '')
+    + '. A handoff to a new session is due at ' + fmtTokens(l.nextTrigger) + '.';
+}
+
+/**
+ * Which buttons stand in the header itself. What is off, or cannot be pressed now, is only in
+ * the "…" menu: Hand off comes when the context is near its limit, Ultracode while it is on.
+ * What a click began (Writing…, a switch on its way) shows until it has ended.
+ */
+function headerShows({ meter, ultra, model, isDue }) {
+  const { kind, enabled } = model.primary;
+  return {
+    primary: model.visible && (kind !== 'handoff' || (enabled && (isDue || !!meter?.level))),
+    ultracode: ultra.visible && (ultra.look === 'on' || ultra.label !== 'Ultracode'),
   };
 }
 
@@ -369,7 +387,7 @@ function staleTitle(clock) {
 
 /**
  * Whether a line may be typed into the session, and plainly or only after
- * asking. One computation for every control that types (Hand off, Update, the
+ * asking. One computation for every control that types (Hand off, the one to write it again, the
  * ultracode button), so no two of them can disagree. Takes what buttonModel
  * takes; the three states and `busyKnown` are described there. Three more
  * inputs:
@@ -454,7 +472,7 @@ function typingGate(input) {
  * The one place that puts the gate's reason into a text the user sees.
  *   'tooltip'     a button that cannot be clicked: the reason, and the advice
  *   'asks-first'  the title of a button that asks first; opts { prefix, action }
- *                 (Hand off and Update: '' and 'Click to type the request')
+ *                 (asking for a handoff: '' and 'Click to type the request')
  *   'box'         the one box: the reason, the question with the exact text,
  *                 and a last line; opts { line, hold }
  *   'note'        the header note of a click that typed nothing
@@ -514,7 +532,7 @@ function chooseHeaderNote(notes, nowMs) {
  * the later of the live ones, chosen by chooseHeaderNote); it is shown whether
  * or not a button is.
  *
- * A typing control (Hand off, Update) is in one of three states:
+ * A typing control (Hand off, write it again) is in one of three states:
  *   enabled, override false   the turn has ended and the screen shows an empty
  *                             prompt: a click types the request
  *   enabled, override true    one of four asks-first reasons (typingGate): the
@@ -580,12 +598,11 @@ function buttonModel(input) {
     }
     // The new session is started the way this one was left (handoffContinue),
     // and the button says so before the click.
-    const ultracode = o.ultracode === true;
-    if (ultracode && !locked) title += '. It starts in ultracode, like this one';
+    if (o.ultracode === true && !locked) title += '. It starts in ultracode, like this one';
     model.visible = true;
     model.primary = {
       kind: 'continue',
-      label: ultracode ? 'Continue in new session (ultracode)' : 'Continue in new session',
+      label: 'Continue in new session',
       enabled: !locked, override: false, title,
     };
     model.update = {
@@ -922,11 +939,11 @@ function autoOnTitle(limits) {
     : 'passes ' + fmtTokens(l.nextTrigger) + ' (the limit is ' + fmtTokens(l.limit) + ', then ' + fmtTokens(l.rearm)
       + ' past each handoff; the meter is red from ' + fmtTokens(l.limit) + ')';
   return 'Automatic handoff prompts are on: the hook asks this session for a handoff when its context ' + when +
-    '. Click to turn them off for this session. Hand off and Update still work.';
+    '. Click to turn them off for this session. A handoff can still be asked for by hand.';
 }
 const AUTO_ON_TITLE = autoOnTitle(null);
-const AUTO_OFF_TITLE = 'Automatic handoff prompts are off for this session. Hand off and Update still work. Click to turn them back on: if the context is past the limit, the session is asked for a handoff at its next turn end.';
-const AUTO_ENV_TITLE = 'Automatic handoff prompts are off for every session Switchboard starts: CLAUDE_CTX_HANDOFF is set in its environment. This switch cannot turn them on. Hand off and Update still work.';
+const AUTO_OFF_TITLE = 'Automatic handoff prompts are off for this session. A handoff can still be asked for by hand. Click to turn them back on: if the context is past the limit, the session is asked for a handoff at its next turn end.';
+const AUTO_ENV_TITLE = 'Automatic handoff prompts are off for every session Switchboard starts: CLAUDE_CTX_HANDOFF is set in its environment. This switch cannot turn them on. A handoff can still be asked for by hand.';
 // Why a click on the switch came to nothing: text in the header note, where
 // " (<code>)." follows when main gave a code, else ".".
 const AUTO_FAILED_OFF = 'Could not turn automatic handoff prompts off';
@@ -948,13 +965,12 @@ function autoHandoffModel(input) {
   const o = input || {};
   const off = typeof o.off === 'boolean' ? o.off : null;
   const model = {
-    visible: false, label: off ? 'Auto handoff off' : 'Auto handoff on', look: off ? 'off' : 'on',
+    visible: false, label: 'Auto handoff', look: off ? 'off' : 'on',
     enabled: false, target: null, title: '',
   };
   if (o.isTerminal || !o.running || o.headerOff || !o.hookSeen || off === null) return model;
   model.visible = true;
   if (o.env === true) {
-    model.label = 'Auto handoff off';
     model.look = 'off';
     model.title = AUTO_ENV_TITLE;
     return model;
@@ -1810,24 +1826,21 @@ function handoffBuildHeader() {
   const meter = document.createElement('span');
   meter.id = 'handoff-meter';
   meter.style.display = 'none';
-  const meterText = document.createElement('span');
-  meterText.className = 'handoff-meter-text';
+  const word = (className, text) => {
+    const el = document.createElement('span');
+    el.className = className;
+    el.textContent = text;
+    return el;
+  };
+  // In parts: a narrow header has room for the number only.
+  const meterText = word('handoff-meter-text', '');
+  const meterOf = word('handoff-meter-text handoff-meter-word', '');
   const meterTrack = document.createElement('span');
   meterTrack.className = 'handoff-meter-track';
   const meterFill = document.createElement('span');
   meterFill.className = 'handoff-meter-fill';
   meterTrack.appendChild(meterFill);
-  const meterState = document.createElement('span');
-  meterState.className = 'handoff-meter-state';
-  meter.append(meterText, meterTrack, meterState);
-
-  // The auto handoff switch (autoHandoffModel), just after the meter.
-  const auto = document.createElement('button');
-  auto.id = 'handoff-auto-btn';
-  auto.type = 'button';
-  auto.className = 'handoff-btn handoff-btn-small';
-  auto.style.display = 'none';
-  auto.addEventListener('click', handoffGuard('auto switch click failed', handoffOnAutoClick));
+  meter.append(word('handoff-meter-word', 'Context'), meterText, meterOf, meterTrack);
 
   // Why the last request came to nothing. Text in the header, not a popup.
   const note = document.createElement('span');
@@ -1844,7 +1857,7 @@ function handoffBuildHeader() {
   const ultracodeIcon = document.createElement('span');
   ultracodeIcon.className = 'handoff-btn-icon';
   try { ultracodeIcon.innerHTML = window.ICONS.bolt(11); } catch {}
-  const ultracodeLabel = document.createElement('span');
+  const ultracodeLabel = word('header-btn-label', '');
   ultracode.append(ultracodeIcon, ultracodeLabel);
   ultracode.addEventListener('click', handoffGuard('ultracode click failed', handoffOnUltracodeClick));
 
@@ -1855,31 +1868,23 @@ function handoffBuildHeader() {
   primary.style.display = 'none';
   primary.addEventListener('click', handoffGuard('primary click failed', handoffOnPrimaryClick));
 
-  const update = document.createElement('button');
-  update.id = 'handoff-update-btn';
-  update.type = 'button';
-  update.className = 'handoff-btn handoff-btn-small';
-  update.textContent = 'Update';
-  update.style.display = 'none';
-  update.addEventListener('click', handoffGuard('update click failed', handoffOnUpdateClick));
-
   controls.insertBefore(meter, status.nextSibling);
-  controls.insertBefore(auto, meter.nextSibling);
   controls.insertBefore(note, stopBtn);
   controls.insertBefore(ultracode, stopBtn);
   controls.insertBefore(primary, stopBtn);
-  controls.insertBefore(update, stopBtn);
-  return { meter, meterText, meterTrack, meterFill, meterState, auto, note, ultracode, ultracodeLabel, primary, update };
+  return { meter, meterText, meterOf, meterTrack, meterFill, note, ultracode, ultracodeLabel, primary };
 }
 
 // "Disabled" is aria-disabled plus a class, not the disabled attribute: a
 // disabled button swallows the hover its tooltip needs, and the tooltip is
 // where the reason is. The click handlers re-check buttonModel anyway.
 function handoffSetButton(el, { visible, label, enabled, title, extraClass }) {
+  // A button that goes must not leave the keyboard nowhere.
+  const hadKeyboard = !visible && document.activeElement === el;
   handoffShow(el, visible);
-  if (!visible) return;
+  if (hadKeyboard && typeof restoreFocusAfterAppDialog === 'function') restoreFocusAfterAppDialog(null);
   if (label !== undefined) handoffSetText(el, label);
-  let className = el.id === 'handoff-update-btn' ? 'handoff-btn handoff-btn-small' : 'handoff-btn';
+  let className = 'handoff-btn';
   if (extraClass) className += ' ' + extraClass;
   if (!enabled) className += ' handoff-btn-disabled';
   handoffSetClass(el, className);
@@ -1903,26 +1908,61 @@ function handoffHeaderOff(id) {
   return taskView || grid;
 }
 
+/** Everything of ours that the session on screen has: what the header draws, and its "…" menu. The header is on. */
+function handoffControls(id) {
+  const input = handoffInputs(id);
+  const meter = meterModel(input.sidecar, input.limits);
+  const ultra = ultracodeModel(input);
+  const model = buttonModel(input);
+  const isDue = handoffInfo(input.state, input.handoffReadable).status === 'due';
+  return {
+    input, meter, ultra, model,
+    auto: autoHandoffModel({ ...input, headerOff: false, off: input.autoOff, env: input.autoEnv, saving: input.autoSaving }),
+    shows: headerShows({ meter, ultra, model, isDue }),
+  };
+}
+
+/**
+ * For the "…" of the header (header-more.js): all of it, also what the header does not show just
+ * now. As an entry of showContextMenu. Each looks again at the click what the session is by then.
+ */
+function handoffMenuItems(id) {
+  if (!id || handoffHeaderOff(id)) return [];
+  const { model, auto, ultra } = handoffControls(id);
+  const click = (what, run) => handoffGuard(what + ' click failed', run);
+  const items = [];
+  if (model.visible) {
+    items.push({ does: 'primary', label: model.primary.label, disabled: !model.primary.enabled, title: model.primary.title, onClick: click('primary', handoffOnPrimaryClick) });
+    if (model.update.visible) {
+      items.push({ does: 'update', label: 'Write the handoff again', disabled: !model.update.enabled, title: model.update.title, onClick: click('update', handoffOnUpdateClick) });
+    }
+  }
+  if (auto.visible) {
+    items.push({ does: 'auto', label: auto.label, hint: auto.look, checked: auto.look === 'on', disabled: !auto.enabled, title: auto.title, onClick: click('auto switch', handoffOnAutoClick) });
+  }
+  if (ultra.visible) {
+    items.push({ does: 'ultracode', label: ultra.label, hint: ultra.look === 'unknown' ? 'not known yet' : ultra.look, checked: ultra.look === 'on', disabled: !ultra.enabled, title: ultra.title, onClick: click('ultracode', handoffOnUltracodeClick) });
+  }
+  return items;
+}
+
 function handoffRenderHeader() {
   const els = handoffRt.els;
   if (!els) return;
   const id = handoffActiveId();
   if (handoffHeaderOff(id)) {
     handoffShow(els.meter, false);
-    handoffShow(els.auto, false);
     handoffShow(els.note, false);
     handoffShow(els.ultracode, false);
     handoffShow(els.primary, false);
-    handoffShow(els.update, false);
     return;
   }
 
-  const input = handoffInputs(id);
-  const meter = meterModel(input.sidecar, input.limits);
-  const info = handoffInfo(input.state, input.handoffReadable);
+  const { input, meter, ultra, model, shows } = handoffControls(id);
 
-  handoffShow(els.meter, !!meter || info.status !== 'none');
-  handoffSetText(els.meterText, meter ? meter.full : '');
+  handoffShow(els.meter, !!meter);
+  handoffSetText(els.meterText, meter ? meter.text : '');
+  handoffSetText(els.meterOf, meter && meter.size ? 'of ' + fmtTokens(meter.size) : '');
   const hasBar = !!meter && meter.pct !== null;
   handoffShow(els.meterTrack, hasBar);
   if (hasBar) {
@@ -1930,70 +1970,28 @@ function handoffRenderHeader() {
     if (els.meterFill.style.width !== width) els.meterFill.style.width = width;
     handoffSetClass(els.meterFill, 'handoff-meter-fill' + (meter.level ? ' handoff-' + meter.level : ''));
   }
-  let stateText = '';
-  let stateClass = 'handoff-meter-state';
-  let stateTitle = '';
-  // The hook's own order (its status line): off comes before due and written.
-  if (input.autoOff === true || input.autoEnv === true) {
-    stateText = 'handoff off';
-    stateClass += ' handoff-off';
-    stateTitle = 'Automatic handoff prompts are off for this session. Hand off and Update still work.';
-  } else if (info.status === 'due') {
-    stateText = 'handoff due';
-    stateClass += ' handoff-due';
-    stateTitle = 'This session has passed its handoff limit and has not written one yet';
-  } else if (info.status === 'written') {
-    stateText = 'handoff ✓ ' + handoffClock(info.writtenAt);
-    stateClass += ' handoff-written';
-    stateTitle = 'Handoff written ' + new Date(info.writtenAt * 1000).toLocaleString()
-      + (info.writtenTokens !== null ? ' at ' + fmtTokens(info.writtenTokens) + ' tokens' : '')
-      + ' — ' + info.path;
-  }
-  handoffShow(els.meterState, !!stateText);
-  handoffSetText(els.meterState, stateText);
-  handoffSetClass(els.meterState, stateClass);
-  handoffSetTitle(els.meterState, stateTitle);
   // A reading that is no longer being updated keeps its number, dimmed, and
   // the tooltip says since when.
   const stale = meter ? handoffStale(handoffRt.cache.get(id)) : null;
   handoffSetClass(els.meter, stale ? 'handoff-stale' : '');
   let meterTitle = '';
   if (stale) meterTitle = staleTitle(handoffClock(stale.sinceTs));
-  else if (meter) meterTitle = 'Context in use: ' + meter.full + (meter.ts !== null ? ' (read ' + handoffClock(meter.ts) + ')' : '');
-  handoffSetTitle(els.meterText, meterTitle);
+  else if (meter) meterTitle = meterTitleOf(meter, input.limits, meter.ts !== null ? handoffClock(meter.ts) : '');
+  handoffSetTitle(els.meter, meterTitle);
 
-  // headerOff is false here: the early return above took the other case.
-  const auto = autoHandoffModel({ ...input, headerOff: false, off: input.autoOff, env: input.autoEnv, saving: input.autoSaving });
-  handoffSetButton(els.auto, {
-    visible: auto.visible,
-    label: auto.label,
-    enabled: auto.enabled,
-    title: auto.title,
-    extraClass: 'handoff-btn-small handoff-auto-' + auto.look,
-  });
-
-  const ultra = ultracodeModel(input);
   handoffSetButton(els.ultracode, {
-    visible: ultra.visible,
+    visible: shows.ultracode,
     enabled: ultra.enabled,
     title: ultra.title,
     extraClass: 'handoff-btn-ultracode-' + ultra.look + (ultra.override ? ' handoff-btn-override' : ''),
   });
-  if (ultra.visible) handoffSetText(els.ultracodeLabel, ultra.label);
-
-  const model = buttonModel(input);
+  handoffSetText(els.ultracodeLabel, ultra.label);
   handoffSetButton(els.primary, {
-    visible: model.visible,
+    visible: shows.primary,
     label: model.primary.label,
     enabled: model.primary.enabled,
     title: model.primary.title,
     extraClass: 'handoff-btn-' + model.primary.kind + (model.primary.override ? ' handoff-btn-override' : ''),
-  });
-  handoffSetButton(els.update, {
-    visible: model.visible && model.update.visible,
-    enabled: model.update.enabled,
-    title: model.update.title,
-    extraClass: model.update.override ? 'handoff-btn-override' : '',
   });
   // With or without a button: a session that ended before its handoff was
   // written has no button left to sit beside.

@@ -1670,19 +1670,20 @@ test('header-and-status: a rename saved while a reload is on its way: header and
   assert.equal(page.headerName.textContent, 'New name');
 });
 
-test('header-and-status: in a narrow header Git history and Files are icons with a name, and what does not fit wraps', () => {
+test('header-and-status: in a narrow header Files is an icon with a name, and the buttons stay in their one line', () => {
   const css = cut('public/style.css', '#terminal-header {', '#terminal-header-status {');
   assert.match(css, /container: terminal-header \/ inline-size;/);
-  assert.match(css, /#terminal-header-controls \{[^}]*flex-wrap: wrap;/);
-  assert.doesNotMatch(css, /#terminal-header-controls \{[^}]*flex-shrink: 0/);
+  const controls = cut('public/style.css', '#terminal-header-controls {', '#terminal-header-controls > * {');
+  assert.doesNotMatch(controls, /flex-wrap/, 'a second line would push the terminal down');
+  // They ask for no more than the least width of the name leaves, so the header never wraps them.
+  const least = Number(/min-width: (\d+)px/.exec(cut('public/style.css', '#terminal-header-info {', '#terminal-header-name {'))[1]);
+  assert.equal(Number(/max-width: calc\(100% - (\d+)px\)/.exec(controls)[1]), least + 12);
+  assert.match(cut('public/looks.css', '#terminal-header {', '#status-bar > :empty'), /gap: 6px 12px/);
   assert.match(css, /@container terminal-header \(max-width: \d+px\) \{\s*\.header-btn-label \{ display: none; \}/);
-  const history = cut('public/git-graph-panel.js', 'function addHistoryButton() {', 'addHistoryButton();\n\n');
   const files = cut('public/file-panel.js', '  filesToggleEl = document.createElement(', '  controls.appendChild(filesToggleEl);');
-  for (const [name, code] of [['Git history', history], ['Files', files]]) {
-    assert.match(code, /header-btn-label/, name);
-    assert.match(code, new RegExp(`setAttribute\\('aria-label', '${name}'\\)`));
-    assert.match(code, /\.title = /);
-  }
+  assert.match(files, /header-btn-label/);
+  assert.match(files, /setAttribute\('aria-label', 'Files'\)/);
+  assert.match(files, /\.title = /);
 });
 
 test('header-and-status: the shell name of a session whose answer comes late does not go into the header of the one shown since', async () => {

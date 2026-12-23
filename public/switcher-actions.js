@@ -13,6 +13,7 @@
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
 //   model-choice.js: ModelChoice; saved-prompts.js: SavedPrompts; run-command.js: RunCommand; set-aside.js: SetAside
 //   message-all-view.js: messageRecipients
+//   ctx-handoff.js: handoffMenuItems
 //   task-list.js: TaskList; start-sets.js: StartSets
 //   next-messages.js: NextMessages
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
@@ -149,12 +150,11 @@ function switcherActions(here) {
     const idNow = () => entry?.session?.sessionId || here;
     const sessionNow = () => sessionMap.get(idNow()) || session;
     const isClaude = session.type !== 'terminal';
-    const handoff = document.getElementById('handoff-primary-btn');
+    const handoff = typeof handoffMenuItems === 'function' ? handoffMenuItems(here).find((item) => item.does === 'primary') : null;
     // Not only for the voice: a muted session sends no notifications either (session-alerts.js).
     const muted = !!window.speech?.isMuted(here);
     add(live, 'stop', 'Stop this session', () => confirmAndStopSession(idNow()), { also: 'end kill' });
-    add(handoff && handoff.style.display !== 'none' && handoff.getAttribute('aria-disabled') !== 'true',
-      'handoff', handoff?.textContent, () => handoff.click(), { also: 'handoff' });
+    add(handoff && !handoff.disabled, 'handoff', handoff?.label, () => handoff.onClick(), { also: 'handoff' });
     add(true, 'rename', 'Rename this session', () => askSessionName(sessionNow()), { also: 'name title' });
     add(true, 'star', session.starred ? 'Unpin this session' : 'Pin this session', () => toggleSessionStar(sessionNow()), { also: 'star unstar' });
     add(!!window.speech, 'mute', muted ? 'Unmute this session' : 'Mute this session', () => toggleSessionMute(sessionNow()), { also: 'mute voice speak notifications' });
