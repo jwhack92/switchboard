@@ -33,7 +33,8 @@
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
 //           "/model <name>" and "/effort <level>" are answered as Claude Code does, and written to
-//           the transcript; "busy" and "idle" say so in the status file.
+//           the transcript; "busy" and "idle" say so in the status file. "until esc" begins a turn that
+//           an Esc ends.
 //           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
 //           that is over in an hour; the next line after it is a turn that works.
 //           After "turns" each message is a turn: it works for a moment and writes it down;
@@ -169,6 +170,8 @@ if (isStats) {
       if (typed) remember(typed); // the real one takes no empty prompt
       // Like a program that will not go: then the app has to end it, not only close its terminal.
       if (typed === 'stay') { process.on('SIGHUP', () => note('', { told: 'to end' })); process.stdin.on('error', () => {}); setInterval(() => {}, 1000); }
+      // As on a computer that is very busy: for 6 s it neither reads nor draws.
+      if (typed === 'stuck') setTimeout(() => { for (const until = Date.now() + 6000; Date.now() < until;); }, 300);
       if (typed === 'work' || typed === 'rest') tellStatus(typed === 'work' ? 'busy' : 'idle');
       if (typed === 'ask') tellStatus('waiting', 'permission prompt');
       else if (asked) tellStatus('idle'); // whatever was typed is the answer
@@ -296,6 +299,7 @@ function drawBox(ended) {
   let remote = '';
   let turns = false;
   let stopped = false; // at a limit
+  let untilEsc = false;
   const draw = () => {
     // JSON leaves Backspace and the controls after it as they are.
     const shown = (text) => JSON.stringify(text).replace(/[\x7f-\x9f]/g, (ch) => `\\u00${ch.charCodeAt(0).toString(16)}`);
@@ -324,6 +328,7 @@ function drawBox(ended) {
       draw();
       return;
     }
+    if (untilEsc && input === '\x1b') { untilEsc = false; answer = ['  \u23bf  Interrupted by user']; tellStatus('idle'); draw(); return; }
     // A paste goes into the box whole, its line ends too. Else Enter sends.
     const parts = input.split(/(\x1b\[200~[^]*?\x1b\[201~)/);
     for (const [at, part] of parts.entries()) {
@@ -343,6 +348,7 @@ function drawBox(ended) {
         else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
         else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
         else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
+        else if (draft === 'until esc') { untilEsc = true; tellStatus('busy'); }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
         if (turns || (stopped && !/^(?:limit|busy$|idle$|\/)/.test(draft))) { takeTurn(draft); stopped = false; }

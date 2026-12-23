@@ -35,12 +35,12 @@ function columnOf(terminal) {
  * What the serialize addon leaves out: how the mouse is reported, without which
  * a program reads a click as typed characters, the shape of the cursor, that it is hidden, and the title.
  */
-function unserialized({ terminal, ptyTitle }) {
+function unserialized({ terminal, ptyTitle }, column = columnOf(terminal)) {
   const { coreMouseService, coreService } = terminal._core || {};
   const { cursorStyle, cursorBlink } = coreService?.decPrivateModes || {};
   const shape = CURSOR_SHAPES[cursorStyle];
   return (MOUSE_ENCODINGS[coreMouseService?.activeEncoding] || '')
-    + columnOf(terminal)
+    + column
     + (shape ? `\x1b[${cursorBlink ? shape - 1 : shape} q` : '')
     + (coreService?.isCursorHidden ? '\x1b[?25l' : '')
     + (ptyTitle ? `\x1b]2;${ptyTitle}\x07` : '');
@@ -99,7 +99,7 @@ function toHandOver(entry) {
     // Its lines have the region and the saved cursor with them. In a narrower window it gets a new size, and draws for that.
     const { buffer, _core } = entry.terminal;
     const isHalf = buffer.active.type === 'alternate' ? isHalfDrawn(entry.terminal) : !!_core?._charsetService?.charset;
-    return { rows: { ...carried.rows, redraw, replaced }, text: carried.text + unserialized(entry), isHalf };
+    return { rows: { ...carried.rows, redraw, replaced, text: carried.text + unserialized(entry, '') }, text: '', isHalf };
   }
   return asText(entry);
 }
@@ -143,9 +143,11 @@ function takeRowsIn(entry, rows) {
       console.warn('[terminal] its lines come as text', e);
       entry.terminal.reset(); // half of them may be in it
     }
-    if (typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resume(entry.terminal, isIn ? rows.redraw : null);
-    if (typeof ReplacedScreen !== 'undefined') ReplacedScreen.resume(entry.terminal, rows.replaced);
+    const linkOf = isIn ? TerminalCarry.linkOf(entry.terminal) : undefined;
+    if (typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resume(entry.terminal, isIn ? rows.redraw : null, linkOf);
+    if (typeof ReplacedScreen !== 'undefined') ReplacedScreen.resume(entry.terminal, rows.replaced, linkOf);
     if (isIn) {
+      entry.terminal.write(rows.text, () => TerminalCarry.goOn(entry, rows));
       if (rows.ydisp < rows.ybase) entry.placed = {}; // a fit that began before does not go to the end
       return;
     }
@@ -153,12 +155,13 @@ function takeRowsIn(entry, rows) {
     ReplacedScreen.resume(entry.terminal, rows.replaced); // a smaller terminal is when they are needed
   }
   const { terminal } = entry;
-  writeInPieces(terminal, withoutForcedWraps(TerminalCarry.textOf(rows)), () => {
+  writeInPieces(terminal, withoutForcedWraps(TerminalCarry.textOf(rows)) + rows.text, () => {
+    TerminalCarry.goOn(entry, rows, { asText: true });
     if (history && isNarrower && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resumeElsewhere(terminal, rows.redraw);
   });
 }
 
-// Main sends them before all other text, so that comes behind them.
+// Main sends them before the output that came since, so that comes behind them.
 window.api.onHistoryRows?.((sessionId, rows) => {
   const entry = openSessions.get(sessionId);
   if (entry) takeRowsIn(entry, rows);
@@ -167,6 +170,7 @@ window.api.onHistoryRows?.((sessionId, rows) => {
 // Main makes a program draw itself again: its console gets a size that the terminal here does not get.
 window.api.onConsoleSize?.((sessionId, cols, rows) => {
   const entry = openSessions.get(sessionId);
+  if (entry) readBeforeSize(entry);
   if (entry && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.expect(entry.terminal, cols, rows);
   if (entry && typeof ReplacedScreen !== 'undefined') ReplacedScreen.expect(entry.terminal);
 });

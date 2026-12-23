@@ -10,28 +10,30 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { encodeProjectPath } = require('../../encode-project-path');
-const { App, sleep } = require('./app');
+const { App, sleep, waitFor } = require('./app');
 const { shown, says, createChecks, openOlder } = require('./checks');
 const { makeTranscript } = require('./transcripts');
 const { running } = require('./run-folder');
 
 const DAY = 24 * 3600 * 1000;
 const PROJECTS = ['harbor', 'lighthouse', 'market', 'pier'];
+const ALONE = { project: 'quay', title: 'The only work on the quay', days: 0.2 }; // Windows moves no folder in which a program runs
 const idOf = (n) => `${String(n).padStart(8, '0')}-5e5e-4555-8555-555555555555`;
 const RUNNING = Array.from({ length: 12 }, (_, i) => ({ id: idOf(i + 1), project: PROJECTS[i % 4], title: `Work number ${i + 1} of today`, days: 0.2 }));
+ALONE.id = idOf(13);
 const OLD = Array.from({ length: 300 }, (_, i) => ({ id: idOf(1000 + i), project: PROJECTS[i % 4], title: `Old task ${i + 1}`, days: 0.5 + i * 0.05 }));
 const WAIT_MS = 15000;
 
 function fill(run) {
   fs.mkdirSync(path.join(run.home, '.claude', 'sessions'), { recursive: true });
   const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid', '-c', 'commit.gpgsign=false', ...args], { cwd, env: run.env, stdio: 'pipe' });
-  for (const name of PROJECTS) {
+  for (const name of [...PROJECTS, ALONE.project]) {
     fs.writeFileSync(path.join(run[name], 'gate.js'), 'const color = "red";\n');
     git(run[name], 'init', '-q', '-b', 'main');
     git(run[name], 'add', '.');
     git(run[name], 'commit', '-q', '-m', 'Begin');
   }
-  for (const one of [...RUNNING, ...OLD]) {
+  for (const one of [...RUNNING, ALONE, ...OLD]) {
     const dir = path.join(run.home, '.claude', 'projects', encodeProjectPath(run[one.project]));
     fs.mkdirSync(dir, { recursive: true });
     const startMs = Date.now() - one.days * DAY;
@@ -75,9 +77,9 @@ async function runChecks(run, out, results) {
   await check('twelve sessions rest at an empty prompt', async () => {
     [page] = await app.windows(1);
     await openOlder(page);
-    for (const { id } of RUNNING) await page.eval(`void openSession(sessionMap.get(${js(id)}), undefined, { focus: false })`);
-    for (const one of RUNNING) { await says(page, one.id, 'stand-in ready', WAIT_MS); await type(one, 'box\r'); await type(one, 'idle\r'); }
-    for (const one of RUNNING) await page.waitFor('its empty prompt', looksAtRest(one), WAIT_MS);
+    for (const { id } of [...RUNNING, ALONE]) await page.eval(`void openSession(sessionMap.get(${js(id)}), undefined, { focus: false })`);
+    for (const one of [...RUNNING, ALONE]) { await says(page, one.id, 'stand-in ready', WAIT_MS); await type(one, 'box\r'); await type(one, 'idle\r'); }
+    for (const one of [...RUNNING, ALONE]) await page.waitFor('its empty prompt', looksAtRest(one), WAIT_MS);
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
@@ -111,13 +113,12 @@ async function runChecks(run, out, results) {
 
   await check('text that the program has not drawn yet', async () => {
     const one = free.pop();
-    process.kill(programOf(one), 'SIGSTOP'); // as one on a computer that is very busy
-    try {
-      await page.eval(`window._openSessions.get(${js(one.id)}).terminal.input('mend the lamp')`);
-      await sleep(2600);
-      await stop(one);
-      await mustAsk(one);
-    } finally { try { process.kill(programOf(one), 'SIGCONT'); } catch { /* it was stopped */ } }
+    await type(one, 'stuck\r');
+    await sleep(700);
+    await page.eval(`window._openSessions.get(${js(one.id)}).terminal.input('mend the lamp')`);
+    await sleep(2600);
+    await stop(one);
+    await mustAsk(one);
   });
 
   await check('the next message goes in a moment', async () => {
@@ -128,11 +129,12 @@ async function runChecks(run, out, results) {
   });
 
   await check('Undo of one whose folder is gone says so, and works once the folder is back', async () => {
-    const one = free.pop();
+    const one = ALONE;
     await stop(one);
     if (await outcome(one) !== 'stopped') throw new Error('it was asked about');
     const away = `${run[one.project]}-away`;
-    fs.renameSync(run[one.project], away);
+    // What ran there can take a moment to let go of it.
+    await waitFor('the folder to be moved', () => { try { fs.renameSync(run[one.project], away); return true; } catch (err) { if (err.code !== 'EBUSY' && err.code !== 'EPERM') throw err; return false; } });
     try {
       await page.eval(`StopUndo.undo(${js(one.id)})`);
       await page.waitFor('the reason', `document.body.innerText.includes(${js(`“${one.title}” did not start again`)})`);
@@ -160,4 +162,4 @@ async function runChecks(run, out, results) {
   });
 }
 
-module.exports = { projects: Object.fromEntries(PROJECTS.map((name) => [name, name])), fill, runChecks, totalMs: 120000 };
+module.exports = { projects: Object.fromEntries([...PROJECTS, ALONE.project].map((name) => [name, name])), fill, runChecks, totalMs: 120000 };

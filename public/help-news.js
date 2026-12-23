@@ -30,6 +30,11 @@ const HELP_NEWS = [
   { title: '23 December 2026, 18:00', entries: [
     { id: 'calm-panel', group: 'git', text: 'See less at once in the Git tab and in files: what is rare is in the menu … of each page.', where: 'Git tab of a project, and a file or a diff beside the terminal: …', key: 'git-refresh', show: 'git-changes', also: 'refresh reload clean up open outside' },
   ] },
+  { title: '23 December 2026, 17:00', entries: [
+    { id: 'take-back', group: 'terminal', text: 'Take a message that went to the wrong session to the right one: the turn it began is stopped, and you send it there.', where: 'Right click in the terminal it went to: Stop, and take my last message to', key: 'terminal-menu', also: 'mistake move undo unsend other resend' },
+    { id: 'continue-failed', group: 'alerts', text: 'Tell all sessions whose turn failed to go on, with one click, after sleep or without network.', where: 'Continue the ones that failed, over the list of Since you were away', key: 'away', show: 'action:away', also: 'error connection retry overloaded resume offline' },
+    { id: 'left-off', group: 'terminal', text: 'Go back to the last line you saw in a session that printed a lot while you were away.', where: 'Right click in the terminal: Scroll to where you left off', key: 'terminal-menu', also: 'position place reading unread lines' },
+  ] },
   { title: '23 December 2026, 15:00', entries: [
     { id: 'tell-line', group: 'git', text: 'Tell a session which line of its changes is wrong: the file and the line go to its prompt, and you write the rest.', where: 'Git tab of a project, Changes: right click on the line, or on what you selected. Also in the menu … of the file', show: 'git-changes', also: 'comment feedback review fix correct mention' },
     { id: 'ended-files', group: 'sessions', text: 'See which sessions that have ended left files that are not committed.', where: 'Processes in the status bar: Files not committed of ended sessions', show: 'action:processes', also: 'morning yesterday forgotten uncommitted' },

@@ -60,6 +60,7 @@ function setActiveSession(id) {
   window.ListViews?.screenChanged();
   window.ListStays?.screenChanged();
   window.UnsentText?.screenChanged(id);
+  window.LeftOff?.screenChanged(id);
   window.SidebarStrip?.draw();
   // It was written to on a slow timer until now (terminal-manager.js).
   if (id && typeof catchUpTerminal === 'function') catchUpTerminal(id);
@@ -449,7 +450,10 @@ window.api.onHistoryBegins((sessionId, sizeKey) => {
 });
 
 window.api.onHistorySent((sessionId, round) => {
-  const history = openSessions.get(sessionId)?.history;
+  const entry = openSessions.get(sessionId);
+  const { history } = entry || {};
+  // One that was not opened for its history has it all the same, and main keeps it until it hears that.
+  if (entry && !history && round) window.api.historyIn(sessionId, round);
   if (!history) return;
   history.sent = true;
   history.round = round;

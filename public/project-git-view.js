@@ -461,7 +461,7 @@ function paintGitPage(project, state, body) {
   }
 }
 
-const GIT_ABOVE_MS = 700;
+const GIT_ABOVE_MS = 1200; // on Windows it takes 700 right after a start
 
 /** Whether that can be drawn now. If not, a line is kept free for it (calm-panel.css), so that it moves no file when it comes. */
 const gitAboveKnown = (project, repo) => (window.BranchBehind?.isKnown(project, repo) ?? true) && (window.PullMake?.isKnown(project, repo) ?? true);

@@ -31,6 +31,7 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LineEnds = api;
 })(typeof window !== 'undefined' ? window : globalThis, function () {
+  const known = new WeakMap(); // terminal → { stateOf, resume }
   const keep = () => false; // in place of a line's resize(): no memory to clean up
 
   /** False when the xterm of this terminal is another one than expected. */
@@ -103,8 +104,26 @@
         if (line === first || !line.isWrapped) return;
       }
     };
+    known.set(terminal, {
+      stateOf() {
+        const { lines } = buffers.normal;
+        const rows = Array.from({ length: lines.length }, (_, y) => lines.get(y));
+        return { stood: rows.flatMap((line, y) => (stood.has(line) ? [[y, stood.get(line)]] : [])), anew: anew.line ? { y: rows.indexOf(anew.line), x: anew.x } : null };
+      },
+      resume(state, gone) {
+        const { lines } = buffers.normal;
+        for (const [y, at] of state.stood) if (y >= gone) stood.set(lines.get(y - gone), at);
+        anew = state.anew && state.anew.y >= gone ? { line: lines.get(state.anew.y - gone), x: state.anew.x } : {};
+      },
+    });
     return true;
   }
 
-  return { attach };
+  // For a terminal whose lines go to another page as they are (terminal-carry.js). A window that
+  // gets wider there puts the cursor back to where it stood, and that must not be over the text.
+  const stateOf = (terminal) => known.get(terminal)?.stateOf() || null;
+  /** After the lines are in. gone: so many of the first are not among them. */
+  const resume = (terminal, state, gone = 0) => { if (state) known.get(terminal)?.resume(state, gone); };
+
+  return { attach, stateOf, resume };
 });

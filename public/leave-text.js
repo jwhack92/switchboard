@@ -9,20 +9,12 @@
 // to do that. One that is still being filled is left out: main has kept what it is filled with.
 //
 // Depends on globals: openSessions, activeSessionId (app.js), flushTerminalBuffer
-// (terminal-manager.js), toHandOver (session-snapshot.js)
+// (terminal-manager.js), toHandOver (session-snapshot.js), TerminalQueue (terminal-queue.js)
 (function () {
   // The window waits for it: some milliseconds for each terminal, and more only when one
   // has much to read yet. This is for a page in which something hangs. Without the time in
   // which main is busy: it was nobody's fault here, and the text was lost by it.
   const MOST_MS = 5000;
-
-  /** Has xterm read all it was given? It reads for some milliseconds at a time, and there is no public way to ask for more. */
-  function readAll(terminal, until) {
-    const queue = terminal._core?._writeBuffer;
-    if (typeof queue?._innerWrite !== 'function') return false;
-    while (queue._pendingData > 0 && Date.now() < until) queue._innerWrite();
-    return !(queue._pendingData > 0);
-  }
 
   function hand() {
     let left = MOST_MS;
@@ -35,7 +27,7 @@
       const from = Date.now();
       const mark = entry.outputMark;
       flushTerminalBuffer(id);
-      const taken = readAll(entry.terminal, from + left) ? toHandOver(entry) : null;
+      const taken = TerminalQueue.readAll(entry.terminal, from + left) ? toHandOver(entry) : null;
       left -= Date.now() - from;
       if (taken) window.api.leaveText(id, { ...taken, mark });
     }
