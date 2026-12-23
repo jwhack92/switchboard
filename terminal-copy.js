@@ -28,7 +28,10 @@
 //     the page does not wait for that drawing (public/console-redraw.js expect());
 //   - what a program asked the terminal while the page hung gets no answer: nobody knows whether it had one,
 //     and a second one would be typed into the program.
-// The random terminals of test-support/carried-terminals.js leave out the first four, and nothing else.
+// The random terminals of test-support/carried-terminals.js leave out the first four. Of some thousand others one
+// differs, never in its text without insert mode: output comes in one piece now, and then a full row can keep blank
+// cells behind the edge, and emoji in insert mode stand another way. A link that was left on over a cleared screen
+// can lose its address.
 // And when more than 4 MB were printed since its last word (a flood, or a page that hung), only the
 // last 4 MB of them are there, below the lines of then. The program draws its screen again then.
 //
