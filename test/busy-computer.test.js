@@ -1,0 +1,291 @@
+'use strict';
+// What the app says and does when a limit ran out only because the computer is slow: nothing that is
+// not so, nothing twice, and nothing thrown away. No test here waits for a slow computer: git, the
+// files and the clock are stand-ins.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const vm = require('node:vm');
+const { EventEmitter } = require('node:events');
+const { needsGit, git, tmpDir } = (() => {
+  const { execFileSync, spawnSync } = require('node:child_process');
+  return {
+    needsGit: { skip: spawnSync('git', ['--version']).status !== 0 && 'no git here' },
+    git: (cwd, ...args) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgSign=false', ...args], { cwd, stdio: 'pipe' }).toString(),
+    tmpDir: (t) => { const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'busy-'))); t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 })); return dir; },
+  };
+})();
+
+// Before git.js is loaded: every git goes through here, and `late(args)` says which one has no answer in time.
+const starter = require('../git-off-main');
+const { runGit } = starter;
+let late = () => false;
+starter.runGit = (file, args, options, done, ...rest) => {
+  if (!late(args)) return runGit(file, args, options, done, ...rest);
+  setImmediate(done, Object.assign(new Error(''), { code: null, killed: true }), '', '');
+  return () => {};
+};
+const gitJs = require('../git');
+const isVerb = (...verbs) => (args) => args.some((arg) => verbs.includes(arg));
+
+function repository(t) {
+  const dir = tmpDir(t);
+  git(dir, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'First');
+  t.after(() => { late = () => false; });
+  return dir;
+}
+
+test('a git log without an answer in time is not "no commits yet"', needsGit, async (t) => {
+  const dir = repository(t);
+  assert.equal((await gitJs.snapshot(dir)).commitsUnknown, undefined);
+  late = isVerb('log');
+  const state = await gitJs.snapshot(dir);
+  assert.deepEqual([state.git, state.commits, state.commitsUnknown], [true, [], true]);
+  const empty = tmpDir(t);
+  git(empty, 'init', '-q');
+  late = () => false;
+  assert.equal((await gitJs.snapshot(empty)).commitsUnknown, undefined, 'there is none, and git says so');
+});
+
+test('whether a folder is a repository, and a branch is there, is not answered by a git that was ended', needsGit, async (t) => {
+  const dir = repository(t);
+  late = isVerb('rev-parse');
+  await assert.rejects(gitJs.isGitRepo(dir), { timedOut: true });
+  await assert.rejects(gitJs.branchExists(dir, 'main'), { timedOut: true });
+  late = () => false;
+  assert.deepEqual([await gitJs.isGitRepo(dir), await gitJs.branchExists(dir, 'main'), await gitJs.branchExists(dir, 'none'), await gitJs.isGitRepo(os.tmpdir())], [true, true, false, false]);
+});
+
+test('History: a git that is late loses no branch, stash or new file without a word', needsGit, async (t) => {
+  const dir = repository(t);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n');
+  git(dir, 'stash', '-q');
+  fs.writeFileSync(path.join(dir, 'new.txt'), 'new\n');
+  let clock = 0;
+  const { createGitGraphService } = require('../git-graph-service');
+  const service = createGitGraphService({ now: () => clock });
+  late = (args) => args.includes('refs/heads/main^{commit}');
+  await assert.rejects(service.log(dir, { ref: 'refs/heads/main' }), /timed out/, 'not "that branch is gone"');
+  late = (args) => args.includes('refs/stash');
+  const list = await service.log(dir, {});
+  // for-each-ref names refs/stash as well: then the names are what is missing.
+  assert.ok(list.stashesUnknown || list.refsUnknown);
+  late = isVerb('status');
+  const open = await service.compare(dir, git(dir, 'rev-parse', 'HEAD').trim(), null);
+  assert.deepEqual([open.files, open.newUnknown], [[], true]);
+  // Sorted by date again after a while: only the computer was slow, not the repository large.
+  const orders = [];
+  late = (args) => { if (args.includes('log') && !args.includes('-g')) orders.push(args.includes('--date-order')); return args.includes('--date-order') && clock === 0; };
+  await service.log(dir, {});
+  await service.log(dir, {});
+  clock = 11 * 60_000;
+  await service.log(dir, {});
+  assert.deepEqual(orders, [true, false, false, true]);
+});
+
+test('the Git tab: an answer counts though newer questions are open, and one from before a commit does not', async () => {
+  const page = gitPage();
+  const { ctx, body, asked } = page;
+  const state = ctx.gitTabState('p1');
+  const repo = (head, more) => ({ path: '/r', git: true, head, oid: head, branch: 'main', ahead: 0, behind: 0, stats: {}, commits: [{ hash: head, subject: `Commit ${head}` }], changes: [], ...more });
+  for (let i = 0; i < 3; i++) ctx.renderProjectGitTab({ id: 'p1' }, body);
+  await asked[0]({ ok: true, repositories: [repo('1')] });
+  assert.deepEqual([state.repositories[0].head, state.reading], ['1', true], 'every change of a session asks: else nothing would ever show');
+  await asked[2]({ ok: true, repositories: [repo('3')] });
+  await asked[1]({ ok: true, repositories: [repo('2')] });
+  assert.deepEqual([state.repositories[0].head, state.reading], ['3', false], 'an older one that comes later is not taken');
+
+  ctx.renderProjectGitTab({ id: 'p1' }, body);
+  ctx.showGitChanges({ id: 'p1' }, '/r', [], { ...repo('4') });
+  await asked[3]({ ok: true, repositories: [repo('3')] });
+  assert.notEqual(state.shownRequest, 4, 'it was asked before the commit');
+
+  // No answer in time: what is known stays, and it says of when it is.
+  const last = asked.length - 1;
+  await asked[last]({ ok: true, repositories: [repo('5')] });
+  ctx.renderProjectGitTab({ id: 'p1' }, body);
+  await asked.at(-1)({ ok: true, repositories: [{ path: '/r', git: false, slow: true, error: 'git status timed out after 20000ms' }] });
+  assert.deepEqual([state.repositories[0].head, state.repositories[0].git], ['5', true]);
+  assert.match(body.innerHTML + page.overview().innerHTML, /Git is slow now, so this is as it was at/);
+  // A fault that git names is news.
+  ctx.renderProjectGitTab({ id: 'p1' }, body);
+  await asked.at(-1)({ ok: true, repositories: [{ path: '/r', git: false, error: 'fatal: index file corrupt' }] });
+  assert.equal(state.repositories[0].git, false);
+});
+
+test('the Git tab keeps the last commit it knows, and says "not known" where it knows none', () => {
+  const { ctx } = gitPage();
+  const base = { path: '/r', git: true, branch: 'main', ahead: 0, behind: 0, stats: {}, changes: [] };
+  const old = { ...base, oid: 'a', commits: [{ hash: 'a', subject: 'First' }] };
+  const kept = (repo, known) => ctx.gitKeepKnown([repo], known, 5)[0];
+  assert.equal(kept({ ...base, oid: 'a', commits: [], commitsUnknown: true }, [old]).commits[0].subject, 'First');
+  const other = kept({ ...base, oid: 'b', commits: [], commitsUnknown: true }, [old]);
+  assert.match(ctx.gitOverviewHtml(other), /Not known: Git took too long/);
+  assert.match(ctx.gitOverviewHtml({ ...base, oid: '', commits: [] }), /No commits yet/);
+});
+
+/** project-git-view.js with a main whose answers come when the test says so: asked[i](answer). */
+function gitPage() {
+  const asked = [];
+  class El {
+    constructor() { Object.assign(this, { innerHTML: '', textContent: '', dataset: {}, children: [], isConnected: true, classList: { toggle() {} } }); }
+    setAttribute() {}
+    append(...els) { this.children.push(...els); }
+    replaceChildren(...els) { this.children = els; }
+    querySelector(selector) { return selector === '#git-late-again' || selector === '#git-changes' ? null : (this.found ||= {})[selector] ||= new El(); }
+    querySelectorAll() { return []; }
+  }
+  const body = new El();
+  const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(setImmediate); };
+  const ctx = {
+    document: { createElement: () => new El(), getElementById: () => body }, rememberFocus: () => () => {}, escapeHtml: String, formatDate: String, pathBasename: String,
+    PICONS: { branch: () => '' }, gitMarksSet: 0, attachGitFile() {}, mountGitChanges() {}, gitCommit: { place() {} }, selectedProject: () => ({ id: 'p1' }), projectTab: () => 'git',
+    api: { getProjectGitInfo: () => new Promise((resolve) => { asked.push(async (answer) => { resolve(answer); await settle(); }); }) },
+  };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  for (const name of ['plain-words.js', 'project-git-view.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8'), ctx);
+  // The repository is clean: its overview is written into the page that is there.
+  return { ctx, body, asked, overview: () => body.querySelector('#git-overview') };
+}
+
+test('a file of the app that a scanner holds for seconds is replaced all the same', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { tryWhileHeld } = require('../write-whole');
+  const held = (code) => Object.assign(new Error(code), { code });
+  let waited = 0;
+  const done = tryWhileHeld(async () => { if (waited < 5000) throw held('EBUSY'); return 'renamed'; });
+  for (let i = 0; i < 100; i++) { await new Promise(setImmediate); t.mock.timers.tick(100); waited += 100; }
+  assert.equal(await done, 'renamed');
+  let tries = 0;
+  const never = assert.rejects(tryWhileHeld(async () => { tries++; throw held('EPERM'); }), { code: 'EPERM' });
+  for (let i = 0; i < 200; i++) { await new Promise(setImmediate); t.mock.timers.tick(100); }
+  await never;
+  assert.ok(tries < 12, 'it does not go on for ever');
+  await assert.rejects(tryWhileHeld(async () => { throw held('ENOSPC'); }), { code: 'ENOSPC' });
+});
+
+test('the list of started programs is not emptied when it is held for a moment', (t) => {
+  const store = require('../driver-store');
+  const dir = tmpDir(t);
+  store.init({ dir, log: { error() {} } });
+  const file = path.join(dir, 'children.json');
+  store.changeList(file, (list) => [...list, { pid: 1 }]);
+  const { readFileSync } = fs;
+  let refusals = 2;
+  t.mock.method(fs, 'readFileSync', (name, ...rest) => {
+    if (name === file && refusals-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    return readFileSync(name, ...rest);
+  });
+  store.changeList(file, (list) => [...list, { pid: 2 }]);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map(({ pid }) => pid), [1, 2]);
+  refusals = 99;
+  assert.throws(() => store.changeList(file, (list) => [...list, { pid: 3 }]), { code: 'EBUSY' });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).map(({ pid }) => pid), [1, 2], 'not written back without them');
+});
+
+test('a drive is not called unreachable while the program that looks at it has not begun', async () => {
+  const { createFolderAccess, WAIT_MS } = require('../folder-access');
+  const { createDriveLook } = require('../drive-look');
+  let child;
+  const driveLook = createDriveLook({ start: () => { child = Object.assign(new EventEmitter(), { send() {}, kill() {}, unref() {} }); return child; } });
+  let skipped = 0;
+  const access = createFolderAccess({ platform: 'win32', home: 'C:\\Users\\someone', driveLook, now: () => performance.now() + skipped });
+  const answer = access.answers('D:\\work');
+  skipped += 2 * WAIT_MS; // the start alone took that long
+  await new Promise(setImmediate);
+  child.emit('message', { runs: true });
+  child.emit('message', { root: 'd:\\', real: 'D:\\', code: null });
+  assert.equal(await answer, true);
+
+  const slow = createFolderAccess({ platform: 'win32', home: 'C:\\Users\\someone', behind: () => new Promise(() => {}) });
+  assert.equal(await slow.answers('E:\\work', 5), false);
+  assert.match(slow.whyNot('E:\\work'), /^Drive E: has not answered yet/);
+  assert.equal(await slow.answers('\\\\nas\\share', 5), false);
+  assert.match(slow.whyNot('\\\\nas\\share'), /cannot be reached/);
+});
+
+test('the process list did not come: the sessions elsewhere are looked at again', async (t) => {
+  const { createSessionElsewhere } = require('../session-elsewhere');
+  const NOW = 1_800_000_000_000;
+  const timers = [];
+  let broken = true;
+  const elsewhere = createSessionElsewhere({
+    dir: tmpDir(t), outsiders: () => [[10, { pid: 10, sessionId: 'a', startedAt: NOW, kind: 'interactive' }]], runsHere: () => false, askAgents: async () => '[]', onChange() {},
+    log: { info() {}, warn() {}, error() {} }, kill() {}, setTimeout: (fn, ms) => { timers.push({ fn, ms }); return {}; },
+    createSampler: () => ({ sample: async () => { if (broken) throw new Error('late'); return { slackMs: 0, rows: [{ pid: 10, startMs: NOW - 5 }] }; }, stop() {} }),
+  });
+  const run = async (least) => { for (const one of timers.splice(0)) if (one.ms >= least && one.ms !== 6000) one.fn(); await new Promise((done) => setTimeout(done, 5)); };
+  elsewhere.changed();
+  await run(0);
+  assert.deepEqual(elsewhere.snapshot(), {});
+  broken = false;
+  await run(15000);
+  await run(0);
+  assert.deepEqual(Object.keys(elsewhere.snapshot()), ['a']);
+});
+
+test('one that runs into the end of its time is not written off as "changed": the thread is let write to its end', async () => {
+  const { createReplaceInFiles } = require('../replace-in-files');
+  const worker = Object.assign(new EventEmitter(), { postMessage() {}, ended: 0, terminate() { this.ended++; } });
+  const timers = [];
+  const app = createReplaceInFiles({ windows: () => [], createWorker: () => worker, setTimer: (fn, ms) => { const one = { fn, ms }; timers.push(one); return one; }, clearTimer: (one) => { if (timers.includes(one)) timers.splice(timers.indexOf(one), 1); } });
+  const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+  const answer = app.replace(sender, { id: 1, root: os.tmpdir(), words: 'old', by: 'new', files: [{ path: 'a.txt', sum: 's' }, { path: 'b.txt', sum: 's' }] });
+  await new Promise(setImmediate);
+  worker.emit('message', { type: 'writing', path: 'a.txt' });
+  app.stop(sender, 1);
+  assert.deepEqual(timers.map(({ ms }) => ms), [60000], 'neither the 25 s of an expression nor the 1.5 s after Stop');
+  worker.emit('message', { type: 'file', path: 'a.txt', state: 'done', undo: { before: 'x', after: 'y', edits: [] } });
+  worker.emit('message', { type: 'done', stopped: true });
+  const { files, stopped, undo } = await answer;
+  assert.deepEqual([files.map(({ state }) => state), stopped, typeof undo], [['done'], true, 'number'], 'it is told, and can be taken back');
+});
+
+test('a search that is late says that it goes on, and looks for no other words', async () => {
+  const { createConversationSearch } = require('../conversation-search');
+  const { searchStatusText } = require('../public/search-view');
+  const asked = [];
+  const search = createConversationSearch({
+    sessions: () => [{ sessionId: 's1', folder: 'f', created: 1, modified: 1, projectPath: '/p', listed: true }], titles: () => [{ id: 's1', title: 'Harbor' }],
+    searchStart: async () => [], labels: () => new Map(),
+    index: { query: async (request) => { asked.push(request); return null; }, state: () => ({ ready: true, behind: false, failed: false, late: true, done: 1, files: 1 }) },
+  });
+  const { ids, coverage, late: isLate } = await search.search('lantern harbour', false, { window: 1 });
+  assert.deepEqual([ids, coverage, isLate, asked.length], [[], 'reading', true, 1]);
+  const text = searchStatusText({ found: 0, noun: 'session', coverage, late: isLate });
+  assert.equal(text, 'Nothing found yet. Still searching the conversations: the computer is busy.');
+});
+
+test('the stop for a program that did not end at the start is lifted once that has ended, and no other stop is', () => {
+  const { liftWhenGone, REASON } = require('../halt-lift');
+  const run = (reason, endsAfter) => {
+    let halt = reason, looks = 0, lifted = 0;
+    const timers = [];
+    liftWhenGone({
+      survivors: [{ pid: 7 }], isPidAlive: () => ++looks <= endsAfter, onLifted: () => { lifted++; }, log: { info() {} }, setTimer: (fn) => { timers.push(fn); return 1; },
+      store: { isHalted: () => ({ halted: !!halt, reason: halt }), clearHalt: () => { halt = null; } },
+    });
+    while (timers.length) timers.shift()();
+    return [halt, lifted, looks];
+  };
+  assert.deepEqual(run(REASON, 3), [null, 1, 4]);
+  assert.deepEqual(run('stopped from the status bar', 0), ['stopped from the status bar', 0, 1]);
+  assert.deepEqual(run(REASON, Infinity).slice(0, 2), [REASON, 0]);
+});
+
+test('a folder that git is slow about is asked again by the New project dialog, not taken for a plain one', async () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', 'public', 'projects-view.js'), 'utf8');
+  const from = text.indexOf('async function folderGitWhenKnown');
+  const answers = [{ git: false, unknown: true }, { git: false, unknown: true }, { git: true, branch: 'main' }];
+  const ctx = { window: { api: { getFolderGitStatus: async () => answers.shift() || { git: false, unknown: true } } } };
+  vm.runInNewContext(text.slice(from, text.indexOf('\n}\n', from) + 2), ctx);
+  assert.equal((await ctx.folderGitWhenKnown('/r', () => true)).branch, 'main');
+  assert.equal(await ctx.folderGitWhenKnown('/r', () => true), null, 'still not known, and said so');
+});

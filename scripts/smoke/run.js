@@ -27,6 +27,10 @@
 //
 // A day with 30 sessions, and how long each click took (day.js).
 //
+//   npm run smoke -- --busy [--cores 2] [--out <dir>]
+//
+// A day on a computer that is very slow, with a git that sleeps: whether all that is said is true (busy.js). Linux only.
+//
 //   npm run smoke -- --ways [--app <dir>] [--size 1920x1080] [--light] [--out <dir>]
 //
 // A day with 18 sessions in three windows: the clicks, keys and seconds of six ways between them (ways.js).
@@ -90,6 +94,7 @@ const endurance = require('./endurance');
 const rounds = require('./rounds');
 const longDay = require('./long-day');
 const day = require('./day');
+const busy = require('./busy');
 const ways = require('./ways');
 const keepRunning = require('./keep-running');
 const pageSpeed = require('./page-speed');
@@ -909,6 +914,7 @@ async function main() {
     const quits = require('./quits');
     await runSet({ ...quits, totalMs: (count * 25 + 60) * 1000 }, out, results, { quits: count, boxes: process.argv.includes('--boxes') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (process.argv.includes('--busy')) await runSet(busy, out, results);
   else if (process.argv.includes('--ways')) await runSet(ways, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
   else if (process.argv.includes('--more')) await runSet(SETS.more, out, results);
