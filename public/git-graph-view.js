@@ -3,6 +3,7 @@
 //
 //   const view = createGitGraphView(source);   { sessionId } or { projectId, folderPath }
 //   view.mount(host);  view.focus();  view.destroy();
+//   view.show({ hash, ref })       chooses this commit; one that is not in the list is looked for in its branch
 //   { openNewest: true } opens the first row at once: the files that are not committed, if there are any
 //   watchOnScreen(element, tell)   for git-worktrees-view.js too
 //
@@ -90,7 +91,7 @@
     let chosen = null;
     let openFile = '';         // the path whose diff is shown
     let diffEl = null;         // where it is shown, once the pane has files
-    let loading = null;        // 'first' | 'refresh' | 'more'
+    let loading = null;        // 'first' | 'names' (other names at the commits: the place stays) | 'refresh' | 'more'
     let again = false;         // a change came during a load
     let loadSeq = 0;
     let paneSeq = 0;
@@ -98,6 +99,7 @@
     let found = [];
     let foundAt = -1;
     let hits = new Set();      // found, for a quick look
+    let wanted = null;         // { hash, ref } of show(), until it is found
     let listTop = 0;
     let paneTop = 0;
 
@@ -120,7 +122,7 @@
       box.addEventListener('change', () => {
         show[key] = box.checked;
         savePrefs({ remotes: show.remotes, tags: show.tags });
-        load('first');
+        load('names');
       });
       const wrap = el('label', 'gg-check');
       wrap.append(box, el('span', '', label));
@@ -198,7 +200,7 @@
       if (destroyed) return;
       // A refresh waits for the load that runs; anything the user asked for
       // replaces it.
-      if (loading && mode !== 'first') { if (mode === 'refresh') again = true; return; }
+      if (loading && mode !== 'first' && mode !== 'names') { if (mode === 'refresh') again = true; return; }
       const seq = ++loadSeq;
       loading = mode;
       again = false;
@@ -206,7 +208,7 @@
       const have = data ? data.commits.length : 0;
       const current = () => !destroyed && seq === loadSeq;
       const result = mode === 'more' ? await ask({ limit: NEXT_PAGE, skip: have, more: true })
-        : mode === 'refresh' ? await askAgain(have, current) : await ask({ limit: FIRST_PAGE });
+        : mode === 'first' ? await ask({ limit: FIRST_PAGE }) : await askAgain(have, current);
       if (!current()) return;
       loading = null;
       refresh.classList.toggle('gg-busy', false);
@@ -258,6 +260,7 @@
 
     function failed(mode, error) {
       // A list that is on screen stays there; only what is new is missing.
+      wanted = null;
       if (mode !== 'first' && data) { paintNote(data, `The history could not be read again: ${error}`); paintMore(); return; }
       data = null;
       signature = '';
@@ -279,7 +282,7 @@
 
     function setData(result, mode) {
       if (result.state !== 'ok') {
-        data = null;
+        data = wanted = null;
         signature = '';
         where.replaceChildren();
         note.textContent = '';
@@ -306,6 +309,25 @@
       if (mode === 'refresh') readOpenChanges();
       // The first row is the files on disk when they differ from the last commit.
       if (openNewest) { openNewest = false; choose(0); }
+      findWanted();
+    }
+
+    function findWanted() {
+      if (!wanted || !data) return;
+      const { hash, ref } = wanted;
+      const index = indexOf(hash);
+      const isLast = wanted.looked;
+      if (index < 0 && !isLast) {
+        // Older than what is loaded, or left out by the choice above the list.
+        wanted.looked = true;
+        show.ref = ref;
+        load('first');
+        return;
+      }
+      wanted = null;
+      if (index < 0) return;
+      choose(index);
+      reveal(index);
     }
 
     /** Read the pane again when it shows the files on disk: they change without a trace in the list. A commit never does. */
@@ -673,6 +695,7 @@
 
     return {
       el: rootEl,
+      show(commit) { wanted = { ...commit, looked: false }; findWanted(); },
       /** Put the view somewhere, also a second time: a moved element forgets how far it was scrolled. */
       mount(host) {
         const [top, side] = [listTop, paneTop];

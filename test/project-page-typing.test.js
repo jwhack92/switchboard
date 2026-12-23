@@ -142,3 +142,54 @@ test('an edit in place stays while another program has the focus, and ends when 
   assert.equal(row.contains(text), true);
   assert.equal(row.contains(input), false);
 });
+
+test('an edit in place that is left is saved, once the click that left it is over; Escape puts the text back', async () => {
+  const sent = [];
+  const heard = {};
+  let pressed = null;
+  const document = {
+    createElement: (tag) => Object.assign(new El(tag), { select() {} }), activeElement: null,
+    querySelector: () => pressed, addEventListener: (type, fn) => { heard[type] = fn; }, removeEventListener: (type) => { delete heard[type]; },
+  };
+  const page = load(cut(VIEW, 'const pressOver = ', 'async function toggleFileLine('), {
+    file: VIEW,
+    globals: { document, setTimeout: setImmediate, window: { api: { editPlanItem: async (_id, _kind, line, text) => { sent.push(text); return { line, key: `- ${text}` }; } } } },
+  });
+  const edit = (item, words) => {
+    const row = new El();
+    const text = row.appendChild(new El('span'));
+    page.editItemInline({ id: 'p1' }, 'todos', item, text);
+    const input = row.querySelector('.ws-todo-edit');
+    input.value = words;
+    return { input, text, row };
+  };
+  const item = { text: 'one', line: 4, key: '- one' };
+  const { input, text, row } = edit(item, 'two');
+  pressed = {};
+  input.onblur();
+  await settled();
+  assert.deepEqual(sent, [], 'the list is drawn anew by the save, and the press would lose its click');
+  heard.pointerup();
+  await item.saving;
+  assert.deepEqual([sent, item.text, item.key, text.textContent, row.contains(input)], [['two'], 'two', '- two', 'two', false]);
+  assert.deepEqual(Object.keys(heard), []);
+
+  pressed = null;
+  const other = edit({ text: 'three', line: 5, key: '- three' }, 'not this');
+  other.input.onkeydown({ key: 'Escape', preventDefault() {} });
+  other.input.onblur();
+  await settled();
+  assert.deepEqual([sent, other.row.contains(other.text)], [['two'], true]);
+});
+
+test('Enter leaves a field of the settings, which saves it; Escape puts back what was there before', () => {
+  const { settingsFieldKeys } = load(cut(VIEW, 'function settingsFieldKeys(e) {', '/** Show a "Saved" mark'), { file: VIEW });
+  const press = (key) => {
+    const target = { value: 'Harb', defaultValue: 'Harbor', left: 0, blur() { this.left++; } };
+    settingsFieldKeys({ key, target, preventDefault() {}, stopPropagation() {} });
+    return [target.value, target.left];
+  };
+  assert.deepEqual(press('Enter'), ['Harb', 1]);
+  assert.deepEqual(press('Escape'), ['Harbor', 1]);
+  assert.deepEqual(press('a'), ['Harb', 0]);
+});

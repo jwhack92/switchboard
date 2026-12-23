@@ -517,7 +517,9 @@ function renderTaskPopover(project, popover) {
 }
 
 function showTaskPopover(project, anchor) {
+  const isSecondPress = openTaskPopover?.anchor === anchor;
   closeTaskPopover();
+  if (isSecondPress) return;
   const previous = document.activeElement;
   const popover = document.createElement('div');
   popover.className = 'task-popover';
@@ -553,7 +555,8 @@ function showTaskPopover(project, anchor) {
 }
 
 function dismissTaskPopover(event) {
-  if (openTaskPopover?.element.contains(event.target) || openTaskPopover?.anchor.contains(event.target)) {
+  // The question before a first run is part of it: the row behind it says what became of the answer.
+  if (openTaskPopover?.element.contains(event.target) || openTaskPopover?.anchor.contains(event.target) || event.target.closest?.('.task-confirm-overlay')) {
     document.addEventListener('pointerdown', dismissTaskPopover, { once: true });
     return;
   }
@@ -819,7 +822,7 @@ async function runProjectTask(projectPath, label, { showLog = true } = {}) {
   const run = await withTaskConfirmation(projectPath, label, opts =>
     window.api.startTask(projectPath, label, opts));
   if (!run) return;
-  applyTaskRun(run);
+  applyTaskRun(run, { confirmed: true });
   if (!showLog) return;
   await showTaskLog(projectPath, label);
   if (run.error && !run.running) {
@@ -844,11 +847,12 @@ async function restartProjectTask(projectPath, label, { showLog = true } = {}) {
     if (run?.notRestarted) await alertDialog(run.notRestarted, { title: 'The task was not started again' });
     return;
   }
-  applyTaskRun(run);
+  applyTaskRun(run, { confirmed: true });
   if (showLog) await showTaskLog(projectPath, label);
 }
 
-function applyTaskRun(run) {
+/** confirmed: it was started here, so main has the answer and does not ask again for this command. */
+function applyTaskRun(run, { confirmed = false } = {}) {
   if (!run?.projectPath || !run.label) return;
   // A confirmation prompt is not a run: writing it onto the row would show a
   // task as idle that may in fact still be running.
@@ -856,10 +860,10 @@ function applyTaskRun(run) {
   for (const projects of [cachedProjects, cachedAllProjects]) {
     const project = projects.find(item => item.projectPath === run.projectPath);
     const task = project?.tasks?.find(item => item.label === run.label);
-    if (task) task.run = run;
+    if (task) Object.assign(task, { run }, confirmed && { trusted: true });
   }
   const byPath = tasksByPath.get(run.projectPath)?.tasks?.find(item => item.label === run.label);
-  if (byPath) byPath.run = run;
+  if (byPath) Object.assign(byPath, { run }, confirmed && { trusted: true });
   const log = taskLogViews.get(taskViewKey(run.projectPath, run.label));
   if (log) log.ended = !run.running;
   letGoOfOldTaskLogs();

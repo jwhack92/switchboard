@@ -110,11 +110,13 @@ async function toggleScheduleEnabled(schedule) {
   else await refreshSchedules();
 }
 
+/** Answers whether it is gone. */
 async function deleteScheduleFlow(schedule) {
-  if (!await confirmDialog(`Delete the scheduled task “${schedule.name}”?\n\nIts prompt and its times are lost. Sessions it already started are kept.`, { confirm: 'Delete', danger: true })) return;
+  if (!await confirmDialog(`Delete the scheduled task “${schedule.name}”?\n\nIts prompt and its times are lost. Sessions it already started are kept.`, { confirm: 'Delete', danger: true })) return false;
   const result = await window.api.deleteSchedule(schedule.id);
   if (result?.error) sayFailure(`The scheduled task “${schedule.name}” is still there`, result.error, TRY_AGAIN);
   else await refreshSchedules();
+  return !result?.error;
 }
 
 /** Reload the list and whatever is showing it. */
@@ -167,10 +169,9 @@ function showFolderScheduleMenu(projectPath, anchor) {
   showContextMenu(scheduleMenuItems(schedules, { cwd: projectPath }), { anchor });
 }
 
-/** The project view's Schedules button: rows grouped by track. */
+/** The project view's Scheduled tasks button: a menu also when there are none, rows grouped by track. */
 function showProjectScheduleMenu(project, anchor) {
   const schedules = schedulesForProject(project);
-  if (!schedules.length) { showScheduleDialog({ projectId: project.id, trackId: null, project }); return; }
   const items = [];
   const groups = [{ track: null, list: schedules.filter(s => !s.trackId) }];
   for (const t of project.tracks || []) groups.push({ track: t, list: schedules.filter(s => s.trackId === t.id) });
@@ -181,7 +182,7 @@ function showProjectScheduleMenu(project, anchor) {
     items.push({ head: g.track ? g.track.name : 'General' });
     items.push(...rows.filter(r => r.submenu));
   }
-  items.push({ sep: true });
+  if (items.length) items.push({ sep: true });
   items.push({ label: 'New scheduled task…', icon: PICONS.plus(13), onClick: () => showScheduleDialog({ projectId: project.id, trackId: null, project }) });
   items.push(allSchedulesItem());
   showContextMenu(items, { anchor });
@@ -523,7 +524,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   dialog.querySelector('.new-session-cancel-btn').onclick = close;
   dialog.querySelector('.new-session-start-btn').onclick = save;
   const del = dialog.querySelector('.sd-delete-btn');
-  if (del) del.onclick = async () => { close(); await deleteScheduleFlow(schedule); };
+  if (del) del.onclick = async () => { if (await deleteScheduleFlow(schedule)) close(); }; // what was typed stays until then
 
   function onKey(e) {
     if (!isTopLayer(overlay)) return;

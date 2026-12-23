@@ -30,7 +30,7 @@ function page() {
     + cut(FILE, 'function taskViewKey(', 'function findProject(')
     + cut(FILE, 'function createTaskLogView(', 'function updateTaskHeader(')
     + cut(FILE, 'async function showTaskLog(', '// (c) The one place a task is allowed')
-    + cut(FILE, 'function applyTaskRun(run) {', 'async function restoreActiveTaskView(')
+    + cut(FILE, 'function applyTaskRun(run', 'async function restoreActiveTaskView(')
     + cut(FILE, "registerTaskListener('onTaskOutput'", "registerTaskListener('onTaskStateChanged'");
   const api = load(code, {
     file: FILE,

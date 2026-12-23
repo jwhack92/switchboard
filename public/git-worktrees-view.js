@@ -511,6 +511,9 @@
     body.append(host);
     shown = { state, host, visible: false, end: () => {} };
     paint(state);
+    // The page is written anew at every change of the project. Hidden, body says 0.
+    body.scrollTop = state.top || 0;
+    body.onscroll = () => { if (body.clientHeight) state.top = body.scrollTop; };
     shown.end = watchOnScreen(host, (visible) => seen(state, visible));
   }
 

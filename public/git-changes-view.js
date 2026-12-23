@@ -896,6 +896,7 @@ function createGitChangesView(firstProject, firstRepo) {
     if (!file) return;
     step += 1;
     select(file);
+    setFolded(file, false); // a click on a name is to see it, also of one that was reviewed
     toTop(file);
     pump();
   }

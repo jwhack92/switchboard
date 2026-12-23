@@ -99,3 +99,14 @@ test('the menu of a project lists every task under its track, whatever it is cal
   assert.deepEqual(Array.from(shown, (item) => item.head || item.label || '-'),
     ['General', 'All scheduled backups', 'Lamps', 'New scheduled thing', '-', 'New scheduled task…', 'All scheduled tasks']);
 });
+
+test('the button "Scheduled tasks" of a project opens its menu, also when there is none yet', () => {
+  let shown = null;
+  let dialogs = 0;
+  const context = load(cut(FILE, 'const allSchedulesItem = ', '/** Tint and badge for a clock button'), {
+    file: FILE,
+    globals: { PICONS: { clock() {}, plus() {} }, window: {}, schedulesForProject: () => [], showContextMenu: (items) => { shown = items; }, showScheduleDialog: () => { dialogs++; } },
+  });
+  context.showProjectScheduleMenu({ id: 'p', tracks: [] });
+  assert.deepEqual([Array.from(shown, (item) => item.label || '-'), dialogs], [['New scheduled task…', 'All scheduled tasks'], 0]);
+});

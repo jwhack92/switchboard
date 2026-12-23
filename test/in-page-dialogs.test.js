@@ -320,7 +320,7 @@ const QUESTIONS = {
   // The question has the numbers; Undo is beside it, so it is not red.
   'replace-in-files.js': ["if (!await confirmDialog(…, { title: 'Replace in files', confirm: 'Replace' })) return;"],
   'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
-  'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],
+  'schedules.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return false;"],   // its dialog stays open then
   'session-keep.js': ["if (!await confirmDialog(…, { confirm: 'Delete', danger: true })) return;"],   // the last copy of a session
   'session-delete.js': ["if (!await confirmDialog(…, { title: 'Delete for good', confirm: 'Delete', danger: true })) return;"],
   // A session that runs in another program. The third button is the one that opens it twice.
