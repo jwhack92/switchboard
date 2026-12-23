@@ -79,7 +79,10 @@ async function runChecks(run, out, results) {
     await type(one, 'until esc\r');
     await page.waitFor('it to work', `sessionSignals.get(${js(one.id)})?.busy`, WAIT_MS);
   };
-  const stopsOf = () => (fs.readFileSync(path.join(out, 'app.log'), 'utf8').match(/\[stop-turn\]/g) || []).length;
+  // The log goes on through all sets of a run, and others stop turns too.
+  const stopsIn = () => (fs.readFileSync(path.join(out, 'app.log'), { encoding: 'utf8', flag: 'a+' }).match(/\[stop-turn\]/g) || []).length;
+  const stoppedBefore = stopsIn();
+  const stopsOf = () => stopsIn() - stoppedBefore;
 
   await check('twelve sessions run in two windows', async () => {
     [page] = await app.windows(1);
