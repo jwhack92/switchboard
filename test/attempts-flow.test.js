@@ -84,6 +84,17 @@ test('the question which one to keep is void when another window has decided mea
   assert.equal(page.told.length, 1);
 });
 
+test('the question which one to keep names those of the others that work and those that ask', async () => {
+  const page = openPage({}, { sessionSignals: new Map([['s2', { needsYou: true }], ['s3', { busy: true, busySinceMs: 5 }]]) });
+  page.window.SessionState = { ...page.window.SessionState, ...require('../public/session-state') };
+  require('../test-support/stop-words-in')(page.window);
+  page.tell([taskOf(1, 2, 3)]);
+  let text = '';
+  page.confirm = async (said) => { text = said; return false; };
+  await page.window.Attempts.keep('t', 1);
+  assert.match(text, /^2 sessions of the other attempts are stopped\. 1 session is working right now\. What it is doing ends unfinished\. 1 session waits for your answer\. What it was doing ends unfinished\.\n\n/);
+});
+
 test('a box about the worktrees of the others comes only when one of them can go', async () => {
   const stay = (n) => ({ path: `/w/fix-${n}`, stays: ['1 file is not committed: a.js.'] });
   for (const [safe, staying, note] of [

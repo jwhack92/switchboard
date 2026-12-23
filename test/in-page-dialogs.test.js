@@ -370,8 +370,8 @@ test('each question names its action on the confirm button, is red where the act
 
 test('the archive question says how many running sessions are stopped, and is red only when there are any', () => {
   const code = cut('sidebar.js', 'function archiveQuestion(sessions, lead) {', 'function rebindSidebarEvents(projects) {');
-  const ask = (running, lead = 'Archive all 3 sessions in tools?', busy = []) => {
-    const ctx = { activePtyIds: new Set(running), sessionBusyState: new Map(busy.map((id) => [id, true])) };
+  const ask = (running, lead = 'Archive all 3 sessions in tools?', busy = [], sessionsElsewhere = {}) => {
+    const ctx = { sessionsElsewhere, activePtyIds: new Set(running), sessionBusyState: new Map(busy.map((id) => [id, true])) };
     vm.createContext(ctx);
     require('../test-support/stop-words-in')(ctx);
     vm.runInContext(code, ctx, { filename: path.join(PUBLIC, 'sidebar.js') });
@@ -388,6 +388,9 @@ test('the archive question says how many running sessions are stopped, and is re
   // One in the middle of a turn is named: Undo cannot bring that turn back.
   assert.equal(ask(['a', 'c'], 'Archive?', ['c', 'b']).message, 'Archive?\n\n2 running sessions are stopped first. 1 session is working right now. What it is doing ends unfinished.\n\nTheir conversations stay. The files of your project stay as they are.');
   assert.equal(ask(['a', 'c'], 'Archive?', ['a', 'c']).message, 'Archive?\n\n2 running sessions are stopped first. 2 sessions are working right now. What they are doing ends unfinished.\n\nTheir conversations stay. The files of your project stay as they are.');
+  // Of those the background service runs only the view is closed: they are not among the stopped.
+  assert.equal(ask(['a', 'c'], 'Archive?', ['a'], { a: { background: true } }).message, 'Archive?\n\n1 running session is stopped first.\n\nTheir conversations stay. The files of your project stay as they are. 1 of them goes on in the background: only its view is closed.');
+  assert.equal(ask(['a'], 'Archive?', ['a'], { a: { background: true } }).message, 'Archive?\n\nIts conversation stays. The files of your project stay as they are. It goes on in the background: only its view is closed.');
   // Both buttons ask through it, with their own first line.
   const sidebar = fs.readFileSync(path.join(PUBLIC, 'sidebar.js'), 'utf8');
   assert.equal(sidebar.split('const question = archiveQuestion(sessions, `Archive all ${sessions.length} ').length - 1, 2);
