@@ -64,3 +64,33 @@ test('the folder and the day of a session, with the reason to show', () => {
   assert.deepEqual([fact(0, 500)?.note, fact(-5, 50)?.note, fact(-5, 500)?.note, fact(100, 200)], ['Started 14 march', 'Last used 14 march', 'In use 14 march', null]);
   assert.ok(fact(0, 500).points > fact(-5, 500).points);
 });
+
+test('how well a word fits is the same as with a look at the stem of every word of the text', () => {
+  const { createRandom } = require('../scripts/random-user/steps');
+  const { stem, stemsOf, fits } = require('../public/search-rank');
+  const LETTER = /[\p{L}\p{N}]/u;
+  const slow = (text, word) => {
+    let best = 0;
+    for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+      const begins = !at || !LETTER.test(text[at - 1]) || !LETTER.test(word[0]);
+      const ends = !LETTER.test(text[at + word.length] || '') || !LETTER.test(word.at(-1));
+      best = Math.max(best, begins ? (ends ? 1 : 0.8) : 0.5);
+    }
+    return best >= 0.8 ? best : Math.max(best, (text.match(/[\p{L}\p{N}]+/gu) || []).some((part) => stem(part) === stem(word)) ? 0.9 : 0);
+  };
+  const random = createRandom(11);
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const roots = ['add', 'fix', 'run', 'pass', 'edge', 'edg', 'tide', 'boat', 'plan', 'stopp', 'a', 'ab', 'fée', 'x1', 'call', 'hous'];
+  const ends = ['', '', 's', 'es', 'ed', 'ing', 'ings', 'ning', 'ping', 'e'];
+  const word = () => pick(roots) + pick(ends);
+  let stemmed = 0;
+  for (let i = 0; i < 20000; i++) {
+    const text = Array.from({ length: 1 + Math.floor(random() * 4) }, () => pick(['', '', '', 're', '(']) + word()).join(pick([' ', '-', '_', '. ']));
+    const wanted = pick([word(), word().slice(0, 1 + Math.floor(random() * 5)), '-' + word()]);
+    const was = slow(text, wanted);
+    if (was === 0.9) stemmed++;
+    assert.equal(fits(text, wanted), was, `${wanted} in ${text}`);
+    assert.equal(fits(text, wanted, stemsOf(text)), was, `${wanted} in ${text}, with its stems`);
+  }
+  assert.ok(stemmed > 100, 'the stems were asked for too');
+});

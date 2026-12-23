@@ -49,7 +49,12 @@
       best = Math.max(best, begins ? (ends ? 1 : 0.8) : 0.5);
       if (best === 1) return 1;
     }
-    return best >= 0.8 ? best : Math.max(best, (stems ? stems.has(stem(word)) : partsOf(text).some((part) => stem(part) === stem(word))) ? 0.9 : 0);
+    if (best >= 0.8) return best;
+    // A stem is the beginning of its word. So a text that has a word with this one for its stem has been found
+    // above, and needs no look at all of its words: with each letter in the quick switcher that was most of the work.
+    const root = stem(word);
+    if (root === word) return best;
+    return (stems ? stems.has(root) : partsOf(text).some((part) => stem(part) === root)) ? 0.9 : best;
   }
 
   const stemsOf = (text) => new Set(partsOf(text).map(stem));
