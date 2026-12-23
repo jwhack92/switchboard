@@ -200,9 +200,9 @@
   }
   const actions = (...buttons) => { const row = el('div', 'new-session-actions'); row.append(...buttons); return row; };
 
-  /** What was done, with Undo. The keyboard goes to Undo: the button that was pressed is gone. */
-  function offerUndo(view, text, token) {
-    const kept = window.UndoList?.add({ text, run: () => call('undo', token).catch(failed) }); // for when this box is closed
+  /** What was done, with Undo. later: the same for the list of Undos, where nothing says that it is about a set. The keyboard goes to Undo: the button that was pressed is gone. */
+  function offerUndo(view, text, token, later) {
+    const kept = window.UndoList?.add({ text: later, run: () => call('undo', token).catch(failed) }); // for when this box is closed
     const undo = button('sp-btn', 'Undo', async () => {
       if (!await view.act('undo', token)) return;
       window.UndoList?.drop(kept);
@@ -265,7 +265,7 @@
       view.close();
       showStatusNote({
         key: 'start-set', ms: NOTE_MS, text: `“${wanted}” is saved. It is under Start sets, beside the +.`,
-        action: reply.undo ? { label: 'Undo', run: () => call('undo', reply.undo).catch(failed) } : { label: 'Edit', run: () => openSets(reply.id) },
+        action: reply.undo ? { label: 'Undo', run: () => call('undo', reply.undo).catch(failed), what: `Replaced the start set “${wanted}”` } : { label: 'Edit', run: () => openSets(reply.id) },
       });
     });
     if (!open.all) go.setAttribute('aria-disabled', 'true');
@@ -327,7 +327,7 @@
           tool('edit', 'Edit', `Edit “${set.name}”`, () => edit(set.id)),
           tool('delete', 'Delete', `Delete “${set.name}”`, async () => {
             const reply = await view.act('remove', set.id);
-            if (reply) { await load(); offerUndo(view, `“${reply.name}” was deleted.`, reply.undo); }
+            if (reply) { await load(); offerUndo(view, `“${reply.name}” was deleted.`, reply.undo, `Deleted the start set “${reply.name}”`); }
           }));
         rows.append(row);
       }
@@ -435,7 +435,7 @@
         tool('down', '↓', `Move down: ${title}`, move(1), !canDown),
         tool('out', 'Take out', `Take out of the set: ${title}`, async () => {
           const reply = await view.act('remove-entry', set.id, entry.id);
-          if (reply) { await load(); offerUndo(view, `“${title}” was taken out.`, reply.undo); }
+          if (reply) { await load(); offerUndo(view, `“${title}” was taken out.`, reply.undo, `Took “${title}” out of the start set “${set.name}”`); }
         }));
       return row;
     }

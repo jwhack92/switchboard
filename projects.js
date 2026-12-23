@@ -729,26 +729,36 @@ function armSchedules(rows) {
 
 // --- Undo ---
 
-const UNDO_KEPT = 20;
-const removals = new Map(); // number → what puts it back
+const UNDO_KEPT = 200; // of all windows: each of them offers its last 20 (public/undo-list.js)
+const removals = new Map(); // number → { putBack, rows }: what puts it back, and what that goes by
 
 /** Keeps the way back for what goes. Answers its number. */
-function keepRemoval(putBack) {
+function keepRemoval(putBack, rows = null) {
   const undo = crypto.randomUUID();
-  removals.set(undo, putBack);
+  removals.set(undo, { putBack, rows });
   for (const old of [...removals.keys()].slice(0, -UNDO_KEPT)) removals.delete(old);
   return undo;
 }
 
+/** A session goes on under another id (session-transitions.js) while what it was in is gone: the new id comes back into it too. */
+function sessionGoesOn(oldId, newId) {
+  for (const { rows } of removals.values()) {
+    if (!rows) continue;
+    rows.sessions.push(...rows.sessions.filter(({ sessionId }) => sessionId === oldId).map((row) => ({ ...row, sessionId: newId })));
+    for (const link of rows.links || []) if (link.sessionId === oldId) link.sessionId = newId;
+    for (const task of rows.schedule ? [rows.schedule] : rows.project ? rows.schedules : []) if (task.lastSessionId === oldId) task.lastSessionId = newId;
+  }
+}
+
 /** Undo of a removal above or below, in the same run of the app. → { ok, ... } with what putBack answers, or { error } */
 async function undoRemoval(undo) {
-  const putBack = removals.get(undo);
-  if (!putBack) return { error: 'This can no longer be undone.', gone: true };
+  const removal = removals.get(undo);
+  if (!removal) return { error: 'This can no longer be undone.', gone: true };
   removals.delete(undo); // not twice at once
   let result;
-  try { result = putBack(); } catch (err) {
+  try { result = removal.putBack(); } catch (err) {
     log.error?.('[projects] not undone:', err);
-    removals.set(undo, putBack); // a name that is taken can be free again
+    removals.set(undo, removal); // a name that is taken can be free again
     const isTaken = /UNIQUE/.test(err.message);
     return { error: isTaken ? 'There is another one with this name now. Rename or remove that one, then press Undo again.' : `It could not be put back. ${err.message}` };
   }
@@ -768,7 +778,7 @@ function deleteProject(id) {
     db.putBackProject(rows);
     armSchedules(rows.schedules.filter((s) => s.enabled)); // what was due while it was gone is not made up for
     return { projectId: id };
-  });
+  }, rows);
   log.info?.(`[projects] removed "${row.name}" (folder kept at ${row.root})`);
   refreshPlanWatchers();
   notifyRendererProjectsChanged();
@@ -1152,8 +1162,11 @@ function deleteTrack(id, { archiveSessions = false } = {}) {
   const sessionIds = db.deleteTrack(id, { archiveSessions }) || [];
   const undo = rows && keepRemoval(() => {
     if (!db.getProject(track.projectId)) throw new Error('Its project is gone.');
-    return { projectId: track.projectId, trackId: id, sessionIds: db.putBackTrack(rows, { archived: archiveSessions }) };
-  });
+    const sessionIds = db.putBackTrack(rows, { archived: archiveSessions });
+    // One of its tasks that was deleted after it comes back into it.
+    for (const { rows: other } of removals.values()) if (other?.schedule && rows.schedules.includes(other.schedule.id)) other.schedule.trackId ??= id;
+    return { projectId: track.projectId, trackId: id, sessionIds };
+  }, rows);
   db.updateProject(track.projectId, { modified: new Date().toISOString() });
   notifyRendererProjectsChanged();
   return { ok: true, projectId: track.projectId, formerTrackName: track.name, sessionIds, undo };
@@ -1330,8 +1343,10 @@ function deleteSchedule(id) {
     if (row.projectId && !db.getProject(row.projectId)) throw new Error('Its project is gone.');
     db.putBackSchedule(rows);
     if (row.enabled) armSchedules([row]); // what was due while it was gone is not made up for
+    // Its track went after it: that takes it along when it comes back.
+    for (const { rows: other } of removals.values()) if (other?.track && other.track.id === rows.schedule.trackId) other.schedules.push(id);
     return { projectId: row.projectId };
-  });
+  }, rows);
   // Drop its fire slots now rather than at the next tick, so a schedule
   // recreated under the same id is not suppressed by its predecessor's slot.
   // Pruning to the live rows is the gate's own way of forgetting one, and it
@@ -2285,7 +2300,7 @@ async function projectGitDiscard(projectId, folderPath, files, trash) {
 module.exports = {
   init,
   projectsRoot, slugify,
-  createProject, updateProject, deleteProject, attachFolder, detachFolder, undoRemoval,
+  createProject, updateProject, deleteProject, attachFolder, detachFolder, undoRemoval, sessionGoesOn,
   folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, projectGitStage,
   projectGitCommit, projectGitCommitStop, projectGitLastCommit, projectGitDiscard, attachedFolder,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,

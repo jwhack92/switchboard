@@ -169,13 +169,15 @@
   /** before: placesNow(); wasBy: the order of the list then. */
   function sayMovedFolder(name, before, wasBy) {
     const after = placesNow();
+    // As main compares them (folder-groups.js in the root): what came since does not count.
+    const placesOf = ({ groups, order }) => JSON.stringify([groups.map(({ id, name, folders }) => [id, name, folders]), order.filter((path) => after.order.includes(path))]);
     if (JSON.stringify(after) === JSON.stringify(before)) return;
     const isByHand = window.ListViews.now().order !== wasBy;
     sayMoved(`Moved “${name}”${isByHand ? '. The list is now in the order made by hand' : ''}`, async () => {
       if (!await FolderGroups.putBack(before, after)) { sayNotBack(); return; }
-      if (isByHand) window.ListViews.choose({ order: wasBy });
+      if (isByHand && window.ListViews.now().order === 'hand') window.ListViews.choose({ order: wasBy }); // not over what was chosen since
       SidebarMotion.drawNow();
-    });
+    }, () => placesOf(placesNow()) === placesOf(after));
   }
 
   // --- The keys ---
