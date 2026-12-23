@@ -39,13 +39,14 @@ const SETUP = `
     const rel = 'p/' + session + (agent ? '/subagents/' + (wf || '') + agent : '') + '-' + id + '.jsonl';
     db.prepare('INSERT INTO files (id, rel_path, kind, slug, session_id, agent_id, wf_id, size, mtime_ms, birthtime_ms, head_hash, indexed_bytes, missing_since) VALUES (?, ?, ?, ?, ?, ?, ?, 9, 9, 9, ?, 9, ?)')
       .run(id, rel, kind, 'p', session, agent, wf, 'v1:' + id, gone === null ? null : NOW - gone * DAY);
-    for (const { id: message, at, ...more } of answers) {
+    // In one transaction: one for each row takes a minute for some thousand where a scanner looks at every file.
+    db.transaction(() => { for (const { id: message, at, ...more } of answers) {
       const row = { message_id: message, file_id: id, session_id: session, kind, slug: 'p', wf_id: wf, agent_id: agent, owner_birth_ms: 9, model: 'claude-haiku-4-5', ts_ms: at, local_day: day(at),
         input: 3, output: 50, cache_write: 7, cache_write_5m: 3, cache_write_1h: 4, cache_read: 900, thinking: null, finalized: 1, stop_reason: 'end_turn', ...more };
       const names = Object.keys(row);
       db.prepare('INSERT INTO responses (' + names + ') VALUES (' + names.map((n) => '@' + n) + ')').run(row);
       db.prepare('INSERT INTO sightings VALUES (?, ?)').run(message, id);
-    }
+    } })();
   }
   const some = (prefix, at, count, more = {}) => Array.from({ length: count }, (_, i) => ({ id: prefix + String(i).padStart(3, '0'), at: at + i * 60000, output: 10 + i, ...more }));
   /** Every page of the Tokens tab, over all days and over some, and what a session's row says. */
@@ -119,7 +120,9 @@ test('the file is packed when more than a quarter comes back, and only with room
     const noRoom = pack(db, file, () => full / 4);
     const between = size();
     const done = pack(db, file, () => 1e12);
-    return { little, noRoom, done, full, between, end: size(), left: ids(db).length };`);
+    const answer = { little, noRoom, done, full, between, end: size(), left: ids(db).length };
+    db.close();
+    return answer;`);
   assert.deepEqual([out.little, out.noRoom, out.done, out.left], [false, false, true, 900]);
   assert.equal(out.between, out.full);
   assert.ok(out.end < out.full * 0.7, `${out.full} -> ${out.end}`);
