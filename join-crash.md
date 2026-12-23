@@ -1,0 +1,9 @@
+# join-crash: two repairs that do not fit together yet
+
+Your branch claude/join-crash exists already: `git checkout -B claude/join-crash origin/claude/join-crash`. It is integ/features-later with claude/many-orders (sessions that move, end and start in every order; models in test-support/orders-*.js) and claude/review-crash-keeps-all (ended-unheard.js: the ends that no page heard) joined into it.
+Each of them passes alone. Together `node --test test/orders-move.test.js` fails in three: "in every order", "a session is clicked in another window as it ends: the end closes the one before, not the new one" (said: shown as open, and does not run), "it is opened again while it is being archived". One plan also says "showEndedAway is not defined" and one "Cannot read properties of undefined (reading 'ids')": there the model may be what is incomplete.
+1. Find for each whether the app is wrong or the model. The conflict was in onProcessExited in public/app.js: what stands there now is a first try (endHeard goes out before the look at entry.opening). Think it through: the end that comes while the page opens the same session again belongs to the program before; who is to be told of it, and may main name that session as ended to the next page although it runs again? ended-unheard.js should perhaps forget an end once its session runs again.
+2. Repair it. Give the model the real parts and no stand-ins where that is possible, and steps for a crash and a load of the page at every place.
+3. Then let the models run long (a few million orders, with other seeds) and repair what they find, each with its shortest plan as a test.
+4. test/session-handover.test.js takes 90 s on a slow computer: another job is at that, leave its speed alone.
+Merge integ/features-later again before you finish; whole suite before each push.
