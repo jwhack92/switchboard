@@ -109,6 +109,7 @@ function createSessionAttempts({
 
   async function openFiles(folder) {
     const { root } = await git.placeOf(folder);
+    if (!root) return null; // a repository without files
     const { changed, untracked } = await worktrees.filesOf(root);
     return changed + untracked;
   }

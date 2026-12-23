@@ -229,8 +229,8 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   const told = new Map(); // hash → { at, subject }: a commit never says something else
   /** hash → { at, subject } of the last commits. One git for all that are not known, or none. */
   async function commitsOf(entries, cwd) {
+    if (told.size > COMMITS_KEPT) told.clear(); // before it is looked at: then all of these are asked for
     const hashes = [...new Set(entries.map((entry) => entry.head).filter(Boolean))].filter((hash) => !told.has(hash));
-    if (told.size > COMMITS_KEPT) told.clear();
     if (hashes.length) for (const [hash, commit] of await askCommits(hashes, cwd)) told.set(hash, commit);
     return new Map(entries.filter(({ head }) => told.has(head)).map(({ head }) => [head, told.get(head)]));
   }
