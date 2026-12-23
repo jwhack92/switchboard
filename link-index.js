@@ -15,8 +15,11 @@ const { findLinks, noteName } = require('./public/note-markup');
 // a memory note can be edited.
 const KINDS = ['memory', 'kb', 'handoff', 'plan'];
 const MOST_KEYS = 5000;      // of one note; a generated file can hold any number
+const MOST_HELD = 100000;   // targets that one question remembers
 const SLICE_MS = 10;
 
+/** A copy. A piece of a text holds all of the text in memory, and a note can have 2 MB. */
+const own = (text) => JSON.parse(JSON.stringify(text));
 const fold = (text) => text.normalize('NFC').toLowerCase();
 const withoutMd = (text) => text.replace(/\.md$/i, '');
 const lastPart = (text) => text.slice(text.lastIndexOf('/') + 1);
@@ -61,22 +64,22 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
 
   /**
    * `where` says in words where the note is. `group`: the knowledge folder; notes of one group are near.
-   * `found`: the links in `text`, when they were read before (readLinks).
+   * `found`: the links in `text`, when they were read before (readLinks). `name`: its name, when the text is not here.
    */
-  function set(kind, file, { text = '', found = findLinks(text), title, where, group = '' }) {
+  function set(kind, file, { text = '', found = findLinks(text), name = noteName(text), title, where, group = '' }) {
     remove(kind, file);
     const id = idOf(file);
     const inProjects = kind === 'memory' && id.startsWith(projectsId);
     const note = {
-      kind, id, path: file, title, where, dir: paths.dirname(id),
+      kind, id, path: file, title: own(title), where, dir: paths.dirname(id),
       group: inProjects ? id.slice(projectsId.length).split(paths.sep)[0] : group,
       inProject: inProjects ? id.slice(projectsId.length).split(paths.sep).slice(1).join('/') : null,
-      name: fold(noteName(text)),
+      name: own(fold(name)),
       tail: '/' + withoutMd(fold(id.replace(/\\/g, '/'))),
       keys: new Map(),
     };
     note.names = new Set([lastPart(note.tail), lastPart(note.name)].filter(Boolean));
-    for (const key of [...new Set(found.map((link) => link.key))].slice(0, MOST_KEYS)) {
+    for (const key of [...new Set(found.map((link) => link.key))].slice(0, MOST_KEYS).map(own)) {
       if (!key) continue;
       const part = lastPart(nameIn(key));
       if (!note.keys.has(part)) note.keys.set(part, []);
@@ -135,13 +138,22 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
     return note ? [note] : [];
   }
 
-  /** targets(), remembered for one question: the answer depends only on the key and the folder. */
+  /**
+   * targets(), remembered for one question: the answer depends only on the key and the folder, and of a
+   * name only on how it is compared. Thousands of notes of one name fit thousands of links to it.
+   */
   function remembered() {
     const known = new Map();
+    let held = 0;
     return (from, key) => {
-      const at = key + '\0' + from.dir;
-      if (!known.has(at)) known.set(at, new Set(targets(from, key)));
-      return known.get(at);
+      const at = (key.startsWith('n:') ? 'n:' + nameIn(key) : key) + '\0' + from.dir;
+      const old = known.get(at);
+      if (old) return old;
+      const found = new Set(targets(from, key));
+      held += found.size;
+      if (held > MOST_HELD) { known.clear(); held = found.size; }
+      known.set(at, found);
+      return found;
     };
   }
 
@@ -270,4 +282,4 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
   };
 }
 
-module.exports = { createLinkIndex, slices };
+module.exports = { createLinkIndex, slices, own };

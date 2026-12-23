@@ -15,9 +15,9 @@ const path = require('path');
 const { findExecutable } = require('./launch-plan');
 const { linkOf } = require('./public/pull-requests');
 
-const FIELDS = 'state,isDraft,headRefOid,reviewDecision,author,statusCheckRollup,comments,reviews';
+const FIELDS = 'state,isDraft,headRefOid,headRefName,headRepositoryOwner,reviewDecision,author,statusCheckRollup,comments,reviews';
 // No quotation marks in it: it is an argument, and Windows has its own rules for those.
-const JQ = '{state,isDraft,reviewDecision,head:.headRefOid,author:.author.login,'
+const JQ = '{state,isDraft,reviewDecision,head:.headRefOid,branch:.headRefName,owner:.headRepositoryOwner.login,author:.author.login,'
   + 'checks:[.statusCheckRollup[]?|{name:(.name//.context),flow:.workflowName,status,conclusion,state,at:.startedAt}],'
   + 'comments:[.comments[]?|select(.viewerDidAuthor|not)|.createdAt],'
   + 'reviews:[.reviews[]?|{by:.author.login,state,at:.submittedAt}]}';
@@ -57,6 +57,9 @@ function nameOf(value) {
   const letters = [...text];
   return letters.length <= NAME_MAX ? text : letters.slice(0, NAME_MAX - 1).join('').trimEnd() + '…';
 }
+
+/** A name of Git or GitHub as it is, or '' when it is none. */
+const plainOf = (value) => (typeof value === 'string' && value.length <= 255 && !/[\p{Cc}\s]/u.test(value) ? value : '');
 
 const PASSED = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 const FAILED = new Set(['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE']);
@@ -103,9 +106,10 @@ function changesAsked(decision, reviews) {
 }
 
 /**
- * What gh printed, as { state, checks, failed, more, changes, head, said }. Throws when it is something else.
+ * What gh printed, as { state, checks, failed, more, changes, head, branch, owner, said }. Throws when it is something else.
  *   state   'open', 'draft', 'merged' or 'closed'
  *   checks  'failed', 'running', 'passed', or '' without any; failed: their names, more: how many are left out
+ *   branch, owner   of the head, as GitHub has them: to compare, not to show (worktree-pulls.js)
  *   said    when others commented or reviewed, in ms
  */
 function standOf(text) {
@@ -117,6 +121,7 @@ function standOf(text) {
   return {
     state, ...checksOf(list(answer.checks)), changes: changesAsked(answer.reviewDecision, reviews),
     head: /^[0-9a-f]{40,64}$/.test(answer.head) ? answer.head : '',
+    branch: plainOf(answer.branch), owner: plainOf(answer.owner),
     // An answer to a review comment is a review too, by whoever opened the pull request.
     said: [...list(answer.comments), ...reviews.filter((one) => one.by !== answer.author).map((one) => one.at)]
       .map((at) => Date.parse(at)).filter(Number.isFinite).sort((a, b) => a - b).slice(-200),

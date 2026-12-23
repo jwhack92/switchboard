@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const { shownLine, registerShownLog } = require('../shown-log');
+const { layerKeys } = require('../test-support/layer-keys');
 
 // A question or a notice is one line in main.log: when, which kind, from where.
 // What it said is never in it.
@@ -41,6 +42,7 @@ function page(files) {
   const context = vm.createContext({
     window, performance, console, setTimeout: () => 1, clearTimeout() {},
     document: { createElement: element, getElementById: element, addEventListener() {}, removeEventListener() {}, body: element(), activeElement: null, querySelector: () => null },
+    ...layerKeys(),
     activeSessionId: null, openSessions: new Map(), holdDialogKeys: () => ({ release() {} }),
   });
   for (const file of ['public/shown-log.js', ...files]) vm.runInContext(read(file), context, { filename: path.join(__dirname, '..', file) });

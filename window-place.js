@@ -21,6 +21,23 @@ function boundsAtDrop(point, workArea) {
   };
 }
 
+// The size of the first window, where the screen has room for it.
+const FIRST = { width: 1400, height: 900 };
+
+/** A size, or as much of it as the screen has. Its place is left to Electron: the middle. */
+const sizeOn = ({ width, height }, workArea) => ({ width: Math.min(width, workArea.width), height: Math.min(height, workArea.height) });
+
+const FRAME = 20; // Windows gives a maximized window as this much larger than its screen, at most
+
+/** A saved place whose screen is smaller by now. With two screens it stays: a window may reach over both. */
+function savedOn(bounds, workAreas) {
+  const [area] = workAreas;
+  if (workAreas.length !== 1 || (bounds.width <= area.width + FRAME && bounds.height <= area.height + FRAME)) return bounds;
+  const { width, height } = sizeOn(bounds, area);
+  const within = (at, from, room) => Math.max(from, Math.min(at, from + room));
+  return { x: within(bounds.x, area.x, area.width - width), y: within(bounds.y, area.y, area.height - height), width, height };
+}
+
 const STEP = 40;
 const SAME = 20;
 
@@ -50,4 +67,4 @@ function cascade(anchor, workArea, open) {
   }
 }
 
-module.exports = { WIDTH, HEIGHT, boundsAtDrop, isTaken, cascade };
+module.exports = { WIDTH, HEIGHT, FIRST, boundsAtDrop, sizeOn, savedOn, isTaken, cascade };

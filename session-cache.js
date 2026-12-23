@@ -743,8 +743,11 @@ function* writeSearch() {
   keepSearchEntries('session', getAllCached().map((row) => row.sessionId)); // not those of sessions that are gone
 }
 
+/** Once the first window has the list, or after a while without one. What can wait for it does not make it wait. */
+const whenListed = () => Promise.race([listIsOut, new Promise((resolve) => { setTimeout(resolve, LIST_WAIT_MS).unref?.(); })]);
+
 async function fillSearch(doneText) {
-  await Promise.race([listIsOut, new Promise((resolve) => { setTimeout(resolve, LIST_WAIT_MS).unref?.(); })]);
+  await whenListed();
   try {
     await inSlices(writeSearch(), { stopped: () => closed });
     if (closed) return;
@@ -876,6 +879,7 @@ module.exports = {
   checkFolders,
   checkedAt: () => checkedAt,
   hasScanned: () => scanned,
+  whenListed,
   reconcileInBackground,
   buildProjectLists,
   buildProjectsFromCache,

@@ -106,3 +106,11 @@ test('the name, the title and the headings of a note', () => {
   assert.equal(headingSlug('Big  Part: two!'), headingSlug('big-part-two'));
   assert.equal(headingSlug('Über_uns'), 'über_uns');
 });
+
+test('the title of a note: "#" at the end is no part of it, and a long line takes no time', () => {
+  assert.deepEqual(['# A ##', '# A#', '# A # b', '# A \t## ', '#  ##', '# C# #'].map((text) => noteTitle(text)), ['A', 'A#', 'A # b', 'A', '##', 'C#']);
+  const from = performance.now();
+  noteTitle('# a' + ' '.repeat(19990) + 'b');
+  noteTitle('# a' + ' '.repeat(9000) + '#'.repeat(9000) + 'b');
+  assert.ok(performance.now() - from < 100);
+});
