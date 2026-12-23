@@ -732,3 +732,17 @@ test('a file that was opened as C:/w/a.js hears of its changes, which main tells
   await tick();
   assert.equal(panel.getContent(), 'new');
 });
+
+test('a link to a line shows the text once; how files open is only the button\'s to change', async () => {
+  const page = viewerPage();
+  const panel = page.panel({ storageKey: 'mode' });
+  page.storage.set('mode', 'true');
+  panel.open('a.md', '/a.md', 'one\ntwo\n');
+  assert.equal(panel.previewMode, true);
+  panel.reveal({ line: 2 });
+  assert.equal(panel.previewMode, false);
+  assert.equal(page.storage.get('mode'), 'true', 'the next file opens as a preview again');
+  panel.toolbar.previewBtn.click();
+  panel.toolbar.previewBtn.click();
+  assert.equal(page.storage.get('mode'), 'false');
+});

@@ -377,7 +377,7 @@ test('the chip colours are the hook status line\'s: amber from limit less 100K, 
   assert.equal(meterModel(sidecar(550000), fromState).level, 'danger');
   assert.equal(chipState({ running: true, sidecar: sidecar(550000), limits: fromState }).level, 'danger');
   assert.equal(autoOnTitle(fromState),
-    'Automatic handoff prompts are on: the hook asks this session for a handoff when its context passes 660K (the limit is 500K, then 150K past each handoff; the meter is red from 500K). Click to turn them off for this session. Hand off and Update still work.');
+    'Automatic handoff prompts are on: the hook asks this session for a handoff when its context passes 660K (the limit is 500K, then 150K past each handoff; the meter is red from 500K). Click to turn them off for this session. A handoff can still be asked for by hand.');
 
   const fromProject = handoffLimits(null, { limit: 500000, rearm: 100000 });
   assert.equal(chipLevel(499999, fromProject), 'warn');
@@ -389,7 +389,7 @@ test('the chip colours are the hook status line\'s: amber from limit less 100K, 
   // The fallback: the old text and the old thresholds, exactly.
   const builtin = handoffLimits(null, null);
   assert.equal(autoOnTitle(builtin), AUTO_ON_TITLE);
-  assert.equal(AUTO_ON_TITLE, 'Automatic handoff prompts are on: the hook asks this session for a handoff when its context passes the limit (400K, then 150K past each handoff). Click to turn them off for this session. Hand off and Update still work.');
+  assert.equal(AUTO_ON_TITLE, 'Automatic handoff prompts are on: the hook asks this session for a handoff when its context passes the limit (400K, then 150K past each handoff). Click to turn them off for this session. A handoff can still be asked for by hand.');
   assert.equal(autoHandoffModel({ running: true, hookSeen: true, off: false }).title, AUTO_ON_TITLE);
   for (const n of [299999, 300000, 399999, 400000]) assert.equal(chipLevel(n, builtin), chipLevel(n), String(n));
   assert.equal(chipLevel(400000), 'danger');

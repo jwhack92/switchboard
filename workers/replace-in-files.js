@@ -8,6 +8,7 @@
 //                   Both with `mark`, for the names of files that are there while one is written (madeFor)
 //                   { type: 'stop' }     after the file it is at
 //   worker -> main  { type: 'file', path, state, count, again, undo, edits }   for each file
+//                   { type: 'writing', path }          right before it is written
 //                   { type: 'done', stopped, error }
 //
 // `sum` tells what the list was made from (workers/find-in-files.js). A file that is
@@ -83,7 +84,7 @@ function createReplacer({ post, limits = {}, now = Date.now, write = writeOver }
       // when this thread is ended for it, nobody would know what was written.
       const again = listed(file, text, after, was.editor);
       const undo = { before: was.sum, after, edits: inverseOf(was.text, edits), editor: was.editor };
-      if (!was.editor) write(was, text, mark);
+      if (!was.editor) { post({ type: 'writing', path: file }); write(was, text, mark); }
       return { state: was.editor ? 'editor' : 'done', count: edits.length, again, undo, ...(was.editor ? { edits } : {}) };
     });
   }
@@ -96,7 +97,7 @@ function createReplacer({ post, limits = {}, now = Date.now, write = writeOver }
       if (now.sum !== after) throw new Problem('changed');
       const text = applyEdits(now.text, edits);
       if ((now.editor ? sumOfText(text) : sumOf(text)) !== before) throw new Problem('changed');
-      if (!now.editor) write(now, text, mark);
+      if (!now.editor) { post({ type: 'writing', path: file }); write(now, text, mark); }
       return { state: now.editor ? 'editor' : 'done', count: edits.length, ...(now.editor ? { edits } : {}) };
     });
   }

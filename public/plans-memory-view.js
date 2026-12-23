@@ -31,11 +31,11 @@ function renderPlans(plans, lines = {}, words = []) {
     return;
   }
   for (const plan of plans) {
-    plansContent.appendChild(withSearchLine(buildPlanItem(plan), lines[plan.filename], words));
+    plansContent.appendChild(withSearchLine(buildPlanItem(plan, words), lines[plan.filename], words));
   }
 }
 
-function buildPlanItem(plan) {
+function buildPlanItem(plan, words = []) {
   const item = document.createElement('div');
   item.className = 'session-item plan-item';
 
@@ -64,7 +64,7 @@ function buildPlanItem(plan) {
   item.appendChild(row);
 
   pressable(item);
-  item.addEventListener('click', () => openNote({ kind: 'plan', path: plan.filename, title: plan.title }));
+  item.addEventListener('click', () => openNote({ kind: 'plan', path: plan.filename, title: plan.title }, { find: words }));
   return item;
 }
 
@@ -130,7 +130,7 @@ const MOST_GROUPS_KEPT = 500;
 
 let shownNotes = null;                 // get-notes' answer; null: on its way; 'failed'
 let memoryState = null;                // null until the first get-memories; then 'ok' or 'failed'
-let memorySearch = null;               // { query, ids, lines, words, instead, failed, open } while the list is a search's
+let memorySearch = null;               // { query, ids, lines, words, find, instead, failed, open } while the list is a search's
 let memoryDeadLinks = new Map();       // path → how many links in it lead nowhere
 
 function readMemoryGroups() {
@@ -171,6 +171,7 @@ function loadMemories() {
 }
 
 window.api.onNotesChanged?.((what) => {
+  if (typeof activeTab === 'undefined') return; // app.js has not run yet: this window shows nothing that could be old
   if (activeTab === 'memory') {
     if (what.memory) loadMemoryFiles();
     loadNotes(false);
@@ -189,7 +190,7 @@ async function searchMemories(query, titlesOnly, isCurrent) {
   const search = { query, ids: new Set(), lines: {}, words: [], open: new Map() };
   try {
     const { ids, lines = {}, words = [], instead } = await window.api.searchNotes(query, titlesOnly);
-    Object.assign(search, { ids: new Set(ids), lines, words, instead });
+    Object.assign(search, { ids: new Set(ids), lines, words, instead, find: titlesOnly ? [] : words });
   } catch (err) {
     console.error('[search] the notes could not be searched', err);
     search.failed = true;
@@ -258,6 +259,8 @@ function buildMemoryGroup(group, section, words) {
   header.setAttribute('role', 'button');
   header.tabIndex = -1;
   if (group.tooltip) header.title = group.tooltip;
+  // The same path on every row says nothing: it is said where it tells two files apart.
+  const hasPlaces = !!memorySearch || new Set(group.files.map((file) => file.displayPath)).size > 1;
 
   const arrow = document.createElement('span');
   arrow.className = 'arrow';
@@ -286,7 +289,7 @@ function buildMemoryGroup(group, section, words) {
     if (!isOpen || filesList.firstChild) return;
     if (group.words) filesList.appendChild(words(group.words));
     for (const file of group.files) {
-      const item = section.kind === 'memory' ? buildMemoryItem(file) : buildNoteItem(file, section);
+      const item = section.kind === 'memory' ? buildMemoryItem(file, hasPlaces) : buildNoteItem(file, section);
       filesList.appendChild(memorySearch ? withSearchLine(item, memorySearch.lines[item.dataset.filepath], memorySearch.words) : item);
     }
     for (const inner of group.groups) filesList.appendChild(buildMemoryGroup(inner, section, words));
@@ -382,7 +385,7 @@ function buildNoteRow(path, title, below, modified) {
   const dead = memoryDeadLinks.get(path);
   metaEl.textContent = formatDate(new Date(modified)) + (dead ? ` \u00b7 ${window.NoteList.plural(dead, 'link leads', 'links lead')} nowhere` : '');
 
-  info.append(titleEl, pathEl, metaEl);
+  info.append(titleEl, ...(below ? [pathEl] : []), metaEl);
   row.appendChild(info);
   item.appendChild(row);
   return { item, row, metaEl };
@@ -403,12 +406,13 @@ function buildNoteItem(file, { kind, source }) {
   item.title = file.path;
   if (file.error) metaEl.textContent = `Could not be read: ${file.error}`;
   addSourceBadge(metaEl, source);
-  item.addEventListener('click', () => openNote({ kind, path: file.path, title: file.title }));
+  item.addEventListener('click', () => openNote({ kind, path: file.path, title: file.title }, { find: memorySearch?.find }));
   return item;
 }
 
-function buildMemoryItem(file) {
-  const { item, row, metaEl } = buildNoteRow(file.filePath, file.name || file.filename, file.displayPath, file.modified);
+function buildMemoryItem(file, hasPlace) {
+  const { item, row, metaEl } = buildNoteRow(file.filePath, file.name || file.filename, hasPlace ? file.displayPath : '', file.modified);
+  item.title = file.filePath;
   addSourceBadge(metaEl, 'Agent file');
 
   // Icon: schedule clock for schedule-*.md files, brain for everything else
@@ -456,7 +460,7 @@ function buildMemoryItem(file) {
     row.appendChild(playBtn);
   }
 
-  item.addEventListener('click', () => openNote({ kind: 'memory', path: file.filePath, title: file.name || file.filename }));
+  item.addEventListener('click', () => openNote({ kind: 'memory', path: file.filePath, title: file.name || file.filename }, { find: memorySearch?.find }));
   return item;
 }
 

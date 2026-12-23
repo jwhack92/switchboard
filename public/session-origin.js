@@ -5,7 +5,7 @@
 // others put forkedFrom: { sessionId } on the messages they copy. Some write neither, and
 // then nothing is said here. The index keeps the id (harnesses/claude.js).
 //
-// Reads when called: sessionMap (app.js), cleanDisplayName (utils.js), PICONS
+// Reads when called: sessionMap (app.js), SessionChains (session-chains.js), PICONS
 // (projects-view.js), openSessionHere (quick-switcher.js)
 
 (function () {
@@ -36,7 +36,7 @@
     const from = sessionMap.get(id)?.forkedFrom;
     if (!from) return null;
     const session = sessionMap.get(from) || null;
-    return { id: from, session, name: session && (cleanDisplayName(session.name || session.aiTitle || session.summary) || from.slice(0, 8)) };
+    return { id: from, session, name: session && (SessionChains.nameOf(session) || from.slice(0, 8)) };
   }
 
   // Asked again at the click: the list may have been read anew.

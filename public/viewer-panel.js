@@ -86,7 +86,7 @@ class ViewerPanel {
    * @param {Object}    opts.history      - { back, forward, folder, state } for an
    *                                        owner that keeps its own history; state()
    *                                        answers what toolbar.setNav() takes
-   * @param {Function}  opts.fileMenu     - (anchor, viewItems) => show the menu of the
+   * @param {Function}  opts.fileMenu     - (anchor, viewItems, panel) => show the menu of the
    *                                        file; with it there is a "..." button
    * @param {Function}  opts.onDirtyChange - (isDirty) => void
    * @param {Function}  opts.showPath     - (toolbar, filePath) draws the path its
@@ -123,10 +123,11 @@ class ViewerPanel {
       copyContent: !!opts.copyContent,
       preview: true,
       outline: true,
-      wrap: true,
-      gotoLine: true,
+      // In the menu too (viewItems), and with keys: where there is a menu they have no button beside it.
+      wrap: !opts.fileMenu,
+      gotoLine: !opts.fileMenu,
       find: true,
-      symbols: true,
+      symbols: !opts.fileMenu,
       save: !!opts.onSave,
       close: !!opts.onClose,
       back: true,
@@ -268,7 +269,7 @@ class ViewerPanel {
     toolbar.symbolBtn?.addEventListener('click', () => this.goToSymbol());
     // The field of the open list keeps the keyboard, so that the click can close it.
     toolbar.symbolBtn?.addEventListener('mousedown', (e) => e.preventDefault());
-    toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems()));
+    toolbar.moreBtn?.addEventListener('click', () => opts.fileMenu(toolbar.moreBtn, this.viewItems(), this));
 
     if (toolbar.closeBtn && opts.onClose) {
       toolbar.closeBtn.addEventListener('click', () => opts.onClose());
@@ -541,7 +542,8 @@ class ViewerPanel {
     }
   }
 
-  _togglePreview() {
+  /** isChosen: with the button. A link to a line needs the text once, and that is no wish for all files. */
+  _togglePreview({ isChosen = true } = {}) {
     this._closeFind();
     // A .json/.jsonc file gets the reader tree where a .md file gets rendered
     // markdown. Same button, same slot, same "second view of this text".
@@ -556,7 +558,7 @@ class ViewerPanel {
       toggleBtn: this.toolbar.previewBtn,
       editorView: this.editorView,
       isPreview: this.previewMode,
-      storageKey: this.opts.storageKey,
+      storageKey: isChosen && this.opts.storageKey,
       draw: (_el, text) => this._drawPreview(text),
     });
     if (this.previewMode) this._afterMarkdown();
@@ -1062,7 +1064,7 @@ class ViewerPanel {
 
   _setPreview(show) {
     if (this.previewMode === show) return;
-    this._togglePreview();
+    this._togglePreview({ isChosen: false });
   }
 
   _toggleWrap() {

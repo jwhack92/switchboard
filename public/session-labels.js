@@ -1,5 +1,5 @@
 // session-labels.js: the labels of a session, a few short words the user gives
-// it. "Labels…" in the menu of a session changes them; the card beside a row and
+// it. "Labels…" in the menu of a session changes them; its details and
 // the message history show them; "label:x" in the search box finds them, and the
 // View menu puts that there.
 //
@@ -7,7 +7,7 @@
 // (session-labels-ipc.js, conversation-search.js).
 //
 // Reads when called: cachedAllProjects, sessionMap, searchInput, runSearch,
-// jsonlViewerTitle (app.js), cleanDisplayName (utils.js), holdDialogKeys
+// jsonlViewerTitle (app.js), SessionChains (session-chains.js), holdDialogKeys
 // (dialog-keys.js), alertDialog (dialogs.js).
 
 (function () {
@@ -111,7 +111,7 @@
     const overlay = make('div', 'modal-overlay sa-overlay');
     const box = make('div', 'sa-box', overlay);
     make('h3', 'sa-title', box, 'Labels');
-    make('div', 'sa-name', box, cleanDisplayName(session.name || session.aiTitle || session.summary) || 'New session');
+    make('div', 'sa-name', box, SessionChains.nameOf(session) || 'New session');
 
     const label = make('label', 'label-field', box, 'Labels, with commas between them');
     const input = make('input', 'sa-time', label);

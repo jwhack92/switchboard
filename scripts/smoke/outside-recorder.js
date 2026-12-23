@@ -33,11 +33,14 @@ const { start, stop } = electron.powerSaveBlocker;
 electron.powerSaveBlocker.start = (type) => { note('awake', { type }); return start.call(electron.powerSaveBlocker, type); };
 electron.powerSaveBlocker.stop = (id) => { note('asleep'); return stop.call(electron.powerSaveBlocker, id); };
 
-// A copy that takes long: while there is a file `hold`, none ends.
-const { copyFile } = fs.promises;
-fs.promises.copyFile = async (...args) => {
-  while (fs.existsSync(path.join(dir, 'hold'))) await new Promise((resolve) => setTimeout(resolve, 50));
-  return copyFile(...args);
+// A copy that takes long: while there is a file `hold`, none ends. Also one of which nothing is
+// copied, because the name is taken or the file is gone: its first look at a file beside this folder waits.
+const { copyFile, realpath } = fs.promises;
+const letGo = async () => { while (fs.existsSync(path.join(dir, 'hold'))) await new Promise((resolve) => setTimeout(resolve, 50)); };
+fs.promises.copyFile = async (...args) => { await letGo(); return copyFile(...args); };
+fs.promises.realpath = async (file, ...more) => {
+  if (path.dirname(String(file)) === path.dirname(dir)) await letGo();
+  return realpath(file, ...more);
 };
 
 // The browser: a run opens none.
@@ -63,7 +66,8 @@ const { focus } = electron.BrowserWindow.prototype;
 electron.BrowserWindow.prototype.focus = function focusIt() { front = this; note('front', { id: this.id }); return focus.call(this); };
 
 // The small window for answers: when it comes and goes.
-const isBox = (win) => win.webContents.getURL().endsWith('/answer-box.html');
+// By its title until its page is there: a slow computer shows it before, and it has no address then.
+const isBox = (win) => win.webContents.getURL().endsWith('/answer-box.html') || (!win.webContents.getURL() && win.getTitle() === 'Answer a session');
 const { show, hide } = electron.BrowserWindow.prototype;
 electron.BrowserWindow.prototype.show = function showIt() { show.call(this); if (isBox(this)) note('box-shown', this.getBounds()); };
 electron.BrowserWindow.prototype.hide = function hideIt() { hide.call(this); if (isBox(this)) note('box-hidden'); };

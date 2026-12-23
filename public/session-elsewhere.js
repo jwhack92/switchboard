@@ -130,7 +130,7 @@ async function askAboutElsewhere(name, { background, canAttach, kept }) {
 }
 
 const elsewhereName = (session) => {
-  const name = cleanDisplayName(session.name || session.aiTitle || session.summary) || 'Session';
+  const name = SessionChains.nameOf(session) || 'Session';
   return name.length > 120 ? `${name.slice(0, 120).trim()}…` : name;
 };
 

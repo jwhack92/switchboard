@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Attempts = require('../public/attempts');
+const { cut, load } = require('../test-support/source-cut');
 const { nameFrom } = require('../public/attempts-start');
 const { workedText, changeOf, filesTogether } = require('../public/attempts-compare');
 
@@ -51,6 +52,20 @@ test('the task is named after the first line that says something, cut at a word'
   const long = nameFrom('Make the list of sessions draw only what can be seen of it, also in a narrow window');
   assert.equal(long, 'Make the list of sessions draw only what can be seen of…');
   assert.equal(Array.from(nameFrom('x'.repeat(200))).length, 60);
+});
+
+test('from the menu beside the + the folder of the session on screen comes first, and from a folder that one', () => {
+  const folder = (name) => ({ name, target: { projectPath: `C:\\w\\${name}` } });
+  const at = (active) => load(cut('public/attempts-start.js', '  function foldersFor(target) {', '  function open(target = null) {'), {
+    file: 'public/attempts-start.js',
+    globals: {
+      switcherProjects: () => ['a', 'b', 'c'].map(folder), folderKey: (path) => path.toLowerCase(), shortProjectPath: (path) => path,
+      activeSessionId: active, sessionMap: new Map([['in c', { projectPath: 'c:\\W\\c' }], ['in a', { projectPath: 'C:\\w\\a' }], ['elsewhere', { projectPath: 'C:\\w\\z' }]]),
+    },
+  }).foldersFor;
+  const names = (list) => Array.from(list, (one) => one.name).join('');
+  assert.deepEqual(['in c', 'in a', 'elsewhere', null].map((active) => names(at(active)(null))), ['cab', 'abc', 'abc', 'abc']);
+  assert.equal(names(at('in c')(folder('b').target)), 'bac');
 });
 
 test('how long it worked', () => {

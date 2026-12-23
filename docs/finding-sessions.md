@@ -4,6 +4,10 @@
 
 Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
 
+A folder that has none of these, but was used in the last 7 days, still has its name in the list. A click on it shows its newest sessions right under it, those of its worktrees too, and the last line, such as "12 more", shows the rest; **Show fewer** in its place takes them away again. A second click on the folder closes it. While it is open, its sessions are not under **Older**, and the folder stays where it is when one of them starts.
+
+A session that you open under **Older** keeps its row there while it is on screen, and goes to its folder when you open another one. So does one that ends on screen.
+
 Under **Older** a folder shows its newest sessions, and **show all** the rest. **Sessions shown for each folder** (10 at first) and **Days a session is shown** (3 at first) in **Global settings** say how many.
 
 - **View** above the list filters it, and opens the session grid, a new window, the quick switcher and other lists.
@@ -11,11 +15,13 @@ Under **Older** a folder shows its newest sessions, and **show all** the rest. *
 - A right-click on a session or a folder, or **⋯**, has everything else.
 - With the keyboard: `F6` goes from the terminal to the list and back, `Up` and `Down` go through it. With the file panel open, `F6` goes there first, and `Shift+F6` straight to the list.
 
-Rest the pointer on a session for its details: among them the folder it works in, when that is another one than it stands under, and the memory its programs use. For a session that does not run, they say how full its context was at the end.
+A row shows how full the context of a session is once a handoff is near, such as `312K`. The small signs behind a name say what is special: pinned, muted, started by a schedule, open in another window. Rest the pointer on one for its meaning.
+
+**Details** in the menu of a session, or behind **…** in the terminal header, shows what its row has no room for: what you asked it last and what it said, what it does now and for how long, its context, its session ID, its branch, its agents, its pull requests, the memory its programs use, and the folder it works in, when that is another one than it stands under. For a session that does not run, it says how full its context was at the end. The text can be selected and copied, and `Esc` or a click elsewhere closes it.
 
 ### Filters
 
-**Running**, **Pinned** and **Today** in the View menu leave only these sessions in the list. **Archived** adds the archived ones.
+**Running**, **Pinned** and **Today** in the View menu leave only these sessions in the list, also those in a folder that is folded. With the filter off, the list is as it was. **Archived** adds the archived ones.
 
 `Shift`+click, or `Shift+Enter`, turns each of the first three round: **Not running** leaves all but the running ones. When there are sessions from a schedule, **More** has **From a schedule**, which can be turned round too.
 
@@ -63,7 +69,7 @@ A session does not open when its folder is gone. **Choose the folder…**, where
 
 ### The closed sidebar
 
-A narrow strip shows a sign for each open session, with its state and the first letters of its name. A click goes there, and **+** starts a session in the Scratch folder. A line at its upper or lower end means that more signs are there. It has the color of an alarm if one of them needs you or broke.
+A narrow strip shows a sign for each open session, with its state and the first letters of its name. A click goes there, and **+** starts a session in the Scratch folder. A line at its upper or lower end means that more signs are there. It has the color of an alarm if one of them needs you or broke. A click on a session that another window shows brings it to this one, as in the list.
 
 **Open sessions in the closed sidebar** in **Global settings** takes the strip away.
 
@@ -73,7 +79,7 @@ A narrow strip shows a sign for each open session, with its state and the first 
 
 `Ctrl+Shift+P` lists the sessions, up to 60 at a time. Archived ones are there only while they run, or when you type their ID or pull request. Type part of a name, folder or project and press `Enter`. If another window shows the session, that window comes to the front.
 
-Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
+Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. Sessions in whose conversation the words are come last, up to 10, with the line. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
 
 ### Back and forward
 
@@ -81,7 +87,7 @@ The side buttons of the mouse, `Alt+Left` and `Alt+Right`, or **More** in the Vi
 
 ### Search
 
-The box above the list finds words anywhere in your conversations, in any order, and shows the lines. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt** searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
+The box above the list finds words anywhere in your conversations, in any order, and shows the lines. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt**, in the box while you search, searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
 
 ## Tell sessions apart
 
@@ -105,7 +111,7 @@ The field above finds them by words of their name. The filters show only archive
 
 **Choose** rows with a click, `Shift` and a click, or `Space` and the arrow keys. `Ctrl+A` chooses all that are shown. A session has a mark when it is pinned, has a label, or when a project, a scheduled task or the history of another session points to it. `Ctrl+A` and `Shift` leave it out: choose it by its own row. For links, only the beginning of each history is read.
 
-**Archive** and **Take out of the archive** can be undone with one click. A session that rests at an empty prompt is stopped and archived at once; one that works, asks, or has text at its prompt is asked about first.
+**Archive** and **Unarchive** can be undone with one click. A session that rests at an empty prompt is stopped and archived at once; one that works, asks, or has text at its prompt is asked about first.
 
 **Delete for good…** takes only archived sessions, asks once for all of them, and moves them to the recycle bin. A session that was used, pinned or labeled in the meantime, or runs again, stays.
 

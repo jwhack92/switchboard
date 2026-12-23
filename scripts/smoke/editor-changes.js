@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { sleep } = require('./app');
-const { shown } = require('./checks');
+const { shown, choose } = require('./checks');
 
 const NOTES = ['# Work', '', '| a | b |', '|---|---|', '| 1 | 2 |', '', '- [x] done', '',
   ...Array.from({ length: 40 }, (_, i) => [`## Part ${i}`, '', `Words of part ${i}, see [the code](../../src/app/main/lamp.js).`, '']).flat()].join('\n');
@@ -108,7 +108,8 @@ async function checkEditorChanges({ page, run, out, session, open, tab, picture 
     if (staged()) throw new Error(`still staged: ${staged()}`);
 
     // The changed word is at the end of a long line: N goes there sideways.
-    await button('Wrap lines');
+    await page.click('.gd-steps [aria-label="How the changes are shown"]', 'How the changes are shown');
+    await choose(page, 'Wrap lines');
     await letter('n');
     await page.waitFor('the changed word on screen', `(() => {
       const word = document.querySelector('.gd-row.add .gd-word')?.getBoundingClientRect(), box = document.querySelector('.gd-files').getBoundingClientRect();

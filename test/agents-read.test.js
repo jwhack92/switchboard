@@ -218,7 +218,7 @@ test('words of a transcript or a journal that every object knows are only words'
   h.agent('a1', null, user(1, 'Go'));
   h.put('subagents/workflows/wf_1/agent-b1.jsonl', lines(user(1, 'Go')));
   h.put('subagents/workflows/wf_1/journal.jsonl', lines({ type: 'constructor', key: 'k', agentId: 'b1' }));
-  const { agents } = structuredClone(await h.agents.open()); // so it goes to main: what cannot be cloned ends the thread
+  const { agents } = structuredClone(await h.agents.open(5000)); // so it goes to main: what cannot be cloned ends the thread
   assert.deepEqual(agents.map((a) => a.ended), [{ status: 'stopped', ms: T0 + 3000 }, null]);
 });
 

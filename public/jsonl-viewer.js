@@ -679,7 +679,7 @@ function openInJsonlDrawer(target) {
     el.id = 'jsonl-file-drawer';
     jsonlViewer.appendChild(el);
     const panel = new ViewerPanel(el, {
-      language: 'auto', storageKey: 'markdownPreviewMode', copyPath: true,
+      language: 'auto', storageKey: 'markdownPreviewMode',
       onClose: closeJsonlDrawer,
       fileMenu: (anchor, before) => window.FileMenu.showFileMenu(jsonlDrawer.panel.filePath, { anchor }, { before }),
       linkContext: () => ({ sessionId: jsonlSessionId }),
@@ -776,7 +776,7 @@ async function showJsonlViewer(session, at = null) {
   if (mine !== historyRequest || historyScreen() !== before) return;
   window.AgentsPage?.leave();
   enterHistory(session, agents, useMarks);
-  jsonlViewerTitle.textContent = session.name || session.aiTitle || session.summary || session.sessionId;
+  jsonlViewerTitle.textContent = SessionChains.titleOf(session) || session.sessionId;
   jsonlViewerSessionId.textContent = session.sessionId;
   writeHistory(result, agents, read, session);
   // The search has all of the transcript loaded (historyFind.needs), so the page that holds the message too.
@@ -958,9 +958,19 @@ function showFullscreenImage(src) {
   overlay.className = 'jsonl-screenshot-fullscreen';
   const fullImg = document.createElement('img');
   fullImg.src = src;
+  fullImg.alt = '';
   overlay.appendChild(fullImg);
-  overlay.onclick = () => overlay.remove();
+  overlay.setAttribute('aria-label', 'Picture. Escape closes it');
+  overlay.tabIndex = -1;
+  const close = () => { overlay.remove(); keys.release(); };
+  overlay.onclick = close;
+  overlay.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // nothing pressed here is a shortcut of the page
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
   document.body.appendChild(overlay);
+  const keys = holdDialogKeys(overlay, { box: overlay }); // dialog-keys.js
+  overlay.focus({ preventScroll: true });
 }
 
 // Pure date helpers, exported for tests. The file touches no DOM at load time,

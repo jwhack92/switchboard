@@ -195,4 +195,7 @@ test('kept sessions: the copy to run from is made ahead of time, old ones go, an
   const over = parts({ on: false, dir: __dirname });
   await over.kept.tidy();
   assert.deepEqual(over.asked, ['made', 'clear', 'clean true']);
+  const closing = parts({ ending: true, dir: __dirname });
+  await closing.kept.tidy();
+  assert.deepEqual(closing.asked, [], 'an app that is closing leaves it to the next start');
 });

@@ -116,8 +116,8 @@
 .strip-state svg { display: block; width: 11px; height: 11px; }
 .strip-letters { min-width: 16px; font-size: 11px; font-weight: 600; text-align: left; }
 .strip-session[data-state="error"] .strip-state { color: var(--c-failed-63); }
-.strip-session:is([data-state="attention"], [data-state="long"]) .strip-state { color: var(--c-waiting-77); }
-.strip-session[data-state="running"] .strip-state { color: var(--c-busy-77); }
+.strip-session[data-state="attention"] .strip-state { color: var(--c-waiting-77); }
+.strip-session:is([data-state="long"], [data-state="running"]) .strip-state { color: var(--c-busy-77); }
 .strip-session[data-state="ready"] .strip-state { color: var(--c-text-100); }
 .strip-session:is([data-state="idle"], [data-state="aside"]) .strip-letters { color: var(--c-quiet-72c); font-weight: 500; }
 

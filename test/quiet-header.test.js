@@ -17,33 +17,31 @@ function counting(writes, name) {
   return el;
 }
 
-test('header and status bar: checked again with the same answer, nothing is written', () => {
+test('the header: checked again with the same answer, nothing is written', () => {
   const writes = [];
-  const [status, ptyTitle, info, note] = ['status', 'pty title', 'status bar', 'note'].map((name) => counting(writes, name));
+  const [status, ptyTitle, note] = ['status', 'pty title', 'note'].map((name) => counting(writes, name));
   const page = load([
     cut('public/app.js', 'function updateTerminalHeader() {', "const terminalHeaderPtyTitle = document.getElementById('terminal-header-pty-title');"),
     cut('public/app.js', 'function updatePtyTitle() {', 'scheduleActiveSessionsPoll();\nwindow.api.onSessionSignals'),
-    cut('public/app.js', 'function renderDefaultStatus() {', 'window.api.onStatusUpdate('),
     cut('public/session-elsewhere.js', 'let elsewhereNote = null;', 'function applySessionsElsewhere(list) {'),
   ].join('\n'), {
     file: 'public/app.js',
     globals: {
       activeSessionId: 's1', activePtyIds: new Set(['s1']), openSessions: new Map([['s1', { ptyTitle: 'Count the boats' }]]),
-      terminalHeaderStatus: status, terminalHeaderPtyTitle: ptyTitle, terminalStopBtn: { style: {} }, statusBarInfo: info,
-      cachedAllProjects: [{ sessions: [1, 2] }], cachedProjectTreeAll: null,
+      terminalHeaderStatus: status, terminalHeaderPtyTitle: ptyTitle, terminalStopBtn: { style: {} },
       document: { getElementById: () => ({ prepend() {} }), createElement: () => note },
       runsElsewhere: () => true, elsewhereTitle: () => 'Runs in another program', sessionsElsewhere: { s1: {} },
     },
   });
-  const check = () => { page.updateTerminalHeader(); page.renderDefaultStatus(); };
+  const check = () => { page.updateTerminalHeader(); };
   check();
-  assert.deepEqual([status.textContent, status.className, ptyTitle.textContent, info.textContent, note.title],
-    ['Running', 'running', 'Count the boats', '1 running \u00b7 2 sessions \u00b7 1 folder', 'Runs in another program']);
+  assert.deepEqual([status.textContent, status.className, ptyTitle.textContent, note.title],
+    ['Running', 'running', 'Count the boats', 'Runs in another program']);
   writes.length = 0;
   for (let i = 0; i < 20; i++) check();
   assert.deepEqual(writes, []);
 
   page.activePtyIds.clear();
   check();
-  assert.deepEqual([status.textContent, info.textContent], ['Stopped', '2 sessions \u00b7 1 folder'], 'a change is written');
+  assert.deepEqual(status.textContent, 'Stopped', 'a change is written');
 });

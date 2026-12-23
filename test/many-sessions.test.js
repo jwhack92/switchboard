@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { load } = require('../test-support/source-cut');
+const { createFolds } = require('../public/list-stays');
 const { createWindowReturn, CLOSED_MAX } = require('../window-return');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
@@ -111,10 +112,12 @@ function listPage() {
     const at = () => ({ top: n * 50 - list.scrollTop, bottom: n * 50 + 50 - list.scrollTop });
     return n < 100 ? { getClientRects: () => [at()], getBoundingClientRect: at } : null;
   };
-  list.querySelectorAll = () => [header];
+  list.querySelectorAll = (selector) => (selector.includes('.session-item') ? [] : [header]);
   const module = { exports: {} };
+  const ListStays = createFolds();
+  const heads = () => [{ id: header.id, isFolded: header.on, fold: (on) => { header.on = on; } }];
   const ctx = load(read('list-place.js'), { file: 'public/list-place.js', globals: {
-    module, sidebarContent: list, activeSessionId: '1', CSS: { escape: (s) => s },
+    module, sidebarContent: list, openSessions: new Map(), activeSessionId: '1', ListStays: { folded: () => ListStays.state(heads()), refold: (states) => ListStays.restore(states, heads()) }, CSS: { escape: (s) => s },
     showStarredOnly: false, showRunningOnly: true, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
     sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
   } });

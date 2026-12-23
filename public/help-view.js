@@ -195,7 +195,8 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   function keyRow({ key, what, where }) {
     const row = el('li', 'help-row help-key-row');
     const text = el('div', 'help-text');
-    text.append(rich(el('div', 'help-what'), what), el('div', 'help-where', where));
+    text.append(rich(el('div', 'help-what'), what));
+    if (where !== window.KeyboardKeys.NOT_OVER_A_DIALOG) text.append(el('div', 'help-where', where)); // said once, over the first of them
     row.append(keyChips(key), text);
     return row;
   }
@@ -238,6 +239,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       sections.push(box);
     }
     const parts = {};
+    const jumps = {}; // to each part
     let at = 'news'; // the part gone to last: a search shows what it found there first
     /** focus: the heading gets the keyboard, not the search box. */
     function goTo(id, { focus = false } = {}) {
@@ -253,7 +255,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       heading.tabIndex = -1;
       box.append(heading);
       page.append(box);
-      const jump = el('button', 'help-jump', title);
+      const jump = jumps[id] = el('button', 'help-jump', title);
       jump.addEventListener('click', () => goTo(id, { focus: true }));
       bar.append(jump);
       return box;
@@ -277,6 +279,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       if (entries.length) addGroup(more, 'h3', title, entries, (entry) => newsRow(entry, sessionId), helpEntryText);
     }
     const keys = part('keys', 'All keys');
+    keys.append(el('div', 'help-where', 'A key without a place works everywhere, but not over a dialog.'));
     const firstKey = rows.length;
     for (const group of keyGroups) addGroup(keys, 'h3', group.place, group.keys, keyRow);
     /** The user has changed a key, here or in another window. The rows are the same ones. */
@@ -305,6 +308,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       const question = count ? '' : helpQuestion(query);
       if (question) count = find(question);
       for (const box of sections) box.hidden = !box.querySelector('.help-row:not([hidden])');
+      for (const id of Object.keys(jumps)) jumps[id].hidden = parts[id].hidden; // it would lead nowhere
       nothing.hidden = count > 0;
       found.textContent = query ? `${count} found` : '';
       goTo(at);

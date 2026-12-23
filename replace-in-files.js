@@ -23,6 +23,7 @@ const { begin } = require('./unfinished');
 const FILE_MS = 25000;      // a file that takes longer has an expression without end
 const STOP_MS = 1500;       // after Stop
 const WINDOW_MS = 3000;     // for a window to say what it has
+const HELD_MS = 60000;      // for a file that is being written, and for an editor to take its text: neither is broken off before
 const KEPT_UNDOS = 50;
 const KEPT_CHARS = 50 * 1024 * 1024;
 const MAX_BY = 1000;
@@ -52,12 +53,16 @@ function createReplaceInFiles({
 
   // ── The windows ─────────────────────────────────────────────────────────
 
-  /** Asks the page of a window; null when it does not answer. */
-  function ask(win, what, data) {
+  /** Asks the page of a window; null when it does not answer, or goes. */
+  function ask(win, what, data, ms = windowMs) {
     const token = ++lastToken;
     return new Promise((resolve) => {
-      const settle = (answer) => { clearTimer(timer); questions.delete(token); resolve(answer); };
-      const timer = setTimer(() => settle(null), windowMs);
+      const page = win.webContents;
+      const ends = ['destroyed', 'render-process-gone', 'did-navigate'];
+      const gone = () => settle(null);
+      const settle = (answer) => { clearTimer(timer); questions.delete(token); for (const end of ends) page.off?.(end, gone); resolve(answer); };
+      const timer = setTimer(gone, ms);
+      for (const end of ends) page.on?.(end, gone);
       questions.set(token, { page: win.webContents, settle });
       try { win.webContents.send('replace-in-editors', what, token, data); } catch { settle(null); }
     });
@@ -103,10 +108,17 @@ function createReplaceInFiles({
         resolve({ files, ...how });
       };
       const wait = (ms, how) => { clearTimer(timer); timer = setTimer(() => end(how), ms); };
+      let writing = null; // the file it writes now: ended in the middle, nobody would know what is on the disk
       worker.on('message', (said) => {
+        if (said.type === 'writing') {
+          writing = said.path;
+          wait(HELD_MS, { stopped: true, error: `Writing ${said.path} did not end. Look at this file: it may have the new text.` });
+          return;
+        }
+        writing = null;
         if (said.type === 'done') { end({ stopped: said.stopped, error: said.error }); return; }
         files.push(said);
-        if (!stopping) wait(fileMs, late);
+        if (stopping) wait(stopMs, { stopped: true }); else wait(fileMs, late);
       });
       worker.on('error', (err) => { log.error('[replace-in-files] the thread ended:', err.message); end({ error: 'The replacing stopped by itself. The list shows which files were changed.' }); });
       worker.on('exit', () => end({ error: 'The replacing stopped by itself. The list shows which files were changed.' }));
@@ -115,7 +127,7 @@ function createReplaceInFiles({
       jobs.get(page).set(id, () => {
         stopping = true;
         try { worker.postMessage({ type: 'stop' }); } catch {}
-        wait(stopMs, { stopped: true });
+        if (writing === null) wait(stopMs, { stopped: true });
       });
       wait(fileMs, late);
       worker.postMessage(message);
@@ -129,7 +141,7 @@ function createReplaceInFiles({
       const { edits } = file;
       delete file.edits;
       const holder = unsaved.find(({ filePath }) => samePath(filePath, path.join(root, file.path)));
-      const taken = holder && hasPage(holder.win) && await ask(holder.win, 'edit', { filePath: holder.filePath, text: holder.text, edits });
+      const taken = holder && hasPage(holder.win) && await ask(holder.win, 'edit', { filePath: holder.filePath, text: holder.text, edits }, HELD_MS);
       file.state = taken === true ? 'done' : 'changed';
       file.editor = true;
       if (taken !== true) { delete file.undo; delete file.again; }

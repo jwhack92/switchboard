@@ -40,9 +40,10 @@ function looseText({ instead, some }) {
  * shown: from pickSearchHits. instead, some: see looseText(). filtered: Pinned, Running or Today is on. They choose out
  * of all that was found. coverage, done, files: from conversation-search.js, what was searched.
  */
-function searchStatusText({ found, shown = null, noun, folders = 0, filtered = false, coverage, done, files, instead, some }) {
+function searchStatusText({ found, shown = null, noun, folders = 0, filtered = false, coverage, late, done, files, instead, some }) {
   let text;
-  if (!found) text = `No ${noun} matches.`;
+  if (!found && late) text = 'Nothing found yet.';
+  else if (!found) text = `No ${noun} matches.`;
   else {
     text = `${searchCount(found)} ${noun}${found === 1 ? '' : 's'} found`;
     if (filtered) text += '. Only those that fit the filter are shown.';
@@ -51,7 +52,8 @@ function searchStatusText({ found, shown = null, noun, folders = 0, filtered = f
   }
   if (found && (instead || some)) text = `${looseText({ instead, some })} ${text}`;
   if (folders) text += ` ${folders} folder${folders === 1 ? ' matches' : 's match'} by name.`;
-  if (coverage === 'reading') {
+  if (late) text += ' Still searching the conversations: the computer is busy.';
+  else if (coverage === 'reading') {
     text += files ? ` Still reading: ${searchCount(done)} of ${searchCount(files)} conversations, more may be found.` : ' Still reading the conversations, more may be found.';
   } else if (coverage === 'start') {
     text += ' Only titles and the start of each conversation were searched.';

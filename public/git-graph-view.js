@@ -3,6 +3,7 @@
 //
 //   const view = createGitGraphView(source);   { sessionId } or { projectId, folderPath }
 //   view.mount(host);  view.focus();  view.destroy();
+//   view.show({ hash, ref })       chooses this commit; one that is not in the list is looked for in its branch
 //   { openNewest: true } opens the first row at once: the files that are not committed, if there are any
 //   watchOnScreen(element, tell)   for git-worktrees-view.js too
 //
@@ -90,7 +91,7 @@
     let chosen = null;
     let openFile = '';         // the path whose diff is shown
     let diffEl = null;         // where it is shown, once the pane has files
-    let loading = null;        // 'first' | 'refresh' | 'more'
+    let loading = null;        // 'first' | 'names' (other names at the commits: the place stays) | 'refresh' | 'more'
     let again = false;         // a change came during a load
     let loadSeq = 0;
     let paneSeq = 0;
@@ -98,6 +99,7 @@
     let found = [];
     let foundAt = -1;
     let hits = new Set();      // found, for a quick look
+    let wanted = null;         // { hash, ref } of show(), until it is found
     let listTop = 0;
     let paneTop = 0;
 
@@ -120,7 +122,7 @@
       box.addEventListener('change', () => {
         show[key] = box.checked;
         savePrefs({ remotes: show.remotes, tags: show.tags });
-        load('first');
+        load('names');
       });
       const wrap = el('label', 'gg-check');
       wrap.append(box, el('span', '', label));
@@ -198,7 +200,7 @@
       if (destroyed) return;
       // A refresh waits for the load that runs; anything the user asked for
       // replaces it.
-      if (loading && mode !== 'first') { if (mode === 'refresh') again = true; return; }
+      if (loading && mode !== 'first' && mode !== 'names') { if (mode === 'refresh') again = true; return; }
       const seq = ++loadSeq;
       loading = mode;
       again = false;
@@ -206,7 +208,7 @@
       const have = data ? data.commits.length : 0;
       const current = () => !destroyed && seq === loadSeq;
       const result = mode === 'more' ? await ask({ limit: NEXT_PAGE, skip: have, more: true })
-        : mode === 'refresh' ? await askAgain(have, current) : await ask({ limit: FIRST_PAGE });
+        : mode === 'first' ? await ask({ limit: FIRST_PAGE }) : await askAgain(have, current);
       if (!current()) return;
       loading = null;
       refresh.classList.toggle('gg-busy', false);
@@ -249,7 +251,7 @@
 
     /** Two answers with the same signature look the same in the list. */
     const signatureOf = (answer) => JSON.stringify([answer.repo, answer.head, answer.commits.map(commit => commit.hash),
-      answer.hasMore, answer.refs, answer.stashes, answer.uncommitted, answer.statusUnknown, answer.refsUnknown, answer.refsTruncated]);
+      answer.hasMore, answer.refs, answer.stashes, answer.uncommitted, answer.statusUnknown, answer.stashesUnknown, answer.refsUnknown, answer.refsTruncated]);
 
     /** The lines above the list: `first`, and what the answer leaves out. */
     function paintNote(answer, first = '') {
@@ -258,6 +260,7 @@
 
     function failed(mode, error) {
       // A list that is on screen stays there; only what is new is missing.
+      wanted = null;
       if (mode !== 'first' && data) { paintNote(data, `The history could not be read again: ${error}`); paintMore(); return; }
       data = null;
       signature = '';
@@ -279,7 +282,7 @@
 
     function setData(result, mode) {
       if (result.state !== 'ok') {
-        data = null;
+        data = wanted = null;
         signature = '';
         where.replaceChildren();
         note.textContent = '';
@@ -306,6 +309,25 @@
       if (mode === 'refresh') readOpenChanges();
       // The first row is the files on disk when they differ from the last commit.
       if (openNewest) { openNewest = false; choose(0); }
+      findWanted();
+    }
+
+    function findWanted() {
+      if (!wanted || !data) return;
+      const { hash, ref } = wanted;
+      const index = indexOf(hash);
+      const isLast = wanted.looked;
+      if (index < 0 && !isLast) {
+        // Older than what is loaded, or left out by the choice above the list.
+        wanted.looked = true;
+        show.ref = ref;
+        load('first');
+        return;
+      }
+      wanted = null;
+      if (index < 0) return;
+      choose(index);
+      reveal(index);
     }
 
     /** Read the pane again when it shows the files on disk: they change without a trace in the list. A commit never does. */
@@ -529,6 +551,7 @@
         result = { ok: false, error: err.message };
       }
       if (destroyed || seq !== paneSeq) return;
+      if (sameAgain && diffEl && !result?.ok) { note.textContent = `What is open could not be read again: ${result?.error || 'no answer'}`; return; }
       if (!result || !result.ok) { paneText(`This could not be read: ${(result && result.error) || 'no answer'}`); return; }
       const sides = single ? { from: result.commit.parents[0] || null, to: result.commit.hash } : { from: what.from, to: what.to };
       const head = single ? commitHead(result.commit) : compareHead(what);
@@ -594,8 +617,9 @@
 
     function fileList(result, sides, diff, seq, keep) {
       const box = el('div', 'gg-files');
-      const { files, fileCount, filesCut } = result;
-      let heading = files.length ? `${fileCount} file${fileCount === 1 ? '' : 's'}` + (filesCut ? ' and more' : '') : 'No file changed';
+      const { files, fileCount, filesCut, newUnknown } = result;
+      let heading = files.length ? `${fileCount} file${fileCount === 1 ? '' : 's'}` + (filesCut ? ' and more' : '') : newUnknown ? 'No tracked file changed' : 'No file changed';
+      if (newUnknown) heading += '. New files are not shown: git took too long to list them';
       if (fileCount > files.length) heading += `, the first ${files.length} shown`;
       box.append(el('div', 'gg-files-title', heading));
       let current = null;
@@ -628,6 +652,7 @@
         }
         const seen = gitPicturesEl(file.path, await pictures);
         if (destroyed || seq !== paneSeq || mine !== diffSeq) return;
+        if (quiet && !answer?.ok) { note.textContent = `The diff of ${file.path} could not be read again: ${answer?.error || 'no answer'}`; return; }
         paintDiff(diff, file, answer, seen);
       }
       const kept = keep ? files.findIndex(file => file.path === keep) : -1;
@@ -673,6 +698,7 @@
 
     return {
       el: rootEl,
+      show(commit) { wanted = { ...commit, looked: false }; findWanted(); },
       /** Put the view somewhere, also a second time: a moved element forgets how far it was scrolled. */
       mount(host) {
         const [top, side] = [listTop, paneTop];

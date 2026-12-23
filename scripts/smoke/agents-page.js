@@ -92,7 +92,7 @@ async function checkAgentsPage({ page, run, cwd, session, picture }) {
   await page.waitFor('the one with this answer', `document.querySelectorAll('.ag-open').length === 1 && document.querySelector('.ag-open .ag-name').textContent === 'buoy w2'`);
   await page.escape();
   await page.waitFor('all again', `document.querySelectorAll('.ag-open').length === 5`);
-  await page.click('.ag-filter:nth-child(3)', 'Failed');
+  await page.click('.ag-filter:last-child', 'Failed');
   await page.waitFor('the failed one alone', `document.querySelectorAll('.ag-open').length === 1 && !!${rowOf('bad')}`);
   await page.click('.ag-filter', 'All');
 

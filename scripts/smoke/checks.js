@@ -14,11 +14,11 @@ const { isAlive, programs, running } = require('./run-folder');
 const row = (session) => `.session-item[data-session-id="${session.id}"]`;
 const shown = (selector) => `!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`;
 
-/** The text of a session's terminal in this window, or '' without one. */
+/** The text of a session's terminal in this window, or '' without one. A line that was too long for it is one line. */
 const screenOf = (id) => `(() => {
   const entry = window._openSessions.get(${JSON.stringify(id)});
   const buffer = entry && entry.terminal.buffer.active;
-  return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
+  return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => (i && !buffer.getLine(i).isWrapped ? '\\n' : '') + buffer.getLine(i).translateToString(!buffer.getLine(i + 1)?.isWrapped)).join('');
 })()`;
 
 /** Chooses an entry of the menu that is open (showContextMenu), by how it begins. One behind another entry too. */
@@ -43,6 +43,23 @@ async function rowMenu(page, session, label) {
   await choose(page, label);
 }
 const viewMessages = (page, session) => rowMenu(page, session, 'Message history');
+
+const DETAILS = `document.getElementById('sidebar-details-card')`;
+/** The card with the details of a session, which stays until Escape. */
+async function openDetails(page, session) {
+  await rowMenu(page, session, 'Details');
+  await page.waitFor('the details', `!${DETAILS}.hidden && ${DETAILS}.contains(document.activeElement)`);
+}
+async function closeDetails(page) {
+  await page.escape();
+  await page.waitFor('the details to close', `${DETAILS}.hidden`);
+}
+
+/** The Git history of the session on screen, behind "…" in its header. */
+async function openGitHistory(page) {
+  await page.click('#header-more-btn', 'More in the header');
+  await choose(page, 'Git history');
+}
 
 async function newWindow(page) {
   await page.click('#view-menu-btn', 'the View menu');
@@ -150,4 +167,4 @@ function createChecks({ run, out, results, on }) {
   return { check, picture: (where) => take(where) };
 }
 
-module.exports = { row, shown, choose, rowMenu, viewMessages, newWindow, closeMenu, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };
+module.exports = { row, shown, choose, rowMenu, viewMessages, openDetails, closeDetails, openGitHistory, newWindow, closeMenu, toggleFilter, openOlder, screenOf, isAlive, programs, running, programOf, says, hasKeyboard, watchSent, talk, createChecks };

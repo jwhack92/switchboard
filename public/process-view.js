@@ -7,8 +7,10 @@
 // A session can be ended from here, through the same question and the same
 // stop as everywhere else. Single processes are only shown.
 //
-// Depends on globals: sessionMap, confirmAndStopSession, sessionOnScreenSeen
-// (app.js), cleanDisplayName, shortProjectPath (utils.js),
+// Whether a session can be stopped, and what is open in it: process-left.js.
+//
+// Depends on globals: ProcessLeft (process-left.js), sessionMap, confirmAndStopSession, sessionOnScreenSeen
+// (app.js), SessionChains (session-chains.js), shortProjectPath (utils.js),
 // handleQuickSwitchKey (quick-switcher.js), handleViewHistoryKey
 // (view-history.js), holdDialogKeys (dialog-keys.js)
 
@@ -28,7 +30,7 @@ function formatProcessCpu(percent) {
 function processViewName(item) {
   // Opened while the page still loads: app.js, which has the sessions, comes later. The next reading has the names.
   const session = typeof sessionMap === 'undefined' ? null : sessionMap.get(item.sessionId);
-  const name = session && cleanDisplayName(session.name || session.aiTitle || session.summary);
+  const name = session && SessionChains.nameOf(session);
   return name || (item.isPlainTerminal ? 'Terminal' : 'Session ' + item.sessionId.slice(0, 8));
 }
 
@@ -45,6 +47,7 @@ function openProcessView() {
   const rows = new Map(); // session id → its row, in the order on screen
   let shown = null;
   let pointerInList = false;
+  const left = ProcessLeft.createLeft(() => { if (shown) render(shown); });
 
   const make = (className, parent, tag = 'div', text = '') => {
     const el = document.createElement(tag);
@@ -67,6 +70,7 @@ function openProcessView() {
   note.setAttribute('role', 'status');
   const head = make('process-view-row process-view-head', box);
   make('process-view-toggle-head', head, 'span', 'Session');
+  make('process-view-left', head, 'span', 'Still open');
   make('process-view-memory', head, 'span', 'Memory');
   make('process-view-cpu', head, 'span', 'CPU');
   make('process-view-count', head, 'span', 'Processes');
@@ -81,6 +85,7 @@ function openProcessView() {
     const name = make('process-view-name', toggle, 'span');
     const folder = make('process-view-folder', toggle, 'span');
     const state = make('process-view-state', toggle, 'span');
+    const left = make('process-view-left', line, 'span');
     const memory = make('process-view-memory', line, 'span');
     const cpu = make('process-view-cpu', line, 'span');
     const count = make('process-view-count', line, 'span');
@@ -92,12 +97,16 @@ function openProcessView() {
       toggle.setAttribute('aria-expanded', String(!children.hidden));
     });
     end.addEventListener('click', () => { confirmAndStopSession(sessionId); });
-    return { el, name, folder, state, memory, cpu, count, end, children, processes: [] };
+    return { el, name, folder, state, left, memory, cpu, count, end, children, processes: [] };
   }
 
   /** item is null for a session that has ended while its row stays. */
   function fillRow(row, item) {
     row.el.classList.toggle('is-ended', !item);
+    const open = item ? left.of(item) : { text: '', title: '', kind: 'none' };
+    row.left.textContent = open.text;
+    row.left.title = open.title;
+    row.left.className = `process-view-left is-${open.kind}`;
     row.memory.textContent = formatProcessMemory(item && item.memoryBytes);
     row.cpu.textContent = formatProcessCpu(item && item.cpu);
     row.count.textContent = item && item.processCount ? String(item.processCount) : NOT_KNOWN;
@@ -131,7 +140,8 @@ function openProcessView() {
   function render(list) {
     shown = list;
     note.textContent = processViewNote(list);
-    footer.textContent = 'Memory that processes share is counted in each of them. '
+    left.look(list.sessions.filter((item) => !item.isPlainTerminal).map((item) => item.sessionId));
+    footer.textContent = `${ProcessLeft.ABOUT} ` + 'Memory that processes share is counted in each of them. '
       + `CPU is a share of the whole computer: 100% is all ${list.cores} cores.`;
     const items = new Map(list.sessions.map((item) => [item.sessionId, item]));
     // Rows that move would put another session's End under the pointer.
@@ -158,6 +168,7 @@ function openProcessView() {
 
   function tell() {
     const mine = processView;
+    if (!document.hidden) left.ask();
     window.api.watchProcessView(document.hidden ? 'hidden' : 'visible').then((list) => {
       if (list && processView === mine) render(list);
     }, () => {
@@ -168,6 +179,7 @@ function openProcessView() {
   /** focus: false when the user goes on to a session, not back to where they were. */
   function close({ focus = true } = {}) {
     processView = null;
+    left.close();
     document.removeEventListener('visibilitychange', tell);
     overlay.remove();
     window.api.watchProcessView('closed').catch(() => {});

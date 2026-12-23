@@ -107,8 +107,8 @@ function waitForDatabase(err, { app, dialog, log, mainFaults, dbPath, load, look
         try { db = attempt(); } catch (failed) { end(() => reject(failed)); return; }
         if (db || state !== shown) end(() => resolve({ db }));
       }, lookEveryMs);
-      // On Windows a thread of its own shows the box, and is still at it when abort() returns: a process
-      // that ends under it can crash. So the app goes on once the box is gone. Without a window or
+      // abort() returns before the box is gone, and on Windows an app that ends in between can crash
+      // (0xC0000005, a few in a hundred). So it goes on once the box has answered. Without a window or
       // another timer that answer can stay away for good, hence the ticks, and the limit.
       let isOver = false;
       let gone;

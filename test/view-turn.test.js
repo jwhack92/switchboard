@@ -25,10 +25,10 @@ test('the last thing asked for is wanted, the ones before it no longer', () => {
   assert.deepEqual([first(), second()], [false, true]);
 });
 
-test('another tab, the git history over the terminal and another card of the grid count, any other click does not', () => {
+test('another tab and another card of the grid count, any other click does not', () => {
   const page = boot();
   for (const [type, selector, wanted] of [
-    ['click', '.sidebar-tab:not(.active)', false], ['click', '.sidebar-tab', true], ['click', '#terminal-history-btn', false],
+    ['click', '.sidebar-tab:not(.active)', false], ['click', '.sidebar-tab', true],
     ['mousedown', '.grid-card', false], ['click', '.session-pin', true], ['mousedown', '.session-item', true],
   ]) {
     const stillWanted = page.takeViewTurn();
@@ -41,6 +41,7 @@ test('a page counts however it was opened: by its button, a menu, a key or the q
   for (const [file, start, end, open] of [
     ['public/settings-panel.js', 'async function openSettingsViewer(', 'const isProject', (page) => page.openSettingsViewer('project', '/p')],
     ['public/jsonl-viewer.js', 'async function showJsonlViewer(', 'const mine', (page) => page.showJsonlViewer({ sessionId: 'a' })],
+    ['public/git-graph-panel.js', 'function openSessionHistory(', "openPanelOver({ sessionId, title: 'Git history'", (page) => page.openSessionHistory('a')],
     ['public/agents-page.js', 'async function open(', 'opening = true', (page) => page.open('a')],
     ['public/projects-view.js', 'function selectProject(', "const active = activeSessionId ? sessionMap", (page) => page.selectProject('p')],
   ]) {

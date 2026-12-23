@@ -166,7 +166,7 @@ async function workIn(folder, { spans, named, changedOf }) {
     const old = new Map(changes.map((change) => [change.path, change]));
     const names = [...new Set(by.flatMap(([name]) => [name, old.get(name).oldPath]).filter(Boolean))];
     const [committed, numbers] = await Promise.all([
-      hasHead ? git.lastCommits(root, names, by.reduce((first, [, ms]) => Math.min(first, ms), Infinity)).catch(() => new Map()) : new Map(),
+      hasHead ? git.lastCommits(root, names, by.reduce((first, [, ms]) => Math.min(first, ms), Infinity)).catch((err) => { if (err.timedOut) throw err; return new Map(); }) : new Map(),
       hasHead ? git.read([...checkout.off, ...git.DIFF_ARGS, ...checkout.submodules, '--numstat', '-z', 'HEAD', '--'], root, { maxBytes: 16 * 1024 * 1024 })
         .then(({ stdout }) => linesFrom(stdout), () => new Map()) : new Map(),
     ]);

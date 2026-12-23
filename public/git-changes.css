@@ -25,7 +25,6 @@
   color: var(--c-quiet-69b);
   font-size: 11px;
 }
-.gd-title { color: var(--c-text-84b); font-size: 12px; font-weight: 650; }
 .gd-count { font-variant-numeric: tabular-nums; }
 .gd-steps { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .gd-place { margin-right: 2px; font-variant-numeric: tabular-nums; }
@@ -217,3 +216,8 @@ button.gd-no:hover { color: var(--c-text-90b); background: rgb(var(--c-accent-ti
 .git-file-viewer .viewer-toolbar-info { flex: 1; }
 .git-file-back { flex: none; }
 .git-file-viewer .viewer-panel-editor { min-height: 0; }
+
+/* ---- "Git is slow now" ---- */
+#git-late { margin-bottom: 10px; }
+.git-late-again { margin-left: 6px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.git-late-again:disabled { opacity: 0.6; cursor: default; }

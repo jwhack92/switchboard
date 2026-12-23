@@ -184,6 +184,9 @@ function expectedRows(stage) {
   })).sort((a, b) => (a.message_id < b.message_id ? -1 : 1));
 }
 
+// Every file that has an answer: its owner, which the answer's row names, and the others.
+const WHO_HAS = '(SELECT message_id, file_id FROM responses UNION SELECT message_id, file_id FROM sightings)';
+
 function expectedSightings(stage) {
   const s = [
     ['msg_o1', REL_O], ['msg_o1', REL_C], ['msg_o2', REL_O], ['msg_o2', REL_C], ['msg_o3', REL_O], ['msg_o3', REL_C],
@@ -341,7 +344,7 @@ function snapshot(db) {
         r.cache_write_1h, r.cache_read, r.thinking, r.finalized, r.stop_reason
       FROM responses r LEFT JOIN files f ON f.id = r.file_id ORDER BY r.message_id`),
     sightings: all(`SELECT s.message_id || ' @ ' || COALESCE(f.rel_path, '?') AS s
-      FROM sightings s LEFT JOIN files f ON f.id = s.file_id ORDER BY 1`).map((r) => r.s),
+      FROM ${WHO_HAS} s LEFT JOIN files f ON f.id = s.file_id ORDER BY 1`).map((r) => r.s),
     compactions: all(`SELECT c.uuid, f.rel_path AS file, c.session_id, c.slug, c.ts_ms, c.trigger, c.pre_tokens, c.post_tokens
       FROM compactions c LEFT JOIN files f ON f.id = c.file_id ORDER BY c.uuid`),
     files: all(`SELECT rel_path, kind, slug, session_id, agent_id, wf_id, size, indexed_bytes, birthtime_ms,
@@ -354,8 +357,7 @@ function snapshot(db) {
       sessionSum,
       sessions: bySession.length,
       fileIdWithoutFile: one('SELECT COUNT(*) AS n FROM responses r WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.id = r.file_id)').n,
-      ownerWithoutSighting: one(`SELECT COUNT(*) AS n FROM responses r WHERE NOT EXISTS
-        (SELECT 1 FROM sightings s WHERE s.message_id = r.message_id AND s.file_id = r.file_id)`).n,
+      ownerSighted: one('SELECT COUNT(*) AS n FROM responses r JOIN sightings s ON s.message_id = r.message_id AND s.file_id = r.file_id').n,
       sightingWithoutFile: one('SELECT COUNT(*) AS n FROM sightings s WHERE NOT EXISTS (SELECT 1 FROM files f WHERE f.id = s.file_id)').n,
       sightingWithoutRow: one('SELECT COUNT(*) AS n FROM sightings s WHERE NOT EXISTS (SELECT 1 FROM responses r WHERE r.message_id = s.message_id)').n,
       splitDiffers: one('SELECT COUNT(*) AS n FROM responses WHERE cache_write_5m + cache_write_1h <> cache_write').n,
@@ -814,7 +816,7 @@ async function scenarioAgreement() {
     }
     out.orders.push({
       name, order, applied, pure: pureRows, sql: sqlRows,
-      sightings: db.prepare(`SELECT s.message_id || ' @ ' || f.rel_path AS s FROM sightings s JOIN files f ON f.id = s.file_id ORDER BY 1`).all().map((r) => r.s),
+      sightings: db.prepare(`SELECT s.message_id || ' @ ' || f.rel_path AS s FROM ${WHO_HAS} s JOIN files f ON f.id = s.file_id ORDER BY 1`).all().map((r) => r.s),
       rows: db.prepare('SELECT COUNT(*) AS n FROM responses').get().n,
     });
   }
@@ -912,7 +914,7 @@ function checkInvariants(snap, label, between) {
   assert.equal(inv.rows, inv.distinctIds, label + ': COUNT(*) = COUNT(DISTINCT message_id)');
   assert.deepEqual(inv.sessionSum, inv.grand, label + ': per-session sums = grand total for every counter');
   assert.equal(inv.fileIdWithoutFile, 0, label + ': every responses.file_id exists in files');
-  assert.equal(inv.ownerWithoutSighting, 0, label + ': every owner row has its sighting');
+  assert.equal(inv.ownerSighted, 0, label + ': a sighting never repeats what the row of the answer says');
   assert.equal(inv.sightingWithoutFile, 0, label + ': every sighting names a file');
   if (!between) assert.equal(inv.sightingWithoutRow, 0, label + ': every sighting has a response');
   assert.equal(inv.splitDiffers, 0, label + ': 5m + 1h = cache_write on every row');
@@ -1033,7 +1035,7 @@ test('e2e backfill: the worker, parser and store turn a transcript tree into one
   assert.deepEqual(f.backfill.snap.compactions, [{
     uuid: BOUNDARY, file: REL_O, session_id: SID_O, slug: SLUG, ts_ms: BASE + 20000, trigger: 'auto', pre_tokens: 500000, post_tokens: 40000,
   }]);
-  assert.equal(f.backfill.snap.invariants.indexes, 7, 'the indexes are built when the first walk ends');
+  assert.equal(f.backfill.snap.invariants.indexes, 5, 'the indexes are built when the first walk ends');
 });
 
 test('e2e backfill: the design 7.3 invariants hold and the five queries agree with the rows', async () => {

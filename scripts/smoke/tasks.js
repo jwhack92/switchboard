@@ -2,12 +2,12 @@
 
 // Part of the second set (more.js): how far a session is with its own list of
 // tasks (session-tasks.js, public/task-list.js): the header, the panel that
-// follows, the card beside the row, the grid, and a window that is loaded again.
+// follows, the details of the session, the grid, and a window that is loaded again.
 
 const fs = require('fs');
 const path = require('path');
 const { sleep } = require('./app');
-const { row, hasKeyboard } = require('./checks');
+const { openDetails, closeDetails, hasKeyboard } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 
 const EVIL = 'Write <img src=x onerror="window.smokeEvil=1"> the tests of the gate, the lamp and the pier, and run them on every system there is';
@@ -80,14 +80,12 @@ async function checkTasks({ run, page, second, out, session }) {
       if (await page.eval(`(() => { const box = document.getElementById('task-list-panel').getBoundingClientRect(); return box.right > innerWidth || box.bottom > innerHeight || box.left < 0; })()`)) throw new Error('the panel stands out of the window');
       await look(`panel-800-${scale}00`);
       await page.key('Escape', { keyCode: 27 });
-      // The scroll is told with the next frame, and takes a card away.
-      const at = await page.eval(`(async () => { const el = document.querySelector(${JSON.stringify(`${row(session)} .session-summary`)}); el.scrollIntoView({ block: 'center' }); await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); const box = el.getBoundingClientRect(); return { x: box.left + 9, y: box.top + box.height / 2 }; })()`);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-      await page.waitFor('the tasks in the card beside the row', `document.querySelector('#sidebar-details-card:not([hidden])')?.textContent.includes('2 of 9, now: Step 3 of the harbor')`);
-      if (await page.eval(`document.getElementById('sidebar-details-card').getBoundingClientRect().bottom > innerHeight`)) throw new Error('the card stands out of the window');
+      await openDetails(page, session);
+      await page.waitFor('the tasks in the card', `document.querySelector('#sidebar-details-card:not([hidden])')?.textContent.includes('2 of 9, now: Step 3 of the harbor')`);
+      if (await page.eval(`(() => { const box = document.getElementById('sidebar-details-card').getBoundingClientRect(); return box.right > innerWidth || box.bottom > innerHeight || box.top < 0 || box.left < 0; })()`)) throw new Error('the card stands out of the window');
       await look(`card-800-${scale}00`);
-      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 790, y: 590 }); // beside the card, however long it is
-      await page.waitFor('the card to go', `document.getElementById('sidebar-details-card').hidden`);
+      await closeDetails(page);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 790, y: 590 });
     }
   } finally {
     await page.send('Emulation.clearDeviceMetricsOverride');

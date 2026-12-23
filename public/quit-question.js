@@ -32,6 +32,8 @@
         .map((tab) => `${fileName(tab.filePath)} (diff)`));
     }
     add(() => (window.SavedPrompts?.hasUnsaved() ? ['a saved prompt'] : []));
+    // What stands in a dialog (dialogs.js holdFields).
+    add(() => [...document.querySelectorAll('.new-session-overlay')].map((overlay) => overlay.unsavedName?.()).filter(Boolean));
     return names;
   }
 
@@ -96,7 +98,7 @@
     const previous = document.activeElement;
     const close = () => {
       open = null;
-      dialog.close();
+      // Not dialog.close(): that gives the keyboard back while the dialog is still there, and a layer behind would not take it.
       dialog.remove();
     };
     const finish = (answer) => {
@@ -105,13 +107,13 @@
       close();
       // A key that is still down must not go on into the terminal.
       if (byKey) ignoreHeldKey();
-      // Another dialog that was open keeps the keyboard; close() gave it back.
-      if (!document.querySelector('.app-dialog-overlay')) restoreFocusAfterAppDialog(previous);
+      restoreFocusAfterAppDialog(previous);
       window.api.replyQuitQuestion('answer', token, answer);
     };
     const { dialog, first } = build(question, finish);
     dialog.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
     document.body.append(dialog);
+    noteLayer(dialog, () => first.focus(), previous); // dialog-keys.js
     dialog.showModal();
     open = { token, dialog, first, finish, close, openedAt: performance.now(), byKey: false };
     globalThis.logShown?.('question before a quit');
@@ -143,7 +145,11 @@
   for (const type of ['keydown', 'keypress', 'keyup']) window.addEventListener(type, onKey, true);
 
   window.api.onQuitQuestion?.((step, token, data) => {
-    if (step === 'look') window.api.replyQuitQuestion('look', token, unsavedNames());
+    if (step === 'close') {
+      if (open?.token !== token) return;
+      open.close();
+      restoreFocusAfterAppDialog(null);
+    } else if (step === 'look') window.api.replyQuitQuestion('look', token, unsavedNames());
     else if (step === 'ask') {
       show(token, data);
       window.api.replyQuitQuestion('ask', token, true);

@@ -8,7 +8,7 @@
 // searched in a worker (search-store.js), notes in the database of main
 // (knowledge-ipc.js), so neither waits for the other.
 //
-// Depends on: note-list.js (plural), utils.js (cleanDisplayName)
+// Depends on: note-list.js (plural), session-chains.js (SessionChains)
 // Depends on globals, when called: searchInput, searchBar, sessionMap, runSearch
 //   (app.js), clickTab (view-history.js), openNote (note-view.js),
 //   showJsonlViewer (jsonl-viewer.js)
@@ -63,11 +63,11 @@ function drawSearchAlso({ count, noun, tab, tabName, rows, mayBeMore }) {
 }
 
 async function findNotesToo(query, titlesOnly) {
-  const { count, top, reading, instead } = await window.api.searchNotes(query, titlesOnly);
+  const { count, top, reading, words, instead } = await window.api.searchNotes(query, titlesOnly);
   if (instead) return null; // other words than those in the box: "match too" would not be true
   return {
     count, noun: 'note', tab: 'memory', tabName: 'Agent files', mayBeMore: reading,
-    rows: top.slice(0, ALSO_SHOWN).map((note) => ({ title: note.title, where: note.where, open: () => openNote(note) })),
+    rows: top.slice(0, ALSO_SHOWN).map((note) => ({ title: note.title, where: note.where, open: () => openNote(note, { find: titlesOnly ? [] : words }) })),
   };
 }
 
@@ -78,7 +78,7 @@ async function findSessionsToo(query, titlesOnly) {
   return {
     count: ids.length, noun: 'session', tab: 'sessions', tabName: 'Sessions', mayBeMore: coverage === 'reading',
     rows: known.map((session) => ({
-      title: cleanDisplayName(session.name || session.aiTitle || session.summary) || session.sessionId,
+      title: (SessionChains.nameOf(session) || session.sessionId) + SessionChains.partText(session),
       where: '',
       // Its messages: a click on what was found must not start a session.
       open: () => showJsonlViewer(session, passages[session.sessionId]),

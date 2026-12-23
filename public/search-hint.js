@@ -1,6 +1,5 @@
-// search-hint.js: one line under the search box that says what can be typed, while the box has the
-// keyboard and is empty. It lies over the list: if it pushed the list down, the row under the
-// pointer would move away at the click that takes the keyboard out of the box.
+// search-hint.js: what can be typed in the search box, as its title and for a screen reader. It
+// was a line below the box for a while, over the first rows of the list at every click in it.
 //
 // Reads when called: activeTab (app.js)
 
@@ -16,18 +15,6 @@
   if (typeof module !== 'undefined' && module.exports) { module.exports = { HINTS }; return; }
 
   const input = document.getElementById('search-input');
-  const hint = document.createElement('div');
-  hint.id = 'search-hint';
-  hint.hidden = true;
-  document.getElementById('search-bar').append(hint);
-  input.setAttribute('aria-describedby', hint.id); // read out with the box, also while it is not shown
-
-  function paint() {
-    hint.textContent = HINTS[activeTab] || '';
-    hint.hidden = !hint.textContent || !!input.value || document.activeElement !== input;
-  }
-  for (const what of ['focus', 'blur', 'input']) input.addEventListener(what, paint);
-  // Escape and the cross empty the box without an input event.
-  input.addEventListener('keyup', paint);
-  hint.addEventListener('mousedown', (e) => e.preventDefault());
+  const say = () => { input.title = HINTS[activeTab] || ''; };
+  for (const what of ['focus', 'pointerenter']) input.addEventListener(what, say);
 })();

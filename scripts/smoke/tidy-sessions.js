@@ -83,7 +83,7 @@ async function checkTidySessions({ run, out, outside, outsideDir, page, picture 
   await page.waitFor('them to be archived', `${result} === 'Archived ${COUNT - 2} sessions.'`);
   await archivedInLists(COUNT - 2);
   await press('Undo');
-  await page.waitFor('it to be undone', `${result} === 'Took out of the archive: ${COUNT - 2} sessions.'`);
+  await page.waitFor('it to be undone', `${result} === 'Unarchived ${COUNT - 2} sessions.'`);
   await archivedInLists(0);
   // Undo outlives the page: then it is in the status bar.
   await press('Choose all');

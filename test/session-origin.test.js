@@ -41,7 +41,7 @@ test('the card and the menu lead there, and one that is gone is only named', () 
   const window = {};
   const sessionMap = new Map([[id(1), { sessionId: id(1), name: 'Source' }], [id(2), { forkedFrom: id(1) }], [id(3), { forkedFrom: id(9) }]]);
   load(fs.readFileSync(path.join(__dirname, '../public/session-origin.js'), 'utf8'), { file: 'public/session-origin.js', globals: {
-    window, sessionMap, cleanDisplayName: (name) => name, PICONS: { fork: () => '' }, openSessionHere: (session) => opened.push(session.sessionId),
+    window, sessionMap, SessionChains: require('../test-support/no-session-chains'), PICONS: { fork: () => '' }, openSessionHere: (session) => opened.push(session.sessionId),
   } });
   const { menuItems, cardLinks } = window.SessionOrigin;
   assert.equal(cardLinks(id(2))[0].text, 'Source');

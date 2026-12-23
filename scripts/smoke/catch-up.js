@@ -122,7 +122,7 @@ async function runChecks(run, out, results) {
     gitIn(run, run.far, 'push', '-q', 'origin', 'main');
     const was = head('pier');
     await showGit(project);
-    await saysIn('that nothing is known yet', '.bb-text', 'Has all of origin/main');
+    await saysIn('that nothing is known yet, but when that is of', '.bb-text', 'ast fetched');
     if (await page.eval(`[...document.querySelectorAll('.bb-line button')].some((one) => one.offsetParent && one.textContent.startsWith('Bring'))`)) throw new Error('it offers to bring in nothing');
     await press('Fetch from origin');
     await saysIn('how far it is behind', '.bb-text', '2 commits behind origin/main, last fetched just now');

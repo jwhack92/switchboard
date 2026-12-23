@@ -23,7 +23,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const fsp = require('fs/promises');
 const path = require('path');
-const { HELD } = require('./write-whole');
+const { HELD, PATIENT_RETRY_MS } = require('./write-whole');
 
 const { COPYFILE_EXCL, COPYFILE_FICLONE } = fs.constants;
 const HEAD = 64 * 1024, TAIL = 4096;
@@ -100,8 +100,8 @@ async function flush(file) {
 async function rename(from, to) {
   for (let i = 0; ; i++) {
     try { await fsp.rename(from, to); return; } catch (err) {
-      if (i === 5 || !HELD.has(err.code)) throw err;
-      await new Promise((done) => setTimeout(done, 100 * (i + 1)));
+      if (i === PATIENT_RETRY_MS.length || !HELD.has(err.code)) throw err;
+      await new Promise((done) => setTimeout(done, PATIENT_RETRY_MS[i]));
     }
   }
 }

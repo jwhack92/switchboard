@@ -3,12 +3,13 @@ const os = require('os');
 const path = require('path');
 const ctxLimits = require('./ctx-limits');
 const recentPart = require('./token-usage-recent');
+const limitPart = require('./token-usage-limits');
 const { two } = require('./values');
 
 /**
  * Read-only queries behind the Tokens tab (design section 4; build contract 6.4).
  *
- *   createQueries(db, deps) -> { summary(q), models(q), daily(q), sessions(q), context(q), recent(q) }
+ *   createQueries(db, deps) -> { summary(q), models(q), daily(q), sessions(q), context(q), recent(q), limit(q) }
  *
  * Every function is synchronous and returns the design section 4 shape WITHOUT
  * the `scan` field (token-usage.js adds it), or { error: 'bad request: ...' }.
@@ -106,20 +107,27 @@ const SUMS = `
   COUNT(*)                         AS responses,
   COALESCE(SUM(CASE WHEN finalized = 0 THEN 1 ELSE 0 END), 0) AS unfinalized`;
 
-// local_day is a 'YYYY-MM-DD' string, so string comparison is date comparison
-// and idx_resp_day_slug serves every ranged query.
+// local_day is a 'YYYY-MM-DD' string, so string comparison is date comparison.
+// The rows are found by their time (idx_resp_ts): an index by day would be a
+// seventh of the file. Two days more on each side, because no zone is further
+// from UTC and a row can carry the day of the zone before a journey.
+// inDays(range) gives its four values.
+const dayMs = (shift) => `CAST(strftime('%s', ?, '${shift}') AS INTEGER) * 1000`;
+const BETWEEN_DAYS = `local_day >= ? AND local_day <= ? AND ts_ms >= ${dayMs('-2 days')} AND ts_ms < ${dayMs('+3 days')}`;
+const inDays = ({ from, to }) => [from, to, from, to];
+
 const SQL = {
   byKindModel: `
     SELECT kind, model, ${SUMS}
     FROM responses
-    WHERE local_day >= ? AND local_day <= ?
+    WHERE ${BETWEEN_DAYS}
     GROUP BY kind, model
     ORDER BY kind, model`,
 
   byDaySlugModel: `
     SELECT local_day, slug, model, ${SUMS}
     FROM responses
-    WHERE local_day >= ? AND local_day <= ?
+    WHERE ${BETWEEN_DAYS}
     GROUP BY local_day, slug, model
     ORDER BY local_day, slug, model`,
 
@@ -130,7 +138,7 @@ const SQL = {
       MIN(ts_ms) AS first_ts, MAX(ts_ms) AS last_ts,
       COALESCE(MAX(input + cache_write + cache_read), 0) AS peak
     FROM responses
-    WHERE local_day >= ? AND local_day <= ?
+    WHERE ${BETWEEN_DAYS}
     GROUP BY session_id, kind, slug, model
     ORDER BY session_id, kind, slug, model`,
 
@@ -139,7 +147,7 @@ const SQL = {
       MIN(ts_ms) AS first_ts, MAX(ts_ms) AS last_ts,
       COALESCE(MAX(input + cache_write + cache_read), 0) AS peak
     FROM responses
-    WHERE local_day >= ? AND local_day <= ? AND slug = ?
+    WHERE ${BETWEEN_DAYS} AND slug = ?
     GROUP BY session_id, kind, slug, model
     ORDER BY session_id, kind, slug, model`,
 
@@ -151,7 +159,7 @@ const SQL = {
       COUNT(DISTINCT COALESCE(wf_id, '') || '/' || agent_id) AS agents,
       COUNT(DISTINCT wf_id) AS workflows
     FROM responses
-    WHERE local_day >= ? AND local_day <= ? AND kind IN ('subagent', 'workflow')
+    WHERE ${BETWEEN_DAYS} AND kind IN ('subagent', 'workflow')
     GROUP BY session_id, kind`,
 
   agentsForSlug: `
@@ -159,7 +167,7 @@ const SQL = {
       COUNT(DISTINCT COALESCE(wf_id, '') || '/' || agent_id) AS agents,
       COUNT(DISTINCT wf_id) AS workflows
     FROM responses
-    WHERE local_day >= ? AND local_day <= ? AND slug = ? AND kind IN ('subagent', 'workflow')
+    WHERE ${BETWEEN_DAYS} AND slug = ? AND kind IN ('subagent', 'workflow')
     GROUP BY session_id, kind`,
 
   compactionsBetween: `
@@ -190,6 +198,7 @@ const SQL = {
     ORDER BY ts_ms, uuid`,
 
   recent: recentPart.SQL,
+  ...limitPart.SQL,
 };
 
 // --- small pure helpers ---
@@ -492,7 +501,8 @@ function readHandoffs(sessionId, slug, ctxDir, handoffsDir) {
 // --- the two ends of the thread boundary ---
 
 // Every field a request may carry (design section 4).
-const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId', 'fromMs', 'toMs', 'sessionIds'];
+const REQUEST_KEYS = ['from', 'to', 'topN', 'slug', 'sort', 'dir', 'limit', 'offset', 'sessionId', 'fromMs', 'toMs', 'sessionIds',
+  'key', 'family', 'stepMs', 'binsFromMs', 'lengthMs'];
 const WIRE_STRING_MAX = 4096;
 
 // A value no field accepts and postMessage can always clone. A function, a
@@ -770,7 +780,7 @@ function createQueries(db, deps) {
   /** Shared by summary and models: one pass over GROUP BY kind, model. */
   function kindModelPass(range) {
     const pr = pricing();
-    const rows = stmt('byKindModel').all(range.from, range.to);
+    const rows = stmt('byKindModel').all(...inDays(range));
     const totals = zero();
     const byKind = { main: zero(), subagent: zero(), workflow: zero() };
     const perModel = new Map();
@@ -903,7 +913,7 @@ function createQueries(db, deps) {
     }
 
     const pr = pricing();
-    const rows = stmt('byDaySlugModel').all(range.from, range.to);
+    const rows = stmt('byDaySlugModel').all(...inDays(range));
 
     // Pass 1: rank the projects over the whole range.
     const bySlug = new Map();
@@ -1030,7 +1040,7 @@ function createQueries(db, deps) {
     }
 
     const pr = pricing();
-    const args = slug === null ? [range.from, range.to] : [range.from, range.to, slug];
+    const args = slug === null ? inDays(range) : [...inDays(range), slug];
     const rows = stmt(slug === null ? 'bySession' : 'bySessionForSlug').all(...args);
 
     const map = new Map();
@@ -1216,7 +1226,18 @@ function createQueries(db, deps) {
     const { fromMs, toMs } = req;
     if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs > toMs) return bad('fromMs and toMs must be two instants');
     if (toMs - fromMs > recentPart.MAX_SPAN_MS) return bad('the span is too long');
-    return { fromMs, toMs, ...recentPart.recentUse(stmt('recent').iterate(fromMs, toMs), prices(), modelLabel, { fromMs, toMs }) };
+    return { fromMs, toMs, ...recentPart.recentUse(stmt('recent').iterate(fromMs, toMs), prices(), modelLabel, { fromMs, toMs, family: typeof req.family === 'string' ? req.family : '' }) };
+  }
+
+  /** How far a limit of the plan rose between two instants, and how much of that was used here (token-usage-limits.js). */
+  const limitUse = limitPart.createLimitUse({ rowsOf: (name, ...values) => stmt(name).all(...values), prices });
+  function limit(q) {
+    const req = request(q);
+    if (req.error) return req;
+    const { key, family, fromMs, toMs, stepMs, binsFromMs, lengthMs } = req;
+    if (typeof key !== 'string' || !key) return bad('key must name a limit');
+    if (![fromMs, toMs, stepMs, binsFromMs, lengthMs].every(Number.isFinite) || fromMs > toMs || stepMs < 60000) return bad('the span is not one');
+    return { fromMs, toMs, stepMs, ...limitUse({ key, family: typeof family === 'string' ? family : '', nowMs: now(), fromMs, toMs, stepMs, binsFromMs, lengthMs }) };
   }
 
   /**
@@ -1243,6 +1264,7 @@ function createQueries(db, deps) {
     sessions: guarded('sessions', sessions),
     context: guarded('context', context),
     recent: guarded('recent', recent),
+    limit: guarded('limit', limit),
     ofSessions: guarded('ofSessions', ofSessions),
   };
 }

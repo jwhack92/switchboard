@@ -183,6 +183,18 @@ async function runChecks(run, out, results) {
     await alt('ArrowRight');
     await title('tide.md');
     if (!(await page.eval('memoryPanel.getContent()')).startsWith('typed---')) throw new Error('the typed text is gone');
+    // Back and at once forward: the editor that was left has the keyboard until the next picture is drawn.
+    await page.eval(`(async () => {
+      memoryPanel.editorView.focus();
+      const editor = document.activeElement;
+      const alt = (key) => editor.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, altKey: true, bubbles: true, cancelable: true }));
+      alt('ArrowLeft');
+      for (let i = 0; i < 100 && !noteReader.isShown(); i++) await null;
+      if (!noteReader.isShown()) throw new Error('the way back does not begin at once: this proves nothing');
+      alt('ArrowRight');
+    })()`);
+    await sleep(500);
+    await title('tide.md');
     if (fs.readFileSync(files.tide, 'utf8').startsWith('typed')) throw new Error('it was saved without being asked');
   });
 
@@ -290,7 +302,8 @@ async function runChecks(run, out, results) {
     const back = () => page.click('.note-reader .note-nav button', 'Back');
     await page.eval(`document.querySelector(${JSON.stringify(row(files.red))}).click()`);
     await title('Red boats');
-    await page.eval(`document.querySelector('${reader}').scrollTop = 400`);
+    // The title is there before the text, and an empty note does not scroll.
+    await page.waitFor('the text', `(() => { const el = document.querySelector('${reader}'); el.scrollTop = 400; return el.scrollTop === 400; })()`);
     await page.click('#note-graph-btn', 'Graph');
     await page.waitFor('a settled picture', 'document.querySelector(".note-graph")?.dataset.state === "settled"');
     await press('ArrowRight');

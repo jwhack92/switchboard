@@ -206,9 +206,9 @@ async function runChecks(run, out, results) {
     await page.eval('toggleGridView()');
     await page.click('.restore-bar-btn--primary', 'Reopen');
     await page.waitFor('its name in its card of the grid', `document.querySelector('.grid-card[data-session-id=${JSON.stringify(named)}] .grid-card-name')?.textContent === 'Tide log'`, 20000);
-    await page.waitFor('a word of the one whose folder is gone', `document.querySelector('.restore-bar-text')?.textContent.startsWith('1 of 3 sessions did not reopen')`, 20000);
+    await page.waitFor('a word of the one whose folder is gone', `document.querySelector('#status-bar-note .status-note-text')?.textContent.startsWith('1 of 3 sessions did not reopen')`, 20000);
     await page.screenshot(path.join(out, 'gets-5-back-in-the-grid.png'));
-    await page.click('.restore-bar-btn:not(.restore-bar-btn--primary)', 'Forget it');
+    await page.click('#status-bar-note button', 'Forget it');
     await page.waitFor('it in its project', `cachedProjectTree.projects.find((project) => project.id === ${JSON.stringify(made.id)})?.sessions.some((one) => one.sessionId === ${JSON.stringify(named)})`);
     await page.eval('toggleGridView()');
     await pointerAway();

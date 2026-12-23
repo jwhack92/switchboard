@@ -40,6 +40,8 @@
   const RESORT_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>';
   const FOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 4 5 5 5-5M7 20l5-5 5 5"/></svg>';
   const UNFOLD_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 9 5-5 5 5M7 15l5 5 5-5"/></svg>';
+  /** A line that is on or off, and one of several of which one is chosen, with the sign for it. */
+  const dot = (label, checked, onClick) => ({ label, icon: checked ? CHOSEN : NOT_CHOSEN, checked: !!checked, role: 'menuitemradio', onClick });
   const tick = (label, checked, onClick) => ({ label, icon: checked ? TICKED : UNTICKED, checked: !!checked, role: 'menuitemcheckbox', onClick });
   const filterLine = (name, flag, act) => ({
     ...tick(labelOf(name, flag), flag, () => act.toggle(name)),
@@ -60,9 +62,10 @@
    * scripted: { count, shown } of the runs of claude -p; a line only when there are any (scripted-runs.js).
    * labels: { names, on } of the labels in use (session-labels.js), or null. They go into the search box.
    * oneRow: session-chains.js
+   * voice: { on, available }, or null where there is none to switch.
    * view: { group, order }, how the list is put together (list-views.js).
    */
-  function items(flags, act, { keys = {}, hasScheduled = false, scripted = null, labels = null, oneRow = true, groups = {}, view = { group: 'folder', order: 'used' } } = {}) {
+  function items(flags, act, { keys = {}, hasScheduled = false, scripted = null, labels = null, oneRow = true, groups = {}, voice = null, view = { group: 'folder', order: 'used' } } = {}) {
     const oneOf = (part, labels) => Object.entries(labels).map(([name, label]) => (
       { label, icon: view[part] === name ? CHOSEN : NOT_CHOSEN, checked: view[part] === name, role: 'menuitemradio', onClick: () => act.choose(part, name) }));
     const some = [
@@ -102,6 +105,8 @@
         { label: 'Cloud sessions', onClick: () => act.cloud() },
         { label: 'Scheduled tasks', onClick: () => act.schedules() },
         { label: 'Tidy up sessions…', icon: TIDY_ICON, onClick: () => act.tidy() },
+        ...(voice ? [{ sep: true }, { ...tick('Voice', voice.on, () => act.voice()), disabled: !voice.available,
+          title: voice.available ? 'Replies and alerts are read aloud, as chosen in Settings' : 'No voice was found on this computer' }] : []),
       ] },
     ];
   }
@@ -151,7 +156,7 @@
     return parts.flatMap((part, i) => (i ? [{ sep: true }, ...part] : part));
   }
 
-  const api = { items, toggle, turn, plusItems, folderItems };
+  const api = { items, toggle, turn, plusItems, folderItems, tick, dot };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -165,6 +170,11 @@
   const flagsNow = () => ({ running: showRunningOnly, pinned: showStarredOnly, today: showTodayOnly, archived: showArchived, scheduled: showScheduledOnly });
 
   function setFlags(flags) {
+    const isFiltered = ({ running, pinned, today, scheduled }) => [running, pinned, today, scheduled].includes(true);
+    ListPlace.filter(isFiltered(flagsNow()), isFiltered(flags), () => takeFlags(flags));
+  }
+
+  function takeFlags(flags) {
     showRunningOnly = flags.running;
     showStarredOnly = flags.pinned;
     showTodayOnly = flags.today;
@@ -212,12 +222,15 @@
       resort: () => {
         window.SidebarMotion?.letGo();    // the pointer is over the sidebar
         window.ListViews.forget();
+        window.ListStays.forget();
         loadProjects({ resort: true });
       },
       tidy: () => window.TidySessions.open(),
+      voice: switchVoice,
       fold: (fold) => window.FoldAll.setGroups(fold),
     }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window'), switcher: AppKeys.label('switcher'), answers: AppKeys.label('answers'),
-      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, scripted: scriptedNow(), hasScheduled: cachedAllProjects.some((project) => project.sessions.some((session) => session.scheduleId)), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups() }), { anchor: viewBtn });
+      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, scripted: scriptedNow(), hasScheduled: cachedAllProjects.some((project) => project.sessions.some((session) => session.scheduleId)), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups(),
+      voice: window.speech && window.tts ? { on: window.speech.isEnabled(), available: window.tts.isAvailable() } : null }), { anchor: viewBtn });
     const lineOf = (root, label) => [...root.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === label);
     const parent = behind && lineOf(menu, behind);
     if (parent) menu._keys.enter(parent);

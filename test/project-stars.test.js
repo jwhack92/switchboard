@@ -63,9 +63,9 @@ test('a folder with a star that nobody used for a year has its header above an o
   const groups = [
     { path: 'open', hasAboveFold: true, lastUsedMs: 0 }, { path: 'star', starred: true, hasAboveFold: false, lastUsedMs: 0 }, { path: 'old', hasAboveFold: false, lastUsedMs: 0 }];
   assert.deepEqual(SidebarModel.classifyGroups(groups, 1e13), { open: ['open'], recent: ['star'], rest: ['old'] });
-  const body = cut('public/sidebar.js', '  function placeGroups(groups) {', '  function buildProjectGroup(');
+  const body = cut('public/sidebar.js', '  function placeGroups(groups, ', '  function buildProjectGroup(');
   const context = load(`${body}\nthis.placeGroups = placeGroups;`, { file: 'public/sidebar.js', globals: {
-    SidebarModel, anyFilterActive: false, ProjectStars: { has: (folder) => folder === 'star' }, nestWorktrees, worktreeName } });
+    SidebarModel, anyFilterActive: false, opened: new Map(), ListStays: require('../test-support/no-list-stays'), ProjectStars: { has: (folder) => folder === 'star' }, nestWorktrees, worktreeName } });
   const group = (name, visible) => ({ project: { projectPath: name }, visible, lastUsedMs: 0 });
   const placed = context.placeGroups([group('open', [1]), group('star', []), group('old', []), group('open2', [1])]);
   assert.deepEqual(Array.from(placed, ({ project, closed }) => [project.projectPath, closed]), [['star', true], ['open', false], ['open2', false]]);

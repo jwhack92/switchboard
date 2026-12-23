@@ -107,6 +107,8 @@ function updateTaskButton(button, project) {
   const failed = (project?.tasks || []).filter(task => task.run?.state === 'failed').length;
   button.classList.toggle('running', count > 0);
   button.classList.toggle('error', !!project?.taskError || failed > 0);
+  // On the page of a project it is there while there is a task (taskButtonHtml in projects-view.js).
+  if (button.dataset.projectPaths) button.hidden = !(project?.tasks || []).length && !project?.taskError;
   const badge = button.querySelector('.project-task-count');
   if (badge) {
     badge.textContent = count ? String(count) : '';
@@ -200,7 +202,8 @@ function describeTaskEnvFile(envFile) {
 
 // The block every row and the confirmation dialog share. textContent only:
 // every string here comes out of a tasks.json somebody else wrote.
-function appendResolvedFacts(container, task, projectPath) {
+// short: a row of the list, where "in the folder itself" is so of nearly all.
+function appendResolvedFacts(container, task, projectPath, { short = false } = {}) {
   if (task.commandLine) {
     const command = document.createElement('code');
     command.className = 'task-row-command';
@@ -211,7 +214,7 @@ function appendResolvedFacts(container, task, projectPath) {
   const meta = document.createElement('span');
   meta.className = 'task-row-meta';
   const cwd = describeTaskCwd(task.cwd, projectPath);
-  if (cwd.text) {
+  if (cwd.text && !(short && cwd.text === '.')) {
     const cwdEl = document.createElement('span');
     cwdEl.className = `task-row-cwd${cwd.outside ? ' outside' : ''}`;
     cwdEl.textContent = cwd.outside ? `cwd (outside project): ${cwd.text}` : `cwd: ${cwd.text}`;
@@ -318,7 +321,7 @@ function confirmTaskRun(projectPath, confirmation) {
       resolve(result);
     }
     function onKey(event) {
-      if (event.key === 'Escape') { event.stopPropagation(); close(false); }
+      if (event.key === 'Escape' && isTopLayer(overlay)) { event.stopPropagation(); close(false); }
     }
     cancel.addEventListener('click', () => close(false));
     allow.addEventListener('click', () => close(true));
@@ -434,10 +437,11 @@ function renderTaskPopover(project, popover) {
     // caption. The command line below it is the field that is load-bearing.
     detail.textContent = failed
       ? (task.run.error || (task.run.exitCode != null ? `It ended with code ${task.run.exitCode}, so it did not do all of its work. Its output says more.` : 'It did not end well. Its output says more.'))
-      : (task.error || task.detail || (task.type === 'compound' ? 'Compound task' : task.type));
-    copy.append(name, detail);
+      : (task.error || task.detail || (task.type === 'compound' ? 'Compound task' : ''));
+    copy.append(name);
+    if (detail.textContent) copy.append(detail);
     // (a)/(b): the resolved command line, cwd and env file, on every row.
-    appendResolvedFacts(copy, task, taskPath);
+    appendResolvedFacts(copy, task, taskPath, { short: true });
     if (task.type === 'compound' && task.dependsOn?.length) {
       const chain = document.createElement('span');
       chain.className = 'task-row-meta';
@@ -517,10 +521,15 @@ function renderTaskPopover(project, popover) {
 }
 
 function showTaskPopover(project, anchor) {
+  const isSecondPress = openTaskPopover?.anchor === anchor;
   closeTaskPopover();
+  if (isSecondPress) return;
   const previous = document.activeElement;
   const popover = document.createElement('div');
   popover.className = 'task-popover';
+  popover.tabIndex = -1; // one without a task has no button for the keyboard
+  popover.setAttribute('role', 'dialog');
+  popover.setAttribute('aria-label', 'Tasks');
   document.body.appendChild(popover);
   renderTaskPopover(project, popover);
 
@@ -538,6 +547,7 @@ function showTaskPopover(project, anchor) {
     projectPath: project.projectPath, element: popover, anchor, previous,
     projectPaths: project.projectPaths || null, projectId: project.id || null,
   };
+  noteLayer(popover, () => (popover.querySelector('button, [tabindex="0"]') || popover).focus({ preventScroll: true }), previous); // dialog-keys.js
   document.addEventListener('keydown', onTaskPopoverKey, true);
   // Opened with a key: the menu stands at the end of the page, a whole sidebar
   // of Tab away. The key may still be down, and would start the first task.
@@ -549,7 +559,8 @@ function showTaskPopover(project, anchor) {
 }
 
 function dismissTaskPopover(event) {
-  if (openTaskPopover?.element.contains(event.target) || openTaskPopover?.anchor.contains(event.target)) {
+  // The question before a first run is part of it: the row behind it says what became of the answer.
+  if (openTaskPopover?.element.contains(event.target) || openTaskPopover?.anchor.contains(event.target) || event.target.closest?.('.task-confirm-overlay')) {
     document.addEventListener('pointerdown', dismissTaskPopover, { once: true });
     return;
   }
@@ -815,7 +826,7 @@ async function runProjectTask(projectPath, label, { showLog = true } = {}) {
   const run = await withTaskConfirmation(projectPath, label, opts =>
     window.api.startTask(projectPath, label, opts));
   if (!run) return;
-  applyTaskRun(run);
+  applyTaskRun(run, { confirmed: true });
   if (!showLog) return;
   await showTaskLog(projectPath, label);
   if (run.error && !run.running) {
@@ -840,11 +851,12 @@ async function restartProjectTask(projectPath, label, { showLog = true } = {}) {
     if (run?.notRestarted) await alertDialog(run.notRestarted, { title: 'The task was not started again' });
     return;
   }
-  applyTaskRun(run);
+  applyTaskRun(run, { confirmed: true });
   if (showLog) await showTaskLog(projectPath, label);
 }
 
-function applyTaskRun(run) {
+/** confirmed: it was started here, so main has the answer and does not ask again for this command. */
+function applyTaskRun(run, { confirmed = false } = {}) {
   if (!run?.projectPath || !run.label) return;
   // A confirmation prompt is not a run: writing it onto the row would show a
   // task as idle that may in fact still be running.
@@ -852,10 +864,10 @@ function applyTaskRun(run) {
   for (const projects of [cachedProjects, cachedAllProjects]) {
     const project = projects.find(item => item.projectPath === run.projectPath);
     const task = project?.tasks?.find(item => item.label === run.label);
-    if (task) task.run = run;
+    if (task) Object.assign(task, { run }, confirmed && { trusted: true });
   }
   const byPath = tasksByPath.get(run.projectPath)?.tasks?.find(item => item.label === run.label);
-  if (byPath) byPath.run = run;
+  if (byPath) Object.assign(byPath, { run }, confirmed && { trusted: true });
   const log = taskLogViews.get(taskViewKey(run.projectPath, run.label));
   if (log) log.ended = !run.running;
   letGoOfOldTaskLogs();

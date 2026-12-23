@@ -13,7 +13,7 @@ const s = { sessionId: 's1' };
 const live = { alive: true, dismissible: false, unread: false, starred: false, muted: false, isTerminal: false, archived: false };
 const calls = [];
 const act = Object.fromEntries(['stop', 'dismiss', 'rename', 'fork', 'messageHistory', 'changedFiles', 'toggleUnread', 'resumeWithOptions',
-  'togglePin', 'toggleMute', 'moveToWindow', 'copyId', 'toggleArchive', 'takeBack', 'setAside', 'agents', 'work', 'labels', 'keepCopy'].map((name) => [name, () => calls.push(name)]));
+  'togglePin', 'toggleMute', 'moveToWindow', 'details', 'copyId', 'toggleArchive', 'takeBack', 'setAside', 'agents', 'work', 'labels', 'keepCopy'].map((name) => [name, () => calls.push(name)]));
 const names = (items) => items.map((i) => (i.sep ? '-' : i.label));
 const labels = (items) => names(items).filter((name) => name !== '-');
 const disabled = (items) => items.filter((i) => i.disabled).map((i) => i.label);
@@ -23,7 +23,7 @@ const all = (items) => items.flatMap((i) => (i.submenu ? [i, ...all(i.submenu)] 
 
 test('session menu of a live Claude session: reading first, stopping and archiving last, the rest behind "More"', () => {
   const items = M.sessionItems(s, live, act);
-  assert.deepEqual(names(items), ['Message history', 'Changed files', 'Fork', '-', 'Rename…', 'Pin', 'Mark as unread', '-', 'Move to window…', 'More', '-', 'Stop', 'Archive']);
+  assert.deepEqual(names(items), ['Message history', 'Changed files', 'Details', 'Fork', '-', 'Rename…', 'Pin', 'Mark as unread', '-', 'Move to window…', 'More', '-', 'Stop', 'Archive']);
   assert.deepEqual(names(more(items)), ['Agents', 'Work of this session', '-', 'Labels…', 'Mute', 'Keep a copy', '-', 'Copy session ID']);
 });
 
@@ -32,11 +32,11 @@ test('the model is changed only where a program runs that takes it', () => {
   assert.deepEqual([has({}), has({ alive: false }), has({ isTerminal: true })], [true, false, false]);
 });
 
-test('no more than ten entries come before "More", whatever the session is', () => {
+test('no more than eleven entries come before "More", whatever the session is', () => {
   const moves = { label: 'Move to project', items: [{ label: 'Tide' }] };
   for (const facts of [live, { ...live, alive: false, dismissible: true }, { ...live, aside: 'until 3:00 PM', canSetAside: true }, { ...live, alive: false, aside: 'set aside' }]) {
     const l = labels(M.sessionItems(s, facts, act, { moves, parts: [{ label: '1' }, { label: '2' }] }));
-    assert.ok(l.indexOf('More') <= 10, l.join());
+    assert.ok(l.indexOf('More') <= 11, l.join());
   }
 });
 
@@ -45,7 +45,7 @@ test('one that stopped at a limit has an entry to go on, and what it was started
   try {
     const items = M.sessionItems(s, { ...live, aside: '', canSetAside: true, afterLimit: { label: 'Go on after 3:00 PM' } }, act, { moves: { label: 'Move to project', items: [{ label: 'Tide' }] } });
     const l = labels(items);
-    assert.ok(l.includes('Go on after 3:00 PM') && l.indexOf('More') <= 10, l.join());
+    assert.ok(l.includes('Go on after 3:00 PM') && l.indexOf('More') <= 11, l.join());
     assert.ok(!l.includes('Started with: Opus') && labels(more(items)).includes('Started with: Opus'));
     assert.ok(labels(M.sessionItems(s, live, act)).includes('Started with: Opus'));
   } finally { delete globalThis.StartOptions; }
@@ -95,8 +95,8 @@ test('for a session of Claude alone, behind "More": its agents, its labels, a co
   assert.deepEqual(labels(all_.submenu), ['2. now', '1. before']);
 });
 
-test('a terminal has nothing to read, to fork or to archive', () => {
-  assert.deepEqual(labels(M.sessionItems(s, { ...live, isTerminal: true }, act)), ['Rename…', 'Pin', 'Mark as unread', 'Move to window…', 'More', 'Stop']);
+test('a terminal has its details, and nothing to read, to fork or to archive', () => {
+  assert.deepEqual(labels(M.sessionItems(s, { ...live, isTerminal: true }, act)), ['Details', 'Rename…', 'Pin', 'Mark as unread', 'Move to window…', 'More', 'Stop']);
 });
 
 test('only one that has ended can be resumed with options, and only one that runs can change windows', () => {
@@ -112,7 +112,7 @@ test('where it can be filed is one row, and none when there is nowhere', () => {
 });
 
 test('each item calls its own action once and nothing else', () => {
-  const wanted = { 'Message history': 'messageHistory', 'Changed files': 'changedFiles', Fork: 'fork', 'Rename…': 'rename', Pin: 'togglePin', 'Mark as unread': 'toggleUnread',
+  const wanted = { 'Message history': 'messageHistory', 'Changed files': 'changedFiles', Details: 'details', Fork: 'fork', 'Rename…': 'rename', Pin: 'togglePin', 'Mark as unread': 'toggleUnread',
     'Set aside…': 'setAside', 'Move to window…': 'moveToWindow', Agents: 'agents', 'Work of this session': 'work', 'Labels…': 'labels', Mute: 'toggleMute', 'Keep a copy': 'keepCopy', 'Copy session ID': 'copyId', Stop: 'stop', Archive: 'toggleArchive' };
   const items = all(M.sessionItems(s, { ...live, canSetAside: true }, act)).filter((i) => i.onClick);
   assert.deepEqual(items.map((i) => i.label), Object.keys(wanted));

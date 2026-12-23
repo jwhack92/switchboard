@@ -113,6 +113,17 @@ test('with none waiting the window used last comes, minimized or not, with the s
   assert.deepEqual(h.sent.at(-1), [1, 'from-anywhere', 'switcher']);
 });
 
+test('a click on the icon goes to the session that waits; with none the window comes, and nothing opens in it', () => {
+  const h = boot();
+  h.events['browser-window-focus']({}, h.windows[1]);
+  h.trays[0].click();
+  assert.deepEqual([h.did, h.sent], [['front 2'], []]);
+  h.signals = { a: asks };
+  h.owners = { a: 1 };
+  h.trays[0].click();
+  assert.deepEqual(h.sent, [[1, 'show-session', 'a']]);
+});
+
 test('a new window that has the front before it is registered counts as the one used last', () => {
   const h = boot({ windows: 1 });
   const made = { ...h.windows[0], id: 2 };

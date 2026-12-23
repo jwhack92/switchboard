@@ -437,9 +437,8 @@ function page(changes, ignore) {
   for (const file of ['plain-words.js', 'project-git-view.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8'), ctx);
   const repo = { path: '/work/repo', git: true, changes };
   Object.assign(ctx.gitTabState('p1'), { selectedRepo: repo.path });
-  ctx.paintGitFileList(body.querySelector('#git-file-list'), changes, { onPick() {}, onIgnore: (change, button) => ctx.addGitIgnore({ id: 'p1' }, repo, change, button) });
-  const buttons = body.querySelector('#git-file-list').all().filter(el => el.textContent === 'Add to .gitignore');
-  return { ctx, calls, buttons, body, El };
+  const ignoreIt = () => ctx.addGitIgnore({ id: 'p1' }, repo, changes[0]); // "Add to .gitignore" in the menu of the file
+  return { ctx, calls, ignoreIt, body, El };
 }
 
 test('the page shows the message of the one that cannot be read, and opens with one that can', () => {
@@ -455,7 +454,7 @@ test('the page shows the message of the one that cannot be read, and opens with 
     ctx.paintGitRepository({ id: 'p1' }, { repositories, selectedRepo }, body);
     return body.innerHTML + shell.all().map((el) => el.textContent).join(' | ');
   };
-  assert.match(paint(null), /Working tree clean/);
+  assert.match(paint(null), /Nothing has changed since the last commit/);
   assert.match(paint('/work/bad'), /Git cannot read this folder[^]*Git says: index file corrupt[^]*Details/);
   assert.match(paint('/work/plain'), /not a Git repository[^]*Open a terminal here/);
   repositories[1].missing = 'no-git';
@@ -481,30 +480,37 @@ test('the page says in one line which filter was left off', () => {
 
 const change = (name, status) => ({ path: name, oldPath: null, status, indexStatus: ' ', worktreeStatus: 'M' });
 
-test('only the row of an untracked file has the button; it asks main and reads the list again', async () => {
-  const { calls, buttons } = page([change('m.txt', 'modified'), change('r.txt', 'renamed'), change('x.log', 'untracked')], () => ({ ok: true, added: true }));
-  assert.equal(buttons.length, 1);
-  assert.equal(buttons[0].tag, 'button');
-  const done = buttons[0].onclick();
-  assert.equal(buttons[0].disabled, true, 'no second click while the first is at work');
-  await done;
+test('a row and the line of the branch say only what is not so of most', () => {
+  const { ctx } = page([], () => ({}));
+  const said = (indexStatus, worktreeStatus, status = 'modified') => ctx.gitChangeSaid({ status, indexStatus, worktreeStatus });
+  assert.deepEqual([said(' ', 'M'), said('?', '?', 'untracked'), said('M', ' '), said('M', 'M'), said('U', 'U', 'conflicted')], ['', '', 'Staged', 'Staged + unstaged', 'Conflicted']);
+  const sync = (ahead, behind) => ctx.gitSyncText({ ahead, behind });
+  assert.deepEqual([sync(null, null), sync(0, 0), sync(1, 0), sync(2, 3)], ['', '', '1 commit not pushed', '2 commits not pushed · 3 commits behind its remote branch']);
+  const html = (changes) => ctx.gitOverviewHtml({ path: '/r', stats: {}, commits: [{ subject: 'Paint it', shortHash: 'abc', author: 'A', date: '2026-01-01' }], changes, branch: 'main', ahead: 0, behind: 0 });
+  assert.match(html([]), /Last commit: .*Paint it/);
+  assert.doesNotMatch(html([change('m.txt', 'modified')]), /Paint it/, 'with changes they are what one looks for');
+});
+
+test('a file is added to .gitignore by main, and the list is read again', async () => {
+  const { calls, ignoreIt } = page([change('x.log', 'untracked')], () => ({ ok: true, added: true }));
+  await ignoreIt();
   assert.deepEqual(calls, [['ignore', 'p1', '/work/repo', 'x.log'], ['info', 'p1']]);
 });
 
 test('a refusal is shown in the page, and the list is read again', async () => {
   for (const ignore of [() => ({ error: 'no' }), () => { throw new Error('no'); }]) {
-    const { calls, buttons } = page([change('x.log', 'untracked')], ignore);
-    await buttons[0].onclick();
+    const { calls, ignoreIt } = page([change('x.log', 'untracked')], ignore);
+    await ignoreIt();
     assert.deepEqual(calls.slice(1), [['alert', 'no'], ['info', 'p1']]);
   }
 });
 
 test('the page may be built again, or gone, before main answers', async () => {
   const again = page([change('x.log', 'untracked')], () => { again.body.isConnected = false; again.ctx.live = new again.El('div'); return { ok: true }; });
-  await again.buttons[0].onclick();
+  await again.ignoreIt();
   assert.deepEqual(again.calls.at(-1), ['info', 'p1'], 'the list now on the page is read again');
   const left = page([change('x.log', 'untracked')], () => { left.ctx.selectedProject = () => ({ id: 'p2' }); return { ok: true }; });
-  await left.buttons[0].onclick();
+  await left.ignoreIt();
   assert.equal(left.calls.at(-1)[0], 'ignore', 'another project\'s page is left alone');
 });
 

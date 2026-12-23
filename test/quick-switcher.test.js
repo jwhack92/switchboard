@@ -8,6 +8,7 @@ const Module = require('module');
 const { createAppKeys } = require('../public/app-keys');
 const { cut } = require('../test-support/source-cut');
 const { ELEMENTS } = require('../test-support/page-elements');
+const { layerKeys } = require('../test-support/layer-keys');
 const {
   rankQuickSwitchItems, filterQuickSwitchItems, findQuickSwitchItems, quickSwitchKey: switchKey, QUICK_SWITCH_MAX_ROWS,
 } = require('../public/quick-switcher');
@@ -146,11 +147,12 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
     FolderGroups: { nameOf: () => '' },
     cleanDisplayName: (n) => n, shortProjectPath: (p) => p.split('\\').slice(-2).join('/'), formatDate: () => 'then',
     openSession: async (s) => { calls.push(['open', s.sessionId]); return openReply; },
+    showSession: did('show'),
     setActiveSession: (id) => { calls.push(['active', id]); ctx.activeSessionId = id; },
     isTerminalShown: (id) => id === ctx.activeSessionId && !covered && !ctx.historyPanel && !ctx.processView,
     hideAllViewers: () => { calls.push(['uncover']); }, hideProjectChrome: () => { calls.push(['hide project page']); }, onSessionShown: (id) => { calls.push(['project of', id]); },
     clearNotifications: (id) => { calls.push(['clear', id]); },
-    isTopLayer: (overlay) => document.body.children.at(-1) === overlay, // dialog-keys.js
+    ...layerKeys((overlay) => document.body.children.at(-1) === overlay),
     restoreFocusAfterAppDialog: (el) => { calls.push(['focus back']); (el || terminal).focus(); },
     cachedProjects: folders, cachedProjectTree: { projects: open }, gridViewActive: false, historyPanel: null, processView: null,
     viewHistory: { during: (run) => run() }, viewOnScreen: () => view && { kind: view }, WINDOW_SHORTCUTS: { prompts: did('prompts'), 'tear-off': did('move'), 'new-window': did('new window'), start: did('start field'), 'message-all': did('message all') }, messageRecipients: () => running,
@@ -168,7 +170,8 @@ function harness(sessions, { active = null, owned = {}, running = [], live = {},
   const winHeard = [];
   const tabButton = { click() { calls.push(['sessions tab']); ctx.activeTab = 'sessions'; } };
   const query = document.querySelector;
-  document.getElementById = (id) => (id === 'handoff-primary-btn' ? handoff : null);
+  document.getElementById = () => null;
+  ctx.handoffMenuItems = () => (handoff ? [handoff] : []);
   document.querySelector = (selector) => (selector.startsWith('.sidebar-tab') ? tabButton : query(selector));
   ctx.window = { CloudSessions: { isOpen: () => false, open: did('cloud'), startNew: did('new cloud') }, PlanUse: { isOpen: () => false, open: did('plan-use') }, WhileAway: { isOpen: () => false, open: did('away') }, SchedulesPage: { isOpen: () => false, open: did('schedules') }, TidySessions: { isOpen: () => false, open: did('tidy') }, Help: { isOpen: () => false, open: (at) => calls.push(['help', at]) }, addEventListener: (type, fn) => winHeard.push({ type, fn }), removeEventListener: (type, fn) => { const i = winHeard.findIndex(l => l.type === type && l.fn === fn); if (i >= 0) winHeard.splice(i, 1); }, api: {
     getSessionMeta: async (id) => {
@@ -401,7 +404,7 @@ test('the window that comes forward shows the session, and never restarts one th
   h.openSessions.set('ended', { closed: true });
   for (const id of ['open', 'ended', 'unseen', 'unknown']) h.showFromMain(id);
   await h.settle();
-  assert.deepEqual(h.calls, [['uncover'], ['open', 'open'], ['uncover'], ['open', 'unseen']]);
+  assert.deepEqual(h.calls, [['uncover'], ['open', 'open'], ['uncover'], ['show', 'ended'], ['uncover'], ['open', 'unseen']]);
 });
 
 // --- Found in review ---
@@ -546,7 +549,7 @@ test('History and the process view close before a session is shown', async () =>
   assert.deepEqual(h.calls, [...both(false), ['uncover'], ['open', 'a']], 'the focus goes to the session, not back');
   cover(h);
   h.showFromMain('ended');
-  assert.deepEqual(h.calls, both(true), 'nothing is opened: the keyboard goes back to where it was');
+  assert.deepEqual(h.calls, [...both(false), ['uncover'], ['show', 'ended']], 'shown with what it printed last, and not started');
   cover(h);
   h.press('KeyP'); h.typeKey('Enter');
   await h.settle();
@@ -566,6 +569,29 @@ function registryWith(windows) {
     if (before) require.cache[file] = before; else delete require.cache[file];
   }
 }
+
+test('the window used last is known, and lies on top of those that overlap it', () => {
+  const windows = [1, 2, 3].map((id) => {
+    const heard = [];
+    return { id, on: (_type, fn) => heard.push(fn), use: () => heard.forEach((fn) => fn()), isDestroyed: () => false, isMinimized: () => false, isFocused: () => false,
+      getBounds: () => ({ x: 0, y: 0, width: 100, height: 100 }) };
+  });
+  const registry = registryWith(windows);
+  assert.equal(registry.lastUsed(), null);
+  windows.forEach(registry.register);
+  assert.equal(registry.lastUsed().id, 1, 'nobody was in one yet');
+  const at = () => registry.windowAtPoint({ x: 5, y: 5 }).id;
+  for (const id of [3, 1, 2]) windows[id - 1].use();
+  assert.deepEqual([registry.lastUsed().id, at()], [2, 2]);
+  windows[0].use();
+  assert.deepEqual([registry.lastUsed().id, at()], [1, 1]);
+  registry.releaseWindow(1);
+  assert.deepEqual([registry.lastUsed().id, at()], [2, 2]);
+  const early = { ...windows[2], id: 4, isFocused: () => true };
+  windows.push(early);
+  registry.register(early);
+  assert.equal(registry.lastUsed().id, 4, 'it had the front from inside its constructor');
+});
 
 test('focusSession restores and focuses the owner, then tells it which session', () => {
   const calls = [];
@@ -831,7 +857,7 @@ test('only what makes sense now is offered', () => {
   ended.openSessions.get('fix the tools').closed = true;
   ended.messageRecipients = () => [];
   assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'settings', 'stats', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'keys', 'window']);
-  const button = (label, disabled) => ({ textContent: label, style: { display: '' }, getAttribute: () => String(disabled), click() {} });
+  const button = (label, disabled) => ({ does: 'primary', label, disabled, onClick() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');
   assert.equal(named(here({ handoff: button('Hand off', true) })), undefined, 'the button is off');
@@ -908,18 +934,73 @@ test('a pull request finds the sessions main names, and a late answer counts for
 test('words no name has are looked for in the conversations, once typing rests, and the row says where', async () => {
   const waiting = [];
   const h = byId({ search: () => ({ ids: [OLD], passages: { [OLD]: { snippet: 'the foghorn is green' } } }) });
-  h.setTimeout = (run, ms) => { waiting.push({ run, ms }); return waiting.length; };
+  h.setTimeout = (run, ms, more) => { waiting.push({ run, ms, more }); return waiting.length; };
   h.press('KeyP');
   h.typeText('lamp');
   h.typeText('zq');
-  assert.equal(waiting.length, 0, 'found, and too short to ask for');
+  assert.deepEqual(waiting.map((one) => one.ms), [250], 'found by its name: later, and the second is too short to ask for');
   h.typeText('foghorn');
-  assert.deepEqual([h.names(), waiting.map((one) => one.ms), h.calls], [[], [100], []]);
-  waiting[0].run();
+  assert.deepEqual([h.names(), waiting.map((one) => one.ms), h.calls], [[], [250, 100], []]);
+  waiting[1].run(waiting[1].more);
   await settled();
   assert.deepEqual(h.calls, [['search', 'session', 'foghorn', false, 'switcher']]);
   assert.deepEqual(h.names(), ['Old pier']);
   assert.match(h.byClass('quick-switch-where')[0].textContent, /the foghorn is green$/);
+});
+
+test('that the conversations are searched is said when it takes a while, and does not flicker when it does not', async () => {
+  const waiting = [];
+  const h = byId({ search: () => ({ ids: [] }) });
+  h.setTimeout = (run, ms, more) => { waiting.push({ run, ms, more }); return waiting.length; };
+  h.press('KeyP');
+  h.typeText('foghorn');
+  waiting[0].run(waiting[0].more);
+  const footer = () => h.byClass('quick-switch-footer')[0].textContent;
+  assert.equal(footer(), 'Nothing matches');
+  assert.equal(waiting[1].ms, 400);
+  waiting[1].run();
+  assert.match(footer(), /^Searching the conversations/);
+  await settled();
+  assert.equal(footer(), 'Nothing matches');
+});
+
+test('where a name has the word too, the sessions that only said it come behind all others, and what is chosen stays', async () => {
+  const waiting = [];
+  const passages = { [OLD]: { snippet: 'the pier is of wood' }, [ID]: { snippet: 'Pier' } };
+  const h = byId({ search: () => ({ ids: [ID, OLD, '0f0f0f0f-0000-4000-8000-000000000003', 'gone'], passages }) });
+  h.setTimeout = (run, ms, more) => { waiting.push({ run, ms, more }); return waiting.length; };
+  h.press('KeyP');
+  h.typeText('pier');
+  const before = h.byClass('quick-switch-row');
+  const chosen = () => h.byClass('quick-switch-input')[0].attrs?.['aria-activedescendant'];
+  const at = chosen();
+  waiting[0].run(waiting[0].more);
+  await settled();
+  const after = h.byClass('quick-switch-row');
+  assert.deepEqual(after.slice(0, before.length), before, 'the rows of before are the same ones, in their places');
+  assert.deepEqual(h.names().slice(before.length), ['Old pier', 'Lamp'], 'each once, and none that the list does not know');
+  assert.match(h.byClass('quick-switch-where').at(-2).textContent, /the pier is of wood$/);
+  assert.equal(chosen(), at);
+  // The same words again: not asked twice, and there at once.
+  h.typeText('pie');
+  h.typeText('pier');
+  waiting.at(-1).run(waiting.at(-1).more);
+  await settled();
+  assert.equal(h.calls.length, 1);
+  assert.deepEqual(h.names().slice(before.length), ['Old pier', 'Lamp']);
+});
+
+test('what was said adds ten sessions at the most, and says how many more there are', async () => {
+  const many = Array.from({ length: 14 }, (_, i) => session('other' + i));
+  const h = harness([session('pier'), ...many], { search: () => ({ ids: many.map((one) => one.sessionId), passages: {} }) });
+  let ask;
+  h.setTimeout = (run, _ms, more) => { ask = () => run(more); return 1; };
+  h.press('KeyP');
+  h.typeText('pier');
+  ask();
+  await settled();
+  assert.equal(h.names().length, 11);
+  assert.match(h.byClass('quick-switch-footer')[0].textContent, /^4 more/);
 });
 
 test('the id and the resume command of the session on screen are copied; no command for an id a shell would read', async () => {

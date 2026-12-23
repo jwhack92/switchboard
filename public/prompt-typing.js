@@ -29,7 +29,8 @@
 
   // When the box is looked at after the paste. In one write with the text the
   // program takes the Enter as part of the paste.
-  const LOOK_MS = [250, 150, 200, 400, 500];
+  // On a busy computer the program draws it seconds later; a key of the user ends the wait (mayEnter).
+  const LOOK_MS = [250, 150, 200, 400, 500, 1000, 2000, 4000];
   const SETTLE_TRIES = 5;
   const SETTLE_MS = 400;
   // The time Hand off and Ultracode have for their Enter (ctx-handoff.js).
@@ -93,6 +94,9 @@
     if (!data || window.PromptText.TERMINAL_REPLY.test(data)) return;
     keys.set(entry, { count: countOf(entry) + 1, atMs: Date.now() });
   }
+
+  /** When the user or the app last put text or a key into it, or 0. */
+  const typedAt = (entry) => Math.max(keys.get(entry)?.atMs || 0, pasted.get(entry)?.atMs || 0);
 
   const countOf = (entry) => keys.get(entry)?.count || 0;
   const asks = (entry) => typeof sessionSignals !== 'undefined' && !!sessionSignals.get(entry.session.sessionId)?.needsYou;
@@ -306,7 +310,7 @@
     return false;
   }
 
-  const api = { noteKey, isTyping, atRest, notePaste, mayEnter, settled, targetOnScreen, whyNot, check, typeText, typeWhenReady, send, typeCommand, typeSlashCommand, sendCommand };
+  const api = { noteKey, typedAt, isTyping, atRest, notePaste, mayEnter, settled, targetOnScreen, whyNot, check, typeText, typeWhenReady, send, typeCommand, typeSlashCommand, sendCommand };
   if (typeof window !== 'undefined') window.PromptTyping = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

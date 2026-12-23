@@ -12,7 +12,8 @@ const path = require('path');
 const { Worker } = require('worker_threads');
 const { LIMITS } = require('./workers/find-in-files-limits');
 
-const GRACE_MS = 300;       // for the thread to say that it has heard
+const GRACE_MS = 300;       // for the thread to say that it has heard, and twice as long each time a new one was no better
+const GRACE_MOST_MS = 10000;
 const LATE_MS = 1500;       // over its own time limit
 const IDLE_MS = 30000;      // it has the list of files, which the next search uses
 const MAX_WORDS = 1000;
@@ -43,6 +44,7 @@ function createFindInFiles({
   const heard = new WeakSet(); // the pages whose end we hear of
   let closed = false;
   let lastCompletion = 0;
+  let graceMs = GRACE_MS;      // on a busy computer a thread that is well is late, and a new one only makes it busier
 
   const send = (page, message) => { if (!page.isDestroyed()) page.send('find-in-files', message); };
 
@@ -82,7 +84,9 @@ function createFindInFiles({
     }
     if (message.type === 'begin' || message.type === 'stopped') {
       box.answered = true;
+      if (box.waits !== null) graceMs = Math.max(GRACE_MS, graceMs / 2);
       clearTimer(box.waits);
+      box.waits = null;
       return;
     }
     if (message.type === 'completed') { box.completing.get(message.id)?.({ items: message.items, error: message.error }); return; }
@@ -111,7 +115,7 @@ function createFindInFiles({
   /** To the thread. One that was heard from before and does not answer is busy with an expression. */
   function tell(page, box, message, busy) {
     clearTimer(box.waits);
-    if (box.answered) box.waits = setTimer(busy, GRACE_MS);
+    box.waits = box.answered ? setTimer(() => { graceMs = Math.min(graceMs * 2, GRACE_MOST_MS); busy(); }, graceMs) : null;
     box.worker.postMessage(message);
   }
 

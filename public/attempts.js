@@ -192,7 +192,8 @@ const Attempts = (() => {
     const now = running();
     const busy = now.filter((session) => ['running', 'long'].includes(stateForSession(session).state)).length;
     const text = [
-      now.length ? `${plural(now.length, 'session')} of the other attempts ${now.length === 1 ? 'is' : 'are'} stopped.${busy ? ` ${busy} of them ${busy === 1 ? 'is' : 'are'} working right now, and that ends unfinished.` : ''}` : '',
+      now.length ? `${plural(now.length, 'session')} of the other attempts ${now.length === 1 ? 'is' : 'are'} stopped.${busy ? ` ${StopWords.unfinished(busy)}` : ''}` : '',
+      StopWords.stays(now),
       `Attempt ${n} goes on as an ordinary session, on the branch “${task.attempts.find((attempt) => attempt.n === n).branch}”. Nothing is merged or pushed.`,
       rest.length ? 'Next you can choose which worktrees of the others are removed, where nothing would be lost.' : '',
     ].filter(Boolean).join('\n\n');

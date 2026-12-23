@@ -1,0 +1,95 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const git = require('../git');
+const { createSessionLeft } = require('../session-left');
+
+// Which files the running sessions changed and did not commit (session-left.js), with a real git.
+
+const run = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', ...args], { cwd, stdio: 'pipe' });
+const log = { info() {}, warn() {} };
+
+function repository(t, files = ['a.js', 'b.js', 'lib/c.js']) {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'session-left-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  run(root, 'init', '-q');
+  for (const file of files) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), 'old\n');
+  }
+  run(root, 'add', '.');
+  run(root, 'commit', '-q', '-m', 'Begin');
+  return root;
+}
+const later = Date.now() + 60000; // after every commit made here
+const changed = (file, changedMs = later) => ({ path: file, changed: true, changedMs });
+const leftOf = (lists, more = {}) => createSessionLeft({
+  git, log, runningSessions: () => Object.keys(lists).map((key) => ({ key, id: key })), sessionFiles: { list: async (id) => lists[id] }, ...more,
+});
+
+test('each session has its own files that are not committed; what it only read, or committed since, does not count', async (t) => {
+  const root = repository(t);
+  const at = (name) => path.join(root, name);
+  fs.writeFileSync(at('a.js'), 'new\n');
+  fs.writeFileSync(at('lib/c.js'), 'new\n');
+  fs.writeFileSync(at('fresh.js'), 'new\n');
+  const left = await leftOf({
+    one: { files: [changed(at('a.js')), changed(at('b.js')), changed(at('fresh.js'))] },
+    two: { files: [changed(at('a.js')), { path: at('lib/c.js'), changed: false, changedMs: 0 }] },
+    old: { files: [changed(at('a.js'), Date.now() - 3600000)] },
+    none: { files: [] },
+  }).look();
+  assert.deepEqual(left, {
+    one: { count: 2, names: ['a.js', 'fresh.js'] }, two: { count: 1, names: ['a.js'] },
+    old: { count: 0, names: [] }, none: { count: 0, names: [] },
+  });
+});
+
+test('a renamed file is still the one that was changed, and a worktree has files of its own', async (t) => {
+  const root = repository(t);
+  run(root, 'mv', 'a.js', 'z.js');
+  const tree = path.join(root, '.claude', 'worktrees', 'side');
+  run(root, 'worktree', 'add', '-q', '-b', 'side', tree);
+  fs.writeFileSync(path.join(tree, 'b.js'), 'new\n');
+  const left = await leftOf({ main: { files: [changed(path.join(root, 'a.js')), changed(path.join(root, 'b.js'))] }, side: { files: [changed(path.join(tree, 'b.js'))] } }).look();
+  assert.deepEqual(left, { main: { count: 1, names: ['z.js'] }, side: { count: 1, names: ['b.js'] } });
+});
+
+test('what cannot be known is null, and holds up no other: a transcript, a repository without an answer', async (t) => {
+  const root = repository(t);
+  const other = repository(t);
+  fs.writeFileSync(path.join(root, 'a.js'), 'new\n');
+  const slow = { ...git, changedFiles: (top) => (top === other ? new Promise(() => {}) : git.changedFiles(top)) };
+  const lists = { good: { files: [changed(path.join(root, 'a.js'))] }, stuck: { files: [changed(path.join(other, 'a.js'))] }, broken: { error: 'no' } };
+  const left = await leftOf(lists, { git: slow, repositoryMs: 6000 }).look();
+  assert.deepEqual(left, { good: { count: 1, names: ['a.js'] }, stuck: null, broken: null });
+});
+
+test('a file on a network share is not looked up, and nobody says that all is committed', async () => {
+  const left = leftOf({ far: { files: [changed('\\\\server\\share\\a.js')] } }, { findTop: () => assert.fail('it was looked up') });
+  assert.deepEqual(await left.look(), { far: null });
+});
+
+test('files outside of a repository, and before the first commit', async (t) => {
+  const plain = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'session-left-'));
+  t.after(() => fs.rmSync(plain, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(plain, 'a.js'), 'new\n');
+  const lists = { one: { files: [changed(path.join(plain, 'a.js'))] } };
+  assert.deepEqual(await leftOf(lists, { findTop: async () => null }).look(), { one: { count: 0, names: [] } });
+  run(plain, 'init', '-q');
+  assert.deepEqual(await leftOf(lists).look(), { one: { count: 1, names: ['a.js'] } });
+});
+
+test('three windows that ask at once are one question, and each repository is asked once', async (t) => {
+  const root = repository(t);
+  fs.writeFileSync(path.join(root, 'a.js'), 'new\n');
+  let looks = 0;
+  const counted = { ...git, changedFiles: (top) => { looks++; return git.changedFiles(top); } };
+  const left = leftOf({ one: { files: [changed(path.join(root, 'a.js'))] }, two: { files: [changed(path.join(root, 'a.js'))] } }, { git: counted });
+  const answers = await Promise.all([left.look(), left.look(), left.look()]);
+  assert.equal(looks, 1);
+  assert.equal(answers[0], answers[2]);
+});

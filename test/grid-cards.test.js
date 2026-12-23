@@ -34,7 +34,7 @@ function boot({ tab = 'sessions' } = {}) {
     globals: {
       window: {}, PICONS: { dots: () => '' }, openSessionMenu: (session) => log.push('menu ' + session.sessionId), gridViewActive: true, matchMedia: () => ({ matches: false }), activeSessionId: null, activeTab: tab, sortedOrder: [], cachedProjects: [], openSessions,
       sessionMap: new Map(), activePtyIds: new Set(['a', 'b']),
-      cleanDisplayName: String, shortProjectPath: String, formatDate: String,
+      SessionChains: require('../test-support/no-session-chains'), shortProjectPath: String, formatDate: String,
       terminalsEl: element(), placeholder: element(), terminalHeader: element(), gridViewer: element(),
       ...Object.fromEntries(['planViewer', 'statsViewer', 'memoryViewer', 'settingsViewer', 'jsonlViewer', 'terminalArea'].map((name) => [name, element()])),
       sidebarContent: { querySelectorAll: () => [...openSessions.keys()].map((sessionId) => ({ dataset: { sessionId } })) },
@@ -220,6 +220,35 @@ test('a card gets the name of its session when the list is read again', () => {
   page.nameGridCards();
   assert.deepEqual([names.get('a').name.textContent, names.get('a').menu.label], ['Tide log', 'Menu of Tide log']);
   assert.deepEqual([names.get('b').name.textContent, names.get('b').menu.label], ['Ropes', undefined], 'one that is in no list keeps what it says');
+});
+
+test('a card is called what the row in the list is called: after the whole work, for a screen reader too', () => {
+  const { page } = boot();
+  const session = { sessionId: 'a', projectPath: '/p', name: 'Lamp 10' };
+  page.sessionMap.set('a', session);
+  page.SessionChains = { nameOf: () => 'Lamp' };
+  page.wrapInGridCard('a');
+  const card = page.terminalsEl.children.find((el) => el.className === 'grid-card');
+  const name = card.children[0].children.find((el) => el.className === 'grid-card-name');
+  const menu = card.children[0].children.find((el) => el.className === 'grid-card-menu-btn');
+  assert.deepEqual([name.textContent, card.attrs['aria-label'], menu.attrs['aria-label']], ['Lamp', 'Lamp', 'Menu of Lamp']);
+  card.querySelector = (selector) => ({ '.grid-card-name': name, '.grid-card-menu-btn': menu }[selector] || null);
+  page.SessionChains = { nameOf: () => 'Ship' };
+  page.nameGridCards();
+  assert.deepEqual([name.textContent, card.attrs['aria-label'], menu.attrs['aria-label']], ['Ship', 'Ship', 'Menu of Ship']);
+});
+
+test('the cards are named again whenever the list is drawn: a row is called after the work or not by what stands behind it', () => {
+  const order = [];
+  load(cut('public/app.js', 'function refreshSidebar(', '// --- The filters this window had before a reload'), {
+    file: 'public/app.js',
+    globals: {
+      searchMatchIds: null, showArchived: false, cachedProjects: [], cachedAllProjects: [], window: {},
+      SessionChains: { fold: () => { order.push('fold'); return { projects: [] }; } },
+      renderProjects: () => order.push('rows'), nameGridCards: () => order.push('cards'), showSessionsFound() {},
+    },
+  }).refreshSidebar();
+  assert.deepEqual(order, ['fold', 'rows', 'cards']);
 });
 
 test('the grid opens with the marks of all cards brought up to date once, after the last of them', () => {

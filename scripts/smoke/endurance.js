@@ -25,7 +25,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { App, waitFor, sleep } = require('./app');
-const { row, shown, viewMessages, newWindow, openOlder, programOf, says, hasKeyboard, isAlive } = require('./checks');
+const { row, shown, viewMessages, openGitHistory, newWindow, openOlder, programOf, says, hasKeyboard, isAlive } = require('./checks');
 const { makeTranscript, LONG_BYTES } = require('./transcripts');
 const { preparePage, measurePage, measureMain, heapSnapshot, trend, middle } = require('./measure');
 
@@ -145,7 +145,7 @@ function steps({ run, app, windows }) {
     ['git', async () => {
       const { page, sessions } = first;
       await switchTo(page, sessions[0].id);
-      await page.click('#terminal-history-btn', 'History');
+      await openGitHistory(page);
       await page.waitFor('the commits', 'document.querySelectorAll(".gg-panel .gg-subject").length > 5', WAIT_MS);
       await page.click('.gg-panel .gg-row-commit .gg-subject', 'a commit');
       await sleep(300);

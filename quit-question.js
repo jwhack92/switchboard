@@ -7,8 +7,8 @@
 // (public/quit-question.js), and the quit goes on only with its answer.
 //
 // The worst fault here is an app that cannot be closed. So the quit goes on
-// without an answer whenever none can come: no window with a page that works, a
-// page that does not answer within ANSWER_MS, any error in here. It is never
+// without an answer whenever none can come: no window at all, any error in here.
+// Where no page works or answers within ANSWER_MS, a box of the system asks. It is never
 // held while the computer shuts down, and never twice.
 //
 // Sessions that can go on without the app (kept-sessions.js) go on in every quit
@@ -25,6 +25,7 @@ const ANSWER_MS = 3000;
 /** An agreed quit that has not begun by then did not happen: an update that could not be installed. */
 const AGREED_MS = 60000;
 const MOST_FILES = 200;
+const LATE = Symbol('the page that has the question does not answer any more');
 
 /**
  * look(unsaved)      quit-work.js: a promise of what would be lost
@@ -33,10 +34,11 @@ const MOST_FILES = 200;
  * ending()           a quit is under way already, or the computer shuts down
  * openSession(id)    shows a session in its window
  * keeps()            sessions run that can go on without the app
+ * askNatively(question, signal)  the same question in a box of the system, for when no page answers: 'keep', 'stop' or null. signal: takes it away
  * prepare()          what has to be done for them first: a promise, a short one
  */
 function createQuitQuestion({
-  app, ipcMain, registry, log, look, describe, enabled, ending, openSession, keeps = () => false, prepare = async () => {},
+  app, ipcMain, registry, log, look, describe, enabled, ending, openSession, askNatively = null, keeps = () => false, prepare = async () => {},
   platform = process.platform, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let round = null;  // the question that is being prepared or is open
@@ -109,32 +111,50 @@ function createQuitQuestion({
       const ends = ['destroyed', 'render-process-gone', 'did-navigate'];
       now.again = () => {
         bringToFront(win);
-        ask(now, win, 'ask', question).then((shown) => { if (shown === null) settle('keep'); });
+        ask(now, win, 'ask', question).then((shown) => { if (shown === null) settle(LATE); });
       };
       bringToFront(win);
       const shown = await ask(now, win, 'ask', question);
       if (shown === null) { now.shownIn = null; now.again = null; continue; }
       if (!isOpen(win)) return null;
       for (const event of ends) page.on(event, lost);
-      try { return await answer; } finally { for (const event of ends) page.off(event, lost); }
+      let said;
+      try { said = await answer; } finally { for (const event of ends) page.off(event, lost); }
+      return said === LATE ? withoutPage(question, now, windows) : said;
     }
-    log.warn('[quit] no page showed the question, so the quit goes on');
-    return 'keep';
+    return withoutPage(question, now, windows);
+  }
+
+  /** On a computer that is busy the pages can be late, and what works must not end for that. */
+  async function withoutPage(question, now, windows) {
+    if (!askNatively || !question) {
+      log.warn('[quit] no page answered, so the quit goes on without the question');
+      return 'keep';
+    }
+    log.info('[quit] no page answered in time: asked in a box of the system');
+    // A page that draws the question late: nobody waits for its answer any more, so its buttons would do nothing.
+    now.shownIn = null;
+    for (const win of windows.filter(isOpen)) try { win.webContents.send('quit-question', 'close', now.token); } catch {}
+    for (;;) {
+      // The box can lie behind the windows: another quit takes it away and shows it anew. A Mac cannot take it away.
+      const away = new AbortController();
+      now.again = platform === 'darwin' ? null : () => away.abort();
+      const answer = await askNatively(question, away.signal);
+      if (answer !== null || !away.signal.aborted) return answer;
+    }
   }
 
   /** 'keep': the quit goes on, and with it what can go on without the app. 'stop': that ends too. Anything else: the app stays. */
   async function answerOf(now, windows) {
-    if (!windows.length) return 'keep';
+    if (!windows.length && !now.isNative) return 'keep';
     const replies = await Promise.all(windows.map(async (win) => ({ win, unsaved: await ask(now, win, 'look') })));
     const awake = replies.filter(({ unsaved }) => unsaved !== null);
-    if (!awake.length) {
-      log.warn('[quit] no page answered, so the quit goes on without the question');
-      return 'keep';
-    }
+    if (!awake.length) return withoutPage(askNatively && describe(await look([]), now.what), now, windows);
     const unsaved = awake.flatMap((reply) => (Array.isArray(reply.unsaved) ? reply.unsaved : []))
       .filter((name) => typeof name === 'string').slice(0, MOST_FILES);
     const question = describe(await look(unsaved), now.what);
     if (!question) return 'keep';
+    if (awake.length < windows.length) question.lines.push('A window gave no answer: text in it may not be saved');
     const parts = [question.goesOn, question].filter(Boolean);
     now.ids = parts.flatMap((part) => part.sessions.map((session) => session.id));
     const count = parts.reduce((sum, part) => sum + part.sessions.length + part.more, 0);
@@ -159,9 +179,11 @@ function createQuitQuestion({
   function hold({ what = 'quit', first = null, go = () => app.quit() } = {}) {
     if (agreed || ending()) return false;
     if (round) { round.again?.(); return true; }
-    const windows = enabled() ? registry.allWindows().filter(canAnswer) : [];
-    if (!windows.length && !keeps()) return false;
-    const now = round = { token: ++count, what, first, waiting: new Set(), ids: [], shownIn: null, settle: () => {}, again: null };
+    const open = enabled() ? registry.allWindows() : [];
+    const windows = open.filter(canAnswer);
+    const isNative = !windows.length && open.length > 0 && !!askNatively; // every page has crashed
+    if (!windows.length && !isNative && !keeps()) return false;
+    const now = round = { token: ++count, what, first, waiting: new Set(), ids: [], shownIn: null, settle: () => {}, again: null, isNative };
     answerOf(now, windows).catch((err) => {
       log.error('[quit] the question failed, so the quit goes on:', err);
       return 'keep';

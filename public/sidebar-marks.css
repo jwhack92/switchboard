@@ -22,6 +22,20 @@
 .session-unread { color: var(--c-accent-82); }
 .session-unopened { color: var(--c-failed-73); }
 
+/* ---- One color for one kind of thing ----
+   Amber and red are for a session that needs you, blue is for one that works. What
+   else a row says is gray, and only what calls for you is filled. */
+#sidebar-content .arrow { color: var(--c-quiet-72c); }
+.session-pill:not(.error, .attention) { padding: 0; color: var(--c-quiet-78e); font-weight: 400; }
+#sidebar-content .session-item[data-state="long"] .session-time { display: none; }    /* one time in a row: how long it works */
+#sidebar-content .session-marks :is(.session-pin, .session-elsewhere, .handoff-bolt):not(:hover) { color: var(--c-quiet-72c); }
+#sidebar-content .pane-tag--schedule { padding: 0; background: none; color: var(--c-quiet-72c); }
+#sidebar-content .pane-tag--schedule .mark-label { display: none; }    /* its tooltip and the details card say it */
+
+/* ---- What is of use only while something is searched, or while it is on ---- */
+#search-bar:not(:focus-within, .has-query) #search-titles-toggle:not(.active) { opacity: 0; pointer-events: none; }    /* the keyboard still finds it */
+#status-bar-speech:not(:has(> :not([hidden]))) { display: none; }
+
 /* Where a session matches a search: one line under its row. */
 #sidebar-content .session-item.has-passage { height: auto; padding-bottom: 4px; }
 #sidebar-content .session-item.has-passage { --head-h: var(--row-h, 32px); }    /* what stands above the lines */
@@ -42,6 +56,10 @@
   #sidebar-content .session-pill { padding: 0 3px; }
   #sidebar-content .session-data { gap: 3px; }
 }
+/* The sign of the row says the same, and its word is there. Without room for the word it stands for it. */
+@container sidebar (min-width: 200.1px) {
+  #sidebar-content .session-pill:not(.limit) .pill-sym { display: none; }
+}
 
 /* Nor is a row out of view: a change of one of 200 would lay out all of them. One with lines
    of a search has no height of its own, so it is said what it will be: its head, 4px below, and for each
@@ -55,7 +73,9 @@
 .older-folder { content-visibility: auto; contain-intrinsic-block-size: auto 240px; }
 
 /* ---- The keyboard ---- */
-#sidebar-content [role="treeitem"] { scroll-margin: 48px 0 26px; }    /* not under the count line, the head of the fold or a chip */
+/* Not under the count line, the head of the fold or a chip. Buttons too: one in the head of a
+   folder is scrolled to by itself. Those in the three lines that lie over the list never move. */
+#sidebar-content :is([role="treeitem"], button, input, .session-passage):not(#sidebar-countline *, .edge-chip, .older-fold-head *) { scroll-margin: 48px 0 26px; }
 #sidebar-content [role="treeitem"]:focus { outline: none; }
 #sidebar-content [role="treeitem"]:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; border-radius: 6px; }
 #sidebar-content :is(button, .session-passage):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
@@ -69,11 +89,9 @@
 
 /* ---- Contrast themes take every background and shadow away ---- */
 @media (forced-colors: active) {
-  .session-pill:not([hidden]),
+  .session-pill:is(.error, .attention):not([hidden]),
   .edge-chip { border: 1px solid CanvasText; }
-  .ctx-bar { forced-color-adjust: none; outline: 1px solid GrayText; }
-  #sidebar-content .session-item.jumped .session-row,
-  .sessions-more-toggle.jumped { outline: 2px solid Highlight; outline-offset: -2px; }
+  #sidebar-content .session-item.jumped .session-row { outline: 2px solid Highlight; outline-offset: -2px; }
   #sidebar-content [role="treeitem"]:focus-visible { outline-color: Highlight; }
   #sidebar-content .session-item.active:focus-visible { outline-color: CanvasText; }
   #view-menu-btn.active { border-color: Highlight; }

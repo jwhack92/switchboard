@@ -52,7 +52,9 @@ function sameFile(pair, newPath) {
 function prepareMoved(db) {
   const pairs = db.prepare(PAIRS_SQL + '\nORDER BY o.id, n.id');
   const still = db.prepare(PAIRS_SQL + ' AND o.id = ? AND n.id = ?');
-  const batch = db.prepare('SELECT message_id FROM sightings WHERE file_id = ? LIMIT ' + MOVE_BATCH);
+  const owned = db.prepare('SELECT message_id FROM responses WHERE file_id = ? LIMIT ' + MOVE_BATCH).pluck();
+  const seen = db.prepare('SELECT message_id FROM sightings WHERE file_id = ? LIMIT ' + MOVE_BATCH).pluck();
+  const ownerOf = db.prepare('SELECT file_id FROM responses WHERE message_id = ?').pluck();
   const see = db.prepare('INSERT OR IGNORE INTO sightings (message_id, file_id) VALUES (?, ?)');
   const own = db.prepare('UPDATE responses SET file_id = ?, slug = ? WHERE message_id = ? AND file_id = ?');
   const unsee = db.prepare('DELETE FROM sightings WHERE message_id = ? AND file_id = ?');
@@ -62,20 +64,25 @@ function prepareMoved(db) {
   return {
     // Every pair there is now. Costs nothing while no file is missing.
     pairs: () => pairs.all(),
-    // One step of a pair. True when the pair needs no other step. Each step
-    // leaves a store that is right as it is (a response and the sighting of its
-    // owner move together, the files row goes last), so a quit between two steps
-    // loses nothing: the pair is found again at the end of the next walk.
+    // One step of a pair: what the old path owned, then what it only had too. True
+    // when the pair needs no other step. Each step leaves a store that is right as it
+    // is (the files row goes last), so a quit between two steps loses nothing: the
+    // pair is found again at the end of the next walk.
     step: db.transaction((pair) => {
       const p = still.get(pair.oldId, pair.newId);
       if (!p) return true;        // the old file is back, or the new one was reset or is gone
-      const ids = batch.all(p.oldId);
-      for (const { message_id: id } of ids) {
-        see.run(id, p.newId);
-        own.run(p.newId, p.slug, id, p.oldId);   // only what the old path owned
-        unsee.run(id, p.oldId);
+      const ids = owned.all(p.oldId);
+      for (const id of ids) {
+        own.run(p.newId, p.slug, id, p.oldId);
+        unsee.run(id, p.newId);     // the owner is not remembered as one that has it too
       }
       if (ids.length === MOVE_BATCH) return false;
+      const others = seen.all(p.oldId);
+      for (const id of others) {
+        if (ownerOf.get(id) !== p.newId) see.run(id, p.newId);
+        unsee.run(id, p.oldId);
+      }
+      if (others.length === MOVE_BATCH) return false;
       compactions.run(p.newId, p.slug, p.oldId);
       dropFile.run(p.oldId);
       return true;

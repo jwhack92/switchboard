@@ -36,7 +36,7 @@ Under a note stands which notes link to it, and which of its own links lead nowh
 
 **Graph** over the list draws the notes as dots and the links as lines. Each folder has a color.
 
-- **This note** shows the open note and what is up to three links away. **Everything** shows all notes.
+- **This note** shows the open note and what is up to three links away. **Everything** shows all notes, and is there first when no note is on screen.
 - **Filter** dims all but the notes whose title or folder has the words.
 - Drag to move, turn the mouse wheel to zoom, and click a dot to open its note. **Fit** shows everything again.
 - With the keyboard: the arrow keys go from dot to dot, `Enter` opens the note, `Esc` closes the graph.

@@ -147,7 +147,7 @@ test('Reopen and Dismiss each call their handler once and remove the bar', () =>
 /** status: what main answers now. list: what it hands out after an answer (or at once, with 'auto'). */
 function start({ status = null, list = null, auto = false, ready = Promise.resolve(), openOne, acceptFails = false } = {}) {
   const page = fakePage();
-  const h = { page, status, calls: [], opened: [], shown: [] };
+  const h = { page, status, calls: [], opened: [], shown: [], said: [] };
   let handOut = auto ? list : null;
   const api = {
     restoreStatus: async () => h.status,
@@ -166,6 +166,7 @@ function start({ status = null, list = null, auto = false, ready = Promise.resol
     openOne: openOne || (async (e) => { h.opened.push(e.sessionId); }),
     showActive: (id) => h.shown.push(id),
     wait: async () => {},
+    say: (text, action) => { h.said.push(text); h.action = action; },
   });
   return h;
 }
@@ -256,26 +257,16 @@ test('check: an answer from main that was on its way when the button was pressed
   assert.equal(h.page.bars().length, 0);
 });
 
-test('sessions that did not reopen are named by count and reason, until closed', async (t) => {
+test('sessions that did not reopen are named by count and reason, in the status bar: a bar would push down the ones that did', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const h = start({ list: LIST, auto: true, openOne: async (e) => { if (e.sessionId === 'a') throw new Error('project directory no longer exists: /work/a'); } });
   await settle();
-  assert.equal(h.page.message(), '1 of 2 sessions did not reopen (project directory no longer exists: /work/a). It stays on the list for the next start.');
-  h.page.button('Close').click();
+  assert.deepEqual(h.said, ['1 of 2 sessions did not reopen (project directory no longer exists: /work/a). It stays on the list for the next start.']);
   assert.equal(h.page.bars().length, 0);
-  assert.ok(!h.calls.includes('forget'), 'closed, it stays on the list');
-});
-
-test('Forget takes the sessions that did not reopen off the list: one that never can would come back at every start', async (t) => {
-  t.mock.method(console, 'warn', () => {});
-  const one = start({ list: LIST, auto: true, openOne: async (e) => { if (e.sessionId === 'a') throw new Error('x'); } });
-  await settle();
-  one.page.button('Forget it').click();
-  assert.equal(one.calls.at(-1), 'forget');
-  assert.equal(one.page.bars().length, 0);
-  const both = start({ list: LIST, auto: true, openOne: async () => { throw new Error('x'); } });
-  await settle();
-  assert.ok(both.page.button('Forget them'));
+  assert.ok(!h.calls.includes('forget'), 'it stays on the list');
+  assert.equal(h.action.label, 'Forget it');
+  h.action.run();
+  assert.equal(h.calls.at(-1), 'forget', 'one that never can would come back at every start');
 });
 
 test('a session that opened and whose program then did not start is counted too, during the restore or after it', async (t) => {
@@ -286,15 +277,10 @@ test('a session that opened and whose program then did not start is counted too,
     if (e.sessionId === 'b') { late.a('error code: 193'); throw new Error('no folder'); }
   } });
   await settle();
-  assert.equal(h.page.message(), '2 of 4 sessions did not reopen (error code: 193). They stay on the list for the next start.');
+  assert.deepEqual(h.said, ['2 of 4 sessions did not reopen (error code: 193). They stay on the list for the next start.']);
   late.c('x');
-  assert.equal(h.page.bars().length, 1);
-  assert.match(h.page.message(), /^3 of 4 sessions/);
-  h.page.button('Close').click();
-  late.d('x');
-  assert.match(h.page.message(), /^4 of 4 sessions/);
-  h.page.button('Forget them').click();
-  assert.equal(h.calls.at(-1), 'forget');
+  assert.match(h.said.at(-1), /^3 of 4 sessions/);
+  assert.equal(h.action.label, 'Forget them');
 });
 
 // --- app.js: opening one session behind whatever is on screen ---
@@ -330,6 +316,8 @@ function bootOpen({ sessions = [], open = {}, ownedElsewhere = [], reply = { ok:
         updateGridCount: () => calls.push('count'),
         fitAndScroll: (made) => calls.push('fit ' + made.session.sessionId),
         fitUnseen: (made) => calls.push('fit unseen ' + made.session.sessionId),
+        endHistory: (_made, done) => done(),
+        askForRedraw: (made) => calls.push('redraw ' + made.session.sessionId),
         pollActiveSessions: () => calls.push('poll'),
         activePtyIds: new Set(), refreshSidebar() {}, flushTerminalBuffer() {},
         window: { api: {
@@ -351,6 +339,20 @@ test('openRestoredSession resumes from the recorded directory, and shows and foc
   await h.ctx.openRestoredSession(entry('a'));
   assert.deepEqual(h.calls, [['open', 'a', '/work/a', false, { from: '/work/a', hasTranscript: true, unlessOpenElsewhere: true }], 'fit unseen a', 'poll']);
   assert.equal(h.openSessions.get('a').session, known, "the row's own session, not a copy: a re-key changes it in place");
+});
+
+test('one that ran on is asked for a new drawing when it opens behind another or gets a card, and not twice on screen', async () => {
+  const running = { ok: true, reattached: true };
+  for (const [boot, wanted] of [
+    [{ reply: running }, ['fit unseen a', 'redraw a']],
+    [{ reply: running, grid: true }, ['card a', 'count', 'fit a', 'redraw a']],
+    [{ reply: running, clicked: true }, ['size a 100x40']],
+    [{ grid: true }, ['card a', 'count', 'fit a']], // it has just started, and draws itself
+  ]) {
+    const h = bootOpen({ sessions: [entry('a')], ...boot });
+    await h.ctx.openRestoredSession(entry('a'));
+    assert.deepEqual(h.calls.slice(1, -1), wanted);
+  }
 });
 
 test('openRestoredSession starts a new shell for a terminal, under the id its name is kept by', async () => {

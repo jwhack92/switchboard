@@ -402,7 +402,7 @@ test('preload passes the context and asks for the roots', () => {
 test('db.getProjectPathsBySlug reads the distinct project paths of one slug', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'db.js'), 'utf8');
   assert.ok(source.includes("db.prepare('SELECT DISTINCT projectPath FROM session_cache WHERE slug = ?')"));
-  assert.match(source, /getCachedSession, getProjectPathsBySlug,/);
+  assert.match(source, /getTextsAfter, getProjectPathsBySlug,/);
 });
 
 // --- a disk that does not answer ---

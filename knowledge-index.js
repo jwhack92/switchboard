@@ -3,7 +3,7 @@
 // search index. The memory files themselves are memory-index.js; what links to what is link-index.js.
 //
 // It works as memory-index.js does: passes run in the background one after another, a pass reads only
-// files whose time or size changed, and nothing here holds the main thread for long.
+// files whose times or size changed, and nothing here holds the main thread for long.
 //
 // All of these files are read only. They are never handed to the lists that say what may be saved
 // (save-containment.js), and read() is the one place that says which of them the page may see: a file
@@ -35,6 +35,8 @@ const NO_ANSWER = { state: 'failed', error: 'its drive or share does not answer'
 
 const breathe = () => new Promise(setImmediate);
 const partId = (file, i) => (i ? `${file}\u001f${i}` : file);
+/** A copy or a sync can give a note new text and the time and size of the old one. ctimeMs is then another one all the same. */
+const isSameFile = (a, b) => a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.size === b.size;
 const folderName = (dir) => path.basename(dir) || dir;
 
 /**
@@ -149,7 +151,7 @@ function createKnowledgeIndex({
 
   /** Reads one file and puts it into the links and the search index. False: nothing is different now. */
   async function take({ kind, file, where, group }, isOver) {
-    const known = { kind, mtimeMs: file.mtimeMs, size: file.size, title: '', parts: 1, error: '', written: false };
+    const known = { kind, mtimeMs: file.mtimeMs, ctimeMs: file.ctimeMs, size: file.size, title: '', parts: 1, error: '', written: false };
     let content;
     try { content = (await readText(file.path)).content; } catch (err) {
       if (isOver()) return false;
@@ -187,7 +189,7 @@ function createKnowledgeIndex({
     // After its search rows: a stop in between only means that it is read again.
     try {
       const keys = [...new Set(step.value.map((link) => link.key))].slice(0, MOST_KEPT_KEYS);
-      reads.put({ path: file.path, kind, mtimeMs: known.mtimeMs, size: known.size, title: known.title, name: noteName(content), parts: known.parts, keys: JSON.stringify(keys) });
+      reads.put({ path: file.path, kind, mtimeMs: known.mtimeMs, ctimeMs: known.ctimeMs, size: known.size, title: known.title, name: noteName(content), parts: known.parts, keys: JSON.stringify(keys) });
     } catch (err) { log.warn('[knowledge] the next start reads this note again: ' + err.message); }
     return true;
   }
@@ -205,10 +207,10 @@ function createKnowledgeIndex({
       await pause();
       if (isOver()) return;
       const r = known.get(`${kind}\0${file.path}`);
-      if (!r || texts.has(file.path) || r.mtimeMs !== file.mtimeMs || r.size !== file.size) continue;
+      if (!r || texts.has(file.path) || !isSameFile(r, file)) continue;
       if (!Array.from({ length: r.parts }, (_, i) => partId(file.path, i)).every((id) => rows[kind].has(id))) continue;
       const found = JSON.parse(r.keys).map((key) => ({ key }));
-      texts.set(file.path, { kind, mtimeMs: r.mtimeMs, size: r.size, title: r.title, parts: r.parts, error: '', written: true });
+      texts.set(file.path, { kind, mtimeMs: r.mtimeMs, ctimeMs: r.ctimeMs, size: r.size, title: r.title, parts: r.parts, error: '', written: true });
       links.set(kind, file.path, { found, name: r.name, title: titleOf(file), where, group });
     }
   }
@@ -272,7 +274,7 @@ function createKnowledgeIndex({
     const left = wanted.filter(({ file, kind }) => {
       const known = texts.get(file.path);
       // One that failed is tried again: it may have been locked by another program, and looks the same after.
-      return !known || !known.written || known.error || known.kind !== kind || known.mtimeMs !== file.mtimeMs || known.size !== file.size;
+      return !known || !known.written || known.error || known.kind !== kind || !isSameFile(known, file);
     });
     let isRead = false;
     // The names first: reading hundreds of files takes a while. For a few it would only draw the list twice.

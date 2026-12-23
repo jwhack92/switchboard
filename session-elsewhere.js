@@ -20,6 +20,8 @@ const FILE = /^([1-9]\d*)\.json$/;
 const CLOCK_SLACK_MS = 1000; // the two times are read by two programs
 const SAMPLE_WITHIN_MS = 6000; // the first PowerShell of a day can take some seconds
 const ANSWER_WITHIN_MS = 10000;  // claude agents
+const ENDS_TRIES = 15; // a busy computer takes its time to end one
+const LOOK_AGAIN_MS = [15000, 30000, 60000, 120000, 300000]; // after a process list that did not come
 const ENDS_WITHIN_MS = 1000;    // a program after its terminal
 const HELD_MS = 50;           // Windows: a scanner holds a file that was just written; or it is half written
 const HELD_TRIES = 6;
@@ -76,13 +78,25 @@ function createSessionElsewhere({
     try {
       const sample = await sampler.sample();
       for (const file of files) verdicts.set(keyOf(file), isSameProcess(sample, file.pid, file.startedAt));
+      lost = 0;
     } catch (err) {
       log.warn(`[elsewhere] no process list: ${err.message}`);
-      for (const file of files) verdicts.set(keyOf(file), null);
+      // Not known, and so asked again: kept as an answer, the row would never get its mark.
+      for (const file of files) verdicts.delete(keyOf(file));
+      lookAgain();
     } finally {
       clearTimeout(tooLong);
       sampler.stop();
     }
+  }
+
+  let lost = 0;
+  let rests = false; // each list costs a PowerShell: until then no change of a file starts another
+  function lookAgain() {
+    const ms = LOOK_AGAIN_MS[Math.min(lost, LOOK_AGAIN_MS.length - 1)];
+    const isLast = ++lost > LOOK_AGAIN_MS.length;
+    rests = true;
+    later(() => { rests = false; if (!isLast) changed(); }, ms)?.unref?.();
   }
 
   async function look() {
@@ -95,7 +109,7 @@ function createSessionElsewhere({
         const known = new Set(files.map(keyOf));
         for (const key of verdicts.keys()) if (!known.has(key)) verdicts.delete(key);
         const unknown = files.filter((file) => !verdicts.has(keyOf(file)));
-        if (unknown.length) await verify(unknown);
+        if (unknown.length && !rests) await verify(unknown);
         const next = {};
         for (const file of files) {
           if (verdicts.get(keyOf(file)) === true) next[file.sessionId] = both(next[file.sessionId], file);
@@ -145,7 +159,7 @@ function createSessionElsewhere({
     if (runsHere(sessionId)) return null;
     let files = (await filesOf(sessionId)).filter(exists);
     // Stopped here and clicked again at once: it is about to go.
-    if (files.some((file) => wasHere(file.pid, file.startedAt))) {
+    for (let i = 0; i < ENDS_TRIES && files.some((file) => wasHere(file.pid, file.startedAt)); i++) {
       await new Promise((resolve) => { later(resolve, ENDS_WITHIN_MS); });
       files = files.filter(exists);
     }

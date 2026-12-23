@@ -95,9 +95,9 @@
 
   /**
    * leave(): the dialog it stands in closes before another one opens. done(): something was merged,
-   * undone or fetched. Answers { root, load }: load() asks main again.
+   * undone or fetched. onlyBehind: that it has all of the main branch is not said, only since when that is known. Answers { root, load }: load() asks main again.
    */
-  function strip({ place, leave = () => {}, done = () => {} }) {
+  function strip({ place, leave = () => {}, done = () => {}, onlyBehind = false }) {
     const line = el('div', 'bb-line');
     line.hidden = true;
     const text = el('span', 'bb-text');
@@ -106,14 +106,22 @@
     const { button, said } = fetcher({ place, done: () => { load(); done(); } });
     button.dataset.key = 'fetch';
     line.append(text, bring, button, said);
-    let request = 0;
-
+    let wanted = null; // the branch the page shows, when it says so
+    let painted = null;
+    /** What is said of another branch goes at once: the answer for this one can take long, or not come. */
+    function showsBranch(branch) {
+      wanted = branch;
+      if (painted !== null && painted !== branch) line.hidden = true;
+    }
     function paint({ branch, main, counts, canFetch, at }) {
+      if (wanted !== null && branch !== wanted) return; // from before or after the list that is on screen: that one asks for itself
+      painted = branch;
       const n = counts[branch];
       line.hidden = n === undefined;
       if (line.hidden) return;
       const had = document.activeElement === bring;
-      text.textContent = [behindText(n, main), sinceText({ main, at })].filter(Boolean).join(', ');
+      const since = sinceText({ main, at });
+      text.textContent = onlyBehind && !n ? since.replace(/^./, (first) => first.toUpperCase()) : [behindText(n, main), since].filter(Boolean).join(', ');
       text.classList.toggle('behind', n > 0);
       text.title = main.remote ? `As far as this computer knows${at ? `, by the fetch of ${new Date(at).toLocaleString()}` : ''}. Nothing is fetched by itself.` : '';
       bring.hidden = !n;
@@ -121,16 +129,24 @@
       bring.setAttribute('aria-label', `Bring ${main.branch} into ${branch}`);
       bring.onclick = () => { leave(); root.GitLand.open({ place, branch, bring: true, done: () => { load(); done(); } }); };
       button.hidden = !canFetch;
+      if (!text.textContent && !canFetch) line.hidden = true;
       if (had && bring.hidden && canFetch) button.focus();
     }
 
-    async function load() {
-      const mine = ++request;
-      const answer = await ask('behind', place);
-      if (mine !== request) return;
-      if (answer.ok && answer.main) paint(answer); else line.hidden = true;
+    /** One question at a time, and one more after it: the next change can come before the answer. */
+    let asking = null;
+    let again = false;
+    function load() {
+      if (asking) again = true;
+      else asking = read().finally(() => { asking = null; if (again) { again = false; load(); } });
+      return asking;
     }
-    return { root: line, load };
+    async function read() {
+      const answer = await ask('behind', place);
+      // Without an answer what it said before stays.
+      if (answer.ok) { if (answer.main) paint(answer); else line.hidden = true; }
+    }
+    return { root: line, load, showsBranch };
   }
 
   // --- The Git tab ---
@@ -143,13 +159,15 @@
     const overview = body.querySelector('#git-overview');
     if (!repo?.git || !overview) return;
     const key = `${project.id}\n${repo.path}`;
-    if (shown?.key !== key) shown = { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path } }) };
+    if (shown?.key !== key) shown = { key, at: 0, line: strip({ place: { projectId: project.id, folderPath: repo.path }, onlyBehind: true }) };
     const before = overview.nextElementSibling?.classList.contains('pm-slot') ? overview.nextElementSibling : overview;
     if (before.nextElementSibling !== shown.line.root) before.after(shown.line.root);
+    shown.line.showsBranch(repo.branch);
     const state = JSON.stringify([repo.branch, repo.commits[0]?.hash]);
     if (state === shown.state && Date.now() - shown.at < FRESH_MS) return;
-    Object.assign(shown, { state, at: Date.now() });
-    shown.line.load();
+    const mine = shown;
+    Object.assign(mine, { state, at: Infinity }); // from its answer on, not from the question
+    mine.line.load().then(() => { mine.at = Date.now(); });
   }
 
   // --- The menu of a session ---
@@ -171,6 +189,7 @@
     };
     put(known.get(id));
     ask('behind', { session: id }).then((answer) => {
+      if (!answer.ok && answer.error) return;
       const n = answer.ok ? answer.counts[answer.branch] : 0;
       const found = n ? { main: answer.main, n } : null;
       if (found) known.set(id, found); else known.delete(id);

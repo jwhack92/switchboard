@@ -150,10 +150,10 @@ function describeClose(work, question, stops) {
     intro: stops ? 'This stops in any case:' : question.lines.length ? 'This is lost in any case:' : '',
     back: [
       'The next start shows the sessions again, as they are then.',
-      kept.claude ? 'Claude sessions that you end keep their conversations.' : '', gone,
+      kept.claude ? 'Claude sessions that you stop keep their conversations.' : '', gone,
     ].filter(Boolean).join(' '),
     keep: 'Close, sessions go on',
-    confirm: 'Close and end them',
+    confirm: 'Close and stop them',
   };
 }
 
@@ -166,9 +166,10 @@ function describeQuit(work, { what = 'quit', restore = 'ask' } = {}) {
   const stops = sessions.length + tasks.length + scheduled.length > 0;
   const restart = what === 'restart';
   const asksOfKept = !restart && kept.sessions?.length > 0;
-  if (!stops && !unsaved.length && !asksOfKept) return null;
+  // Whether something runs in them could not be told in time.
+  if (!stops && !unsaved.length && !asksOfKept && !unknown) return null;
   const lines = [];
-  if (unknown) lines.push(terminalsOpen(unknown));
+  if (unknown) lines.push(stops ? terminalsOpen(unknown) : `${terminalsOpen(unknown)}. Whether a program runs there could not be told in time`);
   if (tasks.length) lines.push(`${tasks.length === 1 ? 'Task' : `${tasks.length} tasks`} running: ${named(tasks)}`);
   if (scheduled.length) lines.push(`${scheduled.length === 1 ? 'Schedule' : `${scheduled.length} schedules`} running: ${named(scheduled)}`);
   if (unsaved.length) lines.push(`Text not saved: ${named(unsaved)}`);
@@ -178,7 +179,7 @@ function describeQuit(work, { what = 'quit', restore = 'ask' } = {}) {
     ...firstOnes(sessions),
     lines,
     back: comesBack(work, restore),
-    confirm: `${stops ? 'Stop them' : 'Lose the text'} and ${restart ? 'restart' : 'quit'}`,
+    confirm: `${stops ? 'Stop' : unsaved.length ? 'Lose the text' : 'Close them'} and ${restart ? 'restart' : 'quit'}`,
   };
   if (!kept.any) return question;
   // After a restart they are there again at once, so there is nothing to choose.

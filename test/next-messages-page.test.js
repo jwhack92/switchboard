@@ -32,7 +32,7 @@ function boot() {
     file: 'public/dialog-keys.js',
     globals: {
       ...page.globals, console, KeyTitles: require('../test-support/key-titles').keyTitles(), sessionMap: new Map([['s', session]]), openSessions: new Map(), activeSessionId: 's',
-      cleanDisplayName: (name) => name, projectForSession: () => null, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {},
+      SessionChains: require('../test-support/no-session-chains'), projectForSession: () => null, ignoreHeldKey() {}, restoreFocusAfterAppDialog() {},
     },
   });
   vm.runInContext(ELEMENTS + fs.readFileSync(path.join(__dirname, '../public/next-messages.js'), 'utf8'), ctx);

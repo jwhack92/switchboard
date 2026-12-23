@@ -17,7 +17,7 @@ async function question(running, signals = {}, options) {
     globals: {
       document: { createElement: () => { boxes.push(element()); return boxes.at(-1); }, body: { appendChild() {} }, addEventListener() {}, removeEventListener() {} },
       escapeHtml: (text) => text, sessionTitle: (session) => session.sessionId, holdDialogKeys: () => ({ release() {} }), shownPlace: () => '',
-      sessionSignals: new Map(Object.entries(signals)),
+      StopWords: require('../public/stop-words'), sessionSignals: new Map(Object.entries(signals)),
     },
   });
   const answer = confirmStopWork({ name: 'the grid' }, { tasks: [], busy: [], ...running }, options);
@@ -30,13 +30,13 @@ const [a, b, c] = ['a', 'b', 'c'].map((sessionId) => ({ sessionId }));
 
 test('a session that asks is named as one that needs you, and what it was doing ends unfinished', async () => {
   assert.deepEqual(await question({ sessions: [a, b, c], busy: [b] }, { a: { needsYou: true }, b: { needsYou: false } }), {
-    hint: '1 session is working right now, and what it is doing ends unfinished. 1 session waits for your answer, and what it was doing ends unfinished.',
+    hint: '1 session is working right now. What it is doing ends unfinished. 1 session waits for your answer. What it was doing ends unfinished. Their conversations stay. The files of your project stay as they are.',
     names: ['a  · needs you', 'b  · working', 'c'],
   });
-  assert.equal((await question({ sessions: [a, b] }, { a: { needsYou: true }, b: { needsYou: true } })).hint, '2 sessions wait for your answer, and what they were doing ends unfinished.');
+  assert.equal((await question({ sessions: [a, b] }, { a: { needsYou: true }, b: { needsYou: true } })).hint, '2 sessions wait for your answer. What they were doing ends unfinished. Their conversations stay. The files of your project stay as they are.');
 });
 
-test('one that works again after its question is only said to work, and with neither there is no hint', async () => {
+test('one that works again after its question is only said to work, and with neither only what stays is said', async () => {
   assert.deepEqual((await question({ sessions: [a], busy: [a] }, { a: { needsYou: true } })).names, ['a  · working']);
-  assert.deepEqual(await question({ sessions: [a] }), { hint: '', names: ['a'] });
+  assert.deepEqual(await question({ sessions: [a] }), { hint: 'Its conversation stays. The files of your project stay as they are.', names: ['a'] });
 });

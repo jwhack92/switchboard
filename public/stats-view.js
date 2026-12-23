@@ -80,6 +80,7 @@ function loadStats() {
   }
 
   statsViewerBody.style.display = showTokens ? 'none' : '';
+  document.getElementById('stats-viewer-header')?.classList.toggle('shows-tokens', showTokens); // the note there is about the other page
   if (tokensBody) tokensBody.style.display = showTokens ? '' : 'none';
 
   // refreshStats spawns a PTY /stats run (main.js); it is not started while
@@ -98,6 +99,11 @@ function usageReadNow(usage) {
 // Counts the renders, so that only the latest one writes when several wait.
 let activityRender = 0;
 
+// The note of a refresh that is under way. Beside numbers it stands in the header:
+// over them it pushed them down when it came and up when it went.
+let statsNote = null;
+function dropStatsNote() { statsNote?.remove(); statsNote = null; }
+
 // A refresh with nothing to do answers at once; its note would only flicker.
 const STATS_NOTE_AFTER_MS = 300;
 
@@ -107,6 +113,7 @@ const STATS_NOTE_AFTER_MS = 300;
 // (stats-refresh.js); the page then offers the long one.
 async function renderActivity({ long = false } = {}) {
   const render = ++activityRender;
+  dropStatsNote();
   const current = () => render === activityRender;
   const refresh = window.api.refreshStats({ long }).catch(() => ({ statsError: 'Switchboard could not ask Claude for them.' }));
   // An older reading of the limits would look like the current one.
@@ -127,10 +134,16 @@ async function renderActivity({ long = false } = {}) {
 
   const atOnce = cached && await Promise.race([refresh, new Promise((resolve) => setTimeout(resolve, STATS_NOTE_AFTER_MS))]);
   if (!current()) return;
-  if (!atOnce) statsViewerBody.insertBefore(statsUpdatingNote(cached, long), statsViewerBody.firstChild);
+  if (!atOnce) {
+    statsNote = statsUpdatingNote(cached, long);
+    // The long one was asked for in the page, and has more to say than the header has room for.
+    if (cached && !long) document.getElementById('stats-viewer-header').appendChild(statsNote);
+    else statsViewerBody.insertBefore(statsNote, statsViewerBody.firstChild);
+  }
 
   const result = await refresh;
   if (!current()) return;
+  dropStatsNote();
   drawActivity(result?.stats || cached, { statsError: result?.statsError, statsCode: result?.statsCode, done: true });
   if (result?.tooLong) statsViewerBody.insertBefore(statsTooLongNote(result.stats), statsViewerBody.firstChild);
 }
@@ -159,6 +172,7 @@ function statsUpdatingNote(cached, long) {
   const text = document.createElement('span');
   text.textContent = `Updating stats\u2026${cached ? ` The numbers below go up to ${cached.lastComputedDate || 'the last update'}.` : ''}`
     + (long ? ' This can take an hour or more. It goes on when you leave this page, and stops when Switchboard closes.' : '');
+  text.title = text.textContent; // in the header it can be cut off
   note.append(icon, text);
   return note;
 }
@@ -186,6 +200,8 @@ function drawActivity(stats, { statsError = null, statsCode = null, done = false
     statsViewerBody.appendChild(empty);
   }
 
+  if (usage) buildUsageSection(usage); else usagePlace();
+
   if (stats) {
     // dailyActivity may be an array of {date, messageCount, ...} or an object
     const rawDaily = stats.dailyActivity || {};
@@ -204,14 +220,11 @@ function drawActivity(stats, { statsError = null, statsCode = null, done = false
     buildStatsSummary(stats, dailyMap);
   }
 
-  // Build usage section below charts (from /usage output)
-  if (usage) buildUsageSection(usage);
-
   if (stats) {
     const notice = document.createElement('div');
-    notice.className = 'stats-notice';
+    notice.className = 'stats-notice stats-source';
     const lastDate = stats.lastComputedDate || 'unknown';
-    notice.innerHTML = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="vertical-align:-2px;margin-right:6px;flex-shrink:0"><circle cx="8" cy="8" r="7"/><line x1="8" y1="5" x2="8" y2="9"/><circle cx="8" cy="11.5" r="0.5" fill="currentColor" stroke="none"/></svg>Counted by Claude Code, up to ${escapeHtml(lastDate)}.`;
+    notice.innerHTML = `Counted by Claude Code, up to ${escapeHtml(lastDate)}.`;
     statsViewerBody.appendChild(notice);
   }
   statsViewerBody.scrollTop = scrollTop;
@@ -261,14 +274,33 @@ function usageItems(usage) {
     .map(item => ({ ...item, pct: Number.isFinite(item.pct) && item.pct >= 0 ? item.pct : null }));
 }
 
+// The limits are what one comes for, so they stand first. Their answer is the last to come:
+// the place is kept for it, as high as it was last time, and the charts below do not move.
+let usageHeight = 104;
+function usagePlace() {
+  let place = statsViewerBody.querySelector('.usage-place');
+  if (!place) {
+    place = document.createElement('div');
+    place.className = 'usage-place';
+    place.style.minHeight = usageHeight + 'px';
+    statsViewerBody.appendChild(place);
+  }
+  return place;
+}
+
+function placeUsage(container) {
+  const place = usagePlace();
+  place.replaceChildren();
+  place.style.minHeight = '';
+  place.appendChild(container);
+  usageHeight = place.offsetHeight || usageHeight;
+}
+
 let usageRefreshHadKeys = false;
 
 function buildUsageSection(usage) {
-  // Remove existing usage container if present (for refresh)
-  const existing = statsViewerBody.querySelector('.usage-container');
   const hadKeys = !!usageRefreshHadKeys || !!document.activeElement?.closest?.('.usage-container');
   usageRefreshHadKeys = false;
-  if (existing) existing.remove();
 
   const container = document.createElement('div');
   container.className = 'usage-container';
@@ -321,9 +353,7 @@ function buildUsageSection(usage) {
       notice.textContent = 'The answer about your usage named no limits, so none are shown.';
     }
     container.appendChild(notice);
-    const statsNotice = statsViewerBody.querySelector('.stats-notice');
-    if (statsNotice) statsViewerBody.insertBefore(container, statsNotice);
-    else statsViewerBody.appendChild(container);
+    placeUsage(container);
     if (hadKeys && document.activeElement === document.body) refreshBtn.focus(); // not if the user went on
     return;
   }
@@ -369,10 +399,7 @@ function buildUsageSection(usage) {
   }
 
   container.appendChild(grid);
-  // Insert before the stats notice footer if it exists, otherwise append
-  const statsNotice = statsViewerBody.querySelector('.stats-notice');
-  if (statsNotice) statsViewerBody.insertBefore(container, statsNotice);
-  else statsViewerBody.appendChild(container);
+  placeUsage(container);
   if (hadKeys && document.activeElement === document.body) refreshBtn.focus(); // not if the user went on
 }
 

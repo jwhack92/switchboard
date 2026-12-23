@@ -40,14 +40,15 @@ function element() {
 function statusBar(speech) {
   const place = element();
   const busy = new Map();
+  const page = { getElementById: () => place, createElement: element };
   const ctx = load(cut('public/app.js', "const speechEl = document.getElementById('status-bar-speech');", '// --- Terminal notifications (iTerm2 OSC 9'), {
     file: 'public/app.js',
     globals: {
-      document: { getElementById: () => place, createElement: element }, sessionBusyState: busy, refreshSidebar() { ctx.refreshed = true; },
+      document: page, setTimeout: (fn) => fn(), sessionBusyState: busy, refreshSidebar() { ctx.refreshed = true; },
       window: { speech, tts: { isAvailable: () => true, loadVoices: async () => [] } },
     },
   });
-  return { button: () => place.children[0], busy, ctx };
+  return { button: () => place.children[0], busy, ctx, hasKeyboard: (el) => { page.activeElement = el; } };
 }
 
 test('the voice button keeps the keyboard when it is pressed, and says whether it is on', () => {
@@ -59,6 +60,21 @@ test('the voice button keeps the keyboard when it is pressed, and says whether i
   assert.equal(bar.button(), button, 'the same button, or the keyboard falls off it');
   assert.equal(bar.ctx.refreshed, undefined, 'a redrawn list gives the keyboard to the terminal');
   assert.deepEqual([button.textContent, button.attributes['aria-pressed']], ['Voice on', 'true']);
+});
+
+test('the voice button is there while the voice is on; pressed off it stays until the keyboard goes on', () => {
+  let on = false;
+  const bar = statusBar({ onChanged() {}, isEnabled: () => on, setEnabled: (value) => { on = value; } });
+  const button = bar.button();
+  assert.equal(button.hidden, true, 'nothing is said of a voice that is off');
+  bar.ctx.switchVoice(); // the View menu
+  assert.deepEqual([button.hidden, button.textContent], [false, 'Voice on']);
+  bar.hasKeyboard(button);
+  button.listeners.click();
+  assert.deepEqual([button.hidden, button.textContent], [false, 'Voice off']);
+  bar.hasKeyboard(null);
+  button.listeners.blur();
+  assert.equal(button.hidden, true);
 });
 
 test('a voice that fails says so on its button, until it speaks again', () => {

@@ -1,12 +1,12 @@
 // session-keep.js: the page's part of keeping a copy of a session (session-keep.js
 // in main, which makes the copies and knows when Claude Code deletes one): what the
-// card beside a row and Settings say of it, and the menu and the mark of a session
+// details of a session and Settings say of it, and the menu and the mark of a session
 // of which only the copy is left.
 //
 // Reads when called: showJsonlViewer (jsonl-viewer.js), confirmDialog, alertDialog
 // (dialogs.js), askSessionName (switcher-actions.js), toggleSessionStar, buildMark
 // (sidebar.js), toggleArchiveSession, sessionMap (app.js), copyText (copy-text.js),
-// historySay (history-read.js), cleanDisplayName (utils.js), SessionLabels
+// historySay (history-read.js), SessionChains (session-chains.js), SessionLabels
 // (session-labels.js), SidebarMenu (sidebar-menu.js), ICONS, PICONS.
 
 (function () {
@@ -38,7 +38,7 @@
     text.push(count ? `${count} ${count === 1 ? 'copy uses' : 'copies use'} ${sizeText(bytes)}` : 'There is no copy yet');
     if (stuck) text.push('The limit is reached, and none of them may be deleted: each is of a pinned or open session, or the last one of its session');
     if (full) text.push(`${full} ${full === 1 ? 'session has' : 'sessions have'} no newest copy, because the space is full`);
-    if (failed) text.push(`${failed} ${failed === 1 ? 'session has' : 'sessions have'} no newest copy for another reason, which the card beside the row names`);
+    if (failed) text.push(`${failed} ${failed === 1 ? 'session has' : 'sessions have'} no newest copy for another reason, which Details in the menu of the session names`);
     return `${text.join('. ')}.`;
   }
 
@@ -46,7 +46,7 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
-  const nameOf = (session) => cleanDisplayName(session.name || session.aiTitle || session.summary) || 'this session';
+  const nameOf = (session) => SessionChains.nameOf(session) || 'this session';
 
   async function ask(call, failed) {
     const answer = await call.catch((err) => ({ ok: false, error: err.message }));
@@ -58,19 +58,20 @@
 
   async function putBack(session) {
     if (await ask(window.api.putSessionBack(session.sessionId), 'The session was not put back.')) {
-      showQuickSwitchNote(`"${nameOf(session)}" is back. Claude Code can go on with it`);
+      showQuickSwitchNote(`“${nameOf(session)}” is back. Claude Code can go on with it`);
     }
   }
 
   async function deleteCopy(session) {
-    if (!await confirmDialog(`Delete the copy of "${nameOf(session)}"?\n\nClaude Code has deleted this session already. This is the last copy of it.`, { confirm: 'Delete', danger: true })) return;
+    if (!await confirmDialog(`Delete the copy of “${nameOf(session)}”?\n\nClaude Code has deleted this session already. This is the last copy of it.`, { confirm: 'Delete', danger: true })) return;
     await ask(window.api.deleteSessionCopy(session.sessionId), 'The copy was not deleted.');
   }
 
-  /** The menu of a session of which only the copy is left: nothing that needs its transcript with Claude Code. */
-  function items(session) {
+  /** The menu of a session of which only the copy is left: nothing that needs its transcript with Claude Code. details: opens its details. */
+  function items(session, details) {
     return [
       { label: 'Message history', icon: PICONS.messages(14), onClick: () => showJsonlViewer(session) },
+      { label: 'Details', icon: SidebarMenu.DETAILS_ICON, onClick: details },
       { label: 'Put back', icon: SidebarMenu.BACK_ICON, hint: 'for Claude Code', onClick: () => putBack(session) },
       { sep: true },
       { label: 'Rename…', icon: PICONS.pencil(14), onClick: () => askSessionName(sessionMap.get(session.sessionId) || session) },

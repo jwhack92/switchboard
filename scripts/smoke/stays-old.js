@@ -64,8 +64,7 @@ const WRONG = `(async () => {
   const asking = Object.values(signals).filter((entry) => SessionState.callsUser(entry, nowMs)).length;
   const button = document.getElementById('waiting-count-btn');
   same('the number that need you', button.hidden ? 0 : Number(/\\d+/.exec(button.textContent)?.[0]), asking);
-  const bar = document.getElementById('status-bar-info').textContent;
-  same('the number that run', Number(/(\\d+) running/.exec(bar)?.[1] || 0), active.length);
+  if (line) same('the number that run', Number(/(\\d+) running/.exec(line.title)?.[1] || 0), active.length);
   if (activeSessionId && document.getElementById('terminal-header').style.display !== 'none') {
     same('the header', document.getElementById('terminal-header-status').textContent, stops.includes(activeSessionId) ? 'Did not stop' : active.includes(activeSessionId) ? 'Running' : 'Stopped');
   }
@@ -223,8 +222,21 @@ async function runChecks(run, out, results) {
   };
   const OFTEN = ['work', 'work', 'rest', 'ask', 'ask', 'answer', 'answer', 'clear', 'fail', 'stop', 'aside', 'back', 'rename', 'meter', 'meter', 'tasks', 'agent', 'move', 'open', 'open', 'hide', 'hide', 'show', 'show', 'show', 'reload'];
 
+  /**
+   * The mouse of this computer may stand where a window opens or comes back, and no
+   * row moves while it is over the sidebar. Only then: a leave draws what waits.
+   */
+  async function pointerAway(page) {
+    if (!await page.eval(`SidebarMotion.isHeld() || document.getElementById('sidebar').matches(':hover')`)) return;
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: await page.eval('innerWidth - 5'), y: 300 });
+  }
+
   /** What the windows that can be seen show wrongly: [[window, sentence]]. */
-  const wrongNow = async () => (await Promise.all(pages.map(async (page, i) => (hidden.has(page) ? [] : (await page.eval(WRONG, 20000)).map((text) => `window ${i + 1}: ${text}`))))).flat();
+  const wrongNow = async () => (await Promise.all(pages.map(async (page, i) => {
+    if (hidden.has(page)) return [];
+    await pointerAway(page);
+    return (await page.eval(WRONG, 20000)).map((text) => `window ${i + 1}: ${text}`);
+  }))).flat();
 
   /** Waits until all is right. Answers how long it took, or throws after `most`. */
   async function rightWithin(most, from = Date.now(), held = null) {
@@ -393,6 +405,32 @@ async function runChecks(run, out, results) {
       const never = Object.keys(wanted).filter((what) => !took[what]);
       if (never.length) throw new Error(`still old: ${never.join(', ')}`);
     } finally { await inMain('globalThis.smokeSilent = false'); }
+  });
+
+  await check('with the pointer over the sidebar a new row waits until it leaves, and a page that loads has its list', async () => {
+    for (const page of [...hidden]) await put(page, 'show');
+    const [under, other] = pages;
+    await pointerAway(other);
+    const order = `[...document.querySelectorAll('#sidebar-content .session-item')].map((el) => el.id).join()`;
+    const place = await under.pointAt(row(SESSIONS[0]));
+    const before = await under.eval(order);
+    const id = 'e7777777-7777-4777-8777-777777777777';
+    fs.writeFileSync(transcriptOf(id), makeTranscript({ sessionId: id, cwd: run.harbor, title: 'Caulk the seams', startMs: Date.now(), turns: 1 }));
+    await other.waitFor('the new row where no pointer is', `!!document.getElementById('si-${id}')`, 10000 * PATIENCE);
+    await sleep(1500);
+    if (!await under.eval('SidebarMotion.isHeld()')) throw new Error('the pointer does not hold the list: this proves nothing');
+    const after = await under.eval(order);
+    if (after !== before) throw new Error(`the rows moved under the pointer, from ${before} to ${after}`);
+    await pointerAway(under);
+    await under.waitFor('the new row once the pointer has left', `!!document.getElementById('si-${id}')`, 1000 * PATIENCE);
+
+    await under.eval('window.smokeOldPage = true');
+    await under.send('Page.reload');
+    // The pointer comes in as soon as there is a sidebar, before the lists are there.
+    await waitFor('the list of a page that loads under the pointer', async () => {
+      await under.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: place.x, y: place.y });
+      return under.eval(`typeof projectsLoadedOnce !== 'undefined' && !window.smokeOldPage && projectsLoadedOnce && SidebarMotion.isHeld() && !!document.querySelector('#sidebar-content .project-group')`);
+    }, 15000);
   });
 }
 

@@ -90,8 +90,8 @@ test('a turn that the service ended is an error of a session that still runs, wi
 test('pills: error, needs you, long turn, then workflows', () => {
   assert.deepEqual(S.pillFor({ state: 'error', word: 'exited 1' }), { kind: 'error', text: 'exited 1' });
   assert.deepEqual(S.pillFor({ state: 'attention', workflows: { count: 1, started: 8, finished: 3 } }), { kind: 'attention', text: 'needs you' });
-  assert.deepEqual(S.pillFor({ state: 'long', longMinutes: 34 }), { kind: 'long', text: 'long turn 34m' });
-  assert.deepEqual(S.pillFor({ state: 'running', workflows: { count: 1, started: 8, finished: 3 } }), { kind: 'workflow', text: 'wf 3/8' });
+  assert.deepEqual(S.pillFor({ state: 'long', longMinutes: 34 }), { kind: 'long', text: 'working 34m' });
+  assert.deepEqual(S.pillFor({ state: 'running', workflows: { count: 1, started: 8, finished: 3 } }), { kind: 'workflow', text: '3 of 8 agents' });
   assert.equal(S.pillFor({ state: 'idle', workflows: null }), null);
   assert.equal(S.pillFor({ state: 'idle', workflows: { count: 0, started: 0, finished: 0 } }), null);
 });
@@ -99,20 +99,22 @@ test('pills: error, needs you, long turn, then workflows', () => {
 const flows = (count) => ({ count, started: 8, finished: 3, list: [] });
 const counted = (state, extra = {}) => ({ state, workflows: null, waiting: false, ...extra });
 
-test('countLine: the spec example, zero parts left out, plurals', () => {
+test('countLine: which need the user, which work, which are done; zero parts left out, plurals', () => {
   const example = [
     counted('attention'), counted('error'), counted('long'),
     counted('running', { workflows: flows(1) }), counted('running', { workflows: flows(1) }), counted('running'),
     counted('ready'), counted('ready'), counted('idle'), counted('idle'),
   ];
   const line = S.countLine(example);
-  assert.equal(line.text, '1 needs you · 1 error · 2 workflows · 1 long · 3 working · 4 idle');
+  assert.equal(line.text, '1 needs you · 1 error · 4 working · 2 finished', 'the four that work are one kind');
+  assert.equal(line.all, line.text + ' · 2 idle', 'the tooltip has the rest');
   assert.deepEqual(line.parts.map((p) => [p.key, p.n]),
-    [['attention', 1], ['error', 1], ['workflows', 2], ['long', 1], ['running', 3], ['idle', 4]]);
+    [['attention', 1], ['error', 1], ['running', 4], ['ready', 2]]);
   assert.equal(line.parts.map((p) => p.text).join(' · '), line.text);
-  assert.equal(S.countLine([counted('error'), counted('error', { workflows: flows(1) })]).text, '2 errors · 1 workflow');
+  assert.equal(S.countLine([counted('error'), counted('error', { workflows: flows(1) })]).text, '2 errors');
   assert.equal(S.countLine([counted('attention'), counted('attention')]).text, '2 need you');
-  assert.deepEqual(S.countLine([]), { parts: [], text: 'Nothing running' });
+  assert.deepEqual(S.countLine([]), { parts: [], text: 'Nothing running', all: 'Nothing running' });
+  assert.equal(S.countLine([counted('idle'), counted('aside')]).text, '1 idle · 1 set aside', 'with nothing else to say, what there is');
   assert.equal(S.countLine([counted('')]).text, 'Nothing running');
 });
 
@@ -177,20 +179,20 @@ test('a turn the user interrupted is over when the title goes idle, though the h
   assert.deepEqual([st2({ busy: false, turn: turn(41, 50), workflows: wf }).waiting], [true]);
 });
 
-test('waiting on workflows: the wf pill, counted under workflows only, never working, never long, never idle in the count', () => {
+test('waiting on workflows: it works, as one whose agents do; never long, never idle in the count', () => {
   const w = st2({ busy: true, busySinceMs: NOW - 50 * MIN, turn: turn(50, 45), workflows: wf });
   assert.deepEqual([w.state, w.waiting, w.alarm], ['idle', true, false]);
-  assert.deepEqual(S.pillFor(w), { kind: 'workflow', text: 'wf 11/12' });
-  assert.equal(S.countLine([w]).text, '1 workflow');
+  assert.deepEqual(S.pillFor(w), { kind: 'workflow', text: '11 of 12 agents' });
+  assert.deepEqual([S.shownState(w), S.stateText(w), S.countLine([w]).text], ['running', 'Working', '1 working']);
   const r = st2({ busy: true, busySinceMs: NOW - MIN, turn: turn(1, 5), workflows: wf });  // a turn running while the workflow runs
   assert.deepEqual([r.state, r.waiting], ['running', false]);
-  assert.equal(S.countLine([r]).text, '1 workflow · 1 working');
+  assert.equal(S.countLine([r]).text, '1 working');
   const u = st2({ busy: true, busySinceMs: NOW - 50 * MIN, turn: turn(50, 45), workflows: wf }, { responseReady: true });
   assert.deepEqual([u.state, u.waiting], ['ready', true]);                                 // finished, not read: still waiting
   const n = st2({ needsYou: true, busy: false, turn: turn(50, 45), workflows: wf });
   assert.deepEqual([n.state, n.waiting], ['attention', false]);                            // an alarm is never "waiting"
   assert.equal(st2({ busy: true, busySinceMs: NOW - MIN, turn: null, workflows: wf }).state, 'running');   // no marker: as before
-  assert.equal(S.countLine([w, u, st2({}), st2({}, { responseReady: true })]).text, '2 workflows · 2 idle');
+  assert.equal(S.countLine([w, u, st2({}), st2({}, { responseReady: true })]).text, '2 working · 1 finished');
 });
 
 test('the turn ended and the title still spins with no live workflow: idle, not working', () => {
@@ -245,8 +247,8 @@ test('projects-view: groupState puts error first; the snooze wake still asks for
   assert.equal(ctx.groupHas(of('e', 'w'), 'attention'), false);
 
   assert.doesNotMatch(PROJECTS, /groupState\(projectSessionsAll\(project\)\) === 'attention'/);
-  assert.equal(PROJECTS.split("groupHas(projectSessionsAll(project), 'attention')").length - 1, 2);
-  assert.match(PROJECTS, /if \(groupHas\(sessions, 'attention'\)\) parts\.push\('needs you'\);/);
+  assert.equal(PROJECTS.split("groupHas(projectSessionsAll(project), 'attention')").length - 1, 3);
+  assert.match(PROJECTS, /if \(groupHas\(projectSessionsAll\(project\), 'attention'\)\) return 'needs you';/);
 });
 
 test('projects-view: the State grouping lists a session in error, so none drops out of the pane', () => {
@@ -276,7 +278,7 @@ test('agents that go on after the turn has ended: working, one pill, and in the 
   assert.deepEqual([w.state, w.behind, w.agents, w.longMinutes], ['running', true, 2, null]);
   assert.deepEqual(S.pillFor(w), { kind: 'agents', text: '2 agents' });
   assert.equal(S.pillFor(st({ work: { ...work, agents: 1 } })).text, '1 agent');
-  assert.equal(S.countLine([w, st({})]).text, '1 working · 1 idle');
+  assert.equal(S.countLine([w, st({})]).all, '1 working · 1 idle');
   assert.equal(st({ work }, { responseReady: true }).state, 'running');
   // Its own turn, a question and an error say more.
   assert.equal(st({ work, busy: true, busySinceMs: NOW - MIN }).behind, false);
@@ -287,4 +289,13 @@ test('agents that go on after the turn has ended: working, one pill, and in the 
   assert.equal(S.sessionStateOf({ signals: { work }, alive: false, responseReady: false, nowMs: NOW }).state, '');
   // With a workflow the row still has one pill.
   assert.equal(S.pillFor(st({ work, workflows: { count: 1, started: 8, finished: 3 } })).kind, 'workflow');
+});
+
+test('text that was not sent shows while the session rests, and nowhere beside something more urgent', () => {
+  const st = (signals, more) => S.sessionStateOf({ signals: { unsent: true, ...signals }, alive: true, responseReady: false, nowMs: NOW, ...more });
+  assert.deepEqual(S.pillFor(st({})), { kind: 'unsent', text: 'not sent' });
+  assert.deepEqual(S.pillFor(st({}, { responseReady: true })), { kind: 'unsent', text: 'not sent' });
+  assert.equal(S.stateText(st({})), 'Idle · text at its prompt was not sent');
+  for (const signals of [{ busy: true, busySinceMs: NOW }, { needsYou: true }, { aside: { untilMs: null } }, { faultId: 'f1' }]) assert.equal(st(signals).unsent, undefined, JSON.stringify(signals));
+  assert.equal(st({}, { alive: false }).unsent, undefined);
 });

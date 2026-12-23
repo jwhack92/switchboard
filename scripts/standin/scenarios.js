@@ -81,7 +81,7 @@
     Object.assign(data.signals[id], { busy: true, busySinceMs: nowMs - minutes * MIN }, extra);
   }
 
-  const TWELVE_COUNTED = '1 needs you · 1 workflow · 1 long · 2 working · 8 idle';
+  const TWELVE_COUNTED = '1 needs you · 3 working · 2 finished';
 
   function twelve(nowMs) {
     const data = emptyData();
@@ -155,6 +155,7 @@
     [{ action: 'inject', code: `document.querySelector('${header(2)} .project-name')
       .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 120, clientY: 300 }))` }],
   ];
+  const details = (n) => ({ action: 'inject', code: rightClick(n) + "; [...document.querySelectorAll('.ctx-item')].find((el) => el.textContent === 'Details').click()" });
   // In the menu of a session: Archive is last, and above it is what stops it or takes it off.
   const ENDS_IT = '.ctx-menu > .ctx-item:nth-last-child(2)';
   /** Clicks an item of one of the two menus above the list. */
@@ -262,14 +263,12 @@
         px('#sidebar-content .project-header', 'height', 25),
         { check: 'noScroll' },
         { check: 'metric', name: 'rowPx', min: 26, max: 32 },
-        text('.session-pill.long .pill-text', 'long turn 41m'),
+        text('.session-pill.long .pill-text', 'working 41m'),
         { ...visible('.session-pill.long .pill-word', { equals: 0 }), at: [185] },
         { ...visible('.session-pill.long .pill-word', { equals: 1 }), at: [340, 444] },
         // The parent folder makes room for the project's own name.
         { ...visible('.project-parent', { equals: 0 }), at: [185] },
         { ...visible('.project-parent', { min: 1 }), at: [340, 444] },
-        { ...visible('.ctx-bar', { equals: 0 }), at: [185] },
-        { ...visible('.ctx-bar', { min: 1 }), at: [340, 444] },
         px('#sidebar-countline', 'height', 22),
         // Two lines above the list: the tabs, and the search with the two menus.
         { check: 'metric', name: 'topBlockPx', max: 72 },
@@ -304,8 +303,9 @@
         { ...visible(`#si-${sid(1)} .session-data`, { equals: 0 }), before: hoverRow(1) },
         { ...text(ENDS_IT, 'Stop'),
           before: [...hoverRow(1), { action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-more-btn').click()` }] },
-        { ...visible('#sidebar-details-card', { equals: 1 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }] },
-        { ...visible('#sidebar-details-card', { equals: 0 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }, { action: 'hover', selector: '#search-input' }] },
+        { ...visible('#sidebar-details-card', { equals: 0 }), before: [...hoverRow(4), { action: 'wait', ms: 600 }] },
+        { ...visible('#sidebar-details-card', { equals: 1 }), before: [details(4), ...hoverRow(5), { action: 'wait', ms: 600 }] },
+        { ...visible('#sidebar-details-card', { equals: 0 }), before: [details(4), { action: 'click', selector: '#search-input' }] },
         // Only the text box while a name is edited.
         { ...visible(actionsOf(1), { equals: 0 }),
           before: [{ action: 'inject', code: `document.querySelector('#si-${sid(1)} .session-summary').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))` },
@@ -368,7 +368,7 @@
         ...[visible('.project-header .arrow', { equals: 0 }), count('.project-header.collapsed', 0)]
           .map((check) => after(FOUND_BY_NAME + `document.querySelector('${header(0)}').click();`, check)),
         // An old one asks something while the pointer holds the list: it is counted, and the count goes to it.
-        ...[[count('.edge-chip', 0), ''], [text('#sidebar-countline', '1 needs you · 15 idle'), ''],
+        ...[[count('.edge-chip', 0), ''], [text('#sidebar-countline', '1 needs you'), ''],
           [visible(`#si-${sid(31)}.jumped`, { equals: 1 }), "document.querySelector('#sidebar-countline [data-part=attention]').click();"]]
           .map(([check, then]) => ({ ...check, before: [HOVER, { action: 'inject', code: ASKS }, { action: 'wait', ms: 200 }, { action: 'inject', code: then || '0' }] })),
         // In the open fold and out of view, its chip draws it and goes there.
@@ -393,7 +393,7 @@
           count('#si-new1', 0),
           count(`#si-${sid(2)}.held-gone`, 1),
           count(`#si-${sid(3)}[data-state="attention"]`, 1),
-          text('#sidebar-countline', '1 needs you · 23 idle'),
+          text('#sidebar-countline', '1 needs you'),
           { check: 'metric', name: 'rowPx', equals: 32 },
         ].map((check) => ({ ...check, before: [HOVER, CHANGES] })),
         ...[
@@ -430,15 +430,15 @@
         return data;
       },
       expect: [
-        text('#sidebar-countline', '2 workflows · 1 working · 1 idle'),
-        count('#si-w[data-state="idle"] .session-pill.workflow', 1),
-        text('#si-w .session-pill.workflow .pill-text', 'wf 11/12'),
+        text('#sidebar-countline', '2 working'),
+        count('#si-w[data-state="running"] .session-pill.workflow', 1),
+        text('#si-w .session-pill.workflow .pill-text', '11 of 12 agents'),
         count('#si-r[data-state="running"]', 1),
         count('.session-pill.long', 0),
         // The title event main sends the owner window: the row may take a class
         // from it, and nothing is drawn from that.
         ...[css('#si-w .session-summary', 'animation-name', 'none'), css('#si-w .session-state', 'animation-name', 'none'),
-          count('#si-w[data-state="idle"]', 1)]
+          count('#si-w[data-state="running"]', 1)]
           .map((check) => after("window.__standin.listeners.onCliBusyState.forEach((f) => f('w', true))", check)),
       ],
     },
@@ -459,11 +459,11 @@
         data.signals[ids[3]].work = { agents: 0, more: 0, list: [shell] };
         data.places = { [ids[0]]: { branch: 'fix/checkout-total', detached: false, worktree: true } };
         data.turns = { [ids[0]]: { state: 'done', files: [{}, {}, {}] } };
-        data.inject = () => { document.querySelector('#si-' + ids[0]).dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); };
+        data.inject = () => SidebarDetails.open(ids[0], { x: 0, y: 120 });
         return data;
       },
       expect: [
-        text('#sidebar-countline', '1 needs you · 2 working · 1 idle'),
+        text('#sidebar-countline', '1 needs you · 2 working'),
         ...[['running', 1], ['running', 2], ['attention', 3], ['idle', 4]].map(([state, n]) => count(`#si-${sid(n)}[data-state="${state}"]`, 1)),
         text(`#si-${sid(1)} .session-pill.agents .pill-text`, '2 agents'),
         // One sign in a row, and a shell is none.
@@ -472,7 +472,7 @@
         { ...visible('.session-pill.agents .pill-word', { equals: 2 }), at: [340, 444] },
         NO_ROW_CUT,
         { check: 'px', selector: `#si-${sid(1)} .session-summary`, prop: 'width', min: 32 },
-        { ...text('#said', 'fix/checkout-total · in a worktree|3 files in the last turn'), before: [...hoverRow(1), { action: 'wait', ms: 700 },
+        { ...text('#said', 'fix/checkout-total · in a worktree|3 files in the last turn'), before: [details(1), { action: 'wait', ms: 200 },
           { action: 'inject', code: say("['Branch', 'Changed'].map((label) => [...document.querySelectorAll('#sidebar-details-card span')].find((el) => el.textContent === label).nextSibling.textContent).join('|')") }] },
         count('#sidebar-details-card b', 0),
         count('#__pageErrors li', 0),
@@ -517,17 +517,18 @@
       },
       expect: [
         visible('.session-pin, .session-mute, .handoff-bolt, .session-schedule-chip, .session-elsewhere', { equals: 5 }),
-        NO_MARK_CUT, css('.session-schedule-chip .pane-tag', 'color', 'rgb(181, 204, 224)'),
+        NO_MARK_CUT, css('.session-schedule-chip .pane-tag, .session-pin, .session-elsewhere, .handoff-bolt:not(:empty)', 'color', 'rgb(164, 164, 180)'),
         { check: 'px', selector: `#si-${sid(2)} .session-summary`, prop: 'width', min: 32 },
         // What the narrow row leaves out, the card has.
         { ...text('#said', 'Pinned, Muted, Ultracode, Open in another window'),
-          before: [...hoverRow(2), { action: 'wait', ms: 700 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
+          before: [details(2), { action: 'wait', ms: 200 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
         // A mark must not take over the click of the one that was in its place.
         after(`speech.toggleMuted('${sid(2)}'); __standin.data.projects[0].sessions[1].starred = 0; loadProjects().then(() => {
           for (const mark of document.querySelectorAll('#si-${sid(2)} .session-marks > *')) mark.onclick?.({ stopPropagation() {} }); });`, visible('.session-pin, .session-mute', { equals: 0 })),
         visible(`#si-${sid(1)} .session-marks`, { equals: 0 }),
-        { ...visible('.session-schedule-chip .mark-label', { equals: 1 }), at: [340, 444] },
-        { ...visible('.session-schedule-chip .mark-label', { equals: 0 }), at: [185] },
+        visible('.session-schedule-chip .mark-label', { equals: 0 }),
+        // The names begin at one place, whatever marks their rows have.
+        after(say("new Set([...document.querySelectorAll('#sidebar-content .session-summary')].map((el) => Math.round(el.getBoundingClientRect().left))).size"), text('#said', '1')),
       ],
     },
     // What other features say of a session: runs elsewhere, in the background, unread by hand, did not open.
@@ -576,7 +577,7 @@
         { ...visible('#sidebar-content .mark-label', { equals: 0 }), at: [185] },
         { check: 'px', selector: `#si-${sid(3)} .session-summary`, prop: 'width', min: 32 },
         { ...text('#said', 'Runs in the background service of Claude Code. It waits for your answer'),
-          before: [...hoverRow(6), { action: 'wait', ms: 700 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
+          before: [details(6), { action: 'wait', ms: 200 }, { action: 'inject', code: say("[...document.querySelectorAll('#sidebar-details-card span')].at(-1).textContent") }] },
         after(rightClick(7), text(ENDS_IT, 'Dismiss')),
         count('#__pageErrors li', 0),
       ],
@@ -594,8 +595,11 @@
         count(RUNNING_ROWS, 18), count(GROUPS, 7),
         NO_ROW_CUT,
         { check: 'metric', name: 'rowPx', equals: 26 },
-        { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 0 }), at: [185] },
-        { ...visible('.session-pill.error .pill-text, .session-pill.attention .pill-text', { equals: 2 }), at: [340, 444] },
+        // Without the word the sign stands for it, and one of the two is enough.
+        { ...visible('.session-pill:is(.error, .attention) .pill-text', { equals: 0 }), at: [185] },
+        { ...visible('.session-pill:is(.error, .attention) .pill-sym', { equals: 2 }), at: [185] },
+        { ...visible('.session-pill:is(.error, .attention) .pill-sym', { equals: 0 }), at: [340, 444] },
+        { ...visible('.session-pill:is(.error, .attention) .pill-text', { equals: 2 }), at: [340, 444] },
         visible('.session-pill.workflow .pill-text', { equals: 1 }),
         count('.edge-chips-top .edge-chip', 0),
         text('.edge-chips-bottom .edge-chip.attention', '1 needs you below'),
@@ -640,11 +644,9 @@
       },
       expect: [
         count('#sidebar-content .session-item .handoff-chip:not(:empty)', 4),
-        count('#sidebar-content .ctx-bar.over', 2),
-        { ...css('#sidebar-content .session-item .handoff-chip', 'color', 'rgb(164, 164, 180)'), at: [340, 444] },
-        // With no bar at this width the number itself says that it is over.
-        { ...css('.session-data:has(.ctx-bar.over) .handoff-chip', 'color', 'rgb(176, 122, 74)'), at: [185] },
-        { ...css('.session-data:not(:has(.ctx-bar.over)) .handoff-chip', 'color', 'rgb(164, 164, 180)'), at: [185] },
+        // Shown once a handoff is near, and gray: amber is for a session that needs the user.
+        visible('#sidebar-content .session-item .handoff-chip', { equals: 3 }),
+        css('#sidebar-content .session-item .handoff-chip', 'color', 'rgb(164, 164, 180)'),
       ],
     },
     'two-windows': {
@@ -696,9 +698,13 @@
         px(CLOSED + ' .project-header', 'height', 25), px(CLOSED, 'height', 25),
         count(CLOSED + ' .session-item', 0),
         text('.fold-label', 'Older · 5 sessions in 5 folders'),
-        // Its click goes to its folder in the fold, though the pointer is over the list.
-        ...[count('.older-folder', 6), visible(`#older-${folderKey(3)}.jumped`, { equals: 1 }), count(CLOSED, 3), count('.project-header.collapsed', 0)]
+        // Its click shows its session under it, though the pointer is over the list, and the next one closes it.
+        ...[visible(`#${folderKey(3)} .older-here > #si-${sid(22)}`, { equals: 1 }), count('.older-folder', 0), count(CLOSED, 3), count('.project-header.collapsed', 0),
+          text('.fold-label', 'Older · 4 sessions in 4 folders')]
           .map((check) => ({ ...check, before: [{ action: 'click', selector: header(3) }] })),
+        { ...count('.older-here', 0), before: [{ action: 'click', selector: header(3) }, { action: 'click', selector: header(3) }] },
+        // With the fold open too no session has two rows.
+        { ...count(`#si-${sid(22)}`, 1), before: [{ action: 'inject', code: FOLD }, { action: 'click', selector: header(3) }] },
         // Not innerText: a folder out of view is not laid out, and has none.
         after(FOLD + say("[...[...document.querySelectorAll('.older-folder .sessions-more-toggle')].at(-1).children].map((el) => el.textContent).join(' ')"), text('#said', 'work/never-used no sessions')),
         { ...visible(header(3) + ' button', { equals: 2 }), before: [{ action: 'hover', selector: header(3) }] },
@@ -1008,7 +1014,7 @@
         visible(`${header(0)} .project-task-btn.running`, { equals: 1 }),
         visible(`${header(3)} .project-task-btn.error`, { equals: 1 }),
         text(`${header(2)} .project-schedule-btn`, '2'),
-        // Amber is for "needs you" and a long turn only.
+        // Amber is for "needs you" only.
         css('.project-schedule-btn', 'color', 'rgb(181, 204, 224)'),
         // Under the pointer a header has its badges, "+" and the menu.
         ...[[1, 2], [2, 3]].map(([n, buttons]) => ({ ...visible(`${header(n)} button`, { equals: buttons }), before: [{ action: 'hover', selector: header(n) }] })),

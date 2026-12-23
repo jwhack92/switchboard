@@ -256,7 +256,7 @@ const FolderGroupsView = (() => {
       if (name) done(() => FolderGroups.put([path], { name }));
     };
 
-    const onKey = (e) => { if (e.key === 'Escape') done(null); };
+    const onKey = (e) => { if (e.key === 'Escape' && isTopLayer(overlay)) done(null); };
     function done(run) {
       overlay.remove();
       document.removeEventListener('keydown', onKey);

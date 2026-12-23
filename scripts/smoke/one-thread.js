@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { row, shown, choose, viewMessages, toggleFilter } = require('./checks');
+const { row, shown, choose, openDetails, viewMessages, toggleFilter, says } = require('./checks');
 const { sleep } = require('./app');
 const { makeTranscript } = require('./transcripts');
 const { encodeProjectPath } = require('../../encode-project-path');
@@ -44,15 +44,10 @@ async function checkOneThread({ run, page, second, picture, project }) {
     await where.waitFor('one row for the three parts', `(${rows(THIRD)}) && document.querySelector(${JSON.stringify(`${row(THIRD)} .session-parts`)})?.textContent === '3'`, 15000);
   }
 
-  // With the keyboard in the list, which a press in the card must not take away.
-  await page.eval(`document.querySelector(${JSON.stringify(row(THIRD))}).focus()`);
-  // The card: the pointer goes over to it and presses the first part.
-  const middle = (selector) => page.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.scrollIntoView({ block: 'nearest' });
-    const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...await middle(`${row(THIRD)} .session-summary`) });
+  await openDetails(page, THIRD);
   await page.waitFor('the parts in the card', `document.querySelectorAll('#sidebar-details-card:not([hidden]) .details-part').length === 3`);
   // Each answer of main adds a line, and the parts move down.
-  await page.waitFor('the branch in the card', `[...document.querySelectorAll('#sidebar-details-card > span')].some((el) => el.textContent === 'Branch')`);
+  await page.waitFor('the branch in the card', `[...document.querySelectorAll('.details-lines > span')].some((el) => el.textContent === 'Branch')`);
   await sleep(500);
   await picture();
   const historyOf = (session) => `(${shown('#jsonl-viewer')}) && document.getElementById('jsonl-viewer-session-id').textContent === ${JSON.stringify(session.id)} && !!document.querySelector('.jsonl-slice > *')`;
@@ -111,6 +106,20 @@ async function checkOneThread({ run, page, second, picture, project }) {
   await page.waitFor('one row again', rows(THIRD));
   // Else the copy that came with the pin would keep its row (session-keep.js).
   await page.waitFor('its copy to go with the pin', `window.api.sessionKeepInfo(${JSON.stringify(FIRST.id)}).then((info) => !info.copiedAt)`);
+
+  // Everything calls it what its row does.
+  const called = `document.querySelector(${JSON.stringify(`${row(THIRD)} .session-summary`)}).textContent`;
+  await viewMessages(page, THIRD);
+  await page.waitFor('its messages under the name of the row', `(${historyOf(THIRD)}) && document.getElementById('jsonl-viewer-title').textContent === ${called}`);
+  await page.click(`${row(THIRD)} .session-summary`, 'the row');
+  await says(page, THIRD.id, 'stand-in ready');
+  await page.eval('toggleGridView(); 0');
+  const card = `document.querySelector('.grid-card[data-session-id=${JSON.stringify(THIRD.id)}]')`;
+  await page.waitFor('its card under the name of the row', `(() => { const name = ${called}; return !!name && !/^Main session only/.test(name) && ${card}?.querySelector('.grid-card-name').textContent === name && ${card}.getAttribute('aria-label') === name; })()`);
+  await picture();
+  await page.eval('toggleGridView(); 0');
+  await page.eval(`window.api.stopSession(${JSON.stringify(THIRD.id)})`);
+  await page.waitFor('it to end', `!activePtyIds.has(${JSON.stringify(THIRD.id)})`);
 
   await pointerAway();
   for (const { id } of [FIRST, SECOND, THIRD]) fs.rmSync(path.join(dir, `${id}.jsonl`));

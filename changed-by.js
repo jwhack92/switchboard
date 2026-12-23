@@ -29,6 +29,21 @@ const MADE_KEPT = 1000;
 const isCommit = (one) => /^[0-9a-f]{40,64}$/.test(one?.hash) && Number.isFinite(one.ms);
 const pathsOf = (value) => (Array.isArray(value) ? value.filter(isPath).slice(0, PATHS_MAX) : []);
 
+/** The top of the repository a file is in, or null. Never asks a network share a transcript names. */
+async function topOf(file, known) {
+  if (isShare(file) || !path.isAbsolute(file)) return null;
+  const passed = [];
+  let top = null;
+  for (let dir = file; ; dir = path.dirname(dir)) {
+    if (known.has(dir)) { top = known.get(dir); break; }
+    passed.push(dir);
+    if (await fsp.stat(path.join(dir, '.git')).then(() => true, () => false)) { top = dir; break; }
+    if (path.dirname(dir) === dir) break;
+  }
+  for (const dir of passed) known.set(dir, top);
+  return top;
+}
+
 /**
  * createChangedBy({ projectsDir, registry, log, sessionFiles, git, projectFolder, allSessions, runningIds, projectOf, allFolders })
  *   sessionFiles              session-files.js
@@ -148,21 +163,6 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
     if (state === 'hidden') view.visible = false; else close(windowId);
   }
 
-  /** The top of the repository a file is in, or null. Never asks a network share a transcript names. */
-  async function topOf(file, known) {
-    if (isShare(file) || !path.isAbsolute(file)) return null;
-    const passed = [];
-    let top = null;
-    for (let dir = file; ; dir = path.dirname(dir)) {
-      if (known.has(dir)) { top = known.get(dir); break; }
-      passed.push(dir);
-      if (await fsp.stat(path.join(dir, '.git')).then(() => true, () => false)) { top = dir; break; }
-      if (path.dirname(dir) === dir) break;
-    }
-    for (const dir of passed) known.set(dir, top);
-    return top;
-  }
-
   /**
    * Where these files can be reviewed: { projectId, folderPath, inside }, the attached folder whose
    * repository has the most of them, that of the session's own project first. Or null.
@@ -220,4 +220,4 @@ function createChangedBy({ projectsDir, registry, log, sessionFiles, git, projec
   return { ask, setView, placeOf, repoOf, committedBy, registerIpc };
 }
 
-module.exports = { createChangedBy };
+module.exports = { createChangedBy, topOf };

@@ -134,7 +134,7 @@
   }
 
   // The elements whose children have places that can be held.
-  const BOXES = '.folder-group-folders, .project-sessions, .worktree-sessions, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
+  const BOXES = '.folder-group-folders, .project-sessions, .worktree-sessions, .older-here, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
   const keyed = (el) => [...el.children].filter((child) => child.id);
   // A folder of the Older fold that does not show all has no rows for the rest (sidebar.js).
   const isShort = (box) => box.dataset.unfilled === '1';
@@ -142,9 +142,10 @@
   /**
    * Gives `next`, the list about to be drawn, the members and the order that
    * `live` has on the page. A row that is gone stays, dimmed; one that only went
-   * to another group is drawn from there.
+   * to another group is drawn from there. askedId: a group that the user just opened
+   * or closed; it is drawn as it is now, in its old place.
    */
-  function holdList(live, next, renamed) {
+  function holdList(live, next, renamed, askedId = null) {
     const rows = new Map([...next.querySelectorAll('.session-item')].map((row) => [row.id, row]));
     const shown = new Set([...live.querySelectorAll('.session-item')].map((row) => row.id));
 
@@ -196,12 +197,14 @@
       if (isClosed === nextEl.classList.contains('closed')) return;
       owe();
       nextEl.classList.toggle('closed', isClosed);
-      const boxes = [...(isClosed ? nextEl : liveEl).children].filter((el) => el.matches(BOXES));
-      if (isClosed) boxes.forEach((box) => box.remove());
-      else nextEl.append(...boxes.map((box) => box.cloneNode(false)));
+      // One that is closed and opened in place has rows too.
+      const [had, has] = [liveEl, nextEl].map((el) => [...el.children].filter((box) => box.matches(BOXES)));
+      if (!had.length) has.forEach((box) => box.remove());
+      else if (!has.length) nextEl.append(...had.map((box) => box.cloneNode(false)));
     };
 
     const holdInside = (liveEl, nextEl) => {
+      if (liveEl.id === askedId) return;
       if (liveEl.matches(BOXES)) { holdBox(liveEl, nextEl); return; }
       holdClosed(liveEl, nextEl);
       for (const box of liveEl.children) {
@@ -320,6 +323,9 @@
       over = false;
       release();
     });
+    // In a page that loads under the pointer it can have come in before this script ran, and
+    // it does not come in again.
+    over = sidebar.matches(':hover');
     document.addEventListener('visibilitychange', seenAgain);
   }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

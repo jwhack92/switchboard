@@ -6,7 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { row, rowMenu, choose, shown, hasKeyboard } = require('./checks');
+const { row, openDetails, closeDetails, rowMenu, choose, shown, hasKeyboard } = require('./checks');
 const { sleep } = require('./app');
 const { encodeProjectPath } = require('../../encode-project-path');
 
@@ -72,12 +72,13 @@ async function checkPinColors({ run, out, page, second, open, picture, headerOf,
     type: 'user', isSidechain: false, sessionId: id, cwd: now, timestamp: new Date().toISOString(), message: { role: 'user', content: 'Go there' },
   }) + '\n');
   await away();
-  await page.pointAt(`${row(session)} .session-summary`, 'its row');
-  const line = (label, test) => `((cells) => { const at = cells.findIndex((el) => el.textContent === '${label}'); return at >= 0 && (${test})(cells[at + 1].textContent); })([...document.querySelectorAll('#sidebar-details-card:not([hidden]) > span')])`;
+  await openDetails(page, session);
+  const line = (label, test) => `((cells) => { const at = cells.findIndex((el) => el.textContent === '${label}'); return at >= 0 && (${test})(cells[at + 1].textContent); })([...document.querySelectorAll('#sidebar-details-card:not([hidden]) .details-lines > span')])`;
   await page.waitFor('the folder it works in', line('Works in', `(text) => text === ${JSON.stringify(now)}`));
   await page.waitFor('its memory', line('Memory', String.raw`(text) => /^[\d.]+ [MG]B in (1 process|\d+ processes)$/.test(text)`), 20000); // Windows starts its helper
   await page.waitFor('the color among the marks', line('Marks', `(text) => text.startsWith('Pinned, blue')`));
   await page.screenshot(path.join(out, 'pin-colors-card.png'));
+  await closeDetails(page);
   await away();
 
   await page.key('P', { code: 'KeyP', keyCode: 80, modifiers: 10 });

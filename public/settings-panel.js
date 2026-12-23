@@ -10,8 +10,9 @@
   let covered = null;
   const displayOf = (id) => document.getElementById(id).style.display;
 
-  function closeSettingsViewer() {
-    window._settingsOf = null; // what the form holds is done with
+  /** isKept: only out of sight. What was typed is there again with the gear (settings-find.js) and with Back. */
+  function closeSettingsViewer({ isKept = false } = {}) {
+    if (!isKept) window._settingsOf = null; // what the form holds is done with
     // Save closes a moment later: by then the user may have opened something else.
     if (settingsViewer.style.display === 'none') return;
     settingsViewer.style.display = 'none';
@@ -187,7 +188,7 @@
 
     settingsViewerBody.innerHTML = `
     <div class="settings-form">
-      ${isProject ? '' : `<p class="settings-about" id="settings-about">What differs from its default is marked “Changed”, with Reset beside it. <button type="button" class="settings-reset" id="sv-show-changed">Show only those</button></p>`}
+      ${isProject ? '' : `<p class="settings-about" id="settings-about">Some settings differ from their default. <button type="button" class="settings-reset" id="sv-show-changed">Show only those</button></p>`}
       <div class="settings-section" data-group="claude">
         <div class="settings-section-title">Claude</div>
         <p class="settings-group-note">For sessions started after you save. One that runs keeps what it has.</p>
@@ -537,7 +538,7 @@
         <div class="settings-field">
           <div class="settings-field-info">
             <span class="settings-label">Sessions shown for each folder</span>
-            <div class="settings-description">Under "Older", this many sessions of a folder are listed before "show all".</div>
+            <div class="settings-description">Under "Older", this many sessions of a folder are listed before "show all". A folder that you open in the list shows as many.</div>
           </div>
           <div class="settings-field-control">
             <input type="number" class="settings-input settings-input-compact" id="sv-visible-count" min="1" max="100" value="${visCountValue}">
@@ -681,6 +682,13 @@
 
         <div class="settings-field">
           <div class="settings-field-info">
+            <span class="settings-label">Data folder</span>
+            <div class="settings-description" id="sv-data-folder"></div>
+          </div>
+        </div>
+
+        <div class="settings-field">
+          <div class="settings-field-info">
             <span class="settings-label">Log</span>
             <div class="settings-description">What the app did and what went wrong, for looking for a fault. <span id="sv-log-size"></span></div>
           </div>
@@ -760,7 +768,7 @@
     notifySettings.wire(settingsViewerBody);
     anywhereSettings.wire(settingsViewerBody);
     if (!isProject) window.SessionKeep?.showOverview(field('sv-keep-text'));
-    if (!isProject) { window.KeysSettings?.attach(field('sv-keys')); window.LogSettings?.attach(settingsViewerBody); }
+    if (!isProject) { window.KeysSettings?.attach(field('sv-keys')); window.LogSettings?.attach(settingsViewerBody); window.DataFolderSettings?.attach(settingsViewerBody); }
 
     const saveError = field('sv-save-error');
 
@@ -1076,6 +1084,7 @@
     const itsSave = field('sv-save-btn');
     const saveBtnIsHere = () => field('sv-save-btn') === itsSave;
     function hasEdits() {
+      if (!saveBtnIsHere()) return false; // another form is on the page by now
       const { settings, error } = editedSettings();
       return !!error || Object.keys(settings).length > 0 || ctxLimitsEdited();
     }
@@ -1090,7 +1099,7 @@
       if (isEdited && !await confirmDialog('Close the settings? What you changed is not saved.', { confirm: 'Discard', danger: true })) return;
       closeSettingsViewer();
     }
-    window.SettingsFind?.attach({ project: isProject, leave });
+    window.SettingsFind?.attach({ project: isProject, leave, isEdited: hasEdits });
 
     // Remove project button
     const removeBtn = settingsViewerBody.querySelector('#sv-remove-btn');

@@ -65,7 +65,7 @@ function boot({ answers = [{ ok: true }], sessions = [], pending = {} } = {}) {
     sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
     pendingSessions: new Map(Object.entries(pending)),
     StartOptions: require('../public/start-options'), RelaunchOptions, gridCards: new Map(),
-    sessionBusyState: new Map(),
+    StopWords: require('../public/stop-words'), sessionBusyState: new Map(),
     activePtyIds: new Set(),
     activeSessionId: null,
     gridViewActive: false,
@@ -333,7 +333,7 @@ test('archive undo: the line says what was archived and stopped, and Undo takes 
   assert.match(page.note().textContent, /^Archived “Beta”Undo$/);
   assert.equal(page.timers.at(-1).ms, 6000);
   page.ctx.noteArchived([row, other], { stopped: [row], shown: row });
-  assert.match(page.note().textContent, /^Archived 2 sessions, 1 of them stoppedUndo$/);
+  assert.match(page.note().textContent, /^Archived 2 sessions\. 1 of them was stoppedUndo$/);
   await page.press(page.note().button('Undo'));
   assert.deepEqual(page.calls.archived, [['s1', 0], ['s2', 0]]);
   assert.deepEqual([row.archived, other.archived], [0, 0]);
@@ -346,16 +346,46 @@ test('archive undo: a stopped session with no transcript has lost its row and is
   page.ctx.noteArchived([]);
   assert.equal(page.note(), null);
   page.ctx.noteArchived([S1], { stopped: [S1], shown: S1 });
-  assert.match(page.note().textContent, /^Archived “Alpha” and stopped it/);
+  assert.match(page.note().textContent, /^Stopped and archived “Alpha”/);
   await page.press(page.note().button('Undo'));
   assert.equal(page.calls.opens.length, 0);
 });
 
 test('archive undo: the question for one running session says that a turn under way ends', () => {
   const page = boot();
-  assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nIt is running and will be stopped first.');
+  assert.equal(page.ctx.archiveRunningQuestion(S1), 'Archive “Alpha”?\n\nIt is running and is stopped first.\n\nIts conversation stays. The files of your project stay as they are.');
   page.ctx.sessionBusyState.set('s1', true);
-  assert.match(page.ctx.archiveRunningQuestion(S1), /working right now, and what it is doing ends unfinished\.$/);
+  assert.match(page.ctx.archiveRunningQuestion(S1), /stopped first\. It is working right now\. What it is doing ends unfinished\.\n\nIts conversation stays\./);
+});
+
+test('only a session that was running already waits for its history, in every way out', async () => {
+  const elsewhere = { ok: false, elsewhere: { pid: 1 } };
+  const ways = {
+    'it did not run': [{ ok: true }],
+    'main refuses': [GONE],
+    'the call fails': [() => { throw new Error('no answer'); }],
+    'it runs in another program': [elsewhere],
+    'another window has it, and the user has gone on': [{ ok: false, openElsewhere: true }],
+    'another window has it, and it does not come': [{ ok: false, openElsewhere: true }, GONE],
+    'it was running': [{ ok: true, reattached: true }],
+  };
+  for (const [way, answers] of Object.entries(ways)) {
+    const page = boot({ answers });
+    let entry = null;
+    const { openTerminal } = page.ctx.window.api;
+    page.ctx.window.api.openTerminal = (...args) => {
+      entry = page.openSessions.get('s1');
+      assert.ok(entry.history, `${way}: asked for with a place for it`);
+      if (way.endsWith('gone on')) page.ctx.activeSessionId = 's2';
+      return openTerminal(...args);
+    };
+    Object.assign(page.ctx, {
+      releaseSessionView: (id) => page.openSessions.delete(id), dropUnopened: (id) => page.openSessions.delete(id), fitUnseen() {}, noteElsewhere() {}, settleElsewhere() {}, endHistory() {},
+    });
+    await page.ctx.openSession(S1, undefined, { restored: way.startsWith('another window') ? { hasTranscript: true } : null });
+    if (way === 'it was running') assert.ok(entry.history, 'endHistory() ends it');
+    else assert.equal(entry.history, null, way);
+  }
 });
 
 // --- A session that takes long to open ---

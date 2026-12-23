@@ -34,14 +34,14 @@ function boot({ sessions = { b: 'Beta', a: 'Alpha' }, reply = (text, ids) => ({ 
     file: 'public/dialog-keys.js',
     globals: {
       ...page.globals,
-      console,
+      console, setTimeout: () => 0,
       sessionStorage: { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => { stored.set(key, value); }, removeItem: (key) => { stored.delete(key); } },
       isMac: mac,
       AppKeys: createAppKeys({ mac }), KeyTitles: require('../test-support/key-titles').keyTitles({ mac }),
       messageAllList: [],
       sessionSignals: new Map(Object.keys(sessions).map((id) => [id, signals()])),
       sessionMap: new Map(Object.entries(sessions).map(([id, name]) => [id, { sessionId: id, name, projectPath: 'C:\\work\\' + id }])),
-      cleanDisplayName: (name) => name,
+      SessionChains: require('../test-support/no-session-chains'),
       shortProjectPath: (p) => p.split('\\').slice(-2).join('/'),
       ignoreHeldKey: () => calls.push(['held key']),
       closeOpenMenus: () => calls.push(['close menus']),
@@ -107,6 +107,23 @@ test('with no Claude session it says so and cannot send', () => {
   assert.equal(h.send().disabled, true);
   h.press('Enter', { ctrlKey: true });
   assert.deepEqual(h.sent(), []);
+});
+
+test('the list comes into view when the chip opens the box and when a message was taken, not when the box is opened to write', async () => {
+  const h = boot();
+  let seen = 0;
+  h.open();
+  Object.getPrototypeOf(h.one('message-all-list')).scrollIntoView = function () { if (this.className === 'message-all-list') seen++; };
+  assert.equal(seen, 0);
+  h.type('carry on');
+  h.send().click();
+  await h.settle();
+  assert.equal(seen, 1);
+  assert.equal(h.document.activeElement, h.field(), 'the keyboard stays in the field');
+  h.press('Escape');
+  h.chip.click();
+  assert.ok(h.isOpen());
+  assert.equal(seen, 2);
 });
 
 test('unticked sessions get nothing', async () => {

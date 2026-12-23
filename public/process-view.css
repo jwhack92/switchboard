@@ -4,7 +4,6 @@
 .process-view-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -14,7 +13,7 @@
 .process-view {
   display: flex;
   flex-direction: column;
-  width: 760px;
+  width: 960px;
   max-width: 100%;
   max-height: 100%;
   padding: 16px 0 12px;
@@ -39,7 +38,7 @@
 /* Rows, their heading and the processes under a row share these columns. */
 .process-view-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 76px 56px 72px 84px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) 76px 56px 72px 84px;
   align-items: center;
   gap: 8px;
   padding: 0 20px;
@@ -92,6 +91,11 @@
 }
 .process-view-folder { color: var(--c-quiet-69); font-size: 11px; }
 .process-view-state { color: var(--c-waiting-79); font-size: 11px; }
+
+/* One line, whatever it says: a row that grew would move the others under the pointer. */
+.process-view-left { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.process-view-left:is(.is-none, .is-unknown) { color: var(--c-quiet-69); }
+.process-view-left.is-busy { color: var(--c-waiting-79); }
 
 .process-view-children { padding: 2px 0 8px; background: rgb(var(--c-well) / 0.18); }
 .process-view-process {

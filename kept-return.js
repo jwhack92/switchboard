@@ -15,7 +15,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { recordOf } = require('./kept-note');
 const { noteScreen } = require('./screen-switch');
-const { keepOutput } = require('./output-tail');
+const { keepOutput, keepSize } = require('./output-tail');
 
 /** The first window waits this long. What comes later appears in the list. */
 const LIMIT_MS = 2500;
@@ -149,6 +149,7 @@ function createKeptReturn({
     const session = makeRecord(terminal, { rendererAttached: false, mcpServer: null, knownJsonlFiles, ...record });
     sessions.set(id, session);
     cameBack.set(id, session);
+    keepSize(session, info.cols, info.rows); // the one it had without an app
     if (screen) for (let i = 0; i < screen.data.length; i += PIECE) keepOutput(session, screen.data.slice(i, i + PIECE), maxBuffer);
     if (note.run) runs.resume(session, note.run);
     signals.noteSpawn(id);

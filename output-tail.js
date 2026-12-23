@@ -2,11 +2,23 @@
 // The end of a session's output, which main keeps for a window that has to draw
 // the terminal anew.
 
+const crypto = require('crypto');
 const { unfinishedEscape } = require('./escape-tail');
 
 // Longer than any colour or title. What goes on longer (a picture) is let go,
 // or the buffer could not get smaller.
 const MAX_BEGUN = 4096;
+
+// The size of the terminal from here on, between the pieces. Only a page that draws
+// the terminal anew acts on it (history in public/terminal-manager.js), and only with
+// this number in it, which no program knows: some thousand sizes in a file that was
+// shown held the page for minutes when it was loaded again.
+// The Windows console draws its whole screen again after a new size: written into a
+// terminal with more rows, that went over lines that had been above the screen, and
+// with fewer rows the screen came twice.
+const SIZE_KEY = crypto.randomInt(1, 2 ** 31 - 1); // the largest number xterm reads is above it
+const sizeMark = (cols, rows) => `\x1b[=${rows};${cols};${SIZE_KEY}t`;
+const IS_SIZE = new RegExp(`^\\x1b\\[=\\d+;\\d+;${SIZE_KEY}t$`);
 
 /** Adds a piece. The oldest pieces go when there are more than `max` characters. */
 function keepOutput(session, data, max) {
@@ -16,12 +28,38 @@ function keepOutput(session, data, max) {
   while (session.outputBufferSize > max && outputBuffer.length > 1) {
     const gone = outputBuffer.shift();
     session.outputDropped = true; // a page that shows it has more than main (session-handover.js leave())
+    if (IS_SIZE.test(gone)) session.sizeBefore = gone;
     // It can end in the middle of a colour, and the other half would show up as text.
+    // Not before a size, which comes after a title without its last character: that would no longer be one.
     const begun = unfinishedEscape(gone);
-    const kept = begun.length <= MAX_BEGUN ? begun : '';
+    const kept = begun.length <= MAX_BEGUN && !IS_SIZE.test(outputBuffer[0]) ? begun : '';
     if (kept) outputBuffer[0] = kept + outputBuffer[0];
     session.outputBufferSize += kept.length - gone.length;
   }
 }
 
-module.exports = { keepOutput };
+/** Notes the size the page has given the terminal. */
+function keepSize(session, cols, rows) {
+  const mark = sizeMark(cols, rows);
+  if (mark === session.lastSize) return;
+  session.lastSize = mark;
+  const { outputBuffer } = session;
+  const pieces = outputBuffer.length;
+  // It would cut a sequence that is only half there, so it goes before that. The last
+  // ESC decides, however long ago it was (a picture): what is before it is not joined.
+  const begins = outputBuffer.findLastIndex((piece) => piece.includes('\x1b'));
+  let left = begins < 0 ? 0 : unfinishedEscape(outputBuffer.slice(begins).join('')).length;
+  let at = outputBuffer.length;
+  while (left > 0 && outputBuffer[at - 1].length <= left) left -= outputBuffer[--at].length;
+  if (left > 0) {
+    const piece = outputBuffer[at - 1];
+    outputBuffer.splice(at - 1, 1, piece.slice(0, -left), piece.slice(-left));
+  }
+  const again = at > 0 && IS_SIZE.test(outputBuffer[at - 1]); // nothing was printed at that one
+  if (again) session.outputBufferSize -= outputBuffer[at - 1].length;
+  outputBuffer.splice(again ? at - 1 : at, again ? 1 : 0, mark);
+  session.outputBufferSize += mark.length;
+  if (session.move) session.move.unseen += outputBuffer.length - pieces; // counted from the end (session-handover.js)
+}
+
+module.exports = { keepOutput, keepSize, sizeMark, SIZE_KEY };

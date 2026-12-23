@@ -43,7 +43,7 @@ function applySessionSignal(sessionId, entry) {
   if (entry?.live && typeof activePtyIds !== 'undefined' && !activePtyIds.has(sessionId) && typeof noteRunning === 'function') noteRunning(sessionId);
   tellWhoNeedsYou();
   redrawIfStateChanged();
-  window.SidebarDetails?.signalled(sessionId);    // the card lists what no row shows
+  window.SidebarDetails?.signalled(sessionId);    // the details list what no row shows
   window.TaskList?.signalled(sessionId);          // and no row shows its tasks
 }
 
@@ -94,7 +94,7 @@ function signalsStateKey(nowMs = Date.now()) {
   return [...ending.sort(), ...[...sessionSignals.keys()].sort().map((id) => {
     const st = stateForId(id, nowMs);
     const wf = st.workflows;
-    return [id, st.state, st.word, st.longMinutes, st.waiting, st.asideText, st.limitText, wf ? `${wf.count}:${wf.finished}/${wf.started}` : '', sessionSignals.get(id).remote ? 'remote' : '', st.agents].join(',');
+    return [id, st.state, st.word, st.longMinutes, st.waiting, st.asideText, st.limitText, st.unsent ? 'unsent' : '', wf ? `${wf.count}:${wf.finished}/${wf.started}` : '', sessionSignals.get(id).remote ? 'remote' : '', st.agents].join(',');
   })].join('|');
 }
 
@@ -147,7 +147,7 @@ function checkOwnedScreens() {
       const read = handoffScreenRead(id);
       try { window.RemoteLink?.look(id, view, read); } catch (err) { console.warn('[remote-link]', err); }
       state = reader.promptScreen(read).state;
-      tellUnknownQuestion(id, signals, state, read);
+      tellUnknownQuestion(id, signals, state, { ...read, cols: view.terminal?.cols });
     } catch { continue; }
     if (state === 'unknown' || state === 'working') continue;
     const disagrees = signals.needsYou ? state !== 'question' : state === 'question';

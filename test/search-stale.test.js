@@ -8,7 +8,7 @@ const { cut, load } = require('../test-support/source-cut');
 
 const APP = 'public/app.js';
 const PAGE = cut(APP, '// --- Search (debounced, per-tab FTS) ---', '// --- Stop session helper ---')
-  + cut(APP, '// --- Tab switching ---', '// Plans & viewer helpers');
+  + cut(APP, '// --- Tab switching ---', '// Plans & viewer helpers') + cut('public/lit-tab.js', '/** The terminals, or the grid');
 
 const settle = () => new Promise(setImmediate);
 

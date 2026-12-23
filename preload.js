@@ -1,5 +1,39 @@
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
+// The scripts of a page run one by one, and what main sends can come between two of them: what takes it may
+// need a script that has not run yet. So everything waits until all have, messages and answers in the order
+// they came in: the output of a terminal belongs before the answer that it is open.
+//
+// So no script of a page may be a module or wait for an answer before it is through: DOMContentLoaded would
+// wait for the script, and the answer for DOMContentLoaded.
+let held = globalThis.document?.readyState === 'loading' ? [] : null;
+if (held) {
+  const on = ipcRenderer.on.bind(ipcRenderer);
+  const invoke = ipcRenderer.invoke.bind(ipcRenderer);
+  ipcRenderer.on = (channel, take) => on(channel, (...message) => {
+    if (held) held.push({ run: () => take(...message) });
+    else take(...message);
+  });
+  ipcRenderer.invoke = (...call) => {
+    const answer = invoke(...call);
+    return held ? answer.finally(() => held && new Promise((run) => { held.push({ run, answer: true }); })) : answer;
+  };
+  const { port1, port2 } = new MessageChannel();
+  const handOver = () => {
+    const until = performance.now() + 8;
+    while (held.length) {
+      const { run, answer } = held.shift();
+      try { run(); } catch (err) { globalThis.reportError(err); }
+      // What the page does with an answer comes before the next one. And with many, a key comes between.
+      if (answer || performance.now() > until) { port1.postMessage(null); return; }
+    }
+    held = null;
+    port1.close();
+  };
+  port2.onmessage = handOver;
+  globalThis.document.addEventListener('DOMContentLoaded', handOver, { once: true });
+}
+
 contextBridge.exposeInMainWorld('api', {
   // Invoke (request-response)
   getPlans: () => ipcRenderer.invoke('get-plans'),
@@ -54,6 +88,7 @@ contextBridge.exposeInMainWorld('api', {
   getStopStates: () => ipcRenderer.invoke('get-stop-states'),
   getSessionSignals: () => ipcRenderer.invoke('get-session-signals'),
   reportPromptScreen: (id, state) => ipcRenderer.invoke('report-prompt-screen', id, state),
+  reportUnsentText: (id, unsent) => ipcRenderer.invoke('report-unsent-text', id, unsent),
   // part: 'hints', 'top' or 'choices' (question-screen.js)
   reportUnknownQuestion: (id, part) => ipcRenderer.send('unknown-question', id, part),
   // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort', value }
@@ -111,6 +146,7 @@ contextBridge.exposeInMainWorld('api', {
   setSessionColor: (id, color) => ipcRenderer.invoke('set-session-color', id, color),
   renameSession: (id, name) => ipcRenderer.invoke('rename-session', id, name),
   archiveSession: (id, archived, ownRows) => ipcRenderer.invoke('archive-session', id, archived, ownRows),
+  tellWorkNames: (names) => ipcRenderer.send('work-names', names),
   setOneRow: (on) => ipcRenderer.invoke('set-one-row', on),
   sessionTokens: (ids) => ipcRenderer.invoke('session-tokens', ids),
   // What was chosen for a session when it was started, over the settings (start-options.js).
@@ -155,7 +191,6 @@ contextBridge.exposeInMainWorld('api', {
   // options: { agentKey, title, tools, only: uuids or null }. Main asks where to. { messages, name }, { canceled } or { error }.
   exportHistory: (sessionId, options) => ipcRenderer.invoke('export-history', sessionId, options),
   // { text, truncated } for the project page's turn preview, or { error }.
-  getSessionLastMessage: (sessionId) => ipcRenderer.invoke('get-session-last-message', sessionId),
 
   // Settings
   getSetting: (key) => ipcRenderer.invoke('get-setting', key),
@@ -361,6 +396,7 @@ contextBridge.exposeInMainWorld('api', {
   getLogState: () => ipcRenderer.invoke('log-state'),
   setLogDetail: (on) => ipcRenderer.invoke('log-detail-set', on),
   showLog: () => ipcRenderer.invoke('log-show'),
+  getDataFolder: () => ipcRenderer.invoke('data-folder'),
   onLogDetail: (cb) => ipcRenderer.on('log-detail', (_e, on) => cb(on)),
   logShown: (kind, place) => ipcRenderer.send('shown', kind, place),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
@@ -387,6 +423,14 @@ contextBridge.exposeInMainWorld('api', {
   closeTerminal: (id) => ipcRenderer.send('close-terminal', id),
 
   // Listeners (main → renderer)
+  /** What a running session has printed so far comes next. `sizeKey`: the number in the sizes main has put into it (output-tail.js). */
+  onHistoryBegins: (callback) => {
+    ipcRenderer.on('history-begins', (_event, sessionId, sizeKey) => callback(sessionId, sizeKey));
+  },
+  /** All a running session has printed so far has been sent. The answer to openTerminal can come before it. */
+  onHistorySent: (callback) => {
+    ipcRenderer.on('history-sent', (_event, sessionId) => callback(sessionId));
+  },
   onTerminalData: (callback) => {
     // `mark`: the number of the last piece of output in it (session-handover.js).
     ipcRenderer.on('terminal-data', (_event, sessionId, data, mark) => callback(sessionId, data, mark));
@@ -419,9 +463,10 @@ contextBridge.exposeInMainWorld('api', {
   awayRead: (sessionId, since) => ipcRenderer.invoke('away-read', sessionId, since),
   onAwayMarked: (callback) => ipcRenderer.on('away-marked', (_event, ids) => callback(ids)),
   // "Plan usage" (plan-use.js). planUse: the limits, their readings and the sessions that stopped at one; planUseSessions:
-  // who used the tokens ('five' or 'week'); onPlanGoOn: main wants a message typed into a session, planWentOn is the answer.
+  // who used the tokens of a limit ('hour', 'today', 'five', 'week' or { fromMs, toMs }), planUseLimit: how it rose then; onPlanGoOn: main wants a message typed into a session, planWentOn is the answer.
   planUse: () => ipcRenderer.invoke('plan-use'),
-  planUseSessions: (range) => ipcRenderer.invoke('plan-use-sessions', range),
+  planUseSessions: (range, key) => ipcRenderer.invoke('plan-use-sessions', range, key),
+  planUseLimit: (range, key) => ipcRenderer.invoke('plan-use-limit', range, key),
   planUseGoOn: (sessionId, on) => ipcRenderer.invoke('plan-use-go-on', sessionId, on),
   planUseWords: (text) => ipcRenderer.invoke('plan-use-words', text),
   planUseHideHint: (kind) => ipcRenderer.invoke('plan-use-hide-hint', kind),
@@ -429,6 +474,7 @@ contextBridge.exposeInMainWorld('api', {
   onPlanGoOn: (callback) => ipcRenderer.on('plan-go-on', (_event, request, sessionId, text, untilMs) => callback(request, sessionId, text, untilMs)),
   onPlanUseChanged: (callback) => ipcRenderer.on('plan-use-changed', () => callback()),
   onPlanUseEarly: (callback) => ipcRenderer.on('plan-use-early', (_event, early) => callback(early)),
+  onPlanUseRise: (callback) => ipcRenderer.on('plan-use-rise', (_event, rise) => callback(rise)),
   // The notice when a limit is over (public/after-limit.js): { kind, count, ... } or null, the same in every window.
   afterLimit: () => ipcRenderer.invoke('after-limit'),
   afterLimitList: () => ipcRenderer.invoke('after-limit-list'),
@@ -461,6 +507,7 @@ contextBridge.exposeInMainWorld('api', {
   onSessionMemory: (callback) => {
     ipcRenderer.on('session-memory', (_event, memory) => callback(memory));
   },
+  sessionsLeft: () => ipcRenderer.invoke('sessions-left'),
   watchProcessView: (mode) => ipcRenderer.invoke('process-view-watch', mode),
   onProcessView: (callback) => {
     ipcRenderer.on('process-view', (_event, list) => callback(list));
@@ -497,6 +544,8 @@ contextBridge.exposeInMainWorld('api', {
   sessionMemoryOf: (sessionId) => ipcRenderer.invoke('session-memory-of', sessionId),
   // Tokens, or null: for one that does not run.
   sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
+  // { asked, then, said, doing, lastMs } of session-asked-read.js, or null.
+  sessionAsked: (sessionId) => ipcRenderer.invoke('session-asked', sessionId),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
   sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),

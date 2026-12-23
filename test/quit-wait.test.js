@@ -16,14 +16,14 @@ const settle = async () => { for (let i = 0; i < 2; i++) await new Promise((reso
  * out of one of them does nothing, also one that comes out of a promise they began:
  * Electron runs those before it has come back from the event.
  */
-function setUp({ live = 0, leaving } = {}) {
+function setUp({ live = 0, leaving, last } = {}) {
   const s = { live, creating: 0, closing: 0, time: 0, steps: [], log: [], quits: 0, relaunches: 0, answer: null, fail: null };
   const handlers = [];
   let inTick = false; // Electron does nothing for a quit() in the tick of a will-quit
   const app = { on: (name, fn) => { assert.equal(name, 'will-quit'); handlers.push(fn); }, quit: () => { if (!inTick) s.quits++; }, relaunch: () => { s.relaunches++; } };
   const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
   s.hold = holdQuitForTerminals({
-    app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving,
+    app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving, last,
     launches: {
       liveCount: () => s.live,
       creatingCount: () => s.creating,
@@ -73,6 +73,34 @@ test('sessions that have been handed over before the windows were closed: the qu
   await settle();
   assert.equal(s.quits, 1);
   assert.equal(s.willQuit(), false);
+});
+
+test('the last work comes when nothing writes any more, once, and the databases are closed after it', async () => {
+  for (const live of [0, 2]) {
+    let over;
+    let begun = 0;
+    const s = setUp({ live, last: () => { begun++; return new Promise((resolve) => { over = resolve; }); } });
+    assert.equal(s.willQuit(), true);
+    if (live) {
+      assert.equal(begun, 0, 'an ending terminal still writes');
+      s.live = 0;
+      s.answer(true);
+      await settle();
+    }
+    assert.equal(s.willQuit(), true, 'a second quit meanwhile');
+    assert.equal(s.hold.startAgain(), true, 'a second launch waits for it');
+    assert.deepEqual([begun, s.quits, s.steps.includes('close databases')], [1, 0, false]);
+    over();
+    await settle();
+    assert.equal(s.quits, 1);
+    assert.equal(s.willQuit(), false);
+    assert.deepEqual([begun, s.steps.at(-1)], [1, 'close databases']);
+  }
+  const none = setUp({ live: 1, last: () => null });
+  none.willQuit();
+  none.answer(true);
+  await settle();
+  assert.equal(none.quits, 1, 'nothing to do');
 });
 
 test('live terminals: held once, the databases stay open, and the quit goes on after the last end', async () => {
@@ -197,7 +225,7 @@ test('main.js: a second launch asks the wait first, before it makes a window', (
     file: 'main.js',
     globals: {
       app: { on: (name, fn) => { handlers[name] = fn; } }, quitWait: { startAgain: () => held }, keptReturn: { isBusy: () => returning },
-      registry: { allWindows: () => [], windowCount: () => 0 }, createWindow: () => made.push('window'),
+      registry: { lastUsed: () => null, windowCount: () => 0 }, createWindow: () => made.push('window'),
     },
   });
   handlers['second-instance']();
@@ -212,7 +240,8 @@ test('main.js: a second launch asks the wait first, before it makes a window', (
 
 test('main.js: the wait listens before the handler that closes the databases, and both know of it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => keptSessions.leaving() });");
+  const made = src.indexOf("const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => leaving(), last: () => dataFolder.packLists() });");
+  assert.ok(src.includes('const all = [keptSessions.leaving(), tokenUsage.leaving?.()].filter(Boolean);'));
   const willQuit = src.indexOf("app.on('will-quit', () => {\n  if (quitWait.holding()) return;\n  closeDb();");
   assert.ok(made > 0 && willQuit > made);
   assert.ok(src.includes("app.on('before-quit', (event) => {\n  if (event?.defaultPrevented || quitWait.begun()) return;\n"));

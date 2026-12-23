@@ -52,21 +52,6 @@ function remapFileActionRelative(root, relativePath, change) {
   return mapped === original ? relativePath : mapped === null ? null : mapped.slice(projectEntryPath(root).length + 1);
 }
 
-// A preview read stays side-effect free; only user-initiated open flows call
-// this fallback after their stale-request checks. Preserve the current editor.
-async function openUnsupportedFile(result, filePath, projectRoot) {
-  if (result?.code !== 'PREVIEW_UNAVAILABLE') return false;
-  // Another application is not started from here (note 1 at the top), so the click is told why nothing opens.
-  if (typeof window.api.openFileExternally !== 'function') { alert(result.error || 'This file cannot be shown here.'); return true; }
-  try {
-    const opened = await window.api.openFileExternally(filePath, projectRoot);
-    if (!opened?.ok) throw new Error(opened?.error || 'The file could not be opened in the default program. Show it in its folder and open it there.');
-  } catch (error) {
-    alert(error.message || 'The file could not be opened in the default program. Show it in its folder and open it there.');
-  }
-  return true;
-}
-
 function fileEntryMenuItems(root, entry, open) {
   const run = action => async () => {
     try {

@@ -107,7 +107,7 @@
       const stops = those.length ? `${quoted(those)} ${one ? 'runs in it and rests at an empty prompt. It is stopped first.' : 'run in it and rest at an empty prompt. They are stopped first.'}` : '';
       const question = [stops, GitWorktrees.questionFor(check)].filter(Boolean).join('\n\n');
       const title = `Remove the worktree “${name}”?`;
-      const confirm = one ? 'Stop it and remove' : those.length ? 'Stop them and remove' : 'Remove';
+      const confirm = those.length ? 'Stop and remove' : 'Remove';
       if (!await confirmDialog(question, { title, confirm, danger: true })) return;
       const seen = { branch: check.branch, head: check.head, question: check.question };
       const why = those.length ? await stopThose(those, folder, known, check, seen) : '';

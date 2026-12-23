@@ -115,13 +115,14 @@ function createStartSetsRun({
   const entryFor = ({ id, projectPath, projectFolder }) => ({ sessionId: id, projectPath, projectFolder, ...infoOf(id) });
 
   /** What the windows show now. all: every window, else only this one. */
-  async function whatIsOpen(windowId, all) {
+  async function whatIsOpen(windowId, all, mustKnow = false) {
     const sessions = liveSessions().filter(isRecorded);
     const windows = openWindows().filter((one) => all || one.id === windowId);
     return Promise.all(windows.map(async ({ id, bounds }) => {
       const own = sessions.filter((session) => session.ownerWindowId === id);
       // A page that is stuck or loading says nothing: then they stand in the order they were started in.
-      const { grid, order } = own.length ? await ask(id, 'place', {}, PLACE_MS) : {};
+      const { grid, order, error } = own.length ? await ask(id, 'place', {}, PLACE_MS) : {};
+      if (error && mustKnow) throw new Refusal('A window did not answer in time, so nothing was saved: the set would lose its order and its grid. Try again in a moment.');
       const at = new Map((Array.isArray(order) ? order : []).map((one, i) => [one, i]));
       const place = (session) => at.get(session.id) ?? at.size;
       return { bounds, grid: grid === true, activeSessionId: activeIn(id), sessions: own.sort((a, b) => place(a) - place(b)).map(entryFor) };
@@ -129,7 +130,7 @@ function createStartSetsRun({
   }
 
   async function save(windowId, { name, all, replace } = {}) {
-    return store.save({ name, replace: replace === true, windows: await whatIsOpen(windowId, all === true) });
+    return store.save({ name, replace: replace === true, windows: await whatIsOpen(windowId, all === true, replace === true) });
   }
 
   /** How many sessions and windows each choice would take. */

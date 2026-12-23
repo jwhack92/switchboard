@@ -361,3 +361,54 @@ test('a file of the project is not opened without the editor, says why, and open
   await page.open('todos.md');
   assert.equal(page.editor().panel.getContent(), '# todos\n');
 });
+
+test('a click on a file that cannot be shown says so in its place, not in a box; drawing the tab again opens nothing', async () => {
+  const page = filesTab();
+  page.window.alert = () => assert.fail('no box');
+  await page.render();
+  await page.open('plan.md');
+  type(page.editor().panel, 'TYPED');
+  const { readProjectFile } = page.api;
+  page.api.readProjectFile = async (root, rel) => (rel === 'a.zip' ? { ok: false, code: 'PREVIEW_UNAVAILABLE', error: 'No preview' } : readProjectFile(root, rel));
+  await page.open('a.zip');
+  assert.equal(page.editor().rel, 'plan.md', 'without a click the editor stays');
+  await page.open('a.zip', { allowExternal: true });
+  assert.equal(page.editor().rel, 'a.zip');
+  assert.match(page.editor().panel.mediaEl.textContent, /^No preview/);
+  await page.open('plan.md', { allowExternal: true });
+  assert.equal(page.editor().panel.getContent(), 'one\nTYPED', 'what was typed in the file before is still there');
+});
+
+test('a page that is drawn again keeps the rows of the list until the folders are read, and a folder still opens', async () => {
+  const page = filesTab();
+  const file = (relativePath, type = 'file') => ({ name: relativePath.split('\\').pop(), relativePath, type, viewable: true });
+  let folders = { '': [file('docs', 'directory'), file('a.md')], docs: [file('docs\\b.md')] };
+  let waiting = null;
+  page.api.listProjectDirectory = async (root, rel) => { await waiting; return { ok: true, entries: folders[rel] || [] }; };
+  const rows = () => [...page.window.projectViewer.querySelectorAll('.ws-file-row')].map((row) => row.dataset.rel);
+  await page.render();
+  assert.deepEqual(rows(), ['docs', 'a.md']);
+
+  // A copy or a session changed something: what is known of the folders is old.
+  const old = () => page.eval('filesState(selectedProject()).cache.clear()');
+  /** As page.render(), and does not wait for the folders. */
+  const draw = () => {
+    const body = new page.El();
+    page.window.projectViewer.replaceChildren(body);
+    page.window.renderFilesTab(page.selected, body);
+  };
+  let go;
+  waiting = new Promise((resolve) => { go = resolve; });
+  old();
+  draw();
+  assert.deepEqual(rows(), ['docs', 'a.md'], 'the keyboard has its row');
+  page.window.projectViewer.querySelector('.ws-file-row').onclick();
+  folders = { ...folders, '': [file('docs', 'directory'), file('new.md')] };
+  go();
+  await page.settle();
+  assert.deepEqual(rows(), ['docs', 'docs\\b.md', 'new.md']);
+
+  page.selected = page.other;
+  draw();
+  assert.deepEqual(rows(), [], 'the rows of one project are not shown in another');
+});

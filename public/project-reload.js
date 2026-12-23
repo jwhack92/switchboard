@@ -20,7 +20,7 @@
     load, onScreen, isEmpty = () => false, quietMs = 300, longestMs = 2000, now = Date.now,
     setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id),
   }) {
-    let running = null, startedAt = 0;
+    let running = null, startedAt = 0, stuck = 0;
     let next = null;    // { options, promise, resolve, reject }
     let waiting = null; // the reason of the changes not loaded yet
     let quiet = null, longest = null;
@@ -32,6 +32,7 @@
       startedAt = now();
       const mine = running = (async () => load(options))();
       const ended = () => {
+        stuck = 0; // main answers
         if (running !== mine) return;
         running = null;
         startNext();
@@ -51,7 +52,8 @@
       let options = { resort: !!resort, reason };
       if (waiting !== null) options = both(options, { resort: false, reason: waiting });
       stopWaiting();
-      if (running && now() - startedAt >= STUCK_MS) running = null;
+      // One more beside it, not one for each change: on a slow computer they would only hold each other up.
+      if (running && now() - startedAt >= STUCK_MS * 2 ** stuck) { running = null; stuck = Math.min(stuck + 1, 5); }
       if (!running && !next) return start(options);
       if (next) next.options = both(next.options, options);
       else {

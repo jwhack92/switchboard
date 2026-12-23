@@ -10,7 +10,6 @@ const fs = require('fs');
 const FIRST_BYTES = 16 * 1024;   // mostly the last line is wanted, at the end of every turn of every session
 const CHUNK_BYTES = 256 * 1024;
 const PAGE_BYTES = 1024 * 1024;
-const LAST_MESSAGE_MAX = 4000;
 
 /**
  * The lines of a file, last one first, as { line, start }: start is the byte the line begins at.
@@ -85,28 +84,4 @@ async function readTranscriptPage(filePath, { before, maxBytes = PAGE_BYTES } = 
   return { entries: entries.reverse(), start };
 }
 
-/**
- * What the assistant said last, as { text, truncated }. Tool calls and thinking are not the reply, nor
- * are the copies of earlier messages that Claude Code keeps of its requests ('api-request-blob').
- */
-async function lastAssistantMessage(filePath) {
-  for await (const { line } of linesFromEnd(filePath)) {
-    if (!line.includes('assistant')) continue;
-    let entry;
-    try { entry = JSON.parse(line); } catch { continue; }
-    if (!entry || (entry.type !== 'assistant' && entry.message?.role !== 'assistant') || entry.type === 'api-request-blob') continue;
-    const body = entry.message?.content;
-    let text = '';
-    if (typeof body === 'string') text = body;
-    else if (Array.isArray(body)) {
-      text = body.filter(b => b && b.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n\n');
-    }
-    text = text.replace(/\r\n?/g, '\n').trim();
-    if (!text) continue;
-    if (text.length <= LAST_MESSAGE_MAX) return { text, truncated: false };
-    return { text: text.slice(0, LAST_MESSAGE_MAX).trimEnd(), truncated: true };
-  }
-  return { text: '', truncated: false };
-}
-
-module.exports = { linesFromEnd, readTranscriptPage, lastAssistantMessage };
+module.exports = { linesFromEnd, readTranscriptPage };

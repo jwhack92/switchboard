@@ -23,7 +23,7 @@ function setup() {
   }
   const body = new El();
   h.region = () => body.children[0];
-  h.document = { body, activeElement: body, addEventListener() {} };
+  h.document = { body, activeElement: body, addEventListener() {}, getElementById: (id) => (id === 'bar-notices' ? body : null) };
   const window = { api: { onAfterLimit: (fn) => { h.show = fn; }, afterLimit: () => Promise.resolve(null) } };
   const ctx = { window, document: h.document, console, makeEl: (_tag, _name, text) => new El(text), sessionSignals: new Map(), sessionMap: new Map() };
   const file = path.join(__dirname, '..', 'public', 'after-limit.js');

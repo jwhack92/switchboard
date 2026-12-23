@@ -25,6 +25,7 @@ const DROPPED_END = /[^.\\]\.\\|[^\\][. ]$/;
 const DEVICE_NAME = /\\(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^\\]*)?$/i;
 
 const WAIT_MS = 4000;      // for something the user asked for
+const BEGIN_MS = 20000;    // for the process that looks (drive-look.js) to begin: what it takes says nothing about the drive
 const TRUST_MS = 20000;    // a share that answered may be looked at directly for this long, by the lists
 const FRESH_MS = 2000;     // and by something the user asked for
 const RETRY_MS = 30000;    // one that did not is asked again after this, each time after twice as long
@@ -121,8 +122,14 @@ function createFolderAccess({
   async function inTime(entry, waitMs) {
     const looking = look(entry);
     let timer;
-    const late = new Promise((resolve) => { timer = setTimeout(resolve, Math.max(0, entry.since + waitMs - now()), 'silent'); });
-    const state = await Promise.race([looking, late]);
+    const lateAt = (at) => new Promise((resolve) => { timer = setTimeout(resolve, Math.max(0, at - now()), 'silent'); });
+    let from = entry.since;
+    if (driveLook.begunAt && behind === driveLook.behind && driveLook.begunAt() === null) {
+      await Promise.race([looking, driveLook.whenBegun(), lateAt(entry.since + BEGIN_MS)]);
+      clearTimeout(timer);
+    }
+    if (driveLook.begunAt && behind === driveLook.behind) from = Math.max(from, driveLook.begunAt() ?? -Infinity);
+    const state = await Promise.race([looking, lateAt(from + waitMs)]);
     clearTimeout(timer);
     if (state === 'silent') entry.turnedAway = true;
     return state !== 'silent';
@@ -138,7 +145,10 @@ function createFolderAccess({
 
   const nameOf = (p) => (platform !== 'win32' ? p : isShare(p) ? path.win32.parse(path.win32.resolve(p)).root.replace(/\\$/, '') : `Drive ${path.win32.parse(p).root.slice(0, 2)}`);
 
-  const whyNot = (p) => `${nameOf(p)} cannot be reached. Check the network and try again.`;
+  /** One that has not answered yet is not one that is gone. */
+  const isStillAsked = (p) => { const entry = entryOf(p); return !!entry?.looking && !isShare(p) && entry.state !== 'silent' && entry.state !== 'away'; };
+  const whyNot = (p) => (isStillAsked(p) ? `${nameOf(p)} has not answered yet. The computer may be busy, or it is a network drive that is not connected. Try again in a moment.`
+    : `${nameOf(p)} cannot be reached. Check the network and try again.`);
 
   /** Throws a message for the user when the drive or share of one of these paths does not answer. Before any direct look at a path the page names. */
   async function mustAnswer(...paths) {

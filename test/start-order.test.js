@@ -24,7 +24,7 @@ function list() {
       pendingSessions: new Map(), openSessions: new Map(), activePtyIds: new Set(), activeSessionId: null, sessionEventTimes: new Map(),
       dropGoneSessions: () => { steps.push('forget'); return []; },
       pollActiveSessions: ask('running'), hydrateProjectTasks: ask('tasks'), syncProjects: ask('order'),
-      refreshSidebar: () => drawn.push('list'), renderDefaultStatus() {}, syncTerminalHeaderName() {},
+      refreshSidebar: () => drawn.push('list'), syncTerminalHeaderName() {},
     },
   });
   return { app, asked, drawn, steps, answer: (name) => waiting.get(name)() };

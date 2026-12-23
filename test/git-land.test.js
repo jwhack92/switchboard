@@ -269,6 +269,54 @@ test('hooks that run on are stopped, and nothing is left', needsGit, async (t) =
   assert.ok(!fs.existsSync(path.join(repo, '.git/MERGE_HEAD')));
 });
 
+test('a stop during the hook after a merge: it is merged, that is said, and Undo takes it back', needsGit, async (t) => {
+  const { repo, land, branch, hook, head } = setUp(t);
+  const was = head('main');
+  branch('one', { 'one.txt': '1\n' });
+  branch('two', { 'two.txt': '2\n' });
+  hook('post-merge', 'touch .git/waits; sleep 60');
+  const running = land.merge(repo, askFor(repo, 'main', ['one', 'two']), { by: 7 });
+  for (let i = 0; i < 600 && !fs.existsSync(path.join(repo, '.git/waits')); i += 1) await new Promise((resolve) => setTimeout(resolve, 25));
+  land.stop(7);
+  const { done, failed, hookFailed, is, undo } = await running;
+  assert.deepEqual([done, failed, hookFailed.why], [['one'], undefined, '“one” is merged, and the hook that runs after it was stopped.']);
+  assert.deepEqual([is, parentsOf(repo, 'main')], [head('main'), [was, head('one')]]);
+  assert.equal(gitIn(repo, 'status', '--porcelain'), '');
+  assert.ok(!fs.existsSync(path.join(repo, '.git/MERGE_HEAD')), 'git does not take it for a merge that is not finished');
+  await land.undo(repo, undo);
+  assert.equal(head('main'), was);
+});
+
+test('an error between two merges hides neither the one that is done nor its Undo', needsGit, async (t) => {
+  let fails = null;
+  const failing = { ...git, runBounded: (args, ...rest) => {
+    if (args.includes('merge')) fails = fails === null;
+    if (fails && args.includes('status')) { fails = false; return Promise.reject(new Error('git status took too long')); }
+    return git.runBounded(args, ...rest);
+  } };
+  const { repo, land, branch, head } = setUp(t, { git: failing });
+  const was = head('main');
+  for (const name of ['one', 'two', 'three']) branch(name, { [`${name}.txt`]: 'x\n' });
+  const { done, failed, is, undo } = await land.merge(repo, askFor(repo, 'main', ['one', 'two', 'three']));
+  assert.deepEqual([done, failed.branch, failed.why, failed.isUnsure], [['one'], 'two', 'git status took too long', false]);
+  assert.equal(is, head('main'));
+  assert.deepEqual((await land.merges(repo)).map(({ branches }) => branches), [['one']]);
+  await land.undo(repo, undo);
+  assert.equal(head('main'), was);
+});
+
+test('worktrees inside the folder of the target are no files that nobody committed', needsGit, async (t) => {
+  const { repo, land, write, landAll } = setUp(t);
+  for (const name of ['one', 'two']) worktreeWith(repo, path.join(repo, '.claude', 'worktrees', name), name, [{ [`${name}.txt`]: 'x\n' }]);
+  assert.deepEqual((await land.look(repo, { into: 'main', branches: ['one', 'two'] })).target.why, []);
+  const { done, undo } = await landAll('main', ['one', 'two']);
+  assert.deepEqual(done, ['one', 'two']);
+  await land.undo(repo, undo);
+  assert.ok(fs.existsSync(path.join(repo, '.claude/worktrees/one/one.txt')));
+  write(repo, '.claude/worktrees/note.txt', 'mine'); // beside them
+  assert.match((await land.look(repo, { into: 'main', branches: ['one'] })).target.why.join(), /^1 file is not committed in its folder: \.claude\/worktrees\/note\.txt\.$/);
+});
+
 test('a merge that runs is told to the question before a quit', needsGit, async (t) => {
   const { repo, land, branch } = setUp(t);
   branch('fix', { 'new.txt': 'new\n' });
@@ -295,12 +343,12 @@ test('a stop before the merge has begun counts too', needsGit, async (t) => {
 });
 
 test('a commit that somebody makes while the hooks run stays, also when the merge fails', needsGit, async (t) => {
-  // The second looks like the merge itself, which is still going on.
+  // The second looks like the merge itself, but the folder is on another branch by then, and the merge is still going on there.
   for (const parents of [['main'], ['main', 'fix']]) {
     const { repo, branch, hook, head, landAll } = setUp(t);
     branch('fix', { 'new.txt': 'new\n' });
     const theirs = gitIn(repo, 'commit-tree', ...parents.flatMap((one) => ['-p', one]), '-m', 'theirs', 'main^{tree}');
-    hook('pre-merge-commit', `git update-ref refs/heads/main ${theirs}; exit 1`);
+    hook('pre-merge-commit', `${parents[1] ? 'git update-ref refs/heads/other main; git symbolic-ref HEAD refs/heads/other; ' : ''}git update-ref refs/heads/main ${theirs}; exit 1`);
     const { done } = await landAll('main', ['fix']);
     assert.deepEqual([done, head('main'), gitIn(repo, 'status', '--porcelain')], [[], theirs, '']);
     assert.ok(!fs.existsSync(path.join(repo, '.git/MERGE_HEAD')));

@@ -1,6 +1,6 @@
 'use strict';
-// session-branch.js: the branch of the folder a session works in, for the card
-// beside its row. The page names a session, never a folder. One git for an
+// session-branch.js: the branch of the folder a session works in, for its
+// details. The page names a session, never a folder. One git for an
 // answer, and none for a folder on a network share that only a transcript names.
 
 const path = require('path');

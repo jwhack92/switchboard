@@ -158,10 +158,10 @@ test('a track card is built again when something it shows of a session moved', (
     file: 'public/projects-view.js',
     globals: { sessionState: () => '', sessionEventTime: () => 0, sessionTitle: (s) => s.name || s.aiTitle, formatDate: (d) => `minute ${d.getUTCMinutes()}` },
   });
-  const session = { sessionId: 's1', aiTitle: 'One', modified: '2026-01-01T00:01:10Z', messageCount: 2 };
+  const session = { sessionId: 's1', aiTitle: 'One', modified: '2026-01-01T00:01:10Z' };
   const key = page.cardSessionKey([session]);
   assert.equal(page.cardSessionKey([{ ...session, modified: '2026-01-01T00:01:50Z', slug: 'x' }]), key);
-  for (const change of [{ aiTitle: 'Two' }, { messageCount: 3 }, { modified: '2026-01-01T00:02:00Z' }]) {
+  for (const change of [{ aiTitle: 'Two' }, { modified: '2026-01-01T00:02:00Z' }]) {
     assert.notEqual(page.cardSessionKey([{ ...session, ...change }]), key, JSON.stringify(change));
   }
 });

@@ -316,9 +316,12 @@ let tokCustomFrom = '';
 let tokCustomTo = '';
 let tokMeasure = 'weighted';     // the chart's measure; the tables stay weighted
 let tokSort = 'weighted';
+let tokSortUp = false;   // the smallest first, after a second click on the heading
 let tokLimit = TOK_PAGE;
 let tokSelected = null;          // session id shown in "Context over time"
 let tokSessionRows = [];         // { id, tr } of the session rows now in the table
+let tokSessionsEl = null;        // the body of that table
+let tokContextRow = null;        // the row below the selected one, with its chart in it
 // Render generations. A full load bumps all three; a header sort or Show more
 // bumps only the sessions one and a row click only the context one, so the
 // newest request for a section is the only one allowed to draw it.
@@ -489,15 +492,12 @@ function tokBuildSkeleton(body) {
   ui.status.setAttribute('role', 'status');
   bar.appendChild(ui.status);
 
-  ui.rebuild = tokEl('button', 'token-btn', 'Count again');
-  ui.rebuild.title = 'Read every conversation again and count from the start';
-  ui.rebuild.addEventListener('click', tokRebuild);
-  bar.appendChild(ui.rebuild);
-
-  ui.disable = tokEl('button', 'token-btn token-btn-quiet', 'Turn off');
-  ui.disable.title = 'Stop counting tokens. What was counted is kept.';
-  ui.disable.addEventListener('click', tokDisable);
-  bar.appendChild(ui.disable);
+  ui.more = tokEl('button', 'token-btn token-menu-btn', '\u2026');
+  ui.more.title = 'More about the counting';
+  ui.more.setAttribute('aria-label', ui.more.title);
+  ui.more.setAttribute('aria-haspopup', 'menu');
+  ui.more.addEventListener('click', () => showContextMenu(tokMoreItems(), { anchor: ui.more }));
+  bar.appendChild(ui.more);
   body.appendChild(bar);
 
   ui.progress = tokEl('div', 'token-progress');
@@ -515,8 +515,18 @@ function tokBuildSkeleton(body) {
   }
   ui.footer = tokEl('div', 'token-footer');
   body.appendChild(ui.footer);
+  ui.body = body;
   return ui;
 }
+
+function tokMoreItems() {
+  return [
+    { label: 'Count again\u2026', title: 'Read every conversation again and count from the start', disabled: tokIsScanning(), onClick: tokRebuild },
+    { label: 'Turn off\u2026', title: 'Stop counting tokens. What was counted is kept.', onClick: tokDisable },
+  ];
+}
+
+const tokIsScanning = () => tokScan?.phase === 'backfill' || tokScan?.phase === 'catchup';
 
 function tokSyncToolbar() {
   if (!tokUi) return;
@@ -559,20 +569,18 @@ function tokRenderScan(scan) {
     tokUi.status.textContent = '';
     tokUi.progress.style.display = 'none';
     tokClear(tokUi.scanNotice);
-    tokUi.rebuild.disabled = false;
     return;
   }
-  const scanning = s.phase === 'backfill' || s.phase === 'catchup';
+  const scanning = tokIsScanning();
   const done = Number(s.done) || 0, total = Number(s.total) || 0;
-  tokUi.rebuild.disabled = scanning;
   // The query worker could not start and main answers the queries itself: the
   // only visible sign of it, and the reason the whole app feels slower.
   const inline = s.queryMode === 'inline' ? ' · slower than usual: restart Switchboard' : '';
   if (scanning) {
     tokUi.status.textContent = 'Reading the conversations… ' + tokNum(done) + ' / ' + tokNum(total) + inline;
   } else {
-    const at = s.lastScanMs ? ' · updated ' + tokClock(s.lastScanMs) : '';
-    tokUi.status.textContent = tokNum(tokFileCount(s)) + ' conversations read' + at + inline;
+    // How many conversations that is stands at the foot of the page.
+    tokUi.status.textContent = (s.lastScanMs ? 'Updated ' + tokClock(s.lastScanMs) : 'Not updated yet') + inline;
   }
   const notices = [];
   // An open store with a reason: the scanner is not running (it died, never
@@ -659,7 +667,7 @@ async function tokLoad(opts) {
     tokCall('getTokenStatsSummary', summaryQ),
     tokCall('getTokenStatsModels', q),
     tokCall('getTokenStatsDaily', q),
-    tokCall('getTokenStatsSessions', { from: q.from, to: q.to, sort: tokSort, limit: tokLimit }),
+    tokCall('getTokenStatsSessions', { from: q.from, to: q.to, ...tokOrder(), limit: tokLimit }),
     tokSelected ? tokCall('getTokenStatsContext', { sessionId: tokSelected }) : Promise.resolve(null),
   ]);
   if (gen === tokGen) tokInFlight = false;
@@ -838,7 +846,7 @@ async function tokRebuild() {
       ' no longer on disk goes: only what is on disk now is counted.'
     : '';
   if (!await tokConfirm('Count all tokens again?\n\nEvery conversation is read again from the start, and none is changed. ' +
-    'The numbers are not complete until all are read.\n\n' +
+    'The numbers are not complete until all are read, and the history of your limits in Plan usage begins anew.\n\n' +
     'The old numbers are kept in the file token-usage.db.before-rebuild-<time>, the latest ones only.' + gone, 'Count again')) return;
   return tokAction('rescanTokenStats', () => { tokLimit = TOK_PAGE; }, 'Counting again');
 }
@@ -898,11 +906,11 @@ function tokRefreshSoon() {
 
 // ── headline ────────────────────────────────────────────────────────────────
 
-function tokCard(parent, value, label, title, extra) {
+function tokCard(parent, value, label, title, share) {
   const card = tokEl('div', 'stat-card');
   card.appendChild(tokEl('span', 'stat-card-value', value));
   card.appendChild(tokEl('span', 'stat-card-label', label));
-  if (extra) card.appendChild(tokEl('span', 'token-card-note', extra));
+  if (share) card.appendChild(tokEl('span', 'token-card-share', share + ' of all'));
   if (title) card.title = title;
   parent.appendChild(card);
   return card;
@@ -922,11 +930,13 @@ function tokRenderHeadline(container, outcome) {
   const k = data.byKind || {};
   const split = (field) => 'Main ' + tokNum((k.main || {})[field]) + ' · Subagents ' + tokNum((k.subagent || {})[field]) +
     ' · Workflow ' + tokNum((k.workflow || {})[field]);
-  tokCard(grid, formatTokens(t.input), 'Input', tokNum(t.input) + ' tokens\n' + split('input'));
-  tokCard(grid, formatTokens(t.output), 'Output', tokNum(t.output) + ' tokens\n' + split('output'));
+  const raw = ['input', 'output', 'cache_write', 'cache_read'].reduce((sum, field) => sum + (Number(t[field]) || 0), 0);
+  const share = (field) => (raw > 0 ? ((Number(t[field]) || 0) / raw * 100).toFixed(1) + '%' : '');
+  tokCard(grid, formatTokens(t.input), 'Input', tokNum(t.input) + ' tokens\n' + split('input'), share('input'));
+  tokCard(grid, formatTokens(t.output), 'Output', tokNum(t.output) + ' tokens\n' + split('output'), share('output'));
   tokCard(grid, formatTokens(t.cache_write), 'Cache write', tokNum(t.cache_write) + ' tokens (5 m ' + tokNum(t.cache_write_5m) +
-    ' · 1 h ' + tokNum(t.cache_write_1h) + ')\n' + split('cache_write'));
-  tokCard(grid, formatTokens(t.cache_read), 'Cache read', tokNum(t.cache_read) + ' tokens\n' + split('cache_read'));
+    ' · 1 h ' + tokNum(t.cache_write_1h) + ')\n' + split('cache_write'), share('cache_write'));
+  tokCard(grid, formatTokens(t.cache_read), 'Cache read', tokNum(t.cache_read) + ' tokens\n' + split('cache_read'), share('cache_read'));
 
   const w = data.weighted || {};
   const version = w.pricesVersion || (data.scan && data.scan.pricesVersion) || 'unknown date';
@@ -942,8 +952,6 @@ function tokRenderHeadline(container, outcome) {
     tip += '\nNo dollar estimate: no price for ' + unpriced.join(', ') + '.';
   }
   tokCard(grid, formatTokens(w.tokens), 'Weighted (est.)', tip).classList.add('token-card-weighted');
-  tokCard(grid, tokNum(t.responses), 'Responses counted', tokNum(t.responses) + ' API responses, each counted once',
-    t.unfinalized > 0 ? tokNum(t.unfinalized) + ' not finalised' : '').classList.add('token-card-narrow');
   container.appendChild(grid);
 }
 
@@ -1109,25 +1117,15 @@ function tokRenderModels(container, outcome) {
   table.appendChild(tbody);
   wrap.appendChild(table);
 
-  const byType = data.byType || sum;
-  const types = [['Input', byType.input], ['Output', byType.output], ['Cache write', byType.cache_write], ['Cache read', byType.cache_read]];
-  const rawTotal = types.reduce((a, t) => a + (Number(t[1]) || 0), 0);
-  if (rawTotal > 0) {
-    const grid = tokEl('div', 'stats-summary token-types');
-    for (const [label, value] of types) {
-      const pct = ((Number(value) || 0) / rawTotal) * 100;
-      tokCard(grid, pct.toFixed(1) + '%', label, formatTokens(value) + ' of ' + formatTokens(rawTotal) + ' raw tokens');
-    }
-    wrap.appendChild(tokEl('div', 'token-subtitle', 'Share of raw tokens by type'));
-    wrap.appendChild(grid);
-  }
   container.appendChild(wrap);
 }
 
 // ── per session ─────────────────────────────────────────────────────────────
 
 // Sort keys are the handlers' allowlist; only columns that have one are
-// clickable. The handlers sort descending, so there is one glyph.
+// clickable. The largest or newest comes first, and with a second click last.
+const tokOrder = () => ({ sort: tokSort, dir: tokSortUp ? 'asc' : 'desc' });
+
 const TOK_SESSION_COLUMNS = [
   { label: 'Session', cls: '' },
   { label: 'Last active', cls: 'num', sort: 'last_ts' },
@@ -1163,7 +1161,7 @@ async function tokReloadSessions() {
   if (!range) return;
   const sessGen = ++tokSessGen;
   const settled = (await Promise.allSettled([
-    tokCall('getTokenStatsSessions', { from: range.from, to: range.to, sort: tokSort, limit: tokLimit }),
+    tokCall('getTokenStatsSessions', { from: range.from, to: range.to, ...tokOrder(), limit: tokLimit }),
   ]))[0];
   if (sessGen !== tokSessGen || tokUi !== ui) return;
   const outcome = tokOutcome(settled);
@@ -1173,6 +1171,35 @@ async function tokReloadSessions() {
 
 function tokRenderSessions(container, outcome) {
   tokSessionRows = [];
+  tokDrawSessions(container, outcome);
+  tokPlaceContext();
+}
+
+// The chart of a session opens under its row, where the click was. Without such a
+// row in the table it stands below it.
+function tokPlaceContext() {
+  const { body, context, footer } = tokUi;
+  const old = tokContextRow;
+  tokContextRow = null;
+  for (const { id, tr } of tokSessionRows) {
+    tr.classList.toggle('selected', id === tokSelected);
+    tr.setAttribute('aria-expanded', String(id === tokSelected));
+  }
+  const at = tokSessionRows.findIndex(row => row.id === tokSelected);
+  if (at < 0) body.insertBefore(context, footer);
+  else {
+    tokContextRow = tokEl('tr', 'token-context-row');
+    const cell = tokEl('td');
+    cell.setAttribute('colspan', TOK_SESSION_COLUMNS.length);
+    cell.appendChild(context);
+    tokContextRow.appendChild(cell);
+    const next = tokSessionRows[at + 1];
+    if (next) tokSessionsEl.insertBefore(tokContextRow, next.tr); else tokSessionsEl.appendChild(tokContextRow);
+  }
+  if (old) old.remove();
+}
+
+function tokDrawSessions(container, outcome) {
   const data = tokGuard(container, outcome);
   if (!data) return;
   const rows = Array.isArray(data.rows) ? data.rows : [];
@@ -1189,15 +1216,15 @@ function tokRenderSessions(container, outcome) {
     th.setAttribute('scope', 'col');
     if (col.sort) {
       const active = tokSort === col.sort;
-      const btn = tokEl('button', 'token-sort' + (active ? ' active' : ''), col.label + (active ? ' ▾' : ''));
+      const btn = tokEl('button', 'token-sort' + (active ? ' active' : ''), col.label + (active ? (tokSortUp ? ' ▴' : ' ▾') : ''));
       btn.addEventListener('click', () => {
-        if (tokSort === col.sort) return;
+        tokSortUp = tokSort === col.sort && !tokSortUp;
         tokSort = col.sort;
         tokLimit = TOK_PAGE;
         tokReloadSessions();
       });
       th.appendChild(btn);
-      th.setAttribute('aria-sort', active ? 'descending' : 'none');
+      th.setAttribute('aria-sort', active ? (tokSortUp ? 'ascending' : 'descending') : 'none');
     } else {
       th.textContent = col.label;
     }
@@ -1207,7 +1234,7 @@ function tokRenderSessions(container, outcome) {
   thead.appendChild(head);
   table.appendChild(thead);
 
-  const tbody = tokEl('tbody');
+  const tbody = tokSessionsEl = tokEl('tbody');
   for (const r of rows) {
     const tr = tokEl('tr', 'token-session-row' + (r.sessionId === tokSelected ? ' selected' : ''));
     tokSessionRows.push({ id: r.sessionId, tr });
@@ -1262,12 +1289,15 @@ function tokRenderSessions(container, outcome) {
 async function tokSelectSession(sessionId) {
   if (!tokUi || !sessionId) return;
   const ui = tokUi;
-  tokSelected = sessionId;
-  // The highlight moves with the click. The class is otherwise set only when
-  // the table is built, so until the next render the old row stayed lit while
-  // the chart showed another session.
-  for (const row of tokSessionRows) row.tr.classList.toggle('selected', row.id === sessionId);
+  // A second click folds it away again.
+  tokSelected = tokSelected === sessionId ? null : sessionId;
+  const clicked = tokSessionRows.find(row => row.id === sessionId)?.tr;
+  const top = clicked?.getBoundingClientRect().top;
+  tokPlaceContext();
+  // The chart above it went away: the row stays under the pointer.
+  if (clicked) ui.body.scrollTop += clicked.getBoundingClientRect().top - top;
   const ctxGen = ++tokCtxGen;
+  if (!tokSelected) { tokRenderContext(ui.context, null); return; }
   tokSpinner(ui.context, 'Loading context history…');
   const settled = (await Promise.allSettled([tokCall('getTokenStatsContext', { sessionId })]))[0];
   if (ctxGen !== tokCtxGen || tokUi !== ui) return;

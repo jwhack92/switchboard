@@ -664,6 +664,9 @@ function wireIpcListeners() {
   window.api.onMcpCloseTab((sessionId, diffId) => {
     closeDiffByDiffId(sessionId, diffId);
   });
+
+  // A line in a window nobody sees would run out unread.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) holdClaudeLine(); else sayClaudeFile(); });
 }
 
 // ── Session State Helpers ───────────────────────────────────────────
@@ -805,9 +808,55 @@ function openDiffTab(sessionId, diffId, data) {
 // not read the file, and an image or a PDF is not text. The path is read like any
 // other, but as text where it is that, so that an HTML page can be edited too.
 // The user may be typing somewhere else, so the keyboard stays there.
+//
+// Nobody asked for it: the panel does not open over what is read, and another file in it
+// stays. The file has a tab, and the status bar says so for a while: at once, or when the user
+// comes to its session and the window can be seen. The line does not say which session it
+// means, so it goes with its session, and is there again with it.
+const CLAUDE_FILE_MS = 20000;
+let claudeLine = null; // { state, file } of the line that was said last
 function openFileTab(sessionId, data) {
   const target = data.startText ? { text: data.startText, endText: data.endText, focus: false } : undefined;
-  return openFile(sessionId, data.filePath, { target, asText: true });
+  const state = getSessionState(sessionId);
+  const tab = state.tabs.addFile(data.filePath, { asText: true });
+  if (state.tabs.visible && state.tabs.active === tab) { openFile(sessionId, data.filePath, { target, asText: true }); return; }
+  // The place is on the tab too: a click there or on Files opens the file without the line.
+  if (target) tab.target = target;
+  tab.toSay = true;
+  state.unsaid = { tab, target };
+  if (currentPanelSessionId !== sessionId) return;
+  if (state.tabs.visible) renderTabStrip(state);
+  sayClaudeFile();
+}
+
+/** Say the file Claude opened last in the session on screen, if nobody has seen it or been told. */
+function sayClaudeFile() {
+  const state = filePanelState.get(currentPanelSessionId);
+  const file = state?.unsaid;
+  if (!file || document.hidden) return;
+  state.unsaid = null;
+  if (file.tab.closed || !file.tab.toSay) return;
+  claudeLine = { state, file };
+  showStatusNote({
+    key: 'claude-file', text: `Claude opened ${basename(file.tab.filePath)}`, ms: CLAUDE_FILE_MS, behind: true,
+    // The session can have a new id by now.
+    action: {
+      label: 'Show',
+      run: () => {
+        if (filePanelState.get(currentPanelSessionId) !== state) return;
+        const isCovered = filePanelEl.offsetParent === null; // by Settings or another page, over the terminal and the panel
+        if (isCovered) showTerminalArea(currentPanelSessionId);
+        openFile(currentPanelSessionId, file.tab.filePath, { target: file.target, asText: true });
+        if (isCovered) focusTerminal();
+      },
+    },
+  });
+}
+
+/** Take the line away while it is still up, and keep it for when it can be read again. */
+function holdClaudeLine() {
+  if (claudeLine && clearStatusNote('claude-file')) claudeLine.state.unsaid = claudeLine.file;
+  claudeLine = null;
 }
 
 /**
@@ -923,7 +972,7 @@ function showLoaded(state, tab, result) {
  *   `main.js:523` lands on line 523 instead of at the top of the file.
  */
 async function openFileInPanel(sessionId, filePath, target) {
-  if (target?.directory) return openFolderInPanel(sessionId, filePath);
+  if (target?.directory) return openFolderInPanel(sessionId, filePath, { focus: target.focus !== false });
   await openFile(sessionId, filePath, { target });
 }
 
@@ -968,9 +1017,9 @@ function openFileBrowser(sessionId, relativePath = '', { root, focus } = {}) {
 }
 
 /** List an absolute folder: below the session's folder that holds it, else on its own. */
-function openFolderInPanel(sessionId, folder) {
+function openFolderInPanel(sessionId, folder, { focus = true } = {}) {
   const crumb = window.FileBrowser.breadcrumbFor(folder, sessionRoots(sessionId), window.api.platform);
-  openFileBrowser(sessionId, crumb?.segments.at(-1)?.path || '', { root: crumb ? crumb.root.path : folder, focus: true });
+  openFileBrowser(sessionId, crumb?.segments.at(-1)?.path || '', { root: crumb ? crumb.root.path : folder, focus });
 }
 
 /** The folder of the file on screen, or the launch folder. */
@@ -983,7 +1032,7 @@ function openCurrentFolder() {
 
 /** The file the panel showed last, which the list marks. */
 function lastShownFile() {
-  const files = filePanelState.get(currentPanelSessionId)?.tabs.tabs.filter(tab => tab.type === 'file') || [];
+  const files = filePanelState.get(currentPanelSessionId)?.tabs.tabs.filter(tab => tab.type === 'file' && !tab.unseen) || [];
   return files.sort((a, b) => b.shownAt - a.shownAt)[0]?.filePath || null;
 }
 
@@ -1070,10 +1119,12 @@ function hidePanel() {
 
 function switchPanel(sessionId) {
   markShown();
+  if (claudeLine && claudeLine.state !== filePanelState.get(sessionId)) holdClaudeLine();
   currentPanelSessionId = sessionId;
   updateMcpIndicator();
   renderPanel();
   if (filePanelState.get(sessionId)?.tabs.visible) loadRoots(sessionId);
+  sayClaudeFile();
 }
 
 function updateMcpIndicator() {
@@ -1089,12 +1140,17 @@ function updateMcpIndicator() {
     return;
   }
   const state = filePanelState.get(currentPanelSessionId);
-  mcpIndicatorEl.style.display = (state && (state.mcpActive || state.mcpLost)) ? '' : 'none';
-  mcpIndicatorEl.className = `mcp-toggle${state?.mcpLost ? '' : ' enabled'}`;
-  mcpIndicatorEl.textContent = state?.mcpLost ? 'No IDE emulation' : 'IDE emulation';
-  mcpIndicatorEl.title = state?.mcpLost
-    ? 'This session went on while Switchboard was closed, and Claude Code did not connect to it again. Diffs and files of this session do not open here. To get that back, stop the session and open it again.'
-    : 'IDE emulation is on. Global settings turns it off.';
+  mcpIndicatorEl.style.display = state?.mcpLost ? '' : 'none';
+}
+
+/** For the "…" menu of the header (header-more.js), while it is on. */
+function ideEmulationItems(sessionId) {
+  const state = filePanelState.get(sessionId);
+  if (!state?.mcpActive || state.mcpLost) return [];
+  return [{
+    label: 'IDE emulation', hint: 'on', title: 'Claude Code shows its diffs and files here. A click shows the setting.',
+    onClick: () => viewHistory.during(() => window.SettingsFind.show('sv-mcp-emulation')),
+  }];
 }
 
 // ── Panel Rendering ─────────────────────────────────────────────────
@@ -1114,6 +1170,7 @@ function renderPanel() {
   }
   showPanel();
   renderTabStrip(state);
+  sayWhatCloseDoes(state);
 
   if (tab.type === 'diff' && !window.createMergeViewer) {
     showView('file-panel-message');
@@ -1133,6 +1190,13 @@ function renderPanel() {
   }
 }
 
+/** The X answers every diff that waits, also one behind another tab (handleClose). */
+function sayWhatCloseDoes(state) {
+  const waiting = state.tabs.tabs.filter(isUnanswered).length;
+  const says = !waiting ? 'Close panel' : waiting === 1 ? 'Close panel and reject the change' : `Close panel and reject ${waiting} changes`;
+  for (const button of filePanelContentEl.querySelectorAll('.fp-close-btn')) button.title = says;
+}
+
 /** The first diff of the window can come before the editor (editor-load.js). */
 async function waitForDiffEditor(state, tab) {
   tab.error = await needEditor(messageBodyEl) || null;
@@ -1147,6 +1211,7 @@ function showView(id) {
 
 function renderFileTab(state, tab) {
   tab.released = false;
+  tab.unseen = tab.toSay = false;
   if (shownTab === tab || tab.snapshot) window.RecentFiles.note(currentPanelSessionId, tab.filePath);
   if (shownTab === tab) {
     showView('file-panel-viewer');
@@ -1263,7 +1328,7 @@ function stripTab(tab, name, shared) {
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'fp-tab-close';
-  close.title = 'Close tab';
+  close.title = isUnanswered(tab) ? 'Close tab and reject the change' : 'Close tab';
   close.innerHTML = window.ICONS.close(11);
   close.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1370,6 +1435,7 @@ async function handleDiffAction(tab, action) {
   if (edited !== null && edited !== tab.newContent) answerDiff(tab, 'accept-edited', edited, sessionId);
   else answerDiff(tab, action, null, sessionId);
 
+  if (sessionId === currentPanelSessionId) sayWhatCloseDoes(getSessionState(sessionId));
   // Another diff can be on screen by now.
   if (filePanelState.get(currentPanelSessionId)?.tabs.active === tab) diffActionsEl.style.display = 'none';
 }
@@ -1395,7 +1461,11 @@ function addMcpToggle() {
   filesToggleEl.addEventListener('click', handleFilesButton);
   controls.appendChild(filesToggleEl);
 
+  // Only what went wrong. While it is on, "…" says so.
   mcpIndicatorEl = document.createElement('span');
+  mcpIndicatorEl.className = 'mcp-toggle';
+  mcpIndicatorEl.textContent = 'No IDE emulation';
+  mcpIndicatorEl.title = 'This session went on while Switchboard was closed, and Claude Code did not connect to it again. Diffs and files of this session do not open here. To get that back, stop the session and open it again.';
   mcpIndicatorEl.style.display = 'none';
 
   const stopBtn = document.getElementById('terminal-stop-btn');
@@ -1420,6 +1490,11 @@ function handleFilesButton() {
     activateTab(waiting);
   } else if (tabs.visible && !waiting) {
     handleClose();
+    if (!tabs.visible) {
+      // The button has the keyboard after a click, and the panel is as before the first one.
+      ignoreHeldKey();
+      focusTerminal();
+    }
   } else if (!tabs.visible && tabs.active) {
     tabs.show();
     renderPanel();

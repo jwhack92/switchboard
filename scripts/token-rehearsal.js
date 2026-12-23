@@ -134,7 +134,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // The secondary indexes are built one statement per timer turn after the
 // backfill's `done` (token-usage.js, startIndexBuild: about a second in all on
 // the real-size store), so a count taken right after the walk can see fewer
-// than seven. Wait until meta.indexes_built is '1', for at most timeoutMs.
+// than all. Wait until meta.indexes_built is '1', for at most timeoutMs.
 // Sleeping between reads is also what lets the chain's timers run.
 // `readFlag()` returns the stored value. → { built, waitedMs } (plus `error`
 // when the flag could not be read: there is then nothing to wait for).

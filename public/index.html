@@ -63,12 +63,13 @@
   <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
   <link rel="stylesheet" href="colors.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="layers.css">
   <link rel="stylesheet" href="quick-switcher.css">
   <link rel="stylesheet" href="message-all-view.css">
   <link rel="stylesheet" href="process-view.css">
   <link rel="stylesheet" href="session-memory.css">
   <link rel="stylesheet" href="viewer-notice.css">
-  <link rel="stylesheet" href="program-notice.css">
+  <link rel="stylesheet" href="bar-notices.css">
   <link rel="stylesheet" href="viewer-more.css">
   <link rel="stylesheet" href="git-graph.css">
   <link rel="stylesheet" href="git-worktrees.css">
@@ -104,6 +105,8 @@
   <link rel="stylesheet" href="reading-size.css">
   <link rel="stylesheet" href="first-start.css">
   <link rel="stylesheet" href="sidebar-marks.css">
+  <link rel="stylesheet" href="unsent-text.css">
+  <link rel="stylesheet" href="shared-files.css">
   <link rel="stylesheet" href="folder-groups.css">
   <link rel="stylesheet" href="list-views.css">
   <link rel="stylesheet" href="start-box.css">
@@ -127,6 +130,7 @@
   <link rel="stylesheet" href="while-away.css">
   <link rel="stylesheet" href="attempts.css">
   <link rel="stylesheet" href="plan-use.css">
+  <link rel="stylesheet" href="limit-why.css">
   <link rel="stylesheet" href="after-limit.css">
   <link rel="stylesheet" href="set-aside.css">
   <link rel="stylesheet" href="next-messages.css">
@@ -135,6 +139,7 @@
   <link rel="stylesheet" href="pin-colors.css">
   <link rel="stylesheet" href="history-marks.css">
   <link rel="stylesheet" href="looks.css">
+  <link rel="stylesheet" href="calm-pages.css">
   <link rel="stylesheet" href="settings-pages.css">
   <link rel="stylesheet" href="agents-page.css">
   <link rel="stylesheet" href="keys-settings.css">
@@ -142,6 +147,7 @@
   <link rel="stylesheet" href="at-rest.css">
   <link rel="stylesheet" href="one-look.css">
   <link rel="stylesheet" href="project-page.css">
+  <link rel="stylesheet" href="calm-projects.css">
   <link rel="stylesheet" href="forced-colors.css">
   <link rel="stylesheet" href="notes.css">
   <link rel="stylesheet" href="search-also.css">
@@ -238,7 +244,7 @@
         <button id="history-find-btn" type="button" data-key-of="find" title="Find in the message history">Find</button>
         <button id="history-mine-btn" type="button">My messages</button>
         <button id="history-marks-btn" type="button">Bookmarks</button>
-        <button id="history-save-btn" type="button">Export</button>
+        <button id="history-more-btn" type="button" title="More of this conversation" aria-label="More of this conversation" aria-haspopup="menu"></button>
       </div>
       <div id="jsonl-viewer-body" tabindex="0" role="region" aria-label="Messages"></div>
       <button id="history-newest-btn" type="button" hidden>&darr; Newest</button>
@@ -276,12 +282,7 @@
   <div id="session-drop-overlay" aria-hidden="true">
     <div id="session-drop-overlay-inner">Drop to move the session here</div>
   </div>
-  <div id="update-toast" class="hidden" role="status">
-    <span id="update-toast-msg">Update ready — restart to apply</span>
-    <button id="update-restart-btn">Restart</button>
-    <button id="update-dismiss-btn">Later</button>
-  </div>
-  <div id="status-bar" role="region" aria-label="Status bar"><span id="status-bar-info"></span><button id="waiting-count-btn" class="stop-btn" type="button" hidden></button><button id="saved-prompts-btn" class="stop-btn" type="button" data-key-of="prompts" title="Put a saved prompt, a command, a skill or an agent into the session on screen, or edit the prompts">Saved prompts</button><span id="status-bar-speech"></span><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" data-key-of="help" title="What is new, and all keys">Help</button><button id="keep-awake-btn" class="stop-btn" type="button" title="A session works, so the computer does not go to sleep. It may again a minute after the last one stops. Click for the setting." hidden>Kept awake</button><button id="status-bar-quota" type="button" title="Plan usage: how long it lasts, and which sessions use it" style="display:none;"></button><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
+  <div id="status-bar" role="region" aria-label="Status bar"><span id="status-bar-info"></span><span id="bar-notices"><span id="update-toast" class="bar-notice hidden" role="status"><span id="update-toast-msg" class="bar-notice-text"></span><button id="update-restart-btn" type="button" class="bar-notice-main">Restart</button><button id="update-dismiss-btn" type="button">Later</button></span></span><button id="waiting-count-btn" class="stop-btn" type="button" hidden></button><button id="saved-prompts-btn" class="stop-btn" type="button" data-key-of="prompts" title="Put a saved prompt, a command, a skill or an agent into the session on screen, or edit the prompts">Saved prompts</button><span id="status-bar-speech"></span><button id="process-view-btn" class="stop-btn" type="button" title="Show how much memory and CPU each running session uses">Processes</button><button id="help-btn" class="stop-btn" type="button" data-key-of="help" title="What is new, and all keys">Help</button><button id="keep-awake-btn" class="stop-btn" type="button" title="A session works, so the computer does not go to sleep. It may again a minute after the last one stops. Click for the setting." hidden>Kept awake</button><button id="status-bar-quota" type="button" title="Plan usage: how long it lasts, and which sessions use it" style="display:none;"></button><span id="status-bar-stop"></span><span id="status-bar-activity"></span><span id="status-bar-updater"></span></div>
   <!-- Every script has `defer`: they still run one after the other in this order,
        but are fetched together and run in one go. Without it the first row of the
        list came 200 ms later. One tag without it would run before all the others;
@@ -304,6 +305,8 @@
   <script defer src="editor-load.js"></script>
   <!-- Early: its key listener has to come before every other one on the window. -->
   <script defer src="app-keys.js"></script>
+  <!-- Early too, for the same reason: it hears a press before the boxes do. -->
+  <script defer src="layer-press.js"></script>
   <script defer src="full-screen-key.js"></script>
   <script defer src="keyboard-keys.js"></script>
   <script defer src="at-rest.js"></script>
@@ -359,6 +362,7 @@
        app.js, which makes the panel of the memory notes. -->
   <script defer src="note-markup.js"></script>
   <script defer src="note-list.js"></script>
+  <script defer src="note-hit.js"></script>
   <script defer src="note-view.js"></script>
   <script defer src="knowledge-settings.js"></script>
   <!-- The shared file context menu for the project Files tab and the session
@@ -386,6 +390,8 @@
   <script defer src="recent-files.js"></script>
   <script defer src="file-panel.js"></script>
   <script defer src="view-return.js"></script>
+  <script defer src="lit-tab.js"></script>
+  <script defer src="keyboard-stays.js"></script>
   <script defer src="notify-settings.js"></script>
   <script defer src="from-anywhere.js"></script>
   <script defer src="settings-list.js"></script>
@@ -409,8 +415,10 @@
   <script defer src="session-recent.js"></script>
   <script defer src="window-title.js"></script>
   <script defer src="list-place.js"></script>
+  <script defer src="list-stays.js"></script>
   <script defer src="scratch-session.js"></script>
   <script defer src="sidebar-model.js"></script>
+  <script defer src="shared-files.js"></script>
   <script defer src="sidebar-row.js"></script>
   <script defer src="sidebar-motion.js"></script>
   <script defer src="sidebar-layout.js"></script>
@@ -419,6 +427,7 @@
   <script defer src="sidebar-keys.js"></script>
   <script defer src="window-parts.js"></script>
   <script defer src="session-keep.js"></script>
+  <script defer src="data-folder-settings.js"></script>
   <script defer src="sidebar-details.js"></script>
   <script defer src="terminal-themes.js"></script>
   <script defer src="reference-shapes.js"></script>
@@ -459,6 +468,7 @@
   <script defer src="history-place.js"></script>
   <script defer src="history-parts.js"></script>
   <script defer src="history-marks.js"></script>
+  <script defer src="history-more.js"></script>
   <script defer src="jsonl-viewer.js"></script>
   <script defer src="dialog-keys.js"></script>
   <script defer src="menu-keys.js"></script>
@@ -479,6 +489,7 @@
   <script defer src="stop-turn.js"></script>
   <script defer src="plan-session.js"></script>
   <script defer src="folder-moved.js"></script>
+  <script defer src="stop-words.js"></script>
   <script defer src="archive-undo.js"></script>
   <script defer src="session-delete.js"></script>
   <script defer src="failure-note.js"></script>
@@ -501,6 +512,7 @@
   <script defer src="quick-switcher.js"></script>
   <script defer src="new-session-key.js"></script>
   <script defer src="open-menus.js"></script>
+  <script defer src="process-left.js"></script>
   <script defer src="process-view.js"></script>
   <script defer src="session-memory.js"></script>
   <script defer src="search-view.js"></script>
@@ -553,7 +565,7 @@
                               :420-442. projects.js require()s the same file
                               (projects.js:65) for the ticker's due-window
                               gate, so main gets it without a tag.
-         schedules.js         showProjectScheduleMenu ->
+         schedules.js         projectScheduleItems ->
                               projects-view.js:1381, :2645; showScheduleDialog
                               -> :3159, :3180; schedulesForProject -> :509,
                               :3522, :3534; scheduleChipHtml -> :606. Only two
@@ -644,6 +656,7 @@
   <script defer src="session-alerts.js"></script>
   <script defer src="session-news.js"></script>
   <script defer src="while-away.js"></script>
+  <script defer src="limit-why.js"></script>
   <script defer src="plan-use.js"></script>
   <script defer src="after-limit.js"></script>
   <script defer src="set-aside.js"></script>
@@ -675,6 +688,8 @@
   <script defer src="command-find.js"></script>
   <script defer src="run-command.js"></script>
   <script defer src="session-paste.js"></script>
+  <script defer src="run-in-terminal.js"></script>
+  <script defer src="unsent-text.js"></script>
   <script defer src="terminal-menu.js"></script>
   <script defer src="command-list.js"></script>
   <script defer src="at-path.js"></script>

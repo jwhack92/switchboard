@@ -172,6 +172,16 @@ test('an answer after clearing filters nothing', async () => {
   assert.equal(line(), null);
 });
 
+test('emptying the box of the Projects tab does not end the place that is kept for the search of the Sessions tab', () => {
+  const ended = [];
+  const { page } = searchPage({ ListPlace: { searchEnded: () => ended.push(page.activeTab) } });
+  for (const tab of ['projects', 'sessions']) {
+    page.activeTab = tab;
+    page.clearSearch();
+  }
+  assert.deepEqual(ended, ['sessions']);
+});
+
 test('a slow search says that it is searching, until the answer is there', async () => {
   const { search, run, timers, line } = searchPage();
   const one = search('a');

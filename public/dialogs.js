@@ -89,10 +89,13 @@ async function launchScheduleCreator(project) {
 }
 
 function showNewSessionPopover(project, anchorEl) {
-  // Remove any existing popover
-  document.querySelectorAll('.new-session-popover').forEach(el => el.remove());
+  // Remove any existing popover. Its own button closes it and does not open it again.
+  const open = [...document.querySelectorAll('.new-session-popover')];
+  open.forEach(el => el.remove());
+  if (open.some(el => el._anchor === anchorEl)) { restoreFocusAfterAppDialog(null); return; }
 
   const popover = document.createElement('div');
+  popover._anchor = anchorEl;
   popover.className = 'new-session-popover';
 
   const claudeBtn = document.createElement('button');
@@ -158,7 +161,7 @@ function showNewSessionPopover(project, anchorEl) {
   setTimeout(() => { if (popover.isConnected) document.addEventListener('mousedown', onClickOutside); }, 0);
 }
 
-/** cloud: the terminal is one for a cloud session, and runs claude (cloud-sessions.js). */
+/** Answers its ID, or nothing when it did not open. cloud: the terminal is one for a cloud session, and runs claude (cloud-sessions.js). */
 async function launchTerminalSession(project, { cloud = null } = {}) {
   const stillWanted = takeViewTurn();
   const sessionId = crypto.randomUUID();
@@ -205,6 +208,7 @@ async function launchTerminalSession(project, { cloud = null } = {}) {
 
   placeOpened(entry, stillWanted());
   pollActiveSessions();
+  return sessionId;
 }
 
 /**
@@ -255,8 +259,27 @@ function isDialogOpen() {
   return document.querySelector(QUICK_SWITCH_DIALOGS) !== null; // quick-switcher.js
 }
 
-/** launch(project, options): what Start does with the chosen options. firstMessage: what stands in its field for one. */
-async function showNewSessionDialog(project, { launch = launchNewSession, firstMessage = '' } = {}) {
+/**
+ * For a dialog with fields. The answer closes it: at once when they are as they were
+ * (isChanged() is false), else after a question. name: what the question before a quit
+ * calls them (quit-question.js), as long as the overlay is on the page.
+ */
+function holdFields(overlay, name, isChanged, close, question = 'Close without saving your changes?') {
+  overlay.unsavedName = () => (isChanged() ? name : null);
+  return async () => {
+    if (!isChanged() || await confirmDialog(question, { confirm: 'Discard', danger: true })) close();
+  };
+}
+const LEAVE_START = 'Close without starting the session?\n\nWhat you typed and chose here is lost.';
+
+/** What stands in the form, as text to compare. A value that is not allowed is one too. */
+function shownConfig(form) {
+  try { return JSON.stringify(form?.getOptions()); } catch (err) { return err.message; }
+}
+
+/** launch(project, options): what Start does with the chosen options. firstMessage: what stands in its field for one.
+ *  isTyped: the user filled in a part of it, which is nowhere else. */
+async function showNewSessionDialog(project, { launch = launchNewSession, firstMessage = '', isTyped = false } = {}) {
   const effective = await window.api.getEffectiveSettings(project.projectPath);
 
   const overlay = document.createElement('div');
@@ -303,15 +326,20 @@ async function showNewSessionDialog(project, { launch = launchNewSession, firstM
     launch(project, options);
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = () => close();
+  const shown = () => shownConfig(form) + (first?.text() || '');
+  const atStart = isTyped ? null : shown();
+  const leave = holdFields(overlay, 'what you typed for a new session', () => shown() !== atStart, close, LEAVE_START);
+
+  dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = start;
   // The button is always in view; scrolling to it would hide the first field.
   dialog.querySelector('.new-session-start-btn').focus({ preventScroll: true });
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) leave(); });
 
   // Keyboard support
   function onKey(e) {
-    if (e.key === 'Escape') close();
+    if (!isTopLayer(overlay)) return;
+    if (e.key === 'Escape') leave();
     // textarea is new here: Additional system prompt is multi-line, and Enter
     // inside it must insert a newline rather than launch the session. On a
     // button the browser presses that button: Cancel cancels.
@@ -329,7 +357,7 @@ async function showResumeSessionDialog(session) {
   const dialog = document.createElement('div');
   dialog.className = 'new-session-dialog';
 
-  const sessionName = session.name || session.aiTitle || session.summary || session.sessionId.slice(0, 8);
+  const sessionName = SessionChains.titleOf(session) || session.sessionId.slice(0, 8);
 
   dialog.innerHTML = `
     <h3>Resume session — ${escapeHtml(sessionName)}</h3>
@@ -376,13 +404,17 @@ async function showResumeSessionDialog(session) {
     openSession(session, options);
   }
 
-  dialog.querySelector('.new-session-cancel-btn').onclick = () => close();
+  const atStart = shownConfig(form);
+  const leave = holdFields(overlay, 'the options to resume a session with', () => shownConfig(form) !== atStart, close, LEAVE_START);
+
+  dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = resume;
   dialog.querySelector('.new-session-start-btn').focus();
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) leave(); });
 
   function onKey(e) {
-    if (e.key === 'Escape') close();
+    if (!isTopLayer(overlay)) return;
+    if (e.key === 'Escape') leave();
     if (e.key === 'Enter' && !e.target.matches('input, textarea, select, button')) resume();
   }
   document.addEventListener('keydown', onKey);
@@ -529,6 +561,7 @@ function showAddProjectDialog(path = '') {
   overlay.addEventListener('click', (e) => { if (e.target === overlay) dismiss(); });
 
   function onKey(e) {
+    if (!isTopLayer(overlay)) return;
     if (e.key === 'Escape') dismiss();
     if (e.key === 'Enter' && !e.target.matches('button')) addProject(); // a focused button is pressed by the browser
   }
@@ -592,7 +625,7 @@ let appDialogLastAnswerAt = -Infinity;
 /** When a key last went down anywhere in the window, box or no box. */
 let appDialogLastKeyAt = -Infinity;
 if (typeof window !== 'undefined') {
-  window.addEventListener('keydown', () => { appDialogLastKeyAt = performance.now(); }, true);
+  window.addEventListener('keydown', () => { appDialogLastKeyAt = performance.now(); keyboardPut = null; }, true);
 }
 
 /**
@@ -662,6 +695,8 @@ function showNextAppDialog() {
  * repaint puts it (sidebar.js renderProjects).
  */
 function restoreFocusAfterAppDialog(previous) {
+  previous = placeBefore(previous); // dialog-keys.js
+  if (keyboardToTopLayer(previous)) return;
   const there = !!previous && previous !== document.body && previous.isConnected && typeof previous.focus === 'function';
   // A terminal that has left the screen meanwhile, for a session moved here, takes no keys.
   const seen = there && previous.getClientRects?.().length !== 0;
@@ -694,6 +729,15 @@ function keyboardSomewhere() {
   const tab = document.querySelector?.('.sidebar-tab.active');
   if (typeof ignoreHeldKey === 'function') ignoreHeldKey(); // quick-switcher.js
   (seen(tab) ? tab : document.getElementById?.('sidebar-expand-btn'))?.focus({ preventScroll: true });
+  keyboardPut = document.activeElement;
+}
+
+let keyboardPut = null; // where the function above put it, until the next key
+
+/** Nothing has the keyboard, or only that tab: whoever asked may take it. After a key the user goes on from there. */
+function keyboardIsFree() {
+  const at = document.activeElement;
+  return !at || at === document.body || at === keyboardPut;
 }
 
 function openAppDialog(request, done) {
@@ -842,10 +886,13 @@ function openAppDialog(request, done) {
   overlay.addEventListener('mousedown', (e) => { pressedOnBackdrop = e.target === overlay; });
   overlay.addEventListener('click', (e) => { if (pressedOnBackdrop && e.target === overlay && !tooSoonToClick()) finish(false); });
 
+  const take = () => { try { (lastInBox || confirmBtn).focus(); } catch {} };
+
   // The box first: if it cannot be put on the page, no key listener is left
   // behind to swallow every key in the window.
   document.body.appendChild(overlay);
   for (const type of KEY_EVENTS) window.addEventListener(type, onKey, true);
+  noteLayer(overlay, take, previous);
   // Code behind the box can still move the focus while it is up: a sidebar
   // repaint used to hand it to the terminal, and showSession() on an event
   // from main does. A native box owned the keyboard; this one has to take the
@@ -855,7 +902,7 @@ function openAppDialog(request, done) {
   function onFocusIn(e) {
     if (finished) return;
     if (dialog.contains(e.target)) { lastInBox = e.target; return; }
-    try { (lastInBox || confirmBtn).focus(); } catch {}
+    if (mayTakeKeyboard(overlay)) take(); // dialog-keys.js
   }
   if (typeof document.addEventListener === 'function') document.addEventListener('focusin', onFocusIn, true);
   // On the confirm button, as in the native box.

@@ -16,7 +16,7 @@
 // launchNewSession, pathBasename (app.js), launchInView (switcher-actions.js),
 // launchTargetFor, PICONS (projects-view.js), rememberFocus (press-keys.js),
 // createGitGraphView, watchOnScreen (git-graph-view.js), openPanelOver
-// (git-graph-panel.js), gitEmptyState (project-git-view.js), GitLand (git-land.js), BranchBehind (branch-behind.js), FileBrowser
+// (git-graph-panel.js), showContextMenu (projects-view.js), gitEmptyState (project-git-view.js), GitLand (git-land.js), BranchBehind (branch-behind.js), FileBrowser
 // (file-browser.js), WorktreePulls (worktree-pulls.js), WorktreeDialogs (git-worktrees-dialogs.js), window.api.
 
 (function (root) {
@@ -31,7 +31,7 @@
 
   function stateOf(project, folderPath) {
     const key = `${project.id}\n${folderPath}`;
-    if (!states.has(key)) states.set(key, { key, folderPath, entries: null, facts: new Map(), sizes: new Map(), busy: new Map(), left: [], merges: [], pulls: {}, behind: null, chosen: new Set(), looking: 0, request: 0, at: 0, error: '' });
+    if (!states.has(key)) states.set(key, { key, folderPath, entries: null, facts: new Map(), sizes: new Map(), busy: new Map(), dots: new Map(), left: [], merges: [], pulls: {}, behind: null, chosen: new Set(), looking: 0, request: 0, at: 0, error: '' });
     const state = states.get(key);
     state.project = project;
     return state;
@@ -44,36 +44,47 @@
 
   // --- Reading ---
 
-  async function load(state) {
+  /** One list at a time: on a slow computer it takes longer than the next change. isOld: what is asked now is of before a change. */
+  async function load(state, { isOld = false } = {}) {
+    if (state.listing) {
+      state.again = true;
+      if (isOld) state.request += 1;
+      return;
+    }
     const request = ++state.request;
-    state.at = Date.now();
+    state.listing = true;
     const result = await ask(state, 'list');
-    if (request !== state.request) return;
+    state.listing = false;
+    state.at = Date.now();
+    const isAgain = state.again;
+    state.again = false;
+    if (isAgain && request !== state.request) { load(state); return; }
     state.error = result.ok ? '' : result.error;
     if (result.ok) {
       state.entries = result.entries;
       const there = new Set(result.entries.map((entry) => entry.path));
       for (const path of state.chosen) if (!there.has(path)) state.chosen.delete(path);
-      for (const known of [state.facts, state.sizes]) for (const path of known.keys()) if (!there.has(path)) known.delete(path);
+      for (const known of [state.facts, state.sizes, state.dots]) for (const path of known.keys()) if (!there.has(path)) known.delete(path);
       state.left = result.entries.filter((entry) => !entry.foreign && !entry.bare).map((entry) => entry.path);
     }
     paint(state);
     lookOn(state);
-    if (result.ok) { loadMerges(state, request); loadBehind(state, request); loadPulls(state, request); }
+    if (isAgain) load(state); // what came is good to look at meanwhile
+    else if (result.ok) { loadMerges(state, request); loadBehind(state, request); loadPulls(state, request); }
   }
 
   /** What was merged here and can still be undone. */
   async function loadMerges(state, request) {
-    const { merges = [] } = await window.api.gitLand('merges', placeOf(state)).catch(() => ({}));
-    if (request !== state.request || JSON.stringify(merges) === JSON.stringify(state.merges)) return;
+    const { ok, merges = [] } = await window.api.gitLand('merges', placeOf(state)).catch(() => ({ ok: false }));
+    if (ok === false || request !== state.request || JSON.stringify(merges) === JSON.stringify(state.merges)) return;
     state.merges = merges;
     paint(state);
   }
 
   /** Which pull request each has, from what the app knows already. GitHub is not asked. */
   async function loadPulls(state, request = state.request) {
-    const { pulls = {} } = await ask(state, 'pulls', state.entries.map(({ path, branch, head, main }) => ({ path, branch, head, main })));
-    if (request !== state.request) return;
+    const { ok, pulls = {} } = await ask(state, 'pulls', state.entries.map(({ path, branch, head, main }) => ({ path, branch, head, main })));
+    if (ok === false || request !== state.request) return;
     const had = state.pulls;
     state.pulls = pulls;
     for (const { path } of state.entries) if (had[path] || pulls[path]) paintRow(state, path);
@@ -83,7 +94,7 @@
   async function loadBehind(state, request = state.request) {
     const branches = state.entries.map((entry) => entry.branch).filter(Boolean);
     const behind = await window.api.gitLand('behind', placeOf(state), { branches }).catch((err) => ({ ok: false, error: err.message }));
-    if (request !== state.request) return;
+    if (request !== state.request || (behind.ok === false && state.behind?.main)) return; // no answer: what is known stays
     const isSame = JSON.stringify(behind) === JSON.stringify(state.behind);
     state.behind = behind;
     for (const entry of state.entries) if (!canChoose(state, entry)) state.chosen.delete(entry.path);
@@ -108,7 +119,8 @@
       ask(state, 'details', path).then((facts) => {
         state.looking -= 1;
         if (request === state.request) {
-          state.facts.set(path, facts.ok ? facts : { error: facts.error, stays: [] });
+          const isLate = !facts.ok && /timed out/.test(facts.error) && state.facts.get(path) && !state.facts.get(path).error;
+          if (!isLate) state.facts.set(path, facts.ok ? facts : { error: facts.error, stays: [] });
           paintRow(state, path);
         }
         lookOn(state);
@@ -123,6 +135,7 @@
       if ([...state.sizes.values()].includes(null) || [...state.busy.values()].includes(LOOKING)) ask(state, 'stop');
       return;
     }
+    if (state.listing) return;
     if (Date.now() - state.at > FRESH_MS) load(state);
     else lookOn(state);
   }
@@ -141,7 +154,7 @@
     GitLand.open({
       place: placeOf(state), branches: those.map((entry) => entry.branch), remove: removeAt(state),
       done: () => { state.chosen.clear(); changed(state); },
-      closed: () => { if (isShown(state) && !shown.host.contains(document.activeElement)) shown.host.querySelector('.wt-several')?.focus(); },
+      closed: () => { if (isShown(state) && !shown.host.contains(document.activeElement)) shown.host.querySelector('.wt-several:not([hidden]), .wt-tools button')?.focus(); },
     });
   }
 
@@ -273,7 +286,7 @@
   function changed(state = shown?.state) {
     if (!state) return;
     state.at = 0;
-    if (isShown(state)) load(state);
+    if (isShown(state)) load(state, { isOld: true });
   }
 
   /** One was looked at, or the switch was turned. A view that is not on screen reads all anew when it is. */
@@ -296,31 +309,55 @@
     return btn;
   }
 
-  /** One line of what is known: [text, class]. */
+  /** What is known of it, as far as there is something: a folder of which nothing is said has nothing open. [text, class] */
   function factsOf(state, entry) {
     const facts = state.facts.get(entry.path);
     const { running, count: all, at } = entry.sessions || { running: 0, count: 0 };
-    const list = [];
+    const list = entry.commit ? [[formatDate(new Date(entry.commit.at)), 'wt-when']] : [];
     if (running) list.push([`${count(running, 'session')} running`, 'running']);
-    if (all) list.push([`${running ? 'last used' : `${count(all, 'session')}, last used`} ${formatDate(new Date(at))}`, '']);
-    else if (entry.sessions && !running) list.push(['No sessions', '']);
+    else if (all) list.push([`${count(all, 'session')}, last used ${formatDate(new Date(at))}`, '']);
     if (entry.gone || entry.foreign || entry.bare || entry.absent) return list;
     if (!facts) return [...list, ['Reading its files…', '']];
-    if (facts.error) return [...list, ['Git could not read it', 'waiting']];
+    if (facts.error) return [...list, ['Git could not read it', 'wrong']];
     const open = (facts.changed || 0) + (facts.untracked || 0);
-    list.push(open ? [`${count(open, 'file')}${facts.cut ? ' or more' : ''} not committed`, 'waiting'] : ['All files committed', '']);
-    if (facts.only) list.push([`${count(facts.only, 'commit')} only here`, 'waiting']);
-    else if (facts.only === 0) list.push(['No commits only here', '']);
+    if (open) list.push([`${count(open, 'file')}${facts.cut ? ' or more' : ''} not committed`, 'open']);
+    if (facts.only) list.push([`${count(facts.only, 'commit')} only here`, 'open']);
     const behind = behindOf(state, entry);
-    if (behind !== undefined) list.push([BranchBehind.behindText(behind, state.behind.main), behind ? 'waiting' : '']);
+    if (behind) list.push([BranchBehind.behindText(behind, state.behind.main), '']);
     return list;
+  }
+
+  /** What is not needed at each look, behind "⋯" and a right-click. Remove… asks, or says why it stays. */
+  function moreItems(state, entry) {
+    const there = !entry.foreign && !entry.absent;
+    return [
+      { head: entry.path, isPath: true },
+      there && !entry.bare && { label: 'Terminal', icon: PICONS.terminal(13), onClick: () => startTerminal(state, entry) },
+      there && { label: 'Open folder', icon: PICONS.folder(13), onClick: () => openFolder(entry) },
+      there && typeof state.sizes.get(entry.path) !== 'string' && { label: 'Size on disk', onClick: () => measure(state, entry) },
+      !entry.main && { sep: true },
+      !entry.main && { label: 'Remove…', icon: PICONS.trash(13), danger: true, onClick: () => removeOne(state, entry) },
+    ].filter(Boolean);
+  }
+
+  const openMore = (state, path, place) => { const now = state.entries.find((one) => one.path === path); if (now) showContextMenu(moreItems(state, now), place); };
+
+  /** The same button as long as the page lives: a row is written anew while its menu is open, and the keyboard goes back to it. */
+  function dotsOf(state, { path }) {
+    if (!state.dots.has(path)) {
+      const dots = button('⋯', `More of ${pathBasename(path)}`, () => openMore(state, path, { anchor: dots }));
+      dots.classList.add('wt-more');
+      dots.title = 'More: terminal, folder, size, remove';
+      dots.setAttribute('aria-haspopup', 'menu');
+      state.dots.set(path, dots);
+    }
+    return state.dots.get(path);
   }
 
   function rowFor(state, entry) {
     const name = pathBasename(entry.path);
     const row = el('li', 'wt-row');
     row.dataset.path = entry.path;
-    const facts = state.facts.get(entry.path);
     const top = el('div', 'wt-top');
     if (canChoose(state, entry)) {
       const choose = Object.assign(el('input', 'wt-choose'), { type: 'checkbox', checked: state.chosen.has(entry.path) });
@@ -328,7 +365,9 @@
       choose.onchange = () => { if (choose.checked) state.chosen.add(entry.path); else state.chosen.delete(entry.path); paintBase(state); };
       top.append(choose);
     }
-    top.append(el('span', 'wt-name', name));
+    const title = el('span', 'wt-name', name);
+    title.title = entry.path;
+    top.append(title);
     const branch = el('span', 'wt-branch mono');
     branch.innerHTML = PICONS.branch(12);
     branch.append(el('span', '', entry.bare ? 'Bare repository' : entry.branch || `No branch, at ${entry.head.slice(0, 8)}`));
@@ -336,18 +375,19 @@
     const pull = root.WorktreePulls?.buildFor(state.pulls[entry.path]);
     if (pull) top.append(pull);
     for (const [is, label] of [[entry.main, 'Main folder'], [entry.locked !== null, 'Locked'], [entry.gone || entry.absent, 'Folder gone'], [entry.foreign, 'On another network folder']]) if (is) top.append(el('span', 'wt-mark', label));
-    row.append(top, el('div', 'wt-path mono', entry.path));
-
-    if (entry.commit) {
-      const commit = el('div', 'wt-commit');
-      commit.append(el('span', 'wt-subject', entry.commit.subject), el('span', 'wt-quiet', formatDate(new Date(entry.commit.at))));
-      commit.title = `${entry.commit.subject}\n${new Date(entry.commit.at).toLocaleString()}`;
-      row.append(commit);
-    }
+    row.append(top);
     const line = el('div', 'wt-facts');
+    if (entry.commit) {
+      const commit = el('span', 'wt-subject', entry.commit.subject);
+      commit.title = `${entry.commit.subject}\n${new Date(entry.commit.at).toLocaleString()}`;
+      line.append(commit);
+    }
     for (const [text, kind] of factsOf(state, entry)) line.append(el('span', kind ? `wt-fact ${kind}` : 'wt-fact', text));
     const size = state.sizes.get(entry.path);
     if (typeof size === 'string') line.append(el('span', 'wt-fact', `${size} on disk`));
+    if (state.sizes.get(entry.path) === null) line.append(el('span', 'wt-fact', 'Measuring…'));
+    const busy = state.busy.get(entry.path);
+    if (busy) line.append(el('span', 'wt-fact', busy));
     row.append(line);
     if (entry.gone) return row;
 
@@ -356,35 +396,16 @@
     if (there && !entry.bare) {
       actions.append(
         button('Session', `Start a session in ${name}`, () => startSession(state, entry), PICONS.plus(11)),
-        button('Terminal', `Open a terminal in ${name}`, () => startTerminal(state, entry), PICONS.terminal(12)),
         button('Changes', `Changes in ${name}`, () => showChanges(state, entry)),
       );
       if (entry.branch) actions.append(button('Merge into…', `Merge ${entry.branch} into another branch`, () => mergeOne(state, entry), PICONS.branch(12)));
       if (canCatchUp(state, entry)) actions.append(button(BranchBehind.bringLabel(state.behind.main), `Bring ${state.behind.main.branch} into ${entry.branch}`, () => bringOne(state, entry)));
     }
-    if (there) {
-      actions.append(button('Open folder', `Open the folder of ${name}`, () => openFolder(entry), PICONS.folder(12)));
-      if (typeof size !== 'string') {
-        const ask = button(size === null ? 'Measuring…' : 'Size', `Size of ${name} on disk`, () => measure(state, entry));
-        ask.setAttribute('aria-disabled', String(size === null));
-        actions.append(ask);
-      }
+    if (moreItems(state, entry).length > 1) {
+      actions.append(dotsOf(state, entry));
+      row.oncontextmenu = (e) => { e.preventDefault(); openMore(state, entry.path, { x: e.clientX, y: e.clientY }); };
     }
-    const stays = facts?.stays?.length ? facts.stays : entry.stays;
-    const busy = state.busy.get(entry.path);
-    const remove = button(busy || 'Remove…', busy ? `${busy} ${name}` : `Remove ${name}`, () => removeOne(state, entry));
-    remove.classList.add('wt-remove');
-    remove.setAttribute('aria-disabled', String(!!busy || stays.length > 0));
-    actions.append(remove);
-    row.append(actions);
-    if (stays.length) {
-      const why = el('div', 'wt-stays', entry.main ? stays[0] : `Cannot be removed. ${stays.join(' ')}`);
-      why.id = `wt-stays-${state.entries.indexOf(entry)}`;
-      if (entry.main) why.classList.add('wt-spoken');
-      remove.setAttribute('aria-describedby', why.id);
-      remove.title = stays.join('\n');
-      row.append(why);
-    }
+    top.append(actions);
     return row;
   }
 
@@ -397,8 +418,10 @@
     const line = el('div', 'bb-line');
     const those = state.entries.filter((entry) => canCatchUp(state, entry));
     const since = main && BranchBehind.sinceText(state.behind);
+    if (main && !canFetch && !those.length && !since) return null; // nothing to say, and nothing to press
     line.append(el('span', 'bb-text', !main ? 'No main branch is known here.'
-      : `${those.length ? `${count(those.length, 'worktree is', 'worktrees are')} behind` : 'No worktree is behind'} ${main.branch}${since ? `, ${since}` : ''}.`));
+      : !those.length ? since.replace(/^./, (first) => first.toUpperCase())
+        : `${count(those.length, 'worktree is', 'worktrees are')} behind ${main.branch}${since ? `, ${since}` : ''}.`));
     if (those.length > 1) {
       const n = those.filter((entry) => state.chosen.has(entry.path)).length;
       const isAll = those.every((entry) => state.chosen.has(entry.path));
@@ -406,32 +429,26 @@
         for (const { path } of those) if (isAll) state.chosen.delete(path); else state.chosen.add(path);
         paint(state);
       }));
-      const bring = button(n ? `Bring ${main.name} into ${n}…` : `Bring ${main.name} into several…`, n ? `Bring ${main.branch} into the ${n} chosen` : `Bring ${main.branch} into several. Choose them in the list first`, () => bringSeveral(state));
-      bring.setAttribute('aria-disabled', String(!n));
-      if (!n) bring.title = 'Choose them in the list first';
-      line.append(bring);
+      if (n) line.append(button(`Bring ${main.name} into ${n}…`, `Bring ${main.branch} into the ${n} chosen`, () => bringSeveral(state)));
     }
     if (canFetch) line.append(state.fetcher.button, state.fetcher.said);
     box.append(line);
     return box;
   }
 
-  /** "Merge 3…" for the chosen ones, once there are two that could be. */
+  /** "Merge 3…" for the chosen ones. Until one is chosen it has no place on the screen. */
   function severalButton(state) {
-    const those = mergeable(state);
-    if (those.length < 2) return null;
-    const n = those.filter((entry) => state.chosen.has(entry.path)).length;
-    const several = button(n ? `Merge ${n}…` : 'Merge several…', n ? `Merge the ${count(n, 'chosen branch', 'chosen branches')} into another branch` : 'Merge several branches into one. Choose them in the list first', () => mergeSeveral(state), PICONS.branch(12));
+    const n = mergeable(state).filter((entry) => state.chosen.has(entry.path)).length;
+    const several = button(`Merge ${n}…`, `Merge the ${count(n, 'chosen branch', 'chosen branches')} into another branch`, () => mergeSeveral(state), PICONS.branch(12));
     several.classList.add('wt-several');
-    several.setAttribute('aria-disabled', String(!n));
-    if (!n) several.title = 'Choose them in the list first';
+    several.hidden = !n;
     return several;
   }
 
   function paintBase(state) {
     if (shown?.state !== state) return;
     const old = shown.host.querySelector('.wt-base');
-    if (old) old.replaceWith(baseLine(state));
+    if (old) old.replaceWith(baseLine(state) || '');
     const several = shown.host.querySelector('.wt-several');
     if (several) several.replaceWith(severalButton(state));
   }
@@ -450,7 +467,9 @@
   function paint(state) {
     if (shown?.state !== state || !shown.host.isConnected) return;
     const { host } = shown;
-    if (state.error) {
+    // A list that git gave before is better than none when it only took too long this time.
+    const isLate = !!state.error && !!state.entries && /timed out/.test(state.error);
+    if (state.error && !isLate) {
       const notRepo = /not a git repository/i.test(state.error);
       host.replaceChildren(gitEmptyState(notRepo ? 'This folder is not a Git repository' : 'The worktrees could not be read', notRepo ? state.folderPath : state.error, ['Try again', () => load(state)]));
       return;
@@ -469,12 +488,16 @@
     const heading = el('div', 'git-section-heading');
     const tools = el('div', 'wt-tools');
     tools.append(button('New worktree…', 'New worktree', () => create(state), PICONS.plus(11)));
-    const several = severalButton(state);
-    if (several) tools.append(several);
+    tools.append(severalButton(state));
     if (linked.length > gone.length) tools.append(button('Clean up…', 'Clean up worktrees', () => cleanUp(state)));
     tools.append(button('Read again', 'Read the worktrees again', () => load(state)));
     heading.append(el('span', '', `Worktrees (${linked.length})`), tools);
     section.append(heading);
+    if (isLate) {
+      const late = el('div', 'git-alert', 'Git is slow now, so this is an older list. “Read again” asks once more.');
+      late.setAttribute('role', 'status');
+      section.append(late);
+    }
     if (gone.length) {
       const note = el('div', 'wt-gone');
       note.append(el('span', '', gone.length === 1 ? 'One worktree has no folder any more.' : `${gone.length} worktrees have no folder any more.`),
@@ -511,6 +534,9 @@
     body.append(host);
     shown = { state, host, visible: false, end: () => {} };
     paint(state);
+    // The page is written anew at every change of the project. Hidden, body says 0.
+    body.scrollTop = state.top || 0;
+    body.onscroll = () => { if (body.clientHeight) state.top = body.scrollTop; };
     shown.end = watchOnScreen(host, (visible) => seen(state, visible));
   }
 

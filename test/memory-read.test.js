@@ -59,7 +59,9 @@ test('refuses a .md the guard does not hold, reads nothing and warns once', () =
 test('a file that is gone is told from one that is empty or cannot be read', () => {
   const read = (error) => readMemoryFile(path.join(os.tmpdir(), 'm.md'), { allows: () => true, readFile: reader(Object.assign(new Error('no'), { code: error })).readFile, log: logger() });
   assert.deepEqual(read('ENOENT'), { content: '', missing: true });
-  assert.deepEqual(read('EACCES'), { content: '' });
+  // An editor must not open empty, as if nothing stood in it.
+  assert.match(read('EBUSY').error, /could not be read \(EBUSY\)/);
+  assert.equal(read('EACCES').content, '');
 });
 
 test('refuses a path that does not end in .md, even when allowed', () => {

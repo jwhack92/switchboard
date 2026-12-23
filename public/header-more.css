@@ -2,9 +2,9 @@
 #header-more-btn { display: inline-flex; align-items: center; }
 #header-more-btn[hidden] { display: none; }
 
-/* The ID tells nobody anything until it is looked for: its first part, and all of it under
-   the pointer. Beside the log of a task a folder stands here, which is not cut. */
-.of-session #terminal-header-id:not(:hover) { max-width: 9ch; }
+/* The ID is in the menu, and what Claude calls its terminal is the title once more. Beside a
+   terminal and the log of a task this says what runs there, and where. */
+.of-session #terminal-header-id, .of-claude #terminal-header-pty-title { display: none !important; }
 
 /* A window 800 wide keeps all of them in one line under the name. */
 @container terminal-header (max-width: 660px) {

@@ -1,0 +1,84 @@
+// unsent-text.js: a message that was typed into a session and never sent. The user went on to
+// another session, a question or another program, and the row looks idle for hours. Now it
+// says "not sent", in every window, until the user looks at the session or it works again.
+//
+// Nothing here runs on a clock: a session is looked at when the user leaves it, and once more
+// when a turn ends that ran at that moment. Only text that somebody typed or put there counts,
+// for Claude Code suggests a next message in the empty box, and the console of Windows 10
+// drops the look by which that is told from typed text.
+//
+// Main keeps the mark (session-signals.js), session-state.js says when a row shows it.
+//
+// Reads when called: openSessions, isOwnedElsewhere, activeSessionId (app.js), sessionSignals
+// (signals-client.js), sessionAlerts (session-alerts.js), handoffScreenRead (ctx-handoff.js),
+// PromptScreen, PromptTyping.
+
+(function () {
+  'use strict';
+
+  const LOOKS_MS = [400, 1200, 3000];   // the last keys, or the end of a turn, may not be drawn yet
+
+  /** Whether the box holds text that is somebody's: true, false, or null when that cannot be told. typedAt, busySince: ms, or 0. */
+  function holdsText(read, box, { typedAt, busySince }) {
+    if (box === null) return null;
+    if (box === '') return false;
+    if (!typedAt || typedAt <= busySince) return null;         // typed before the last turn: that was sent
+    const isBefore = read.cursorX === 2 && !!read.rows[read.cursorY]?.startsWith(window.PromptScreen.PROMPT_MARKS.POINTER);
+    return isBefore ? null : true;                             // the cursor stands before what is only suggested
+  }
+
+  const waiting = new Set();            // terminals to look at when their turn has ended
+  const busySince = new WeakMap();
+  let shown = null;                     // the terminal the user looked at last
+
+  const idOf = (entry) => entry.session.sessionId;
+  const isHere = (entry) => !entry.closed && entry.session.type !== 'terminal' && openSessions.get(idOf(entry)) === entry && !isOwnedElsewhere(idOf(entry));
+  const signalsOf = (entry) => sessionSignals.get(idOf(entry));
+
+  function report(entry, unsent) {
+    if (!!signalsOf(entry)?.unsent !== unsent) window.api.reportUnsentText(idOf(entry), unsent).catch(() => {});
+  }
+
+  function look(entry, nth = 0) {
+    setTimeout(() => {
+      if (!isHere(entry) || window.sessionAlerts.isSeen(idOf(entry))) return;
+      if (signalsOf(entry)?.busy) { waiting.add(entry); return; }
+      const read = handoffScreenRead(idOf(entry));
+      const holds = holdsText(read, window.PromptScreen.promptBox(read), { typedAt: window.PromptTyping.typedAt(entry), busySince: busySince.get(entry) || 0 });
+      if (holds !== null) report(entry, holds);
+      else if (nth + 1 < LOOKS_MS.length) look(entry, nth + 1);
+    }, LOOKS_MS[nth]);
+  }
+
+  /** The user does not look at it any more, or text was put there while another session was on screen. */
+  function leave(entry) {
+    if (entry && window.PromptTyping.typedAt(entry)) look(entry);
+  }
+
+  /** The user sees the text itself now. */
+  function back(entry) {
+    if (!entry) return;
+    waiting.delete(entry);
+    if (isHere(entry)) report(entry, false);
+  }
+
+  /** From setActiveSession (app.js): this session is on screen, or none. */
+  function screenChanged(id) {
+    const entry = (id && openSessions.get(id)) || null;
+    if (entry !== shown) leave(shown);
+    shown = entry;
+    if (document.hasFocus()) back(entry);
+  }
+
+  const api = { holdsText, screenChanged, leave: (id) => leave(openSessions.get(id)) };
+  window.UnsentText = api;
+
+  window.addEventListener('blur', () => { if (!document.hasFocus()) for (const entry of openSessions.values()) leave(entry); }); // not when a preview in the page takes it
+  window.addEventListener('focus', () => { for (const entry of openSessions.values()) if (window.sessionAlerts.isSeen(idOf(entry))) back(entry); }); // every card of the grid
+  window.api.onSessionSignals((id, signals) => {
+    const entry = openSessions.get(id);
+    if (!entry) return;
+    if (signals?.busy) busySince.set(entry, signals.busySinceMs || 0);
+    else if (waiting.delete(entry)) look(entry);
+  });
+})();

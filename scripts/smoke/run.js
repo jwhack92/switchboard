@@ -5,8 +5,9 @@
 //
 //   npm run smoke [-- --all] [--out <dir>]     on Linux without a screen: xvfb-run -a npm run smoke
 //
-// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
+// --all: afterwards the second set (more.js), what keeps sessions (keep-history.js), one task for several sessions (attempts.js), what changes while a question about a stop or a worktree is open (stop-and-remove.js), a first start (first-start.js), sets that start together (start-sets.js), what meets on a day (seams.js), two windows side by side (two-windows.js), the notes (notes.js), whether anything stays old on the screen (stays-old.js), the small window for answers (answer-box.js), what used a limit (limit-why.js), a data folder of an older version that is made smaller (full-data.js), a pull request that is made (pull-make.js), branches that are behind (catch-up.js), two copies of the app (two-copies.js), small things (small-gets-5.js), a day in three windows and the ways between them (ways.js), the text of terminals (text-kept.js), every question of a page asked wrongly (ipc-answers.js), every two things that can lie over the page (two-layers.js), clicks on the Projects tab that do what is expected (as-expected.js), clicks that did something else than expected (surprises.js, surprises-rest.js), what lies over or moves the terminal (calm.js), a command in a terminal and a message not sent (three-wishes.js), what the page of a project says and what is behind its menus (calm-projects.js), a tour through all views and menus (tour.js) and 150 steps of the random user, each in folders and an app of its own.
 // --second: only those, to run both at the same time (each with an --out of its own).
+// --more, --first-start, --random: one of those alone. The others go by their names in main() below.
 // --quits <n> [--boxes]: not part of --all. Starts and closes the app n times with sessions running, and counts how it ended (quits.js).
 // --keep: only the sessions that go on while the app is closed (keep-running.js), which --all has too.
 //
@@ -25,6 +26,18 @@
 //   npm run smoke -- --day [--out <dir>]
 //
 // A day with 30 sessions, and how long each click took (day.js).
+//
+//   npm run smoke -- --busy [--cores 2] [--out <dir>]
+//
+// A day on a computer that is very slow, with a git that sleeps: whether all that is said is true (busy.js). Linux only.
+//
+//   npm run smoke -- --ways [--app <dir>] [--size 1920x1080] [--light] [--out <dir>]
+//
+// A day with 18 sessions in three windows: the clicks, keys and seconds of six ways between them (ways.js).
+//
+//   npm run smoke -- --three-wishes [--app <dir>] [--out <dir>]
+//
+// What a session was asked and does now, a command in a terminal of its own, and a message that was not sent (three-wishes.js).
 //
 //   npm run smoke -- --page-speed [--out <dir>]
 //
@@ -58,7 +71,7 @@ const os = require('os');
 const path = require('path');
 const { execFileSync, spawn } = require('child_process');
 const { App, Page, PATIENCE, waitFor, sleep } = require('./app');
-const { row, shown, rowMenu, viewMessages, newWindow, openOlder, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
+const { row, shown, rowMenu, viewMessages, openGitHistory, newWindow, openOlder, isAlive, programs, running, programOf, says, hasKeyboard, talk, createChecks } = require('./checks');
 const more = require('./more');
 const { checkSearchFinds } = require('./search-finds');
 const keepHistory = require('./keep-history');
@@ -69,18 +82,29 @@ const startSets = require('./start-sets');
 const seams = require('./seams');
 const staysOld = require('./stays-old');
 const twoWindows = require('./two-windows');
+const surprises = require('./surprises');
+const surprisesRest = require('./surprises-rest');
+const calmScreen = require('./calm');
+const calmProjects = require('./calm-projects');
 const smallGets5 = require('./small-gets-5');
+const asExpected = require('./as-expected');
 const textKept = require('./text-kept');
 const pullMake = require('./pull-make');
 const catchUp = require('./catch-up');
 const answerBox = require('./answer-box');
+const limitWhy = require('./limit-why');
+const fullData = require('./full-data');
 const notes = require('./notes');
 const ipcAnswers = require('./ipc-answers');
 const twoCopies = require('./two-copies');
+const twoLayers = require('./two-layers');
 const endurance = require('./endurance');
 const rounds = require('./rounds');
 const longDay = require('./long-day');
 const day = require('./day');
+const busy = require('./busy');
+const ways = require('./ways');
+const threeWishes = require('./three-wishes');
 const keepRunning = require('./keep-running');
 const pageSpeed = require('./page-speed');
 const tour = require('./tour');
@@ -357,7 +381,7 @@ async function runChecks(run, out, results) {
 
   await check('the History (Git) panel opens and closes', async () => {
     await backToSession();
-    await page.click('#terminal-history-btn', 'History');
+    await openGitHistory(page);
     await page.waitFor('the commit', 'document.querySelector(".gg-panel .gg-subject")?.textContent === "Open the harbor"', 15000);
     await picture();
     await page.escape();
@@ -806,14 +830,22 @@ const SETS = {
   seams,
   staysOld,
   twoWindows,
+  surprises,
+  surprisesRest,
+  calmScreen,
+  calmProjects,
   smallGets5,
+  asExpected,
   textKept,
   pullMake,
   catchUp,
   answerBox,
+  limitWhy,
+  fullData,
   notes,
   ipcAnswers,
   twoCopies,
+  twoLayers,
   // The start, the last round and the two snapshots come on top of the minutes.
   endurance: (minutes) => ({ ...endurance, totalMs: (minutes + 15) * 60000 }),
   rounds: (count) => ({ ...rounds, totalMs: (count * 15 + 600) * 1000 }),
@@ -895,7 +927,13 @@ async function main() {
     const quits = require('./quits');
     await runSet({ ...quits, totalMs: (count * 25 + 60) * 1000 }, out, results, { quits: count, boxes: process.argv.includes('--boxes') });
   } else if (process.argv.includes('--day')) await runSet(day, out, results);
+  else if (process.argv.includes('--busy')) await runSet(busy, out, results);
+  else if (process.argv.includes('--ways')) await runSet(ways, out, results);
+  else if (process.argv.includes('--three-wishes')) await runSet(threeWishes, out, results);
   else if (process.argv.includes('--keep')) await runSet(keepRunning, out, results);
+  else if (process.argv.includes('--more')) await runSet(SETS.more, out, results);
+  else if (process.argv.includes('--first-start')) await runSet(SETS.firstStart, out, results);
+  else if (process.argv.includes('--random')) results.push(await randomUser(out));
   else if (process.argv.includes('--keep-history')) await runSet(SETS.keepHistory, out, results);
   else if (process.argv.includes('--attempts')) await runSet(SETS.attempts, out, results);
   else if (process.argv.includes('--stop-and-remove')) await runSet(SETS.stopAndRemove, out, results);
@@ -903,14 +941,22 @@ async function main() {
   else if (process.argv.includes('--stays-old')) await runSet(SETS.staysOld, out, results);
   else if (process.argv.includes('--start-sets')) await runSet(SETS.startSets, out, results);
   else if (process.argv.includes('--two-windows')) await runSet(SETS.twoWindows, out, results);
+  else if (process.argv.includes('--surprises')) await runSet(SETS.surprises, out, results);
+  else if (process.argv.includes('--surprises-rest')) await runSet(SETS.surprisesRest, out, results);
+  else if (process.argv.includes('--calm-screen')) await runSet(SETS.calmScreen, out, results);
+  else if (process.argv.includes('--calm-projects')) await runSet(SETS.calmProjects, out, results);
   else if (process.argv.includes('--small-gets-5')) await runSet(SETS.smallGets5, out, results);
+  else if (process.argv.includes('--as-expected')) await runSet(SETS.asExpected, out, results);
   else if (process.argv.includes('--text-kept')) await runSet(SETS.textKept, out, results);
   else if (process.argv.includes('--pull-make')) await runSet(SETS.pullMake, out, results);
   else if (process.argv.includes('--catch-up')) await runSet(SETS.catchUp, out, results);
   else if (process.argv.includes('--answer-box')) await runSet(SETS.answerBox, out, results);
+  else if (process.argv.includes('--limit-why')) await runSet(SETS.limitWhy, out, results);
+  else if (process.argv.includes('--full-data')) await runSet(SETS.fullData, out, results);
   else if (process.argv.includes('--notes')) await runSet(SETS.notes, out, results);
   else if (process.argv.includes('--ipc-answers')) await runSet(SETS.ipcAnswers, out, results);
   else if (process.argv.includes('--two-copies')) await runSet(SETS.twoCopies, out, results);
+  else if (process.argv.includes('--two-layers')) await runSet(SETS.twoLayers, out, results);
   else if (process.argv.includes('--page-speed')) await runSet(pageSpeed, out, results);
   else if (process.argv.includes('--tour') || only === 'screen-reader') await runSet(tour, out, results);
   else if (!process.argv.includes('--second')) await runSet(SETS.first, out, results);
@@ -925,14 +971,24 @@ async function main() {
     await runSet(SETS.seams, out, results);
     await runSet(SETS.staysOld, out, results);
     await runSet(SETS.twoWindows, out, results);
+    await runSet(SETS.surprises, out, results);
+    await runSet(SETS.surprisesRest, out, results);
+    await runSet(SETS.calmScreen, out, results);
+    await runSet(SETS.calmProjects, out, results);
     await runSet(SETS.smallGets5, out, results);
+    await runSet(SETS.asExpected, out, results);
+    await runSet(ways, out, results);
+    await runSet(threeWishes, out, results);
     await runSet(SETS.textKept, out, results);
     await runSet(SETS.pullMake, out, results);
     await runSet(SETS.catchUp, out, results);
     await runSet(SETS.answerBox, out, results);
+    await runSet(SETS.limitWhy, out, results);
+    await runSet(SETS.fullData, out, results);
     await runSet(SETS.notes, out, results);
     await runSet(SETS.ipcAnswers, out, results);
     await runSet(SETS.twoCopies, out, results);
+    await runSet(SETS.twoLayers, out, results);
     await runSet(tour, out, results);
     if (process.platform === 'linux' && !process.argv.includes('--program')) results.push(await randomUser(out));
   }

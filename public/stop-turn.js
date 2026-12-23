@@ -9,7 +9,7 @@
 // Depends on globals, when called: openSessions, activeSessionId (app.js),
 // focusSessionView (terminal-manager.js), sessionSignals (signals-client.js),
 // SessionState, PromptScreen, handoffScreenRead (ctx-handoff.js),
-// confirmDialog (dialogs.js), showStatusNote (status-note.js), window.api.
+// StopWords (stop-words.js), confirmDialog (dialogs.js), showStatusNote (status-note.js), window.api.
 
 (function () {
   'use strict';
@@ -36,7 +36,7 @@
 
   /** true: the session, 'other': only the turn, false: nothing. */
   async function ask(name) {
-    const text = `Stop ${name}?\n\nIt is working. Stop ends the session: what it is doing stays unfinished, and its conversation stays.\n\n“Only this turn” presses Esc in it: Claude leaves off, and the session waits for your next message.\n\nFiles that it has changed stay changed either way.`;
+    const text = `Stop ${name}?\n\n${StopWords.working}\n\n${StopWords.stays([{}])}\n\n“Only this turn” presses Esc in it: Claude leaves off, and the session waits for your next message.`;
     return await confirmDialog(text, { confirm: 'Stop', other: 'Only this turn', danger: true });
   }
 

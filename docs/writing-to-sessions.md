@@ -2,7 +2,7 @@
 
 ## Put a text you use often at the prompt
 
-`Ctrl+Shift+E`, or **Saved prompts** in the status bar, lists texts you use often. `Enter` puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. Without a Claude session on screen the list to edit opens instead.
+`Ctrl+Shift+E`, or **Saved prompts** in the status bar, lists texts you use often. `Enter` or a click puts one at the prompt of the session on screen, `Ctrl+Enter` sends it too. Nothing is typed while the session works or asks something. Without a Claude session on screen the list to edit opens instead.
 
 - **Edit list…** is where you add, sort, import and export them, for all folders or for one.
 - `{project}`, `{folder}`, `{branch}`, `{date}` and `{clipboard}` are filled in. `{?Which file?}` asks you first.
@@ -53,6 +53,8 @@ A text that starts with `/`, `!`, `#` or `&`, or is only `exit` or `quit`, is no
 When Claude suggests a command such as `! gcloud auth login`, it is a link in the terminal. A click puts it at the prompt and does not send it: read it, then press `Enter`. `Ctrl+click` sends it too, if it stands on one row.
 
 **Put the suggested command at the prompt** in the quick switcher does the same with the keyboard. In the message history, code blocks of a shell language have a **Put at the prompt** button. A command with several lines or hidden characters is refused, and a note says why.
+
+For any other command in an answer, or one that has to run beside the session, select it, right-click and choose **Put into a new terminal**. A terminal opens in the folder of the session with the command at its prompt; `Enter` runs it. The entry is there only for one line without hidden characters. For a suggested `!` command under the pointer you need not select anything.
 
 ## Copy, paste and search in a terminal
 

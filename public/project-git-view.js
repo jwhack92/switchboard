@@ -37,7 +37,37 @@ function setProjectGitView(projectOrId, view) {
 
 function gitWorkspaceNavHtml(view) {
   const button = (name, label) => `<button type="button" id="git-workspace-${name}-tab" class="git-workspace-nav-btn${view === name ? ' active' : ''}" data-git-view="${name}" role="tab" aria-selected="${view === name}" aria-controls="git-workspace-view">${label}</button>`;
-  return `<div class="git-workspace-subnav"><div class="git-workspace-nav" role="tablist" aria-label="Git view">${Object.entries(GIT_VIEWS).map(([name, label]) => button(name, label)).join('')}</div></div>`;
+  return `<div class="git-workspace-subnav"><div class="git-workspace-nav" role="tablist" aria-label="Git view">${Object.entries(GIT_VIEWS).map(([name, label]) => button(name, label)).join('')}</div><div class="git-repo-slot" id="git-repo-slot"></div></div>`;
+}
+
+/** Which of the folders is meant, beside the three views: it is the same one in each. Nothing for a single one. */
+function showGitRepoPicker(paths, chosen, pick) {
+  const slot = document.getElementById('git-repo-slot');
+  if (!slot) return;
+  const key = JSON.stringify([paths, chosen]);
+  if (slot._pick) slot._pick = pick;
+  if (slot._shown === key) return;
+  Object.assign(slot, { _shown: key, _pick: pick });
+  const back = rememberFocus(slot);
+  slot.replaceChildren();
+  if (paths.length > 1) {
+    const picker = document.createElement('div');
+    picker.className = 'git-repo-picker';
+    picker.setAttribute('role', 'group');
+    picker.setAttribute('aria-label', 'Repositories');
+    for (const path of paths) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.className = 'git-repo-option' + (path === chosen ? ' active' : '');
+      option.textContent = gitRepoName({ path });
+      option.title = path;
+      option.setAttribute('aria-pressed', String(path === chosen));
+      option.onclick = () => slot._pick(path);
+      picker.appendChild(option);
+    }
+    slot.appendChild(picker);
+  }
+  back();
 }
 
 function renderProjectGitWorkspace(project, body) {
@@ -76,22 +106,7 @@ function renderGitFolderTab(project, body, className, render) {
   const chosen = folders.includes(state.selectedRepo) ? state.selectedRepo : folders.find(isRepo) || folders[0];
   state.selectedRepo = chosen;
   body.replaceChildren();
-  if (folders.length > 1) {
-    const picker = document.createElement('div');
-    picker.className = 'git-repo-picker';
-    picker.setAttribute('role', 'tablist');
-    picker.setAttribute('aria-label', 'Repositories');
-    for (const path of folders) {
-      const option = document.createElement('button');
-      option.type = 'button';
-      option.className = 'git-repo-option' + (path === chosen ? ' active' : '');
-      option.textContent = gitRepoName({ path });
-      option.title = path;
-      option.onclick = () => { state.selectedRepo = path; renderGitFolderTab(project, body, className, render); };
-      picker.appendChild(option);
-    }
-    body.appendChild(picker);
-  }
+  showGitRepoPicker(folders, chosen, (path) => { state.selectedRepo = path; renderGitFolderTab(project, body, className, render); });
   render(project, body, chosen);
 }
 
@@ -104,13 +119,10 @@ function gitRelativeTime(value) {
   return Number.isNaN(date.getTime()) ? '' : formatDate(date);
 }
 
+/** What this branch and its remote branch do not have of each other, or '' when that is nothing, or there is none. */
 function gitSyncText(repo) {
-  if (repo.ahead === null || repo.behind === null) return 'No upstream';
-  if (!repo.ahead && !repo.behind) return 'Up to date';
-  const parts = [];
-  if (repo.ahead) parts.push(`${repo.ahead} ahead`);
-  if (repo.behind) parts.push(`${repo.behind} behind`);
-  return parts.join(' · ');
+  const commits = (count) => `${count} ${count === 1 ? 'commit' : 'commits'}`;
+  return [repo.ahead && `${commits(repo.ahead)} not pushed`, repo.behind && `${commits(repo.behind)} behind its remote branch`].filter(Boolean).join(' · ');
 }
 
 function gitChangeMeta(change) {
@@ -120,6 +132,12 @@ function gitChangeMeta(change) {
   const inWorktree = change.worktreeStatus !== ' ' && change.worktreeStatus !== '?';
   if (inIndex && inWorktree) return 'Staged + unstaged';
   return inIndex ? 'Staged' : 'Unstaged';
+}
+
+/** What the row of a file says of it: only what is not so of most. "?" and the heading say that one is untracked. */
+function gitChangeSaid(change) {
+  const said = gitChangeMeta(change);
+  return said === 'Unstaged' || said === 'Untracked' ? '' : said;
 }
 
 function gitChangeCode(change) {
@@ -153,38 +171,58 @@ function gitFilterNoteHtml(names) {
   return `<div class="git-alert">${escapeHtml(`This repository has its own ${filter} (${shown.join(', ')}), which ${is} not run here: a file may show changes that are only the filter's.`)}</div>`;
 }
 
-function gitOverviewHtml(repo) {
+/** That what stands here is not the newest, because git took too long. */
+function gitLateHtml(repo, isReading) {
+  if (!repo.lateAt) return '';
+  const at = new Date(repo.lateAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `<div class="git-alert" id="git-late">${escapeHtml(`Git is slow now, so this is as it was at ${at}.`)} ${isReading ? 'It is being read again…' : '<button type="button" class="git-late-again" id="git-late-again">Read again</button>'}</div>`;
+}
+
+/**
+ * The new answers, with what is known already in the place of what git did not say in time. readAt: when
+ * each was read. A folder that git could read and that has a fault now is not kept: that is news.
+ */
+function gitKeepKnown(repositories, known, now = Date.now()) {
+  const before = new Map((known || []).map(repo => [repo.path, repo]));
+  return repositories.map((repo) => {
+    const old = before.get(repo.path);
+    if (repo.slow && old?.git) return { ...old, lateAt: old.lateAt || old.readAt || now };
+    const read = { ...repo, readAt: now };
+    if (!repo.commitsUnknown || !old?.commits?.length || old.commitsUnknown || !(old.commits[0].hash === repo.oid)) return read;
+    return { ...read, commits: old.commits, commitsUnknown: false };
+  });
+}
+
+function gitOverviewHtml(repo, isReading = false) {
   const latest = repo.commits[0];
-  const changed = repo.changes.length;
+  const sync = gitSyncText(repo);
+  const follows = repo.ahead === null || repo.behind === null ? '\nIt has no remote branch' : '';
   const statParts = [];
   if (repo.stats.insertions) statParts.push(`<span class="git-plus">+${repo.stats.insertions}</span>`);
   if (repo.stats.deletions) statParts.push(`<span class="git-minus">−${repo.stats.deletions}</span>`);
-  if (repo.stats.uncounted) statParts.push('<span title="Git could not compare the changed files. In a partial clone some of their text is not on this computer.">Lines not counted</span>');
+  if (repo.stats.partial) statParts.push('<span title="There are many new files, or the computer is slow: the lines of some new files are not in this number.">Not all lines counted</span>');
+  if (repo.stats.uncounted) statParts.push('<span title="Git could not compare the changed files, or took too long. In a partial clone some of their text is not on this computer.">Lines not counted</span>');
   return `
+    ${gitLateHtml(repo, isReading)}
     ${gitWarningHtml(repo)}
     ${gitFilterNoteHtml(repo.filtersOff)}
     <section class="git-summary">
-      <div class="git-summary-top">
-        <span class="git-branch">${PICONS.branch(14)}<span>${escapeHtml(repo.detached ? (repo.head || 'Detached HEAD') : (repo.branch || 'Unknown branch'))}</span></span>
-        <span class="git-clean-state ${changed ? 'changed' : 'clean'}">${changed ? `${changed} changed file${changed === 1 ? '' : 's'}` : 'Clean'}</span>
-      </div>
-      <div class="git-summary-meta">
-        <span>${escapeHtml(gitSyncText(repo))}</span>
-        ${statParts.length ? `<span class="git-stat">${statParts.join(' ')}</span>` : ''}
-      </div>
-      <div class="git-latest">
-        <span class="git-kicker">Latest commit</span>
-        ${latest
-          ? `<span class="git-latest-subject">${escapeHtml(latest.subject)}</span><span class="git-latest-meta"><span class="mono">${escapeHtml(latest.shortHash)}</span> · ${escapeHtml(latest.author)} · ${escapeHtml(gitRelativeTime(latest.date))}</span>`
-          : '<span class="git-empty-inline">No commits yet</span>'}
-      </div>
+      <span class="git-branch" title="${escapeHtml(`${repo.path || ''}${follows}`)}">${PICONS.branch(14)}<span>${escapeHtml(repo.detached ? (repo.head || 'Detached HEAD') : (repo.branch || 'Unknown branch'))}</span></span>
+      ${statParts.length ? `<span class="git-stat">${statParts.join(' ')}</span>` : ''}
+      ${sync ? `<span>${escapeHtml(sync)}</span>` : ''}
+      ${repo.changes.length && latest ? '' : gitLatestHtml(repo, latest)}
     </section>`;
 }
 
+/** The last commit: what there is to say of a folder in which nothing has changed since. History has it always. */
+function gitLatestHtml(repo, latest) {
+  if (!latest) return `<span class="git-latest">${repo.commitsUnknown ? 'The last commit is not known: Git took too long' : 'No commits yet'}</span>`;
+  return `<span class="git-latest" title="${escapeHtml(`${latest.shortHash} · ${latest.author}`)}">Last commit: <span class="git-latest-subject">${escapeHtml(latest.subject)}</span> · ${escapeHtml(gitRelativeTime(latest.date))}</span>`;
+}
+
 /** Add an untracked file to .gitignore, then read the list again. */
-async function addGitIgnore(project, repo, change, button) {
+async function addGitIgnore(project, repo, change) {
   const back = rememberFocus(document.getElementById('git-workspace-view'));
-  button.disabled = true;
   let error;
   try {
     const result = await window.api.projectGitIgnore(project.id, repo.path, change.path);
@@ -215,13 +253,14 @@ function showGitChanges(project, repoPath, changes, now = null) {
   const back = rememberFocus(view);
   const state = gitTabState(project.id);
   const at = state.repositories ? state.repositories.findIndex(item => item.path === repoPath) : -1;
+  state.changedAt = state.request; // what was asked up to now can be of before the change
   if (at < 0 || !now || state.reading) {
     if (at >= 0) state.repositories[at].changes = changes;
     readGitChangesAgain(project, back);
     return;
   }
   // marksAsked -1: a mark may have been set meanwhile, so those on screen count.
-  state.repositories = state.repositories.with(at, { ...state.repositories[at], ...now, changes, marksAsked: -1 });
+  state.repositories = state.repositories.with(at, { ...state.repositories[at], lateAt: 0, commitsUnknown: false, ...now, readAt: Date.now(), changes, marksAsked: -1 });
   if (view) paintGitAgain(project, state, view, back);
 }
 
@@ -247,17 +286,17 @@ function gitChangeGroups(changes) {
 }
 
 /**
- * The list of changed files. onPick(change), onIgnore(change, button).
+ * The list of changed files. onPick(change).
  * groups: [[heading, changes]] in place of those by kind; a heading is a text or an element.
  * tree: { closed, onFold } for a tree of folders in place of groups (git-file-tree.js).
  * by(change): what stands below a row (changed-by.js), or null.
  */
-function paintGitFileList(list, changes, { onPick, onIgnore, groups, tree, by = () => null }) {
+function paintGitFileList(list, changes, { onPick, groups, tree, by = () => null }) {
   const groupLabels = {
     conflicted: 'Conflicted', modified: 'Modified', added: 'Added',
     deleted: 'Deleted', renamed: 'Renamed', untracked: 'Untracked',
   };
-  const rowOf = (change, { name } = {}) => gitFileRow(change, { onPick, onIgnore, by, name });
+  const rowOf = (change, { name } = {}) => gitFileRow(change, { onPick, by, name });
   list.classList.toggle('as-tree', !!tree);
   if (tree) {
     paintGitFileTree(list, changes, { rowOf, ...tree });
@@ -275,32 +314,24 @@ function paintGitFileList(list, changes, { onPick, onIgnore, groups, tree, by = 
 }
 
 /** One file of the list. name: shown in place of its path. */
-function gitFileRow(change, { onPick, onIgnore, by, name }) {
+function gitFileRow(change, { onPick, by, name }) {
   const row = document.createElement('button');
   row.type = 'button';
   row.className = 'git-file-row';
   row.setAttribute('aria-pressed', 'false');
   row.title = change.oldPath ? `${change.oldPath} → ${change.path}` : change.path;
   row._path = change.path;
+  const said = gitChangeSaid(change);
   row.innerHTML = `
     <span class="git-file-code ${escapeHtml(change.status)}">${gitChangeCode(change)}</span>
-    <span class="git-file-text"><span class="git-file-path mono">${escapeHtml(name || change.path)}</span><span class="git-file-meta">${escapeHtml(gitChangeMeta(change))}<span class="git-file-reviewed"> · Reviewed</span></span></span>`;
+    <span class="git-file-text"><span class="git-file-path mono">${escapeHtml(name || change.path)}</span><span class="git-file-meta${said ? '' : ' git-file-meta--none'}">${escapeHtml(said)}<span class="git-file-reviewed">${said ? ' · ' : ''}Reviewed</span></span></span>`;
   row.onclick = () => onPick(change);
   const below = by(change);
-  if (change.status !== 'untracked' && !below) return row;
+  if (!below) return row;
   // Beside the row, not in it: a button cannot hold another one.
   const line = document.createElement('div');
   line.className = 'git-file-line';
-  line.append(row);
-  if (change.status === 'untracked') {
-    const ignore = document.createElement('button');
-    ignore.type = 'button';
-    ignore.className = 'git-file-ignore';
-    ignore.textContent = 'Add to .gitignore';
-    ignore.onclick = () => onIgnore(change, ignore);
-    line.append(ignore);
-  }
-  if (below) line.append(below);
+  line.append(row, below);
   return line;
 }
 
@@ -335,6 +366,7 @@ function paintNoGitFolder(project, body) {
 /** Why a folder shows no changes. */
 function gitFolderProblem(repo) {
   if (repo.problem) return gitEmptyState('This folder cannot be used', repo.problem);
+  if (repo.slow) return gitEmptyState('Git is slow now, so this is not read yet', repo.error, ['Try again', () => readGitChangesAgain(selectedProject(), () => {})]);
   if (repo.error) return gitEmptyState('Git cannot read this folder', repo.error);
   if (repo.missing === 'no-git') {
     return gitEmptyState('Git was not found on this computer', 'Install it, then restart Switchboard.',
@@ -349,6 +381,8 @@ const gitFoldersKey = (repositories) => JSON.stringify(repositories.map(item => 
 
 function paintGitRepository(project, state, body) {
   paintGitPage(project, state, body);
+  const again = body.querySelector('#git-late-again');
+  if (again) again.onclick = () => { again.disabled = true; readGitChangesAgain(project, rememberFocus(body)); };
   window.PullMake?.place(body, project, state);
   window.BranchBehind?.place(body, project, state);
 }
@@ -356,6 +390,7 @@ function paintGitRepository(project, state, body) {
 function paintGitPage(project, state, body) {
   const repositories = state.repositories || [];
   if (!repositories.length) {
+    showGitRepoPicker([], null);
     paintNoGitFolder(project, body);
     return;
   }
@@ -363,47 +398,43 @@ function paintGitPage(project, state, body) {
   let repo = repositories.find(item => item.path === state.selectedRepo);
   if (!repo) repo = repositories.find(item => item.git) || repositories[0];
   state.selectedRepo = repo.path;
+  showGitRepoPicker(repositories.map(item => item.path), repo.path, (path) => {
+    state.selectedRepo = path;
+    const place = rememberFocus(body);
+    paintGitRepository(project, state, body);
+    place();
+  });
 
   body.classList.toggle('git-tab-body--changes', !!repo.git && repo.changes.length > 0);
   // The same page read again: only what is above the diffs is written anew.
   const shown = body.querySelector('#git-changes');
   if (shown && repo.git && repo.changes.length && shown.dataset.repo === repo.path && shown.dataset.folders === gitFoldersKey(repositories)) {
-    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo);
+    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo, state.reading);
     mountGitChanges(project, repo, shown);
     return;
   }
   const clean = body.querySelector('#git-clean');
   if (clean && repo.git && !repo.changes.length && clean.dataset.repo === repo.path && clean.dataset.folders === gitFoldersKey(repositories)) {
-    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo);
+    body.querySelector('#git-overview').innerHTML = gitOverviewHtml(repo, state.reading);
     gitCommit.place(clean, project, repo);
     return;
   }
   const commitFocus = rememberFocus(body); // the box for a commit goes from one page to the other
 
-  const picker = repositories.length > 1 ? `
-    <div class="git-repo-picker" role="tablist" aria-label="Repositories">
-      ${repositories.map((item, index) => `<button type="button" class="git-repo-option ${item.path === repo.path ? 'active' : ''}" data-index="${index}">${escapeHtml(gitRepoName(item))}</button>`).join('')}
-    </div>` : '';
-  const top = `<div class="git-tab-top"><div class="git-tab-title">${escapeHtml(gitRepoName(repo))}</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div>`;
-
   if (!repo.git) {
     body.innerHTML = `
       <div class="git-tab-shell">
-        ${picker}
-        ${top}
+        <div class="git-tab-top"><div class="git-tab-title">${escapeHtml(gitRepoName(repo))}</div><div class="git-tab-path mono">${escapeHtml(repo.path)}</div></div>
       </div>`;
     body.querySelector('.git-tab-shell').append(gitFolderProblem(repo));
   } else {
     const changed = repo.changes.length;
     body.innerHTML = `
       <div class="git-tab-shell">
-        ${picker}
-        ${top}
-        <div class="git-overview" id="git-overview">${gitOverviewHtml(repo)}</div>
+        <div class="git-tab-head"><div class="git-overview" id="git-overview">${gitOverviewHtml(repo, state.reading)}</div></div>
         ${changed ? '<section class="git-section git-section--changes" id="git-changes" aria-label="Changes"></section>' : `
         <section class="git-section">
-          <div class="git-section-heading"><span>Changes</span><span class="git-section-meta">Working tree clean</span></div>
-          <div class="git-empty-row">There are no staged, unstaged, or untracked files.</div>
+          <div class="git-empty-row">Nothing has changed since the last commit.</div>
           <div id="git-clean"></div>
         </section>`}
       </div>`;
@@ -414,23 +445,12 @@ function paintGitPage(project, state, body) {
     else gitCommit.place(host, project, repo);
     commitFocus();
   }
-
-  body.querySelectorAll('.git-repo-option').forEach(button => {
-    const item = repositories[Number(button.dataset.index)];
-    if (!item) return;
-    button.title = item.path;
-    button.onclick = () => {
-      state.selectedRepo = item.path;
-      const place = rememberFocus(body);
-      paintGitRepository(project, state, body);
-      place();
-    };
-  });
 }
 
 /** back: gives the keyboard back once the list is drawn (press-keys.js). */
 function renderProjectGitTab(project, body, back = () => {}) {
   const state = gitTabState(project.id);
+  state.reading = true;
   body.className = 'git-workspace-view git-tab-body';
   attachGitFile(project, body); // a file opened from a diff lies over the page
   if (state.repositories) paintGitRepository(project, state, body);
@@ -439,18 +459,22 @@ function renderProjectGitTab(project, body, back = () => {}) {
   const request = ++state.request;
   const marksAsked = gitMarksSet;
   state.error = '';
-  state.reading = true;
   window.api.getProjectGitInfo(project.id).then((result) => {
-    if (request !== state.request) return;
-    state.reading = false;
+    // Every change of a session asks, and the answer can take longer than the next change: the
+    // older ones count too, or on a slow computer none ever would.
+    if (request <= Math.max(state.shownRequest || 0, state.changedAt || 0)) return;
+    if (request === state.request) state.reading = false;
     if (!result?.ok) throw new Error(result?.error || 'Git gave no answer.');
-    state.repositories = result.repositories || [];
+    state.shownRequest = request;
+    state.repositories = gitKeepKnown(result.repositories || [], state.repositories);
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
-    paintGitAgain(project, state, body, back);
+    // The page may have been built again since.
+    paintGitAgain(project, state, body.isConnected ? body : document.getElementById('git-workspace-view') || body, back);
   }).catch((err) => {
     if (request !== state.request) return;
     state.reading = false;
     state.error = err?.message || 'Git gave no answer.';
+    // Not one that is late: that is said for each folder, and its list stays (gitKeepKnown).
     if (body.isConnected) body.replaceChildren(gitEmptyState('The changes could not be read', state.error, ['Try again', () => renderProjectGitTab(project, body)]));
   });
 }

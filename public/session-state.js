@@ -29,11 +29,15 @@
     return `until ${snoozeWakeDescription(new Date(aside.untilMs).toISOString(), new Date(nowMs))}`;
   }
 
-  /** 'limit until 3:00 PM' of a session that stopped at a limit of the plan, or 'limit over'. goOn: it goes on by itself (plan-use.js). */
+  /**
+   * 'limit until 3:00 PM' of a session that stopped at a limit of the plan, or 'limit over'. goOn: it goes on by itself (plan-use.js).
+   * In the next twelve hours a time says enough without its day: in the evening "tomorrow" took the room of the name.
+   */
   function limitText({ untilMs, goOn = false }, nowMs = Date.now()) {
     if (untilMs === null) return goOn ? 'goes on soon' : 'limit reached';
     if (untilMs <= nowMs) return goOn ? 'goes on soon' : 'limit over';
-    return `${goOn ? 'goes on' : 'limit until'} ${snoozeWakeDescription(new Date(Math.round(untilMs / 60000) * 60000).toISOString(), new Date(nowMs))}`;
+    const until = new Date(Math.round(untilMs / 60000) * 60000);
+    return `${goOn ? 'goes on' : 'limit until'} ${snoozeWakeDescription(until.toISOString(), until - nowMs < 12 * 3600000 ? until : new Date(nowMs))}`;
   }
 
   const isAlarm = (state) => state === 'error' || state === 'attention';
@@ -74,7 +78,7 @@
   /** The state in words: "Working", "Error: exited 1". */
   function stateText(st) {
     if (st.state === 'aside') return `Set aside ${st.aside.untilMs === null ? 'until it does something new' : st.asideText}`;
-    return (STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '') + (st.errorText ? `. ${st.errorText}` : '') + (st.limitText ? ` · stopped, ${st.limitText}` : '');
+    return (st.waiting ? 'Working' : STATE_LABEL[st.state] || 'Not running') + (st.word ? ': ' + st.word : '') + (st.errorText ? `. ${st.errorText}` : '') + (st.limitText ? ` · stopped, ${st.limitText}` : '') + (st.unsent ? ' · text at its prompt was not sent' : '');
   }
 
   function sessionStateOf({ signals, alive, responseReady, nowMs }) {
@@ -119,19 +123,24 @@
       limitText: alive && sig.limit && ['attention', 'ready', 'idle'].includes(state) ? limitText(sig.limit, nowMs) : '',
       ...(word === 'turn failed' && { errorText: sig.failed }),
       ...(alive && sig.limit?.goOn && { goesOn: true }),
+      ...(alive && sig.unsent && (state === 'ready' || state === 'idle') && { unsent: true }),    // not beside what is more urgent
       behind: state === 'running' && !running,    // only the agents work
       work: sig.work || null,
     };
   }
+
+  /** What the lists show: a session whose workflow goes on works, as one whose agents do. */
+  const shownState = (st) => (st.waiting ? 'running' : st.state);
 
   function pillFor(st) {
     if (st.state === 'error') return { kind: 'error', text: st.word };
     if (st.limitText) return { kind: 'limit', text: st.limitText, ...(st.goesOn && { goesOn: true }) };
     if (st.state === 'attention') return { kind: 'attention', text: 'needs you' };
     if (st.state === 'aside') return { kind: 'aside', text: st.asideText };
-    if (st.state === 'long') return { kind: 'long', text: `long turn ${st.longMinutes}m` };
+    if (st.unsent) return { kind: 'unsent', text: 'not sent' };
+    if (st.state === 'long') return { kind: 'long', text: `working ${st.longMinutes}m` };
     const wf = st.workflows;
-    if (wf && wf.count > 0) return { kind: 'workflow', text: `wf ${wf.finished}/${wf.started}` };
+    if (wf && wf.count > 0) return { kind: 'workflow', text: `${wf.finished} of ${wf.started} agents` };
     if (st.agents > 0) return { kind: 'agents', text: st.agents === 1 ? '1 agent' : `${st.agents} agents` };
     return null;
   }
@@ -153,27 +162,29 @@
     return n === 1 ? '1 error' : `${n} errors`;
   }
 
-  /** The count line: one part per state that has any, plus the live workflows. */
+  /**
+   * The count line: which need the user, which work, which are done. The others are said
+   * where there is none of these, and in `all`, which names every state that has any.
+   */
   function countLine(sts) {
-    let workflows = 0;
-    const n = { attention: 0, error: 0, long: 0, running: 0, idle: 0, aside: 0 };
+    const n = { attention: 0, error: 0, running: 0, ready: 0, idle: 0, aside: 0 };
     for (const st of sts) {
-      workflows += st.workflows?.count || 0;
-      if (st.waiting) continue;    // counted under workflows only
-      const key = st.state === 'ready' ? 'idle' : st.state;
-      if (Object.hasOwn(n, key)) n[key] += 1;
+      const state = st.state === 'long' ? 'running' : shownState(st);
+      if (Object.hasOwn(n, state)) n[state] += 1;
     }
-    const parts = [
+    const all = [
       ['attention', n.attention, alarmText('attention', n.attention)],
       ['error', n.error, alarmText('error', n.error)],
-      ['workflows', workflows, `${workflows} ${workflows === 1 ? 'workflow' : 'workflows'}`],
-      ['long', n.long, `${n.long} long`],
       ['running', n.running, `${n.running} working`],
+      ['ready', n.ready, `${n.ready} finished`],
       ['idle', n.idle, `${n.idle} idle`],
       ['aside', n.aside, `${n.aside} set aside`],
     ].filter(([, count]) => count > 0)
       .map(([key, count, text]) => ({ key, n: count, text }));
-    return { parts, text: parts.map((p) => p.text).join(' · ') || 'Nothing running' };
+    const asked = all.filter(({ key }) => key !== 'idle' && key !== 'aside');
+    const parts = asked.length ? asked : all;
+    const say = (some) => some.map((p) => p.text).join(' · ') || 'Nothing running';
+    return { parts, text: say(parts), all: say(all) };
   }
 
   /** The alarms of a snapshot of main's signals, by the same rule as a row. */
@@ -188,7 +199,7 @@
 
   const api = {
     LONG_TURN_MS, TURN_LAG_MS, STATE_ORDER, STATE_LABEL,
-    turnOf, sessionStateOf, isSetAside, callsUser, asideText, limitText, errorWord, stateText, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
+    turnOf, sessionStateOf, isSetAside, callsUser, asideText, limitText, errorWord, stateText, shownState, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
   };
 
   if (typeof window !== 'undefined') window.SessionState = api;

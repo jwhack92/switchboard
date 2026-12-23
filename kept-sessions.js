@@ -98,6 +98,7 @@ function createKeptSessions({
    * is left on the disk of sessions that ended.
    */
   async function tidy() {
+    if (isEnding()) return; // the app was closed soon after its start, and its database with it
     if (!isOn() && !fs.existsSync(dir)) return;
     const { place } = theClient();
     try {
