@@ -105,7 +105,10 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
         return el;
       },
       getElementById: id => byId.get(id) || root.querySelector('#' + id),
-      addEventListener: (type, fn) => { if (type === 'keydown') page.keys.push(fn); },
+      addEventListener: (type, fn) => {
+        if (type === 'keydown') page.keys.push(fn);
+        if (type === 'visibilitychange') page.seen = hidden => { context.document.hidden = hidden; fn(); };
+      },
       createTextNode: text => Object.assign(new Element(), { textContent: text }),
       hidden: false,
       removeEventListener() {},
@@ -177,6 +180,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   page.show = id => context.switchPanel(id);
   // What Claude opens is only said, and shown with the button beside it.
   context.showStatusNote = (note) => { page.note = note; };
+  context.clearStatusNote = (key) => { const was = page.note?.key === key; if (was) page.note = null; return was; };
   page.claudeOpens = (sessionId, data) => { page.note = null; page.mcp.openFile(sessionId, data); page.note?.action.run(); };
   page.open = async (sessionId, filePath, target) => { await context.openFileInPanel(sessionId, filePath, target); await tick(); };
   page.state = id => get('filePanelState').get(id);
@@ -418,6 +422,124 @@ test('a file Claude opens does not open the panel, and takes no place in it', as
   page.note = null;
   page.mcp.openFile('other', { filePath: A, content: '', startText: '' });
   assert.equal(page.note, null, 'a session that is not on screen says nothing');
+});
+
+const claudeOpensQuietly = (page, sessionId, filePath, startText = '') => page.mcp.openFile(sessionId, { filePath, content: '', startText });
+
+test('the line about a file goes in behind a line whose button would be gone', () => {
+  const page = panelPage({ files: { [A]: 'one' } });
+  page.show('A');
+  claudeOpensQuietly(page, 'A', A);
+  assert.equal(page.note.behind, true);
+});
+
+test('the line about a file goes with its session, and is there again when the user is back', async () => {
+  const page = panelPage({ files: { [A]: 'one' } });
+  page.show('A');
+  claudeOpensQuietly(page, 'A', A);
+  page.show('B');
+  assert.equal(page.note, null, 'it would not say which session it means');
+  page.show('A');
+  assert.equal(page.note?.text, 'Claude opened a.md');
+
+  // A new id: the line stays with the session, and Show still shows its file.
+  page.context.rekeyFilePanelState('A', 'A2');
+  page.note.action.run();
+  await tick();
+  assert.deepEqual([page.state('A2').tabs.visible, page.text()], [true, 'one']);
+});
+
+test('the same when the new id is the one on screen before the panel hears of it, as app.js does it', async () => {
+  const page = panelPage({ files: { [A]: 'one' } });
+  page.show('A');
+  claudeOpensQuietly(page, 'A', A);
+  page.show('A2');
+  page.context.rekeyFilePanelState('A', 'A2');
+  assert.equal(page.note?.text, 'Claude opened a.md');
+  page.note.action.run();
+  await tick();
+  assert.deepEqual([page.state('A2').tabs.visible, page.text()], [true, 'one']);
+});
+
+test('a file of a session that is not on screen, or of a hidden window, is said when it can be read', () => {
+  const page = panelPage({ files: { [A]: 'one', [B]: 'two' } });
+  page.show('B');
+  claudeOpensQuietly(page, 'A', A);
+  assert.equal(page.note ?? null, null);
+  page.show('A');
+  assert.equal(page.note?.text, 'Claude opened a.md');
+
+  page.note = null; // its time was up, and the user saw it
+  page.show('B');
+  page.show('A');
+  assert.equal(page.note, null, 'said once');
+
+  page.seen(true);
+  claudeOpensQuietly(page, 'A', B);
+  assert.equal(page.note, null, 'nobody sees it, and its time would run');
+  page.seen(false);
+  assert.equal(page.note?.text, 'Claude opened b.js');
+
+  page.seen(true);
+  assert.equal(page.note, null, 'one that is up when the window goes is kept too');
+  page.seen(false);
+  assert.equal(page.note?.text, 'Claude opened b.js');
+});
+
+test('a file that was looked at or closed in the meantime is not said again', async () => {
+  const page = panelPage({ files: { [A]: 'one', [B]: 'two' } });
+  page.show('A');
+  claudeOpensQuietly(page, 'A', A);
+  page.filesButton(); // shows the tab that waits
+  await tick();
+  page.show('B');
+  page.show('A');
+  assert.equal(page.note, null, 'the file has been on screen');
+
+  claudeOpensQuietly(page, 'B', B);
+  page.context.forgetFilePanel('B');
+  claudeOpensQuietly(page, 'C', B);
+  page.state('C').tabs.close(page.tabs('C')[0]); // closed, without having been on screen
+  page.show('C');
+  assert.equal(page.note, null);
+});
+
+test('Show takes away the page that covers the terminal, and touches nothing when there is none', async () => {
+  const page = panelPage({ files: { [A]: 'one' } });
+  const done = [];
+  page.context.showTerminalArea = (id) => done.push(id);
+  page.show('A');
+  const panel = page.context.document.getElementById('file-panel');
+  for (const parent of [{}, null]) {
+    claudeOpensQuietly(page, 'A', A);
+    panel.offsetParent = parent;
+    page.note.action.run();
+    await tick();
+    assert.equal(page.text(), 'one');
+    assert.deepEqual(done, parent ? [] : ['A']);
+    page.state('A').tabs.hide();
+  }
+});
+
+test('the passage Claude pointed at is selected however the tab is opened', async () => {
+  const page = panelPage({ files: { [A]: 'one\ntwo three' } });
+  page.show('A');
+  claudeOpensQuietly(page, 'A', A, 'three');
+  page.filesButton();
+  await tick();
+  assert.deepEqual({ ...page.viewer.editorView.state.selection }, { anchor: 8, head: 13 });
+});
+
+test('the list does not mark a file that was never on screen', async () => {
+  const page = panelPage({ files: { [A]: 'one', [B]: 'two' } });
+  const marked = () => page.context.lastShownFile();
+  page.show('A');
+  await page.open('A', B);
+  claudeOpensQuietly(page, 'A', A);
+  assert.equal(marked(), B);
+  page.context.activateTab(page.tabs('A')[1]);
+  await tick();
+  assert.equal(marked(), A);
 });
 
 test('a file Claude opens does not take the keyboard; one the user opens at a line does', async () => {
