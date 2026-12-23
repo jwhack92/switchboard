@@ -164,6 +164,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('file-browser.js');
   run('find-in-files.js');
   run('file-menu.js');
+  run('file-to-prompt.js');
   run('recent-files.js');
   run('file-panel.js');
   context.initFilePanel();
@@ -664,6 +665,26 @@ test('the line in view: the one of the cursor, else the first that is whole', ()
   assert.equal(lineInView(view(410, 1)), 22);
   assert.equal(lineInView(view(400, 25)), 25);
   assert.equal(lineInView(null), null);
+});
+
+test('the file and the folder can go to the prompt of the terminal beside them, the selected lines only of a text that is saved', async () => {
+  const page = panelPage({ files: { [A]: 'alpha', [B]: 'beta' } });
+  page.show('A');
+  const asked = [];
+  page.context.window.FileToPrompt = { items: (...args) => { asked.push(args); return [{ label: 'Put at the prompt' }]; } };
+  const more = async () => { page.viewer.toolbar.moreBtn.click(); await tick(); await tick(); };
+  await page.open('A', A);
+  await more();
+  assert.deepEqual(labelsOf(page).slice(-3), ['Copy relative path', 'Put at the prompt', 'Recent files…']);
+  page.type('mine ');
+  await more();
+  await page.open('A', B);
+  page.stripTabs()[0].emit('contextmenu', { clientX: 5, clientY: 5, preventDefault() {} });
+  await tick(); await tick();
+  await page.open('A', 'C:\\work\\app\\src', { directory: true });
+  page.context.document.getElementById('file-panel-browser').querySelector('.viewer-more-btn').click();
+  await tick();
+  assert.deepEqual(asked.map(([id, path, panel]) => [id, path, !!panel]), [['A', A, true], ['A', A, false], ['A', A, false], ['A', 'C:\\work\\app\\src', false]]);
 });
 
 test('the menu of a tab closes it, or the others that lose nothing', async () => {

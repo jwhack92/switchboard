@@ -17,7 +17,7 @@ Under **Older** a folder shows its newest sessions, and **show all** the rest. *
 
 A row shows how full the context of a session is once a handoff is near, such as `312K`. The small signs behind a name say what is special: pinned, muted, started by a schedule, open in another window. Rest the pointer on one for its meaning.
 
-**Details** in the menu of a session, or behind **…** in the terminal header, shows what its row has no room for: what you asked it last and what it said, what it does now and for how long, its context, its session ID, its branch, its agents, its pull requests, the memory its programs use, and the folder it works in, when that is another one than it stands under. For a session that does not run, it says how full its context was at the end. The text can be selected and copied, and `Esc` or a click elsewhere closes it.
+**Details** in the menu of a session, or behind **…** in the terminal header, shows what its row has no room for: what you asked it last and what it said, what it does now and for how long, the last tests it ran, its context, its session ID, its branch, its agents, its pull requests, the memory its programs use, and the folder it works in, when that is another one than it stands under. The line **Last tests** has the last call of a test program by the session itself, with the line of its output that has the numbers. How they ended is the exit code. Of `npm test | tail` that is the one of `tail`, so there the line has only the numbers, or says that it is not known. Tests that an agent ran, or a script with a name of its own, are not seen. For a session that does not run, it says how full its context was at the end. The text can be selected and copied, and `Esc` or a click elsewhere closes it.
 
 ### Filters
 

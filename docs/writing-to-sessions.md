@@ -56,6 +56,10 @@ When Claude suggests a command such as `! gcloud auth login`, it is a link in th
 
 For any other command in an answer, or one that has to run beside the session, select it, right-click and choose **Put into a new terminal**. A terminal opens in the folder of the session with the command at its prompt; `Enter` runs it. The entry is there only for one line without hidden characters. When the shell asks something before its prompt, such as "Update now? [y/n]", the command is not put there and a note says so. For a suggested `!` command under the pointer you need not select anything.
 
+## Put a file or some of its lines at the prompt
+
+**Put at the prompt**, behind **…** over the file beside a terminal and in the menu of its tab, puts the path of the file there and leaves the keyboard in the terminal. When lines are selected in the file, their numbers go along: `"C:\work\app.js" lines 12 to 14`. Nothing is sent. The numbers are left out while the file has text that is not saved. In the list of files it is there for the folder.
+
 ## Copy, paste and search in a terminal
 
 A right-click, or `Shift+F10`, offers what can be done now: copy, copy without the line breaks a program made at the edge, paste, find, search the selection in all sessions, open the link or file under the pointer, put the selection at the prompt of another session in this window, select all, scroll to the end, save a report on the display, and clear the scrollback.

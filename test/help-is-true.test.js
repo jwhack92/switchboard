@@ -95,6 +95,7 @@ test('the words for the newest features find them first', () => {
     'pull request': 'pull-make', 'make a pull request': 'pull-make', 'failed check': 'pull-log', 'stays running': 'keep-running', 'keep running': 'keep-running',
     behind: 'bring-in', 'bring in': 'bring-in', fetch: 'bring-in', answer: 'answer-box', 'small window': 'answer-box', notes: 'knowledge',
     stuck: 'asked-last', 'not sent': 'not-sent', 'new terminal': 'new-terminal',
+    'same file': 'shared-go', 'last tests': 'last-tests', 'lines prompt': 'lines-to-prompt',
   };
   const found = Object.fromEntries(Object.keys(first).map((words) => [words, inOrder.find(({ text }) => helpMatches(text, words))?.id]));
   assert.deepEqual(found, first);

@@ -85,9 +85,10 @@
   // xterm's own paste: with the marks of a bracketed paste when the program asked for them.
   const pasteText = (entry, text) => whenFree(entry, () => entry.terminal.paste(text));
 
-  const pastePaths = (entry, paths) => run(async () => {
+  /** after: words that follow the last path. */
+  const pastePaths = (entry, paths, after = '') => run(async () => {
     const made = await ask(window.api.sessionPastePaths(entry.session.sessionId, paths));
-    await pasteText(entry, made.text);
+    await pasteText(entry, made.text + after);
     return made;
   });
 
