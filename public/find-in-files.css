@@ -25,8 +25,8 @@
 .ff-lines > .ff-group { content-visibility: auto; contain-intrinsic-size: auto 80px; }
 
 .ff-row, .ff-head { display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 24px; padding: 2px 12px; white-space: nowrap; }
-.ff-row { cursor: pointer; }
-.ff-row:hover { background: rgb(var(--c-veil) / 0.04); }
+.ff-row, .ff-head { cursor: pointer; }
+.ff-row:hover, .ff-head:hover { background: rgb(var(--c-veil) / 0.04); }
 .ff-row.selected { background: rgb(var(--c-accent-tint2) / 0.2); }
 .ff:focus-within .ff-row.selected { outline: 1px solid var(--c-accent-82); outline-offset: -1px; }
 .ff-icon { display: inline-flex; flex: none; width: 14px; color: var(--c-quiet-79); }
