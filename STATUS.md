@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-22 22:41
+Last round: 2026-12-22 23:05
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-22 23:05 The freeze repair has passed its checks: no text missing in 40 comparisons. The final check starts as soon as it is merged.
 - 2026-12-22 22:41 The repair for early messages is in. Last one: the freeze when switching among more than 8 sessions (2.3 s on the slow computer, none with the repair).
 - 2026-12-22 22:29 The Escape repair and the filter repair are in. Two repairs left: early messages and the freeze with many sessions.
 - 2026-12-22 22:18 Found: with many sessions open the window can freeze for seconds. The repair is being tested and goes into this update if no text is lost.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 11:41 11:44 preview d502d45d; deciding smoke run on the second computer
 - 2026-12-22 11:38 11:40 vanished text explained (test stand-in); preview 1ce950b2
 - 2026-12-22 11:32 11:35 preview 59467b47, suite f12 running, 8 cloud runs
-- 2026-12-22 11:07 11:14: eleven more branches joined and pushed (f17229c9), whole test run is going, at most 10 cloud sessions from now on
