@@ -208,7 +208,10 @@
     /** One field for each question, in place of the list. → Map, or null for Back. */
     function askValues(prompt, questions, doIt) {
       return new Promise((resolve) => {
-        const fields = questions.map((question) => el('input', 'settings-input', { type: 'text', spellcheck: false }));
+        // By the question, so that they are there after the prompt was edited (typed-drafts.js).
+        const kept = window.TypedDrafts?.take(valuesOf(prompt)) || {};
+        const fields = questions.map((question) => el('input', 'settings-input', { type: 'text', spellcheck: false, value: kept[question] || '' }));
+        const valuesNow = () => Object.fromEntries(questions.map((question, i) => [question, fields[i].value]));
         const problem = el('div', 'sp-error', { role: 'alert' });
         const done = (value) => { form = null; body.remove(); for (const part of [input, main, footer]) part.hidden = false; resolve(value); };
         const submit = () => {
@@ -216,7 +219,9 @@
           if (empty) { problem.textContent = 'Fill in every field.'; empty.focus(); return; }
           done(new Map(questions.map((question, i) => [question, fields[i].value])));
         };
-        const body = el('form', 'sp-form', { onsubmit: (e) => { e.preventDefault(); submit(); } },
+        const body = el('form', 'sp-form', {
+          onsubmit: (e) => { e.preventDefault(); submit(); }, oninput: () => window.TypedDrafts?.keep(valuesOf(prompt), valuesNow()),
+        },
           el('div', 'sp-form-name', { textContent: prompt.name }),
           ...questions.map((question, i) => el('label', 'sp-field', {}, el('span', 'settings-label', { textContent: question }), fields[i])),
           problem,
@@ -258,6 +263,7 @@
     }
 
     const STAY = {};
+    const valuesOf = (prompt) => `prompt-values:${prompt.id}`;
     /** What to do once the list is closed, or null; STAY: the user went back to the list. */
     async function choosePrompt(prompt, withSecond) {
       const { names, questions } = T.placeholdersIn(prompt.text);
@@ -270,6 +276,7 @@
       if (!answers) return STAY;
       const { text, left } = await fill(prompt, place, answers);
       if (!open) return null;
+      window.TypedDrafts?.drop(valuesOf(prompt)); // in the text now
       return use({ text, left, names, second: withSecond, wanted: () => open, isTyped: answers.size > 0 });
     }
 
@@ -458,6 +465,7 @@
     const files = takesPaths(field, () => project.projectPath);
     return {
       text: () => field.value,
+      setText: (value) => { field.value = value; },
       addTo: (options) => (files.isBusy() ? 'A file is still being put into the first message. Try again.' : putFirstMessage(options, field.value)),
     };
   }
@@ -625,6 +633,7 @@
       let saving = false;
 
       const back = (id) => {
+        draft.drop();
         editing = null;
         renderList();
         if (id) focusOn(id, 'edit');
@@ -644,6 +653,7 @@
           try {
             if (files.isBusy() && !await files.done()) return;
             const { id } = await call('save', { id: prompt?.id, was: prompt?.modified, name: name.value, text: text.value, projectPath: scope.value || null });
+            draft.drop();
             prompts = await call('list');
             if (open) back(id);
           } catch (err) {
@@ -659,10 +669,18 @@
         field('Text', text, 'Filled in when you use it: {project} {folder} {branch} {date} {clipboard}. {?Which file?} asks you for a value first.'),
         problem,
         el('div', 'new-session-actions', {}, button('new-session-cancel-btn', 'Cancel', () => editing.leave()), saveBtn));
+      const draft = keepFields([name, text, scope], `prompt:${prompt?.id || 'new'}`, { // dialogs.js
+        texts: () => ({ name: name.value, text: text.value, scope: scope.value }),
+        put(kept) {
+          name.value = kept.name || '';
+          text.value = kept.text || '';
+          if ([...scope.options].some((one) => one.value === kept.scope)) scope.value = kept.scope;
+        },
+      });
       name.focus();
     }
 
-    shown = { close, refresh, isChanged: () => !!editing?.isChanged() };
+    shown = { close, refresh };
     renderList();
     body.querySelector('.sp-new').focus();
     refresh();
@@ -672,5 +690,5 @@
   const openButton = document.getElementById('saved-prompts-btn');
   openButton?.addEventListener('click', openForSession);
 
-  window.SavedPrompts = { hasUnsaved: () => !!shown?.isChanged?.(), openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, firstMessageOf, needsUser, insertIntoField };
+  window.SavedPrompts = { openForSession, leaveSession, openEditor, startSession, addButton, addFirstMessage, putFirstMessage, firstMessageOf, needsUser, insertIntoField };
 })();

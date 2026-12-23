@@ -342,7 +342,8 @@ async function closeTab(tab) {
   if (!state) return;
   markShown();
   if (tab.type === 'file' && tab.dirty) {
-    const question = `${basename(tab.filePath)} has unsaved text. Close it? The text comes back when you open the file here again, but only until this window is closed.`;
+    window.keepUnsavedTexts?.();
+    const question = `${basename(tab.filePath)} has unsaved text. Close it? The text comes back when you open the file here again${window.isTextKept?.(tab.filePath) ? '' : ', but only until this window is closed'}.`;
     if (!await confirmDialog(question, { title: 'Unsaved text', confirm: 'Close the file' })) return;
   }
   if (!state.tabs.tabs.includes(tab)) return;

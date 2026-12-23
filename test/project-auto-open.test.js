@@ -731,6 +731,8 @@ function bootProjectsTab({ reply, tree = [], name = 'Alpha', alertGate = null } 
       calls.order.push('dismissed');
     },
     ...require('../public/plain-words'),
+    // dialogs.js: nothing is typed here, so it closes at once.
+    overlay: {}, folders: [], branchInput: { value: '' }, holdFields: (_overlay, _name, _isChanged, close) => close,
     openFirstSession: async (target, opts) => {
       calls.order.push('open');
       calls.opened.push({ target: { ...target }, opts: { ...opts } });

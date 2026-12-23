@@ -1100,6 +1100,7 @@
       closeSettingsViewer();
     }
     window.SettingsFind?.attach({ project: isProject, leave, isEdited: hasEdits });
+    window.settingsUnsaved = () => !!window._settingsOf && hasEdits(); // quit-question.js
 
     // Remove project button
     const removeBtn = settingsViewerBody.querySelector('#sv-remove-btn');

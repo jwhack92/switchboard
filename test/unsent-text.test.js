@@ -163,3 +163,19 @@ test('left for another card of the grid it is still seen; it counts once the gri
   page.show('b'); page.wait();
   assert.deepEqual(page.reports, [['a', true]]);
 });
+
+test('before a quit main hears of every text, also of the one on screen; when the app stays, that one has no mark', (t) => {
+  const page = boot(t);
+  page.show('a');
+  page.boxes.a = 'half a message'; page.typed.a = 50;
+  page.boxes.b = '';
+  assert.deepEqual(['a', 'b', 'elsewhere'].map((id) => page.window.UnsentText.holds(id)), [true, false, false]);
+  page.window.UnsentText.reportAll();
+  assert.deepEqual(page.reports, [['a', true]]);
+  page.window.UnsentText.seen();
+  assert.deepEqual(page.reports, [['a', true], ['a', false]]);
+  page.signal('a', { busy: true, busySinceMs: 100 });
+  assert.equal(page.window.UnsentText.holds('a'), false, 'it was sent');
+  page.signal('elsewhere', { unsent: true });
+  assert.equal(page.window.UnsentText.holds('elsewhere'), true, 'as the window that shows it has said');
+});

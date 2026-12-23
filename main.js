@@ -3891,6 +3891,14 @@ ipcMain.on('leave-text', (event, sessionId, snapshot) => {
   event.returnValue = !!session && registry.isOwner(id, registry.windowIdOf(event)) && sessionHandover.leave(session, snapshot);
 });
 
+// What was typed and not sent (public/typed-drafts.js). The name of a window is never used again, not after a start either.
+const typedOwner = (id) => `${process.pid}-${Math.round(performance.timeOrigin)}-${id}`;
+ipcMain.on('typed-owners', (event) => {
+  event.returnValue = { own: typedOwner(registry.windowIdOf(event)), open: registry.allWindows().map((win) => typedOwner(win.id)) };
+});
+// Chromium writes the store of a page some seconds later, and after much typing minutes later.
+ipcMain.on('flush-typed', (event) => event.sender.session.flushStorageData());
+
 // Move without dragging: the context-menu / keyboard path. targetWindowId null
 // means "tear off into a new window".
 // `snapshot` is the page's text of the terminal (public/session-snapshot.js), or

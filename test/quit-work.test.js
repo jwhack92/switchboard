@@ -140,3 +140,10 @@ test('a name is one line of limited length, and a source that fails hides no oth
   assert.deepEqual(question.lines, ['Schedule running: Nightly']);
   assert.equal(h.warned.length, 1);
 });
+
+test('text at a prompt that was not sent is a reason to ask, unless its session goes on without the app', async () => {
+  const h = make({ sessions: { a: {}, b: {} }, signals: { a: sig({ unsent: true }), b: sig() }, titles: { a: 'Paint the pier' } });
+  assert.deepEqual((await h.ask()).sessions, [{ id: 'a', name: 'Paint the pier', does: 'has text at its prompt that was not sent' }]);
+  const on = make({ sessions: { a: {} }, signals: { a: sig({ unsent: true }) }, goesOn: () => true });
+  assert.equal(await on.ask(), null);
+});

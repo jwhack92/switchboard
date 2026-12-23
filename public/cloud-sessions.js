@@ -22,7 +22,7 @@
   const ALL = 'https://claude.ai/code';
   const OTHER = '\0other'; // no path has it
 
-  // What was typed for a new one, until it has started: as in the field for a new session (start-box.js).
+  // What was typed for a new one, until it has started (typed-drafts.js).
   let draft = '';
 
   let panel = null; // of git-graph-panel.js
@@ -142,8 +142,8 @@
     const text = el('textarea', 'cs-input');
     text.id = 'cs-text';
     text.rows = 5;
-    text.value = draft;
-    text.addEventListener('input', () => { draft = text.value; });
+    text.value = draft ||= window.TypedDrafts?.take('cloud') || '';
+    text.addEventListener('input', () => { draft = text.value; window.TypedDrafts?.keep('cloud', draft); });
     const place = folderField(folder || folderNow());
     showDialog({
       title: 'New cloud session',
@@ -159,6 +159,7 @@
         if (!projectPath) return 'Choose the folder of the repository.';
         close();
         draft = '';
+        window.TypedDrafts?.drop('cloud');
         await inTerminal(projectPath, { start });
       },
     });

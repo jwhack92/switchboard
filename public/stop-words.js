@@ -54,11 +54,13 @@
       const talks = stopped.filter((session) => session?.type !== 'terminal');
       const n = talks.length;
       if (!n) return '';
+      const unsent = stopped.filter((session) => session?.sessionId && root.UnsentText?.holds?.(session.sessionId)).length;
+      const lost = !unsent ? '' : n === 1 ? 'The text at its prompt was not sent, and is lost. ' : `The text at the prompt of ${unsent === 1 ? 'one of them' : `${unsent} of them`} was not sent, and is lost. `;
       // Not in the list that was read last: nothing was said in it, or only just now.
       if (typeof pendingSessions !== 'undefined' && talks.every((session) => pendingSessions.has(session?.sessionId))) {
-        return `${n === 1 ? 'What was said in it stays. If that is nothing yet, it leaves the list.' : 'What was said in them stays. One in which nothing was said yet leaves the list.'} The files of your project stay as they are.`;
+        return `${lost}${n === 1 ? 'What was said in it stays. If that is nothing yet, it leaves the list.' : 'What was said in them stays. One in which nothing was said yet leaves the list.'} The files of your project stay as they are.`;
       }
-      return `${n === 1 ? 'Its conversation stays.' : 'Their conversations stay.'} The files of your project stay as they are.`;
+      return `${lost}${n === 1 ? 'Its conversation stays.' : 'Their conversations stay.'} The files of your project stay as they are.`;
     },
   };
 

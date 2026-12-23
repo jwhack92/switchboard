@@ -511,7 +511,12 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   const shown = () => JSON.stringify([currentTiming(), configs, ...['name', 'prompt', 'cli', 'track'].map(id => dialog.querySelector('#sd-' + id)?.value),
     ...['enabled', 'catchup'].map(id => dialog.querySelector('#sd-' + id).checked)]);
   const atStart = shown();
-  const leave = holdFields(overlay, 'a scheduled task', () => shown() !== atStart, close); // dialogs.js
+  const draft = keepFields(overlay, `schedule:${schedule?.id || trackId || projectId || cwd}`, { // dialogs.js
+    texts: () => ({ name: dialog.querySelector('#sd-name').value, prompt: dialog.querySelector('#sd-prompt').value }),
+    put(kept) { dialog.querySelector('#sd-name').value = kept.name || ''; dialog.querySelector('#sd-prompt').value = kept.prompt || ''; },
+    rest: () => JSON.stringify([currentTiming(), configs, ...['cli', 'track'].map(id => dialog.querySelector('#sd-' + id)?.value), ...['enabled', 'catchup'].map(id => dialog.querySelector('#sd-' + id).checked)]),
+  });
+  const leave = holdFields(overlay, 'a scheduled task', () => shown() !== atStart, close, undefined, draft);
 
   let saving = false;
   async function save() {
@@ -540,6 +545,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
     if (editing) result = await window.api.updateSchedule(schedule.id, patch);
     else result = await window.api.createSchedule(isProject ? { ...patch, projectId } : { ...patch, cwd });
     if (result?.error) { showError(result.error); return; }
+    draft.drop();
     close();
     await refreshSchedules();
   }
@@ -547,7 +553,7 @@ function showScheduleDialog({ schedule = null, projectId = null, trackId = null,
   dialog.querySelector('.new-session-cancel-btn').onclick = leave;
   dialog.querySelector('.new-session-start-btn').onclick = save;
   const del = dialog.querySelector('.sd-delete-btn');
-  if (del) del.onclick = async () => { if (await deleteScheduleFlow(schedule)) close(); }; // what was typed stays until then
+  if (del) del.onclick = async () => { if (await deleteScheduleFlow(schedule)) { draft.drop(); close(); } }; // what was typed stays until then
 
   function onKey(e) {
     if (!isTopLayer(overlay)) return;

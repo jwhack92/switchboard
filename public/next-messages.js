@@ -20,7 +20,9 @@
   const ABOUT = 'Each one goes when the turn before it has ended.';
 
   const waiting = new Map(); // id → { count, paused, why }, of every session that has a list
-  const drafts = new Map();  // id → text that was written and not added
+  // What was written and not added, for a session, and as the new text of a message (typed-drafts.js).
+  const draftOf = (id) => `next:${id}`;
+  const editOf = (id, itemId) => `next-edit:${id}:${itemId}`;
   let shown = null;          // { id, refresh, follow } of the open panel
 
   async function call(...args) {
@@ -74,7 +76,7 @@
   function changed({ id, was, ...info }) {
     if (was) {
       waiting.delete(was);
-      if (drafts.has(was)) { drafts.set(id, drafts.get(was)); drafts.delete(was); }
+      window.TypedDrafts?.move(draftOf(was), draftOf(id));
       if (shown?.id === was) shown.id = id;
     }
     waiting.set(id, info);
@@ -104,7 +106,9 @@
     const problem = el('div', 'nm-problem', { role: 'alert' });
     const notice = el('div', 'nm-notice', { role: 'status' });
     const list = el('ol', 'nm-list', { 'aria-label': 'Messages that wait' });
-    const field = el('textarea', 'settings-input nm-field', { rows: 3, 'aria-label': 'New message', placeholder: 'What comes after this turn?', value: drafts.get(sessionId) || '' });
+    const field = el('textarea', 'settings-input nm-field', { rows: 3, 'aria-label': 'New message', placeholder: 'What comes after this turn?', value: window.TypedDrafts?.take(draftOf(sessionId)) || '' });
+    const keepField = () => window.TypedDrafts?.keep(draftOf(shown?.id ?? sessionId), field.value);
+    field.addEventListener('input', keepField);
     const addBtn = button('new-session-start-btn', 'Add', add);
     KeyTitles.put(addBtn, 'Add the message', 'dialog-save');
     const form = el('div', 'nm-form', {}, field);
@@ -121,8 +125,7 @@
     function close() {
       if (!isOpen) return;
       isOpen = false;
-      if (field.value.trim()) drafts.set(shown.id, field.value);
-      else drafts.delete(shown.id);
+      keepField();
       shown = null;
       overlay.remove();
       keys.release();
@@ -130,6 +133,7 @@
     /** Not with a change to a message that is not saved. What stands in the field below is kept. */
     async function leave() {
       if (editing?.isChanged() && !await confirmDialog('Close without saving your changes?', { confirm: 'Discard', danger: true })) return;
+      editing?.forget();
       close();
     }
 
@@ -169,6 +173,7 @@
       const text = field.value;
       await act(() => call('add', shown.id, text), () => {
         if (field.value === text) field.value = '';
+        keepField();
         field.focus();
         list.lastElementChild?.scrollIntoView({ block: 'nearest' });
       });
@@ -218,18 +223,22 @@
       if (!item) return;
       const input = el('textarea', 'settings-input nm-field', { rows: 5, value: item.text, 'aria-label': 'Message' });
       const start = input.value;
-      const back = () => { editing = null; draw(); focusOn(itemId, 'edit'); };
+      const place = editOf(shown.id, itemId);
+      input.value = window.TypedDrafts?.take(place) || start;
+      const forget = () => window.TypedDrafts?.drop(place);
+      input.addEventListener('input', () => { if (input.value === start) forget(); else window.TypedDrafts?.keep(place, input.value); });
+      const back = () => { forget(); editing = null; draw(); focusOn(itemId, 'edit'); };
       const files = takesPaths(input);
       const save = async () => {
         if (files.isBusy() && (!await files.done() || editing?.itemId !== itemId)) return;
-        act(() => call('edit', shown.id, itemId, input.value, item.text).then(() => { editing = null; }), () => focusOn(itemId, 'edit'));
+        act(() => call('edit', shown.id, itemId, input.value, item.text).then(() => { forget(); editing = null; }), () => focusOn(itemId, 'edit'));
       };
       const saveBtn = button('nm-btn', 'Save', save);
       KeyTitles.put(saveBtn, 'Save the message', 'dialog-save');
       const row = el('li', 'nm-item nm-editing', { 'data-id': itemId }, input,
         el('div', 'nm-tools', {}, button('nm-btn', 'Cancel', () => editing.cancel()), saveBtn));
       editing = {
-        itemId, row, save, isChanged: () => input.value !== start,
+        itemId, row, save, forget, isChanged: () => input.value !== start,
         async cancel() {
           if (editing.isChanged() && !await confirmDialog('Discard your changes to this message?', { confirm: 'Discard', danger: true })) return;
           problem.textContent = '';

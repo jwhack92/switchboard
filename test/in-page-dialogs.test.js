@@ -266,8 +266,8 @@ test('every question is awaited: a Promise is truthy, so one that is not would g
 //     (the sidebar's archive and hide buttons, the settings panel, the
 //     session menu), Cancel did the thing and every other test still passed.
 const QUESTIONS = {
-  // A dialog with fields that were changed: a new session, one resumed with options, a scheduled task.
-  'dialogs.js': ["if (!isChanged() || await confirmDialog(…, { confirm: 'Discard', danger: true })) close();"],
+  // A dialog with fields that were changed: a new session, one resumed with options, a scheduled task, a new project.
+  'dialogs.js': ["if (isChanged() && !await confirmDialog(…, { confirm: 'Discard', danger: true })) return;"],
   'git-discard.js': ["if (!await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
   'git-stage.js': ["if (only.length && !await confirmDialog(…, { title: 'Lose the staged text?', confirm: on ? 'Stage the deletion' : 'Unstage', danger: true })) {"],
   'app.js': [
@@ -304,6 +304,7 @@ const QUESTIONS = {
   ],
   'projects-view.js': [
     "&& !await confirmDialog(…, { confirm: 'Stop and archive', danger: true })) return;",       // a running session, from its row on either tab
+    "const isSure = await confirmDialog(…, { confirm: 'Discard', danger: true });",             // Escape in a line of the plan that was changed
     "if (!await confirmDialog(…, { confirm: 'Remove' })) return;",                             // a session out of its project
     "if (!await confirmDialog(…, { confirm: 'Remove', danger: true })) return;",                // the folder of a worktree
     "if (!await confirmDialog(…, { confirm: 'Remove anyway', danger: true })) return;",         // with uncommitted changes

@@ -144,6 +144,7 @@ function createAnswerBox({
     page.ipc.on('answer-box-ready', () => { ready = true; if (wanted) fill(); });
     page.ipc.on('answer-box-height', (_event, height) => { if (wanted && Number.isFinite(height) && height > 0) fit(height); });
     page.ipc.on('answer-box-close', () => close());
+    page.ipc.on('answer-box-flush', () => page.session.flushStorageData()); // public/typed-drafts.js
     page.ipc.on('answer-box-show', (_event, id) => {
       if (typeof id !== 'string') return;
       show(id); // first, or another program is in front for a moment

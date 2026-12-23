@@ -292,9 +292,11 @@ async function runChecks(run, out, results) {
     await page.click('.stats-subtab[data-subtab="activity"]', 'Activity');
   });
 
-  await check('the question before a quit names what was typed for a new session, and leaves it there', async () => {
+  await check('the question before a quit names what was chosen for a new session, and leaves it there', async () => {
     await options();
     await page.fill('.sp-first-message', 'Paint the harbor wall', 'the first message');
+    // The message is there at the next start (text-typed.js), and what was chosen is not.
+    await page.eval(`{ const mode = document.querySelector('.new-session-dialog [data-config-field="model"] [data-config-input]'); mode.value = 'opus'; mode.dispatchEvent(new Event('input', { bubbles: true })); mode.dispatchEvent(new Event('change', { bubbles: true })); }`);
     // From the main process, as the button of the title bar does it: window.close() asks nothing.
     await (await app.main()).send('Runtime.evaluate', { expression: `process.mainModule.require('electron').BrowserWindow.getAllWindows()[0].close()` });
     const list = await page.waitFor('the question', `document.querySelector('.quit-question-list')?.textContent`);

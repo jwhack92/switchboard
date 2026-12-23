@@ -84,7 +84,7 @@ test('every channel of preload.js has somebody in main, and main speaks on no ot
 
 test('the small window for answers: each of its calls is used by its page, and answered by its part of main', () => {
   const main = read('answer-box.js');
-  const own = read('public/answer-box.js') + read('public/question-card.js');
+  const own = read('public/answer-box.js') + read('public/question-card.js') + read('public/typed-drafts.js');
   const calls = apiOf(read('answer-box-preload.js'));
   assert.ok(calls.size >= 10);
   for (const [name, { channel }] of calls) {

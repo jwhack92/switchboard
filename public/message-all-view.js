@@ -58,15 +58,9 @@ let messageAllError = '';      // what main said about it after the box was clos
 let messageAllSending = false; // of all boxes: one closed and opened again must not send the text twice
 let messageAllPainted = '';    // the list as the chip and the box last showed it
 
-// The store of this window, which a reload of its page leaves alone (as app.js does).
-try { messageAllDraft = sessionStorage.getItem('messageAllDraft') || ''; } catch { /* none: it starts empty */ }
-
 function keepMessageDraft(text) {
   messageAllDraft = text;
-  try {
-    if (text) sessionStorage.setItem('messageAllDraft', text);
-    else sessionStorage.removeItem('messageAllDraft');
-  } catch { /* full or off: kept until the page goes */ }
+  globalThis.TypedDrafts?.keep('message-all', text); // typed-drafts.js
 }
 
 function messageSessionName(sessionId) {
@@ -99,7 +93,7 @@ function openMessageAll({ atList = false } = {}) {
   field.rows = 4;
   field.placeholder = 'Sent to every ticked session, exactly as written';
   field.setAttribute('aria-label', 'Message');
-  field.value = messageAllDraft;
+  field.value = messageAllDraft ||= globalThis.TypedDrafts?.take('message-all') || '';
 
   const presets = make('div', 'message-all-presets', box);
   for (const [label, text] of MESSAGE_PRESETS) {

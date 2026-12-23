@@ -77,7 +77,22 @@
     if (document.hasFocus()) back(entry);
   }
 
-  const api = { holdsText, screenChanged, leave: (id) => leave(openSessions.get(id)) };
+  /** Text stands at its prompt now, as far as this window can tell. */
+  function holds(entry) {
+    if (!isHere(entry) || signalsOf(entry)?.busy) return false;
+    const read = handoffScreenRead(idOf(entry));
+    return holdsText(read, window.PromptScreen.promptBox(read), { typedAt: window.PromptTyping.typedAt(entry), busySince: busySince.get(entry) || 0 }) === true;
+  }
+
+  const api = {
+    holdsText, screenChanged, leave: (id) => leave(openSessions.get(id)),
+    /** Before a question whether a session may end: also of the one on screen, which has no mark. */
+    holds: (id) => { const entry = openSessions.get(id); return entry && isHere(entry) ? holds(entry) : !!sessionSignals.get(id)?.unsent; },
+    /** Main is to know of all of them now: a quit is about to end them (quit-question.js). */
+    reportAll() { for (const entry of openSessions.values()) if (holds(entry)) report(entry, true); },
+    /** The app stays, and the user looks at some of them. */
+    seen() { if (document.hasFocus()) for (const entry of openSessions.values()) if (window.sessionAlerts.isSeen(idOf(entry))) back(entry); },
+  };
   window.UnsentText = api;
 
   window.addEventListener('blur', () => { if (!document.hasFocus()) for (const entry of openSessions.values()) leave(entry); }); // not when a preview in the page takes it
