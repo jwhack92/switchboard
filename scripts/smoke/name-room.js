@@ -45,8 +45,8 @@ const measure = (session, withMarks) => `(() => {
         // The buttons have room of their own around them: at the narrowest the last one stands 2 over the edge.
         if (box.width && box.right > right + 2.5) wrong.push(width + ' wide, ' + what + ': ' + (el.title || el.className) + ' stands ' + Math.round(box.right - right) + ' out of the row');
       }
-      const pill = line.querySelector('.session-pill'), word = pill.querySelector('.pill-text'), edge = getComputedStyle(pill).borderLeftColor;
-      if (word?.getClientRects().length && !/, 0\\)$|^transparent$/.test(edge) && word.getBoundingClientRect().left - pill.getBoundingClientRect().left < 4) wrong.push(width + ' wide, ' + what + ': the word touches the edge of its tag');
+      const pill = line.querySelector('.session-pill'), word = pill.querySelector('.pill-text'), { borderLeftColor: edge, borderLeftWidth: thick } = getComputedStyle(pill);
+      if (word?.getClientRects().length && parseFloat(thick) && !/, 0\\)$|^transparent$/.test(edge) && word.getBoundingClientRect().left - pill.getBoundingClientRect().left < 4) wrong.push(width + ' wide, ' + what + ': the word touches the edge of its tag');
       // Those that wrapped out of sight stand below the row's line.
       const symbols = [...marks.querySelectorAll('svg')].map((el) => el.getBoundingClientRect()).filter((box) => box.width && box.top < marks.getBoundingClientRect().bottom);
       [name.getBoundingClientRect(), ...symbols].forEach((box, i, all) => { if (i && box.left < all[i - 1].right - 0.5) wrong.push(width + ' wide, ' + what + ': symbol ' + i + ' lies under what follows'); });
