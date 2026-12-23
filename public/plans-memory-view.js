@@ -306,7 +306,9 @@ function buildMemoryGroup(group, section, words) {
 
 // --- The keyboard in the list: one row takes Tab, the arrow keys go from row to row ---
 
-const memoryRows = () => [...memoryContent.querySelectorAll('[data-row]')].filter((row) => row.offsetParent !== null);
+// Those of a closed group are left out by where they are. Asked whether it is seen (offsetParent), each row out of
+// view is laid out for the answer, one after the other: with 300 files the page stood still for 0.2 s, and on a slow computer for 1.4.
+const memoryRows = () => [...memoryContent.querySelectorAll('[data-row]:not(.project-group.collapsed .project-sessions *)')];
 
 function focusMemoryRow(row) {
   if (!row) return;
