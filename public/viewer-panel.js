@@ -133,7 +133,7 @@ class ViewerPanel {
       back: true,
       forward: !!opts.history,
       folder: !!opts.history,
-      open: !!window.FileMenu,
+      open: !opts.fileMenu && !!window.FileMenu, // else its menu has the ways out
       more: !!opts.fileMenu,
     });
     container.insertBefore(this.toolbar.el, container.firstChild);
@@ -385,6 +385,7 @@ class ViewerPanel {
       if ((draft.aside || !again) && !this.notice.kind && this.isDirty()) this.notice.show('restored');
       this._sayFailed();
     }
+    this._showSave(); // text that was kept, or a clean file after one that was not
     if (this._readOnly) this._standingNotice();
     this.editorEl.classList.toggle('only-tail', !!options.tail);
     if (options.tail && this.toolbar.gotoLineBtn) this.toolbar.gotoLineBtn.style.display = 'none';
@@ -832,8 +833,14 @@ class ViewerPanel {
   }
 
   _dirtyChanged() {
+    this._showSave();
     this.opts.onDirtyChange?.(this.isDirty());
     window.unsavedTextChanged?.(); // unsaved-reload.js
+  }
+
+  /** Save is there while there is something to save. Its key works always. */
+  _showSave() {
+    this.toolbar.saveBtn?.classList.toggle('nothing-to-save', !this.isDirty());
   }
 
   /** The unsaved text of a snapshot that is not put back waits for the file instead. */

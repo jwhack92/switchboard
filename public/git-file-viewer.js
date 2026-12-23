@@ -17,7 +17,8 @@ function gitFileParts() {
   host.setAttribute('role', 'region');
   host.setAttribute('aria-label', 'File');
   const panel = new ViewerPanel(host, {
-    copyPath: true, copyContent: true, language: 'auto',
+    fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
+    language: 'auto',
     onSave: async (filePath, content, base) => {
       const result = await window.api.saveFileForPanel(filePath, content, base);
       if (result.ok) gitFileWritten(gitFile.project);

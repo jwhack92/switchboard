@@ -42,7 +42,7 @@
       button.className = 'fp-toolbar-btn plan-session-btn';
       button.textContent = 'Back to its session';
       button.addEventListener('click', go);
-      planPanel.toolbar.openBtn.before(button);
+      planPanel.toolbar.moreBtn.before(button);
     }
     const session = find();
     button.hidden = !session;

@@ -148,6 +148,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('icons.js');
   context.ICONS = window.ICONS;
   run('viewer-toolbar.js');
+  window.ViewMenu = require('../public/view-menu');
   context.toggleMarkdownPreview = window.toggleMarkdownPreview;
   run('text-base.js');
   run('text-changes.js');
@@ -636,7 +637,7 @@ test('Open… beside a file: its usual program, its folder, and the editor used 
   const page = panelPage({ files: { [A]: 'alpha' } });
   page.show('A');
   await page.open('A', A);
-  const press = async () => { page.viewer.toolbar.openBtn.click(); await tick(); await tick(); };
+  const press = async () => { page.context.window.FileMenu.showOpenMenu(A, page.viewer.toolbar.moreBtn, page.viewer.lineInView()); await tick(); await tick(); };
   await press();
   assert.deepEqual(rowsOf(page).map(row => [row.label, !!row.disabled]), [['In its usual program', true], ['Show in folder', false], ['In an editor', true]]);
 
@@ -967,8 +968,10 @@ test('switching the diff layout keeps what was edited in it', async () => {
   page.diff('A', 'd1');
   const tab = page.tabs('A')[0];
   tab.editorView.b.dispatch({ changes: { from: 0, to: 0, insert: 'my ' } });
-  const toggle = page.panel.querySelector('#file-panel-diff').children[0].children[1].children[0];
-  toggle.click();
+  page.panel.querySelector('#file-panel-diff').querySelector('.viewer-more-btn').click();
+  await tick(); await tick();
+  assert.deepEqual(rowsOf(page).slice(0, 3).map((row) => [row.label, row.checked]), [['Inline', false], ['Side by side', true], ['Save changes', undefined]]);
+  await choose(page, 'Inline');
   assert.equal(tab.editorView.state.doc.toString(), 'my new');
   page.diffButton('accept').click();
   await tick();

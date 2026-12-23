@@ -2197,7 +2197,8 @@ function ensureProjectEditor() {
   const host = document.createElement('div');
   host.className = 'ws-editor-panel';
   const panel = new ViewerPanel(host, {
-    copyPath: true, copyContent: true, language: 'auto', storageKey: 'markdownPreviewMode',
+    fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
+    language: 'auto', storageKey: 'markdownPreviewMode',
     onSave: (filePath, content, base) => saveProjectEditorFile(filePath, content, base),
     openTarget: openProjectLink,
   });

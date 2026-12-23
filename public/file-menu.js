@@ -1,5 +1,5 @@
 // file-menu.js: what can be done with a file of the viewer outside the viewer.
-// "Open…" in a toolbar and in the header of a diff has the ways out of the app,
+// "Open outside Switchboard…" in the Changes view has the ways out of the app,
 // the "..." button and the menu of a tab these and more (file-panel.js,
 // jsonl-viewer.js), and a file with no preview has them as buttons.
 //
@@ -49,8 +49,8 @@
   }
 
   /**
-   * "Open…": the ways to open a file outside the app. `line` is the one in view,
-   * or null. The labels go on from the word on the button.
+   * The ways to open a file outside the app. `line` is the one in view,
+   * or null. The labels go on from the word that led here.
    */
   async function showOpenMenu(filePath, anchor, line = null) {
     const [opens, known] = await Promise.all([canOpen(filePath), findEditors()]);

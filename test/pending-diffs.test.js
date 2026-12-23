@@ -219,7 +219,7 @@ function page() {
       createPanelTabs: require('../public/panel-tabs').createPanelTabs,
       DiffDraft: { ...DiffDraft, watchDiffDraft: (tab, send) => DiffDraft.watchDiffDraft(tab, send, (fn) => timers.push(fn)) },
       document: { createElement: element },
-      closeBtn: { title: '' }, diffBodyEl: element(), diffToolbarEl: element(), diffActionsEl: actions,
+      closeBtn: { title: '' }, diffBodyEl: element(), diffToolbar: { setTitle() {}, setPath() {}, setNav() {} }, showPath() {}, historyState: () => ({}), diffActionsEl: actions,
       window: {
         RecentFiles: { rekey() {} },
         TextBase: require('../public/text-base'),
