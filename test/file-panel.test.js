@@ -1263,3 +1263,49 @@ test('another session, a closed panel and a session that is gone end the search'
   page.context.releaseFilePanel('A');
   assert.equal(page.state('A').finder, null);
 });
+
+test('the Files button takes the panel away again and gives the keyboard back to the terminal', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.context.openSessions = new Map([['A', { name: 'the terminal of A' }]]);
+  const given = [];
+  page.context.focusSessionView = (entry) => given.push(entry.name);
+  page.show('A');
+  await page.open('A', A);
+  page.filesButton();
+  assert.equal(page.visible(), false);
+  assert.deepEqual(given, ['the terminal of A']);
+});
+
+test('the X says that it rejects a change that waits, also from another tab', async () => {
+  const page = panelPage({ files: { [A]: 'alpha' } });
+  page.show('A');
+  await page.open('A', A);
+  const closes = () => [...new Set(page.panel.all('.fp-close-btn').map(button => button.title))];
+  const tabs = () => page.strip().all('.fp-tab-close').map(button => button.title);
+  assert.deepEqual(closes(), ['Close panel']);
+  page.diff('A', 'd1');
+  assert.deepEqual(closes(), ['Close panel and reject the change']);
+  assert.deepEqual(tabs(), ['Close tab', 'Close tab and reject the change']);
+  await page.open('A', A);
+  assert.deepEqual(closes(), ['Close panel and reject the change']);
+  page.mcp.closeAllDiffs('A');
+  assert.deepEqual(closes(), ['Close panel']);
+});
+
+test('a link in a terminal shows its line and leaves the keyboard where it is, a folder too', async () => {
+  const page = panelPage({ files: { [B]: 'one\ntwo\nthree' } });
+  page.show('A');
+  const terminal = page.context.document.body.appendChild(page.context.document.createElement('textarea'));
+  terminal.focus();
+  // What public/terminal-manager.js hands on for a click.
+  const source = fs.readFileSync(path.join(__dirname, '..', 'public', 'terminal-manager.js'), 'utf8');
+  const openFile = vm.runInContext(`(${/openFile: (\(sessionId.*),\n/.exec(source)[1]})`, page.context);
+  const editor = () => page.viewer.editorView;
+  await openFile('A', B, { line: 2, column: 1 });
+  await tick();
+  assert.equal(editor().state.selection.anchor, 4);
+  assert.equal(page.focused, terminal);
+  await openFile('A', 'C:\\work\\app\\src', { directory: true });
+  await tick();
+  assert.equal(page.focused, terminal);
+});

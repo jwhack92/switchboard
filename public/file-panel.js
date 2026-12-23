@@ -923,7 +923,7 @@ function showLoaded(state, tab, result) {
  *   `main.js:523` lands on line 523 instead of at the top of the file.
  */
 async function openFileInPanel(sessionId, filePath, target) {
-  if (target?.directory) return openFolderInPanel(sessionId, filePath);
+  if (target?.directory) return openFolderInPanel(sessionId, filePath, { focus: target.focus !== false });
   await openFile(sessionId, filePath, { target });
 }
 
@@ -968,9 +968,9 @@ function openFileBrowser(sessionId, relativePath = '', { root, focus } = {}) {
 }
 
 /** List an absolute folder: below the session's folder that holds it, else on its own. */
-function openFolderInPanel(sessionId, folder) {
+function openFolderInPanel(sessionId, folder, { focus = true } = {}) {
   const crumb = window.FileBrowser.breadcrumbFor(folder, sessionRoots(sessionId), window.api.platform);
-  openFileBrowser(sessionId, crumb?.segments.at(-1)?.path || '', { root: crumb ? crumb.root.path : folder, focus: true });
+  openFileBrowser(sessionId, crumb?.segments.at(-1)?.path || '', { root: crumb ? crumb.root.path : folder, focus });
 }
 
 /** The folder of the file on screen, or the launch folder. */
@@ -1114,6 +1114,7 @@ function renderPanel() {
   }
   showPanel();
   renderTabStrip(state);
+  sayWhatCloseDoes(state);
 
   if (tab.type === 'diff' && !window.createMergeViewer) {
     showView('file-panel-message');
@@ -1131,6 +1132,13 @@ function renderPanel() {
   } else {
     renderFileTab(state, tab);
   }
+}
+
+/** The X answers every diff that waits, also one behind another tab (handleClose). */
+function sayWhatCloseDoes(state) {
+  const waiting = state.tabs.tabs.filter(isUnanswered).length;
+  const says = !waiting ? 'Close panel' : waiting === 1 ? 'Close panel and reject the change' : `Close panel and reject ${waiting} changes`;
+  for (const button of filePanelContentEl.querySelectorAll('.fp-close-btn')) button.title = says;
 }
 
 /** The first diff of the window can come before the editor (editor-load.js). */
@@ -1263,7 +1271,7 @@ function stripTab(tab, name, shared) {
   const close = document.createElement('button');
   close.type = 'button';
   close.className = 'fp-tab-close';
-  close.title = 'Close tab';
+  close.title = isUnanswered(tab) ? 'Close tab and reject the change' : 'Close tab';
   close.innerHTML = window.ICONS.close(11);
   close.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1370,6 +1378,7 @@ async function handleDiffAction(tab, action) {
   if (edited !== null && edited !== tab.newContent) answerDiff(tab, 'accept-edited', edited, sessionId);
   else answerDiff(tab, action, null, sessionId);
 
+  if (sessionId === currentPanelSessionId) sayWhatCloseDoes(getSessionState(sessionId));
   // Another diff can be on screen by now.
   if (filePanelState.get(currentPanelSessionId)?.tabs.active === tab) diffActionsEl.style.display = 'none';
 }
@@ -1420,6 +1429,9 @@ function handleFilesButton() {
     activateTab(waiting);
   } else if (tabs.visible && !waiting) {
     handleClose();
+    // The button has the keyboard after a click, and the panel is as before the first one.
+    ignoreHeldKey();
+    focusTerminal();
   } else if (!tabs.visible && tabs.active) {
     tabs.show();
     renderPanel();

@@ -210,6 +210,8 @@ function page() {
       + cut('public/file-panel.js', 'function sendDraft(tab, draft) {', 'async function handleDiffSave() {')
       + cut('public/file-panel.js', 'function getSessionState(sessionId) {', 'function openFileTab(sessionId, data) {')
       + cut('public/file-panel.js', 'function closeDiffs(sessionId, wanted) {', '// ── Panel Show/Hide')
+      + cut('public/file-panel.js', 'function sayWhatCloseDoes(state) {', '/** The first diff of the window')
+      + 'const isUnanswered = tab => tab.type === "diff" && !tab.resolved, filePanelContentEl = { querySelectorAll: () => [closeBtn] };'
       + cut('public/file-panel.js', 'function renderDiffContent(tab) {', '// ── IDE emulation Indicator')
       + 'function basename(file) { return file; }'
       + ' function renderPanel() { const { active } = getSessionState("s").tabs; if (active) renderDiffContent(active); }',
@@ -217,7 +219,7 @@ function page() {
       createPanelTabs: require('../public/panel-tabs').createPanelTabs,
       DiffDraft: { ...DiffDraft, watchDiffDraft: (tab, send) => DiffDraft.watchDiffDraft(tab, send, (fn) => timers.push(fn)) },
       document: { createElement: element },
-      diffBodyEl: element(), diffToolbarEl: element(), diffActionsEl: actions,
+      closeBtn: { title: '' }, diffBodyEl: element(), diffToolbarEl: element(), diffActionsEl: actions,
       window: {
         RecentFiles: { rekey() {} },
         TextBase: require('../public/text-base'),
