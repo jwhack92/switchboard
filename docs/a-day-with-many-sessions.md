@@ -52,6 +52,8 @@ You do not have to look through the windows for questions:
 
 If a question can wait, choose **Set aside…** in the menu of its row and until when. The session leaves the counts and comes back at that time, or sooner when it asks something new.
 
+Did a message go to the wrong session? Right-click there: **Take my last message to**. [More about it](writing-to-sessions.md#a-message-went-to-the-wrong-session)
+
 If one session is too loud, choose **Mute** under **More** in the menu of its row: no voice and no notifications from it.
 
 ## Tell all of them something

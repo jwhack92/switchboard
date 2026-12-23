@@ -3790,6 +3790,10 @@ ipcMain.handle('get-window-info', (event) => {
 
 ipcMain.handle('list-windows', () => registry.describeWindows());
 
+// A message for the prompt of a session that another window shows: only that one types into it (public/take-back.js).
+ipcMain.handle('pass-message', (_event, sessionId, text, about) => (
+  typeof text === 'string' && registry.sendToOwner(resolveLiveSession(sessionId).id, 'message-passed', resolveLiveSession(sessionId).id, text, String(about || ''))));
+
 // Go to a session another window is showing, without moving it (quick-switcher.js).
 ipcMain.handle('focus-session', (_event, sessionId) => ({ ok: registry.focusSession(resolveLiveSession(sessionId).id) }));
 

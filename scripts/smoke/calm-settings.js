@@ -228,10 +228,12 @@ async function runChecks(run, out, results) {
     await page.eval(`SettingsFind.reveal('sv-pre-launch'); 0`);
     await page.fill('#sv-pre-launch', 'aws-va', 'the command');
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: false });
-    await inMain(`require('electron').BrowserWindow.getAllWindows()[0].blur()`);
+    // On Windows blur() gives the keyboard to nobody when the app has no other window.
+    await inMain(process.platform === 'win32' ? `void (globalThis.smokeOther = new (require('electron').BrowserWindow)({ width: 300, height: 200 })).focus()` : `require('electron').BrowserWindow.getAllWindows()[0].blur()`);
     await page.waitFor('the window to lose the keyboard', '!document.hasFocus()');
     await sleep(300);
     same('what is stored', await stored('preLaunchCmd'), null);
+    if (process.platform === 'win32') await inMain(`smokeOther.destroy()`);
     await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await page.waitFor('the field to have it again', `document.hasFocus() && document.activeElement.id === 'sv-pre-launch' && document.activeElement.value === 'aws-va'`);
     await page.key('Tab', { keyCode: 9 });

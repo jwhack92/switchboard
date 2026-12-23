@@ -1,6 +1,9 @@
 /* "Since you were away" (while-away.js), in the panel over the window. */
 .wa-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; color: var(--c-text-84b); font-size: 12.5px; color-scheme: var(--scheme); }
 .wa-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 28px; padding: 0 6px; }
+/* Both at the right end, side by side. */
+.wa-bar .gg-btn { margin-left: auto; }
+.wa-bar .gg-btn:not([hidden]) + .gg-btn { margin-left: 0; }
 .wa-count { color: var(--c-text-84b); }
 .wa-list { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
 

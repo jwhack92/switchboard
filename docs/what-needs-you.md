@@ -33,6 +33,8 @@
 
 - A click on the name goes to the session, or to the message history of one that has ended. A click on the files shows their changes. **Mark all as seen** empties the list.
 - **Whole answer** shows all of what a session said last, right there, when it is more than the three lines. A finished session then counts as read, and its entry stays until you close the list.
+- **Continue the 4 that failed**, over the list, tells the sessions whose turn ended with an error to go on, as after sleep or without network. They get the same word as [after a usage limit](#usage-limits), “continue” at first. One with an open question or with text at its prompt gets it after that; **✉ 2 waiting** over the list of sessions is where you take it back. One whose program has ended is not started again.
+- In the terminal of a session, right-click and choose **Scroll to where you left off** for the last line you saw. It is there when that line is above what is on screen. It is not there when the program has cleared the screen since, or after the window was loaded again or the session moved to another one.
 - One that works is there after about a minute. One that you stopped or set aside is not.
 - A session counts as looked at while it is on screen and you use the window.
 - When you come back after more than 10 minutes and something finished or waits, one line in the status bar offers the list, in one window only. Nothing is sent anywhere for it.
