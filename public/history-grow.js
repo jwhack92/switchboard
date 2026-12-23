@@ -28,6 +28,7 @@ function historyJoinResults(entries, callOf) {
         box.className = 'jsonl-tool-content';
         call.append(box);
       }
+      historyTouched(call);
       renderToolResult(block.content || block.output || '', box, call.querySelector('.jsonl-tool-name')?.textContent);
       return false;
     });

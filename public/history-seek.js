@@ -4,7 +4,7 @@
 // pages in front are asked for until the call is there, and no further.
 //
 // Depends on globals: jsonlViewer, jsonlViewerBody (app.js), historyPage
-// (jsonl-viewer.js), historyGoTo (history-page.js).
+// and showHistoryPlace (jsonl-viewer.js), historyGoTo (history-page.js).
 
 const historySeek = (() => {
   if (typeof document === 'undefined') return null;
@@ -49,12 +49,19 @@ const historySeek = (() => {
   }
 
   /** In the history that is on screen. */
-  function start(id) {
-    const page = historyPage;
+  async function start(id) {
+    let page = historyPage;
     if (!page) return;
-    want = { page, id };
+    const mine = want = { page, id };
     say('Looking for the place\u2026');
     if (!needs(page)) return;
+    if (await showHistoryPlace(page, { call: id })) {
+      if (!historyPage || (want && want !== mine)) return;
+      page = historyPage;
+      want = { page, id };
+      if (!needs(page)) return;
+    }
+    if (want?.page !== page) return; // something else is wanted by now
     page.whenDone(() => {
       if (!want || want.page !== page || !needs(page)) return;
       want = null;

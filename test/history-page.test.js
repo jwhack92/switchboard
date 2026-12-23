@@ -151,7 +151,7 @@ test('a result belongs to the first call with its id, whichever is rendered firs
 
 test('a result shown by itself goes under its call when an earlier page has it; of several the last counts', () => {
   const loose = new Map();
-  const alone = () => { const entry = { children: [], remove() { this.gone = true; } }; const el = { parentElement: entry, remove() { entry.children.length = 0; } }; entry.children.push(el); return el; };
+  const alone = () => { const entry = { children: [], remove() { this.gone = true; } }; const el = { parentElement: entry, closest: () => null, remove() { entry.children.length = 0; } }; entry.children.push(el); return el; };
   const later = historyResults([entry(result('1', 'new')), entry(result('2', 'two'))], loose);
   const first = alone(), second = alone(), other = alone();
   later.shownAlone(result('1', 'new'), first);

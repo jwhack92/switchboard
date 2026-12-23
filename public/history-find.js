@@ -1,19 +1,22 @@
 // history-find.js: Ctrl+F (Cmd+F) in the message history (jsonl-viewer.js).
 //
-// The search works on one text made of all text nodes of the page, built when
-// the first search needs it and dropped when the bar closes. A search has the
-// rest of the transcript loaded first: until then it says that it is loading. Matches are offsets in that text. They are marked with the CSS
-// Custom Highlight API, which leaves the page as it is, and only the ones near
-// what can be seen: a short word can have a hundred thousand of them.
+// The search works on the text nodes of the page, one text for each of its slices
+// (history-page.js), built when a search first needs it and dropped when the bar closes.
+// A search has the rest of the transcript loaded. Until all is there it goes to what it
+// has, and its number has a "+". Matches are offsets in the text of their slice. They are
+// marked with the CSS Custom Highlight API, which leaves the page as it is, and only the ones
+// near what can be seen: a short word can have a hundred thousand of them.
 //
 // Depends on globals: jsonlViewer, jsonlViewerBody (app.js), isMac
 // (terminal-manager.js), historyPage (jsonl-viewer.js), historyLayOut,
-// historyFirstInView, historyGoTo, historyKeyPlace, historyIsCovered (history-page.js),
+// historyFirstInView, historyGoTo, historyKeyPlace, historyIsCovered, historyChanged (history-page.js),
 // historyUnfold (history-read.js), closeHistoryPanels (history-jump.js).
 
 const HISTORY_BLOCK_GAP = '\u0000'; // between two blocks; nothing that can be typed matches it
 const HISTORY_MARKED = 1000;        // how many matches are marked on each side of the reader
 const HISTORY_TYPING_MS = 120;
+const HISTORY_FIND_TURN_MS = 40;    // how long the page is held up at a time
+const HISTORY_NOT_FOUND_IN = ['jsonl-ts-msg', 'jsonl-earlier', 'jsonl-part', 'jsonl-fold-btn', 'md-diagram-bar'];
 
 /** parts: [{ node, block, text? }] in page order. Two nodes of one block are one run of text; `text` stands in for a node without one, a <br>. */
 function historyTextIndex(parts) {
@@ -62,10 +65,24 @@ function historyLastAtOrBelow(list, value) {
   return low - 1;
 }
 
-/** The match to go to from an offset: the first from there on, else the last one above it. */
-function historyMatchAt(matches, offset) {
-  const next = historyLastAtOrBelow(matches.starts, offset - 1) + 1;
-  return Math.min(next, matches.starts.length - 1);
+/**
+ * The number of the match to go to from an offset in the slice at `at`: the first from there on, else the last one
+ * above it, or -1. slices: [{ before, matches }] in page order, before: how many are above it.
+ */
+function historyMatchFrom(slices, at, offset) {
+  const last = slices.at(-1);
+  const next = slices[at] ? slices[at].before + historyLastAtOrBelow(slices[at].matches.starts, offset - 1) + 1 : 0;
+  return last ? Math.min(next, last.before + last.matches.starts.length - 1) : -1;
+}
+
+/** The match with this number: { slice, i }. */
+function historyMatchNo(slices, no) {
+  let low = 0, high = slices.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (slices[mid].before <= no) low = mid + 1; else high = mid;
+  }
+  return { slice: slices[low - 1], i: no - slices[low - 1].before };
 }
 
 /** The part of the index's text that belongs to the nodes for which isIn is true: { from, to }, or null. They follow one another. */
@@ -105,7 +122,7 @@ const HISTORY_INLINE = new Set(['A', 'B', 'CODE', 'DEL', 'EM', 'I', 'S', 'SPAN',
 
 // What is put on text later: a file name that opens (file-refs.js), the colors of
 // code (viewer-toolbar.js). A code block has its language as a class.
-const HISTORY_DRESS = /^(?:\s*(?:file-ref|file-ref-missing|code-[a-z]+|language-\S+))*\s*$/;
+const HISTORY_DRESS = /^(?:\s*(?:jsonl-piece|file-ref|file-ref-missing|code-[a-z]+|language-\S+))*\s*$/;
 
 /** The element whose text reads on as one: past bold and code, up to a paragraph, a line of a tool, a cell. */
 function historyBlockOf(node) {
@@ -119,7 +136,7 @@ function historyIndexOf(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
     if (node.nodeType === Node.TEXT_NODE || node.tagName === 'BR') return NodeFilter.FILTER_ACCEPT;
     const { classList } = node;
-    return ['jsonl-ts-msg', 'jsonl-earlier', 'jsonl-part', 'jsonl-fold-btn', 'md-diagram-bar'].some((name) => classList.contains(name)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
+    return HISTORY_NOT_FOUND_IN.some((name) => classList.contains(name)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP;
   });
   const parts = [];
   let parent = null, block = null;
@@ -133,9 +150,13 @@ function historyIndexOf(root) {
 const historyFind = (() => {
   if (typeof document === 'undefined') return null;
   let bar = null, input, count;
-  let index = null, matches = { starts: [], ends: [] }, now = -1;
+  let known = new Map(); // slice -> { el, index, query, matches, before: how many are in the slices above }
+  let slices = [];       // those of the page that were searched for `query`, in its order
+  let query = '', total = 0;
+  let match = null;      // { slice, i }: the one the reader is at
+  let turn = 0;          // a search that is still at work gives way to the next one
+  let steps = 0;         // where a step goes once there is a match
   let typing = null, scrolling = null, linked = null;
-  let waitsFor = null; // the page a search waits for
   let askedFor = null; // the uuid of the message a search from elsewhere was about
   let picked = null; // { node, offset }: what was selected, and in view, when the bar opened
 
@@ -176,24 +197,26 @@ const historyFind = (() => {
     jsonlViewer.appendChild(bar);
     // A code block that comes into view is colored, and has new text nodes then.
     jsonlViewerBody.addEventListener('code-colored', (e) => {
+      const index = known.get(sliceOf(e.target))?.index;
       const old = index ? index.nodes.findIndex((node) => !node.isConnected) : -1;
       if (old < 0) return;
       let end = old + 1;   // a very long text has more than one node
       while (end < index.nodes.length && !index.nodes[end].isConnected) end++;
       historyReplaceNodes(index, old, end - old, [...e.target.children].map((span) => span.firstChild).filter(Boolean));
-      if (matches.starts.length) mark(now >= 0 ? matches.starts[now] : offsetInView());
+      if (total) mark();
     });
     // A name that became a link split its text (text-refs.js).
     jsonlViewerBody.addEventListener('text-linked', (e) => {
+      const index = known.get(sliceOf(e.detail.nodes[0]))?.index;
       const at = index ? index.nodes.indexOf(e.detail.node) : -1;
       if (at < 0) return;
       historyReplaceNodes(index, at, 1, e.detail.nodes);
       clearTimeout(linked);
-      linked = setTimeout(() => { if (isOpen() && matches.starts.length) mark(now >= 0 ? matches.starts[now] : offsetInView()); });
+      linked = setTimeout(() => { if (isOpen() && total) mark(); });
     });
     jsonlViewerBody.addEventListener('scroll', () => {
-      if (!isOpen() || scrolling || !matches.starts.length) return;
-      scrolling = setTimeout(() => { scrolling = null; if (isOpen()) mark(offsetInView()); }, 100);
+      if (!isOpen() || scrolling || !total) return;
+      scrolling = setTimeout(() => { scrolling = null; if (isOpen()) mark(placeInView()); }, 100);
     }, { passive: true });
   }
 
@@ -227,10 +250,11 @@ const historyFind = (() => {
   function close({ focus = true } = {}) {
     if (!isOpen()) return;
     bar.hidden = true;
+    count.classList.remove('is-long');
     clearTimeout(typing);
     typing = null;
     // The last match stays selected: visible, and ready to be copied.
-    const at = now >= 0 ? rangeOf(now) : null;
+    const at = match && rangeOf(match);
     forget();
     if (!focus) return;
     jsonlViewerBody.focus({ preventScroll: true });
@@ -245,66 +269,138 @@ const historyFind = (() => {
   }
 
   function forget() {
-    index = null;
-    matches = { starts: [], ends: [] };
-    now = -1;
+    known = new Map();
+    slices = [];
+    query = '';
+    total = steps = 0;
+    match = null;
+    turn++;
     picked = null;
     askedFor = null;
-    count.textContent = '';
+    count.textContent = count.title = '';
     CSS.highlights.delete('history-find');
     CSS.highlights.delete('history-find-now');
   }
 
-  function search() {
-    clearTimeout(typing);
-    typing = null;
-    if (historyPage && historyPage.loading) {
-      if (!input.value.trim()) { count.textContent = ''; return; }
-      // A number that is not the whole number would mislead.
-      const page = historyPage;
-      count.textContent = 'Loading\u2026';
-      if (waitsFor !== page) page.whenDone(() => { waitsFor = null; if (isOpen() && historyPage === page) search(); });
-      waitsFor = page;
-      page.readOn();
-      return;
+  const all = () => jsonlViewerBody.querySelector('.jsonl-page')?.children || [];
+  const sliceOf = (node) => { let el = node; while (el && !el.parentElement?.classList.contains('jsonl-page')) el = el.parentElement; return el; };
+  const isLoading = () => !!historyPage?.loading;
+
+  /** Searches what is on the page and was not searched yet, a little at a time. False when it was given up. */
+  async function look() {
+    const mine = ++turn;
+    query = input.value;
+    const there = [];
+    let until = performance.now() + HISTORY_FIND_TURN_MS;
+    for (const el of [...all()]) {
+      if (HISTORY_NOT_FOUND_IN.some((name) => el.classList.contains(name))) continue;
+      let slice = known.get(el);
+      if (!slice || historyChanged.has(el)) {
+        historyChanged.delete(el);
+        known.set(el, slice = { el, index: historyIndexOf(el) });
+      }
+      if (slice.query !== query) Object.assign(slice, { query, matches: historyMatches(slice.index, query) });
+      there.push(slice);
+      if (performance.now() < until) continue;
+      if (!isLoading()) say('Searching\u2026');
+      await new Promise((resolve) => setTimeout(resolve));
+      if (mine !== turn) return false;
+      until = performance.now() + HISTORY_FIND_TURN_MS;
     }
-    if (!index) index = historyIndexOf(jsonlViewerBody);
-    const asked = askedFor && jsonlViewerBody.querySelector(`[data-uuid="${CSS.escape(askedFor)}"]`);
-    const span = asked && historySpan(index, (node) => asked.contains(node));
-    askedFor = null;
-    // While the word grows, stay at the match it was found at.
-    const from = span ? span.from : now >= 0 ? matches.starts[now] : offsetPicked() ?? offsetInView();
-    matches = historyMatches(index, input.value);
-    go(historyMatchAt(matches, from));
-    // The page shows a message without its Markdown signs, so what was found may not stand there in one
-    // piece. The message is what was asked for: it is shown in any case.
-    if (span && !(now >= 0 && matches.starts[now] >= span.from && matches.starts[now] < span.to)) historyGoTo({ entry: asked, from: 48 });
+    // Its slice can have been read anew.
+    const at = match && known.get(match.slice.el) !== match.slice ? { slice: match.slice, offset: match.slice.matches.starts[match.i] } : null;
+    slices = there;
+    total = 0;
+    for (const slice of slices) { slice.before = total; total += slice.matches.starts.length; }
+    if (at) match = matchAt(at);
+    return true;
   }
 
-  /** Something was put above all that was there: the search goes on over that too. */
+  async function search() {
+    clearTimeout(typing);
+    typing = null;
+    steps = 0;
+    if (isLoading() && input.value.trim()) historyPage.readOn();
+    // While the word grows, stay at the match it was found at.
+    const at = match && { slice: match.slice, offset: match.slice.matches.starts[match.i] };
+    if (!total) say(isLoading() && input.value.trim() ? 'Loading\u2026' : '');
+    match = null;
+    slices = [];
+    total = 0;
+    if (await look()) arrive(at);
+  }
+
+  /** The first match of this search, once there is one. */
+  function arrive(at) {
+    const asked = askedFor && jsonlViewerBody.querySelector(`[data-uuid="${CSS.escape(askedFor)}"]`);
+    if (askedFor && !asked && isLoading()) { say('Loading\u2026'); return; }
+    const slice = asked && known.get(sliceOf(asked));
+    const span = slice && historySpan(slice.index, (node) => asked.contains(node));
+    askedFor = null;
+    go(matchAt(span ? { slice, offset: span.from } : at || placePicked() || placeInView()));
+    // The page shows a message without its Markdown signs, so what was found may not stand there in one
+    // piece. The message is what was asked for: it is shown in any case.
+    if (!asked) return;
+    const found = match && match.slice === slice && span ? slice.matches.starts[match.i] : -1;
+    if (!span || found < span.from || found >= span.to) historyGoTo({ entry: asked, from: 48 });
+  }
+
+  /** More of the conversation has been written (jsonl-viewer.js). */
+  async function grown(page) {
+    if (!isOpen() || page !== historyPage || !input.value.trim() || typing) return;
+    if (!await look()) return;
+    if (!match) arrive(null);
+    else if (steps) step(steps);
+    else { tell(); mark(); }
+  }
+
+  /** The page is another one now: the search goes on over that. */
   function again() {
     if (!isOpen()) return;
     forget();
     search();
   }
 
+  /** place: { slice, offset }, or null for the start. */
+  function matchAt(place) {
+    const no = historyMatchFrom(slices, place ? slices.indexOf(known.get(place.slice.el)) : 0, place ? place.offset : 0);
+    return no < 0 ? null : matchNo(no);
+  }
+  const matchNo = (no) => historyMatchNo(slices, no);
+  const noOf = (one) => one.slice.before + one.i;
+
   function step(by) {
     if (typing) { search(); return; }
-    const all = matches.starts.length;
-    if (all) go((now + by + all) % all);
+    if (!total) return;
+    const to = noOf(match) + by;
+    // The next one may be in what is still read.
+    if ((to < 0 || to >= total) && isLoading()) { steps = by; say('Loading\u2026'); return; }
+    steps = 0;
+    go(matchNo((to + total) % total));
   }
 
-  function go(at) {
-    now = at;
-    count.textContent = !input.value.trim() ? '' : at < 0 ? 'No results' : `${at + 1} of ${matches.starts.length}`;
-    if (count.textContent && historyPage && historyPage.failed) count.textContent += ', not all loaded';
-    if (at < 0) { mark(0); return; }
-    const range = rangeOf(at);
-    show(range);
-    mark(matches.starts[at]);
+  function say(text, title = '') {
+    if (isLoading()) count.classList.add('is-long'); // the number grows, and the field beside it stays where it is
+    if (count.textContent !== text) count.textContent = text;
+    count.title = title;
   }
 
-  function rangeOf(i, Kind = Range) {
+  function tell() {
+    const failed = historyPage && (historyPage.failed || historyPage.later?.failed) ? ', not all loaded' : '';
+    if (!input.value.trim()) say('');
+    else if (!match) say(isLoading() ? 'Loading\u2026' : `No results${failed}`);
+    else if (isLoading()) say(`${noOf(match) + 1} of ${total}+`, 'The rest of the conversation is still being read');
+    else say(`${noOf(match) + 1} of ${total}${failed}`);
+  }
+
+  function go(to) {
+    match = to;
+    tell();
+    if (match) show(rangeOf(match));
+    mark();
+  }
+
+  function rangeOf({ slice: { index, matches }, i }, Kind = Range) {
     const n = historyNodesOf(index, matches.starts[i], matches.ends[i]);
     if (Kind === StaticRange) return new StaticRange({ startContainer: n.startNode, startOffset: n.startOffset, endContainer: n.endNode, endOffset: n.endOffset });
     const range = document.createRange();
@@ -313,14 +409,15 @@ const historyFind = (() => {
     return range;
   }
 
-  function mark(offset) {
-    const near = historyMatchAt(matches, offset);
-    const some = [];
-    for (let i = Math.max(0, near - HISTORY_MARKED); i < Math.min(matches.starts.length, near + HISTORY_MARKED); i++) {
-      if (i !== now) some.push(rangeOf(i, StaticRange));
+  /** Those around a place, or around the match the reader is at. */
+  function mark(place = null) {
+    const near = place ? matchAt(place) : match || matchAt(placeInView());
+    const some = [], at = match && noOf(match);
+    if (near) for (let no = Math.max(0, noOf(near) - HISTORY_MARKED); no < Math.min(total, noOf(near) + HISTORY_MARKED); no++) {
+      if (no !== at) some.push(rangeOf(matchNo(no), StaticRange));
     }
     CSS.highlights.set('history-find', new Highlight(...some));
-    CSS.highlights.set('history-find-now', now < 0 ? new Highlight() : new Highlight(rangeOf(now, StaticRange)));
+    CSS.highlights.set('history-find-now', match ? new Highlight(rangeOf(match, StaticRange)) : new Highlight());
   }
 
   /** Opens what the match is folded away in, and scrolls every box around it. */
@@ -328,6 +425,8 @@ const historyFind = (() => {
     const inside = range.startContainer.parentElement;
     historyLayOut(inside);
     historyUnfold(inside);
+    const piece = inside.closest('.jsonl-piece');
+    if (piece) piece.style.contentVisibility = 'visible';
     const folded = inside.closest('.jsonl-tool-body');
     if (folded && folded.style.display === 'none') folded.previousElementSibling.click();
     const drawn = inside.closest('.md-diagram');
@@ -343,23 +442,26 @@ const historyFind = (() => {
     }
   }
 
-  function offsetPicked() {
-    const at = picked ? index.nodes.indexOf(picked.node) : -1;
-    return at < 0 ? null : index.starts[at] + picked.offset;
+  function placePicked() {
+    const slice = picked && known.get(sliceOf(picked.node));
+    const at = slice ? slice.index.nodes.indexOf(picked.node) : -1;
+    return at < 0 ? null : { slice, offset: slice.index.starts[at] + picked.offset };
   }
 
-  /** The offset of the first message that reaches into the view. */
-  function offsetInView() {
+  /** The first message that reaches into the view. */
+  function placeInView() {
     const entry = historyFirstInView();
-    if (!entry) return 0;
+    const slice = entry && known.get(sliceOf(entry));
+    if (!slice) return null;
     // The first of its texts: the nodes are in page order.
-    let a = 0, b = index.nodes.length;
+    const { nodes, starts } = slice.index;
+    let a = 0, b = nodes.length;
     while (a < b) {
       const mid = (a + b) >> 1;
-      const order = entry.compareDocumentPosition(index.nodes[mid]);
+      const order = entry.compareDocumentPosition(nodes[mid]);
       if (order & Node.DOCUMENT_POSITION_PRECEDING) a = mid + 1; else b = mid;
     }
-    return a < index.starts.length ? index.starts[a] : 0;
+    return { slice, offset: a < starts.length ? starts[a] : 0 };
   }
 
   function onKey(e) {
@@ -385,9 +487,9 @@ const historyFind = (() => {
   button.addEventListener('mousedown', (e) => e.preventDefault());
   button.addEventListener('click', () => (isOpen() ? close() : open()));
 
-  return { open, openAt, close, reset, needs, again };
+  return { open, openAt, close, reset, needs, again, grown };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { historyTextIndex, historyMatches, historyMatchAt, historyNodesOf, historySpan, historyReplaceNodes, historyBlockOf };
+  module.exports = { historyTextIndex, historyMatches, historyMatchFrom, historyMatchNo, historyNodesOf, historySpan, historyReplaceNodes, historyBlockOf };
 }

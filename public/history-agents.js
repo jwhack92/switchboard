@@ -8,7 +8,7 @@
 //
 // Depends on globals: jsonlViewer, jsonlViewerBody, jsonlViewerTitle,
 // jsonlViewerSessionId (app.js), historyFind (history-find.js), writeHistory,
-// historyPage (jsonl-viewer.js), historyPlace, historyGoTo, historyLayOut
+// historyPage, jsonlRefs (jsonl-viewer.js), historyPlace, historyGoTo, historyLayOut
 // (history-page.js).
 
 /**
@@ -80,6 +80,10 @@ const historyAgents = (() => {
     if (jsonlViewer.style.display !== 'none') return;
     giveUp();
     historyFind.reset();
+    // Nor is it shown again: it is read anew. Here and in what listens to the scrollbar 200 MB would stay in memory.
+    jsonlViewerBody.replaceChildren();
+    jsonlViewerBody.onscroll = null;
+    jsonlRefs?.clear();
   }).observe(document.getElementById('jsonl-viewer'), { attributes: true, attributeFilter: ['style'] });
 
   // The boxes with a scrollbar of their own that were scrolled. Kept here:
