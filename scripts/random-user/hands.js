@@ -267,7 +267,8 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, is
     async stop(page, { from, answer }) {
       const id = await page.value('activeSessionId');
       if (!id || !await click(page, from === 'row' ? `${rowOf(id)} .session-stop-btn` : '#terminal-stop-btn')) return false;
-      if (answer === 'yes') noteStopped(id);
+      // One that rests at an empty prompt is stopped without a question (stop-undo.js).
+      if (answer === 'yes' || !await comes(page, '.app-dialog', 10)) noteStopped(id);
       await answerQuestion(page, answer);
       return true;
     },

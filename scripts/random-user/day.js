@@ -213,7 +213,8 @@ function createDay({ run, inMain, typing, promised, tools, quit, startAgain, slo
       const other = others[s % others.length];
       if (!id || !other || !SESSIONS.some((one) => one.id === id)) return false;
       const name = await page.value(`SessionChains.nameOf(sessionMap.get(${say(id)}) || {})`);
-      if (!await click(page, '#terminal-stop-btn') || !await comes(page, '.app-dialog', 10)) return false;
+      if (!await click(page, '#terminal-stop-btn')) return false;
+      if (!await comes(page, '.app-dialog', 10)) { tools.noteStopped(id, true); return true; } // it rests, and is stopped unasked
       const asked = await page.value('document.querySelector(".app-dialog").textContent');
       if (name && !asked.includes(name)) return fault('a question names another session', `it asks "${asked.slice(0, 120)}", and the session on screen was "${name}"`);
       await page.value(`(showSession(${say(other)}), true)`);
