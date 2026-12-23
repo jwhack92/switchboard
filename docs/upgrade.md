@@ -41,7 +41,9 @@ What looks different then, and why:
 
 Everything is as it was: names, labels, colors, pins, groups, sessions put aside or archived, saved prompts, next messages, start sets, keys, settings, projects, scheduled tasks, copies of sessions and token numbers. It asks whether to reopen the last sessions, as always. What is at another place now, or has another name, is in **Help**, **Where is it now?**. A list of next messages is paused then, as after every start. A scheduled task that was missed meanwhile, and makes up for missed runs, runs once.
 
-**Copies of sessions** have a limit (2 GB, if you never changed it). `4184f0d5` made no new ones when it was reached. The new version deletes the oldest ones for newer ones, but never one of a pinned or open session, or the last one of its session. If your copies are at the limit, the first start deletes none: the status bar says that the next start will, and **Settings** beside it leads to the limit. Coming from `3671ec12`, which has done so all along, you see that line once too.
+**The first start** shows the list up to a second and a half later than usual, once: 2 seconds and not 1.4 here. From `4184f0d5` it then works for about three seconds in the background, some 13 seconds after the start. The dot at **Help** says that there is something new to read.
+
+**Copies of sessions** have a limit (2 GB, if you never changed it). `4184f0d5` made no new ones when it was reached. The new version deletes the oldest ones for newer ones, but never one of a pinned or open session, or the last one of its session. If your copies are at the limit, the first start deletes none: the status bar says that the next start will, and **Settings** beside it leads to the limit. `3671ec12` does so already.
 
 **Two files get smaller by themselves**, and you need not wait for it:
 
