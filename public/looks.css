@@ -121,7 +121,7 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
 .viewer-toolbar-title { flex-shrink: 0; max-width: 60%; }
 .viewer-toolbar-path { flex-shrink: 1; min-width: 0; }
 .viewer-toolbar { height: auto; min-height: 36px; padding-block: 4px; }
-#terminal-header { flex-wrap: wrap; gap: 6px 12px; }
+#terminal-header { position: relative; flex-wrap: wrap; gap: 6px 12px; }
 #status-bar > :empty { display: none; }
 
 .terminal-search-bar { max-width: calc(100% - 36px); }
@@ -189,6 +189,28 @@ input:is([type="checkbox"], [type="radio"]) { accent-color: inherit !important; 
   #terminal-header-controls { justify-content: flex-start; }
   #terminal-header-controls .header-icon-btn { padding-inline: 7px; }
   #terminal-header-id, #terminal-header-pty-title { display: none !important; }
+  /* "…" stands on the line of the name: at the end of the buttons it was the first to run out. */
+  #terminal-header.of-session #terminal-header-info { max-width: calc(100% - 34px); }
+  #terminal-header #header-more-btn { position: absolute; right: 16px; top: 6px; }
+  .of-session #terminal-header-controls { min-height: 23px; } /* as high without Hand off as with it: the terminal does not move */
+}
+/* One line of buttons, and none may run out of it: as the header gets narrower, what is also said
+   or offered elsewhere (the row, "…", the quick switcher) makes way, so that what is pressed all
+   the time stays. From 264 px up, a project's session in a window 800 wide. */
+@container terminal-header (max-width: 560px) {
+  #terminal-header-controls:has(> :is(#remote-mark, #header-pull, .tf-note, #next-messages-btn):not([hidden]), > #elsewhere-note:not(:empty)) .handoff-meter-track { display: none; }
+  .of-session #terminal-header-controls:has(> :is(#remote-mark, #header-pull, .tf-note, #next-messages-btn):not([hidden]), > #elsewhere-note:not(:empty)) > #terminal-header-status { font-size: 0; gap: 0; }
+}
+@container terminal-header (max-width: 470px) {
+  #terminal-header-controls > :is(#remote-mark, #elsewhere-note) { display: none; }
+}
+@container terminal-header (max-width: 420px) {
+  #terminal-header-controls > #header-pull { display: none; }
+}
+@container terminal-header (max-width: 360px) {
+  #terminal-header-controls > :is(#model-btn, #next-messages-btn, .sf-note, .mcp-toggle) { display: none; }
+  #terminal-header-controls .handoff-meter-track { display: none; }
+  .of-session #terminal-header-controls > #terminal-header-status { font-size: 0; gap: 0; }
 }
 @container history (max-width: 640px) {
   #jsonl-viewer-header { flex-wrap: wrap; gap: 6px; }
