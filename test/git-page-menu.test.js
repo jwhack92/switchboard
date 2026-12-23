@@ -82,7 +82,7 @@ function strip(behind, fetch = async () => ({ ok: true })) {
   const context = vm.createContext({
     document: { activeElement: null }, tellIn: (el, text) => { el.textContent = text; }, formatDate: () => '2h ago',
     makeEl: (tag, className = '', text = '') => Object.assign(new Part(tag), { className, textContent: text }),
-    window: { api: { gitLand: async (action) => (action === 'behind' ? { ok: true, branch: 'a', main: { name: 'main', branch: 'origin/main', remote: true }, canFetch: true, at: 1, counts: behind.n === undefined ? {} : { a: behind.n } } : fetch()) } },
+    window: { api: { gitLand: async (action) => (action === 'behind' ? { ok: true, branch: 'a', main: behind.main === null ? null : { name: 'main', branch: 'origin/main', remote: true }, canFetch: true, at: 1, counts: behind.n === undefined ? {} : { a: behind.n } } : fetch()) } },
   });
   vm.runInContext(read('branch-behind.js'), context);
   const line = context.window.BranchBehind.strip({ place: {}, onlyBehind: true });
@@ -262,4 +262,12 @@ test('a fetch that is chosen before anything is known of the branch is seen, and
   answer({ ok: false, error: 'No answer from origin.' });
   await run;
   assert.deepEqual([line.root.hidden, stop.hidden, said.textContent], [false, true, 'No answer from origin.']);
+});
+
+test('an origin nothing was fetched from yet names no main branch: "Fetch" is there all the same, and its answer is seen', async () => {
+  const { line, said } = strip({ main: null }, async () => ({ ok: false, error: 'No answer from origin.' }));
+  await line.load();
+  assert.deepEqual([line.root.hidden, line.fetchState().canFetch, line.fetchState().isUnknown], [true, true, false]);
+  await line.fetchState().run();
+  assert.deepEqual([line.root.hidden, said.textContent], [false, 'No answer from origin.']);
 });
