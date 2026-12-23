@@ -41,7 +41,7 @@ test('files by their names, the rest counted', () => {
   assert.equal(filesAway(files('/p/a.js', 'C:\\w\\b.js', 'c', 'd', 'e')), '5 files changed: a.js, b.js, c and 2 more');
 });
 
-function user(ids = ['a']) {
+function user(ids = ['a'], { atWork = true } = {}) {
   const h = { now: 5_000_000, ids, seen: [], backs: 0, timers: [], panel: false, focus: true };
   h.presence = createPresence({
     onScreen: () => h.ids, seen: (list, at) => h.seen.push([list, at]), back: () => { h.backs += 1; },
@@ -50,11 +50,26 @@ function user(ids = ['a']) {
   h.after = (ms, ids_ = h.ids) => { h.now += ms; h.ids = ids_; return h; };
   h.take = () => h.seen.splice(0);
   h.run = () => h.timers.splice(0).forEach((fn) => fn());
+  if (!atWork) return h;
   h.presence.here();
+  h.presence.here({ typed: true });
   h.run();
   h.take();
+  h.backs = 0;
   return h;
 }
+
+test('a start is a return: what finished without the app is not seen because its window comes up in front', () => {
+  const h = user(['a'], { atWork: false });
+  h.presence.here({ focus: true });
+  assert.equal(h.backs, 1);
+  h.after(200).presence.left(); // the next window of the start takes the keyboard
+  h.after(200).presence.here({ focus: true });
+  h.run();
+  assert.deepEqual(h.take(), []);
+  h.presence.here({ typed: true });
+  assert.deepEqual(h.take().at(-1), [['a'], h.now], 'typed into, it is');
+});
 
 test('a session that leaves the screen was seen until then, the next one from then on', () => {
   const h = user();
