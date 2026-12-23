@@ -13,6 +13,7 @@
 // Up and Down go round, Home and End to the ends, Enter and Space choose, Right
 // opens a submenu and Left closes it, Escape closes the menu on top, Tab all.
 // So does a shortcut, or another window, that goes on to something else.
+// Letters go to the next item that begins with them, and to nobody behind the menu.
 // An item with a submenu has _openSub and _closeSub, and _sub while it is open.
 //
 // Depends on globals: topLayer, isTopLayer, mayTakeKeyboard, noteLayer (dialog-keys.js); when a menu closes: ignoreHeldKey (quick-switcher.js),
@@ -23,6 +24,8 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
   const sessionNow = () => (typeof activeSessionId === 'undefined' ? null : activeSessionId);
   const session = sessionNow();
   let last = menu;
+  const LETTERS_MS = 800; // a longer pause begins a new word
+  let typed = { text: '', at: 0 };
 
   const itemsOf = (one) => [...one.querySelectorAll(items)].filter((el) => !el.disabled && el.getAttribute('aria-disabled') !== 'true');
 
@@ -59,6 +62,16 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     return true;
   }
 
+  /** One letter again and again goes from one item with it to the next. */
+  function toLetters(e, all, i) {
+    const text = (e.timeStamp - typed.at < LETTERS_MS ? typed.text : '') + e.key.toLowerCase();
+    typed = { text, at: e.timeStamp };
+    const wanted = [...text].every((letter) => letter === text[0]) ? text[0] : text;
+    const from = i + (wanted.length === 1 ? 1 : 0); // while a word is typed, the item it has led to stays
+    const nameOf = (el) => (el.querySelector('.ctx-label') || el).textContent.trim().toLowerCase();
+    [...all.slice(Math.max(from, 0)), ...all.slice(0, Math.max(from, 0))].find((el) => nameOf(el).startsWith(wanted))?.focus();
+  }
+
   // On the document and before anybody else: the page behind has shortcuts,
   // and the dialog or view under the menu an Escape of its own.
   function onKey(e) {
@@ -80,6 +93,7 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     else if (e.key === 'Enter' || e.key === ' ') { if (!e.repeat && i >= 0) choose(at, e.shiftKey); }
     else if (e.key === 'Escape') { if (!leave()) close(); }
     else if (e.key === 'Tab') close();
+    else if ([...e.key].length === 1) toLetters(e, all, i);
     else return;
     e.preventDefault();
     e.stopPropagation();
