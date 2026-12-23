@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 
-const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, BUSY_WAIT_MS } = require('../quit-wait');
+const { holdQuitForTerminals, QUIT_WAIT_MS, END_LEFT_MS, BUSY_WAIT_MS, LAST_WAIT_MS } = require('../quit-wait');
 
 const settle = async () => { for (let i = 0; i < 2; i++) await new Promise((resolve) => setImmediate(resolve)); };
 
@@ -24,6 +24,7 @@ function setUp({ live = 0, leaving, last } = {}) {
   const at = (level) => (...text) => s.log.push(level + ' ' + text.join(' '));
   s.hold = holdQuitForTerminals({
     app, log: { info: at('info'), warn: at('warn'), error: at('error') }, now: () => s.time, leaving, last,
+    setTimer: (run, ms) => { s.timer = { run, ms }; return s.timer; }, clearTimer: (timer) => { if (s.timer === timer) s.timer = null; },
     launches: {
       liveCount: () => s.live,
       creatingCount: () => s.creating,
@@ -101,6 +102,35 @@ test('the last work comes when nothing writes any more, once, and the databases 
   none.answer(true);
   await settle();
   assert.equal(none.quits, 1, 'nothing to do');
+});
+
+test('last work that never ends holds the quit for a limited time, and the process is ended then', async () => {
+  for (const live of [0, 1]) {
+    const s = setUp({ live, last: () => new Promise(() => {}) });
+    s.willQuit();
+    if (live) { s.answer(true); await settle(); }
+    assert.equal(s.timer.ms, LAST_WAIT_MS);
+    assert.deepEqual([s.quits, s.hold.isLeft()], [0, false]);
+    s.timer.run();
+    await settle();
+    assert.deepEqual([s.quits, s.hold.isLeft(), s.willQuit()], [1, true, false]);
+  }
+  const quick = setUp({ last: () => Promise.resolve() });
+  quick.willQuit();
+  await settle();
+  assert.deepEqual([quick.quits, quick.timer, quick.hold.isLeft()], [1, null, false]);
+});
+
+test('main.js: a thread that is left is ended with the process, for an exit waits for it', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  for (const left of [false, true]) {
+    const did = [];
+    load(cut('main.js', "app.on('quit', () => pty.endLeft());", "process.on('exit'"), {
+      file: 'main.js',
+      globals: { app: { on: (_name, run) => run() }, pty: { endLeft: () => did.push('terminals') }, quitWait: { isLeft: () => left }, process: { pid: 7, kill: (...how) => did.push(how.join(' ')) } },
+    });
+    assert.deepEqual(did, left ? ['terminals', '7 SIGKILL'] : ['terminals']);
+  }
 });
 
 test('live terminals: held once, the databases stay open, and the quit goes on after the last end', async () => {
