@@ -128,6 +128,22 @@ test('a todo that could not be written stays in the field, and can be sent again
   assert.deepEqual(sent, ['buy rope', 'buy rope']);
 });
 
+test('a todo that could not be written does not take the place of one that was begun meanwhile', async () => {
+  let fail;
+  const page = todoPage(() => new Promise((done) => { fail = () => done(false); }));
+  const list = page.draw();
+  page.open(list);
+  page.write(list, 'buy rope');
+  const first = page.field(list).onkeydown({ key: 'Enter' });
+  const other = page.draw();
+  page.open(other);
+  page.write(other, 'mend the wall');
+  fail();
+  await first;
+  assert.equal(page.field(other).value, 'buy rope mend the wall');
+  assert.equal(page.field(page.draw()).value, 'buy rope mend the wall');
+});
+
 // --- An edit in place ---
 
 test('an edit in place stays while another program has the focus, and ends when the field is left', () => {
