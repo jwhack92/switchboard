@@ -1263,6 +1263,13 @@ require('./changed-by').createChangedBy({
   allFolders: () => dbModule.listAllProjectFolders(),
 }).registerIpc(ipcMain);
 
+// --- What the running sessions still have open, for Processes (session-left.js) ---
+require('./session-left').createSessionLeft({
+  sessionFiles, git: require('./git'), log,
+  runningSessions: () => [...activeSessions].filter(([, session]) => !session.exited && !session.isPlainTerminal)
+    .map(([key, session]) => ({ key, id: session.realSessionId || key })),
+}).registerIpc(ipcMain);
+
 // --- "Work of this session" (work-page.js) ---
 require('./work-page').createWorkPage({
   projectsDir: PROJECTS_DIR, log, sessionFiles, folderOf: getCachedFolder, allSessions: getAllCached,
