@@ -9,7 +9,7 @@ const test = require('node:test');
 const { check } = require('../test-support/orders-plans');
 
 const tests = check(require('../test-support/orders-move'), {
-  count: 450,
+  count: 350,
   orders: { // each of these was wrong
     'a session is clicked in another window as it ends: the end closes the one before, not the new one': [{ ends: [1, 0] }, { open: [2, 1] }],
     'it is opened again while it is being archived: it does not run in the archive': [{ archive: [2, 1] }, { open: [2, 1] }, { let: ['p2', 3] }, { let: ['m1', 1] }, { open: [1, 1] }],

@@ -78,7 +78,7 @@ const fromPage = () => [
   cut(TERMINALS, 'function teardownSessionView(sessionId, { notifyMain }) {', '// Make a session visible in the current view mode'),
   read('public/session-snapshot.js'), read('public/typing-turn.js'), read('public/prompt-typing.js'), read('public/next-messages-send.js'), read('public/next-messages.js'),
   read('public/message-all-delivery.js'), read('public/take-back.js'),
-  cut('public/sidebar.js', 'async function archiveSessionList(sessions) {', 'function buildMark(className, title, html) {'),
+  cut('public/sidebar.js', 'async function archiveSessionList(sessions) {', '/** The buttons at the right end of the row.'),
   cut('public/sidebar.js', '/** The automatic title typed as a name is no name.', 'function startRename(summaryEl, session) {'),
   cut('public/projects-view.js', 'async function toggleArchiveSession(session) {', '/** The J row: title over one meta line'),
   cut(APP, '// --- IPC listeners from main process ---', 'window.api.onWindowsChanged((windows) => {'),
@@ -171,6 +171,9 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   };
   const { ways } = world;
 
+  // First, for a marker that is gone throws, and the clock is still the one of the process.
+  const { main: runMain, page: runPage, preload: runPreload, registry: runRegistry, move: runMove } = compiled(!!folders);
+
   // --- The clock ---
 
   let now = NOW;
@@ -230,7 +233,6 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
 
   // --- Main ---
 
-  const { main: runMain, page: runPage, preload: runPreload, registry: runRegistry, move: runMove } = compiled(!!folders);
   const all = []; // the BrowserWindows
   const electron = {
     BrowserWindow: {

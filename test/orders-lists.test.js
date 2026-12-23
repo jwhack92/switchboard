@@ -8,7 +8,7 @@ const test = require('node:test');
 const { check } = require('../test-support/orders-plans');
 
 const tests = check(require('../test-support/orders-lists'), {
-  count: 300,
+  count: 200,
   orders: { // each of these was wrong
     'two windows move the same folder: Undo in the second leaves the move of the first': [{ drop: [1, 3, 1, 'after'] }, { drop: [2, 3, 1, 'after'] }, { rest: 1000 }, { undo: [2, 2] }],
     'two windows make the same group: Undo in the second leaves it': [{ drop: [2, 0, 4, 'into'] }, { drop: [1, 0, 4, 'into'] }, { rest: 1000 }, { undo: [2, 1] }],

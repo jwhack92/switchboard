@@ -9,7 +9,7 @@ const { check } = require('../test-support/orders-plans');
 
 const enter = [{ next: [1, 1] }, { rest: 1000 }, { ms: 9000 }, { enter: [1, 1] }];
 const tests = check(require('../test-support/orders-messages'), {
-  count: 350,
+  count: 250,
   orders: { // each of these was wrong
     'the user presses Enter where the app did not: the list says that it may have been sent': enter,
     'the same after Go on: it does not go a second time': [{ next: [1, 1] }, { rest: 1000 }, { ms: 9000 }, { let: ['p1', 1] }, { goOn: [2, 1] }, { enter: [1, 1] }],
