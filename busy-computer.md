@@ -1,0 +1,10 @@
+# busy-computer: what the app says and does when the computer is very slow
+
+Start from `origin/integ/features-next` at 54f3a5aa or later. The user runs up to 20 sessions, and their searches and builds bring all processors to 100 percent for many minutes; a virus scanner reads along, so that one git command takes 1 to 5 seconds instead of 50 ms, and a file or folder that was just closed cannot be deleted or renamed for some seconds. That is a usual hour for them, not an exception.
+
+Most waits in the app have a limit (git, workers, a scan, a search, a start, a stop, a save, an answer from another process). Find out what the user sees when a limit is passed only because all is slow:
+1. List every limit in the app: where it is, how long, what happens after it. Look for those after which the app says something that is not true ("no changes", "not a repository", an empty list, "0 files", "ended", "failed"), forgets work that was nearly done, starts the same work again and so makes the load worse, or leaves a button dead.
+2. Make it slow for real: a stand-in for git first in PATH that sleeps 1 to 5 seconds, all processors busy at a low number of cores (taskset, nice, stress by a small node script), workers that answer late, EBUSY and EPERM from rename and unlink for five seconds. Then go through a usual day in the real app: start with 20 sessions, open, search, Changes view, commit, worktree, notes, Stats, quit.
+3. Repair what is wrong. In order of worth: never say something untrue ("still looking" is true); keep the old result on screen until the new one is there; never have the same slow job running twice; try again after EBUSY or EPERM where a file of the app's own is replaced; let what is on screen go before what runs in the background.
+
+Longer limits alone are no repair, and nothing may wait for ever. Terminals and typing always go first. Each repair with a test that needs no slow computer (a clock or a stand-in). Report the list of point 1 as a table with what you changed, and measurements before and after.
