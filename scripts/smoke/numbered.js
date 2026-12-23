@@ -25,6 +25,10 @@ function lineOf(n) {
   return `#${n}:${color[0]}${contentOf(n)}${color[1]}~`;
 }
 
+// Not between the two halves of one character: as bytes they would be two broken ones. And the
+// console of Windows 10 prints the rest of a frame's mark that comes in two pieces as text.
+const INSIDE = process.platform === 'win32' ? /[\ud800-\udbff]$|\x1b(?:\[(?:\?\d*)?)?$/ : /[\ud800-\udbff]$/; // eslint-disable-line no-control-regex
+
 const bare = (text) => text.replace(/\s+/g, '');
 
 /** All of `count` lines, cut anywhere as a pipe does, also in the middle of a colour, and part of it in frames (DECSET 2026). */
@@ -37,8 +41,8 @@ function piecesOf(from, count) {
   const pieces = [];
   for (let at = 0, i = from; at < text.length; i++) {
     const size = 40 + (i * 397) % 1500;
-    // Not between the two halves of one character: as bytes they would be two broken ones.
-    const end = /[\ud800-\udbff]/.test(text[at + size - 1] || '') ? at + size + 1 : at + size;
+    let end = at + size;
+    while (end < text.length && INSIDE.test(text.slice(end - 10, end))) end++;
     pieces.push(text.slice(at, end));
     at = end;
   }
