@@ -131,6 +131,27 @@ async function runChecks(run, out, results) {
     await picture();
     if (there('claude/build-the-pier') || fs.existsSync(gh('posted'))) throw new Error('something was published before the button');
 
+    // What was written is there again after Escape, and after a reload.
+    const written = `Ships can tie up here. ${'And stay the night. '.repeat(14)}`;
+    const openAgain = async () => {
+      await page.waitFor('the button again', shown('#git-pull-make'), 15000);
+      await page.eval(`document.getElementById('git-pull-make').focus()`);
+      await page.enter();
+      await saysIn('the push again', '.pm-push', 'pushed to acme/harbor first');
+      if (await page.eval(`document.querySelector('.pm-text').value`) !== written) throw new Error('what was written is gone');
+      if (await page.eval(`document.querySelector('.pm-title').value`) !== 'Build the pier') throw new Error('the title that nobody changed is another one');
+    };
+    await page.fill('.pm-text', written, 'the text');
+    await page.escape();
+    await hasGone();
+    await openAgain();
+    await page.eval('window.beforeReload = true');
+    await page.send('Page.reload');
+    await page.waitFor('the new page', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && !window.beforeReload', 15000);
+    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`selectProject(${JSON.stringify(project)}, { tab: 'git' }); 1`);
+    await openAgain();
+
     // A session gives origin another address while the dialog is open.
     gitIn(run, run.pier, 'remote', 'set-url', 'origin', OTHER);
     await press('Push and make the pull request');

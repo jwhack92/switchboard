@@ -79,3 +79,18 @@ Claude Code keeps the choice as the default for new sessions too, except **Max**
 **Turn on Remote Control** under **More** in the menu of a session, or in the quick switcher, puts `/remote-control` at its prompt; `Enter` sends it. While Claude Code shows the session as connected, its row and the terminal header have a mark, and the menus offer **Open in the browser** and **Copy link**.
 
 Newer versions of Claude Code say themselves that they are connected. With an older one the mark is read from the line under the input box, within some seconds and while the session does not work. In its fullscreen mode that line is not there, so no mark is shown.
+
+## What you typed and did not send
+
+A text that you typed and did not send or save is there again when you open its place again: after `Escape`, a reload, a closed window, a quit or a power failure, which costs at most the last second or two. That goes for
+
+- the first message of a new session, several attempts and a cloud session, next messages, **Message all**, and the small window for answers
+- a saved prompt and the values you fill into one, a scheduled task, and a new todo
+- the message of a commit or a merge, and the title and text of a pull request
+- a file you edited and did not save: open it again. The file on the disk stays as it was until you save.
+
+It is kept on this computer only, and goes when the text is sent or saved, or when you choose **Discard**. Each window has its own; what a closed window had, the next one that opens the place gets.
+
+A text with what looks like a password or a key is not written to the disk, and neither is a file such as `.env`. It outlives a reload, not a quit: the question before a quit names it. What you change in **Settings** and in **New project** is kept nowhere, so the question names these too.
+
+A text at the prompt of a session belongs to Claude Code, and ends with the session. **Stop** and the question before a quit say so when there is one.

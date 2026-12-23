@@ -8,7 +8,7 @@
 - It starts with the settings that **+** uses.
 - `Ctrl+Enter` starts it in the background and leaves the view as it is. `Alt+Enter` starts it with the text at its prompt, not sent. `Shift+Enter` makes a new line.
 - A pasted picture becomes a file, and its path is in the text. `@` lists files, `/` commands.
-- The text stays in the window until a session has started with it.
+- The text stays until a session has started with it, also when you close the window or the computer goes off.
 
 ## Start one with options
 
