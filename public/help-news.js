@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '23 December 2026, 19:00', entries: [
+    { id: 'moved', group: 'look', text: 'Miss something that was there last week: one short list says where each thing is now.', where: 'Where is it now?, at the top of Help. The quick switcher and the search in the settings know the old names too', show: 'moved', also: 'moved gone missing renamed find changed elsewhere button menu' },
+  ] },
   { title: '23 December 2026, 18:00', entries: [
     { id: 'calm-panel', group: 'git', text: 'See less at once in the Git tab and in files: what is rare is in the menu … of each page.', where: 'Git tab of a project, and a file or a diff beside the terminal: …', key: 'git-refresh', show: 'git-changes', also: 'refresh reload clean up open outside' },
   ] },

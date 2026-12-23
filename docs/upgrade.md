@@ -39,7 +39,7 @@ What looks different then, and why:
 1. Quit Switchboard. Sessions can go on over the change, when **Keep sessions running when Switchboard closes** is on.
 2. In the source folder: `git merge --ff-only origin/integ/features-next`, `npm install`, `npm start`. No package is different between the two, so nothing happens when `npm install` is forgotten this time. When a package is missing, the new version names it and says what to run.
 
-Everything is as it was: names, labels, colors, pins, groups, sessions put aside or archived, saved prompts, next messages, start sets, keys, settings, projects, scheduled tasks, copies of sessions and token numbers. It asks whether to reopen the last sessions, as always. A list of next messages is paused then, as after every start. A scheduled task that was missed meanwhile, and makes up for missed runs, runs once.
+Everything is as it was: names, labels, colors, pins, groups, sessions put aside or archived, saved prompts, next messages, start sets, keys, settings, projects, scheduled tasks, copies of sessions and token numbers. It asks whether to reopen the last sessions, as always. What is at another place now, or has another name, is in **Help**, **Where is it now?**. A list of next messages is paused then, as after every start. A scheduled task that was missed meanwhile, and makes up for missed runs, runs once.
 
 **Two files get smaller by themselves**, and you need not wait for it:
 
