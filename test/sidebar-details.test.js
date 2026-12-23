@@ -180,6 +180,17 @@ test('details: Escape, the X and a press outside close it; a press in it does no
   page.press('Escape');
   assert.deepEqual(heard, ['Escape'], 'the next one is not for the card');
 
+  // A question under the card listens at the same place, since later, and lies on top as soon as the card is gone.
+  const under = [];
+  const hears = (e) => { if (page.card.hidden) under.push(e.key); };
+  page.document.addEventListener('keydown', hears, true);
+  page.open();
+  page.press('Escape');
+  assert.deepEqual([page.card.hidden, under], [true, []], 'one Escape closes one of the two');
+  page.press('Escape');
+  assert.deepEqual(under, ['Escape']);
+  page.document.removeEventListener('keydown', hears, true);
+
   page.open();
   const button = page.card.querySelector('.details-close');
   assert.equal(button.getAttribute('aria-label'), 'Close');
