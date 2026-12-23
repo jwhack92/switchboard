@@ -1,6 +1,6 @@
 'use strict';
-const { fork } = require('child_process');
 const fs = require('fs');
+const { fork } = require('./spawn-off-main');
 
 /**
  * Asks what is behind a drive or share: D:\ for a local drive, \\server\share for a mapped one.

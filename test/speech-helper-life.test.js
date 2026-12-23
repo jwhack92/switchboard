@@ -21,9 +21,10 @@ function boot() {
     child.stdin = Object.assign(new EventEmitter(), { write: (d) => { child.written.push(d); } });
     child.out = (data) => child.stdout.emit('data', Buffer.from(data));
     children.push(child);
+    process.nextTick(() => child.emit('spawn'));
     return child;
   };
-  const stand = { child_process: { ...require('child_process'), spawn }, electron: { ipcMain: { handle() {} } } };
+  const stand = { '../spawn-off-main': { spawn }, electron: { ipcMain: { handle() {} } } };
   const file = require.resolve('../speech-ipc');
   const kept = Object.keys(stand).map((name) => [require.resolve(name), require.cache[require.resolve(name)]]);
   for (const [name, exports] of Object.entries(stand)) require.cache[require.resolve(name)] = { id: name, filename: name, loaded: true, exports };

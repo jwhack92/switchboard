@@ -24,6 +24,7 @@ const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
 const driverStore = require('./driver-store');
 const custody = require('./driver-custody');
+const { finishStarts } = require('./spawn-off-main');
 const registry = require('./window-registry');
 const clipboard = require('./clipboard-write').checkedClipboard(electronClipboard);
 const dragProxy = require('./drag-proxy');
@@ -4612,7 +4613,7 @@ if (!gotSingleInstanceLock) {
 
     // The runCommand of "run now" — takes argv, not a shell string.
     // Returns null when the run has started, else the reason, or a promise of it, for whoever asked for it.
-    const { spawn: cpSpawn } = require('child_process');
+    const { spawn: cpSpawn } = require('./spawn-off-main');
     function runScheduleCommand(claudeArgv, cwd, name, onDone) {
       const globalSettings = getSetting('global') || {};
       const profileId = globalSettings.shellProfile || SETTING_DEFAULTS.shellProfile;
@@ -4657,26 +4658,37 @@ if (!gotSingleInstanceLock) {
         if (onDone) onDone();
         sayWhy(`${plan.file} could not be started: ${err.message}`);
       });
-      if (child.pid === undefined) return reason;
 
-      // Take custody BEFORE anything else. Until this write lands there is no
-      // record of the child, so nothing could stop it: the registry is what
-      // makes a halt real rather than cosmetic. A failed write is fatal to the
-      // run by design — if we cannot record it, we must not keep it.
-      try {
-        custody.register({
-          pid: child.pid,
-          startedAtMs,
-          cwd,
-          tag: name,
-          cmdlineNeedle: 'claude',
-        });
-      } catch (err) {
-        log.error(`[schedule] could not take custody of pid ${child.pid}; killing it:`, err.message);
-        try { custody.killTree(child.pid); } catch {}
-        if (onDone) onDone();
-        return `The run could not be recorded, so it was ended: ${err.message}`;
-      }
+      // Take custody BEFORE anything else, as soon as it has a number. Until this
+      // write lands there is no record of the child, so nothing could stop it: the
+      // registry is what makes a halt real rather than cosmetic. A failed write is
+      // fatal to the run by design — if we cannot record it, we must not keep it.
+      child.once('spawn', () => {
+        try {
+          custody.register({
+            pid: child.pid,
+            startedAtMs,
+            cwd,
+            tag: name,
+            cmdlineNeedle: 'claude',
+          });
+        } catch (err) {
+          log.error(`[schedule] could not take custody of pid ${child.pid}; killing it:`, err.message);
+          try { custody.killTree(child.pid); } catch {}
+          sayWhy(`The run could not be recorded, so it was ended: ${err.message}`);
+          return;
+        }
+        // A stop that came while it was being started did not find it in the registry.
+        const since = driverStore.isHalted();
+        if (since.halted) {
+          log.warn(`[schedule] ended ${name}: the global stop came while it started: ${since.reason}`);
+          driverStore.appendEvent('SPAWN_VETOED', { name, reason: since.reason });
+          custody.endChild(child);
+          sayWhy(`Scheduled tasks are stopped: ${since.reason}`);
+          return;
+        }
+        sayWhy(null);
+      });
 
       let stderr = '';
       // Only the end is kept: it goes into the log as it is.
@@ -4696,7 +4708,7 @@ if (!gotSingleInstanceLock) {
         }
         if (onDone) onDone();
       });
-      return null;
+      return reason;
     }
 
     // --- Global stop, process custody, shared usage poll -------------
@@ -4863,6 +4875,8 @@ app.on('before-quit', (event) => {
   // a separate child process. Stop the tick first, then kill what custody is
   // holding.
   try { if (scheduleTickerStop) scheduleTickerStop(); } catch {}
+  // One that is just being started gets into the registry with this.
+  try { finishStarts(); } catch (err) { log.error('[quit] the last starts:', err.message); }
   try {
     const report = custody.reap();
     if (report.degraded) {

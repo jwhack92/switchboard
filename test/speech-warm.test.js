@@ -11,9 +11,9 @@ const path = require('path');
 //
 // A fake child stands in for the CLI, so nothing spawns and nothing is billed.
 
-function loadModule({ halted = false, startFails = false, planClaude } = {}) {
+function loadModule({ halted = false, startFails = false, byHand = false, planClaude } = {}) {
   const modPath = require.resolve('../speech-ipc');
-  const cpPath = require.resolve('child_process');
+  const cpPath = require.resolve('../spawn-off-main');
   const electronPath = require.resolve('electron');
 
   const spawned = [];
@@ -48,10 +48,10 @@ function loadModule({ halted = false, startFails = false, planClaude } = {}) {
   require.cache[cpPath] = {
     id: cpPath, filename: cpPath, loaded: true,
     exports: {
-      ...require('child_process'),
       spawn: (bin, args) => {
         const c = new FakeChild(startFails ? undefined : nextPid++);
         spawned.push({ bin, args, child: c });
+        if (!byHand) process.nextTick(() => (startFails ? c.emit('error', new Error('spawn claude ENOENT')) : c.emit('spawn')));
         return c;
       },
     },
@@ -173,7 +173,6 @@ test('a claude that cannot be started: the caller is answered and the error even
   const h = loadModule({ startFails: true });
   const r = await h.mod.summarize('text', 40);
   assert.equal(r.error, 'spawn-failed');
-  assert.doesNotThrow(() => h.last().emit('error', new Error('spawn claude ENOENT')));
   assert.equal(h.errors.length, 1);
   assert.match(h.errors[0], /could not start: spawn claude ENOENT/);
   assert.deepEqual(h.custodyCalls.killTree, []);
@@ -313,4 +312,31 @@ test('a claude.cmd, as npm installs it on Windows, is started by its plan; one t
   for (let i = 0; i < 4; i++) said.push((await none.mod.summarize('text', 40)).error);
   assert.deepEqual(said, ['spawn-failed', 'spawn-failed', 'spawn-failed', 'giving-up']);
   assert.equal(none.spawned.length, 0);
+});
+
+test('stopped while it is still being started, it is ended as soon as it runs, and is in the registry until then', async () => {
+  const h = loadModule({ byHand: true });
+  const p = h.mod.summarize('text', 40);
+  await tick();
+  h.mod.warm.stop('requested');
+  h.last().emit('spawn');
+  assert.equal((await p).error, 'stopped');
+  assert.deepEqual([h.custodyCalls.register, h.custodyCalls.killTree], [[1000], [1000]]);
+  assert.equal(h.mod.warm.isRunning(), false);
+
+  // The global stop writes its word and ends what is registered: this one was not yet.
+  const q = h.mod.summarize('text', 40);
+  await tick();
+  h.setHalted(true);
+  h.last().emit('spawn');
+  assert.equal((await q).error, 'halted');
+  assert.ok(h.custodyCalls.killTree.includes(1001));
+});
+
+test('two that ask while it is being started start one', async () => {
+  const h = loadModule({ byHand: true });
+  const both = Promise.all([h.mod.warm.start(), h.mod.warm.start()]);
+  h.last().emit('spawn');
+  assert.deepEqual(await both, [{ ok: true }, { ok: true }]);
+  assert.equal(h.spawned.length, 1);
 });
