@@ -47,6 +47,7 @@ async function checkAfterLimit({ page, second, open, picture, stopped }) {
   const wrong = `[...document.querySelectorAll('#status-bar button')].filter((el) => { if (!el.checkVisibility({ visibilityProperty: true })) return false; const b = el.getBoundingClientRect(); return !el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)); }).map((el) => el.textContent)`;
   const visible = `document.querySelector('#after-limit-notice .bar-notice-main').checkVisibility({ visibilityProperty: true })`;
   await page.eval('statusNotes.slice().forEach(dropStatusNote)');
+  await page.waitFor('the notice, half a second after such a line', visible);
   try {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 2, mobile: false });
     for (const line of ['', 'Archived “A session with a rather long name”.', '']) {
