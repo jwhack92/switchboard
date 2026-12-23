@@ -227,7 +227,8 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   const toldOf = (lost) => ({ lost: lost.length, lostNames: lost.slice(0, NAMED) });
   const knows = (folder, target) => (lists.get(folder) || []).some((entry) => entry.path === target && !entry.foreign);
   function entryIn(entries, target) {
-    const entry = entries.find((one) => one.path === target);
+    // The folder of a session can be spelled in another way than git spells it.
+    const entry = entries.find((one) => one.path === target) || (typeof target === 'string' && path.isAbsolute(target) && entries.find((one) => folderKey(one.path) === folderKey(target)));
     if (!entry) throw new Error('This worktree is not in the list any more');
     return entry;
   }
@@ -354,6 +355,14 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return marked.filter((_, i) => there[i]);
   }
 
+  /** What is not finished in the folder with this git directory: a key of OPERATIONS, or null. */
+  async function operationIn(gitDir) {
+    const operation = git.gitOperation(gitDir);
+    if (operation === 'rebase' && !(await isMissing(path.join(gitDir, 'rebase-apply', 'applying')))) return 'am';
+    // Between two commits of a series there is no CHERRY_PICK_HEAD, only the list of what is still to come.
+    return operation || (await isMissing(path.join(gitDir, 'sequencer', 'todo')) ? null : 'sequence');
+  }
+
   /** What reasonsToStay does not know: all that takes longer. */
   async function deepReasons(entry, entries, by, goOn) {
     const dir = entry.path;
@@ -365,10 +374,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const key = fileKey(dir);
     const inside = entries.filter((other) => other !== entry && !other.foreign && !other.gone && fileKey(other.path).startsWith(key + path.sep));
     if (inside.length) why.push(`${inside.length === 1 ? 'Another worktree is' : 'Other worktrees are'} inside it: ${named(inside.map((other) => path.relative(dir, other.path)))}.`);
-    let operation = git.gitOperation(own);
-    if (operation === 'rebase' && !(await isMissing(path.join(own, 'rebase-apply', 'applying')))) operation = 'am';
-    // Between two commits of a series there is no CHERRY_PICK_HEAD, only the list of what is still to come.
-    if (!operation && !(await isMissing(path.join(own, 'sequencer', 'todo')))) operation = 'sequence';
+    const operation = await operationIn(own);
     if (operation) why.push(`${OPERATIONS[operation]} is not finished in it.`);
     if (!(await isMissing(path.join(dir, '.gitmodules')))) why.push('It has submodules, and Git does not remove a worktree with those.');
     const unwatched = await unwatchedFiles(dir);
@@ -408,11 +414,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return { ...rest, question: lastQuestion };
   }
 
-  /** { stays, branch, head, ignored, ignoredNames, only, lost, lostNames, question }: stays is empty when it can go. */
-  async function check(folder, target, by = null) {
+  /**
+   * { stays, branch, head, ignored, ignoredNames, only, lost, lostNames, question }: stays is empty when it can go.
+   * atRest: how many of the sessions in it the user is asked about, and which are stopped before remove(). That counts them again.
+   */
+  async function check(folder, target, by = null, { atRest = 0 } = {}) {
     const goOn = untilStopped(by);
     const entries = await entriesOf(folder);
     const entry = entryIn(entries, target);
+    if (Number.isInteger(atRest) && atRest > 0 && entry.sessions) entry.sessions = { ...entry.sessions, running: Math.max(0, entry.sessions.running - atRest) };
     return { path: entry.path, branch: entry.branch, head: entry.head, ...asked(await checkEntry(entry, entries, by, goOn)) };
   }
 
@@ -500,14 +510,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   // --- Clean up ---
 
-  /** Every branch, the one used last first, and which is the main one: origin's first choice, or main, or master. */
+  /** Every branch, the one used last first, and which is the main one: origin's first choice, or main, or master. ids: ref → its commit. */
   async function refsOf(cwd) {
-    const lines = (await text(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)', 'refs/heads', 'refs/remotes'], cwd)).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'));
-    const refs = lines.filter(([, symref]) => !symref).map(([ref]) => ref);
+    const lines = (await text(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/heads', 'refs/remotes'], cwd)).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'));
+    const own = lines.filter(([, symref]) => !symref);
+    const refs = own.map(([ref]) => ref);
     const first = lines.find(([ref]) => ref === 'refs/remotes/origin/HEAD')?.[1].replace('refs/remotes/origin/', '');
     const placesOf = (name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`].filter((ref) => refs.includes(ref));
     const main = [first, 'main', 'master'].find((name) => name && placesOf(name).length) || '';
-    return { refs, main, mainRefs: main ? placesOf(main) : [] };
+    return { refs, ids: new Map(own.map(([ref, , id]) => [ref, id])), main, mainRefs: main ? placesOf(main) : [] };
   }
 
   /** Those that can go and whose branch is merged into the main one, and those that are merged but stay. */
@@ -661,7 +672,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   return {
     list, finishAdd, details, size, check, remove, readyToGo, mergedOnes, prune, plan, add, undo, settle, stop, knows,
-    read, text, entriesOf, refsOf, filesOf, unwatchedFiles, inTurn, // for git-land.js
+    read, text, entriesOf, refsOf, filesOf, unwatchedFiles, operationIn, inTurn, // for git-land.js
   };
 }
 

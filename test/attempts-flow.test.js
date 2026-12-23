@@ -53,7 +53,7 @@ function openPage(answers = {}, more = {}) {
     SessionConfig: { fieldsFor: () => [{ key: 'model', suggestions: [] }, { key: 'effort', choices: [{ value: '', label: '' }] }], normalizeOverrides: (_cli, how) => how },
     CompletePaths: { attach() {} }, FieldFiles: { attach: () => ({ isBusy: () => false, detach() {}, close() {}, keep() {} }) },
     SavedPrompts: { addButton() {}, putFirstMessage: (options, text) => { options.initialPrompt = text; return ''; } },
-    resolveDefaultSessionOptions: async () => ({}), showStatusNote: ({ text }) => { page.note = text; },
+    resolveDefaultSessionOptions: async () => ({}), showStatusNote: ({ text }) => { page.note = text; }, clearStatusNote: () => { page.note = ''; },
     launchNewSession: async (at, options) => { page.started.push([at.projectPath, options.initialPrompt]); page.heldAt.push(page.held); page.held = true; await page.whileStarting?.(); return 'id'; },
     closeOpenMenus() {}, closeCoveringViews() {}, historyPanel: null, formatTokens: String, pathBasename: (at) => at,
     gitGraphDiffLines: (diff) => diff.split('\n').map((text) => ({ kind: '', text })),
@@ -84,8 +84,24 @@ test('the question which one to keep is void when another window has decided mea
   assert.equal(page.told.length, 1);
 });
 
+test('a box about the worktrees of the others comes only when one of them can go', async () => {
+  const stay = (n) => ({ path: `/w/fix-${n}`, stays: ['1 file is not committed: a.js.'] });
+  for (const [safe, staying, note] of [
+    [[], [stay(2)], /^1 file is not committed: a\.js\. So the worktree “fix-2” stays\.$/],
+    [[], [stay(2), stay(3)], /^The other worktrees stay.*“Remove worktree…” in the menu of one says what\.$/],
+    [[{ path: '/w/fix-2', stays: [] }], [stay(3)], null],
+  ]) {
+    const page = openPage({ others: () => ({ ok: true, safe, staying }) });
+    page.tell([taskOf(1, 2, 3)]);
+    assert.equal(await page.window.Attempts.keep('t', 1), true);
+    assert.equal(!!page.cleaned, !note);
+    if (note) assert.match(page.note, note);
+    assert.equal(page.count('forget'), 1);
+  }
+});
+
 test('nothing more is started once one is kept or the group is gone', async () => {
-  const page = openPage({ plan: () => ({ ok: true, refs: ['refs/heads/main'], from: 'refs/heads/main', open: 0 }), make: () => ({ ok: true, task: taskOf(1, 2, 3) }) });
+  const page = openPage({ plan: () => ({ ok: true, refs: ['refs/heads/main'], from: 'refs/heads/main', open: 0 }), make: () => ({ ok: true, task: taskOf(1, 2, 3) }), others: () => ({ ok: true, safe: [], staying: [] }) });
   page.whileStarting = async () => { page.whileStarting = null; await page.window.Attempts.keep('t', 1); };
   await turns();
   page.window.AttemptsStart.open({ projectPath: '/r' });

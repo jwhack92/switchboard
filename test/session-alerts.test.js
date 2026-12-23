@@ -14,7 +14,7 @@ const SPEECH = cut('public/speech.js', '// Decides what gets said, and for which
 const later = new Date(Date.now() + 3600000).toISOString();
 const PROJECTS = { calm: { name: 'Calm', snoozedUntil: later }, woke: { name: 'Woke', snoozedUntil: '2020-01-01T00:00:00.000Z' } };
 
-function boot({ focused = false, box = { top: 0, left: 0, bottom: 10, right: 10 }, uncovered = true } = {}) {
+function boot({ focused = false, hidden = false, box = { top: 0, left: 0, bottom: 10, right: 10 }, uncovered = true } = {}) {
   const sent = [];
   const spoken = [];
   const store = { speechEnabled: 'true', speechMutedSessions: '["muted"]' };
@@ -38,7 +38,7 @@ function boot({ focused = false, box = { top: 0, left: 0, bottom: 10, right: 10 
     file: 'public/session-alerts.js',
     globals: {
       window, projectSnoozed, Date, isSessionSetAside: (id) => id === 'aside',
-      document: { hasFocus: () => focused },
+      document: { hasFocus: () => focused, hidden },
       sessionMap: new Map(sessions.map((s) => [s.sessionId, s])),
       openSessions: new Map(sessions.map((s) => [s.sessionId, { element: { getBoundingClientRect: () => box } }])),
       isTerminalUncovered: () => uncovered,
@@ -66,7 +66,7 @@ test('muted, archived, snoozed sessions and those set aside are told of neither 
 
 test('nothing for a session that is visible in the focused window, also as a card of the grid', () => {
   for (const [how, told] of [
-    [{ focused: true }, 0], [{ focused: false }, 1], [{ focused: true, uncovered: false }, 1],
+    [{ focused: true }, 0], [{ focused: false }, 1], [{ focused: true, uncovered: false }, 1], [{ focused: true, hidden: true }, 1],
     [{ focused: true, box: { top: 200, left: 0, bottom: 300, right: 10 } }, 1],
   ]) {
     const page = boot(how);

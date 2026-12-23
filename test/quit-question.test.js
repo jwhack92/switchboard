@@ -13,7 +13,7 @@ const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((reso
  * An app with fake windows. A page answers by itself: replies.look is its list
  * of unsaved texts, and null for a page that hangs.
  */
-function boot({ platform = 'win32', lost = true, enabled = () => true } = {}) {
+function boot({ platform = 'win32', lost = true, enabled = () => true, keeps = () => false } = {}) {
   const h = { windows: [], quits: 0, opened: [], timers: [], frozen: false, log: [], work: null };
   const app = h.app = new EventEmitter();
   const event = () => ({ defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } });
@@ -35,7 +35,7 @@ function boot({ platform = 'win32', lost = true, enabled = () => true } = {}) {
     app, ipcMain, registry, log: { info: note, warn: note, error: note }, platform, enabled, ending: () => h.frozen,
     look: async (unsaved) => { h.work = unsaved; return unsaved; },
     describe: (unsaved, what) => (lost || unsaved.length ? { what, sessions: [{ id: 's1' }], more: 0, lines: [] } : null),
-    openSession: (id) => h.opened.push(id),
+    openSession: (id) => h.opened.push(id), keeps, prepare: async () => { h.log.push('screens'); if (h.noScreens) throw new Error('no page'); },
     setTimer: (fn, ms) => { const timer = { fn, ms }; h.timers.push(timer); return timer; },
     clearTimer: (timer) => { h.timers = h.timers.filter((t) => t !== timer); },
   });
@@ -103,6 +103,42 @@ test('Stop them and quit: it quits once, and is not asked again on the way out',
   h.app.quit(); // quit-wait.js quits again once the terminals have ended
   assert.equal(h.quits, 2);
   assert.equal(win.asked.filter((step) => step === 'ask').length, 1);
+});
+
+test('sessions that can go on: they do in every quit but the one answered with "end them", and their screens are taken first', async () => {
+  const screens = (h) => h.log.filter((line) => line === 'screens').length;
+  const asked = async (answer) => {
+    const h = boot({ keeps: () => true });
+    const win = h.window();
+    h.app.quit();
+    await settle();
+    await win.answer(answer);
+    await settle();
+    return h;
+  };
+  const keep = await asked('keep');
+  assert.deepEqual([keep.quits, keep.question.endsAll(), screens(keep)], [1, false, 1]);
+  const stop = await asked('stop');
+  assert.deepEqual([stop.quits, stop.question.endsAll(), screens(stop)], [1, true, 0]);
+  const failed = boot({ keeps: () => true });
+  const win = failed.window();
+  failed.question.run('restart', () => {}); // an update that could not be installed
+  await settle();
+  await win.answer('stop');
+  assert.equal(failed.question.endsAll(), true);
+  failed.timers.find((timer) => timer.ms === AGREED_MS).fn();
+  assert.equal(failed.question.endsAll(), false);
+  assert.equal((await asked(null)).quits, 0);
+  // Nobody can answer, the question is switched off, or nothing would be lost.
+  for (const options of [{}, { enabled: () => false }, { lost: false }]) {
+    const h = boot({ keeps: () => true, ...options });
+    if (options.lost === false || options.enabled) h.window();
+    h.noScreens = !options.lost;
+    h.app.quit();
+    await settle();
+    await settle();
+    assert.deepEqual([h.quits, h.question.endsAll(), screens(h)], [1, false, 1]);
+  }
 });
 
 test('Cancel stays, and the next quit asks again; a name goes to its session', async () => {

@@ -69,8 +69,8 @@ function around(lines, most, rows = Infinity) {
 }
 
 const short = (line) => (line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)}…` : line);
-/** Without what turns the direction of a line, or is not seen. */
-const plain = (text) => asText(text).replace(/\p{Cf}/gu, '');
+/** Without what turns the direction of a line, or is not seen, and with one sign for the end of a line. */
+const plain = (text) => asText(text).replace(/\p{Cf}/gu, '').replace(/[\x85\u2028\u2029]/g, ' ');
 
 /** { steps, part } of the output of gh. checks: how many share the message. */
 function readLog(stdout, checks = 1) {

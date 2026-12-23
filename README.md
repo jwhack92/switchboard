@@ -52,12 +52,13 @@ On a Mac, use `Cmd` for `Ctrl`.
 - [Writing to sessions](docs/writing-to-sessions.md): saved prompts, next messages, the menu of the terminal, model and effort, Remote Control
 - [Seeing what needs you](docs/what-needs-you.md): notifications, setting aside, voice, usage limits, memory and CPU
 - [Several windows and the session grid](docs/windows-and-grid.md): moving sessions, closing windows, full screen
-- [Reviewing what sessions changed](docs/reviewing-changes.md): message history, changed files, commits, worktrees, several attempts, merging, pull requests
+- [Reviewing what sessions changed](docs/reviewing-changes.md): message history, changed files, commits, worktrees, several attempts, merging, staying up to date with main, pull requests
+- [Agent files and notes](docs/notes.md): your own folders of notes, the links between them, and their graph
 - [Files beside the terminal, and IDE emulation](docs/files-and-ide.md): find and replace, files by hand, plans and agent files
 - [Projects and tasks](docs/projects.md): folders, tracks, and the tasks of `tasks.json`
 - [Scheduled tasks](docs/schedules.md): sessions that start at set times
 - [Settings, keys and another computer](docs/settings.md): look, own keys, export and import, updates, the log
-- [Keeping sessions over a quit or an update](docs/keep-running.md): what is possible, and what is not built yet
+- [Keeping sessions over a quit or an update](docs/keep-running.md): how they go on while Switchboard is closed, and the limits
 - [Changing the version, and going back](docs/upgrade.md), for a copy that runs from a source folder
 - [Changing the colors](docs/customizing-colors.md), in French
 - [Development, building and releasing](docs/development.md)
@@ -116,6 +117,13 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `B` | same | Bookmark the message, or take the bookmark off | Message history |
 | `N`, `P` | same | Next, previous bookmark | Message history |
 | `Ctrl+A` | | Select all loaded messages | Message history |
+| `Up`, `Down`, `Home`, `End` | same | Go through groups and files | Agent files list |
+| `Enter`, `Space` | same | Open the file; open or close the group | Agent files list |
+| `Right`, `Left` | same | Open, close a group; `Left` on a file goes to its group | Agent files list |
+| `Up`, `Down` | same | Go through the notes that a link can mean | List under a link of a note |
+| `Up`, `Down`, `Left`, `Right` | same | Go to the next note on that side. `Home`: to the open one, or the one with the most links | Graph of the notes |
+| `Enter` | same | Open the note. In the filter: go to the picture | Graph of the notes |
+| `+`, `-`, `0` | same | Zoom in, zoom out, fit the picture to the window | Graph of the notes |
 | `Up`, `Down`, `Home`, `End` | same | Go through the agents. `Enter` shows the conversation of one | List of agents |
 | `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown` | same | Go to a row. With `Shift`: choose up to there | Tidy up sessions |
 | `Space` | same | Choose the session, or not | Tidy up sessions |
@@ -199,6 +207,6 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol, the small window for answers |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Graph of the notes, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, Agents, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol, the small window for answers |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.

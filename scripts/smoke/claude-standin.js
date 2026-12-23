@@ -14,6 +14,9 @@
 //           "permit many" has seven short choices.
 //           Says "answered: <keys>" at the end
 //   later   asks a second later, when another session can be on screen
+//   tide    prints a line once the file "tide" is in the folder of the run, and takes the file away
+//   dusk    works until the file "dusk" is there, says so, and its turn is over
+//   leave   ends by itself, with code 4, once the file "leave" is there
 //   run, halt         prints numbered lines, and stops
 //   lines <count> <ms>   prints so many lines that are known again (numbered.js), a piece every so many ms
 //   aside, back       goes to the alternate screen and prints there, and comes back
@@ -24,7 +27,7 @@
 //   fail    prints a reason and ends by itself with code 3
 //   box     from then on it draws its input box as Claude Code does, and takes
 //           pastes. There "menu" puts a question on the screen, any key takes it off,
-//           "permit" does too and says in the status file that it waits, "plain" ends the box,
+//           "permit" does too and says in the status file that it waits, "plain" and "unbox" end the box,
 //           "suggest" prints an answer with commands to type, and a "!" typed at the
 //           empty prompt makes the box one for the shell. "/remote-control" puts the sign
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
@@ -162,6 +165,9 @@ if (isStats) {
       if (typed === 'later') setTimeout(() => { asked = true; tellStatus('waiting', 'permission prompt'); }, 1000);
       if (typed === 'run') running = setInterval(() => process.stdout.write(`line ${++lines} of the run\r\n`), 2);
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
+      if (typed === 'tide') whenThere('tide', () => process.stdout.write('the tide is high\r\n'));
+      if (typed === 'dusk') { tellStatus('busy'); whenThere('dusk', () => { process.stdout.write('the lamps are lit\r\n'); tellStatus('idle'); }); }
+      if (typed === 'leave') whenThere('leave', () => process.stdout.write('the boats have left\r\n', () => process.exit(4)));
       const counted = /^lines (\d+) (\d+)$/.exec(typed);
       if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
       if (typed === 'aside') process.stdout.write(`\x1b[?1049h\x1b[2J\x1b[H${'the tide comes in\r\n'.repeat(80)}on the other screen`);
@@ -192,6 +198,17 @@ function goOn(id) {
     }
     process.stdout.write(`\r\nnow on ${sessionId}\r\n> `);
   }, 300);
+}
+
+/** For what is to happen while no app is there to type it. */
+function whenThere(name, act) {
+  const file = path.join(runDir, '..', name);
+  const look = setInterval(() => {
+    if (!fs.existsSync(file)) return;
+    clearInterval(look);
+    fs.rmSync(file);
+    act();
+  }, 100);
 }
 
 /** The questions for a permission, one after the other. Returns what takes the keys. */
@@ -304,7 +321,7 @@ function drawBox(ended) {
         read += ch.length;
         if (ch === '!' && !draft && !shell) { shell = true; continue; }
         if (ch !== '\r') { draft += ch; continue; }
-        if (draft === 'plain') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(rest()); return; }
+        if (draft === 'plain' || draft === 'unbox') { process.stdout.write('\x1b[?2004l\x1b[2J\x1b[Hstand-in ready\r\n> '); done(rest()); return; }
         if (draft === 'menu' || draft === 'permit') {
           menu = true;
           waits = draft === 'permit';

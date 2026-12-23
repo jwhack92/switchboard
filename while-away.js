@@ -104,7 +104,7 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
     if (away.startedAt !== null) {
       return now() - Math.max(away.seenAt, away.startedAt) >= WORKING_MS ? { ...row, state: 'works', at: away.startedAt } : null;
     }
-    return away.doneAt > away.seenAt ? { ...row, state: 'done', at: away.doneAt } : null;
+    return away.doneAt > away.seenAt ? { ...row, state: session.sig?.failed ? 'failed' : 'done', at: away.doneAt } : null;
   }
 
   /** What each session did that the user has not seen: [{ sessionId, state, at, workedMs, since, exit, windowId, projectPath, priorIds }]. */

@@ -228,8 +228,17 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
     sessionElsewhere: { check: async () => null, attachId: () => null, changed() {} }, // test/session-elsewhere.test.js
     // The saved record of the open sessions: test/main-session-restore-wiring.test.js.
-    sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {} },
+    sessionRestore: { schedule() {}, flush() {}, freeze() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost() {} },
+    inRecord: (id, session) => ({ id, session }),
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
+    // The real one with the setting off, as it is for everybody who has not turned it on:
+    // every test in this file fails when it so much as asks for the other process.
+    keptSessions: require('../kept-sessions').createKeptSessions({
+      isOn: () => false, makeClient() { throw new Error('nothing is started or looked for with the setting off'); },
+      onStarted: (...args) => shared.ptyLaunches.onStarted(...args), sessions: () => activeSessions, idOf: () => null, log,
+    }),
+    keptReturn: { waitFor: () => null, outOfReach: () => null }, // test/kept-return.test.js
+    quitQuestion: { endsAll: () => false },
     sessionPaste: require('../session-paste'),
     consoleLimitReason: require('../console-limit').consoleLimitReason,
     ...globals,
@@ -1411,6 +1420,31 @@ test('main pty wiring: a terminal that cannot be started leaves no MCP server be
   assert.deepEqual(env.mcpShutdowns, ['s1']);
 });
 
+test('main pty wiring: with "Keep sessions running" off a session and a plain terminal are started by node-pty itself, and the other way is not even asked; with it on, by the one kept-sessions.js names', async () => {
+  const off = spawnFakes();
+  const h = boot({ blocks: ['resolve', 'open'], globals: off.globals });
+  assert.equal(h.globals.keptSessions.isOn(), false);
+  h.globals.keptSessions.starter = () => assert.fail('nothing is to be waited for');
+  assert.equal((await h.invoke('open-terminal', h.window(), 't1', PROJECT, true, { type: 'terminal' })).ok, true);
+  await start(h, off, h.window(), 's1');
+  assert.equal(off.spawned.length, 2);
+
+  const on = spawnFakes();
+  const kept = spawnFakes();
+  const told = [];
+  const keptSessions = {
+    isOn: () => true, starter: async () => kept.globals.pty, onStarted: (term, tell) => tell(true),
+    touch(session) { told.push(['touch', session.projectPath]); }, saveNote(session) { told.push(['save', session.projectPath]); },
+  };
+  const k = boot({ blocks: ['resolve', 'open'], globals: { ...on.globals, keptSessions } });
+  assert.equal((await k.invoke('open-terminal', k.window(), 't1', PROJECT, true, { type: 'terminal' })).ok, true);
+  assert.equal((await k.invoke('open-terminal', k.window(), 's1', PROJECT, true, undefined)).ok, true);
+  assert.deepEqual([on.spawned.length, kept.spawned.length], [0, 2]);
+  assert.deepEqual(told, [['save', PROJECT], ['save', PROJECT]]);
+  kept.spawned[1].emitData('hello');
+  assert.deepEqual(told.at(-1), ['touch', PROJECT]);
+});
+
 test('open-terminal: a terminal that comes back after a restart is in the project and the track it was filed in', async () => {
   const env = spawnFakes();
   env.globals.getMeta = (id) => (id === 'filed' ? { projectId: 'proj-1', trackId: 'track-1' } : null);
@@ -1514,6 +1548,33 @@ test('main pty wiring (pin, second case changed by the crash guard): the exit re
     const { proc } = await start(h, env, a, 's1');
     proc.emitExit({ exitCode: 0, signal: undefined });
     assert.deepEqual(got(a, 'process-exited'), [['process-exited', 's1', 0, undefined, false]]);
+  });
+
+  await t.test('one that ended because what kept it running has ended says that', async () => {
+    const env = spawnFakes();
+    const offered = [];
+    const h = boot({ blocks: ['resolve', 'open'], globals: {
+      ...env.globals, sessionRestore: { schedule() {}, isFrozen: () => false, noteOpened: () => () => {}, noteLost: ({ id }) => offered.push([id, h.registry.ownerId(id)]) },
+    } });
+    const a = h.window();
+    const { proc } = await start(h, env, a, 's1');
+    proc.emitExit({ exitCode: 1, lost: true });
+    assert.deepEqual(offered, [['s1', a.id]], 'the next start offers it, in the window it still had then');
+    const [, , , , , notStarted, reason] = got(a, 'process-exited')[0];
+    assert.equal(notStarted, null, 'it had started: its text has to stay');
+    assert.match(reason, /that keeps sessions running has ended/);
+    const early = await start(h, env, a, 's2');
+    early.proc.pid = 0;
+    early.proc.emitExit({ exitCode: 1, lost: true });
+    assert.match(got(a, 'process-exited')[1][5], /that keeps sessions running has ended/);
+
+    // One that came back after a start of the app: kept-return.js listens through an object of its own.
+    let end;
+    const session = { pty: { pid: 77 }, exited: false, outputBuffer: [], outputBufferSize: 0 };
+    h.activeSessions.set('back', session);
+    h.contexts.open.listenTo('back', session, { onData() {}, onExit: (tell) => { end = tell; }, on() {} });
+    end({ exitCode: 1, lost: true });
+    assert.equal(got(a, 'process-exited')[2][5], null, 'it had started long ago: its text has to stay');
   });
 
   await t.test('the record and the owner are cleared and its MCP server is shut down; the session next to it is untouched', async () => {
@@ -1976,7 +2037,7 @@ test('main pty wiring (pin): delete-track with archive marks and kills each live
 // --- Pin 8: before-quit ---
 
 /** The steps of before-quit that the fakes below note, in today's order, on each side of the terminal kills. */
-const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'ctxWatch.close', 'memoryIndex.close', 'sessionCache.close', 'searchStore.close', 'tokenUsage.shutdown'];
+const BEFORE_THE_KILLS = ['shutdownAllMcp', 'taskManager.shutdown', 'sessionMove.dragCancel', 'dragProxy.destroy', 'projectsWatcher.close', 'ctxWatch.close', 'slowLook.stop', 'memoryIndex.close', 'sessionCache.close', 'searchStore.close', 'knowledge.close', 'tokenUsage.shutdown'];
 const AFTER_THE_KILLS = ['pty.closeAll', 'projects.stopPlanWatchers', 'fileNames.stop', 'scheduleTickerStop', 'custody.reap', 'driverStore.releaseLock'];
 
 /**
@@ -2001,9 +2062,11 @@ function quitFakes({ failing = [] } = {}) {
     dragProxy: { destroy: step('dragProxy.destroy') }, answerBox: { destroy() {} },
     projectsWatcher: { close: step('projectsWatcher.close') },
     ctxWatch: { close: step('ctxWatch.close') },
+    slowLook: { stop: step('slowLook.stop') },
     memoryIndex: { close: step('memoryIndex.close') },
     sessionCache: { close: step('sessionCache.close') }, sessionLinks: { close() {} },
     searchStore: { close: step('searchStore.close') },
+    knowledge: { close: step('knowledge.close') },
     tokenUsageInitTimer: null,
     tokenUsage: { shutdown: step('tokenUsage.shutdown') },
     pty: { closeAll: step('pty.closeAll') },
@@ -3448,7 +3511,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
   const NOTE = { v: 1, session_id: ID };
   // Two cuts joined: the id pattern main.js already has, then the detector's wiring.
   const text = cut('main.js', 'const CTX_ID_RE = ', '// → { value, code }: code')
-    + cut('main.js', "const sessionTransitions = require('./session-transitions');", '// --- fs.watch on projects directory ---');
+    + cut('main.js', "const sessionTransitions = require('./session-transitions');", '// The sessions that went on while the app was closed.');
   const run = (env) => {
     let given = null;
     const reads = [];

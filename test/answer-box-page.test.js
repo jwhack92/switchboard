@@ -31,10 +31,10 @@ async function boot(rows, { reply = { ok: true }, sent = { sent: true, why: '' }
   document.getElementById = (id) => document.querySelector(`#${id}`);
   window.api = {
     onAnswerBox: (cb) => { at.tell = cb; }, ready() {}, height: (px) => at.heights.push(px),
-    close: () => at.calls.push('close'), show: (id) => at.calls.push(`show ${id}`), seen: (id) => at.calls.push(`seen ${id}`),
+    close: () => at.calls.push('close'), show: (id) => at.calls.push(`show ${id}`), seen: (id, at_) => at.calls.push(`seen ${id} ${at_}`),
     rows: async () => at.rows, words: async () => at.words,
     answerQuestion: async ({ sessionId, key, n, asked }) => { at.calls.push(`answer ${sessionId} ${key} ${n} ${asked}`); return at.reply; },
-    send: async (id, text) => { at.calls.push(`send ${id} ${text}`); return at.sent; },
+    send: async (id, text, since) => { at.calls.push(`send ${id} ${text}`); at.sentFor = since; return at.sent; },
   };
   class Clock extends Date { static now() { return at.now; } }
   load(SOURCE, { file: 'public/answer-box.js', globals: {
@@ -194,9 +194,10 @@ test('one that cannot be answered here says so, and Mark as read takes a finishe
   await at.key('PageDown');
   assert.equal(at.id('seen').hidden, false);
   at.rows = [at.rows[0]];
+  at.rest();
   at.id('seen').click();
   await settle();
-  assert.deepEqual([at.calls, at.name()], [['seen b'], 'Name a']);
+  assert.deepEqual([at.calls, at.name()], [['seen b 6'], 'Name a']);
 });
 
 test('closed while a message is on its way: it is sent, and its text does not come back', async () => {
@@ -229,6 +230,95 @@ test('closed and opened again while the questions are read: they are read once m
   arrive[1]([asks('b')]);
   await settle();
   assert.deepEqual([arrive.length, at.name()], [2, 'Name b']);
+});
+
+test('back from another program, the keys begin anew; a click says that the user is here', async () => {
+  const at = await boot([asks('a')]);
+  at.rest();
+  await at.key('1');
+  at.page.dispatch(at.page.window, { type: 'blur' });
+  at.rest(60000);
+  at.page.dispatch(at.page.window, { type: 'focus' }); // its key, while the user types there
+  await at.key('Enter');
+  assert.deepEqual(at.calls, [], 'the Enter was for the other program');
+  at.rest();
+  await at.key('Enter');
+  assert.equal(at.calls.length, 1);
+
+  const other = await boot([done('a')]);
+  other.page.dispatch(other.page.window, { type: 'focus' });
+  other.page.dispatch(other.field(), { type: 'mousedown' });
+  other.rest(100);
+  assert.equal(other.page.press('x').defaultPrevented, false, 'no letter is lost');
+});
+
+test('a text that is being written stays when its session no longer waits, works or asks: nothing takes its place', async () => {
+  for (const next of [[], [asks('b')], [done('b')], [asks('a')]]) {
+    const at = await boot([done('a')]);
+    at.rest();
+    await at.key('x');
+    const field = at.field();
+    field.value = 'half a sen';
+    await at.change(next);
+    assert.deepEqual([at.field(), at.focus(), at.name()], [field, field, 'Name a'], JSON.stringify(next));
+    assert.match(at.page.document.querySelector('.ab-hint').textContent, /Your text stays here/);
+    assert.equal(at.id('seen').hidden, true);
+    assert.equal(at.id('next').hidden, !next.length);
+    assert.equal(at.page.press('y').defaultPrevented, false, 'the keys go on');
+    await at.key('PageDown');
+    assert.equal(at.name(), next.length ? `Name ${next[0].sessionId}` : 'Name a', 'also to its own question');
+    at.tell('closed');
+    at.rows = [done('a', 99)];
+    at.tell('open', at.rows);
+    await settle();
+    assert.equal(at.field().value, 'half a sen');
+  }
+});
+
+test('its session finishes another turn while the text is written: the text and the keys stay, the new words are read, and no Enter in that moment sends', async () => {
+  const at = await boot([done('a')]);
+  at.rest();
+  await at.key('x');
+  const field = at.field();
+  field.value = 'and now blue';
+  at.words = 'Shall I delete it?';
+  await at.change([done('a', 90)]);
+  assert.deepEqual([at.field(), at.focus(), at.page.document.querySelector('.ab-text').textContent], [field, field, 'Shall I delete it?']);
+  await at.key('Enter');
+  assert.deepEqual(at.calls, []);
+  assert.match(at.id('says').textContent, /just changed: look, and press again/);
+  at.rest();
+  await at.key('Enter');
+  assert.deepEqual([at.calls, at.sentFor], [['send a and now blue'], 90]);
+});
+
+test('a click meant for the session before marks nothing as read and sends no older text', async () => {
+  const at = await boot([done('a'), done('b')]);
+  at.rest();
+  at.field().value = 'blue';
+  await at.key('PageDown');
+  await at.key('PageUp'); // too early
+  at.rest();
+  await at.key('PageUp');
+  assert.equal(at.field().value, 'blue');
+  at.page.document.querySelector('.ab-write button').click();
+  at.id('seen').click();
+  await settle();
+  assert.deepEqual([at.calls, at.name()], [[], 'Name a']);
+});
+
+test('what may have been sent is not said to be not sent, and is not there to be sent again', async () => {
+  const at = await boot([done('a')], { sent: { sent: false, unsure: true, kept: true, why: 'It may have been sent: look at the terminal.' } });
+  at.rest();
+  at.field().value = 'blue';
+  await at.key('Enter');
+  assert.deepEqual([at.id('says').textContent, at.field().value], ['It may have been sent: look at the terminal. The text is in the next messages of the session.', '']);
+  at.page.window.api.send = async () => { throw new Error('gone'); };
+  at.field().value = 'green';
+  at.field().focus();
+  at.rest();
+  await at.key('Enter');
+  assert.deepEqual([at.id('says').textContent, at.field().value], ['Whether it was sent is not known. Open the session.', 'green']);
 });
 
 test('text of a session is only ever text', () => {

@@ -27,7 +27,8 @@
 .viewer-outside-btn:focus-visible { outline: 1px solid var(--c-accent-82); outline-offset: -1px; }
 
 /* "Open…": a word between icons. */
-.viewer-open-btn { flex-shrink: 0; white-space: nowrap; }
+.viewer-open-btn, .plan-session-btn { flex-shrink: 0; white-space: nowrap; }
+.plan-session-btn[hidden] { display: none; }
 
 /* The list of recent files (recent-files.js); the rest is the quick switcher's. */
 .recent-file-icon { display: inline-flex; flex-shrink: 0; color: var(--c-quiet-73); }

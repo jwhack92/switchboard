@@ -58,8 +58,11 @@ const {
 const { cmdStartsBatch, commandForShell, findExecutable, isPowerShell, windowsCommandLine, withExitSuffix } = require('./launch-plan');
 const { cmdCommandLine } = require('./windows-quote');
 const { QUIT_WAIT_MS } = require('./pty-quit');
+const { createDeflate, createInflate } = require('./small-zlib');
 
 const MAX_BUFFER_SIZE = 256 * 1024;
+const deflate = createDeflate();
+const inflate = createInflate();
 
 let nodePty = null;
 function defaultPty() {
@@ -125,7 +128,7 @@ function createTaskManager(options = {}) {
       stopRequested: !!run.stopRequested,
       virtual: !!run.virtual,
     };
-    if (includeOutput) result.output = run.outputBuffer.join('');
+    if (includeOutput) result.output = outputOf(run);
     return result;
   }
 
@@ -139,10 +142,30 @@ function createTaskManager(options = {}) {
     }
   }
 
+  /**
+   * Every task that ever ran keeps its output, for its log. Of one that has
+   * ended it is kept packed, in about a tenth of the memory; nothing is dropped.
+   */
+  function packOutput(run) {
+    if (run.packedOutput || !run.outputBuffer.length) return;
+    const text = run.outputBuffer.join('');
+    if (!text.isWellFormed()) return; // half a character would not come back as it was
+    run.packedOutput = deflate(text);
+    run.outputBuffer = [];
+  }
+
+  function outputOf(run) {
+    return run.packedOutput ? inflate(run.packedOutput) : run.outputBuffer.join('');
+  }
+
   function appendOutput(run, data, visited = new Set()) {
     if (!run || visited.has(run.key)) return;
     visited.add(run.key);
     const text = String(data);
+    if (run.packedOutput) {
+      run.outputBuffer = [outputOf(run)];
+      run.packedOutput = null;
+    }
     run.outputBuffer.push(text);
     run.outputBufferSize += Buffer.byteLength(text);
     trimBuffer(run);
@@ -164,6 +187,7 @@ function createTaskManager(options = {}) {
         state: 'idle',
         outputBuffer: [],
         outputBufferSize: 0,
+        packedOutput: null,
         subscribers: new Set(),
         children: new Set(),
       };
@@ -186,6 +210,7 @@ function createTaskManager(options = {}) {
     run.inputWarned = false;
     run.outputBuffer = [];
     run.outputBufferSize = 0;
+    run.packedOutput = null;
     run.children = new Set();
     run.orchestrationPending = virtual;
     run.process = null;
@@ -260,6 +285,7 @@ function createTaskManager(options = {}) {
     emitState(run);
     // A task with a command that never came to it: its dependencies go their own way.
     if (run.type !== 'compound') dropDependencies(run);
+    packOutput(run);
   }
 
   function finishRun(run, exitCode, signal) {
@@ -281,6 +307,7 @@ function createTaskManager(options = {}) {
     if (run.resolveExit) run.resolveExit(run);
     run.resolveExit = null;
     for (const subscriberKey of run.subscribers) syncCompound(runs.get(subscriberKey));
+    if (run.state !== 'running') packOutput(run); // what waited for its end may have started it again
   }
 
   /** From here on the run is about its own process, not about the tasks it needed. */

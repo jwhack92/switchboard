@@ -24,7 +24,7 @@ function withoutContent(text) {
     .replace(/(?:\.\.\.)?"[^]{0,200}?"(?:\.\.\.)?(?= is not valid JSON)/g, '[text]')
     .replace(/(Unexpected token )(?:'[^]{1,8}?'|[^\s'])(?=,| in JSON)/gu, '$1[character]')
     // https://name:word@host, as git and other programs repeat an address they were given.
-    .replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^\s/?#'"<>]+@/gi, '$1')
+    .replace(/\b([a-z][a-z0-9+.-]{0,20}:\/\/)[^\s/?#]+@/gi, '$1')
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 }
 

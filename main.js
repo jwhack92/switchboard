@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
+const { startMcpServer, takeBackMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
 const { transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -151,7 +151,17 @@ const ptyLaunches = require('./pty-spawn').createPtySpawner({ pty: require('node
 // A login shell that is stopped before it is ready starts nothing any more (late-start.js).
 const lateStart = require('./late-start').createLateStart({ pty: ptyLaunches, closePty, dir: path.join(app.getPath('userData'), 'stopped-starts'), log });
 const pty = require('./pty-quit').createPtyKeeper({ pty: lateStart, closePty: lateStart.closePty, releasePty, log });
-const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log });
+const quitWait = require('./quit-wait').holdQuitForTerminals({ app, launches: ptyLaunches, log, leaving: () => keptSessions.leaving() });
+// With "Keep sessions running when Switchboard closes" the terminals of sessions are started by another process.
+const keptSessions = require('./kept-sessions').createKeptSessions({
+  dir: path.join(app.getPath('userData'), 'terminals'), stopsDir: path.join(app.getPath('userData'), 'stopped-starts'), log,
+  pty, onStarted: ptyLaunches.onStarted,
+  isOn: () => (getSetting('global')?.keepSessionsRunning ?? SETTING_DEFAULTS.keepSessionsRunning) === true,
+  isEnding: () => sessionRestore.isFrozen(),
+  sessions: () => activeSessions, idOf: (session) => sessionTransitions.keyOf(session), // made further down
+  onTrouble: () => keptNotice.changed(),
+});
+const keptNotice = require('./kept-notice').createKeptNotice({ ipcMain, registry, kept: keptSessions, held: () => sessionRestore.unreached().length });
 // projects.js owns scheduling. `scanSchedules` reads the older schedule-*.md files: it feeds
 // projects.importLegacySchedules once per launch, which turns each file into
 // a folder schedule in the DB. schedule-ipc.js reads them too (see its init
@@ -414,6 +424,7 @@ let whileAway = null;    // too
 let planUse = null;      // too
 let pullChecks = null;   // too
 let sessionAside = null; // too
+let keptReturn = null;   // too
 let nextMessages = null; // too
 let startSets = null;    // too
 const sessionSignals = createSessionSignals({
@@ -441,6 +452,7 @@ const sessionSignals = createSessionSignals({
     if (agentsPage) agentsPage.runningChanged();
     if (scheduleRuns) scheduleRuns.changed(id, entry);
     if (whileAway) whileAway.changed(id, entry);
+    keptSessions.touch(activeSessions.get(id));
     if (planUse) planUse.signals(id, entry);
     if (nextMessages) nextMessages.changed(id, entry);
     if (pullChecks) pullChecks.signals(id, entry);
@@ -453,7 +465,8 @@ sessionAside = require('./session-aside').createSessionAside({
   load: () => getSetting('sessionsAside'), save: (list) => setSetting('sessionsAside', list),
   isArchived: (id) => !!getMeta(id)?.archived,
   errorOf: (id) => errorWord(sessionSignals.entry(id)),
-  comesBack: (id) => sessionRestore.isFrozen() || sessionRestore.waits(id), // at a quit it only seems to have ended
+  // At a quit it only seems to have ended, and one that may still run out of reach has not.
+  comesBack: (id) => sessionRestore.isFrozen() || sessionRestore.waits(id) || keptSessions.isUnsure(),
   changed: (id) => sessionSignals.changed(id),
 });
 const settingsNow = () => ({ ...SETTING_DEFAULTS, ...getSetting('global') });
@@ -489,6 +502,12 @@ const quitQuestion = require('./quit-wiring').askBeforeQuit({
   settings: settingsNow,
   ending: () => sessionRestore.isFrozen(),
   openSession: (id) => sessionOutside.open(id),
+  goesOn: keptSessions.goesOn,
+  prepare: () => keptScreens.take(),
+});
+const keptScreens = require('./kept-screens').createKeptScreens({
+  ipcMain, registry, log, sessions: activeSessions, goesOn: keptSessions.goesOn, handover: sessionHandover,
+  activeIn: (windowId) => sessionRestore.activeIn(windowId),
 });
 // Dark, light, or as the system is.
 const { createAppLook, showWhenDrawn } = require('./app-look');
@@ -574,7 +593,8 @@ workflowScanner = createWorkflowScanner({
   onChange: (key) => sessionSignals.changed(key),
   onTick: () => {
     if (ctxWatch.blind()) sessionSignals.refreshTurns(); else sessionSignals.refreshDueTurns();
-    sessionAside.look();
+    if (!keptReturn?.isBusy()) sessionAside.look();
+    keptSessions.touchAll();
     taskbar.update(sessionSignals.snapshot());
   },
   changesKnown: () => !!projectsWatcher && projectsWatcher.running(),
@@ -628,7 +648,15 @@ sessionTasks = require('./session-tasks').createSessionTasks({
   projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.changed(key),
   isSeen: () => registry.allWindows().some((win) => win.isVisible() && !win.isMinimized()),
 });
-app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore']) win.on(name, sessionTasks.seen); });
+// Windows says only 'maximize' of a minimized window that was maximized before.
+app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore', 'maximize', 'focus']) win.on(name, sessionTasks.seen); });
+
+// What no watch told of is found by a look at the files of the running sessions.
+const slowLook = require('./slow-look').createSlowLook({
+  projectsDir: PROJECTS_DIR, activeSessions, log,
+  readStatuses: () => { cliStatus.readAgain(); sessionTasks.seen(); },
+  tell: (filename) => projectsWatcher?.missed(filename),
+});
 
 // --- The files of a session, and those two sessions changed (session-files.js) ---
 sessionFiles = require('./session-files').createSessionFiles({
@@ -665,6 +693,7 @@ planUse = require('./plan-use').createPlanUse({
   activeSessions, registry, log, findSession: resolveLiveSession, turns: typingTurns,
   load: () => getSetting('planUse'), save: (value) => setSetting('planUse', value),
   noteLimit: (session, id, limit) => sessionSignals.noteLimit(session, id, limit),
+  noteFailed: (session, id, text) => sessionSignals.noteFailed(session, id, text),
   readLimit: (id) => sessionFiles.limit(id),
   lastDone: (id) => sessionFiles.lastDone(id),
   isAside: (id) => isAside(id) || !!getMeta(id)?.archived, // put away for good
@@ -734,6 +763,19 @@ function sessionHasTranscript(projectFolder, sessionId) {
   try { return fs.readdirSync(PROJECTS_DIR).some(isIn); } catch { return true; }
 }
 
+/** What the record is made from, of one session. */
+const inRecord = (id, session) => ({
+  id,
+  projectPath: session.projectPath,
+  projectFolder: session.projectFolder,
+  ownerWindowId: registry.ownerId(id),
+  isPlainTerminal: session.isPlainTerminal,
+  keptTerminal: session.isPlainTerminal && isKeptTerminal(session, getMeta(id)),
+  exited: session.exited,
+  stopRequested: session.stopRequested,
+  isKept: keptSessions.isKept(session),
+});
+
 const sessionRestore = createRestoreController({
   readSnapshot: () => getSetting('sessionRestore'),
   writeSnapshot: (snapshot) => setSetting('sessionRestore', snapshot),
@@ -743,18 +785,10 @@ const sessionRestore = createRestoreController({
     // window is kept (its sessions are open), at the place it restores to.
     windows: registry.allWindows().sort((a, b) => a.id - b.id)
       .map((w) => ({ id: w.id, bounds: w.isMinimized() ? w.getNormalBounds() : w.getBounds() })),
-    sessions: [...activeSessions].map(([id, session]) => ({
-      id,
-      projectPath: session.projectPath,
-      projectFolder: session.projectFolder,
-      ownerWindowId: registry.ownerId(id),
-      isPlainTerminal: session.isPlainTerminal,
-      keptTerminal: session.isPlainTerminal && isKeptTerminal(session, getMeta(id)),
-      exited: session.exited,
-      stopRequested: session.stopRequested,
-    })),
+    sessions: [...activeSessions].map(([id, session]) => inRecord(id, session)),
     closed: windowReturn.all(),
   }),
+  isArchived: (id) => !!getMeta(id)?.archived,
   setTimeout, clearTimeout,
   nowIso: () => new Date().toISOString(),
   onError: (err) => log.error('[restore] the record of the open sessions could not be read or saved:', err),
@@ -1120,6 +1154,8 @@ const sessionKeep = require('./session-keep').createSessionKeep({
   limitGb: () => getSetting('global')?.keepCopiesGb ?? SETTING_DEFAULTS.keepCopiesGb,
   changed: () => sessionCache.notifyRendererProjectsChanged('sessions'),
   indexed: (folder, id) => { searchStore.changed(folder, [id]); sessionCache.refreshFolder(folder, [id]); },
+  isOpen: (id) => runsInTerminal(id), openAnywhere: () => sessionElsewhere.maybeOpen(),
+  tell: () => registry.sendToOne('kept-copies-note'),
 });
 sessionKeep.registerIpc(ipcMain);
 app.on('will-quit', sessionKeep.close);
@@ -1277,6 +1313,7 @@ const sessionAttempts = require('./session-attempts').registerSessionAttempts({
 const gitLand = require('./git-land-ipc').registerGitLandIpc({
   ipcMain, log, projects, worktrees: gitWorktrees.worktrees,
   sessionFolders: () => [...getAllCached(), ...activeSessions.values()].map((session) => session.projectPath),
+  cachedFolder: (id) => getCachedSession(id)?.projectPath, liveFolder: (id) => resolveLiveSession(id).session?.projectPath,
   told: folderTold.tell,
 });
 
@@ -2040,7 +2077,7 @@ ipcMain.handle('read-plan', (_event, filename) => {
     return { ...readTextFile(filePath), filePath };
   } catch (err) {
     console.error('Error reading plan:', err);
-    return { content: '', filePath: '', error: err.code === 'ENOENT' ? 'This plan is not there any more.' : err.message };
+    return { content: '', filePath: '', missing: err.code === 'ENOENT', error: err.code === 'ENOENT' ? 'This plan is not there any more.' : err.message };
   }
 });
 
@@ -2146,6 +2183,7 @@ try {
       sidecar: sidecar.value, state: state.value,
       codes: { sidecar: sidecar.code, state: state.code, handoff: handoffCode },
       handoffReadable,
+      hook: fs.existsSync(ctxDir), // it makes the folder at its first note
     };
     // `busy` only when main actually knows: the session is running and a title
     // that says busy or idle has been read at least once (_titleBusy is set
@@ -2365,12 +2403,28 @@ try {
   try { log.error('[handoff-off] handler registration failed', err); } catch {}
 }
 
+// --- IPC: knowledge folders, handoffs and the links between notes (knowledge-ipc.js) ---
+const { registerKnowledgeIpc, KNOWLEDGE_FOLDERS } = require('./knowledge-ipc');
+const { createMemoryIndex, folderToShortPath } = require('./memory-index');
+const knowledge = registerKnowledgeIpc({
+  ipcMain, dialog, registry, log, getSetting, setSetting,
+  claudeDir: CLAUDE_DIR,
+  projectName: (slug) => (getFolderMeta(slug)?.projectPath || '').split(/[\\/]/).filter(Boolean).slice(-2).join('/') || folderToShortPath(slug),
+  reachable: folderAccess.reachable,
+  answers: (file) => folderAccess.answers(file),
+  entryIds: dbModule.searchEntryIds,
+  findRows: searchByType,
+  searchMemory: (query, titleOnly) => searchSmall({ byType: searchByType, texts: dbModule.getSearchTexts }, 'memory', query, titleOnly),
+  deleteRows: dbModule.deleteSearchEntries,
+  writeRows: upsertSearchEntries,
+});
+
 // --- IPC: get-memories ---
 // The scan and its search rows → memory-index.js. Read by the Memory tab, once at the start (files
 // written while the app was closed) and by the projects watcher (files written while it is open).
 // A pass is asynchronous: what of it holds this thread is named for the stall log here.
 const inMemoryIndex = (fn) => mainStall.named('memory index', fn);
-const memoryIndex = require('./memory-index').createMemoryIndex({
+const memoryIndex = createMemoryIndex({
   claudeDir: CLAUDE_DIR,
   projectsDir: PROJECTS_DIR,
   hiddenProjects: () => visibleHiddenSet((getSetting('global') || {}).hiddenProjects),
@@ -2378,8 +2432,10 @@ const memoryIndex = require('./memory-index').createMemoryIndex({
   deriveProjectPath: inMemoryIndex(deriveProjectPath),
   reachable: folderAccess.reachable,
   surface: inMemoryIndex((filePath) => memoryPaths.surface(filePath)),
-  keepRows: (ids) => dbModule.keepSearchEntries('memory', ids),
-  writeRows: upsertSearchEntries,
+  // The links are read from the same rows, first: they do not need the database.
+  keepRows: (ids) => { knowledge.keepMemory(ids); dbModule.keepSearchEntries('memory', ids); },
+  writeRows: (rows) => { knowledge.memoryRows(rows); upsertSearchEntries(rows); },
+  passed: knowledge.memoryPassed,
   log,
 });
 ipcMain.handle('get-memories', () => memoryIndex.list());
@@ -2472,7 +2528,12 @@ ipcMain.handle('get-setting', (_event, key) => {
   return getSetting(key);
 });
 
+// Main alone writes the list of knowledge folders: every folder in it is one the page may read.
+const isOwnSetting = (key) => String(key) === KNOWLEDGE_FOLDERS;
+const OWN_SETTING = { ok: false, error: 'This setting is changed with the folder picker only.' };
+
 ipcMain.handle('set-setting', (_event, key, value) => {
+  if (isOwnSetting(key)) return OWN_SETTING;
   setSetting(key, value);
   return { ok: true };
 });
@@ -2487,6 +2548,7 @@ ipcMain.handle('merge-setting', (_event, key, patch, unset = []) => {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'patch must be an object' };
   }
+  if (isOwnSetting(key)) return OWN_SETTING;
   if (!Array.isArray(unset)) return { ok: false, error: 'unset must be a list of keys' };
   const value = mergeSetting(key, patch, unset);
   // A key that was taken out counts as its default from now on.
@@ -2504,6 +2566,7 @@ function globalSettingsSaved(now, value) {
   sessionOutside.settingsSaved(now);
   taskbar.update(sessionSignals.snapshot());
   keepAwake.settingsSaved(now);
+  if ('keepSessionsRunning' in now) keptSessions.tidy();
   sessionKeep.settingsSaved(now);
   appLook.settingsSaved(now);
   fromAnywhere.settingsSaved(now);
@@ -2651,9 +2714,11 @@ const SETTING_DEFAULTS = {
   startSetOnStartup: '',
   // One question before a quit that would stop work (quit-question.js).
   askBeforeQuit: true,
+  // Sessions and terminals go on when the app ends (kept-sessions.js).
+  keepSessionsRunning: false,
   // The computer does not go to sleep while a session works (keep-awake.js).
   keepAwake: false,
-  // How much the copies of sessions may use, in GB; 0: no copies (session-keep.js).
+  // How much the copies of sessions may use, in GB: over it the oldest go; 0: no new ones (session-keep.js).
   keepCopiesGb: 2,
 };
 
@@ -2839,6 +2904,8 @@ ipcMain.handle('get-active-terminals', () => {
       terminals.push({
         sessionId,
         projectPath: session.projectPath,
+        projectId: session.projectId,
+        trackId: session.trackId,
         ownerWindowId: registry.ownerId(sessionId),
       });
     }
@@ -2861,6 +2928,7 @@ ipcMain.handle('stop-session', async (_event, sessionId, options) => {
     return { ok: false, error: 'not running' };
   }
   session.stopRequested = true;
+  keptSessions.saveNote(session); // the end may only be seen by the next start of the app
   const sent = ptyGuard.kill(session, '[stop]', { sessionId });
   if (!sent.ok) {
     mainFaults.report('stop-failed', sent.cause, { sessionId });
@@ -2972,6 +3040,210 @@ ipcMain.handle('open-terminal', async (event, sessionId, ...rest) => {
   return result;
 });
 
+/** What main keeps about a terminal that is there, in activeSessions. */
+function terminalRecord(ptyProcess, fields) {
+  return {
+    pty: ptyProcess, exited: false,
+    outputBuffer: [], outputBufferSize: 0, altScreen: false,
+    firstResize: true,
+    ...fields,
+  };
+}
+
+/** From here on the output and the end of a terminal reach its record and its window. sessionId: the id it is listed under now. */
+function listenTo(sessionId, session, ptyProcess) {
+  ptyProcess.onData(data => {
+    const currentId = session.realSessionId || sessionId;
+    // The first output lets the guard apply a size it was holding (pty-guard.js).
+    ptyGuard.markOutput(session);
+
+    // Parse OSC sequences (title changes, progress, notifications, etc.)
+    // Two passes over a chunk: all its titles (OSC 0) are read first, then
+    // its OSC 9 texts. So a progress report is weighed against the last title
+    // of its own chunk even when it was written ahead of that title, and a
+    // busy event leaves before a notification written ahead of the title.
+    // A sequence the last chunk left unfinished is read with this one (osc-text.js).
+    const text = takeOscText(session, data);
+    if (text.includes('\x1b]')) {
+      const oscMatches = text.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+      for (const m of oscMatches) {
+        const code = m[1];
+        const payload = m[2].slice(0, 120);
+        // Detect Claude CLI busy state from OSC 0 title (spinner chars = busy, ✳ = idle)
+        if (code === '0') {
+          // What a title means is the harness's business: Claude prefixes a
+          // working session's title with a spinner frame (braille through
+          // 2.1.227, the half-circles U+25D0-U+25D3 from 2.1.228) and an idle
+          // one with U+2733. See harnesses/claude.js parseTitleState.
+          const titleState = claudeHarness.parseTitleState(payload);
+          // Remembered for the OSC 9;4 handler below, which trusts the title
+          // over a progress report from any process in the PTY. Only a title
+          // that actually says something updates it — a plain title (null)
+          // leaves the last real reading standing rather than reading as idle.
+          // _idleSince and _titleText are for the notifications below.
+          if (titleState === 'idle' && session._titleBusy !== false) session._idleSince = Date.now();
+          if (titleState) session._titleText = payload.slice(1).trim();
+          if (titleState) session._titleBusy = titleState === 'busy';
+          const isBusy = titleState === 'busy';
+          const isIdle = titleState === 'idle';
+          // Keep the raw codepoint in the log. A glyph the harness does not
+          // recognise reads as state=none, which is indistinguishable from a
+          // plain title — and it was exactly this field that caught Claude
+          // 2.1.228 moving the spinner from braille to half-circles. The line
+          // is written only when harnesses' titleLogDue says it is due, and the
+          // same answer says whether the character is remembered in
+          // _titleSeen. _titleNow is the LATEST title's state; _titleBusy is
+          // the last TELLING title's (read by read-ctx-state), so the two
+          // differ after a plain or unrecognised title.
+          const firstChar = payload.trim()[0];
+          const cp = firstChar ? 'U+' + firstChar.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : 'none';
+          const titleNow = titleState || 'none';
+          const titleSeen = session._titleSeen || (session._titleSeen = new Set());
+          const titleLog = titleLogDue({ state: titleNow, previous: session._titleNow, codePoint: cp, seen: titleSeen });
+          if (titleLog.due) log.debug(`[OSC 0] session=${currentId} char=${cp} state=${titleNow} wasBusy=${!!session._cliBusy}`);
+          if (titleLog.remember) titleSeen.add(cp);
+          session._titleNow = titleNow;
+          if (titleState) cliStatus.titleSaid(session, titleState);
+          if (cliStatus.knows(session)) continue;
+          if (isBusy && !session._cliBusy) {
+            session._cliBusy = true;
+            session._busySince = Date.now();
+            session._oscIdle = false;
+            log.debug(`[OSC 0] session=${currentId} → BUSY`);
+            registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+            sessionSignals.noteBusy(session, currentId, true);
+          } else if (isIdle && session._cliBusy) {
+            session._cliBusy = false;
+            session._oscIdle = true;
+            log.debug(`[OSC 0] session=${currentId} → IDLE`);
+            registry.sendToOwner(currentId, 'cli-busy-state', currentId, false);
+            sessionSignals.noteBusy(session, currentId, false);
+          }
+        }
+      }
+      // Parse iTerm2 OSC 9 sequences (terminated by BEL \x07 or ST \x1b\\)
+      const osc9Matches = text.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
+      for (const osc9 of osc9Matches) {
+        const payload = osc9[1];
+        // OSC 9;4 progress: 4;0; = clear/done, 4;1;N = running at N%, 4;2;N = error, 4;3; = indeterminate
+        if (payload.startsWith('4;')) {
+          const level = payload.split(';')[1];
+          log.debug(`[OSC 9;4] session=${currentId} level=${level} wasBusy=${!!session._cliBusy} titleNow=${session._titleNow || 'none'}`);
+          // A report of level 1 to 3 raises busy only while the latest title
+          // does not say idle (harnesses' progressBusyState): the title is the
+          // program's own word. A session whose latest title is a spinner is
+          // busy already. A plain terminal, an unrecognised title and a new
+          // session before its first idle title are treated as before: the
+          // report raises busy.
+          //
+          // The skip of level 0 is a rule kept in main.js on purpose (the
+          // conventions name it): the end of progress is never read as
+          // finished, whatever a rule in another file answers. Any program in a
+          // plain terminal sends it (curl, npm, git clone), and "finished" is
+          // spoken: the app would talk at you because a download finished.
+          if (level === '0') continue;
+          if (cliStatus.knows(session)) continue;
+          const titleIdle = session._titleNow === 'idle';
+          if (progressBusyState({ level, titleIdle }) === 'busy') {
+            if (!session._cliBusy) {
+              session._cliBusy = true;
+              session._busySince = Date.now();
+              session._oscIdle = false;
+              log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
+              registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
+              sessionSignals.noteBusy(session, currentId, true);
+            }
+          } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
+            log.debug(`[OSC 9;4] session=${currentId} level=${level} ignored: title says idle`);
+          }
+        } else if (isOsc9Command(payload)) {
+          log.debug(`[OSC 9] session=${currentId} command=${payload.split(';')[0]} ignored`);
+        } else {
+          // Regular notification (attention, permission, etc.)
+          const notice = cliStatus.weigh(session, claudeHarness.classifyNotification(payload, {
+            title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
+          }));
+          log.info(`[OSC 9] session=${currentId} message of ${payload.length} characters kind=${notice.kind || 'none'}`);
+          // Its signals first, as in cli-status.js.
+          if (notice.kind === 'attention') sessionSignals.noteNeedsYou(session, currentId, notice.text);
+          registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
+        }
+      }
+    }
+
+    // Standalone BEL (not part of an OSC sequence)
+    if (data.includes('\x07') && !text.includes('\x1b]')) {
+      log.info(`[BEL] session=${currentId}`);
+    }
+
+    if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
+
+    // Buffer output, for a plain terminal without the redraw after a new size (resize-redraw.js)
+    if (session.cloud) cloudSessions.printed(session, data);
+    keepPiece(session, data, MAX_BUFFER_SIZE, MOVING_MAX);
+
+    // Only the window displaying this session receives its output, and only once
+    // it has opened it: until then the output is held for it (session-handover.js).
+    const mark = sessionHandover.note(session, data);
+    if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
+    sessionAnswer.output(session);
+    keptSessions.touch(session);
+  });
+
+  // A terminal's own connection can report an error. After a Stop or an exit
+  // that is teardown noise; on a live terminal it goes on the fault list.
+  ptyGuard.watchPtyErrors(session, ptyProcess, (err) => mainFaults.report('pty', err, { sessionId: session.realSessionId || sessionId }));
+
+  ptyProcess.onExit(({ exitCode, signal, lost }) => {
+    ptyGuard.noteExit(session);
+    const lostWith = lost ? 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.' : null;
+    // Only one whose program had not come yet did not open. The text of the others stays.
+    if (lost && !session.pty.pid) session.startError = lostWith;
+    session.exited = true;
+    messageAll.ended(session);
+    if (session.cloud) cloudSessions.ended(session);
+    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
+    cliStatus.ended(session);
+    if (lost) sessionRestore.noteLost(inRecord(session.realSessionId || sessionId, session)); // before its window lets go of it
+    sessionRestore.schedule();
+    // Clean up MCP server
+    const mcpId = session.realSessionId || sessionId;
+    shutdownMcpServer(mcpId);
+    session.mcpServer = null;
+
+    const realId = session.realSessionId || sessionId;
+    // The id this terminal started with is touched only while it still points
+    // at THIS record. After a re-key another terminal can live under it.
+    const startIdIsOurs = sessionTransitions.keyOf(session, sessionId) === sessionId;
+    // The renderer needs to tell "the user ended this" from "this died" to
+    // decide whether to tear the terminal down or leave it up with a banner.
+    // A signal kill reports exitCode 0, so pass the signal and the
+    // stop-session flag along rather than making it guess from the code.
+    const stopRequested = !!session.stopRequested;
+    // The owning window needs to render the exit banner. Every OTHER window
+    // needs it too, because they all show this session as "running" in their
+    // sidebar (activePtyIds is app-wide by design), so they must stop.
+    session.startError ||= consoleLimitReason(session, exitCode);
+    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : lost ? [null, lostWith] : []));
+    // If a fork/plan-accept transition re-keyed this session under realId
+    // but the PTY exited before transition detection ran, also notify the
+    // renderer for the original sessionId so it doesn't stay stuck as "Running".
+    if (realId !== sessionId && startIdIsOurs) {
+      registry.broadcast('process-exited', sessionId, exitCode, signal, stopRequested);
+    }
+    activeSessions.delete(realId);
+    // Clean up the original key too in case transition detection hasn't run yet
+    if (startIdIsOurs) activeSessions.delete(sessionId);
+    sessionSignals.noteExit(session, realId !== sessionId && startIdIsOurs ? [realId, sessionId] : [realId],
+      { exitCode, signal, stopRequested });
+    // Told like every other change of owner: each window keeps a list of who
+    // shows what, and an ended session would stay "open in another window" in it.
+    for (const id of startIdIsOurs ? [realId, sessionId] : [realId]) {
+      if (registry.clearOwner(id)) registry.broadcast('session-owner-changed', { sessionId: id, windowId: null });
+    }
+  });
+}
+
 async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions) {
   // First, because it can wait: the checks below hold only until the next wait.
   if (!activeSessions.has(sessionId) && !sessionOptions?.adopt && !await folderAccess.answers(projectPath)) {
@@ -2980,6 +3252,10 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   const win = registry.windowOf(event);
   if (!win) return { ok: false, error: 'no window' };
   const windowId = win.id;
+
+  // It may have gone on without the app and be on its way back (kept-return.js). Started now it would run twice.
+  const isReturning = keptReturn.waitFor(sessionId);
+  if (isReturning) await isReturning;
 
   // An adopt that lost its session must never become a spawn. `adopt` means
   // "attach to something that already exists" — if it no longer exists,
@@ -3008,8 +3284,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   const resumes = !isNew && sessionOptions?.type !== 'terminal' && !sessionOptions?.adopt && !activeSessions.has(sessionId);
   const attachedTo = resumes && sessionOptions?.elsewhere === 'attach' ? sessionElsewhere.attachId(sessionId) : null;
   if (resumes && sessionOptions?.elsewhere !== 'open' && !attachedTo) {
-    const elsewhere = await sessionElsewhere.check(sessionId);
-    if (elsewhere) return { ok: false, error: elsewhere.background ? 'it runs in the background' : 'it runs in another program', elsewhere };
+    const elsewhere = keptReturn.outOfReach(sessionId) || await sessionElsewhere.check(sessionId);
+    if (elsewhere) return { ok: false, error: elsewhere.kept ? 'it may still run' : elsewhere.background ? 'it runs in the background' : 'it runs in another program', elsewhere };
   }
 
   // Reattach to existing session
@@ -3179,13 +3455,15 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   let startupLine = null;
   let mcpServer = null;
   let hostToken = null;
+  // With the setting off this waits for nothing and names nothing new.
+  const terminals = keptSessions.isOn() ? await keptSessions.starter() : pty;
   try {
     if (isShell) {
       // Plain terminal: interactive login shell, no claude command
       // Inject a shell function to override `claude` with a helpful message
       const claudeShim = 'claude() { printf "\\033[33mTo start a Claude session, use the + button in the sidebar.\\033[0m\\n"; return 1; }; export -f claude 2>/dev/null;';
       const tplan = planTerminal({ platform: LAUNCH_HOST.platform, profile: { path: shell, args: shellExtraArgs } });
-      ptyProcess = pty.spawn(tplan.file, tplan.args, {
+      ptyProcess = terminals.spawn(tplan.file, tplan.args, {
         name: 'xterm-256color',
         cols: 120,
         rows: 30,
@@ -3261,7 +3539,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
         return { ok: false, error: plan.error };
       }
 
-      ptyProcess = pty.spawn(plan.file, plan.args, {
+      ptyProcess = terminals.spawn(plan.file, plan.args, {
         name: 'xterm-256color',
         cols: 120,
         rows: 30,
@@ -3283,18 +3561,16 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // The window can have closed while the MCP server started. The session then
   // runs on without one, like those the window showed, for any window to open.
   const isShown = !!registry.windowById(windowId);
-  const session = {
-    pty: ptyProcess, rendererAttached: isShown, exited: false,
-    outputBuffer: [], outputBufferSize: 0, altScreen: false,
-    projectPath, firstResize: true,
-    projectFolder, knownJsonlFiles, sessionSlug,
+  const session = terminalRecord(ptyProcess, {
+    rendererAttached: isShown,
+    projectPath, projectFolder, knownJsonlFiles, sessionSlug,
     isPlainTerminal, attachedTo, cloud: cloud?.cloud || null,
     terminalKind: sessionPaste.describeTerminal({ isPlainTerminal: isShell, shell, args: shellExtraArgs, preLaunchCmd: sessionOptions?.preLaunchCmd }),
     worktreeLaunch: !!(isNew && sessionOptions?.worktree), // its transcript goes into another folder: worktree-folder.js
     mcpServer, _openedAt: Date.now(),
     hostToken,
     startedWith: cloud ? {} : { model: sessionOptions?.model, effort: sessionOptions?.effort }, // session-model.js. A cloud session gets no options.
-  };
+  });
   // A terminal starts under this id: from now on the id means this terminal.
   // A terminal that once had the id and has moved on (a fork, a plan-accept,
   // a /clear) forgets it here, so a late Stop under the id cannot reach it.
@@ -3344,7 +3620,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // It waits for the program (pty-spawn.js): a run that never started is not one,
   // and the next start of the app catches it up.
   if (startFresh && !isPlainTerminal && sessionOptions?.scheduleId) {
-    ptyLaunches.onStarted(ptyProcess, (started, reason) => {
+    keptSessions.onStarted(ptyProcess, (started, reason) => {
       if (!started) {
         scheduleRuns.notStarted(sessionOptions.scheduleRunId, reason);
         // The window that shows it says so (schedules.js launchScheduledSession). This is for when there is none.
@@ -3365,7 +3641,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   }
   // Opening an archived session takes it out of the archive, once its program is there.
   if (!isPlainTerminal && getMeta(sessionId)?.archived) {
-    ptyLaunches.onStarted(ptyProcess, (started) => {
+    keptSessions.onStarted(ptyProcess, (started) => {
       if (!started || session.stopRequested) return;
       try {
         setArchived(sessionId, 0);
@@ -3381,7 +3657,7 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   // output is delivered nowhere — the terminal opens and stays blank.
   if (isShown) registry.setOwner(sessionId, windowId);
   const undoOpened = sessionRestore.noteOpened(sessionId);
-  ptyLaunches.onStarted(ptyProcess, (started, reason) => {
+  keptSessions.onStarted(ptyProcess, (started, reason) => {
     if (started || session.stopRequested) return;
     undoOpened();
     // This call has answered ok by then, so the exit report carries it (public/open-failure.js).
@@ -3389,146 +3665,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
   });
   registry.broadcast('session-owner-changed', { sessionId, windowId: isShown ? windowId : null });
 
-  ptyProcess.onData(data => {
-    const currentId = session.realSessionId || sessionId;
-    // The first output lets the guard apply a size it was holding (pty-guard.js).
-    ptyGuard.markOutput(session);
-
-    // Parse OSC sequences (title changes, progress, notifications, etc.)
-    // Two passes over a chunk: all its titles (OSC 0) are read first, then
-    // its OSC 9 texts. So a progress report is weighed against the last title
-    // of its own chunk even when it was written ahead of that title, and a
-    // busy event leaves before a notification written ahead of the title.
-    // A sequence the last chunk left unfinished is read with this one (osc-text.js).
-    const text = takeOscText(session, data);
-    if (text.includes('\x1b]')) {
-      const oscMatches = text.matchAll(/\x1b\](\d+);([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
-      for (const m of oscMatches) {
-        const code = m[1];
-        const payload = m[2].slice(0, 120);
-        // Detect Claude CLI busy state from OSC 0 title (spinner chars = busy, ✳ = idle)
-        if (code === '0') {
-          // What a title means is the harness's business: Claude prefixes a
-          // working session's title with a spinner frame (braille through
-          // 2.1.227, the half-circles U+25D0-U+25D3 from 2.1.228) and an idle
-          // one with U+2733. See harnesses/claude.js parseTitleState.
-          const titleState = claudeHarness.parseTitleState(payload);
-          // Remembered for the OSC 9;4 handler below, which trusts the title
-          // over a progress report from any process in the PTY. Only a title
-          // that actually says something updates it — a plain title (null)
-          // leaves the last real reading standing rather than reading as idle.
-          // _idleSince and _titleText are for the notifications below.
-          if (titleState === 'idle' && session._titleBusy !== false) session._idleSince = Date.now();
-          if (titleState) session._titleText = payload.slice(1).trim();
-          if (titleState) session._titleBusy = titleState === 'busy';
-          const isBusy = titleState === 'busy';
-          const isIdle = titleState === 'idle';
-          // Keep the raw codepoint in the log. A glyph the harness does not
-          // recognise reads as state=none, which is indistinguishable from a
-          // plain title — and it was exactly this field that caught Claude
-          // 2.1.228 moving the spinner from braille to half-circles. The line
-          // is written only when harnesses' titleLogDue says it is due, and the
-          // same answer says whether the character is remembered in
-          // _titleSeen. _titleNow is the LATEST title's state; _titleBusy is
-          // the last TELLING title's (read by read-ctx-state), so the two
-          // differ after a plain or unrecognised title.
-          const firstChar = payload.trim()[0];
-          const cp = firstChar ? 'U+' + firstChar.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : 'none';
-          const titleNow = titleState || 'none';
-          const titleSeen = session._titleSeen || (session._titleSeen = new Set());
-          const titleLog = titleLogDue({ state: titleNow, previous: session._titleNow, codePoint: cp, seen: titleSeen });
-          if (titleLog.due) log.debug(`[OSC 0] session=${currentId} char=${cp} state=${titleNow} wasBusy=${!!session._cliBusy}`);
-          if (titleLog.remember) titleSeen.add(cp);
-          session._titleNow = titleNow;
-          if (titleState) cliStatus.titleSaid(session, titleState);
-          if (cliStatus.knows(session)) continue;
-          if (isBusy && !session._cliBusy) {
-            session._cliBusy = true;
-            session._busySince = Date.now();
-            session._oscIdle = false;
-            log.debug(`[OSC 0] session=${currentId} → BUSY`);
-            registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
-            sessionSignals.noteBusy(session, currentId, true);
-          } else if (isIdle && session._cliBusy) {
-            session._cliBusy = false;
-            session._oscIdle = true;
-            log.debug(`[OSC 0] session=${currentId} → IDLE`);
-            registry.sendToOwner(currentId, 'cli-busy-state', currentId, false);
-            sessionSignals.noteBusy(session, currentId, false);
-          }
-        }
-      }
-      // Parse iTerm2 OSC 9 sequences (terminated by BEL \x07 or ST \x1b\\)
-      const osc9Matches = text.matchAll(/\x1b\]9;([^\x07\x1b]*)(?:\x07|\x1b\\)/g);
-      for (const osc9 of osc9Matches) {
-        const payload = osc9[1];
-        // OSC 9;4 progress: 4;0; = clear/done, 4;1;N = running at N%, 4;2;N = error, 4;3; = indeterminate
-        if (payload.startsWith('4;')) {
-          const level = payload.split(';')[1];
-          log.debug(`[OSC 9;4] session=${currentId} level=${level} wasBusy=${!!session._cliBusy} titleNow=${session._titleNow || 'none'}`);
-          // A report of level 1 to 3 raises busy only while the latest title
-          // does not say idle (harnesses' progressBusyState): the title is the
-          // program's own word. A session whose latest title is a spinner is
-          // busy already. A plain terminal, an unrecognised title and a new
-          // session before its first idle title are treated as before: the
-          // report raises busy.
-          //
-          // The skip of level 0 is a rule kept in main.js on purpose (the
-          // conventions name it): the end of progress is never read as
-          // finished, whatever a rule in another file answers. Any program in a
-          // plain terminal sends it (curl, npm, git clone), and "finished" is
-          // spoken: the app would talk at you because a download finished.
-          if (level === '0') continue;
-          if (cliStatus.knows(session)) continue;
-          const titleIdle = session._titleNow === 'idle';
-          if (progressBusyState({ level, titleIdle }) === 'busy') {
-            if (!session._cliBusy) {
-              session._cliBusy = true;
-              session._busySince = Date.now();
-              session._oscIdle = false;
-              log.debug(`[OSC 9;4] session=${currentId} → BUSY`);
-              registry.sendToOwner(currentId, 'cli-busy-state', currentId, true);
-              sessionSignals.noteBusy(session, currentId, true);
-            }
-          } else if (titleIdle && progressBusyState({ level, titleIdle: false }) === 'busy') {
-            log.debug(`[OSC 9;4] session=${currentId} level=${level} ignored: title says idle`);
-          }
-        } else if (isOsc9Command(payload)) {
-          log.debug(`[OSC 9] session=${currentId} command=${payload.split(';')[0]} ignored`);
-        } else {
-          // Regular notification (attention, permission, etc.)
-          const notice = cliStatus.weigh(session, claudeHarness.classifyNotification(payload, {
-            title: session._titleText, titleBusy: session._titleBusy, idleMs: Date.now() - session._idleSince, asked: session._asked,
-          }));
-          log.info(`[OSC 9] session=${currentId} message of ${payload.length} characters kind=${notice.kind || 'none'}`);
-          // Its signals first, as in cli-status.js.
-          if (notice.kind === 'attention') sessionSignals.noteNeedsYou(session, currentId, notice.text);
-          registry.sendToOwner(currentId, 'terminal-notification', currentId, payload, notice);
-        }
-      }
-    }
-
-    // Standalone BEL (not part of an OSC sequence)
-    if (data.includes('\x07') && !text.includes('\x1b]')) {
-      log.info(`[BEL] session=${currentId}`);
-    }
-
-    if (noteScreen(session, data)) log.info(`[altscreen] session=${currentId} ${session.altScreen ? 'ON' : 'OFF'}`);
-
-    // Buffer output, for a plain terminal without the redraw after a new size (resize-redraw.js)
-    if (session.cloud) cloudSessions.printed(session, data);
-    keepPiece(session, data, MAX_BUFFER_SIZE, MOVING_MAX);
-
-    // Only the window displaying this session receives its output, and only once
-    // it has opened it: until then the output is held for it (session-handover.js).
-    const mark = sessionHandover.note(session, data);
-    if (session.rendererAttached) registry.sendToOwner(currentId, 'terminal-data', currentId, data, mark);
-    sessionAnswer.output(session);
-  });
-
-  // A terminal's own connection can report an error. After a Stop or an exit
-  // that is teardown noise; on a live terminal it goes on the fault list.
-  ptyGuard.watchPtyErrors(session, ptyProcess, (err) => mainFaults.report('pty', err, { sessionId: session.realSessionId || sessionId }));
+  listenTo(sessionId, session, ptyProcess);
+  keptSessions.saveNote(session);
 
   // Windows can take seconds to create the program; until then the pid is 0
   // (pty-spawn.js). The terminal's first drawing clears the word, so it does not
@@ -3538,51 +3676,6 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
     const id = session.realSessionId || sessionId;
     registry.sendToOwner(id, 'terminal-data', id, '\x1b[2mStarting...\x1b[0m');
   }, 400);
-
-  ptyProcess.onExit(({ exitCode, signal }) => {
-    ptyGuard.noteExit(session);
-    session.exited = true;
-    messageAll.ended(session);
-    if (session.cloud) cloudSessions.ended(session);
-    scheduleRuns.ended(session, { exitCode, signal, stopRequested: !!session.stopRequested });
-    cliStatus.ended(session);
-    sessionRestore.schedule();
-    // Clean up MCP server
-    const mcpId = session.realSessionId || sessionId;
-    shutdownMcpServer(mcpId);
-    session.mcpServer = null;
-
-    const realId = session.realSessionId || sessionId;
-    // The id this terminal started with is touched only while it still points
-    // at THIS record. After a re-key another terminal can live under it.
-    const startIdIsOurs = sessionTransitions.keyOf(session, sessionId) === sessionId;
-    // The renderer needs to tell "the user ended this" from "this died" to
-    // decide whether to tear the terminal down or leave it up with a banner.
-    // A signal kill reports exitCode 0, so pass the signal and the
-    // stop-session flag along rather than making it guess from the code.
-    const stopRequested = !!session.stopRequested;
-    // The owning window needs to render the exit banner. Every OTHER window
-    // needs it too, because they all show this session as "running" in their
-    // sidebar (activePtyIds is app-wide by design), so they must stop.
-    session.startError ||= consoleLimitReason(session, exitCode);
-    registry.broadcast('process-exited', realId, exitCode, signal, stopRequested, ...(session.startError ? [session.startError] : []));
-    // If a fork/plan-accept transition re-keyed this session under realId
-    // but the PTY exited before transition detection ran, also notify the
-    // renderer for the original sessionId so it doesn't stay stuck as "Running".
-    if (realId !== sessionId && startIdIsOurs) {
-      registry.broadcast('process-exited', sessionId, exitCode, signal, stopRequested);
-    }
-    activeSessions.delete(realId);
-    // Clean up the original key too in case transition detection hasn't run yet
-    if (startIdIsOurs) activeSessions.delete(sessionId);
-    sessionSignals.noteExit(session, realId !== sessionId && startIdIsOurs ? [realId, sessionId] : [realId],
-      { exitCode, signal, stopRequested });
-    // Told like every other change of owner: each window keeps a list of who
-    // shows what, and an ended session would stay "open in another window" in it.
-    for (const id of startIdIsOurs ? [realId, sessionId] : [realId]) {
-      if (registry.clearOwner(id)) registry.broadcast('session-owner-changed', { sessionId: id, windowId: null });
-    }
-  });
 
   if (sessionOptions?.forkFrom) {
     log.info(`[fork-spawn] session=${sessionId} forkFrom=${sessionOptions.forkFrom} folder=${projectFolder} knownFiles=${knownJsonlFiles.size}`);
@@ -3634,6 +3727,20 @@ function reopenLastRun(firstWindowId) {
   }
 }
 
+/**
+ * The windows of the sessions that went on without the app (kept-return.js). They are
+ * made without a question and whatever the setting says, for nothing is started.
+ */
+function showKept({ windows }, firstWindowId) {
+  if (!windows.some((w) => w.kept.length)) return;
+  windows.forEach(({ kept, bounds }, index) => {
+    if (index && !kept.length) return;
+    const { id } = index ? createWindow(savedPlace(bounds)) : { id: firstWindowId };
+    sessionRestore.assign(index, id);
+    keptReturn.show(id, kept);
+  });
+}
+
 // The window that was closed last, with its sessions that still run and that no window shows.
 ipcMain.handle('reopen-closed-window', () => {
   const ok = windowReturn.reopen((bounds) => createWindow(savedPlace(bounds)));
@@ -3648,7 +3755,10 @@ ipcMain.handle('restore-status', (event) => sessionRestore.status(registry.windo
 // Only the window that is asked can answer: status() is null for every other sender.
 ipcMain.handle('restore-accept', (event) => {
   const windowId = registry.windowIdOf(event);
-  if (sessionRestore.status(windowId)) reopenLastRun(windowId);
+  if (!sessionRestore.status(windowId)) return;
+  reopenLastRun(windowId);
+  // One that is open already, for sessions that never stopped, has some to reopen too.
+  registry.broadcast('windows-changed', registry.describeWindows());
 });
 
 ipcMain.handle('restore-dismiss', (event) => {
@@ -3664,17 +3774,20 @@ ipcMain.handle('restore-take', (event) => sessionRestore.take(registry.windowIdO
 
 // What a page that replaces a crashed one attaches to: the sessions this window
 // still shows. The page after a reload gets them too, and that of a closed window
-// that was opened again (window-return.js). Null for every other page.
+// that was opened again (window-return.js), and at a start those that went on without
+// the app, with what has ended meanwhile (kept-return.js). Null for every other page.
 ipcMain.handle('restore-after-crash', (event) => {
   const windowId = registry.windowIdOf(event);
   const reopened = windowReturn.take(windowId);
-  if (!crashedWindows.delete(windowId) && !reopened) return null;
+  const kept = keptReturn.take(windowId);
+  if (!crashedWindows.delete(windowId) && !reopened && !kept) return null;
   const sessions = [...registry.sessionsOwnedBy(windowId), ...(reopened?.sessions || [])].flatMap((sessionId) => {
     const session = activeSessions.get(sessionId);
     if (!session || session.exited) return [];
-    return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true }];
+    return [{ sessionId, projectPath: session.projectPath, type: session.isPlainTerminal ? 'terminal' : undefined, running: true,
+      ...(kept && { cols: session.pty.cols, rows: session.pty.rows }) }]; // its text has lines of that width
   });
-  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : sessionRestore.activeIn(windowId) };
+  return { sessions, activeSessionId: reopened ? reopened.activeSessionId : keptReturn.idNow(sessionRestore.activeIn(windowId)), ...(kept?.ended.length && { ended: kept.ended }) };
 });
 
 ipcMain.on('restore-note-active', (event, sessionId) => {
@@ -3886,6 +3999,7 @@ sessionTransitions.init({
     // Every window has the signals by id, and only the one that shows the session hears of the new one otherwise.
     sessionSignals.changed(session.priorIds.at(-1));
     sessionSignals.changed(session.realSessionId);
+    keptSessions.saveNote(session);
   },
   readClearOrigin: (id) => (typeof id === 'string' && CTX_ID_RE.test(id)
     ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value
@@ -3903,6 +4017,25 @@ sessionTransitions.init({
 });
 log.info(`[clear-detect] notes dir=${claudeCtxDir()}`);
 const { detectSessionTransitions } = sessionTransitions;
+
+// The sessions that went on while the app was closed.
+keptReturn = require('./kept-return').createKeptReturn({
+  kept: keptSessions, sessions: activeSessions, makeRecord: terminalRecord, listenTo,
+  handover: sessionHandover, signals: sessionSignals, cliStatus, runs: scheduleRuns, registry, log,
+  idOf: (session) => sessionTransitions.keyOf(session),
+  projectsDir: PROJECTS_DIR, home: os.homedir(), maxBuffer: MAX_BUFFER_SIZE,
+  isUnreached: (id) => sessionRestore.unreached().includes(id),
+  takeBackIde: async (id, session, known) => { session.mcpServer = await takeBackMcpServer(id, [session.projectPath], log, known); },
+  onRead({ finished }) {
+    sessionAside.noteReturned(finished);
+    for (const id of keptReturn.ids()) sessionRestore.noteOpened(id); // it was in the question when it came late
+    keptNotice.changed();
+    for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) if (folder) detectSessionTransitions(folder);
+    sessionWork.recheck();
+    keptSessions.touchAll();
+    if (registry.windowCount()) notifyRendererProjectsChanged();
+  },
+});
 
 // --- fs.watch on projects directory ---
 const { watchProjects } = require('./projects-watcher');
@@ -3965,7 +4098,7 @@ require('./session-delete').registerSessionDelete({
   deleted: (id, folders) => {
     for (const folder of folders) { searchStore.changed(folder, [id]); refreshFolder(folder, [id]); }
     // Its copy (session-keep.js) would bring its row back. It is in the bin, so this is not the last one.
-    sessionKeep.deleteCopy(id).catch((err) => mainFaults.report('session', `The copy of the deleted session is still there: ${err.message}`, err));
+    sessionKeep.sessionDeleted(id).catch((err) => mainFaults.report('session', `The copy of the deleted session is still there: ${err.message}`, err));
     diskLow.forget();
     notifyRendererProjectsChanged('sessions');
   },
@@ -4014,7 +4147,7 @@ startSets = require('./start-sets-run').registerStartSets({
 const appBuild = require('./app-build').createAppBuild({
   app, log, root: __dirname, getSetting, setSetting, updater: autoUpdater, windowOf: registry.windowById,
   loaded: () => Object.keys(require.cache),
-  running: () => [...activeSessions.values()].filter((session) => !session.exited).length,
+  running: () => [...activeSessions.values()].filter((session) => !session.exited && !keptSessions.goesOn(session)).length,
 });
 ipcMain.handle('get-program-state', (event) => appBuild.state(registry.windowIdOf(event)));
 ipcMain.handle('dismiss-program-notice', () => appBuild.later());
@@ -4274,6 +4407,7 @@ if (!gotSingleInstanceLock) {
   // Focus the existing window when a second launch is attempted.
   app.on('second-instance', () => {
     if (quitWait.startAgain()) return;
+    if (keptReturn.isBusy() && !registry.windowCount()) return; // the first window is on its way
     const win = registry.allWindows().find(w => w.isFocused()) || registry.allWindows()[0];
     if (win) {
       if (win.isMinimized()) win.restore();
@@ -4283,10 +4417,11 @@ if (!gotSingleInstanceLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     require('electron').powerMonitor.on('resume', planUse.wake);
     require('electron').powerMonitor.on('resume', pullChecks.wake);
+    require('electron').powerMonitor.on('resume', slowLook.now); // a drive may be back without its watch
     // First: a window created below can ask for a preview asset immediately,
     // and without a handler every switchboard-preview:// URL fails and an HTML
     // preview renders blank. The scheme itself was registered at module scope.
@@ -4311,14 +4446,23 @@ if (!gotSingleInstanceLock) {
     // empty: also when an update recreated the search table.
     sessionCache.startIndexing({ empty: searchFtsRecreated || !isCachePopulated() });
     ctxWatch.start();
+    slowLook.start();
     appBuild.start({ watch: process.env.SWITCHBOARD_HOT_RELOAD !== '1' });
+    // Everything that asks for the running sessions has to find those that went on without the app.
+    const returns = keptReturn.start();
+    if (returns) {
+      await returns;
+      if (sessionRestore.isFrozen()) return; // the app ends again
+    }
     // Before the first window: it takes the place of the last run's first one.
     const restoreMode = getSetting('global')?.restoreOnStartup || SETTING_DEFAULTS.restoreOnStartup;
-    const { plan: lastRun } = sessionRestore.startup(restoreMode);
+    const { plan: lastRun } = sessionRestore.startup(restoreMode, { running: keptReturn.ids(), unsure: keptReturn.isBusy() || keptSessions.isUnsure() });
     const firstWindow = createWindow(savedPlace(lastRun.windows[0]?.bounds));
+    showKept(lastRun, firstWindow.id);
     if (restoreMode === 'auto') reopenLastRun(firstWindow.id);
     fromAnywhere.start();
     require('./older-main').watchForOlderMain({ dir: app.getPath('userData'), log });
+    setTimeout(() => keptSessions.tidy(), 5000).unref(); // the first sessions come first
     require('./db-backup').startForApp({ db: dbModule, log, report: mainFaults.report });
 
     ptyLaunches.prepare();
@@ -4568,9 +4712,10 @@ app.on('before-quit', (event) => {
   // Before anything ends: the sessions open now are what the next start offers.
   sessionRestore.flush();
   sessionRestore.freeze();
-  scheduleRuns.quitting();
+  const goesOn = keptSessions.quit({ ends: quitQuestion.endsAll() });
+  scheduleRuns.quitting(goesOn);
   // Shut down all MCP servers
-  shutdownAllMcp();
+  shutdownAllMcp((id) => goesOn(activeSessions.get(id)));
 
   // Task PTYs are not in activeSessions, so the loop below never reaches them.
   // This also closes the tasks.json watchers.
@@ -4590,10 +4735,12 @@ app.on('before-quit', (event) => {
     projectsWatcher = null;
   }
   ctxWatch.close();
+  slowLook.stop();
   memoryIndex.close();
   sessionLinks.close();
   sessionCache.close();
   searchStore.close();
+  knowledge.close();
 
   // Token store: stop the scanner and its timers (and an init that has not run
   // yet). Not relied on for correctness -- a reloader relaunch (only when hot
@@ -4606,9 +4753,9 @@ app.on('before-quit', (event) => {
     try { log.error('[token-usage] shutdown failed', err); } catch {}
   }
 
-  // Kill all PTY processes on quit
+  // Kill all PTY processes on quit. Those of the other process have been seen to above.
   for (const [sessionId, session] of activeSessions) {
-    if (!session.exited) ptyGuard.kill(session, '[quit]', { force: true, sessionId });
+    if (!session.exited && !keptSessions.isKept(session)) ptyGuard.kill(session, '[quit]', { force: true, sessionId });
   }
   // The rest: the hidden Stats run. From here on no terminal can be started.
   try { pty.closeAll(); } catch (err) {

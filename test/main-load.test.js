@@ -169,6 +169,8 @@ function childMain() {
     if (request === './token-usage') return origLoad.apply(this, arguments);     // the real one
     if (request === './pty-guard') return origLoad.apply(this, arguments);       // the real one: it is pure
     if (request === './quit-wait') return origLoad.apply(this, arguments);       // as well: a stand-in would say the quit is over
+    // As well: with nothing left by an earlier run the start waits for nothing. A stand-in would say it has something.
+    if (request === './kept-sessions' || request === './kept-return') return origLoad.apply(this, arguments);
     if (request === './projects-watcher') {                                      // the real one, on the captured watch
       const { watchProjects } = origLoad.apply(this, arguments);
       return { watchProjects: (options) => watchProjects({ ...options, watch: guardedFs.watch }) };
@@ -361,7 +363,7 @@ function parentMain() {
     assert.equal(b.context.error, 'Token store unavailable: not initialised');
     for (const name of ['rescan', 'enable', 'disable']) assert.equal(b[name].error, 'Token store unavailable: not initialised', name);
     assert.deepEqual(b.ctxBad, { error: 'bad session id' });
-    assert.deepEqual(b.ctxNone, { sidecar: null, state: null, codes: { sidecar: 'ENOENT', state: 'ENOENT', handoff: null }, handoffReadable: null });
+    assert.deepEqual(b.ctxNone, { sidecar: null, state: null, codes: { sidecar: 'ENOENT', state: 'ENOENT', handoff: null }, handoffReadable: null, hook: false });
   });
 
   test('the deferred init opens the store in SWITCHBOARD_DATA_DIR, and the watcher line feeds it: a query through the registered handler counts the file', () => {

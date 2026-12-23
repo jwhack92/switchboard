@@ -40,7 +40,7 @@ function readSaved(saved) {
 function createSessionAside({ ipcMain, registry, log, load, save, findSession, isArchived = () => false, errorOf, changed, comesBack = () => false, now = Date.now }) {
   const list = readSaved(load());
   const putAway = new Map(); // archived while it was set aside: for the Undo of that
-  let returned = []; // came back while the app was closed: for the first window that asks
+  let returned = []; // came back while the app was closed: for the window that shows it, else the first that asks
 
   function write() {
     save(Object.fromEntries([...list].map(([id, { untilMs, sooner, atMs, isTerminal }]) => [id, { untilMs, sooner, atMs, ...(isTerminal && { isTerminal }) }])));
@@ -142,10 +142,17 @@ function createSessionAside({ ipcMain, registry, log, load, save, findSession, i
 
   ipcMain.handle('set-session-aside', (_event, id, wish) => set(id, wish || undefined));
   ipcMain.handle('take-session-back', (_event, id) => takeBack(id));
-  ipcMain.handle('returned-sessions', () => { const ids = returned; returned = []; return ids; });
+  ipcMain.handle('returned-sessions', (event) => {
+    const windowId = registry.windowIdOf(event);
+    const mine = returned.filter((id) => (registry.ownerId(id) ?? windowId) === windowId);
+    returned = returned.filter((id) => !mine.includes(id));
+    return mine;
+  });
 
   return {
     takeBack, archived, unarchived,
+    /** These ended a turn while the app was closed or before, and nobody has seen it. */
+    noteReturned(ids) { ids.forEach(tellReturned); },
     /** { untilMs, sooner, error } or null. One whose time is over is still in it until the next look(). */
     of(id) {
       const one = list.get(id);

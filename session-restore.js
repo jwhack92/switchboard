@@ -17,6 +17,10 @@
 //                       is written until a session of this launch is open;
 //                       from then on both are in the record, what is open and
 //                       what the question is about.
+//                       running: sessions that went on without the app. Their
+//                       windows are made without a question. unsure: whether
+//                       they still run cannot be told. They are only held:
+//                       nobody is asked about them, and they stay in the record
 //   accept(windowId)    "reopen them": main makes the extra windows it returns
 //                       and names each with assign()
 //   dismiss()           "no": the record follows this launch alone
@@ -34,15 +38,18 @@ const SNAPSHOT_DEBOUNCE_MS = 500;
  * writeSnapshot(snapshot)   stores it
  * collect()                 -> { windows, sessions, closed } as buildSnapshot takes them
  * transcriptExists(projectFolder, sessionId)   whether there is a conversation to resume
+ * isArchived(sessionId)     the user has put it away
  * onError(err)              a read or a save that failed; nothing here throws
  */
-function createRestoreController({ readSnapshot, writeSnapshot, collect, transcriptExists, setTimeout, clearTimeout, nowIso, onError }) {
+function createRestoreController({ readSnapshot, writeSnapshot, collect, transcriptExists, isArchived = () => false, setTimeout, clearTimeout, nowIso, onError }) {
   let timer = null;
   let frozen = false;
   let held = false;
   let phase = 'starting'; // -> 'waiting' for accept or dismiss -> 'saving'
   let planned = [];       // the windows of the last run, by window index
   let pending = [];       // its sessions not reopened yet: [{ windowIndex, sessionId, projectPath, projectFolder, type }]
+  let unreached = [];     // those that may still run, out of reach. As pending, but never reopened
+  let lost = [];          // those that ended with the process that kept them: as pending, but by windowId
   const windowIds = new Map();      // window index -> the window of this launch that stands for it
   const activeByWindow = new Map(); // window id -> the session it shows
   let savedWhileWaiting = false;
@@ -61,13 +68,13 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
       const { windows, sessions, closed } = collect();
       if (phase === 'waiting') {
         // With nothing open yet the stored record is still the whole truth.
-        savedWhileWaiting ||= sessions.some(isRecorded);
+        savedWhileWaiting ||= lost.length > 0 || sessions.some(isRecorded);
         if (!savedWhileWaiting) return;
       }
       // Before the answer the last run's first window stands for the oldest one
       // open now, and its other windows are not made: each keeps its own place.
       const isUnmade = (index) => !windowIds.has(index) && (index > 0 || !windows.length);
-      const unmade = planned.flatMap((w, index) => (isUnmade(index) && pending.some((e) => e.windowIndex === index)
+      const unmade = planned.flatMap((w, index) => (isUnmade(index) && [...pending, ...unreached].some((e) => e.windowIndex === index)
         ? [{ index, bounds: w.bounds, activeSessionId: w.activeSessionId }] : []));
       // Looked up at every save: a window that closes moves the ones after it
       // up. What was waiting for a closed window goes to the first one.
@@ -89,7 +96,10 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
         windows: [...windows.map((w, i) => ({ ...w, activeSessionId: activeOf(w.id, i) })), ...unmade],
         sessions,
         closed,
-        pending: pending.map((e) => ({ ...e, windowIndex: positionOf(e.windowIndex) })),
+        pending: [
+          ...[...pending, ...unreached].map((e) => ({ ...e, windowIndex: positionOf(e.windowIndex) })),
+          ...lost.filter((e) => !isArchived(e.sessionId)).map((e) => ({ ...e, windowIndex: Math.max(0, windows.findIndex((w) => w.id === e.windowId)) })),
+        ],
         nowIso: nowIso(),
       }));
     } catch (err) {
@@ -152,6 +162,8 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
    * returned function takes that back, for a program that did not start.
    */
   function noteOpened(sessionId) {
+    unreached = unreached.filter((entry) => entry.sessionId !== sessionId);
+    lost = lost.filter((entry) => entry.sessionId !== sessionId);
     const opened = pending.filter((entry) => entry.sessionId === sessionId);
     if (!opened.length) return () => {};
     pending = pending.filter((entry) => entry.sessionId !== sessionId);
@@ -164,6 +176,17 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
     };
   }
 
+  /**
+   * A session (as collect() gives it) ended because the process that kept it did, and with it all others:
+   * nobody wanted that. When the computer shuts down that process can go before the app does. isKept: it may only
+   * have stopped answering, and then the next start must not start them again.
+   */
+  function noteLost({ id, ownerWindowId, projectPath, projectFolder, isPlainTerminal, ...session }) {
+    if (!isRecorded({ ...session, isPlainTerminal, exited: false })) return;
+    lost.push({ windowId: ownerWindowId, sessionId: id, projectPath, projectFolder, type: isPlainTerminal ? 'terminal' : undefined, isKept: true });
+    schedule();
+  }
+
   /** Whether this one of the last run is still to be reopened. Before the record is read nobody knows, so it may be. */
   const waits = (sessionId) => phase === 'starting' || pending.some((entry) => entry.sessionId === sessionId);
 
@@ -171,14 +194,16 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
    * Call once, before the first window is made. mode: 'ask', 'auto' or 'off'.
    * With 'auto' the caller goes on to accept() as soon as there is a window.
    * plan.windows[0].bounds is the place of the first window; it may be null.
+   * running: the ids of the sessions that went on without the app (kept-return.js).
    */
-  function startup(mode) {
+  function startup(mode, { running = [], unsure = false } = {}) {
     let plan = { windows: [], total: 0 };
-    if (mode !== 'off') {
-      try { plan = planRestore(readSnapshot(), { transcriptExists }); } catch (err) { onError(err); }
+    if (mode !== 'off' || running.length || unsure) {
+      try { plan = planRestore(readSnapshot(), { transcriptExists, running, unsure, reopens: mode !== 'off' }); } catch (err) { onError(err); }
     }
     planned = plan.windows;
     pending = planned.flatMap((w, windowIndex) => w.sessions.map((entry) => ({ ...entry, windowIndex })));
+    unreached = planned.flatMap((w, windowIndex) => w.held.map((entry) => ({ ...entry, windowIndex, isKept: true })));
     if (pending.length) phase = 'waiting';
     else startSaving();
     return { asking: pending.length > 0 && mode !== 'auto', plan };
@@ -196,10 +221,13 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   /** Returns the extra windows to make: [{ windowIndex, bounds }]. Give each to assign(). */
   function accept(firstWindowId) {
     if (phase !== 'waiting') return [];
-    assign(0, firstWindowId);
+    const open = collect().windows;
+    // One that is open for sessions that never stopped takes the others too.
+    const isThere = (index) => open.some((w) => w.id === windowIds.get(index));
+    if (!isThere(0)) assign(0, firstWindowId);
     startSaving();
     return planned.map(({ bounds }, windowIndex) => ({ windowIndex, bounds }))
-      .filter(({ windowIndex }) => windowIndex > 0 && pending.some((e) => e.windowIndex === windowIndex));
+      .filter(({ windowIndex }) => windowIndex > 0 && !isThere(windowIndex) && pending.some((e) => e.windowIndex === windowIndex));
   }
 
   function assign(windowIndex, windowId) {
@@ -212,6 +240,7 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
    * started right then is among them: main attaches to it (launch-gate.js).
    */
   function take(windowId) {
+    if (phase === 'waiting') return null; // a window for sessions that never stopped asks before there is an answer
     const index = planned.findIndex((_w, i) => windowIds.get(i) === windowId);
     if (index === -1) return null;
     const sessions = pending.filter((e) => e.windowIndex === index)
@@ -235,7 +264,8 @@ function createRestoreController({ readSnapshot, writeSnapshot, collect, transcr
   }
 
   return {
-    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteOpened, waits,
+    unreached: () => unreached.map((entry) => entry.sessionId),
+    schedule, flush, freeze, hold, letGo, isFrozen: () => frozen || held, noteActive, windowGone, noteRekeyed, activeIn, noteOpened, noteLost, waits,
     startup, status, accept, assign, take, forget, dismiss,
   };
 }

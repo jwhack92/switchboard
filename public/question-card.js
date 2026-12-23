@@ -35,7 +35,7 @@
 
   /**
    * Sends a choice. card: { el, busy, sentAt, movedAt }, kept by whoever
-   * shows it. → { ok: true, what } or { ok: false, why }, or null when the card has
+   * shows it. → { ok: true, what } or { ok: false, why, unsure }, or null when the card has
    * had its answer or is at it.
    */
   async function sendChoice(card, row, choice) {
@@ -43,11 +43,11 @@
     if (Date.now() - card.movedAt < SETTLE_MS) return { ok: false, why: 'It has just changed: look, and press again.', early: true };
     card.busy = true;
     card.el.setAttribute('aria-busy', 'true');
-    const { ok, why } = await window.api.answerQuestion({ sessionId: row.sessionId, key: row.key, n: choice.n, asked: row.asked })
-      .catch(() => ({ ok: false, why: 'Whether it was sent is not known. Open the session.' }));
+    const { ok, why, unsure } = await window.api.answerQuestion({ sessionId: row.sessionId, key: row.key, n: choice.n, asked: row.asked })
+      .catch(() => ({ ok: false, unsure: true, why: 'Whether it was sent is not known. Open the session.' }));
     card.busy = false;
     card.el.removeAttribute('aria-busy');
-    if (!ok) return { ok, why };
+    if (!ok) return { ok, why, unsure };
     card.sentAt = Date.now();
     return { ok, what: `Sent: ${choice.n}. ${choice.label.split('\n')[0]}` };
   }

@@ -9,6 +9,10 @@
   text-overflow: ellipsis;
   cursor: pointer;
 }
+/* The area of the terminals lies over this page also when it is empty. Only what stands in it takes the mouse;
+   the grid scrolls by itself, so there the area does too. */
+#terminal-area, #terminal-split, #terminals { pointer-events: none; }
+#terminal-area > :not(#terminals, #terminal-split), #terminal-split > :not(#terminals), #terminals > *, #terminals.grid-layout { pointer-events: auto; }
 #grid-empty { display: flex; align-items: center; justify-content: center; min-height: 60vh; }
 #grid-empty[hidden] { display: none; }
 .git-empty-state .first-start-btn, .stats-refresh-error .first-start-btn, .usage-rate-limited .first-start-btn, .gg-message .first-start-btn { margin: 8px 6px 0 0; }

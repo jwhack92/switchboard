@@ -11,6 +11,7 @@ function closeOpenMenus() {
   closeContextMenu();
   closeTaskPopover();
   closeMoveMenu();
+  document.querySelector('.note-choice')?.remove(); // note-view.js
   window.RecentFiles?.close();
   window.TaskList?.close();
 }

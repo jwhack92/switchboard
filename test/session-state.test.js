@@ -78,6 +78,15 @@ test('groupStateOf: the strongest state; error beats needs you', () => {
   assert.equal(S.groupStateOf([]), '');
 });
 
+test('a turn that the service ended is an error of a session that still runs, with what was said of it', () => {
+  const st = S.sessionStateOf({ signals: { live: true, busy: false, failed: 'API Error: 529 Overloaded' }, alive: true, nowMs: 0 });
+  assert.equal(st.state, 'error');
+  assert.deepEqual(S.pillFor(st), { kind: 'error', text: 'turn failed' });
+  assert.equal(S.stateText(st), 'Error: turn failed. API Error: 529 Overloaded');
+  const aside = S.sessionStateOf({ signals: { live: true, failed: 'x', aside: { untilMs: null, error: 'turn failed' } }, alive: true, nowMs: 0 });
+  assert.equal(aside.state, 'aside');
+});
+
 test('pills: error, needs you, long turn, then workflows', () => {
   assert.deepEqual(S.pillFor({ state: 'error', word: 'exited 1' }), { kind: 'error', text: 'exited 1' });
   assert.deepEqual(S.pillFor({ state: 'attention', workflows: { count: 1, started: 8, finished: 3 } }), { kind: 'attention', text: 'needs you' });

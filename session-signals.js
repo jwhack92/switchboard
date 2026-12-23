@@ -173,6 +173,7 @@ function createSessionSignals({
       ...(tasks && { tasks }),
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
       ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs, ...(sig.limit.goOn && { goOn: true }) } }),
+      ...(sig.failed && !session.exited && { failed: sig.failed }),
       ...(sig.needsYou && !session.exited && { title: titleOf(key, session.projectPath), needsYouSinceMs: sig.needsYouSinceMs }),
     };
   }
@@ -306,6 +307,7 @@ function createSessionSignals({
     if (sig.busy) {
       session._asked = null;
       sig.limit = null; // it goes on
+      sig.failed = null;
       answered(session);
     }
     if (readable(session)) refreshTurn(sessionId, session);
@@ -387,6 +389,13 @@ function createSessionSignals({
     changed(sessionId);
   }
 
+  /** The service ended its turn, and not at a limit (plan-use.js looks). text: what Claude Code said of it. Ends when it works again. */
+  function noteFailed(session, sessionId, text) {
+    if (!readable(session)) return;
+    sigOf(session).failed = text;
+    changed(sessionId);
+  }
+
   /**
    * What the user typed. A key that answers ends needs-you at once, unless the
    * status file decides, which says at once what the key did; when it only
@@ -440,7 +449,7 @@ function createSessionSignals({
   }
 
   return {
-    noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteInput, noteExit, dismissExit, waitingIds,
+    noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteFailed, noteInput, noteExit, dismissExit, waitingIds,
     refreshTurns, refreshDueTurns, noteMarkers, changed, entry, snapshot,
   };
 }
