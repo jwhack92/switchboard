@@ -251,6 +251,7 @@ function createNextMessages({
     const job = { no: ++jobs, itemId: item.id, text: item.text, owner: registry.ownerId(id), session, before: list.turn, resolve };
     list.job = job;
     list.waits = '';
+    list.lateTurn = null; // the next turn is that of this message
     list.turn = { atMs: now(), began: false, command: /^\s*\//.test(item.text) };
     if (!registry.sendTo(job.owner, 'next-message-send', { no: job.no, sessionId: id, text: item.text, untilMs: now() + JOB_MS - 5000 })) {
       done(job.no, job.owner, { outcome: 'not', why: 'No window shows the session.' });
@@ -567,6 +568,8 @@ function createNextMessages({
     typed(id, data) {
       const list = lists.get(id);
       const job = list?.job;
+      // The user writes something: the next turn is theirs, and not a sign that the list may go on.
+      if (list?.lateTurn && /^(?:[^\x00-\x1f\x7f]|\x1b\[200~)/.test(data)) list.lateTurn = null;
       if (job && !job.entered) {
         if (job.pasted && STOP_KEYS[data]) job.held = true;
         const isPaste = data === bracketedPaste(job.text); // not one of the user

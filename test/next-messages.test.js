@@ -248,6 +248,25 @@ test('a turn that begins late takes the pause back, and one of the user much lat
   assert.match(await much.why(), /No turn began/);
 });
 
+test('a paused list stays so when the turn is of something else: of "Send now", or of what the user wrote', async () => {
+  for (const [begin, sent] of [
+    [async (h) => { h.call('sendNow', 'a', (await h.view()).items[0].id); await tick(); h.done('sent'); }, ['one', 'two']],
+    [async (h) => { h.next.typed('a', 'm'); h.next.typed('a', '\r'); }, ['one']],
+  ]) {
+    const h = rig();
+    await h.add('one', 'two', 'three');
+    await h.pass(1100);
+    h.done('sent');
+    await h.pass(7000);
+    assert.match(await h.why(), /No turn began/);
+    await begin(h);
+    await h.turn();
+    await h.pass(3000);
+    assert.match(await h.why(), /No turn began/);
+    assert.deepEqual(h.texts(), sent);
+  }
+});
+
 test('the window could not type: it stays first, is tried a few times, and at once when the terminal changes', async () => {
   const h = rig();
   await h.add('one');
