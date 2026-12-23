@@ -32,6 +32,33 @@ What looks different then, and why:
 
 **If the disk is full, or the database is read-only or in use by another program**, Switchboard says so and starts by itself once that is over. If it is stopped in the middle, start it again. Nothing is lost in either case.
 
+## From `4184f0d5` to `integ/features-next`, and back
+
+`4184f0d5` is `integ/features` of 22 December. This way was tried with 1,500 sessions, 60 projects, 20 sessions open in three windows and 800,000 answers in the token numbers.
+
+1. Quit Switchboard. Sessions can go on over the change, when **Keep sessions running when Switchboard closes** is on.
+2. In the source folder: `git merge --ff-only origin/integ/features-next`, `npm install`, `npm start`. No package is different between the two, so nothing happens when `npm install` is forgotten this time. When a package is missing, the new version names it and says what to run.
+
+Everything is as it was: names, labels, colors, pins, groups, sessions put aside or archived, saved prompts, next messages, start sets, keys, settings, projects, scheduled tasks, copies of sessions and token numbers. It asks whether to reopen the last sessions, as always. A list of next messages is paused then, as after every start. A scheduled task that was missed meanwhile, and makes up for missed runs, runs once.
+
+**Two files get smaller by themselves**, and you need not wait for it:
+
+- `token-usage.db`, about ten seconds after the first start, in the background: 448 MB became 283 MB in some seconds. If you close the app during that, the next start does it, three times at most, then a month later.
+- `switchboard.db`, at the first two times you close the app: 26 MB became 6 MB, in less than a tenth of a second each.
+
+Meanwhile this needs free room: beside `token-usage.db` and in the folder for temporary files about as much as that file will have at the end, 290 MB each here. Without the room the file stays as it is and is tried again a month later. Nothing is said about that in the window, only in the log. A full disk, or an app that is killed at any moment of it, loses nothing.
+
+**Back:** quit, `git checkout 4184f0d5`, `npm start`. It starts as always, says nothing, and has all of the above. Sessions that go on without the app are found by it too. What is different:
+
+- The list is there at once. The search has the conversations, too.
+- Both files grow again: `4184f0d5` keeps what the new version left out. Coming forward makes them smaller only when a month has passed since the last time.
+- Your knowledge folders are kept, and not shown. Saving the settings there leaves them alone.
+- If you move or rename a folder with sessions while you use `4184f0d5`, its earlier token numbers stay under the old name. The sums are right. The new version puts them right the next time it makes that file smaller.
+
+**Forward again:** the same steps. What you did in `4184f0d5` is there.
+
+`integ/features-after` was tried in the same way from `4184f0d5`, with the same result.
+
 ## The first day with `integ/features`
 
 Names, pins, archived sessions, projects, scheduled tasks and all settings are as they were. Nothing you had turned off is on. New things to know:
@@ -77,4 +104,4 @@ Quit, `git checkout b5bfedf`, `npm run bundle:codemirror`, start. Nothing has to
 
 `integ/features` adds the tables `saved_prompts`, `schedule_runs`, `schedule_watch`, `bookmarks`, `kept_sessions`, `session_links` (which session goes on from which), `limit_readings` in `token-usage.db` (how the limits of the plan rose) and `note_reads` (what was read of the notes in knowledge folders), the columns `scripted`, `pulls`, `forkedFrom` and `cloud` in the session list, the columns `labels`, `keepCopy`, `startOptions` and `color` for a session, the folder `kept-sessions` beside the database (the copies of pinned sessions), and the folders `pasted-pictures`, `compiled` (the program as the computer runs it; it can be deleted and is made again) and, for sessions that go on over a quit, `terminals` in `%APPDATA%\switchboard`. Both other versions leave them alone, so saved prompts and the last runs of the scheduled tasks are there again when you return to it. Its first start reads all transcripts once more, also after `integ/next`. The older versions list runs of `claude -p` among the sessions, as they always did.
 
-`scripts/upgrade/run.js` tries all of this with the real apps, `scripts/upgrade/real.js` with 3,000 sessions, 60 projects, 20 scheduled tasks and 5 windows, and `scripts/upgrade/due.js` that no scheduled task runs twice. How to start them stands at their top.
+`scripts/upgrade/run.js` tries all of this with the real apps, `scripts/upgrade/real.js` with 3,000 sessions, 60 projects, 20 scheduled tasks and 5 windows, `scripts/upgrade/due.js` that no scheduled task runs twice, and `scripts/upgrade/day.js` the way from `4184f0d5` with the data of a whole day. How to start them stands at their top.

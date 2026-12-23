@@ -3,6 +3,7 @@
 
 // Data of a realistic size, made by the older version: opened by this one, by the older one
 // again, and by this one again (docs/upgrade.md). run.js tries the odd cases on little data.
+// What it expects is said of b5bfedf. From a later version use day.js: here settings that both know are told as changed.
 //
 //   xvfb-run -a node scripts/upgrade/real.js <folder of the older version> [--out <dir>]
 //
@@ -132,7 +133,7 @@ async function visit(run, dir, name, { during } = {}) {
     data.writeFiles(run);
     note('the files are written');
     let at = await start(run, oldDir, { out });
-    await waitFor('all sessions', async () => (await at.page.eval('cachedAllProjects.flatMap((p) => p.sessions).length')) >= data.COUNT - 60, 90000);
+    await waitFor('all sessions', async () => (await at.page.eval('cachedAllProjects.flatMap((p) => p.sessions).length')) >= data.COUNT * 0.95, 90000) // one in 25 is a run of claude -p, which is not listed;
     note('the older version has read them');
     await data.use(at.page, run);
     await sleep(1500);

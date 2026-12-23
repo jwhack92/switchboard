@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const util = require('util');
+const { whatIsMissing } = require('./missing-package');
 
 const TABLE_CAP = 200;             // rule S: records kept per table; the one created first is dropped
 const FULL_PER_RECORD = 3;         // rule L: full entries for one record
@@ -228,9 +229,10 @@ function createMainFaults({ log, app, dialog, broadcast, now = Date.now, stderr 
    * Rule X, for the one fault it applies to, after that fault is handled: the box unless there is no dialog,
    * then, when main.js has not finished loading, the crumb and the original app.exit(1). Never throws.
    */
-  function startUpFault(text) {
+  function startUpFault(text, error) {
     if (dialog) {
-      try { dialog.showErrorBox('A JavaScript error occurred in the main process', file ? text + '\n\n' + file : text); } catch {}
+      const missing = whatIsMissing(error, { isPackaged: !!app.isPackaged });
+      try { dialog.showErrorBox(missing?.title || 'A JavaScript error occurred in the main process', missing?.text || (file ? text + '\n\n' + file : text)); } catch {}
     }
     if (mainLoaded) return;
     try { crumb('app.exit', { code: 1, caller: 'main-faults: start-up fault' }); } catch {}
@@ -251,7 +253,7 @@ function createMainFaults({ log, app, dialog, broadcast, now = Date.now, stderr 
     });
     return (error) => {
       const first = handled(error);
-      if (first) startUpFault(first.text);
+      if (first) startUpFault(first.text, error);
     };
   }
 

@@ -891,3 +891,14 @@ test('main-faults: no comment still says the main process has no handler for an 
   assert.ok(!stdio.includes('the whole app dies with a modal'));
   assert.match(stdio, /main-faults\.js/);
 });
+
+test('a package that is missing at the start is told with what to run, and not with a stack', () => {
+  const h = make();
+  h.faults.installListeners(h.proc);
+  let err;
+  try { require('no-such-package'); } catch (caught) { err = caught; }
+  h.proc.emit('uncaughtException', err);
+  assert.equal(h.dialog.boxes.length, 1);
+  assert.match(JSON.stringify(h.dialog.boxes[0]), /npm install/);
+  assert.doesNotMatch(JSON.stringify(h.dialog.boxes[0]), /Require stack/);
+});

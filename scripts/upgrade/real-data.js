@@ -11,7 +11,7 @@ const { encodeProjectPath } = require('../../encode-project-path');
 
 const REPO = path.join(__dirname, '..', '..');
 const HOUR = 3600000, DAY = 24 * HOUR;
-const COUNT = 3000;
+const COUNT = Number(process.env.UPGRADE_SESSIONS) || 3000; // day.js: 1500
 const id = (n) => `${String(n).padStart(8, '0')}-1111-4000-8000-${String(n).padStart(12, '0')}`;
 
 // Names as people give them. Those of a pair share one folder of Claude Code.
@@ -27,6 +27,10 @@ const ageOf = (n) => 10 * 60000 + (n / COUNT) ** 2 * 210 * DAY;
 const WORDS = 'tide lamp rope hull crate gate mast chart crew storm anchor signal keel cargo buoy deck'.split(' ');
 const title = (n) => `${['Fix', 'Add', 'Look at', 'Explain', 'Move'][n % 5]} the ${WORDS[n % 16]} ${WORDS[(n * 7 + 3) % 16]} ${n}`;
 const FILLER = 'The harbor master writes down every boat that comes in, and every boat that leaves. '.repeat(12);
+// For day.js text that repeats as little as a real one: the search index is as large as its text is varied.
+const LINES = process.env.UPGRADE_SESSIONS ? ['docs', '.'].flatMap((dir) => fs.readdirSync(path.join(REPO, dir)).filter((f) => /\.(md|js)$/.test(f))
+  .flatMap((f) => fs.readFileSync(path.join(REPO, dir, f), 'utf8').split('\n').map((line) => line.trim()).filter((line) => line.length > 40))) : null;
+const answer = (n, turn) => (LINES ? Array.from({ length: 25 }, (_, i) => LINES[(n * 7919 + turn * 104729 + i * 613) % LINES.length]).join('\n') : FILLER);
 
 /** What Claude Code writes: titles, costs, tool runs, a summary after a compaction, a run by a script. */
 function transcript(run, n, { turns = 1 + (n % 7) + (n % 40 === 0 ? 300 : 0), startMs = Date.now() - ageOf(n) - turns * 20000 } = {}) {
@@ -44,7 +48,7 @@ function transcript(run, n, { turns = 1 + (n % 7) + (n % 40 === 0 ? 300 : 0), st
   for (let turn = 0; turn < turns; turn++) {
     add({ type: 'user', message: { role: 'user', content: turn ? `And the ${WORDS[(n + turn) % 16]}?` : title(n) } });
     const usage = { input_tokens: 10 + n % 7, output_tokens: 100 + turn, cache_read_input_tokens: 2000, cache_creation_input_tokens: 300 };
-    add({ type: 'assistant', requestId: `r${n}-${turn}`, message: { id: `msg_${n}_${turn}`, model: n % 3 ? 'claude-sonnet-5' : 'claude-opus-5', role: 'assistant', usage, content: [{ type: 'text', text: `${FILLER}${WORDS[(n * turn) % 16]}` }] } });
+    add({ type: 'assistant', requestId: `r${n}-${turn}`, message: { id: `msg_${n}_${turn}`, model: n % 3 ? 'claude-sonnet-5' : 'claude-opus-5', role: 'assistant', usage, content: [{ type: 'text', text: `${answer(n, turn)}${WORDS[(n * turn) % 16]}` }] } });
     if (turn === 1 && n % 4 === 0) {
       add({ type: 'assistant', message: { id: `msg_${n}_t`, model: 'claude-sonnet-5', role: 'assistant', usage, content: [{ type: 'tool_use', id: `toolu_${n}`, name: 'Bash', input: { command: 'ls' } }] } });
       add({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `toolu_${n}`, content: 'src\nREADME.md' }] } });
@@ -81,7 +85,7 @@ function writeFiles(run) {
   fs.rmSync(run[GONE], { recursive: true, force: true });
 }
 
-const NAMED = Array.from({ length: 120 }, (_, i) => i * 7), STARRED = Array.from({ length: 40 }, (_, i) => i * 31), ARCHIVED = Array.from({ length: 700 }, (_, i) => 300 + i * 3);
+const NAMED = Array.from({ length: 120 }, (_, i) => i * 7), STARRED = Array.from({ length: 40 }, (_, i) => i * 31), ARCHIVED = Array.from({ length: 700 }, (_, i) => 300 + i * 3).filter((n) => n < COUNT);
 const FILED = [...Array.from({ length: 150 }, (_, i) => i * 5 + 1), 75, 125]; // the last two are runs of claude -p
 
 /** Everything the user made, by the older app. */

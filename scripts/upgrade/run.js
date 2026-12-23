@@ -163,7 +163,8 @@ async function disk(run, old) {
       fs.rmSync(logFile, { force: true });
       const app = run.app = new App({ env: run.env, userData: run.userData, logFile, appDir: REPO, inspect: true });
       // Refused before a window is there, or told in the window: a word in either case.
-      const WORDS = /waiting for the database: \w+ \(\w+\)|kind=db-not-saved .*/;
+      // Or only in the log, when it is just the token use that has no room.
+      const WORDS = /waiting for the database: \w+ \(\w+\)|kind=db-not-saved .*|\[token-usage\].* full/;
       const told = await waitFor('a word about the disk', () => WORDS.exec(fs.readFileSync(logFile, 'utf8'))?.[0], 20000).catch((err) => { wrong.push(err.message); return ''; });
       const waits = told.startsWith('waiting');
       if (waits && (await app.targets()).length) wrong.push('it opened a window without its database');
@@ -257,9 +258,11 @@ async function back(run, old) {
   await sleep(1500);
   const seen = await see(run, at), errors = at.app.takeErrors();
   // One that has this setting too shows what was set meanwhile.
-  if ('terminalFontSize' in old.seen.settings.harbor) {
-    for (const settings of Object.values(old.seen.settings)) settings.terminalFontSize = 15;
-    old.seen.form['sv-terminal-font-size'] = '15';
+  const forms = { terminalFontSize: ['sv-terminal-font-size', 15, '15'], look: ['sv-look', 'light', 'light'], notifyFinished: ['sv-notifyFinished', true, true] };
+  for (const [key, [field, value, inForm]] of Object.entries(forms)) {
+    if (!(key in old.seen.settings.harbor)) continue;
+    for (const settings of Object.values(old.seen.settings)) settings[key] = value;
+    old.seen.form[field] = inForm;
   }
   // It lists "my-app" in its own way again, or still in ours.
   say('back: the older version starts, and shows what it showed', [...differences(old.seen, seen).filter((line) => !/^folders|> listedUnder/.test(line)), ...errors]);
