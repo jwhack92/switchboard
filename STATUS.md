@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-24 10:22
+Last round: 2026-12-24 10:46
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-24 10:46 New version runs since 10:36. Now: buttons that wait although only a workflow runs.
 - 2026-12-24 10:22 Electron 44: suite good; the way there and back runs when the computer is free.
 - 2026-12-24 09:17 9d9b0749 is ready: typing comes first, plain-word cards, Connect again. Electron 44 is being compared with 41.
 - 2026-12-24 08:19 Next after 7178b37e: 33328ef6 with Connect again. Electron 44 is being tried on Windows.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-23 00:09 Final version of the next update: only the check of the narrow header is missing. For the one after: one name per session everywhere, one wording for all questions before stopping something.
 - 2026-12-22 23:28 Four reviews found 15 faults in today's changes before you got them, one serious. They are being repaired now; then comes the final check.
 - 2026-12-22 23:26 The candidate for the next update is being checked on three computers. Nine cloud jobs run: calmer pages, freezes, what used the limit, three wishes, the upgrade itself.
-- 2026-12-22 23:17 Working through the night. Four reviews of tonight's changes are running before the final check; three new jobs for the update after.
