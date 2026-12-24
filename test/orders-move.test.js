@@ -42,6 +42,7 @@ const tests = check(require('../test-support/orders-move'), {
     'main starts it for a page that is loaded again, and the new page opens it as well: what it has printed is there once': { windows: 3, steps: [{ ends: [1, 1] }, { move: [1, 1, 3] }, { first: 33 }, { open: [1, 1] }, { reload: 1 }, { first: 27 }, { ms: 1000 }] },
     'main starts it for a page that is loaded again, before the new page knows its window': [{ stop: [1, 2] }, { rest: 1000 }, { move: [1, 1, 2] }, { open: [2, 2] }, { reload: 2 }, { ms: 300 }],
     'a /clear on its way to a new window, and another one goes to the conversation it left': [{ move: [1, 2, 2] }, { clear: 2 }, { first: 1 }, { close: 2 }, { first: 15 }, { resume: 1 }],
+    'main starts it for a page that crashes, it is stopped, and the new page starts it anew: only what that one printed is there': { windows: 3, steps: [{ ends: [1, 1] }, { rest: 1000 }, { open: [2, 1] }, { crash: 3 }, { first: 34 }, { crash: 2 }, { first: 19 }, { stop: [1, 1] }, { ms: 1000 }, { first: 15 }, { open: [2, 1] }] },
     'two terminals go to one conversation and one of them forks it: the fork is of that one': [{ fork: 1 }, { rest: 1000 }, { resume: 2 }, { fork: 2 }, { resume: 1 }, { rest: 1000 }, { ends: [1, 1] }],
     'its terminal went to this conversation by /resume and ended as it was clicked: the new program is shown': [{ clear: 1 }, { rest: 1000 }, { resume: 1 }, { let: ['f1', 1] }, { ends: [1, 1] }, { let: ['o1', 1] }, { open: [1, 1] }],
   },
