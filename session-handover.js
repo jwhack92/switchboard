@@ -361,6 +361,8 @@ function createSessionHandover({ platform = process.platform } = {}) {
    */
   function resume(session, { screen = '', older = '', isWhole, size = null }) {
     session.sizesUnknown = true; // nobody has kept those since the screen was stored
+    // It can be silent for hours, and its window needs a number for what it shows: without one nothing is typed for the user (message-all.js).
+    if (!session.outputMark) note(session, '');
     // Done or answered at the time, or too late now: see replayed().
     let text = screen + older.replace(COPY, '').replace(QUESTION, '');
     if (!isWhole) {

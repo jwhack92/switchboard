@@ -454,6 +454,47 @@ test('a message whose Enter had gone to the terminal when the app ended is not t
   assert.deepEqual([(await after.view()).items.map((one) => one.text), await after.why()], [['two'], 'Switchboard was started again.']);
 });
 
+test('the end of a session by a quit is no news: the next start gives its own reason, whether the end was told before or after the database was closed', async () => {
+  for (const isClosed of [false, true]) {
+    const before = rig();
+    before.busy(true);
+    await before.add('one', 'two');
+    before.next.quitting();
+    before.full = isClosed;
+    before.rec.exited = true;
+    before.map.delete('a');
+    before.signals.noteExit(before.rec, ['a'], { exitCode: 0 });
+    await before.pass(60000);
+    assert.equal(before.logged, undefined, 'nothing was to be saved');
+    const h = rig({ store: before.store });
+    assert.deepEqual([(await h.view()).items.map((one) => one.text), await h.why()], [['one', 'two'], 'Switchboard was started again.']);
+  }
+});
+
+test('at a quit: a list that was paused keeps its reason, and a message its window sent meanwhile is not there again', async () => {
+  const paused = rig();
+  await paused.call('pause', 'a');
+  await paused.add('one');
+  const why = await paused.why();
+  paused.next.quitting();
+  paused.map.delete('a');
+  paused.signals.noteExit(paused.rec, ['a'], { exitCode: 0 });
+  assert.equal(await rig({ store: paused.store }).why(), why);
+
+  const sending = rig();
+  await sending.add('one', 'two');
+  await sending.pass(2000);
+  sending.next.quitting();
+  sending.next.typed('a', PASTE('one'));
+  sending.next.typed('a', '\r');
+  sending.rec.exited = true;
+  sending.map.delete('a');
+  sending.signals.noteExit(sending.rec, ['a'], { exitCode: 0 });
+  assert.match(await rig({ store: new Map(sending.store) }).why(), /ended while it sent “one”/);
+  sending.done('sent');
+  assert.deepEqual((await rig({ store: sending.store }).view()).items.map((one) => one.text), ['two']);
+});
+
 test('what is damaged in the store is left out', async () => {
   const store = new Map([['nextMessages', '["a","b","c"]'], ['nextMessages:a', '{"items":[{"id":"1","text":"one"},{"id":2},null],"sent":"x"}'], ['nextMessages:b', '7']]);
   const h = rig({ store });

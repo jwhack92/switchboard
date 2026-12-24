@@ -27,11 +27,12 @@
   const NAME = /^[A-Za-z0-9[\]][A-Za-z0-9.[\]-]{0,99}$/;
   const isModelName = (value) => typeof value === 'string' && NAME.test(value);
 
-  /** The line to type for { what: 'model' | 'effort', value }, or '' when it is none that may be typed. */
+  /** The line to type for { what: 'model' | 'effort' | 'ide', value }, or '' when it is none that may be typed. */
   function lineOf(choice) {
     const { what, value } = choice || {};
     if (what === 'model' && isModelName(value)) return `/model ${value}`;
     if (what === 'effort' && EFFORTS.some(([level]) => level === value)) return `/effort ${value}`;
+    if (what === 'ide' && value === 'connect') return '/mcp reconnect ide'; // link-again.js
     return '';
   }
 
@@ -55,6 +56,7 @@
    *   now     the model by its name, or the level, that is set after it; '' when it does not say
    */
   function readAnswer(what, text) {
+    if (what === 'ide') return { took: null, now: '' }; // the connection says it, not the words
     const said = plain(text);
     const set = what === 'model' ? /^set model to (.+)$/i.exec(said) : /^(?:set effort level to|effort level set to|effort level:) ([a-z]+)/i.exec(said);
     if (set) {

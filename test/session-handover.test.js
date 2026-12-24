@@ -609,7 +609,7 @@ test('a move that is never asked for: the session goes back to keeping little', 
 
 test('main.js keeps more output from the moment a page says it will take a snapshot', () => {
   const s = plainTerminal();
-  const held = [], isIn = [], flushed = [];
+  const held = [], isIn = [], flushed = [], readable = [];
   let ask = null, say = null;
   load(cut('main.js', "ipcMain.handle('hold-output'", '// A page goes, by a reload'), { file: 'main.js', globals: {
     ipcMain: { handle: (_channel, fn) => { ask = fn; }, on: (_channel, fn) => { say = fn; } },
@@ -617,6 +617,7 @@ test('main.js keeps more output from the moment a page says it will take a snaps
     resolveLiveSession: (id) => ({ id, session: id === 's' ? s : null }),
     sessionOutput: { flush: (session) => { if (!held.includes(session)) flushed.push(session); } },
     sessionHandover: { hold: (session) => held.push(session), isIn: (session, round) => isIn.push([session, round]) },
+    sessionAnswer: { output: (session) => readable.push(session) },
   } });
   ask({}, 's');
   ask({}, 'gone');
@@ -626,6 +627,7 @@ test('main.js keeps more output from the moment a page says it will take a snaps
   say({ window: 1 }, 'gone', 5);
   say({ window: 1 }, 's', 6);
   assert.deepEqual(isIn, [[s, 6]]);
+  assert.deepEqual(readable, [s], 'only what is in its own window can be read there');
   assert.match(read('preload.js'), /holdOutput: \(sessionId\) => ipcRenderer\.invoke\('hold-output', sessionId\)/);
 });
 
@@ -1578,6 +1580,19 @@ test('one that went on without the app: text cut at the front gets the switches 
   assert.ok(text.includes('line end') && !text.includes('c2VjcmV0') && !text.includes('\x1b[6n'));
   handover.resume(session, { older: 'whole', isWhole: true });
   assert.equal(handover.textOf(session), 'whole');
+});
+
+test('one that went on and has printed nothing since: its window gets a number with the screen, so that what it reads there counts', () => {
+  const handover = createSessionHandover();
+  const session = { pty: { position: 40 }, outputBuffer: [], isPlainTerminal: false };
+  handover.resume(session, { screen: 'the screen of then', isWhole: true });
+  const pieces = handover.attach(session);
+  const mark = pieces.at(-1)[1];
+  assert.ok(pieces.map(([text]) => text).join('').includes('the screen of then'));
+  assert.ok(mark > 0 && mark === session.outputMark, String(mark));
+  assert.deepEqual(handover.screenOf(session, { text: 'drawn', mark }), { text: 'drawn', at: 40 }, 'and the next quit can keep what it shows');
+  handover.note(session, 'more');
+  assert.equal(session.outputMark, mark + 1);
 });
 
 test('a session that ended while its page was down, or before that hung page did, has the lines the page had told of and all since', () => {

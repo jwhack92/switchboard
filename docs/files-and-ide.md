@@ -35,3 +35,5 @@ Nothing there replaces a file: when a name is taken you are told, and choose. No
 A file change that Claude proposes appears as a diff that you can edit, accept or reject. **Inline** and **Side by side**, behind **…**, are two views; in the inline one you can accept or reject single chunks, then accept the result. When the file changes on disk meanwhile, a bar above the diff says so.
 
 This is off by default: turn on **IDE emulation** in **Global settings**. It applies to sessions started after that. A file that Claude only opens gets a tab, and a line in the status bar offers **Show**: the panel does not open by itself for it. Leave it off to let Claude use your own editor, such as VS Code or Cursor.
+
+When a session went on while Switchboard was closed, Claude Code can have lost its connection. The header of the session then has the button **Connect again** ([more about it](keep-running.md#limits)).

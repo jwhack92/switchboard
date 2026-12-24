@@ -580,7 +580,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
 
   // Re-key file panel state for the new session ID
   if (isOther) {
-    if (typeof setSessionMcpActive === 'function') setSessionMcpActive(newId, !!filePanelState.get(oldId)?.mcpActive);
+    if (typeof setSessionMcpActive === 'function') setSessionMcpActive(newId, !!filePanelState.get(oldId)?.mcpActive, oldId);
   } else if (typeof rekeyFilePanelState === 'function') rekeyFilePanelState(oldId, newId);
 
   // Re-key pending session to newId so sidebar item persists until DB has real data
@@ -1559,6 +1559,7 @@ async function stopSessionForArchive(sessionId, { atRest = false, onRefused = ()
 // --- Terminal header controls ---
 terminalStopBtn.addEventListener('click', () => {
   if (activeSessionId) confirmAndStopSession(activeSessionId);
+  window.keyboardSomewhere?.(); // without a question the button is gone until the session has ended, and that can take 8 s
 });
 
 
@@ -1655,6 +1656,7 @@ function updateRunningIndicators() {
     }
     // A clean exit leaves no signal, so nothing else draws the row again.
     if (changed && typeof paintSessionRow === 'function') paintSessionRow(id);
+    if (changed && typeof handoffPaintChips === 'function') handoffPaintChips(id); // the context is that of one that runs
   });
   // Update slug group running dots
   document.querySelectorAll('.slug-group').forEach(group => {

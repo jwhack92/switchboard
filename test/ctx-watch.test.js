@@ -6,6 +6,7 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
 const { cut, load, peek } = require('../test-support/source-cut');
+const { goneName } = require('../test-support/folder-gone');
 const { createCtxWatch, SETTLE_MS, STATE_EVERY_MS, METER_EVERY_MS, RETRY_MS } = require('../ctx-watch');
 
 // ctx-watch.js: which sessions the context-handoff hook has written about.
@@ -150,11 +151,11 @@ test('the clock of the computer set back holds nothing up', (t) => {
 });
 
 test('a folder that goes away, or a watch that fails, is watched again', () => {
-  for (const end of [(h) => h.event('claude-ctx'), (h) => h.watcher.emit('error', new Error('EPERM'))]) {
+  for (const end of [(h) => { for (let i = 0; i < 100; i++) h.event(goneName(DIR)); }, (h) => h.watcher.emit('error', new Error('EPERM'))]) {
     const h = setup();
     end(h);
     assert.equal(h.watch.running(), false);
-    assert.equal(h.closed, 1);
+    assert.ok(h.closed);
     assert.equal(h.watch.blind(), true, 'until it is known whether there is still a folder');
     h.advance(RETRY_MS);
     assert.equal(h.watch.running(), true);

@@ -92,7 +92,7 @@ contextBridge.exposeInMainWorld('api', {
   reportUnsentText: (id, unsent, isLeft) => ipcRenderer.invoke('report-unsent-text', id, unsent, isLeft),
   // part: 'hints', 'top' or 'choices' (question-screen.js)
   reportUnknownQuestion: (id, part) => ipcRenderer.send('unknown-question', id, part),
-  // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort', value }
+  // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort' | 'ide', value }
   sessionModelUse: (id) => ipcRenderer.invoke('session-model-use', id),
   onSessionModelChanged: (callback) => { ipcRenderer.on('session-model-changed', (_event, id) => callback(id)); },
   sessionModelNames: () => ipcRenderer.invoke('session-model-names'),
@@ -832,3 +832,12 @@ contextBridge.exposeInMainWorld('api', {
 // because the first is asked for before it is drawn. Tests run this without a page.
 const nextFrame = globalThis.requestAnimationFrame;
 nextFrame?.(() => nextFrame(() => ipcRenderer.send('page-drawn')));
+
+// Main puts the process of a page that can be seen first (keys-first.js). For Chromium it is one
+// like any other again whenever it comes back into sight. The second frame: by then that is done.
+const drawnPage = nextFrame && globalThis.document;
+const sayInSight = () => { if (!drawnPage.hidden) nextFrame(() => nextFrame(() => ipcRenderer.send('page-in-sight'))); };
+if (drawnPage) {
+  sayInSight();
+  drawnPage.addEventListener('visibilitychange', sayInSight);
+}

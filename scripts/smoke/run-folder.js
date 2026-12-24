@@ -39,7 +39,7 @@ const programs = (run) => fs.readdirSync(run.runDir).filter((f) => f.endsWith('.
  * stand-in marks its record twice a second.
  */
 const running = (run) => programs(run)
-  .filter(({ pid }) => isAlive(pid) && Date.now() - fs.statSync(path.join(run.runDir, `${pid}.json`)).mtimeMs < 10000);
+  .filter(({ pid, ended }) => !ended && isAlive(pid) && Date.now() - fs.statSync(path.join(run.runDir, `${pid}.json`)).mtimeMs < 10000);
 
 /** The pid of the process that keeps the terminals of this run's app (terminal-holder.js), or null. */
 function heldBy(run) {

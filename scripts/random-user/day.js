@@ -79,6 +79,7 @@ function createDay({ run, inMain, typing, promised, tools, quit, startAgain, slo
       if (!await isOpen() && (!await inRowMenu(page, SESSIONS[s].id, 'Details') || !await comes(page, '#sidebar-details-card'))) return false;
       if (end === 'nothing') return true;
       if (end === 'link') return clickNth(page, '#sidebar-details-card .details-lines button', s);
+      if (end === 'x') await still(page); // low in the window the card grows upward while its answers come, and takes the button along
       if (end === 'Escape') await page.escape();
       else if (!await click(page, end === 'x' ? '.details-close' : '#help-btn')) return true;
       for (let i = 0; i < 20 && await isOpen(); i++) await sleep(50);

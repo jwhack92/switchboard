@@ -37,6 +37,8 @@
 //           "/model <name>" and "/effort <level>" are answered as Claude Code does, and written to
 //           the transcript; "busy" and "idle" say so in the status file. "until esc" begins a turn that
 //           an Esc ends.
+//           "/mcp reconnect ide" connects to the app by the lock file of its server, but not while there is a
+//           file "no-ide" beside its run folder. It never does so by itself. "diff" then asks the app to show one
 //           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
 //           that is over in an hour; the next line after it is a turn that works.
 //           After "turns" each message is a turn: it works for a moment and writes it down;
@@ -92,6 +94,12 @@ const startId = after('--session-id') || after('--resume') || after('attach') ||
 let sessionId = startId;
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
+// Windows gives the pid of one that has ended to the next, now and then to another stand-in. Both starts count.
+if (fs.existsSync(record)) {
+  const ended = path.join(runDir, `${process.pid}-${Date.now()}.json`);
+  fs.writeFileSync(ended + '.part', JSON.stringify({ ...JSON.parse(fs.readFileSync(record, 'utf8')), ended: true }));
+  fs.renameSync(ended + '.part', ended);
+}
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
 
@@ -161,6 +169,7 @@ if (isStats) {
   let running = null;
   let lines = 0;
   let numbered = 0;
+  let printing = Promise.resolve();
   let box = null;
   const take = (text) => {
     if (box) { box(text); return; }
@@ -189,7 +198,11 @@ if (isStats) {
       if (typed.startsWith('away ')) goesOnAlone(typed.slice(5));
       if (typed === 'leave') whenThere('leave', () => process.stdout.write('the boats have left\r\n', () => process.exit(4)));
       const counted = /^lines (\d+) (\d+)$/.exec(typed);
-      if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
+      if (counted) {
+        const [from, count, ms] = [numbered + 1, Number(counted[1]), Number(counted[2])];
+        printing = printing.then(() => new Promise((done) => { require('./numbered').print(from, count, ms, done); })); // one after the other: its pieces end anywhere, in an escape too
+        numbered += count;
+      }
       if (typed === 'aside') process.stdout.write(`\x1b[?1049h\x1b[2J\x1b[H${'the tide comes in\r\n'.repeat(80)}on the other screen`);
       // Below all that stands there: when a window got narrower meanwhile, the console of Windows 11 comes back with the
       // cursor on an older line, and what a program prints then lies over it. It does so without this app too.
@@ -373,6 +386,8 @@ function drawBox(ended) {
         } else if (draft === 'suggest') answer = suggestion();
         else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
         else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
+        else if (draft === '/mcp reconnect ide') { const line = draft; connectIde().then((said) => { answer = [`\u276f ${line}`, `  \u23bf  ${said}`]; draw(); }); }
+        else if (draft === 'diff') openDiff();
         else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
         else if (draft === 'until esc') { untilEsc = true; tellStatus('busy'); }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
@@ -385,6 +400,29 @@ function drawBox(ended) {
     }
     draw();
   };
+}
+
+let ide = null; // the connection to the app
+
+/** Resolves to what it says on the screen. The words for a failure are invented: nobody has seen those of Claude Code. */
+function connectIde() {
+  return new Promise((resolve) => {
+    const port = process.env.CLAUDE_CODE_SSE_PORT;
+    const refuse = () => resolve('(the stand-in did not connect)');
+    if (fs.existsSync(path.join(runDir, '..', 'no-ide'))) { refuse(); return; }
+    let authToken;
+    try { ({ authToken } = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'ide', `${port}.lock`), 'utf8'))); } catch { refuse(); return; }
+    const ws = new (require('ws'))(`ws://127.0.0.1:${port}`, 'mcp', { headers: { 'x-claude-code-ide-authorization': authToken } });
+    ws.on('error', refuse);
+    ws.on('close', () => { if (ide === ws) ide = null; });
+    ws.on('open', () => ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {} } })));
+    ws.once('message', () => { ide = ws; resolve('Reconnected to ide'); });
+  });
+}
+
+function openDiff() {
+  const file = path.join(process.cwd(), 'tide.txt');
+  ide?.send(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'openDiff', arguments: { old_file_path: file, new_file_path: file, new_file_contents: 'high at noon\n', tab_name: 'tide.txt' } } }));
 }
 
 const TURN_MS = 1500;

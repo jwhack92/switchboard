@@ -190,6 +190,8 @@ async function runChecks(run, out, results) {
         await sleep(3000);
       } finally { process.kill(-app.child.pid, 'SIGCONT'); }
     }
+    // On a slow computer an end can come after the user: the line counts those that it knows of then.
+    for (const one of others) await waitFor(`"${one.title}" to have finished`, async () => await stateOf(one) !== 'running');
     for (const one of app.pages) await one.eval(`(() => { const now = Date.now; Date.now = () => now() + 11 * 60 * 1000; window.dispatchEvent(new Event('focus')); Date.now = now; })()`);
     await sleep(500);
     await page.eval(`(() => { const now = Date.now; Date.now = () => now() + 30 * 60 * 1000; window.dispatchEvent(new Event('focus')); Date.now = now; })()`);

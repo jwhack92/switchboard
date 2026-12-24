@@ -296,7 +296,7 @@ test('header-and-status (pin): the wording of the totals for 0 and 2 running and
 function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
   const clock = fakeTimers();
   const header = fakeHeader();
-  const seen = { asks: 0, projectDots: 0, ptyTitles: 0 };
+  const seen = { asks: 0, projectDots: 0, ptyTitles: 0, contexts: [] };
 
   const rows = ['row-a', 'row-b', 'row-c'].map((id) => {
     return { id, dataset: { sessionId: id }, classList: classes(), querySelector: () => null };
@@ -341,6 +341,7 @@ function bootRunningCheck({ running = [], active = 'row-a', api = true } = {}) {
       terminalHeaderStatus: header.status,
       terminalStopBtn: header.stop,
       updatePtyTitle: () => { seen.ptyTitles++; },
+      handoffPaintChips: (id) => { seen.contexts.push([id, page.ctx.activePtyIds.has(id)]); },
     },
   });
   return page;
@@ -380,6 +381,17 @@ test('header-and-status (pin): the running check replaces the set with a new Set
     assert.deepEqual([...after], ['row-a', 'row-c']);
     assert.equal(before.size, 0, 'the old set was not written to');
     assert.equal(page.seen.asks, 1, 'main is asked once');
+  });
+
+  await t.test('one that ended elsewhere: its context is painted anew too, once', async () => {
+    const page = bootRunningCheck();
+    page.answer = async () => ['row-a', 'row-c'];
+    await page.ctx.pollActiveSessions();
+    page.seen.contexts.length = 0;
+    page.answer = async () => ['row-a'];
+    await page.ctx.pollActiveSessions();
+    await page.ctx.pollActiveSessions();
+    assert.deepEqual(page.seen.contexts, [['row-c', false]]);
   });
 
   await t.test('an empty answer: a new empty Set, and the old one keeps its ids', async () => {
