@@ -149,9 +149,7 @@ async function runChecks(run, out, results, part = numberAfter('--quarter', 0)) 
   });
 
   await step(1, 'they go on over a quit, and the start asks git for little', async () => {
-    const main = await app.main();
-    await main.send('Runtime.evaluate', { expression: `process.mainModule.require('electron').app.quit()` });
-    main.ws.terminate();
+    await app.quit();
     app.pages = [];
     await waitFor('the app to end', () => app.exit, 15000);
     if (running(run).length !== COUNT) throw new Error(`${running(run).length} sessions went on`);
