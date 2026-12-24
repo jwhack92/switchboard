@@ -45,9 +45,10 @@ const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interac
  * onRemote(id, record, remote)   the id of its Remote Control session, or null when it is not connected (any more)
  * onId(id, record, sessionId)   the session id its program says it has
  * pidsInTerminal(pid)   a promise of the Set of processes in the terminal that began with this one. Only takenOver() asks.
+ * onProgram(pid)   this process is the Claude Code of a terminal here
  * onOutsiders()   what outsiders() answers may have changed (session-elsewhere.js)
  */
-function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onRemote = () => {}, onId = () => {}, onOutsiders = () => {}, pidsInTerminal = null, log, fs = require('fs'), setTimeout: later = setTimeout }) {
+function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onRemote = () => {}, onId = () => {}, onProgram = () => {}, onOutsiders = () => {}, pidsInTerminal = null, log, fs = require('fs'), setTimeout: later = setTimeout }) {
   let watcher = null;
   let isListing = false;
   const files = new Map();   // pid -> what its file said last
@@ -163,6 +164,7 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
     wereOurs.set(pid, data.startedAt);
     onOutsiders();
     record._cli = { pid, status: null, at: null, on: record.cliPid === pid ? record.cliOn ?? null : null, shared: false };
+    if (!inBackground(data)) onProgram(pid);
   }
 
   function follow(pid, data) {

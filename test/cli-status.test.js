@@ -378,7 +378,7 @@ test('main.js: what the file says reaches the signals every window draws from', 
   const main = load(cut('main.js', "const { createCliStatus, createStatusEffects } = require('./cli-status');", '/**\n * Find a live session by an id that may be STALE.'), {
     file: 'main.js', modules: { './cli-status': null, './terminal-pids': null },
     globals: {
-      path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals, sessionElsewhere: { changed() {} }, cloudSessions: { idSaid() {} },
+      path, log: LOG, activeSessions, CLAUDE_DIR: root, sessionSignals: signals, keysFirst: { program() {} }, sessionElsewhere: { changed() {} }, cloudSessions: { idSaid() {} },
       sessionTransitions: { keyOf: () => 'A' },
       registry: { sendToOwner() {}, ownerWindow: () => null },
     },
@@ -421,7 +421,7 @@ test('main.js: a session taken over is found by the processes in its terminal', 
     file: 'main.js',
     globals: {
       require: (name) => (name === './terminal-pids' ? { pidsInTerminal: async (pid) => new Set(pid === 1 ? [700] : []) } : { createCliStatus, createStatusEffects }),
-      path, log: LOG, CLAUDE_DIR: root, sessionElsewhere: { changed() {} }, cloudSessions: { idSaid: (...args) => ids.push([args[0], args[2]]) },
+      path, log: LOG, CLAUDE_DIR: root, keysFirst: { program() {} }, sessionElsewhere: { changed() {} }, cloudSessions: { idSaid: (...args) => ids.push([args[0], args[2]]) },
       activeSessions: new Map([['A', { pty: { pid: 1 }, exited: false, isPlainTerminal: false, _openedAt: Date.now(), takesOver: 'A' }]]),
       sessionSignals: { noteBusy() {}, noteNeedsYou() {}, noteAnswered() {}, noteRemote() {} }, sessionTransitions: { keyOf: () => 'A' },
       registry: { sendToOwner() {}, ownerWindow: () => null },
@@ -573,6 +573,26 @@ test('a session that went on without the app: one that its program left meanwhil
   s.put(701, 'of a resume', 'idle');
   await s.status.whenRead();
   assert.deepEqual(moves, ['after-a-clear'], 'of the other nobody knows what it was on');
+});
+
+test('the process of each Claude Code is named once: of a start, behind a shell, and of a session that came back', async (t) => {
+  const programs = [];
+  const s = setup(t, { onProgram: (pid) => programs.push(pid) });
+  s.open('started', { pty: { pid: 700 } });
+  s.open('behind a shell', { pty: { pid: 1 } });
+  s.open('came back', { cliPid: 702 });
+  s.open('terminal', { isPlainTerminal: true, pty: { pid: 703 } });
+  s.open('of the service');
+  s.put(700, 'started', 'idle');
+  s.put(701, 'behind a shell', 'idle');
+  s.put(702, 'after-a-clear', 'idle');
+  s.put(703, 'terminal', 'idle');
+  s.put(704, 'elsewhere', 'busy');
+  s.put(705, 'of the service', 'busy', { kind: 'bg' });
+  await s.status.whenRead();
+  assert.deepEqual([...programs].sort(), [700, 701, 702]);
+  s.put(700, 'started', 'busy'); await s.says('started busy');
+  assert.equal(programs.length, 3);
 });
 
 /** fs whose watch says nothing, as on a network drive. */

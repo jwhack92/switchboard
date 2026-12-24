@@ -34,10 +34,11 @@ const NOTE_MS = 250;
  *   idOf(session)
  *   onTrouble({ state, count, isOn } | null)   why sessions cannot go on now or those of before cannot be
  *                had: 'in-use', 'other-version', 'no-answer', 'failed' or 'late' (terminal-holder-client.js); null: nothing is wrong
+ *   onHolder(pid)   the process that keeps them has answered
  *   makeClient   for the tests
  */
 function createKeptSessions({
-  dir, stopsDir, log, pty, onStarted: onStartedHere, isOn, isEnding, sessions, idOf, onTrouble = () => {},
+  dir, stopsDir, log, pty, onStarted: onStartedHere, isOn, isEnding, sessions, idOf, onTrouble = () => {}, onHolder,
   makeClient = defaultClient, readyMs = READY_MS, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   const kept = new WeakSet(); // the terminals that outlive the app
@@ -51,7 +52,7 @@ function createKeptSessions({
 
   function theClient() {
     if (client) return client;
-    client = makeClient({ dir, log });
+    client = makeClient({ dir, log, onHolder });
     late = require('./late-start').createLateStart({ pty: client, closePty: (_terminal, close) => close(), dir: stopsDir, log });
     return client;
   }
@@ -204,9 +205,9 @@ function createKeptSessions({
   return { isOn, isKept, goesOn, starter, onStarted, mayHaveLeft, find, takeOver, endOlder, tidy, trouble: () => trouble, isUnsure, saveNote, touch, touchAll, quit, leaving: () => gone };
 }
 
-function defaultClient({ dir, log }) {
+function defaultClient({ dir, log, onHolder }) {
   const place = require('./terminal-holder-place').createHolderPlace({ dir, log });
-  return Object.assign(require('./terminal-holder-client').createHolderClient({ dir, place, log }), { place });
+  return Object.assign(require('./terminal-holder-client').createHolderClient({ dir, place, log, onHolder }), { place });
 }
 
 module.exports = { createKeptSessions, READY_MS, AGAIN_MS, NOTE_MS };

@@ -500,7 +500,8 @@ test('a false holder on the pipe name gets a random number and nothing else, and
 test('a second app: in use, its spawn says so; it is let in when the first one has gone', LIMIT, async (t) => {
   const s = await startHolder(t);
   const first = await connectApp(t, s);
-  const second = client(t, s.dir);
+  const holders = [];
+  const second = client(t, s.dir, { onHolder: (pid) => holders.push(pid) });
   const { state, terminals } = await second.ready();
   assert.deepEqual([state, terminals], ['in-use', []]);
   const term = second.spawn('a', []);
@@ -508,9 +509,11 @@ test('a second app: in use, its spawn says so; it is let in when the first one h
   second.onStarted(term, (started, reason) => { heard.reason = reason; });
   assert.equal((await heard.ended).exitCode, 1);
   assert.match(heard.reason, /Another Switchboard/);
+  assert.deepEqual(holders, [], 'it is the other one that has it');
   const wait = second.ready();
   first.socket.destroy();
   assert.equal((await wait).state, 'ready');
+  assert.deepEqual(holders, [talk.readState(s.dir).pid]);
 });
 
 test('a holder of another protocol: its terminals are counted, not touched, and can be ended', LIMIT, async (t) => {
@@ -535,7 +538,7 @@ test('a holder of another protocol: its terminals are counted, not touched, and 
   await once(server, 'listening');
   t.after(() => server.close());
   talk.writeState(dir, { pipe, secret, pid: process.pid });
-  const app = client(t, dir);
+  const app = client(t, dir, { onHolder: () => assert.fail('nothing of this app goes through it') });
   assert.deepEqual(await app.ready(), { state: 'other-version', count: 2, terminals: [] });
   assert.deepEqual(heard, ['who', 'app']);
   // This one never closes the connection. It is left after two seconds, and here as soon as it has heard all.

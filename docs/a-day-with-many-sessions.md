@@ -82,6 +82,8 @@ When two running sessions changed the same file in the last hour, its name stand
 
 The status bar shows the memory of all sessions together. **Processes** beside it lists them, the heaviest first, and **Stop** ends one. Its conversation stays, and a click on its row resumes it later.
 
+On Windows the windows of the app and Claude Code itself have a higher priority than the tests, builds and searches that sessions and their agents start. So typing waits less when every core is busy.
+
 ## End the day
 
 What an answer leaves open goes to the todos of the project: select it, right-click, **Keep in**. [More about it](writing-to-sessions.md#keep-a-decision-or-what-is-left-for-tomorrow)
