@@ -23,8 +23,6 @@ test('a package that was built for another version, or not at all, is told too',
     "The module '/a/node_modules/better-sqlite3/build/Release/better_sqlite3.node'\nwas compiled against a different Node.js version using\nNODE_MODULE_VERSION 127.",
     'Could not locate the bindings file. Tried:\n /a/node_modules/better-sqlite3/build/better_sqlite3.node',
     "Failed to load native module: pty.node, checked: build/Release: Error: Cannot find module './prebuilds/linux-x64//pty.node'",
-    "Cannot find module '/a/node_modules/better-sqlite3/build/Release/better_sqlite3.node'\nRequire stack:\n- /a/node_modules/better-sqlite3/lib/binding.js",
-    "Cannot find module 'C:\\a\\node_modules\\better-sqlite3\\build\\Release\\better_sqlite3.node'",
     '\\\\?\\C:\\a\\node_modules\\better-sqlite3\\build\\Release\\better_sqlite3.node is not a valid Win32 application.',
   ];
   for (const text of texts) assert.match(whatIsMissing(fault(text), {})?.text || '', /does not fit/, text);

@@ -60,9 +60,7 @@ function deflateNext() {
     isBusy = false;
     if (!err && packed.length < piece.bytes.length) {
       piece.size = piece.bytes.length;
-      // zlib's own can lie in a larger block, and so does what Buffer.from() makes: 64 KB for each since Electron 44.
-      piece.packed = Buffer.allocUnsafeSlow(packed.length);
-      packed.copy(piece.packed);
+      piece.packed = Buffer.from(packed); // zlib's own can lie in a larger block
       piece.bytes = null;
     }
     deflateNext();

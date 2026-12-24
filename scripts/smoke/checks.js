@@ -84,7 +84,12 @@ async function toggleFilter(page, label) {
 
 /** What does not run is behind one line at the end of the list, and past some per folder behind "show all". */
 async function openOlder(page) {
-  await page.waitFor('the list', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && !!document.querySelector("#sidebar-content :is(.project-group, #older-fold)")', 20000);
+  try {
+    await page.waitFor('the list', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && !!document.querySelector("#sidebar-content :is(.project-group, #older-fold)")', 20000);
+  } catch (err) {
+    const there = await page.value(`JSON.stringify({ state: document.readyState, loaded: typeof projectsLoadedOnce === 'undefined' ? 'no script' : projectsLoadedOnce, list: document.getElementById('sidebar-content')?.innerText.slice(0, 200), status: document.getElementById('status-bar')?.innerText.slice(0, 200) })`).catch((e) => e.message);
+    throw new Error(`${err.message}. There is ${there}`);
+  }
   await page.eval(`(() => {
     document.querySelector('.older-fold-head.collapsed')?.click();
     document.querySelectorAll('.sessions-more-toggle:not(.expanded):has(.sessions-more-label)').forEach((el) => el.click());

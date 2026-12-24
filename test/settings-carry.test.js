@@ -533,7 +533,7 @@ test('the page: Undo is there after an import and gone after an Undo, also in a 
 test('main.js gives it what it needs', () => {
   let deps = null;
   load(cut('main.js', "require('./settings-carry').registerSettingsCarry({", '/**\n * Which shell profile'), { file: 'main.js', globals: {
-    require: () => ({ registerSettingsCarry: (given) => { deps = given; } }), ipcMain: 1, rememberingDialogs: 1, registry: 1, log: 1, SETTING_DEFAULTS: 1, app: { getVersion: () => '1' }, scratchPath: () => '/s',
+    require: () => ({ registerSettingsCarry: (given) => { deps = given; } }), ipcMain: 1, dialog: 1, registry: 1, log: 1, SETTING_DEFAULTS: 1, app: { getVersion: () => '1' }, scratchPath: () => '/s',
     dbModule: 1, projects: 1, refreshShellProfiles: 1, globalSettingsSaved: 1, notifyRendererProjectsChanged: () => 'told', folderAccess: { fsp: 1 },
   } });
   assert.deepEqual(Object.keys(deps).sort(), ['appVersion', 'defaults', 'dialog', 'fsp', 'globalSettingsSaved', 'ipcMain', 'listsChanged', 'log', 'registry', 'scratch', 'shells', 'store', 'tasks']);

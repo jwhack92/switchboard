@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const WebSocket = require('ws');
+const { describeHang } = require('./hang');
 const { createLogErrors } = require('./log-errors');
 
 const repo = path.join(__dirname, '..', '..');
@@ -90,7 +91,11 @@ class Page {
     if (this.closed) return Promise.reject(new Error('the window closed'));
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`no answer to ${method} in ${ms / 1000} s`)); }, ms);
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        if (method === 'Runtime.evaluate' && ms >= 10000) this.onSilent?.();
+        reject(new Error(`no answer to ${method} in ${ms / 1000} s`));
+      }, ms);
       const done = (settle) => (value) => { clearTimeout(timer); settle(value); };
       this.pending.set(id, { resolve: done(resolve), reject: done(reject) });
       this.ws.send(JSON.stringify({ id, method, params }));
@@ -294,6 +299,17 @@ class App {
     return new MainProcess({ webSocketDebuggerUrl }, () => {}).open();
   }
 
+  /**
+   * Quits the app as its menu does. Only once the debugger is away: the app does not end while one is
+   * connected, and Node crashes now and then when the connection goes while it writes to it (TcpHolder::WriteRaw).
+   */
+  async quit() {
+    const main = await this.main();
+    await main.send('Runtime.evaluate', { expression: `setTimeout(() => process.mainModule.require('electron').app.quit(), 500); 0` });
+    main.ws.close();
+    await waitFor('the debugger to be away', () => main.closed);
+  }
+
   /** The app's windows as the debugging port lists them. */
   async targets() {
     this.assertRunning();
@@ -312,6 +328,7 @@ class App {
       if (this.pages.some((page) => page.targetId === target.id)) continue;
       const page = await new Page(target, (text) => this.errors.push(text), this).open();
       this.pages.push(page);
+      page.onSilent = () => { if (!this.isLookedAt) { this.isLookedAt = true; void describeHang(this); } };
       if (pointer) await page.pointerAway();
     }
     return this.pages;
