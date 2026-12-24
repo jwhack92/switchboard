@@ -66,7 +66,7 @@ jobs:
         shell: bash
         run: |
           npm run bundle:codemirror
-          set -- --start-and-return
+          set -- --keys-first
           node scripts/smoke/run.js "$@" --out smoke-output > smoke.log 2>&1 && ok=0 || ok=$?
           cat smoke.log
           exit $ok

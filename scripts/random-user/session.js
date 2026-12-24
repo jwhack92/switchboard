@@ -472,8 +472,9 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         await page.send('HeapProfiler.collectGarbage', {}, 60000);
         const terminals = await aliveTerminals(page);
         const wanted = await page.value('openSessions.size + taskLogViews.size');
-        // One more can be held by what is on the way out; the debugger keeps the last error's too.
-        if (terminals > wanted + 3) found.push({ rule: 'terminals grow', text: `${terminals} terminals are alive, and ${wanted} are open` });
+        // Some places keep one until the next switch: where the user left off, the details, those still in sight in the
+        // grid, what is on the way out, and the debugger the last error's. One that is never let go comes again and again.
+        if (terminals > wanted + 7) found.push({ rule: 'terminals grow', text: `${terminals} terminals are alive, and ${wanted} are open` });
         const listeners = await page.send('Runtime.evaluate', { expression: 'document' })
           .then(({ result }) => page.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).then((r) => r.listeners);
         const onWindow = await page.send('Runtime.evaluate', { expression: 'window' })
@@ -584,7 +585,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       let { looks, tops = [], found } = own.length ? { looks: [], found: own } : await settle();
       if (cards && !found.length) {
         const still = LEAVES_LIST.has(step.kind) && placedAt === done - 1; // what a step did that was passed over nobody has seen
-        const moved = (now) => now.flatMap((top) => judgePlaces(placed.get(top?.window), top, { still, isNew: (id) => startedAt.get(id) > placedMs })).filter(({ rule }) => !ignore.includes(rule));
+        const moved = (now) => now.flatMap((top) => judgePlaces(placed.get(top?.window), top, { still, isNew: (id) => startedAt.get(id) > placedMs, goesOn: (id) => run.cleared.has(id) })).filter(({ rule }) => !ignore.includes(rule));
         if (moved(tops).length) { await sleep(500 * slower.times); tops = (await look()).tops || []; } // rows slide to a new place
         found = moved(tops);
         placed = new Map(tops.filter(Boolean).map((top) => [top.window, top]));
