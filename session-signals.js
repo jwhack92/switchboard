@@ -132,8 +132,11 @@ function createSessionSignals({
     const { sig, _cli: cli } = session;
     // Its file has the time of the change itself. That of the title is of this run of the app, or was kept (kept-note.js).
     const busyMs = cli?.status ? (cli.status === 'busy' ? cli.at ?? Infinity : null) : (sig?.busy ? session._busySince ?? sig.busySinceMs : null);
+    const endedMs = turnEndedMs(session);
+    // Two programs write into one transcript (cli-status.js): nobody can say whose turn has ended.
+    if (cli?.shared && endedMs) return { isUnsure: true };
     return turnEndNow({
-      endedMs: turnEndedMs(session), enterMs: sig?.enterAtMs ?? 0, busyMs,
+      endedMs, enterMs: sig?.enterAtMs ?? 0, busyMs,
       promptMs: (sig?.turn?.id === currentId(session, key) && sig.turn.promptAtMs) || 0,
     });
   }

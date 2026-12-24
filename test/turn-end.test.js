@@ -125,6 +125,13 @@ test('the change to busy counts by the status file, whose time an app that was s
   assert.equal(h.told().turnUnsure, true, 'no file: the title');
 });
 
+test('with two programs on one conversation nobody can say whose turn has ended', () => {
+  const h = rig({ _cli: { status: 'busy', at: 500, shared: true } });
+  h.signals.noteBusy(h.session, 'a', true);
+  h.ended = 2000;
+  assert.deepEqual(h.told(), { busy: true, turnOverMs: undefined, turnUnsure: true });
+});
+
 test('nothing is said of a plain terminal, nor of a program that has ended', () => {
   for (const more of [{ isPlainTerminal: true }, { exited: true }]) {
     const h = rig(more);
