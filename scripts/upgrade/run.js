@@ -213,6 +213,14 @@ async function pressAll(run, appDir) {
     await page.eval(`openSession(cachedAllProjects.flatMap((p) => p.sessions).find((s) => s.sessionId === '${id}')).then(() => 0)`, 20000);
     await page.waitFor('the program', `(() => { const b = window._openSessions.get('${id}')?.terminal.buffer.active; return !!b && Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true)).join('').includes('stand-in ready'); })()`, 20000);
   }
+  // A mark goes to the same program after each key: once it is there, so is all that was typed before it.
+  let marks = 0;
+  const gotSince = async (from) => {
+    const mark = `~${marks += 1}~`;
+    const got = () => read().slice(from).split('\n').slice(0, -1).map((line) => JSON.parse(line).data).join('');
+    await page.eval(`window.api.sendInput('${ids[1]}', '${mark}')`);
+    return (await waitFor(`the mark ${mark}`, () => (got().includes(mark) ? got() : null), 20000)).replace(mark, '');
+  };
   for (const place of ['terminal', 'page']) {
     for (const [name, [key, how]] of Object.entries(KEYS)) {
       await page.eval(`(() => {
@@ -226,7 +234,7 @@ async function pressAll(run, appDir) {
       await page.key(key, how);
       await sleep(80);
       const [session, grid, menu] = await page.eval("[activeSessionId, gridViewActive, !!document.querySelector('.ctx-menu')]");
-      did[`${place}: ${name}`] = JSON.stringify({ session: ids.indexOf(session), grid, menu, got: read().slice(from).split('\n').filter(Boolean).map((line) => JSON.parse(line).data) });
+      did[`${place}: ${name}`] = JSON.stringify({ session: ids.indexOf(session), grid, menu, got: await gotSince(from) });
     }
   }
   delete run.env.SMOKE_HEARD;
@@ -236,7 +244,7 @@ async function pressAll(run, appDir) {
 
 async function keys(run) {
   const before = await pressAll(run, oldDir), now = await pressAll(run, REPO);
-  const nothing = JSON.stringify({ session: 1, grid: false, menu: false, got: [] });
+  const nothing = JSON.stringify({ session: 1, grid: false, menu: false, got: '' });
   const other = Object.keys(before).filter((name) => before[name] !== nothing && before[name] !== now[name] && !TOLD.includes(name));
   fs.writeFileSync(path.join(out, 'keys.json'), JSON.stringify({ before, now }, null, 1));
   say('each key does what it did, or docs/upgrade.md says what else', other.map((name) => `${name}: ${before[name]} is now ${now[name]}`));
