@@ -94,6 +94,12 @@ const startId = after('--session-id') || after('--resume') || after('attach') ||
 let sessionId = startId;
 // Written whole or not at all: the run may read it at any moment.
 const record = path.join(runDir, `${process.pid}.json`);
+// Windows gives the pid of one that has ended to the next, now and then to another stand-in. Both starts count.
+if (fs.existsSync(record)) {
+  const ended = path.join(runDir, `${process.pid}-${Date.now()}.json`);
+  fs.writeFileSync(ended + '.part', JSON.stringify({ ...JSON.parse(fs.readFileSync(record, 'utf8')), ended: true }));
+  fs.renameSync(ended + '.part', ended);
+}
 fs.writeFileSync(record + '.part', JSON.stringify({ pid: process.pid, word, sessionId, isStats, args, cwd: process.cwd() }));
 fs.renameSync(record + '.part', record);
 
