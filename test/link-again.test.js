@@ -256,6 +256,49 @@ test('none for a port that is taken; the setting turned off takes back what wait
   assert.deepEqual(r.states(), ['canceled', 'waiting']);
 });
 
+test('twelve at once: each gets the line once, and none a second time when its link is lost anew', () => {
+  const r = rig({ isAuto: true });
+  const ids = Array.from({ length: 12 }, (_one, i) => `s${i}`);
+  for (const id of ids) r.sessions.set(id, { _titleBusy: false, _idleSince: r.t - 60000, outputMark: 5 });
+  for (const id of ids) r.loses(id);
+  for (const id of [...ids].reverse()) { r.type(id); r.connected(id); }
+  for (const id of ids) { r.loses(id); assert.equal(r.offer(id).typed, false); }
+  const lines = r.writes.filter(([, data]) => data.includes('reconnect')).map(([id]) => id);
+  assert.deepEqual(lines.sort(), [...ids].sort());
+});
+
+test('a /resume while it waits: it is the same Claude Code without a link, so the line goes on waiting there', () => {
+  const r = rig({ isAuto: true });
+  r.loses();
+  const a = r.sessions.get('a');
+  r.sessions.delete('a');
+  r.sessions.set('other', a);
+  r.lost.other = true;
+  r.all.left(a, 'a');
+  r.all.rekeyed(a);
+  assert.deepEqual(r.all.snapshot()[0].copies.map(({ sessionId, state }) => [sessionId, state]), [['other', 'waiting']]);
+  r.type('other');
+  r.arrive();
+  assert.equal(r.lost.other, 'failed');
+});
+
+test('a message of the user does not wait behind the line: it may be typed while a turn runs, and the line not', () => {
+  const r = rig({ isAuto: true });
+  Object.assign(r.sessions.get('a'), { _titleBusy: true });
+  r.loses();
+  r.all.create('and push it', ['a']);
+  assert.equal(r.offer('a', 'working').text, 'and push it');
+  assert.deepEqual(r.states(), ['waiting', 'sending']);
+});
+
+test('the line that waits is no reason to ask before a stop: with the session it has no use any more', () => {
+  const r = rig();
+  r.click();
+  assert.equal(r.all.goesTo('a'), false);
+  r.all.create('and push it', ['a']);
+  assert.equal(r.all.goesTo('a'), true);
+});
+
 // --- The page ---
 
 function page() {

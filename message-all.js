@@ -96,6 +96,8 @@ function createMessageAll({
 
   const live = (session) => !!session && !session.exited && !session.isPlainTerminal;
   const underWay = (copy) => copy.state === 'waiting' || copy.state === 'sending';
+  /** "/mcp reconnect ide" (link-again.js) is for the program, whatever conversation is in it, and nobody misses it. */
+  const isForLink = (copy) => copy.message.choice?.what === 'ide';
   /** It was for a failure that is over. */
   const hasGoneOn = ({ failedAtMs, session }) => failedAtMs !== undefined && (!session.sig?.failed || session.sig.failedAtMs !== failedAtMs);
   const copiesOf = (session) => messages.flatMap((m) => m.copies).filter((c) => c.session === session);
@@ -247,7 +249,7 @@ function createMessageAll({
     const waiting = copies.filter((c) => c.state === 'waiting');
     if (!waiting.length || copies.some((c) => c.state === 'sending')) return { typed: false };
     const keyAt = lastKeyAt.get(session);
-    const [copy] = waiting;
+    const copy = waiting.find((c) => !isForLink(c)) || waiting[0]; // what the user wrote may be typed in a turn, and does not wait for that line
     const isCommand = !!copy.message.choice;
     let reason = holdReason({
       screen, asked: asked(session), stopState: stopStateOf(session), ...activity(session, isCommand), isCommand,
@@ -341,7 +343,7 @@ function createMessageAll({
   }
 
   /** A message is on its way to it: a stop drops it (stop-rest.js). */
-  const goesTo = (id) => { const session = resolve(id); return live(session) && copiesOf(session).some(underWay); };
+  const goesTo = (id) => { const session = resolve(id); return live(session) && copiesOf(session).some((copy) => underWay(copy) && !isForLink(copy)); };
 
   function ended(session) {
     const all = copiesOf(session);
@@ -357,7 +359,7 @@ function createMessageAll({
 
   /** Another conversation is in its terminal (/resume). What was for the one that was left is not for that. */
   function left(session, oldId) {
-    const all = copiesOf(session).filter((copy) => copy.state !== 'sending');
+    const all = copiesOf(session).filter((copy) => copy.state !== 'sending' && !(copy.state === 'waiting' && isForLink(copy)));
     const waiting = all.filter((copy) => copy.state === 'waiting');
     for (const copy of all) Object.assign(copy, { sessionId: oldId, session: null });
     for (const copy of waiting) finish(copy, 'dropped', 'left');
