@@ -16,6 +16,8 @@ test('any words in any conversations: the same sessions and the same passages as
     const givesWay = (often) => { turn = (turn * 1103515245 + 12345) % 2147483648; return turn / 2147483648 < often; };
     const some = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
     const pick = (list) => list[below(list.length)];
+    // Not sort(() => below(3) - 1): what comes of that is a matter of the engine, and each Electron would get other questions.
+    const mixed = (list) => { for (let n = list.length - 1; n > 0; n--) { const other = below(n + 1); [list[n], list[other]] = [list[other], list[n]]; } return list; };
     // Few pieces, so that all the trigrams of a word are often there without the word.
     const PIECES = ['a', 'ab', 'ba', 'abc', 'bcd', 'cab', 'CAB', 'x7', '%', '"', "'", 'c++', '\\u00e9', 'e\\u0301', '\\u00c9', '\\u03c3', '\\u03c2', '\\u03a3', '\\u706f', '\\u5854', '\\ud83d\\ude00', '-', '*'];
     const { unmarked } = require('./public/search-rank');
@@ -31,11 +33,11 @@ test('any words in any conversations: the same sessions and the same passages as
         put(name, ...said.get(name).map((m) => say(pick(['user', 'assistant']), m.text, m.uuid)));
       }
       // Which file is read first goes by its time: given here, and not left to how quick the computer is.
-      const times = names.map((_, n) => n).sort(() => below(3) - 1);
+      const times = mixed(names.map((_, n) => n));
       names.forEach((name, n) => fs.utimesSync(fileOf(name), 1e9 + times[n], 1e9 + times[n]));
       const i = make({ many: pick([1, 40, 1e6]), textCost: pick([0.1, 1, 100]), atOnce: pick([1, 30, 1e4]) });
       readAll(i);
-      const paths = names.concat('f/not read').filter(() => below(8)).sort(() => below(3) - 1);
+      const paths = mixed(names.concat('f/not read').filter(() => below(8)));
       for (let n = 0; n < 60; n++) {
         const phrase = () => { const text = [...(pick([...said.values()].flat()) || { text: 'a' }).text]; const at = below(text.length); return '"' + text.slice(at, at + 1 + below(9)).join('').replace(/"/g, '') + '"'; };
         const words = wordsOf(some(1 + below(4), () => pick([() => pick(vocabulary), () => word(2), () => [...pick(vocabulary)].slice(0, 2).join(''), phrase])()).join(' '));
