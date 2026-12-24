@@ -305,7 +305,7 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   const ptyGuard = require('../pty-guard').createPtyGuard({ log, setTimer: (...args) => setTimeout(...args), clearTimer: (timer) => clearTimeout(timer), onStall: nothing });
   const cliStatus = { watch: nothing, ended: nothing, titleSaid: nothing, knows: () => false, look: nothing, weigh: (_session, notice) => notice, statusNow: () => null, wordNow: () => soon(null) };
   const outside = {
-    require: requireHere, ipcMain, registry, log, activeSessions, ptyGuard, cliStatus, path, os: { homedir: () => '/nobody' }, console: { log: nothing, warn: nothing, error: log.error },
+    require: requireHere, noteLinkTry: nothing, onLostChange: nothing, ipcMain, registry, log, activeSessions, ptyGuard, cliStatus, path, os: { homedir: () => '/nobody' }, console: { log: nothing, warn: nothing, error: log.error },
     sessionAside: null, nextMessages: null, keptReturn: { waitFor: () => null, outOfReach: () => null, take: () => null, idNow: (id) => id }, planUse: null, isDbClosed: false, sessionWork: { readNow: async () => true, goesOn: () => false },
     getSetting: (key) => (settings.has(key) ? JSON.parse(settings.get(key)) : null), setSetting: (key, value) => { settings.set(key, JSON.stringify(value)); }, deleteSetting: (key) => { settings.delete(key); },
     getMeta: (id) => meta.get(id) || null, setName: (id, name) => { metaOf(id).name = name; }, setArchived: (id, on) => { metaOf(id).archived = on; },

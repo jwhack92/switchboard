@@ -366,7 +366,7 @@ test('a port that somebody else has by now: the session goes on without, and its
   const back = bridge.takeBackMcpServer('late', [TMP], log, { port: other.server.port, authToken: 'x' });
   bridge.setMcpWindow('late', win);
   assert.equal(await back, null);
-  assert.deepEqual(win.told, [['late', true]]);
+  assert.deepEqual(win.told, [['late', 'closed']]);
   assert.equal(fs.readFileSync(lockOf(other.server.port), 'utf8'), lock);
   bridge.shutdownMcpServer('late');
   assert.deepEqual(win.told.at(-1), ['late', false]);

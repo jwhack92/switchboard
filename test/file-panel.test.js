@@ -168,6 +168,8 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('file-to-prompt.js');
   run('file-sessions.js');
   run('recent-files.js');
+  context.messageAllList = [];
+  run('link-again.js');
   run('file-panel.js');
   context.initFilePanel();
 
@@ -1483,4 +1485,17 @@ test('a link in a terminal shows its line and leaves the keyboard where it is, a
   await openFile('A', 'C:\\work\\app\\src', { directory: true });
   await tick();
   assert.equal(page.focused, terminal);
+});
+
+test('a lost link belongs to the terminal: it goes along to another conversation, and stays with none that has left', () => {
+  const page = panelPage();
+  const lost = (id) => !!page.state(id)?.mcpLost;
+  for (const id of ['A', 'B', 'C']) { page.show(id); page.context.setSessionMcpActive(id, true); page.state(id).mcpLost = true; }
+  // It goes to another window, which hears whether it is lost. Main says nothing to one that gets it back connected.
+  page.context.releaseFilePanel('A');
+  assert.equal(lost('A'), false);
+  page.context.setSessionMcpActive('other', true, 'B'); // /resume in the terminal of B
+  assert.deepEqual([lost('B'), lost('other')], [false, true]);
+  page.context.setSessionMcpActive('C', true);
+  assert.equal(lost('C'), true);
 });
