@@ -12,10 +12,13 @@
 // Read when the watch on the projects folder reports a change, from where the
 // last reading stopped, without blocking. Few lines name a task: only those are
 // parsed. No timer but one, for the next agent that can have fallen silent.
+//
+// The same lines tell when the turn of the main conversation ended (turn-end.js).
 
 const fsp = require('fs/promises');
 const path = require('path');
 const { BACKSTOP_MS: SILENT_MS } = require('./workflow-scanner');
+const { createTurnEnd, lineTime } = require('./turn-end');
 
 const QUIET_MS = 300;             // the lines of one step come together
 const CHUNK_BYTES = 256 * 1024;
@@ -24,7 +27,6 @@ const NAME_MOST = 60;           // with these three a full card fits a window of
 const RUNNING_MOST = 6;           // in the list, which goes to every window with each change
 const ENDED_MOST = 3;
 
-const TIME = Buffer.from('"timestamp":"');
 const RESULT = Buffer.from('"tool_use_id":"');
 const NAMES_A_TASK = [
   '"name":"Agent"', '"name":"Task"', '"run_in_background":true',
@@ -46,14 +48,6 @@ const isRecord = (value) => !!value && typeof value === 'object';
 function oneLine(text) {
   const line = String(text).slice(0, 1000).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
   return line.length > NAME_MOST ? line.slice(0, NAME_MOST - 1) + '\u2026' : line;
-}
-
-/** The time a line carries, or 0. */
-function lineTime(line) {
-  const at = line.lastIndexOf(TIME);
-  if (at === -1) return 0;
-  const from = at + TIME.length;
-  return Date.parse(line.toString('utf8', from, Math.max(from, line.indexOf(0x22, from)))) || 0;
 }
 
 /** [[task, status]] of the notices the program itself wrote in this line. One that is quoted in other text is none. */
@@ -140,12 +134,12 @@ function createTasks(openedAt) {
 
 /**
  * activeSessions   main's: id -> record (projectFolder, exited, isPlainTerminal, realSessionId, priorIds, _openedAt)
- * onChange(key)    workOf() of this session gives another answer
+ * onChange(key)    workOf() or turnEndedMs() of this session gives another answer
  */
 function createSessionWork({
   projectsDir, activeSessions, log, onChange = () => {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
-  const known = new WeakMap(); // record -> { tasks, onLine, files: Map(file -> { offset, timer, reading, again }), reported }
+  const known = new WeakMap(); // record -> { tasks, onLine, turn, files: Map(file -> { offset, timer, reading, again }), reported }
   const readings = new Set();
   let silence = null;
   let bytes = 0;
@@ -161,7 +155,9 @@ function createSessionWork({
 
   function stateOf(session) {
     let state = known.get(session);
-    if (!state) known.set(session, state = { ...createTasks(session._openedAt ?? 0), files: new Map(), reported: 'null' });
+    if (!state) known.set(session, state = {
+      ...createTasks(session._openedAt ?? 0), turn: createTurnEnd(session._openedAt ?? 0), files: new Map(), reported: 'null null',
+    });
     return state;
   }
 
@@ -185,6 +181,9 @@ function createSessionWork({
     };
   }
 
+  /** When its last turn ended, by its transcript. Null while one runs, and when that is not known. */
+  const turnEndedMs = (session) => (isRead(session) && known.get(session)?.turn.endedMs()) || null;
+
   function report() {
     let next = Infinity;
     for (const [key, session] of activeSessions) {
@@ -193,7 +192,7 @@ function createSessionWork({
       for (const task of state.tasks.values()) {
         if (task.endMs === null && task.kind === 'agent' && !isSilent(task)) next = Math.min(next, task.seenMs + SILENT_MS);
       }
-      const text = JSON.stringify(workOf(key, session));
+      const text = `${JSON.stringify(workOf(key, session))} ${turnEndedMs(session)}`;
       if (text === state.reported) continue;
       state.reported = text;
       onChange(key);
@@ -226,7 +225,8 @@ function createSessionWork({
   }
 
   async function readNew(session, name, place) {
-    const { onLine } = stateOf(session);
+    const { onLine: noteTask, turn } = stateOf(session);
+    const onLine = (line) => { noteTask(line); turn.onLine(line); };
     const file = await fsp.open(name, 'r');
     try {
       const { size } = await file.stat();
@@ -326,7 +326,7 @@ function createSessionWork({
     }
   }
 
-  return { workOf, noteTranscript, recheck, readNow, goesOn, settled: () => Promise.all(readings), bytesRead: () => bytes };
+  return { workOf, turnEndedMs, noteTranscript, recheck, readNow, goesOn, settled: () => Promise.all(readings), bytesRead: () => bytes };
 }
 
 module.exports = { createSessionWork, noticesOf, SILENT_MS, RUNNING_MOST, ENDED_MOST };

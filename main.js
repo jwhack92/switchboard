@@ -459,6 +459,7 @@ const sessionSignals = createSessionSignals({
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
   workOf: (key, session) => (sessionWork ? sessionWork.workOf(key, session) : null),
   tasksOf: (key, session) => (sessionTasks ? sessionTasks.tasksOf(key, session) : null),
+  turnEndedMs: (session) => (sessionWork ? sessionWork.turnEndedMs(session) : null),
   nameOf: (id) => getMeta(id)?.name || '',
   statusFile: cliStatus,
   aside: { // made below
@@ -683,6 +684,7 @@ const messageAll = require('./message-all').createMessageAll({
   },
   answerTo: (session, what, sentAtMs) => sessionModel.answerTo(session, what, sentAtMs),
   onAnswer: (session, ...answer) => sessionModel.answered(session, ...answer),
+  turnEnd: (session) => sessionSignals.turnEnd(sessionTransitions.keyOf(session), session),
   turns: typingTurns, log,
 });
 // A session whose Claude Code did not connect to the app again after a restart.

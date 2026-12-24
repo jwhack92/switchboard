@@ -62,6 +62,22 @@ test('an agent in the background runs from its start to its notice, by whichever
   }
 });
 
+test('the end of the turn is told once, and so is what begins the next one', async (t) => {
+  const h = rig(t);
+  const end = (ms) => ({ type: 'system', subtype: 'turn_duration', isSidechain: false, pendingWorkflowCount: 1, timestamp: iso(ms) });
+  await h.write(said('go', NOW - MIN));
+  assert.deepEqual([h.work.turnEndedMs(h.session), h.changes], [null, []]);
+  await h.write(end(NOW));
+  assert.deepEqual([h.work.turnEndedMs(h.session), h.changes], [NOW, ['a']]);
+  await h.write({ type: 'system', subtype: 'away_summary', timestamp: iso(NOW + 1) });
+  assert.deepEqual(h.changes, ['a']);
+  await h.write({ type: 'queue-operation', operation: 'enqueue', timestamp: iso(NOW + MIN) });
+  assert.deepEqual([h.work.turnEndedMs(h.session), h.changes], [null, ['a', 'a']]);
+  await h.write(end(NOW + 2 * MIN));
+  h.session.exited = true;
+  assert.equal(h.work.turnEndedMs(h.session), null);
+});
+
 test('how it ended: failed, killed, stopped by a tool, or read with TaskOutput. A notice without a status ends nothing', async (t) => {
   const h = rig(t);
   await h.write(...['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => launched(`t-${id}`, id, id)));

@@ -78,6 +78,10 @@ test('a plain terminal and a turn that has ended behind a busy title do not coun
   assert.equal(h.held.size, 1);
 });
 
+test('one that is busy after its turn works on, though what it works on is not seen here', () => {
+  assert.equal(require('../keep-awake').works({ ...resting, busy: true, busySinceMs: 1, turnOverMs: 5 }), true);
+});
+
 test('the setting counts at once, both ways', () => {
   const h = boot({ keepAwake: false });
   h.now({ a: working });

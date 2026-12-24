@@ -43,11 +43,17 @@
   const isAlarm = (state) => state === 'error' || state === 'attention';
 
   /**
-   * Whether a turn is running and since when. A busy title is needed, and
-   * the hook's turn marker decides when there is one, because the title stays
-   * busy while a workflow is pending.
+   * Whether a turn is running and since when. A busy title is needed, and it stays busy
+   * while a workflow is pending. That the turn is over all the same says the hook's turn
+   * marker when there is one, or the transcript (turn-end.js): then `by` is 'transcript', and
+   * what keeps the program busy goes on, also when it is not seen here.
    */
   function turnOf(signals) {
+    const turn = turnByMarker(signals);
+    return turn.running && signals.turnOverMs ? { running: false, sinceMs: null, by: 'transcript' } : turn;
+  }
+
+  function turnByMarker(signals) {
     const busy = !!signals?.busy;
     const since = signals?.busySinceMs ?? null;
     const t = signals?.turn || null;
@@ -86,15 +92,16 @@
     // snapshot drops the kept exit.
     const sig = signals && alive ? { ...signals, exit: null } : signals || {};
     const turn = turnOf(sig);
-    const running = !!alive && turn.running;
+    // Its own turn is over and agents it started go on: that is work, and nothing to read yet.
+    const agents = alive && sig.work ? sig.work.agents : 0;
+    const workflows = sig.workflows || null;
+    const isUnseen = turn.by === 'transcript' && !(workflows?.count > 0) && !agents;
+    const running = !!alive && (turn.running || isUnseen);
     const elapsed = running && turn.sinceMs !== null ? nowMs - turn.sinceMs : 0;
     const aside = isSetAside(sig, nowMs) ? sig.aside : null;
     // The error it had when it was set aside is part of what was set aside.
     const found = errorWord(sig);
     const word = aside && found === aside.error ? '' : found;
-
-    // Its own turn is over and agents it started go on: that is work, and nothing to read yet.
-    const agents = alive && sig.work ? sig.work.agents : 0;
 
     let state = '';
     if (word) state = 'error';
@@ -105,9 +112,8 @@
     else if (responseReady) state = 'ready';
     else if (alive) state = 'idle';
 
-    const workflows = sig.workflows || null;
     const waiting = !!alive && (state === 'ready' || state === 'idle')
-      && turn.by === 'marker' && !turn.running && !!workflows && workflows.count > 0;
+      && turn.by !== 'title' && !turn.running && !!workflows && workflows.count > 0;
 
     return {
       state,

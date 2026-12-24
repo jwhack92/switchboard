@@ -594,6 +594,26 @@ test('the status file decides for a change: a title can stay busy after the turn
   assert.equal(other.offer().reason, 'turn');
 });
 
+test('a workflow that goes on after the turn holds no change up, though the file and the title say busy', () => {
+  let end = null;
+  const r = rig({ turnEnd: () => end });
+  Object.assign(r.a, { _titleBusy: true, _cli: { status: 'busy', at: 0 } });
+  r.all.choose(OPUS, ['a']);
+  assert.equal(r.offer().reason, 'turn');
+  end = { isUnsure: true };
+  assert.equal(r.offer().reason, 'unsure');
+  end = { overMs: r.t - NOTICE_MS + 1 };
+  assert.equal(r.offer().reason, 'settling');
+  end = { overMs: r.t - NOTICE_MS };
+  assert.equal(r.offer('a', 'working').reason, 'turn', 'the screen has the last word');
+  const { typed, copyId } = r.offer();
+  assert.equal(typed, true);
+  end = null; // a turn began by itself in between
+  assert.equal(r.enter(copyId), 'later');
+  end = { overMs: r.t - NOTICE_MS };
+  assert.notEqual(r.enter(copyId), 'later');
+});
+
 test('the last choice of a kind counts, the other kind and other sessions are left alone', () => {
   const r = rig();
   r.all.choose(OPUS, ['a', 'b']);

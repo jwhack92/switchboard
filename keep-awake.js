@@ -12,7 +12,7 @@ const LINGER_MS = 60 * 1000;
 
 /** A turn that waits for the user does not work. What the session started in the background goes on meanwhile. */
 const works = (entry) => entry.live && !entry.isTerminal
-  && (entry.workflows?.count > 0 || entry.work?.agents > 0 || (!entry.needsYou && turnOf(entry).running));
+  && (entry.workflows?.count > 0 || entry.work?.agents > 0 || turnOf(entry).by === 'transcript' || (!entry.needsYou && turnOf(entry).running));
 
 /**
  * signals()    session-signals.js snapshot()
