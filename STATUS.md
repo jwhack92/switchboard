@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-24 11:13
+Last round: 2026-12-24 11:40
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-24 11:40 Ready to install: buttons no longer wait for a workflow (02514f57).
 - 2026-12-24 11:13 Buttons no longer wait for a workflow: built and reviewed, all checks run on GitHub.
 - 2026-12-24 10:46 New version runs since 10:36. Now: buttons that wait although only a workflow runs.
 - 2026-12-24 10:22 Electron 44: suite good; the way there and back runs when the computer is free.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-23 00:59 Upgrade test done: nothing is lost on the way to the next update and back. The last sets of the real-app check run again alone. Found and repaired for the version after: a Stop button that jumped in narrow windows.
 - 2026-12-23 00:32 Final version of the next update: 8,200 tests done, the real-app check runs on both computers. The version after it now has the calmer list, project page and pages, and what used a limit.
 - 2026-12-23 00:09 Final version of the next update: only the check of the narrow header is missing. For the one after: one name per session everywhere, one wording for all questions before stopping something.
-- 2026-12-22 23:28 Four reviews found 15 faults in today's changes before you got them, one serious. They are being repaired now; then comes the final check.
