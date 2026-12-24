@@ -617,6 +617,7 @@ test('main.js keeps more output from the moment a page says it will take a snaps
     resolveLiveSession: (id) => ({ id, session: id === 's' ? s : null }),
     sessionOutput: { flush: (session) => { if (!held.includes(session)) flushed.push(session); } },
     sessionHandover: { hold: (session) => held.push(session), isIn: (session, round) => isIn.push([session, round]) },
+    sessionAnswer: { output() {} }, // test/session-answer.test.js
   } });
   ask({}, 's');
   ask({}, 'gone');
