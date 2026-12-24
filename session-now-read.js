@@ -16,7 +16,7 @@ const { asMessage, isFromOthers, OWN_ANSWER } = require('./session-asked-read');
 const { isRecord, messageWords } = require('./values');
 
 const MOST = 240;                    // two lines of the widest card
-const BYTES_MAX = 2 * 1024 * 1024;   // the results of tools between two sentences; further back it says nothing
+const BYTES_MAX = 2 * 1024 * 1024;   // the results of tools between two sentences; further back it says nothing. One line can be longer than that
 
 const RESULTS = /"tool_use_id":"([^"\\]+)"/g;
 
@@ -38,10 +38,7 @@ async function lastNow(file) {
   const found = { said: '', last: '', doing: '' };
   const answered = new Set();
   let isThisTurn = true;
-  let left = BYTES_MAX;
-  for await (const { line } of linesFromEnd(file)) {
-    left -= line.length;
-    if (left < 0) break;
+  for await (const { line } of linesFromEnd(file, undefined, {}, BYTES_MAX)) {
     const isUser = line.includes('"type":"user"');
     if (!isUser && !line.includes('"type":"queued_command"') && !line.includes('"type":"assistant"')) continue;
     if (isUser && line.includes('"tool_use_id":"')) {
