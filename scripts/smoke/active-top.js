@@ -93,6 +93,7 @@ async function runChecks(run, out, results) {
     await type(one.id, 'work');
     await page.waitFor('that it works', `${partOf(one, '.card-state')}.textContent.startsWith('Working')`);
     write(run, one, 'user', 'Make the export keep the time zone');
+    await page.waitFor('what it was asked, until it writes something', `${partOf(one, '.card-says')}.textContent === 'You: Make the export keep the time zone'`, 15000);
     write(run, one, 'assistant', [{ type: 'text', text: 'First I looked at the whole file.\n\nThe zone is lost when the date is written. I write it with its offset now, and then run the tests.' }]);
     await page.waitFor('what it wrote', `${partOf(one, '.card-says')}.textContent.startsWith('The zone is lost')`, 15000);
     await page.waitFor('its place', `${partOf(one, '.card-place')}.textContent.startsWith('harbor')`);
@@ -140,6 +141,45 @@ async function runChecks(run, out, results) {
     await page.waitFor('them closed', `${partOf(one, '.card-flow-lines')}.hidden`);
     await page.key('ArrowRight', { keyCode: 39 });
     await page.waitFor('them open', `!${partOf(one, '.card-flow-lines')}.hidden`);
+  });
+
+  await check('after an hour of work a card still says for how long, a narrow list has cards of two lines, and high contrast has the bar', async () => {
+    const flows = { count: 12, started: 140, finished: 97, list: [] };
+    // Drawn as sessionStateOf (session-state.js) answers it, for no session here works that long.
+    await page.eval(`window.smokeState = [stateForSession, stateForId, handoffContextFill, listedFolderName];
+      stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72, workflows: ${q(flows)} });
+      stateForSession = ({ sessionId }) => stateForId(sessionId);
+      handoffContextFill = () => ({ level: 'due', text: '312K', title: '', pct: 60 });
+      listedFolderName = () => 'a-folder-with-a-rather-long-name'; refreshSidebar(); 0`);
+    const wide = (px) => page.eval(`document.getElementById('sidebar').style.width = ${q(px)}; layoutSidebar(); 1`);
+    try {
+      await page.waitFor('the words of its state', `${partOf(two, '.card-state')}.checkVisibility() && ${partOf(two, '.card-state')}.textContent.startsWith('Working')`, 3000);
+      await wide('240px');
+      for (const data of ['two', 'large']) {
+        await page.eval(`document.querySelector('.active-cards').dataset.size = ${q(data)}`);
+        const px = await page.eval(`document.querySelector(${q(card(two))}).offsetHeight + 6 - ActiveModel.pxOf(${q(data)}, 1)`);
+        if (Math.abs(px) > 2) throw new Error(`${data}: a card is ${px} px higher than it is counted`);
+      }
+      await wide('345px');
+      await page.eval(`stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72 }); refreshSidebar(); 0`);
+      await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+      // The card on screen is filled as every chosen row is, and its bar has the color of its words.
+      const wrong = await page.eval(`(() => {
+        const color = (name) => { const el = document.body.appendChild(document.createElement('i')); el.style.cssText = 'forced-color-adjust: none; color: ' + name; const is = getComputedStyle(el).color; el.remove(); return is; };
+        const [fill, words] = [color('Highlight'), color('HighlightText')];
+        return ${CARDS}.flatMap((el) => {
+          const of = (part, what) => getComputedStyle(part ? el.querySelector(part) : el)[what];
+          const isOn = el.classList.contains('active');
+          return [...(of('.card-fill', 'backgroundColor') === (isOn ? words : fill) ? [] : ['the bar']), ...(!isOn || (of('', 'backgroundColor') === fill && of('.card-says', 'color') === words) ? [] : ['the words on screen'])];
+        });
+      })()`);
+      if (wrong.length) throw new Error(`not to be read in high contrast: ${wrong}`);
+      await picture();
+    } finally {
+      await page.send('Emulation.setEmulatedMedia', { features: [] });
+      await page.eval(`[stateForSession, stateForId, handoffContextFill, listedFolderName] = smokeState; document.getElementById('sidebar').style.width = ''; refreshSidebar(); layoutSidebar(); 1`);
+      await sleep(400);
+    }
   });
 
   await check('a search finds other sessions under the cards, which stay as they are', async () => {

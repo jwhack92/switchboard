@@ -573,7 +573,6 @@ function renderProjects(projects, resort, all = projects) {
       sessions: groupsLeft.reduce((sum, { n }) => sum + n, 0), folders: groupsLeft.filter(({ n }) => n).length,
       found: searchMatchIds !== null ? 'search' : anyFilterActive ? 'filter' : null,
       isAll: top.isEmpty,
-      onTop: searchMatchIds === null ? 0 : all.flatMap(({ sessions }) => sessions).filter((s) => searchMatchIds.has(s.sessionId) && top.holds(s)).length,
       tasks: groupsLeft.flatMap(({ project }) => (project.tasks || []).map(({ run }) => run)),
     }));
   } else newSidebar.append(...rest);
