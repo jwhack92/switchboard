@@ -8,7 +8,9 @@
 // A wrong yes types into a running turn. So every doubt is a no, and whoever types looks at the
 // screen as well (public/prompt-screen.js). Turns also begin by themselves, when a workflow has
 // ended or a check-in is due. With a second workflow the status file says nothing then: only
-// the lines do, and the first of them ("queue-operation") is there at once.
+// the lines do, and the first of them is there at once: "dequeue", the program takes something out
+// of its queue. That something came into the queue ("enqueue") begins nothing: the notices for the
+// agents of a workflow go through it too, all the time, and are only removed again.
 //
 // The lines come from session-work.js, which follows the transcripts of the running sessions.
 
@@ -95,7 +97,7 @@ function createTurnEnd(openedAt = 0) {
     if (!(ms >= openedAt)) return;
     if (isTurn) works(ms);
     else if (entry.type === 'user') byText(entry, ms);
-    else if (entry.type === 'queue-operation') { if (entry.operation === 'enqueue' || entry.operation === 'dequeue') works(ms); }
+    else if (entry.type === 'queue-operation') { if (entry.operation === 'dequeue') works(ms); }
     else if (entry.type !== 'system') return;
     else if (entry.subtype === 'turn_duration') ends(ms);
     else if (entry.subtype === 'local_command') byText(entry, ms);

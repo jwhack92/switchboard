@@ -71,7 +71,7 @@ test('the end of the turn is told once, and so is what begins the next one', asy
   assert.deepEqual([h.work.turnEndedMs(h.session), h.changes], [NOW, ['a']]);
   await h.write({ type: 'system', subtype: 'away_summary', timestamp: iso(NOW + 1) });
   assert.deepEqual(h.changes, ['a']);
-  await h.write({ type: 'queue-operation', operation: 'enqueue', timestamp: iso(NOW + MIN) });
+  await h.write({ type: 'queue-operation', operation: 'dequeue', timestamp: iso(NOW + MIN) });
   assert.deepEqual([h.work.turnEndedMs(h.session), h.changes], [null, ['a', 'a']]);
   await h.write(end(NOW + 2 * MIN));
   h.session.exited = true;

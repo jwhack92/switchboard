@@ -40,7 +40,7 @@ test('a turn ends with its last line, also while a workflow or an agent goes on'
 
 test('what begins a turn ends that at once, also a turn that begins by itself', () => {
   for (const begins of [prompt(5), prompt(5, 'text', { isMeta: true }), prompt(5, '<task-notification>x', { origin: { kind: 'task-notification' } }),
-    answer(5), result(5), queue('enqueue', 5), queue('dequeue', 5), line('system', 5, { subtype: 'scheduled_task_fire' }), prompt(5, '[Request interrupted by user]')]) {
+    answer(5), result(5), queue('dequeue', 5), line('system', 5, { subtype: 'scheduled_task_fire' }), prompt(5, '[Request interrupted by user]')]) {
     assert.equal(after(prompt(1), end(3), begins), null, JSON.stringify(begins));
     assert.equal(after(prompt(1), end(3), begins, end(9)), 9);
   }
@@ -51,8 +51,14 @@ test('the times count, not the order: the line of the next turn can stand before
   assert.equal(after(prompt(1), end(3), answer(2)), 3);
 });
 
+test('a notice for an agent of the workflow goes in and out of the queue, and begins no turn', () => {
+  assert.equal(after(end(3), queue('enqueue', 5)), 3);
+  assert.equal(after(end(3), queue('enqueue', 5), queue('enqueue', 6), queue('remove', 7), queue('remove', 8)), 3);
+  assert.equal(after(end(3), queue('enqueue', 5), queue('remove', 7), queue('enqueue', 8), queue('dequeue', 8)), null);
+});
+
 test('what is no part of a turn changes nothing', () => {
-  for (const other of [queue('remove', 5), line('system', 5, { subtype: 'away_summary' }), line('system', 5, { subtype: 'compact_boundary' }), line('attachment', 5),
+  for (const other of [queue('popAll', 5), line('system', 5, { subtype: 'away_summary' }), line('system', 5, { subtype: 'compact_boundary' }), line('attachment', 5),
     prompt(5, 'text', { isCompactSummary: true }), prompt(5, '<local-command-caveat>x', { isMeta: true }), { ...answer(5), isSidechain: true },
     { ...prompt(5), isSidechain: true }, { type: 'user', message: { content: 'x' } }, '{"type":"user"', 'null']) assert.equal(after(prompt(1), end(3), other), 3, JSON.stringify(other));
 });
