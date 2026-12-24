@@ -126,7 +126,7 @@ function createSessionSignals({
     return [...exits.values()].some((kept) => kept.priorIds.includes(id));
   }
 
-  /** At a quit the last sessions end after the database was closed: then without a name. */
+  /** The database may be in use or damaged: then without a name. */
   function titleOf(id, projectPath) {
     let name = '';
     try { name = nameOf(id); } catch {}
