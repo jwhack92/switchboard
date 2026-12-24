@@ -121,6 +121,28 @@ async function checkLinkAgain({ out, check, picture, start, open, quit, file, se
     await page().typeLine('idle');
     await gone(TYPED_MS);
   });
+
+  await check('with the setting on they connect again by themselves, but for the one with a draft', async () => {
+    await page().eval('window.api.mergeSetting("global", { connectAgain: true })');
+    await page().typeLine('busy'); // so that the quit asks
+    await page().waitFor('it to work', `stateForId(${JSON.stringify(working.id)}).state === 'running'`);
+    await quit('Close, sessions go on');
+    await start(1);
+    await show(idle);
+    const before = await lines(drafting);
+    const isLost = `filePanelState.get(${JSON.stringify(idle.id)})?.mcpLost`;
+    await page().waitFor('the idle one to have lost its link', `${isLost} === true`, LOST_MS);
+    await page().waitFor('it to be back', `${isLost} === false`, TYPED_MS);
+    await page().typeLine('diff');
+    await page().waitFor('a diff', `filePanelState.get(${JSON.stringify(idle.id)})?.tabs.tabs.some((tab) => tab.type === 'diff')`);
+    await show(drafting);
+    await button('Connects later');
+    await picture(page());
+    if (await lines(drafting) !== before) throw new Error('the line was typed over the draft');
+    await says(page(), drafting.id, 'half a thought');
+    await show(working);
+    await button('Connects later');
+  });
 }
 
 module.exports = { checkLinkAgain };

@@ -683,6 +683,7 @@ const messageAll = require('./message-all').createMessageAll({
 });
 // A session whose Claude Code did not connect to the app again after a restart.
 const linkAgain = require('./link-again').createLinkAgain({
+  isAuto: () => settingsNow().connectAgain === true, choose: (choice, ids) => messageAll.choose(choice, ids),
   list: () => messageAll.snapshot(), cancel: (messageId, copyId) => messageAll.cancel(messageId, copyId),
   findSession: resolveLiveSession, idOf: (session) => sessionTransitions.keyOf(session), noteTry: noteLinkTry,
 });
@@ -2666,6 +2667,7 @@ function globalSettingsSaved(now, value) {
   fromAnywhere.settingsSaved(now);
   if ('answerKey' in now) answerBox.keepReady();
   planUse.settingsSaved(now);
+  linkAgain.settingsSaved(now);
   pullChecks.settingsSaved(now);
   if (Object.keys(now).length) registry.broadcast('settings-changed', now);
 }
@@ -2803,6 +2805,7 @@ const SETTING_DEFAULTS = {
   // place a project was added from".
   projectBaseDir: '',
   mcpEmulation: false,
+  connectAgain: false,      // a session that lost IDE emulation in a restart gets /mcp reconnect ide by itself (link-again.js)
   shellProfile: 'auto',
   // What a start does with the sessions that were open last time: 'ask', 'auto' or 'off'.
   restoreOnStartup: 'ask',

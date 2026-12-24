@@ -98,8 +98,8 @@ test('a port that is taken by now is no matter for another try', async () => {
 // --- Main: the line, and what became of it ---
 
 /** The real message-all.js with sessions 'a' and 'b' that are idle at an empty prompt. */
-function rig() {
-  const r = { t: 1000000, writes: [], timers: [], lost: { a: true, b: true }, told: [] };
+function rig({ isAuto = false } = {}) {
+  const r = { isAuto, t: 1000000, writes: [], timers: [], lost: { a: true, b: true }, told: [] };
   const session = () => ({ _titleBusy: false, _idleSince: r.t - 60000, outputMark: 5 });
   r.sessions = new Map([['a', session()], ['b', session()]]);
   const clock = {
@@ -116,11 +116,13 @@ function rig() {
   // As the bridge does it.
   const set = (id, value) => { if (r.lost[id] === value) return; r.lost[id] = value; r.told.push([id, value]); r.link.lostChanged(id, value); };
   r.link = createLinkAgain({
+    isAuto: () => r.isAuto, choose: (...args) => r.all.choose(...args),
     list: () => r.all.snapshot(), cancel: (...args) => r.all.cancel(...args),
     findSession: (id) => ({ session: r.sessions.get(id) || null }), idOf,
     noteTry: (id, value) => { if (r.lost[id]) set(id, value); }, ...clock,
   });
   r.connected = (id) => set(id, false);
+  r.loses = (id = 'a') => { r.lost[id] = false; set(id, true); };
   r.click = (id = 'a') => r.all.choose(LINK, [id]);
   r.offer = (id = 'a', screen = 'empty') => r.all.offer(1, id, screen, 5);
   r.type = (id = 'a', outcome = 'sent') => {
@@ -206,6 +208,52 @@ test('when Claude Code connects by itself the line that waits is taken back, and
   r.connected('a');
   assert.deepEqual(r.states(), ['canceled', 'waiting', 'waiting']);
   assert.ok(r.timers.some(({ ms }) => ms === LOOK_EVERY_MS));
+});
+
+// --- By itself, with the setting ---
+
+test('with the setting off nothing is typed by itself, with it on the line waits like any other', () => {
+  const off = rig();
+  off.loses();
+  assert.deepEqual(off.states(), []);
+  const r = rig({ isAuto: true });
+  r.sessions.get('a')._titleBusy = true;
+  r.loses();
+  assert.equal(r.offer('a', 'working').reason, 'turn');
+  assert.equal(r.offer('a', 'question').reason, 'question');
+  Object.assign(r.sessions.get('a'), { _titleBusy: false, _idleSince: r.t - NOTICE_MS });
+  assert.equal(r.offer('a', 'draft').reason, 'draft');
+  assert.deepEqual(r.writes, []);
+  r.type();
+  assert.deepEqual(r.writes.map(([, data]) => data), ['\x1b[200~/mcp reconnect ide\x1b[201~', '\r']);
+});
+
+test('by itself once: not again when it brought nothing, was taken back, or the link is lost anew', () => {
+  for (const end of [(r) => { r.type(); r.arrive(); }, (r) => r.all.cancel(r.all.snapshot()[0].id), (r) => r.connected('a')]) {
+    const r = rig({ isAuto: true });
+    r.loses();
+    end(r);
+    r.loses();
+    assert.equal(r.states().length, 1);
+  }
+  const r = rig({ isAuto: true });
+  r.loses();
+  r.type();
+  r.arrive();
+  r.click(); // by hand it can be tried again
+  assert.deepEqual(r.states(), ['sent', 'waiting']);
+});
+
+test('none for a port that is taken; the setting turned off takes back what waits by itself, not what was clicked', () => {
+  const r = rig({ isAuto: true });
+  r.link.lostChanged('b', 'closed');
+  assert.deepEqual(r.states(), []);
+  r.loses('a');
+  r.click('b');
+  r.link.settingsSaved({ look: 'dark' });
+  assert.deepEqual(r.states(), ['waiting', 'waiting']);
+  r.link.settingsSaved({ connectAgain: false });
+  assert.deepEqual(r.states(), ['canceled', 'waiting']);
 });
 
 // --- The page ---
