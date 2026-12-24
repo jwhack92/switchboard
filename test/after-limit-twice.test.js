@@ -40,6 +40,18 @@ test('one that got the message and has not begun yet does not get it again', asy
   assert.equal(goAll(h, ['b']).ok, true);
 });
 
+test('one that begins before its window has answered, and meets a limit again, can be told to go on after that', async () => {
+  const h = await stopped(['a']);
+  await h.goTo(OVER);
+  goAll(h);
+  await h.goTo(h.T + 10);
+  h.busy('a', true); // Enter was heard by the program first
+  await sent(h);
+  h.busy('a', false);
+  await h.stopAt('a', h.T + HOUR);
+  assert.equal(h.plan.setGoOn('a', true).ok, true);
+});
+
 test('a session that went on in another program since gets nothing: its transcript says so', async () => {
   const h = await stopped(['a', 'b'], { auto: true });
   h.ends.a = { limit: null, atMs: h.T + 10 * MIN }; // in a terminal outside the app

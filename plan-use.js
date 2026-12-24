@@ -641,12 +641,13 @@ function createPlanUse({
     else {
       turns.take(session, ME);
       handled.set(session, session.sig.limit.atMs);
+      sentAt.set(session, now()); // before the answer: it can begin before that, and forget() takes this away then
       answer = await typeInto(windowId, id, words);
+      if (!answer.ok) sentAt.delete(session);
       turns.give(session, ME, { sent: answer.ok || answer.isUnsure === true });
     }
     if (!answer.ok) { refuse(session, answer.why); return; }
     log.info(`[plan] session=${id} go on: sent`);
-    sentAt.set(session, now());
     said.set(session, { ...answer, atMs: now() });
     changed();
     return true;
