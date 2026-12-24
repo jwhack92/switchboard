@@ -58,6 +58,7 @@ const {
 const { cmdStartsBatch, commandForShell, findExecutable, isPowerShell, windowsCommandLine, withExitSuffix } = require('./launch-plan');
 const { cmdCommandLine } = require('./windows-quote');
 const { QUIT_WAIT_MS } = require('./pty-quit');
+const { watchFolder } = require('./folder-watch');
 const { createDeflate, createInflate } = require('./small-zlib');
 
 const MAX_BUFFER_SIZE = 256 * 1024;
@@ -641,12 +642,21 @@ function createTaskManager(options = {}) {
       }, 150);
     };
     const watch = (dir, listener) => {
-      const watcher = fs.watch(dir, listener);
+      const watcher = watchFolder(dir, listener);
       dirOf.set(watcher, dir);
-      // Windows reports a watched folder that is deleted as an error. All of
-      // them are closed, and the next look at the list watches what is there.
+      // A folder that is deleted ends its watch this way too. All of them are
+      // closed, and the next look at the list watches what is there.
       watcher.on('error', error => {
         logger.debug?.(`[task] watch of ${dir} ended: ${error.message}`);
+        if (error.isFolderGone) {
+          changed();
+          // The watch on the project goes on: it says when there is a .vscode again.
+          if (watcher === vscodeWatcher) {
+            projectWatchers.splice(projectWatchers.indexOf(watcher), 1);
+            vscodeWatcher = null;
+            return;
+          }
+        }
         for (const open of projectWatchers.splice(0)) open.close();
         if (watchers.get(projectPath) === projectWatchers) watchers.delete(projectPath);
       });

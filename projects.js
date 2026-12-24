@@ -52,6 +52,7 @@ const git = require('./git');
 const gitReviewed = require('./git-reviewed');
 const gitStage = require('./git-stage');
 const folderAccess = require('./folder-access');
+const { watchFolder } = require('./folder-watch');
 const gitCommit = require('./git-commit');
 const gitDiscard = require('./git-discard');
 const planParser = require('./public/plan-parser');
@@ -2030,7 +2031,7 @@ function startPlanWatcher(row, folder, known) {
   let timer = null;
   let watcher;
   try {
-    watcher = fs.watch(row.root, (_event, filename) => {
+    watcher = watchFolder(row.root, (_event, filename) => {
       const name = String(filename || '');
       if (name !== TRACKER_FILE && name !== TODOS_FILE) return;
       pending.add(name);
@@ -2049,11 +2050,12 @@ function startPlanWatcher(row, folder, known) {
     return;
   }
   watcher.on('error', (err) => {
-    log.error?.(`[projects] watcher error for ${row.root}`, err);
-    // Windows reports a deleted folder this way, and cannot let go of its name while it is watched.
+    if (!err.isFolderGone) log.error?.(`[projects] watcher error for ${row.root}`, err);
     try { watcher.close(); } catch {}
     if (planWatchers.get(row.id)?.watcher !== watcher) return;
     planWatchers.delete(row.id);
+    // The folder was deleted: the pages show that. One that is there again is watched when a page reads its plan.
+    if (err.isFolderGone) { planCtx?.send?.('project-plan-changed', row.id); return; }
     // The connection to a share broke: watched anew at once, or when it answers again (onAnswer).
     if (Date.now() - began >= REAL_WATCH_MS && folderAccess.isAsked(row.root)) folderAccess.answers(row.root).then((there) => { if (there) refreshPlanWatchers(); }).catch(() => {});
   });
