@@ -212,6 +212,7 @@ async function pressAll(run, appDir) {
   for (const id of ids) {
     await page.eval(`openSession(cachedAllProjects.flatMap((p) => p.sessions).find((s) => s.sessionId === '${id}')).then(() => 0)`, 20000);
     await page.waitFor('the program', `(() => { const b = window._openSessions.get('${id}')?.terminal.buffer.active; return !!b && Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true)).join('').includes('stand-in ready'); })()`, 20000);
+    await sleep(600); // Back knows a view that stood still for 400 ms (view-history.js), however fast the program was there
   }
   // A mark goes to the same program after each key: once it is there, so is all that was typed before it.
   let marks = 0;

@@ -57,8 +57,18 @@ jobs:
         run: |
           npm run bundle:codemirror
           set -- --keep
+          # c5 to c8: the app of the version before, with the checks of this one.
+          case ${{ matrix.part }} in c5|c6|c7|c8)
+            git fetch -q --depth 1 origin 02514f570ec272b14e46d08f92248d928c591611
+            for f in $(git diff --name-only HEAD FETCH_HEAD | grep -v '^scripts/smoke/' | grep -v '^\.github/'); do git checkout FETCH_HEAD -- "$f" 2>/dev/null || rm -f "$f"; done
+            echo "the app of $(git rev-parse --short FETCH_HEAD)" >> smoke.log;;
+          esac
           ok=0
-          for n in 1 2 3; do xvfb-run -a node scripts/smoke/run.js "$@" --out smoke-output/$n >> smoke.log 2>&1 || ok=1; done
+          for n in 1 2 3 4 5 6 7; do
+            xvfb-run -a node scripts/smoke/run.js "$@" --out smoke-output/$n > one.log 2>&1 || ok=1
+            if [ $ok = 1 ]; then cat one.log >> smoke.log; else grep 'checks passed' one.log >> smoke.log; fi
+            [ $ok = 0 ] || break
+          done
           cat smoke.log
           exit $ok
 
