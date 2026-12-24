@@ -1582,6 +1582,19 @@ test('one that went on without the app: text cut at the front gets the switches 
   assert.equal(handover.textOf(session), 'whole');
 });
 
+test('one that went on and has printed nothing since: its window gets a number with the screen, so that what it reads there counts', () => {
+  const handover = createSessionHandover();
+  const session = { pty: { position: 40 }, outputBuffer: [], isPlainTerminal: false };
+  handover.resume(session, { screen: 'the screen of then', isWhole: true });
+  const pieces = handover.attach(session);
+  const mark = pieces.at(-1)[1];
+  assert.ok(pieces.map(([text]) => text).join('').includes('the screen of then'));
+  assert.ok(mark > 0 && mark === session.outputMark, String(mark));
+  assert.deepEqual(handover.screenOf(session, { text: 'drawn', mark }), { text: 'drawn', at: 40 }, 'and the next quit can keep what it shows');
+  handover.note(session, 'more');
+  assert.equal(session.outputMark, mark + 1);
+});
+
 test('a session that ended while its page was down, or before that hung page did, has the lines the page had told of and all since', () => {
   for (const isGone of [true, false]) {
     const h = createSessionHandover();

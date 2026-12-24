@@ -80,6 +80,7 @@ const KEY = {
 const SETTINGS = {
   ...FOLDER,
   mcpEmulation: onOff('IDE emulation'),
+  connectAgain: { ...onOff('Connect again by itself'), risk: (on) => (on ? 'After a restart /mcp reconnect ide is typed into sessions without you.' : null) },
   notifyNeedsYou: onOff('Notify when a session needs you'),
   notifyFinished: onOff('Notify when a session finishes'),
   questionSound: onOff('Sound when a session needs you'),

@@ -11,6 +11,7 @@ const { row, shown, newWindow, openOlder, screenOf, isAlive, running, programOf,
 const { heldBy } = require('./run-folder');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { SESSIONS, makeTranscript, writeTranscripts } = require('./transcripts');
+const { checkLinkAgain } = require('./link-again');
 
 const { short: asks, long: works, diagrams: ends, agents: calm } = SESSIONS;
 const dusk = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', project: 'lighthouse', title: 'Light the third lamp' }; // alone in the third window
@@ -231,6 +232,8 @@ async function runChecks(run, out, results) {
     await quit('Close and stop them');
     await waitFor('every program to end', () => !pids.some(isAlive), 15000);
   });
+
+  await checkLinkAgain({ out, check, picture, start, open, quit, file, servers, pageNow: () => page, idle: calm, drafting: works, working: dusk });
 }
 
-module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 240000 };
+module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 360000 };

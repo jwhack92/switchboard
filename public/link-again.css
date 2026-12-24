@@ -1,0 +1,16 @@
+/* "Connect again", in the terminal header (link-again.js). How it gives way in a narrow one: style.css. */
+#link-again-btn {
+  padding: 2px 8px;
+  border: 1px solid rgb(var(--c-waiting-tint) / 0.55);
+  border-radius: 4px;
+  background: rgb(var(--c-veil) / 0.05);
+  color: var(--c-waiting-79);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+#link-again-btn[hidden] { display: none; }
+#link-again-btn:hover { background: rgb(var(--c-veil) / 0.12); }
+#link-again-btn[aria-disabled="true"] { cursor: default; }
+#link-again-btn:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }

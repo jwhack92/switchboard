@@ -98,7 +98,7 @@ test('every feature is found by a word the user would type', () => {
     label: 'name', star: 'name', favorite: 'name', archive: 'archive', delete: 'tidy', cleanup: 'keep-copy', backup: 'carry', sort: 'list-views', hide: 'filter-turn', shell: 'shell', bash: 'plain-terminal',
     worktree: 'worktrees', branch: 'merge-into', commit: 'commit-staged', push: 'session-work', merge: 'merge-into', diff: 'changes', discard: 'commit-staged', revert: 'edit-change', blame: 'changed-by',
     'pull request': 'pull-checks', pr: 'pull-checks', ci: 'pull-checks', github: 'repository', grep: 'search-all', replace: 'replace-files', screenshot: 'paste-picture', image: 'paste-picture', clipboard: 'terminal-menu',
-    queue: 'next-messages', broadcast: 'message-all', schedule: 'scheduled', cron: 'scheduled', todo: 'tasks', 'tasks.json': 'tasks-json', template: 'prompts', snippet: 'prompts', slash: 'prompts', skill: 'prompts',
+    reconnect: 'link-again', queue: 'next-messages', broadcast: 'message-all', schedule: 'scheduled', cron: 'scheduled', todo: 'tasks', 'tasks.json': 'tasks-json', template: 'prompts', snippet: 'prompts', slash: 'prompts', skill: 'prompts',
     autocomplete: 'complete-paths', '@': 'complete-paths', subagent: 'agents', model: 'model', opus: 'model', effort: 'model', cost: 'stats', tokens: 'stats', statistics: 'stats', quota: 'plan-use', usage: 'plan-use',
     ram: 'processes', cpu: 'processes', kill: 'processes', monitor: 'windows', detach: 'windows', split: 'windows', tile: 'grid', transcript: 'messages', export: 'messages', bookmark: 'bookmarks',
     import: 'carry', sync: 'carry', settings: 'settings', preferences: 'settings', update: 'updates', version: 'updates', log: 'log', debug: 'log', ide: 'ide', vscode: 'ide', accept: 'ide',

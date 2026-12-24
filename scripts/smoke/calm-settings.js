@@ -163,7 +163,7 @@ async function runChecks(run, out, results) {
     await page.escape();
     await page.waitFor('it behind "More" again', `!(${shown('#sv-carry-undo')}) && document.getElementById('settings-filter').value === ''`);
     // Tab: the first setting, and "More" opens with Enter and keeps the keyboard.
-    await page.eval(`document.getElementById('sv-mcp-emulation').focus()`);
+    await page.eval(`document.getElementById('sv-connect-again').focus()`);
     await page.key('Tab', { keyCode: 9 });
     same('after the last usual one', await page.eval('document.activeElement.className'), 'settings-more-btn');
     await page.enter();

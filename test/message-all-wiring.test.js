@@ -54,6 +54,7 @@ function queue(t) {
   const session = { _titleBusy: true, sig: { needsYou: false }, outputMark: 5 };
   const calls = [];
   const guard = { state: 'none' };
+  const link = {};
   const note = (name, answer) => (...args) => { calls.push([name, ...args.filter((arg) => arg !== session)]); return answer; };
   const messageAll = peek(load(cut('main.js', '// "Message all sessions" (message-all.js).', '// The model and the effort of a session, shown and changed'), {
     file: 'main.js',
@@ -63,10 +64,11 @@ function queue(t) {
       sessionTransitions: { keyOf: () => 'new' }, registry: { ownerId: () => 3, broadcast: note('broadcast') },
       ptyGuard: { stopState: (asked) => (asked === session ? guard.state : 'none'), write: note('write', true) },
       typingTurns: require('../typing-turns').ALONE, sessionSignals: { noteInput: note('noteInput') }, scheduleRuns: { typed: note('run typed') },
+      noteLinkTry: note('link'), onLostChange: (listener) => { link.lostChanged = listener; },
     },
-    modules: { './message-all': null },
+    modules: { './message-all': null, './link-again': null },
   }), 'messageAll');
-  return { session, calls, guard, messageAll };
+  return { session, calls, guard, link, messageAll };
 }
 
 test('the queue finds a session under an earlier id, types through the gate, and its Enter counts as one of the user', (t) => {
@@ -80,6 +82,23 @@ test('the queue finds a session under an earlier id, types through the gate, and
   assert.equal(messageAll.enter(3, copyId, 5), 'entered');
   assert.deepEqual(calls.filter(([name]) => name !== 'broadcast'),
     [['write', '\x1b[200~carry on\x1b[201~'], ['write', '\r'], ['noteInput', 'new', '\r'], ['run typed', '\r']]);
+});
+
+test('"Connect again": the bridge hears of a try and of one that brought nothing, and a connection takes a line back that waits', (t) => {
+  const { session, calls, link, messageAll } = queue(t);
+  session._cli = { status: 'idle', at: 0 };
+  const tries = () => calls.filter(([name]) => name === 'link').map(([, ...args]) => args);
+  messageAll.choose({ what: 'ide', value: 'connect' }, ['old']);
+  const { copyId, text } = messageAll.offer(3, 'new', 'empty', 5);
+  assert.equal(text, '/mcp reconnect ide');
+  messageAll.enter(3, copyId, 5);
+  messageAll.done(3, copyId, 'unclear');
+  assert.deepEqual(tries(), [['new', true]]);
+  t.mock.timers.tick(5000);
+  assert.deepEqual(tries(), [['new', true], ['new', 'failed']]);
+  messageAll.choose({ what: 'ide', value: 'connect' }, ['old']);
+  link.lostChanged('new', false);
+  assert.equal(messageAll.snapshot().at(-1).copies[0].state, 'canceled');
 });
 
 test('a session that is being stopped gets neither the text nor the Enter', (t) => {

@@ -455,11 +455,25 @@ async function startMcpServer(sessionId, workspaceFolders, mainWindow, log, know
   return { port, authToken };
 }
 
-/** Tells the page whether its session has lost the connection to the app for good. */
+let lostChanged = () => {};
+/** listener(sessionId, lost): for main (link-again.js), beside the page. */
+function onLostChange(listener) { lostChanged = listener; }
+
+/**
+ * Tells the page whether its session has lost the connection to the app: false; true; 'failed',
+ * Claude Code was asked to connect again and did not; 'closed', there is no server it could connect to.
+ */
 function setLost(entry, lost) {
-  if (!!entry.lost === lost) return;
+  if ((entry.lost || false) === lost) return;
   entry.lost = lost;
   if (entry.mainWindow && !entry.mainWindow.isDestroyed()) entry.mainWindow.webContents.send('mcp-lost', entry.sessionId, lost);
+  lostChanged(entry.sessionId, lost);
+}
+
+/** Claude Code is asked to connect again (true), or was and did not ('failed'). */
+function noteLinkTry(sessionId, lost) {
+  const entry = servers.get(sessionId);
+  if (entry?.lost && entry.lost !== 'closed') setLost(entry, lost);
 }
 
 /**
@@ -477,7 +491,7 @@ async function takeBackMcpServer(sessionId, workspaceFolders, log, known, waitMs
     made = await startMcpServer(sessionId, workspaceFolders, null, log, known);
   } catch (err) {
     log.info(`[mcp] session=${sessionId} goes on without the app's files and diffs: ${err.message}`);
-    setLost(early, true);
+    setLost(early, 'closed');
     return null;
   }
   if (early.over) { shutdownMcpServer(sessionId); return null; }
@@ -603,7 +617,7 @@ function setMcpWindow(sessionId, win) {
   entry.mainWindow = win || null;
   if (win && !win.isDestroyed()) {
     win.webContents.send('mcp-close-all-diffs', entry.sessionId);
-    if (entry.lost) win.webContents.send('mcp-lost', entry.sessionId, true);
+    if (entry.lost) win.webContents.send('mcp-lost', entry.sessionId, entry.lost);
     for (const diffId of entry.pendingDiffs.keys()) showDiff(entry, diffId);
   }
   return true;
@@ -620,4 +634,6 @@ module.exports = {
   moveDiffFiles,
   rekeyMcpServer,
   setMcpWindow,
+  onLostChange,
+  noteLinkTry,
 };

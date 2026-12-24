@@ -649,7 +649,7 @@ test('session id change: /resume of another conversation leaves both rows, names
   assert.equal(app.ctx.sessionMap.get('old-id'), app.row);
   assert.deepEqual([app.row.sessionId, app.row.name, other.name], ['old-id', 'Harbor', 'Lighthouse']);
   assert.deepEqual(app.calls.renames, []);
-  assert.deepEqual(panel, [['new-id', true]]);
+  assert.deepEqual(panel, [['new-id', true, 'old-id']]);
   assert.equal(app.ctx.activeSessionId, 'new-id');
   assert.equal(app.ctx.terminalHeaderId.textContent, 'new-id');
   assert.deepEqual(app.calls.order, ['load']);
