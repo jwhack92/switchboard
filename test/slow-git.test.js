@@ -52,7 +52,7 @@ const log = { info() {}, warn() {} };
 
 function folder(t) {
   const made = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-slow-')));
-  t.after(() => fs.rmSync(made, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => fs.promises.rm(made, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   t.after(() => { onStart = null; lateMs = LATE_MS; });
   return made;
 }

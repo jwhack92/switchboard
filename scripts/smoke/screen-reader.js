@@ -101,10 +101,14 @@ const IN_PAGE = `(() => {
     },
     /** Text that is hard to read, over the ground it stands on. */
     /** While both looks are read. The layout in between has the colors settle before anything may move again. */
-    hold(on) { void document.body.offsetHeight; still.disabled = !on; void document.body.offsetHeight; },
+    hold(on) {
+      void document.body.offsetHeight;
+      still.disabled = !on;
+      void document.body.offsetHeight;
+      // A row that slides in is pale until it is there (sidebar-motion.js), and no stylesheet stops that.
+      if (on) for (const moves of document.getAnimations()) if (Number.isFinite(moves.effect?.getComputedTiming().endTime)) moves.finish();
+    },
     contrast(look) {
-      // A row that comes in is pale for a moment.
-      for (const one of document.getAnimations()) if (Number.isFinite(one.effect?.getComputedTiming().endTime)) one.finish();
       const found = [], grounds = new Map(), opacities = new Map();
       const opacityOf = (el) => {
         if (!el) return 1;

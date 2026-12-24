@@ -27,7 +27,7 @@ async function* linesFromEnd(filePath, before, seen = {}, most = Infinity) {
     if (before > size || (before !== undefined && seen.size > size)) throw new Error(SHORTER); // what is in front of it now is not what was
     seen.size = size;
     let pos = before === undefined ? size : before;
-    const first = Math.max(0, pos - most);
+    const nearest = Math.max(0, pos - most);
     let step = FIRST_BYTES;
     let pieces = [];   // the end of a line whose beginning is further forward in the file
     const take = (first) => {
@@ -35,8 +35,8 @@ async function* linesFromEnd(filePath, before, seen = {}, most = Infinity) {
       pieces = [];
       return line;
     };
-    while (pos > first) {
-      const length = Math.min(step, pos - first);
+    while (pos > nearest) {
+      const length = Math.min(step, pos - nearest);
       step = Math.min(step * 4, CHUNK_BYTES);
       pos -= length;
       const chunk = Buffer.allocUnsafe(length);
@@ -53,7 +53,7 @@ async function* linesFromEnd(filePath, before, seen = {}, most = Infinity) {
       }
       if (end > 0) pieces.unshift(chunk.subarray(0, end));
     }
-    if (first > 0) return;
+    if (nearest > 0) return;
     const line = take(Buffer.alloc(0));
     if (line.trim()) yield { line, start: 0 };
   } finally {
