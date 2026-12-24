@@ -1104,6 +1104,7 @@ function createWindow(opts = {}) {
     // The programs may end before the app does, and that is no news about them.
     scheduleRuns.quitting();
     planUse.shutdown();
+    nextMessages.quitting();
   });
 
   win.on('closed', () => {
@@ -3303,6 +3304,8 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
 
   ptyProcess.onExit(({ exitCode, signal, lost }) => {
     ptyGuard.noteExit(session);
+    // Told after the wait of quit-wait.js, as node-pty can on Windows: the windows and the databases are closed, and nobody is left to hear of it.
+    if (isDbClosed) return;
     sessionOutput.flush(session);
     const lostWith = lost ? 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.' : null;
     // Only one whose program had not come yet did not open. The text of the others stays.
@@ -4910,6 +4913,7 @@ app.on('before-quit', (event) => {
   // Before anything ends: the sessions open now are what the next start offers.
   sessionRestore.flush();
   sessionRestore.freeze();
+  nextMessages.quitting();
   const goesOn = keptSessions.quit({ ends: quitQuestion.endsAll() });
   scheduleRuns.quitting(goesOn);
   // Shut down all MCP servers

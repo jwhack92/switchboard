@@ -226,7 +226,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     TERMINAL_REPLY: require('../public/prompt-text').TERMINAL_REPLY,
     mainFaults,
     scheduleRuns,
-    messageAll, nextMessages: { typed() {} },
+    messageAll, nextMessages: { typed() {}, quitting() {} }, isDbClosed: false,
     sessionTransitions,
     sessionSignals,
     cliStatus: { watch() {}, ended() {}, titleSaid() {}, knows: () => false, weigh: (_session, notice) => notice },
@@ -1609,6 +1609,19 @@ test('main pty wiring (pin, second case changed by the crash guard): the exit re
     // The flag is the boolean false, not a missing value.
     assert.deepEqual(got(a, 'process-exited', from[0]), [['process-exited', 's1', 137, 9, false]]);
     assert.deepEqual(got(b, 'process-exited', from[1]), [['process-exited', 's1', 137, 9, false]]);
+  });
+
+  await t.test('told only after the databases are closed at a quit, it is read and written nowhere, and nothing is thrown', async () => {
+    const env = spawnFakes();
+    const h = boot({ blocks: ['resolve', 'open'], globals: { ...env.globals, isDbClosed: true } });
+    const a = h.window();
+    const { proc, session } = await start(h, env, a, 's1');
+    const from = a.sent.length;
+    const touched = [];
+    session.sig = new Proxy({}, { get: (_all, name) => { touched.push(name); } });
+    proc.emitExit({ exitCode: 0, signal: undefined });
+    assert.deepEqual([a.sent.slice(from), touched, env.mcpShutdowns], [[], [], []]);
+    assert.equal(session.ptyGate.ended, true, 'the guard knows it all the same: no kill is sent any more');
   });
 
   await t.test('an exit code of 0 with no signal is passed on as it came', async () => {
