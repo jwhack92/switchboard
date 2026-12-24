@@ -96,7 +96,7 @@ function boot({ stored = { pullChecks: true }, saved = null, gh = '/bin/gh' } = 
     ipcMain: { handle: (name, f) => { h.handlers[name] = f; }, on: (name, f) => { h.handlers[name] = f; } },
     registry: { windowIdOf: (event) => event.window, broadcast: (_name, news) => h.sent.push(news), ownerWindow: (id) => (h.owner?.[id] ? { id: h.owner[id] } : null), sendTo: (...args) => h.news.push(args) },
     log: { info() {}, warn() {} }, home: '/home',
-    isOn: () => h.stored.pullChecks, pullsOf: (id) => h.pulls[id] || [], pushedSince: async () => h.pushed,
+    isOn: () => h.stored.pullChecks, pullsOf: (id) => h.pulls[id] || [], pushedSince: async (_id, ms) => (h.pushedSince ? h.pushedSince(ms) : h.pushed),
     load: () => h.saved, save: (list) => { h.saved = JSON.parse(JSON.stringify(list)); },
     find: () => h.gh, run: (_file, args, _options, done) => h.looks.push({ number: Number(args[2]), done }),
     now: () => h.ms, setTimer: (f, ms) => { h.timers.set(++ids, { f, at: h.ms + ms }); return ids; }, clearTimer: (id) => h.timers.delete(id),
@@ -378,4 +378,33 @@ test('one that was closed is looked at again when its session opened it again', 
   assert.equal(h.looks.length, 2);
   h.say({});
   assert.equal(h.last().state, 'open');
+});
+
+test('a push is looked at when its turn ends, though a workflow runs on, and once', async () => {
+  const h = boot();
+  const asked = [];
+  h.pushedSince = (ms) => { asked.push(ms); return h.pushed; };
+  const busy = { live: true, busy: true, busySinceMs: h.ms };
+  const began = h.ms;
+  const say = async (entry) => {
+    h.checks.signals('a', entry);
+    h.pass(READ_AFTER_MS);
+    await new Promise(setImmediate);
+    h.pass(PUSHED_AFTER_MS);
+  };
+  h.shows(['a']);
+  h.pass(0); h.say({});
+  await say(busy);
+  assert.equal(h.looks.length, 1);
+  const first = h.ms;
+  await say({ ...busy, turnOverMs: first });
+  assert.equal(h.looks.length, 2);
+  h.say({});
+  await say({ ...busy, turnOverMs: first }); // an agent of the workflow has ended
+  await say({ ...busy, turnUnsure: true });
+  await say(busy);
+  h.pushed = false;
+  await say({ ...busy, turnOverMs: h.ms });
+  await say({ live: true, busy: false, turnOverMs: h.ms });
+  assert.deepEqual([h.looks.length, asked.slice(0, 2)], [2, [began, first]], 'the push of the first turn is not one of the second');
 });

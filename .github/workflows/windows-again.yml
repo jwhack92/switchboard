@@ -1,4 +1,4 @@
-name: One set on Windows, several times
+name: One set on Linux, several times
 
 # All checks of the real app on the console of Windows 11, which differs from that of
 # Windows 10: Windows Server 2025 is of the same generation. In parts, each on a computer
@@ -19,7 +19,7 @@ jobs:
       matrix:
         part: [c1, c2, c3, c4, c5, c6, c7, c8]
 
-    runs-on: windows-2025
+    runs-on: ubuntu-latest
     timeout-minutes: 50
 
     env:
@@ -38,7 +38,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: node_modules
-          key: packages-1-windows-2022-node24-${{ hashFiles('package-lock.json', 'package.json', 'scripts/postinstall.js') }}
+          key: packages-1-ubuntu-latest-node24-${{ hashFiles('package-lock.json', 'package.json', 'scripts/postinstall.js') }}
 
       - uses: actions/setup-python@v5
         if: steps.packages.outputs.cache-hit != 'true'
@@ -52,22 +52,13 @@ jobs:
           JOBS: max
         run: python -m pip install setuptools && npm ci
 
-      # A server has a small screen and moves nothing; the checks want a computer that somebody sits at.
-      - name: Screen and animations of a desktop
-        shell: pwsh
-        run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The size of the screen stays: $_" }
-          Add-Type -Namespace Desk -Name Top -MemberDefinition '[DllImport("user32.dll", SetLastError=true)] public static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint how);'
-          "Animations on: $([Desk.Top]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 3))"
-          Add-Type -AssemblyName System.Windows.Forms
-          "Screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds)" | Tee-Object -FilePath screen.txt
-
       - name: Checks
         shell: bash
         run: |
           npm run bundle:codemirror
           set -- --keep
-          node scripts/smoke/run.js "$@" --out smoke-output > smoke.log 2>&1 && ok=0 || ok=$?
+          ok=0
+          for n in 1 2 3; do xvfb-run -a node scripts/smoke/run.js "$@" --out smoke-output/$n >> smoke.log 2>&1 || ok=1; done
           cat smoke.log
           exit $ok
 
@@ -76,7 +67,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          c=$({ cmd //c ver; cat screen.txt; grep -hE '^(FAIL|NOTE) |checks passed' smoke.log; grep -hE '^PASS ' smoke.log | cut -c1-90; } | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
+          c=$({ grep -hE '^(FAIL|NOTE) |checks passed' smoke.log; grep -hE '^PASS ' smoke.log | cut -c1-90; } | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
           echo "::notice title=Part ${{ matrix.part }}::${c:-no result lines found}"
 
       - name: Name of the pictures

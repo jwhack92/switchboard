@@ -755,3 +755,17 @@ test('whether a stop would drop a message: while a copy waits or is typed, and n
   r.a.exited = true;
   assert.equal(r.all.goesTo('a'), false);
 });
+
+test('one whose turn failed goes on while its workflow runs, but not when that is in doubt', () => {
+  let end = null;
+  const r = rig({ turnEnd: () => end });
+  Object.assign(r.a, { sig: { ...failure(5), busy: true }, _titleBusy: true, _cli: { status: 'busy', at: 0 } });
+  const ids = () => r.all.goOn('continue', ['a']).ids;
+  assert.deepEqual(ids(), []);
+  end = { isUnsure: true };
+  assert.deepEqual(ids(), []);
+  end = { overMs: 1 };
+  assert.deepEqual(ids(), ['a']);
+  assert.deepEqual(ids(), [], 'once');
+  assert.equal(r.offer().typed, true);
+});

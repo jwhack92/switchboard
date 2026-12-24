@@ -500,3 +500,121 @@ test('a tick stays when the session only changed its model or effort, and goes w
   await h.goTo(T0 + HOUR + 2 * MIN);
   assert.deepEqual(h.typed().map(({ id }) => id), ['a']);
 });
+
+/** What a turn of this session ends with, just now. */
+const endsAt = (h, id, untilMs) => { h.T += 1000; h.ends[id] = { limit: { which: 'five', atMs: h.T, untilMs }, atMs: h.T }; h.T += 1; };
+const failsWith = (h, id, failed) => { h.T += 1000; h.ends[id] = { limit: null, atMs: h.T, failed }; h.T += 1; };
+
+test('a limit is seen when the turn ends, though a workflow runs on, and it goes on by itself in time', async () => {
+  const h = boot({ auto: true });
+  h.add('a');
+  h.turn('a', 'runs');
+  endsAt(h, 'a', T0 + HOUR);
+  h.turn('a', 'over');
+  await h.goTo(h.T + 500);
+  assert.deepEqual([h.row('a')?.untilMs, h.row('a')?.goOn], [T0 + HOUR, true]);
+  const told = h.limits.length;
+  for (let i = 0; i < 5; i++) { h.plan.signals('a', { live: true, busy: true, turnOverMs: h.map.get('a').sig.turnOverMs }); await h.goTo(h.T + MIN); }
+  assert.equal(h.limits.length, told, 'the workflow says something all the time, and nothing is looked for again');
+  await h.goTo(T0 + HOUR + AFTER_MS + 300);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a']);
+  await h.answer(h.typed()[0].request, { ok: true });
+  h.turn('a', 'unsure');
+  h.turn('a', 'runs');
+  await h.goTo(h.T + MIN);
+  h.ends.a = { limit: null, atMs: h.T };
+  h.T += 1;
+  h.turn('a', 'over');
+  await h.goTo(h.T + MIN);
+  h.busy('a', false); // the workflow ends, and no turn began
+  await h.goTo(h.T + HOUR);
+  assert.deepEqual([h.typed().length, h.row('a'), h.notSent()], [1, undefined, []]);
+});
+
+test('while a workflow runs one turn after the other can meet the limit: each time one tick, and one message', async () => {
+  const h = boot({ auto: true });
+  h.add('a');
+  h.turn('a', 'runs');
+  for (let i = 0; i < 3; i++) {
+    endsAt(h, 'a', T0 + HOUR);
+    h.turn('a', 'over');
+    await h.goTo(h.T + MIN);
+    assert.equal(h.row('a')?.goOn, true, `turn ${i}`);
+    // The next one begins by itself. Its beginning and its end can be read in one go.
+    if (i) h.turn('a', 'runs'); else { h.map.get('a').sig.limit = null; }
+  }
+  endsAt(h, 'a', T0 + HOUR);
+  h.turn('a', 'over');
+  await h.goTo(h.T + MIN);
+  h.busy('a', false);
+  await h.goTo(T0 + 3 * HOUR);
+  assert.equal(h.typed().length, 1);
+});
+
+test('a turn that failed is told at its end, once for each, while a workflow runs on', async () => {
+  const h = boot();
+  h.add('a');
+  h.turn('a', 'runs');
+  failsWith(h, 'a', 'API Error: 529 Overloaded');
+  h.turn('a', 'over');
+  await h.goTo(h.T + 500);
+  assert.deepEqual(h.failed, [['a', 'API Error: 529 Overloaded']]);
+  h.busy('a', false);
+  await h.goTo(h.T + 5 * MIN);
+  assert.equal(h.failed.length, 1, 'the end of the workflow is the end of no turn');
+  h.turn('a', 'runs');
+  failsWith(h, 'a', 'API Error: 500');
+  h.turn('a', 'over');
+  await h.goTo(h.T + 5 * MIN);
+  assert.deepEqual(h.failed.slice(1), [['a', 'API Error: 500']]);
+});
+
+test('one that failed while the app was closed is told, too, when only its workflow runs', async () => {
+  const h = boot();
+  h.add('a');
+  h.ends.a = { limit: null, atMs: h.T - HOUR, failed: 'API Error: 500' };
+  h.turn('a', 'runs'); // so it looks until its transcript is read
+  h.plan.cameBack(['a']);
+  await h.goTo(h.T + MIN);
+  assert.equal(h.failed, undefined);
+  h.turn('a', 'over');
+  await h.goTo(h.T + 5 * MIN);
+  assert.deepEqual(h.failed, [['a', 'API Error: 500']]);
+});
+
+test('in doubt whether a turn runs nothing is typed, and the notice has it; an Enter alone proves nothing for the others', async () => {
+  const h = boot();
+  for (const id of ['a', 'b']) {
+    h.add(id);
+    h.turn(id, 'runs');
+    endsAt(h, id, T0 + HOUR);
+    h.turn(id, 'over');
+    await h.goTo(h.T + 500);
+    h.plan.setGoOn(id, true);
+  }
+  h.turn('a', 'unsure');
+  await h.goTo(T0 + HOUR + AFTER_MS + 10000);
+  assert.deepEqual([h.typed().map(({ id }) => id), h.notSent()], [['b'], []]);
+  assert.deepEqual(h.heard.get('after-limit')(), { kind: 'over', count: 1 }, 'a can still be sent by hand');
+
+  const two = boot();
+  for (const id of ['a', 'b']) { two.add(id); two.turn(id, 'runs'); endsAt(two, id, T0 + HOUR); two.turn(id, 'over'); await two.goTo(two.T + 500); two.plan.setGoOn(id, true); }
+  await two.goTo(T0 + HOUR + AFTER_MS + 300);
+  await two.answer(two.typed()[0].request, { ok: true });
+  two.turn('a', 'unsure');
+  await two.goTo(two.T + 30000);
+  assert.equal(two.typed().length, 1, 'nothing shows yet that the limit is over');
+  two.turn('a', 'runs');
+  await two.goTo(two.T + 25000);
+  assert.equal(two.typed().length, 2);
+});
+
+test('without a workflow the others go on as soon as the first one says that it works, before its transcript shows it', async () => {
+  const h = boot();
+  for (const id of ['a', 'b']) { h.add(id); await h.stopAt(id, T0 + HOUR); h.plan.setGoOn(id, true); }
+  await h.goTo(T0 + HOUR + AFTER_MS + 300);
+  await h.answer(h.typed()[0].request, { ok: true });
+  h.turn('a', 'unsure'); // it says "busy" after the end that the transcript has
+  await h.goTo(h.T + 25000);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
+});

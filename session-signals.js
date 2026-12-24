@@ -141,6 +141,9 @@ function createSessionSignals({
     });
   }
 
+  /** Whether a turn of it runs, or may run: mayBeInTurn() of public/session-state.js for its record. */
+  const inTurn = (key, session) => !!session.sig?.busy && !turnEnd(key, session)?.overMs;
+
   const looksAgain = new WeakSet(); // records with a timer below
 
   /** Nothing else happens when the doubt ends by itself, so the windows are told then. */
@@ -365,10 +368,28 @@ function createSessionSignals({
     aside.news(sessionId, 'finished');
   }
 
+  /**
+   * While a workflow runs a turn begins and ends without a word of its program, which says "busy" all along. What
+   * was said of the turn before is over then, as in noteBusy. Not the text at its prompt: most of these turns begin by themselves.
+   */
+  function noteTurn(session) {
+    const { sig } = session;
+    if (!sig) return;
+    const endedMs = turnEndedMs(session);
+    if (sig.busy && sig.endedMs && sig.endedMs !== endedMs) {
+      sig.limit = null;
+      sig.failed = null;
+    }
+    sig.endedMs = endedMs;
+  }
+
   /** Its agents or shells are others now, or a turn has begun or ended (session-work.js). */
   function noteWork(sessionId) {
     const session = activeSessions.get(sessionId);
-    if (session) tellFinished(session, sessionId);
+    if (session) {
+      noteTurn(session);
+      tellFinished(session, sessionId);
+    }
     changed(sessionId);
   }
 
@@ -408,7 +429,7 @@ function createSessionSignals({
     const session = activeSessions.get(sessionId);
     if (!session || !readable(session)) return;
     const sig = sigOf(session);
-    if (sig.busy || !['question', 'empty', 'draft'].includes(state)) return;
+    if (inTurn(sessionId, session) || !['question', 'empty', 'draft'].includes(state)) return;
     const needsYou = state === 'question';
     if (sig.needsYou === needsYou) return;
     if (statusFile.knows(session)) { statusFile.look(session); return; }
@@ -448,7 +469,7 @@ function createSessionSignals({
     const session = activeSessions.get(sessionId);
     if (!session || !readable(session)) return;
     const sig = sigOf(session);
-    if (!!sig.unsent === unsent || (unsent && sig.busy && !isLeft)) return;
+    if (!!sig.unsent === unsent || (unsent && !isLeft && inTurn(sessionId, session))) return;
     sig.unsent = unsent;
     changed(sessionId);
   }
@@ -512,7 +533,7 @@ function createSessionSignals({
 
   return {
     noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteFailed, noteUnsent, noteInput, noteExit, dismissExit, waitingIds,
-    refreshTurns, refreshDueTurns, noteMarkers, turnEnd, changed, entry, snapshot,
+    refreshTurns, refreshDueTurns, noteMarkers, turnEnd, inTurn, changed, entry, snapshot,
   };
 }
 
