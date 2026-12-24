@@ -56,7 +56,7 @@ async function runChecks(run, out, results) {
         await says(page, id, 'stand-in ready', 25000); // the first waits for the copy of the program that keeps terminals
         await page.typeLine('work'); // it runs behind claude.cmd, and says in its status file who it is
       }
-      await page.eval(`window.api.openTerminal('usual-shell', ${js(run.harbor)}, true, { type: 'terminal' })`);
+      await page.eval(`window.api.openTerminal('5e111111-1111-4111-8111-111111111111', ${js(run.harbor)}, true, { type: 'terminal' })`);
       const claudes = running(run).filter((p) => [one.id, two.id].includes(p.sessionId));
       if (claudes.length !== 2) throw new Error(`${claudes.length} stand-ins run, not 2`);
       for (const { pid } of claudes) await waitFor(`Claude Code ${pid} to come first`, () => isFirst(pid), 8000);
