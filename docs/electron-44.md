@@ -1,6 +1,6 @@
 # Electron 44
 
-Electron 41.0.3 to 44.5.1 (Chromium 146 to 152, Node 24.14 to 24.21) and better-sqlite3 12.8 to 13.0.3. What was found, what was done, and what still has to be seen on Windows. The first half is about the version of 24 December 2026 (`integ/features-later`, 244db867: the active sessions stand on top as cards), on Linux. This change is that version and nothing else. [The report of 21 December](#the-report-of-21-december), on Windows with a much older version of the app, is below it.
+Electron 41.0.3 to 44.5.1 (Chromium 146 to 152, Node 24.14 to 24.21) and better-sqlite3 12.8 to 13.0.3. What was found, what was done, and what still has to be seen on Windows. The first half is about the version of 24 December 2026 (`integ/features-later`, 69d4806a: the active sessions stand on top as cards), on Linux. This change is that version and nothing else. [The report of 21 December](#the-report-of-21-december), on Windows with a much older version of the app, is below it.
 
 ## To get it on Windows
 
@@ -40,18 +40,18 @@ All on Linux, 24 December 2026. "Before" is `5b941543` with Electron 41.0.3.
 
 | | With 44.5.1 | Before |
 | --- | --- | --- |
-| `npm test` | 9,123 of 9,184 pass, 60 are skipped, 1 fails: the one in `handoff-switch-wiring` that fails for root | 2 more tests fail in an export without git, else the same |
+| `npm test` | 9,124 of 9,185 pass, 60 are skipped, 1 fails: the one in `handoff-switch-wiring` that fails for root | 2 more tests fail in an export without git, else the same |
 | `npm run smoke`, the first set | 42 of 42 | |
 | the same with the app of `electron-builder --linux --dir` | 42 of 42 | |
-| `npm run smoke -- --second` | 534 of 545 | the same 11 fail (tried with the set they are in), see below |
+| `npm run smoke -- --second` | 545 of 545 | 11 fail in the set that was tried, see below |
 | `npm run smoke -- --active-top` | 9 of 9 | 9 of 9, the same pictures |
 | `scripts/upgrade`, there and back | all but one line of `due.js` | that line fails from 41 to 41 too |
 
-**The 11** begin with "a notice in both windows says that the limit is over"; the ten others fail because of it. It is a fault of the version before, and has nothing to do with Electron: a session that begins to work before main has heard that "continue" was typed keeps the mark "It got the message a moment ago" for a minute (`plan-use.js`, `sentAt`). With that mark set before the typing, in a copy, all 128 checks of that set pass with both Electrons. It is not repaired here.
+**The 11** failed with both Electrons, all because of one fault in `plan-use.js` that is no matter of Electron. 69d4806a repaired it.
 
 **What came since the first try of this change** (300 commits) uses, but for the packed lines above, nothing that 42 to 44 changed: no new dialog, clipboard, worker, permission, switch or print. New calls of Electron are `showInactive()` and `moveTop()`, for the windows that open behind the one used last, and the `focus` event that notes which one that is. Linux has no window manager here, so what Windows makes of them is in the list below.
 
-The packed lines were repaired after these runs. The first set, `--page-crash`, `--text-kept`, `--full-terminal` and `npm test` ran again after it; the rest of the second set and the upgrade did not.
+Both sets, the upgrade with `run.js`, `goon` and `onalone`, and `npm test` ran with the packed lines repaired; the built app and the other parts of `day.js` before that.
 
 ## The breaking changes against this code
 
@@ -125,7 +125,7 @@ Tried on Linux with npm 11.16 and 12.2. npm 12 blocks the install script of node
 In a source folder of this version. Each line: what to do, and what should come.
 
 1. `npm -v`: 11.16 or later. Quit Switchboard, `npm install`: it ends with "added" or "changed ... packages". `node_modules\electron\dist\version` says 44.5.1.
-2. `npm test`, `npm run smoke`, `npm run smoke -- --second`: nothing fails, except perhaps the eleven named under [What the checks said](#what-the-checks-said). If other ones fail: do they fail in the version before, too?
+2. `npm test`, `npm run smoke`, `npm run smoke -- --second`: nothing fails. If something does: does it fail in the version before, too?
 3. A push of this version to the branch `check/windows` runs all checks of the app on GitHub, on the console of Windows 11. It was not done for this version. `node scripts/upgrade/run.js <folder of the version before>` tries the way there and back; how to get that folder stands at its top.
 4. `npm run try`: this version beside the one in use, on a copy of its data. The list, names, pins and groups are the same.
 5. In a session type, delete, paste text with `Ctrl+V`, copy with `Ctrl+C`. Letters, box lines and symbols look as in the other window, at 125, 150 and 200 percent. Drag the window from one screen to another with a different scaling: the text gets sharp, and no line is lost.
