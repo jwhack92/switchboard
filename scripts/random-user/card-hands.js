@@ -40,7 +40,9 @@ const CARDS = `(async () => {
   const cards = await Promise.all([...box?.children || []].map(async (el) => {
     const id = el.dataset.sessionId, session = sessionMap.get(id);
     const place = { id, top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight };
-    if (!session || !el.classList.contains('card')) return place;
+    // One of a single line has only the number.
+    if (session && !el.classList.contains('card')) return { ...place, says: { context: el.querySelector('.handoff-chip')?.textContent || '' }, should: { context: handoffChipState(id)?.text || '' } };
+    if (!session) return place;
     const st = stateForSession(session), text = (part) => el.querySelector(part).textContent;
     const question = questions.find((row) => row.sessionId === id)?.text.replace(/\\s+/g, ' ').trim() || '';
     // A question can only be read in the window that has its terminal. When that was closed, the card has the words from before.
@@ -258,7 +260,9 @@ function createCardHands({ run, tools, steps }) {
 
     /** Workflows of a session as Claude Code writes them, and their line on the card. */
     async flows(page, { n, act, at: number }) {
-      const id = await nth(page, n);
+      // For all but the first there has to be a line. Main sees new workflows some seconds later.
+      const withLine = act === 'begin' ? null : await page.value(`(() => { const all = [...document.querySelectorAll('#active-top .card-flows:not([hidden])')].filter((el) => el.getClientRects().length); return all.length ? all[${n} % all.length].closest('.session-item').dataset.sessionId : null; })()`);
+      const id = withLine || await nth(page, n);
       if (!id) return false;
       if (act === 'click') return click(page, `${rowOf(id)} .card-flows`);
       if (act === 'Right' || act === 'Left') {

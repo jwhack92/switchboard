@@ -254,6 +254,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           started.set(sessionId, pid);
           startedAt.set(sessionId, Date.now());
           run.cleared.add(sessionId);
+          if (typing.anything.has(from)) typing.anything.set(sessionId, Date.now()); // a key that was pressed at that moment
           watch.promised.moved(from, sessionId);
           continue;
         }
@@ -412,9 +413,12 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       return { looks, tops, found: [...judge(looks), ...tops.flatMap(judgeCards), ...judgeOrders(tops), ...differs, ...repo.look(), ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
+    const awayFromList = () => Promise.all(app.pages.map((page) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 5 }).catch(() => {})));
+
     /** Looks until nothing is wrong. What is wrong for SETTLE_MS without a break is a fault. */
     async function settle() {
       const from = Date.now(), lasting = createLasting();
+      let letGo = false;
       for (let wait = 20; ; wait = Math.min(wait * 1.5, 200)) {
         let state;
         try { state = await look(); } catch (err) {
@@ -422,13 +426,21 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           state = { looks: [], found: [{ rule: 'window does not answer', text: err.message }] };
         }
         state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
+        // While the pointer is on the list, what is new there waits. Every second time it goes away first, so that all of it is seen.
+        const isHeld = state.tops?.some((top) => top?.isHeld);
+        if (isHeld && done % 2 && !letGo) {
+          letGo = true;
+          await awayFromList();
+          await sleep(100);
+          continue;
+        }
         const patienceOf = ({ rule }) => (rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS
           : ['runs unseen', 'lists differ'].includes(rule) ? POLL_MS + SETTLE_MS : /card|on top|in the list/.test(rule) ? CARD_MS : SETTLE_MS) * slower.times;
         const stays = lasting(state.found, Date.now()).filter((one) => one.forMs > patienceOf(one));
         if (stays.length || !state.found.length) return { ...state, found: stays };
         if (Date.now() - from > RESTLESS_MS * slower.times) return { ...state, found: [] };
         // The list holds its rows while the pointer is on it.
-        if (state.found.some(({ rule }) => rule === 'lists differ') || state.tops?.some((top) => top?.isHeld)) await Promise.all(app.pages.map((page) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 5 }).catch(() => {})));
+        if (state.found.some(({ rule }) => rule === 'lists differ') || isHeld) await awayFromList();
         await sleep(wait);
       }
     }
@@ -505,12 +517,14 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     /** What a terminal shows a moment after its program printed it. */
     async function terminals() {
       if (ignore.includes('terminal shows something else') || process.platform === 'win32') return []; // the console of Windows draws anew what it was given
-      let found = [];
-      for (const from = Date.now(); Date.now() - from < SETTLE_MS * slower.times; await sleep(150)) {
-        found = await lookAtTerminals(app.pages.filter((page) => !page.leaving), run.runDir, (id) => (isAlive(started.get(id)) ? started.get(id) : null) /* another one can have begun there since */).catch(() => []);
-        if (!found.length) break;
+      const patienceMs = SETTLE_MS * slower.times, lasting = createLasting();
+      // The same one all that time: when many print, there is always one that has just ended and is behind for a moment.
+      for (const from = Date.now(); Date.now() - from < 2 * patienceMs; await sleep(150)) {
+        const found = await lookAtTerminals(app.pages.filter((page) => !page.leaving), run.runDir, (id) => (isAlive(started.get(id)) ? started.get(id) : null) /* another one can have begun there since */).catch(() => []);
+        const stays = lasting(found, Date.now()).filter(({ forMs }) => forMs > patienceMs);
+        if (stays.length || !found.length) return stays;
       }
-      return found;
+      return [];
     }
 
     if (begin) {
