@@ -645,7 +645,16 @@ window.api.onProcessExited((sessionId, exitCode, signal, userStopped, startError
   const session = sessionMap.get(sessionId);
   // Main answers before what it started or attached to can end. So this is the end of the one before, and its place is taken.
   // Main is not told that it was heard: when nothing comes to run in that place, tellUnheard() has it.
-  if (entry?.opening) { entry.missedEnd = true; pollActiveSessions(); return; }
+  if (entry?.opening) {
+    entry.missedEnd = true;
+    if (entry.outputMark) { // started for the page before this one, it has printed into this terminal
+      flushTerminalBuffer(sessionId);
+      entry.terminal.write('\x1bc');
+      entry.outputMark = 0;
+    }
+    pollActiveSessions();
+    return;
+  }
   if (entry) {
     entry.closed = true;
     if (!entry.adopting) window.api.endHeard?.(sessionId); // else adoptSession shows it
