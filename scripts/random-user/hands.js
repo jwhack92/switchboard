@@ -16,6 +16,7 @@ const { createDay } = require('./day');
 const { createKept } = require('./kept');
 const { createGitHands } = require('./git-hands');
 const { createDeskHands } = require('./desk-hands');
+const { createCardHands } = require('./card-hands');
 
 const MOST_OPEN = 9; // sessions that run at the same time: each is a program of its own
 const DIALOG_GUARD_MS = 650; // an answer sooner than this is taken for a slip (dialogs.js)
@@ -38,6 +39,7 @@ function createHands({ run, repo, inMain, typing, promised, isStarted, noteStopp
   /** Opens the Older fold, and the folders in it, until the row is on screen. A new window has them closed. */
   async function unfold(page, row) {
     const isSeen = () => page.value(`!!document.querySelector(${JSON.stringify(row)})?.getClientRects().length`);
+    if (!await isSeen()) await click(page, '#others-head.collapsed'); // the cards are on top, and it has none
     if (!await isSeen()) await click(page, '#sidebar-content .older-fold-head.collapsed');
     for (let i = 0; i < PROJECTS.length && !await isSeen(); i++) {
       if (!await click(page, '#sidebar-content .sessions-more-toggle:not(.expanded):has(.sessions-more-label)')) return;
@@ -51,6 +53,8 @@ function createHands({ run, repo, inMain, typing, promised, isStarted, noteStopp
     // The buttons of a row or a header only show while the pointer is on it.
     const [row] = /^#sidebar-content (\.session-item\[[^\]]*\]|#ph-\S+)/.exec(selector) || [selector];
     if (row.includes('.session-item')) await unfold(page, row);
+    // With the cards on top, all folders are behind one line.
+    if (selector.startsWith('#sidebar-content ') && !await page.value(`!!document.querySelector(${js})`)) await click(page, '#others-head.collapsed');
     let at = await page.value(`(${PLACE})(${JSON.stringify(row)})`);
     if (!at) return false;
     // Folders that come into view get their real height then, and the rows under them go on by that (.older-folder in
@@ -424,6 +428,8 @@ function createHands({ run, repo, inMain, typing, promised, isStarted, noteStopp
   Object.assign(STEPS, createGitHands({ run, repo, promised, tools: { click, clickNth, choose, pick, mouse, isThere, comes, insert, all, button, answerQuestion } }));
   Object.assign(STEPS, createDeskHands({ run, inMain, typing, promised,
     tools: { click, clickNth, pick, press, letters, sayTo, runningOne, isThere, comes, insert, button, windows, isStarted, noteStopped, isAlive, hear, crash, gone, mostWindows, MOST_OPEN: mostOpen, countOpen } }));
+
+  Object.assign(STEPS, createCardHands({ run, steps: STEPS, tools: { click, choose, press, inRowMenu, mouse, isThere, comes, isStarted, noteStopped, isAlive, isDeaf, rowOf, VIEW_MENU } }));
 
   const { forget } = STEPS;
   delete STEPS.forget;

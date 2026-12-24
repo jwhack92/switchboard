@@ -1,0 +1,316 @@
+'use strict';
+
+// The active sessions on top of the Sessions list (public/active-top.js), as the random user
+// has them with --cards: what is done with them, and what must hold of them after each step.
+//
+// CARDS is read in each window and changes nothing. The judges are pure.
+
+const fs = require('fs');
+const path = require('path');
+const { encodeProjectPath } = require('../../encode-project-path');
+const { sleep } = require('../smoke/app');
+const { word, SESSIONS } = require('./steps');
+
+const FLOWS = ['paint-the-gate', 'read-the-tides', 'check-the-lamps'];
+
+/** What a card says without its times, which go on by themselves: "Working 8m" and "Finished 3m ago". */
+const timeless = (text) => text.replace(/\s*\d+\s*(?:s|m|h|d|mo|y|min)\b(?: ago)?/g, '').replace('Just finished', 'Finished').trim();
+
+/** A promise, for the page: null while the list is not on screen, else what is on top, what is below, and what each card says and should say. */
+const CARDS = `(async () => {
+  if (activeTab !== 'sessions' || !sidebarContent.clientHeight || !projectReload.isOnScreen()) return null;
+  const idsOf = (selector) => [...document.querySelectorAll(selector)].map((el) => el.dataset.sessionId);
+  const isOn = ActiveTop.isOn();
+  const head = document.getElementById('others-head');
+  const box = document.querySelector('#active-top > .active-cards');
+  const rows = [...sidebarContent.querySelectorAll('.session-item[data-session-id]')];
+  const filtered = sidebarFiltered() || searchMatchIds !== null;
+  const listed = (showArchived || searchMatchIds !== null ? cachedAllProjects : cachedProjects).flatMap((project) => project.sessions.map((session) => ({ session, path: project.projectPath })));
+  // An earlier part of work that went on has no row of its own (session-chains.js).
+  const isBehind = (session) => {
+    const parts = SessionChains.isOn() ? SessionChains.partsOf(session) : [session];
+    return parts.at(-1).sessionId !== session.sessionId && !SessionChains.ownRows(parts.at(-1).sessionId).includes(session.sessionId);
+  };
+  const top = new Set(idsOf('#active-top .session-item, #pinned-top .session-item'));
+  const below = listed.filter(({ session }) => !top.has(session.sessionId) && !Attempts.holds(session) && !isBehind(session));
+  // As it is laid out: while it slides to its place it is elsewhere on the screen.
+  const placeOf = (el) => { let px = 0; for (let at = el; at; at = at.offsetParent) px += at.offsetTop; return px; };
+  const isLarge = !!box && ['large', 'two'].includes(box.dataset.size);
+  const questions = isLarge ? await window.api.getWaitingQuestions().catch(() => []) : [];
+  const cards = await Promise.all([...box?.children || []].map(async (el) => {
+    const id = el.dataset.sessionId, session = sessionMap.get(id);
+    const place = { id, top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight };
+    if (!session || !el.classList.contains('card')) return place;
+    const st = stateForSession(session), text = (part) => el.querySelector(part).textContent;
+    const question = questions.find((row) => row.sessionId === id)?.text.replace(/\\s+/g, ' ').trim() || '';
+    // A question can only be read in the window that has its terminal. When that was closed, the card has the words from before.
+    const now = isLarge && (question || st.state !== 'attention') && session.type !== 'terminal' ? await window.api.sessionNow(id).catch(() => null) : null;
+    // It can have been drawn anew while main read.
+    if (!el.isConnected || el.dataset.sessionId !== id) return place;
+    const context = handoffContextFill(id), flows = ActiveModel.flowsText(st.workflows);
+    return { ...place, flowsOpen: !el.querySelector('.card-flow-lines').hidden,
+      says: { state: text('.card-state'), context: el.querySelector('.card-context').hidden ? '' : text('.card-tokens'), agents: text('.card-agents'), workflows: text('.card-flows'), lines: el.querySelectorAll('.card-flow').length, ...(now && { words: text('.card-says') }) },
+      should: {
+        state: ActiveModel.stateWords(st, { pill: SessionState.pillFor(st), sinceMs: SessionState.turnOf(sessionSignals.get(id)).sinceMs, usedMs: SidebarModel.usedMs(session), nowMs: Date.now(), ago: SidebarModel.ageText }),
+        context: context?.text || '', agents: ActiveModel.agentsText(st), workflows: flows ? flows.short + ' · ' + flows.long : '',
+        lines: flows && el.querySelector('.card-flows').getAttribute('aria-expanded') === 'true' ? ActiveModel.flowLines(st.workflows).length : 0,
+        ...(now && { words: ActiveModel.saysOf(st, { now, question }) }),
+      } };
+  }));
+  const label = head?.querySelector('.fold-label').textContent || '';
+  return {
+    window: myWindowId, isOn, isHeld: SidebarMotion.isHeld(), filtered, active: activeSessionId, size: box?.dataset.size || '', cards,
+    scrolled: Math.round(sidebarContent.scrollTop), room: sidebarContent.clientHeight,
+    // The row that has the keyboard, by its session.
+    keyboard: sidebarContent.contains(document.activeElement) ? document.activeElement.closest('[id]')?.id || '' : '',
+    order: JSON.parse(localStorage.getItem('activeOrder') || '[]'),
+    drawn: rows.map((el) => el.dataset.sessionId), onTop: idsOf('#active-top .session-item'), pinnedOnTop: idsOf('#pinned-top .session-item'),
+    // Of a folder that shows its newest alone the others have no row.
+    isWhole: (!head || !!document.getElementById('others-list')) && !document.querySelector('.older-fold-head.collapsed, [data-unfilled], .here-more'),
+    label, isFound: !!head?.classList.contains('is-found'),
+    shouldSay: head && !filtered ? { n: below.length, folders: new Set(below.map(({ path }) => path)).size } : null,
+    all: listed.filter(({ session }) => !isBehind(session)).map(({ session }) => session.sessionId),
+    // What is worked with. One with neither a transcript nor a record is in no list (runs unseen, in watch.js).
+    actives: listed.filter(({ session }) => !session.archived && !Attempts.holds(session) && (activePtyIds.has(session.sessionId) || isSessionSetAside(session.sessionId) || responseReadySessions.has(session.sessionId))).map(({ session }) => session.sessionId),
+    pinned: listed.filter(({ session }) => session.starred && !session.archived && !Attempts.holds(session) && !isBehind(session)).map(({ session }) => session.sessionId),
+    belongs: listed.filter(({ session }) => isListedAbove({ ...session, starred: 0 })).map(({ session }) => session.sessionId),
+    size2: box ? ActiveModel.sizeOf({ count: box.children.length, availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length }) : '',
+  };
+})()`;
+
+const nameOf = (id) => (/^f0000000/.test(id) ? `session ${Number(id.slice(-2))}` : `session ${id.slice(0, 8)}`);
+const names = (ids) => ids.slice(0, 4).map(nameOf).join(', ') + (ids.length > 4 ? ` and ${ids.length - 4} more` : '');
+
+/** What is wrong in one window: [{ rule, text }]. look: what CARDS answered. */
+function judgeCards(look) {
+  if (!look) return [];
+  const found = [];
+  const bad = (rule, text) => found.push({ rule, text: `window ${look.window}: ${text}` });
+  const { drawn, onTop, pinnedOnTop, isOn, label, active } = look;
+  const twice = [...new Set(drawn.filter((id, i) => drawn.indexOf(id) !== i))];
+  if (twice.length) bad('a session twice in the list', names(twice));
+  const there = new Set(drawn);
+  // While the pointer or a name being typed holds the list, what is new waits.
+  if (look.isHeld) return found;
+  if (isOn || !look.filtered) {
+    const lost = look.actives.filter((id) => !there.has(id));
+    if (lost.length) bad('an active session is not in the list', names(lost));
+  }
+  if (isOn) {
+    const low = look.actives.filter((id) => there.has(id) && !onTop.includes(id));
+    if (low.length) bad('an active session is not on top', names(low));
+    const over = onTop.filter((id) => !look.belongs.includes(id) && id !== active);
+    if (over.length) bad('a card of one that is not active', names(over));
+    if (!look.filtered) {
+      const unpinned = look.pinned.filter((id) => !onTop.includes(id) && !pinnedOnTop.includes(id));
+      if (unpinned.length) bad('a pinned one is not on top', names(unpinned));
+    }
+    const wrong = pinnedOnTop.filter((id) => !look.pinned.includes(id));
+    if (wrong.length) bad('a pinned line of one that is not', names(wrong));
+  } else if (onTop.length || pinnedOnTop.length || label) bad('cards that are turned off', names([...onTop, ...pinnedOnTop]) || label);
+  if (look.isWhole && !look.filtered) {
+    const lost = look.all.filter((id) => !there.has(id));
+    if (lost.length) bad('a session is nowhere in the list', names(lost));
+  }
+  if (look.shouldSay) {
+    const said = /· (none|\d+) in (\d+) folder/.exec(label);
+    const { n, folders } = look.shouldSay;
+    if (!said || Number(said[1] === 'none' ? 0 : said[1]) !== n || Number(said[2]) !== folders) bad('the line counts wrong', `it says "${label}", and there are ${n} in ${folders} folders`);
+  }
+  if (isOn && differs(onTop, look.order)) bad('the cards are not in the order that was kept', `${names(onTop)}, and kept is ${names(inOrderOf(look.order, onTop))}`);
+  if (look.size !== look.size2) bad('the cards have another size', `they are "${look.size}" and not "${look.size2}"`);
+  for (const { id, says, should } of look.cards) {
+    for (const part of Object.keys(says || {})) {
+      const [is, wanted] = part === 'state' ? [timeless(says.state), timeless(should.state)] : [says[part], should[part]];
+      if (is !== wanted) bad(`a card says something else (${part})`, `that of ${nameOf(id)} says ${JSON.stringify(is)}, and it is ${JSON.stringify(wanted)}`);
+    }
+  }
+  return found;
+}
+
+const inOrderOf = (ids, order) => ids.filter((id) => order.includes(id));
+const differs = (a, b) => inOrderOf(a, b).join() !== inOrderOf(b, a).join();
+
+/** Between the windows: those that have the same cards have them in the same order. */
+function judgeOrders(looks) {
+  const free = looks.filter((look) => look?.isOn && !look.isHeld);
+  return free.slice(1).filter((look) => differs(free[0].onTop, look.onTop))
+    .map((look) => ({ rule: 'the cards have another order in another window', text: `window ${free[0].window}: ${names(free[0].onTop)}; window ${look.window}: ${names(look.onTop)}` }));
+}
+
+/**
+ * What of the cards went elsewhere between two looks at a window: a card keeps its place, whatever its session does.
+ * isNew(id): it was started since, and stands last rightly when its card was gone for a moment.
+ * still: nobody has touched the list in between, so nothing else has moved either.
+ */
+function judgePlaces(was, look, { still = false, isNew = () => false } = {}) {
+  if (!was?.isOn || !look?.isOn || was.isHeld || look.isHeld) return [];
+  const found = [];
+  const bad = (rule, text) => found.push({ rule, text: `window ${look.window}: ${text}` });
+  const [a, b] = [was.onTop, look.onTop].map((ids) => ids.filter((id) => !isNew(id)));
+  if (differs(a, b)) bad('a card left its place', `the order was ${inOrderOf(a, b).map(nameOf).join(', ')}, and is ${inOrderOf(b, a).map(nameOf).join(', ')}`);
+  if (!still) return found;
+  if (was.keyboard && !look.keyboard) bad('the list lost the keyboard by itself', `it was on ${was.keyboard}`);
+  // Others came or went, or the room changed: then they get another size. A line for a workflow makes its card higher.
+  if (was.onTop.join() !== look.onTop.join() || was.size !== look.size || was.room !== look.room || was.scrolled !== look.scrolled || [...was.cards, ...look.cards].some((card) => card.flowsOpen)) return found;
+  const moved = look.cards.find((card, i) => card.top !== was.cards[i].top || card.height !== was.cards[i].height);
+  if (moved) {
+    const from = was.cards.find(({ id }) => id === moved.id);
+    bad('a card moved by itself', `that of ${nameOf(moved.id)} went from ${from.top} to ${moved.top}, and from ${from.height} to ${moved.height} high`);
+  }
+  return found;
+}
+
+// --- The hands ---
+
+function createCardHands({ run, tools, steps }) {
+  const { click, choose, press, inRowMenu, mouse, isThere, comes, isStarted, noteStopped, isAlive, isDeaf, rowOf, VIEW_MENU } = tools;
+  const say = JSON.stringify;
+  const PARTS = { card: '#active-top .session-item', pinned: '#pinned-top .session-item', other: '#others-list .session-item' };
+  /** The id of number n in this part of the list, counted round. */
+  const nth = (page, n, part = 'card') => page.value(`(() => { const all = [...document.querySelectorAll(${say(PARTS[part])})].filter((el) => el.getClientRects().length); return all.length ? all[${n} % all.length].dataset.sessionId : null; })()`);
+  const fileOf = (id, ending = '.jsonl') => {
+    const session = SESSIONS.find((one) => one.id === id);
+    return session ? path.join(run.home, '.claude', 'projects', encodeProjectPath(run[session.project]), id + ending) : null;
+  };
+  const stopped = []; // those that can be started again
+  const at = async (page, selector, part) => page.value(`(() => { const el = document.querySelector(${say(selector)}); if (!el?.getClientRects().length) return null; el.scrollIntoView({ block: 'nearest' }); const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height * ${part} }; })()`);
+
+  return {
+    others: async (page) => {
+      if (await page.value('activeTab !== "sessions"')) await click(page, '.sidebar-tab[data-tab="sessions"]');
+      return click(page, '#others-head:not(.is-found)');
+    },
+
+    async onTop(page, { on }) {
+      if (await page.value('ActiveTop.isOn()') === on || !await choose(page, VIEW_MENU, 'Active sessions on top')) return false;
+      for (let i = 0; i < 3 && await isThere(page, '.ctx-menu'); i++) await press(page, 'Esc');
+      return true;
+    },
+
+    async listAs(page, { line }) {
+      if (!await choose(page, VIEW_MENU, line)) return false;
+      for (let i = 0; i < 3 && await isThere(page, '.ctx-menu'); i++) await press(page, 'Esc');
+      return true;
+    },
+
+    /** What is done with a session in the list, on a card, a pinned line or a row behind "All other sessions". */
+    async onCard(page, { act, n, part, end, undo, at: number }) {
+      if (act === 'again' && stopped.length) {
+        const again = stopped.splice(n % stopped.length, 1)[0];
+        return steps.open(page, { s: SESSIONS.findIndex(({ id }) => id === again), how: 'click' });
+      }
+      const id = await nth(page, n, part) || await nth(page, n);
+      if (!id) return false;
+      const s = SESSIONS.findIndex((one) => one.id === id);
+      if (act === 'open' || act === 'again') return s < 0 ? click(page, `${rowOf(id)} .session-summary`) : steps.open(page, { s, how: 'click' });
+      if (s < 0) return false;
+      if (act === 'rename') return steps.rename(page, { s, end, at: number });
+      if (act === 'pin') return steps.pin(page, { s });
+      if (act === 'unread') return steps.unread(page, { s });
+      if (act === 'archive') { if (isStarted(id)) stopped.push(id); return steps.archive(page, { s, undo }); }
+      if (act === 'back') return inRowMenu(page, id, 'Bring back');
+      if (!isStarted(id)) return false;
+      if (act === 'aside') {
+        if (!await inRowMenu(page, id, 'Set aside') || !await comes(page, '.sa-box')) return false;
+        if (end === 'Escape') await page.escape(); else await page.enter();
+        return true;
+      }
+      if (act === 'clear') return steps.clearIt(page, { s });
+      if (act === 'move') { // to another window, where its card is the same one
+        if (!await steps.open(page, { s, how: 'click' })) return false;
+        for (let i = 0; i < 20 && await page.value('activeSessionId') !== id; i++) await sleep(50);
+        await sleep(150);
+        return steps.move(page, { to: undo ? 'other' : 'new' });
+      }
+      // Its own button, whatever is on screen.
+      if (!await click(page, `${rowOf(id)} .session-stop-btn`)) return false;
+      stopped.push(id);
+      if (!await comes(page, '.app-dialog', 10)) { noteStopped(id); return true; }
+      if (end === 'Escape') { await sleep(650); await page.escape(); return true; }
+      noteStopped(id);
+      await sleep(650);
+      await page.sayYes();
+      for (let i = 0; i < 60 && isAlive(id) && !isDeaf(id); i++) await sleep(50);
+      return true;
+    },
+
+    /** By its handle or with the keys. Undo of a drag is in the status bar. */
+    async moveCard(page, { n, to, how, undo }) {
+      const [id, over] = [await nth(page, n), await nth(page, to)];
+      if (!id || !over) return false;
+      if (how !== 'drag') {
+        await page.value(`document.querySelector(${say(rowOf(id))}).focus()`);
+        await page.key(how === 'Alt+Up' ? 'ArrowUp' : 'ArrowDown', { keyCode: how === 'Alt+Up' ? 38 : 40, modifiers: 1 });
+        return true;
+      }
+      if (id === over) return false;
+      await mouse(page, 'mouseMoved', await at(page, rowOf(id), 0.5));
+      const from = await at(page, `${rowOf(id)} .session-drag-handle`, 0.5), end = await at(page, rowOf(over), to % 2 ? 0.2 : 0.8);
+      if (!from || !end) return false;
+      await mouse(page, 'mouseMoved', from);
+      await mouse(page, 'mousePressed', from, { button: 'left', clickCount: 1 });
+      for (let i = 1; i <= 5; i++) { await mouse(page, 'mouseMoved', { x: from.x + 3, y: from.y + (end.y - from.y) * i / 5 }, { button: 'left', buttons: 1 }); await sleep(20); }
+      await mouse(page, 'mouseReleased', { x: from.x + 3, y: end.y }, { button: 'left', clickCount: 1 });
+      if (undo) { await sleep(100); await click(page, '#status-bar-note button'); }
+      return true;
+    },
+
+    /** Workflows of a session as Claude Code writes them, and their line on the card. */
+    async flows(page, { n, act, at: number }) {
+      const id = await nth(page, n);
+      if (!id) return false;
+      if (act === 'click') return click(page, `${rowOf(id)} .card-flows`);
+      if (act === 'Right' || act === 'Left') {
+        await page.value(`document.querySelector(${say(rowOf(id))}).focus()`);
+        await page.key(`Arrow${act}`, { keyCode: act === 'Right' ? 39 : 37 });
+        return true;
+      }
+      const dir = fileOf(id, '');
+      if (!dir || !isStarted(id)) return false;
+      const name = FLOWS[number % FLOWS.length], flow = `wf_${String(number % FLOWS.length).padStart(8, '0')}-abc`;
+      const journal = path.join(dir, 'subagents', 'workflows', flow, 'journal.jsonl');
+      fs.mkdirSync(path.dirname(journal), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'workflows', 'scripts'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'workflows', 'scripts', `${name}-${flow}.js`), '');
+      const begun = fs.existsSync(journal) ? fs.readFileSync(journal, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+      const lines = act === 'begin' ? [{ type: 'started', key: `k${number}` }, { type: 'started', key: `m${number}` }] : begun.filter(({ type }) => type === 'started').map(({ key }) => ({ type: 'result', key }));
+      if (!lines.length) return false;
+      fs.appendFileSync(journal, lines.map((line) => `${say(line)}\n`).join(''));
+      return true;
+    },
+
+    /** Claude writes something, or the user asked: what the card is about. */
+    async cardSays(page, { n, who, at: number }) {
+      const file = fileOf(await nth(page, n) || '');
+      if (!file || !fs.existsSync(file)) return false;
+      const id = path.basename(file, '.jsonl');
+      const text = { claude: `I looked at boat ${word(number)}. Its rope is new now.`, asks: `The boat ${word(number)} is ready. Shall I paint it red?`, user: `Look at boat ${word(number)}` }[who];
+      const role = who === 'user' ? 'user' : 'assistant';
+      fs.appendFileSync(file, `${say({ parentUuid: null, isSidechain: false, type: role, uuid: `u-${number}-${Date.now()}`, sessionId: id, cwd: run[SESSIONS.find((one) => one.id === id).project], version: '2.1.0', timestamp: new Date().toISOString(), message: { role, content: role === 'user' ? text : [{ type: 'text', text }] } })}\n`);
+      return true;
+    },
+
+    /** The hook writes how full a session is that need not be on screen. */
+    async cardContext(page, { n, part }) {
+      const id = await nth(page, n);
+      if (!id || !isStarted(id)) return false;
+      fs.mkdirSync(run.hook, { recursive: true });
+      fs.writeFileSync(path.join(run.hook, `${id}.json`), say({ total_input_tokens: part * 10000, context_window_size: 1000000, used_percentage: part, ts: Date.now() / 1000 }));
+      return page.value(`(handoffRefresh(${say(id)}), true)`);
+    },
+
+    /** With F6 into the list, some rows down, and on. */
+    async walk(page, { down, end }) {
+      if (await page.value('!!document.querySelector(KEY_LAYERS)')) return false;
+      if (!await page.value('sidebarContent.contains(document.activeElement)')) await page.key('F6', { keyCode: 117 }); // there it would lead away
+      if (!await page.value('sidebarContent.contains(document.activeElement)')) return false;
+      for (let i = 0; i < down; i++) await page.key('ArrowDown', { keyCode: 40 });
+      if (!await page.value('sidebarContent.contains(document.activeElement)')) return { found: [{ rule: 'the list lost the keyboard', text: `after F6 and ${down} times Down` }] };
+      if (end === 'Enter') await page.enter(); else if (end === 'Escape') await page.escape();
+      return true;
+    },
+  };
+}
+
+module.exports = { CARDS, judgeCards, judgeOrders, judgePlaces, createCardHands, timeless };

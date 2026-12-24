@@ -23,6 +23,10 @@
 //   --shortest       after a failure: look for the shortest list that still fails
 //   --replay <file>  do the steps of such a file, and not those of a seed
 //   --windows N      1, 2 or 3 at the start, 2 when it is left out; with 1 there is never another
+//   --cards          with the active sessions on top of the list, as everybody has them (random-user/card-hands.js), and more steps with them
+//   --sessions N     so many sessions there are, 40 when it is left out
+//   --running N      so many of them run from the start
+//   --prints         those print all the time
 //   --day            as on a day with much work: 14 sessions run from the start, in three windows of different size and scaling
 //   --often <kind>   that kind of step (steps.js) eight times as often; can be given several times
 //   --ignore <rule>  do not stop at this one; can be given several times
@@ -35,7 +39,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { KINDS, makeSteps, shortest } = require('./random-user/steps');
+const { KINDS, CARD_KINDS, haveSessions, makeSteps, shortest } = require('./random-user/steps');
 const { runSteps } = require('./random-user/session');
 
 const args = process.argv.slice(2);
@@ -56,17 +60,20 @@ async function main() {
   const seed = number('seed', 1), count = number('steps', 300), runs = number('runs', 1), copies = number('copies', 1);
   const out = path.resolve(all('out')[0] || path.join(os.tmpdir(), 'random-user'));
   const windows = number('windows', has('day') ? 3 : 2);
-  const start = { beside: copies, ...(has('day') && { begin: 14, desk: true }) };
+  const sessions = number('sessions', 40), running = number('running', has('day') ? 14 : 0), cards = has('cards');
+  if (sessions < 1 || sessions > 99 || running > sessions) throw new Error('--sessions is 1 to 99, and no more of them can run');
+  haveSessions(sessions);
+  const start = { beside: copies, begin: running, cards, prints: has('prints'), ...(has('day') && { desk: true }) };
   if (windows < 1 || windows > 3) throw new Error('--windows is 1, 2 or 3');
   const ignore = all('ignore'), often = all('often');
-  for (const kind of often) if (!KINDS.some(([, name]) => name === kind)) throw new Error(`there is no step "${kind}"`);
+  for (const kind of often) if (![...KINDS, ...CARD_KINDS].some(([, name]) => name === kind)) throw new Error(`there is no step "${kind}"`);
   const [replay] = all('replay');
   fs.mkdirSync(out, { recursive: true });
   const read = (file) => fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
   const write = (file, steps) => fs.writeFileSync(file, steps.map((step) => JSON.stringify(step)).join('\n') + '\n');
 
   const jobs = replay ? [{ name: path.basename(replay, '.jsonl'), steps: read(replay) }]
-    : Array.from({ length: runs }, (_, i) => ({ name: `seed-${seed + i}`, steps: makeSteps(seed + i, count, often) }));
+    : Array.from({ length: runs }, (_, i) => ({ name: `seed-${seed + i}`, steps: makeSteps(seed + i, count, often, { cards }) }));
   let clean = 0;
   let failed = 0;
 

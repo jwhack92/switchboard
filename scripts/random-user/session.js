@@ -26,6 +26,7 @@ const { EDITORS, judgeEditors, judgeMarks } = require('./desk-hands');
 const { agentWriter } = require('../smoke/agents-page');
 const { listMoved } = require('./screen');
 const { lookAtTerminals } = require('./terminals');
+const { CARDS, judgeCards, judgeOrders, judgePlaces } = require('./card-hands');
 
 const SETTLE_MS = 3000; // what is wrong for less was on its way
 const RESTLESS_MS = 25000; // so long it looks for a moment in which nothing is wrong, when nothing of it stays
@@ -35,9 +36,12 @@ const STALL_MS = process.platform === 'win32' ? 1000 : 300; // a new window or t
 const PAGE_MS = 1000; // a page that answers nothing for longer. Twice that with 14 sessions, beside other copies
 const LATE_MS = 2000; // a key can take this long to a program
 const COUNT_EVERY = 100; // steps
-const LEADS_ON = new Set(['view', 'key', 'startSet', 'attempts', 'cloud', 'merge', 'pull', 'stopOther', 'work3', 'quit', 'headerMenu', 'details', 'notice', 'limit', 'switcher', 'takeBack', 'putAt', 'stopUndo', 'goOn']); // steps after which something else can come on screen
+const LEADS_ON = new Set(['onCard', 'walk', 'moveCard', 'view', 'key', 'startSet', 'attempts', 'cloud', 'merge', 'pull', 'stopOther', 'work3', 'quit', 'headerMenu', 'details', 'notice', 'limit', 'switcher', 'takeBack', 'putAt', 'stopUndo', 'goOn']); // steps after which something else can come on screen
 // Steps that nobody makes to see another part of the list, and that open nothing.
-const LEAVES_LIST = new Set(['type', 'say', 'background', 'print', 'write', 'agents', 'context', 'pause', 'secondStart', 'fileFromOutside']);
+const LEAVES_LIST = new Set(['type', 'say', 'background', 'print', 'write', 'agents', 'context', 'pause', 'secondStart', 'fileFromOutside', 'cardSays', 'cardContext']);
+// With the cards on top: what has them in another order rightly. A step that was in a hurry can have been one of them.
+const MOVES_CARDS = new Set(['moveCard', 'onTop', 'quit', 'notice', 'clearIt', 'onCard']);
+const CARD_MS = 9000; // the words of a card are not read more often than every 4 s (active-top.js), and what they are read from comes a moment after its session
 // Steps in which a session can be stopped by an answer that is not looked at one by one.
 const STOPS_SOME = new Set(['archive', 'tidy', 'startSet', 'attempts', 'worktree', 'cloud', 'key', 'tab', 'merge', 'quit', 'switcher']);
 const MAY_END_MS = 30000; // after one of those
@@ -169,9 +173,11 @@ const nameOfError = (text) => text.split('\n')[0].replace(/[0-9a-f]{8}-[0-9a-f-]
  *   begin    so many sessions run from the start, spread over the windows
  *   beside   so many copies run at the same time, and each waits for a processor longer
  *   desk     the windows have different sizes and scalings
+ *   cards    the active sessions stand on top of the list, as they do for everybody (card-hands.js)
+ *   prints   the sessions that run from the start print all the time
  *   shoot    a folder for pictures of the windows after a failure; each: and of the window of each step
  */
-async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null, each = false, logName = 'app.log', windows = 2, begin = 0, desk = false, beside = 1 }) {
+async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null, each = false, logName = 'app.log', windows = 2, begin = 0, desk = false, beside = 1, cards = false, prints = false }) {
   const run = Object.assign(makeRunFolder('switchboard-random-', (at) => ({
     home: at('home'), data: at('data'), userData: at('user-data'), bin: at('home', 'smoke-bin'), runDir: at('programs'), trash: at('trash'),
     ...Object.fromEntries(PROJECTS.map((name) => [name, at('work', name)])),
@@ -187,13 +193,17 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     fill(run);
     const repo = createRepo({ dir: run.harbor, env: run.env, origin: run.origin, pulls: run.pulls });
     const logFile = path.join(out, logName);
-    let app = run.app = new App({ env: run.env, userData: run.userData, logFile, inspect: true });
+    let app = run.app = new App({ env: run.env, userData: run.userData, logFile, inspect: true, activeOnTop: cards });
     let main = await app.main();
     const inMain = (expression) => main.value(expression);
     await app.windows(1);
     await app.pages[0].waitFor('the page', READY, 20000);
     await inMain(watchMain(run.trash));
-    await openOlder(app.pages[0]); // none of them runs: they are all behind that line
+    const openAll = async (page) => {
+      if (cards) { await page.waitFor('the line of all others', '!!document.getElementById("others-head")', 20000); await page.value('document.querySelector("#others-head.collapsed")?.click()'); }
+      await openOlder(page);
+    };
+    await openAll(app.pages[0]); // none of them runs: they are all behind that line
     await app.pages[0].waitFor('the list', `document.querySelectorAll('#sidebar-content .session-item').length >= ${SESSIONS.length + 1}`, 20000);
     const made = await app.pages[0].eval(`window.api.createProject({ name: 'Smoke harbor', folders: [{ path: ${JSON.stringify(run.harbor)}, mode: 'in-place' }] })`);
     if (made.error) throw new Error(made.error);
@@ -209,7 +219,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       await newWindow(app.pages[0]);
       await app.windows(n);
       await app.pages.at(-1).waitFor('the page', READY, 20000);
-      await openOlder(app.pages.at(-1));
+      await openAll(app.pages.at(-1));
     }
 
     if (desk) for (const [i, page] of app.pages.entries()) {
@@ -271,7 +281,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       }
       for (const target of targets) {
         if (app.pages.some((page) => page.targetId === target.id)) continue;
-        app.pages.push(await new Page(target, (text) => app.errors.push(text)).open());
+        app.pages.push(await new Page(target, (text) => app.errors.push(text), app).open());
       }
       return app.pages.filter((page) => !page.leaving);
     }
@@ -359,7 +369,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       heard();
       Object.assign(typing, { expected: {}, maybe: {}, got: {} });
       typing.anything.clear();
-      app = run.app = new App({ env: run.env, userData: run.userData, logFile, inspect: true });
+      app = run.app = new App({ env: run.env, userData: run.userData, logFile, inspect: true, activeOnTop: cards });
       app.errors.push(...left);
       main = await app.main();
       await waitFor('a window', async () => (await findWindows()).length, 20000);
@@ -371,7 +381,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     /** What is wrong now. */
     async function look() {
       const pages = await findWindows();
-      const looks = [], differs = [], unsavedTexts = [];
+      const looks = [], differs = [], unsavedTexts = [], tops = [];
       let gitStatus = null;
       let waiting = null;
       if (!pages.length) return { looks, found: [{ rule: 'no window', text: 'the app runs without a window' }] };
@@ -379,6 +389,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         if (!await page.value(READY)) return { looks, found: [{ rule: 'page not loaded', text: 'a window does not finish loading' }] };
         looks.push(await page.value(LOOK));
         page.windowId = looks.at(-1).window;
+        if (cards) tops.push(await page.eval(CARDS));
         const { wrong, next } = await page.eval(AGREES(waiting ? [] : watch.asked()));
         wrong.push(...await page.eval(KEPT));
         const { editors, unsaved } = await page.value(EDITORS);
@@ -398,7 +409,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       }
       const { marks } = watch.promised;
       if (marks.size) differs.push(...judgeMarks(marks, watch.projectTexts(), unsavedTexts, (file) => watch.promised.bins && !fs.existsSync(file)));
-      return { looks, found: [...judge(looks), ...differs, ...repo.look(), ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
+      return { looks, tops, found: [...judge(looks), ...tops.flatMap(judgeCards), ...judgeOrders(tops), ...differs, ...repo.look(), ...watch.look(looks, waiting), ...judgeTyped(typing.got, typing.expected, [...typing.anything.keys()], typing.maybe)] };
     }
 
     /** Looks until nothing is wrong. What is wrong for SETTLE_MS without a break is a fault. */
@@ -412,12 +423,12 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         }
         state.found = state.found.filter(({ rule }) => !ignore.includes(rule));
         const patienceOf = ({ rule }) => (rule === 'page not loaded' || state.looks.some((l) => l.open.some((s) => s.opening)) ? LOAD_MS
-          : ['runs unseen', 'lists differ'].includes(rule) ? POLL_MS + SETTLE_MS : SETTLE_MS) * slower.times;
+          : ['runs unseen', 'lists differ'].includes(rule) ? POLL_MS + SETTLE_MS : /card|on top|in the list/.test(rule) ? CARD_MS : SETTLE_MS) * slower.times;
         const stays = lasting(state.found, Date.now()).filter((one) => one.forMs > patienceOf(one));
         if (stays.length || !state.found.length) return { ...state, found: stays };
         if (Date.now() - from > RESTLESS_MS * slower.times) return { ...state, found: [] };
         // The list holds its rows while the pointer is on it.
-        if (state.found.some(({ rule }) => rule === 'lists differ')) await Promise.all(app.pages.map((page) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 5 }).catch(() => {})));
+        if (state.found.some(({ rule }) => rule === 'lists differ') || state.tops?.some((top) => top?.isHeld)) await Promise.all(app.pages.map((page) => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 5 }).catch(() => {})));
         await sleep(wait);
       }
     }
@@ -505,11 +516,12 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
     if (begin) {
       for (const [i, { id }] of SESSIONS.slice(0, begin).entries()) await app.pages[i % app.pages.length].eval(`openSessionHere(sessionMap.get('${id}')).then(() => 1)`);
       await waitFor(`${begin} programs`, () => { heard(); return SESSIONS.slice(0, begin).every(({ id }) => isStarted(id)); }, 60000);
-      for (const [i, text] of ['ask', 'work', 'box', 'lines 200 20', 'permit', 'stay'].entries()) await hands.sayTo(SESSIONS[i].id, text);
+      for (const [i, text] of ['ask', 'work', 'box', 'lines 200 20', 'permit', 'stay'].slice(0, begin).entries()) await hands.sayTo(SESSIONS[i].id, text);
     }
     let countAt = COUNT_EVERY;
     let removesUntil = 0;
-    if (begin) deaf.add(started.get(SESSIONS[5].id)); // that was the one with "stay"
+    let placed = new Map(), placedAt = -1, placedMs = 0; // window -> its cards when it was looked at last, after which step, and when
+    if (begin > 5) deaf.add(started.get(SESSIONS[5].id)); // that was the one with "stay"
     const first = await settle();
     let lists = new Map(first.looks.map((look) => [look.window, look.screen.list]));
     await errors(); // what the start took is not the user's
@@ -534,6 +546,8 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       let own = (acted?.found || []).filter(({ rule }) => !ignore.includes(rule));
       if (acted?.found) acted = true;
       done++;
+      if (MOVES_CARDS.has(step.kind)) placed = new Map();
+      if (prints && done % 5 === 1) for (const { id } of SESSIONS.slice(6, 6 + begin)) if (isStarted(id) && !/\/clear/.test(typing.expected[id] || '')) await hands.sayTo(id, 'lines 150 60').catch(() => {});
       if (!acted) passedOver.set(step.kind, (passedOver.get(step.kind) || 0) + 1);
       else used.add(`${step.kind} ${step.act || step.view || step.query || step.from || step.how || step.end || step.text || step.key || step.label || step.set || step.field || step.which || ''}`.trim());
       tell(step, acted);
@@ -547,7 +561,16 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       if (step.hurry && !isLast && acted && !moves && !own.length) { if (step.kind.endsWith('Window')) await findWindows().catch(() => {}); continue; }
       if (!acted && !isLast) continue;
       if (/Window|move|reload|yped|crash|setting/.test(step.kind) || app.pages.length !== before) await sleep(60);
-      let { looks, found } = own.length ? { looks: [], found: own } : await settle();
+      let { looks, tops = [], found } = own.length ? { looks: [], found: own } : await settle();
+      if (cards && !found.length) {
+        const still = LEAVES_LIST.has(step.kind) && placedAt === done - 1; // what a step did that was passed over nobody has seen
+        const moved = (now) => now.flatMap((top) => judgePlaces(placed.get(top?.window), top, { still, isNew: (id) => startedAt.get(id) > placedMs })).filter(({ rule }) => !ignore.includes(rule));
+        if (moved(tops).length) { await sleep(500 * slower.times); tops = (await look()).tops || []; } // rows slide to a new place
+        found = moved(tops);
+        placed = new Map(tops.filter(Boolean).map((top) => [top.window, top]));
+        placedAt = done;
+        placedMs = Date.now();
+      }
       if (!found.length) found = await terminals();
       const now = new Map(looks.map((look) => [look.window, look.screen.list]));
       if (!found.length && LEAVES_LIST.has(step.kind) && !ignore.includes('the list moved by itself')) {
