@@ -7,9 +7,11 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { EventEmitter } = require('events');
 const { execFileSync } = require('child_process');
 const { createKnowledgeIndex } = require('../knowledge-index');
 const { createLinkIndex } = require('../link-index');
+const { goneName } = require('../test-support/folder-gone');
 
 function setup(t, overrides = {}) {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-know-')));
@@ -38,7 +40,7 @@ function setup(t, overrides = {}) {
     log: { info() {}, warn: (...a) => h.errors.push(a), error: (...a) => h.errors.push(a) },
     watch: (dir, options, cb) => {
       h.watched.set(dir, cb);
-      return { on() {}, close: () => h.watched.delete(dir) };
+      return Object.assign(new EventEmitter(), { close: () => h.watched.delete(dir) });
     },
     ...overrides,
   });
@@ -277,6 +279,29 @@ test('the watch: a folder with a dot in its name counts too, also the watched on
   fs.renameSync(h.at('v1.2'), h.at('v1.3'));
   assert.deepEqual(await event(h.at('v1.2'), 'rename', 'v1.2'), []);
   assert.equal(index.list().folders[0].state, 'missing');
+});
+
+test('the watch: a folder that is deleted is no longer watched, and is again when it is back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { h, index } = setup(t);
+  const kb = h.at('kb');
+  h.write('kb/a.md');
+  await h.pass();
+  const say = h.watched.get(kb);
+  fs.rmSync(kb, { recursive: true });
+  for (let i = 0; i < 100; i++) say('rename', goneName(kb));
+  assert.ok(!h.watched.has(kb));
+  t.mock.timers.tick(2000);
+  await index.settled();
+  assert.equal(index.list().folders[0].state, 'missing');
+  t.mock.timers.tick(60000);
+  await index.settled();
+  assert.ok(!h.watched.has(kb), 'nothing to watch');
+  h.write('kb/b.md');
+  t.mock.timers.tick(60000);
+  await index.settled();
+  assert.deepEqual(index.list().folders[0].files.map((f) => f.rel), ['b.md']);
+  assert.ok(h.watched.has(kb));
 });
 
 test('a file that could not be read is tried again, and nobody is told while nothing is different', async (t) => {
