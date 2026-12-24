@@ -13,8 +13,10 @@ const { SCREEN, judgeScreen } = require('./screen');
 const DIALOGS = ['.nm-box', '.attempts-dialog', '.start-sets', '.cs-dialog', '.gl-dialog', '.wt-clean', '.carry-dialog', '.message-all', '.folder-group-dialog', '.al-box', '.quick-switch', '.app-dialog'];
 
 /** An expression for the page: what it shows, and where the keyboard is. Changes nothing. */
+// The observer stays, and with it all that is known around it: it stands apart, or it keeps the terminal that had the keyboard at the first look.
 const LOOK = `(() => {
   window.randomUserLong ??= (() => { const seen = { ms: 0 }; new PerformanceObserver((list) => { for (const { duration } of list.getEntries()) seen.ms = Math.max(seen.ms, duration); }).observe({ type: 'longtask' }); return seen; })();
+  return (() => {
   const seen = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
   const nameOf = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + [...el.classList].map((c) => '.' + c).join('');
   const at = document.activeElement;
@@ -65,6 +67,7 @@ const LOOK = `(() => {
     count: seen(document.getElementById('waiting-count-btn')) ? parseInt(document.getElementById('waiting-count-btn').textContent, 10) : 0,
     overflow: document.documentElement.scrollLeft || document.body.scrollLeft || document.documentElement.scrollTop || 0,
   };
+})();
 })()`;
 
 const short = (id) => (id ? String(id).slice(0, 2) === 'f0' ? `session ${Number(String(id).slice(-2))}` : `session ${String(id).slice(0, 8)}` : 'none');

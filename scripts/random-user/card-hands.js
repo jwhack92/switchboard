@@ -81,7 +81,7 @@ const CARDS = `(async () => {
     all: listed.filter(({ session }) => !isBehind(session)).map(({ session }) => session.sessionId),
     // What is worked with. One with neither a transcript nor a record is in no list (runs unseen, in watch.js).
     actives: listed.filter(({ session }) => !session.archived && !Attempts.holds(session) && (activePtyIds.has(session.sessionId) || isSessionSetAside(session.sessionId) || responseReadySessions.has(session.sessionId))).map(({ session }) => session.sessionId),
-    pinned: listed.filter(({ session }) => session.starred && !session.archived && !Attempts.holds(session) && !isBehind(session)).map(({ session }) => session.sessionId),
+    pinned: listed.filter(({ session }) => session.starred && (!session.archived || showArchived) && !Attempts.holds(session) && !isBehind(session)).map(({ session }) => session.sessionId),
     belongs: listed.filter(({ session }) => isListedAbove({ ...session, starred: 0 })).map(({ session }) => session.sessionId),
     size2: box ? ActiveModel.sizeOf({ count: box.children.length, availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length }) : '',
   };
@@ -151,14 +151,19 @@ function judgeOrders(looks) {
 /**
  * What of the cards went elsewhere between two looks at a window: a card keeps its place, whatever its session does.
  * isNew(id): it was started since, and stands last rightly when its card was gone for a moment.
+ * goesOn(id): after a /clear it has the place of the one before.
  * still: nobody has touched the list in between, so nothing else has moved either.
  */
-function judgePlaces(was, look, { still = false, isNew = () => false } = {}) {
+function judgePlaces(was, look, { still = false, isNew = () => false, goesOn = () => false } = {}) {
   if (!was?.isOn || !look?.isOn || was.isHeld || look.isHeld) return [];
   const found = [];
   const bad = (rule, text) => found.push({ rule, text: `window ${look.window}: ${text}` });
   const [a, b] = [was.onTop, look.onTop].map((ids) => ids.filter((id) => !isNew(id)));
   if (differs(a, b)) bad('a card left its place', `the order was ${inOrderOf(a, b).map(nameOf).join(', ')}, and is ${inOrderOf(b, a).map(nameOf).join(', ')}`);
+  const known = new Set([...was.onTop, ...was.order]);
+  const oldest = look.onTop.findIndex((id) => !known.has(id) && !goesOn(id));
+  const behind = oldest < 0 ? [] : look.onTop.slice(oldest).filter((id) => was.onTop.includes(id) && !isNew(id));
+  if (behind.length) bad('a new card is not the last', `${nameOf(look.onTop[oldest])} stands before ${names(behind)}`);
   if (!still) return found;
   if (was.keyboard && !look.keyboard) bad('the list lost the keyboard by itself', `it was on ${was.keyboard}`);
   // Others came or went, or the room changed: then they get another size. A line for a workflow, or one that a search found, makes its card higher.
