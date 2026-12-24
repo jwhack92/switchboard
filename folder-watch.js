@@ -41,6 +41,8 @@ function createFolderWatch({ watch = (...args) => fs.watch(...args), platform = 
       if (isWindows) return !!name && path.win32.isAbsolute(String(name));
       if (eventType !== 'rename' || before === NO_FOLDER) return false;
       if (name && String(name) !== path.basename(dir)) return false;
+      // Without a name it can be anything, and what was there at the start is not known.
+      if (!name && before === null) return false;
       const now = identityOf(dir);
       return now === null || now !== before;
     };
