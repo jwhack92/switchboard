@@ -87,7 +87,8 @@ function tokensFile() {
   if (given) return given;
   const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'switchboard-tokens-'));
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_DATA_DIR: dir };
-  execFileSync(require('electron'), [path.join(REPO, 'scripts', 'data-size.js'), '--data-dir', dir, '--make', '--app', oldDir, '--older', '--sessions', '1', '--messages', option('--answers', '800000')], { env, stdio: 'ignore' });
+  // With its own Electron: better-sqlite3 of a version before Electron 44 loads in no other one.
+  execFileSync(require(require.resolve('electron', { paths: [oldDir] })), [path.join(REPO, 'scripts', 'data-size.js'), '--data-dir', dir, '--make', '--app', oldDir, '--older', '--sessions', '1', '--messages', option('--answers', '800000')], { env, stdio: 'ignore' });
   return path.join(dir, 'token-usage.db');
 }
 

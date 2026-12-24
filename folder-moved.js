@@ -24,7 +24,7 @@ const { samePathKey } = require('./public/worktree-groups');
 const ORDER_KEY = 'sidebarProjectOrder';
 const PERMISSION = ['permissionMode', 'dangerouslySkipPermissions'];
 // One folder each, in the global settings.
-const GLOBAL_FOLDERS = ['projectsRoot', 'projectBaseDir', 'lastProjectBrowseDir'];
+const GLOBAL_FOLDERS = ['projectsRoot', 'projectBaseDir', 'lastProjectBrowseDir', 'lastFileFolder'];
 
 /** A function that answers where a path is now, or null for one that is not `from` nor in it. */
 function mover(from, to, platform = process.platform) {

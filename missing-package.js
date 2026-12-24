@@ -9,8 +9,8 @@
 const TITLE = 'Switchboard cannot start';
 /** By its name, and not a file of the app: './x', '/x' or 'C:\x'. */
 const NOT_FOUND = /^Cannot find module '((?:@[^'/\\]+\/)?[^'./\\:@][^'/\\:]*)(?:\/[^']*)?'/;
-/** What Node, `bindings` and node-pty say of a compiled part. */
-const DOES_NOT_FIT = /NODE_MODULE_VERSION|Could not locate the bindings file|Failed to load native module|\.node.* is not a valid Win32 application|\.node: (?:invalid ELF header|wrong ELF class)/s;
+/** What Node, `bindings`, node-pty and better-sqlite3 (13: a path that ends in .node) say of a compiled part. */
+const DOES_NOT_FIT = /NODE_MODULE_VERSION|Cannot find module '[^'\n]*[\\/]node_modules[\\/][^'\n]*\.node'|Could not locate the bindings file|Failed to load native module|\.node.* is not a valid Win32 application|\.node: (?:invalid ELF header|wrong ELF class)/s;
 
 /** { title, text } for the user, or null: it is another fault. dir: the folder of the app. */
 function whatIsMissing(error, { dir = __dirname, isPackaged = false } = {}) {
