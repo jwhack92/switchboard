@@ -127,7 +127,11 @@ async function inFolder({ watch, stage, git, commit, createGitWorktrees, createG
     write: (dir, name) => {
       if (!fs.existsSync(dir)) return;
       const text = `somebody ${seed} ${s.next()}\n`;
-      fs.writeFileSync(path.join(dir, name), text);
+      // Windows does not let them while a git has the file. An error from here would go past the answer that act() waits for.
+      for (let tries = 40; ; tries -= 1) {
+        try { fs.writeFileSync(path.join(dir, name), text); break; } catch { if (!tries) return; }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+      }
       s.files.set(path.join(dir, name), text);
       s.touched.add(name);
     },
