@@ -29,7 +29,8 @@ const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git no
 
 function folder(t) {
   const made = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-steps-')));
-  t.after(() => fs.rmSync(made, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  // Not rmSync: a git that was asked beside the one that failed ends only while this process is not held up.
+  t.after(() => fs.promises.rm(made, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   return made;
 }
 const write = (repo, name, text) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };

@@ -24,7 +24,7 @@ const FILES = { 'a.txt': '1\n2\n3\n4\n5\n6\n7\n8\n', 'mit größe/b c.txt': 'two
 
 function setUp(t, options = {}) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb land é ')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const repo = repoWith(FILES, path.join(base, 'repo'));
   const at = (name) => path.join(base, name.replace(/\//g, '-'));
   const worktrees = createGitWorktrees({ log, ...options });
