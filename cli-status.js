@@ -18,6 +18,7 @@
 // One watcher for the folder, no timer per session, and nothing here blocks.
 
 const path = require('path');
+const { createFolderWatch } = require('./folder-watch');
 
 const FILE = /^(\d+)\.json$/;
 // 'shell': the turn is over, a command it started in the background still runs.
@@ -48,6 +49,7 @@ const inBackground = ({ kind }) => typeof kind === 'string' && kind !== 'interac
  * onOutsiders()   what outsiders() answers may have changed (session-elsewhere.js)
  */
 function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, onRemote = () => {}, onId = () => {}, onOutsiders = () => {}, pidsInTerminal = null, log, fs = require('fs'), setTimeout: later = setTimeout }) {
+  const watchFolder = createFolderWatch({ watch: (...args) => fs.watch(...args) });
   let watcher = null;
   let isListing = false;
   const files = new Map();   // pid -> what its file said last
@@ -78,14 +80,12 @@ function createCliStatus({ dir, sessions, idOf, onStatus, onMoved = () => {}, on
   function watch() {
     if (watcher) return;
     try {
-      watcher = fs.watch(dir, (_event, name) => {
-        // The folder itself is gone. Windows says so without end, and nobody
-        // watches the one that is made in its place. The next title does.
-        if (name && (path.isAbsolute(name) || name === path.basename(dir))) { stop(); return; }
+      watcher = watchFolder(dir, (_event, name) => {
         const pid = name && FILE.exec(name)?.[1];
         if (pid) read(Number(pid));
       });
     } catch { return; } // no folder before the first Claude has run
+    // Also when the folder is gone. Nobody watches the one that is made in its place: the next title does.
     watcher.on('error', stop);
     firstRead = readAll().then(() => {});
   }

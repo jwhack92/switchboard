@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { EventEmitter } = require('node:events');
 const { spawnSync } = require('child_process');
 require('../test-support/patient-git'); // before git.js
 require('../test-support/quick-timers').worktreesAtOnce();
@@ -14,6 +15,7 @@ const git = require('../git');
 const projects = require('../projects');
 
 const { initRepo, commitAll } = require('../test-support/git-repo');
+const { goneName } = require('../test-support/folder-gone');
 
 const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git not installed' };
 
@@ -214,6 +216,24 @@ test('a project folder deleted and made again outside the app is watched again o
   await until(() => sent.length);
   assert.equal(sent.length, 1);
   assert.deepEqual(links(), [['a', 's1']]);
+});
+
+test('the watch on a project folder that is deleted ends, and the pages are told once', async (t) => {
+  const { make } = setUp(t);
+  const { id, root } = await make({ name: 'Harbor' });
+  const made = [];
+  t.mock.method(fs, 'watch', (_folder, say) => { const one = Object.assign(new EventEmitter(), { say, closed: false, close() { one.closed = true; } }); made.push(one); return one; });
+  const sent = [];
+  projects.initPlanWatch({ activeSessions: new Map(), send: (...args) => sent.push(args) });
+  fs.rmSync(root, { recursive: true, maxRetries: 10, retryDelay: 200 });
+  for (let i = 0; i < 100; i++) made[0].say('rename', goneName(root));
+  assert.equal(made[0].closed, true);
+  assert.deepEqual(sent, [['project-plan-changed', id]]);
+  projects.readProjectPlan(id); // what the pages do then
+  assert.equal(made.length, 1, 'nothing to watch');
+  fs.mkdirSync(root);
+  projects.readProjectPlan(id);
+  assert.deepEqual(made.map(({ closed }) => closed), [true, false]);
 });
 
 test('the lists of all projects read each folder of added files once, and no file in it', async (t) => {
