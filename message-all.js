@@ -191,10 +191,10 @@ function createMessageAll({
     return add(line, sessionIds, { what: choice.what, value: choice.value });
   }
 
-  /** Its last turn failed, and nothing speaks for it or to it: no question, no limit, no text at its prompt, no message that waits. */
+  /** Its last turn failed and no other one runs, and nothing speaks for it or to it: no question, no limit, no text at its prompt, no message that waits. */
   function canGoOn(session) {
     const { failed, failedAtMs, limit, unsent, needsYou, busy } = session.sig || {};
-    return !!failed && !limit && !unsent && !needsYou && !busy && !asked(session)
+    return !!failed && !limit && !unsent && !needsYou && (!busy || !!turnEnd(session)?.overMs) && !asked(session)
       && !copiesOf(session).some((c) => underWay(c) || (c.failedAtMs === failedAtMs && c.state === 'sent')); // sent, and its turn has not begun yet
   }
 

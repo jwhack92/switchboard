@@ -17,6 +17,7 @@
 // (oldMs), and also for one that nobody looked at for long.
 
 const { askable, argsFor, findGh, standOf, troubleOf } = require('./pull-checks-read');
+const { createTurnsSeen } = require('./turn-end');
 
 const EVERY_MS = 5 * 60 * 1000;
 /** Between two looks: a list with many pull requests is no burst, and stays far below what GitHub allows in an hour. */
@@ -49,7 +50,7 @@ function createPullChecks({
   let known = null;           // url -> { url, ...standOf(), atMs, seenMs, asked, pushAt }
   const views = new Map();    // window id -> the sessions it shows
   const heard = new WeakSet();
-  const turns = new Map();    // session -> since when it works
+  let turnEnded = createTurnsSeen({ now });
   const pushTimers = new Set();
   const gone = new Set();     // pull requests that gh does not get
   const failed = new Map();   // url -> when gh gave no answer for it
@@ -254,7 +255,7 @@ function createPullChecks({
     timer = null;
     for (const one of pushTimers) clearTimer(one);
     pushTimers.clear();
-    turns.clear();
+    turnEnded = createTurnsSeen({ now });
   }
 
   return {
@@ -263,10 +264,8 @@ function createPullChecks({
     /** The signals of a session changed: at the end of a turn that pushed, its pull requests are looked at anew. */
     signals(id, entry) {
       if (!isActive()) return;
-      if (entry?.busy) { if (!turns.has(id)) turns.set(id, entry.busySinceMs || now()); return; }
-      const sinceMs = turns.get(id);
-      turns.delete(id);
-      if (sinceMs === undefined || !entry?.live || !linksOf(id).length) return;
+      const sinceMs = turnEnded(id, entry);
+      if (sinceMs === null || !entry?.live || !linksOf(id).length) return;
       const wait = setTimer(async () => {
         pushTimers.delete(wait);
         const pushed = await Promise.resolve(pushedSince(id, sinceMs)).catch(() => false);

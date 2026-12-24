@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTurnEnd, turnEndNow, NO_LINE_MS } = require('../turn-end');
+const { createTurnEnd, turnEndNow, createTurnsSeen, NO_LINE_MS } = require('../turn-end');
 const { createSessionSignals } = require('../session-signals');
 
 const NOW = Date.parse('2026-12-01T10:00:00.000Z');
@@ -163,4 +163,59 @@ test('nothing is said of a plain terminal, nor of a program that has ended', () 
     h.ended = 5000;
     assert.equal(h.signals.turnEnd('a', h.session), null);
   }
+});
+
+test('who does something at the end of each turn hears of each once, and since when it can have run', () => {
+  const ended = createTurnsSeen({ now: () => 7 });
+  const say = (entry) => ended('a', entry && { live: true, ...entry });
+  const busy = { busy: true, busySinceMs: 100 };
+  assert.equal(say({ busy: false }), null);
+  assert.deepEqual([say(busy), say({ busy: false }), say({ busy: false })], [null, 100, null], 'without a transcript, as ever');
+  assert.deepEqual([say(busy), say({ ...busy, turnOverMs: 200 }), say({ ...busy, turnOverMs: 200 })], [null, 100, null], 'a workflow goes on');
+  assert.deepEqual([say({ ...busy, turnUnsure: true }), say(busy), say({ ...busy, turnOverMs: 300 })], [null, null, 200], 'the next turn, not since "busy"');
+  assert.equal(say({ ...busy, turnOverMs: 400 }), 300, 'one that nobody saw run');
+  assert.equal(say({ busy: false, turnOverMs: 400 }), null, 'the workflow has ended, and no turn');
+  assert.deepEqual([say({ ...busy, turnOverMs: 500 }), say({ busy: false, turnOverMs: 500 })], [null, null], 'over when it is seen first');
+  assert.deepEqual([say({ busy: true }), say(null)], [null, 7], 'gone');
+});
+
+test('a turn that begins while the program says "busy" all along ends what was said of the last one, but not the text at its prompt', () => {
+  const h = rig();
+  const { signals, session } = h;
+  const said = () => { const { limit, failed, unsent } = signals.entry('a'); return [limit?.untilMs, failed, unsent]; };
+  const turn = (endedMs) => { h.ended = endedMs; signals.noteWork('a'); };
+  signals.noteBusy(session, 'a', true);
+  turn(2000);
+  signals.noteLimit(session, 'a', { untilMs: 9000 });
+  signals.noteFailed(session, 'a', 'API Error: 500');
+  signals.noteUnsent('a', true);
+  turn(2000); // an agent of the workflow has ended
+  assert.deepEqual(said(), [9000, 'API Error: 500', true]);
+  turn(null);
+  assert.deepEqual(said(), [undefined, undefined, true]);
+  turn(3000);
+  h.now = 5000;
+  signals.noteFailed(session, 'a', 'API Error: 529');
+  assert.equal(session.sig.failedAtMs, 5000, 'another failure than the one before');
+  turn(4000);
+  assert.deepEqual(said(), [undefined, undefined, true], 'its beginning was not seen');
+  signals.noteFailed(session, 'a', 'API Error: 529');
+  signals.noteBusy(session, 'a', false);
+  turn(6000);
+  assert.equal(said()[1], 'API Error: 529', 'at rest the transcript is read later than the end was told: that is the same turn');
+});
+
+test('what a window reads off the screen counts once the turn is over, though a workflow runs, and not in doubt', () => {
+  const h = rig();
+  const { signals, session } = h;
+  signals.noteBusy(session, 'a', true);
+  signals.noteNeedsYou(session, 'a', 'Claude needs your permission');
+  const looks = () => { signals.noteScreen('a', 'empty'); signals.noteUnsent('a', true); const { needsYou, unsent } = signals.entry('a'); return [needsYou, unsent]; };
+  assert.deepEqual(looks(), [true, undefined], 'a turn runs');
+  h.ended = 2000;
+  h.now = 3000;
+  signals.noteInput(session, 'a', 'x\r');
+  assert.deepEqual(looks(), [true, undefined], 'an Enter came after its end');
+  h.ended = 4000;
+  assert.deepEqual([signals.inTurn('a', session), looks()], [false, [false, true]]);
 });

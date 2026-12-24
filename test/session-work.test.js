@@ -280,7 +280,7 @@ test('the list is short, names are one plain line, and the number of agents is t
 test('main.js: the watch tells the reader of every transcript, and the signals ask it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(src, /workOf: \(key, session\) => \(sessionWork \? sessionWork\.workOf\(key, session\) : null\)/);
-  assert.match(src, /projectsDir: PROJECTS_DIR, activeSessions, log, onChange: \(key\) => sessionSignals\.noteWork\(key\)/);
+  // What it tells of a change: session-model.test.js.
   assert.match(src, /sessionWork\.noteTranscript\(filename\);/);
   assert.match(src, /sessionWork\.recheck\(\);/);
 });
