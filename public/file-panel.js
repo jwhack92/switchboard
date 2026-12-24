@@ -648,9 +648,12 @@ function getSessionState(sessionId) {
   return filePanelState.get(sessionId);
 }
 
-function setSessionMcpActive(sessionId, active) {
+/** leftId: the conversation its terminal went on from by /resume. A lost link is of the terminal, and goes along. */
+function setSessionMcpActive(sessionId, active, leftId = null) {
   const state = getSessionState(sessionId);
   state.mcpActive = active;
+  const left = leftId && filePanelState.get(leftId);
+  if (left) { state.mcpLost = left.mcpLost; left.mcpLost = false; }
   if (currentPanelSessionId === sessionId) updateMcpIndicator();
 }
 
@@ -694,6 +697,7 @@ function leaveShown() {
  */
 function releaseFilePanel(sessionId) {
   const state = filePanelState.get(sessionId);
+  if (state) state.mcpLost = false; // it can come back while another window shows it. Main says it again to the one that opens it
   if (state?.finder && state.finder !== shownFinder) dropFinder(state);
   for (const tab of filePanelState.get(sessionId)?.tabs.tabs || []) {
     if (tab.type !== 'file') continue;

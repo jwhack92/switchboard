@@ -580,7 +580,7 @@ window.api.onSessionForked((oldId, newId, reason, info) => {
 
   // Re-key file panel state for the new session ID
   if (isOther) {
-    if (typeof setSessionMcpActive === 'function') setSessionMcpActive(newId, !!filePanelState.get(oldId)?.mcpActive);
+    if (typeof setSessionMcpActive === 'function') setSessionMcpActive(newId, !!filePanelState.get(oldId)?.mcpActive, oldId);
   } else if (typeof rekeyFilePanelState === 'function') rekeyFilePanelState(oldId, newId);
 
   // Re-key pending session to newId so sidebar item persists until DB has real data
