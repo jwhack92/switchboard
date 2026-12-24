@@ -1655,6 +1655,7 @@ function updateRunningIndicators() {
     }
     // A clean exit leaves no signal, so nothing else draws the row again.
     if (changed && typeof paintSessionRow === 'function') paintSessionRow(id);
+    if (changed && typeof handoffPaintChips === 'function') handoffPaintChips(id); // the context is that of one that runs
   });
   // Update slug group running dots
   document.querySelectorAll('.slug-group').forEach(group => {
