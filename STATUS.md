@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 22:19
+Last round: 2026-12-23 23:02
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 23:02 Next version 3de30acb: typing gets a higher priority on Windows, and a deleted folder no longer keeps the app busy. All checks run now.
 - 2026-12-23 22:19 Next update is frozen and in its last test round; a session's lost link comes next
 - 2026-12-23 21:51 Next update: cards say in words what a session does; two card repairs; being tested
 - 2026-12-23 21:36 69d4806a is installed and runs. Next: Electron 44, and what the cards test finds.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 22:41 The repair for early messages is in. Last one: the freeze when switching among more than 8 sessions (2.3 s on the slow computer, none with the repair).
 - 2026-12-22 22:29 The Escape repair and the filter repair are in. Two repairs left: early messages and the freeze with many sessions.
 - 2026-12-22 22:18 Found: with many sessions open the window can freeze for seconds. The repair is being tested and goes into this update if no text is lost.
-- 2026-12-22 22:15 Waiting for two small repairs, then the final check. The next search for confusing clicks starts for the update after.
