@@ -169,3 +169,30 @@ test('turned off it is the list as before, and all windows know', () => {
   page.context.ActiveTop.toggle();
   assert.deepEqual([page.cards(), stored.activeOnTop], [['run', 'a'], '1']);
 });
+
+test('sessions that come at the same time stand in the order they were started in, not in that of their folders', () => {
+  const page = boot({ running: ['x'] });
+  page.run('b', 'old', 'a');
+  assert.deepEqual(page.cards(), ['x', 'b', 'old', 'a']);
+});
+
+test('one that is unread in another window only does not make the two write the order in turns', () => {
+  const stored = {};
+  const options = { stored, performance: { now: () => 60000 } };
+  const [one, two] = [boot(options), boot({ ...options, responseReadySessions: new Set(['x']) })];
+  assert.deepEqual(two.cards(), ['run', 'a', 'x']);
+  const written = stored.activeOrder;
+  for (const page of [one, two, one, two]) {
+    page.draw();
+    assert.equal(stored.activeOrder, written);
+  }
+  assert.deepEqual([one.cards(), two.cards()], [['run', 'a'], ['run', 'a', 'x']]);
+});
+
+test('for a screen reader what the line of all others opens is one level below it, and what a search finds is not', () => {
+  const page = boot({ stored: { othersOpen: '1' } });
+  const level = (selector) => page.list.querySelector(selector).getAttribute('aria-level');
+  assert.deepEqual([level('#si-run'), level('#others-head'), level('.project-header'), level('#others-list .older-fold-head')], ['1', '1', '2', '2']);
+  page.search(['c']);
+  assert.deepEqual([level('#others-list .project-header'), level('#si-c')], ['1', '2']);
+});

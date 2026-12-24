@@ -103,6 +103,8 @@ const IN_PAGE = `(() => {
     /** While both looks are read. The layout in between has the colors settle before anything may move again. */
     hold(on) { void document.body.offsetHeight; still.disabled = !on; void document.body.offsetHeight; },
     contrast(look) {
+      // A row that comes in is pale for a moment.
+      for (const one of document.getAnimations()) if (Number.isFinite(one.effect?.getComputedTiming().endTime)) one.finish();
       const found = [], grounds = new Map(), opacities = new Map();
       const opacityOf = (el) => {
         if (!el) return 1;
@@ -125,7 +127,7 @@ const IN_PAGE = `(() => {
       for (const [el, said, part] of texts) {
         if (!/[\\p{L}\\p{N}]/u.test(said) || seen.has(el) || el.closest(OWN)) continue;
         seen.add(el);
-        if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) || el.closest(':disabled, [aria-disabled="true"], .disabled')) continue; // what is off may be pale
+        if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) || el.closest(':disabled, [aria-disabled="true"], .disabled, .held-gone')) continue; // what is off may be pale
         const opacity = opacityOf(el), ground = groundOf(el), style = getComputedStyle(el, part);
         if (!ground) continue;
         const [r, g, b, a] = channels(style.color);

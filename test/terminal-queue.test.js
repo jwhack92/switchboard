@@ -112,7 +112,7 @@ test('a handler that answers with a promise is waited for, and nobody is told th
   terminal.write('one \x1b]99;x\x07two ');
   terminal.write('three');
   assert.equal(TerminalQueue.readAll(terminal, Date.now() + 10), false);
-  await pause(60);
+  for (let i = 0; i < 200 && !textOf(terminal).endsWith('three'); i++) await pause(20);    // a busy computer takes longer than the handler
   assert.equal(seen, 'one', 'nothing was read past it');
   assert.equal(textOf(terminal), 'one two three');
   let told = 0;

@@ -58,6 +58,7 @@
   // --- Which sessions are on top ---
 
   let drawnIds = new Set();   // the cards as last drawn
+  let isSettled = false;      // the places of those that did not come back after the start were given up
   let staysId = null;         // the card of one that is not active any more, but on screen
 
   function isActive(session) {
@@ -91,11 +92,14 @@
   function build(active, pinned, resort) {
     const byId = new Map([...active.keys()].map((session) => [session.sessionId, session]));
     const before = readList(ORDER_KEY);
-    // Several that started since the last draw come in the order they started, not in that of their folders.
-    const started = [...activePtyIds, ...pendingSessions.keys()];
-    const startOf = (id) => { const at = started.indexOf(id); return at === -1 ? started.length : at; };
-    const ids = [...byId.keys()].sort((a, b) => startOf(a) - startOf(b));
-    const { kept, order } = Model.orderOf({ kept: before, active: ids, settled: performance.now() > STARTS_MS, priorOf: ListHand.priorIds });
+    // New ones that come together: in the order they were started in, not in that of their folders.
+    const started = new Map([...activePtyIds, ...pendingSessions.keys()].map((id, i) => [id, i]));
+    const ids = [...byId.keys()].sort((a, b) => (started.get(a) ?? -1) - (started.get(b) ?? -1));
+    const settled = performance.now() > STARTS_MS;
+    const { kept, order } = Model.orderOf({
+      kept: before, active: ids, settled, priorOf: ListHand.priorIds, drawn: settled && !isSettled ? null : [...drawnIds], runs: (id) => activePtyIds.has(id),
+    });
+    isSettled = settled;
     if (kept.join() !== before.join()) localStorage.setItem(ORDER_KEY, JSON.stringify(kept));
     drawnIds = new Set(order);
     const paths = new Set([...active.values(), ...pinned.values()]);

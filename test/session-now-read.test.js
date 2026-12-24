@@ -137,3 +137,22 @@ test('the worker answers for a session, and with null for one without a transcri
   await files.handle({ type: 'now', ask: 2, dir: path.join(path.dirname(file), 'none') });
   assert.deepEqual(posted.map(({ ask, list }) => [ask, list && list.said]), [[1, 'I begin.'], [2, null]]);
 });
+
+test('a line longer than what is read at most is not read to its beginning', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'now-read-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'long.jsonl');
+  const line = (type, content) => JSON.stringify({ type, message: { role: type, content } }) + '\n';
+  fs.writeFileSync(file, line('user', [{ type: 'tool_result', tool_use_id: 'a', content: 'x'.repeat(12 * 1024 * 1024) }])
+    + line('assistant', [{ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'npm test' } }]));
+  let bytes = 0;
+  const { open } = fs.promises;
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    const handle = await open.apply(fs.promises, args);
+    const read = handle.read.bind(handle);
+    handle.read = async (...what) => { const got = await read(...what); bytes += got.bytesRead; return got; };
+    return handle;
+  });
+  assert.equal((await lastNow(file)).doing, 'Runs npm test');
+  assert.ok(bytes <= 2 * 1024 * 1024, `${bytes} bytes were read`);
+});
