@@ -27,7 +27,8 @@ function parts({ on = true, ending = false, state = { state: 'ready' }, dir = 'n
     isOn: () => p.on, isEnding: () => p.ending, sessions: () => p.sessions,
     idOf: (session) => [...p.sessions].find(([, one]) => one === session)?.[0] ?? null,
     onTrouble: (trouble) => p.troubles.push(trouble),
-    makeClient: () => { p.asked.push('made'); return p.client; },
+    onHolder: 'told which process it is',
+    makeClient: ({ onHolder }) => { p.asked.push('made'); p.onHolder = onHolder; return p.client; },
     setTimer: p.timers.setTimer, clearTimer: p.timers.clearTimer,
   });
   return p;
@@ -59,6 +60,7 @@ test('kept sessions: with it on a terminal is started by the process that stays,
   const p = parts();
   const session = await open(p, 's');
   assert.deepEqual(p.asked, ['made', 'ready', ['spawn', 'claude', ['--resume', 's'], {}]]);
+  assert.equal(p.onHolder, 'told which process it is');
   assert.equal(p.kept.isKept(session), true);
   p.kept.onStarted(session.pty, 'tell');
   assert.deepEqual(p.asked.at(-1), ['started', session.pty, 'tell']);

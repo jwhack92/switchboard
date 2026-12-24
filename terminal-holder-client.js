@@ -199,10 +199,11 @@ function holderEnv(env) {
  *   dir     the folder of the state file, <userData>/terminals
  *   place   { prepare() }: a promise of { file, script, version }, see terminal-holder-place.js
  *   log     { info, warn, error }
+ *   onHolder(pid)   there is a connection to the process with this pid, a new one or one of before
  * The others are for the tests.
  */
 function createHolderClient({
-  dir, place, log, env = process.env, spawnProcess = spawnChild, connect = net.connect, startMs = START_MS, greetMs = talk.GREET_MS, retryAfterMs = RETRY_AFTER_MS,
+  dir, place, log, onHolder = () => {}, env = process.env, spawnProcess = spawnChild, connect = net.connect, startMs = START_MS, greetMs = talk.GREET_MS, retryAfterMs = RETRY_AFTER_MS,
   platform = process.platform,
 }) {
   const terminals = new Map(); // key -> HeldTerminal, until its end was told
@@ -289,6 +290,7 @@ function createHolderClient({
             // Now and not after the promise: the next frame can be in the same piece.
             link = made;
             settle({ state: 'ready' });
+            onHolder(state.pid);
             onHello(list);
           }
         } else throw new Error('the greeting is wrong');

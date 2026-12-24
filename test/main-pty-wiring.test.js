@@ -236,6 +236,7 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     windowReturn: { placeOf: () => null },
     inRecord: (id, session) => ({ id, session }),
     ptyLaunches: { onStarted: (_term, tell) => tell(true) },
+    keysFirst: { program() {} }, // test/keys-first.test.js
     // The real one with the setting off, as it is for everybody who has not turned it on:
     // every test in this file fails when it so much as asks for the other process.
     keptSessions: require('../kept-sessions').createKeptSessions({
@@ -1439,6 +1440,29 @@ test('main pty wiring: a terminal that cannot be started leaves no MCP server be
   assert.equal(answer.error, 'The terminal could not be started: no such program');
   assert.deepEqual(env.mcpStarted, ['s1']);
   assert.deepEqual(env.mcpShutdowns, ['s1']);
+});
+
+test('main pty wiring: Claude Code comes first as soon as it is there; a shell before it, a plain terminal and a start that failed do not', async () => {
+  const env = spawnFakes();
+  const first = [], waiting = [];
+  let how = 'direct';
+  Object.assign(env.globals, {
+    keysFirst: { program: (pid) => first.push(pid) },
+    ptyLaunches: { onStarted: (term, tell) => waiting.push({ term, tell }) },
+    planLaunch: () => ({ how, file: 'claude.exe', args: '', reason: how === 'direct' ? null : 'pre-launch', shell: null, error: null }),
+  });
+  const h = boot({ blocks: ['resolve', 'open'], globals: env.globals });
+  const win = h.window();
+  const goes = (proc, pid) => { proc.pid = pid; for (const { term, tell } of waiting.splice(0)) if (term === proc) tell(pid > 0, 'refused'); };
+  const { proc } = await start(h, env, win, 'direct');
+  assert.deepEqual(first, [], 'its pid is not known yet');
+  goes(proc, 700);
+  assert.deepEqual(first, [700]);
+  goes((await start(h, env, win, 'refused')).proc, 0);
+  goes((await start(h, env, win, 'terminal', { options: { type: 'terminal' } })).proc, 701);
+  how = 'shell';
+  goes((await start(h, env, win, 'behind a shell')).proc, 702);
+  assert.deepEqual(first, [700]);
 });
 
 test('main pty wiring: with "Keep sessions running" off a session and a plain terminal are started by node-pty itself, and the other way is not even asked; with it on, by the one kept-sessions.js names', async () => {
