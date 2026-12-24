@@ -598,7 +598,7 @@ test('in doubt whether a turn runs nothing is typed, and the notice has it; an E
   assert.deepEqual(h.heard.get('after-limit')(), { kind: 'over', count: 1 }, 'a can still be sent by hand');
 
   const two = boot();
-  for (const id of ['a', 'b']) { two.add(id); await two.stopAt(id, T0 + HOUR); two.plan.setGoOn(id, true); }
+  for (const id of ['a', 'b']) { two.add(id); two.turn(id, 'runs'); endsAt(two, id, T0 + HOUR); two.turn(id, 'over'); await two.goTo(two.T + 500); two.plan.setGoOn(id, true); }
   await two.goTo(T0 + HOUR + AFTER_MS + 300);
   await two.answer(two.typed()[0].request, { ok: true });
   two.turn('a', 'unsure');
@@ -607,4 +607,14 @@ test('in doubt whether a turn runs nothing is typed, and the notice has it; an E
   two.turn('a', 'runs');
   await two.goTo(two.T + 25000);
   assert.equal(two.typed().length, 2);
+});
+
+test('without a workflow the others go on as soon as the first one says that it works, before its transcript shows it', async () => {
+  const h = boot();
+  for (const id of ['a', 'b']) { h.add(id); await h.stopAt(id, T0 + HOUR); h.plan.setGoOn(id, true); }
+  await h.goTo(T0 + HOUR + AFTER_MS + 300);
+  await h.answer(h.typed()[0].request, { ok: true });
+  h.turn('a', 'unsure'); // it says "busy" after the end that the transcript has
+  await h.goTo(h.T + 25000);
+  assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
 });

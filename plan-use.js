@@ -81,6 +81,7 @@ function createPlanUse({
   let hintsOff = HINTS.filter((kind) => Array.isArray(saved.hintsOff) && saved.hintsOff.includes(kind));
   const told = { five: Number(saved.told?.five) || 0, week: Number(saved.told?.week) || 0, rise: Number(saved.told?.rise) || 0 }; // the end of the span the note was about; rise: when it was told
   const turnEnded = createTurnsSeen({ seen: new WeakMap(), now });
+  const saysBusy = new WeakSet();   // the records whose program said "busy" the last time
   const backInTurn = new WeakSet(); // the records that came back while a turn ran, or nobody could say yet that none did
   const listed = new Set();      // the records that stopped at a limit, as the pages know them
   const limitIds = new WeakMap(); // record -> the id under which it stopped
@@ -390,8 +391,11 @@ function createPlanUse({
     const session = activeSessions.get(id);
     if (!session || session.isPlainTerminal || !entry?.live) return;
     const since = turnEnded(session, entry);
+    const wentBusy = entry.busy && !saysBusy.has(session);
+    if (entry.busy) saysBusy.add(session); else saysBusy.delete(session);
     if (mayBeInTurn(entry)) {
-      if (!entry.turnUnsure) queue.busy(session); // after an Enter that is no proof yet
+      // One that rested has begun when it says so. While a workflow runs it says so all along, and an Enter is no proof yet.
+      if (wentBusy || !entry.turnUnsure) queue.busy(session);
       return;
     }
     if (backInTurn.delete(session)) lookBack(session);
