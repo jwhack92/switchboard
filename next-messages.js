@@ -559,7 +559,11 @@ function createNextMessages({
   // A session that moved to another window, or is shown by one again.
   registry.onOwnersChanged(() => {
     for (const { job } of [...lists.values()]) if (job && !registry.windowById(job.owner)) pageGone(job.owner);
-    for (const [id, list] of lists) look(id, list);
+    for (const [id, list] of lists) {
+      const owner = registry.ownerId(id);
+      if (list.job && owner !== null && owner !== list.job.owner) list.job.isElsewhere = true;
+      look(id, list);
+    }
   });
 
   return {
@@ -576,9 +580,10 @@ function createNextMessages({
     /**
      * What goes into a session, from the user and from the window that types a
      * message. A key that stops its turn stops the list. False: it must not reach
-     * the terminal, for the user has stopped the message it belongs to.
+     * the terminal, for the user has stopped the message it belongs to, or has had the
+     * session in another window since and can have written there. windowId: where it comes from.
      */
-    typed(id, data) {
+    typed(id, data, windowId = null) {
       const list = lists.get(id);
       const job = list?.job;
       // The user writes something, or takes an earlier message with the arrows: the next turn is theirs, and not a sign that the list may go on.
@@ -587,6 +592,7 @@ function createNextMessages({
         if (job.pasted && STOP_KEYS[data]) job.held = true;
         const isPaste = data === bracketedPaste(job.text); // not one of the user
         const isEnter = data === '\r' && job.pasted;
+        if (isEnter && job.isElsewhere && windowId === job.owner) return false;
         if (isPaste && signalsOf(id)?.needsYou) { job.asked = true; return false; } // announced while the text was on its way here
         if (job.held && !job.heldBack && (isPaste || isEnter)) { job.heldBack = true; return false; }
         if (isPaste) { job.pasted = true; list.atPrompt = null; } // the prompt was empty
