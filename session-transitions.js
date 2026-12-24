@@ -579,7 +579,8 @@ function detectSessionTransitions(folder) {
       // A fork made inside this session names it. A session started as a fork
       // waits for no file: it was told its id (buildLaunchArgs in
       // harnesses/claude.js), and what merely looks like its fork is not taken.
-      let matched = signals.forkedFrom === sessionId;
+      // The program of another terminal that says it is there (followProgram) made it: it had been in this conversation too.
+      let matched = signals.forkedFrom === sessionId && ![...activeSessions.values()].some((other) => other !== session && !other.exited && other.movedTo?.id === newId);
 
       // Plan-accept: shared slug + planContent + old session has ExitPlanMode
       if (!matched && signals.planContent && signals.slug) {
