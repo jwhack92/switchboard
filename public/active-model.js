@@ -88,7 +88,7 @@
     if (st.waiting) return 'Workflow at work';
     if (st.behind) return 'Agents at work';
     if (st.state === 'running' || st.state === 'long') return sinceMs && nowMs - sinceMs >= 60000 ? `Working ${ago(sinceMs, nowMs)}` : 'Working';
-    if (st.state === 'ready') return usedMs ? `Finished ${ago(usedMs, nowMs)} ago` : 'Finished';
+    if (st.state === 'ready') return !usedMs ? 'Finished' : nowMs - usedMs < 60000 ? 'Finished just now' : `Finished ${ago(usedMs, nowMs)} ago`;
     if (st.state === 'idle') return 'Idle';
     return st.state ? upper(st.state) : 'Ended';
   }

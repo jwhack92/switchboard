@@ -128,3 +128,8 @@ test('one that runs and is not in the list for a moment, as right after a /clear
   assert.deepEqual(gone, { kept: ['a', 'b2', 'c'], order: ['a', 'c'] });
   assert.deepEqual(orderOf({ kept: gone.kept, active: ['a', 'c', 'b2'], drawn: ['a', 'c'], runs }).order, ['a', 'b2', 'c']);
 });
+
+test('one that has just finished says so in words that make sense', () => {
+  const at = (usedMs) => stateWords({ state: 'ready' }, { usedMs, nowMs: 10 * 60000, ago: ageText });
+  assert.deepEqual([at(10 * 60000 - 5000), at(7 * 60000)], ['Finished just now', 'Finished 3m ago']);
+});
