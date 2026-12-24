@@ -150,9 +150,18 @@ test('a text that the terminal has not drawn yet: no second one goes after it, u
   page.draw(BOX()); // the user deletes it
   await page.go();
   assert.equal(page.sent.length, 2, 'now it can be typed again');
+  // Main has held it back, for the user stopped it: it never comes, and nothing waits for it.
+  const held = setup({ program: false });
+  held.window.api.inputArrived = async () => false;
+  await held.go();
+  await held.go();
+  assert.equal(held.sent.length, 2);
   // One that never comes does not hold the list up for good.
   const lost = setup({ program: false });
   await lost.go();
+  await lost.go();
+  await rest();
+  assert.deepEqual(lost.looks, ['a'], 'main is told to look again, though the terminal prints nothing');
   lost.clock = Date.now() + 31000;
   await lost.go();
   assert.equal(lost.sent.length, 2);

@@ -68,9 +68,12 @@
     const stop = () => Date.now() > untilMs || openSessions.get(sessionId) !== entry;
     watch(entry); // before the look: what is drawn in between counts
     const typed = await typing.typeText(target, text, { inTurn: true, onScreen: false, atEmpty: true, wanted: () => !stop() && !typing.whyNot(target, { onScreen: false }) && isEmpty(entry) });
+    // Nothing the terminal prints may say that this is over.
+    if (!typed.typed && isOnItsWay(entry)) setTimeout(() => window.api.nextMessageLook(entry.session.sessionId), ON_ITS_WAY_MS);
     if (!typed.typed) return { outcome: 'not', why: typed.why || typing.whyNot(target, { onScreen: false }) || (stop() ? 'The window could not type it in time.' : isOnItsWay(entry) ? ON_ITS_WAY : DRAFT) };
     watches.get(entry)?.();
-    const isDrawn = noteTyped(entry);
+    // Main lets no text through that the user has just stopped: that one is not on its way.
+    const isDrawn = await window.api.inputArrived?.() === false ? () => {} : noteTyped(entry);
     if (!await typing.send(target, text, { ...typed, stop })) return { outcome: 'typed', why: TYPED };
     isDrawn();
     return { outcome: 'sent' };
