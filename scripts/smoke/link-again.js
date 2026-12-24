@@ -148,6 +148,16 @@ async function checkLinkAgain({ out, check, picture, start, open, quit, file, se
     await show(working);
     await button('Connects later');
   });
+
+  await check('a workflow that goes on after the turn does not hold the line up, though the program says busy', async () => {
+    const isBusy = `sessionSignals.get(${JSON.stringify(working.id)})?.busy === true`;
+    const before = await lines(working);
+    await sleep(6500); // two looks
+    if (await lines(working) !== before) throw new Error('it was typed into its turn');
+    await page().typeLine('behind');
+    await gone(TYPED_MS);
+    if (!await page().eval(isBusy)) throw new Error('it does not say busy any more, so this shows nothing');
+  });
 }
 
 module.exports = { checkLinkAgain };

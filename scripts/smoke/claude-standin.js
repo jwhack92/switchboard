@@ -36,7 +36,8 @@
 //           of Remote Control under the box, with "off" behind it that goes, with "failed" it says so.
 //           "/model <name>" and "/effort <level>" are answered as Claude Code does, and written to
 //           the transcript; "busy" and "idle" say so in the status file. "until esc" begins a turn that
-//           an Esc ends.
+//           an Esc ends. "behind" is a turn that ends while a workflow goes on: the transcript has its
+//           end, and the status file still says busy.
 //           "/mcp reconnect ide" connects to the app by the lock file of its server, but not while there is a
 //           file "no-ide" beside its run folder. It never does so by itself. "diff" then asks the app to show one
 //           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
@@ -390,6 +391,7 @@ function drawBox(ended) {
         else if (draft === 'diff') openDiff();
         else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
         else if (draft === 'until esc') { untilEsc = true; tellStatus('busy'); }
+        else if (draft === 'behind') leaveBehind();
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
         else heard.push(shell ? `shell ${draft}` : draft);
         if (turns || (stopped && !/^(?:limit|busy$|idle$|\/)/.test(draft))) { takeTurn(draft); stopped = false; }
@@ -426,6 +428,14 @@ function openDiff() {
 }
 
 const TURN_MS = 1500;
+function leaveBehind() {
+  tellStatus('busy');
+  setTimeout(() => {
+    remember('behind');
+    transcribe(sessionId, JSON.stringify({ type: 'system', subtype: 'turn_duration', isSidechain: false, durationMs: TURN_MS, pendingWorkflowCount: 1, sessionId, timestamp: new Date(Date.now() + 1).toISOString() }) + '\n');
+  }, TURN_MS);
+}
+
 function takeTurn(text) {
   tellStatus('busy');
   setTimeout(() => { remember(text, sessionId, text.includes('limit')); tellStatus('idle'); }, TURN_MS);

@@ -33,7 +33,7 @@ The first goes when the running turn has ended and the prompt is empty, the next
 
 - The list pauses, and says why, when a turn is stopped with `Esc` or `Ctrl+C`, ends with an error or at a usage limit, when the session ends, and when it gets a new ID, by `/clear` or **Continue in new session** for example.
 - It outlasts a restart of the app and is paused then too: only **Go on** starts it again.
-- **Send now** sends one message out of its turn.
+- **Send now** sends one message out of its turn. It waits for the running turn, but not for a workflow or an agent that goes on after it. The list waits for those too.
 - The last three that were sent stay listed with their time.
 
 ## Write to all of them
@@ -102,7 +102,7 @@ A button in the terminal header says which model and effort a session uses. A cl
 - in the quick switcher (`Model: Opus`)
 - in **Message all sessions**, for the ticked ones
 
-Switchboard types `/model` or `/effort` for you, only at an empty prompt. While the session works the choice waits until its turn has ended, and the same menu takes it back. Then it says whether Claude Code took it.
+Switchboard types `/model` or `/effort` for you, only at an empty prompt. While the session works the choice waits until its turn has ended, and the same menu takes it back. A workflow or an agent that goes on in the background after the turn does not hold it up, nor **Hand off**, **Update** and **Ultracode**: Switchboard reads in the transcript that the turn has ended. After an Enter that begins no turn, in a menu for example, they wait two minutes to be certain. Then it says whether Claude Code took it.
 
 Claude Code keeps the choice as the default for new sessions too, except **Max**. The effort is shown only when it was chosen at the start of the session or with `/effort` since.
 

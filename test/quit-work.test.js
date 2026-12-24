@@ -47,6 +47,10 @@ test('a session counts by the rule of its row: works, waits, a workflow, agents;
   ]);
 });
 
+test('one that is busy after its turn works in the background, though what goes on there is not seen here', () => {
+  assert.equal(require('../quit-work').doingOf({}, sig({ busy: true, turnOverMs: 5 })), 'works in the background');
+});
+
 test('a session of the background service that is only shown here goes on, so it is no reason to ask', async () => {
   const h = make({ sessions: { shown: { attachedTo: 'k3f9' } }, signals: { shown: sig({ busy: true, busySinceMs: 5 }) } });
   assert.equal(await h.ask(), null);
