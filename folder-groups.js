@@ -60,14 +60,17 @@ function moveTogether(order, moved, at) {
 
 /**
  * projectOrder: { get, set, merge } of project-order.js.
- * change(action) answers { groups, order }, or { taken: true, ... } for a name that another group has. The actions:
+ * change(action) answers { groups, order, before }, before being both as they were in that moment: a window can be behind. Or { taken: true, ... } for a name that another group has. The actions:
  *   { type: 'place', folders, group, next }   puts folders into a group: { id }, { name } for a new one or the
  *                                             one with that name, null for none. next: { path } or { group: id },
  *                                             and after: beside what they go. Without it at the end of the group
  *   { type: 'move', id, next }                the whole group beside something
+ *   { type: 'order', path, before }           one folder in front of another one, or to the end with null, as project-order.js moves it
  *   { type: 'rename', id, name }
  *   { type: 'fold', ids, folded }              one or several
  *   { type: 'dissolve', id }                  its folders stay where they are
+ *   { type: 'back', before, after }           a move undone: both { groups, order }, as they were before it and right after it.
+ *                                             Answers stale: true, and changes nothing, when something was moved since
  *   { type: 'restore', group }                a dissolved one as it was, without folders that are in another by now.
  *                                             Into the one that has its name by now, if there is one
  */
@@ -131,6 +134,17 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
     return save(groups);
   }
 
+  /** What came since, a new folder or a group that was folded, stays. */
+  function putBack(groups, { before, after }) {
+    const [was, then] = [before, after].map((state) => ({ groups: cleanGroups({ v: 1, groups: state?.groups }), order: Array.isArray(state?.order) ? state.order.filter(isPath) : [] }));
+    const placesOf = (all) => JSON.stringify(all.map(({ id, name, folders }) => [id, name, folders]));
+    const now = projectOrder.get();
+    if (JSON.stringify(now.filter((path) => then.order.includes(path))) !== JSON.stringify(then.order) || placesOf(groups) !== placesOf(then.groups)) return { stale: true, groups };
+    projectOrder.set([...now.filter((path) => !was.order.includes(path)), ...was.order]);
+    const folded = new Map(groups.map((group) => [group.id, group.folded]));
+    return { stale: false, groups: save(was.groups.map((group) => ({ ...group, folded: folded.get(group.id) ?? group.folded }))) };
+  }
+
   function changed(action) {
     const groups = get();
     const group = groups.find(({ id }) => id === action.id);
@@ -144,6 +158,8 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
       projectOrder.set(together(projectOrder.get(), all));
       return { groups: save(all) };
     }
+    if (action.type === 'back') return putBack(groups, action);
+    if (action.type === 'order') { projectOrder.move(action.path, action.before); return { groups }; }
     if (action.type === 'fold') {
       for (const one of groups) if (Array.isArray(action.ids) && action.ids.includes(one.id)) one.folded = action.folded === true;
       return { groups: save(groups) };
@@ -159,7 +175,10 @@ function createFolderGroups({ getSetting, setSetting, broadcast, projectOrder, n
     return { groups: save(groups) };
   }
 
-  const change = (action) => ({ ...changed(action || {}), order: projectOrder.get() });
+  function change(action) {
+    const before = { groups: get(), order: projectOrder.get() };
+    return { ...changed(action || {}), order: projectOrder.get(), before };
+  }
 
   return { get, change };
 }

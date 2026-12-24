@@ -11,7 +11,8 @@
   const { sizeText } = typeof window !== 'undefined' ? window.SessionKeep : require('./session-keep');
   const limitText = (gb) => (gb < 1 ? `${Math.round(gb * 1000)} MB` : `${gb} GB`);
 
-  function noteText({ count, bytes, stuck, limitGb }) {
+  function noteText({ count, bytes, stuck, isComing, limitGb }) {
+    if (isComing) return `Old copies of sessions will be deleted from the next start on: the space for them is full (${limitText(limitGb)}).`;
     const limit = `All copies may use ${limitText(limitGb)}`;
     if (!count) return `No space left for copies of sessions. ${limit}, and none may be deleted.`;
     // A narrow window shows only the beginning.

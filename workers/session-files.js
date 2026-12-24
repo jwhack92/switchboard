@@ -17,8 +17,10 @@
 //                   { type: 'pushed', ask, id, dir, since }   whether it pushed since then (session-pushed-read.js)
 //                   { type: 'context-end', ask, id, dir }   how full its context was at the end (session-context-end.js)
 //                   { type: 'asked', ask, id, dir }   what the user asked last, and what it does now (session-asked-read.js), and its last tests
+//                   { type: 'now', ask, dir }   Claude's last words, and what it does now (session-now-read.js)
 //                   { type: 'first-asked', ask, dir }   the message it began with (session-first-read.js)
 //                   { type: 'last-typed', ask, dir }   the message the user sent last (session-last-read.js)
+//                   { type: 'last-answer', ask, dir }   its last answer, to take it to another session (session-last-answer.js)
 //                   { type: 'committed-by', ask, commits, roots, sessions }  see session-commits-read.js
 //                   { type: 'file-changes', ask, page, file, roots, sessions }  see session-file-changes.js; the next one of a page ends it
 //                   { type: 'work', ask, id, dir, own }, { type: 'work-changes', ask, id, dir, root, files }  see work-page-facts.js
@@ -45,8 +47,10 @@ const { limitAtEnd, lastDone } = require('../session-limit');
 const { pushedSince } = require('../session-pushed-read');
 const { contextAtEnd } = require('../session-context-end');
 const { lastAsked } = require('../session-asked-read');
+const { lastNow } = require('../session-now-read');
 const { firstAsked } = require('../session-first-read');
 const { lastTyped } = require('../session-last-read');
+const { lastAnswerOf } = require('../session-last-answer');
 const { changesOfFile } = require('../session-file-changes');
 const { lastTests } = require('../session-tests-read');
 const { committedBy } = require('../session-commits-read');
@@ -354,8 +358,10 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     pushed: (msg) => fs.existsSync(msg.dir + '.jsonl') && pushedSince(msg.dir + '.jsonl', msg.since),
     'context-end': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? contextAtEnd(msg.dir + '.jsonl') : null),
     asked: (msg) => askedOf(msg.dir),
+    now: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastNow(msg.dir + '.jsonl') : null),
     'first-asked': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? firstAsked(msg.dir + '.jsonl') : null),
     'last-typed': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastTyped(msg.dir + '.jsonl') : null),
+    'last-answer': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastAnswerOf(msg.dir + '.jsonl') : null),
     'file-changes': (msg) => changesOfFile({ ...msg, keyOf, isWanted: () => newestOf.get(msg.page) === msg.ask }),
     'committed-by': (msg) => committedBy(msg.commits, sessionsNear(msg.sessions, msg.roots, keyOf).used) };
 

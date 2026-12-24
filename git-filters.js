@@ -107,6 +107,7 @@ const KEPT_MS = 10_000;
 const KEPT = 200;
 const kept = new Map();   // top folder, or git folder for all its worktrees → { at, stamp, filters }
 const asking = new Map(); // git folder → the question that is on its way
+const sharing = new Map(); // top folder and stamp → the same
 
 /**
  * readFilters, but not again right after it was asked, while the config files have not been written.
@@ -118,9 +119,13 @@ async function filtersNow(read, root, place, { fresh = false } = {}) {
   const stamp = await configStamp(place); // before git reads them
   const known = () => [root, place.commonDir].map(key => kept.get(key)).find(one => one && one.stamp === stamp && performance.now() - one.at < KEPT_MS)?.filters;
   if (!fresh) {
+    // Asked for this very folder a moment ago, of the same files: one answer for both.
+    const shared = () => (known() ? null : sharing.get(`${root}\n${stamp}`));
+    if (shared()) return shared();
     // The worktrees of one repository are all looked at together.
     if (!known()) await asking.get(place.commonDir)?.catch(() => {});
     if (known()) return known();
+    if (shared()) return shared();
   }
   const at = performance.now(); // not the clock, which can be set back
   // Whoever waits for it finds it kept.
@@ -133,7 +138,12 @@ async function filtersNow(read, root, place, { fresh = false } = {}) {
     return filters;
   })();
   if (!asking.has(place.commonDir)) asking.set(place.commonDir, question);
-  try { return await question; } finally { if (asking.get(place.commonDir) === question) asking.delete(place.commonDir); }
+  const key = `${root}\n${stamp}`;
+  sharing.set(key, question);
+  try { return await question; } finally {
+    if (asking.get(place.commonDir) === question) asking.delete(place.commonDir);
+    if (sharing.get(key) === question) sharing.delete(key);
+  }
 }
 
 /** The values that put the user's in the place of the repository's `own`, or null when that cannot be done. */
@@ -176,6 +186,33 @@ async function filterArgs(read, root, place, options) {
   return planFilters([await filtersNow(read, root, place, options)]).args;
 }
 
+/**
+ * The filters as they were asked for last, however long ago, while no config file has been written; else null.
+ * For a look that runs beside filtersNow() and does not count when that says something else. What the repository
+ * names cannot be another by then (`steady`), so nothing of its own runs in such a look either.
+ */
+async function filtersBefore(root, place) {
+  if (!place) return null;
+  const stamp = await configStamp(place);
+  return [root, place.commonDir].map(key => kept.get(key)).find(one => one && one.stamp === stamp)?.filters || null;
+}
+
+/**
+ * act(args) with the args of filterArgs(). They are asked for again before most looks, and nearly always they are
+ * the same: so act() runs with those of last time meanwhile, and once more only when they are others now.
+ * It must do nothing but look. isLast: act() is the last look before something is changed, so it waits for them: it
+ * would be over before they are, and what somebody writes until then would be in no look.
+ */
+async function withFilterArgs(read, root, place, { isLast = false, ...options }, act) {
+  const before = isLast ? null : await filtersBefore(root, place).then(filters => filters && planFilters([filters]).args).catch(() => null);
+  const asked = filterArgs(read, root, place, options);
+  if (!before) return act(await asked);
+  const early = act(before);
+  early.catch(() => {}); // it is awaited below, or does not count
+  const args = await asked;
+  return JSON.stringify(args) === JSON.stringify(before) ? early : act(args);
+}
+
 /** Which of these filters the files use. */
 async function filtersOf(read, root, files, names) {
   if (!names.length || !files.length) return [];
@@ -184,4 +221,4 @@ async function filtersOf(read, root, files, names) {
   return names.filter(name => used.has(name));
 }
 
-module.exports = { readFilters, filtersNow, filtersFrom, planFilters, filterArgs, filtersOf };
+module.exports = { readFilters, filtersNow, filtersBefore, withFilterArgs, filtersFrom, planFilters, filterArgs, filtersOf };

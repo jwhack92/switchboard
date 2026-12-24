@@ -51,10 +51,10 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
     away.startedAt = Math.max(sinceMs ?? now(), away.stoppedAt);
   }
 
-  function stop(away) {
-    away.workedMs += Math.max(0, now() - away.startedAt);
+  function stop(away, at = now()) {
+    away.workedMs += Math.max(0, at - away.startedAt);
     away.startedAt = null;
-    away.stoppedAt = now();
+    away.stoppedAt = at;
   }
 
   /** A session's signals changed. entry: session-signals.js, null when there is nothing to say of it. */
@@ -83,9 +83,10 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
     records.delete(session);
     if (session.stopRequested) return; // the user did that
     const away = awayOf(session);
-    if (away.startedAt !== null) stop(away);
+    const at = session.endedAtMs ?? now(); // it can have ended while the app was closed (kept-return.js)
+    if (away.startedAt !== null) stop(away, at);
     ended.set(session.realSessionId || was, {
-      away, at: now(), exit: (session.realSessionId || was) === id ? entry?.exit || null : null,
+      away, at, exit: (session.realSessionId || was) === id ? entry?.exit || null : null,
       projectPath: session.projectPath, priorIds: session.priorIds || [], since: sinceOf(session),
     });
     if (ended.size > ENDED_MAX) ended.delete(ended.keys().next().value);
@@ -138,11 +139,15 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
         const away = awayOf(session);
         away.seenAt = Math.max(away.seenAt, when);
       } else if (ended.get(given)?.at <= when) ended.delete(given);
-      for (const [windowId, told] of notes) {
-        told.delete(given);
-        told.delete(id);
-        if (!told.size) dropNote(windowId);
-      }
+      takeFromNotes([given, id]);
+    }
+  }
+
+  /** A line in the status bar that is about nothing else goes. */
+  function takeFromNotes(ids) {
+    for (const [windowId, about] of notes) {
+      for (const id of ids) about.delete(id);
+      if (!about.size) dropNote(windowId);
     }
   }
 
@@ -164,6 +169,12 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
       const away = activeSessions.get(sessionId)?.away || ended.get(sessionId)?.away;
       if (away) away.toldAt = Math.max(away.toldAt, at);
     }
+  }
+
+  /** Another line names these (ended-unheard.js): the one for the way back does not say it again, or goes. */
+  function told(ids) {
+    markTold(rows().filter((row) => ids.includes(row.sessionId)));
+    takeFromNotes(ids);
   }
 
   /** The user is back in a window: what no window has told of yet, [{ sessionId, state }]. */
@@ -193,7 +204,7 @@ function createWhileAway({ activeSessions, registry, findSession, waitingIds, is
     ipcMain.handle('away-answer', read(readAnswer));
   }
 
-  return { changed, rows, seen, list, back, mark, registerIpc };
+  return { changed, rows, seen, list, back, told, mark, registerIpc };
 }
 
 module.exports = { createWhileAway, WORKING_MS };

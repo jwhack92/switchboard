@@ -109,8 +109,17 @@ function withSearchLine(item, line, words) {
   return item;
 }
 
-/** The line under a session the search found, or null. Without a place in the text it says what else was meant. */
-function buildSearchPassage(sessionId) {
+/** Whether the place that was found is only the name again, which is the first message of most sessions. */
+function isPassageInName(snippet, name) {
+  const plain = (text) => String(text || '').replace(/^\s*\u2026|\u2026\s*$/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return !!plain(snippet) && plain(name).includes(plain(snippet));
+}
+
+/**
+ * The line under a session the search found, or null. Without a place in the text it says what else was meant.
+ * name: as its row shows it. A line that says the same once more is left out.
+ */
+function buildSearchPassage(sessionId, name = '') {
   const passage = Object.hasOwn(searchPassages, sessionId) ? searchPassages[sessionId] : null;
   if (!passage) return null;
   if (passage.note) {
@@ -120,6 +129,7 @@ function buildSearchPassage(sessionId) {
     why.textContent = passage.note;
     return why;
   }
+  if (isPassageInName(passage.snippet, name)) return null;
   const line = document.createElement('button');   // no div: Tab and Enter reach it
   line.type = 'button';
   line.className = 'session-passage';

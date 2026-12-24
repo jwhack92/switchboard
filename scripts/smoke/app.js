@@ -35,7 +35,8 @@ async function waitFor(what, ask, ms = 8000) {
 
 /** One window. Errors of the page go to onError, those from before the connection too: Chromium sends them again. */
 class Page {
-  constructor(target, onError) {
+  constructor(target, onError, { activeOnTop = false } = {}) {
+    this.activeOnTop = activeOnTop;
     this.targetId = target.id;
     this.pending = new Map();
     this.seq = 0;
@@ -80,6 +81,8 @@ class Page {
     for (const domain of ['Runtime', 'Log', 'Page']) await this.send(`${domain}.enable`, {}, ms);
     // Without a window manager no window has the focus, and the page would not take keys.
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    // Most sets look for rows in their folders. With the cards on top (public/active-top.js) those stand behind one line.
+    if (!this.activeOnTop) await this.eval(`localStorage.setItem('activeOnTop', '0'); if (typeof projectsLoadedOnce !== 'undefined' && projectsLoadedOnce) refreshSidebar(); 0`).catch(() => {});
     return this;
   }
 
@@ -235,8 +238,9 @@ function refuseProgram(program) {
  * program: a built app, which needs no folder and no Electron.
  */
 class App {
-  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES, inspect = false, program = appDir === repo ? PROGRAM : null }) {
+  constructor({ env, userData, logFile, appDir = repo, extraArgs = [], switches = SWITCHES, inspect = false, activeOnTop = false, program = appDir === repo ? PROGRAM : null }) {
     this.pages = [];
+    this.activeOnTop = activeOnTop; // whether its lists begin with the active sessions as cards
     this.errors = [];
     this.expects = null;
     this.exit = null; // { code, signal } once the process has ended
@@ -297,8 +301,8 @@ class App {
     return list.filter((t) => t.type === 'page' && t.url.endsWith('/public/index.html'));
   }
 
-  /** Waits until the app has `count` windows, connects to the new ones and returns all, oldest first. */
-  async windows(count) {
+  /** Waits until the app has `count` windows, connects to the new ones and returns all, oldest first. pointer: false for a user who has not touched anything yet. */
+  async windows(count, { pointer = true } = {}) {
     await waitFor('the debugging port of the app', () => { this.assertRunning(); return this.port; }, 20000);
     const targets = await waitFor(`${count} window(s)`, async () => {
       const found = await this.targets();
@@ -306,9 +310,9 @@ class App {
     }, 15000);
     for (const target of targets) {
       if (this.pages.some((page) => page.targetId === target.id)) continue;
-      const page = await new Page(target, (text) => this.errors.push(text)).open();
+      const page = await new Page(target, (text) => this.errors.push(text), this).open();
       this.pages.push(page);
-      await page.pointerAway();
+      if (pointer) await page.pointerAway();
     }
     return this.pages;
   }
@@ -324,7 +328,7 @@ class App {
     page.ws.terminate();
     // Between the two pages a connection can be made that never gets an answer.
     const next = await waitFor('the new page to answer', async () => {
-      const attempt = new Page(target, (text) => this.errors.push(text));
+      const attempt = new Page(target, (text) => this.errors.push(text), this);
       try { return await attempt.open(2000); } catch { attempt.ws.terminate(); return null; }
     }, 20000);
     this.pages[this.pages.indexOf(page)] = next;

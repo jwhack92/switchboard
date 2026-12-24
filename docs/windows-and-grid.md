@@ -24,12 +24,14 @@ On Windows and Linux, closing the last window quits the app and ends all session
 
 ## Session grid
 
-`Ctrl+Shift+G`, or **Session grid** in the View menu, shows all sessions open in this window at once, in the order of the list. The folders have headings when that costs no space.
+`Ctrl+Shift+G`, or **Session grid** in the View menu, shows all sessions open in this window at once, in the order of the list. The cards fill the window. When there are too many for it they scroll, in whole rows, and none is smaller than about 60 characters by 17 lines. The folders have headings when all cards are in view and that costs no space; else each card names its folder.
 
 ![Session Grid](../build/screenshot-grid.png)
 
-- Every card holds the full terminal of its session, a status dot and the time of the last activity.
-- Click a card header to focus it. Double-click it to go back to the single terminal of that session.
+- Every card holds the full terminal of its session. The line over it has the sign of the list for its state, its name, and what it does: the task it is at, how many agents work, or why it broke.
+- **The one that asks** has an amber frame and a filled header with the answers as buttons. It does not blink, and no card moves or changes its size for it. In a small card five answers or more are only their numbers, as in the terminal. When it is out of view, **1 needs you**, over the cards, leads to it, the longest wait first.
+- Click a card header to give the card the keyboard. The arrows at its right end, or a double-click on it, show the session alone; `Ctrl+Shift+G` does that for the card with the keyboard. **Grid** in the header of the terminal, or the same key, leads back to the card.
+- **Stop** is in the menu of a card: **…**, or a right-click on its header.
 - **Mark all as read**, over the cards, takes the mark of a finished turn from all of them; **Undo** in the status bar brings it back.
 - **Stop all that are shown…** stops the sessions in the grid after one question, which names them, up to 8.
 - The grid stays on when a window reloads, but not after a restart of the app.

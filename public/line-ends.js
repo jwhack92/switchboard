@@ -106,9 +106,15 @@
     };
     known.set(terminal, {
       stateOf() {
-        const { lines } = buffers.normal;
-        const rows = Array.from({ length: lines.length }, (_, y) => lines.get(y));
-        return { stood: rows.flatMap((line, y) => (stood.has(line) ? [[y, stood.get(line)]] : [])), anew: anew.line ? { y: rows.indexOf(anew.line), x: anew.x } : null };
+        // Only of the screen: the cursor does not come to the lines above it any more, and there can be 10,000.
+        const { lines, ybase } = buffers.normal;
+        const state = { stood: [], anew: null };
+        for (let y = ybase; y < lines.length; y++) {
+          const line = lines.get(y);
+          if (stood.has(line)) state.stood.push([y, stood.get(line)]);
+          if (anew.line === line) state.anew = { y, x: anew.x };
+        }
+        return state;
       },
       resume(state, gone) {
         const { lines } = buffers.normal;

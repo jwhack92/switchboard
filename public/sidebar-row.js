@@ -72,6 +72,7 @@ function showSessionState(item, st) {
     symbol.setAttribute('aria-label', word);
   }
   fillSessionPill(item.querySelector('.session-pill'), st);
+  window.ActiveTop?.paintState(item, st);
 }
 
 /** For a change that is this window's own (read, unread), which no signal from main reports. */
@@ -79,6 +80,7 @@ function paintSessionRow(sessionId) {
   const item = document.getElementById('si-' + sessionId);
   if (item) showSessionState(item, stateForId(sessionId));
   window.SidebarStrip?.draw();
+  window.GridCards?.paint(sessionId);
 }
 
 /** Counts every session main knows of, not the rows: filters and folds hide rows. */

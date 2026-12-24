@@ -29,10 +29,11 @@
 const fsp = require('fs/promises');
 const folderAccess = require('./folder-access');
 const { parsePorcelain, safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING } = require('./git');
-const { filterArgs } = require('./git-filters');
+const { filterArgs, withFilterArgs } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
 const { picturesOf } = require('./git-pictures');
 const places = require('./git-place');
+const refsIn = require('./git-refs');
 
 const LIMITS = {
   commitsPerPage: 5000,
@@ -275,7 +276,11 @@ function createGitGraphService({ git = require('./git'), now = () => performance
   }
 
   /** { head, branch }: the last commit, and the branch it is on; '' where there is none. */
-  async function headOf(root) {
+  async function headOf(repo) {
+    // Out of the files where they say it, or the commits would wait for one more git.
+    const known = await refsIn.headOf(repo);
+    if (known) return known;
+    const { root } = repo;
     const lines = (await text(['rev-parse', '--revs-only', 'HEAD^{commit}', '--symbolic-full-name', 'HEAD'], root)).split(/\r?\n/);
     const head = /^[0-9a-f]{40,64}$/.test(lines[0]) ? lines.shift() : '';
     // Before the first commit it does not say the name.
@@ -315,7 +320,7 @@ function createGitGraphService({ git = require('./git'), now = () => performance
       : read(['for-each-ref', `--count=${LIMITS.refs + 2}`, '--format=%(HEAD)%00%(refname)%00%(objectname)%00%(*objectname)',
         'refs/heads', 'refs/remotes', 'refs/stash', 'refs/tags'], root).then(refList).catch(() => ({ refs: [], truncated: false, unknown: true, hasStash: true }));
     const [{ head, branch }, refFound] = await Promise.all([
-      headOf(root),
+      headOf(repo),
       ref == null ? '' : textOr(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], root, ''),
     ]);
     const refMissing = ref != null && !refFound;
@@ -332,7 +337,7 @@ function createGitGraphService({ git = require('./git'), now = () => performance
       nothing ? { commits: [], hasMore: false } : commitsOf(root, revspec, skip, limit),
       more ? [] : naming.then(({ hasStash }) => (hasStash ? stashesOf(root).catch(() => { stashesUnknown = true; return []; }) : [])),
       // The commits wait for this one, so it gets less time than elsewhere.
-      more || !repo.worktree ? null : filterArgs((args, cwd, options) => read(args, cwd, { ...options, timeout: 5_000 }), root, repo).then(off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
+      more || !repo.worktree ? null : withFilterArgs((args, cwd, options) => read(args, cwd, { ...options, timeout: 5_000 }), root, repo, {}, off => status(root, off, 'normal', { timeout: 6_000, maxBytes: MB }))
         .then((out) => { const { length } = parsePorcelain(out.stdout); return length ? { count: length, more: out.truncated } : null; })
         .catch(() => { statusUnknown = true; return null; }),
     ]);
@@ -425,10 +430,17 @@ function createGitGraphService({ git = require('./git'), now = () => performance
     };
   }
 
-  /** One commit: its message and its files against its first parent. */
-  async function commit(folder, hash) {
+  /**
+   * One commit: its message and its files against its first parent. known: { parents }, those the list has of it. Its
+   * files are looked for with them while git says which it has, and count when they are right.
+   */
+  async function commit(folder, hash, known) {
     assertHash(hash);
+    const likely = Array.isArray(known?.parents) ? known.parents : null;
+    if (likely) likely.forEach(assertHash);
     const { root } = await repository(folder);
+    const early = likely && filesOf(root, hash, likely);
+    early?.catch(() => {}); // it is awaited below, or does not count
     const fields = ['%H', '%P', '%an', '%ae', '%aI', '%cn', '%ce', '%cI', '%s', '%b'];
     const out = await read(['log', '--max-count=1', '--no-color', '--no-show-signature', '--no-notes',
       `--pretty=tformat:${fields.join('%x00')}`, hash, '--'], root, { maxBytes: MB });
@@ -444,7 +456,7 @@ function createGitGraphService({ git = require('./git'), now = () => performance
         body: message.slice(0, LIMITS.bodyChars),
         bodyCut: out.truncated || subject.length > LIMITS.subjectChars || message.length > LIMITS.bodyChars,
       },
-      ...(await filesOf(root, full, parents)),
+      ...(await (early && full === hash && parents.join() === likely.join() ? early : filesOf(root, full, parents))),
     };
   }
 

@@ -1671,6 +1671,9 @@ function editItemInline(project, kind, item, textEl, afterSave) {
     // the message has been dismissed.
     if (result?.error) { await alertDialog(`${result.error}\n\nYour text is still in the field.`, { title: 'The change was not saved' }); input.disabled = false; input.focus(); return; }
     finished = true;
+    const was = item.text;
+    // A click elsewhere saves too, so a slip is on the disk at once. Main refuses when the line is another one by then.
+    globalThis.noteLineChanged?.(project.id, kind, was, text, result);
     Object.assign(item, { text, line: result.line, key: result.key });
     textEl.textContent = text;
     input.replaceWith(textEl);
@@ -3377,12 +3380,22 @@ function buildMenu(items, depth = 0) {
     if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); continue; }
     if (item.head) { const head = document.createElement('div'); head.className = 'ctx-head' + (item.isPath ? ' ctx-head--path' : ''); head.textContent = item.head; menu.appendChild(head); continue; }
     const row = document.createElement('div');
-    row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '');
-    row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
-      (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
-      (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
-    if (item.title) row.title = item.title;
-    if (item.disabled) row.setAttribute('aria-disabled', 'true');
+    const write = () => {
+      row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '');
+      row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
+        (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
+        (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
+      row.title = item.title || '';
+      if (item.disabled) row.setAttribute('aria-disabled', 'true'); else row.removeAttribute('aria-disabled');
+    };
+    write();
+    // For what is only known after the menu has opened: the line stays where it is, and says something else.
+    item.onRow?.((change) => {
+      Object.assign(item, change);
+      if (!row.isConnected) return;
+      write();
+      keepMenuInside();
+    });
     row.setAttribute('role', 'menuitem');
     if (item.checked !== undefined) { row.setAttribute('role', item.role || 'menuitemcheckbox'); row.setAttribute('aria-checked', String(item.checked)); }
     if (item.submenu) {
@@ -3408,10 +3421,10 @@ function buildMenu(items, depth = 0) {
       row._closeSub = () => { if (sub) { sub.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.()); sub.remove(); openCtxMenu._subs = openCtxMenu._subs.filter(s => s !== sub); row._sub = sub = null; row.classList.remove('open'); row.setAttribute('aria-expanded', 'false'); } };
       row.onmouseenter = () => (sub ? openSub() : settle(openSub));
       row.onclick = (e) => { e.stopPropagation(); openSub(); };
-    } else if (!item.disabled) {
-      row.onmouseenter = () => settle(() => menu.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.()));
+    } else if (!item.disabled || item.onRow) {
+      row.onmouseenter = () => { if (!item.disabled) settle(() => menu.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.())); };
       // onShift: what it does with Shift, for a line that has something (view-menu.js).
-      row._press = (shift) => { closeContextMenu(); (shift && item.onShift ? item.onShift : item.onClick)?.(); };
+      row._press = (shift) => { if (item.disabled) return; closeContextMenu(); (shift && item.onShift ? item.onShift : item.onClick)?.(); };
       row.onclick = (e) => { e.stopPropagation(); row._press(e.shiftKey); };
     }
     menu.appendChild(row);
@@ -3646,6 +3659,15 @@ function trackMenuItems(project, track) {
   ]);
 }
 
+/** Where a session was moved to, for the line after it; '' for no project. */
+function whereName(projectId, trackId) {
+  const project = (cachedProjectTreeAll?.projects || []).find((p) => p.id === projectId);
+  const track = (project?.tracks || []).find((t) => t.id === trackId);
+  if (!project) return '';
+  if (trackId && !track) return project.name; // made a moment ago, and not in the list yet
+  return `${project.name}, ${track ? track.name : 'General'}`;
+}
+
 /** Where a session can be moved, for the submenu of its menu: tracks of its project, other projects, or no project. */
 function sessionMoveItems(session) {
   const info = projectForSession(session);
@@ -3653,9 +3675,11 @@ function sessionMoveItems(session) {
   const move = async (projectId, trackId) => {
     const result = await window.api.setSessionAssignment(session.sessionId, projectId, trackId);
     if (result?.error) { sayFailure(`“${sessionTitle(session)}” was not moved`, result.error, 'Open its menu again and choose once more: the project or the track may be gone.'); return; }
+    const was = { projectId: session.projectId || null, trackId: session.trackId || null };
     session.projectId = projectId;
     session.trackId = trackId;
     loadProjects();
+    noteSessionMoved(session, was, whereName(projectId, trackId)); // change-undo.js
   };
   const moveItems = [];
   if (project) {
@@ -3686,13 +3710,10 @@ function sessionMoveItems(session) {
     moveItems.push(...projectRows);
   }
   if (session.projectId) moveItems.push(moveItems.length ? { sep: true } : null, {
-    label: `Remove from ${project ? project.name : 'project'}…`,
+    label: `Remove from ${project ? project.name : 'project'}`,
     icon: PICONS.x(13),
-    onClick: async () => {
-      const name = project ? project.name : 'its project';
-      if (!await confirmDialog('It stays in the Sessions tab.', { title: `Remove “${sessionTitle(session)}” from ${name}?`, confirm: 'Remove' })) return;
-      move(null, null);
-    },
+    title: 'It stays in the Sessions tab',
+    onClick: () => move(null, null),
   });
   else if (info?.byCwd) moveItems.push({ sep: true }, { label: 'It is here because of its folder', disabled: true });
   return moveItems.filter(Boolean);
@@ -3784,18 +3805,22 @@ async function promptNewTrack(project) {
 
 async function renameProjectFlow(project) {
   const name = await showPromptDialog({ title: 'Rename project', label: 'Name', value: project.name, confirm: 'Rename', help: 'The folder on disk keeps its name.' });
-  if (!name || name === project.name) return;
+  const was = project.name;
+  if (!name || name === was) return;
   const result = await window.api.updateProject(project.id, { name });
   if (result?.error) { sayFailure(`The project is still called “${project.name}”`, result.error, ''); return; }
   loadProjects();
+  noteProjectRenamed(project.id, was, name);
 }
 
 async function renameTrackFlow(project, track) {
   const name = await showPromptDialog({ title: 'Rename track', label: 'Name', value: track.name, confirm: 'Rename' });
-  if (!name || name === track.name) return;
+  const was = track.name;
+  if (!name || name === was) return;
   const result = await window.api.updateTrack(track.id, { name });
   if (result?.error) { sayFailure(`The track is still called “${track.name}”`, result.error, ''); return; }
   loadProjects();
+  noteTrackRenamed(track.id, was, name);
 }
 
 async function attachFolderFlow(project, mode, folderPath = null) {

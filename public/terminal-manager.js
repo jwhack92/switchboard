@@ -288,7 +288,10 @@ function applyFit(entry, fit, _isRetry) {
   entry.fitted = true;
   // xterm no-ops a resize to identical dimensions, so a fit that changes nothing
   // costs nothing — no PTY resize, no SIGWINCH, no repaint.
-  if (dims.cols !== entry.terminal.cols || rows !== entry.terminal.rows) readBeforeSize(entry);
+  if (dims.cols !== entry.terminal.cols || rows !== entry.terminal.rows) {
+    readBeforeSize(entry);
+    if (entry.history?.sized) return; // that was its history, which has a size of its own: endHistory() does it
+  }
   resizeInPlace(entry.terminal, dims.cols, rows);
 }
 
@@ -400,10 +403,24 @@ function rowsThatActuallyFit(entry, proposedRows) {
 // because a shrinking pane clips its bottom rows until the fit.
 const RESIZE_SETTLE_MS = 100;
 
+/**
+ * Main holds the output of the sessions that are not the active one for a moment (session-output.js).
+ * What it holds when a terminal gets its new size would come after that, and be read wrong. Once in a
+ * while is enough: main goes on without holding for longer than SIZES_SAID_MS and a settled size take.
+ */
+const SIZES_SAID_MS = 100;
+let sizesSaidAt = -Infinity;
+function sizesSoon() {
+  if (Date.now() - sizesSaidAt < SIZES_SAID_MS) return;
+  sizesSaidAt = Date.now();
+  globalThis.window?.api?.sizesSoon?.();
+}
+
 // Also for a closed entry: a session that died stays on screen behind its exit
 // banner, and its last lines must not be clipped. teardownSessionView() clears
 // the timer.
 function fitWhenSettled(entry, fit = safeFit) {
+  sizesSoon();
   clearTimeout(entry._fitTimer);
   entry._fitTimer = setTimeout(() => {
     entry._fitTimer = 0;
@@ -416,6 +433,13 @@ function fitWhenSettled(entry, fit = safeFit) {
 // xterm draws with its DOM renderer.
 const webglPool = typeof WebglPool === 'undefined' ? null : WebglPool.createWebglPool({
   createAddon: () => new WebglAddon.WebglAddon(),
+  onWorking: () => sameCell?.start(),
+});
+
+// The columns do not depend on which of them has a context.
+const sameCell = typeof SameCell === 'undefined' ? null : SameCell.createSameCell({
+  entries: () => [...openSessions.values(), ...taskLogViews.values()],
+  refit: fitWhenSettled,
 });
 
 // The font of every terminal here, task logs included (terminal-font.js). As
@@ -473,6 +497,7 @@ function fitAndScroll(entry) {
 // the next one: where a terminal was measured after the one before had got its size, the
 // browser laid out the whole grid again for every card, twice.
 function fitAllAndScroll(all) {
+  sizesSoon();
   const wereAtBottom = new Map(all.map((entry) => [entry, isAtBottom(entry.terminal)]));
   const places = new Map(all.map((entry) => [entry, entry.placed]));
   requestAnimationFrame(() => {
@@ -767,7 +792,9 @@ function isPaneShown(sessionId) {
 
 /** Somebody can see this terminal now, or would if nothing covered it. */
 function isOutputSeen(sessionId) {
-  return !windowIsHidden() && isPaneShown(sessionId);
+  if (windowIsHidden() || !isPaneShown(sessionId)) return false;
+  // A card that is scrolled out of view is written to as rarely as a terminal behind another one.
+  return sessionId === activeSessionId || typeof GridCards === 'undefined' || !GridCards.isOut(sessionId);
 }
 
 /** How much may wait. Half a synchronized update is worth waiting for longer. */
@@ -1223,6 +1250,7 @@ function createTerminalEntry(session) {
   if (typeof ConsoleRedraw !== 'undefined' && window.api.platform === 'win32') ConsoleRedraw.attach(terminal);
   terminal.open(container);
   if (typeof TerminalDraw !== 'undefined') TerminalDraw.attach(terminal);
+  if (sameCell) sameCell.attach(terminal, fitAddon);
   container.style.backgroundColor = TERMINAL_THEME.background;
 
   // --- Terminal search bar (Cmd/Ctrl+F) ---
@@ -1363,6 +1391,7 @@ function createTerminalEntry(session) {
     entry.ptyTitle = title;
     if (activeSessionId === entry.session.sessionId) updatePtyTitle();
   });
+  window.CrashCopy?.attach(entry);
   return entry;
 }
 
@@ -1400,7 +1429,8 @@ function teardownSessionView(sessionId, { notifyMain }) {
   }
 
   if (notifyMain) {
-    window.api.closeTerminal(sessionId);
+    // Of one that has ended main knows. Told of it now, it could take the close for a program that has the id since (/resume).
+    if (!entry.closed) window.api.closeTerminal(sessionId);
     window.speech?.hush?.(sessionId); // it is closed, and its reply is not read on
   }
 

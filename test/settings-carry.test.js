@@ -5,6 +5,7 @@
 // its Undo in the real database (in Electron's Node, test-support/thread-host.js).
 
 const test = require('node:test');
+const { quickWaits } = require('../test-support/quick-timers');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -57,7 +58,7 @@ test('every row of the settings that the app writes goes along or is said to sta
     appKeys: null, folderGroups: null, starredProjects: null, sidebarProjectOrder: null, folderColors: null, global: null,
     editorChoice: /editor/, knowledgeFolders: /knowledge folders/, oneRowForWork: /how the lists show/, searchTitlesOnly: /search the sessions/, taskTrust: /tasks of a folder may run/,
     nextMessages: /waits to be sent/, startSets: /start sets/, sessionAttempts: '', cloudSessions: '', pullChecksSeen: '', pullsMade: '',
-    sessionsAside: '', planUse: '', sessionRestore: '', programCopies: '', sessionScanWanted: '', dataTidied: '',
+    sessionsAside: '', planUse: '', sessionRestore: '', programCopies: '', sessionScanWanted: '', dataTidied: '', keptCopiesTold: '',
   };
   const files = ['', 'public'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir)).filter((name) => name.endsWith('.js') && !name.includes('bundle')).map((name) => path.join(ROOT, dir, name)));
   const found = new Set();
@@ -296,7 +297,9 @@ test('folders: the same path, the same name below another root, one beside a kno
   assert.deepEqual([...win.values()].map((one) => one.here), ['C:\\w\\a', '\\\\ours\\share\\z']);
   assert.ok(!looked.some((one) => /evil/.test(one)), String(looked));
   const never = { stat: () => new Promise(() => {}), readdir: () => new Promise(() => {}) };
+  const waits = quickWaits(t, [2000]);
   assert.equal((await guessFolders(['/w/a'], { from: 'linux', known: ['/w/b/a'], platform: 'linux', fsp: never })).size, 0, 'a drive that does not answer');
+  assert.ok(waits.length > 0, 'it had its two seconds');
 });
 
 test('a file of 100 MB is refused before it is read, and a file is written whole or stays', async (t) => {

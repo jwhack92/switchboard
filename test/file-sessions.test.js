@@ -89,8 +89,10 @@ test('a change under another name of the file counts, whichever of them is asked
   h.add('link', done('l1', 'Edit', link, NOW - 1));
   h.add('itself', done('i1', 'Edit', h.file, NOW - 2));
   h.add('spelled', done('s1', 'Edit', path.join(h.repo, 'src', 'GATE.js'), NOW - 3));
-  assert.deepEqual(await h.ids(), ['link', 'itself']);
-  assert.deepEqual(await h.ids({ file: link }), ['link', 'itself']);
+  // Where the disk takes GATE.js for gate.js it is one file without being told.
+  const all = fs.existsSync(path.join(h.repo, 'src', 'GATE.js')) ? ['link', 'itself', 'spelled'] : ['link', 'itself'];
+  assert.deepEqual(await h.ids(), all);
+  assert.deepEqual(await h.ids({ file: link }), all);
   const keyOf = (name) => fileKey(name).toLowerCase(); // as on Windows
   assert.deepEqual(await h.ids({ keyOf }), ['link', 'itself', 'spelled']);
 });

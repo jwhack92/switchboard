@@ -27,4 +27,4 @@ Switchboard has to be running, also with **Keep sessions running when Switchboar
 
 ## Turning them off
 
-**Turn off** in the menu of a task keeps it and does not run it. **Stop scheduled tasks** is in the status bar once there is one. After it no scheduled task starts, after a restart either, until you press **Resume**. A session that a task has already started goes on: stop it like any other. The tasks from `.vscode/tasks.json` are not meant here.
+**Turn off** in the menu of a task keeps it and does not run it. **Delete…** asks, because its prompt is nowhere else. [Undo](finding-sessions.md#undo) brings the task back until the window closes. It does not make up for runs that were due in between. **Stop scheduled tasks** is in the status bar once there is one. After it no scheduled task starts, after a restart either, until you press **Resume**. A session that a task has already started goes on: stop it like any other. The tasks from `.vscode/tasks.json` are not meant here.

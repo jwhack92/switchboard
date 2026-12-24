@@ -513,6 +513,24 @@ test('the page asks at once, then at most every five seconds, never while it is 
   assert.deepEqual([asked.length, Object.keys(heard)], [2, []]);
 });
 
+test('a repository git is still looking at is asked for again by itself, and its answer comes on the page', async (t) => {
+  const { asked, waiting, settle, view, body } = pageOf(t, ['/w/one']);
+  view.mount(body);
+  await settle();
+  waiting[0][1]({ error: 'Git is still looking at this folder. It takes longer than usual.', late: true });
+  await settle();
+  t.mock.timers.tick(5000);
+  await settle();
+  assert.deepEqual([asked.length, waiting.length], [2, 2]);
+  waiting[1][1]({ ...ANSWER, common: 'one', commits: [{ ...COMMIT, hash: 'one' }] });
+  await settle();
+  assert.equal(body.querySelectorAll('.wp-hash').length, 1);
+  t.mock.timers.tick(60000);
+  await settle();
+  assert.equal(asked.length, 2, 'and then no more');
+  view.destroy();
+});
+
 test('what there is none of has no box, and a failed agent has one', async (t) => {
   const { waiting, settle, view, body } = pageOf(t, []);
   const boxes = () => body.querySelector('.wp-right').querySelectorAll('.wp-title').map((el) => el.textContent);

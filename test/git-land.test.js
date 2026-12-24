@@ -24,7 +24,7 @@ const FILES = { 'a.txt': '1\n2\n3\n4\n5\n6\n7\n8\n', 'mit größe/b c.txt': 'two
 
 function setUp(t, options = {}) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb land é ')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const repo = repoWith(FILES, path.join(base, 'repo'));
   const at = (name) => path.join(base, name.replace(/\//g, '-'));
   const worktrees = createGitWorktrees({ log, ...options });
@@ -253,6 +253,22 @@ test('what somebody writes in the last moment before git begins stays where it i
   assert.deepEqual([done, failed.why], [[], 'Nothing was merged. This is what Git and the hooks said:']);
   assert.match(failed.output, /a\.txt/);
   assert.deepEqual([read(repo, 'a.txt'), gitIn(repo, 'stash', 'list')], ['mine\n', '']);
+});
+
+test('a git that was ended while it wrote its note on the merge leaves nothing either, and is not somebody else', needsGit, async (t) => {
+  // It writes that note once the hook has failed, and Stop can end the hook a moment before git.
+  let note = '';
+  const { repo, land, branch, hook } = setUp(t, { git: { ...git, runBounded: (args, ...rest) => git.runBounded(args, ...rest).catch((err) => {
+    if (args.includes('--no-autostash')) fs.writeFileSync(note, '');
+    throw err;
+  }) } });
+  note = path.join(repo, '.git/MERGE_HEAD');
+  branch('fix', { 'new.txt': 'new\n' });
+  hook('pre-merge-commit', 'exit 1');
+  const { done, failed } = await land.merge(repo, askFor(repo, 'main', ['fix']));
+  assert.deepEqual([done, failed.why], [[], 'Nothing was merged. This is what Git and the hooks said:']);
+  assert.equal(gitIn(repo, 'status', '--porcelain'), '');
+  assert.ok(!fs.existsSync(note));
 });
 
 test('hooks that run on are stopped, and nothing is left', needsGit, async (t) => {

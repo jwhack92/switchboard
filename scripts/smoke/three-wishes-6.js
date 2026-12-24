@@ -225,13 +225,14 @@ async function runChecks(run, out, results) {
       if (!note.includes('behind what you had typed there')) throw new Error(`the note says ${js(note)}`);
       await page.waitFor('it to stop', `!sessionSignals.get(${js(wrong.id)})?.busy`, WAIT_MS);
       await second.enter();
-      const last = () => fs.readFileSync(fileOf(run, far), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)).findLast((entry) => entry.type === 'user').message.content;
-      const wanted = `and the fence${long}`;
-      for (const until = Date.now() + WAIT_MS; last() !== wanted.replaceAll('\n', '\r');) {
+      const last = () => fs.readFileSync(fileOf(run, far), 'utf8').trimEnd().split('\n').map((line) => JSON.parse(line)).findLast((entry) => entry.type === 'user').message.content.replaceAll('\r', '\n'); // the console of Windows hands on the ends of lines as \n, a terminal elsewhere as \r
+      const wanted = `and the fence\n\n${long}`;
+      // The console of Windows 10 takes 10 s for that much, and the stand-in draws all of it again for each part.
+      for (const until = Date.now() + 120000; last() !== wanted;) {
         if (Date.now() > until) {
-          const got = last(), meant = wanted.replaceAll('\n', '\r');
+          const got = last();
           let at = 0;
-          while (got[at] === meant[at] && at < got.length) at++;
+          while (got[at] === wanted[at] && at < got.length) at++;
           throw new Error(`${got.length} letters came of ${wanted.length}, other ones from ${at}: ${js(got.slice(Math.max(0, at - 10), at + 20))}`);
         }
         await sleep(200);

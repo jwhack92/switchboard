@@ -14,6 +14,8 @@ const { parseKey, word, SESSIONS, PROJECTS } = require('./steps');
 const { createFeatures } = require('./features');
 const { createDay } = require('./day');
 const { createKept } = require('./kept');
+const { createGitHands } = require('./git-hands');
+const { createDeskHands } = require('./desk-hands');
 
 const MOST_OPEN = 9; // sessions that run at the same time: each is a program of its own
 const DIALOG_GUARD_MS = 650; // an answer sooner than this is taken for a slip (dialogs.js)
@@ -30,7 +32,7 @@ const PLACE = `(selector, block = 'nearest') => {
 }`;
 
 /** run: { harbor, ..., home }. inMain(expression): runs it in the main process. */
-function createHands({ run, inMain, typing, promised, isStarted, noteStopped, isAlive = () => false, isDeaf = () => false, mayEndSoon = () => {}, hear = () => {}, crash, gone, windows, mostWindows = 3, mostOpen = MOST_OPEN, quit, startAgain, slow }) {
+function createHands({ run, repo, inMain, typing, promised, isStarted, noteStopped, isAlive = () => false, isDeaf = () => false, mayEndSoon = () => {}, hear = () => {}, crash, gone, windows, mostWindows = 3, mostOpen = MOST_OPEN, quit, startAgain, slow }) {
   const mouse = (page, type, at, more) => page.send('Input.dispatchMouseEvent', { type, ...at, ...more });
 
   /** Opens the Older fold, and the folders in it, until the row is on screen. A new window has them closed. */
@@ -140,6 +142,7 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, is
     if (/^(Enter|Space)$/.test(name)) await noteChoice(page, 'document.activeElement');
     // The terminal gets it, or the app takes it. No other session may hear of it.
     if (terminal && !layer) typing.anything.set(terminal, Date.now());
+    if (terminal && !layer && name === 'Ctrl+V') promised.pastes(terminal); // a message can be in the clipboard, when it could not be typed
     // Enter and the like can lead to a session that is just coming on screen, and the key is over by then.
     await page.key(key, more);
     // A redraw of the list can give a terminal the keyboard just before the key. Not for the keys
@@ -417,6 +420,10 @@ function createHands({ run, inMain, typing, promised, isStarted, noteStopped, is
 
   Object.assign(STEPS, createKept({ run, promised,
     tools: { click, clickNth, choose, pick, press, inRowMenu, answerQuestion, runningOne, isThere, comes, insert, all, countOpen, VIEW_MENU, MOST_OPEN: mostOpen, windows, isStarted, noteStopped, mayEndSoon, isAlive, isDeaf, hear, crash, gone } }));
+
+  Object.assign(STEPS, createGitHands({ run, repo, promised, tools: { click, clickNth, choose, pick, mouse, isThere, comes, insert, all, button, answerQuestion } }));
+  Object.assign(STEPS, createDeskHands({ run, inMain, typing, promised,
+    tools: { click, clickNth, pick, press, letters, sayTo, runningOne, isThere, comes, insert, button, windows, isStarted, noteStopped, isAlive, hear, crash, gone, mostWindows, MOST_OPEN: mostOpen, countOpen } }));
 
   const { forget } = STEPS;
   delete STEPS.forget;

@@ -18,14 +18,16 @@ const SHORTER = 'The conversation was written anew and is shorter now. Open it a
  * The lines of a file, last one first, as { line, start }: start is the byte the line begins at.
  * before: read only what lies before this byte (default: the size at entry). Empty lines are skipped.
  * seen: { size } it had when the lines after that byte were read, and gets the one it has now. A transcript only grows.
+ * most: no more bytes than that are read, and a line that begins further forward is left out.
  */
-async function* linesFromEnd(filePath, before, seen = {}) {
+async function* linesFromEnd(filePath, before, seen = {}, most = Infinity) {
   const file = await fs.promises.open(filePath, 'r');
   try {
     const { size } = await file.stat();
     if (before > size || (before !== undefined && seen.size > size)) throw new Error(SHORTER); // what is in front of it now is not what was
     seen.size = size;
     let pos = before === undefined ? size : before;
+    const nearest = Math.max(0, pos - most);
     let step = FIRST_BYTES;
     let pieces = [];   // the end of a line whose beginning is further forward in the file
     const take = (first) => {
@@ -33,8 +35,8 @@ async function* linesFromEnd(filePath, before, seen = {}) {
       pieces = [];
       return line;
     };
-    while (pos > 0) {
-      const length = Math.min(step, pos);
+    while (pos > nearest) {
+      const length = Math.min(step, pos - nearest);
       step = Math.min(step * 4, CHUNK_BYTES);
       pos -= length;
       const chunk = Buffer.allocUnsafe(length);
@@ -51,6 +53,7 @@ async function* linesFromEnd(filePath, before, seen = {}) {
       }
       if (end > 0) pieces.unshift(chunk.subarray(0, end));
     }
+    if (nearest > 0) return;
     const line = take(Buffer.alloc(0));
     if (line.trim()) yield { line, start: 0 };
   } finally {

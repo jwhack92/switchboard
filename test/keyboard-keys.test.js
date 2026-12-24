@@ -48,6 +48,7 @@ const READS_ONLY = {
   'keys-settings': [/e\.code \|\| e\.key/],                 // any key: it is the new one
   'help-view': [/HELP_SEEN_KEY/],                         // a storage event
   'menu-keys': [/const isLetter = \[\.\.\.e\.key\]/, /plain\(e\.key\)/],                    // any letter: that of an entry
+  'sidebar-keys': [/flowsKey\(stop, e\.key\)/],          // Left and Right, which are asked for right before it
   speech: [/STORE_ENABLED|STORE_MUTED/],                  // storage events
   'terminal-diagnostics': [/^key: e\.key,/, /^code: e\.code,/],
   'terminal-manager': [/const typed = /, /typed\.length === 1/], // isLetterKey

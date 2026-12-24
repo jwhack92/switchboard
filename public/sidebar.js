@@ -312,7 +312,7 @@ function openHere(project, how) {
 }
 
 /** The last line of a folder opened in place. more: how many sessions it still leaves out. With neither it has none at all. */
-function buildHereLine(fId, { more, fewer }) {
+function buildHereLine(fId, { more, fewer, isAllOnTop = false }) {
   const line = document.createElement('div');
   line.className = 'sessions-more-toggle here-line';
   if (more || fewer) {
@@ -322,7 +322,7 @@ function buildHereLine(fId, { more, fewer }) {
   }
   const label = document.createElement('span');
   label.className = 'here-label';
-  label.textContent = more ? `${more} more` : fewer ? 'Show fewer' : 'no sessions';
+  label.textContent = more ? `${more} more` : fewer ? 'Show fewer' : isAllOnTop ? 'all are on top' : 'no sessions';
   line.append(label);
   return line;
 }
@@ -332,7 +332,8 @@ const boundRows = new WeakMap();    // row -> the session its clicks are for
 let shownView = null;    // the filters and the search the list on screen was drawn for
 let listBegun = false;   // a list with a folder was drawn. The count line and an alarm without a row can come before it
 
-function renderProjects(projects, resort) {
+/** all: the list before a search left something out. */
+function renderProjects(projects, resort, all = projects) {
   SidebarMotion.drawn();
   const newSidebar = document.createElement('div');
   const edgeChipsAt = (edge) => {
@@ -356,6 +357,9 @@ function renderProjects(projects, resort) {
   // One that is turned round only takes some out: nearly all are left, and stay in the Older fold.
   const filters = [showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly];
   const anyFilterActive = filters.includes(true) || searchMatchIds !== null;
+  // The active sessions as cards on top, and the pinned ones under them. The rest stands behind one line.
+  const top = window.ActiveTop?.isOn() ? window.ActiveTop.take(all, { filtered: anyFilterActive, resort }) : null;
+  const isShut = !!top && !anyFilterActive && !window.ActiveTop.isOthersOpen();
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
   const opened = anyFilterActive ? new Map() : openedHere();
@@ -365,7 +369,8 @@ function renderProjects(projects, resort) {
   // fold, and sort the others. A session above it is always a row of its own.
   // Returns { project, visible, older, lastUsedMs, hasTaskBadge }, or null for one that a filter leaves out.
   function processProjectSessions(project, resort) {
-    let filtered = project.sessions;
+    let filtered = top ? project.sessions.filter((s) => !top.holds(s)) : project.sessions;
+    const isAllOnTop = !filtered.length && project.sessions.length > 0;
     if (showStarredOnly) filtered = filtered.filter(s => SidebarModel.passes(showStarredOnly, s.starred));
     if (showRunningOnly) filtered = filtered.filter(s => SidebarModel.passes(showRunningOnly, activePtyIds.has(s.sessionId)));
     if (showScheduledOnly) filtered = filtered.filter(s => SidebarModel.passes(showScheduledOnly, s.scheduleId));
@@ -377,7 +382,7 @@ function renderProjects(projects, resort) {
         return SidebarModel.passes(showTodayOnly, `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` === todayStr);
       });
     }
-    if (filtered.length === 0 && !project._projectMatchedOnly && (project.sessions.length > 0 || anyFilterActive)) return null;
+    if (filtered.length === 0 && !project._projectMatchedOnly && (anyFilterActive || (project.sessions.length > 0 && !(top && isAllOnTop)))) return null;
 
     // With a search or a filter on, everything it finds is in its group.
     const listed = [];
@@ -389,13 +394,15 @@ function renderProjects(projects, resort) {
       (isListed ? listed : older).push(session);
       lastUsedMs = Math.max(lastUsedMs, SidebarModel.usedMs(session));
     }
+    // Its folder was used too, though the session has its card on top.
+    if (top) for (const session of project.sessions) if (top.holds(session)) lastUsedMs = Math.max(lastUsedMs, SidebarModel.usedMs(session));
     // One with no session at all goes there too: it stands nowhere else.
-    if (older.length || (!filtered.length && !anyFilterActive && !(byFolder && ProjectStars.has(project.projectPath)))) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
+    if (older.length || (!filtered.length && !isAllOnTop && !anyFilterActive && !(byFolder && ProjectStars.has(project.projectPath)))) olderFolders.push({ path: project.projectPath, name: listedFolderName(project.projectPath), project, sessions: older });
     const visible = byFolder ? ListViews.sorted(project.projectPath, listed, { resort, older }) : listed;
 
     newSortedOrder.push({ projectPath: project.projectPath, itemIds: visible.map((session) => 'si-' + session.sessionId) });
     const hasTaskBadge = (project.tasks || []).some(({ run }) => run?.running || run?.state === 'failed');
-    return { project, visible, older, lastUsedMs, hasTaskBadge };
+    return { project, visible, older, lastUsedMs, hasTaskBadge, isAllOnTop };
   }
 
   // Build the sessions list DOM (shared between projects and worktrees)
@@ -442,7 +449,7 @@ function renderProjects(projects, resort) {
     return [...new Set([...starred, ...placed.keys()])].map((path) => placed.get(path));
   }
 
-  function buildProjectGroup({ project, visible, older, worktrees, closed, low = closed }) {
+  function buildProjectGroup({ project, visible, older, worktrees, closed, isAllOnTop, low = closed }) {
     const fId = folderId(project.projectPath);
     const here = takeHere({ project, older }, worktrees);
     const group = document.createElement('div');
@@ -469,9 +476,11 @@ function renderProjects(projects, resort) {
     const branchMark = folderMode === 'worktree'
       ? '<span class="worktree-branch-icon project-worktree-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8c0-2.76-2.46-5-5.5-5S2 5.24 2 8h2l1-1 1 1h4"/><path d="M13 7.14A5.82 5.82 0 0 1 16.5 6c3.04 0 5.5 2.24 5.5 5h-3l-1-1-1 1h-3"/><path d="M5.89 9.71c-2.15 2.15-2.3 5.47-.35 7.43l4.24-4.25.7-.7.71-.71 2.12-2.12c-1.95-1.96-5.27-1.8-7.42.35"/><path d="M11 15.5c.5 2.5-.17 4.5-1 6.5h4c2-5.5-.5-12-1-14"/></svg></span> '
       : '';
-    // escapeHtml: shortProjectPath was already trusted here, but a project NAME
-    // is user-typed and reaches this line through folderDisplayName.
-    header.innerHTML = `<span class="arrow">&#9660;</span> ${branchMark}<span class="project-name">${parent ? `<span class="project-parent">${escapeHtml(parent)}</span>` : ''}<span class="project-leaf">${escapeHtml(leaf)}</span></span>`;
+    // The names go in as text: that of a project is typed by the user. And so the html is one of four, parsed once.
+    stampHtml(header, `<span class="arrow">&#9660;</span> ${branchMark}<span class="project-name">${parent ? '<span class="project-parent"></span>' : ''}<span class="project-leaf"></span></span>`);
+    const nameEl = header.lastElementChild;
+    if (parent) nameEl.firstElementChild.textContent = parent;
+    nameEl.lastElementChild.textContent = leaf;
 
     addHeaderButtons(header, project);
 
@@ -521,7 +530,7 @@ function renderProjects(projects, resort) {
       }
       sessionsList.appendChild(wtGroup);
     }
-    if (here?.more || here?.fewer || (closed && !here.rows.size)) sessionsList.append(buildHereLine(fId, here));
+    if (here?.more || here?.fewer || (closed && !here.rows.size)) sessionsList.append(buildHereLine(fId, { ...here, isAllOnTop }));
 
     header.querySelector('.project-name').after(buildRollup(groupStates));
     return group;
@@ -534,6 +543,7 @@ function renderProjects(projects, resort) {
     const group = processProjectSessions(project, resort);
     if (group) drawn.set(project, group);
   }
+  if (top) newSidebar.append(...top.build());
   newSidebar.append(...window.Attempts?.takeOut(drawn, { filtered: anyFilterActive || filters.includes('not') }) || []);
   const worktreesOf = nestWorktrees([...drawn.keys()]);
   const nested = new Set([...worktreesOf.values()].flat());
@@ -545,20 +555,31 @@ function renderProjects(projects, resort) {
     group.hasTaskBadge ||= group.worktrees.some((wt) => wt.hasTaskBadge);
     groups.push(group);
   }
-  if (byFolder) newSidebar.append(...FolderGroupsView.folderBlocks(placeGroups(groups), buildProjectGroup, { filtered: anyFilterActive }));
+  const rest = [];    // what the line of all others opens, when there is one
+  if (isShut) { /* nobody sees them: they are not built */ }
+  else if (byFolder) rest.push(...FolderGroupsView.folderBlocks(placeGroups(groups), buildProjectGroup, { filtered: anyFilterActive }));
   else {
-    newSidebar.append(...ListViews.build([...drawn.values()], { resort, filtered: anyFilterActive }));
+    rest.push(...ListViews.build([...drawn.values()], { resort, filtered: anyFilterActive }));
     // No row speaks for these: a folder found by its name alone, and one whose task runs or failed.
-    newSidebar.append(...[...drawn.values()].filter(({ project, hasTaskBadge }) => project._projectMatchedOnly || hasTaskBadge)
+    rest.push(...[...drawn.values()].filter(({ project, hasTaskBadge }) => project._projectMatchedOnly || hasTaskBadge)
       .map((group) => buildProjectGroup({ ...group, visible: [], closed: !group.project._projectMatchedOnly,
         // Opened in place it has the older sessions of those too that have no header of their own here.
         worktrees: anyFilterActive ? [] : (group.worktrees || []).filter((wt) => !wt.hasTaskBadge).map((wt) => ({ ...wt, visible: [] })) })));
   }
+  const fold = isShut ? null : buildOlderFold(olderFolders.filter(({ path }) => !takenHere.has(path)));
+  if (top) {
+    const groupsLeft = [...drawn.values()].map(({ project, visible, older }) => ({ project, n: visible.length + older.length }));
+    newSidebar.append(window.ActiveTop.buildOthers(isShut ? null : [...rest, ...(fold ? [fold] : [])], {
+      sessions: groupsLeft.reduce((sum, { n }) => sum + n, 0), folders: groupsLeft.filter(({ n }) => n).length,
+      found: searchMatchIds !== null ? 'search' : anyFilterActive ? 'filter' : null,
+      isAll: top.isEmpty,
+      tasks: groupsLeft.flatMap(({ project }) => (project.tasks || []).map(({ run }) => run)),
+    }));
+  } else newSidebar.append(...rest);
   if (!anyFilterActive) ListViews.refold(newSidebar);    // else it would hide what was found: it is done once the search or the filter is over
   ListStays.fold(anyFilterActive, newSidebar);
 
-  const fold = buildOlderFold(olderFolders.filter(({ path }) => !takenHere.has(path)));
-  if (fold) newSidebar.append(fold);
+  if (fold && !top) newSidebar.append(fold);
 
   const listedIds = [...newSidebar.querySelectorAll('.session-item')].map((item) => item.dataset.sessionId);
   const rowless = buildRowlessGroup(new Set(listedIds), { found: searchMatchIds !== null ? 'search' : anyFilterActive ? 'filter' : null });
@@ -575,7 +596,7 @@ function renderProjects(projects, resort) {
 
   // Another filter or search is another list, asked for just now: it is there at
   // once, and nothing slides. So is the first one.
-  const view = [groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
+  const view = [!!top, groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
   // A row that moves takes the keyboard from the name being typed in it, and what
   // is there so far would be saved, and the rest typed into the session on screen.
   // startRename() draws what waited for it, also the answer of a search.
@@ -591,7 +612,11 @@ function renderProjects(projects, resort) {
     const oldFold = document.getElementById('older-fold');
     if (askedId && !fold && !oldFold?.querySelector('.session-item')) oldFold?.remove();
     SidebarMotion.holdList(sidebarContent, newSidebar, SidebarMotion.renamedRows(sessionSignals), askedId);
-    if (askedId && fold && !fold.parentElement) newSidebar.lastElementChild.before(fold);
+    if (askedId && fold && !fold.parentElement) {
+      const others = newSidebar.querySelector('#others-list');
+      if (others) others.append(fold);
+      else newSidebar.lastElementChild.before(fold);
+    }
   }
   // Most redraws move nothing, and to ask 200 rows where they are takes long.
   const before = sameView && !SidebarMotion.sameBlocks(sidebarContent, newSidebar) ? SidebarMotion.places(sidebarContent) : new Map();
@@ -607,7 +632,9 @@ function renderProjects(projects, resort) {
   const keepKeyboard = SidebarKeys.remember();
   SidebarKeys.dress(newSidebar);
   sidebarContent.dataset.order = orderBy;    // where a row can be dragged, its handle shows
-  FolderGroupsView.seat('list', sidebarContent, newSidebar, '.project-group');
+  // Where the groups of folders stand.
+  const [groupsNow, groupsNext] = top ? [document.getElementById('others-list'), newSidebar.querySelector('#others-list')] : [sidebarContent, newSidebar];
+  if (groupsNow && groupsNext) FolderGroupsView.seat('list', groupsNow, groupsNext, '.project-group');
   morphdom(sidebarContent, newSidebar, {
     childrenOnly: true,
     onBeforeElUpdated(fromEl, toEl) {
@@ -648,6 +675,7 @@ function renderProjects(projects, resort) {
   sortedOrder = newSortedOrder;
 
   rebindSidebarEvents(projects);
+  if (top) window.ActiveTop.drawn();
   if (lines.length) {
     fitRows({ hold });    // the height of the rows moves them too
     ListPlace.keepStill(lines, before);
@@ -670,14 +698,14 @@ function renderProjects(projects, resort) {
   // that took it away left "click Stop, press Enter" typing into the terminal.
   // Nor while any dialog is open: right after it opens, or after a click on its
   // text, the focus is on the page, and Escape would stop the turn behind it.
-  if (typeof isDialogOpen === 'function' && isDialogOpen()) return;
+  // Asked last: for it the whole page is looked through, and nearly always the terminal has the keyboard already.
   const ae = document.activeElement;
   const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel, #sidebar-details-card')
     // A button reached with the Tab key: its Enter would send what stands in the prompt.
     || ae.matches?.(':focus-visible')
     // Text selected to copy it would no longer be, and Ctrl+C would interrupt the session.
     || (ae === document.body && document.getSelection().isCollapsed === false));
-  if (activeSessionId && openSessions.has(activeSessionId) && !isUserTyping) {
+  if (activeSessionId && openSessions.has(activeSessionId) && !isUserTyping && !(typeof isDialogOpen === 'function' && isDialogOpen())) {
     focusSessionView(openSessions.get(activeSessionId));
   }
 }
@@ -1093,12 +1121,13 @@ async function archiveSessionList(sessions) {
   if (kept.length) globalThis.sayFailure?.(`${kept.length === 1 ? `“${archivedName(kept[0])}” was` : `${kept.length} sessions were`} not archived, because ${kept.length === 1 ? 'it' : 'they'} did not stop`, '', ARCHIVE_NEXT);
 }
 
-function buildMark(className, title, html) {
+/** isFixed: the html is one out of the source, and the same for every row. */
+function buildMark(className, title, html, { isFixed = false } = {}) {
   const mark = document.createElement('span');
   mark.className = className;
   mark.title = title;
   if (title) { mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', title); }
-  mark.innerHTML = html;
+  if (isFixed) stampHtml(mark, html); else mark.innerHTML = html;
   return mark;
 }
 
@@ -1189,14 +1218,14 @@ function buildSessionItem(session) {
 
   // What applies to the session, as small marks behind its name. Asked of
   // speech here and not kept, because every render builds the row again.
-  if (session.starred) marksEl.append(buildMark('session-pin', `${window.PinColors?.pinText(session) || 'Pinned'}: click to unpin`, ICONS.pin(12)));
+  if (session.starred) marksEl.append(buildMark('session-pin', `${window.PinColors?.pinText(session) || 'Pinned'}: click to unpin`, ICONS.pin(12), { isFixed: true }));
   window.PinColors?.dressRow(item, session);
   if (window.speech && window.speech.isMuted(session.sessionId)) {
-    marksEl.append(buildMark('session-mute', 'Muted: no voice, no notifications. Click to undo', ICONS.speakerMuted(12)));
+    marksEl.append(buildMark('session-mute', 'Muted: no voice, no notifications. Click to undo', ICONS.speakerMuted(12), { isFixed: true }));
   }
 
   // A reminder set by hand. The ring of the state says it as well, but not while the session works or asks.
-  if (unreadByHand.has(session.sessionId)) marksEl.append(buildMark('session-unread', 'Marked as unread', UNREAD_MARK));
+  if (unreadByHand.has(session.sessionId)) marksEl.append(buildMark('session-unread', 'Marked as unread', UNREAD_MARK, { isFixed: true }));
   if (didNotOpen(session.sessionId)) {
     marksEl.append(buildMark('session-unopened', 'It did not open: click to see why', `${UNOPENED_MARK}<span class="mark-label">failed to start</span>`));
   }
@@ -1270,7 +1299,7 @@ function buildSessionItem(session) {
   if (typeof window._isOwnedElsewhere === 'function' && window._isOwnedElsewhere(session.sessionId)) {
     item.classList.add('owned-elsewhere');
     marksEl.append(buildMark('session-elsewhere', 'Open in another window — click to bring it here',
-      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>'));
+      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="13" height="12" rx="2"></rect><path d="M8 21h11a2 2 0 0 0 2-2V9"></path></svg>', { isFixed: true }));
   }
 
   // While a search is on: a second line with the place where it matches, and one for an earlier part.
@@ -1290,8 +1319,10 @@ async function saveSessionName(session, typed) {
     globalThis.sayFailure?.('The new name was not saved. The session keeps the old one', err, `What you typed: ${newName || '(nothing)'}`);
     return session.name || fallback;
   }
+  const had = session.name || null;
   session.name = nameToSave;
   if (typeof syncTerminalHeaderName === 'function') syncTerminalHeaderName();
+  if (had !== nameToSave) globalThis.noteRenamed?.(session, had); // change-undo.js
   return nameToSave || fallback;
 }
 

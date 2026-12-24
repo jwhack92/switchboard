@@ -69,6 +69,7 @@
       { id: 'find-next', key: '`Enter`, `Shift+Enter`', mac: 'same', what: 'Next, previous match', where: 'Find fields', from: ['terminal-manager: Enter', 'history-find: Enter', 'codemirror-setup: Enter', 'git-graph-view: Enter', 'find-in-view: Enter'] },
     ] },
     { place: 'Message history', keys: [
+      { id: 'page-refresh', key: '`F5`', mac: 'same', what: 'Read the page again. Your place in it stays', where: 'Message history, Stats, Plans, Agent files', from: ['page-refresh: F5'] },
       { id: 'my-messages', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Previous, next message you wrote. With `Shift`: select up to there', where: 'Message history', from: ['history-jump: ArrowUp ArrowDown'] },
       { id: 'bookmark', key: '`B`', mac: 'same', what: 'Bookmark the message, or take the bookmark off', where: 'Message history', from: ['history-marks: b'] },
       { id: 'next-bookmark', key: '`N`, `P`', mac: 'same', what: 'Next, previous bookmark', where: 'Message history', from: ['history-marks: n p'] },
@@ -112,7 +113,7 @@
       { id: 'list-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through sessions and folders. `Tab` goes to the buttons of a session', where: 'Sessions list', from: ['sidebar-keys: ArrowUp ArrowDown Home End', 'sidebar-strip: ArrowUp ArrowDown Home End'] },
       { id: 'list-move', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu)', where: 'Sessions list', from: ['list-hand: ArrowUp ArrowDown'] },
       { id: 'list-open', key: '`Enter`', mac: 'same', what: 'Open the session; open or close the folder', where: 'Sessions list', from: ['sidebar-keys: Enter Space', 'sidebar-strip: Enter'] },
-      { id: 'list-fold', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a folder; `Left` on a session goes to its folder', where: 'Sessions list', from: ['sidebar-keys: ArrowRight ArrowLeft'] },
+      { id: 'list-fold', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a folder, or the workflows of a card; `Left` on another session goes to its folder', where: 'Sessions list', from: ['sidebar-keys: ArrowRight ArrowLeft'] },
       { id: 'list-menu', key: '`Menu`, `Shift+F10`', mac: 'same', what: 'Open the menu of the session or folder', where: 'Sessions list', from: ['sidebar-keys: ContextMenu F10'] },
       { id: 'list-leave', key: '`Esc`', mac: 'same', what: 'Back to the session on screen', where: 'Sessions list', from: ['sidebar-keys: Escape', 'sidebar-strip: Escape'] },
     ] },

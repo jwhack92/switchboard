@@ -8,10 +8,12 @@
 //     field     the control of an id
 //     row       what is stored of its own, by key. It is kept up to date here
 //     under     what counts where row has nothing, by key. Kept up to date here too
-//     write(patch, unset)  answers a promise; { ok: false, error } and a throw are refusals
+//     write(patch, unset, was)  answers a promise; { ok: false, error } and a throw are refusals. was: only for Undo, what it
+//               takes away. now with a refusal: another window has changed that since, and this is what counts
 //     storeKey  under which the typed text that was not saved is kept
 //     told({ saved: entry, isFinal } | { undone: entry } | { stale: entry } | { problem: entry, text })
 //               isFinal: no Undo for it. stale: another window changed it since, so Undo is no longer offered.
+//               With a text when it was pressed already
 //               text '' : it is right again
 //     changed() after any of the values changed: the marks
 //     mayWrite(entry, value, now, isUndo)  null: no question. Else a promise: false is not to be written, 'final'
@@ -101,6 +103,7 @@
       const turn = (turns.get(key) || 0) + 1;
       turns.set(key, turn);
       waiting.set(key, [...(waiting.get(key) || []), values]);
+      const was = isUndo ? some(key, row) : null;
       apply(row, values);
       shown.set(key, el(key).value);
       keep(key);
@@ -109,17 +112,25 @@
       const unset = Object.keys(values).filter((name) => values[name] === undefined);
       const patch = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
       let sent;
-      try { sent = Promise.resolve(write(patch, unset)); } catch (err) { sent = Promise.reject(err); }
-      const done = sent.then((reply) => { if (reply?.ok === false) throw new Error(reply.error || 'There was no answer.'); }).then(() => {
+      try { sent = Promise.resolve(write(patch, unset, was)); } catch (err) { sent = Promise.reject(err); }
+      const done = sent.then((reply) => { if (reply?.ok === false) throw Object.assign(new Error(reply.error || 'There was no answer.'), { now: reply.now }); }).then(() => {
         const before = some(key, stored);
         apply(stored, values);
         if (turns.get(key) !== turn) return;
         last = isUndo || isFinal ? null : { key, before };
         told(isUndo ? { undone: byKey.get(key) } : { saved: byKey.get(key), isFinal });
       }, (err) => {
+        if (err.now) apply(stored, err.now);
         if (turns.get(key) !== turn) return;
         apply(row, some(key, stored));
         shown.delete(key);
+        if (err.now) {
+          last = null;
+          put(key);
+          told({ stale: byKey.get(key), text: err.message });
+          changed();
+          return;
+        }
         // A field keeps what was typed. A switch would show what is not so.
         if (isTyped(key) && !isUndo) keep(key, el(key).value); else put(key);
         setProblem(key, `Not saved. ${plainWords(err).text.replace(/^Not saved\.? */, '')}`);
@@ -217,13 +228,14 @@
           if (waiting.get(key)?.length) continue; // the newer one is on its way, or is refused and this counts
           apply(row, news);
           if (last?.key === key && String(valueOf(key)) !== was) { last = null; told({ stale: byKey.get(key) }); }
-          if (!isTouched && !asking.has(key)) put(key);
+          if (!isTouched && !asking.has(key)) put(key); else shown.delete(key); // the text from before is no longer what is stored
         }
         changed();
       },
       takeUnder(patch) {
         const still = entries.filter(({ key }) => !isBeingTyped(key) && !asking.has(key));
         Object.assign(under, patch);
+        shown.clear();
         for (const { key } of still) put(key);
         changed();
       },

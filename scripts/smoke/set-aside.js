@@ -57,6 +57,8 @@ async function checkSetAside({ page, second, open, picture, asks, there }) {
   await page.waitFor('the box', `document.activeElement?.className === 'sa-choice'`);
   await page.eval(`[...document.querySelectorAll('.sa-choice')].find((el) => el.textContent.startsWith('Until it does')).click()`);
   await page.waitFor('no count', `${count('')} && ${stateIs(asks.id, 'aside')}`);
+  // The row says it up to a tenth of a second later, when another alarm was drawn just before (sidebar-motion.js, drawSoon).
+  await page.waitFor('the button in its row', `!!document.querySelector(${JSON.stringify(`${row(asks)} .session-back-btn`)})`);
   await page.eval(`document.querySelector(${JSON.stringify(`${row(asks)} .session-back-btn`)}).click()`);
   await page.waitFor('it to be back', `${count('1 needs you')} && ${stateIs(asks.id, 'attention')}`);
   await hasKeyboard(page, asks.id);

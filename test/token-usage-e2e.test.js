@@ -993,6 +993,9 @@ function checkQueries(q, stage, label) {
   }
 }
 
+// A folder and a thread of its own each scenario: some at a time.
+test.describe('end to end', { concurrency: 4 }, () => {
+
 test('e2e backfill: the worker, parser and store turn a transcript tree into one row per response', async () => {
   const f = await pipeline();
   assert.equal(f.firstSummary.error, undefined);
@@ -1251,4 +1254,6 @@ test('agreement: where design 1.4 / 1.5 promise an order-independent row, every 
     if (kindOfFirst !== 'main') assert.equal(o.sql.msg_H.kind, kindOfFirst, `${o.name}: an agent-owned row was taken over`);
     else assert.equal(o.sql.msg_H.file, AG_FILES.D.rel, `${o.name}: among main files the earliest-born owns it`);
   }
+});
+
 });

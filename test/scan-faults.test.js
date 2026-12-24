@@ -121,7 +121,7 @@ test('a worker that answers twice, or fails after its answer, is heard once', as
     parentPort.postMessage({ type: 'folder', n: 0, result: ${JSON.stringify(result)} });
     parentPort.postMessage({ ok: true });
     parentPort.postMessage({ ok: true });
-    throw new Error('too late');`);
+    setTimeout(() => { throw new Error('too late'); }, 50);`);    // thrown at once it can overtake the messages: it comes by another way
   t.mock.method(console, 'error', () => {});
   const said = [];
   let told = 0;

@@ -17,11 +17,19 @@ const { patternNames } = require('./script-names');
 const isFunction = (node) => !!node && /Function/.test(node.type);
 const SCOPES = new Set(['BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'CatchClause', 'SwitchStatement', 'StaticBlock']);
 
-function* kids(node) {
-  for (const [key, value] of Object.entries(node)) {
+// The same trees are gone through many times, so the children of a node are looked for once.
+const known = new WeakMap();
+function kids(node) {
+  let found = known.get(node);
+  if (found) return found;
+  known.set(node, found = []);
+  for (const key of Object.keys(node)) {
     if (key === 'loc' || key === 'scope') continue;
-    for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child.type === 'string') yield child;
+    const value = node[key];
+    if (Array.isArray(value)) { for (const child of value) if (child && typeof child.type === 'string') found.push(child); }
+    else if (value && typeof value.type === 'string') found.push(value);
   }
+  return found;
 }
 function visit(node, see) {
   see(node);

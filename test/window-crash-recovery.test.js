@@ -17,6 +17,7 @@ const { ROOT, cut, load, peek } = require('../test-support/source-cut');
 const { OPEN_FAILURE, panelElement } = require('../test-support/open-failure');
 const { createRestoreController } = require('../session-restore');
 const { runRestore } = require('../public/session-restore-runner');
+const { createEndedUnheard } = require('../ended-unheard');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -55,19 +56,20 @@ function boot() {
   });
   sessionRestore.startup('off');
 
+  const endedUnheard = createEndedUnheard({ lastOf: (session) => ({ history: session.text }) });
   const context = load(cut('main.js', '// A window whose page crashed loads it again by itself.', '/**\n * Create an app window.\n')
     + cut('main.js', '// What a page that replaces a crashed one attaches to', "ipcMain.on('restore-note-active'")
     + cut('main.js', 'function scheduleHostWindow() {', 'function fireSchedules('), {
     file: 'main.js',
     globals: {
-      path, log, registry, activeSessions, sessionRestore, setImmediate, windowReturn: { take: (id) => reopened.get(id) || null }, keptReturn: { take: () => null, idNow: (id) => id }, __dirname: ROOT,
+      path, log, registry, activeSessions, sessionRestore, endedUnheard, setImmediate, windowReturn: { take: (id) => reopened.get(id) || null }, keptReturn: { take: () => null, idNow: (id) => id }, __dirname: ROOT,
       Date: { now: () => clock.now },
-      ipcMain: { handle: (name, fn) => { handlers[name] = fn; } },
+      ipcMain: { handle: (name, fn) => { handlers[name] = fn; }, on() {} },
     },
   });
 
   return {
-    registry, sessionRestore, clock, lines, writes, activeSessions, reopened,
+    registry, sessionRestore, endedUnheard, clock, lines, writes, activeSessions, reopened,
     scheduleHost: () => context.scheduleHostWindow(),
     window() {
       const win = new EventEmitter();
@@ -129,6 +131,7 @@ test('the sessions keep their window, and the new page is told which it showed a
       { sessionId: 'term', projectPath: '/work/term', type: 'terminal', running: true },
     ],
     activeSessionId: 'b',
+    crashed: true,
   });
   assert.equal(h.take(win), null, 'once');
 });
@@ -271,14 +274,16 @@ test('activeIn: what the window shows, or showed last time while its restore is 
 // --- The page ---
 
 /** app.js after a load: the first view, with openSession's own main side faked. */
-async function page({ crashed, remembered = null, ended = [], adopts = null }) {
+async function page({ crashed, remembered = null, ended = [], unheard = [], adopts = null }) {
   const calls = [];
   Object.defineProperty(calls, 'texts', { value: [] }); // what is written into terminals
+  Object.defineProperty(calls, 'heard', { value: [] }); // the ends that it has told of
   Object.defineProperty(calls, 'loads', { value: 0, writable: true }); // not a call to compare
   const openSessions = new Map();
   const ctx = load([
     OPEN_FAILURE,
-    cut('public/app.js', 'async function openSession(session, customOptions', '// Handle window resize'),
+    cut('public/app.js', '/** Takes away the terminal of a session main did not open.', '// Handle window resize'),
+    cut('public/app.js', 'const OWN_SESSION_MS = 1000;', 'window.api.onWindowsChanged('),
     cut('public/app.js', '/** The banner an adopt shows', 'window.api.onAdoptSession(adoptSession);'),
     cut('public/app.js', 'const crashedView = ', '// The bar, and the list of what this window reopens'),
   ].join('\n'), {
@@ -290,11 +295,11 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
       activeSessionId: remembered, activeTaskView: null, gridViewActive: false,
       gridCards: new Map(), pendingSessions: new Map(),
       terminalArea: { style: { display: '' } }, document: { activeElement: null, createElement: panelElement },
-      activePtyIds: new Set(), refreshSidebar() {},
+      activePtyIds: new Set(), refreshSidebar() {}, SidebarMotion: { drawNow: () => { if (calls.some((c) => /^unread/.test(c))) calls.redrawn = 1; }, seenAgain() {} }, // a pointer on the list does not hold it
       sessionStorage: { getItem: () => null },
       encodeProjectPath: (p) => 'folder of ' + p,
       loadProjects: async () => { calls.loads++; }, windowIdentityReady: Promise.resolve(), updateRunningIndicators() {},
-      isOwnedElsewhere: () => false, resolveDefaultSessionOptions: async () => ({ resumes: true }),
+      isOwnedElsewhere: () => false, ownerOf: () => null, destroySession: (id) => openSessions.delete(id), terminalHeader: { style: {} }, placeholder: { style: {} }, resolveDefaultSessionOptions: async () => ({ resumes: true }),
       createTerminalEntry: (session) => { const made = { session, closed: false, element: panelElement(), terminal: { write: (text) => calls.texts.push(text) } }; openSessions.set(session.sessionId, made); return made; },
       showSession: (id) => { calls.push('show ' + id); ctx.activeSessionId = id; }, takeViewTurn: () => () => true,
       setActiveSession: (id) => { calls.push('active ' + id); ctx.activeSessionId = id; },
@@ -302,7 +307,7 @@ async function page({ crashed, remembered = null, ended = [], adopts = null }) {
       markUnread: (id) => calls.push('unread ' + id), showStatusNote: ({ text }) => calls.push(text), SessionChains: require('../test-support/no-session-chains'),
       window: { api: {
         resizeTerminal() {},
-        restoreAfterCrash: async () => crashed,
+        restoreAfterCrash: async () => crashed, endedUnheard: async () => unheard, endHeard: (id) => calls.heard.push(id),
         openTerminal: async (id, _path, _isNew, options) => {
           calls.push(['open', id, { ...options }]);
           return ended.includes(id) ? { ok: false, error: 'ended', exited: true } : { ok: true };
@@ -338,16 +343,61 @@ test('at a start: what went on while the app was closed is opened at the size it
   assert.deepEqual(h.calls, ['a 120x30', ['open', 'a', { adopt: true }], 'show a']);
 });
 
-test('at a start: of what ended while the app was closed the one on screen is shown with its last text, the others are named', async () => {
+test('at a start: of what ended while the app was closed the one on screen is shown with its last text, the others are marked, and terminals named', async () => {
   const gone = (sessionId, more) => ({ sessionId, projectPath: '/work/' + sessionId, history: `text of ${sessionId}`, exitCode: 3, cols: 120, rows: 30, ...more });
   const h = await page({ crashed: { sessions: [], activeSessionId: 'a', ended: [gone('a'), gone('b'), gone('t', { type: 'terminal' })] } });
   assert.ok(!h.calls.some((c) => c[0] === 'open'), 'none is started');
   assert.deepEqual(h.calls.slice(0, 3), ['show a', 'a 120x30', 'unread b']);
-  assert.match(h.calls.find((c) => /^Ended/.test(c)), /^Ended while Switchboard was closed: .*Terminal in t$/);
+  assert.equal(h.calls.redrawn, 1, 'the list is drawn with the mark: without it the row stays among the older ones');
+  assert.equal(h.calls.find((c) => /^Ended/.test(c)), 'Ended while Switchboard was closed: Terminal in t');
   assert.equal(h.calls.texts[0], 'text of a');
   assert.match(h.calls.texts[1], /ended while Switchboard was closed \(code 3\)/);
   const other = await page({ crashed: { sessions: [running('a')], activeSessionId: 'a', ended: [gone('b')] } });
   assert.deepEqual(other.calls.filter((c) => /^show/.test(c)), ['show a'], 'it does not take the screen');
+  assert.ok(!other.calls.some((c) => /^Ended/.test(c)), 'the line of while-away.js counts it, and a second one would cover that');
+});
+
+test('a session that ended while its window was down is told of once, in the line about the crash, and the one on screen has its text', async () => {
+  const gone = (sessionId, more) => ({ sessionId, projectPath: '/work/' + sessionId, history: `text of ${sessionId}`, exitCode: 3, ...more });
+  const crashed = { sessions: [running('b')], activeSessionId: 'a', crashed: true };
+  const h = await page({ crashed, unheard: [gone('a'), gone('t', { type: 'terminal' })] });
+  assert.deepEqual(h.calls.filter((c) => /ended|crashed/i.test(c)), ['This window crashed. Ended meanwhile: New session, Terminal in t']);
+  assert.deepEqual(h.calls.heard, ['a', 't'], 'and main hears that it was told');
+  assert.ok(h.calls.includes('show a'));
+  assert.equal(h.calls.texts[0], 'text of a');
+  assert.match(h.calls.texts[1], /ended while this window was down \(code 3\)/);
+  const none = await page({ crashed });
+  assert.deepEqual(none.calls.filter((c) => /crashed/.test(c)), ['This window crashed and was loaded again. Its sessions went on.']);
+  const reload = await page({ crashed: { ...crashed, crashed: undefined }, unheard: [gone('a')] });
+  assert.deepEqual(reload.calls.filter((c) => /ended|crashed/i.test(c)), ['Ended while this window was loading: New session']);
+});
+
+test('main keeps the end of a session until a page has it, and says once that a page has crashed', async () => {
+  const h = boot();
+  const win = h.window();
+  h.session('b', win);
+  await win.crash();
+  const session = { projectPath: '/work/a', text: 'last words' };
+  h.endedUnheard.note(win.id, ['a', 'old a'], session, { exitCode: 1 });
+  assert.equal(h.take(win).crashed, true);
+  assert.deepEqual(plain(h.endedUnheard.list(win.id)), [{ sessionId: 'a', projectPath: '/work/a', history: 'last words', exitCode: 1 }]);
+  assert.equal(h.endedUnheard.list(win.id)[0].history, 'last words', 'the page that asked can have crashed before it said a word');
+  h.endedUnheard.heard(win.id, 'a');
+  assert.deepEqual(h.endedUnheard.list(win.id), []);
+  assert.equal(h.take(win), null);
+  h.endedUnheard.note(win.id, ['a', 'old a'], session, { exitCode: 1 });
+  h.endedUnheard.heard(win.id + 1, 'a'); // that is another window
+  assert.deepEqual(h.take(win).sessions.map((s) => s.sessionId), ['b'], 'also when only that is to be told');
+  h.endedUnheard.heard(win.id, 'old a');
+  assert.equal(h.endedUnheard.has(win.id), false, 'a page can know it by its earlier id');
+  h.endedUnheard.note(win.id, ['a', 'old a'], session, { exitCode: 1 });
+  h.endedUnheard.runs('old a');
+  assert.equal(h.endedUnheard.has(win.id), true, 'another conversation has the earlier id by now');
+  h.endedUnheard.runs('a');
+  assert.equal(h.endedUnheard.has(win.id), false, 'it runs again: no page may say that it has ended');
+  h.endedUnheard.note(win.id, ['a'], session, { exitCode: 1 });
+  h.endedUnheard.windowGone(win.id);
+  assert.equal(h.endedUnheard.has(win.id), false);
 });
 
 test('a session without a transcript yet gets its row back', async () => {
@@ -371,8 +421,9 @@ test('a session that ended while the page was down is not started again, and is 
 test('a session without a transcript that ends just before the attach leaves no row that says it runs', async () => {
   const h = await page({ crashed: { sessions: [running('new')], activeSessionId: null }, ended: ['new'] });
   assert.equal(h.ctx.pendingSessions.get('new').exited, true);
-  await h.ctx.retryOpen(h.openSessions.get('new'));
-  assert.deepEqual(h.calls.at(-1), ['open', 'new', { resumes: true }], 'Retry starts it, it does not look for the one that ended');
+  assert.equal(h.openSessions.has('new'), false, 'nor a terminal that says it did not open: the window tells of its end');
+  await h.ctx.openSession(h.ctx.sessionMap.get('new'));
+  assert.deepEqual(h.calls.findLast((c) => c[0] === 'open'), ['open', 'new', { resumes: true }], 'a click starts it, it does not look for the one that ended');
 });
 
 test('a reload with nothing running: the remembered session comes back', async () => {

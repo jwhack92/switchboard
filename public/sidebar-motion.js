@@ -13,6 +13,7 @@
 
   const MOTION_MS = 200;
   const DRAW_GAP_MS = 1000;
+  const ALARM_GAP_MS = 100;    // nobody sees that an alarm comes this much later, and each draw of a long list is a part of it
   const VISIBLE_PX = 0.5;    // at a UI scale of 135% two equal places differ by a fraction
 
   function motionMs(reducedMotion) {
@@ -59,7 +60,7 @@
     }
     return found;
   }
-  const CLOSED_PARTS = new Set(['session-item', 'folder-group-header', 'project-header', 'worktree-header', 'older-fold-head', 'slug-group-header', 'sessions-more-toggle', 'edge-chips']);
+  const CLOSED_PARTS = new Set(['session-item', 'folder-group-header', 'project-header', 'worktree-header', 'older-fold-head', 'others-head', 'slug-group-header', 'sessions-more-toggle', 'edge-chips']);
 
   // --- the hold ---
 
@@ -91,20 +92,32 @@
   // --- what is drawn together ---
 
   let drawnAtMs = -Infinity;
+  let alarmDrawnAtMs = -Infinity;    // when the last draw for an alarm was done
   let drawTimer = null;
+  let drawDueMs = 0;    // when it runs
   // Like the project lists (project-reload.js): a hidden window or another tab shows no rows.
   const isOnScreen = () => typeof projectReload === 'undefined' || projectReload.isOnScreen();
 
   /**
    * For what changes by itself: the first change shows at once, and those right
-   * after it together. Unseen it waits for seenAgain(). atOnce: for an alarm.
+   * after it together. Unseen it waits for seenAgain(). atOnce: for an alarm. That one waits only
+   * for others that come with it: when ten sessions asked together, the list was drawn ten times in a row.
    */
   function drawSoon({ atOnce = false } = {}) {
     stale = true;
     if (!isOnScreen()) return;
-    const waitMs = drawnAtMs + DRAW_GAP_MS - performance.now();
-    if (atOnce || waitMs <= 0) catchUp();
-    else drawTimer ??= setTimeout(() => { drawTimer = null; seenAgain(); }, waitMs);
+    const now = performance.now();
+    const dueMs = Math.min(drawnAtMs + DRAW_GAP_MS, atOnce ? alarmDrawnAtMs + ALARM_GAP_MS : Infinity);
+    const draw = () => {
+      seenAgain();
+      if (atOnce) alarmDrawnAtMs = performance.now(); // once it is done: a slow draw leaves time for the rest
+    };
+    if (dueMs <= now) draw();
+    else if (!drawTimer || dueMs < drawDueMs) {
+      clearTimeout(drawTimer);
+      drawDueMs = dueMs;
+      drawTimer = setTimeout(() => { drawTimer = null; draw(); }, dueMs - now);
+    }
   }
 
   /** Every draw of the list says so as it begins: it shows all there is, whoever asked for it. */
@@ -134,7 +147,7 @@
   }
 
   // The elements whose children have places that can be held.
-  const BOXES = '.folder-group-folders, .project-sessions, .worktree-sessions, .older-here, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
+  const BOXES = '.active-cards, .pinned-lines, .others-list, .folder-group-folders, .project-sessions, .worktree-sessions, .older-here, .older-folders, .sessions-older, .slug-group-sessions, .slug-group-older, #rowless-alarms';
   const keyed = (el) => [...el.children].filter((child) => child.id);
   // A folder of the Older fold that does not show all has no rows for the rest (sidebar.js).
   const isShort = (box) => box.dataset.unfilled === '1';
@@ -225,6 +238,13 @@
     try { refreshSidebar({ reason: 'sessions' }); } finally { over = was; }
   }
 
+  /** What a drag or a key has just moved is there at once, also when the drag took less time than a double click. */
+  function drawMoved() {
+    clearTimeout(pressed);
+    pressed = null;
+    drawNow();
+  }
+
   /** Draws what waits, now and with no slide: the caller is about to measure or to scroll. */
   function flush() {
     if (!owed && !stale) return;
@@ -248,7 +268,7 @@
   // --- the slide ---
 
   let still = false;
-  const BLOCKS = '.folder-group, .project-group, .worktree-group, #older-fold, .older-folder, .slug-group, #rowless-alarms, .session-item';
+  const BLOCKS = '#active-top, #pinned-top, #others-fold, .folder-group, .project-group, .worktree-group, #older-fold, .older-folder, .slug-group, #rowless-alarms, .session-item';
 
   /**
    * Every block that can be seen, and its top inside the block around it. A
@@ -309,7 +329,7 @@
     if (slides.length) Promise.allSettled(slides.map((s) => s.finished)).then(done);
   }
 
-  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, press, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, drawNow, flush, drawStill, letGo, places, sameBlocks, slide, outline };
+  const api = { MOTION_MS, motionMs, holdOrder, flipDeltas, renamedRows, isHeld, owe, release, press, setDragging, drawSoon, drawn, catchUp, seenAgain, holdList, drawNow, drawMoved, flush, drawStill, letGo, places, sameBlocks, slide, outline };
 
   if (typeof window !== 'undefined') {
     window.SidebarMotion = api;

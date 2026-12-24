@@ -51,7 +51,7 @@ test('the store reads any other shape of stored value as empty', () => {
   }
 });
 
-test('main.js: the three channels read, sync and move the stored order, and Scratch joins at the end', () => {
+test('main.js: the channel reads and syncs the stored order, and Scratch joins at the end', () => {
   const block = cut('main.js', '// --- IPC: project order ---', '// --- IPC: project stars ---');
   const handlers = {}; const rows = {}; const sent = [];
   const scratch = scratchPath();
@@ -66,10 +66,9 @@ test('main.js: the three channels read, sync and move the stored order, and Scra
     },
     modules: { './project-order': null },
   });
-  assert.deepEqual(Object.keys(handlers).sort(), ['move-project', 'sync-project-order']);
+  assert.deepEqual(Object.keys(handlers).sort(), ['sync-project-order']);
   handlers['sync-project-order']({}, ['a']);
   assert.deepEqual(handlers['sync-project-order']({}, [scratch, 'a', 'b']), ['b', 'a', scratch]);
-  assert.deepEqual(handlers['move-project']({}, scratch, 'b'), [scratch, 'b', 'a']);
-  assert.deepEqual(rows.sidebarProjectOrder, { v: 1, order: [scratch, 'b', 'a'] });
-  assert.equal(sent.length, 3);
+  assert.deepEqual(rows.sidebarProjectOrder, { v: 1, order: ['b', 'a', scratch] });
+  assert.equal(sent.length, 2);
 });

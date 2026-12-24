@@ -73,12 +73,15 @@
     }];
   }
 
+  const deletedOf = []; // the sessions whose deleted messages Undo has
+
   function changed({ id, was, ...info }) {
     if (was) {
       waiting.delete(was);
       window.TypedDrafts?.move(draftOf(was), draftOf(id));
       for (const place of window.TypedDrafts?.adopt(editOf(was, '')) || []) window.TypedDrafts.move(place, editOf(id, place.slice(editOf(was, '').length)));
       if (shown?.id === was) shown.id = id;
+      for (const one of deletedOf) if (one.id === was) one.id = id;
     }
     waiting.set(id, info);
     if (header && [id, was].includes(header.dataset.sessionId)) showInHeader(activeSessionId);
@@ -103,7 +106,7 @@
     const overlay = el('div', 'new-session-overlay nm-overlay');
     const box = el('div', 'nm-box');
     const state = el('span', 'nm-state', { role: 'status' });
-    const toggle = button('nm-btn', 'Pause', () => act(() => call(view?.paused ? 'goOn' : 'pause', shown.id)));
+    const toggle = button('nm-btn', 'Pause', () => act(() => (view?.paused ? call('goOn', shown.id, view.why) : call('pause', shown.id))));
     const problem = el('div', 'nm-problem', { role: 'alert' });
     const notice = el('div', 'nm-notice', { role: 'status' });
     const list = el('ol', 'nm-list', { 'aria-label': 'Messages that wait' });
@@ -202,7 +205,7 @@
       row.append(
         el('div', 'nm-text', { textContent: item.text }),
         el('div', 'nm-tools', {},
-          tool('send', 'Send now', 'Send now, before the others', () => act(() => call('sendNow', shown.id, item.id), ({ sent: gone, why }) => {
+          tool('send', 'Send now', 'Send now, before the others', () => act(() => call('sendNow', shown.id, item.id, view.why || ''), ({ sent: gone, why }) => {
             if (!gone) problem.textContent = `Not sent. ${why}`;
             else focusOn();
           })),
@@ -216,7 +219,13 @@
     function remove(itemId) {
       const { text } = view.items.find((one) => one.id === itemId) || {};
       act(() => call('remove', shown.id, itemId), ({ at }) => {
-        const undo = button('nm-btn', 'Undo', () => act(() => call('add', shown.id, text, at), (made) => focusOn(made.itemId, 'delete')));
+        // Its text is nowhere else, so it can be brought back when this box is closed too.
+        const of = { id: shown.id };
+        deletedOf.push(of);
+        if (deletedOf.length > 20) deletedOf.shift(); // as many as the list of Undos has
+        const kept = window.UndoList?.add({ text: `Deleted the next message “${text.replace(/\s+/g, ' ').slice(0, 60)}”`, run: () => call('add', of.id, text, at)
+          .catch((err) => sayFailure('The message was not brought back', err, `Its text: ${text}`)) });
+        const undo = button('nm-btn', 'Undo', () => act(() => call('add', shown.id, text, at), (made) => { window.UndoList?.drop(kept); focusOn(made.itemId, 'delete'); }));
         notice.replaceChildren('The message was deleted. ', undo);
         undo.focus();
       });

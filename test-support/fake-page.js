@@ -38,7 +38,7 @@ class Element {
   }
   removeChild(child) { this.children = this.children.filter(one => one !== child); child.parentElement = null; return child; }
   remove() { this.parentElement?.removeChild(this); }
-  replaceChildren(...nodes) { this.children = []; for (const node of nodes) this.appendChild(node); }
+  replaceChildren(...nodes) { for (const child of this.children) child.parentElement = null; this.children = []; for (const node of nodes) this.appendChild(node); }
   setAttribute(name, value) { this.attributes[name] = String(value); }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(one => one !== fn); }

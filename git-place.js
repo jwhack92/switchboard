@@ -151,6 +151,8 @@ async function worktreePlace(root) {
 }
 
 const forget = (dir) => kept.delete(dir);
+/** Whether there was an answer for this folder. It may not hold any more. */
+const isKnown = (dir) => kept.has(dir);
 
 /** The index of a repository or worktree. */
 const indexFile = ({ root, gitDir }) => (process.env.GIT_INDEX_FILE ? path.resolve(root, process.env.GIT_INDEX_FILE) : path.join(gitDir, 'index'));
@@ -191,4 +193,4 @@ const configStamp = async (place) => (await Promise.all([...configFiles(place), 
 /** Then what git said of them may be older than they are, and a stamp cannot tell. */
 const configWritten = (place, ms) => writtenSince([...configFiles(place), ...userConfigFiles()], ms);
 
-module.exports = { configWritten, isWrittenSince, placeOf, worktreePlace, forget, stampText, indexFile, indexStamp, headStamp, stateStamp, configStamp };
+module.exports = { configWritten, isWrittenSince, placeOf, worktreePlace, forget, isKnown, stampText, indexFile, indexStamp, headStamp, stateStamp, configStamp };

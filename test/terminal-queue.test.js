@@ -4,6 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { restingTimers } = require('../test-support/quick-timers');
 const { Terminal } = require('@xterm/xterm');
 const TerminalQueue = require('../public/terminal-queue');
 const LineEnds = require('../public/line-ends');
@@ -104,13 +105,14 @@ test('what is written by who hears that all was read is read too, right after a 
 });
 
 test('a handler that answers with a promise is waited for, and nobody is told that something was read when nothing was', async (t) => {
+  restingTimers(t, 5000); // xterm's own, for a promise that takes too long
   const terminal = open(t);
   let seen = null;
   terminal.parser.registerOscHandler(99, () => pause(30).then(() => { seen = textOf(terminal); return true; }));
   terminal.write('one \x1b]99;x\x07two ');
   terminal.write('three');
   assert.equal(TerminalQueue.readAll(terminal, Date.now() + 10), false);
-  await pause(60);
+  for (let i = 0; i < 200 && !textOf(terminal).endsWith('three'); i++) await pause(20);    // a busy computer takes longer than the handler
   assert.equal(seen, 'one', 'nothing was read past it');
   assert.equal(textOf(terminal), 'one two three');
   let told = 0;
@@ -160,7 +162,8 @@ test('only a terminal it is attached to is read, and twice is once', (t) => {
 function pageOf(entry) {
   const { load } = require('../test-support/source-cut');
   const sessions = new Map([['s', entry]]);
-  return load(cut('public/terminal-manager.js', '// What a running session printed before', '// --- Stale-row repaint ---')
+  return load(cut('public/terminal-manager.js', 'function applyFit(', 'function scheduleFitRetry(')
+    + cut('public/terminal-manager.js', '// What a running session printed before', '// --- Stale-row repaint ---')
     + cut('public/terminal-manager.js', '// --- Terminal write buffering ---', '// --- Raw output recorder')
     + cut('public/terminal-manager.js', 'function cancelScheduledFlush(', 'function scheduleFlush('), { file: 'public/terminal-manager.js', globals: {
     console, setTimeout, clearTimeout, cancelAnimationFrame() {}, TerminalQueue, openSessions: sessions, activeSessionId: 's', gridViewActive: false,
@@ -192,6 +195,25 @@ test('what came behind the last of the history is read before the terminal gets 
   await read(terminal);
   assert.equal(terminal.cols, 76);
   assert.deepEqual(talkOf(terminal), ['#1:~', LONG, '#3:the while~', '#4:~']);
+});
+
+test('a fit that reads the size of the history leaves the terminal to that, and main hears of its own size at the end', async (t) => {
+  const terminal = open(t);
+  const told = [];
+  const entry = { terminal, session: { sessionId: 's' }, history: { sizeKey: 7 } };
+  const page = pageOf(entry);
+  page.window.api.resizeTerminal = (id, cols, rows) => told.push([cols, rows]);
+  page.takeHistorySizes(entry);
+  terminal.onResize(() => page.tellSize(entry));
+  page.safeFit = () => { if (!entry.history?.sized) page.applyFit(entry, { dims: { cols: 100, rows: 30 }, rows: 30, measured: true }); };
+  const { peek } = require('../test-support/source-cut');
+  peek(page, 'terminalWriteBuffers').set('s', { chunks: ['\x1b[=40;120;7tthe history\r\n'], syncDepth: 0 });
+  page.safeFit(); // shown, or its pane has got another size, before the page has read any of it
+  assert.deepEqual([terminal.cols, terminal.rows], [120, 40]);
+  entry.history.sent = true;
+  await new Promise((done) => { page.endHistory(entry, done); });
+  assert.deepEqual([terminal.cols, terminal.rows], [100, 30]);
+  assert.deepEqual(told, [[100, 30]], 'its console has the size of the history until then');
 });
 
 test('a session that is shown while its history comes in keeps the size of that, also when another terminal has one', (t) => {

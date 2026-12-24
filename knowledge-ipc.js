@@ -133,9 +133,19 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
       return { ...foldersNow(), ok: false, error: err.message };
     }
   });
+  const removed = new Map(); // folder -> its place, in this run of the app: only one of these comes back without the picker
   ipcMain.handle('remove-knowledge-folder', (_event, dir) => {
+    if (folders().includes(dir)) removed.set(dir, folders().indexOf(dir));
     setSetting(KNOWLEDGE_FOLDERS, folders().filter((known) => known !== dir));
     knowledge.foldersChanged(); // gone at once; only its search rows take a moment
+    return foldersNow();
+  });
+  ipcMain.handle('put-back-knowledge-folder', (_event, dir) => {
+    const error = (typeof dir === 'string' && refusal(dir)) || (removed.has(dir) ? '' : 'This folder was not in the list.');
+    if (error) return { ...foldersNow(), ok: false, error };
+    setSetting(KNOWLEDGE_FOLDERS, folders().toSpliced(removed.get(dir), 0, dir));
+    removed.delete(dir);
+    knowledge.foldersChanged();
     return foldersNow();
   });
 

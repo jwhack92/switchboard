@@ -1,9 +1,9 @@
 // grid-answers.js: a card of the grid whose session asks something has the
-// answers as buttons, over its footer. The question itself is on the terminal of
+// answers as buttons, in its header. The question itself is on the terminal of
 // the card. Choices, buttons and the way of an answer are those of "Waiting for
 // you" (answer-outside.js); main looks at the screen again before it types.
 //
-// The buttons take the place of the footer, so the terminal keeps its size: a
+// The buttons take the place of the folder there, so the terminal keeps its size: a
 // smaller one would draw the question anew, perhaps without room for all of it.
 //
 // Nothing runs while no card on the page waits, another page covers the grid, or the window is hidden: main
@@ -102,7 +102,8 @@
     // The keyboard stays where it is, and a held Enter is one answer.
     el.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
     el.addEventListener('keydown', (e) => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); });
-    cardEl.querySelector('.grid-card-footer').append(el);
+    const menu = cardEl.querySelector('.grid-card-menu-btn');
+    menu.parentElement.insertBefore(el, menu);
     return bar;
   }
 

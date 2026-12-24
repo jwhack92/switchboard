@@ -17,6 +17,28 @@ const BOX = (...rows) => ({ rows: ['● done', '', RULE, '❯ ' + rows[0], ...ro
 const QUESTION = { rows: ['● Bash', RULE, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Enter to confirm · Esc to cancel'], cursorY: 3 };
 const WORKING = { rows: ['✻ Brewing… (4s · esc to interrupt)', '', RULE, '❯ ', RULE, '  status'], cursorY: 3 };
 
+/**
+ * The waits of the page, in the order of their times and without their length: the next one is over when
+ * nothing else has come for some turns. However slow this computer is, what is there at once comes first.
+ */
+function waitsInOrder() {
+  const waiting = new Map();
+  let now = 0, last = 0, isGoing = false;
+  const go = (turns) => setImmediate(() => {
+    if (!waiting.size) { isGoing = false; return; }
+    if (turns > 0) { go(turns - 1); return; }
+    const [id, next] = [...waiting].reduce((first, one) => (one[1].at < first[1].at ? one : first));
+    waiting.delete(id);
+    now = next.at;
+    next.fn();
+    go(10);
+  });
+  return {
+    setTimeout(fn, ms) { waiting.set(++last, { fn, at: now + ms }); if (!isGoing) { isGoing = true; go(10); } return last; },
+    clearTimeout: (id) => { waiting.delete(id); },
+  };
+}
+
 function setup({ screen = BOX(''), onInput } = {}) {
   const page = { sent: [], owned: new Set(), shown: 'one', covered: false, inputs: {}, waiting: new Set(), signals: new Map(), sleptMs: 0 };
   page.turn = { ok: true, why: '', give() {}, isOld: () => false };
@@ -30,7 +52,7 @@ function setup({ screen = BOX(''), onInput } = {}) {
     console, Map, Set, Promise,
     Date: class extends Date { static now() { return page.clock ?? Date.now() + page.sleptMs; } },
     sessionSignals: page.signals,
-    setTimeout: (fn, ms) => setTimeout(fn, ms >= 400 ? 60 : 2), clearTimeout,
+    ...waitsInOrder(),
     openSessions: page.openSessions,
     sessionOnScreen: () => (page.covered ? null : page.shown),
     isOwnedElsewhere: (id) => page.owned.has(id),
@@ -153,6 +175,15 @@ test('Esc while the values are fetched: nothing is typed and nothing is said', a
   const page = setup();
   assert.deepEqual({ ...await page.typing.typeText(page.target, 'x', { wanted: () => false }) }, { typed: false, why: '' });
   assert.deepEqual(page.sent, []);
+});
+
+test('what goes in front of a text goes there only when something stands at the prompt', async () => {
+  for (const [there, sent] of [['', 'fix it'], ['look at', '\r\rfix it']]) {
+    const page = setup();
+    page.openSessions.get('one').screen = BOX(there);
+    await page.typing.typeText(page.target, 'fix it', { apart: '\n\n' });
+    assert.deepEqual(page.sent.map(([, data]) => data), [`\x1b[200~${sent}\x1b[201~`]);
+  }
 });
 
 // --- Send ---

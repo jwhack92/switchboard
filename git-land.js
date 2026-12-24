@@ -20,6 +20,9 @@
 //  - Branches are looked up in the list git gives, and passed on as refs/heads/…
 //    in full or as the id of a commit: a name is never read as an option.
 //  - Nothing here pushes, pulls or fetches.
+//  - A start of git can take most of a second. So what does not need the answer of another one is asked
+//    beside it, also when a "no" of that one makes it useless. Before a change all is looked at once more, and
+//    the order counts there: first the files, then which of them git does not watch, and where the branch is.
 
 const fs = require('fs');
 const fsp = require('fs/promises');
@@ -31,7 +34,10 @@ const { withoutFolders } = require('./log-detail');
 const { fileKey } = require('./file-identity');
 const { makeOwnTemp } = require('./own-temp');
 const { mainFrom } = require('./branch-behind');
+const { indexStamp } = require('./git-place');
+const { branchesOf } = require('./git-refs');
 
+const NOTE_MS = 2000; // git writes a line of its own in less
 const MERGE_TIMEOUT_MS = 30 * 60_000; // hooks can run all tests of a project
 const MAX_BRANCHES = 20;
 const MAX_MESSAGE = 8000; // it goes on a command line, and Windows has room for 32,000 characters
@@ -98,6 +104,17 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     }));
     return held;
   }
+  /**
+   * The last look before update-ref moves a branch that is checked out nowhere: a folder that has it by now would not
+   * know of it. A rebase takes the branch off its folder and sets it at its end. So its files are read before the list and
+   * after it: one that ends or begins meanwhile is in one of the two. Answers { inFolder, held }.
+   */
+  async function whoHas(folder, branch) {
+    const heldNow = async () => (await heldBranches(await commonOf(folder))).get(branch);
+    const before = await heldNow();
+    const inFolder = (await entriesOf(folder)).some((entry) => entry.branch === branch);
+    return { inFolder, held: before || await heldNow() };
+  }
   const heldText = (what) => `${OPERATIONS[what]} of it is not finished.`;
 
   /**
@@ -105,8 +122,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
    * repository names does not run. "exit 1" says that the file does not fit, so
    * nothing is taken for merged that is not.
    */
-  async function settingsFor(cwd, into) {
-    const { stdout } = await read(['config', '--show-scope', '-z', '--get-regexp', '^merge\\.'], cwd, { allowExitCodes: [1] });
+  function settingsFrom(stdout, into) {
     const parts = stdout.split('\0');
     const users = new Map();
     const owns = new Set();
@@ -123,6 +139,14 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
         [`branch.${into}.mergeoptions`, ''], ['submodule.recurse', 'false'],
       ],
     };
+  }
+
+  const mergeConfig = async (cwd) => (await read(['config', '--show-scope', '-z', '--get-regexp', '^merge\\.'], cwd, { allowExitCodes: [1] })).stdout;
+  /** folder → mergeConfig() of it, for the folders a merge that is looked at from here can go into, while git still lists them. */
+  async function configsAhead(folder) {
+    const { root, commonDir } = await git.placeOf(folder);
+    const dirs = new Set([root, path.basename(commonDir) === '.git' && path.dirname(commonDir)].filter(Boolean));
+    return new Map([...dirs].map((dir) => { const asked = mergeConfig(dir); asked.catch(() => {}); return [dir, asked]; }));
   }
 
   // --- Whether it fits ---
@@ -147,6 +171,16 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return { ours: left, theirs: right };
   }
   const isIn = async (cwd, env, commit, other) => (await text(['rev-list', '--max-count=1', commit, '--not', other, '--'], cwd, { env })) === '';
+
+  /**
+   * Resolves when all of them have ended, with the first one's answer; the others may have failed, and tell it
+   * whoever awaits them. For gits that use the temporary store: it goes when nobody needs it, and not before.
+   */
+  async function allOver(first, ...others) {
+    const [one] = await Promise.allSettled([first, ...others]);
+    if (one.status === 'rejected') throw one.reason;
+    return [one.value, ...others];
+  }
 
   /** One merge without a folder: { tree } or { conflicts } or { unrelated }. */
   async function mergeTrees(cwd, env, ours, theirs) {
@@ -186,23 +220,28 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
    * sources: [{ branch, head }]. Answers the same with what was found, and `end`:
    * the commit (or one like it, or its tree) that the target would be at.
    * isTold: with the commits of each, which only the page needs.
+   * changes: what changesBetween() says from the target to `end`, or null when nobody has asked yet.
    */
   async function tryAll(cwd, env, target, sources, { isTold = true } = {}) {
     let at = target;
+    let changes = null;
     const found = [];
     for (const source of sources) {
       const { branch, head } = source;
-      const { ours, theirs } = await apart(cwd, env, at, head);
+      const merging = mergeTrees(cwd, env, at, head);
+      const listing = isTold ? commitsOf(cwd, env, head, at) : Promise.resolve([]);
+      const [{ ours, theirs }] = await allOver(apart(cwd, env, at, head), merging, listing);
       if (!theirs) { found.push({ ...source, already: true, fits: false, conflicts: [], files: [], fileCount: 0, commits: [], commitCount: 0 }); continue; }
       const canForward = !ours;
-      const [result, commits] = await Promise.all([mergeTrees(cwd, env, at, head), isTold ? commitsOf(cwd, env, head, at) : []]);
+      const [result, commits] = await Promise.all([merging, listing]);
       const one = { ...source, commits, commitCount: theirs, fits: !!result.tree, unrelated: !!result.unrelated, conflicts: result.conflicts || [], canForward, clashes: [] };
       let files = [];
       if (result.tree) {
-        files = await filesBetween(cwd, env, at, result.tree);
+        const isLast = source === sources.at(-1);
+        [files, changes] = await allOver(filesBetween(cwd, env, at, result.tree), isLast ? changesBetween(cwd, env, target, result.tree) : Promise.resolve(null)).then((both) => Promise.all(both));
         one.tree = result.tree;
         // After the last one only a diff is made with it (whyNotThese), and that takes a tree too.
-        at = canForward ? head : source === sources.at(-1) ? result.tree : line(await text(['commit-tree', '-p', at, '-p', head, '-m', branch, result.tree], cwd, { env: { ...env, ...TEMPORARY } }));
+        at = canForward ? head : isLast ? result.tree : line(await text(['commit-tree', '-p', at, '-p', head, '-m', branch, result.tree], cwd, { env: { ...env, ...TEMPORARY } }));
       } else if (!result.unrelated) {
         const [base] = (await text(['merge-base', target, head], cwd, { env })).split(/\r?\n/);
         files = await filesBetween(cwd, env, base, head);
@@ -217,7 +256,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const sum = (key) => files.reduce((total, file) => total + (file[key] || 0), 0);
       found.push({ ...one, files: files.slice(0, FILES_TOLD), fileCount: files.length, added: sum('added'), removed: sum('removed') });
     }
-    return { found, end: at };
+    return { found, end: at, changes };
   }
 
   // --- The folder the target is checked out in ---
@@ -295,13 +334,21 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     return why;
   }
 
+  /** What whyNotThese() asks that needs no list of files: it can be asked before there is one. */
+  function lookAhead(entry, { fresh = true } = {}) {
+    if (whyNotThere(entry).length) return null; // then nobody comes so far
+    const ahead = { unwatched: worktrees.unwatchedFiles(entry.path), filters: git.filtersLeftOff(entry.path, { fresh }) };
+    for (const asked of Object.values(ahead)) asked.catch(() => {}); // whoever needs it awaits it
+    return ahead;
+  }
+
   /** And what depends on the files that change. from, to: commits or trees. known: the changes between them, if somebody has them. Answers { why, off, changes, mustNameNoOther }. */
-  async function whyNotThese(entry, env, from, to, { known = null, fresh = true } = {}) {
+  async function whyNotThese(entry, env, from, to, { known = null, fresh = true, ahead = lookAhead(entry, { fresh }) } = {}) {
     const dir = entry.path;
     const changes = known || await changesBetween(dir, env, from, to);
     const why = [];
-    why.push(...await whyBlocked(dir, changes), ...await whyUnwatched(dir, changes));
-    const { off, leftOff, ownFilters, mustNameNoOther } = await git.filtersLeftOff(dir, { fresh });
+    why.push(...await whyBlocked(dir, changes), ...await whyUnwatched(changes, ahead.unwatched));
+    const { off, leftOff, ownFilters, mustNameNoOther } = await ahead.filters;
     const written = [...changes].filter(([, { is }]) => is === 'file').map(([name]) => name);
     // A list of attributes that comes with the merge can give any file a filter.
     const filters = leftOff.length && written.some((name) => /(^|\/)\.gitattributes$/.test(name)) ? leftOff : await ownFilters(written);
@@ -313,8 +360,8 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const blocking = await inTheWay(dir, changes);
     return blocking.length ? [`${count(blocking.length, 'file', 'files')} in its folder that Git does not keep would be written over: ${named(blocking)}.`] : [];
   }
-  async function whyUnwatched(dir, changes) {
-    const unwatched = (await worktrees.unwatchedFiles(dir)).filter((name) => changes.has(name));
+  async function whyUnwatched(changes, asked) {
+    const unwatched = (await asked).filter((name) => changes.has(name));
     return unwatched.length ? [`Git was told not to look for changes in ${named(unwatched)}, and this would write over ${unwatched.length === 1 ? 'it' : 'them'}.`] : [];
   }
 
@@ -329,10 +376,29 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     if (now.head !== at) return [`“${branch}” has other commits now than a moment ago.`];
     const twice = whyTwice(entries, branch);
     if (twice.length) return twice;
+    if (now.sessions?.working || now.sessions?.tasks.length) return ['A session or a task has begun to work in its folder.'];
     const operation = await worktrees.operationIn((await git.placeOf(dir)).gitDir);
     if (operation) return [`${OPERATIONS[operation]} is not finished in its folder.`];
     await mustNameNoOther();
     return [];
+  }
+
+  /**
+   * whyMoved(), after a look at which files git does not watch, that is asked again when the index was written since
+   * then: that is how somebody hides a file. stamp: of the index before that first look.
+   */
+  async function whyMovedOrHidden(dir, branch, at, filters, changes, stamp) {
+    const place = await git.placeOf(dir);
+    for (let tries = 3; tries; tries -= 1) {
+      const moved = await whyMoved(dir, branch, at, filters);
+      if (moved.length) return moved;
+      const now = await indexStamp(place);
+      if (now === stamp) return [];
+      stamp = now;
+      const hidden = await whyUnwatched(changes, worktrees.unwatchedFiles(dir));
+      if (hidden.length) return hidden;
+    }
+    return ['Other Git commands are changing this repository.'];
   }
 
   // --- The look ---
@@ -350,7 +416,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** What look() and merge() begin with. Without `into` the target is the one that stands out, or null. */
   async function gather(folder, { into: named, branches, bring }) {
     const names = bring ? [] : wanted(branches);
-    const [entries, refs, held] = await Promise.all([entriesOf(folder), worktrees.refsOf(folder), commonOf(folder).then(heldBranches)]);
+    const [entries, refs, held, configs] = await Promise.all([entriesOf(folder), worktrees.refsOf(folder), commonOf(folder).then(heldBranches), configsAhead(folder)]);
     const { main } = refs;
     const heads = headsOf(refs);
     const into = named || firstTarget(main, entries, heads, names);
@@ -359,7 +425,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     if (names.includes(into)) throw new Error('A branch cannot be merged into itself.');
     const placeOf = (branch) => entries.find((entry) => entry.branch === branch) || null;
     const target = into ? { branch: into, head: heads.get(into), entry: placeOf(into) } : null;
-    return { entries, heads, main, held, target, sources: bring ? [mainInto(into, refs)] : names.map((branch) => ({ branch, head: heads.get(branch) })), placeOf };
+    return { entries, heads, main, held, target, configs, sources: bring ? [mainInto(into, refs)] : names.map((branch) => ({ branch, head: heads.get(branch) })), placeOf };
   }
 
   /** The main branch as what is merged. remote: it is a branch of origin, and is checked out nowhere. */
@@ -371,11 +437,11 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   }
 
   /** Runs act(env, cwd, settings) for looks at merges into this target. */
-  async function withLook({ entries, target }, act) {
+  async function withLook({ entries, target, configs }, act) {
     const here = target.entry && !target.entry.foreign && !target.entry.gone && !target.entry.absent;
     // Attributes say how a file is merged, and come from the folder: that of the target, or else its commit.
     const cwd = here ? target.entry.path : entries[0].path;
-    const settings = await settingsFor(cwd, target.branch);
+    const settings = settingsFrom(await (configs.get(cwd) || mergeConfig(cwd)), target.branch);
     return withOwnObjects(cwd, (objects) => act({
       ...git.GIT_ENV, ...configEnv(settings.entries), ...objects, ...(here ? {} : { GIT_ATTR_SOURCE: target.head }),
     }, cwd, settings));
@@ -408,17 +474,22 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const targets = [...all.heads.keys()].filter((name) => !sources.some(({ branch }) => branch === name));
     if (!target) return { targets, main, target: null, sources: [], programs: [] };
     const placeOfSource = ({ branch, remote }) => (remote ? null : placeOf(branch));
+    const { entry } = target;
+    const inFolder = entry && whyNotIn(entry, all.entries, { fresh: false });
+    inFolder?.catch(() => {}); // it is awaited below
+    const ahead = entry && lookAhead(entry, { fresh: false });
+    const noted = new Map(sources.map((source) => [source.branch, notesOn(placeOfSource(source))]));
+    for (const asked of noted.values()) asked.catch(() => {});
     return withLook(all, async (env, cwd, { programs }) => {
-      const { found, end } = await tryAll(cwd, env, target.head, sources);
-      const { entry } = target;
+      const { found, end, changes } = await tryAll(cwd, env, target.head, sources);
       const why = held.has(target.branch) ? [heldText(held.get(target.branch))] : [];
       if (entry) {
-        why.push(...whyTwice(all.entries, target.branch), ...await whyNotIn(entry, all.entries, { fresh: false }));
-        if (!why.length && end !== target.head) why.push(...(await whyNotThese(entry, env, target.head, end, { fresh: false })).why);
+        why.push(...whyTwice(all.entries, target.branch), ...await inFolder);
+        if (!why.length && end !== target.head) why.push(...(await whyNotThese(entry, env, target.head, end, { known: changes, ahead })).why);
       }
       const isShallow = found.some((one) => one.unrelated) && line(await text(['rev-parse', '--is-shallow-repository'], cwd)) === 'true';
       const told = await Promise.all(found.map(async ({ tree, ...one }) => ({
-        ...one, place: placeOfSource(one)?.path || '', notes: await notesOn(placeOfSource(one)),
+        ...one, place: placeOfSource(one)?.path || '', notes: await noted.get(one.branch),
         why: !one.remote && held.has(one.branch) ? heldText(held.get(one.branch))
           : !one.unrelated ? ''
             : isShallow ? 'This repository was cloned without its older commits, so Git cannot see where the two branches part. “git fetch --unshallow” in a terminal gets them.'
@@ -443,8 +514,21 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** As git itself sees whether a merge is going on: by its file. */
   const isMerging = async (cwd) => fs.existsSync(path.join((await git.placeOf(cwd)).gitDir, 'MERGE_HEAD'));
   const headAt = async (cwd, ref) => line((await read(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], cwd, { allowExitCodes: [1] })).stdout);
+  /**
+   * Whether the merge that is open there is that of `head`. git writes its note on it once a hook
+   * has failed: also when it is being ended itself, and then the note can be empty, for a moment or
+   * for good. One that stays empty belongs to no merge that somebody else has at work there.
+   */
+  async function isMergeOf(cwd, head) {
+    const file = path.join((await git.placeOf(cwd)).gitDir, 'MERGE_HEAD');
+    const isEmpty = () => fs.statSync(file, { throwIfNoEntry: false })?.size === 0;
+    for (const until = Date.now() + NOTE_MS; isEmpty() && Date.now() < until;) await new Promise((resolve) => setTimeout(resolve, 50));
+    return isEmpty() || await headAt(cwd, 'MERGE_HEAD') === head;
+  }
   /** Whether a remote branch has it, as of the last fetch or push. */
   const isShared = async (cwd, id, of = '--remotes') => (await text(['rev-list', '--max-count=1', id, '--not', of, '--'], cwd)) === '';
+  /** The newest commit of a branch that no remote branch has, or ''. */
+  const firstNotShared = (cwd, branch) => text(['rev-list', '--max-count=1', refOf(branch), '--not', '--remotes', '--'], cwd).then(line, () => '');
   /** After a fast-forward to a commit of origin that one is there of course: then the branch itself counts. */
   const isMergeShared = (cwd, { into, is, isRemotes }) => isShared(cwd, is, isRemotes ? `--glob=refs/remotes/*/${into}` : undefined);
 
@@ -487,7 +571,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const lock = await lockFile(dir);
     await indexFree(lock);
     const operation = await worktrees.operationIn((await git.placeOf(dir)).gitDir);
-    if (operation && !(operation === 'merge' && await headAt(dir, 'MERGE_HEAD') === head)) return `${OPERATIONS[operation]} was begun in the folder meanwhile, so nothing there was touched.`;
+    if (operation && !(operation === 'merge' && await isMergeOf(dir, head))) return `${OPERATIONS[operation]} was begun in the folder meanwhile, so nothing there was touched.`;
     // The user can have told git to go into submodules: what is not committed there would go.
     const more = { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) };
     const list = (...args) => text([...args, '-z'], dir, { maxBytes: MAX_LIST_BYTES }).then((out) => out.split('\0').filter(Boolean));
@@ -511,19 +595,23 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /**
    * What has come up in the folder since the look, as sentences: the hooks of the merge
    * before this one can have taken minutes. at: the commit the target has to be at.
+   * listed: the worktrees, when they were listed only just now.
    */
-  async function whyNotAnyMore({ branch, head, entry }, at, { changes, mustNameNoOther }) {
+  async function whyNotAnyMore({ branch, head, entry }, at, { changes, mustNameNoOther }, listed) {
     const dir = entry.path;
-    const entries = await entriesOf(dir);
+    const entries = listed || await entriesOf(dir);
     const now = entries.find((one) => one.path === dir);
     if (now?.branch !== branch) return [`“${branch}” is not checked out in its folder any more.`];
     if (now.head !== at) return [`“${branch}” has another commit now than a moment ago.`];
     const why = await whyNotIn(now, entries, { ignoreModules: new Set([...changes].filter(([, { was, is }]) => was === 'module' || is === 'module').map(([name]) => name)) });
-    if (!why.length) why.push(...await whyUnwatched(dir, changes));
     if (why.length) return why;
-    // Those of the merges before this one are on disk by right.
-    const there = at === head ? new Map() : await changesBetween(dir, git.GIT_ENV, head, at);
-    const moved = await whyMoved(dir, branch, at, { mustNameNoOther });
+    // Not beside the look at the files: one that somebody hides in between would be in neither. Those of the merges before this one are on disk by right.
+    const stamp = await indexStamp(await git.placeOf(dir));
+    const [unwatched, there] = await Promise.all([worktrees.unwatchedFiles(dir), at === head ? new Map() : changesBetween(dir, git.GIT_ENV, head, at)]);
+    why.push(...await whyUnwatched(changes, unwatched));
+    if (why.length) return why;
+    // By itself and last: beside a git that takes longer, a branch that is checked out meanwhile would get the merge.
+    const moved = await whyMovedOrHidden(dir, branch, at, { mustNameNoOther }, changes, stamp);
     return moved.length ? moved : whyBlocked(dir, new Map([...changes].filter(([name]) => there.get(name)?.is !== 'file')));
   }
 
@@ -547,13 +635,14 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
   /** In the folder where the target is checked out, one after the other: { done, failed, hookFailed, is, isOurs }.
    *  isOurs: there is no commit of somebody else among those from the target to `is`.
    *  failed.isUnsure: git ran, and then nobody could read whether it is merged. */
-  async function mergeInFolder({ target, found, settings }, { off, changes, mustNameNoOther }, options, run) {
+  async function mergeInFolder({ target, found, settings, listed }, { off, changes, mustNameNoOther }, options, run) {
     const dir = target.entry.path;
     const done = [];
     const env = configEnv(settings.entries);
     let at = target.head;
     let isOurs = true;
     let hasRun = false;
+    let free = '';
     // An error here is not thrown: nobody would hear of those that are merged by then, nor could take them back.
     const brokeOff = (branch) => (err) => {
       log.warn(`[merge] broke off: ${withoutFolders(err.message)}`);
@@ -564,12 +653,13 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const end = await mergeNext(one).catch(brokeOff(one.branch));
       if (end) return end;
     }
-    return { done, is: at, isOurs };
+    return { done, is: at, isOurs, free };
 
     /** Answers how it all ends, or nothing: then the next one is merged. */
-    async function mergeNext({ branch, head, tree, message, forward }) {
+    async function mergeNext(one) {
+      const { branch, head, tree, message, forward } = one;
       const before = at;
-      const why = await whyNotAnyMore(target, before, { changes, mustNameNoOther });
+      const why = await whyNotAnyMore(target, before, { changes, mustNameNoOther }, one === found[0] ? listed : null);
       if (run.stopped) why.splice(0, why.length, await refused(dir, { error: { timedOut: true }, stopped: true }, !done.length));
       if (why.length) return { done, failed: { branch, why: why.join('\n'), output: '' }, is: at, isOurs };
       // Without the second one an ignored file that came since the look is written over. A merge that is no fast-forward does so whatever it is told.
@@ -580,7 +670,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const ran = await runOwn([...off, 'merge', '--quiet', '--commit', '--no-squash', '--no-autostash', '--no-edit', '--no-log', '--no-stat', ...how, head], dir, { env, ...options }, run);
       // Not what git said counts, but what is there: a hook that runs after the merge can fail too.
       // And there is the branch: with "checkout -b" in a hook the merge goes to another one.
-      const [now = '', ...parents] = await tipOf(dir, target.branch);
+      // Whether a remote has it is asked at the same time, for keep(): that one looks whether it is about this commit.
+      const [[now = '', ...parents], isFree] = await Promise.all([tipOf(dir, target.branch), one === found.at(-1) && !ran.error ? firstNotShared(dir, target.branch) : '']);
+      free = isFree;
       const isOnlyThis = now === head || (parents.length === 2 && parents[0] === before && parents[1] === head); // and no commit on top
       const isThere = now !== before && (isOnlyThis || await isIn(dir, git.GIT_ENV, head, now));
       if (isThere && ran.error) await putAway(dir, head, now);
@@ -622,10 +714,9 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       at = line(ran.stdout);
     }
     if (run.stopped) return { done: [], failed: { branch: found[0].branch, why: 'It was stopped, and nothing was merged.', output: '' } };
-    // Somebody can have checked it out meanwhile, and that folder would not know of it.
-    if ((await entriesOf(folder)).some((entry) => entry.branch === target.branch)) throw stale(`“${target.branch}” was checked out in a folder meanwhile. Look at it again.`);
-    // A signature can have taken minutes. A rebase takes the branch off its folder, and sets it at its end.
-    const held = (await heldBranches(await commonOf(cwd))).get(target.branch);
+    // A signature can have taken minutes.
+    const { inFolder, held } = await whoHas(folder, target.branch);
+    if (inFolder) throw stale(`“${target.branch}” was checked out in a folder meanwhile. Look at it again.`);
     if (held) throw stale(`“${target.branch}”: ${heldText(held)} Nothing was merged.`);
     await own(['update-ref', '--no-deref', '-m', `merge ${found.map(({ branch }) => branch).join(', ')}: made by Switchboard`, refOf(target.branch), at, target.head], cwd)
       .catch((err) => { throw /cannot lock ref/.test(err.message) ? stale(`“${target.branch}” has another commit now, or another Git command is changing it. Nothing was merged. Look at it again.`) : err; });
@@ -670,10 +761,13 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     }
     for (const branch of [target.branch, ...sources.filter((one) => !one.remote).map((one) => one.branch)]) if (held.has(branch)) throw new Error(`“${branch}”: ${heldText(held.get(branch))}`);
     const { entry } = target;
-    const before = entry ? [...whyTwice(all.entries, target.branch), ...await whyNotIn(entry, all.entries)] : [];
-    if (before.length) throw new Error(before.join('\n'));
+    const inFolder = entry && whyNotIn(entry, all.entries);
+    inFolder?.catch(() => {}); // it is awaited below
+    const ahead = entry && lookAhead(entry);
     const ready = await withLook(all, async (env, cwd, settings) => {
-      const { found, end } = await tryAll(cwd, env, target.head, sources, { isTold: false });
+      const [before, trying] = await allOver(entry ? inFolder.then((why) => [...whyTwice(all.entries, target.branch), ...why]) : Promise.resolve([]), tryAll(cwd, env, target.head, sources, { isTold: false }));
+      if (before.length) throw new Error(before.join('\n'));
+      const { found, end, changes } = await trying;
       const not = found.filter((one) => !one.fits);
       if (asItIs && not[0]?.already) return null;
       if (asItIs && not.length) throw Object.assign(new Error(not[0].unrelated ? 'The two branches have no commit in common.' : 'It does not fit.'), { conflicts: not[0].conflicts });
@@ -681,7 +775,7 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const plan = found.map((one, i) => ({ branch: one.branch, head: one.head, tree: one.tree, remote: one.remote,
         ...(asItIs ? { message: messageFor(one, target.branch), forward: one.canForward } : { message: request.sources[i].message, forward: !!request.sources[i].forward }) }));
       if (found.some((one, i) => plan[i].forward && !one.canForward)) throw stale('A fast-forward is not possible any more. Look at it again.');
-      const folderReady = entry ? await whyNotThese(entry, env, target.head, end) : null;
+      const folderReady = entry ? await whyNotThese(entry, env, target.head, end, { known: changes, ahead }) : null;
       if (folderReady?.why.length) throw new Error(folderReady.why.join('\n'));
       return { target, found: plan, settings, cwd, folderReady };
     });
@@ -693,39 +787,46 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       const lock = await lockFile(root);
       await indexFree(lock, { waitMs }).catch((err) => { throw err.code === 'LOCKED' ? lockedError(lock, 'nothing was merged') : err; });
       // A session can have begun, and its git made a commit, during the look.
-      const [now] = (await entriesOf(folder)).filter((one) => one.path === entry.path);
+      const listed = await entriesOf(folder);
+      const [now] = listed.filter((one) => one.path === entry.path);
       if (now?.branch !== target.branch || now.head !== target.head) throw stale(`“${target.branch}” has moved during the look. Look at it again.`);
       if (now.sessions?.working || now.sessions?.tasks.length) throw new Error('A session or a task has begun to work in its folder. Nothing was merged.');
       committing.add(root);
-      try { result = await mergeInFolder(ready, ready.folderReady, { timeoutMs }, run); } finally { committing.delete(root); }
+      try { result = await mergeInFolder({ ...ready, listed }, ready.folderReady, { timeoutMs }, run); } finally { committing.delete(root); }
     } else result = await mergeWithoutFolder(folder, ready, { timeoutMs }, run);
-    const { is = target.head, isOurs, ...told } = result;
+    const { is = target.head, isOurs, free = '', ...told } = result;
     log.info(`[merge] ${result.done.length} of ${sources.length} merged`);
     // Not when a hook or a session has made a commit in between: it would go too.
-    return { ...told, was: target.head, is, undo: result.done.length && isOurs ? await keep(ready.cwd, { into: target.branch, was: target.head, is, branches: result.done, isRemotes: ready.found.some((one) => one.remote && one.head === is) }) : null };
+    return { ...told, was: target.head, is, undo: result.done.length && isOurs ? await keep(ready.cwd, { into: target.branch, was: target.head, is, branches: result.done, isRemotes: ready.found.some((one) => one.remote && one.head === is) }, free) : null };
   }
 
   // --- Undo ---
 
-  /** Answers its number, or null when it cannot be undone. The merge is done whatever happens here. */
-  async function keep(cwd, one) {
+  /** free: what firstNotShared() said of its branch. Answers its number, or null when it cannot be undone. The merge is done whatever happens here. */
+  async function keep(cwd, one, free = '') {
     try {
       const common = await commonOf(cwd);
       const id = ++lastMade;
       made.set(id, { ...one, common, repository: fileKey(common), at: Date.now() });
       if (made.size > MERGES_KEPT) made.delete(made.keys().next().value);
       // Where the branch is was looked at right after the merge, and undo() looks again.
-      return await isMergeShared(cwd, one) ? null : id;
+      return (one.isRemotes || free !== one.is) && await isMergeShared(cwd, one) ? null : id;
     } catch (err) {
       log.warn(`[merge] no undo: ${withoutFolders(err.message)}`);
       return null;
     }
   }
 
+  /** One text for the remote branches, out of the files: after the last git there is no other one. The same always when they do not say it. */
+  const remotesNow = async (folder) => JSON.stringify([...(await branchesOf(await git.placeOf(folder)))?.ids || []].filter(([ref]) => ref.startsWith('refs/remotes/')).sort());
+  const PUSHED = 'Something was pushed or fetched just now. Nothing was undone. Try again.';
+  const sharedText = (into) => `A remote branch has the last commit of “${into}”, so this merge is not undone.`;
   async function whyNotUndo(cwd, one) {
     const { into, is } = one;
+    const shared = isMergeShared(cwd, one);
+    shared.catch(() => {}); // it is awaited below
     if (await headAt(cwd, refOf(into)) !== is) return `“${into}” has other commits now, so this merge cannot be undone here.`;
-    if (await isMergeShared(cwd, one)) return `A remote branch has the last commit of “${into}”, so this merge is not undone.`;
+    if (await shared) return sharedText(into);
     return '';
   }
 
@@ -735,15 +836,16 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
    */
   async function putOnTop(dir, { into, was, is }, off) {
     const [from, tip, now] = await Promise.all(['ORIG_HEAD', refOf(into), 'HEAD'].map((ref) => headAt(dir, ref)));
-    if (now !== was || !from || from === was || (from === is && tip !== is)) return;
-    await own([...off, 'reset', '--keep', '--quiet', from], dir, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
+    if (now !== was || !from || ((from === was || from === is) && tip !== is)) return;
+    // Another branch that was at this commit already: it is as it was, and the merge is still there.
+    if (from !== was) await own([...off, 'reset', '--keep', '--quiet', from], dir, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
     throw new Error(`Another program changed the branch in the folder of “${into}” at the same moment. The folder is as it was before, and nothing was undone. Try again.`);
   }
 
   /** The newest first: [{ id, into, branches, at }]. */
   async function merges(folder) {
     if (!made.size) return [];
-    const [repository, heads] = await Promise.all([repositoryOf(folder), worktrees.refsOf(folder).then(headsOf)]);
+    const [repository, heads] = await Promise.all([repositoryOf(folder), worktrees.refsSeen(folder).then(headsOf)]);
     const open = [...made].filter(([, one]) => one.repository === repository && heads.get(one.into) === one.is);
     if (!open.length) return [];
     // One git for all: what came with these merges and is at no remote. Only those it does not name are asked about by themselves.
@@ -756,9 +858,11 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
     const one = made.get(id);
     if (!one || one.repository !== await repositoryOf(folder)) throw new Error('This merge cannot be undone here any more. Nothing was changed.');
     const { into, was, is, common } = one;
+    const [listing, comparing] = [entriesOf(folder), changesBetween(folder, git.GIT_ENV, is, was)];
+    for (const asked of [listing, comparing]) asked.catch(() => {}); // each is awaited below
     const why = await whyNotUndo(folder, one);
     if (why) throw new Error(why);
-    const entries = await entriesOf(folder);
+    const entries = await listing;
     const held = (await heldBranches(common)).get(into); // after the list: a rebase takes the branch off its folder
     if (held) throw new Error(`“${into}”: ${heldText(held)}`);
     const entry = entries.find((other) => other.branch === into);
@@ -770,18 +874,31 @@ function createGitLand({ git = require('./git'), worktrees, log }) {
       // Before the looks: whoever has the index now stages or commits something.
       const lock = await lockFile(root);
       await indexFree(lock).catch(() => { throw lockedError(lock, 'nothing was undone'); });
-      const changes = await changesBetween(folder, git.GIT_ENV, is, was);
+      const changes = await comparing;
       const modules = new Set([...changes].filter(([, change]) => change.is === 'module' || change.was === 'module').map(([name]) => name));
       const against = [...whyTwice(entries, into), ...await whyNotIn(entry, entries, { ignoreModules: modules })];
       if (against.length) throw new Error(against.join('\n'));
-      const { why: these, off, mustNameNoOther } = await whyNotThese(entry, git.GIT_ENV, is, was, { known: changes });
+      // A push can have come while the files were looked at.
+      const [stamp, remotes] = await Promise.all([indexStamp(await git.placeOf(entry.path)), remotesNow(folder)]);
+      const [{ why: these, off, mustNameNoOther }, isPushed] = await Promise.all([whyNotThese(entry, git.GIT_ENV, is, was, { known: changes }), isMergeShared(folder, one)]);
+      if (isPushed) throw new Error(sharedText(into));
       if (these.length) throw new Error(these.join('\n'));
-      const moved = await whyMoved(entry.path, into, is, { mustNameNoOther });
+      const moved = await whyMovedOrHidden(entry.path, into, is, { mustNameNoOther }, changes, stamp);
       if (!moved.length) moved.push(...await whyBlocked(entry.path, changes));
       if (moved.length) throw new Error(`${moved.join('\n')} Nothing was undone.`);
+      if (await remotesNow(folder) !== remotes) throw new Error(PUSHED);
       await own([...off, 'reset', '--keep', '--quiet', was], entry.path, { timeout: MERGE_TIMEOUT_MS, env: configEnv([['submodule.recurse', 'false']]) });
       await putOnTop(entry.path, one, off);
-    } else await own(['update-ref', '--no-deref', '-m', 'undo a merge: made by Switchboard', refOf(into), was, is], entries[0].path);
+    } else {
+      const remotes = await remotesNow(folder);
+      if (await isMergeShared(folder, one)) throw new Error(sharedText(into));
+      // By itself and last, as whyMoved(): the first list is from before the other questions.
+      const now = await whoHas(folder, into);
+      if (now.inFolder) throw new Error(`“${into}” was checked out in a folder meanwhile. Nothing was undone. Try again.`);
+      if (now.held) throw new Error(`“${into}”: ${heldText(now.held)} Nothing was undone.`);
+      if (await remotesNow(folder) !== remotes) throw new Error(PUSHED);
+      await own(['update-ref', '--no-deref', '-m', 'undo a merge: made by Switchboard', refOf(into), was, is], entries[0].path);
+    }
     made.delete(id);
     log.info('[merge] undone');
     return { into, branches: one.branches };

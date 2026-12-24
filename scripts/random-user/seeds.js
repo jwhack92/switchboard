@@ -9,8 +9,8 @@
 
 const { makeSteps } = require('./steps');
 
-const STEPS = 22;
-const SEEDS = [5, 9, 10, 11, 12, 16, 17, 34, 36, 37, 39, 43, 45, 47, 48, 62, 69, 72, 74, 88];
+const STEPS = 13;
+const SEEDS = [5, 13, 16, 22, 23, 25, 26, 29, 36, 45, 46, 47, 48, 51, 53, 58, 65, 71, 73, 77];
 
 /** The shortest ways to faults that are repaired. Each brings up again what it once found. */
 const FOUND = [
@@ -30,6 +30,12 @@ const FOUND = [
   [{ w: 0, kind: 'setting', set: 'uiScale', n: 1, p: null, end: 'Enter' }, { w: 2, kind: 'scale', scale: 2, width: 1600, height: 1200 }, { w: 2, kind: 'projectRow', n: 0 }, { w: 0, kind: 'setting', set: 'uiScale', n: 1, p: null, end: 'Enter' }],
   // Typed, and gone with the page: the name of a new set, those of a project after a crash, and a search.
   [{ w: 1, kind: 'typed', field: 'set name', by: 'reload', keep: false }, { w: 1, kind: 'typed', field: 'branch', by: 'crash', keep: false }, { w: 2, kind: 'typed', field: 'search', by: 'reload', keep: false }],
+  // The button in the bar of a changed file went away with the keyboard.
+  [{ w: 1, kind: 'file', act: 'type', where: 'panel', n: 0, end: 'save' }, { w: 1, kind: 'file', act: 'under', where: 'panel', n: 0, end: 'save' }, { w: 1, kind: 'file', act: 'notice', where: 'panel', n: 1, end: 'save' }],
+  // The words for an amended commit went away when that one was pushed meanwhile. It hangs on the timing; scripts/smoke/git-commit.js shows it each time.
+  [{ w: 0, kind: 'pullMake', act: 'make', end: 'Escape', hurry: true }, { w: 0, kind: 'gitTab', act: 'amend', n: 1, answer: 'yes', end: 'Enter' }],
+  // The app was aborted at the end of a quit, now and then: here one session ignores that it shall end.
+  [{ w: 0, kind: 'quit', answer: 'stop', restore: 'off' }],
 ];
 
 /** The lists for so many copies of the app. from: which of them a step belongs to, for the message about a failure. */

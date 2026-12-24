@@ -1,8 +1,21 @@
 # Finding and sorting sessions
 
+## The active sessions on top
+
+The sessions you work with stand on top of the list: those that run, need you, failed or are set aside, and those that finished and that you have not looked at. Pinned ones that do not run are right below them. Everything else is behind one line, **All other sessions**. A click opens it, and it stays open or closed, also after a restart.
+
+- Up to three have a large card: the state and for how long, the folder and the branch, what it is about, how full its context is, and its agents and workflows. Up to eight have two lines, and more are one line each. In a low window they are smaller.
+- What it is about is what Claude wrote last while it works, the question while it asks, and once it has finished the beginning of the answer, or the question at its end. Before Claude has written anything, it is your message, after "You:". No model is asked for it, so it uses nothing of your plan.
+- A card keeps its place whatever its session does, and a new one comes last. Drag a card by the handle at its left, or press `Alt+Up` and `Alt+Down`. All windows have the same order. One that needs you has a red edge.
+- All workflows of a session are one line, such as "5 workflows · 14 agents running, 38 done". A click on it, or `Right` on the card, shows a line for each, until you close it.
+- A search looks through all sessions, as always. What it finds stands under the cards, which stay; when something it found is on top, the line says so. The filters of the View menu work on that part too.
+- The folders, with their **+** for a new session, are behind **All other sessions**. **+** above the list starts one in any folder.
+
+**Active sessions on top**, in the View menu under **Group and order**, turns this off. Then the list is as described below.
+
 ## The list
 
-Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
+Without the cards on top, and behind **All other sessions**, the list is by folder. Under their folder stand the sessions that run, are pinned, need you, ended with an error, are set aside or run in another program, and those that finished and that you have not read. All others are behind **Older** at the end of the list, by folder. While a search or a filter such as **Pinned** is on, everything it finds stands under its folder.
 
 A folder that has none of these, but was used in the last 7 days, still has its name in the list. A click on it shows its newest sessions right under it, those of its worktrees too, and the last line, such as "12 more", shows the rest; **Show fewer** in its place takes them away again. A second click on the folder closes it. While it is open, its sessions are not under **Older**, and the folder stays where it is when one of them starts.
 
@@ -57,9 +70,18 @@ The menu of a folder has **Stop all sessions…** while some run there, which na
 
 To bring back only some, choose them in [Tidy up sessions](#tidy-up-many-old-sessions).
 
+### Undo
+
+What is taken away or changed by mistake comes back with **Undo** in the status bar: an archive, a stop at an empty prompt, a new name, labels taken off, a session moved to another project, a folder or session dragged to another place, a bookmark with its note, a corrected line of a plan or todo list, a deleted track, scheduled task or saved prompt.
+
+- The line goes after some seconds, or when the next one comes. After that, type **undo** in the quick switcher: it lists the last 20 of this window, the newest first.
+- After a reload of the window only deleted tracks, removed projects, detached folders and deleted scheduled tasks are still in that list. When the window closes or Switchboard ends, the list is empty.
+- What was changed again since then, in another window too, stays as it is, and a message says so. After Undo of a new name, a move, labels, a corrected line or the archiving of several sessions, **Undo** is there again, for one pressed by mistake.
+- What cannot be brought back is asked about first, and the question says what is lost.
+
 ### Hide a folder
 
-**Hide folder** in **Folder settings…** takes a folder out of the lists, and the cross in the header of a worktree does the same for that one. Nothing is deleted. **Undo** is in the status bar for some seconds; later, **Add folder…** shows it again.
+**Hide folder** in **Folder settings…** takes a folder out of the lists, and the cross in the header of a worktree does the same for that one. Nothing is deleted. **Undo** is in the status bar; later, **Add folder…** shows it again too.
 
 **Add folder…** opens at the folder you used last, or at the one in **Where to look for new folders** in **Global settings**.
 
@@ -79,7 +101,7 @@ A narrow strip shows a sign for each open session, with its state and the first 
 
 `Ctrl+Shift+P` lists the sessions, up to 60 at a time. Archived ones are there only while they run, or when you type their ID or pull request. Type part of a name, folder or project and press `Enter`. If another window shows the session, that window comes to the front.
 
-Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. Sessions in whose conversation the words are come last, up to 10, with the line. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
+Typed text also finds projects and folders (**New session in …**), what the app can do now, such as **Rename this session** or **Open Stats**, and the global settings by their names. What you picked before comes first in its group. Sessions in whose conversation the words are come last, up to 10, with the line. A name that something had in an older version says where it is now. `Ctrl+Enter` on **New session in …** sets the options first. A full path that you paste offers **Add folder**.
 
 ### Back and forward
 
@@ -87,7 +109,7 @@ The side buttons of the mouse, `Alt+Left` and `Alt+Right`, or **More** in the Vi
 
 ### Search
 
-The box above the list finds words anywhere in your conversations, in any order, and shows the lines. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` or `Tuesday`, which is the last one before today, and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt**, in the box while you search, searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
+The box above the list finds words anywhere in your conversations, in any order, and shows the line under a session, unless its name says it already. The best match comes first: titles before text, your words before Claude's, then the newest. A folder, a day such as `14 March` or `Tuesday`, which is the last one before today, and `"an exact sentence"` work too, accents can be left out, and a typing error is mended when nothing matches. A click on a line opens the message history there. **Tt**, in the box while you search, searches titles only, and **Search in this folder** in the menu of a folder leaves out all others. The start of a session ID (6 characters or more), or a pull request such as `#123`, finds a session too.
 
 ## Tell sessions apart
 

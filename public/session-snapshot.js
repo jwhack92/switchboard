@@ -89,19 +89,24 @@ function asText(entry) {
   return text === null ? null : { text, isHalf: isHalfDrawn(entry.terminal) };
 }
 
-/** The terminal as it is (terminal-carry.js), or its text where that can't be had. Null when neither can. */
-function toHandOver(entry) {
+/**
+ * The terminal as it is (terminal-carry.js), or its text where that can't be had. Null when neither can.
+ * from: only the lines from that one on, and never as text (crash-copy.js).
+ */
+function toHandOver(entry, from = null) {
   let carried = null;
-  try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
+  try { carried = typeof TerminalCarry === 'undefined' ? null : TerminalCarry.take(entry, from ?? 0); } catch (e) { console.warn('[tearoff] the terminal goes as text', e); }
   const redraw = typeof ConsoleRedraw === 'undefined' ? null : ConsoleRedraw.stateOf(entry.terminal);
   const replaced = typeof ReplacedScreen === 'undefined' ? null : ReplacedScreen.stateOf(entry.terminal);
   if (carried) {
+    // The links that go with the lines before are not in here, and these can need one of them.
+    if (from !== null) TerminalCarry.addLinks(entry.terminal, carried.rows, [redraw?.before?.lines, replaced?.before, ...(replaced?.screens || []).map(({ rows }) => rows)].map((lines) => lines?.more || []));
     // Its lines have the region and the saved cursor with them. In a narrower window it gets a new size, and draws for that.
     const { buffer, _core } = entry.terminal;
     const isHalf = buffer.active.type === 'alternate' ? isHalfDrawn(entry.terminal) : !!_core?._charsetService?.charset;
     return { rows: { ...carried.rows, redraw, replaced, text: carried.text + unserialized(entry, '') }, text: '', isHalf };
   }
-  return asText(entry);
+  return from === null ? asText(entry) : null;
 }
 
 /**
@@ -157,7 +162,7 @@ function takeRowsIn(entry, rows) {
   const { terminal } = entry;
   writeInPieces(terminal, withoutForcedWraps(TerminalCarry.textOf(rows)) + rows.text, () => {
     TerminalCarry.goOn(entry, rows, { asText: true });
-    if (history && isNarrower && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resumeElsewhere(terminal, rows.redraw);
+    if (history && isNarrower && typeof ConsoleRedraw !== 'undefined') ConsoleRedraw.resumeElsewhere(terminal, rows.redraw, rows);
   });
 }
 
