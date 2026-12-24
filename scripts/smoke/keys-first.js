@@ -54,8 +54,9 @@ async function runChecks(run, out, results) {
       for (const { id, title } of [one, two]) {
         await page.click(`${row({ id })} .session-summary`, title);
         await says(page, id, 'stand-in ready', 25000); // the first waits for the copy of the program that keeps terminals
+        await page.typeLine('work'); // it runs behind claude.cmd, and says in its status file who it is
       }
-      await page.eval(`window.api.openTerminal('usual-shell', ${js(run.harbor)}, true, { type: 'terminal' })`);
+      await page.eval(`window.api.openTerminal('5e111111-1111-4111-8111-111111111111', ${js(run.harbor)}, true, { type: 'terminal' })`);
       const claudes = running(run).filter((p) => [one.id, two.id].includes(p.sessionId));
       if (claudes.length !== 2) throw new Error(`${claudes.length} stand-ins run, not 2`);
       for (const { pid } of claudes) await waitFor(`Claude Code ${pid} to come first`, () => isFirst(pid), 8000);
@@ -66,11 +67,14 @@ async function runChecks(run, out, results) {
     });
 
     await check('a page that was away comes first again when it is back, and after a reload', async () => {
+      // With the focus of the debugger (app.js) a page counts as seen, whatever its window does.
+      await page.send('Emulation.setFocusEmulationEnabled', { enabled: false });
       await inMain(`require('electron').BrowserWindow.getAllWindows()[0].minimize()`);
       await waitFor('the page to be out of sight', () => page.eval('document.hidden'), 8000);
       await sleep(500);
       await inMain(`require('electron').BrowserWindow.getAllWindows()[0].restore()`);
       await waitFor('the page to be in sight', () => page.eval('!document.hidden'), 8000);
+      await page.send('Emulation.setFocusEmulationEnabled', { enabled: true });
       await pageFirst('when it is back');
       await sleep(500); // and it stays so
       await pageFirst('a while later');

@@ -125,6 +125,12 @@ test('Linux: the bare name is looked into, and a folder made anew at once is ano
   assert.deepEqual([anew.errors.length, anew.closed], [1, 1]);
 });
 
+test('Linux: an event without a name is no sign when it is not known what was there', () => {
+  const h = fake('linux', { identityOf: () => null }).begin('/nowhere/watched');
+  h.say('rename', null);
+  assert.deepEqual([h.heard.length, h.errors.length, h.closed], [1, 0, 0]);
+});
+
 test('Linux: a file that is watched itself is always told by its name, also when it is gone', (t) => {
   const file = path.join(folder(t), 'a.txt');
   const h = fake('linux').begin(file);
