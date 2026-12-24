@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '24 December 2026, 03:00', entries: [
+    { id: 'file-folder', group: 'files', text: 'Import from the folder you last exported to: the dialog for a file opens where the last one was, also after a restart.', where: 'Settings: Import from a file. Also in the saved prompts, and for the export of a message history', show: 'setting:sv-carry-export', also: 'directory downloads save open location remember' },
+  ] },
   { title: '23 December 2026, 22:00', entries: [
     { id: 'active-top', group: 'sessions', text: 'Keep the sessions you work with on top of the list, as cards that say what each is at; a search finds all others.', where: 'The Sessions list. View menu, Group and order, Active sessions on top turns it off', also: 'only filter focus pinned workflow agents context summary' },
   ] },
