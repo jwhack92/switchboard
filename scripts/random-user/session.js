@@ -184,6 +184,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
   })), {});
   let done = 0;
   const passedOver = new Map();
+  const restless = new Map(); // rule -> how often it was broken at the end of a step in which something was wrong all the time, but nothing for long
   const used = new Set(); // what was done, as "cloud attach": to choose seeds by (seeds.js)
   try {
     run.word = Math.random().toString(36).slice(2, 10);
@@ -438,7 +439,10 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
           : ['runs unseen', 'lists differ'].includes(rule) ? POLL_MS + SETTLE_MS : /card|on top|in the list/.test(rule) ? CARD_MS : SETTLE_MS) * slower.times;
         const stays = lasting(state.found, Date.now()).filter((one) => one.forMs > patienceOf(one));
         if (stays.length || !state.found.length) return { ...state, found: stays };
-        if (Date.now() - from > RESTLESS_MS * slower.times) return { ...state, found: [] };
+        if (Date.now() - from > RESTLESS_MS * slower.times) {
+          for (const { rule, text } of state.found) restless.set(rule, { times: (restless.get(rule)?.times || 0) + 1, step: done, text });
+          return { ...state, found: [] };
+        }
         // The list holds its rows while the pointer is on it.
         if (state.found.some(({ rule }) => rule === 'lists differ') || isHeld) await awayFromList();
         await sleep(wait);
@@ -616,12 +620,12 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       Object.assign(typing, { expected: {}, got: {} });
       if (!found.length) continue;
       if (shoot) for (const [i, p] of app.pages.entries()) await p.screenshot(path.join(shoot, `window-${i + 1}.png`)).catch(() => {});
-      return { done, passedOver, used, failure: { ...found[0], step, all: found, looks } };
+      return { done, passedOver, restless, used, failure: { ...found[0], step, all: found, looks } };
     }
-    return { done, passedOver, used, failure: null };
+    return { done, passedOver, restless, used, failure: null };
   } catch (err) {
     const ended = run.app && run.app.exit;
-    return { done, passedOver, used, failure: { rule: ended ? 'the app ended' : `the run broke: ${nameOfError(err.message)}`, text: err.stack, step: steps[done - 1] || null, all: [], looks: [] } };
+    return { done, passedOver, restless, used, failure: { rule: ended ? 'the app ended' : `the run broke: ${nameOfError(err.message)}`, text: err.stack, step: steps[done - 1] || null, all: [], looks: [] } };
   } finally {
     if (run.app) for (const page of run.app.pages) page.ws.terminate();
     await cleanUp(run);

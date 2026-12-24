@@ -429,7 +429,7 @@ function createHands({ run, repo, inMain, typing, promised, isStarted, noteStopp
   Object.assign(STEPS, createDeskHands({ run, inMain, typing, promised,
     tools: { click, clickNth, pick, press, letters, sayTo, runningOne, isThere, comes, insert, button, windows, isStarted, noteStopped, isAlive, hear, crash, gone, mostWindows, MOST_OPEN: mostOpen, countOpen } }));
 
-  Object.assign(STEPS, createCardHands({ run, steps: STEPS, tools: { click, choose, press, inRowMenu, mouse, isThere, comes, isStarted, noteStopped, isAlive, isDeaf, rowOf, VIEW_MENU } }));
+  Object.assign(STEPS, createCardHands({ run, steps: STEPS, tools: { click, choose, press, inRowMenu, mouse, isThere, comes, isStarted, noteStopped, isAlive, rowOf, VIEW_MENU } }));
 
   const { forget } = STEPS;
   delete STEPS.forget;

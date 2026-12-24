@@ -20,6 +20,32 @@ const timeless = (text) => text.replace(/\s*\d+\s*(?:s|m|h|d|mo|y|min)\b(?: ago)
 const CARDS = `(async () => {
   if (activeTab !== 'sessions' || !sidebarContent.clientHeight || !projectReload.isOnScreen()) return null;
   const idsOf = (selector) => [...document.querySelectorAll(selector)].map((el) => el.dataset.sessionId);
+  const drawn = document.querySelector('#active-top > .active-cards');
+  const isLarge = ['large', 'two'].includes(drawn?.dataset.size);
+  const questions = isLarge ? await window.api.getWaitingQuestions().catch(() => []) : [];
+  const cards = await Promise.all([...drawn?.children || []].map(async (el) => {
+    const id = el.dataset.sessionId, session = sessionMap.get(id);
+    // One of a single line has only the number.
+    if (session && !el.classList.contains('card')) return { id, says: { context: el.querySelector('.handoff-chip')?.textContent || '' }, should: { context: handoffChipState(id)?.text || '' } };
+    if (!session) return { id };
+    const text = (part) => el.querySelector(part).textContent;
+    const question = questions.find((row) => row.sessionId === id)?.text.replace(/\\s+/g, ' ').trim() || '';
+    // A question can only be read in the window that has its terminal. When that was closed, the card has the words from before.
+    // And of one that prints on while it asks ('…', the end of a full screen) it is another one at each look.
+    const now = isLarge && ((question && !question.startsWith('…')) || stateForSession(session).state !== 'attention') && session.type !== 'terminal' ? await window.api.sessionNow(id).catch(() => null) : null;
+    // It can have been drawn anew while main read.
+    if (!el.isConnected || el.dataset.sessionId !== id) return { id };
+    const st = stateForSession(session), context = handoffContextFill(id), flows = ActiveModel.flowsText(st.workflows);
+    return { id, flowsOpen: !el.querySelector('.card-flow-lines').hidden,
+      says: { state: text('.card-state'), context: el.querySelector('.card-context').hidden ? '' : text('.card-tokens'), agents: text('.card-agents'), workflows: text('.card-flows'), lines: el.querySelectorAll('.card-flow').length, ...(now && { words: text('.card-says') }) },
+      should: {
+        state: ActiveModel.stateWords(st, { pill: SessionState.pillFor(st), sinceMs: SessionState.turnOf(sessionSignals.get(id)).sinceMs, usedMs: SidebarModel.usedMs(session), nowMs: Date.now(), ago: SidebarModel.ageText }),
+        context: context?.text || '', agents: ActiveModel.agentsText(st), workflows: flows ? flows.short + ' · ' + flows.long : '',
+        lines: flows && el.querySelector('.card-flows').getAttribute('aria-expanded') === 'true' ? ActiveModel.flowLines(st.workflows).length : 0,
+        ...(now && { words: ActiveModel.saysOf(st, { now, question }) }),
+      } };
+  }));
+  // All that follows is read at one moment, and not while main reads.
   const isOn = ActiveTop.isOn();
   const head = document.getElementById('others-head');
   const box = document.querySelector('#active-top > .active-cards');
@@ -35,36 +61,15 @@ const CARDS = `(async () => {
   const below = listed.filter(({ session }) => !top.has(session.sessionId) && !Attempts.holds(session) && !isBehind(session));
   // As it is laid out: while it slides to its place it is elsewhere on the screen.
   const placeOf = (el) => { let px = 0; for (let at = el; at; at = at.offsetParent) px += at.offsetTop; return px; };
-  const isLarge = !!box && ['large', 'two'].includes(box.dataset.size);
-  const questions = isLarge ? await window.api.getWaitingQuestions().catch(() => []) : [];
-  const cards = await Promise.all([...box?.children || []].map(async (el) => {
-    const id = el.dataset.sessionId, session = sessionMap.get(id);
-    const place = { id, top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight };
-    // One of a single line has only the number.
-    if (session && !el.classList.contains('card')) return { ...place, says: { context: el.querySelector('.handoff-chip')?.textContent || '' }, should: { context: handoffChipState(id)?.text || '' } };
-    if (!session) return place;
-    const st = stateForSession(session), text = (part) => el.querySelector(part).textContent;
-    const question = questions.find((row) => row.sessionId === id)?.text.replace(/\\s+/g, ' ').trim() || '';
-    // A question can only be read in the window that has its terminal. When that was closed, the card has the words from before.
-    const now = isLarge && (question || st.state !== 'attention') && session.type !== 'terminal' ? await window.api.sessionNow(id).catch(() => null) : null;
-    // It can have been drawn anew while main read.
-    if (!el.isConnected || el.dataset.sessionId !== id) return place;
-    const context = handoffContextFill(id), flows = ActiveModel.flowsText(st.workflows);
-    return { ...place, flowsOpen: !el.querySelector('.card-flow-lines').hidden,
-      says: { state: text('.card-state'), context: el.querySelector('.card-context').hidden ? '' : text('.card-tokens'), agents: text('.card-agents'), workflows: text('.card-flows'), lines: el.querySelectorAll('.card-flow').length, ...(now && { words: text('.card-says') }) },
-      should: {
-        state: ActiveModel.stateWords(st, { pill: SessionState.pillFor(st), sinceMs: SessionState.turnOf(sessionSignals.get(id)).sinceMs, usedMs: SidebarModel.usedMs(session), nowMs: Date.now(), ago: SidebarModel.ageText }),
-        context: context?.text || '', agents: ActiveModel.agentsText(st), workflows: flows ? flows.short + ' · ' + flows.long : '',
-        lines: flows && el.querySelector('.card-flows').getAttribute('aria-expanded') === 'true' ? ActiveModel.flowLines(st.workflows).length : 0,
-        ...(now && { words: ActiveModel.saysOf(st, { now, question }) }),
-      } };
+  const placed = [...document.querySelectorAll('#active-top > .active-cards > .session-item')].map((el) => ({
+    id: el.dataset.sessionId, top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight, ...cards.find(({ id }) => id === el.dataset.sessionId),
   }));
   const label = head?.querySelector('.fold-label').textContent || '';
   return {
-    window: myWindowId, isOn, isHeld: SidebarMotion.isHeld(), filtered, active: activeSessionId, size: box?.dataset.size || '', cards,
+    window: myWindowId, isOn, isHeld: SidebarMotion.isHeld(), filtered, active: activeSessionId, size: box?.dataset.size || '', cards: placed,
     scrolled: Math.round(sidebarContent.scrollTop), room: sidebarContent.clientHeight,
-    // The row that has the keyboard, by its session.
-    keyboard: sidebarContent.contains(document.activeElement) ? document.activeElement.closest('[id]')?.id || '' : '',
+    // What has the keyboard. Not what a mouse has left the focus on: that goes back to the terminal (sidebar-keys.js).
+    keyboard: sidebarContent.contains(document.activeElement) && document.activeElement.matches(':focus-visible') ? document.activeElement.closest('[id]')?.id || '' : '',
     order: JSON.parse(localStorage.getItem('activeOrder') || '[]'),
     drawn: rows.map((el) => el.dataset.sessionId), onTop: idsOf('#active-top .session-item'), pinnedOnTop: idsOf('#pinned-top .session-item'),
     // Of a folder that shows its newest alone the others have no row.
@@ -166,7 +171,7 @@ function judgePlaces(was, look, { still = false, isNew = () => false } = {}) {
 // --- The hands ---
 
 function createCardHands({ run, tools, steps }) {
-  const { click, choose, press, inRowMenu, mouse, isThere, comes, isStarted, noteStopped, isAlive, isDeaf, rowOf, VIEW_MENU } = tools;
+  const { click, choose, press, inRowMenu, mouse, isThere, comes, isStarted, noteStopped, isAlive, rowOf, VIEW_MENU } = tools;
   const say = JSON.stringify;
   const PARTS = { card: '#active-top .session-item', pinned: '#pinned-top .session-item', other: '#others-list .session-item' };
   /** The id of number n in this part of the list, counted round. */
@@ -178,11 +183,28 @@ function createCardHands({ run, tools, steps }) {
   const stopped = []; // those that can be started again
   const at = async (page, selector, part) => page.value(`(() => { const el = document.querySelector(${say(selector)}); if (!el?.getClientRects().length) return null; el.scrollIntoView({ block: 'nearest' }); const box = el.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height * ${part} }; })()`);
 
-  return {
-    others: async (page) => {
-      if (await page.value('activeTab !== "sessions"')) await click(page, '.sidebar-tab[data-tab="sessions"]');
-      return click(page, '#others-head:not(.is-found)');
-    },
+  const onSessions = async (page) => { await click(page, '#sidebar-expand-btn'); if (await page.value('activeTab !== "sessions"')) await click(page, '.sidebar-tab[data-tab="sessions"]'); };
+  const isInList = (page) => page.value('sidebarContent.contains(document.activeElement)');
+  /** With F6 and the arrows, as a user gets there. */
+  async function walkTo(page, id) {
+    if (await page.value('!!document.querySelector(KEY_LAYERS)')) return false;
+    if (!await isInList(page)) await page.key('F6', { keyCode: 117 });
+    if (!await isInList(page)) return false;
+    await page.key('Home', { keyCode: 36 });
+    for (let i = 0; i < 70 && await isInList(page); i++) {
+      if (await page.value('document.activeElement.id') === `si-${id}`) return true;
+      await page.key('ArrowDown', { keyCode: 40 });
+    }
+    return false;
+  }
+  /** Who wants something of a card goes there first, and mostly turns them on again. */
+  async function toCards(page, n) {
+    await onSessions(page);
+    if (n % 3 && !await page.value('ActiveTop.isOn()')) await hands.onTop(page, { on: true });
+  }
+
+  const hands = {
+    others: async (page) => { await onSessions(page); return click(page, '#others-head:not(.is-found)'); },
 
     async onTop(page, { on }) {
       if (await page.value('ActiveTop.isOn()') === on || !await choose(page, VIEW_MENU, 'Active sessions on top')) return false;
@@ -202,6 +224,7 @@ function createCardHands({ run, tools, steps }) {
         const again = stopped.splice(n % stopped.length, 1)[0];
         return steps.open(page, { s: SESSIONS.findIndex(({ id }) => id === again), how: 'click' });
       }
+      await toCards(page, n);
       const id = await nth(page, n, part) || await nth(page, n);
       if (!id) return false;
       const s = SESSIONS.findIndex((one) => one.id === id);
@@ -210,7 +233,7 @@ function createCardHands({ run, tools, steps }) {
       if (act === 'rename') return steps.rename(page, { s, end, at: number });
       if (act === 'pin') return steps.pin(page, { s });
       if (act === 'unread') return steps.unread(page, { s });
-      if (act === 'archive') { if (isStarted(id)) stopped.push(id); return steps.archive(page, { s, undo }); }
+      if (act === 'archive') { if (isStarted(id)) { stopped.push(id); noteStopped(id, false); } return steps.archive(page, { s, undo }); }
       if (act === 'back') return inRowMenu(page, id, 'Bring back');
       if (!isStarted(id)) return false;
       if (act === 'aside') {
@@ -230,19 +253,24 @@ function createCardHands({ run, tools, steps }) {
       stopped.push(id);
       if (!await comes(page, '.app-dialog', 10)) { noteStopped(id); return true; }
       if (end === 'Escape') { await sleep(650); await page.escape(); return true; }
-      noteStopped(id);
-      await sleep(650);
-      await page.sayYes();
-      for (let i = 0; i < 60 && isAlive(id) && !isDeaf(id); i++) await sleep(50);
+      noteStopped(id, false);
+      // It is asked once more when it began something meanwhile (askAndStop in app.js).
+      for (let asked = 0; asked < 3 && await isThere(page, '.app-dialog'); asked++) {
+        await sleep(650);
+        await page.sayYes();
+        for (let i = 0; i < 20 && isAlive(id) && (i < 4 || !await isThere(page, '.app-dialog')); i++) await sleep(50);
+      }
+      if (!await isThere(page, '.app-dialog')) noteStopped(id);
       return true;
     },
 
     /** By its handle or with the keys. Undo of a drag is in the status bar. */
     async moveCard(page, { n, to, how, undo }) {
+      await toCards(page, n);
       const [id, over] = [await nth(page, n), await nth(page, to)];
       if (!id || !over) return false;
       if (how !== 'drag') {
-        await page.value(`document.querySelector(${say(rowOf(id))}).focus()`);
+        if (!await walkTo(page, id)) return false;
         await page.key(how === 'Alt+Up' ? 'ArrowUp' : 'ArrowDown', { keyCode: how === 'Alt+Up' ? 38 : 40, modifiers: 1 });
         return true;
       }
@@ -260,13 +288,14 @@ function createCardHands({ run, tools, steps }) {
 
     /** Workflows of a session as Claude Code writes them, and their line on the card. */
     async flows(page, { n, act, at: number }) {
+      await toCards(page, n);
       // For all but the first there has to be a line. Main sees new workflows some seconds later.
       const withLine = act === 'begin' ? null : await page.value(`(() => { const all = [...document.querySelectorAll('#active-top .card-flows:not([hidden])')].filter((el) => el.getClientRects().length); return all.length ? all[${n} % all.length].closest('.session-item').dataset.sessionId : null; })()`);
       const id = withLine || await nth(page, n);
       if (!id) return false;
       if (act === 'click') return click(page, `${rowOf(id)} .card-flows`);
       if (act === 'Right' || act === 'Left') {
-        await page.value(`document.querySelector(${say(rowOf(id))}).focus()`);
+        if (!await walkTo(page, id)) return false;
         await page.key(`Arrow${act}`, { keyCode: act === 'Right' ? 39 : 37 });
         return true;
       }
@@ -307,14 +336,15 @@ function createCardHands({ run, tools, steps }) {
     /** With F6 into the list, some rows down, and on. */
     async walk(page, { down, end }) {
       if (await page.value('!!document.querySelector(KEY_LAYERS)')) return false;
-      if (!await page.value('sidebarContent.contains(document.activeElement)')) await page.key('F6', { keyCode: 117 }); // there it would lead away
-      if (!await page.value('sidebarContent.contains(document.activeElement)')) return false;
+      if (!await isInList(page)) await page.key('F6', { keyCode: 117 }); // there it would lead away
+      if (!await isInList(page)) return false;
       for (let i = 0; i < down; i++) await page.key('ArrowDown', { keyCode: 40 });
-      if (!await page.value('sidebarContent.contains(document.activeElement)')) return { found: [{ rule: 'the list lost the keyboard', text: `after F6 and ${down} times Down` }] };
+      if (!await isInList(page)) return { found: [{ rule: 'the list lost the keyboard', text: `after F6 and ${down} times Down` }] };
       if (end === 'Enter') await page.enter(); else if (end === 'Escape') await page.escape();
       return true;
     },
   };
+  return hands;
 }
 
 module.exports = { CARDS, judgeCards, judgeOrders, judgePlaces, createCardHands, timeless };

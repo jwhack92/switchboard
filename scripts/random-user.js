@@ -85,12 +85,14 @@ async function main() {
     fs.rmSync(shoot, { recursive: true, force: true });
     fs.mkdirSync(shoot);
     const told = [];
-    const { done, failure, passedOver } = await runSteps(steps, { ...start, out, ignore, windows, shoot, each: has('pictures'), logName: `${name}.log`, tell: (step, acted) => { told.push([step, acted]); if (has('tell')) console.log(line([step, acted])); } });
+    const { done, failure, passedOver, restless } = await runSteps(steps, { ...start, out, ignore, windows, shoot, each: has('pictures'), logName: `${name}.log`, tell: (step, acted) => { told.push([step, acted]); if (has('tell')) console.log(line([step, acted])); } });
     const seconds = Math.round((Date.now() - from) / 1000);
+    const notStill = [...restless].map(([rule, { times, step, text }]) => `     never still, ${times} times, last at step ${step}: ${rule}: ${text.slice(0, 300)}`);
     if (!failure) {
       clean += done;
       if (!has('pictures')) fs.rmSync(shoot, { recursive: true, force: true });
       console.log(`PASS ${name}: ${done} steps in ${seconds} s, ${[...passedOver.values()].reduce((a, b) => a + b, 0)} of them passed over`);
+      if (notStill.length) console.log(notStill.join('\n'));
       if (has('tell')) console.log(`     passed over: ${[...passedOver].sort((a, b) => b[1] - a[1]).map(([kind, n]) => `${kind} ${n}`).join(', ')}`);
       return;
     }
@@ -98,7 +100,7 @@ async function main() {
     clean += done - 1;
     fs.writeFileSync(path.join(shoot, 'failure.json'), JSON.stringify(failure, null, 1));
     console.log([`FAIL ${name}: ${failure.rule}, at step ${done} of ${steps.length}, after ${seconds} s`, `     ${failure.text.split('\n').slice(0, 4).join('\n     ')}`,
-      ...told.slice(-8).map(line), `     ${shoot}`].join('\n'));
+      ...notStill, ...told.slice(-8).map(line), `     ${shoot}`].join('\n'));
     if (!has('shortest')) return;
     let tries = 0;
     // Three times each: a fault that hangs on the timing does not come every time.
