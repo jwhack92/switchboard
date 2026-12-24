@@ -136,9 +136,22 @@ function createSessionSignals({
     // Two programs write into one transcript (cli-status.js): nobody can say whose turn has ended.
     if (cli?.shared && endedMs) return { isUnsure: true };
     return turnEndNow({
-      endedMs, enterMs: sig?.enterAtMs ?? 0, busyMs,
+      endedMs, enterMs: sig?.enterAtMs ?? 0, busyMs, nowMs: now(),
       promptMs: (sig?.turn?.id === currentId(session, key) && sig.turn.promptAtMs) || 0,
     });
+  }
+
+  const looksAgain = new WeakSet(); // records with a timer below
+
+  /** Nothing else happens when the doubt ends by itself, so the windows are told then. */
+  function lookAgain(session, untilMs) {
+    if (!Number.isFinite(untilMs) || looksAgain.has(session)) return;
+    looksAgain.add(session);
+    setTimer(() => {
+      looksAgain.delete(session);
+      const key = keyOfRecord(session);
+      if (key !== null) changed(key); // with a new doubt, entryFrom looks again
+    }, Math.max(0, untilMs - now()) + 50)?.unref?.();
   }
 
   /** An earlier id of a live session, or of one whose exit is kept. */
@@ -180,6 +193,7 @@ function createSessionSignals({
     const tasks = readable(session) ? tasksOf(key, session) : null;
     const turn = sig.turn && sig.turn.id === currentId(session, key) ? sig.turn : null;
     const end = turnEnd(key, session);
+    if (end?.isUnsure && sig.busy) lookAgain(session, end.untilMs);
     return {
       ...resting,
       live: !session.exited,

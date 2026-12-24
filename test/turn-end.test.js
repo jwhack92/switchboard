@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTurnEnd, turnEndNow } = require('../turn-end');
+const { createTurnEnd, turnEndNow, NO_LINE_MS } = require('../turn-end');
 const { createSessionSignals } = require('../session-signals');
 
 const NOW = Date.parse('2026-12-01T10:00:00.000Z');
@@ -77,18 +77,28 @@ test('an end from before the program was started is not one of it', () => {
 });
 
 test('the end counts only when it is later than all that can have begun a turn', () => {
-  const now = (more) => turnEndNow({ endedMs: 100, ...more });
+  const now = (more) => turnEndNow({ endedMs: 100, nowMs: 200, ...more });
   assert.deepEqual([now({}), now({ enterMs: 99, promptMs: 99, busyMs: 99 })], [{ overMs: 100 }, { overMs: 100 }]);
-  for (const later of [{ enterMs: 100 }, { promptMs: 100 }, { busyMs: 100 }, { busyMs: Infinity }]) assert.deepEqual(now(later), { isUnsure: true }, JSON.stringify(later));
-  assert.equal(turnEndNow({ endedMs: null, busyMs: 5 }), null);
+  for (const later of [{ enterMs: 100 }, { promptMs: 100 }, { busyMs: 100 }, { busyMs: Infinity }]) assert.equal(now(later).isUnsure, true, JSON.stringify(later));
+  assert.equal(turnEndNow({ endedMs: null, busyMs: 5, nowMs: 200 }), null);
+});
+
+test('what got no line in two minutes began no turn, and it is over since then only', () => {
+  const at = (nowMs, more) => turnEndNow({ endedMs: 100, nowMs, ...more });
+  const until = 300 + NO_LINE_MS;
+  for (const last of [{ enterMs: 300 }, { promptMs: 300, enterMs: 200 }, { busyMs: 300 }]) {
+    assert.deepEqual([at(until - 1, last), at(until, last)], [{ isUnsure: true, untilMs: until }, { overMs: until }], JSON.stringify(last));
+  }
+  assert.equal(at(1e15, { busyMs: Infinity }).isUnsure, true, 'nobody knows since when');
+  assert.equal(turnEndNow({ endedMs: null, enterMs: 300, nowMs: 1e15 }), null, 'its line is there');
 });
 
 function rig(session = {}) {
-  const h = { now: 1000, ended: null, changes: 0 };
+  const h = { now: 1000, ended: null, changes: 0, timers: [] };
   h.session = { _openedAt: 0, ...session };
   h.signals = createSessionSignals({
     activeSessions: new Map([['a', h.session]]), stopStateOf: () => 'none', faults: () => [], onChange: () => { h.changes++; },
-    now: () => h.now, setTimer: () => 0, clearTimer() {}, turnEndedMs: () => h.ended,
+    now: () => h.now, setTimer: (run, ms) => { h.timers.push({ run, ms }); return 0; }, clearTimer() {}, turnEndedMs: () => h.ended,
   });
   h.told = () => { const { busy, turnOverMs, turnUnsure } = h.signals.entry('a'); return { busy, turnOverMs, turnUnsure }; };
   return h;
@@ -123,6 +133,21 @@ test('the change to busy counts by the status file, whose time an app that was s
   assert.deepEqual(h.told(), { busy: true, turnOverMs: undefined, turnUnsure: true });
   delete h.session._cli;
   assert.equal(h.told().turnUnsure, true, 'no file: the title');
+});
+
+test('an Enter that began nothing holds the buttons back for two minutes, and then the windows are told', () => {
+  const h = rig({ _cli: { status: 'busy', at: 500 } });
+  h.signals.noteBusy(h.session, 'a', true);
+  h.ended = 2000;
+  h.now = 3000;
+  h.signals.noteInput(h.session, 'a', '\r'); // "/mcp", and Escape
+  const due = () => h.timers.filter((timer) => timer.ms >= NO_LINE_MS);
+  assert.deepEqual([h.told().turnUnsure, h.told().turnUnsure, due().length], [true, true, 1], 'one timer, however often it is asked');
+  h.now += due()[0].ms;
+  const before = h.changes;
+  due()[0].run();
+  assert.ok(h.changes > before);
+  assert.deepEqual(h.told(), { busy: true, turnOverMs: 3000 + NO_LINE_MS, turnUnsure: undefined });
 });
 
 test('with two programs on one conversation nobody can say whose turn has ended', () => {

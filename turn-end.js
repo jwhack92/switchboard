@@ -26,6 +26,13 @@ const ANSWER = /^<local-command-std(?:out|err)>/;
 const CAVEAT = /^<local-command-caveat>/;
 const INTERRUPTED = /^\[Request interrupted/;
 
+/**
+ * What begins a turn has its line in the transcript at once, or after the hook that looks at the prompt,
+ * which has a minute. An Enter in a menu, on an empty prompt or for "/mcp" never gets one, and neither does
+ * a question of a workflow's agent, after which the program says "busy" anew. So after this time without a line, none began.
+ */
+const NO_LINE_MS = 2 * 60000;
+
 /** The time a line carries, or 0. */
 function lineTime(line) {
   const at = line.lastIndexOf(TIME);
@@ -113,13 +120,17 @@ function createTurnEnd(openedAt = 0) {
  *   enterMs      the last Enter that went into the terminal
  *   promptMs     the last prompt that the hook saw (session-signals.js)
  *   busyMs       since when the program says that it works; null when it does not
- * → { overMs }; { isUnsure: true }, a turn had ended, and what came after it can have begun one
- * that the transcript does not show yet; or null, a turn runs, or nothing is known.
+ *   nowMs        the time
+ * → { overMs }, since when it is certain that no turn runs; { isUnsure: true, untilMs }, a turn had
+ * ended, and what came after it can have begun one that the transcript does not show yet;
+ * or null, a turn runs, or nothing is known.
  */
-function turnEndNow({ endedMs, enterMs = 0, promptMs = 0, busyMs = null }) {
+function turnEndNow({ endedMs, enterMs = 0, promptMs = 0, busyMs = null, nowMs }) {
   if (!endedMs) return null;
-  const isLast = !(enterMs >= endedMs) && !(promptMs >= endedMs) && (busyMs === null || busyMs < endedMs);
-  return isLast ? { overMs: endedMs } : { isUnsure: true };
+  const lastMs = Math.max(enterMs, promptMs, busyMs ?? 0);
+  if (lastMs < endedMs) return { overMs: endedMs };
+  const untilMs = lastMs + NO_LINE_MS;
+  return nowMs >= untilMs ? { overMs: untilMs } : { isUnsure: true, untilMs };
 }
 
-module.exports = { createTurnEnd, turnEndNow, lineTime };
+module.exports = { createTurnEnd, turnEndNow, lineTime, NO_LINE_MS };
