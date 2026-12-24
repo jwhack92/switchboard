@@ -7,7 +7,7 @@
 // into the header and says which session is on screen.
 //
 // Reads when called: messageAllList (message-all-delivery.js), messageCopyText
-// (message-all-view.js), showCopyNote (copy-text.js).
+// (message-all-view.js), showCopyNote (copy-text.js), ignoreHeldKey (quick-switcher.js).
 
 (function () {
   'use strict';
@@ -55,12 +55,19 @@
     button.hidden = false;
   }
 
-  async function press(event) {
+  function press(event) {
+    if (event.detail > 1) return; // the second click of two would take back what the first one asked for
+    // Not after a key: one that is held would go on into the terminal. Nor does it press again and again.
+    if (event.detail > 0) leave(); else ignoreHeldKey();
+    return act();
+  }
+
+  /** only: what the entry of an open menu said; when that is over by now, nothing. */
+  async function act(only = null) {
     const { id, lost } = shown;
     const copy = lastTry(id);
     const { does, title } = view(lost, copy);
-    // Not after a key: one that is held would go on into the terminal.
-    if (event.detail > 0) leave();
+    if (only && does !== only) return;
     if (does === 'say') showCopyNote(title);
     if (does === 'cancel') window.api.messageAllCancel(copy.messageId, copy.copyId);
     if (does !== 'connect') return;
@@ -101,6 +108,14 @@
     paint();
   }
 
+  /** For the "…" menu of the header: a very narrow one has no room for the button (looks.css). */
+  function menuItems() {
+    const { id, lost } = shown;
+    if (!id || !lost) return [];
+    const { text, title, does } = view(lost, lastTry(id));
+    return [{ label: text, title, disabled: !does, onClick: () => act(does) }];
+  }
+
   /** The button, for the header. leave(): the keyboard goes to the terminal. */
   function create(options) {
     ({ leave } = options);
@@ -113,5 +128,5 @@
     return button;
   }
 
-  window.LinkAgain = { create, show, listChanged };
+  window.LinkAgain = { create, show, listChanged, menuItems };
 })();

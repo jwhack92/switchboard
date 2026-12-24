@@ -42,6 +42,11 @@ async function checkLinkAgain({ out, check, picture, start, open, quit, file, se
           return [...button.parentElement.children].some((el) => el !== button && el.offsetWidth && el.getBoundingClientRect().left < at.right - 1 && el.getBoundingClientRect().right > at.left + 1 && el.getBoundingClientRect().top < at.bottom && el.getBoundingClientRect().bottom > at.top) ? 'it lies over another button' : '';
         })()`);
         if (wrong) throw new Error(`at ${percent} percent: ${wrong}`);
+        await page().click('#header-more-btn', 'the menu of the header');
+        await page().waitFor('the menu to have it too', `[...document.querySelectorAll('.ctx-item')].some((el) => el.textContent.trim() === 'Connect again')`);
+        await page().screenshot(path.join(out, `link-again-menu-800-at-${percent}.png`));
+        await page().escape();
+        await page().waitFor('the menu to go', `!document.querySelector('.ctx-item')`);
       }
     } finally { await page().send('Emulation.clearDeviceMetricsOverride'); }
   }

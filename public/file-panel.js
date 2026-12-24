@@ -1122,7 +1122,8 @@ function updateMcpIndicator() {
 /** For the "…" menu of the header (header-more.js), while it is on. */
 function ideEmulationItems(sessionId) {
   const state = filePanelState.get(sessionId);
-  if (!state?.mcpActive || state.mcpLost) return [];
+  if (state?.mcpLost) return window.LinkAgain?.menuItems() || [];
+  if (!state?.mcpActive) return [];
   return [{
     label: 'IDE emulation', hint: 'on', title: 'Claude Code shows its diffs and files here. A click shows the setting.',
     onClick: () => viewHistory.during(() => window.SettingsFind.show('sv-mcp-emulation')),

@@ -302,10 +302,10 @@ test('the line that waits is no reason to ask before a stop: with the session it
 // --- The page ---
 
 function page() {
-  const h = { chosen: [], canceled: [], notes: [], left: 0, reply: { ok: true, id: 1 }, document: { activeElement: null } };
+  const h = { chosen: [], canceled: [], notes: [], left: 0, held: 0, reply: { ok: true, id: 1 }, document: { activeElement: null } };
   h.document.createElement = (tag) => new Element(tag);
   h.ctx = vm.createContext({
-    document: h.document, messageAllList: [], messageCopyText, showCopyNote: (text) => h.notes.push(text),
+    document: h.document, messageAllList: [], messageCopyText, ignoreHeldKey: () => h.held++, showCopyNote: (text) => h.notes.push(text),
     window: { api: {
       sessionModelChoose: async (choice, ids) => { h.chosen.push([choice.what, choice.value, ...ids]); return h.reply; },
       messageAllCancel: (...args) => h.canceled.push(args),
@@ -398,4 +398,32 @@ test('a refusal is said, and the keyboard goes to the terminal when the button t
   h.document.activeElement = h.button;
   h.link.show('a', false);
   assert.equal(h.left, 1);
+});
+
+test('one press is one press: the second click of two takes nothing back, and a held key is not pressed again', async () => {
+  const h = page();
+  h.link.show('a', true);
+  await h.click(1);
+  h.copy({ state: 'waiting' });
+  await h.click(2);
+  assert.deepEqual([h.chosen.length, h.canceled], [1, []]);
+  assert.equal(h.held, 0);
+  await h.click(0);
+  assert.equal(h.held, 1, 'its repeats are dropped until it comes up');
+});
+
+test('the menu of the header has it too, for a header that is too narrow for the button', async () => {
+  const h = page();
+  h.link.show('a', false);
+  assert.equal(h.link.menuItems().length, 0);
+  h.link.show('a', true);
+  const [item, ...rest] = h.link.menuItems();
+  assert.deepEqual([rest.length, item.label, item.disabled], [0, 'Connect again', false]);
+  await item.onClick();
+  assert.deepEqual(h.chosen, [['ide', 'connect', 'a']]);
+  h.copy({ state: 'waiting' });
+  await item.onClick();
+  assert.deepEqual([h.chosen.length, h.canceled], [1, []], 'the menu stood open, and the entry still said Connect again');
+  h.copy({ state: 'sending' });
+  assert.equal(h.link.menuItems()[0].disabled, true);
 });
