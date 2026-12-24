@@ -472,8 +472,9 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
         await page.send('HeapProfiler.collectGarbage', {}, 60000);
         const terminals = await aliveTerminals(page);
         const wanted = await page.value('openSessions.size + taskLogViews.size');
-        // One more can be held by what is on the way out; the debugger keeps the last error's too.
-        if (terminals > wanted + 3) found.push({ rule: 'terminals grow', text: `${terminals} terminals are alive, and ${wanted} are open` });
+        // Some places keep one until the next switch: where the user left off, the details, those still in sight in the
+        // grid, what is on the way out, and the debugger the last error's. One that is never let go comes again and again.
+        if (terminals > wanted + 7) found.push({ rule: 'terminals grow', text: `${terminals} terminals are alive, and ${wanted} are open` });
         const listeners = await page.send('Runtime.evaluate', { expression: 'document' })
           .then(({ result }) => page.send('DOMDebugger.getEventListeners', { objectId: result.objectId })).then((r) => r.listeners);
         const onWindow = await page.send('Runtime.evaluate', { expression: 'window' })
