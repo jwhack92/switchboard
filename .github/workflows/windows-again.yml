@@ -1,0 +1,106 @@
+name: One set on Linux, several times
+
+# All checks of the real app on the console of Windows 11, which differs from that of
+# Windows 10: Windows Server 2025 is of the same generation. In parts, each on a computer
+# of its own, where no other app takes the clipboard or the keyboard.
+# Push a commit to the branch check/windows to have it checked.
+on:
+  push:
+    branches: [check/quit-way]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [c1, c2, c3, c4, c5, c6, c7, c8]
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    env:
+      SMOKE_PATIENCE: 2 # a slow computer: a limit that is reached says nothing about the app
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # Those that test.yml kept on main.
+      - name: Installed packages of an earlier run
+        id: packages
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: packages-1-ubuntu-latest-node24-${{ hashFiles('package-lock.json', 'package.json', 'scripts/postinstall.js') }}
+
+      - uses: actions/setup-python@v5
+        if: steps.packages.outputs.cache-hit != 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        if: steps.packages.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          JOBS: max
+        run: python -m pip install setuptools && npm ci
+
+      - name: Checks
+        shell: bash
+        run: |
+          npm run bundle:codemirror
+          set -- --keep
+          export ELECTRON_ENABLE_STACK_DUMPING=1 ELECTRON_ENABLE_LOGGING=1
+          # Only up to the first quit, which is where it was seen.
+          sed -i "s/^  await check('they take what is typed/  if (process.env.ONLY_QUIT) return;\n&/" scripts/smoke/keep-running.js
+          export ONLY_QUIT=1
+          way="as it was: quit inside of the evaluation"
+          case ${{ matrix.part }} in c5|c6|c7|c8)
+            sed -i "s/expression: .process.mainModule.require('electron').app.quit().  *}/expression: \"const { app } = process.mainModule.require('electron'); setImmediate(() => app.quit()); 0\" }/" scripts/smoke/keep-running.js
+            way="quit after the evaluation";;
+          esac
+          grep -c "setImmediate(() => app.quit())" scripts/smoke/keep-running.js || true
+          good=0; bad=0; ok=0; until=$((SECONDS + 1300))
+          while [ $SECONDS -lt $until ]; do
+            if xvfb-run -a node scripts/smoke/run.js "$@" --out smoke-output/now > one.log 2>&1; then good=$((good+1)); else
+              bad=$((bad+1)); ok=1
+              grep -E '^(FAIL|NOTE)' one.log | cut -c1-250 | head -8 >> smoke.log
+              grep -A24 'Received signal' smoke-output/now/keep.log | cut -c1-200 | sed 's/^/NOTE /' | head -26 >> smoke.log || true
+            fi
+            rm -rf smoke-output/now
+          done
+          echo "NOTE $way: $good good, $bad bad" >> smoke.log
+          echo "PASS end" >> smoke.log
+          cat smoke.log
+          exit $ok
+
+      # Notices can be read without a login. What failed comes first: GitHub cuts one after 4096 characters.
+      - name: Results
+        if: always()
+        shell: bash
+        run: |
+          c=$({ grep -hE '^(FAIL|NOTE) |checks passed' smoke.log; grep -hE '^PASS ' smoke.log | cut -c1-90; } | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
+          echo "::notice title=Part ${{ matrix.part }}::${c:-no result lines found}"
+
+      - name: Name of the pictures
+        if: failure()
+        id: name
+        shell: bash
+        run: echo "part=$(echo '${{ matrix.part }}' | tr / -)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the pictures
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-${{ steps.name.outputs.part }}
+          path: |
+            smoke.log
+            smoke-output
+          retention-days: 5
