@@ -638,7 +638,7 @@ function showAddProjectDialog(path = '') {
 
 // --- In-page confirm and alert ---
 // Nothing in the renderer opens a native confirm() or alert() box any more.
-// On Windows, closing one can leave this Electron (41.0.3) window in a state
+// On Windows, closing one can leave an Electron window (41; 44.5 has a fix, see focus-watch.js) in a state
 // where key-down still arrives but typed characters are dropped, until the
 // window is deactivated and activated again. Electron PR 54380 describes it;
 // its fix went to the 43, 44 and 45 lines only. Jason, the third time in one

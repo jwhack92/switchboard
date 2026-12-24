@@ -4,6 +4,8 @@ const path = require('path');
 const fs = require('fs');
 
 if (require.main === module) {
+  installElectron(path.join(__dirname, '..'));
+
   // Install native dependencies for Electron
   try {
     execSync('npx electron-builder install-app-deps', { stdio: 'inherit' });
@@ -61,8 +63,22 @@ function findFiles(dir, suffix) {
   return results;
 }
 
+/**
+ * Download the Electron binary during the install. Since version 42 the electron
+ * package leaves that to the first require('electron'): the test files, which run
+ * in parallel, then download into one folder at once, and scripts/launcher.cs
+ * finds no dist\electron.exe. install.js returns at once when the binary is there.
+ * A failure is thrown, so it fails the install, as electron's own script did.
+ */
+function installElectron(root, run = execFileSync) {
+  const installer = path.join(root, 'node_modules', 'electron', 'install.js');
+  if (!fs.existsSync(installer)) return false;   // npm ci --omit=dev
+  run(process.execPath, [installer], { stdio: 'inherit' });
+  return true;
+}
+
 function codesignFile(file, sign = execFileSync) {
   sign('codesign', ['--sign', '-', '--force', file], { stdio: 'ignore' });
 }
 
-module.exports = { findFiles, codesignFile };
+module.exports = { findFiles, codesignFile, installElectron };
