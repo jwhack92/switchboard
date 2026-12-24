@@ -128,9 +128,7 @@ async function runChecks(run, out, results) {
 
   await check('after a quit the first look says all that happened, once, and when', async () => {
     const pids = Object.fromEntries(running(run).map((p) => [p.sessionId, p.pid]));
-    const main = await app.main();
-    await main.send('Runtime.evaluate', { expression: `process.mainModule.require('electron').app.quit()` });
-    main.ws.terminate(); // the app does not end while a debugger is connected
+    await app.quit();
     const button = `[...document.querySelectorAll('dialog.quit-question button')].find((el) => el.textContent === 'Close, sessions go on')`;
     const asked = await waitFor('the question', async () => { for (const one of app.pages) if (await one.eval(`!!${button}`)) return one; return null; });
     await sleep(450); // a click sooner than this is taken for a slip

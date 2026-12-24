@@ -55,9 +55,7 @@ async function runChecks(run, out, results) {
   /** Ends the app as "Quit" does, and answers its question by the button with these words. */
   const quit = async (words) => {
     await sleep(700); // the record of the open sessions is written 0.5 s after a change
-    const main = await app.main();
-    await main.send('Runtime.evaluate', { expression: `process.mainModule.require('electron').app.quit()` });
-    main.ws.terminate(); // the app does not end while a debugger is connected
+    await app.quit();
     const button = `[...document.querySelectorAll('dialog.quit-question button')].find((el) => el.textContent === ${JSON.stringify(words)})`;
     const asked = await waitFor('the question', async () => {
       for (const one of app.pages) if (await one.eval(`!!${button}`)) return one;
@@ -159,7 +157,9 @@ async function runChecks(run, out, results) {
       [one, asks.id, ['stand-in ready', 'heard: before']], [one, works.id, ['heard: tide', 'the tide is high']], [one, terminal, ['\nboats']], [two, calm.id, ['heard: calm']],
     ]);
     const back = servers();
-    if (Object.keys(back).length !== 4 || !Object.entries(back).every(([port, pid]) => ports.includes(port) && pid === app.child.pid)) throw new Error(`the servers: ${JSON.stringify(back)}, before: ${ports}`);
+    // Another program can have taken a port meanwhile. Then the session goes on without its server, and the app says so.
+    const taken = (fs.readFileSync(path.join(out, 'keep.log'), 'utf8').match(/goes on without the app's files and diffs: .*EADDRINUSE/g) || []).length;
+    if (Object.keys(back).length + taken !== 4 || !Object.entries(back).every(([port, pid]) => ports.includes(port) && pid === app.child.pid)) throw new Error(`the servers: ${JSON.stringify(back)}, before: ${ports}, taken: ${taken}`);
     await second.waitFor('word of the one that ended', `document.querySelector(${JSON.stringify(row(ends))})?.classList.contains('response-ready') && stateForId(${JSON.stringify(ends.id)}).word === 'exited 4'`);
     await waitFor('the line that counts it, in one of the windows', async () => (await Promise.all(app.pages.map((one) => one.eval('statusNotes.some((n) => /1 failed/.test(n.text))')))).filter(Boolean).length === 1);
     await picture(second);
