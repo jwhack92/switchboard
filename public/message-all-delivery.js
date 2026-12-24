@@ -122,6 +122,7 @@ function applyMessageAll(list, look) {
   messageAllList = list;
   if (typeof paintMessageAll === 'function') paintMessageAll();
   window.ModelChoice?.listChanged();
+  window.LinkAgain?.listChanged();
   if (look === true) deliverMessages();
 }
 

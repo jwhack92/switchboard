@@ -29,6 +29,7 @@ test('one that rests loses nothing, with a status file or without one', async ()
 test('what no window can know, or not yet, is a reason to ask, and each has a sentence', async () => {
   const reasons = [
     [{ word: 'shell' }, 'behind'], [{ goesOn: true }, 'behind'], [{ signals: { work: { agents: 1 } } }, 'behind'], [{ signals: { workflows: { count: 1 } } }, 'behind'],
+    [{ signals: { busy: true, turnOverMs: 5 }, word: 'busy' }, 'behind'],
     [{ word: 'busy' }, 'working'], [{ signals: { busy: true } }, 'working'],
     [{ word: 'waiting' }, 'asking'], [{ signals: { needsYou: true } }, 'asking'],
     [{ hasNext: true }, 'next'], [{ signals: { limit: { goOn: true } } }, 'next'],

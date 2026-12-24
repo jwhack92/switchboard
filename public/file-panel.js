@@ -648,9 +648,12 @@ function getSessionState(sessionId) {
   return filePanelState.get(sessionId);
 }
 
-function setSessionMcpActive(sessionId, active) {
+/** leftId: the conversation its terminal went on from by /resume. A lost link is of the terminal, and goes along. */
+function setSessionMcpActive(sessionId, active, leftId = null) {
   const state = getSessionState(sessionId);
   state.mcpActive = active;
+  const left = leftId && filePanelState.get(leftId);
+  if (left) { state.mcpLost = left.mcpLost; left.mcpLost = false; }
   if (currentPanelSessionId === sessionId) updateMcpIndicator();
 }
 
@@ -694,6 +697,7 @@ function leaveShown() {
  */
 function releaseFilePanel(sessionId) {
   const state = filePanelState.get(sessionId);
+  if (state) state.mcpLost = false; // it can come back while another window shows it. Main says it again to the one that opens it
   if (state?.finder && state.finder !== shownFinder) dropFinder(state);
   for (const tab of filePanelState.get(sessionId)?.tabs.tabs || []) {
     if (tab.type !== 'file') continue;
@@ -1112,19 +1116,14 @@ function updateMcpIndicator() {
     filesToggleEl.style.display = (currentPanelSessionId && sessionProjectPath(currentPanelSessionId))
       ? '' : 'none';
   }
-  if (!mcpIndicatorEl) return;
-  if (!currentPanelSessionId) {
-    mcpIndicatorEl.style.display = 'none';
-    return;
-  }
-  const state = filePanelState.get(currentPanelSessionId);
-  mcpIndicatorEl.style.display = state?.mcpLost ? '' : 'none';
+  window.LinkAgain?.show(currentPanelSessionId, filePanelState.get(currentPanelSessionId)?.mcpLost);
 }
 
 /** For the "…" menu of the header (header-more.js), while it is on. */
 function ideEmulationItems(sessionId) {
   const state = filePanelState.get(sessionId);
-  if (!state?.mcpActive || state.mcpLost) return [];
+  if (state?.mcpLost) return window.LinkAgain?.menuItems() || [];
+  if (!state?.mcpActive) return [];
   return [{
     label: 'IDE emulation', hint: 'on', title: 'Claude Code shows its diffs and files here. A click shows the setting.',
     onClick: () => viewHistory.during(() => window.SettingsFind.show('sv-mcp-emulation')),
@@ -1420,7 +1419,7 @@ async function handleDiffAction(tab, action) {
 
 // ── IDE emulation Indicator ─────────────────────────────────────────
 
-let mcpIndicatorEl = null;
+let mcpIndicatorEl = null; // link-again.js
 
 function addMcpToggle() {
   const controls = document.getElementById('terminal-header-controls');
@@ -1440,11 +1439,7 @@ function addMcpToggle() {
   controls.appendChild(filesToggleEl);
 
   // Only what went wrong. While it is on, "…" says so.
-  mcpIndicatorEl = document.createElement('span');
-  mcpIndicatorEl.className = 'mcp-toggle';
-  mcpIndicatorEl.textContent = 'No IDE emulation';
-  mcpIndicatorEl.title = 'This session went on while Switchboard was closed, and Claude Code did not connect to it again. Diffs and files of this session do not open here. To get that back, stop the session and open it again.';
-  mcpIndicatorEl.style.display = 'none';
+  mcpIndicatorEl = window.LinkAgain.create({ leave: focusTerminal });
 
   const stopBtn = document.getElementById('terminal-stop-btn');
   if (stopBtn) {

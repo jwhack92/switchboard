@@ -41,7 +41,7 @@ function rig({ store = new Map() } = {}) {
       for (const [key, session] of h.map) if (key === id || session.priorIds?.includes(id)) return { id: key, session };
       return { id, session: null };
     },
-    signalsOf: (id) => h.signals.entry(id), turnEnd: async () => h.end,
+    signalsOf: (id) => (h.more ? { ...h.signals.entry(id), ...h.more } : h.signals.entry(id)), turnEnd: async () => h.end,
     now: () => h.T, setTimer, clearTimer,
   });
   h.rec = { _openedAt: NOW };
@@ -331,6 +331,25 @@ test('paused by the user: nothing goes until Go on, and a list can be written be
   await h.call('goOn', 'a');
   await h.pass(1100);
   assert.deepEqual(h.texts(), ['one']);
+});
+
+test('Send now does not wait for a workflow or an agent that goes on after the turn, and the list does', async () => {
+  for (const goesOn of [{ workflows: { count: 1 } }, { work: { agents: 1, more: 0, list: [] } }]) {
+    const h = rig();
+    h.more = { busy: true, turnOverMs: 1, ...goesOn };
+    await h.add('one');
+    await h.pass(60000);
+    assert.deepEqual(h.texts(), []);
+    assert.match((await h.view()).state, /still (?:runs|works)/);
+    h.more = { ...h.more, turnOverMs: undefined, turnUnsure: true };
+    assert.deepEqual(await h.call('sendNow', 'a', (await h.view()).items[0].id), { sent: false, why: 'It is not certain yet that no turn of it runs.' });
+    h.more = { ...h.more, turnOverMs: 1, turnUnsure: undefined };
+    const answer = h.call('sendNow', 'a', (await h.view()).items[0].id);
+    await tick();
+    assert.deepEqual(h.texts(), ['one']);
+    h.done('sent');
+    assert.deepEqual(await answer, { sent: true, why: '' });
+  }
 });
 
 test('Send now: this one, also out of a paused list, which stays paused; not while Claude works', async () => {

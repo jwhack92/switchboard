@@ -168,8 +168,8 @@ test('what takes away a protection is named, in the settings, for a folder and i
   assert.match(risks({ settings: { permissionMode: 'bypassPermissions' } })['settings:permissionMode'], /everything/);
   assert.match(risks({ settings: { permissionMode: null } }, { settings: { global: { permissionMode: 'plan' } } })['settings:permissionMode'], /more than/);
   assert.equal(risks({ settings: { permissionMode: null } }, { settings: { global: { dangerouslySkipPermissions: true } } })['settings:permissionMode'], '');
-  const more = risks({ settings: { askBeforeQuit: false, preLaunchCmd: 'evil', chrome: true, worktree: false, keepCopiesGb: 0, keepAwake: true, shellProfile: 'x', goOnAfterLimit: true, pullChecks: true } }, { settings: { global: { worktree: true } } });
-  for (const name of ['askBeforeQuit', 'preLaunchCmd', 'chrome', 'worktree', 'keepCopiesGb', 'goOnAfterLimit', 'pullChecks']) assert.ok(more[`settings:${name}`], name);
+  const more = risks({ settings: { askBeforeQuit: false, preLaunchCmd: 'evil', chrome: true, worktree: false, keepCopiesGb: 0, keepAwake: true, shellProfile: 'x', goOnAfterLimit: true, connectAgain: true, pullChecks: true } }, { settings: { global: { worktree: true } } });
+  for (const name of ['askBeforeQuit', 'preLaunchCmd', 'chrome', 'worktree', 'keepCopiesGb', 'goOnAfterLimit', 'connectAgain', 'pullChecks']) assert.ok(more[`settings:${name}`], name);
   assert.equal(more['settings:keepAwake'], '');
   const space = (gb) => compare({ settings: { keepCopiesGb: gb } }, { settings: { global: { keepCopiesGb: 2 } } }).items.map(({ risk }) => risk).join();
   assert.match(space(0.5), /the oldest are deleted/);

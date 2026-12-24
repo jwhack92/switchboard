@@ -12,7 +12,8 @@
 //
 // A change of the model or the effort (public/model-choice.js) is such a message too:
 // "/model <name>" or "/effort <level>". It alone waits until the turn has ended, and
-// afterwards it is looked up what Claude Code answered.
+// afterwards it is looked up what Claude Code answered. So does "/mcp reconnect ide" (link-again.js).
+// A workflow that goes on after the turn holds none of them up, though the program says "busy" (turn-end.js).
 
 const { bracketedPaste, TERMINAL_REPLY } = require('./public/prompt-text');
 const { lineOf, readAnswer } = require('./public/model-words');
@@ -59,15 +60,16 @@ const keysFor = (text) => bracketedPaste(text);
  *   keyMs       how long ago the user typed into the session (Infinity: never)
  *   behind      main has output that was not on the screen when it was read
  *   isCommand   it is for an idle session only
+ *   isUnsure    a turn had ended, and what came after it may have begun another one
  */
-function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind, isCommand = false }) {
+function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind, isCommand = false, isUnsure = false }) {
   if (stopState !== 'none') return 'stopping';
   if (asked || screen === 'question') return 'question';
   if (!(keyMs >= NOTICE_MS)) return 'typing';
   if (screen === 'draft') return 'draft';
   if (screen !== 'empty' && screen !== 'working') return 'screen';
   if (typeof titleBusy !== 'boolean') return 'starting';
-  if (isCommand && (titleBusy || screen === 'working')) return 'turn';
+  if (isCommand && (titleBusy || screen === 'working')) return isUnsure && screen !== 'working' ? 'unsure' : 'turn';
   if (!titleBusy && !(idleMs >= (screen === 'working' ? ODD_IDLE_MS : NOTICE_MS))) return 'settling';
   return behind ? 'changing' : '';
 }
@@ -84,9 +86,10 @@ function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind
  * turns               typing-turns.js: no other part of the app types into the session at the same time
  * answerTo(session, what, sentAtMs)   what its transcript says about a change of the model or effort, or '' (session-model.js)
  * onAnswer(session, what, said, sentAtMs)   what Claude Code said to such a change
+ * turnEnd(session)    { overMs }, { isUnsure } or null (session-signals.js)
  */
 function createMessageAll({
-  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', onAnswer = () => {}, turns = ALONE, log,
+  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', onAnswer = () => {}, turnEnd = () => null, turns = ALONE, log,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let messages = [];              // oldest first
@@ -96,6 +99,8 @@ function createMessageAll({
 
   const live = (session) => !!session && !session.exited && !session.isPlainTerminal;
   const underWay = (copy) => copy.state === 'waiting' || copy.state === 'sending';
+  /** "/mcp reconnect ide" (link-again.js) is for the program, whatever conversation is in it, and nobody misses it. */
+  const isForLink = (copy) => copy.message.choice?.what === 'ide';
   /** It was for a failure that is over. */
   const hasGoneOn = ({ failedAtMs, session }) => failedAtMs !== undefined && (!session.sig?.failed || session.sig.failedAtMs !== failedAtMs);
   const copiesOf = (session) => messages.flatMap((m) => m.copies).filter((c) => c.session === session);
@@ -112,13 +117,17 @@ function createMessageAll({
 
   /**
    * Whether it works, and how long it has not: by its titles, or by its status file while there was no title.
-   * For a command by the file whenever it speaks: its title can stay busy after a turn.
+   * For a command by the file whenever it speaks: its title can stay busy after a turn. And both can while a
+   * workflow runs: then the end of the turn counts, as the transcript has it.
    */
   function activity(session, isCommand = false) {
     const file = session._cli;
     const byFile = (isCommand || typeof session._titleBusy !== 'boolean') && (file?.status === 'busy' || file?.status === 'idle');
     const since = byFile ? file.at : session._idleSince;
-    return { titleBusy: byFile ? file.status === 'busy' : session._titleBusy, idleMs: Number.isFinite(since) ? now() - since : 0 };
+    const titleBusy = byFile ? file.status === 'busy' : session._titleBusy;
+    const end = isCommand && titleBusy ? turnEnd(session) : null;
+    if (end?.overMs) return { titleBusy: false, idleMs: now() - end.overMs };
+    return { titleBusy, idleMs: Number.isFinite(since) ? now() - since : 0, isUnsure: !!end?.isUnsure };
   }
 
   const idNow = (copy) => (copy.session && idOf(copy.session)) || copy.sessionId;
@@ -175,7 +184,7 @@ function createMessageAll({
     return error ? { ok: false, error } : add(text, sessionIds);
   }
 
-  /** choice: { what: 'model' | 'effort', value }. The one that waits for the same thing in a session is taken back: the last word counts. */
+  /** choice: { what: 'model' | 'effort' | 'ide', value }. The one that waits for the same thing in a session is taken back: the last word counts. */
   function choose(choice, sessionIds) {
     const line = lineOf(choice);
     if (!line) return { ok: false, error: 'This is not a name that can be typed: letters, digits, dots, dashes and brackets only.' };
@@ -247,7 +256,7 @@ function createMessageAll({
     const waiting = copies.filter((c) => c.state === 'waiting');
     if (!waiting.length || copies.some((c) => c.state === 'sending')) return { typed: false };
     const keyAt = lastKeyAt.get(session);
-    const [copy] = waiting;
+    const copy = waiting.find((c) => !isForLink(c)) || waiting[0]; // what the user wrote may be typed in a turn, and does not wait for that line
     const isCommand = !!copy.message.choice;
     let reason = holdReason({
       screen, asked: asked(session), stopState: stopStateOf(session), ...activity(session, isCommand), isCommand,
@@ -341,7 +350,7 @@ function createMessageAll({
   }
 
   /** A message is on its way to it: a stop drops it (stop-rest.js). */
-  const goesTo = (id) => { const session = resolve(id); return live(session) && copiesOf(session).some(underWay); };
+  const goesTo = (id) => { const session = resolve(id); return live(session) && copiesOf(session).some((copy) => underWay(copy) && !isForLink(copy)); };
 
   function ended(session) {
     const all = copiesOf(session);
@@ -357,7 +366,7 @@ function createMessageAll({
 
   /** Another conversation is in its terminal (/resume). What was for the one that was left is not for that. */
   function left(session, oldId) {
-    const all = copiesOf(session).filter((copy) => copy.state !== 'sending');
+    const all = copiesOf(session).filter((copy) => copy.state !== 'sending' && !(copy.state === 'waiting' && isForLink(copy)));
     const waiting = all.filter((copy) => copy.state === 'waiting');
     for (const copy of all) Object.assign(copy, { sessionId: oldId, session: null });
     for (const copy of waiting) finish(copy, 'dropped', 'left');

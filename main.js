@@ -18,7 +18,7 @@ require('./compile-cache').useCompileCache(app.getPath('userData'));
 
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, takeBackMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
+const { startMcpServer, takeBackMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow, onLostChange, noteLinkTry } = require('./mcp-bridge');
 const { transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -459,6 +459,7 @@ const sessionSignals = createSessionSignals({
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
   workOf: (key, session) => (sessionWork ? sessionWork.workOf(key, session) : null),
   tasksOf: (key, session) => (sessionTasks ? sessionTasks.tasksOf(key, session) : null),
+  turnEndedMs: (session) => (sessionWork ? sessionWork.turnEndedMs(session) : null),
   nameOf: (id) => getMeta(id)?.name || '',
   statusFile: cliStatus,
   aside: { // made below
@@ -673,15 +674,26 @@ const messageAll = require('./message-all').createMessageAll({
     session._typedAt = Date.now(); // session-answer.js
     return ptyGuard.write(session, data);
   },
-  onChange: (list, look) => registry.broadcast('message-all-changed', list, look),
+  onChange(list, look) {
+    registry.broadcast('message-all-changed', list, look);
+    linkAgain.listChanged(list);
+  },
   onEnter(session, id) { // as for an Enter in the terminal
     sessionSignals.noteInput(session, id, '\r');
     scheduleRuns.typed(session, '\r');
   },
   answerTo: (session, what, sentAtMs) => sessionModel.answerTo(session, what, sentAtMs),
   onAnswer: (session, ...answer) => sessionModel.answered(session, ...answer),
+  turnEnd: (session) => sessionSignals.turnEnd(sessionTransitions.keyOf(session), session),
   turns: typingTurns, log,
 });
+// A session whose Claude Code did not connect to the app again after a restart.
+const linkAgain = require('./link-again').createLinkAgain({
+  isAuto: () => settingsNow().connectAgain === true, choose: (choice, ids) => messageAll.choose(choice, ids),
+  list: () => messageAll.snapshot(), cancel: (messageId, copyId) => messageAll.cancel(messageId, copyId),
+  findSession: resolveLiveSession, idOf: (session) => sessionTransitions.keyOf(session), noteTry: noteLinkTry,
+});
+onLostChange(linkAgain.lostChanged);
 // The model and the effort of a session, shown and changed with a click.
 const sessionModel = require('./session-model').createSessionModel({
   ipcMain, projectsDir: PROJECTS_DIR, log, findSession: resolveLiveSession,
@@ -2661,6 +2673,7 @@ function globalSettingsSaved(now, value) {
   fromAnywhere.settingsSaved(now);
   if ('answerKey' in now) answerBox.keepReady();
   planUse.settingsSaved(now);
+  linkAgain.settingsSaved(now);
   pullChecks.settingsSaved(now);
   if (Object.keys(now).length) registry.broadcast('settings-changed', now);
 }
@@ -2798,6 +2811,7 @@ const SETTING_DEFAULTS = {
   // place a project was added from".
   projectBaseDir: '',
   mcpEmulation: false,
+  connectAgain: false,      // a session that lost IDE emulation in a restart gets /mcp reconnect ide by itself (link-again.js)
   shellProfile: 'auto',
   // What a start does with the sessions that were open last time: 'ask', 'auto' or 'off'.
   restoreOnStartup: 'ask',

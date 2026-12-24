@@ -27,7 +27,7 @@ function createStopRest({ findSession, signalsOf, wordNow, work, hasNext, turns 
     if (!signals) return 'unseen';
     if (signals.needsYou) return 'asking';
     if (turnOf(signals).running) return 'working';
-    if (signals.workflows?.count || signals.work?.agents || work.goesOn(id, session)) return 'behind';
+    if (turnOf(signals).by === 'transcript' || signals.workflows?.count || signals.work?.agents || work.goesOn(id, session)) return 'behind';
     if (signals.limit?.goOn || hasNext(id)) return 'next';
     if (turns.isTaken(session, null)) return 'typed';
     return session._keyAt > (session._saidAt || 0) ? 'typed' : '';
