@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createSessionAnswer, READ_MS, QUIET_MS } = require('../session-answer');
 const { createSessionSignals } = require('../session-signals');
+const { cut, load } = require('../test-support/source-cut');
 
 const ASKED = { kind: 'attention', text: 'Claude needs your permission' };
 const BOX = { text: 'rm tide.txt', more: 0, choices: [{ n: 1, label: 'Yes' }, { n: 2, label: 'No' }], rest: false, key: 'rm tide.txt' };
@@ -235,6 +236,28 @@ test('an open list is told once that it is old, and a closed one never', async (
   h.answers.output(h.a);
   await h.advance(5000);
   assert.deepEqual(h.sent, [[1, 'questions-changed']]);
+});
+
+test('who asked while the window of a session was loaded again is told once its text is there', async () => {
+  const h = boot();
+  h.ask('a');
+  h.a.rendererAttached = false;
+  assert.equal((await h.list())[0].text, '', 'nobody can read it');
+  h.sent.length = 0;
+  const main = {};
+  load(cut('main.js', "ipcMain.on('history-in'", '// A page goes, by a reload or with its window'), { file: 'main.js', globals: {
+    ipcMain: { on: (name, fn) => { main[name] = fn; } }, sessionAnswer: h.answers,
+    resolveLiveSession: (id) => ({ id, session: h.sessions.get(id) }),
+    registry: { isOwner: (id, windowId) => h.owners.get(id) === windowId, windowIdOf: (event) => event.windowId },
+    sessionHandover: { isIn(session) { session.rendererAttached = true; } },
+  } });
+  main['history-in']({ windowId: 2 }, 'a', 1);
+  await h.advance(5000);
+  assert.deepEqual(h.sent, [], 'another window has nothing to say of it');
+  main['history-in']({ windowId: 1 }, 'a', 1);
+  await h.advance(5000);
+  assert.deepEqual(h.sent, [[1, 'questions-changed']]);
+  assert.equal((await h.list())[0].text, BOX.text);
 });
 
 test('a list that no window has, the one of the small window, is told once too, and by its function', async () => {
