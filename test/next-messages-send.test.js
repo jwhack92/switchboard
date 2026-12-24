@@ -138,3 +138,22 @@ test('the window comes to it when main has given up on it: nothing is typed', as
   assert.deepEqual([page.sent, page.done[0][1]], [[], 'not']);
   assert.match(page.done[0][2], /in time/);
 });
+
+test('a text that the terminal has not drawn yet: no second one goes after it, until it was there', async () => {
+  const page = setup({ program: false });
+  await page.go();
+  assert.equal(page.done[0][1], 'typed');
+  await page.go();
+  assert.deepEqual(page.sent, [['a', paste('next step')]], 'one Enter would send both');
+  assert.deepEqual(page.done[1].slice(1), ['not', 'A message was typed a moment ago, and the terminal does not show it yet.']);
+  page.draw(BOX('next step'));
+  page.draw(BOX()); // the user deletes it
+  await page.go();
+  assert.equal(page.sent.length, 2, 'now it can be typed again');
+  // One that never comes does not hold the list up for good.
+  const lost = setup({ program: false });
+  await lost.go();
+  lost.clock = Date.now() + 31000;
+  await lost.go();
+  assert.equal(lost.sent.length, 2);
+});

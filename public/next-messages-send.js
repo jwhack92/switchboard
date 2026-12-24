@@ -19,9 +19,26 @@
   const DRAFT = 'There is text at the prompt. Send it or delete it, then the list goes on.';
   const TYPED = 'The message stands at the prompt, but Enter was not pressed: the box does not show just this text, or you were typing. It is still in the list.';
 
-  const watches = new WeakMap(); // entry → stop()
+  const ON_ITS_WAY = 'A message was typed a moment ago, and the terminal does not show it yet.';
+  const ON_ITS_WAY_MS = 30000; // after that it does not come any more
 
-  const isEmpty = (entry) => window.PromptScreen.promptBox(handoffScreenRead(entry.session.sessionId)) === '';
+  const watches = new WeakMap(); // entry → stop()
+  const undrawn = new WeakMap(); // entry → when a message was typed that its prompt has not shown yet
+
+  const boxOf = (entry) => window.PromptScreen.promptBox(handoffScreenRead(entry.session.sessionId));
+  const isOnItsWay = (entry) => Date.now() - (undrawn.get(entry) ?? -Infinity) < ON_ITS_WAY_MS;
+  /** Without a text that is still on its way there: a second one would stand behind it, and one Enter send both. */
+  const isEmpty = (entry) => boxOf(entry) === '' && !isOnItsWay(entry);
+
+  /** The program is busy, or the computer: it can take longer to show the text than send() waits for it. → over() */
+  function noteTyped(entry) {
+    undrawn.set(entry, Date.now());
+    const heard = entry.terminal.onWriteParsed(look);
+    function look() { if (openSessions.get(entry.session.sessionId) !== entry || !isOnItsWay(entry) || boxOf(entry)) over(); }
+    function over() { undrawn.delete(entry); heard.dispose(); }
+    look();
+    return over;
+  }
 
   function watch(entry) {
     watches.get(entry)?.();
@@ -51,9 +68,12 @@
     const stop = () => Date.now() > untilMs || openSessions.get(sessionId) !== entry;
     watch(entry); // before the look: what is drawn in between counts
     const typed = await typing.typeText(target, text, { inTurn: true, onScreen: false, atEmpty: true, wanted: () => !stop() && !typing.whyNot(target, { onScreen: false }) && isEmpty(entry) });
-    if (!typed.typed) return { outcome: 'not', why: typed.why || typing.whyNot(target, { onScreen: false }) || (stop() ? 'The window could not type it in time.' : DRAFT) };
+    if (!typed.typed) return { outcome: 'not', why: typed.why || typing.whyNot(target, { onScreen: false }) || (stop() ? 'The window could not type it in time.' : isOnItsWay(entry) ? ON_ITS_WAY : DRAFT) };
     watches.get(entry)?.();
-    return await typing.send(target, text, { ...typed, stop }) ? { outcome: 'sent' } : { outcome: 'typed', why: TYPED };
+    const isDrawn = noteTyped(entry);
+    if (!await typing.send(target, text, { ...typed, stop })) return { outcome: 'typed', why: TYPED };
+    isDrawn();
+    return { outcome: 'sent' };
   }
 
   async function run(job) {

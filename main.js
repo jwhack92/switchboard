@@ -4031,7 +4031,10 @@ ipcMain.handle('session-drag-end', () => sessionMove.dragEnd());
 ipcMain.handle('session-drag-cancel', () => sessionMove.dragCancel());
 
 // --- IPC: terminal-input (fire-and-forget) ---
+const inputArrived = new Set(); // the windows whose last input went into a program
+ipcMain.handle('input-arrived', (event) => inputArrived.has(registry.windowIdOf(event)));
 ipcMain.on('terminal-input', (event, sessionId, data) => {
+  inputArrived.delete(registry.windowIdOf(event));
   // The same three steps as terminal-resize, in the same order.
   // (1) Find the live session.
   // It follows the newest earlier id for 5 s, so a key pressed while a re-key lands is not lost; the owner is asked under the live id, as the re-key took the owner away from the old one.
@@ -4043,7 +4046,7 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
-  typeAsUser(liveId, session, data);
+  if (typeAsUser(liveId, session, data) !== false) inputArrived.add(windowId);
 });
 
 /** What the user typed goes to its program, and to all that wait for what the user does. False when it did not get there. */
