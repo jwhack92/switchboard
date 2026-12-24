@@ -37,6 +37,8 @@
 //           "/model <name>" and "/effort <level>" are answered as Claude Code does, and written to
 //           the transcript; "busy" and "idle" say so in the status file. "until esc" begins a turn that
 //           an Esc ends.
+//           "/mcp reconnect ide" connects to the app by the lock file of its server, but not while there is a
+//           file "no-ide" beside its run folder. It never does so by itself. "diff" then asks the app to show one
 //           "limit" ends the turn at a limit of the plan that was over 50 seconds ago, "limit 3600" at one
 //           that is over in an hour; the next line after it is a turn that works.
 //           After "turns" each message is a turn: it works for a moment and writes it down;
@@ -378,6 +380,8 @@ function drawBox(ended) {
         } else if (draft === 'suggest') answer = suggestion();
         else if (/^limit( \d+)?$/.test(draft)) { meetLimit(Number(draft.split(' ')[1] || -50)); stopped = true; }
         else if (/^\/(model|effort) /.test(draft)) answer = [`\u276f ${draft}`, `  \u23bf  ${changeModel(draft)}`];
+        else if (draft === '/mcp reconnect ide') { const line = draft; connectIde().then((said) => { answer = [`\u276f ${line}`, `  \u23bf  ${said}`]; draw(); }); }
+        else if (draft === 'diff') openDiff();
         else if (draft === 'busy' || draft === 'idle') tellStatus(draft);
         else if (draft === 'until esc') { untilEsc = true; tellStatus('busy'); }
         else if (draft.startsWith('/remote-control')) { remote = remoteSign(draft.split(' ')[1]); tellRemote(remote); }
@@ -390,6 +394,29 @@ function drawBox(ended) {
     }
     draw();
   };
+}
+
+let ide = null; // the connection to the app
+
+/** Resolves to what it says on the screen. The words for a failure are invented: nobody has seen those of Claude Code. */
+function connectIde() {
+  return new Promise((resolve) => {
+    const port = process.env.CLAUDE_CODE_SSE_PORT;
+    const refuse = () => resolve('(the stand-in did not connect)');
+    if (fs.existsSync(path.join(runDir, '..', 'no-ide'))) { refuse(); return; }
+    let authToken;
+    try { ({ authToken } = JSON.parse(fs.readFileSync(path.join(os.homedir(), '.claude', 'ide', `${port}.lock`), 'utf8'))); } catch { refuse(); return; }
+    const ws = new (require('ws'))(`ws://127.0.0.1:${port}`, 'mcp', { headers: { 'x-claude-code-ide-authorization': authToken } });
+    ws.on('error', refuse);
+    ws.on('close', () => { if (ide === ws) ide = null; });
+    ws.on('open', () => ws.send(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {} } })));
+    ws.once('message', () => { ide = ws; resolve('Reconnected to ide'); });
+  });
+}
+
+function openDiff() {
+  const file = path.join(process.cwd(), 'tide.txt');
+  ide?.send(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'openDiff', arguments: { old_file_path: file, new_file_path: file, new_file_contents: 'high at noon\n', tab_name: 'tide.txt' } } }));
 }
 
 const TURN_MS = 1500;

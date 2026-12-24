@@ -4111,12 +4111,6 @@ body { display: flex; flex-direction: column; }
   background: rgb(var(--c-failed-tint4) / 0.1);
 }
 
-/* No IDE emulation, in the terminal header (file-panel.js) */
-.mcp-toggle {
-  font-size: 11px;
-  color: var(--c-waiting-79);
-}
-
 /* ========== SESSION TEAR-OFF ========== */
 
 /* ---- Drag handle on a sidebar row ---- */
