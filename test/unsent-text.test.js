@@ -283,3 +283,18 @@ test('"busy" is older than several turns then: what was typed before the last on
   page.show('b'); page.wait();
   assert.deepEqual(page.reports, [], 'only a suggestion of the program');
 });
+
+test('a turn that begins by itself while a workflow runs sends nothing: what was typed before it is still not sent', (t) => {
+  const page = boot(t);
+  const busy = { busy: true, busySinceMs: 40 };
+  page.show('a');
+  page.signal('a', { ...busy, turnOverMs: 45 });
+  page.boxes.a = 'and then the fence'; page.typed.a = 50;
+  page.signal('a', { ...busy, turnOverMs: undefined });
+  assert.equal(page.window.UnsentText.mayBeTyped('a'), true);
+  page.show('b'); page.wait();
+  page.signal('a', { ...busy, turnOverMs: 70 });
+  page.wait();
+  assert.deepEqual(page.reports, [['a', true]]);
+  assert.equal(page.window.UnsentText.holds('a'), true, 'a quit asks');
+});

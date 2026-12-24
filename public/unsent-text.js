@@ -29,7 +29,7 @@
 
   const waiting = new Set();            // terminals to look at when their turn has ended
   const busySince = new WeakMap();      // terminal -> when its last turn began
-  const over = new WeakSet();           // its turn is over, and its program says "busy" all the same: a workflow runs
+  const over = new WeakMap();           // its turn is over, and its program says "busy" all the same: a workflow runs -> when an Enter came after that, or 0
   const inSight = new Set();            // left for another card of the grid, so still seen
   const marked = new WeakMap();         // terminal -> when its text was seen that had the mark: after a reload nobody knows of keys
   let shown = null;                     // the terminal the user looked at last
@@ -117,12 +117,15 @@
     const entry = all().length ? openSessions.get(id) : null;
     if (!entry) return;
     if (SessionState.mayBeInTurn(signals)) {
-      // "Busy" can be older than several turns: then this one began just now. After an Enter alone that is not certain.
-      const began = !signals.turnUnsure && over.delete(entry) ? Date.now() : signals.busySinceMs || 0;
+      // "Busy" can be older than several turns: then this one began with that Enter, once it is certain that it began.
+      // One that began by itself took nothing from the prompt: what stands there was not sent.
+      if (signals.turnUnsure && over.get(entry) === 0) over.set(entry, Date.now());
+      const began = (!signals.turnUnsure && over.get(entry)) || signals.busySinceMs || 0;
+      if (!signals.turnUnsure) over.delete(entry);
       busySince.set(entry, Math.max(began, busySince.get(entry) || 0));
       return;
     }
-    if (signals?.busy) over.add(entry);
+    if (signals?.busy) over.set(entry, 0);
     else over.delete(entry);
     if (waiting.delete(entry)) look(entry);
   });
