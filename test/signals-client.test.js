@@ -506,3 +506,10 @@ test('a question in the form that is known is not told as an unknown one: the re
   }
   assert.deepEqual(told, [['b', 'top']], 'only the box without its first line');
 });
+
+test('a screen is read once the turn is over, though a workflow runs, and not in doubt', async () => {
+  const h = bootScreens({ a: 'empty', b: 'empty' });
+  h.api.snapshot = { a: sig({ live: true, busy: true, needsYou: true, turnOverMs: 5 }), b: sig({ live: true, busy: true, needsYou: true, turnUnsure: true }) };
+  await h.ctx.refreshSessionSignals();
+  assert.deepEqual([h.reads, h.reports], [['a'], [['a', 'empty']]]);
+});

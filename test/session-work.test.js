@@ -62,6 +62,65 @@ test('an agent in the background runs from its start to its notice, by whichever
   }
 });
 
+test('the end of the turn is told once, and so is what begins the next one', async (t) => {
+  const h = rig(t);
+  const end = (ms) => ({ type: 'system', subtype: 'turn_duration', isSidechain: false, pendingWorkflowCount: 1, timestamp: iso(ms) });
+  await h.write(said('go', NOW - MIN));
+  assert.deepEqual([h.work.turnEndedMs(h.session), h.changes], [null, []]);
+  await h.write(end(NOW));
+  assert.deepEqual([h.work.turnEndedMs(h.session), h.changes], [NOW, ['a']]);
+  await h.write({ type: 'system', subtype: 'away_summary', timestamp: iso(NOW + 1) });
+  assert.deepEqual(h.changes, ['a']);
+  await h.write({ type: 'queue-operation', operation: 'dequeue', timestamp: iso(NOW + MIN) });
+  assert.deepEqual([h.work.turnEndedMs(h.session), h.changes], [null, ['a', 'a']]);
+  await h.write(end(NOW + 2 * MIN));
+  h.session.exited = true;
+  assert.equal(h.work.turnEndedMs(h.session), null);
+});
+
+const turnEnds = (ms) => ({ type: 'system', subtype: 'turn_duration', isSidechain: false, timestamp: iso(ms) });
+
+test('in the middle of a reading no end counts: the turn that runs can come after it', async (t) => {
+  const h = rig(t);
+  // Longer than one piece of the reading, as after a restart of the app.
+  h.append('a', said('one', NOW - 5 * MIN), turnEnds(NOW - 4 * MIN), { type: 'attachment', timestamp: iso(NOW - 4 * MIN), text: 'x'.repeat(3 * 1024 * 1024) }, said('two', NOW - MIN));
+  const seen = new Set();
+  let done = false;
+  const reading = h.work.readNow('a', h.session).then(() => { done = true; });
+  while (!done) { seen.add(h.work.turnEndedMs(h.session)); await new Promise(setImmediate); }
+  await reading;
+  assert.deepEqual([...seen], [null]);
+  await h.write(turnEnds(NOW));
+  assert.equal(h.work.turnEndedMs(h.session), NOW);
+});
+
+test('a transcript that cannot be read any more says nothing of the turn, until it can', async (t) => {
+  const h = rig(t);
+  await h.write(said('go', NOW - MIN), turnEnds(NOW));
+  const { open } = fs.promises;
+  fs.promises.open = async () => { throw Object.assign(new Error('held'), { code: 'EBUSY' }); };
+  try { await h.write(said('two', NOW + 1)); } finally { fs.promises.open = open; }
+  assert.deepEqual([h.work.turnEndedMs(h.session), h.changes], [null, ['a', 'a']]);
+  await h.write(turnEnds(NOW + MIN));
+  assert.equal(h.work.turnEndedMs(h.session), NOW + MIN);
+});
+
+test('the end of a turn in a conversation that was left is none of this terminal: another program goes on there', async (t) => {
+  const h = rig(t);
+  await h.write(said('go', NOW - 3 * MIN), turnEnds(NOW - 2 * MIN));
+  h.sessions.delete('a');
+  h.sessions.set('b', h.session);
+  Object.assign(h.session, { realSessionId: 'b', priorIds: ['a'] });
+  assert.equal(h.work.turnEndedMs(h.session), NOW - 2 * MIN, 'what was known goes on');
+  h.append('b', said('two', NOW - MIN));
+  await h.told(path.join('P', 'b.jsonl'));
+  await h.write(turnEnds(NOW));
+  assert.equal(h.work.turnEndedMs(h.session), null, 'its own turn runs');
+  h.append('b', turnEnds(NOW + MIN));
+  await h.told(path.join('P', 'b.jsonl'));
+  assert.equal(h.work.turnEndedMs(h.session), NOW + MIN);
+});
+
 test('how it ended: failed, killed, stopped by a tool, or read with TaskOutput. A notice without a status ends nothing', async (t) => {
   const h = rig(t);
   await h.write(...['a1', 'a2', 'a3', 'a4', 'a5'].map((id) => launched(`t-${id}`, id, id)));
@@ -221,7 +280,7 @@ test('the list is short, names are one plain line, and the number of agents is t
 test('main.js: the watch tells the reader of every transcript, and the signals ask it', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
   assert.match(src, /workOf: \(key, session\) => \(sessionWork \? sessionWork\.workOf\(key, session\) : null\)/);
-  assert.match(src, /projectsDir: PROJECTS_DIR, activeSessions, log, onChange: \(key\) => sessionSignals\.noteWork\(key\)/);
+  // What it tells of a change: session-model.test.js.
   assert.match(src, /sessionWork\.noteTranscript\(filename\);/);
   assert.match(src, /sessionWork\.recheck\(\);/);
 });

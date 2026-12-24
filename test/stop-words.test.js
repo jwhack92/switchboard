@@ -34,6 +34,13 @@ test('one session: what is said is true for one that works, asks, rests, and for
   assert.deepEqual(inPage({ sessionBusyState: new Map([['a', true]]) })({ type: 'terminal' }), 'What runs in it ends.');
 });
 
+test('one whose turn is over while a workflow keeps it busy works in the background, whether that is seen here or not', () => {
+  const said = (signals) => inPage({ sessionBusyState: new Map([['a', true]]), sessionSignals: new Map([['a', { busy: true, turnOverMs: 5, ...signals }]]) })();
+  const behind = inPage({ sessionSignals: new Map([['a', { workflows: { count: 1 } }]]) })();
+  assert.notEqual(behind, WORKS);
+  assert.deepEqual([said({ workflows: { count: 1 } }), said({}), said({ turnOverMs: undefined })], [behind, behind, WORKS]);
+});
+
 test('a session of the background service and one in the cloud go on: nothing of them ends unfinished', () => {
   const works = { sessionBusyState: new Map([['a', true]]) };
   assert.deepEqual(inPage({ ...works, sessionsElsewhere: { a: { background: true } } })(), 'Only this view closes. The session goes on in the background.');

@@ -40,13 +40,15 @@
      */
     doing(session, id) {
       if (session?.type === 'terminal' || api.isOnlyView(id)) return '';
-      if (typeof sessionBusyState !== 'undefined' && sessionBusyState.get(id) === true) return 'working';
       const signals = typeof sessionSignals !== 'undefined' ? sessionSignals.get(id) : null;
+      // It stays busy while only a workflow of it runs: then main says that the turn is over.
+      const isOver = !!signals?.turnOverMs;
+      if (!isOver && typeof sessionBusyState !== 'undefined' && sessionBusyState.get(id) === true) return 'working';
       if (signals?.needsYou) return 'asking';
       // sessionBusyState has only the sessions of this window, the signals those of every one.
       if (typeof SessionState !== 'undefined' && SessionState.turnOf(signals).running) return 'working';
       const work = signals?.work;
-      return signals?.workflows?.count > 0 || work?.agents > 0 || work?.more > 0 || work?.list?.some((task) => task.endMs === null) ? 'behind' : '';
+      return (isOver && signals.busy) || signals?.workflows?.count > 0 || work?.agents > 0 || work?.more > 0 || work?.list?.some((task) => task.endMs === null) ? 'behind' : '';
     },
 
     /** What the one session that the question names loses, or that nothing of it ends; or ''. */

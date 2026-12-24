@@ -13,8 +13,9 @@
 // session has not reported the end of its turn, this window has not yet been
 // told whether the session is busy (after a reload), or the session's screen
 // does not show an empty prompt. A busy session is never typed into while its
-// turn runs; once the hook has recorded the end of its turn (a workflow keeps
-// the spinner on after it), the same checks as for an idle one decide.
+// turn runs; once its turn is over (a workflow keeps the spinner on after it),
+// the same checks as for an idle one decide. That it is over says the hook, or
+// main, from the transcript (turn-end.js in the root).
 //
 // The same files say whether a session has ultracode on. The header has a
 // button that switches it by typing the /effort command, through the same
@@ -58,6 +59,7 @@
 //   continue-name.js: window.ContinueName
 //   prompt-screen.js: window.PromptScreen
 //   xterm.js: the buffer of a window._openSessions entry's terminal
+//   signals-client.js: sessionSignals
 //   icons.js: window.ICONS.bolt
 //   the browser: sessionStorage (per window; survives a reload of that window),
 //           localStorage (every window; the names Continue has given)
@@ -84,6 +86,8 @@ const DUE_AT = 400000;
 const REARM_AT = 150000;
 const WARN_BELOW = 100000;
 const OVERRIDE_TITLE = 'This session has not reported the end of its turn. Click to type the request anyway (asks first).';
+// A turn had ended, and what came after it may have begun another one.
+const TURN_UNSURE = 'It is not certain that no turn of this session runs';
 // The turn marker says "ended", but this window has not been told whether the
 // session is busy: the same question, a tooltip that gives the real reason.
 const OVERRIDE_TITLE_UNSEEN = 'This window has seen no busy or idle event for this session since it loaded. Click to type the request anyway (asks first).';
@@ -395,13 +399,16 @@ function staleTitle(clock) {
  * asking. One computation for every control that types (Hand off, the one to write it again, the
  * ultracode button), so no two of them can disagree. Takes what buttonModel
  * takes; the three states and `busyKnown` are described there. Three more
- * inputs:
+ * inputs, and two of main's:
+ *   turnOverMs  when the last turn ended, while main is certain that none runs now
+ *   turnUnsure  true when it is not certain any more: an Enter went into the terminal
+ *               after that end, for example
  *   screen      what promptScreen (prompt-screen.js) read on the session's
  *               screen; anything but a state of 'empty', 'draft' or
  *               'question', a missing one included, counts as 'unknown'
  *   lineOnWay   true while an Ultracode switch of ours waits for the terminal
  *   didNotStop  true while a Stop of this session did not finish
- * Only the boolean true counts for the last two.
+ * Only the boolean true counts for turnUnsure and the last two.
  * → { allowed, override, reason, advice, why, overrideTitle }
  *   allowed   false = never typed into, and `reason` says why
  *   override  allowed, but a click asks first, and `reason` says why
@@ -429,7 +436,12 @@ function typingGate(input) {
   // the last line this file typed. atMs survives the request going back to idle.
   const sentAtMs = request.unsent !== true && typeof request.atMs === 'number' && request.atMs > 0 ? request.atMs : null;
   const stopAfterSent = sentAtMs === null || (lastStopMs !== null && lastStopMs > sentAtMs);
-  const ended = turnEnded(state) && !busyAfterStop && stopAfterSent;
+  // The hook alone cannot tell when the spinner stays on for a workflow: a window that
+  // was loaded in between, or an app started again, counts it as new work. Main can, but
+  // what this window has typed or the hook has written since may not have reached it yet.
+  const lastPromptMs = state && typeof state.last_prompt_at === 'number' ? state.last_prompt_at * 1000 : 0;
+  const isOver = typeof o.turnOverMs === 'number' && o.turnOverMs > Math.max(sentAtMs || 0, lastPromptMs);
+  const ended = isOver || (turnEnded(state) && !busyAfterStop && stopAfterSent);
   const screenState = o.screen && typeof o.screen === 'object'
     && ['empty', 'draft', 'question'].includes(o.screen.state) ? o.screen.state : 'unknown';
 
@@ -443,9 +455,12 @@ function typingGate(input) {
   } else if (o.pendingRow) reason = 'Session is still starting';
   // Busy refuses only while the turn has not ended. Claude Code keeps its
   // spinner title on after a turn ends while a workflow is pending, so busy
-  // stays true for the whole run; `ended` (the hook's Stop after the last
-  // prompt, no spinner after it, later than our last line) says it is over.
-  else if (o.busy === true && !ended) reason = 'Session is working';
+  // stays true for the whole run; `ended` (main's word, or the hook's Stop after the
+  // last prompt, no spinner after it, later than our last line) says it is over.
+  else if (o.busy === true && !ended && o.turnUnsure === true) {
+    reason = TURN_UNSURE;
+    advice = 'Something was typed into it, or it began to work, since its last turn ended.';
+  } else if (o.busy === true && !ended) reason = 'Session is working';
   else if (!o.running) reason = 'Session is not running';
   else if (o.lineOnWay === true) reason = 'Waiting for the session to confirm the Ultracode switch';
   else if (screenState === 'question') {
@@ -553,7 +568,7 @@ function chooseHeaderNote(notes, nowMs) {
  *                             ended, not running, an Ultracode switch on its
  *                             way, or a question on the screen. `title` says
  *                             which.
- * busy === true with the turn not ended is never overridable; with the turn
+ * busy === true with the turn not ended, or not certain to have, is never overridable; with the turn
  * ended it is no reason at all (a workflow keeps the spinner on).
  *
  * `busyKnown` says whether `busy` can be believed. Main sends cli-busy-state
@@ -1324,7 +1339,11 @@ function handoffInputs(id) {
   const mainBusy = entry && typeof entry.mainBusy === 'boolean' ? entry.mainBusy : null;
   if (mainBusy === true) busy = true;
   const ultracode = entry ? ultracodeValue(entry.state, entry.ultraConfirmed) : null;
+  let signals = null;
+  try { if (typeof sessionSignals !== 'undefined') signals = sessionSignals.get(id) || null; } catch {}
   return {
+    turnOverMs: signals ? signals.turnOverMs : undefined,
+    turnUnsure: !!signals && signals.turnUnsure === true,
     limits: handoffLimits(entry ? entry.state : null, handoffProjectLimits(id, entry)),
     isTerminal: handoffIsTerminal(id),
     running: handoffIsRunning(id),
@@ -2322,7 +2341,7 @@ function handoffNotTypedNote(left, gate, control, { boxOpen = true } = {}) {
     : 'Not typed. The session changed.';
   if (left) return changed;
   if (!gate.allowed) {
-    return gate.reason === 'Session is working' || gate.reason === 'Session is asking you something'
+    return ['Session is working', 'Session is asking you something', TURN_UNSURE].includes(gate.reason)
       ? gateText(gate, 'note') : changed;
   }
   if (!control || !control.enabled) return changed;

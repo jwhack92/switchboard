@@ -1587,7 +1587,10 @@ function checkSessionsSoon() {
   if (sessionCheck.changed()) scheduleActiveSessionsPoll();
 }
 
-/** Output can bring a question on the screen, or take it off. While a session works, nothing of that is read. */
+/**
+ * Output can bring a question on the screen, or take it off. While a session works, nothing of that is read. While only
+ * its workflow runs it is, but not for each output: its lines change all the time, and its signals lead to checks.
+ */
 function noteOutputForCheck(sessionId) {
   const signals = sessionSignals.get(sessionId);
   if (!signals?.busy && !signals?.isTerminal) checkSessionsSoon();
