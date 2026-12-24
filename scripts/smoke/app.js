@@ -299,6 +299,17 @@ class App {
     return new MainProcess({ webSocketDebuggerUrl }, () => {}).open();
   }
 
+  /**
+   * Quits the app as its menu does. Only once the debugger is away: the app does not end while one is
+   * connected, and Node crashes now and then when the connection goes while it writes to it (TcpHolder::WriteRaw).
+   */
+  async quit() {
+    const main = await this.main();
+    await main.send('Runtime.evaluate', { expression: `setTimeout(() => process.mainModule.require('electron').app.quit(), 500); 0` });
+    main.ws.close();
+    await waitFor('the debugger to be away', () => main.closed);
+  }
+
   /** The app's windows as the debugging port lists them. */
   async targets() {
     this.assertRunning();
