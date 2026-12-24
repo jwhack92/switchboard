@@ -31,7 +31,7 @@
 
   /** The entry of the menu: { label, does: 'wait' | 'stay' | 'now' }, or null. signals: of session-signals.js. */
   function choiceFor(signals, isAside, nowMs = Date.now()) {
-    const limit = signals?.live && !signals.busy && !isAside ? signals.limit : null;
+    const limit = signals?.live && (!signals.busy || signals.turnOverMs) && !isAside ? signals.limit : null;
     if (!limit) return null;
     const after = limit.untilMs > nowMs ? ` after ${timeOf(limit.untilMs, nowMs)}` : '';
     if (limit.goOn) return { label: `Do not go on${after}`, does: 'stay' };

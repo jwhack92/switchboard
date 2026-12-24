@@ -129,7 +129,7 @@ const alarmingStates = () => countedStates().filter(({ st }) => st.alarm);
 
 /**
  * Some prompts send no notification, and Esc makes no busy edge, so the window
- * that owns a terminal reads it while the title is idle. A state is sent when it
+ * that owns a terminal reads it while no turn runs. A state is sent when it
  * changes, and again while main's needs-you disagrees with it.
  */
 function checkOwnedScreens() {
@@ -140,7 +140,7 @@ function checkOwnedScreens() {
   for (const known of [reportedScreens, unknownQuestions]) for (const id of [...known.keys()]) if (!open.has(id)) known.delete(id);
   for (const [id, view] of open) {
     const signals = sessionSignals.get(id);
-    if (view.closed || !signals || !signals.live || signals.busy || signals.isTerminal) continue;
+    if (view.closed || !signals || !signals.live || SessionState.mayBeInTurn(signals) || signals.isTerminal) continue;
     let state;
     try {
       // The screen is behind while output waits. When it can't catch up now, the next check
