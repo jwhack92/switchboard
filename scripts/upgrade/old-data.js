@@ -112,11 +112,12 @@ async function use(page, run) {
       // Later versions keep the answer to the question itself.
       const asked = await ok('task', api.startTask(run.harbor, 'build', {}));
       if (asked.needsConfirmation) await ok('allow', api.startTask(run.harbor, 'build', { confirmed: true, fingerprint: asked.confirmation.fingerprint }));
-      await new Promise((done) => setTimeout(done, 1500));
+      // Its shell takes seconds on Windows, and a quit asks about one that runs.
+      for (let i = 0; i < 300 && (i < 5 || (await api.getTaskRun?.(run.harbor, 'build'))?.state === 'running'); i++) await new Promise((done) => setTimeout(done, 300));
     }
     await ok('no handoff', api.setHandoffOff(S.plain, true));
     for (const [key, value] of Object.entries(${JSON.stringify(KEPT_BY_PAGES)})) localStorage.setItem(key, value);
-  })()`, 30000);
+  })()`, 120000);
   // The user's own lines in the file that the app keeps up to date.
   fs.appendFileSync(path.join(run.home, 'Switchboard', 'lamp-i-light-i', 'CLAUDE.md'), '\nOur own words about the lamp.\n');
 }

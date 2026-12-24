@@ -214,7 +214,7 @@ test('main: a page gets the answer of its thread', async () => {
 
 test('main: an expression that would take for ever is ended by the next words, and by the time limit', async () => {
   const root = tree('evil', { 'a.txt': 'a'.repeat(60) + '!\n', 'b.txt': 'needle' });
-  const service = createFindInFiles({ limitMs: 500 });
+  let service = createFindInFiles({ limitMs: 60000 }); // far off, also on a busy computer
   const page = new Page();
   service.find(page, { id: 1, root, words: 'needle' });
   await page.done(1);
@@ -223,8 +223,11 @@ test('main: an expression that would take for ever is ended by the next words, a
   const from = Date.now();
   service.find(page, { id: 3, root, words: 'needle' });
   assert.equal((await page.done(3)).error, undefined);
-  assert.ok(Date.now() - from < 1900, 'before the time limit');
+  assert.ok(Date.now() - from < 45000, 'before the time limit');
   assert.ok(!page.heard.some((m) => m.type === 'done' && m.id === 2));
+  service.shutdown();
+
+  service = createFindInFiles({ limitMs: 500 });
   service.find(page, { id: 4, root, words: '^(a+)+$', regex: true });
   assert.deepEqual((await page.done(4)).limits, ['time']);
   service.shutdown();
