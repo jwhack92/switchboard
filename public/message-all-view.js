@@ -29,6 +29,7 @@ const MESSAGE_WAIT_TEXT = {
   silent: 'its window does not answer',
   changing: 'its screen is changing',
   turn: 'until its turn has ended',
+  unsure: 'until it is certain that no turn of it runs',
   other: 'something else is being typed into it',
 };
 const MESSAGE_DROP_TEXT = {

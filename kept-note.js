@@ -19,7 +19,7 @@ const PLAIN = [
   '_openedAt', '_cliBusy', '_busySince', '_oscIdle', '_idleSince', '_titleText', '_titleBusy', '_titleNow',
   'altScreen', 'inputModes', 'sizesAt', 'away', 'leftIds', 'leftByResume', 'rekeyedAtMs', 'movedTo',
 ];
-const SIGNALS = ['busy', 'busySinceMs', 'needsYou', 'needsYouSinceMs', 'movedOn'];
+const SIGNALS = ['busy', 'busySinceMs', 'needsYou', 'needsYouSinceMs', 'movedOn', 'enterAtMs'];
 const RUN = ['id', 'scheduleId', 'state', 'seen', 'isNew'];
 
 const pick = (from, names) => Object.fromEntries(names.filter((name) => from[name] != null).map((name) => [name, from[name]]));

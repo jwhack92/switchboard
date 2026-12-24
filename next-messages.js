@@ -10,7 +10,8 @@
 // and all windows show the same list.
 //
 //   due      not paused, the session runs, asks nothing, is not set aside, has
-//            no turn, agent or workflow going, and has been so for a second
+//            no turn, agent or workflow going, and has been so for a second. "Send
+//            now" waits for no agent and no workflow: the prompt takes it meanwhile
 //   sent     the next one waits until a turn has begun and ended after it
 //   paused   by the user; by a turn that was stopped or ended with an error; by
 //            the end of the session; by a new id of it; and at every start of
@@ -173,18 +174,18 @@ function createNextMessages({
 
   const isLive = (session) => !!session && !session.exited;
 
-  /** Why no message can go now, as a sentence, or ''. The same for the list and for Send now. */
-  function blocked(id, list) {
+  /** Why no message can go now, as a sentence, or ''. byHand: for Send now. */
+  function blocked(id, list, { byHand = false } = {}) {
     const { session } = findSession(id);
     const signals = signalsOf(id);
     if (!isLive(session) || !signals) return 'The session is not running.';
     if (registry.ownerId(id) === null) return 'No window shows the session.';
     if (signals.needsYou) return ASKS;
     if (isSetAside(signals, now())) return 'The session is set aside.';
-    if (turnOf(signals).running) return 'Claude works. The next one goes when the turn has ended.';
+    if (turnOf(signals).running) return signals.turnUnsure ? 'It is not certain yet that no turn of it runs.' : 'Claude works. The next one goes when the turn has ended.';
     const agents = signals.work?.agents || 0;
-    if (agents) return agents === 1 ? 'An agent of the session still works.' : `${agents} agents of the session still work.`;
-    if (signals.workflows?.count) return 'A workflow of the session still runs.';
+    if (agents && !byHand) return agents === 1 ? 'An agent of the session still works.' : `${agents} agents of the session still work.`;
+    if (signals.workflows?.count && !byHand) return 'A workflow of the session still runs.';
     if (list.turn && !list.turn.began) return 'The turn of the last message has not begun yet.';
     if (turns.isTaken(session, ME)) return 'Switchboard is typing something else into it.'; // free() leads here again
     return '';
@@ -455,7 +456,7 @@ function createNextMessages({
       const { id, list } = listFor(anyId);
       const at = placeOf(list, itemId);
       if (shownWhy !== undefined && list.paused && list.why !== shownWhy) return { sent: false, why: 'The list is paused for another reason now. Read it, then press Send now.' };
-      const why = list.job ? 'Another message is being sent now.' : blocked(id, list);
+      const why = list.job ? 'Another message is being sent now.' : blocked(id, list, { byHand: true });
       if (why) return { sent: false, why };
       return new Promise((resolve) => { hand(id, list, list.items[at], resolve); });
     },
@@ -478,7 +479,7 @@ function createNextMessages({
   async function sendAlone(anyId, text) {
     try {
       const { id, list: before } = listFor(anyId);
-      const why = before.job ? 'Another message is being sent now.' : blocked(id, before);
+      const why = before.job ? 'Another message is being sent now.' : blocked(id, before, { byHand: true });
       if (why) return { sent: false, why: besideList(why) };
       const { itemId } = actions.add(id, text, 0);
       const list = lists.get(id); // made by add() when there was none

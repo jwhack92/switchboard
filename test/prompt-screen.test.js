@@ -428,3 +428,11 @@ test('an empty box says when it shows an example, and when a draft was put aside
   assert.equal(promptScreen(read('\u276f ', '  \u203a Stashed (auto-restores after submit)')).isPutAside, true);
   assert.equal(promptScreen(read('\u276f ', '  ? for shortcuts')).isPutAside, undefined);
 });
+
+// Read on 2.1.358: after the turn, while something of it goes on in the background.
+test('a session whose workflow or agent still runs after its turn has an empty prompt, and one in a turn has not', () => {
+  for (const [line, state] of [['\u273b Waiting for 1 dynamic workflow to finish', 'empty'], ['\u273b Waiting for 1 background agent to finish', 'empty'],
+    ['\u273b Cogitated for 6s \u00b7 done 6:42 AM \u00b7 1 shell still running', 'empty'], ['\u273d Discombobulating\u2026 (7s \u00b7 \u2193 619 tokens)', 'working']]) {
+    assert.equal(promptScreen({ ...screen({ ...BANNER, ...TURN_1, 48: line, ...BOX, ...STATUS }, 51), cols: COLS }).state, state, line);
+  }
+});

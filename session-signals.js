@@ -2,8 +2,8 @@
 // What main knows about each session that every window has to show: needs you,
 // busy and busy-since, the kept exit, stop state, fault link, spawn time,
 // workflow counts, agents and shells (session-work.js), its list of tasks
-// (session-tasks.js), the hook's turn marker
-// and the link to Remote Control.
+// (session-tasks.js), the hook's turn marker, whether its turn is over although it
+// says "busy" (turn-end.js), and the link to Remote Control.
 //
 // A live session's signals sit on its record (session.sig), so a re-key, which
 // moves the record to the new id, carries them. A kept exit has no record any
@@ -24,6 +24,7 @@
 
 const path = require('path');
 const { callsUser } = require('./public/session-state.js');
+const { turnEndNow } = require('./turn-end');
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** The hook's reader contract: read its state file 500 ms apart or slower. */
@@ -36,6 +37,8 @@ const ENTER_READ_MS = 1500;
  */
 const ANSWER_KEY = /^[\r\x1b\x03\d]$/;
 const DISMISS_KEY = /^[\x1b\x03]$/;
+/** What is pasted stands at the prompt, its line ends too. The Enter comes after it. */
+const PASTED = /\x1b\[200~[\s\S]*?\x1b\[201~/g;
 /** A marker nobody has said a word about is read again after this long all the same. */
 const MARKER_RECHECK_MS = 60000;
 
@@ -89,6 +92,7 @@ const currentId = (session, key) => session.realSessionId || key;
  * statusFile: cli-status.js. knows(session): its file decides; look(session): read it again.
  * nameOf(id)   the name of a session, or ''. Asked only for one that calls the user: a session
  *   without a conversation is in no list of the other windows (sidebar-layout.js).
+ * turnEndedMs(session)   when its last turn ended, by its transcript, or null (session-work.js)
  * aside: session-aside.js. of(id), ids(), began(id), and news(id, kind), true when that brings the session back.
  */
 function createSessionSignals({
@@ -96,6 +100,7 @@ function createSessionSignals({
   workflowsOf = () => null,
   workOf = () => null,
   tasksOf = () => null,
+  turnEndedMs = () => null,
   nameOf = () => '',
   onChange = () => {},
   readTurnMarker = () => ({ ok: true, marker: null }),
@@ -116,6 +121,37 @@ function createSessionSignals({
   function faultIdFor(ids, list) {
     const found = list.find((f) => ids.includes(f.sessionId));
     return found ? found.id : null;
+  }
+
+  /**
+   * { overMs } when no turn of the main conversation runs, whatever its program says of itself;
+   * { isUnsure } when that was so and may not be any more; else null. For who wants to type into it.
+   */
+  function turnEnd(key, session) {
+    if (!readable(session)) return null;
+    const { sig, _cli: cli } = session;
+    // Its file has the time of the change itself. That of the title is of this run of the app, or was kept (kept-note.js).
+    const busyMs = cli?.status ? (cli.status === 'busy' ? cli.at ?? Infinity : null) : (sig?.busy ? session._busySince ?? sig.busySinceMs : null);
+    const endedMs = turnEndedMs(session);
+    // Two programs write into one transcript (cli-status.js): nobody can say whose turn has ended.
+    if (cli?.shared && endedMs) return { isUnsure: true };
+    return turnEndNow({
+      endedMs, enterMs: sig?.enterAtMs ?? 0, busyMs, nowMs: now(),
+      promptMs: (sig?.turn?.id === currentId(session, key) && sig.turn.promptAtMs) || 0,
+    });
+  }
+
+  const looksAgain = new WeakSet(); // records with a timer below
+
+  /** Nothing else happens when the doubt ends by itself, so the windows are told then. */
+  function lookAgain(session, untilMs) {
+    if (!Number.isFinite(untilMs) || looksAgain.has(session)) return;
+    looksAgain.add(session);
+    setTimer(() => {
+      looksAgain.delete(session);
+      const key = keyOfRecord(session);
+      if (key !== null) changed(key); // with a new doubt, entryFrom looks again
+    }, Math.max(0, untilMs - now()) + 50)?.unref?.();
   }
 
   /** An earlier id of a live session, or of one whose exit is kept. */
@@ -156,6 +192,8 @@ function createSessionSignals({
     const stop = stopStateOf(session);
     const tasks = readable(session) ? tasksOf(key, session) : null;
     const turn = sig.turn && sig.turn.id === currentId(session, key) ? sig.turn : null;
+    const end = turnEnd(key, session);
+    if (end?.isUnsure && sig.busy) lookAgain(session, end.untilMs);
     return {
       ...resting,
       live: !session.exited,
@@ -170,6 +208,8 @@ function createSessionSignals({
       workflows: !session.isPlainTerminal && !session.exited ? workflowsOf(key, session) : null,
       work: !session.isPlainTerminal && !session.exited ? workOf(key, session) : null,
       turn: turn ? { promptAtMs: turn.promptAtMs, stopAtMs: turn.stopAtMs, readAtMs: turn.readAtMs } : null,
+      ...(end?.overMs && { turnOverMs: end.overMs }),
+      ...(end?.isUnsure && sig.busy && { turnUnsure: true }),
       ...(tasks && { tasks }),
       ...(sig.remote && !session.exited && { remote: { ...sig.remote } }),
       ...(sig.limit && !session.exited && { limit: { untilMs: sig.limit.untilMs, ...(sig.limit.goOn && { goOn: true }) } }),
@@ -325,7 +365,7 @@ function createSessionSignals({
     aside.news(sessionId, 'finished');
   }
 
-  /** Its agents or shells are others now (session-work.js). */
+  /** Its agents or shells are others now, or a turn has begun or ended (session-work.js). */
   function noteWork(sessionId) {
     const session = activeSessions.get(sessionId);
     if (session) tellFinished(session, sessionId);
@@ -432,6 +472,11 @@ function createSessionSignals({
     }
     if (session.isPlainTerminal || !data.includes('\r')) return;
     const sig = sigOf(session);
+    if (data.replace(PASTED, '').includes('\r')) {
+      const wasOver = !!turnEnd(sessionId, session)?.overMs;
+      sig.enterAtMs = now();
+      if (wasOver) changed(sessionId); // it can have begun a turn
+    }
     if (sig.enterTimer) return;
     sig.enterTimer = setTimer(() => {
       sig.enterTimer = null;
@@ -467,7 +512,7 @@ function createSessionSignals({
 
   return {
     noteSpawn, noteBusy, noteWork, noteNeedsYou, noteAnswered, noteScreen, noteRemote, noteLimit, noteFailed, noteUnsent, noteInput, noteExit, dismissExit, waitingIds,
-    refreshTurns, refreshDueTurns, noteMarkers, changed, entry, snapshot,
+    refreshTurns, refreshDueTurns, noteMarkers, turnEnd, changed, entry, snapshot,
   };
 }
 
