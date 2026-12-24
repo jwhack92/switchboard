@@ -161,6 +161,7 @@ if (isStats) {
   let running = null;
   let lines = 0;
   let numbered = 0;
+  let printing = Promise.resolve();
   let box = null;
   const take = (text) => {
     if (box) { box(text); return; }
@@ -189,7 +190,11 @@ if (isStats) {
       if (typed.startsWith('away ')) goesOnAlone(typed.slice(5));
       if (typed === 'leave') whenThere('leave', () => process.stdout.write('the boats have left\r\n', () => process.exit(4)));
       const counted = /^lines (\d+) (\d+)$/.exec(typed);
-      if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
+      if (counted) {
+        const [from, count, ms] = [numbered + 1, Number(counted[1]), Number(counted[2])];
+        printing = printing.then(() => new Promise((done) => { require('./numbered').print(from, count, ms, done); })); // one after the other: its pieces end anywhere, in an escape too
+        numbered += count;
+      }
       if (typed === 'aside') process.stdout.write(`\x1b[?1049h\x1b[2J\x1b[H${'the tide comes in\r\n'.repeat(80)}on the other screen`);
       // Below all that stands there: when a window got narrower meanwhile, the console of Windows 11 comes back with the
       // cursor on an older line, and what a program prints then lies over it. It does so without this app too.

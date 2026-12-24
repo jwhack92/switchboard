@@ -3982,7 +3982,9 @@ ipcMain.on('sizes-soon', () => sessionOutput.hurry());
 // All of it is in the terminal of the page (endHistory in public/terminal-manager.js).
 ipcMain.on('history-in', (event, sessionId, round) => {
   const { id, session } = resolveLiveSession(sessionId);
-  if (session && registry.isOwner(id, registry.windowIdOf(event))) sessionHandover.isIn(session, round);
+  if (!session || !registry.isOwner(id, registry.windowIdOf(event))) return;
+  sessionHandover.isIn(session, round);
+  sessionAnswer.output(session); // until now nobody could read what it asks
 });
 
 // A page goes, by a reload or with its window, and hands over its terminals (public/leave-text.js).
