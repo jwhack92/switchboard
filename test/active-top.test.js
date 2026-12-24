@@ -66,6 +66,16 @@ test('a card keeps its place whatever is used last, and a new one comes last', (
   assert.equal(page.head(), 'All other sessions · 4 in 2 folders');
 });
 
+test('several that start before the list is drawn come in the order they started, not in that of their folders', () => {
+  const page = boot({ running: ['run'] });
+  page.over(true);
+  page.run('x');
+  page.run('a');
+  page.run('old');
+  page.over(false);
+  assert.deepEqual(page.cards(), ['run', 'x', 'a', 'old']);
+});
+
 test('a search changes nothing on top, and finds the others and the pinned ones below', () => {
   const projects = PROJECTS();
   projects[2].sessions[1].starred = 1;
@@ -91,6 +101,17 @@ test('the line of a search stands over what it found, and says what of it is on 
   page.search(null);
   assert.equal(ActiveTop.sayFound(''), false);
   assert.equal(page.head(), 'All other sessions · 5 in 3 folders');
+});
+
+test('one that was found and opened is not said to be on top while the pointer keeps it below', () => {
+  const page = boot();
+  page.search(['old', 'c']);
+  page.context.ActiveTop.sayFound('2 sessions found.');
+  page.over(true);
+  page.run('old');
+  assert.deepEqual([page.head(), page.below()], ['2 sessions found.', ['old', 'c']]);
+  page.over(false);
+  assert.deepEqual([page.head(), page.below()], ['2 sessions found. 1 is on top.', ['c']]);
 });
 
 test('one that ends while it is read keeps its card until another one is on screen', async () => {

@@ -93,6 +93,7 @@ async function runChecks(run, out, results) {
     await type(one.id, 'work');
     await page.waitFor('that it works', `${partOf(one, '.card-state')}.textContent.startsWith('Working')`);
     write(run, one, 'user', 'Make the export keep the time zone');
+    await page.waitFor('what it was asked, until it writes something', `${partOf(one, '.card-says')}.textContent === 'You: Make the export keep the time zone'`, 15000);
     write(run, one, 'assistant', [{ type: 'text', text: 'First I looked at the whole file.\n\nThe zone is lost when the date is written. I write it with its offset now, and then run the tests.' }]);
     await page.waitFor('what it wrote', `${partOf(one, '.card-says')}.textContent.startsWith('The zone is lost')`, 15000);
     await page.waitFor('its place', `${partOf(one, '.card-place')}.textContent.startsWith('harbor')`);

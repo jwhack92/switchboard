@@ -76,6 +76,7 @@ test('the state is said in words, with its time', () => {
   assert.equal(words({ state: 'long', longMinutes: 70 }, { sinceMs: NOW - 70 * 60000 }), 'Working 1h');
   assert.equal(words({ state: 'attention' }), 'Needs you');
   assert.equal(words({ state: 'ready' }, { usedMs: NOW - 3 * 60000 }), 'Finished 3m ago');
+  assert.equal(words({ state: 'ready' }, { usedMs: NOW - 20000 }), 'Just finished');
   assert.equal(words({ state: 'idle' }), 'Idle');
   assert.equal(words({ state: '' }), 'Ended');
   assert.equal(words({ state: 'running', behind: true, agents: 2 }), 'Agents at work');
