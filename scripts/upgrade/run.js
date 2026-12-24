@@ -273,7 +273,8 @@ async function back(run, old) {
   await sleep(3000);
   await quit(at);
   const older = has(run);
-  say('back: nothing of this version is destroyed', unexpected(differences(held, older)).filter((line) => !/visibleSessionCount|windowLayout|session_meta/.test(line)));
+  // An older version writes the open windows down without which one was in front.
+  say('back: nothing of this version is destroyed', unexpected(differences(held, older)).filter((line) => !/visibleSessionCount|windowLayout|session_meta|^settings > sessionRestore > windows > \d+ > isFront: /.test(line)));
 
   at = await start(run, REPO);
   await settled(run);
