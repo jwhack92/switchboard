@@ -33,6 +33,8 @@ const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
 const { createSessionHandover, MOVING_MAX } = require('./session-handover');
 const sessionHandover = createSessionHandover();
+const keysFirst = require('./keys-first').createKeysFirst({ log });
+ipcMain.on('page-in-sight', (event) => keysFirst.page(event.sender)); // each new page, and one that comes back into sight
 const endedUnheard = require('./ended-unheard').createEndedUnheard(sessionHandover);
 require('./typed-owners').createTypedOwners({ ipcMain, registry }); // what was typed and not sent (public/typed-drafts.js)
 
@@ -177,6 +179,7 @@ const keptSessions = require('./kept-sessions').createKeptSessions({
   isEnding: () => sessionRestore.isFrozen(),
   sessions: () => activeSessions, idOf: (session) => sessionTransitions.keyOf(session), // made further down
   onTrouble: () => keptNotice.changed(),
+  onHolder: keysFirst.program,
 });
 const keptNotice = require('./kept-notice').createKeptNotice({ ipcMain, registry, kept: keptSessions, held: () => sessionRestore.unreached().length });
 // projects.js owns scheduling. `scanSchedules` reads the older schedule-*.md files: it feeds
@@ -387,6 +390,7 @@ const cliStatus = createCliStatus({
   onOutsiders: () => sessionElsewhere.changed(), // made further down
   onMoved: (session, id, sinceMs) => sessionTransitions.followProgram(session, id, sinceMs),
   onId: (id, session, said) => cloudSessions.idSaid(id, session, said), // too
+  onProgram: keysFirst.program, // also of a session that came back, and behind a shell
   pidsInTerminal,
   onStatus: createStatusEffects({
     signals: { // made further down
@@ -1109,6 +1113,7 @@ function createWindow(opts = {}) {
     // The programs may end before the app does, and that is no news about them.
     scheduleRuns.quitting();
     planUse.shutdown();
+    nextMessages.quitting();
   });
 
   win.on('closed', () => {
@@ -3308,6 +3313,8 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
 
   ptyProcess.onExit(({ exitCode, signal, lost }) => {
     ptyGuard.noteExit(session);
+    // Told after the wait of quit-wait.js, as node-pty can on Windows: the windows and the databases are closed, and nobody is left to hear of it.
+    if (isDbClosed) return;
     sessionOutput.flush(session);
     const lostWith = lost ? 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.' : null;
     // Only one whose program had not come yet did not open. The text of the others stays.
@@ -3683,6 +3690,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
       log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
       if (planMs >= 100) log.info(`[launch] id=${sessionId} planned in ${planMs} ms`);
+      // Claude Code itself, before its own file names it (cliStatus). With a shell in between only that one does.
+      if (plan.how === 'direct') keptSessions.onStarted(ptyProcess, (started) => { if (started) keysFirst.program(ptyProcess.pid); });
 
     }
   } catch (err) {
@@ -3984,7 +3993,9 @@ ipcMain.on('sizes-soon', () => sessionOutput.hurry());
 // All of it is in the terminal of the page (endHistory in public/terminal-manager.js).
 ipcMain.on('history-in', (event, sessionId, round) => {
   const { id, session } = resolveLiveSession(sessionId);
-  if (session && registry.isOwner(id, registry.windowIdOf(event))) sessionHandover.isIn(session, round);
+  if (!session || !registry.isOwner(id, registry.windowIdOf(event))) return;
+  sessionHandover.isIn(session, round);
+  sessionAnswer.output(session); // until now nobody could read what it asks
 });
 
 // A page goes, by a reload or with its window, and hands over its terminals (public/leave-text.js).
@@ -4613,6 +4624,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
+    keysFirst.app();
     mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     require('electron').powerMonitor.on('resume', planUse.wake);
     require('electron').powerMonitor.on('resume', pullChecks.wake);
@@ -4915,6 +4927,7 @@ app.on('before-quit', (event) => {
   // Before anything ends: the sessions open now are what the next start offers.
   sessionRestore.flush();
   sessionRestore.freeze();
+  nextMessages.quitting();
   const goesOn = keptSessions.quit({ ends: quitQuestion.endsAll() });
   scheduleRuns.quitting(goesOn);
   // Shut down all MCP servers

@@ -15,6 +15,7 @@ const path = require('path');
 const { decodeText } = require('./text-file');
 const { readLinks, noteName, noteTitle, skillOf } = require('./public/note-markup');
 const { own, slices } = require('./link-index');
+const { createFolderWatch } = require('./folder-watch');
 const { walkFolder, createHandoffScan, isNote, isPassedOver, MAX_BYTES } = require('./knowledge-scan');
 
 const READERS = 2;            // as in memory-index.js
@@ -350,6 +351,7 @@ function createKnowledgeIndex({
 
   // --- The watch ---
 
+  const watchFolder = createFolderWatch({ watch, platform });
   const watchers = new Map(); // folder → its watcher
   let quiet = null;
   let longest = null;
@@ -411,17 +413,15 @@ function createKnowledgeIndex({
       if (watchers.has(dir)) continue;
       const isHandoffs = dir.startsWith(handoffsDir);
       try {
-        const watcher = watch(dir, { recursive: isRecursive }, (event, filename) => {
+        const watcher = watchFolder(dir, { recursive: isRecursive }, (event, filename) => {
           // Anything else, such as the files of git, is no reason to look at everything again.
           const parts = filename ? String(filename).split(/[\\/]/) : [];
           const name = parts[parts.length - 1] || '';
           if (parts.slice(0, -1).some(isPassedOver)) return;
           if (!name || isNote(name) || !name.includes('.') || (isHandoffs && name.endsWith('.json'))) poke();
-          else if (event === 'rename' && !/^[._]/.test(name)) {
-            // The watched folder itself is reported by its own name.
-            pokeForFolder(name === path.basename(dir) ? dir : path.join(dir, String(filename)));
-          }
+          else if (event === 'rename' && !/^[._]/.test(name)) pokeForFolder(path.join(dir, String(filename)));
         });
+        // Also when the folder is gone. The pass finds that, and lookAgain() when it is back.
         watcher.on('error', () => { unwatch(dir); poke(); });
         watchers.set(dir, watcher);
       } catch (err) {

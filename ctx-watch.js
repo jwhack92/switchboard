@@ -7,7 +7,7 @@
 // turn starts or ends, so a change of the state is told sooner.
 
 const fsReal = require('fs');
-const path = require('path');
+const { createFolderWatch } = require('./folder-watch');
 
 const FILE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(\.state)?\.(json|off)$/i;
 const LIMITS = 'limits.json';
@@ -29,6 +29,7 @@ const RETRY_MS = 5000;
  * now() must be a clock that is never set back.
  */
 function createCtxWatch({ dir, onChange, log, fs = fsReal, now = () => performance.now(), setTimer = setTimeout, clearTimer = clearTimeout }) {
+  const watchFolder = createFolderWatch({ watch: (...args) => fs.watch(...args) });
   let watcher = null;
   let retryTimer = null;
   let timer = null;
@@ -72,8 +73,6 @@ function createCtxWatch({ dir, onChange, log, fs = fsReal, now = () => performan
   function onEvent(_event, name) {
     if (closed) return;
     if (!name) { tell({ all: true }); return; }
-    // The folder itself is gone.
-    if (path.isAbsolute(name) || name === path.basename(dir)) { again(); return; }
     if (name === LIMITS) { limits = true; arm(); return; }
     const [, id, isState, kind] = FILE.exec(name) || [];
     if (!id) return;
@@ -99,7 +98,7 @@ function createCtxWatch({ dir, onChange, log, fs = fsReal, now = () => performan
   function start() {
     if (closed || watcher) return;
     try {
-      watcher = fs.watch(dir, onEvent);
+      watcher = watchFolder(dir, onEvent);
       missing = false;
     } catch (err) {
       missing = err.code === 'ENOENT';
@@ -107,7 +106,7 @@ function createCtxWatch({ dir, onChange, log, fs = fsReal, now = () => performan
       again();
       return;
     }
-    watcher.on('error', again);
+    watcher.on('error', again); // also when the folder is gone
     tellAll();
   }
 

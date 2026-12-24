@@ -10,6 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createFileWatchers } = require('../file-watch');
+const { goneName } = require('../test-support/folder-gone');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-file-watch-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
@@ -299,4 +300,41 @@ test('a file that went while its watch was held is reported as gone', async (t) 
   await w.without(filePath, () => fs.unlinkSync(filePath));
   await until(() => sent.length, 'the message that it is gone');
   assert.deepEqual(sent, [[1, filePath, { gone: true }]]);
+});
+
+test('a file is gone, and then its folder too: the watch for its return ends', async (t) => {
+  const folder = path.join(dir, 'goes');
+  const filePath = path.join(folder, 'a.md');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(filePath, 'one\n');
+  const { w, sent, made } = make({ retries: 2 });
+  t.after(() => w.release(1));
+  w.watch(filePath, 1);
+  fs.rmSync(filePath);
+  made[0].say('rename', 'a.md');
+  await until(() => sent.length, 'the message that it is gone');
+  fs.rmdirSync(folder);
+  for (let i = 0; i < 100; i++) made[1].say('rename', goneName(folder));
+  assert.equal(made[1].closed, true);
+  await wait(60);
+  assert.deepEqual([made.length, sent], [2, [[1, filePath, { gone: true }]]]);
+});
+
+test('the folder of a watched file is deleted: told as gone once, with the real watch', async (t) => {
+  const folder = path.join(dir, 'goes-at-once');
+  const filePath = path.join(folder, 'a.md');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(filePath, 'one\n');
+  let calls = 0;
+  const sent = [];
+  const watch = (name, heard) => fs.watch(name, (...event) => { calls += 1; heard(...event); });
+  const w = createFileWatchers({ send: (...args) => sent.push(args), watch, settleMs: 20, retryMs: 10, retries: 2 });
+  t.after(() => w.release(1));
+  w.watch(filePath, 1);
+  await wait(100);
+  fs.rmSync(folder, { recursive: true, maxRetries: 10, retryDelay: 100 });
+  await until(() => sent.length, 'the message that it is gone');
+  await wait(300);
+  assert.deepEqual(sent, [[1, filePath, { gone: true }]]);
+  assert.ok(calls < 50, `${calls} calls`);
 });

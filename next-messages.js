@@ -102,6 +102,7 @@ function createNextMessages({
 }) {
   const lists = new Map(); // id → list
   let jobs = 0;
+  let over = false; // the app ends, and its sessions with it
 
   /** One with a list is meant itself: its terminal can have left it for another conversation (/resume). */
   function findSession(id) {
@@ -515,7 +516,7 @@ function createNextMessages({
   /** Its signals changed (session-signals.js). */
   function changed(id, entry) {
     const list = lists.get(id);
-    if (!list) return;
+    if (!list || over) return;
     if (!entry?.live) {
       if (!isLive(findSession(id).session) && list.items.length && !list.paused) pause(id, list, WHY.ended);
       return;
@@ -568,6 +569,11 @@ function createNextMessages({
 
   return {
     changed, rekey, sendAlone,
+    /**
+     * The app ends. That its sessions end with it is no news about them: they can be there again at the next start,
+     * which pauses every list and says why. What a window still says of a message it typed is kept.
+     */
+    quitting() { over = true; },
     /** Another part of the app has typed into it, and is done. */
     free(id) {
       const list = lists.get(id);

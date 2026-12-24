@@ -1,6 +1,6 @@
 'use strict';
-// session-now-read.js: the last words of Claude in a session, and the tool call that has
-// no result yet, for its card on top of the list (public/active-top.js). Asked again and
+// session-now-read.js: the last words of Claude in a session, what it noted since, and what
+// it does now, for its card on top of the list (public/active-top.js). Asked again and
 // again while a session works, so it reads only the end of the transcript, never back to
 // what the user asked, as session-asked-read.js does.
 //
@@ -68,25 +68,33 @@ function questionOf(last) {
   return asked.split(/(?<=[.!?？؟]["”)]*)\s+(?=[^a-z])|(?<=[。！])/).at(-1) + choices;
 }
 
-/** What a call does. Those that ask the user say what; '' for a note Claude makes for itself. */
+// Calls that say in words what they are for. A command or the name of a file says nothing to somebody who only looks up.
+const IN_WORDS = ['Agent', 'Task', 'Skill', 'WebSearch'];
+
+/** What a call is for, or ''. Those that ask the user say what. */
 function callText({ name, input }) {
-  if (['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'ToolSearch'].includes(name)) return '';
   if (name === 'ExitPlanMode') return 'Has a plan to approve';
   const asked = name === 'AskUserQuestion' && Array.isArray(input?.questions) && input.questions[0]?.question;
-  return typeof asked === 'string' && asked ? asked : doingOf({ name, input });
+  if (name === 'AskUserQuestion') return typeof asked === 'string' && asked ? asked : 'Has a question for you';
+  const isSaid = ['Bash', 'PowerShell'].includes(name) && typeof input?.description === 'string' && input.description.trim() !== '';
+  return isSaid || IN_WORDS.includes(name) ? doingOf({ name, input }) : '';
 }
 
+/** What Claude noted for itself between two steps, when it is there to read: "The tests pass, so I join it now." */
+const noteOf = (body) => body.findLast((block) => block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim())?.thinking || '';
+
 /**
- * { said, last, asks, doing, did, typed }, each '' when there is none.
+ * { said, last, asks, notes, doing, did, typed }, each '' when there is none.
  *   said    the beginning of what Claude wrote last
  *   last    the end of it, when it wrote that in the turn that runs or ran last
  *   asks    the question it ends with
- *   doing   the tool call of this turn that has no result yet: "Runs npm test"
- *   did     the last call of this turn, when it wrote nothing in it
+ *   notes   what it noted since then, in this turn
+ *   doing   what the call of this turn is for that has no result yet: "Run the tests"
+ *   did     the same of the last call of this turn that says it
  *   typed   what the user asked, when Claude has written nothing since
  */
 async function lastNow(file) {
-  const found = { said: '', last: '', asks: '', doing: '', did: '', typed: '' };
+  const found = { said: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '' };
   const answered = new Set();
   let isThisTurn = true;
   let isOwnCommand = false;    // the next typed line is the command that this answer belongs to
@@ -110,7 +118,10 @@ async function lastNow(file) {
       if (open) found.doing ||= plainLine(callText(open), MOST);
       if (calls.length) found.did ||= plainLine(callText(calls.at(-1)), MOST);
       const words = messageWords(body);
-      if (!words?.trim()) continue;
+      if (!words?.trim()) {
+        if (isThisTurn) found.notes ||= plainLine(plainParagraph(prose(noteOf(body))), MOST);
+        continue;
+      }
       const text = prose(words);
       found.said = plainLine(plainParagraph(text), MOST);
       const last = lastParagraph(text);
