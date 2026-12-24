@@ -1,0 +1,45 @@
+name: One set on Linux, several times
+on:
+  push:
+    branches: [check/linux]
+permissions:
+  contents: read
+jobs:
+  again:
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [5b941543, c56cd72c]
+        copy: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git checkout -q ${{ matrix.version }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: packages
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: packages-1-ubuntu-latest-node24-${{ hashFiles('package-lock.json', 'package.json', 'scripts/postinstall.js') }}
+      - if: steps.packages.outputs.cache-hit != 'true'
+        run: python3 -m pip install --break-system-packages setuptools; npm ci
+      - shell: bash
+        run: |
+          npm run bundle:codemirror
+          xvfb-run -a node scripts/smoke/run.js --more --out smoke-output > smoke.log 2>&1 && ok=0 || ok=$?
+          c=$({ grep -E '^(FAIL|NOTE) |checks passed' smoke.log | cut -c1-330; tail -5 smoke.log | cut -c1-200; } | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
+          echo "::notice title=${{ matrix.version }} copy ${{ matrix.copy }}::${c:-nothing}"
+          exit $ok
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: more-${{ matrix.version }}-${{ matrix.copy }}
+          path: |
+            smoke.log
+            smoke-output
+          retention-days: 5
