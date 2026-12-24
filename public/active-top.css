@@ -36,7 +36,7 @@
 .active-cards:is([data-size="large"], [data-size="two"]) .session-time,
 .active-cards[data-size="large"] .handoff-chip,
 .active-cards:is([data-size="large"], [data-size="two"]) .session-pill:is(.attention, .long, .workflow, .agents) { display: none; }
-#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-item:not(:hover) .session-data { display: flex; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.session-item:not(:hover, .has-keyboard) .session-data { display: flex; }    /* also with a long turn, whose row has its time elsewhere */
 .card-state { color: var(--c-quiet-78c); font-size: 12px; white-space: nowrap; }
 .active-cards:not([data-size="large"], [data-size="two"]) .card-state { display: none; }
 .card:is([data-state="attention"], [data-state="error"]) .card-state { color: var(--c-waiting-77); font-weight: 600; }
@@ -95,13 +95,12 @@
 .flow-count { flex-shrink: 0; font-variant-numeric: tabular-nums; }
 
 /* ---- Two lines: the place and the words in one ---- */
-.active-cards[data-size="two"] .card-more { display: flex; flex-wrap: wrap; gap: 0 8px; height: auto; }
-.active-cards[data-size="two"] .card-place { flex: 0 1 auto; max-width: 40%; }
-.active-cards[data-size="two"] .card-says { flex: 1 1 0; min-width: 40px; overflow: hidden; color: var(--c-text-89c); text-overflow: ellipsis; white-space: nowrap; }
+.active-cards[data-size="two"] .card-more { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto; gap: 0 8px; }    /* no width makes a third line of it */
+.active-cards[data-size="two"] .card-says { overflow: hidden; color: var(--c-text-89c); text-overflow: ellipsis; white-space: nowrap; }
 .active-cards[data-size="two"] :is(.card-branch, .card-context, .card-agents, .flows-long) { display: none; }
-.active-cards[data-size="two"] .card-foot { flex-shrink: 0; height: 17px; margin: 0; }
+.active-cards[data-size="two"] .card-foot { height: 17px; margin: 0; }
 .active-cards[data-size="two"] .card-flows { line-height: 17px; }
-.active-cards[data-size="two"] .card-flow-lines { flex-basis: 100%; }
+.active-cards[data-size="two"] .card-flow-lines { grid-column: 1 / -1; }
 
 /* The bar gives its room to the words about the workflows; the number stays. */
 @container sidebar (max-width: 420px) {
@@ -149,5 +148,9 @@
 
 @media (forced-colors: active) {
   #sidebar-content .active-cards .card.active { outline: 2px solid Highlight; outline-offset: -2px; }
-  .card-fill { background: Highlight; }
+  /* Filled, as every chosen row (forced-colors.css): its words have the color for that. */
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active { background: Highlight; }
+  .card-meter { outline: 1px solid; }
+  .card-context .card-fill.card-fill { background: Highlight; }    /* also of one that is nearly full */
+  .card.active .card-context .card-fill.card-fill { background: HighlightText; }
 }

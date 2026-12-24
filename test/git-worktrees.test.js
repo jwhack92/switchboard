@@ -22,7 +22,7 @@ const log = { info() {}, warn() {} };
 
 function setUp(t, options = {}) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-worktrees-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const repo = repoWith({ 'a.txt': 'one\n', 'sub/b.txt': 'two\n', '.gitignore': 'node_modules/\n*.log\n' }, path.join(base, 'repo'));
   const at = (name) => path.join(base, name);
   const make = (name, ...more) => { if (more.length) gitIn(repo, 'worktree', 'add', '-q', ...more, at(name)); else worktreeWith(repo, at(name), name); return at(name); };

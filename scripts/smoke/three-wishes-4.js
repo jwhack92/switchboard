@@ -28,9 +28,10 @@ const FIRST = 'Write the notes of this week:\n\n- read the commits since Monday\
 const WEEKLY = { id: idOf(501), project: 'market', title: FIRST, days: 7 };
 const QUIET = { id: idOf(502), project: 'harbor', title: 'Make the lock quieter', days: 12, file: true };
 const TREE = { id: idOf(503), project: 'harbor', title: 'Oil the hinge', days: 20, file: true, tree: 'fix-1' };
-// In the middle of a day three days ago, whatever the clock says.
+// In the middle of a day three days ago, whatever the clock says. Not a Monday: the first message of WEEKLY has that word.
 const NOON = new Date();
 NOON.setDate(NOON.getDate() - 3);
+if (NOON.getDay() === 1) NOON.setDate(NOON.getDate() - 1);
 NOON.setHours(12, 0, 0, 0);
 const ON_DAY = { id: idOf(504), project: 'lighthouse', title: 'Move the lamp', days: (Date.now() - NOON) / DAY };
 const WEEKDAY = NOON.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();

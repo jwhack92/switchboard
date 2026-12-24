@@ -51,6 +51,7 @@
     const lit = list.querySelector('.has-keyboard');
     const litKey = lit && keyOf(lit);
     const hasGroups = !!root.querySelector('.folder-group');
+    const hasOthers = !!root.querySelector('.others-head:not(.is-found)');    // what a search found has no head over it
     for (const stop of SidebarMotion.outline(root, STOPS)) {
       const key = keyOf(stop);
       stop.setAttribute('role', 'treeitem');
@@ -61,7 +62,8 @@
       const inner = stop.closest('.worktree-group, .older-folder');
       const level = stop.matches('.others-head, .folder-group-header, .project-header, .older-fold-head') || stop.closest('.active-cards, .pinned-lines') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle:not(.here-more)') ? 3 : 2;
       const inPlan = stop.closest('.slug-group-sessions') ? 1 : 0;    // under the head of the sessions of one plan
-      stop.setAttribute('aria-level', String(level + inPlan + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
+      const inOthers = hasOthers && stop.closest('#others-list') ? 1 : 0;    // under the line of all others (active-top.js)
+      stop.setAttribute('aria-level', String(level + inPlan + inOthers + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
       if (stop.matches('.session-item')) continue;
       reach(stop, key === litKey);
       const live = stop.id ? document.getElementById(stop.id) : null;

@@ -66,6 +66,16 @@ test('a card keeps its place whatever is used last, and a new one comes last', (
   assert.equal(page.head(), 'All other sessions · 4 in 2 folders');
 });
 
+test('several that start before the list is drawn come in the order they started, not in that of their folders', () => {
+  const page = boot({ running: ['run'] });
+  page.over(true);
+  page.run('x');
+  page.run('a');
+  page.run('old');
+  page.over(false);
+  assert.deepEqual(page.cards(), ['run', 'x', 'a', 'old']);
+});
+
 test('a search changes nothing on top, and finds the others and the pinned ones below', () => {
   const projects = PROJECTS();
   projects[2].sessions[1].starred = 1;
@@ -91,6 +101,17 @@ test('the line of a search stands over what it found, and says what of it is on 
   page.search(null);
   assert.equal(ActiveTop.sayFound(''), false);
   assert.equal(page.head(), 'All other sessions · 5 in 3 folders');
+});
+
+test('one that was found and opened is not said to be on top while the pointer keeps it below', () => {
+  const page = boot();
+  page.search(['old', 'c']);
+  page.context.ActiveTop.sayFound('2 sessions found.');
+  page.over(true);
+  page.run('old');
+  assert.deepEqual([page.head(), page.below()], ['2 sessions found.', ['old', 'c']]);
+  page.over(false);
+  assert.deepEqual([page.head(), page.below()], ['2 sessions found. 1 is on top.', ['c']]);
 });
 
 test('one that ends while it is read keeps its card until another one is on screen', async () => {
@@ -147,4 +168,31 @@ test('turned off it is the list as before, and all windows know', () => {
   assert.ok(page.lines().includes('live'));
   page.context.ActiveTop.toggle();
   assert.deepEqual([page.cards(), stored.activeOnTop], [['run', 'a'], '1']);
+});
+
+test('sessions that come at the same time stand in the order they were started in, not in that of their folders', () => {
+  const page = boot({ running: ['x'] });
+  page.run('b', 'old', 'a');
+  assert.deepEqual(page.cards(), ['x', 'b', 'old', 'a']);
+});
+
+test('one that is unread in another window only does not make the two write the order in turns', () => {
+  const stored = {};
+  const options = { stored, performance: { now: () => 60000 } };
+  const [one, two] = [boot(options), boot({ ...options, responseReadySessions: new Set(['x']) })];
+  assert.deepEqual(two.cards(), ['run', 'a', 'x']);
+  const written = stored.activeOrder;
+  for (const page of [one, two, one, two]) {
+    page.draw();
+    assert.equal(stored.activeOrder, written);
+  }
+  assert.deepEqual([one.cards(), two.cards()], [['run', 'a'], ['run', 'a', 'x']]);
+});
+
+test('for a screen reader what the line of all others opens is one level below it, and what a search finds is not', () => {
+  const page = boot({ stored: { othersOpen: '1' } });
+  const level = (selector) => page.list.querySelector(selector).getAttribute('aria-level');
+  assert.deepEqual([level('#si-run'), level('#others-head'), level('.project-header'), level('#others-list .older-fold-head')], ['1', '1', '2', '2']);
+  page.search(['c']);
+  assert.deepEqual([level('#others-list .project-header'), level('#si-c')], ['1', '2']);
 });

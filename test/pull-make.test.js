@@ -386,7 +386,10 @@ test('without gh, without a sign-in and without origin the look says what to do,
   says([{ has: ['GET'], code: 4 }]);
   await assert.rejects(pulls.look(repo), /not signed in\. Run “gh auth login”/);
   says([NONE]);
-  fs.renameSync(origin, `${origin}.away`);
+  // On Windows a git of the look before may still be in there for a moment.
+  for (let tries = 50; fs.existsSync(origin); tries--) {
+    try { fs.renameSync(origin, `${origin}.away`); } catch (err) { if (!tries) throw err; await new Promise((resolve) => setTimeout(resolve, 100)); }
+  }
   await assert.rejects(pulls.look(repo), (err) => /could not be read/.test(err.message) && err.output.length > 0);
   assert.doesNotMatch(lines.join('\n'), /harbor|sb pull/);
 });
