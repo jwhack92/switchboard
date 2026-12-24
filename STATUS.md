@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 21:51
+Last round: 2026-12-23 22:19
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 22:19 Next update is frozen and in its last test round; a session's lost link comes next
 - 2026-12-23 21:51 Next update: cards say in words what a session does; two card repairs; being tested
 - 2026-12-23 21:36 69d4806a is installed and runs. Next: Electron 44, and what the cards test finds.
 - 2026-12-23 20:49 69d4806a is ready to install. Electron 44: the failed checks are repeated eight times.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 22:29 The Escape repair and the filter repair are in. Two repairs left: early messages and the freeze with many sessions.
 - 2026-12-22 22:18 Found: with many sessions open the window can freeze for seconds. The repair is being tested and goes into this update if no text is lost.
 - 2026-12-22 22:15 Waiting for two small repairs, then the final check. The next search for confusing clicks starts for the update after.
-- 2026-12-22 21:47 The calmer header and the last of today's click repairs are merged. Only four small things are still missing for the next update.
