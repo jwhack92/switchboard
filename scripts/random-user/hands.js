@@ -332,8 +332,11 @@ function createHands({ run, repo, inMain, typing, promised, isStarted, noteStopp
     async archive(page, { s, undo }) {
       if (!await click(page, `${rowOf(SESSIONS[s].id)} .session-archive-btn`)) return false;
       for (let i = 0; i < 6 && !await page.value('!!document.querySelector(".app-dialog")'); i++) await sleep(50);
-      if (isStarted(SESSIONS[s].id)) noteStopped(SESSIONS[s].id); // one that rests is stopped without a question
+      const { id } = SESSIONS[s];
+      if (isStarted(id)) noteStopped(id, false); // one that rests is stopped without a question
       if (await page.value('!!document.querySelector(".app-dialog")')) await answerQuestion(page, 'yes');
+      // One that was archived already is only taken out by that button, and runs on.
+      if (isAlive(id) && await page.value(`!!sessionMap.get(${JSON.stringify(id)})?.archived`)) noteStopped(id);
       if (undo) { await sleep(150); await click(page, '#status-bar-note button'); }
       return true;
     },
