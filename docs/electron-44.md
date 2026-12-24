@@ -6,10 +6,10 @@ Electron 41.0.3 to 44.5.1 (Chromium 146 to 152, Node 24.14 to 24.21) and better-
 
 In the source folder you use. A second one made with `git worktree` has an empty data folder of its own.
 
-1. `node -v` says 22.12 or later, and `npm -v` 11.16 or later. If npm is older: `npm install -g npm@latest`.
+1. `node -v` says 22.12 or later. `npm -v` says 11.16 or later: then `npm install` does for step 4. An older npm can stay, step 4 fetches one for this once. The newest npm, 12.2, does not run on every Node.js that is new enough here: not on 24.14.
 2. Quit Switchboard, also one started with `npm run try` from this folder: Windows does not replace a program that runs. With **Keep sessions running when Switchboard closes** on, sessions can go on over the change.
 3. `git fetch origin`, then `git checkout <this version>`. Note the version you had, for the way back: `git rev-parse --short HEAD` says it before the checkout.
-4. `npm install`. It fetches Electron and the database program, about 120 MB. Without the C++ tools it prints errors of node-gyp about better-sqlite3. They do not matter when it ends with "added" or "changed ... packages".
+4. `npx -y npm@11.21.3 install`. It fetches Electron and the database program, about 120 MB. Without the C++ tools it prints errors of node-gyp about better-sqlite3. They do not matter when it ends with "added" or "changed ... packages".
 5. `type node_modules\electron\dist\version` says 44.5.1.
 6. `npm start`.
 
@@ -52,6 +52,18 @@ All on Linux, 24 December 2026. "Before" is `5b941543` with Electron 41.0.3.
 **What came since the first try of this change** (300 commits) uses, but for the packed lines above, nothing that 42 to 44 changed: no new dialog, clipboard, worker, permission, switch or print. New calls of Electron are `showInactive()` and `moveTop()`, for the windows that open behind the one used last, and the `focus` event that notes which one that is. Linux has no window manager here, so what Windows makes of them is in the list below.
 
 Both sets, the upgrade with `run.js`, `goon` and `onalone`, and `npm test` ran with the packed lines repaired; the built app and the other parts of `day.js` before that.
+
+### On Windows
+
+24 December 2026, with the version of that day this change stands on (`a862f3ec`).
+
+| | With 44.5.1 |
+| --- | --- |
+| All checks of the app, on eight computers of GitHub (Windows Server 2025, which has the console of Windows 11) | 587 of 587 |
+| The same some hours before, on an older base | all but one: after one start the list of sessions did not come within a minute. That set ran 128 times more, and it came each time. |
+| `npm run smoke -- --second`, on a computer with Windows 11 | 535 of 538; the three fail for reasons that are not in Electron |
+| `npm test`, there | 9,266 tests. Five failed while the computer was busy, and pass alone, with 44 and with 41. |
+| `scripts/upgrade`, there and back: `run.js`, and `starts`, `goon`, `due`, `texts` of `day.js` | nothing is lost |
 
 ## The breaking changes against this code
 
@@ -126,7 +138,7 @@ In a source folder of this version. Each line: what to do, and what should come.
 
 1. `npm -v`: 11.16 or later. Quit Switchboard, `npm install`: it ends with "added" or "changed ... packages". `node_modules\electron\dist\version` says 44.5.1.
 2. `npm test`, `npm run smoke`, `npm run smoke -- --second`: nothing fails. If something does: does it fail in the version before, too?
-3. A push of this version to the branch `check/windows` runs all checks of the app on GitHub, on the console of Windows 11. It was not done for this version. `node scripts/upgrade/run.js <folder of the version before>` tries the way there and back; how to get that folder stands at its top.
+3. A push of this version to the branch `check/windows` runs all checks of the app on GitHub, on the console of Windows 11. It was done, see [On Windows](#on-windows). `node scripts/upgrade/run.js <folder of the version before>` tries the way there and back; how to get that folder stands at its top.
 4. `npm run try`: this version beside the one in use, on a copy of its data. The list, names, pins and groups are the same.
 5. In a session type, delete, paste text with `Ctrl+V`, copy with `Ctrl+C`. Letters, box lines and symbols look as in the other window, at 125, 150 and 200 percent. Drag the window from one screen to another with a different scaling: the text gets sharp, and no line is lost.
 6. Copy a picture (`Win+Shift+S`) and paste it into a session; copy two files in the Explorer and paste them. The picture is there, and the two paths.

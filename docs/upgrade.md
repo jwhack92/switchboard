@@ -77,10 +77,11 @@ Meanwhile this needs free room: beside `token-usage.db` and in the folder for te
 ## To a version with Electron 44, and back
 
 1. Quit Switchboard, also a second one from the same folder: Windows does not replace a program that runs. Sessions can go on over the change, when **Keep sessions running when Switchboard closes** is on.
-2. `npm -v` has to say 11.16 or later. With an older one: `npm install -g npm@latest`, or have the C++ tools installed.
-3. `git checkout <version>`, `npm install`, `npm start`. This time `npm install` fetches Electron and the database program anew, about 120 MB.
+2. `git checkout <version>`.
+3. `npm install`, when `npm -v` says 11.16 or later. With an older npm `npx -y npm@11.21.3 install`: that uses a newer one for this once.
+4. `npm start`. This time the install fetches Electron and the database program anew, about 120 MB.
 
-Nothing in the data is different. It was tried on Linux from Electron 41 to 44, back, and there again: names, settings, texts not sent and sessions that went on without the app were all there. **Back** is the same three steps. A Mac needs macOS 13. What changed, and what to look at on Windows, is in [Electron 44](electron-44.md).
+Nothing in the data is different. It was tried on Linux and on Windows 11, from Electron 41 to 44, back, and there again: names, settings, texts not sent and sessions that went on without the app were all there. **Back** is the same steps. A Mac needs macOS 13. What changed, and what to look at on Windows, is in [Electron 44](electron-44.md).
 
 ## The first day with `integ/features`
 
