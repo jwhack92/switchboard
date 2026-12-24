@@ -226,11 +226,6 @@ const { createPanelPathGuard } = require('./save-containment');
 const { readMemoryFile } = require('./memory-read');
 const { readTextFile, saveTextFile } = require('./text-file');
 const folderAccess = require('./folder-access');
-// For exports and imports: they begin in the folder of the last one (file-dialogs.js).
-const rememberingDialogs = require('./file-dialogs').fileDialogs({
-  dialog, log, answers: folderAccess.answers, lastFolder: () => getSetting('global')?.lastFileFolder,
-  keep: (folder) => mergeSetting('global', { lastFileFolder: folder }),
-});
 const { createFileWatchers } = require('./file-watch');
 const { registerOpenOutside, openFolder } = require('./open-outside');
 
@@ -1109,6 +1104,7 @@ function createWindow(opts = {}) {
     // The programs may end before the app does, and that is no news about them.
     scheduleRuns.quitting();
     planUse.shutdown();
+    nextMessages.quitting();
   });
 
   win.on('closed', () => {
@@ -1284,7 +1280,7 @@ projects.initPlanWatch({
 
 // --- Saved prompts ---
 require('./saved-prompts').registerSavedPromptsIpc({
-  ipcMain, dialog: rememberingDialogs, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
+  ipcMain, dialog, registry, log, db: dbModule, readClipboard: () => electronClipboard.readText(),
 });
 
 // --- What can be typed into a session: commands, skills, agents ---
@@ -2846,7 +2842,7 @@ ipcMain.handle('folder-exists', (_event, folder) => fs.promises.stat(String(fold
 
 // Settings, keys, prompts and groups go to another computer in one file, and come from one.
 require('./settings-carry').registerSettingsCarry({
-  ipcMain, dialog: rememberingDialogs, registry, log, defaults: SETTING_DEFAULTS, appVersion: app.getVersion(), scratch: scratchPath(),
+  ipcMain, dialog, registry, log, defaults: SETTING_DEFAULTS, appVersion: app.getVersion(), scratch: scratchPath(),
   store: dbModule, tasks: projects, shells: refreshShellProfiles, globalSettingsSaved,
   listsChanged: () => notifyRendererProjectsChanged(), fsp: folderAccess.fsp,
 });
@@ -3128,7 +3124,7 @@ ipcMain.handle('read-session-agent', (_event, sessionId, key, before) => {
   return dir ? readSessionAgent(dir, key, pageEnd(before)) : { error: 'This session is not in the list any more. Its transcript may have been deleted.' };
 });
 require('./history-export').registerHistoryExport({
-  ipcMain, dialog: rememberingDialogs, registry, log,
+  ipcMain, dialog, registry, log,
   sourceOf: (sessionId, agentKey) => {
     const dir = sessionDirOf(sessionId);
     return dir && (agentKey ? sessionAgentFile(dir, agentKey) : `${dir}.jsonl`);
@@ -3308,6 +3304,8 @@ function listenTo(sessionId, session, ptyProcess, { undoOpened = () => {} } = {}
 
   ptyProcess.onExit(({ exitCode, signal, lost }) => {
     ptyGuard.noteExit(session);
+    // Told after the wait of quit-wait.js, as node-pty can on Windows: the windows and the databases are closed, and nobody is left to hear of it.
+    if (isDbClosed) return;
     sessionOutput.flush(session);
     const lostWith = lost ? 'The part of Switchboard that keeps sessions running has ended, and this session with it. The log file says more.' : null;
     // Only one whose program had not come yet did not open. The text of the others stays.
@@ -4915,6 +4913,7 @@ app.on('before-quit', (event) => {
   // Before anything ends: the sessions open now are what the next start offers.
   sessionRestore.flush();
   sessionRestore.freeze();
+  nextMessages.quitting();
   const goesOn = keptSessions.quit({ ends: quitQuestion.endsAll() });
   scheduleRuns.quitting(goesOn);
   // Shut down all MCP servers

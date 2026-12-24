@@ -127,7 +127,7 @@ test('main.js hands the page asked for to the reader, and takes only a byte offs
   const handlers = {};
   load(cut('main.js', 'const pageEnd = ', '// --- IPC: open-terminal ---'), {
     file: 'main.js',
-    globals: { path, PROJECTS_DIR: s.root, placeOfSession: (id) => (id === 'session' ? path.join(s.root, 'session') : null), ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, rememberingDialogs: { showSaveDialog: async () => ({ canceled: true }) }, registry: { windowOf() {} }, log: null },
+    globals: { path, PROJECTS_DIR: s.root, placeOfSession: (id) => (id === 'session' ? path.join(s.root, 'session') : null), ipcMain: { handle: (name, fn) => { handlers[name] = fn; } }, dialog: { showSaveDialog: async () => ({ canceled: true }) }, registry: { windowOf() {} }, log: null },
     modules: { './session-agents': undefined, './history-export': undefined },
   });
   const read = (...a) => handlers['read-session-agent']({}, ...a);
