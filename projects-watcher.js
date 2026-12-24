@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { SLICE_MS } = require('./slices');
+const { createFolderWatch } = require('./folder-watch');
 
 /**
  * The watch on the projects folder: decides which change matters to what, collects bursts, and
@@ -35,6 +36,7 @@ function watchProjects({
   dir, log, report, hasProjectPath, noteTranscript, refresh, notify, reindexMemory, recover,
   watch = fs.watch, exists = fs.existsSync, changedAt = lastChange, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
+  const watchFolder = createFolderWatch({ watch });
   let closed = false;
   let watcher = null;
   let startedAt = 0;
@@ -200,7 +202,7 @@ function watchProjects({
     }
     let started;
     try {
-      started = watch(dir, { recursive: true }, onEvent);
+      started = watchFolder(dir, { recursive: true }, onEvent);
     } catch (err) {
       failed(err);
       return;

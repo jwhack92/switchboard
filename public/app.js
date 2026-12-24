@@ -1559,6 +1559,7 @@ async function stopSessionForArchive(sessionId, { atRest = false, onRefused = ()
 // --- Terminal header controls ---
 terminalStopBtn.addEventListener('click', () => {
   if (activeSessionId) confirmAndStopSession(activeSessionId);
+  window.keyboardSomewhere?.(); // without a question the button is gone until the session has ended, and that can take 8 s
 });
 
 

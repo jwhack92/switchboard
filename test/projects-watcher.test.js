@@ -11,6 +11,7 @@ const path = require('path');
 const vm = require('vm');
 
 const { watchProjects } = require('../projects-watcher');
+const { goneName } = require('../test-support/folder-gone');
 
 const at = (...parts) => parts.join(path.sep);
 /** For a real folder: a quiet of half a second is a tenth of that. How long it is: the tests with a clock moved by hand. */
@@ -249,6 +250,20 @@ test('a watch that fails is replaced and everything is checked; its late events 
   h.advance(500);
   assert.equal(h.of('refresh').length, 1);
   assert.equal(h.of('report').length, 0);
+});
+
+test('a projects folder that is deleted is no longer watched, and is again when it is back', () => {
+  const h = boot();
+  h.exists = () => false;
+  for (let i = 0; i < 100; i++) h.watches[0].onEvent('rename', goneName('/projects'));
+  assert.deepEqual([h.watches[0].closed, h.watcher.running(), h.timers.size], [true, false, 1]);
+  h.advance(30000);
+  assert.equal(h.watches.length, 1);
+  assert.equal(h.logged.filter(([level]) => level === 'error').length, 1);
+  assert.equal(h.of('report').length, 0);
+  h.exists = () => true;
+  h.advance(60000);
+  assert.deepEqual([h.watches.length, h.watcher.running(), h.of('recover').length], [2, true, 1]);
 });
 
 test('failures in a row wait longer each time up to a minute, and are reported once', () => {

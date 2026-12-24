@@ -21,6 +21,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { createFolderWatch } = require('./folder-watch');
 
 /**
  * send(windowId, filePath) is called once after a burst of changes, and during a
@@ -35,6 +36,7 @@ function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs =
   // since: when the burst that is not reported yet began, or null.
   // lost: its share did not answer when it was to be looked at.
   const entries = new Map();
+  const watchPath = createFolderWatch({ watch });
 
   const whenAsked = (filePath, act) => (answers ? answers(filePath).then(act) : act(true));
 
@@ -42,7 +44,7 @@ function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs =
 
   function start(filePath, entry) {
     const inode = inodeOf(filePath);
-    const watcher = watch(filePath, (eventType) => {
+    const watcher = watchPath(filePath, (eventType) => {
       if (eventType === 'rename') entry.inode = null;
       heard(filePath, entry);
     });
@@ -66,11 +68,11 @@ function createFileWatchers({ send, answers = null, watch = fs.watch, settleMs =
     const key = (name) => (process.platform === 'linux' ? name : name.toLowerCase());
     const wanted = key(path.basename(filePath));
     try {
-      entry.watcher = watch(path.dirname(filePath), (_eventType, name) => {
+      entry.watcher = watchPath(path.dirname(filePath), (_eventType, name) => {
         // Not every system names the file.
         if (!name || key(String(name)) === wanted) heard(filePath, entry);
       });
-      entry.watcher.on('error', () => {});
+      entry.watcher.on('error', () => {}); // the folder went too: the watch has ended
     } catch { /* the folder is gone as well */ }
   }
 

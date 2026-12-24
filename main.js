@@ -33,6 +33,8 @@ const sessionMove = require('./session-move');
 const windowPlace = require('./window-place');
 const { createSessionHandover, MOVING_MAX } = require('./session-handover');
 const sessionHandover = createSessionHandover();
+const keysFirst = require('./keys-first').createKeysFirst({ log });
+ipcMain.on('page-in-sight', (event) => keysFirst.page(event.sender)); // each new page, and one that comes back into sight
 const endedUnheard = require('./ended-unheard').createEndedUnheard(sessionHandover);
 require('./typed-owners').createTypedOwners({ ipcMain, registry }); // what was typed and not sent (public/typed-drafts.js)
 
@@ -177,6 +179,7 @@ const keptSessions = require('./kept-sessions').createKeptSessions({
   isEnding: () => sessionRestore.isFrozen(),
   sessions: () => activeSessions, idOf: (session) => sessionTransitions.keyOf(session), // made further down
   onTrouble: () => keptNotice.changed(),
+  onHolder: keysFirst.program,
 });
 const keptNotice = require('./kept-notice').createKeptNotice({ ipcMain, registry, kept: keptSessions, held: () => sessionRestore.unreached().length });
 // projects.js owns scheduling. `scanSchedules` reads the older schedule-*.md files: it feeds
@@ -382,6 +385,7 @@ const cliStatus = createCliStatus({
   onOutsiders: () => sessionElsewhere.changed(), // made further down
   onMoved: (session, id, sinceMs) => sessionTransitions.followProgram(session, id, sinceMs),
   onId: (id, session, said) => cloudSessions.idSaid(id, session, said), // too
+  onProgram: keysFirst.program, // also of a session that came back, and behind a shell
   pidsInTerminal,
   onStatus: createStatusEffects({
     signals: { // made further down
@@ -3693,6 +3697,8 @@ async function openTerminal(event, sessionId, projectPath, isNew, sessionOptions
       log.info(`[terminal-tag] session=${sessionId} tag=${hostToken.slice(0, 8)}`);
       log.info(launchLogLine({ kind: 'session', id: sessionId, plan }, LAUNCH_HOST.fs));
       if (planMs >= 100) log.info(`[launch] id=${sessionId} planned in ${planMs} ms`);
+      // Claude Code itself, before its own file names it (cliStatus). With a shell in between only that one does.
+      if (plan.how === 'direct') keptSessions.onStarted(ptyProcess, (started) => { if (started) keysFirst.program(ptyProcess.pid); });
 
     }
   } catch (err) {
@@ -4625,6 +4631,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
+    keysFirst.app();
     mainStall.start({ faultFile: mainFaults.logFile(), powerMonitor: require('electron').powerMonitor });
     require('electron').powerMonitor.on('resume', planUse.wake);
     require('electron').powerMonitor.on('resume', pullChecks.wake);

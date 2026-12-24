@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createTaskManager } = require('../task-manager');
+const { goneName } = require('../test-support/folder-gone');
 
 const LOG = { info() {}, warn() {}, error() {}, debug() {} };
 
@@ -23,10 +24,11 @@ function boot(t) {
     open.push(watcher);
     return watcher;
   });
-  const manager = createTaskManager({ log: LOG, baseEnv: {} });
+  const told = [];
+  const manager = createTaskManager({ log: LOG, baseEnv: {}, send: (...args) => told.push(args) });
   t.after(() => { manager.shutdown(); fs.rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   manager.listTasks(project);
-  return { project, vscode, write, open, manager, on: (dir) => open.filter(w => w.dir === dir) };
+  return { project, vscode, write, open, manager, told, on: (dir) => open.filter(w => w.dir === dir) };
 }
 
 test('a watched folder that is deleted is no uncaught error, and is watched again when the list is read', (t) => {
@@ -60,4 +62,37 @@ test('while a folder is renamed nothing in it is watched, and what is still ther
   assert.equal(h.open.length, 2);
   await h.manager.without(h.project, () => fs.rmSync(h.project, { recursive: true, maxRetries: 10, retryDelay: 200 }));
   assert.equal(h.open.length, 0);
+});
+
+const later = () => new Promise(resolve => setTimeout(resolve, 200));
+
+test('a deleted .vscode folder ends its own watch alone: the one on the project says when there is one again', async (t) => {
+  const h = boot(t);
+  const { listener } = h.on(h.vscode)[0];
+  fs.rmSync(h.vscode, { recursive: true, maxRetries: 10, retryDelay: 200 });
+  for (let i = 0; i < 100; i++) listener('rename', goneName(h.vscode));
+  assert.deepEqual(h.open.map(w => w.dir), [h.project]);
+  await later();
+  assert.deepEqual(h.told, [['project-tasks-changed', h.project]]);
+  h.manager.listTasks(h.project);
+  assert.equal(h.open.length, 1);
+  h.write();
+  h.on(h.project)[0].listener('rename', '.vscode');
+  assert.equal(h.on(h.vscode).length, 1);
+});
+
+test('a deleted project folder ends every watch in it, the list is asked for once, and watched when it is back', async (t) => {
+  const h = boot(t);
+  const { listener } = h.on(h.project)[0];
+  fs.rmSync(h.project, { recursive: true, maxRetries: 10, retryDelay: 200 });
+  for (let i = 0; i < 100; i++) listener('rename', goneName(h.project));
+  assert.equal(h.open.length, 0);
+  await later();
+  assert.deepEqual(h.told, [['project-tasks-changed', h.project]]);
+  h.manager.listTasks(h.project);
+  assert.equal(h.open.length, 0, 'nothing to watch');
+  fs.mkdirSync(h.project);
+  h.write();
+  h.manager.listTasks(h.project);
+  assert.equal(h.open.length, 2);
 });
