@@ -18,7 +18,7 @@ require('./compile-cache').useCompileCache(app.getPath('userData'));
 
 const log = require('electron-log');
 // getFolderIndexMtimeMs moved to session-cache.js
-const { startMcpServer, takeBackMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow } = require('./mcp-bridge');
+const { startMcpServer, takeBackMcpServer, shutdownMcpServer, shutdownAll: shutdownAllMcp, resolvePendingDiff, keepDiffDraft, moveDiffFiles, rekeyMcpServer, setMcpWindow, onLostChange, noteLinkTry } = require('./mcp-bridge');
 const { transformUsageResponse } = require('./claude-auth');
 const { runStatsCommand, refreshStatsCache } = require('./stats-refresh');
 const usageSource = require('./usage-source');
@@ -669,7 +669,10 @@ const messageAll = require('./message-all').createMessageAll({
     session._typedAt = Date.now(); // session-answer.js
     return ptyGuard.write(session, data);
   },
-  onChange: (list, look) => registry.broadcast('message-all-changed', list, look),
+  onChange(list, look) {
+    registry.broadcast('message-all-changed', list, look);
+    linkAgain.listChanged(list);
+  },
   onEnter(session, id) { // as for an Enter in the terminal
     sessionSignals.noteInput(session, id, '\r');
     scheduleRuns.typed(session, '\r');
@@ -678,6 +681,12 @@ const messageAll = require('./message-all').createMessageAll({
   onAnswer: (session, ...answer) => sessionModel.answered(session, ...answer),
   turns: typingTurns, log,
 });
+// A session whose Claude Code did not connect to the app again after a restart.
+const linkAgain = require('./link-again').createLinkAgain({
+  list: () => messageAll.snapshot(), cancel: (messageId, copyId) => messageAll.cancel(messageId, copyId),
+  findSession: resolveLiveSession, idOf: (session) => sessionTransitions.keyOf(session), noteTry: noteLinkTry,
+});
+onLostChange(linkAgain.lostChanged);
 // The model and the effort of a session, shown and changed with a click.
 const sessionModel = require('./session-model').createSessionModel({
   ipcMain, projectsDir: PROJECTS_DIR, log, findSession: resolveLiveSession,

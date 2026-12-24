@@ -32,8 +32,11 @@
   const read = async (id) => { try { return await window.api.sessionModelUse(id); } catch { return null; } };
   const readNames = async () => { try { names = (await window.api.sessionModelNames()).filter(isModelName); } catch { /* the ones from before */ } };
 
+  /** "Connect again" (link-again.js) is typed in the same way. */
+  const isOurs = (choice) => !!choice && choice.what !== 'ide';
+
   /** The changes of a session that are not typed yet: [{ messageId, copyId, state, reason, choice }]. */
-  const waitingFor = (id) => messageAllList.flatMap((message) => (message.choice ? message.copies : [])
+  const waitingFor = (id) => messageAllList.flatMap((message) => (isOurs(message.choice) ? message.copies : [])
     .filter((copy) => copy.sessionId === id && (copy.state === 'waiting' || copy.state === 'sending'))
     .map((copy) => ({ ...copy, messageId: message.id, choice: message.choice })));
 
@@ -164,7 +167,7 @@
     const listed = new Set(messageAllList.flatMap(({ copies }) => copies.map((copy) => copy.copyId)));
     for (const copyId of finished) if (!listed.has(copyId)) finished.delete(copyId);
     for (const { id, choice, copies } of messageAllList) {
-      if (!choice) continue;
+      if (!isOurs(choice)) continue;
       for (const copy of copies) {
         // Sent, and what Claude Code said is not known yet.
         if (['waiting', 'sending'].includes(copy.state) || (copy.state === 'sent' && copy.took === undefined)) continue;

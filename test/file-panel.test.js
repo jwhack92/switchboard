@@ -168,6 +168,8 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('file-to-prompt.js');
   run('file-sessions.js');
   run('recent-files.js');
+  context.messageAllList = [];
+  run('link-again.js');
   run('file-panel.js');
   context.initFilePanel();
 

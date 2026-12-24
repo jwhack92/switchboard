@@ -92,7 +92,7 @@ contextBridge.exposeInMainWorld('api', {
   reportUnsentText: (id, unsent, isLeft) => ipcRenderer.invoke('report-unsent-text', id, unsent, isLeft),
   // part: 'hints', 'top' or 'choices' (question-screen.js)
   reportUnknownQuestion: (id, part) => ipcRenderer.send('unknown-question', id, part),
-  // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort', value }
+  // The model and the effort of a session (session-model.js). choice: { what: 'model' | 'effort' | 'ide', value }
   sessionModelUse: (id) => ipcRenderer.invoke('session-model-use', id),
   onSessionModelChanged: (callback) => { ipcRenderer.on('session-model-changed', (_event, id) => callback(id)); },
   sessionModelNames: () => ipcRenderer.invoke('session-model-names'),

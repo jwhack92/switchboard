@@ -12,7 +12,7 @@
 //
 // A change of the model or the effort (public/model-choice.js) is such a message too:
 // "/model <name>" or "/effort <level>". It alone waits until the turn has ended, and
-// afterwards it is looked up what Claude Code answered.
+// afterwards it is looked up what Claude Code answered. So does "/mcp reconnect ide" (link-again.js).
 
 const { bracketedPaste, TERMINAL_REPLY } = require('./public/prompt-text');
 const { lineOf, readAnswer } = require('./public/model-words');
@@ -175,7 +175,7 @@ function createMessageAll({
     return error ? { ok: false, error } : add(text, sessionIds);
   }
 
-  /** choice: { what: 'model' | 'effort', value }. The one that waits for the same thing in a session is taken back: the last word counts. */
+  /** choice: { what: 'model' | 'effort' | 'ide', value }. The one that waits for the same thing in a session is taken back: the last word counts. */
   function choose(choice, sessionIds) {
     const line = lineOf(choice);
     if (!line) return { ok: false, error: 'This is not a name that can be typed: letters, digits, dots, dashes and brackets only.' };
