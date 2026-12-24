@@ -93,7 +93,7 @@ const inOrder = [...HELP_NEWS.map((batch) => batch.entries), HELP_MORE].flatMap(
 test('the words for the newest features find them first', () => {
   const first = {
     'pull request': 'pull-make', 'make a pull request': 'pull-make', 'failed check': 'pull-log', 'stays running': 'keep-running', 'keep running': 'keep-running',
-    behind: 'bring-in', 'bring in': 'bring-in', fetch: 'bring-in', answer: 'whole-answer', 'whole answer': 'whole-answer', decision: 'keep-claude', tomorrow: 'keep-todos', 'small window': 'answer-box', notes: 'knowledge',
+    behind: 'bring-in', 'bring in': 'bring-in', fetch: 'bring-in', answer: 'answer-to', reviewed: 'reviewed-by', 'whole answer': 'whole-answer', decision: 'keep-claude', tomorrow: 'keep-todos', 'small window': 'answer-box', notes: 'knowledge',
     stuck: 'asked-last', 'not sent': 'not-sent', 'new terminal': 'new-terminal',
     'same file': 'shared-go', 'last tests': 'last-tests', 'lines prompt': 'lines-to-prompt', 'line is wrong': 'tell-line', 'have ended': 'ended-files',
   };

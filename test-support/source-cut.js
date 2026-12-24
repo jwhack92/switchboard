@@ -27,10 +27,24 @@ const ROOT = path.join(__dirname, '..');
 /** Every failure of this file is one of these. */
 const fail = (file, what, cause) => new Error(`source-cut: ${file}: ${what}`, cause ? { cause } : undefined);
 
+// A page is made hundreds of times in one test file, always of the same blocks. So a file of the
+// repository is read once in a process, a block is cut once and compiled once. What a page has of
+// its own is its context. Files elsewhere, as those a test writes, are read each time.
+const sources = new Map();
+const blocks = new Map();
+const scripts = new Map();
+
+const isOurs = (full) => full.startsWith(ROOT + path.sep);
+
 function readSource(file) {
-  try { return fs.readFileSync(path.resolve(ROOT, file), 'utf8'); } catch (e) {
+  const full = path.resolve(ROOT, file);
+  if (sources.has(full)) return sources.get(full);
+  let src;
+  try { src = fs.readFileSync(full, 'utf8'); } catch (e) {
     throw fail(file, `the file cannot be read (${e.code || e.message})`, e);
   }
+  if (isOurs(full)) sources.set(full, src);
+  return src;
 }
 
 /** The 1-based line of the character at index. */
@@ -68,6 +82,13 @@ function onlyPlace(src, file, which, marker) {
  *   source-cut: <file>: end marker is not after the start marker (end at line a, start at line b): "<marker>"
  */
 function cut(file, start, end, { includeEnd = false } = {}) {
+  if (!isOurs(path.resolve(ROOT, file))) return cutOut(file, start, end, includeEnd);
+  const wanted = JSON.stringify([file, start, end, includeEnd]);
+  if (!blocks.has(wanted)) blocks.set(wanted, cutOut(file, start, end, includeEnd));
+  return blocks.get(wanted);
+}
+
+function cutOut(file, start, end, includeEnd) {
   const src = readSource(file);
   const a = onlyPlace(src, file, 'start', start);
   if (end == null) return src.slice(a);
@@ -125,13 +146,16 @@ function linesBefore(file, block) {
  */
 function load(block, { file, globals = {}, modules = {} } = {}) {
   if (typeof file !== 'string' || file === '') throw fail('(no file)', 'load(block, { file }) needs the name of the file the block was cut from');
-  let script;
+  const filename = path.resolve(ROOT, file);
+  const compiled = isOurs(filename) ? scripts.get(filename) || new Map() : new Map();
+  let script = compiled.get(block);
   try {
-    script = new vm.Script(block, { filename: path.resolve(ROOT, file), lineOffset: linesBefore(file, block) });
+    script ||= new vm.Script(block, { filename, lineOffset: linesBefore(file, block) });
   } catch (e) {
     const line = /:(\d+)\s*$/.exec(String(e.stack).split('\n')[0]);
     throw fail(file, `the cut block does not parse${line ? ` at line ${line[1]}` : ''}; a marker probably cuts through a statement (${e.name}: ${e.message})`, e);
   }
+  scripts.set(filename, compiled.set(block, script));
   const blockRequire = (name) => {
     if (!Object.prototype.hasOwnProperty.call(modules, name)) {
       throw fail(file, `the block required ${JSON.stringify(name)}, which the test did not name under modules`);

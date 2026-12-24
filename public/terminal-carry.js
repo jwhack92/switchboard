@@ -12,14 +12,14 @@
 // what is selected, the web addresses of links, the tab stops, the character sets, and the
 // other screen when that is on. The modes go as text after it, as sequences.
 //
-//   take(entry)          { text, rows }, or null when this xterm is another one than expected
+//   take(entry, from)    { text, rows }, or null for another xterm than expected. from: only the lines from that one on
 //   give(entry, rows)    into a terminal that has just been made, at the size of the old one. False: it is not in there
 //   linkOf(terminal)     gives what the number of a link in the old one is in this one
 //   goOn(entry, rows)    after that text: what is printed next goes on where the old one stopped
 //   textOf(rows)         the same as text, as it went before: for a narrower window, where
 //                        lines have to break at another place, and for a terminal give() can't fill
 //
-// Who asks for it: session-snapshot.js, leave-text.js.
+// Who asks for it: session-snapshot.js, leave-text.js, crash-copy.js.
 // Depends on: ScrollbackPack (scrollback-pack.js), TerminalText (terminal-text.js), LineEnds (line-ends.js)
 
 (function (root, factory) {
@@ -61,33 +61,58 @@
     Object.assign(attrs, { fg, bg, extended: new Extended(ext, numberOf(numbers, link)) });
   }
 
-  /** The links with a line in this buffer: their number in this terminal, the address, and those lines. */
-  function linksIn(terminal, buffer) {
+  /** The links with a line in this buffer from line `from` on: their number in this terminal, the address, and those lines, counted from there. */
+  function linksIn(terminal, buffer, from) {
     const here = new Set(buffer.markers);
     return [...terminal._core._oscLinkService._dataByLinkId.values()]
-      .map(({ id, data, lines }) => ({ id, data, rows: lines.filter((marker) => here.has(marker)).map(({ line }) => line) }))
+      .map(({ id, data, lines }) => ({ id, data, rows: lines.filter((marker) => here.has(marker) && marker.line >= from).map(({ line }) => line - from) }))
       .filter(({ rows }) => rows.length);
   }
 
-  /** One of the two screens, or null when its lines are not known. */
-  function takeBuffer(terminal, buffer) {
+  /** The links of the cells in `more` of collect(), in the same way. `more` can have several lists behind each other: only the numbers count then. */
+  function linksOfCells(terminal, more) {
+    const service = terminal._core._oscLinkService;
+    const links = new Map();
+    for (const [y, cells] of more) {
+      for (const [, id] of Object.values(cells)) {
+        const data = id && !links.has(id) && service.getLinkData(id);
+        if (data) links.set(id, { id, data, rows: [] });
+        if (links.has(id) && links.get(id).rows.at(-1) !== y) links.get(id).rows.push(y);
+      }
+    }
+    return [...links.values()];
+  }
+
+  /** One of the two screens, from line `from` on, or null when its lines are not known. */
+  function takeBuffer(terminal, buffer, from = 0) {
     const { lines } = buffer;
-    const carried = pack.collect(Array.from({ length: lines.length }, (_, i) => lines.get(i)));
+    const carried = pack.collect(Array.from({ length: lines.length - from }, (_, i) => lines.get(from + i)));
     return carried && {
       ...carried, ...Object.fromEntries(NUMBERS.map((name) => [name, buffer[name]])), x: Math.min(buffer.x, terminal.cols), most: lines.maxLength,
-      tabs: { ...buffer.tabs }, savedStyle: styleOf(buffer.savedCurAttrData), savedCharset: buffer.savedCharset, links: linksIn(terminal, buffer),
+      tabs: { ...buffer.tabs }, savedStyle: styleOf(buffer.savedCurAttrData), savedCharset: buffer.savedCharset, links: linksIn(terminal, buffer, from),
     };
+  }
+
+  /**
+   * For a part of a terminal: the links it needs that have no line in it. That is one that is on, or was
+   * when the cursor was saved, and those of the lines that are remembered beside the screen: `more` of collect() for each.
+   */
+  function addLinks(terminal, rows, remembered) {
+    const { style, savedStyle, other, links } = rows;
+    const known = new Set([...links, ...other.links].map(({ id }) => id));
+    const on = [style, savedStyle, other.savedStyle].map(({ link }) => [0, { 0: [0, link] }]);
+    links.push(...linksOfCells(terminal, [...on, ...remembered.flat()]).filter(({ id }) => !known.has(id)).map(({ id, data }) => ({ id, data, rows: [] })));
   }
 
   const linksOf = new WeakMap(); // terminal → the numbers that its links had in the one before
   /** What a number of a link in the terminal before is in this one. */
   const linkOf = (terminal) => (id) => numberOf(linksOf.get(terminal) || new Map(), id);
 
-  function take({ terminal, serializeAddon: addon }) {
+  function take({ terminal, serializeAddon: addon }, from = 0) {
     if (!isKnown(terminal) || typeof addon?._serializeBufferByScrollback !== 'function' || typeof addon._serializeModes !== 'function') return null;
     const { _bufferService: { buffers, isUserScrolling }, _inputHandler: input, _charsetService: sets, coreService } = terminal._core;
     const isOther = terminal.buffer.active.type === 'alternate';
-    const normal = takeBuffer(terminal, buffers.normal);
+    const normal = takeBuffer(terminal, buffers.normal, from);
     const other = takeBuffer(terminal, buffers.alt); // without a line when it is not on
     if (!normal || !other) return null;
     const selected = isOther ? null : terminal.getSelectionPosition?.() || null;
@@ -189,5 +214,5 @@
       { length: lines.length, baseY: ybase, cursorX: x >= cols ? Math.max(x, stood) : x, cursorY: y }, lines, 0, lines.length - 1, { extendedAt: (line, at) => extendedOf(line._extendedAttrs[at] || {}), now }) + carried.otherText;
   }
 
-  return { take, give, goOn, linkOf, textOf };
+  return { take, give, goOn, linkOf, linksOfCells, addLinks, textOf };
 });

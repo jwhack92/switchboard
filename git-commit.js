@@ -80,6 +80,9 @@ const unsharedHead = async (root) => (await look(root, ['rev-list', '--max-count
 /** Whether a remote branch has it, as of the last fetch or push. */
 const isShared = async (root, id) => !(await look(root, ['rev-list', '--max-count=1', id, '--not', '--remotes', '--'])).trim();
 
+/** Whether a branch has this commit. */
+const isOn = async (root, branch, id) => !(await look(root, ['rev-list', '--max-count=1', id, '--not', `refs/heads/${branch}`, '--'])).trim();
+
 async function lastCommit(dir) {
   const [head, unshared] = await Promise.all([commitOf(dir), unsharedHead(dir).catch(err => err)]);
   if (!head) return null; // there the other one fails
@@ -185,7 +188,7 @@ async function prepare(dir, { message, amend, seen, branch }, options, tries = 3
   const moved = !!amend && await headId(root) !== amend;
   if (moved || await stampNow() !== stamp) return tries > 1 ? prepare(dir, { message, amend, seen, branch }, options, tries - 1) : { root, stale: true, changes };
   committing.add(root);
-  return { root, staged, before, args: ['-c', 'core.fsmonitor=', '-c', 'i18n.commitEncoding=UTF-8', ...off,
+  return { root, staged, before, branch: head.branch, args: ['-c', 'core.fsmonitor=', '-c', 'i18n.commitEncoding=UTF-8', ...off,
     'commit', '--quiet', '--cleanup=whitespace', ...(amend ? ['--amend'] : []), '-F', '-'] };
 }
 
@@ -247,6 +250,10 @@ async function commit(dir, request, options) {
     // Without an error and not found: a session has replaced it since.
     if (!isOurs) return { changes, state, made: { id: '', short: '', subject: request.message.trim().split(/\r?\n/)[0], differs: [] }, last: null, failed };
     const { id, short, subject, message } = now;
+    // git commits to whatever is checked out when it starts. Asked only when another branch is there by now.
+    if (state && ready.branch && state.branch !== ready.branch && !await isOn(root, ready.branch, id).catch(() => true)) {
+      failed ||= { why: `The commit is made, but not on “${ready.branch}”: ${state.detached ? 'another commit' : `“${state.branch}”`} was checked out in the folder at the same moment.`, output: '' };
+    }
     const compared = async () => {
       if (atHead?.err && now.isLast) throw atHead.err;
       return atHead?.id === id ? atHead.files : committedFiles(root, before?.id, id);

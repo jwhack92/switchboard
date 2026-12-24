@@ -9,11 +9,12 @@
 // sortedOrder, sidebarContent, terminalsEl, gridViewActive, gridViewer, gridViewerCount,
 // placeholder, terminalHeader, planViewer, statsViewer, memoryViewer, settingsViewer,
 // jsonlViewer, terminalArea, cachedProjects, isMac
-// Depends on: SessionChains (session-chains.js), formatDate (utils.js), fitAndScroll, showSession (terminal-manager.js),
+// Depends on: SessionChains (session-chains.js), fitAndScroll, showSession (terminal-manager.js), GridCards (grid-cards.js),
 // focusSessionView (open-failure.js), PICONS (projects-view.js), openSessionMenu (sidebar.js)
 
 let gridCards = new Map(); // sessionId → card wrapper element
 let gridFocusedSessionId = null;
+let gridScrollTop = 0; // where the grid was when it was left
 
 const gridCardName = (session) => SessionChains.nameOf(session) || session.sessionId;
 
@@ -26,6 +27,7 @@ function nameGridCards() {
     name.textContent = gridCardName(session);
     card.setAttribute('aria-label', name.textContent);
     card.querySelector('.grid-card-menu-btn')?.setAttribute('aria-label', `Menu of ${name.textContent}`);
+    card.querySelector('.grid-card-alone-btn')?.setAttribute('aria-label', `Show ${name.textContent} alone`);
   }
 }
 
@@ -62,14 +64,20 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
   project.textContent = shortProject;
   header.appendChild(project);
 
-  const stopBtn = document.createElement('button');
-  stopBtn.className = 'grid-card-stop-btn';
-  stopBtn.title = 'Stop session';
-  stopBtn.innerHTML = '<svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="2" width="8" height="8" rx="1"/></svg>';
-  stopBtn.style.display = activePtyIds.has(sessionId) ? '' : 'none';
-  stopBtn.onclick = (e) => {
+  // What it does, or why it stands still: grid-cards.js, task-list.js.
+  const word = document.createElement('span');
+  word.className = 'grid-card-word';
+  header.appendChild(word);
+
+  const aloneBtn = document.createElement('button');
+  aloneBtn.className = 'grid-card-alone-btn';
+  aloneBtn.type = 'button';
+  aloneBtn.title = 'Show this one alone';
+  aloneBtn.setAttribute('aria-label', `Show ${displayName} alone`);
+  aloneBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.5h3.5V5M10.5 1.5 7 5M5 10.5H1.5V7M1.5 10.5 5 7"/></svg>';
+  aloneBtn.onclick = (e) => {
     e.stopPropagation();
-    confirmAndStopSession(currentId());
+    showCardAlone(currentId());
   };
   const menuBtn = document.createElement('button');
   menuBtn.className = 'grid-card-menu-btn';
@@ -82,24 +90,14 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
   menuBtn.onclick = (e) => { e.stopPropagation(); openMenu({ anchor: menuBtn }); };
   header.oncontextmenu = (e) => { e.preventDefault(); openMenu({ x: e.clientX, y: e.clientY }); };
   header.appendChild(menuBtn);
-  header.appendChild(stopBtn);
+  header.appendChild(aloneBtn);
 
   window.PinColors?.dressCard(header, session);
-
-  // Footer
-  const footer = document.createElement('div');
-  footer.className = 'grid-card-footer';
-  const statusSpan = document.createElement('span');
-  const timeSpan = document.createElement('span');
-  timeSpan.textContent = formatDate(new Date(session.modified));
-  footer.appendChild(statusSpan);
-  footer.appendChild(timeSpan);
 
   // Build the card DOM
   card.appendChild(header);
   entry.element.classList.add('visible', 'grid-mode');
   card.appendChild(entry.element);
-  card.appendChild(footer);
 
   // Insert card into the correct project group in the grid
   if (gridViewActive) {
@@ -146,23 +144,19 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
     terminalsEl.appendChild(card);
   }
 
-  // Click header or footer to focus
+  // Click the header to focus
   header.addEventListener('mousedown', (e) => {
     e.stopPropagation();
     e.preventDefault(); // or the browser takes the keyboard from the terminal again: a header cannot have it
-    focusGridCard(currentId());
+    focusGridCard(currentId(), { scroll: !e.target?.closest?.('button') });
   });
   // Double-click header to switch to full terminal view
+  let pressed = null; // what the first of the two presses was on: the answers go with it, and the second is on the header
+  header.addEventListener('mousedown', (e) => { if (e.detail < 2) pressed = e.target; }, true);
   header.addEventListener('dblclick', (e) => {
     e.stopPropagation();
-    if (e.target.closest?.('button')) return; // two quick presses on one of its buttons
-    gridFocusedSessionId = currentId();
-    toggleGridView();
-  });
-  footer.addEventListener('mousedown', (e) => {
-    e.stopPropagation();
-    e.preventDefault();
-    focusGridCard(currentId());
+    if ([pressed, e.target].some((el) => el?.closest?.('button, .grid-answers'))) return; // two quick presses on one of its buttons
+    showCardAlone(currentId());
   });
 
   // Clicking/focusing the terminal area also selects the card.
@@ -175,7 +169,9 @@ function wrapInGridCard(sessionId, { together = false } = {}) {
       const sid = entry.session.sessionId;
       if (gridViewActive && gridFocusedSessionId !== sid) {
         // The keyboard is in the card already. In its find field it stays there.
-        focusGridCard(sid, { focus: e.target === entry.terminal.textarea });
+        const isPressed = !!entry.element.matches?.(':active');
+        focusGridCard(sid, { focus: e.target === entry.terminal.textarea, scroll: !isPressed });
+        if (isPressed) slideWhenLetGo(entry);
       }
     });
   }
@@ -213,7 +209,21 @@ function uncoverGrid() {
   if (activeTab === 'projects') hideProjectChrome();
 }
 
-function focusGridCard(sessionId, { focus = true } = {}) {
+const slideIntoView = (card) => card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+
+const NEXT_PRESS_MS = 500;
+/** The text under the pointer stays there until it is marked, also with a double click: else other lines than those were. */
+async function slideWhenLetGo(entry) {
+  do {
+    await pressOver(); // projects-view.js
+    await new Promise((resolve) => setTimeout(resolve, NEXT_PRESS_MS));
+  } while (entry.element.matches(':active'));
+  const id = entry.session.sessionId;
+  if (gridViewActive && gridFocusedSessionId === id && gridCards.has(id)) slideIntoView(gridCards.get(id));
+}
+
+/** scroll: false for a press on one of its buttons: that would slide away before the pointer lets go, and nothing was clicked. */
+function focusGridCard(sessionId, { focus = true, scroll = true } = {}) {
   // The user goes to this session now and its marks go: he has to see it.
   uncoverGrid();
   gridFocusedSessionId = sessionId;
@@ -229,7 +239,7 @@ function focusGridCard(sessionId, { focus = true } = {}) {
   const card = gridCards.get(sessionId);
   if (card) {
     card.classList.add('focused');
-    card.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+    if (scroll) slideIntoView(card);
   }
   const entry = openSessions.get(sessionId);
   if (entry && focus) focusSessionView(entry);
@@ -245,6 +255,7 @@ function markGridCardAgain() {
 function showGridView() {
   window.SidebarMotion?.catchUp();    // the cards go by the order of the rows
   gridViewActive = true;
+  offerGrid(false);
   // sessionStorage, not localStorage: localStorage is shared by every window on
   // the same origin, so with more than one window they fought over a single
   // view-mode flag and every new window inherited whichever one wrote last.
@@ -280,8 +291,10 @@ function showGridView() {
 
   // Hide all terminals first, then wrap cards in sidebar order (grouped by project)
   document.querySelectorAll('.terminal-container').forEach(el => el.classList.remove('visible'));
+  // The line over the grid takes some of the height.
+  gridViewer.style.display = 'block';
   // Asked while nothing is in the grid: later it would lay out every terminal, in one column.
-  const width = gridWidth();
+  const room = gridRoom();
   const sessionIds = [];
   // Walk sidebar items to get sessions in display order, grouped by project
   const sidebarItems = sidebarContent.querySelectorAll('.session-item[data-session-id]');
@@ -315,16 +328,14 @@ function showGridView() {
   window.GridAnswers?.refresh();
   // Once: it goes through every row of the list.
   updateRunningIndicators();
-  setGridColumns(width);
-
-  // Show grid header bar with session count
-  gridViewer.style.display = 'block';
+  setGridColumns(room);
   updateGridCount();
 
   // At the card that gets the keyboard, before the terminals are fitted. Sliding
   // there, as focusGridCard does, gave every card on the way a WebGL context for a
   // moment and took it from another.
   const toFocus = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
+  terminalsEl.scrollTop = gridScrollTop;
   gridCards.get(toFocus)?.scrollIntoView({ behavior: 'instant', block: 'nearest' });
 
   // Fit all terminals after layout resolves
@@ -341,9 +352,9 @@ function updateGridColumns() {
   if (!gridViewActive || !terminalsEl.clientWidth) return; // behind another page it keeps what it has
   const card = gridCards.get(gridFocusedSessionId || activeSessionId);
   const wasSeen = !!card && isCardSeen(card);
-  const columns = terminalsEl.style.gridTemplateColumns;
-  setGridColumns(gridWidth());
-  if (wasSeen && terminalsEl.style.gridTemplateColumns !== columns) card.scrollIntoView({ behavior: 'instant', block: 'nearest' });
+  const before = gridShape;
+  setGridColumns(gridRoom());
+  if (wasSeen && gridShape !== before) card.scrollIntoView({ behavior: 'instant', block: 'nearest' });
 }
 
 function isCardSeen(card) {
@@ -351,20 +362,26 @@ function isCardSeen(card) {
   return box.bottom > view.top && box.top < view.bottom;
 }
 
-/** The room for the cards beside each other. Lays out the page. */
-function gridWidth() {
-  const { paddingLeft, paddingRight } = getComputedStyle(terminalsEl);
-  return terminalsEl.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+/** The room for the cards beside and below each other. Lays out the page. */
+function gridRoom() {
+  const { paddingLeft, paddingRight, paddingTop, paddingBottom } = getComputedStyle(terminalsEl);
+  return {
+    width: terminalsEl.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight),
+    height: terminalsEl.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom),
+  };
 }
 
-function setGridColumns(width) {
-  const minCardWidth = 480; // about 60 characters
-  const gap = 14;
-  const fitCols = Math.max(1, Math.floor((width + gap) / (minCardWidth + gap)));
-  const cardCount = terminalsEl.querySelectorAll('.grid-card').length;
-  const cols = Math.max(1, Math.min(fitCols, cardCount || 1));
-  terminalsEl.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-  terminalsEl.classList.toggle('no-headings', !headingsFit(gridGroupSizes(), cols));
+let gridShape = ''; // the columns and the height the cards have
+
+function setGridColumns(room) {
+  const { cols, height, headings } = GridCards.layoutOf({ ...room, sizes: gridGroupSizes(), headingsFit });
+  const shape = `${cols} ${height}`;
+  if (shape !== gridShape || !terminalsEl.style.gridTemplateColumns) {
+    gridShape = shape;
+    terminalsEl.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    terminalsEl.style.setProperty('--grid-card-h', `${height}px`);
+  }
+  terminalsEl.classList.toggle('no-headings', !headings);
 }
 
 /** How many cards each project has, in the order of the grid. */
@@ -391,10 +408,12 @@ function headingsFit(sizes, cols) {
 function initGridObservers() {
   new ResizeObserver(updateGridColumns).observe(terminalsEl);
   new MutationObserver(updateGridColumns).observe(terminalsEl, { childList: true });
+  document.getElementById('grid-back-btn').addEventListener('click', () => toggleGridView());
 }
 
 function hideGridView() {
   gridViewActive = false;
+  gridScrollTop = terminalsEl.scrollTop;
   sessionStorage.setItem('gridViewActive', '0');
   // Leaving grid mode invalidates the focus target; toggleGridView used to be
   // the only caller that cleared it, so any other caller leaked a stale id into
@@ -404,6 +423,18 @@ function hideGridView() {
   terminalsEl.classList.remove('grid-layout');
   terminalsEl.style.gridTemplateColumns = '';
   gridViewer.style.display = 'none';
+}
+
+/** The button in the header of a terminal that leads back to its card. Only after a way out of the grid. */
+function offerGrid(offered) {
+  const button = document.getElementById('grid-back-btn');
+  if (button) button.hidden = !offered;
+}
+
+function showCardAlone(sessionId) {
+  takeViewTurn();
+  gridFocusedSessionId = sessionId;
+  toggleGridView();
 }
 
 function toggleGridView() {
@@ -416,6 +447,7 @@ function toggleGridView() {
     hideGridView();   // clears gridFocusedSessionId
     if (restoreId && openSessions.has(restoreId)) {
       showSession(restoreId);
+      offerGrid(true);
     } else {
       placeholder.style.display = '';
     }

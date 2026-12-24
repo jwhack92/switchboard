@@ -4,7 +4,7 @@
 // from the first, which comes back when the second is undone or gone.
 //
 // Depends on globals: showStatusNote (status-note.js), alertDialog (dialogs.js),
-// loadProjects (app.js)
+// loadProjects, cachedAllProjects (app.js)
 
 const HIDE_UNDO_MS = 8000;
 
@@ -20,7 +20,7 @@ async function hideFolder(projectPath, name, what = 'folder') {
   showStatusNote({
     text: `Hid the ${what} “${name}”. “Add folder…” shows it again`,
     ms: HIDE_UNDO_MS,
-    action: { label: 'Undo', run: () => undoHide(projectPath, name, what) },
+    action: { label: 'Undo', run: () => undoHide(projectPath, name, what), still: () => !cachedAllProjects.some((one) => one.projectPath === projectPath) },
   });
   return true;
 }

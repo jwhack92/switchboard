@@ -502,6 +502,6 @@ test('archive undo: many at once keep their Undo behind the line of the next arc
   page.timers.at(-1).fn();
   assert.match(page.note().textContent, /^Archived 2 sessions/, 'the first one has its time once it is in front');
   await page.press(page.note().button('Undo'));
-  assert.equal(page.note(), null);
+  assert.match(page.note().textContent, /^Unarchived 2 sessions/, 'an Undo by mistake can be taken back');
   assert.deepEqual(page.calls.archived.map(([id]) => id), ['e', 'a', 'b']);
 });

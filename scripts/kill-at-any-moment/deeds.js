@@ -81,7 +81,7 @@ const DEEDS = {
   },
   order: async ({ ask, state }) => {
     const last = state.order.at(-1), first = state.order[0];
-    return { act: () => ask('moveProject', last, first), after: (next) => { next.order = [last, ...next.order.slice(0, -1)]; } };
+    return { act: () => ask('changeFolderGroups', { type: 'order', path: last, before: first }), after: (next) => { next.order = [last, ...next.order.slice(0, -1)]; } };
   },
   group: async ({ ask, run, state, no }) => {
     const there = state.groups.length > 0;

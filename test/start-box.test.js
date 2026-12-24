@@ -455,6 +455,14 @@ test('a text that was typed there before is not replaced', () => {
   assert.match(at.problem(), /was not put here/);
 });
 
+test('a text that comes when the field was opened by hand meanwhile does not go away unsaid', () => {
+  const at = boot();
+  at.box.open();
+  at.box.openWith({ text: 'write the notes', projectPath: '/w/pier', says: '' });
+  assert.equal(at.text(), '');
+  assert.match(at.problem(), /was not put here/);
+});
+
 test('a folder that is not listed is not exchanged for another one', async () => {
   const at = boot();
   at.box.openWith({ text: 'write the notes', projectPath: '/w/gone', says: '' });

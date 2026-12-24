@@ -55,6 +55,7 @@ const assert = require('node:assert/strict');
 
 const { cut, load } = require('../test-support/source-cut');
 const { createSessionHandover } = require('../session-handover');
+const { createEndedUnheard } = require('../ended-unheard');
 const { SIZE_KEY } = require('../output-tail');
 const { peek } = require('../test-support/source-cut');
 
@@ -219,7 +220,8 @@ function boot({ blocks = [], globals = {}, modules = {} } = {}) {
     // open-terminal's reattach path
     setMcpWindow: (id, win) => { mcpWindows.push([id, win]); },
     panelPaths: { watchWindow: (win) => win },
-    sessionHandover: createSessionHandover(),
+    sessionHandover: createSessionHandover(), endedUnheard: createEndedUnheard({ lastOf: () => ({ history: '' }) }),
+    sessionOutput: { printed: (session, id, data, mark) => { if (session.rendererAttached) registry.sendToOwner(id, 'terminal-data', id, data, mark); }, flush() {}, flushAll() {}, drop() {} }, // test/session-output.test.js
     sessionAnswer: { output() {} }, // test/session-answer.test.js
     TERMINAL_REPLY: require('../public/prompt-text').TERMINAL_REPLY,
     mainFaults,
@@ -2439,7 +2441,7 @@ test('main pty wiring (pin): reattach moves the owner, tells the old owner to re
     assert.deepEqual(got(a, 'terminal-data', from), []);
     await reattach(h, a, 't1');
     proc.emitData('three');
-    assert.deepEqual(got(a, 'terminal-data', from).map((m) => m[2]).filter((text) => !IS_SIZE.test(text)), ['one ', 'two ', 'three']);
+    assert.deepEqual(got(a, 'terminal-data', from).map((m) => m[2]).filter((text) => !IS_SIZE.test(text)), ['one two ', 'three']);
     assert.equal(session.rendererAttached, true);
   });
 
@@ -2614,6 +2616,7 @@ test('main-pty-wiring: a window that takes over a working session, or has just l
   await h.invoke('get-session-owners', NO_WINDOW);
   assert.deepEqual(busyNews(b), []);
 
+  h.registry.setOwner('working', b.id);
   for (const [id, options] of [['working', { adopt: true, skipReplay: true }], ['finished'], ['new']]) {
     assert.equal((await h.invoke('open-terminal', b, id, PROJECT, false, options)).reattached, true);
   }
@@ -2737,11 +2740,22 @@ test('main pty wiring (pin): an adopt of a session that is gone answers exited, 
     const a = h.window();
     const b = h.window();
     const s = h.session('s1', { owner: a, outputBuffer: ['x'] });
+    h.registry.setOwner('s1', b.id); // as a move does first (session-move.js)
     const answer = await adopt(h, b, 's1');
     assert.equal(answer.ok, true);
     assert.equal(answer.reattached, true);
     assert.equal(h.registry.ownerId('s1'), b.id);
     assert.equal(h.activeSessions.get('s1'), s);
+    nothingStarted(env);
+  });
+
+  await t.test('a running session that has gone on to another window by then: it stays there', async () => {
+    const { env, h } = bootOpen();
+    const [a, b] = [h.window(), h.window()];
+    h.session('s1', { owner: a, outputBuffer: ['x'] });
+    const answer = await adopt(h, b, 's1');
+    assert.deepEqual([answer.ok, answer.openElsewhere, h.registry.ownerId('s1')], [false, true, a.id]);
+    assert.deepEqual([a.sent, b.sent], [[], []]);
     nothingStarted(env);
   });
 
@@ -2771,6 +2785,7 @@ test('main pty wiring (pin): an adopt of a session that is gone answers exited, 
     const second = h.session('id-1', { owner: b, rendererAttached: false, outputBuffer: ['second terminal'] });
     assert.deepEqual([...h.activeSessions.keys()], ['id-2', 'id-1']);
 
+    h.registry.setOwner('id-1', c.id);
     const answer = await adopt(h, c, 'id-1');
     assert.equal(answer.ok, true);
     assert.equal(answer.reattached, true);
@@ -2781,7 +2796,6 @@ test('main pty wiring (pin): an adopt of a session that is gone answers exited, 
     assert.equal(second.rendererAttached, true);
     assert.equal(moved.rendererAttached, false);
     assert.deepEqual(got(c, 'terminal-data'), [['terminal-data', 'id-1', 'second terminal']], 'and its buffer is the one replayed');
-    assert.deepEqual(got(b, 'release-session'), [['release-session', 'id-1']]);
     assert.deepEqual(got(a, 'release-session'), []);
     assert.deepEqual(moved.pty.calls, []);
     assert.deepEqual(second.pty.calls, []);
@@ -3680,9 +3694,9 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
     const lines = [];
     const registry = { sendToOwner() {}, rekeyOwner() {}, broadcast() {}, ownerId() {} };
     const dbModule = { rekeyScheduleSession() {}, copyStar() {}, getMeta() {} };
-    const archive = [], left = [];
+    const archive = [], left = [], running = [];
     const fakes = {
-      copySessionAssignment() {}, rekeyPlanLinks() {}, rekeyMcpServer() {}, messageAll: { left: (session, id) => left.push([session, id]) },
+      copySessionAssignment() {}, rekeyPlanLinks() {}, rekeyMcpServer() {}, messageAll: { left: (session, id) => left.push([session, id]) }, endedUnheard: { runs: (id) => running.push(id) },
       getMeta: (id) => (id === 'put-away' ? { archived: 1 } : null), setArchived: (...args) => archive.push(args), notifyRendererProjectsChanged: (reason) => archive.push(reason),
     };
     const logAt = (level) => (...args) => { lines.push(level + ' ' + args.join(' ')); };
@@ -3702,7 +3716,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
         return p.endsWith(ID + '.origin.json') ? { value: NOTE, code: null } : { value: null, code: 'ENOENT' };
       },
     } });
-    return { given, reads, lines, registry, dbModule, fakes, archive, left };
+    return { given, reads, lines, registry, dbModule, fakes, archive, left, running };
   };
 
   const first = run({ LOCALAPPDATA: 'C:\\la' });
@@ -3724,6 +3738,7 @@ test('main-pty-wiring: main.js hands the detector copyStar, the note reader, bro
   first.given.resumed('old', 'listed');
   first.given.resumed('old', 'put-away');
   assert.deepEqual(first.archive, [['put-away', 0], 'sessions']);
+  assert.deepEqual(first.running, ['listed', 'put-away'], 'it runs again: no window says that it has ended');
   assert.deepEqual(first.left[1], ['its terminal', 'old'], 'what waits for the one that was left does not go to the other');
 
   assert.equal(first.given.readClearOrigin(ID), NOTE);

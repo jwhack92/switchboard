@@ -29,6 +29,44 @@ test('one folder dropped on another makes a group at the place of the other', ()
   assert.deepEqual(s.sent.map(([channel]) => channel), ['project-order', 'folder-groups']);
 });
 
+test('main says what stood there before, for Undo: the window that asks can be behind', () => {
+  const s = store();
+  const { before, order } = s.change({ type: 'order', path: 'd', before: 'a' });
+  assert.deepEqual([before, order.join('')], [{ groups: [], order: ['a', 'b', 'c', 'd', 'e'] }, 'dabce']);
+  const next = s.put(['e'], { name: 'Shop' });
+  assert.deepEqual([next.before.order.join(''), next.before.groups, s.has()], ['dabce', [], 'Shop: e']);
+  assert.equal(s.change({ type: 'order', path: 'gone', before: 'a' }).order.join(''), next.order.join(''), 'one that is not in the order moves nothing');
+});
+
+test('a move is undone with the groups and the order, but not once something else was moved', () => {
+  const s = store();
+  s.put(['a', 'b'], { name: 'Shop' });
+  const state = () => ({ groups: s.groups.get(), order: s.projectOrder.get() });
+  for (const move of [() => s.put(['b'], null, { path: 'e', after: true }), () => s.put(['a', 'e'], { name: 'Two' }), () => s.projectOrder.move('d', 'a')]) {
+    const before = state();
+    move();
+    const after = state();
+    assert.notDeepEqual(after, before);
+    s.projectOrder.sync(['new', ...after.order]);    // a folder that came since stays in front
+    s.change({ type: 'fold', ids: ['g1'], folded: true });
+    assert.equal(s.change({ type: 'back', before, after }).stale, false);
+    assert.deepEqual([s.projectOrder.get(), s.has()], [['new', ...before.order], 'Shop: ab']);
+    assert.equal(s.groups.get()[0].folded, true, 'folded meanwhile');
+    s.change({ type: 'fold', ids: ['g1'], folded: false });
+    s.projectOrder.set(before.order);
+  }
+  const before = state();
+  s.projectOrder.move('d', 'a');
+  const after = state();
+  s.projectOrder.move('e', 'c');
+  const now = state();
+  assert.equal(s.change({ type: 'back', before, after }).stale, true);
+  assert.deepEqual(state(), now);
+  s.change({ type: 'back' });
+  s.change({ type: 'back', before: { order: 'x', groups: 3 }, after: null });
+  assert.deepEqual(state(), now, 'nonsense from the page changes nothing');
+});
+
 test('a folder joins at the end of a group, or beside one of it; a name that is there is that group', () => {
   const s = store();
   s.put(['a'], { name: 'Shop' });

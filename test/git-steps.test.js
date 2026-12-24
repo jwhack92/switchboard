@@ -10,6 +10,7 @@ const { spawnSync } = require('child_process');
 
 require('../test-support/git-here'); // the gits are started on this thread, where they can be counted
 require('../test-support/patient-git');
+require('../test-support/quick-timers').quickTurns({ resting: [1000] }); // for the last words of a git that has ended
 const starter = require('../git-off-main');
 const started = [];
 const { runGit } = starter;
@@ -28,7 +29,8 @@ const needsGit = { skip: spawnSync('git', ['--version']).status !== 0 && 'git no
 
 function folder(t) {
   const made = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'switchboard-steps-')));
-  t.after(() => fs.rmSync(made, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  // Not rmSync: a git that was asked beside the one that failed ends only while this process is not held up.
+  t.after(() => fs.promises.rm(made, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   return made;
 }
 const write = (repo, name, text) => { fs.mkdirSync(path.dirname(path.join(repo, name)), { recursive: true }); fs.writeFileSync(path.join(repo, name), text); };
@@ -37,7 +39,7 @@ function makeRepo(t, files = { 'a.txt': 'a\n', 'b.txt': 'b\n' }) {
   const repo = repoWith(files, folder(t));
   const then = new Date(Date.now() - 60_000);
   fs.utimesSync(path.join(repo, '.git', 'config'), then, then);
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50); // twice what the clock of the files can be behind
   return repo;
 }
 
@@ -299,10 +301,10 @@ test('History: where the repository is and which filters are off is known, and n
   write(repo, 'a.txt', 'A\n');
   await service.log(repo);
   const look = () => gitsOf(() => service.log(repo));
-  assert.equal((await look()).gits, 'for-each-ref, log, rev-parse, status');
+  assert.equal((await look()).gits, 'for-each-ref, log, status');
   gitIn(repo, 'stash', '-q');
   const { answer, gits } = await look();
-  assert.deepEqual([gits, answer.stashes.length, answer.refs.map(({ name }) => name), answer.repo.branch], ['for-each-ref, log, log, rev-parse, status', 1, ['main'], 'main']);
+  assert.deepEqual([gits, answer.stashes.length, answer.refs.map(({ name }) => name), answer.repo.branch], ['for-each-ref, log, log, status', 1, ['main'], 'main']);
   gitIn(repo, 'pack-refs', '--all');
   assert.equal((await look()).answer.stashes.length, 1);
   gitIn(repo, 'checkout', '-q', '--detach');
@@ -323,7 +325,7 @@ test('Worktrees: the config they share is read once, and one with a config of it
   await own.list(repo);
   const all = () => gitsOf(() => Promise.all(trees.map((tree) => own.details(repo, tree))));
   const { answer, gits } = await all();
-  assert.deepEqual([gits, answer.map(({ changed }) => changed)], ['config, rev-list, rev-list, rev-list, status, status, status', [1, 1, 1]]);
+  assert.deepEqual([gits, answer.map(({ changed }) => changed)], ['config, rev-list, rev-parse, status, status, status', [1, 1, 1]]);
   configure(repo, { 'extensions.worktreeConfig': 'true' });
   configure(repo, { 'filter.z.clean': `touch '${ran.split(path.sep).join('/')}'; cat` }, path.join(repo, '.git', 'worktrees', 'two', 'config.worktree'), '');
   await all();

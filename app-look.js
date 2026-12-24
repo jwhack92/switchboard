@@ -34,11 +34,18 @@ function createAppLook({ nativeTheme, settings, windows }) {
 
 const SHOW_MS = 3000;
 
-/** For a window made with show: false. One whose page crashes or takes too long comes anyway: nobody could close it. */
-function showWhenDrawn(win) {
+/**
+ * isBehind: another window of the start is the one to work in, and gets the keyboard whichever has drawn first.
+ * For a window made with show: false. One whose page crashes or takes too long comes anyway: nobody could close it.
+ */
+function showWhenDrawn(win, { isBehind = false, focused = () => null } = {}) {
   const show = () => {
     clearTimeout(late);
-    if (!win.isDestroyed() && !win.isVisible()) win.show(); // it may have been called for since
+    if (!win.isDestroyed() && !win.isVisible()) { // it may have been called for since
+      if (!isBehind) { win.show(); return; }
+      win.showInactive();
+      focused()?.moveTop(); // a new window comes above the others
+    }
   };
   const late = setTimeout(show, SHOW_MS);
   win.webContents.ipc.once('page-drawn', show);

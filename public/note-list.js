@@ -11,6 +11,13 @@
 
   const plural = (n, one, many) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
+  /** → (file) => whether another one of `files` has its name too: only then is there more to say than the name. */
+  function twins(files, nameOf) {
+    const count = new Map();
+    for (const file of files) count.set(nameOf(file), (count.get(nameOf(file)) || 0) + 1);
+    return (file) => count.get(nameOf(file)) > 1;
+  }
+
   /** What a scan did not take from a knowledge folder, in words, or ''. */
   function leftOutText(leftOut) {
     const { more, large, links, unread } = leftOut || {};
@@ -112,7 +119,7 @@
     return found;
   }
 
-  const api = { noteSections, leftOutText, plural };
+  const api = { noteSections, leftOutText, plural, twins };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.NoteList = api;
 })(typeof window !== 'undefined' ? window : globalThis);

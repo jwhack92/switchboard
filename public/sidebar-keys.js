@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  const HEADS = '.folder-group-header, .project-header, .worktree-header, .older-fold-head, .slug-group-header, .slug-group-more, .sessions-more-toggle';
+  const HEADS = '.others-head:not(.is-found), .folder-group-header, .project-header, .worktree-header, .older-fold-head, .slug-group-header, .slug-group-more, .sessions-more-toggle';
   const STOPS = `${HEADS}, .session-item`;
   // What says whether a head is open: a class on itself, or on the group around it.
   const isOpen = (head) => {
@@ -51,6 +51,7 @@
     const lit = list.querySelector('.has-keyboard');
     const litKey = lit && keyOf(lit);
     const hasGroups = !!root.querySelector('.folder-group');
+    const hasOthers = !!root.querySelector('.others-head:not(.is-found)');    // what a search found has no head over it
     for (const stop of SidebarMotion.outline(root, STOPS)) {
       const key = keyOf(stop);
       stop.setAttribute('role', 'treeitem');
@@ -59,9 +60,10 @@
       if (key === litKey) stop.classList.add('has-keyboard');
       stop.setAttribute('tabindex', key === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
-      const level = stop.matches('.folder-group-header, .project-header, .older-fold-head') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle:not(.here-more)') ? 3 : 2;
+      const level = stop.matches('.others-head, .folder-group-header, .project-header, .older-fold-head') || stop.closest('.active-cards, .pinned-lines') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle:not(.here-more)') ? 3 : 2;
       const inPlan = stop.closest('.slug-group-sessions') ? 1 : 0;    // under the head of the sessions of one plan
-      stop.setAttribute('aria-level', String(level + inPlan + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
+      const inOthers = hasOthers && stop.closest('#others-list') ? 1 : 0;    // under the line of all others (active-top.js)
+      stop.setAttribute('aria-level', String(level + inPlan + inOthers + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
       if (stop.matches('.session-item')) continue;
       reach(stop, key === litKey);
       const live = stop.id ? document.getElementById(stop.id) : null;
@@ -142,10 +144,10 @@
 
   /** The head over a stop, or null. */
   function headOver(stop) {
-    const box = stop.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold');
-    const head = box?.matches('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold') ? box.firstElementChild : null;
+    const box = stop.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold, #others-fold');
+    const head = box?.matches('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold, #others-fold') ? box.firstElementChild : null;
     if (head && head !== stop) return head;
-    return box?.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold')?.firstElementChild || null;
+    return box?.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold, #others-fold')?.firstElementChild || null;
   }
 
   // A class and not :focus-within: on the way from a row to its button nothing has the
@@ -201,6 +203,7 @@
     }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     done();
+    if (window.ActiveTop?.flowsKey(stop, e.key)) return;    // the workflows of a card
     const open = stop.matches('.session-item') ? null : isOpen(stop);
     if (open === null) {
       if (e.key === 'ArrowLeft') moveTo(headOver(stop));

@@ -224,6 +224,21 @@ test('a machine without WebGL: one attempt and one warning, not one per terminal
   assert.equal(pool.has(a), true);
 });
 
+test('it says once that WebGL can be used, with the first context, and never on a machine without', () => {
+  let told = 0;
+  const { state, pool, open, switchTo } = bootPool({ onWorking: () => { told++; } });
+  const [a, b, c] = ['a', 'b', 'c'].map(open);
+  state.failCreate = true;
+  switchTo(a);
+  assert.equal(told, 0);
+  state.failCreate = false;
+  state.time += RETRY_MS;
+  switchTo(b, a);
+  assert.deepEqual([told, pool.has(b)], [1, true]);
+  switchTo(c, b);
+  assert.deepEqual([told, pool.has(c)], [1, true]);
+});
+
 test('closing a terminal gives its context back and stops watching it', () => {
   const { pool, open, switchTo, log, state } = bootPool();
   const a = open('a');

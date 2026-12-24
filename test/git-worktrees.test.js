@@ -22,7 +22,7 @@ const log = { info() {}, warn() {} };
 
 function setUp(t, options = {}) {
   const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'sb-worktrees-')));
-  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
+  t.after(() => fs.promises.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const repo = repoWith({ 'a.txt': 'one\n', 'sub/b.txt': 'two\n', '.gitignore': 'node_modules/\n*.log\n' }, path.join(base, 'repo'));
   const at = (name) => path.join(base, name);
   const make = (name, ...more) => { if (more.length) gitIn(repo, 'worktree', 'add', '-q', ...more, at(name)); else worktreeWith(repo, at(name), name); return at(name); };
@@ -409,7 +409,7 @@ test('a new one begins where it was told to, and follows no branch it could push
   await no({ target: repo }, /something at this path/);
   await no({ target: path.join(repo, '.git', 'x') }, /where Git keeps the repository/);
   assert.equal(gitIn(repo, 'worktree', 'list').split('\n').length, 1);
-  assert.deepEqual(await trees.add(repo, good), { path: at('new'), branch: 'feat/new' });
+  assert.deepEqual(await trees.add(repo, good), { path: at('new'), branch: 'feat/new', base: start });
   assert.equal(hashOf(at('new')), start);
   assert.equal(gitIn(repo, 'for-each-ref', '--format=%(upstream)', 'refs/heads/feat/new'), '');
   await no({ name: 'inner', target: path.join(at('new'), 'inner') }, /inside another worktree/);

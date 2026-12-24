@@ -219,9 +219,9 @@ const gitCommit = (() => {
   // --- What main knows ---
 
   const lastKey = ({ head, ahead }) => `${head} ${ahead}`;
-  /** When the commit to amend is not the last one any more. What was written for it is not lost. */
+  /** When the commit to amend is not the last one any more, or was pushed. What was written for it is not lost. */
   function dropOldAmend({ draft, last }) {
-    if (!draft.amend || draft.amend.id === last?.id) return false;
+    if (!draft.amend || (draft.amend.id === last?.id && !last.shared)) return false;
     if (draft.amend.on && draft.amend.text !== draft.amend.was) draft.text = [draft.text.trimEnd(), draft.amend.text].filter(Boolean).join('\n\n');
     draft.amend = null;
     return true;

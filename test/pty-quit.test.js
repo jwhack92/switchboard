@@ -223,3 +223,26 @@ test('a terminal without such a pipe (not on Windows) is left alone at the exit'
   s.keeper.spawn('claude', [], {});
   s.keeper.letGo();
 });
+
+test('a quit waits until the end of each program was told, also of one that had to be ended', async () => {
+  const s = setup();
+  s.keeper.spawn('a', [], {});
+  s.keeper.spawn('b', [], { ends: false });
+  const { launches } = s.keeper;
+  assert.equal(launches.liveCount(), 2);
+  s.keeper.closeAll();
+  assert.equal(await launches.whenAllEnded(1), false, 'nobody was told of an end yet');
+  launches.endLeft();
+  assert.deepEqual(s.log.filter((line) => line.startsWith('end')), ['end 101 SIGKILL'], 'only the one that is still there');
+  const all = launches.whenAllEnded(60000);
+  s.terminals[0].exit();
+  assert.equal(launches.liveCount(), 1);
+  s.terminals[1].exit();
+  assert.equal(await all, true);
+  assert.equal(await launches.whenAllEnded(1), true, 'and at once when none is there');
+});
+
+test('off Windows the quit of the app is held by these terminals', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+  assert.match(main, /^const quitPrograms = process\.platform === 'win32' \? \{ launches: ptyLaunches \} : \{ launches: pty\.launches, endLeftMs: require\('\.\/pty-quit'\)\.QUIT_WAIT_MS \};$/m);
+});

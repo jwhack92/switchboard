@@ -7,7 +7,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { once } = require('node:events');
-const { spawnSync } = require('node:child_process');
 const { spawn, fork, execFile, finishStarts, theHost } = require('../spawn-off-main');
 
 const NODE = process.execPath;
@@ -21,6 +20,14 @@ function folder(t) {
 }
 const scriptIn = (t, text) => { const file = path.join(folder(t), 'script.js'); fs.writeFileSync(file, text); return file; };
 const isThere = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** Runs a program to its end without holding up this one. */
+async function runNode(args, options) {
+  const child = require('node:child_process').spawn(NODE, args, { timeout: 60000, ...options, stdio: ['ignore', 'pipe', 'pipe'] });
+  const said = { stdout: '', stderr: '' };
+  for (const name of ['stdout', 'stderr']) child[name].setEncoding('utf8').on('data', (text) => { said[name] += text; });
+  const [status] = await once(child, 'close');
+  return { status, ...said };
+}
 async function gone(pid) {
   for (const until = Date.now() + 10000; Date.now() < until;) {
     if (!isThere(pid)) return true;
@@ -96,6 +103,9 @@ test('finishStarts: afterwards the number of a program that was being started is
   await once(child, 'exit');
 });
 
+// The first one is about the worker of this process, the others run in processes of their own: side by side.
+test.describe('ends', { concurrency: 3 }, () => {
+
 test('a worker that dies: its programs are ended and say so, one that goes on by itself does, and the next start has a new worker', async (t) => {
   const child = spawn(NODE, ['-e', 'setInterval(() => {}, 1000)']);
   const own = spawn(NODE, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
@@ -116,22 +126,24 @@ test('a worker that dies: its programs are ended and say so, one that goes on by
 test('the start does not hold the thread that asks, and an app that ends meanwhile leaves no process with a channel behind', async (t) => {
   const file = path.join(folder(t), 'pid');
   const script = scriptIn(t, `require('fs').writeFileSync(${JSON.stringify(file)}, String(process.pid)); process.on('disconnect', () => process.exit(0)); setInterval(() => {}, 1000)`);
-  const run = (code) => spawnSync(NODE, ['--require', SLOW, '-e', code], { encoding: 'utf8', env: { ...process.env, SLOW_START_MS: '700' }, timeout: 60000 });
-  const held = Number(run(`const { spawn } = require(${MODULE});
+  const run = (code) => runNode(['--require', SLOW, '-e', code], { env: { ...process.env, SLOW_START_MS: '700' } });
+  const held = Number((await run(`const { spawn } = require(${MODULE});
     let last = performance.now(), most = 0;
     const beat = setInterval(() => { const now = performance.now(); most = Math.max(most, now - last); last = now; }, 5);
-    spawn(process.execPath, ['-e', '']).on('close', () => { clearInterval(beat); console.log(String(most)); });`).stdout);
+    spawn(process.execPath, ['-e', '']).on('close', () => { clearInterval(beat); console.log(String(most)); });`)).stdout);
   assert.ok(held > 0 && held < 500, `held for ${held} ms`);
 
-  const cut = run(`const child = require(${MODULE}).fork(${JSON.stringify(script)}); setTimeout(() => process.exit(0), 300)`);
+  const cut = await run(`const child = require(${MODULE}).fork(${JSON.stringify(script)}); setTimeout(() => process.exit(0), 300)`);
   assert.equal(cut.status, 0, cut.stderr);
   await new Promise((resolve) => setTimeout(resolve, 1000));
   if (fs.existsSync(file)) assert.ok(await gone(Number(fs.readFileSync(file, 'utf8'))), 'it is still there');
 });
 
-test('a program that nobody waits for keeps no process alive; one that somebody waits for does', () => {
-  const run = (more) => spawnSync(NODE, ['-e', `const child = require(${MODULE}).spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'ignore' }); child.on('exit', () => console.log('ended')); ${more}`], { encoding: 'utf8', timeout: 60000 });
-  assert.equal(run('').stdout, 'ended\n');
-  const left = run('child.unref()');
+test('a program that nobody waits for keeps no process alive; one that somebody waits for does', async () => {
+  const run = (more) => runNode(['-e', `const child = require(${MODULE}).spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { stdio: 'ignore' }); child.on('exit', () => console.log('ended')); ${more}`]);
+  const [waited, left] = await Promise.all([run(''), run('child.unref()')]);
+  assert.equal(waited.stdout, 'ended\n');
   assert.deepEqual([left.status, left.stdout], [0, '']);
+});
+
 });

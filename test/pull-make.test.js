@@ -4,7 +4,8 @@
 // (GIT_ALLOW_PROTOCOL, GIT_SSH_COMMAND), so nothing can reach a server.
 
 process.env.GIT_ALLOW_PROTOCOL = 'file:ssh';
-process.env.GIT_SSH_COMMAND = `sh '${require('node:path').join(__dirname, '..', 'test-support', 'ssh-standin.sh').replace(/\\/g, '/')}'`;
+// "exec", as no shell is between git and the real ssh. One that is there waits for the server when the push is ended.
+process.env.GIT_SSH_COMMAND = `exec sh '${require('node:path').join(__dirname, '..', 'test-support', 'ssh-standin.sh').replace(/\\/g, '/')}'`;
 process.env.GIT_SSH_VARIANT = 'simple';
 
 const test = require('node:test');
@@ -159,7 +160,7 @@ test('a git that fails is not taken for a folder without a repository, nor for c
     broken = [arg];
     await assert.rejects(pulls.look(repo), /bad config line 3/, arg);
   }
-  broken = ['rev-parse'];
+  broken = ['remote'];
   await assert.rejects(pulls.facts(repo), /bad config line 3/);
   broken = [];
   fs.mkdirSync(path.join(base, 'none'));
@@ -385,7 +386,10 @@ test('without gh, without a sign-in and without origin the look says what to do,
   says([{ has: ['GET'], code: 4 }]);
   await assert.rejects(pulls.look(repo), /not signed in\. Run “gh auth login”/);
   says([NONE]);
-  fs.renameSync(origin, `${origin}.away`);
+  // On Windows a git of the look before may still be in there for a moment.
+  for (let tries = 50; fs.existsSync(origin); tries--) {
+    try { fs.renameSync(origin, `${origin}.away`); } catch (err) { if (!tries) throw err; await new Promise((resolve) => setTimeout(resolve, 100)); }
+  }
   await assert.rejects(pulls.look(repo), (err) => /could not be read/.test(err.message) && err.output.length > 0);
   assert.doesNotMatch(lines.join('\n'), /harbor|sb pull/);
 });

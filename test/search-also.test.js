@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { load } = require('../test-support/source-cut');
+const { cut, load } = require('../test-support/source-cut');
 const { El } = require('../test-support/viewer-page');
 
 const FILE = 'public/search-also.js';
@@ -17,7 +17,7 @@ function setup() {
   const h = { box, asked: [], opened: [], tabs: [], runs: 0, warned: 0 };
   const ask = (kind) => (...args) => new Promise((resolve, reject) => h.asked.push({ kind, args, resolve, reject }));
   h.page = load(fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8'), { file: FILE, globals: {
-    document: { getElementById: () => box, createElement: (tag) => new El(tag) },
+    document: { getElementById: () => box, createElement: (tag) => new El(tag), querySelector: () => h.under }, setTimeout, clearTimeout,
     window: { api: { searchNotes: ask('notes'), search: ask('sessions') }, NoteList: require('../public/note-list') },
     sessionMap: new Map([['s1', { sessionId: 's1', name: 'Paint it' }], ['s2', { sessionId: 's2' }]]), SessionChains: require('../test-support/no-session-chains'),
     openNote: (note) => h.opened.push(note.path), showJsonlViewer: (session, at) => h.opened.push([session.sessionId, at]),
@@ -91,5 +91,64 @@ test('what was only found with other words than the typed ones does not "match t
     h.asked.at(-1).resolve({ ids: ['s1'], coverage: 'whole', ...more });
     await settle();
     assert.equal(h.box.hidden, true);
+  }
+});
+
+test('the box comes together with the list, not before it and not after it', async () => {
+  const h = setup();
+  h.page.searchAlso('sessions', 'tide', false, { isHeld: true });
+  h.asked[0].resolve({ count: 1, top: [], reading: false });
+  await settle();
+  assert.deepEqual(h.texts(), [], 'the list of the last search is still there: it would be pushed down');
+  await h.page.searchAlsoWithList();
+  assert.deepEqual(h.texts(), ['1 note matches too']);
+});
+
+test('the list waits only a moment; what comes later moves no row under the pointer', async () => {
+  const h = setup();
+  h.box.hidden = true;
+  h.page.searchAlso('sessions', 'tide', false, { isHeld: true });
+  await h.page.searchAlsoWithList(); // resolves without the answer
+  let left;
+  h.under = { addEventListener: (type, fn) => { assert.equal(type, 'pointerleave'); left = fn; } };
+  h.asked[0].resolve({ count: 1, top: [], reading: false });
+  await settle();
+  assert.equal(h.box.hidden, true);
+  left();
+  assert.deepEqual([h.box.hidden, h.texts()], [false, ['1 note matches too']]);
+
+  h.box.hidden = true;
+  h.page.searchAlso('sessions', 'tides', false, { isHeld: true });
+  await h.page.searchAlsoWithList();
+  h.asked[1].resolve({ count: 2, top: [], reading: false });
+  await settle();
+  h.page.hideSearchAlso();
+  left();
+  assert.equal(h.box.hidden, true, 'the search is over by now');
+});
+
+test('an answer that a later search has overtaken, also a failed one, does not show the box over the list that is still there', async () => {
+  for (const isFailed of [false, true]) {
+    const h = setup();
+    h.page.searchInput.value = 'tide';
+    const drawn = [];
+    // runSearch() of app.js on the same page.
+    const app = load(cut('public/app.js', "const SEARCH_TYPES = {", 'function showSearchAnswer('), { file: 'public/app.js', globals: {
+      searchDebounceTimer: null, searchVersion: 0, activeTab: 'sessions', searchTitlesOnly: false, searchShown: null, searchInput: h.page.searchInput,
+      setTimeout, clearTimeout, console: { error() {} }, window: h.page.window, showSearchStatus() {}, clearSearch() {},
+      searchAlso: h.page.searchAlso, searchAlsoWithList: h.page.searchAlsoWithList, hideSearchAlso: h.page.hideSearchAlso, showSearchAnswer: (_tab, _answer, query) => drawn.push(query),
+    } });
+    const [list, notes] = ['sessions', 'notes'].map((kind) => (n) => h.asked.filter((one) => one.kind === kind)[n]);
+    const first = app.runSearch();
+    h.page.searchInput.value = 'tide table';
+    const second = app.runSearch();
+    notes(1).resolve({ count: 2, top: [], reading: false });
+    if (isFailed) list(0).reject(new Error('no')); else list(0).resolve({ ids: [] });
+    await first;
+    await settle();
+    assert.deepEqual([drawn, h.texts()], [[], []], 'it pushed the rows down, and the next list moved them once more');
+    list(1).resolve({ ids: [] });
+    await second;
+    assert.deepEqual([drawn, h.texts()], [['tide table'], ['2 notes match too']]);
   }
 });

@@ -11,12 +11,16 @@ test('any words in any conversations: the same sessions and the same passages as
     const { plainSearch } = require('./test-support/plain-search');
     let seed = 7;
     const below = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); };
+    // How often a search is asked to give way depends on the files. It has numbers of its own, so that the questions stay the same.
+    let turn = 11;
+    const givesWay = (often) => { turn = (turn * 1103515245 + 12345) % 2147483648; return turn / 2147483648 < often; };
     const some = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
     const pick = (list) => list[below(list.length)];
     // Few pieces, so that all the trigrams of a word are often there without the word.
     const PIECES = ['a', 'ab', 'ba', 'abc', 'bcd', 'cab', 'CAB', 'x7', '%', '"', "'", 'c++', '\\u00e9', 'e\\u0301', '\\u00c9', '\\u03c3', '\\u03c2', '\\u03a3', '\\u706f', '\\u5854', '\\ud83d\\ude00', '-', '*'];
+    const { unmarked } = require('./public/search-rank');
     const word = (most) => some(1 + below(most), () => pick(PIECES)).join('');
-    const seen = { questions: 0, yields: 0, found: 0, nothing: 0, titleOnly: 0, short: 0 };
+    const seen = { questions: 0, yields: 0, found: 0, nothing: 0, titleOnly: 0, short: 0, twins: 0 };
     for (let round = 0; round < 25; round++) {
       const said = new Map();
       const vocabulary = some(6 + below(30), () => word(4));
@@ -26,16 +30,22 @@ test('any words in any conversations: the same sessions and the same passages as
         said.set(name, some(below(4) ? below(12) : 25 + below(50), (n) => ({ uuid: name + n, text: some(1 + below(12), () => pick(below(3) ? own : vocabulary)).join(pick([' ', ' ', '\\n', ''])).normalize('NFC') })));
         put(name, ...said.get(name).map((m) => say(pick(['user', 'assistant']), m.text, m.uuid)));
       }
+      // Which file is read first goes by its time: given here, and not left to how quick the computer is.
+      const times = names.map((_, n) => n).sort(() => below(3) - 1);
+      names.forEach((name, n) => fs.utimesSync(fileOf(name), 1e9 + times[n], 1e9 + times[n]));
       const i = make({ many: pick([1, 40, 1e6]), textCost: pick([0.1, 1, 100]), atOnce: pick([1, 30, 1e4]) });
       readAll(i);
       const paths = names.concat('f/not read').filter(() => below(8)).sort(() => below(3) - 1);
       for (let n = 0; n < 60; n++) {
         const phrase = () => { const text = [...(pick([...said.values()].flat()) || { text: 'a' }).text]; const at = below(text.length); return '"' + text.slice(at, at + 1 + below(9)).join('').replace(/"/g, '') + '"'; };
         const words = wordsOf(some(1 + below(4), () => pick([() => pick(vocabulary), () => word(2), () => [...pick(vocabulary)].slice(0, 2).join(''), phrase])()).join(' '));
+        // The same word with and without its accents, each with titles of its own.
+        const twin = words.map(unmarked).find((w) => !words.includes(w));
+        if (twin && below(2)) words.splice(below(words.length + 1), 0, twin);
         if (!words.length || !paths.length) continue;
         const request = { words, paths, inTitle: words.map(() => (below(3) ? [] : [...paths.keys()].filter(() => !below(4)))), passages: pick([0, 2, 100]) };
         const often = pick([0, 0.2, 1]);
-        const steps = i.search(request, () => often > 0 && below(1000) < often * 1000);
+        const steps = i.search(request, () => givesWay(often));
         let step;
         while (!(step = steps.next()).done) seen.yields++;
         const right = plainSearch(request, (name) => said.get(name) || []);
@@ -44,13 +54,30 @@ test('any words in any conversations: the same sessions and the same passages as
         if (right.places.length) seen.found++; else seen.nothing++;
         if (right.passages.includes(null)) seen.titleOnly++;
         if (words.some((w) => [...w].length < 3)) seen.short++;
+        if (new Set(words.map(unmarked)).size < words.length) seen.twins++;
       }
       i.close();
       for (const name of names) fs.rmSync(fileOf(name));
     }
     return seen;`);
   assert.ok(out.questions > 1000, JSON.stringify(out));
-  for (const what of ['yields', 'found', 'nothing', 'titleOnly', 'short']) assert.ok(out[what] > 25, what + ' ' + JSON.stringify(out));
+  for (const what of ['yields', 'found', 'nothing', 'titleOnly', 'short', 'twins']) assert.ok(out[what] > 25, what + ' ' + JSON.stringify(out));
+});
+
+test('two words that differ in their accents alone keep each its own titles', async () => {
+  const out = await inSearchIndex(`
+    put('f/said', say('user', 'abc ae', 'u'));
+    put('f/not said', say('user', 'abc', 'v'));
+    readAll(index);
+    const paths = ['f/said', 'f/not said'];
+    const ask = (words, inTitle, more) => run(index.search({ words, inTitle, paths, ...more })).places.join('');
+    const both = (one, other) => ['ae a\u00e9', 'a\u00e9 ae'].map((q) => ask(q.split(' '), [one, other]));
+    return {
+      first: both([0, 1], []), second: both([], [0, 1]), each: both([1], [1]), none: both([], []),
+      long: ask(['cafe', 'caf\u00e9'], [[0, 1], [1]]),
+      most: ask(['ae', 'a\u00e9', 'zz'], [[1], [], []], { some: true }),
+    };`);
+  assert.deepEqual(out, { first: ['0', '0'], second: ['0', '0'], each: ['01', '01'], none: ['0', '0'], long: '1', most: '0' });
 });
 
 test('every character there is can be found by itself: the index folds none in another way than the search', async () => {

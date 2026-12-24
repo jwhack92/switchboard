@@ -56,12 +56,14 @@ const WHY = {
   reloaded: 'The window was closed or loaded again while the message was typed. Look at the terminal.',
   held: 'The message stands at the prompt, but Enter was not pressed: you stopped it.',
   refused: 'The session ended or moved while the message was typed. Look at the terminal.',
+  byHand: 'You pressed Enter while the message stood at the prompt. It may have been sent: look at the terminal, and delete it here if so.',
   entered: 'Enter was pressed while the message was typed. It may have been sent: look at the terminal, and delete it here if so.',
   noTurn: 'No turn began after the last message. Look at the terminal.',
   late: 'The first message was sent, but late. Look at the terminal.',
   lost: 'Nobody knows whether the first message was sent: its window did not answer. Look at the terminal.',
 };
 
+const ASKS = 'The session asks you something. Answer it first.';
 const cutText = (text) => `Switchboard ended while it sent “${text.replace(/\s+/g, ' ').trim().slice(0, 60)}”. It may have been sent: look at the session, and delete it here if so.`;
 
 const thousands = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, ',');
@@ -110,8 +112,9 @@ function createNextMessages({
   const freshList = (kept) => ({
     items: [], sent: [], paused: false, why: '', ...kept,
     fromMs: 0,        // when the user last let it run: how an older turn ended is no news
-    job: null,        // { no, itemId, text, owner, resolve, pasted, entered, held }: a window types it now
-                      // pasted, entered: what of it has reached the terminal; held: the user stopped it
+    job: null,        // { no, itemId, text, owner, resolve, pasted, entered, held, asked }: a window types it now
+                      // pasted, entered: what of it has reached the terminal; held: the user stopped it; asked: a question was first
+    atPrompt: null,   // the message that was typed and stands there without its Enter
     lost: null,       // a job whose window has not answered in time; it still may
     turn: null,       // { atMs, began, command }: the turn of the message sent last
     stop: null,       // { key, atMs }: Esc, pressed while a turn ran
@@ -175,7 +178,7 @@ function createNextMessages({
     const signals = signalsOf(id);
     if (!isLive(session) || !signals) return 'The session is not running.';
     if (registry.ownerId(id) === null) return 'No window shows the session.';
-    if (signals.needsYou) return 'The session asks you something. Answer it first.';
+    if (signals.needsYou) return ASKS;
     if (isSetAside(signals, now())) return 'The session is set aside.';
     if (turnOf(signals).running) return 'Claude works. The next one goes when the turn has ended.';
     const agents = signals.work?.agents || 0;
@@ -270,11 +273,13 @@ function createNextMessages({
 
   /** What came of it, by what main saw of it itself: the window does not hear that a key was not taken. */
   function outcomeOf(id, job, { outcome, why = '' }) {
+    if (job.asked) return { outcome: 'not', why: ASKS };
     if (job.held && !job.entered && outcome !== 'not') return job.pasted ? { outcome: 'typed', why: WHY.held } : { outcome: 'not', why: 'You paused the list.' };
     if (outcome === 'typed' && job.entered) return { outcome, why: WHY.entered };
     // The rule of terminal-input in main.js.
     const owner = registry.ownerId(id);
-    if (outcome === 'sent' && !job.entered && (!isLive(findSession(id).session) || (owner !== null && owner !== job.owner))) return { outcome: 'typed', why: WHY.refused };
+    // One whose text it saw go in has not been sent before it saw the Enter: that can come too late for the id it was typed under.
+    if (outcome === 'sent' && !job.entered && (job.pasted || !isLive(findSession(id).session) || (owner !== null && owner !== job.owner))) return { outcome: 'typed', why: WHY.refused };
     return { outcome, why };
   }
 
@@ -297,7 +302,10 @@ function createNextMessages({
       log.info(`[next-messages] session=${id} sent one, ${list.items.length} left`);
       tell(id, list);
       look(id, list);
-    } else if (outcome === 'typed') pause(id, list, why);
+    } else if (outcome === 'typed') {
+      if (job.pasted && !job.entered) list.atPrompt = { id: job.itemId, text: job.text };
+      pause(id, list, why);
+    }
     else {
       list.turn = job.before;
       if (!job.resolve) {
@@ -429,20 +437,23 @@ function createNextMessages({
       // Known already: it holds also when it cannot be saved. At the next start of the app every list is paused.
       if (!lists.has(id)) { commit(id, list, { paused: true, why: WHY.user }); return; }
       rest(list);
-      Object.assign(list, { paused: true, why: WHY.user });
+      if (!list.paused) Object.assign(list, { paused: true, why: WHY.user }); // else it says already what the user has to know
       keep(id, list);
       tell(id, list);
     },
-    goOn(anyId) {
+    /** shownWhy: why it is paused, as the window shows it. After an Enter, say, the message may be sent by now, and would go twice. */
+    goOn(anyId, shownWhy) {
       const { id, session, list } = listFor(anyId);
+      if (shownWhy !== undefined && list.paused && list.items.length && list.why !== shownWhy) throw new Refusal('It is paused for another reason now. Read it, then press Go on.');
       if (list.items.length && !isLive(session)) throw new Refusal('The session is not running. Open it first.');
       Object.assign(list, { fromMs: now(), stop: null, waits: '', retries: 0, openSeen: 0, turn: list.turn?.began ? null : list.turn });
       commit(id, list, { paused: false, why: '' });
     },
-    /** One message at once, also out of a list that is paused, which it stays. */
-    sendNow(anyId, itemId) {
+    /** One message at once, also out of a list that is paused, which it stays. shownWhy: as for goOn(). */
+    sendNow(anyId, itemId, shownWhy) {
       const { id, list } = listFor(anyId);
       const at = placeOf(list, itemId);
+      if (shownWhy !== undefined && list.paused && list.why !== shownWhy) return { sent: false, why: 'The list is paused for another reason now. Read it, then press Send now.' };
       const why = list.job ? 'Another message is being sent now.' : blocked(id, list);
       if (why) return { sent: false, why };
       return new Promise((resolve) => { hand(id, list, list.items[at], resolve); });
@@ -576,9 +587,16 @@ function createNextMessages({
         if (job.pasted && STOP_KEYS[data]) job.held = true;
         const isPaste = data === bracketedPaste(job.text); // not one of the user
         const isEnter = data === '\r' && job.pasted;
+        if (isPaste && signalsOf(id)?.needsYou) { job.asked = true; return false; } // announced while the text was on its way here
         if (job.held && !job.heldBack && (isPaste || isEnter)) { job.heldBack = true; return false; }
-        if (isPaste) job.pasted = true;
+        if (isPaste) { job.pasted = true; list.atPrompt = null; } // the prompt was empty
         if (isEnter) { job.entered = true; keep(id, list); }
+      }
+      if (list?.atPrompt && !job?.pasted && data === '\r') {
+        const { id: itemId, text } = list.atPrompt;
+        const isListed = list.items.some((one) => one.id === itemId || one.text === text); // brought back by Undo it has another id
+        list.atPrompt = null;
+        if (isListed) pause(id, list, WHY.byHand);
       }
       if (list?.items.length && !list.paused && STOP_KEYS[data] && turnOf(signalsOf(id)).running) list.stop = { key: STOP_KEYS[data], atMs: now() };
       return true;

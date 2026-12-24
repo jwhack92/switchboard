@@ -4,6 +4,7 @@
 // another terminal it is the same screen. On the real xterm, with invented output.
 
 const test = require('node:test');
+require('../test-support/quick-timers').quickTurns({ resting: [1000] }); // before xterm; what packs the lines later need not come
 const assert = require('node:assert/strict');
 const { Terminal } = require('@xterm/xterm');
 const { SerializeAddon } = require('@xterm/addon-serialize');

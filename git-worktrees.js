@@ -20,13 +20,14 @@
 const fsp = require('fs/promises');
 const path = require('path');
 const { Worker } = require('worker_threads');
-const { filterArgs } = require('./git-filters');
+const { withFilterArgs } = require('./git-filters');
 const { withOwnStore } = require('./git-lfs-store');
-const { worktreePlace } = require('./git-place');
+const { worktreePlace, headStamp, indexStamp } = require('./git-place');
 const { fileKey } = require('./file-identity');
 const networkLink = require('./network-link');
 const { withoutFolders } = require('./log-detail');
 const { beginWorktree } = require('./unfinished');
+const { branchesOf } = require('./git-refs');
 const { branchNameProblem } = require('./public/branch-name');
 
 const GITS_AT_ONCE = 6;      // as LIMITS.processes in git-graph-service.js
@@ -38,6 +39,8 @@ const MAX_LIST_BYTES = 64 * MB;
 const NAMED = 3;
 const IGNORED_NAMED = 10;
 const QUESTIONS_KEPT = 500;
+const COMMITS_KEPT = 5000;
+const ALONE_BYTES = 4 * MB; // some 40,000 commits that are not pushed
 const WALKER = path.join(__dirname, 'workers', 'walk-folder.js');
 
 // --- Words ---
@@ -121,6 +124,14 @@ async function some(items, atOnce, work) {
   const take = async () => { for (let next = left.shift(); next; next = left.shift()) results[next[0]] = await work(next[1]); };
   await Promise.all(Array.from({ length: Math.min(atOnce, items.length) }, take));
   return results;
+}
+
+const ORIGIN_HEAD = 'refs/remotes/origin/HEAD';
+/** What refsOf() answers. ids: ref → its commit; first: the ref that origin/HEAD names. */
+function withMain(ids, first = '') {
+  const placesOf = (name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`].filter((ref) => ids.has(ref));
+  const main = [first.replace('refs/remotes/origin/', ''), 'main', 'master'].find((name) => name && placesOf(name).length) || '';
+  return { refs: [...ids.keys()], ids, main, mainRefs: main ? placesOf(main) : [] };
 }
 
 /**
@@ -215,10 +226,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     }
   }
 
-  /** hash → { at, subject } of the last commits. One git for all. */
+  const told = new Map(); // hash → { at, subject }: a commit never says something else
+  /** hash → { at, subject } of the last commits. One git for all that are not known, or none. */
   async function commitsOf(entries, cwd) {
-    const hashes = [...new Set(entries.map((entry) => entry.head).filter(Boolean))];
-    if (!hashes.length) return new Map();
+    if (told.size > COMMITS_KEPT) told.clear(); // before it is looked at: then all of these are asked for
+    const hashes = [...new Set(entries.map((entry) => entry.head).filter(Boolean))].filter((hash) => !told.has(hash));
+    if (hashes.length) for (const [hash, commit] of await askCommits(hashes, cwd)) told.set(hash, commit);
+    return new Map(entries.filter(({ head }) => told.has(head)).map(({ head }) => [head, told.get(head)]));
+  }
+  async function askCommits(hashes, cwd) {
     const { stdout } = await read(['log', '--stdin', '--no-walk=unsorted', '--ignore-missing', '-z', '--no-color', '--no-notes', '--format=tformat:%H%x00%ct%x00%<(200,trunc)%s'],
       cwd, { input: hashes.join('\n') + '\n' });
     const fields = stdout.split('\0');
@@ -248,18 +264,16 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   /**
    * Its files, as "git status" tells of them. ignored: those too that git was told to ignore. names: all that are not committed.
-   * fresh: the config is read in any case, as before one is removed or merged into.
+   * fresh: the config is read in any case, as before one is removed or merged into. isLast: as in git-filters.js.
    */
-  async function filesOf(dir, { ignored = false, fresh = ignored } = {}) {
-    const off = await filterArgs(read, dir, await worktreePlace(dir), { fresh });
+  async function filesOf(dir, { ignored = false, fresh = ignored, isLast = false } = {}) {
     // With core.ignorecase from a repository that came from Windows, git takes a new A.txt for a.txt and tells nothing of it.
     const byCase = process.platform === 'linux' ? ['-c', 'core.ignorecase=false'] : [];
-    const ask = (...more) => read([...off, ...byCase, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=dirty', ...(ignored ? ['--ignored=matching'] : []), ...more], dir);
-    let out;
-    try { out = await ask(); } catch (err) {
+    const ask = (off, ...more) => read([...off, ...byCase, 'status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=dirty', ...(ignored ? ['--ignored=matching'] : []), ...more], dir);
+    const out = await withFilterArgs(read, dir, await worktreePlace(dir), { fresh, isLast }, (off) => ask(off).catch((err) => {
       if (!git.MISSING.test(err.message)) throw err;
-      out = await ask('--no-renames'); // a partial clone: git.js readStatus
-    }
+      return ask(off, '--no-renames'); // a partial clone: git.js readStatus
+    }));
     const changes = git.parsePorcelain(out.stdout);
     if (out.truncated) changes.pop(); // its name can be cut short
     const names = (is) => changes.filter(is).map((change) => change.path);
@@ -275,6 +289,47 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   async function onlyHere({ head, branch }, cwd) {
     if (!head) return 0;
     return Number(await text(['rev-list', '--count', head, '--not', ...(branch ? [`--exclude=${branch}`] : []), '--branches', '--remotes', '--tags', '--'], cwd));
+  }
+
+  /**
+   * The same for all of them, for the list: a function of an entry, null for one that has to be asked about by itself.
+   * One git names every commit that is at no remote and on no tag, and whose it is follows from their parents.
+   */
+  async function onlyInEach(entries, cwd) {
+    const loose = entries.filter((entry) => entry.head && !entry.branch);
+    const [{ ids }, { stdout, truncated }] = await Promise.all([refsSeen(cwd),
+      read(['rev-list', '--topo-order', '--parents', '--ignore-missing', '--branches', '--stdin', '--not', '--remotes', '--tags', '--'], cwd, { input: loose.map(({ head }) => `${head}\n`).join(''), maxBytes: ALONE_BYTES })]);
+    if (truncated) return () => null;
+    const MANY = Symbol('several branches');
+    const owner = new Map(); // commit → the one branch that has it, or MANY
+    const from = new Map();  // commit → the worktrees without a branch that have it
+    const own = (id, name) => owner.set(id, owner.has(id) && owner.get(id) !== name ? MANY : name);
+    const come = (id, ones) => from.set(id, from.has(id) ? new Set([...from.get(id), ...ones]) : ones);
+    for (const [ref, id] of ids) if (ref.startsWith('refs/heads/')) own(id, ref.slice('refs/heads/'.length));
+    for (const entry of loose) come(entry.head, new Set([entry]));
+    const counts = new Map();
+    const add = (whose) => counts.set(whose, (counts.get(whose) || 0) + 1);
+    // Children come before their parents.
+    for (const line of stdout.split(/\r?\n/).filter(Boolean)) {
+      const [id, ...parents] = line.split(' ');
+      const [name, ones] = [owner.get(id), from.get(id)];
+      if (name === undefined) ones?.forEach(add); else if (name !== MANY) add(name);
+      for (const parent of parents) { if (name !== undefined) own(parent, name); if (ones) come(parent, ones); }
+    }
+    // A branch that has moved since the list was made is not the one that was counted.
+    return (entry) => (!entry.branch ? counts.get(entry) || 0 : ids.get(`refs/heads/${entry.branch}`) === entry.head ? counts.get(entry.branch) || 0 : null);
+  }
+  const alone = new WeakMap(); // the entries of a list → onlyInEach() of them
+
+  /** onlyHere() as part of a look at all of a list. */
+  async function onlySeen(entry, entries, cwd) {
+    if (!entry.head) return 0;
+    if (entries.length > 2) {
+      if (!alone.has(entries)) alone.set(entries, onlyInEach(entries, cwd).catch(() => () => null));
+      const found = (await alone.get(entries))(entry);
+      if (found !== null) return found;
+    }
+    return onlyHere(entry, cwd);
   }
 
   /** "HEAD" of a worktree whose folder is gone, as the main folder calls it. */
@@ -309,9 +364,9 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   }
 
   /** main: the main folder. For one without a folder also the commits that go when it is forgotten. */
-  async function describe(entry, cwd, main, options) {
+  async function describe(entry, cwd, main, options, countOnly = () => onlyHere(entry, cwd)) {
     if (entry.foreign || entry.absent || entry.bare) return { changed: 0, untracked: 0, only: null };
-    const only = onlyHere(entry, cwd).catch(() => null);
+    const only = countOnly().catch(() => null);
     try {
       const { names, ...files } = entry.gone ? { changed: 0, untracked: 0 } : await filesOf(entry.path, options);
       return { ...files, only: await only, ...entry.gone && toldOf(await lostWith(entry, main)) };
@@ -324,7 +379,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   async function details(folder, target) {
     const entries = lists.get(folder) || await entriesOf(folder);
     const entry = entryIn(entries, target);
-    const { ignoredAll, ...facts } = await describe(entry, folder, entries[0].path);
+    const { ignoredAll, ...facts } = await describe(entry, folder, entries[0].path, {}, () => onlySeen(entry, entries, folder));
     return { ...facts, stays: reasonsToStay(entry, facts) };
   }
 
@@ -452,13 +507,15 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return { path: entry.path, branch: entry.branch, head: entry.head, sessions: entry.sessions?.count || 0, ...asked(await checkEntry(entry, entries, by, goOn)) };
   }
 
-  /** Throws unless it can go now, with nothing more than the user was told of. */
+  /** Throws unless it can go now, with nothing more than the user was told of. Answers what throws when one of these names is more. */
   async function agreedTo(entry, entries, seen, by, goOn) {
     if (!seen || entry.branch !== seen.branch || entry.head !== seen.head) throw new Error('It has another branch or commit now than a moment ago. Look at it again.');
     const { stays, goes } = await checkEntry(entry, entries, by, goOn);
     if (stays.length) throw new Error(stays.join('\n'));
     const agreed = questions.get(seen.question);
-    if (!agreed || [...goes].some((one) => !agreed.has(one))) throw new Error('More would go with it now than a moment ago. Look at it again.');
+    const mustBeAll = (names) => { if (!agreed || names.some((one) => !agreed.has(one))) throw new Error('More would go with it now than a moment ago. Look at it again.'); };
+    mustBeAll([...goes]);
+    return mustBeAll;
   }
 
   // One after the other: two at once would each look at what the other is changing.
@@ -518,7 +575,18 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   const remove = (folder, target, seen) => inTurn(async () => {
     const entries = await entriesOf(folder);
     const entry = entryIn(entries, target);
-    await agreedTo(entry, entries, seen, null); // a view that closes does not stop this
+    const own = await worktreePlace(entry.path);
+    const stampsNow = () => (own ? Promise.all([headStamp(own), indexStamp({ root: entry.path, ...own })]) : ['', '']);
+    const before = await stampsNow();
+    const mustBeAll = await agreedTo(entry, entries, seen, null); // a view that closes does not stop this
+    // Once more and last: the look at every folder takes its time, and git says nothing of a file it was told to ignore.
+    const { names, ignoredAll, cut } = await filesOf(entry.path, { ignored: true, isLast: true });
+    if (cut) throw new Error('It has too many files to look at.');
+    mustBeAll([...names, ...ignoredAll]);
+    // A commit on no branch goes too, and a change that git was told since not to look for. Mostly no git for that: it would leave a gap of its own.
+    const [head, index] = await stampsNow();
+    if (index !== before[1] && (await unwatchedFiles(entry.path)).length) throw new Error('Git was told just now not to look for changes in some of its files. Look at it again.');
+    if (head !== before[0]) throw new Error('Something was committed or checked out in it just now. Look at it again.');
     // A session can have started during the look.
     addSessions(entries);
     const now = reasonsToStay(entry, { only: 0 });
@@ -544,19 +612,19 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   /** Every branch, the one used last first, and which is the main one: origin's first choice, or main, or master. ids: ref → its commit. */
   async function refsOf(cwd) {
     const lines = (await text(['for-each-ref', '--sort=-committerdate', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/heads', 'refs/remotes'], cwd, { maxBytes: MAX_LIST_BYTES })).split(/\r?\n/).filter(Boolean).map((line) => line.split('\0'));
-    const own = lines.filter(([, symref]) => !symref);
-    const refs = own.map(([ref]) => ref);
-    const first = lines.find(([ref]) => ref === 'refs/remotes/origin/HEAD')?.[1].replace('refs/remotes/origin/', '');
-    const placesOf = (name) => [`refs/heads/${name}`, `refs/remotes/origin/${name}`].filter((ref) => refs.includes(ref));
-    const main = [first, 'main', 'master'].find((name) => name && placesOf(name).length) || '';
-    return { refs, ids: new Map(own.map(([ref, , id]) => [ref, id])), main, mainRefs: main ? placesOf(main) : [] };
+    return withMain(new Map(lines.filter(([, symref]) => !symref).map(([ref, , id]) => [ref, id])), lines.find(([ref]) => ref === ORIGIN_HEAD)?.[1]);
+  }
+
+  /** The same for a look, out of the files of the repository where they say it; then in no order. isPlain: as in git-refs.js. */
+  async function refsSeen(cwd) {
+    const known = await branchesOf(await git.placeOf(cwd));
+    return known ? { ...withMain(known.ids, known.symrefs.get(ORIGIN_HEAD)), isPlain: known.isPlain } : { ...await refsOf(cwd), isPlain: false };
   }
 
   /** Those that can go and whose branch is merged into the main one, and those that are merged but stay. */
   async function mergedOnes(folder, by = null) {
     const goOn = untilStopped(by);
-    const entries = await entriesOf(folder);
-    const { main, mainRefs } = await refsOf(folder);
+    const [entries, { main, mainRefs }] = await Promise.all([entriesOf(folder), refsOf(folder)]);
     if (!main) return { main, safe: [], staying: [] };
     const merged = new Set((await Promise.all(mainRefs.map((ref) => text(['for-each-ref', `--merged=${ref}`, '--format=%(refname:lstrip=2)', 'refs/heads'], folder)))).flatMap((out) => out.split(/\r?\n/)));
     const those = entries.filter((entry) => !entry.main && !entry.gone && entry.branch && entry.branch !== main && merged.has(entry.branch));
@@ -589,11 +657,14 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   /** What the dialog begins with: { refs, from, base }. base: the folder that new ones go into. */
   async function plan(folder) {
-    const [main] = await entriesOf(folder);
-    const { refs, mainRefs } = await refsOf(folder);
-    const own = path.join(main.path, '.claude', 'worktrees');
     // Where Claude Code puts its own, but not where Git would list it among the untracked files of the main folder.
-    const isOwn = !main.bare && await isIgnored(main.path, '.claude/worktrees/new').catch(() => false);
+    const isFree = (cwd) => isIgnored(cwd, '.claude/worktrees/new').catch(() => false);
+    // The main folder is mostly the one around ".git": that is asked about while git says which it is.
+    const { commonDir } = await git.placeOf(folder);
+    const likely = path.basename(commonDir) === '.git' ? path.dirname(commonDir) : '';
+    const [[main], { refs, mainRefs }, isLikelyOwn] = await Promise.all([entriesOf(folder), refsOf(folder), likely && isFree(likely)]);
+    const own = path.join(main.path, '.claude', 'worktrees');
+    const isOwn = !main.bare && await (main.path === likely ? isLikelyOwn : isFree(main.path));
     return { refs, from: mainRefs[0] || (main.branch ? `refs/heads/${main.branch}` : refs[0] || ''), base: isOwn ? own : path.join(path.dirname(main.path), `${path.basename(main.path).replace(/\.git$/, '')}-worktrees`) };
   }
 
@@ -601,17 +672,20 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const problem = branchNameProblem(name);
     if (problem) throw new Error(problem);
     // git has the last word on its own rules.
-    const same = await text(['check-ref-format', '--branch', name], folder).catch((err) => { if (err.timedOut) throw err; return ''; });
+    const checking = text(['check-ref-format', '--branch', name], folder).catch((err) => { if (err.timedOut) throw err; return ''; });
+    const [looking, listing] = [refsOf(folder), entriesOf(folder)];
+    for (const one of [checking, looking, listing]) one.catch(() => {}); // each is awaited below, unless one before it says no
+    const same = await checking;
     if (same.replace(/\r?\n$/, '') !== name) throw new Error('Git does not take this name for a branch.');
-    const { refs } = await refsOf(folder);
+    const { refs, ids } = await looking;
     if (refs.some((ref) => ref.toLowerCase() === `refs/heads/${name}`.toLowerCase())) throw new Error(`There is a branch “${name}” already.`);
     if (!refs.includes(from)) throw new Error('The branch to start from is not there any more.');
     if (typeof target !== 'string' || !path.isAbsolute(target) || target.includes('\0')) throw new Error('Enter the full path of the new folder.');
     const place = path.resolve(target);
     if (!(await isMissing(place))) throw new Error('There is something at this path already. Choose a folder that does not exist yet.');
-    const entries = await entriesOf(folder);
+    const entries = await listing;
     const key = fileKey(place);
-    const common = path.resolve(folder, (await text(['rev-parse', '--git-common-dir'], folder)).replace(/\r?\n$/, ''));
+    const common = (await git.placeOf(folder)).commonDir;
     if (key.startsWith(fileKey(common) + path.sep)) throw new Error('This is inside the folder where Git keeps the repository.');
     // The outer one could never be removed while this one is there.
     const around = entries.find((entry) => !entry.main && !entry.foreign && key.startsWith(fileKey(entry.path) + path.sep));
@@ -621,12 +695,12 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     const folders = []; // that git makes on the way to it, the inner one first
     for (let up = path.dirname(place); up !== path.dirname(up) && await isMissing(up); up = path.dirname(up)) folders.push(up);
     // On its own and first: it fails when somebody else made the branch meanwhile, so from here on it is ours.
-    const start = (await text(['rev-parse', '--verify', `${from}^{commit}`], main)).trim();
+    const start = ids.get(from);
     const end = beginWorktree({ main, place, key, name, start, folders });
     try {
       await git.run(['branch', '--no-track', name, start], main);
       try {
-        await git.worktreeAdd(main, place, name);
+        await git.worktreeAdd(main, place, name, { isThere: true });
       } catch (err) {
         const kept = await undoAdd({ main, place, key, name, start, folders }).catch((why) => why.message);
         throw kept ? new Error(`${err.message}\n\nWhat was made before that is still there: ${place}\n${kept}`) : err;
@@ -634,7 +708,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     } finally { end(); }
     log.info(`[worktrees] made ${path.basename(place)}`);
     fresh.set(place, { main, place, key, name, start, folders });
-    return { path: place, branch: name };
+    return { path: place, branch: name, base: start };
   });
 
   // Those that add() made and nobody has worked in yet, for whoever makes several and wants all or none.
@@ -708,7 +782,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
 
   return {
     list, finishAdd, details, size, check, remove, readyToGo, mergedOnes, prune, plan, add, undo, settle, stop, knows,
-    read, text, entriesOf, refsOf, filesOf, unwatchedFiles, operationIn, inTurn, // for git-land.js
+    read, text, entriesOf, refsOf, refsSeen, filesOf, unwatchedFiles, operationIn, inTurn, // for git-land.js
   };
 }
 

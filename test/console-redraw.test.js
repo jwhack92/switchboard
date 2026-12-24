@@ -527,7 +527,7 @@ test('an empty screen with the rows of the new size is the drawing for it: from 
   assert.deepEqual(rowsOf(both[0]), rowsOf(both[1]));
 });
 
-test('a full terminal that has no spare line left: a drawing that begins further down leaves no row empty', async (t) => {
+test('a full terminal that has no spare line left: a drawing that begins further down leaves no row empty, and what comes then stands in no other row', async (t) => {
   // As with the page after a reload or a crash, whose lines are all packed (scrollback-pack.js). Which of these it hits depends on how many lines are spare.
   const files = ['../public/scrollback-pack', '../public/console-redraw'].map((file) => require.resolve(file));
   const had = files.map((file) => require.cache[file]);
@@ -547,6 +547,11 @@ test('a full terminal that has no spare line left: a drawing that begins further
     await write(terminal, drawing(lines(to + 5, to + 13), 10));
     await write(terminal, '\r\n');
     assert.deepEqual(textOf(terminal).slice(-40), lines(to - 26, to + 13), `${more} more`);
+    // A row that is one with another one gets a later text, and the spare ones go out in reverse order: 25, 24, 23.
+    const { lines: rows } = terminal._core.buffer;
+    assert.equal(new Set(Array.from({ length: rows.length }, (_, y) => rows.get(y))).size, rows.length, `${more} more: each row is a line of its own`);
+    await print(to + 14, to + 73);
+    assert.deepEqual(textOf(terminal).slice(-100), lines(to - 26, to + 73), `${more} more, and 60`);
     terminal.dispose();
   }
 });

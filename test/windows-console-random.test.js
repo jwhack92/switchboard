@@ -5,6 +5,7 @@
 // More of them: CONSOLE_ROUNDS=20000 node --test test/windows-console-random.test.js
 
 const test = require('node:test');
+require('../test-support/quick-timers').quickTurns({ resting: [1000] }); // before xterm; what packs the lines later need not come
 const assert = require('node:assert/strict');
 
 const { planOf, faultOf, smallest } = require('../test-support/windows-console');

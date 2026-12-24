@@ -15,7 +15,7 @@ const { headLines } = require('./session-head');
  */
 let PROJECTS_DIR, activeSessions, sendToOwner, rekeyOwner, log, rekeyMcpServer;
 let copySessionAssignment, copyLabels, rekeyPlanLinks, rekeyScheduleSession, copyStar, copyKeepCopy, readClearOrigin, broadcast, ownerId, now, setTimer, clearTimer;
-let copyHandoffOff, copyStartOptions, rekeyAside, rekeyNext, linkParts, waitingRekeyed, getMeta, resumed, rekeySets;
+let isOpening, copyHandoffOff, copyStartOptions, rekeyAside, rekeyNext, linkParts, waitingRekeyed, getMeta, resumed, rekeySets, rekeyRemoved;
 let clearFolders = new Map(); // by folderKey
 let platform = process.platform;
 
@@ -46,12 +46,14 @@ function init(ctx) {
   rekeyNext = ctx.rekeyNext || (() => {});
   linkParts = ctx.linkParts || (() => {});
   rekeySets = ctx.rekeySets || (() => {});
+  rekeyRemoved = ctx.rekeyRemoved || (() => {});
   waitingRekeyed = ctx.waitingRekeyed || (() => {});
   getMeta = ctx.getMeta || (() => null);
   resumed = ctx.resumed || (() => {});
   readClearOrigin = ctx.readClearOrigin || (() => null);
   broadcast = ctx.broadcast || (() => {});
   ownerId = ctx.ownerId || (() => null);
+  isOpening = ctx.isOpening || (() => false);
   now = ctx.now || (() => Date.now());
   setTimer = ctx.setTimer || setTimeout;
   clearTimer = ctx.clearTimer || clearTimeout;
@@ -230,6 +232,7 @@ function rekey(session, oldId, newId, kind, signals) {
     ...(['clear', 'teleport'].includes(kind) ? [['copyStar', copyStar]] : []),
     ...(kind === 'fork' ? [] : [['copyKeepCopy', copyKeepCopy]]),
     ['copyLabels', copyLabels],
+    ['rekeyRemoved', rekeyRemoved],
     ['rekeyAside', rekeyAside],
     ['rekeyNext', rekeyNext],
     ['copyStartOptions', copyStartOptions],
@@ -488,7 +491,7 @@ function followMoved(session, key) {
     moved.told = true;
     return false;
   };
-  if (activeSessions.has(moved.id)) return refuse('another terminal has it');
+  if (activeSessions.has(moved.id) || isOpening(moved.id)) return refuse('another terminal has it');
   const signals = readNewSessionSignals(file);
   const kind = kindOfMove(session, moved, key, file, signals);
   if (kind === null) return false;
@@ -576,7 +579,8 @@ function detectSessionTransitions(folder) {
       // A fork made inside this session names it. A session started as a fork
       // waits for no file: it was told its id (buildLaunchArgs in
       // harnesses/claude.js), and what merely looks like its fork is not taken.
-      let matched = signals.forkedFrom === sessionId;
+      // The program of another terminal that says it is there (followProgram) made it: it had been in this conversation too.
+      let matched = signals.forkedFrom === sessionId && ![...activeSessions.values()].some((other) => other !== session && !other.exited && other.movedTo?.id === newId);
 
       // Plan-accept: shared slug + planContent + old session has ExitPlanMode
       if (!matched && signals.planContent && signals.slug) {

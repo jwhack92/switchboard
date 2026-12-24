@@ -306,7 +306,6 @@ const QUESTIONS = {
     'if (!await confirmDialog(…, question)) return;',       // a running session, from its row on either tab
     'if (!await confirmDialog(…, question)) return;',       // the same, when main found something to lose
     "const isSure = await confirmDialog(…, { title, confirm: 'Discard', danger: true });",             // Escape in a line of the plan that was changed
-    "if (!await confirmDialog(…, { title, confirm: 'Remove' })) return;",                             // a session out of its project
     "if (!await confirmDialog(…, { title, confirm: 'Remove', danger: true })) return;",                // the folder of a worktree
     "if (!await confirmDialog(…, { title, confirm: 'Remove anyway', danger: true })) return;",         // with uncommitted changes
     "if (question.asks && !await confirmDialog(…, { ...question, confirm: 'Stop, delete and archive', danger: true })) return;",   // a track with running sessions
@@ -460,7 +459,7 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // Nor a pull request that was not made, when its dialog was closed meanwhile.
   // Nor how several branches were brought up to date, when that dialog was closed meanwhile.
   // Of several attempts at one task: worktrees that were not made, and four on the way to keeping one.
-  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'branch-behind.js', 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(5).fill('projects-view.js'), 'pull-make.js', 'review-place.js', 'review-place.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'worktree-remove.js', 'worktree-remove.js']);
+  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'branch-behind.js', 'change-undo.js', 'change-undo.js', 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(5).fill('projects-view.js'), 'pull-make.js', 'review-place.js', 'review-place.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'worktree-remove.js', 'worktree-remove.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {
@@ -1447,7 +1446,7 @@ const DETACH_FLOW = cut('projects-view.js', 'async function detachFolderFlow(pro
 const NAMES = cut('projects-view.js', 'const pausesText = (count)', '/**\n * Asks before a project\'s running work');
 const OFFER_FLOW = `const WORKTREE_CHANGES = 'These changes are lost.';\n${NAMES}` + cut('projects-view.js', 'async function offerWorktreeRemoval(project, worktrees) {', 'function runningWorkInProject(project) {');
 const REMOVE_PROJECT_FLOW = NAMES + cut('projects-view.js', 'async function removeProjectFlow(project) {', '// --- "Sessions start in" select');
-const DELETE_SCHEDULE_FLOW = cut('schedules.js', 'async function deleteScheduleFlow(schedule) {', '/** Reload the list');
+const DELETE_SCHEDULE_FLOW = cut('schedules.js', 'async function deleteScheduleFlow(schedule, ', '/** Reload the list');
 const STOP_FLOW = cut('app.js', 'async function confirmAndStopSession(sessionId) {', '// --- Terminal header controls ---');
 
 const BUILD = { id: 'p1', name: 'Build', root: 'C:\\projects\\build' };
@@ -1535,13 +1534,23 @@ test('removing a done project\'s worktrees: a dirty one is forced only for "Remo
   assert.match(kept.calls.alerts[0], /^“api” was not removed\n M notes\.md/);
 });
 
-test('deleting a scheduled task, removing a project and stopping a session each do nothing without a yes', async () => {
+test('a scheduled task is deleted after a question, with Undo: its prompt is nowhere else', async () => {
+  const notes = [];
+  const flow = bootFlow(DELETE_SCHEDULE_FLOW, 'schedules.js', { answers: [true], api: { deleteSchedule: () => ({ ok: true, undo: 'u1' }) },
+    globals: { refreshSchedules: async () => {}, noteRemoved: (...args) => notes.push(args) } });
+  assert.equal(await flow.ctx.deleteScheduleFlow({ id: 's1', name: 'Nightly' }), true);
+  assert.equal(flow.calls.asked.length, 1);
+  assert.match(flow.calls.asked[0].message, /^Undo brings the task back as it was saved, until this window closes\.$/);
+  assert.deepEqual(notes, [['Deleted the scheduled task “Nightly”', 'u1']]);
+});
+
+test('deleting a scheduled task with changes that are not saved, removing a project and stopping a session each do nothing without a yes', async () => {
   const flows = {
     'delete a scheduled task': {
       code: DELETE_SCHEDULE_FLOW, file: 'schedules.js',
-      api: 'deleteSchedule', globals: (calls) => ({ refreshSchedules: async () => { calls.reloads++; } }),
-      run: (ctx) => ctx.deleteScheduleFlow({ id: 's1', name: 'Nightly' }),
-      asks: /^Its prompt and its times are lost\.$/, options: { title: 'Delete the scheduled task “Nightly”?', confirm: 'Delete', danger: true }, call: ['deleteSchedule', 's1'],
+      api: 'deleteSchedule', globals: (calls) => ({ refreshSchedules: async () => { calls.reloads++; }, noteRemoved() {} }),
+      run: (ctx) => ctx.deleteScheduleFlow({ id: 's1', name: 'Nightly' }, { isChanged: true }),
+      asks: /^What you changed here is lost\. Undo brings the task back as it was saved, until this window closes\.$/, options: { title: 'Delete the scheduled task “Nightly”?', confirm: 'Delete', danger: true }, call: ['deleteSchedule', 's1'],
     },
     'remove a project': {
       code: REMOVE_PROJECT_FLOW, file: 'projects-view.js',

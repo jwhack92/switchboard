@@ -180,11 +180,11 @@
    * whether the user still wants it. onScreen: false for a session that was
    * chosen by its name and need not be the one on screen. atEmpty: only at an
    * empty prompt. most: so many characters
-   * at most. inTurn, keep: as for takingTurn. → { typed, why, before }
+   * at most. apart: goes in front when something stands there. inTurn, keep: as for takingTurn. → { typed, why, before }
    */
   const typeText = (target, text, how = {}) => takingTurn(target, how, (isOld) => pasteText(target, text, how, isOld));
 
-  async function pasteText(target, text, { wanted = () => true, onScreen = true, atEmpty = false, most = window.PromptText.LIMITS.text }, isOld) {
+  async function pasteText(target, text, { wanted = () => true, onScreen = true, atEmpty = false, most = window.PromptText.LIMITS.text, apart = '' }, isOld) {
     const still = await (atEmpty ? atRest(target) : settled(target));
     if (!wanted()) return { typed: false, why: '' };
     if (!text.trim()) return { typed: false, why: 'The text is empty.' };
@@ -196,7 +196,7 @@
     if (atEmpty && before !== '') return { typed: false, why: TEXT_THERE };
     if (atEmpty && isTyping(target.entry)) return { typed: false, why: YOU_TYPE, taken: true };
     notePaste(target.entry);
-    window.api.sendInput(id, window.PromptText.bracketedPaste(text));
+    window.api.sendInput(id, window.PromptText.bracketedPaste(before ? apart + text : text));
     return { typed: true, why: '', before };
   }
 
@@ -231,6 +231,12 @@
     }
   }
 
+  /** False when it did not reach the program: the session has gone to another window or ended in that moment. The text stands there still. */
+  async function pressEnter(id) {
+    window.api.sendInput(id, '\r');
+    return await window.api.inputArrived?.() !== false;
+  }
+
   /**
    * Presses Enter for a text that typeText typed. The session need not be on
    * screen any more: it is this one, whichever the user looks at. False when
@@ -251,8 +257,7 @@
       const id = liveIdOf(target);
       const box = boxOf(id);
       if (box === before || !window.PromptScreen.boxHolds(box, window.PromptText.cleanPromptText(text))) continue;
-      window.api.sendInput(id, '\r');
-      return true;
+      return pressEnter(id);
     }
     return false;
   }
@@ -304,8 +309,7 @@
       if (!isDrawn || may === 'later' || whyNot(target, { onScreen: false, box: shellBoxOf })) continue;
       const id = liveIdOf(target);
       if (shellBoxOf(id) !== command.replace(/\s/g, '')) continue;
-      window.api.sendInput(id, '\r');
-      return true;
+      return pressEnter(id);
     }
     return false;
   }

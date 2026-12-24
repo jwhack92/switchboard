@@ -17,6 +17,8 @@
 //   tide    prints a line once the file "tide" is in the folder of the run, and takes the file away
 //   dusk    works until the file "dusk" is there, says so, and its turn is over
 //   leave   ends by itself, with code 4, once the file "leave" is there
+//   away <how>   works until the file "away" is there, which stays, and then: rest, ask, end, fail (code 4),
+//           or error, a turn that the service ended
 //   run, halt         prints numbered lines, and stops
 //   lines <count> <ms>   prints so many lines that are known again (numbered.js), a piece every so many ms
 //   aside, back       goes to the alternate screen and prints there, and comes back
@@ -184,6 +186,7 @@ if (isStats) {
       if (typed === 'halt') { clearInterval(running); process.stdout.write(`the run ended after ${lines} lines\r\n`); }
       if (typed === 'tide') whenThere('tide', () => process.stdout.write('the tide is high\r\n'));
       if (typed === 'dusk') { tellStatus('busy'); whenThere('dusk', () => { process.stdout.write('the lamps are lit\r\n'); tellStatus('idle'); }); }
+      if (typed.startsWith('away ')) goesOnAlone(typed.slice(5));
       if (typed === 'leave') whenThere('leave', () => process.stdout.write('the boats have left\r\n', () => process.exit(4)));
       const counted = /^lines (\d+) (\d+)$/.exec(typed);
       if (counted) { require('./numbered').print(numbered + 1, Number(counted[1]), Number(counted[2])); numbered += Number(counted[1]); }
@@ -221,13 +224,26 @@ function goOn(id) {
   }, 300);
 }
 
+/** What many sessions do at the same time while no app is there: each says it, and ends its turn in its own way. */
+function goesOnAlone(how) {
+  tellStatus('busy');
+  whenThere('away', () => {
+    remember(`the end of ${how}`);
+    if (how === 'error') transcribe(sessionId, lineOf(sessionId, 'assistant', [{ type: 'text', text: 'API Error: Overloaded' }], {}, { isApiErrorMessage: true, error: 'overloaded' }));
+    process.stdout.write(`went on alone: ${how}\r\n> `, () => {
+      if (how === 'end' || how === 'fail') { tellStatus(null); process.exit(how === 'end' ? 0 : 4); }
+      tellStatus(how === 'ask' ? 'waiting' : 'idle', how === 'ask' ? 'permission prompt' : undefined);
+    });
+  }, true);
+}
+
 /** For what is to happen while no app is there to type it. */
-function whenThere(name, act) {
+function whenThere(name, act, stays = false) {
   const file = path.join(runDir, '..', name);
   const look = setInterval(() => {
     if (!fs.existsSync(file)) return;
     clearInterval(look);
-    fs.rmSync(file);
+    if (!stays) fs.rmSync(file);
     act();
   }, 100);
 }
@@ -294,7 +310,7 @@ function tellRemote(sign) {
 
 /** The screen of the program with its input box. Returns what takes its input. ended: called when the box has. */
 function drawBox(ended) {
-  const rule = '\u2500'.repeat(40);
+  const rule = () => '\u2500'.repeat(Math.min(40, process.stdout.columns)); // beside an open file a terminal is narrower
   const heard = [];
   let draft = '';
   let menu = false;
@@ -310,14 +326,14 @@ function drawBox(ended) {
     const shown = (text) => JSON.stringify(text).replace(/[\x7f-\x9f]/g, (ch) => `\\u00${ch.charCodeAt(0).toString(16)}`);
     const head = [...heard.slice(-6).map((text) => `heard: ${shown(text)}`), ...answer];
     if (menu) {
-      process.stdout.write(`\x1b[2J\x1b[H${[...head, rule, ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Enter to confirm \u00b7 Esc to cancel'].join('\r\n')}`);
+      process.stdout.write(`\x1b[2J\x1b[H${[...head, rule(), ' Do you want to proceed?', ' \u276f 1. Yes', '   2. No', '', ' Enter to confirm \u00b7 Esc to cancel'].join('\r\n')}`);
       return;
     }
     // A key that types nothing, an arrow or Backspace, is not drawn as it came: no program does that.
     // eslint-disable-next-line no-control-regex
     const rows = draft.replace(/\x1b(?:\[[\d;?]*[ -~]|O.|[^[O])?|[\x00-\x09\x0b\x0c\x0e-\x1f\x7f]/g, '').split(/[\r\n]/);
     // The cursor stands behind the draft, however many rows the terminal makes of it.
-    process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule, `${shell ? '!' : '\u276f'} ${rows.join('\r\n  ')}\x1b7`, rule, `  status${remote}`].join('\r\n')}\x1b8`);
+    process.stdout.write(`\x1b[2J\x1b[H${[...head, '', rule(), `${shell ? '!' : '\u276f'} ${rows.join('\r\n  ')}\x1b7`, rule(), `  status${remote}`].join('\r\n')}\x1b8`);
   };
   // Like the real one: the console of Windows 10 puts the cursor elsewhere when its size changes.
   process.stdout.on('resize', draw);

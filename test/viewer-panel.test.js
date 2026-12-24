@@ -50,7 +50,7 @@ function viewerPage({ files = {}, fileRefs = true } = {}) {
   }
   const context = vm.createContext({
     window, KeyTitles: require('../test-support/key-titles').keyTitles(),
-    document: { createElement: tag => new Element(tag), addEventListener() {} },
+    document: page.document = { createElement: tag => new Element(tag), addEventListener() {}, activeElement: null },
     navigator: { platform: 'Win32' },
     samePathKey: require('../public/worktree-groups').samePathKey,
     copyText: async (text) => { page.copied.push(text); return page.copyWorks; },
@@ -354,6 +354,25 @@ test('a re-render of the Files tab keeps the followed link on screen; a tree cli
 // ── Edits, the disk and saving ──────────────────────────────────────
 
 const actions = panel => panel.notice.el.all('.viewer-notice-action');
+
+test('a button of the notice gives the keyboard to the text: it goes with the notice', async () => {
+  for (const which of [0, 1]) {
+    const page = viewerPage({ files: { '/work/a.md': 'one' } });
+    const panel = page.panel();
+    panel.open('A', '/work/a.md', 'one');
+    const focused = [];
+    panel.editorView.focus = () => { focused.push('text'); page.document.activeElement = panel.editorView.dom; };
+    const change = async (text) => { panel.type('mine '); page.files['/work/a.md'] = text; page.changed('/work/a.md'); await tick(); };
+    await change('two');
+    page.document.activeElement = actions(panel)[which];
+    page.document.activeElement.click();
+    assert.deepEqual(focused, ['text'], page.document.activeElement.textContent);
+    await change('three');
+    page.document.activeElement = new Element('textarea');
+    actions(panel)[which].click();
+    assert.deepEqual(focused, ['text'], 'who types elsewhere goes on there');
+  }
+});
 
 test('a disk change with edits keeps them; Load takes the new text, and undo still has the edits', async () => {
   const page = viewerPage({ files: { '/work/a.md': 'one' } });

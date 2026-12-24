@@ -72,7 +72,8 @@ function createFileNameIndex({ workerPath = WORKER, WorkerClass = Worker, idleMs
       clearTimeout(box.idle);
       const asked = Date.now();
       const timer = setTimeout(() => {
-        if (Date.now() - Math.max(box.heard, box.since) >= stuckMs) { discard(box); return; }
+        // By the time this was due, not by now: when the computer slept or this thread was busy, the worker is not what was silent.
+        if (asked + deadlineMs - Math.max(box.heard, box.since) >= stuckMs) { discard(box); return; }
         box.late.add(id);
         box.pending.get(id)?.(missed());
       }, deadlineMs);

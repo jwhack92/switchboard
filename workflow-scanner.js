@@ -55,6 +55,8 @@ function createWorkflowScanner({
   // folder keys, in lower case, that something was written in since they were listed
   const touched = new Set();
   const listedAt = new Map();
+  // workflow id -> what its script is called, '' when there is none
+  const names = new Map();
   let timer = null;
 
   const scanned = (session) => !session.exited && !session.isPlainTerminal && !!session.projectFolder;
@@ -128,8 +130,18 @@ function createWorkflowScanner({
     try { names = fs.readdirSync(dir); } catch { return []; }
     return names.filter((name) => name.startsWith('wf_')).sort()
       .map((name) => ({
-        id: name, file: path.join(dir, name, 'journal.jsonl'), record: path.join(base, 'workflows', name + '.json'),
+        id: name, file: path.join(dir, name, 'journal.jsonl'), record: path.join(base, 'workflows', name + '.json'), scripts: path.join(base, 'workflows', 'scripts'),
       }));
+  }
+
+  /** What a workflow is called: Claude Code keeps its script as <name>-<workflow id>.js. Looked for once, when it is first seen at work. */
+  function noteName({ id, scripts }) {
+    if (names.has(id)) return;
+    names.set(id, '');
+    const end = `-${id}.js`;
+    let found;
+    try { found = fs.readdirSync(scripts).find((name) => name.endsWith(end)); } catch { return; }
+    if (found) names.set(id, found.slice(0, -end.length));
   }
 
   /** What the last scan found for a record, or null when no workflow is running. */
@@ -142,7 +154,7 @@ function createWorkflowScanner({
         // A journal older than the terminal belongs to a process that has ended.
         if (!journal || !(journal.birthtimeMs >= session._openedAt) || !fresh(journal) || journal.ended) continue;
         const finished = finishedIn(journal);
-        if (finished < journal.started.size) list.push({ id: workflow.id, started: journal.started.size, finished });
+        if (finished < journal.started.size) list.push({ id: workflow.id, ...(names.get(workflow.id) && { name: names.get(workflow.id) }), started: journal.started.size, finished });
       }
     }
     if (!list.length) return null;
@@ -183,10 +195,12 @@ function createWorkflowScanner({
         const workflows = listWorkflows(session, id);
         folders.set(at, workflows);
         listedAt.set(at, now());
-        for (const { file, record } of workflows) {
+        for (const workflow of workflows) {
+          const { file, record } = workflow;
           seen.add(file);
           readJournal(file, session._openedAt);
           noteEnd(file, record);
+          if (runs(workflow) && journals.get(file).birthtimeMs >= session._openedAt) noteName(workflow);
         }
       }
     }

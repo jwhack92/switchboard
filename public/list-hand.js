@@ -6,10 +6,10 @@
 // One order for all windows, in localStorage: which windows use it is each
 // one's own choice.
 //
-// Looks up when it is called: sidebarContent, refreshSidebar, sessionMap, cachedAllProjects (app.js), isListedAbove (sidebar.js),
+// Looks up when it is called: sidebarContent, refreshSidebar, sessionMap, cachedAllProjects (app.js), isListedAbove (sidebar.js), ActiveTop (active-top.js),
 // sessionSignals, projectOrder, takeProjectOrder, syncProjects (signals-client.js),
 // ListViews, SidebarMotion, SidebarModel, showStatusNote (status-note.js), ProjectStars,
-// FolderGroups, FolderGroupsView.
+// FolderGroups, FolderGroupsView, sessionNameOf, listedFolderName.
 (function () {
   'use strict';
 
@@ -110,8 +110,10 @@
 
   function put(id, overId, after) {
     // Read again: what another window has just moved may not be told here yet, and would be undone.
-    save(moved(withShown(take(read()), shownIds(), priorIds), id, overId, after));
-    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
+    const before = withShown(take(read()), shownIds(), priorIds);
+    save(moved(before, id, overId, after));
+    SidebarMotion.drawMoved();    // asked for here, so it does not wait for the pointer to leave
+    return before;
   }
 
   // --- Dragging a row (session-drag.js has the gesture) ---
@@ -119,7 +121,9 @@
   let drop = null;    // { row, after }
 
   const isOn = () => window.ListViews.now().order === 'hand';
-  const canPlace = (row) => isOn() && !!row?.matches(ROW) && list.contains(row) && !row.closest(OLDER);
+  // The active sessions on top have an order of their own, whatever that of the list is (active-top.js).
+  const inCards = (row) => !!row?.closest('.active-cards');
+  const canPlace = (row) => !!row?.matches(ROW) && list.contains(row) && (inCards(row) || (isOn() && !row.closest(OLDER)));
 
   /** Marks where it would go. A session stays in its group: no other folder or state can be given to it. */
   function over(id, x, y) {
@@ -139,9 +143,53 @@
 
   /** The drag is over: takes the marks away and answers what puts it there. */
   function end() {
-    const to = drop && { id: drop.row.dataset.sessionId, after: drop.after };
+    const to = drop && { id: drop.row.dataset.sessionId, after: drop.after, isCard: inCards(drop.row) };
     mark(null);
-    return (id) => { if (to) put(id, to.id, to.after); };
+    return (id) => {
+      if (to?.isCard) sayMovedCard(id, window.ActiveTop.put(id, to.id, to.after));
+      else if (to) sayMovedRow(id, put(id, to.id, to.after));
+    };
+  }
+
+  // --- Undo of a drag: the hand can let go too early, and where it was is not to be seen. The keys go back by themselves. ---
+
+  const MOVED_UNDO_MS = 10000;
+  const sayMoved = (text, run, still) => showStatusNote({ text, ms: MOVED_UNDO_MS, action: { label: 'Undo', run, still } });
+
+  function sayMovedCard(id, move) {
+    if (!move) return;
+    sayMoved(`Moved “${sessionNameOf(id) || 'New session'}”`, () => { if (move.isAsMoved()) move.back(); else sayNotBack(); }, move.isAsMoved);
+  }
+
+  function sayMovedRow(id, before) {
+    const after = JSON.stringify(order);
+    if (after === JSON.stringify(before)) return;
+    const isAsMoved = () => JSON.stringify(read()) === after;
+    sayMoved(`Moved “${sessionNameOf(id) || 'New session'}”`, () => {
+      if (!isAsMoved()) { sayNotBack(); return; }
+      save(before);
+      SidebarMotion.drawNow();
+    }, isAsMoved);
+  }
+
+  const sayNotBack = () => showStatusNote({ text: 'Not undone: the list was changed again since', ms: MOVED_UNDO_MS });
+
+  const placesNow = () => JSON.parse(JSON.stringify({ groups: FolderGroups.all(), order: projectOrder }));
+
+  /** answer: of main, with what stood there before: another window can have moved one that this one did not know of yet. wasBy: the order of the list then. */
+  function sayMovedFolder(name, answer, wasBy) {
+    if (!answer) return; // nothing was moved
+    const { before } = answer;
+    const after = placesNow();
+    // As main compares them (folder-groups.js in the root): what came since does not count.
+    const placesOf = ({ groups, order }) => JSON.stringify([groups.map(({ id, name, folders }) => [id, name, folders]), order.filter((path) => after.order.includes(path))]);
+    if (JSON.stringify(after) === JSON.stringify(before)) return;
+    const isByHand = window.ListViews.now().order !== wasBy;
+    sayMoved(`Moved “${name}”${isByHand ? '. The list is now in the order made by hand' : ''}`, async () => {
+      if (!await FolderGroups.putBack(before, after)) { sayNotBack(); return; }
+      if (isByHand && window.ListViews.now().order === 'hand') window.ListViews.choose({ order: wasBy }); // not over what was chosen since
+      SidebarMotion.drawNow();
+    }, () => placesOf(placesNow()) === placesOf(after));
   }
 
   // --- The keys ---
@@ -178,26 +226,33 @@
     await dropFolder(el, { el: next, mark: down ? 'after' : 'before' });
   }
 
-  /** Moves a folder or a group beside another one, or a folder into a group; for a drop too (project-drag.js). mark: 'before', 'after', 'into'. */
-  async function dropFolder(what, { el, mark }) {
+  /** Moves a folder or a group beside another one, or a folder into a group. byDrag: with Undo. mark: 'before', 'after', 'into'. */
+  async function dropFolder(what, { el, mark }, { byDrag = false } = {}) {
     // Looked up now: a draw on the way can change the elements.
     const [path, over, own, id] = [what.dataset.projectPath, el.dataset.projectPath, groupOf(what), groupOf(el)];
     const [movesGroup, overGroup] = [isGroup(what), isGroup(el)];
     const next = { ...(overGroup ? { group: id } : { path: over }), after: mark === 'after' };
     // A folder whose first session was just started is not in main's order yet,
     // and main moves only what it knows.
+    const name = movesGroup ? FolderGroups.byId(own)?.name : listedFolderName(path);
     await syncProjects(cachedAllProjects);
-    if (mark === 'into') { await (id ? FolderGroups.put([path], { id }) : FolderGroupsView.pair(over, path)); return; }
-    if (movesGroup) await FolderGroups.move(own, next);
-    else if (overGroup) await FolderGroups.put([path], null, next);
-    else if (own !== id) await FolderGroups.put([path], id && { id }, next);
-    else takeProjectOrder(await window.api.moveProject(path, SidebarModel.dropBefore(projectOrder, path, over, next.after)));
+    const wasBy = window.ListViews.now().order;
+    if (mark === 'into') {
+      const answer = await (id ? FolderGroups.put([path], { id }) : FolderGroupsView.pair(over, path));
+      if (byDrag) sayMovedFolder(name, answer, wasBy);
+      return;
+    }
+    const answer = await (movesGroup ? FolderGroups.move(own, next)
+      : overGroup ? FolderGroups.put([path], null, next)
+        : own !== id ? FolderGroups.put([path], id && { id }, next)
+          : FolderGroups.order(path, SidebarModel.dropBefore(projectOrder, path, over, next.after)));
     // By name it would go right back.
     if (window.ListViews.now().order === 'name') {
       window.ListViews.choose({ order: 'hand' });
-      showStatusNote({ key: 'list-order', text: 'The list is now in the order made by hand. View has the other orders.', ms: 8000 });
+      if (!byDrag) showStatusNote({ key: 'list-order', text: 'The list is now in the order made by hand. View has the other orders.', ms: 8000 });
     }
-    SidebarMotion.drawNow();    // asked for here, so it does not wait for the pointer to leave
+    SidebarMotion.drawMoved();    // asked for here, so it does not wait for the pointer to leave
+    if (byDrag) sayMovedFolder(name, answer, wasBy);
   }
 
   list.addEventListener('keydown', (e) => {
@@ -209,6 +264,11 @@
     e.preventDefault();
     e.stopPropagation();
     if (head) { if (head.parentElement.matches('[data-project-path], .folder-group')) moveFolder(head.parentElement, down); return; }
+    if (inCards(row)) {
+      const over = neighbour(row, down, ROW);
+      if (over) window.ActiveTop.put(row.dataset.sessionId, over.dataset.sessionId, down);
+      return;
+    }
     if (!isOn()) {
       showStatusNote({ key: 'list-order', text: 'To move a session, choose the order By hand in the View menu above the list.', ms: 8000 });
       return;
@@ -229,5 +289,5 @@
     if (isOn() && typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' }); // app.js may not have run yet, and draws it then
   });
 
-  Object.assign(api, { places, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder });
+  Object.assign(api, { places, priorIds, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder });
 })();

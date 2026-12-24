@@ -116,6 +116,19 @@ test('words for an amended commit are not lost when it is no longer the last one
   assert.equal(one.found.text.value, 'a message of its own\n\nold, in better words');
 });
 
+test('words for an amended commit that is pushed meanwhile stay in the box, for the next commit', async () => {
+  const store = new Map();
+  const old = { id: '1', short: '1', subject: 'old', message: 'old', shared: false };
+  let last = old;
+  const one = openWindow(store, { projectGitLastCommit: async () => ({ commit: last }) });
+  await one.place();
+  Object.assign(one.found.amend, { checked: true }).onchange();
+  one.type('old, in better words');
+  last = { ...old, shared: true };
+  await one.place({ ahead: 0 });
+  assert.deepEqual([one.found.text.value, one.found.amend.checked, textIn(store)], ['old, in better words', false, 'old, in better words']);
+});
+
 test('words for an amended commit, written in another window while a new commit is made, are not lost', async () => {
   const store = new Map();
   const commit = held();

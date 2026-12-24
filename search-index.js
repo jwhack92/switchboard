@@ -308,7 +308,8 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
   /**
    *   words     from wordsOf(), one at the least
    *   paths     the sessions to look at, "folder/id"; a place is a position in this list
-   *   inTitle   for each word the places whose title holds it
+   *   inTitle   for each word the places whose title holds it. Two words that differ in their accents alone
+   *             are one in the index, and each keeps its own places
    *   numbered  the word ends in a number, and only that whole number counts: numberedAt() in
    *             search-text.js. One word at a time.
    *   points    what the title and the like are worth, for each place (titlePoints() in public/search-rank.js).
@@ -573,25 +574,25 @@ function createSearchIndex({ dbPath, projectsDir, Database = require('better-sql
       }
       return inText;
     }
-    const longestFirst = [...words].sort((a, b) => b.length - a.length);
+    // Each with its own titles: "ae" and "aé" are the same word here, so a word does not say which one it was.
+    const longestFirst = words.map((word, n) => ({ word, titled: new Set(inTitle[n]) })).sort((a, b) => b.word.length - a.word.length);
     const count = new Map();     // for `some`: place → how many of the words it has
     if (some) {
       left = new Set();
-      for (const word of longestFirst.slice(0, MOST_SOME)) {
+      for (const { word, titled } of longestFirst.slice(0, MOST_SOME)) {
         if (isOver()) yield;
         const inText = yield* textsWith(word, all);
         for (const [place, id] of inText) if (!hit.has(place)) hit.set(place, id);
-        for (const place of new Set([...inText.keys(), ...inTitle[words.indexOf(word)]])) count.set(place, (count.get(place) || 0) + 1);
+        for (const place of new Set([...inText.keys(), ...titled])) count.set(place, (count.get(place) || 0) + 1);
       }
       const most = Math.max(...count.values(), 0);
       if (most * 2 >= Math.min(words.length, MOST_SOME)) left = new Set([...count].filter(([, n]) => n === most).map(([place]) => place));
     } else {
-      for (const word of longestFirst) {
+      for (const { word, titled } of longestFirst) {
         if (!left.size) break;
         if (isOver()) yield;
         const inText = yield* textsWith(word, left);
         for (const [place, id] of inText) if (!hit.has(place)) hit.set(place, id);
-        const titled = new Set(inTitle[words.indexOf(word)]);
         left = new Set([...left].filter((place) => inText.has(place) || titled.has(place)));
       }
     }

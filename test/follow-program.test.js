@@ -24,7 +24,8 @@ const until = async (fn, what) => {
   for (const end = Date.now() + 10_000; Date.now() < end;) { if (fn()) return; await new Promise((r) => setTimeout(r, 10)); }
   assert.fail('timed out: ' + (typeof what === 'function' ? what() : what));
 };
-const quiet = () => new Promise((r) => setTimeout(r, 250));
+/** Until all that was written is read, and nothing is to be looked at again (setup). What must not come would have come by then. */
+let quiet;
 
 const user = (id, at = Date.now(), extra) => ({ type: 'user', sessionId: id, timestamp: new Date(at).toISOString(), message: { role: 'user', content: 'hello' }, ...extra });
 /** What Claude Code writes ahead of the first message, after a /clear. */
@@ -48,12 +49,32 @@ function setup(t, { notes = new Map(), meta = {}, linkParts } = {}) {
     getMeta: (id) => meta[id],
     readClearOrigin: (id) => notes.get(id) || null, setTimer: () => ({}), clearTimer: () => {},
   });
+  // What this one reads and what it looks at once more, so that nobody has to wait blindly.
+  let reads = 0;
+  const looks = new Set();
+  const counted = { ...fs, promises: { ...fs.promises, async readFile(...args) { reads++; try { return await fs.promises.readFile(...args); } finally { reads--; } } } };
+  const later = (fn, ms) => { const timer = setTimeout(() => { looks.delete(timer); fn(); }, ms); looks.add(timer); return timer; };
   const status = createCliStatus({
-    dir, sessions, log, onStatus() {},
+    dir, sessions, log, onStatus() {}, fs: counted, setTimeout: later,
     idOf: (record) => transitions.keyOf(record),
     onMoved: (record, id, sinceMs) => transitions.followProgram(record, id, sinceMs),
   });
-  t.after(() => { status.stop(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+  // The events of a folder come in their order: when that of the mark is here, those before it are too.
+  const seen = new Set();
+  const watch = fs.watch(dir, (_event, name) => seen.add(String(name)));
+  watch.on('error', () => {});
+  let marks = 0;
+  quiet = async () => {
+    const mark = `mark-${++marks}`;
+    fs.writeFileSync(path.join(dir, mark), '');
+    await until(() => seen.has(mark), 'the watch of the test');
+    const isBusy = () => reads > 0 || looks.size > 0;
+    do {
+      await until(() => !isBusy(), 'all to be read');
+      await new Promise((r) => setTimeout(r, 40));
+    } while (isBusy());
+  };
+  t.after(() => { watch.close(); status.stop(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
   const started = new Map();
   const file = (id, folder = FOLDER) => path.join(projects, folder, id + '.jsonl');
   const s = {

@@ -15,6 +15,7 @@ const talk = require('../terminal-holder-talk');
 const { closePty, releasePty } = require('../pty-close');
 const { createHolderClient, programPath, holderEnv } = require('../terminal-holder-client');
 const { startHolder, tempFolder, connectApp, until, quiet } = require('../test-support/holder-parts');
+const { heldTimers } = require('../test-support/git-repo');
 
 const LIMIT = { timeout: 120000 };
 const noPlace = { prepare() { throw new Error('nothing is to be started here'); } };
@@ -537,7 +538,12 @@ test('a holder of another protocol: its terminals are counted, not touched, and 
   const app = client(t, dir);
   assert.deepEqual(await app.ready(), { state: 'other-version', count: 2, terminals: [] });
   assert.deepEqual(heard, ['who', 'app']);
-  await app.endAll();
+  // This one never closes the connection. It is left after two seconds, and here as soon as it has heard all.
+  const timeIsUp = heldTimers(t, 2000);
+  const ending = app.endAll();
+  await until(() => heard.at(-1) === 'leave');
+  assert.equal(timeIsUp(), 1);
+  await ending;
   assert.deepEqual(heard.slice(2), ['who', 'app', 'endAll', 'leave']);
 });
 

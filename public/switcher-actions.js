@@ -1,13 +1,14 @@
 // What the quick switcher (quick-switcher.js) offers besides sessions, once
 // something is typed: a new session in a project or folder, and what the app can
-// do now, and the global settings by their names. Everything runs the function that
-// its button or key runs.
+// do now, the global settings by their names, and where a thing is now that was elsewhere
+// (moved-things.js). Everything runs the function that its button or key runs.
 //
 // The functions down to rememberPick are pure or take what they need. The rest
 // reads the page's globals when it is called:
 //   app.js: cachedProjects, cachedProjectTree, sessionMap, openSessions,
 //     sessionEventTime, confirmAndStopSession, refreshSidebar, gridViewActive
-//   view-history.js: viewOnScreen, showStats, showGrid
+//   view-history.js: viewOnScreen, showStats, showGrid, clickTab; note-graph-view.js: openNoteGraph
+//   page-refresh.js: PageRefresh
 //   dialogs.js: openFirstSession, showNewSessionDialog, showAddProjectDialog, launchNewSession (app.js)
 //   worktree-groups.js: samePathKey
 //   sidebar.js: toggleSessionStar, toggleSessionMute, saveSessionName
@@ -19,6 +20,7 @@
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
 //   copy-text.js: copyText; help-view.js: Help
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
+//   undo-list.js: UndoList
 //   process-view.js, git-graph-panel.js, session-files.js, jsonl-viewer.js
 //   settings-list.js: SettingsList; settings-find.js: SettingsFind
 
@@ -41,8 +43,10 @@ function matchesProject(project, words) {
 /**
  * From the start of a word only: a letter in the middle of one says nothing about
  * an action. One has to be of its own, for "session" is in nearly all of them.
+ * asked: the words without which it is not offered (undo-list.js), from their third letter on.
  */
 function matchesAction(action, words) {
+  if (action.asked && !words.some((word) => word.length > 2 && startsAWord(action.asked, word))) return false;
   const text = `${action.name} ${action.also || ''}`.toLowerCase();
   const own = text.replace(/\b((this )?session|all sessions|the|of|to|a)\b/g, '');
   return words.every((word) => startsAWord(text, word)) && words.some((word) => startsAWord(own, word));
@@ -161,7 +165,7 @@ function switcherActions(here) {
     const isAside = isSessionSetAside(here);
     add(isAside, 'take-back', 'Bring this session back', () => window.SetAside.takeBack(idNow()), { also: 'set aside later snooze take back' });
     add(isAside || live, 'aside', isAside ? 'Set this session aside until another time…' : 'Set this session aside…', () => window.SetAside.open(sessionNow()), { also: 'later snooze remind postpone' });
-    add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'view transcript conversation' });
+    add(isClaude, 'messages', 'Message history of this session', () => showJsonlViewer(sessionNow()), { also: 'messages view transcript conversation' });
     add(isClaude, 'agents', 'Agents of this session', () => window.AgentsPage.open(idNow()), { also: 'subagents running hang failed', shortcut: AppKeys.label('agents') });
     add(isClaude, 'next', 'Next messages of this session', () => window.NextMessages.open(idNow()), { also: 'queue list after turn send later pause' });
     add(isClaude, 'files', 'Changed files of this session', () => openSessionFiles(idNow()), { also: 'edited read touched' });
@@ -179,11 +183,13 @@ function switcherActions(here) {
   const suggested = typesInto && window.RunCommand?.lastOf(entry);
   if (suggested) add(true, 'command', 'Put the suggested command at the prompt', suggested.put, { also: 'run shell type', where: `! ${suggested.command}` });
   for (const { id, name, also, shortcut, run } of covered ? [] : window.GitPageMenu?.actions() || []) add(true, id, name, run, { also, shortcut });
+  for (const { id, name, where, also, asked, run } of window.UndoList?.actions() || []) add(true, id, name, run, { where, also, asked, isOnce: true });
+  for (const { id, name, also, shortcut, run } of covered ? [] : window.PageRefresh?.actions() || []) add(true, id, name, run, { also, shortcut });
   add(true, 'waiting', 'Needs you: answer the open questions', WINDOW_SHORTCUTS.answers, { also: 'attention permission', shortcut: AppKeys.label('answers') });
   add(!window.WhileAway.isOpen(), 'away', 'Since you were away: what happened', window.WhileAway.open, { also: 'finished done failed summary seen', shortcut: AppKeys.label('away') });
   add(!window.PlanUse.isOpen(), 'plan-use', 'Plan usage: how long it lasts, and who uses it', window.PlanUse.open, { also: 'limit quota tokens five hours week continue' });
   add(!!window.AfterLimit?.any(), 'after-limit', 'Continue the sessions a limit stopped…', () => window.AfterLimit.choose(), { also: 'usage plan go on resume all' });
-  add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'broadcast send every', shortcut: AppKeys.label('message-all') });
+  add(messageRecipients().length > 0, 'message-all', 'Message all sessions', WINDOW_SHORTCUTS['message-all'], { also: 'messages broadcast send every', shortcut: AppKeys.label('message-all') });
   add(true, 'start', 'New session with a first message', WINDOW_SHORTCUTS.start, { also: 'start claude field', shortcut: AppKeys.label('start') });
   add(true, 'attempts', 'Several attempts at one task…', onPage(() => window.AttemptsStart.open()), { also: 'try compare best parallel' });
   for (const { id, name } of window.Attempts?.all() || []) add(true, `compare-${id}`, `Compare the attempts at ${name}`, () => window.AttemptsCompare.open(id), { also: 'keep best diff' });
@@ -198,14 +204,16 @@ function switcherActions(here) {
     { also: 'overview', shortcut: view === 'session' && !covered ? AppKeys.label('grid') : '' });
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
+  add(true, 'note-graph', 'Graph of the notes and their links', onPage(() => { clickTab('memory'); openNoteGraph(); }), { also: 'map network connections agent files' });
   add(!processView, 'processes', 'Processes: what is still open, memory and CPU', onPage(openProcessView), { also: 'show stop close end of day uncommitted' });
   add(!window.CloudSessions.isOpen(), 'cloud', 'Cloud sessions', () => window.CloudSessions.open(), { also: 'claude.ai web remote attach teleport' });
   add(true, 'cloud-new', 'New cloud session…', () => window.CloudSessions.startNew(), { also: 'claude.ai web remote start' });
-  add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedule cron missed results' });
+  add(!window.SchedulesPage.isOpen(), 'schedules', 'Scheduled tasks and their last runs', () => window.SchedulesPage.open(), { also: 'schedules cron missed results' });
   add(!stopState.halted?.halted, 'stop-tasks', 'Stop scheduled tasks', () => engageStop(), { also: 'schedule cron halt all kill' });
   add(!!window.speech && !!window.tts?.isAvailable(), 'voice', window.speech?.isEnabled() ? 'Voice: turn it off' : 'Voice: turn it on', () => switchVoice(), { also: 'read aloud speak speech silence mute' });
   add(!window.TidySessions.isOpen(), 'tidy', 'Tidy up sessions', () => window.TidySessions.open(), { also: 'old archive delete many clean disk size' });
   add(!window.Help.isOpen(), 'help', 'Open Help', () => window.Help.open(), { also: 'what is new', shortcut: AppKeys.label('help') });
+  add(true, 'moved', 'Where is it now? What is at another place', onPage(() => window.Help.open('moved')), { also: 'help moved gone missing renamed old find changed' });
   add(true, 'keys', 'Keyboard shortcuts', onPage(() => window.Help.open('keys')), { also: 'keys help hotkeys', shortcut: AppKeys.label('help-keys') });
   add(ClosedWindow.canReopen(), 'reopen-window', 'Open the closed window again', ClosedWindow.reopen, { also: 'restore sessions last' });
   add(true, 'window', 'New window', WINDOW_SHORTCUTS['new-window'], { also: 'open', shortcut: AppKeys.label('new-window') });
@@ -223,16 +231,25 @@ function switcherSettings(query) {
   }));
 }
 
-/** Projects, then actions, then settings, for the typed text. sources: what switcherProjects and switcherActions gave, and switcherSettings. */
-function findSwitcherExtras(query, { projects, actions, settings = () => [] }, picks) {
+/** What had the typed name in an older version: the row says where it is now, and Enter goes to its line in Help. */
+function switcherMoved(query) {
+  return (window.MovedThings?.find(query) || []).map(({ entry, name }) => ({
+    type: 'moved', key: 'moved:' + entry.id, name: `${name}, ${entry.place}`, where: `Now: ${entry.now}`,
+    run: () => { closeCoveringViews({ focus: false }); window.Help.open('moved', { entry: entry.id }); },
+  }));
+}
+
+/** Projects, then actions, then settings, then what is elsewhere now, for the typed text. sources: what switcherProjects and switcherActions gave, switcherSettings and switcherMoved. */
+function findSwitcherExtras(query, { projects, actions, settings = () => [], moved = () => [] }, picks) {
   const words = switcherWords(query);
-  if (!words.length) return { projects: [], actions: [], settings: [], left: 0 };
+  if (!words.length) return { projects: [], actions: [], settings: [], moved: [], left: 0 };
   const found = rankPicked(projects.filter((p) => matchesProject(p, words)), picks);
   const named = rankPicked(settings(query), picks);
   return {
     projects: found.slice(0, SWITCHER_MAX_PROJECTS),
     actions: rankPicked(actions.filter((a) => matchesAction(a, words)), picks),
     settings: named.slice(0, SWITCHER_MAX_SETTINGS),
+    moved: moved(query),
     left: Math.max(0, found.length - SWITCHER_MAX_PROJECTS) + Math.max(0, named.length - SWITCHER_MAX_SETTINGS),
   };
 }

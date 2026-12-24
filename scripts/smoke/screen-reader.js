@@ -101,7 +101,13 @@ const IN_PAGE = `(() => {
     },
     /** Text that is hard to read, over the ground it stands on. */
     /** While both looks are read. The layout in between has the colors settle before anything may move again. */
-    hold(on) { void document.body.offsetHeight; still.disabled = !on; void document.body.offsetHeight; },
+    hold(on) {
+      void document.body.offsetHeight;
+      still.disabled = !on;
+      void document.body.offsetHeight;
+      // A row that slides in is pale until it is there (sidebar-motion.js), and no stylesheet stops that.
+      if (on) for (const moves of document.getAnimations()) if (Number.isFinite(moves.effect?.getComputedTiming().endTime)) moves.finish();
+    },
     contrast(look) {
       const found = [], grounds = new Map(), opacities = new Map();
       const opacityOf = (el) => {
@@ -125,7 +131,7 @@ const IN_PAGE = `(() => {
       for (const [el, said, part] of texts) {
         if (!/[\\p{L}\\p{N}]/u.test(said) || seen.has(el) || el.closest(OWN)) continue;
         seen.add(el);
-        if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) || el.closest(':disabled, [aria-disabled="true"], .disabled')) continue; // what is off may be pale
+        if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true }) || el.closest(':disabled, [aria-disabled="true"], .disabled, .held-gone')) continue; // what is off may be pale
         const opacity = opacityOf(el), ground = groundOf(el), style = getComputedStyle(el, part);
         if (!ground) continue;
         const [r, g, b, a] = channels(style.color);

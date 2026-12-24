@@ -16,15 +16,15 @@ function createLimitNews({ now, tell }) {
   let wasStuck = false; // that nothing may go is said when it begins, not again while it lasts
   let note = null;
   return {
-    /** After a run. count, bytes: of the copies it deleted; stuck: there is no room, and none may go. */
-    ended({ count, bytes, stuck, limitGb }) {
+    /** After a run. count, bytes: of the copies it deleted; stuck: there is no room, and none may go; isComing: from the next start on some do. */
+    ended({ count, bytes, stuck = false, isComing = false, limitGb }) {
       if (!stuck) wasStuck = false;
-      if (!count && (!stuck || wasStuck)) return;
+      if (!count && !isComing && (!stuck || wasStuck)) return;
       // A clock that was set back must not keep it quiet for longer.
       if (saidMs !== null && now() >= saidMs && now() - saidMs < QUIET_AFTER_MS) return;
       saidMs = now();
       wasStuck = stuck;
-      note = { count, bytes, stuck, limitGb };
+      note = { count, bytes, stuck, limitGb, ...(isComing && { isComing }) };
       tell();
     },
     take() { const taken = note; note = null; return taken; },

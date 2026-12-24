@@ -85,6 +85,10 @@ const MODELS = [['Opus', '/model opus'], ['Haiku', '/model haiku'], ['Low', '/ef
 /** What stands behind "…" in the header (header-more.js). Not "Hand off": what it writes is the hook's business. */
 const HEADER_MENU = ['Message history', 'Work of this session', 'Git history', 'Agents', 'Next messages', 'Auto handoff', 'Copy session ID'];
 
+// Of git-hands.js, and what desk-hands.js looks for in the quick switcher: an ID, names, folders, actions, settings, a pull request, what was said.
+const GIT_ACTS = ['open', 'stage', 'stage', 'unstage', 'key', 'all', 'none', 'commit', 'commit', 'commit', 'amend', 'discard', 'discard', 'several', 'how', 'history', 'refresh'];
+const QUERIES = ['id', 'id', '', 'boat c', 'harbor', 'dunes', '#47', 'gate', 'zzz', 'this session', 'open', 'grid', 'font', 'needs you', 'message', 'process', 'tidy'];
+
 /** how often, name, what else it needs. The window `w` is chosen for every one. */
 const KINDS = [
   [22, 'open', (r) => ({ s: r.below(COUNT), how: r.one(['click', 'click', 'switcher']) })],
@@ -178,6 +182,20 @@ const KINDS = [
   [3, 'changedBy', (r) => ({ n: r.below(6) })],
   [2, 'weekday', (r) => ({ day: r.below(7) })],
   [4, 'halfStarted', (r) => ({ s: r.below(COUNT), ms: r.one([0, 30, 100, 300, 800]) })],
+  // What git-hands.js does.
+  [7, 'outside', (r) => ({ act: r.one(['change', 'change', 'change', 'stash', 'branch', 'commit']), n: r.below(12) })],
+  [16, 'gitTab', (r) => ({ act: r.one(GIT_ACTS), n: r.below(12), answer: r.one(['yes', 'yes', 'yes', 'no', 'Enter', 'later']), end: r.one(ENDS) })],
+  [2, 'branches', (r) => ({ n: r.below(10) })],
+  [4, 'pullMake', (r) => ({ act: r.one(['look', 'write', 'make', 'make']), end: r.one([...ENDS, 'click']) })],
+  // What desk-hands.js does.
+  [11, 'file', (r) => ({ act: r.one(['open', 'type', 'type', 'save', 'save', 'under', 'under', 'notice']), where: r.one(['project', 'panel']), n: r.below(6), end: r.one(['save', 'both']) })],
+  [7, 'halfTyped', (r) => ({ how: r.one(['other', 'other', 'new', 'reload', 'crash', 'window', 'view']), send: r.chance(0.6) })],
+  [8, 'switcher', (r) => ({ query: r.one(QUERIES), down: r.one([0, 0, 1, 2, 5]), end: r.one(['Enter', 'Enter', 'Enter', 'Escape', 'Ctrl', 'click']), s: r.below(COUNT) })],
+  [4, 'takeBack', (r) => ({ n: r.below(8), stops: r.chance(0.5), send: r.chance(0.6) })],
+  [5, 'putAt', (r) => ({ n: r.below(12), from: r.one(['terminal', 'terminal', 'file']), send: r.chance(0.6) })],
+  [2, 'goOn', (r) => ({ s: r.below(COUNT), end: r.one(['Enter', 'twice', 'nothing', 'Escape']) })],
+  [4, 'stopUndo', (r) => ({ undo: r.chance(0.8) })],
+  [4, 'cardType', (r) => ({ n: r.below(12) })],
   [1, 'crash', () => ({})],
   [1, 'pause', (r) => ({ ms: 200 + 100 * r.below(14) })],
 ];

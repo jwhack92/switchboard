@@ -153,8 +153,8 @@
     };
     sayDone('', null);
 
-    async function write(patch, unset) {
-      if (!Object.keys(patch).concat(unset).some((key) => key in limitDefaults)) return window.api.mergeSetting(settingsKey, patch, unset);
+    async function write(patch, unset, was) {
+      if (!Object.keys(patch).concat(unset).some((key) => key in limitDefaults)) return window.api.mergeSetting(settingsKey, patch, unset, was);
       // Only the one that was changed: the other may be another in the file by now.
       const tokens = (key) => (unset.includes(key) ? null : key in patch ? Math.round(patch[key] * 1000) : undefined);
       return (await window.api.writeCtxLimits(projectPath, tokens('ctxLimit'), tokens('ctxRearm'))) || { ok: false, error: '' };
@@ -189,7 +189,7 @@
         if (!isHere()) return;
         if (saved) sayDone('Saved', isFinal ? null : saved);
         if (undone) sayDone('Undone', null);
-        if (stale && undoButton.style.visibility === 'visible') sayDone('', null);
+        if (stale && (text || undoButton.style.visibility === 'visible')) sayDone(text || '', null);
         if (!problem) return;
         if (text) sayDone('Not saved', null); else if (said.textContent === 'Not saved' && !save.problems().length) sayDone('', null);
         isWarned = false;
