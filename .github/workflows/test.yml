@@ -127,6 +127,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-2022, ubuntu-latest]
+        # The second set takes half an hour in one piece.
+        part: [1/3, 2/3, 3/3]
 
     runs-on: ${{ matrix.os }}
     continue-on-error: true
@@ -163,14 +165,16 @@ jobs:
 
       - name: Smoke check
         shell: bash
-        # Both sets at the same time, each with folders, an app and a screen of its own.
+        # The first set runs beside the first part of the second one, each with folders, an app and a screen of its own.
         run: |
           npm run bundle:codemirror
           one() { ${{ runner.os == 'Linux' && 'xvfb-run -a -n "$1"' || '' }} node scripts/smoke/run.js "${@:2}"; }
-          one 100 --out smoke-output/first > first.log 2>&1 & first=$!
+          touch first.log
+          first=
+          if [ "${{ matrix.part }}" = 1/3 ]; then one 100 --out smoke-output/first > first.log 2>&1 & first=$!; fi
           failed=0
-          one 200 --second --out smoke-output/second > second.log 2>&1 || failed=1
-          wait $first || failed=1
+          one 200 --second --part "${{ matrix.part }}" --out smoke-output/second > second.log 2>&1 || failed=1
+          if [ -n "$first" ]; then wait $first || failed=1; fi
           cat first.log second.log
           exit $failed
 
@@ -181,12 +185,12 @@ jobs:
         shell: bash
         run: |
           c=$({ grep -hE '^(FAIL|NOTE) |checks passed' first.log second.log; grep -hE '^PASS ' first.log second.log; } | sed 's/%/%25/g; s/\r//' | awk '{ printf "%s%%0A", $0 }')
-          echo "::notice title=Smoke (${{ matrix.os }})::${c:-no result lines found}"
+          echo "::notice title=Smoke (${{ matrix.os }}, ${{ matrix.part }})::${c:-no result lines found}"
 
       - name: Keep the screenshots
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-${{ matrix.os }}
+          name: smoke-${{ matrix.os }}-${{ strategy.job-index }}
           path: smoke-output
           retention-days: 5

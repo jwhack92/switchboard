@@ -41,7 +41,7 @@ function keep(run, name) {
 }
 function putBack(run, name) {
   for (const key of KEPT) {
-    fs.rmSync(run[key], { recursive: true, force: true });
+    fs.rmSync(run[key], { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Windows still has files of an app that has just quit
     execFileSync('cp', ['-a', path.join(run.root, `${name}-${key}`), run[key]]);
   }
 }
