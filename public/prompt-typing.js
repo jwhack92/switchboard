@@ -231,6 +231,12 @@
     }
   }
 
+  /** False when it did not reach the program: the session has gone to another window or ended in that moment. The text stands there still. */
+  async function pressEnter(id) {
+    window.api.sendInput(id, '\r');
+    return await window.api.inputArrived?.() !== false;
+  }
+
   /**
    * Presses Enter for a text that typeText typed. The session need not be on
    * screen any more: it is this one, whichever the user looks at. False when
@@ -251,8 +257,7 @@
       const id = liveIdOf(target);
       const box = boxOf(id);
       if (box === before || !window.PromptScreen.boxHolds(box, window.PromptText.cleanPromptText(text))) continue;
-      window.api.sendInput(id, '\r');
-      return true;
+      return pressEnter(id);
     }
     return false;
   }
@@ -304,8 +309,7 @@
       if (!isDrawn || may === 'later' || whyNot(target, { onScreen: false, box: shellBoxOf })) continue;
       const id = liveIdOf(target);
       if (shellBoxOf(id) !== command.replace(/\s/g, '')) continue;
-      window.api.sendInput(id, '\r');
-      return true;
+      return pressEnter(id);
     }
     return false;
   }

@@ -66,19 +66,21 @@ async function remove(world, page, id, item) {
   return answer.error ? null : answer;
 }
 /** A key of the user. After an Enter of theirs, what the app had at the prompt can be sent, though it says that it did not do it. */
-const typed = (data) => (world, [window, n]) => at(world, window, (scope, page, id) => {
+const typed = (...keys) => (world, [window, n]) => at(world, window, (scope, page, id) => {
   const entry = scope.openSessions.get(id(n));
   if (!entry || entry.closed) return;
-  if (data === '\r') world.hasEnter = true;
-  page.names.PromptTyping.noteKey(entry, data);
-  page.api.sendInput(entry.session.sessionId, data);
+  for (const data of keys) {
+    if (data === '\r') world.hasEnter = true;
+    page.names.PromptTyping.noteKey(entry, data);
+    page.api.sendInput(entry.session.sessionId, data);
+  }
 });
 
 const DOES = {
   ...STEPS,
   next: (world, [window, n]) => at(world, window, async (_scope, page, id) => { const one = text(world, 'next'); const answer = await call(page, 'add', id(n), one.text); one.isAdded = !answer?.error; }),
   first: (world, [window, n]) => at(world, window, async (_scope, page, id) => { const one = text(world, 'next'); const answer = await call(page, 'add', id(n), one.text, 0); one.isAdded = !answer?.error; }),
-  sendNow: (world, [window, n]) => at(world, window, async (_scope, page, id) => { const [item] = listOf(world, id(n)).items; if (item && !MAY_BE_SENT.test(page.whys.get(id(n)))) await call(page, 'sendNow', id(n), item.id); }),
+  sendNow: (world, [window, n]) => at(world, window, async (_scope, page, id) => { const [item] = listOf(world, id(n)).items; if (item && !MAY_BE_SENT.test(page.whys.get(id(n)))) await call(page, 'sendNow', id(n), item.id, page.whys.get(id(n)) || ''); }),
   /** isUndone: and back again at once, with the button that comes then. */
   remove: (world, [window, n, isUndone]) => at(world, window, async (_scope, page, id) => {
     const [item] = listOf(world, id(n)).items;
@@ -109,7 +111,7 @@ const DOES = {
     const one = text(world, 'prompt');
     const entry = scope.openSessions.get(id(n));
     if (!entry) { one.isRemoved = true; return; }
-    one.id = id(n);
+    Object.assign(one, { id: id(n), page });
     const target = { id: id(n), entry };
     const { PromptTyping } = page.names;
     const answer = await PromptTyping.typeText(target, one.text, { onScreen: false, keep: true });
@@ -118,7 +120,7 @@ const DOES = {
   begins: async (world, n) => world.programs[n - 1].works(),
   endsTurn: async (world, [n, end]) => world.programs[n - 1].endTurn(end),
   asks: async (world, n) => world.programs[n - 1].ask(),
-  answers: typed('1'), esc: typed('\x1b'), types: typed('mine '), enter: typed('\r'), clears: typed('/clear\r'),
+  answers: typed('1'), esc: typed('\x1b'), types: typed('mine '), enter: typed('\r'), clears: typed('/clear', '\r'),
 };
 
 // --- What has to hold ---
@@ -136,7 +138,8 @@ function messageFault(world) {
     const exact = received.filter((got) => got.text === one.text);
     const any = received.filter((got) => got.text.includes(one.text));
     if (one.kind === 'all') continue;
-    if (any.length > 1) return { kind: `${one.kind}: sent twice`, text: one.text, got: any };
+    // Sent by hand while it was not in the list, and then brought back: that is what was asked for.
+    if (any.length > (one.isBack ? 2 : 1)) return { kind: `${one.kind}: sent twice`, text: one.text, got: any };
     const places = isIn(one);
     if (one.kind === 'next') {
       if (places.length > 1) return { kind: 'next: in two lists', text: one.text };
@@ -146,13 +149,15 @@ function messageFault(world) {
       if (!any.length && !places.length && one.isAdded && !one.isRemoved && !wasSaid) return { kind: 'next: gone without a word', text: one.text };
       if (exact.length !== any.length && !world.hasEnter) return { kind: 'next: sent with something else', text: one.text, got: any };
     }
-    // Enter was pressed for it. Of a program that was stopped or ended in that moment nobody can say more.
-    const isOver = world.programs.some((program) => program.isOver && program.ids.includes(one.id));
+    // Enter was pressed for it. Of a program, or a page, that has ended in that moment nobody can say more.
+    const isOver = world.programs.some((program) => program.isOver && program.ids.includes(one.id)) || !world.windows.some(({ page }) => page === one.page);
     if (one.kind === 'prompt' && one.said?.isSent && !any.length && !isOver) return { kind: 'prompt: said to be sent, and was not', text: one.text };
   }
   for (const message of main.messageAll.snapshot()) {
     for (const copy of message.copies) {
-      const program = world.programs.find((other) => other.ids.includes(copy.sessionId) && other.received.some((got) => got.text.includes(message.text)));
+      // A program that went on under another id has the copy of that one, and not of whoever runs under its first id by now.
+      const isOfAnother = (other) => message.copies.some(({ sessionId }) => sessionId !== copy.sessionId && sessionId === other.ids.at(-1));
+      const program = world.programs.find((other) => other.ids.includes(copy.sessionId) && !isOfAnother(other) && other.received.some((got) => got.text.includes(message.text)));
       const count = program ? program.received.filter((got) => got.text.includes(message.text)).length : 0;
       if (count > 1) return { kind: 'all: sent twice', text: message.text, got: program.received };
       const isUnsure = copy.state === 'dropped' && ['lost', 'stuck', 'asks'].includes(copy.reason);

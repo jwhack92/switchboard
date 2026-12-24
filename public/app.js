@@ -450,8 +450,8 @@ window.api.onHistoryBegins((sessionId, sizeKey) => {
   if (!entry) return;
   const { history } = entry;
   // Main sends all of the text once more: the session came, went on and came back at once, or its program went to this
-  // conversation (/resume) while that was opened.
-  if (!history || history.sizeKey !== undefined) { flushTerminalBuffer(sessionId); entry.terminal.write('\x1bc'); }
+  // conversation (/resume) while that was opened. Or it was started for the page before this one, and has printed meanwhile.
+  if (!history || history.sizeKey !== undefined || entry.outputMark) { flushTerminalBuffer(sessionId); entry.terminal.write('\x1bc'); }
   if (history) history.sizeKey = sizeKey;
 });
 
@@ -850,6 +850,12 @@ async function adoptSession({ sessionId, projectPath, isPlainTerminal }, depth =
       entry.adopting = false;
       if (!result?.ok) entry.history = null;
     }
+    // Clicked here meanwhile, after its end had taken this terminal away: that one stays, and has an answer of its own.
+    const other = openSessions.get(sessionId);
+    if (other && other !== entry) {
+      if (other.opening) other.missedEnd = true;
+      return;
+    }
     if (!result || !result.ok) {
       // Alive, but re-keyed between our liveness check and this call (a fork
       // or plan-accept landed in the gap). Adopt the id it actually lives
@@ -923,9 +929,10 @@ window.api.onAdoptSession(adoptSession);
 // Another window has taken this session. Drop our view WITHOUT close-terminal —
 // the new owner is already attached, and detaching would pull it out from under
 // them.
+// One that is opening was clicked here again since: as with an end, main told this before it came to that, and answers it next.
 window.api.onReleaseSession((sessionId) => {
   forgetActivity(sessionId); // also one this window has not opened again after a reload
-  if (!openSessions.has(sessionId)) return;
+  if (!openSessions.has(sessionId) || openSessions.get(sessionId).opening) return;
   try { window.TermDiag && window.TermDiag.focusMark('release'); } catch {}
   const wasActive = activeSessionId === sessionId;
   // Its open diff goes along (mcp-bridge.js setMcpWindow). Closed here without an answer.
@@ -950,7 +957,7 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
     sessionOwners.delete(sessionId);
     listReleasedSession(sessionId);
   } else sessionOwners.set(sessionId, windowId);
-  if (windowId !== null && windowId === myWindowId && !openSessions.has(sessionId)) setTimeout(showOwnSession, OWN_SESSION_MS, sessionId);
+  if (windowId !== null && windowId === myWindowId && isNotShown(sessionId)) setTimeout(showOwnSession, OWN_SESSION_MS, sessionId);
   // Opened there, so read and answered there: nothing would take the marks away here.
   if (isOwnedElsewhere(sessionId)) clearNotifications(sessionId);
   // The row's "open in another window" mark. A window that closes changes many at once.
@@ -964,12 +971,17 @@ window.api.onSessionOwnerChanged(({ sessionId, windowId }) => {
 });
 
 const OWN_SESSION_MS = 1000;
+/** There is no terminal of it here, or only the one that has ended before. One that failed to open says so itself. */
+function isNotShown(sessionId) {
+  const entry = openSessions.get(sessionId);
+  return !entry || (entry.closed && !entry.openFailure && !entry.adopting);
+}
 /**
  * Main has a session down for this window, and it has no terminal here: the page was loaded again while main
  * started it, or it got its new id then. Every other window says that it is open here. Nothing changes on the screen.
  */
 async function showOwnSession(sessionId) {
-  const isMissing = () => ownerOf(sessionId) === myWindowId && !openSessions.has(sessionId);
+  const isMissing = () => ownerOf(sessionId) === myWindowId && isNotShown(sessionId);
   if (!isMissing()) return;
   const meta = await window.api.getSessionMeta(sessionId).catch(() => null);
   if (!meta || meta.exited || meta.sessionId !== sessionId || meta.ownerWindowId !== myWindowId || !isMissing()) return;
@@ -2312,8 +2324,9 @@ async function reattachAfterCrash(list) {
 /** Tells of the sessions of this window that ended while no page could show it (ended-unheard.js). activeId: the one to show, as in showEndedAway(). */
 async function tellUnheard(activeId, why) {
   if (why === 'opening') await initialViewReady.catch(() => {}); // a page that has just loaded tells of all of them then
-  // One that is being opened here again is left out: that says itself what came of it.
-  const ended = (await window.api.endedUnheard()).filter(({ sessionId }) => openSessions.get(sessionId)?.closed !== false);
+  // One that is being opened here is left out: that says itself what came of it.
+  const isWaiting = (entry) => !!entry && (!entry.closed || entry.adopting);
+  const ended = (await window.api.endedUnheard()).filter(({ sessionId }) => !isWaiting(openSessions.get(sessionId)));
   if (ended.length || why === 'crashed') showEndedAway(ended, activeId, why);
   for (const { sessionId } of ended) window.api.endHeard(sessionId); // not before: a page that crashes until here has told nobody
 }
@@ -2345,8 +2358,10 @@ function showEndedAway(ended, activeId, why = 'closed') {
   const others = ended.filter(({ sessionId }) => sessionId !== shown?.sessionId);
   const sessions = others.filter(({ type }) => type !== 'terminal');
   for (const { sessionId } of sessions) markUnread(sessionId);
-  // The list was drawn before: those with a mark stand above the older ones. Also when the pointer happens to lie on the list as the window comes.
-  if (sessions.length) SidebarMotion.drawNow();
+  // The list was drawn before: those with a mark stand above the older ones. Also when the pointer happens to lie on the
+  // list as the window comes, but not while the window is in use.
+  if (sessions.length && why === 'opening') refreshSidebar({ reason: 'sessions' });
+  else if (sessions.length) SidebarMotion.drawNow();
   const nameOf = ({ sessionId, type, projectPath }) => {
     if (type === 'terminal') return `Terminal in ${String(projectPath).split(/[\\/]/).pop()}`;
     const session = sessionMap.get(sessionId);
@@ -2652,6 +2667,10 @@ const initialViewReady = Promise.all([crashedView, loadProjects(), windowIdentit
     Promise.resolve(restoreActiveTaskView()).catch(e => console.warn('[task] could not restore task log', e));
   }
   return opening;
+});
+// Those that main gave to this window before the page knew which one it is.
+initialViewReady.catch(() => {}).then(() => {
+  for (const [sessionId, windowId] of sessionOwners) if (windowId === myWindowId && isNotShown(sessionId)) setTimeout(showOwnSession, OWN_SESSION_MS, sessionId);
 });
 
 // The bar, and the list of what this window reopens (session-restore-runner.js).

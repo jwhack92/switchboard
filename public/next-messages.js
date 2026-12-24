@@ -205,7 +205,7 @@
       row.append(
         el('div', 'nm-text', { textContent: item.text }),
         el('div', 'nm-tools', {},
-          tool('send', 'Send now', 'Send now, before the others', () => act(() => call('sendNow', shown.id, item.id), ({ sent: gone, why }) => {
+          tool('send', 'Send now', 'Send now, before the others', () => act(() => call('sendNow', shown.id, item.id, view.why || ''), ({ sent: gone, why }) => {
             if (!gone) problem.textContent = `Not sent. ${why}`;
             else focusOn();
           })),
