@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 18:16
+Last round: 2026-12-23 18:18
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 18:18 5b941543 is ready to install. Next: Electron 44 on top of it.
 - 2026-12-23 18:16 Published: 5b941543 is ready to install (cards on top). All tests clean.
 - 2026-12-23 17:25 All 575 Windows checks passed; 5 more repairs of typed text joined, last test round runs.
 - 2026-12-23 16:46 Cards reviewed (11 faults repaired). Last tests of the next version: GitHub, update trial, full suite.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 21:25 The details card is seen in the real app and good; three small flaws in it repaired.
 - 2026-12-22 21:19 Messages that come too early no longer get lost, and stay in their order: repair proven, last measurements.
 - 2026-12-22 21:17 GitHub's checks on Linux showed two new faults of the next update; both are being repaired.
-- 2026-12-22 21:14 Hovering a session shows nothing any more; Details is in its menu. Now seen and checked in the real app.
