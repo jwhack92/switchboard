@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 19:47
+Last round: 2026-12-23 20:49
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 20:49 69d4806a is ready to install. Electron 44: the failed checks are repeated eight times.
 - 2026-12-23 19:47 69d4806a is ready to install. All tests clean. Next: Electron 44 on Windows.
 - 2026-12-23 18:18 5b941543 is ready to install. Next: Electron 44 on top of it.
 - 2026-12-23 18:16 Published: 5b941543 is ready to install (cards on top). All tests clean.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 21:47 The calmer header and the last of today's click repairs are merged. Only four small things are still missing for the next update.
 - 2026-12-22 21:34 Whole suite clean on the new version (8,150 tests). The repairs for a very slow computer are delivered and under review, for the update after.
 - 2026-12-22 21:25 The details card is seen in the real app and good; three small flaws in it repaired.
-- 2026-12-22 21:19 Messages that come too early no longer get lost, and stay in their order: repair proven, last measurements.
