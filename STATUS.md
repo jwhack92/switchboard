@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 18:18
+Last round: 2026-12-23 19:47
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 19:47 69d4806a is ready to install. All tests clean. Next: Electron 44 on Windows.
 - 2026-12-23 18:18 5b941543 is ready to install. Next: Electron 44 on top of it.
 - 2026-12-23 18:16 Published: 5b941543 is ready to install (cards on top). All tests clean.
 - 2026-12-23 17:25 All 575 Windows checks passed; 5 more repairs of typed text joined, last test round runs.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 21:34 Whole suite clean on the new version (8,150 tests). The repairs for a very slow computer are delivered and under review, for the update after.
 - 2026-12-22 21:25 The details card is seen in the real app and good; three small flaws in it repaired.
 - 2026-12-22 21:19 Messages that come too early no longer get lost, and stay in their order: repair proven, last measurements.
-- 2026-12-22 21:17 GitHub's checks on Linux showed two new faults of the next update; both are being repaired.
