@@ -594,6 +594,26 @@ test('the status file decides for a change: a title can stay busy after the turn
   assert.equal(other.offer().reason, 'turn');
 });
 
+test('a workflow that goes on after the turn holds no change up, though the file and the title say busy', () => {
+  let end = null;
+  const r = rig({ turnEnd: () => end });
+  Object.assign(r.a, { _titleBusy: true, _cli: { status: 'busy', at: 0 } });
+  r.all.choose(OPUS, ['a']);
+  assert.equal(r.offer().reason, 'turn');
+  end = { isUnsure: true };
+  assert.equal(r.offer().reason, 'unsure');
+  end = { overMs: r.t - NOTICE_MS + 1 };
+  assert.equal(r.offer().reason, 'settling');
+  end = { overMs: r.t - NOTICE_MS };
+  assert.equal(r.offer('a', 'working').reason, 'turn', 'the screen has the last word');
+  const { typed, copyId } = r.offer();
+  assert.equal(typed, true);
+  end = null; // a turn began by itself in between
+  assert.equal(r.enter(copyId), 'later');
+  end = { overMs: r.t - NOTICE_MS };
+  assert.notEqual(r.enter(copyId), 'later');
+});
+
 test('the last choice of a kind counts, the other kind and other sessions are left alone', () => {
   const r = rig();
   r.all.choose(OPUS, ['a', 'b']);
@@ -734,4 +754,18 @@ test('whether a stop would drop a message: while a copy waits or is typed, and n
   r.send('and push it', ['a']);
   r.a.exited = true;
   assert.equal(r.all.goesTo('a'), false);
+});
+
+test('one whose turn failed goes on while its workflow runs, but not when that is in doubt', () => {
+  let end = null;
+  const r = rig({ turnEnd: () => end });
+  Object.assign(r.a, { sig: { ...failure(5), busy: true }, _titleBusy: true, _cli: { status: 'busy', at: 0 } });
+  const ids = () => r.all.goOn('continue', ['a']).ids;
+  assert.deepEqual(ids(), []);
+  end = { isUnsure: true };
+  assert.deepEqual(ids(), []);
+  end = { overMs: 1 };
+  assert.deepEqual(ids(), ['a']);
+  assert.deepEqual(ids(), [], 'once');
+  assert.equal(r.offer().typed, true);
 });

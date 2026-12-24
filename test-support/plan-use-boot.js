@@ -12,6 +12,7 @@ function boot({ saved = null, notice = true, auto = false, turns, rise = false, 
     auto, aside: new Set(), T: T0, map: new Map(), sent: [], limits: [], timers: [], ends: {}, usage: null, stop: '', saved, notice, queries: [], heard: new Map(), windows: [1, 2], focused: 2,
   };
   const win = (id) => ({ id, isFocused: () => h.focused === id });
+  const entryOf = ({ busy, turnOverMs, turnUnsure }) => ({ live: true, busy, ...(turnOverMs && { turnOverMs }), ...(turnUnsure && { turnUnsure }) });
   const ownerOf = (id) => h.map.get(id)?.window ?? null;
   h.ownerOf = ownerOf;
   h.setTimer = (fn, ms) => { const timer = { fn, at: h.T + ms }; h.timers.push(timer); return timer; };
@@ -25,19 +26,26 @@ function boot({ saved = null, notice = true, auto = false, turns, rise = false, 
     },
     load: () => h.saved, save: (value) => { h.saved = structuredClone(value); },
     findSession: (id) => ({ id, session: h.map.get(id) || null }),
-    noteLimit: (session, id, limit) => { session.sig.limit = limit; h.limits.push([id, limit?.untilMs ?? null]); if (h.map.get(id) === session) h.plan.signals(id, { live: true, busy: session.sig.busy }); },
+    noteLimit: (session, id, limit) => { session.sig.limit = limit; h.limits.push([id, limit?.untilMs ?? null]); if (h.map.get(id) === session) h.plan.signals(id, entryOf(session.sig)); },
     noteFailed: (_session, id, text) => { (h.failed ||= []).push([id, text]); },
     readLimit: async (id) => { h.onRead?.(id); return h.ends[id] ?? null; },
     lastUsage: () => h.usage, recent: async (q) => { h.queries.push(q); return recent ? recent(q) : { sessions: [], hints: [], guessed: [] }; },
     ...(limit && { limit }), ...(noteLimits && { noteLimits }), riseNoticeOn: () => rise,
     titleOf: (id) => `title of ${id}`, noticeOn: () => h.notice, halted: () => h.stop, programId: (session) => session.program ?? null,
     isAside: (id) => h.aside.has(id), autoOn: () => h.auto, lastDone: async (id) => `work of ${id}`,
-    now: () => h.T,
+    now: () => h.T, inTurn: ({ sig }) => sig.busy && !sig.turnOverMs,
     ...(turns && { turns }), setTimer: h.setTimer, clearTimer: h.clearTimer,
   });
   h.plan.registerIpc({ handle: (name, fn) => h.heard.set(name, fn), on: (name, fn) => h.heard.set(name, fn) });
   h.add = (id, window = 1) => { h.map.set(id, { window, projectPath: '/p', sig: { busy: false } }); h.plan.signals(id, { live: true, busy: false }); };
-  h.busy = (id, busy) => { const { sig } = h.map.get(id); sig.busy = busy; if (busy) sig.limit = null; h.plan.signals(id, { live: true, busy }); };
+  h.busy = (id, busy) => { const { sig } = h.map.get(id); Object.assign(sig, { busy, turnOverMs: 0, turnUnsure: false }); if (busy) sig.limit = null; h.plan.signals(id, entryOf(sig)); };
+  /** Its program says "busy" all along, for a workflow runs. how: 'runs', 'over', or 'unsure' after an Enter. */
+  h.turn = (id, how) => {
+    const { sig } = h.map.get(id);
+    Object.assign(sig, { busy: true, turnOverMs: how === 'over' ? h.T : 0, turnUnsure: how === 'unsure' });
+    if (how === 'runs') sig.limit = null;
+    h.plan.signals(id, entryOf(sig));
+  };
   /** To that moment, with everything that is due on the way. */
   h.goTo = async (at) => {
     for (;;) {

@@ -13,6 +13,7 @@
 // A change of the model or the effort (public/model-choice.js) is such a message too:
 // "/model <name>" or "/effort <level>". It alone waits until the turn has ended, and
 // afterwards it is looked up what Claude Code answered. So does "/mcp reconnect ide" (link-again.js).
+// A workflow that goes on after the turn holds none of them up, though the program says "busy" (turn-end.js).
 
 const { bracketedPaste, TERMINAL_REPLY } = require('./public/prompt-text');
 const { lineOf, readAnswer } = require('./public/model-words');
@@ -59,15 +60,16 @@ const keysFor = (text) => bracketedPaste(text);
  *   keyMs       how long ago the user typed into the session (Infinity: never)
  *   behind      main has output that was not on the screen when it was read
  *   isCommand   it is for an idle session only
+ *   isUnsure    a turn had ended, and what came after it may have begun another one
  */
-function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind, isCommand = false }) {
+function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind, isCommand = false, isUnsure = false }) {
   if (stopState !== 'none') return 'stopping';
   if (asked || screen === 'question') return 'question';
   if (!(keyMs >= NOTICE_MS)) return 'typing';
   if (screen === 'draft') return 'draft';
   if (screen !== 'empty' && screen !== 'working') return 'screen';
   if (typeof titleBusy !== 'boolean') return 'starting';
-  if (isCommand && (titleBusy || screen === 'working')) return 'turn';
+  if (isCommand && (titleBusy || screen === 'working')) return isUnsure && screen !== 'working' ? 'unsure' : 'turn';
   if (!titleBusy && !(idleMs >= (screen === 'working' ? ODD_IDLE_MS : NOTICE_MS))) return 'settling';
   return behind ? 'changing' : '';
 }
@@ -84,9 +86,10 @@ function holdReason({ screen, asked, stopState, titleBusy, idleMs, keyMs, behind
  * turns               typing-turns.js: no other part of the app types into the session at the same time
  * answerTo(session, what, sentAtMs)   what its transcript says about a change of the model or effort, or '' (session-model.js)
  * onAnswer(session, what, said, sentAtMs)   what Claude Code said to such a change
+ * turnEnd(session)    { overMs }, { isUnsure } or null (session-signals.js)
  */
 function createMessageAll({
-  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', onAnswer = () => {}, turns = ALONE, log,
+  resolve, idOf, ownerOf, stopStateOf, write, onChange, onEnter = () => {}, answerTo = async () => '', onAnswer = () => {}, turnEnd = () => null, turns = ALONE, log,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let messages = [];              // oldest first
@@ -114,13 +117,17 @@ function createMessageAll({
 
   /**
    * Whether it works, and how long it has not: by its titles, or by its status file while there was no title.
-   * For a command by the file whenever it speaks: its title can stay busy after a turn.
+   * For a command by the file whenever it speaks: its title can stay busy after a turn. And both can while a
+   * workflow runs: then the end of the turn counts, as the transcript has it.
    */
   function activity(session, isCommand = false) {
     const file = session._cli;
     const byFile = (isCommand || typeof session._titleBusy !== 'boolean') && (file?.status === 'busy' || file?.status === 'idle');
     const since = byFile ? file.at : session._idleSince;
-    return { titleBusy: byFile ? file.status === 'busy' : session._titleBusy, idleMs: Number.isFinite(since) ? now() - since : 0 };
+    const titleBusy = byFile ? file.status === 'busy' : session._titleBusy;
+    const end = isCommand && titleBusy ? turnEnd(session) : null;
+    if (end?.overMs) return { titleBusy: false, idleMs: now() - end.overMs };
+    return { titleBusy, idleMs: Number.isFinite(since) ? now() - since : 0, isUnsure: !!end?.isUnsure };
   }
 
   const idNow = (copy) => (copy.session && idOf(copy.session)) || copy.sessionId;
@@ -184,10 +191,10 @@ function createMessageAll({
     return add(line, sessionIds, { what: choice.what, value: choice.value });
   }
 
-  /** Its last turn failed, and nothing speaks for it or to it: no question, no limit, no text at its prompt, no message that waits. */
+  /** Its last turn failed and no other one runs, and nothing speaks for it or to it: no question, no limit, no text at its prompt, no message that waits. */
   function canGoOn(session) {
     const { failed, failedAtMs, limit, unsent, needsYou, busy } = session.sig || {};
-    return !!failed && !limit && !unsent && !needsYou && !busy && !asked(session)
+    return !!failed && !limit && !unsent && !needsYou && (!busy || !!turnEnd(session)?.overMs) && !asked(session)
       && !copiesOf(session).some((c) => underWay(c) || (c.failedAtMs === failedAtMs && c.state === 'sent')); // sent, and its turn has not begun yet
   }
 

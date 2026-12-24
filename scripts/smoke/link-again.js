@@ -27,6 +27,15 @@ async function checkLinkAgain({ out, check, picture, start, open, quit, file, se
   /** How often the line stands on the screen: the one from before the restart is still there. */
   const lines = ({ id }) => page().eval(`${screenOf(id)}.split(${JSON.stringify(LINE)}).length`);
 
+  /** What the box of the one with a draft holds. A restart draws the screen again: nothing counts before the draft is there. */
+  const DRAFT = 'half a thought';
+  const boxOf = ({ id }) => page().eval(`(${screenOf(id)}.split('\\n').findLast((line) => line.startsWith('\u276f ')) || '').trim()`);
+  async function keepsDraft(before) {
+    const box = await boxOf(drafting), now = await lines(drafting);
+    if (box !== `\u276f ${DRAFT}`) throw new Error(`its box holds ${JSON.stringify(box)}`);
+    if (now !== before) throw new Error(`the line stands there ${now - 1} times, before ${before - 1}`);
+  }
+
   /** In a window 800 wide its words are whole, and it lies over nothing. */
   async function narrow() {
     try {
@@ -101,6 +110,7 @@ async function checkLinkAgain({ out, check, picture, start, open, quit, file, se
 
   await check('a draft at the prompt stays, and the button says that it waits for it', async () => {
     await show(drafting);
+    await says(page(), drafting.id, DRAFT);
     await button('Connect again');
     const before = await lines(drafting);
     await page().click(BUTTON, 'Connect again');
@@ -108,8 +118,7 @@ async function checkLinkAgain({ out, check, picture, start, open, quit, file, se
     await button('Connects later');
     await picture(page());
     await sleep(6500); // two more looks
-    if (await lines(drafting) !== before) throw new Error('the line was typed');
-    await says(page(), drafting.id, 'half a thought');
+    await keepsDraft(before);
     await page().click(BUTTON, 'the button, to take it back');
     await button('Connect again');
   });
@@ -133,8 +142,10 @@ async function checkLinkAgain({ out, check, picture, start, open, quit, file, se
     await page().waitFor('it to work', `stateForId(${JSON.stringify(working.id)}).state === 'running'`);
     await quit('Close, sessions go on');
     await start(1);
-    await show(idle);
+    await show(drafting);
+    await says(page(), drafting.id, DRAFT);
     const before = await lines(drafting);
+    await show(idle);
     const isLost = `filePanelState.get(${JSON.stringify(idle.id)})?.mcpLost`;
     await page().waitFor('the idle one to have lost its link', `${isLost} === true`, LOST_MS);
     await page().waitFor('it to be back', `${isLost} === false`, TYPED_MS);
@@ -143,10 +154,19 @@ async function checkLinkAgain({ out, check, picture, start, open, quit, file, se
     await show(drafting);
     await button('Connects later');
     await picture(page());
-    if (await lines(drafting) !== before) throw new Error('the line was typed over the draft');
-    await says(page(), drafting.id, 'half a thought');
+    await keepsDraft(before);
     await show(working);
     await button('Connects later');
+  });
+
+  await check('a workflow that goes on after the turn does not hold the line up, though the program says busy', async () => {
+    const isBusy = `sessionSignals.get(${JSON.stringify(working.id)})?.busy === true`;
+    const before = await lines(working);
+    await sleep(6500); // two looks
+    if (await lines(working) !== before) throw new Error('it was typed into its turn');
+    await page().typeLine('behind');
+    await gone(TYPED_MS);
+    if (!await page().eval(isBusy)) throw new Error('it does not say busy any more, so this shows nothing');
   });
 }
 

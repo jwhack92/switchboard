@@ -195,6 +195,19 @@ test('waiting on workflows: it works, as one whose agents do; never long, never 
   assert.equal(S.countLine([w, u, st2({}), st2({}, { responseReady: true })]).text, '2 working · 1 finished');
 });
 
+test('main says that the turn is over: no turn runs, with a marker or without, and the list still says Working', () => {
+  for (const marker of [null, turn(1, 5)]) {
+    const signals = { busy: true, busySinceMs: NOW - 50 * MIN, turn: marker, workflows: wf, turnOverMs: NOW - MIN };
+    assert.deepEqual(S.turnOf(signals), { running: false, sinceMs: null, by: 'transcript' });
+    const st = st2(signals);
+    assert.deepEqual([st.state, st.waiting, S.shownState(st), S.stateText(st)], ['idle', true, 'running', 'Working']);
+    assert.equal(S.turnOf({ ...signals, turnOverMs: undefined, turnUnsure: true }).running, true);
+  }
+  // What keeps it busy is not seen here: it is no session at rest.
+  const unseen = st2({ busy: true, busySinceMs: NOW - 50 * MIN, turn: null, turnOverMs: NOW - MIN });
+  assert.deepEqual([unseen.state, unseen.longMinutes], ['running', null]);
+});
+
 test('the turn ended and the title still spins with no live workflow: idle, not working', () => {
   const x = st2({ busy: true, busySinceMs: NOW - 20 * MIN, turn: turn(20, 15), workflows: null });
   assert.deepEqual([x.state, x.waiting], ['idle', false]);

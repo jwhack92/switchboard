@@ -60,7 +60,7 @@ const PLACES = `(() => ${CARDS}.map((el) => { const at = el.getBoundingClientRec
 const partOf = (session, part) => `document.querySelector(${q(`${card(session)} ${part}`)})`;
 
 async function runChecks(run, out, results) {
-  const start = () => new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), activeOnTop: true });
+  const start = () => new App({ inspect: true, env: run.env, userData: run.userData, logFile: path.join(out, 'app.log'), activeOnTop: true });
   let app = run.app = start();
   let page = null;
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
@@ -207,6 +207,11 @@ async function runChecks(run, out, results) {
     const at = (selector, part) => page.eval(`(() => { const box = document.querySelector(${q(selector)}).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height * ${part} }; })()`);
     const [from, to] = [await at(`${card(SESSIONS[2])} .session-drag-handle`, 0.5), await at(card(one), 0.2)];
     const mouse = (kind, place, more) => page.send('Input.dispatchMouseEvent', { type: kind, ...place, ...more });
+    // Main looks where the real pointer is, to know the window it is let go over: here in the middle of this one.
+    const main = await app.main();
+    try {
+      await main.eval(`(() => { const { screen, BrowserWindow } = process.mainModule.require('electron'); const at = BrowserWindow.getAllWindows()[0].getBounds(); screen.getCursorScreenPoint = () => ({ x: Math.round(at.x + at.width / 2), y: Math.round(at.y + at.height / 2) }); })()`);
+    } finally { main.ws.terminate(); }
     await mouse('mouseMoved', from);
     await mouse('mousePressed', from, { button: 'left', clickCount: 1 });
     for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', { x: from.x + 3, y: from.y + (to.y - from.y) * i / 8 }, { button: 'left', buttons: 1 }); await sleep(30); }

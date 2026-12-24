@@ -459,6 +459,7 @@ const sessionSignals = createSessionSignals({
   workflowsOf: (key, session) => (workflowScanner ? workflowScanner.countsFor(key, session) : null),
   workOf: (key, session) => (sessionWork ? sessionWork.workOf(key, session) : null),
   tasksOf: (key, session) => (sessionTasks ? sessionTasks.tasksOf(key, session) : null),
+  turnEndedMs: (session) => (sessionWork ? sessionWork.turnEndedMs(session) : null),
   nameOf: (id) => getMeta(id)?.name || '',
   statusFile: cliStatus,
   aside: { // made below
@@ -660,7 +661,11 @@ const ctxWatch = require('./ctx-watch').createCtxWatch({
 
 // The agents and background shells of the running sessions, told of a transcript by the watch further down.
 sessionWork = require('./session-work').createSessionWork({
-  projectsDir: PROJECTS_DIR, activeSessions, log, onChange: (key) => sessionSignals.noteWork(key),
+  projectsDir: PROJECTS_DIR, activeSessions, log,
+  onChange(key) {
+    sessionSignals.noteWork(key);
+    sessionModel.noteTranscript(key); // a /model typed by hand is no turn, and that is known only now
+  },
 });
 
 // "Message all sessions" (message-all.js). It types through the same gate as the keyboard.
@@ -683,6 +688,7 @@ const messageAll = require('./message-all').createMessageAll({
   },
   answerTo: (session, what, sentAtMs) => sessionModel.answerTo(session, what, sentAtMs),
   onAnswer: (session, ...answer) => sessionModel.answered(session, ...answer),
+  turnEnd: (session) => sessionSignals.turnEnd(sessionTransitions.keyOf(session), session),
   turns: typingTurns, log,
 });
 // A session whose Claude Code did not connect to the app again after a restart.
@@ -699,6 +705,7 @@ const sessionModel = require('./session-model').createSessionModel({
   usedModels: async () => ((await tokenUsage.models({}))?.models || []).map(({ model }) => model),
   choose: (choice, ids) => messageAll.choose(choice, ids),
   tell: (id) => registry.sendToOwner(id, 'session-model-changed', id),
+  inTurn: (session) => sessionSignals.inTurn(sessionTransitions.keyOf(session), session),
 });
 // The list of tasks each of them keeps for itself, told of a transcript by the same watch.
 sessionTasks = require('./session-tasks').createSessionTasks({
@@ -760,6 +767,7 @@ planUse = require('./plan-use').createPlanUse({
   titleOf,
   noticeOn: () => settingsNow().planNotice === true, riseNoticeOn: () => settingsNow().riseNotice === true,
   programId: (session) => cliStatus.idInProgram(session),
+  inTurn: (session) => sessionSignals.inTurn(sessionTransitions.keyOf(session), session),
   halted: () => { const stop = driverStore.isHalted(); return stop.halted ? stop.reason || 'the global stop is on' : ''; },
 });
 planUse.registerIpc(ipcMain);

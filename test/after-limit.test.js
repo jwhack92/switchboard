@@ -340,6 +340,7 @@ test('the entry in the menu of a session: later, not any more, or now; none for 
   assert.match(entry({ untilMs: T0 + HOUR, goOn: true }).label, /^Do not go on after \d/);
   assert.deepEqual(entry({ untilMs: T0 - 1 }), { label: 'Continue now', does: 'now' });
   assert.deepEqual(entry({ untilMs: null }), { label: 'Continue now', does: 'now' });
+  assert.equal(entry({ untilMs: null }, { busy: true, turnOverMs: 5 }).does, 'now', 'only its workflow runs');
   for (const none of [entry(undefined), entry({ untilMs: null }, { live: false }), entry({ untilMs: null }, { busy: true }), entry({ untilMs: null }, {}, true)]) assert.equal(none, null);
 });
 

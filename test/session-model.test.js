@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { cut, load } = require('../test-support/source-cut');
 const { createSessionModel, readUse, readAnswerSince, MAX_BYTES } = require('../session-model');
 
 const at = (s) => new Date(1e12 + s * 1000).toISOString();
@@ -79,7 +80,7 @@ test('a long transcript is not read whole, and then the effort is not known', as
   assert.deepEqual(await use(p.file, 0), { model: 'claude-opus-5-5', set: '', effort: null });
 });
 
-function rig(t) {
+function rig(t, more) {
   const p = place(t);
   const handlers = {};
   const session = { projectFolder: 'p', _openedAt: 1e12, startedWith: { model: 'opus', effort: 'max' } };
@@ -90,7 +91,7 @@ function rig(t) {
     ipcMain: { handle: (channel, fn) => { handlers[channel] = fn; } }, projectsDir: p.dir, log: { warn() {} },
     findSession: (id) => ({ id, session: id === 'a' ? session : null }), idOf: () => session.id || 'a',
     usedModels: async () => { asked++; return ['claude-opus-5-5', 'unknown name', '<synthetic>']; },
-    choose: (...args) => { chosen.push(args); return { ok: true }; }, wait: async () => {}, tell: (id) => told.push(id),
+    choose: (...args) => { chosen.push(args); return { ok: true }; }, wait: async () => {}, tell: (id) => told.push(id), ...more,
   });
   return { ...p, session, model, chosen, told, asked: () => asked, call: (channel, ...args) => handlers[channel]({}, ...args) };
 }
@@ -184,4 +185,33 @@ test('/model typed by hand: the window is told, once, and only of what it shows'
   await h.model.noteTranscript(path.join('p', 'other.jsonl'));
   await h.model.noteTranscript(null);
   assert.deepEqual(h.told, ['a']);
+});
+
+test('/model typed by hand while a workflow runs: the window is told when the turn is known to be over', async (t) => {
+  const h = rig(t, { inTurn: () => h.runs });
+  h.session._cliBusy = true;
+  h.runs = true;
+  h.write(answer(1, 'claude-opus-5-5'));
+  await shown(h);
+  h.add(said(2, 'Set model to Haiku 5.5'));
+  await h.model.noteTranscript(path.join('p', 'a.jsonl'));
+  assert.deepEqual(h.told, [], 'after an Enter that is in doubt until the line is read');
+  h.runs = false;
+  await h.model.noteTranscript('a'); // main has read it (session-work.js)
+  assert.deepEqual(h.told, ['a']);
+});
+
+test('main tells it when the transcript of a session says something else about its turn', () => {
+  const calls = [];
+  let given;
+  load(cut('main.js', '// The agents and background shells of the running sessions, told of', '// "Message all sessions" (message-all.js).'), {
+    file: 'main.js',
+    globals: {
+      PROJECTS_DIR: '', activeSessions: new Map(), log: {}, sessionWork: null,
+      require: () => ({ createSessionWork: (parts) => { given = parts; } }),
+      sessionSignals: { noteWork: (key) => calls.push(['signals', key]) }, sessionModel: { noteTranscript: (key) => calls.push(['model', key]) },
+    },
+  });
+  given.onChange('a');
+  assert.deepEqual(calls, [['signals', 'a'], ['model', 'a']], 'the signals first: they say whether a turn runs');
 });

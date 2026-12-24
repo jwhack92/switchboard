@@ -6128,6 +6128,30 @@ test('typingGate: busy, turn ended, empty prompt: Hand off types plainly', () =>
   }
 });
 
+test('typingGate: main says that the turn is over: that counts though the hook, or a window that was loaded again, cannot tell', () => {
+  const overMs = STOP_MS + 1000;
+  for (const [name, over] of [['loaded again', { lastBusyAtMs: STOP_MS + 60000 }], ['no hook', { state: null }], ['no stop, it was interrupted', { state: hookState({ last_prompt_at: 1005, last_stop_at: 1000 }) }]]) {
+    const args = buttonArgs({ ...WAITING, ...over, turnOverMs: overMs, screen: scr('empty') });
+    assert.deepEqual(gateFacts(typingGate(args)), { allowed: true, override: false, reason: '', advice: '' }, name);
+    assert.equal(typingGate({ ...args, screen: scr('question') }).allowed, false, name);
+    assert.equal(typingGate({ ...args, screen: scr('unknown') }).override, true, name);
+    assert.equal(typingGate({ ...args, turnOverMs: undefined }).reason, WHY_BUSY, name);
+  }
+});
+
+test('typingGate: what this window typed, or the hook wrote, after that end counts more', () => {
+  const over = { ...WAITING, screen: scr('empty'), turnOverMs: STOP_MS + 1000, lastBusyAtMs: STOP_MS + 60000 };
+  assert.equal(typingGate(buttonArgs({ ...over, request: { phase: 'idle', atMs: STOP_MS + 1000, reason: '' } })).reason, WHY_BUSY);
+  assert.equal(typingGate(buttonArgs({ ...over, state: hookState({ last_prompt_at: STOP_MS / 1000 + 2, last_stop_at: STOP_MS / 1000 }) })).reason, WHY_BUSY);
+});
+
+test('typingGate: when nobody can say whether a turn runs, it is refused without the claim that one does', () => {
+  const args = buttonArgs({ ...WAITING, lastBusyAtMs: STOP_MS + 60000, turnUnsure: true, screen: scr('empty') });
+  const gate = typingGate(args);
+  assert.deepEqual([gate.allowed, gate.reason], [false, 'It is not certain that no turn of this session runs']);
+  assert.match(buttonModel(args).primary.title, /^It is not certain/);
+});
+
 test('typingGate: busy, turn ended, text in the box: asks first and names the text', () => {
   const args = buttonArgs({ ...WAITING, screen: scr('draft') });
   const gate = typingGate(args);
@@ -7695,4 +7719,23 @@ test('browser: an entry of a menu left open does only what its words still say',
   other.run(`globalThis.__entry = handoffMenuItems('${NEW_SID}').find((one) => one.does === 'primary')`);
   await pressEntry(other);
   assert.deepEqual(JSON.parse(other.run('JSON.stringify(handedOff)')), [NEW_SID], 'its own entry does it');
+});
+
+test('browser: Hand off while only a workflow keeps the session busy types the request, though this window saw the spinner come on late', async () => {
+  const h = boot();
+  h.run('const sessionSignals = new Map()'); // signals-client.js is loaded before
+  h.setSidecar(VM_SIDECAR);
+  h.setState(endedState(h));
+  h.busyEvent(true, h.now); // the window was loaded again: the spinner counts from now
+  await h.refresh();
+  assert.equal(h.control('primary').enabled, false, 'before: as if a turn ran');
+  h.run(`sessionSignals.set('${SID}', { busy: true, turnUnsure: true })`);
+  await h.refresh();
+  assert.match(h.control('primary').title, /^It is not certain/);
+  h.run(`sessionSignals.set('${SID}', { busy: true, turnOverMs: ${h.now - 1000} })`);
+  await h.refresh();
+  assert.deepEqual([h.control('primary').enabled, h.control('primary').asks], [true, false]);
+  await h.click('primary');
+  await h.advance(1500);
+  assert.deepEqual(h.sent, [[SID, REQUEST_LINE], [SID, '\r']]);
 });
