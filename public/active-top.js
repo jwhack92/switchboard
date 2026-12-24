@@ -96,7 +96,9 @@
     const started = new Map([...activePtyIds].map((id, i) => [id, i]));
     const ids = [...byId.keys()].sort((a, b) => (started.get(a) ?? -1) - (started.get(b) ?? -1));
     const settled = performance.now() > STARTS_MS;
-    const { kept, order } = Model.orderOf({ kept: before, active: ids, settled, priorOf: ListHand.priorIds, drawn: settled && !isSettled ? null : [...drawnIds] });
+    const { kept, order } = Model.orderOf({
+      kept: before, active: ids, settled, priorOf: ListHand.priorIds, drawn: settled && !isSettled ? null : [...drawnIds], runs: (id) => activePtyIds.has(id),
+    });
     isSettled = settled;
     if (kept.join() !== before.join()) localStorage.setItem(ORDER_KEY, JSON.stringify(kept));
     drawnIds = new Set(order);

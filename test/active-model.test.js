@@ -121,3 +121,10 @@ test('two windows that do not have the same cards leave each other alone, and no
   assert.deepEqual(orderOf({ kept, active: ['a', 'b', 'c'], drawn: ['a', 'b', 'c'] }).kept, ['a', 'b', 'c']);
   assert.deepEqual(orderOf({ kept: ['a', 'c'], active: ['c', 'b', 'a'], drawn: ['a', 'b', 'c'] }).kept, ['a', 'b', 'c']);
 });
+
+test('one that runs and is not in the list for a moment, as right after a /clear, keeps its place', () => {
+  const runs = (id) => id === 'b2';
+  const gone = orderOf({ kept: ['a', 'b2', 'c'], active: ['a', 'c'], drawn: ['a', 'b2', 'c'], runs });
+  assert.deepEqual(gone, { kept: ['a', 'b2', 'c'], order: ['a', 'c'] });
+  assert.deepEqual(orderOf({ kept: gone.kept, active: ['a', 'c', 'b2'], drawn: ['a', 'c'], runs }).order, ['a', 'b2', 'c']);
+});

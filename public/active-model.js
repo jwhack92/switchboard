@@ -35,9 +35,10 @@
    *   drawn    the cards this window has, or null before it had any. The order is one for all windows, and not
    *            all have the same cards (unread is each window's own): each takes away only those it had itself,
    *            and one that another window took away goes back to where it stands here
+   *   runs(id) whether it runs: right after a /clear such a one is not in the list for a moment, and comes back
    * { kept, order }: what to keep, and those to draw
    */
-  function orderOf({ kept, active, settled = true, priorOf = () => [], drawn = null }) {
+  function orderOf({ kept, active, settled = true, priorOf = () => [], drawn = null, runs = () => false }) {
     const now = new Set(active);
     let next = [...kept];
     const fresh = [];
@@ -52,7 +53,7 @@
       const over = drawn.slice(0, i).findLast((one) => next.includes(one));
       next.splice(next.indexOf(over) + 1, 0, id);
     });
-    if (settled) next = next.filter((id) => now.has(id) || (drawn && !drawn.includes(id)));
+    if (settled) next = next.filter((id) => now.has(id) || runs(id) || (drawn && !drawn.includes(id)));
     next = [...next, ...fresh].slice(-KEPT_MOST);
     return { kept: next, order: next.filter((id) => now.has(id)) };
   }
