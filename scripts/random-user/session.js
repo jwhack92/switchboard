@@ -584,7 +584,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       let { looks, tops = [], found } = own.length ? { looks: [], found: own } : await settle();
       if (cards && !found.length) {
         const still = LEAVES_LIST.has(step.kind) && placedAt === done - 1; // what a step did that was passed over nobody has seen
-        const moved = (now) => now.flatMap((top) => judgePlaces(placed.get(top?.window), top, { still, isNew: (id) => startedAt.get(id) > placedMs })).filter(({ rule }) => !ignore.includes(rule));
+        const moved = (now) => now.flatMap((top) => judgePlaces(placed.get(top?.window), top, { still, isNew: (id) => startedAt.get(id) > placedMs, goesOn: (id) => run.cleared.has(id) })).filter(({ rule }) => !ignore.includes(rule));
         if (moved(tops).length) { await sleep(500 * slower.times); tops = (await look()).tops || []; } // rows slide to a new place
         found = moved(tops);
         placed = new Map(tops.filter(Boolean).map((top) => [top.window, top]));
