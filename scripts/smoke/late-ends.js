@@ -48,8 +48,8 @@ async function runChecks(run, out, results) {
     if (before.paused || before.count !== 2) throw new Error(`the list is not one that goes on: ${js(before)}`);
     await quit();
     const lines = fs.readFileSync(lateFile, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
-    const closed = lines.find((line) => 'closed' in line)?.closed;
-    if (!(closed >= 5)) throw new Error(`the ends of ${closed} terminals were held back, not of 5: this shows nothing`);
+    const told = lines.find((line) => 'told' in line)?.told;
+    if (!(told >= 5)) throw new Error(`${told} terminals were told of after the databases were closed, not 5: this shows nothing`);
     const used = lines.filter((line) => line.used);
     if (used.length) throw new Error(`${used.length} uses of a closed database: ${used.map(({ sql, used: at }) => `${sql} ${at.slice(0, 5).join(' < ')}`).join(' | ')}`);
     const late = /^.*(?:not saved|connection is not open).*$/m.exec(fs.readFileSync(logFile, 'utf8'));
