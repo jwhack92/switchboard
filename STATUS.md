@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-24 15:11
+Last round: 2026-12-24 15:37
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-24 15:37 Electron 44: Windows checks 587 of 587, install and way back tried. Last suites are running.
 - 2026-12-24 15:11 6e1e969d is live and on main. Next: Electron 44 as its own update.
 - 2026-12-24 14:50 The crash at quit was the debugger of the checks, not the app. 6e1e969d is ready to install.
 - 2026-12-24 14:15 Ready to install: 6e1e969d (buttons, limits and failed turns while a workflow runs). A crash at quit on Linux is being looked for.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-23 03:25 03:27 8487 tests without a failure on 6bde2428; b6a52b0f with shorter menus published; twelve app sets run
 - 2026-12-23 03:13 03:15 6bde2428: the longest stop at the start is 0.7 s instead of 2.2 s; two more losses of lines repaired; suite f32 runs; 8 cloud jobs
 - 2026-12-23 02:59 03:00 aa25c76f published for the version after; 8420 tests without a failure on the state before it; 8 cloud jobs, one more loss of lines is being recorded
-- 2026-12-23 02:38 02:42 c7e989e4 local: no line and no character lost at a new size or a reload (full-screens 5 of 5); suite f31 runs
