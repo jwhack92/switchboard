@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const { load } = require('../test-support/source-cut');
 const PromptScreen = require('../public/prompt-screen');
+const SessionState = require('../public/session-state');
 
 const FILE = 'public/unsent-text.js';
 const RULE = '\u2500'.repeat(40);
@@ -32,7 +33,7 @@ function boot(t, { isLoading = false } = {}) {
   load(fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8'), {
     file: FILE,
     globals: {
-      window, document: { hasFocus: () => focus.is }, setTimeout, ...(isLoading ? {} : { openSessions }), sessionSignals: signals, isOwnedElsewhere: () => false,
+      window, SessionState, document: { hasFocus: () => focus.is }, setTimeout, ...(isLoading ? {} : { openSessions }), sessionSignals: signals, isOwnedElsewhere: () => false,
       handoffScreenRead: (id) => (boxes[id] === undefined ? null : { rows: ['', RULE, `${boxes.pointer || '\u276f'} ${boxes[id]}`, RULE, ''], cursorY: 2, cursorX: boxes.cursorX ?? 2 + boxes[id].length }),
     },
   });
@@ -247,4 +248,38 @@ test('whether text at a prompt can be the user\'s: typed since the last turn, or
   page.signals.set('a', { unsent: true });
   assert.equal(may(), true, 'the page was loaded again and knows of no keys');
   assert.equal(page.window.UnsentText.mayBeTyped('elsewhere'), true);
+});
+
+test('while a workflow runs text at the prompt is looked at once the turn is over', (t) => {
+  const page = boot(t);
+  const busy = { busy: true, busySinceMs: 40 };
+  page.show('a');
+  page.signal('a', busy);
+  page.boxes.a = 'and then the fence'; page.typed.a = 50;
+  page.show('b'); page.wait();
+  page.signal('a', { ...busy, turnUnsure: true });
+  page.wait();
+  assert.deepEqual(page.reports, []);
+  page.signal('a', { ...busy, turnUnsure: undefined, turnOverMs: 60 });
+  page.wait();
+  assert.deepEqual(page.reports, [['a', true]]);
+  page.signal('a', { ...busy, turnOverMs: 60 }); // an agent of it has ended
+  page.wait();
+  assert.equal(page.reports.length, 1);
+  assert.equal(page.window.UnsentText.holds('a'), true, 'before a stop it counts, too');
+});
+
+test('"busy" is older than several turns then: what was typed before the last one was sent with it', (t) => {
+  const page = boot(t);
+  const busy = { busy: true, busySinceMs: 40 };
+  page.show('a');
+  page.signal('a', { ...busy, turnOverMs: 45 });
+  page.boxes.a = 'run the tests'; page.typed.a = 50;
+  page.signal('a', { ...busy, turnOverMs: undefined, turnUnsure: true });
+  assert.equal(page.window.UnsentText.mayBeTyped('a'), true, 'an Enter alone may have begun nothing');
+  page.signal('a', { ...busy, turnUnsure: undefined });
+  assert.equal(page.window.UnsentText.mayBeTyped('a'), false);
+  page.signal('a', { ...busy, turnOverMs: 70 });
+  page.show('b'); page.wait();
+  assert.deepEqual(page.reports, [], 'only a suggestion of the program');
 });

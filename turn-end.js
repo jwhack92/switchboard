@@ -14,6 +14,8 @@
 //
 // The lines come from session-work.js, which follows the transcripts of the running sessions.
 
+const { mayBeInTurn } = require('./public/session-state');
+
 const SIDE = Buffer.from('"isSidechain":true');
 const USER = Buffer.from('"type":"user"');
 const ASSISTANT = Buffer.from('"type":"assistant"');
@@ -133,4 +135,25 @@ function turnEndNow({ endedMs, enterMs = 0, promptMs = 0, busyMs = null, nowMs }
   return nowMs >= untilMs ? { overMs: untilMs } : { isUnsure: true, untilMs };
 }
 
-module.exports = { createTurnEnd, turnEndNow, lineTime, NO_LINE_MS };
+/**
+ * For who has to do something once at the end of each turn, and hears of the signals of a session as they
+ * change. "Busy" can stay for many turns, and it can end without one in between.
+ * seen: a Map or a WeakMap, by the key. → (key, entry) => since when the turn can have run that has ended now, or null
+ */
+function createTurnsSeen({ seen = new Map(), now = Date.now } = {}) {
+  return (key, entry) => {
+    const was = seen.get(key);
+    if (mayBeInTurn(entry)) {
+      if (was) was.overMs = 0;
+      else seen.set(key, { sinceMs: entry.busySinceMs || now(), overMs: 0 });
+      return null;
+    }
+    const overMs = entry?.turnOverMs || 0;
+    // What comes after this end is of the next turn, also when that began before anybody saw it run.
+    if (entry?.busy) seen.set(key, { sinceMs: overMs, overMs });
+    else seen.delete(key);
+    return was && !(was.overMs && was.overMs === overMs) ? was.sinceMs : null;
+  };
+}
+
+module.exports = { createTurnEnd, turnEndNow, createTurnsSeen, lineTime, NO_LINE_MS };

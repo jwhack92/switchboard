@@ -101,9 +101,9 @@ async function readAnswerSince(file, what, sinceMs) {
 /**
  * findSession(id): { id, session } of a live one, by an earlier id too.
  * idOf(session): the id it has now. usedModels(): the names in the token store, the most used first.
- * choose(choice, ids): message-all.js. tell(id): to the window that shows it, that its answer is another one now.
+ * inTurn(session): whether a turn of it runs, or may run. choose(choice, ids): message-all.js. tell(id): to the window that shows it, that its answer is another one now.
  */
-function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModels, choose, tell = () => {}, log, now = Date.now, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModels, choose, tell = () => {}, inTurn = (session) => !!session._cliBusy, log, now = Date.now, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   const kept = new WeakMap(); // session record → { file, use: what readUse gave of it, model, effort: the newest this program said, left: the model from before it }
   let names = { list: [], atMs: -Infinity };
 
@@ -176,18 +176,18 @@ function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModel
 
   const looking = new Set(); // sessions whose transcript is read in a moment
 
-  /** A transcript was written. Between two turns that can be a /model or /effort typed by hand. */
+  /** A transcript was written, or main has read in it that a turn is over. Between two turns that can be a /model or /effort typed by hand. */
   async function noteTranscript(filename) {
     const id = path.basename(String(filename || ''), '.jsonl');
     const { session } = findSession(id);
     const mine = session && kept.get(session); // no window has asked for it: nobody shows it
-    if (!mine || session._cliBusy || session.exited || looking.has(session) || mine.file !== fileOf(session)) return;
+    if (!mine || inTurn(session) || session.exited || looking.has(session) || mine.file !== fileOf(session)) return;
     looking.add(session);
     const words = ({ model, effort }) => JSON.stringify([model, effort]);
     const before = words(mine);
     await wait(QUIET_MS);
     looking.delete(session);
-    if (session.exited || session._cliBusy) return; // the end of a turn is read anyway
+    if (session.exited || inTurn(session)) return; // the end of a turn is read anyway
     await use(id);
     if (words(mine) !== before) tell(idOf(session));
   }

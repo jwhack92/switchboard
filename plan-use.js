@@ -27,6 +27,8 @@ const { readingOf, cleanReadings, addReading, paceOf, averageOf, KEEP_MS } = req
 const { createGoOnQueue, NO_ANSWER_MS } = require('./go-on-queue');
 const { ALONE } = require('./typing-turns');
 const { createLimitWhy } = require('./limit-why');
+const { mayBeInTurn } = require('./public/session-state');
+const { createTurnsSeen } = require('./turn-end');
 
 const EARLY_MS = 45 * 60 * 1000;       // a limit met only shortly before it begins anew is no news
 const LOOK_AGAIN_MS = [400, 2000, 5000, 15000, 40000]; // the state of the program can come before its last line, on a busy computer long before
@@ -58,6 +60,7 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
  * noticeOn()        the setting
  * riseNoticeOn()    the one for a limit that rises fast (limit-why.js)
  * halted()          why everything automatic is stopped now, or ''
+ * inTurn(session)   whether a turn of it runs, or may run (session-signals.js): a workflow can go on after it
  * programId(session)   the id its Claude Code says it has, or null (cli-status.js): it knows of a /clear first
  * isAside(id)       the user set it aside (session-aside.js) or archived it
  * autoOn()          the setting goOnAfterLimit
@@ -66,7 +69,7 @@ const cleanWords = (text) => String(text ?? '').replace(/[\u0000-\u001f\u007f-\u
  */
 function createPlanUse({
   activeSessions, registry, log, load, save, findSession, noteLimit, noteFailed = () => {}, readLimit, lastUsage, recent, limit = async () => ({ error: 'no store' }), noteLimits = () => {},
-  titleOf, noticeOn, riseNoticeOn = () => false, halted, programId = () => null,
+  titleOf, noticeOn, riseNoticeOn = () => false, halted, programId = () => null, inTurn = (session) => !!session.sig?.busy,
   isAside = () => false, autoOn = () => false, lastDone = async () => '', turns = ALONE,
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
@@ -77,7 +80,8 @@ function createPlanUse({
   let words = cleanWords(saved.words) || 'continue';
   let hintsOff = HINTS.filter((kind) => Array.isArray(saved.hintsOff) && saved.hintsOff.includes(kind));
   const told = { five: Number(saved.told?.five) || 0, week: Number(saved.told?.week) || 0, rise: Number(saved.told?.rise) || 0 }; // the end of the span the note was about; rise: when it was told
-  const wasBusy = new WeakMap(); // record -> since when
+  const turnEnded = createTurnsSeen({ seen: new WeakMap(), now });
+  const backInTurn = new WeakSet(); // the records that came back while a turn ran, or nobody could say yet that none did
   const listed = new Set();      // the records that stopped at a limit, as the pages know them
   const limitIds = new WeakMap(); // record -> the id under which it stopped
   const goOn = new Map();        // the ones among them the user ticked -> the window that showed it then
@@ -285,7 +289,7 @@ function createPlanUse({
 
   async function look(session, sinceMs, { tries = LOOK_AGAIN_MS, onlyOpen = false, isWatched = false, isBack = false } = {}) {
     const lookedAt = findId(session);
-    const isRest = () => findId(session) === lookedAt && !session.exited && !session.sig?.busy;
+    const isRest = () => findId(session) === lookedAt && !session.exited && !inTurn(session);
     if (lookedAt === null) return;
     for (const [i, ms] of tries.entries()) {
       await new Promise((resolve) => { setTimer(resolve, ms); });
@@ -327,9 +331,13 @@ function createPlanUse({
   function cameBack(ids) {
     for (const id of ids) {
       const session = activeSessions.get(id);
-      if (session && !session.exited && !session.isPlainTerminal && !session.sig?.busy) look(session, 0, { tries: BACK_LOOK_MS, isBack: true });
+      if (!session || session.exited || session.isPlainTerminal) continue;
+      if (inTurn(session)) backInTurn.add(session); // its transcript is not read yet: the turn may be over, and only a workflow runs
+      else lookBack(session);
     }
   }
+
+  function lookBack(session) { look(session, 0, { tries: BACK_LOOK_MS, isBack: true }); }
 
   function findId(session) {
     for (const [id, one] of activeSessions) if (one === session) return id;
@@ -381,11 +389,12 @@ function createPlanUse({
     tellNotice(); // it may be set aside
     const session = activeSessions.get(id);
     if (!session || session.isPlainTerminal || !entry?.live) return;
-    if (entry.busy) {
-      queue.busy(session);
-      if (!wasBusy.has(session)) wasBusy.set(session, now());
+    const since = turnEnded(session, entry);
+    if (mayBeInTurn(entry)) {
+      if (!entry.turnUnsure) queue.busy(session); // after an Enter that is no proof yet
       return;
     }
+    if (backInTurn.delete(session)) lookBack(session);
     // One that is opened again, while a limit is used up: it may have stopped before.
     if (!seen.has(session)) {
       seen.add(session);
@@ -393,9 +402,7 @@ function createPlanUse({
       if (before.delete(id)) look(session, 0, { tries: ONE_LOOK_MS });
       else if ([last?.five, last?.week].some((part) => part?.percent >= 100 && part.resetsAtMs > now())) look(session, 0, { tries: ONE_LOOK_MS, onlyOpen: true });
     }
-    if (!wasBusy.has(session)) return;
-    const since = wasBusy.get(session);
-    wasBusy.delete(session);
+    if (since === null) return;
     queue.idle(session);
     look(session, since, { isWatched: true });
   }
@@ -625,7 +632,7 @@ function createPlanUse({
     const windowId = id ? registry.ownerId(id) : null;
     let answer;
     if (!id || session.exited) answer = { ok: false, why: 'It has ended.' };
-    else if (!session.sig?.limit || session.sig.busy || id !== limitIds.get(session)) return; // it goes on already, or there is nothing to go on with
+    else if (!session.sig?.limit || inTurn(session) || id !== limitIds.get(session)) return; // it goes on already, or there is nothing to go on with. If not, the notice has it
     else if (session.stopRequested || isAside(id)) return; // it can wait: that is what the user said last
     else if (!byHand && dueOf(session) > now()) { // another limit is used up since, or the clock was set back
       goOn.set(session, tickedIn);

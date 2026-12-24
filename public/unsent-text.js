@@ -10,7 +10,7 @@
 // Main keeps the mark (session-signals.js), session-state.js says when a row shows it.
 //
 // Reads when called: openSessions, isOwnedElsewhere, activeSessionId (app.js), sessionSignals
-// (signals-client.js), sessionAlerts (session-alerts.js), handoffScreenRead (ctx-handoff.js),
+// (signals-client.js), SessionState, sessionAlerts (session-alerts.js), handoffScreenRead (ctx-handoff.js),
 // PromptScreen, PromptTyping.
 
 (function () {
@@ -28,7 +28,8 @@
   }
 
   const waiting = new Set();            // terminals to look at when their turn has ended
-  const busySince = new WeakMap();
+  const busySince = new WeakMap();      // terminal -> when its last turn began
+  const over = new WeakSet();           // its turn is over, and its program says "busy" all the same: a workflow runs
   const inSight = new Set();            // left for another card of the grid, so still seen
   const marked = new WeakMap();         // terminal -> when its text was seen that had the mark: after a reload nobody knows of keys
   let shown = null;                     // the terminal the user looked at last
@@ -40,6 +41,7 @@
   const typedAt = (entry) => Math.max(window.PromptTyping.typedAt(entry), marked.get(entry) || 0);
   const boxOf = (read) => window.PromptScreen.promptBox(read) ?? window.PromptScreen.shellBox(read);
   const signalsOf = (entry) => sessionSignals.get(idOf(entry));
+  const inTurn = (entry) => SessionState.mayBeInTurn(signalsOf(entry));
 
   function report(entry, unsent) {
     if (!!signalsOf(entry)?.unsent !== unsent) window.api.reportUnsentText(idOf(entry), unsent).catch(() => {});
@@ -49,7 +51,7 @@
     setTimeout(() => {
       if (!isHere(entry)) return;
       if (window.sessionAlerts.isSeen(idOf(entry))) { inSight.add(entry); return; }
-      if (signalsOf(entry)?.busy) { waiting.add(entry); return; }
+      if (inTurn(entry)) { waiting.add(entry); return; }
       const read = handoffScreenRead(idOf(entry));
       const holds = holdsText(read, boxOf(read), { typedAt: typedAt(entry), busySince: busySince.get(entry) || 0 });
       if (holds !== null) report(entry, holds);
@@ -80,7 +82,7 @@
   }
 
   /** Text stands at its prompt now, as far as this window can tell. */
-  const holds = (entry) => !signalsOf(entry)?.busy && isTyped(entry);
+  const holds = (entry) => !inTurn(entry) && isTyped(entry);
 
   /** The same, also of what was typed since the turn began that runs now. */
   function isTyped(entry) {
@@ -114,7 +116,14 @@
   window.api.onSessionSignals((id, signals) => {
     const entry = all().length ? openSessions.get(id) : null;
     if (!entry) return;
-    if (signals?.busy) busySince.set(entry, signals.busySinceMs || 0);
-    else if (waiting.delete(entry)) look(entry);
+    if (SessionState.mayBeInTurn(signals)) {
+      // "Busy" can be older than several turns: then this one began just now. After an Enter alone that is not certain.
+      const began = !signals.turnUnsure && over.delete(entry) ? Date.now() : signals.busySinceMs || 0;
+      busySince.set(entry, Math.max(began, busySince.get(entry) || 0));
+      return;
+    }
+    if (signals?.busy) over.add(entry);
+    else over.delete(entry);
+    if (waiting.delete(entry)) look(entry);
   });
 })();

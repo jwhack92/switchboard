@@ -53,6 +53,9 @@
     return turn.running && signals.turnOverMs ? { running: false, sinceMs: null, by: 'transcript' } : turn;
   }
 
+  /** Whether a turn runs, or may run. "Busy" alone can be a workflow that goes on after it, for hours. In doubt it is a turn. */
+  const mayBeInTurn = (signals) => !!signals?.busy && !signals.turnOverMs;
+
   function turnByMarker(signals) {
     const busy = !!signals?.busy;
     const since = signals?.busySinceMs ?? null;
@@ -205,7 +208,7 @@
 
   const api = {
     LONG_TURN_MS, TURN_LAG_MS, STATE_ORDER, STATE_LABEL,
-    turnOf, sessionStateOf, isSetAside, callsUser, asideText, limitText, errorWord, stateText, shownState, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
+    turnOf, mayBeInTurn, sessionStateOf, isSetAside, callsUser, asideText, limitText, errorWord, stateText, shownState, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
   };
 
   if (typeof window !== 'undefined') window.SessionState = api;
