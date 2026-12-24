@@ -40,7 +40,9 @@ const LEADS_ON = new Set(['onCard', 'walk', 'moveCard', 'view', 'key', 'startSet
 // Steps that nobody makes to see another part of the list, and that open nothing.
 const LEAVES_LIST = new Set(['type', 'say', 'background', 'print', 'write', 'agents', 'context', 'pause', 'secondStart', 'fileFromOutside', 'cardSays', 'cardContext']);
 // With the cards on top: what has them in another order rightly. A step that was in a hurry can have been one of them.
-const MOVES_CARDS = new Set(['moveCard', 'onTop', 'quit', 'notice', 'clearIt', 'onCard']);
+// One that was archived and brought back stands last, as one that was stopped and started again.
+const MOVES_CARDS = new Set(['moveCard', 'onTop', 'quit', 'notice', 'archive', 'archiveAll', 'tidy']);
+const movesCards = ({ kind, act }) => MOVES_CARDS.has(kind) || (kind === 'onCard' && act === 'archive');
 const CARD_MS = 9000; // the words of a card are not read more often than every 4 s (active-top.js), and what they are read from comes a moment after its session
 // Steps in which a session can be stopped by an answer that is not looked at one by one.
 const STOPS_SOME = new Set(['archive', 'tidy', 'startSet', 'attempts', 'worktree', 'cloud', 'key', 'tab', 'merge', 'quit', 'switcher']);
@@ -564,7 +566,7 @@ async function runSteps(steps, { out, ignore = [], tell = () => {}, shoot = null
       let own = (acted?.found || []).filter(({ rule }) => !ignore.includes(rule));
       if (acted?.found) acted = true;
       done++;
-      if (MOVES_CARDS.has(step.kind)) placed = new Map();
+      if (movesCards(step)) placed = new Map();
       if (prints && done % 5 === 1) for (const { id } of SESSIONS.slice(6, 6 + begin)) if (isStarted(id) && !/\/clear/.test(typing.expected[id] || '')) await hands.sayTo(id, 'lines 150 60').catch(() => {});
       if (!acted) passedOver.set(step.kind, (passedOver.get(step.kind) || 0) + 1);
       else used.add(`${step.kind} ${step.act || step.view || step.query || step.from || step.how || step.end || step.text || step.key || step.label || step.set || step.field || step.which || ''}`.trim());

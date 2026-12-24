@@ -36,7 +36,7 @@ const CARDS = `(async () => {
     // It can have been drawn anew while main read.
     if (!el.isConnected || el.dataset.sessionId !== id) return { id };
     const st = stateForSession(session), context = handoffContextFill(id), flows = ActiveModel.flowsText(st.workflows);
-    return { id, flowsOpen: !el.querySelector('.card-flow-lines').hidden,
+    return { id,
       says: { state: text('.card-state'), context: el.querySelector('.card-context').hidden ? '' : text('.card-tokens'), agents: text('.card-agents'), workflows: text('.card-flows'), lines: el.querySelectorAll('.card-flow').length, ...(now && { words: text('.card-says') }) },
       should: {
         state: ActiveModel.stateWords(st, { pill: SessionState.pillFor(st), sinceMs: SessionState.turnOf(sessionSignals.get(id)).sinceMs, usedMs: SidebarModel.usedMs(session), nowMs: Date.now(), ago: SidebarModel.ageText }),
@@ -62,7 +62,7 @@ const CARDS = `(async () => {
   // As it is laid out: while it slides to its place it is elsewhere on the screen.
   const placeOf = (el) => { let px = 0; for (let at = el; at; at = at.offsetParent) px += at.offsetTop; return px; };
   const placed = [...document.querySelectorAll('#active-top > .active-cards > .session-item')].map((el) => ({
-    id: el.dataset.sessionId, top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight, ...cards.find(({ id }) => id === el.dataset.sessionId),
+    id: el.dataset.sessionId, grows: !!el.querySelector('.session-passage, .card-flow-lines:not([hidden])'), top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight, ...cards.find(({ id }) => id === el.dataset.sessionId),
   }));
   const label = head?.querySelector('.fold-label').textContent || '';
   return {
@@ -74,7 +74,9 @@ const CARDS = `(async () => {
     drawn: rows.map((el) => el.dataset.sessionId), onTop: idsOf('#active-top .session-item'), pinnedOnTop: idsOf('#pinned-top .session-item'),
     // Of a folder that shows its newest alone the others have no row.
     isWhole: (!head || !!document.getElementById('others-list')) && !document.querySelector('.older-fold-head.collapsed, [data-unfilled], .here-more'),
-    label, isFound: !!head?.classList.contains('is-found'),
+    // Alarms of sessions that this window does not list, or not yet: they stand above the cards (sidebar-layout.js).
+    unlisted: idsOf('#rowless-alarms .session-item'),
+    label,
     shouldSay: head && !filtered ? { n: below.length, folders: new Set(below.map(({ path }) => path)).size } : null,
     all: listed.filter(({ session }) => !isBehind(session)).map(({ session }) => session.sessionId),
     // What is worked with. One with neither a transcript nor a record is in no list (runs unseen, in watch.js).
@@ -124,6 +126,7 @@ function judgeCards(look) {
     const { n, folders } = look.shouldSay;
     if (!said || Number(said[1] === 'none' ? 0 : said[1]) !== n || Number(said[2]) !== folders) bad('the line counts wrong', `it says "${label}", and there are ${n} in ${folders} folders`);
   }
+  if (isOn && !look.filtered && look.unlisted.length) bad('an active session has no card', names(look.unlisted));
   if (isOn && differs(onTop, look.order)) bad('the cards are not in the order that was kept', `${names(onTop)}, and kept is ${names(inOrderOf(look.order, onTop))}`);
   if (look.size !== look.size2) bad('the cards have another size', `they are "${look.size}" and not "${look.size2}"`);
   for (const { id, says, should } of look.cards) {
@@ -158,8 +161,8 @@ function judgePlaces(was, look, { still = false, isNew = () => false } = {}) {
   if (differs(a, b)) bad('a card left its place', `the order was ${inOrderOf(a, b).map(nameOf).join(', ')}, and is ${inOrderOf(b, a).map(nameOf).join(', ')}`);
   if (!still) return found;
   if (was.keyboard && !look.keyboard) bad('the list lost the keyboard by itself', `it was on ${was.keyboard}`);
-  // Others came or went, or the room changed: then they get another size. A line for a workflow makes its card higher.
-  if (was.onTop.join() !== look.onTop.join() || was.size !== look.size || was.room !== look.room || was.scrolled !== look.scrolled || [...was.cards, ...look.cards].some((card) => card.flowsOpen)) return found;
+  // Others came or went, or the room changed: then they get another size. A line for a workflow, or one that a search found, makes its card higher.
+  if (was.onTop.join() !== look.onTop.join() || was.size !== look.size || was.room !== look.room || was.scrolled !== look.scrolled || was.unlisted.join() !== look.unlisted.join() || [...was.cards, ...look.cards].some((card) => card.grows)) return found;
   const moved = look.cards.find((card, i) => card.top !== was.cards[i].top || card.height !== was.cards[i].height);
   if (moved) {
     const from = was.cards.find(({ id }) => id === moved.id);
@@ -251,9 +254,11 @@ function createCardHands({ run, tools, steps }) {
       // Its own button, whatever is on screen.
       if (!await click(page, `${rowOf(id)} .session-stop-btn`)) return false;
       stopped.push(id);
-      if (!await comes(page, '.app-dialog', 10)) { noteStopped(id); return true; }
-      if (end === 'Escape') { await sleep(650); await page.escape(); return true; }
       noteStopped(id, false);
+      // Main can find something to lose, and it is asked about later than at once.
+      for (let i = 0; i < 60 && isAlive(id) && !await isThere(page, '.app-dialog'); i++) await sleep(50);
+      if (!await isThere(page, '.app-dialog')) return true;
+      if (end === 'Escape') { await sleep(650); await page.escape(); return true; }
       // It is asked once more when it began something meanwhile (askAndStop in app.js).
       for (let asked = 0; asked < 3 && await isThere(page, '.app-dialog'); asked++) {
         await sleep(650);
