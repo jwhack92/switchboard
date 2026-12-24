@@ -139,7 +139,7 @@ function createTasks(openedAt) {
 function createSessionWork({
   projectsDir, activeSessions, log, onChange = () => {}, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
-  const known = new WeakMap(); // record -> { tasks, onLine, turn, files: Map(file -> { offset, timer, reading, again }), reported }
+  const known = new WeakMap(); // record -> { tasks, onLine, turn, endedMs, files: Map(file -> { offset, timer, reading, again }), reported }
   const readings = new Set();
   let silence = null;
   let bytes = 0;
@@ -156,7 +156,7 @@ function createSessionWork({
   function stateOf(session) {
     let state = known.get(session);
     if (!state) known.set(session, state = {
-      ...createTasks(session._openedAt ?? 0), turn: createTurnEnd(session._openedAt ?? 0), files: new Map(), reported: 'null null',
+      ...createTasks(session._openedAt ?? 0), turn: createTurnEnd(session._openedAt ?? 0), endedMs: null, files: new Map(), reported: 'null null',
     });
     return state;
   }
@@ -181,8 +181,20 @@ function createSessionWork({
     };
   }
 
-  /** When its last turn ended, by its transcript. Null while one runs, and when that is not known. */
-  const turnEndedMs = (session) => (isRead(session) && known.get(session)?.turn.endedMs()) || null;
+  /**
+   * When its last turn ended, by its transcript. Null while one runs, and when that is not known: in the
+   * middle of a reading too, for the end that was read last can be one of many before the turn that runs.
+   */
+  function turnEndedMs(session) {
+    const { turn, endedMs } = (isRead(session) && known.get(session)) || {};
+    return endedMs && turn.endedMs() === endedMs ? endedMs : null;
+  }
+
+  /** Not the transcript of a conversation it has left: another program can go on with that one. */
+  function isItsOwn(session, name) {
+    const id = path.basename(name, '.jsonl');
+    return session.realSessionId ? session.realSessionId === id : activeSessions.get(id) === session;
+  }
 
   function report() {
     let next = Infinity;
@@ -226,7 +238,8 @@ function createSessionWork({
 
   async function readNew(session, name, place) {
     const { onLine: noteTask, turn } = stateOf(session);
-    const onLine = (line) => { noteTask(line); turn.onLine(line); };
+    const isOwn = isItsOwn(session, name);
+    const onLine = (line) => { noteTask(line); if (isOwn) turn.onLine(line); };
     const file = await fsp.open(name, 'r');
     try {
       const { size } = await file.stat();
@@ -264,6 +277,8 @@ function createSessionWork({
       }
     } while (place.again);
     place.reading = false;
+    const state = stateOf(session);
+    if (isItsOwn(session, name)) state.endedMs = place.unread ? null : state.turn.endedMs(); // what could not be read can have begun one
     report();
   }
 
