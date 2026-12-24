@@ -167,3 +167,11 @@ test('one that is unread in another window only does not make the two write the 
   }
   assert.deepEqual([one.cards(), two.cards()], [['run', 'a'], ['run', 'a', 'x']]);
 });
+
+test('for a screen reader what the line of all others opens is one level below it, and what a search finds is not', () => {
+  const page = boot({ stored: { othersOpen: '1' } });
+  const level = (selector) => page.list.querySelector(selector).getAttribute('aria-level');
+  assert.deepEqual([level('#si-run'), level('#others-head'), level('.project-header'), level('#others-list .older-fold-head')], ['1', '1', '2', '2']);
+  page.search(['c']);
+  assert.deepEqual([level('#others-list .project-header'), level('#si-c')], ['1', '2']);
+});
