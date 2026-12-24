@@ -72,6 +72,21 @@ test('the keyboard on that tab is still free for whoever asked, but not when the
   assert.equal(keyboardIsFree(), false);
 });
 
+test('Stop goes away while the session ends, and the keyboard is not lost with it', () => {
+  for (const isAsked of [false, true]) {
+    const { page, tab, seen, keyboardSomewhere } = somewhere();
+    const stop = seen(page.make('button'), true), question = seen(page.make('button'), true);
+    let press = null;
+    stop.addEventListener = (_type, run) => { press = run; };
+    load(cut('public/app.js', "terminalStopBtn.addEventListener('click'", '// --- Poll for active PTY sessions ---'), {
+      file: 'public/app.js', globals: { window: { keyboardSomewhere }, terminalStopBtn: stop, activeSessionId: 'a', confirmAndStopSession: () => { if (isAsked) question.focus(); else seen(stop, false); } },
+    });
+    stop.focus();
+    press();
+    assert.equal(page.document.activeElement, isAsked ? question : tab);
+  }
+});
+
 test('nobody loses the keyboard who has it', () => {
   const { page, seen, keyboardSomewhere } = somewhere({ ignoreHeldKey: () => assert.fail('nothing moved') });
   const field = seen(page.make('input'), true);
