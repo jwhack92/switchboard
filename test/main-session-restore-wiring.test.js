@@ -91,7 +91,7 @@ function boot({ platform = 'win32', record = null, mode, startup = true, running
     sessionHandover: createSessionHandover(), endedUnheard: createEndedUnheard({ lastOf: () => ({ history: '' }) }),
     sessionOutput: { printed() {}, flush() {}, flushAll() {}, drop() {} }, // test/session-output.test.js
     messageAll: { pageGone() {} }, pageTurns: { pageGone() {} },
-    scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } },
+    scheduleRuns: { quitting() { steps.push('runs'); } }, planUse: { shutdown() { steps.push('limits'); } }, nextMessages: { quitting() { steps.push('lists'); } }, isDbClosed: false,
     taskbar: { noteWindow() {} }, fromAnywhere: { start() {} },
     consoleLimitReason: () => null, keepFirstOutput() {},
     keptSessions: { isKept: (session) => !!session.isKept, isUnsure: () => unsure },
@@ -351,7 +351,7 @@ test('before-quit flushes and freezes before the kill loop', () => {
   });
   quit({});
   h.advance(60000);
-  assert.deepEqual(h.steps, ['write', 'runs', 'mcp', 'kill a', 'kill b', 'close the rest']);
+  assert.deepEqual(h.steps, ['write', 'lists', 'runs', 'mcp', 'kill a', 'kill b', 'close the rest']);
   assert.deepEqual(h.savedIds(), [['a', 'b']]);
 });
 
@@ -362,7 +362,7 @@ test('the Windows session ending (shutdown, log off) saves and freezes: no quit 
   h.session('a', first);
   h.session('b', second);
   first.fire('session-end');
-  assert.deepEqual(h.steps, ['write', 'runs', 'limits'], 'the runs and the sessions that wait for a limit are kept as they are too');
+  assert.deepEqual(h.steps, ['write', 'runs', 'limits', 'lists'], 'the runs, the sessions that wait for a limit and the next messages are kept as they are too');
   h.activeSessions.get('a').exited = true;
   second.fire('session-end');
   h.advance(60000);

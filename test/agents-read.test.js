@@ -201,6 +201,8 @@ test('a conversation is read on from a byte: whole lines only, and a line longer
 
 test('what a call does, in one line without tricks', () => {
   assert.equal(doingOf({ name: 'Bash', input: { command: 'npm test\n  && echo \u202Eevil' } }), 'Runs npm test && echo evil');
+  assert.equal(doingOf({ name: 'Bash', input: { command: 'npm test', description: 'Run the\n tests' } }), 'Run the tests');
+  assert.equal(doingOf({ name: 'PowerShell', input: { command: 'npm test', description: ' ' } }), 'Runs npm test');
   assert.equal(doingOf({ name: 'mcp__files__open', input: {} }), 'Uses files open');
   assert.equal(doingOf({ name: 'constructor', input: { x: 1 } }), 'Uses constructor');
   assert.equal(doingOf({ name: 'Read', input: { file_path: { a: 1 } } }), 'Uses Read');

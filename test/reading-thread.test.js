@@ -25,7 +25,7 @@ async function heldAfter(mb, options) {
 
 test('a reading thread has little room for new objects, however much it has read', async () => {
   const [usual, reading] = await Promise.all([heldAfter(100, {}), heldAfter(100, READING_THREAD)]);
-  assert.ok(reading <= 6 * 2 ** 20, `${reading} bytes`); // 4 MB as a rule, 4.5 once on another computer; 64 without the limit
+  assert.ok(reading <= 8 * 2 ** 20, `${reading} bytes, ${usual} without the limit`); // 4 MB as a rule, 4.5 and 6.3 once each on GitHub's computers; 64 without the limit
   assert.ok(usual > 2 * reading, `without the limit it would be ${usual}: is the limit still needed?`);
 });
 

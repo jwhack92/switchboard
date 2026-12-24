@@ -23,13 +23,13 @@ function transcript(t, entries) {
   fs.writeFileSync(file, entries.map((entry) => (typeof entry === 'string' ? entry : JSON.stringify(entry))).join('\n') + '\n');
   return file;
 }
-const NONE = { said: '', last: '', asks: '', doing: '', did: '', typed: '' };
+const NONE = { said: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '' };
 const of = (t, ...entries) => lastNow(transcript(t, entries));
 
 test('the beginning and the end of the last answer, and the call that has no result yet', async (t) => {
   assert.deepEqual(await of(t, user('Paint the gate'),
-    says(text('I looked at the gate.\n\nThe hinges are **fine**. Now I paint it.')), says(call('t1', 'Bash', { command: 'npm test' }))),
-  { ...NONE, said: 'I looked at the gate. The hinges are fine. Now I paint it.', last: 'The hinges are fine. Now I paint it.', doing: 'Runs npm test', did: 'Runs npm test' });
+    says(text('I looked at the gate.\n\nThe hinges are **fine**. Now I paint it.')), says(call('t1', 'Bash', { command: 'npm test', description: 'Run the tests' }))),
+  { ...NONE, said: 'I looked at the gate. The hinges are fine. Now I paint it.', last: 'The hinges are fine. Now I paint it.', doing: 'Run the tests', did: 'Run the tests' });
 });
 
 test('a call that has its result is over', async (t) => {
@@ -78,10 +78,30 @@ test('code, tables and headings are left out, unless the answer is only that', a
 });
 
 test('a turn without a word says its last call, and before that what it was asked', async (t) => {
-  const read = says(call('t1', 'Read', { file_path: '/w/gate.js' }));
-  assert.equal(await card(t, 'running', user('Paint'), read, result('t1')), 'Reads gate.js');
+  const read = says(call('t1', 'Bash', { command: 'cat gate.js | head', description: 'Look at the gate' }));
+  assert.equal(await card(t, 'running', user('Paint'), read, result('t1')), 'Look at the gate');
   assert.equal(await card(t, 'running', user('Paint'), says(text('Painted.')), user('And the fence?')), 'You: And the fence?');
   assert.equal(await card(t, 'running', user('Paint'), says(call('t1', 'TodoWrite', { todos: [] }))), 'You: Paint');
+});
+
+test('no command and no name of a file is ever on a card', async (t) => {
+  const calls = [['Bash', { command: 'cd /w && node -e 1' }], ['PowerShell', { command: 'Get-Item x' }], ['Read', { file_path: '/w/gate.js' }], ['Edit', { file_path: '/w/gate.js' }], ['Grep', { pattern: 'a+' }], ['mcp__x__y', {}]];
+  for (const [name, input] of calls) {
+    assert.equal(await card(t, 'running', user('Paint the gate'), says(call('t1', name, input))), 'You: Paint the gate', name);
+    assert.equal(await card(t, 'attention', user('Paint the gate'), says(call('t1', name, input))), 'You: Paint the gate', name);
+  }
+});
+
+test('what Claude noted since its last words is newer than they are', async (t) => {
+  const note = (thinking) => says({ type: 'thinking', thinking, signature: 's' });
+  const run = (id) => says(call(id, 'Bash', { command: 'npm test', description: 'Run the tests' }));
+  const shown = (...entries) => card(t, 'running', user('Paint'), ...entries);
+  assert.equal(await shown(says(text('I look at the gate first.')), run('t1'), result('t1'), note('The hinges are fine, so I paint it now.'), note(''), run('t2')), 'The hinges are fine, so I paint it now.');
+  assert.equal(await shown(note('The hinges come first.'), run('t1'), result('t1'), says(text('The hinges are done.')), run('t2')), 'The hinges are done.');
+  assert.equal(await shown(note(''), run('t1')), 'Run the tests');
+  assert.equal(await shown(note('The gate is old.'), says(text('Painted.')), user('And the fence?'), note('')), 'You: And the fence?');
+  // A finished one says its answer, not what it noted on the way.
+  assert.equal(await card(t, 'ready', user('Paint'), note('Nearly done.'), says(text('The gate is painted.'))), 'The gate is painted.');
 });
 
 test('interrupted before a word it says what it was asked, not the answer before that', async (t) => {
@@ -113,7 +133,7 @@ test('what no model said is not its last word, but an error is', async (t) => {
 
 test('while its question is not read from the screen, the call says it', async (t) => {
   assert.equal(await card(t, 'attention', user('Paint'), says(text('One thing.')), says(call('t1', 'AskUserQuestion', { questions: [{ question: 'Which color?' }] }))), 'Which color?');
-  assert.equal(await card(t, 'attention', user('Paint'), says(call('t1', 'AskUserQuestion', { questions: 7 }))), 'Uses AskUserQuestion');
+  assert.equal(await card(t, 'attention', user('Paint'), says(call('t1', 'AskUserQuestion', { questions: 7 }))), 'Has a question for you');
   assert.equal(await card(t, 'attention', user('Plan'), says(call('t1', 'ExitPlanMode', { plan: '# Paint' }))), 'Has a plan to approve');
 });
 
@@ -125,8 +145,8 @@ test('nothing of an agent, and of a line that is being written', async (t) => {
 test('it looks back only so far', async (t) => {
   const much = 'x'.repeat(700 * 1024);
   const entries = [user('Paint'), says(text('Long ago.'))];
-  for (let i = 0; i < 4; i++) entries.push(says(call(`t${i}`, 'Read', { file_path: 'a.js' })), result(`t${i}`, much));
-  assert.deepEqual(await of(t, ...entries), { ...NONE, did: 'Reads a.js' });
+  for (let i = 0; i < 4; i++) entries.push(says(call(`t${i}`, 'Bash', { command: 'cat a.js', description: `Look at part ${i}` })), result(`t${i}`, much));
+  assert.deepEqual(await of(t, ...entries), { ...NONE, did: 'Look at part 3' });
 });
 
 test('the worker answers for a session, and with null for one without a transcript', async (t) => {
@@ -144,7 +164,7 @@ test('a line longer than what is read at most is not read to its beginning', asy
   const file = path.join(dir, 'long.jsonl');
   const line = (type, content) => JSON.stringify({ type, message: { role: type, content } }) + '\n';
   fs.writeFileSync(file, line('user', [{ type: 'tool_result', tool_use_id: 'a', content: 'x'.repeat(12 * 1024 * 1024) }])
-    + line('assistant', [{ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'npm test' } }]));
+    + line('assistant', [{ type: 'tool_use', id: 'b', name: 'Bash', input: { command: 'npm test', description: 'Run the tests' } }]));
   let bytes = 0;
   const { open } = fs.promises;
   t.mock.method(fs.promises, 'open', async (...args) => {
@@ -153,6 +173,6 @@ test('a line longer than what is read at most is not read to its beginning', asy
     handle.read = async (...what) => { const got = await read(...what); bytes += got.bytesRead; return got; };
     return handle;
   });
-  assert.equal((await lastNow(file)).doing, 'Runs npm test');
+  assert.equal((await lastNow(file)).doing, 'Run the tests');
   assert.ok(bytes <= 2 * 1024 * 1024, `${bytes} bytes were read`);
 });

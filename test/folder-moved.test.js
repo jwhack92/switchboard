@@ -40,7 +40,7 @@ const SEED = `
   db.upsertCachedSessions(['a:/w/old', 'b:/w/old/inner/x', 'c:/w/old', 'd:/w/far'].map((s) => s.split(':')).map(([sessionId, projectPath]) => ({ sessionId, folder: 'f', projectPath })));
   db.setSessionAssignment('c', 'other', null);
   db.setSetting('project:/w/old', { chrome: true, addDirs: '/w/old/lib' }); db.setSetting('project:/w/new', { chrome: false }); db.setSetting('project:/w/older', { chrome: true });
-  db.setSetting('global', { hiddenProjects: ['/w/old/sub', '/z'], projectBaseDir: '/w/old', lastFileFolder: '/w/old/out', look: 'dark' });
+  db.setSetting('global', { hiddenProjects: ['/w/old/sub', '/z'], projectBaseDir: '/w/old', look: 'dark' });
   db.setSetting('sidebarProjectOrder', { v: 1, order: ['/z', '/w/old', '/w/new', '/w/older'] });
   db.setSetting('taskTrust', { '/w/old': { build: 'x' } });
 `;
@@ -85,7 +85,7 @@ test('everything that is kept by path goes along, and the sessions stay', { skip
     far: '/w/older', imports: [file, '/w/old/.claude/commands/schedule-x.md'], prompt: '/w/new',
     sessions: { a: ['/w/old', 'p'], b: ['/w/old/inner/x', 'inner'], c: ['/w/old', 'other'], d: ['/w/far', null] },
     settings: [null, { chrome: false, addDirs: '/w/new/lib' }, { chrome: true },
-      { hiddenProjects: ['/w/old/sub', '/w/new/sub', '/z'], projectBaseDir: '/w/new', lastFileFolder: '/w/new/out', look: 'dark' },
+      { hiddenProjects: ['/w/old/sub', '/w/new/sub', '/z'], projectBaseDir: '/w/new', look: 'dark' },
       { v: 1, order: ['/z', '/w/new', '/w/old', '/w/older'] }, { '/w/old': { build: 'x' } }],
   });
 });

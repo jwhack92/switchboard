@@ -73,4 +73,4 @@ async function runChecks(run, out, results) {
   console.log(`${bad.length ? 'FAIL' : 'PASS'} ${counted} quits, ${bad.length} of them bad${bad.length ? ` (${bad.join()})` : ''}, the slowest took ${slowest} ms`);
 }
 
-module.exports = { projects: { harbor: 'harbor' }, fill, runChecks, totalMs: 0 };
+module.exports = { projects: { harbor: 'harbor' }, fill, runChecks, totalMs: 0, SESSIONS };

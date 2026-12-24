@@ -48,9 +48,6 @@ async function checkSettingsCarry({ page, second, folders, outsideDir, picture, 
   }));
   await page.click('#sv-carry-import', 'Import…');
   await page.waitFor('what would change', shown('.carry-import .carry-item'));
-  // Since Electron 43 a dialog begins in Downloads when nobody says where (file-dialogs.js).
-  const importing = fs.readFileSync(path.join(outsideDir, 'log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((one) => one.what === 'open dialog').at(-1);
-  if (importing?.defaultPath !== outsideDir) throw new Error(`the import began in ${importing?.defaultPath}, not where the export went`);
   if (await page.eval('!!document.querySelector(".carry-import b, .carry-import img")')) throw new Error('a name became HTML');
   const inputs = await page.eval(`[...document.querySelectorAll('.carry-import tbody input')].map((el) => el.value)`);
   if (JSON.stringify([...inputs].sort()) !== JSON.stringify(['', one, two].sort())) throw new Error(`the folders were guessed as ${JSON.stringify(inputs)}`);

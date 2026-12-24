@@ -71,7 +71,7 @@ test('nor has the page itself, the README or a page of docs/', () => {
   const html = plain('public/index.html').map((one) => ({ ...one, text: one.text.replace(/<!--.*?-->|^(?!.*<).*$/g, '') }));
   assert.deepEqual(wrongIn('public/index.html', html), []);
   // Not for the user of the app: how it is built, and what an old version called something.
-  const others = ['customizing-colors.md', 'development.md', 'electron-44.md', 'keep-running.md', 'upgrade.md'];
+  const others = ['customizing-colors.md', 'development.md', 'keep-running.md', 'upgrade.md'];
   const docs = fs.readdirSync(path.join(ROOT, 'docs')).filter((name) => name.endsWith('.md') && !others.includes(name));
   assert.ok(docs.length >= 10, String(docs));
   for (const file of ['README.md', ...docs.map((name) => `docs/${name}`)]) assert.deepEqual(wrongIn(file, plain(file)), []);

@@ -95,14 +95,16 @@
 
   /**
    * What it is about, in a line or two: no model is asked for it.
-   *   now       session-now-read.js: { said, last, asks, doing, did, typed }
+   *   now       session-now-read.js: { said, last, asks, notes, doing, did, typed }
    *   question  the words of the question on its screen, when it asks
    */
   function saysOf(st, { now = null, question = '' } = {}) {
     if (st.errorText) return st.errorText;
     const asked = now?.typed ? `You: ${now.typed}` : '';    // nothing was written since
-    if (st.state === 'attention') return question || now?.doing || now?.last || asked;
-    if (st.state === 'running' || st.state === 'long' || st.waiting) return now?.last || now?.doing || now?.did || asked;
+    if (st.state === 'attention') return question || now?.doing || now?.notes || now?.last || asked;
+    if (st.state === 'running' || st.state === 'long' || st.waiting) {
+      return now?.notes || now?.last || now?.doing || now?.did || asked || now?.said || '';
+    }
     // The question at the end is what it waits for: the card has no room for all that stands before it.
     return asked || now?.asks || now?.said || '';
   }
