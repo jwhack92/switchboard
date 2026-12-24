@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-24 07:50
+Last round: 2026-12-24 08:19
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-24 08:19 Next after 7178b37e: 33328ef6 with Connect again. Electron 44 is being tried on Windows.
 - 2026-12-24 07:50 Version 7178b37e is ready: typing comes first on Windows, plain-word cards, and a deleted folder no longer keeps the app busy.
 - 2026-12-23 23:02 Next version 3de30acb: typing gets a higher priority on Windows, and a deleted folder no longer keeps the app busy. All checks run now.
 - 2026-12-23 22:19 Next update is frozen and in its last test round; a session's lost link comes next
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 23:17 Working through the night. Four reviews of tonight's changes are running before the final check; three new jobs for the update after.
 - 2026-12-22 23:05 The freeze repair has passed its checks: no text missing in 40 comparisons. The final check starts as soon as it is merged.
 - 2026-12-22 22:41 The repair for early messages is in. Last one: the freeze when switching among more than 8 sessions (2.3 s on the slow computer, none with the repair).
-- 2026-12-22 22:29 The Escape repair and the filter repair are in. Two repairs left: early messages and the freeze with many sessions.
