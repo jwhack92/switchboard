@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-23 16:46
+Last round: 2026-12-23 17:25
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-23 17:25 All 575 Windows checks passed; 5 more repairs of typed text joined, last test round runs.
 - 2026-12-23 16:46 Cards reviewed (11 faults repaired). Last tests of the next version: GitHub, update trial, full suite.
 - 2026-12-23 15:35 15:36 cards on top are built; next version 128b1748 in tests
 - 2026-12-23 14:47 Building: active sessions on top. The next version has the crash repairs and is in its last test rounds.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-22 21:17 GitHub's checks on Linux showed two new faults of the next update; both are being repaired.
 - 2026-12-22 21:14 Hovering a session shows nothing any more; Details is in its menu. Now seen and checked in the real app.
 - 2026-12-22 21:07 Expanded projects have Show fewer; two unsteady tests repaired. The details card is built and under review.
-- 2026-12-22 20:58 Two new cloud runs: all of today's click changes together, and the app on an overloaded computer.
