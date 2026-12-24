@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-24 11:47
+Last round: 2026-12-24 12:21
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-24 12:21 Limits and failed turns are seen while a workflow runs: built and reviewed, checks run (295e7a3e).
 - 2026-12-24 11:47 02514f57 ready to install. Next: limits and failed turns are noticed while a workflow runs; Electron 44 trial goes on.
 - 2026-12-24 11:40 Ready to install: buttons no longer wait for a workflow (02514f57).
 - 2026-12-24 11:13 Buttons no longer wait for a workflow: built and reviewed, all checks run on GitHub.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-23 01:33 The next update is ready and published (integ/features 912ecf4c). The version after is being tested: the grid without its long stop, clearer questions before a stop, steadier header.
 - 2026-12-23 01:17 Large find: the grid with 14 full terminals stood still for 43 s on opening, now 0.2 s (in the version after). Text lost at a new window size on Windows 11: solved in the measurements. The next update is in its last check.
 - 2026-12-23 00:59 Upgrade test done: nothing is lost on the way to the next update and back. The last sets of the real-app check run again alone. Found and repaired for the version after: a Stop button that jumped in narrow windows.
-- 2026-12-23 00:32 Final version of the next update: 8,200 tests done, the real-app check runs on both computers. The version after it now has the calmer list, project page and pages, and what used a limit.
