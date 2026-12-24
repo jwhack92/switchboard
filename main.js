@@ -4046,12 +4046,12 @@ ipcMain.on('terminal-input', (event, sessionId, data) => {
   // into a session the user is now looking at somewhere else.
   const windowId = registry.windowIdOf(event);
   if (registry.ownerId(liveId) != null && !registry.isOwner(liveId, windowId)) return;
-  if (typeAsUser(liveId, session, data) !== false) inputArrived.add(windowId);
+  if (typeAsUser(liveId, session, data, windowId) !== false) inputArrived.add(windowId);
 });
 
 /** What the user typed goes to its program, and to all that wait for what the user does. False when it did not get there. */
-function typeAsUser(liveId, session, data) {
-  if (nextMessages.typed(liveId, data) === false) return false; // of a message the user has just stopped
+function typeAsUser(liveId, session, data, windowId) {
+  if (nextMessages.typed(liveId, data, windowId) === false) return false; // of a message the user has just stopped
   sessionSignals.noteInput(session, liveId, data);
   session._typedAt = Date.now(); // session-answer.js
   if (!TERMINAL_REPLY.test(data)) session._keyAt = session._typedAt; // stop-rest.js
