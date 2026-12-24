@@ -50,14 +50,16 @@ const blocksOf = (entry) => {
 const wordsOf = (entry) => blocksOf(entry).filter((b) => b.type === 'text' && isText(b.text)).map((b) => b.text.trim()).join('\n\n');
 
 const fileName = (file) => textOf(file).split(/[\\/]/).pop();
+// What a command is for, in Claude's words, says more than the command.
+const commandOf = (i) => (isText(i.description) ? ['', i.description] : ['Runs', i.command]);
 const DOINGS = {
   Read: (i) => ['Reads', fileName(i.file_path)],
   Edit: (i) => ['Edits', fileName(i.file_path)],
   MultiEdit: (i) => ['Edits', fileName(i.file_path)],
   Write: (i) => ['Writes', fileName(i.file_path)],
   NotebookEdit: (i) => ['Edits', fileName(i.notebook_path)],
-  Bash: (i) => ['Runs', i.command],
-  PowerShell: (i) => ['Runs', i.command],
+  Bash: commandOf,
+  PowerShell: commandOf,
   Grep: (i) => ['Searches for', i.pattern],
   Glob: (i) => ['Looks for', i.pattern],
   WebFetch: (i) => ['Fetches', i.url],
@@ -67,7 +69,7 @@ const DOINGS = {
   Skill: (i) => ['Uses the skill', i.skill],
 };
 
-/** A tool call in one line: "Reads db.js", "Runs npm test". */
+/** A tool call in one line: "Reads db.js", "Run the tests", or "Runs npm test" when nothing is said about it. */
 function doingOf({ name, input }) {
   const said = Object.hasOwn(DOINGS, name) && isRecord(input) ? DOINGS[name](input) : null;
   if (said && isText(said[1])) return oneLine(said.join(' '));
