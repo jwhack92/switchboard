@@ -1,6 +1,21 @@
 # Electron 44
 
-Electron 41.0.3 to 44.5.1 (Chromium 146 to 152, Node 24.14 to 24.21) and better-sqlite3 12.8 to 13.0.3. What was found, what was done, and what still has to be seen on Windows. The first half is about `integ/features-after` of 23 December 2026, on Linux; [the report of 21 December](#the-report-of-21-december), on Windows with a much older version of the app, is below it.
+Electron 41.0.3 to 44.5.1 (Chromium 146 to 152, Node 24.14 to 24.21) and better-sqlite3 12.8 to 13.0.3. What was found, what was done, and what still has to be seen on Windows. The first half is about the version of 24 December 2026 (`integ/features-later`, 244db867: the active sessions stand on top as cards), on Linux. This change is that version and nothing else. [The report of 21 December](#the-report-of-21-december), on Windows with a much older version of the app, is below it.
+
+## To get it on Windows
+
+In the source folder you use. A second one made with `git worktree` has an empty data folder of its own.
+
+1. `node -v` says 22.12 or later, and `npm -v` 11.16 or later. If npm is older: `npm install -g npm@latest`.
+2. Quit Switchboard, also one started with `npm run try` from this folder: Windows does not replace a program that runs. With **Keep sessions running when Switchboard closes** on, sessions can go on over the change.
+3. `git fetch origin`, then `git checkout <this version>`. Note the version you had, for the way back: `git rev-parse --short HEAD` says it before the checkout.
+4. `npm install`. It fetches Electron and the database program, about 120 MB. Without the C++ tools it prints errors of node-gyp about better-sqlite3. They do not matter when it ends with "added" or "changed ... packages".
+5. `type node_modules\electron\dist\version` says 44.5.1.
+6. `npm start`.
+
+If step 4 is forgotten nothing breaks: this version also runs with the packages of the one before, on Electron 41. **Back**: the same steps with the version you noted. That one runs with the packages of this version too. Both were tried on Linux, with the first set of the smoke check.
+
+Nothing in the data changes. After it, go through [To see on Windows](#to-see-on-windows).
 
 ## What was different, and what was done
 
@@ -11,10 +26,29 @@ Electron 41.0.3 to 44.5.1 (Chromium 146 to 152, Node 24.14 to 24.21) and better-
 | 44: `clipboard.writeBuffer` is gone. Only the stand-in of the smoke check used it, to put files on the clipboard. | It uses `ClipboardItem` where there is one. |
 | `scripts/upgrade/day.js` made the data of the older version with the Electron of this one. better-sqlite3 12 loads only in its own. | It takes the Electron of the older version. |
 | better-sqlite3 13 has its programs in `prebuilds`, not in `build/Release`. | The test of the package asks for those of all systems. |
+| node-abi 4.28.0, which `@electron/rebuild` has, does not know Electron 44: the build of the native modules stopped at "Could not detect abi". | The lock file has 4.36.0. |
+| The V8 of 44 sorts in another way when the comparison answers by chance. `test/search-exact.test.js` mixed its lists like that, asked other questions than before, and had too few of one kind. No answer of the search was wrong. | The test mixes them itself: the same questions with each Electron. |
 
 The app itself needs nothing of 44: the same source passes the first set of the smoke check on Electron 41.0.3 with better-sqlite3 12 too.
 
-On Linux with 44.5.1 both sets of the smoke check pass, 42 and 455 checks, and the first one also with the app that `electron-builder --linux --dir` makes. The pictures of the first set are the same as with 41, but for times and ids.
+**The lock file** is that of the version before, with Electron 44.5.1, better-sqlite3 13.0.3 and what those two bring: `@electron/get` 5.1.0, its `env-paths`, `@electron-internal/extract-zip`, `undici`, a `node-addon-api`, and node-abi 4.36.0. 27 packages that only the older ones needed are gone. No other package has another version. js-yaml stays at 4.1.1: the 4.3.2 of 21 December (GHSA-5p4m-2wfm-xmqj) is no part of the change to Electron 44, and is still to be done.
+
+## What the checks said
+
+All on Linux, 24 December 2026. "Before" is `5b941543` with Electron 41.0.3.
+
+| | With 44.5.1 | Before |
+| --- | --- | --- |
+| `npm test` | 9,121 of 9,183 pass, 60 are skipped; one of the 2 that failed is repaired (`search-exact`), the other fails for root only | 2 more tests fail in an export without git, else the same |
+| `npm run smoke`, the first set | 42 of 42 | |
+| the same with the app of `electron-builder --linux --dir` | 42 of 42 | |
+| `npm run smoke -- --second` | 534 of 545 | the same 11 fail, see below |
+| `npm run smoke -- --active-top` | 9 of 9 | 9 of 9, the same pictures |
+| `scripts/upgrade`, there and back | all but one line of `due.js` | that line fails from 41 to 41 too |
+
+**The 11** begin with "a notice in both windows says that the limit is over"; the ten others fail because of it. It is a fault of the version before, and has nothing to do with Electron: a session that begins to work before main has heard that "continue" was typed keeps the mark "It got the message a moment ago" for a minute (`plan-use.js`, `sentAt`). With that mark set before the typing, in a copy, all 128 checks of that set pass with both Electrons. It is not repaired here.
+
+**What came since the first try of this change** (300 commits) uses nothing that 42 to 44 changed: no new dialog, clipboard, worker, permission, switch or print. New calls of Electron are `showInactive()` and `moveTop()`, for the windows that open behind the one used last, and the `focus` event that notes which one that is. Linux has no window manager here, so what Windows makes of them is in the list below.
 
 ## The breaking changes against this code
 
@@ -39,12 +73,26 @@ node-pty 1.1.0 is the same. It speaks N-API, so one build works in both.
 
 ## The data, there and back
 
-With the real apps, `scripts/upgrade/`, from 41.0.3 to 44.5.1, back, and forward again:
+With the real apps, `scripts/upgrade/`, both from an export, from `5b941543` with 41.0.3 to this version with 44.5.1, back, and forward again:
 
-- `run.js --only there,keys,back`: what is on screen, the database and the keys are as before in each direction.
+- `run.js`, all parts: what is on screen, the database and the keys are as before in each direction. The first start killed at ten moments, on a full disk and on one that cannot be written, loses nothing.
 - `day.js --only texts`: what the pages keep themselves (localStorage: texts not sent, sizes), there, back and there. Chromium 152 reads what 146 wrote, and the other way round.
-- `day.js --only goon`: 20 sessions of an app with Electron 41 go on without it. The one with 44 takes them over with their text, 41 takes them back, and 44 again.
+- `day.js --only goon`: 20 sessions of an app with Electron 41 go on without it. The one with 44 takes them over with their text, 41 takes them back, and 44 again. `onalone`: the same when they finish, ask, end or fail meanwhile.
+- `day.js --only starts,killed,due,atonce`: reopened sessions, an older version that was killed, a missed task that runs once, and two copies started at once.
 - `due.js` says FAIL for one line, "tells of nothing that was before it". It says the same from 41 to 41: it was written for `b5bfedf`, which keeps no list of runs.
+
+## Speed
+
+On Linux, 4 processors, no graphics card. The middle of the starts, and the lowest to the highest; 3,000 sessions in 60 folders.
+
+| | 41.0.3 | 44.5.1 |
+| --- | --- | --- |
+| First row of the list, 5 starts | 820 ms (780 to 831) | 690 ms (662 to 714) |
+| A session takes keys | 1270 ms (1224 to 1295) | 1122 ms (1105 to 1160) |
+| First row, nothing in the memory of the system, 3 starts | 1267 ms (1235 to 1334) | 1095 ms (1061 to 1115) |
+| All processes, nothing open | 681 MB (679 to 684) | 684 MB (683 to 688) |
+
+Twenty printing terminals, and the memory after ten minutes: not measured to the end yet.
 
 ## Installing
 
@@ -54,22 +102,27 @@ Tried on Linux with npm 11.16 and 12.2. npm 12 blocks the install script of node
 
 In a source folder of this version. Each line: what to do, and what should come.
 
-1. `npm -v`: 11.16 or later. Quit Switchboard, `npm install`: it ends without an error. `node_modules\electron\dist\version` says 44.5.1.
-2. `npm test`, `npm run smoke`, `npm run smoke -- --second`: nothing fails.
-3. `npm run try`: this version beside the one in use, on a copy of its data. The list, names, pins and groups are the same.
-4. In a session type, delete, paste text with `Ctrl+V`, copy with `Ctrl+C`. Letters, box lines and symbols look as in the other window, at 125, 150 and 200 percent. Drag the window from one screen to another with a different scaling: the text gets sharp, and no line is lost.
-5. Copy a picture (`Win+Shift+S`) and paste it into a session; copy two files in the Explorer and paste them. The picture is there, and the two paths.
-6. Copy from a terminal while a clipboard manager or a remote desktop is open: the text arrives, or the note says that it did not.
-7. Settings, Export to a file, choose a folder other than Downloads. Import from a file: the dialog opens in that folder. Cancel, quit, start, Import again: the same folder.
-8. The + for a project, Browse: it opens where the last project was chosen. Escape, then type into the search: the letters arrive.
-9. Settings, Try a notification, **Show an example**: it appears, and a click on it brings the app to the front.
-10. Minimize a window while its session prints for a minute, and bring it back: the last lines are there at once, with no gap.
-11. Let the computer sleep for some minutes while a session rests, and wake it: typing works, and the plan usage is new within a minute.
-12. In the message of a commit type `teh`: the red line is there, and it goes with the right word.
-13. Drag a session out of its window, and into another one: the picture at the pointer has no black corners.
-14. With **Keep sessions running when Switchboard closes** on: in the version with Electron 41 start a session and quit. Start this one: the session goes on with its text. Task Manager shows `switchboard-terminals.exe`. Then the same back.
-15. Press and release `Alt`, twice: the menu of the window opens and closes, and the terminal has the keyboard again.
-16. Installers: `npx electron-builder --win --dir`, delete `resources\app-update.yml` in `dist\win-unpacked`, then `npm run smoke -- --program dist\win-unpacked\Switchboard.exe`: nothing fails.
+1. `npm -v`: 11.16 or later. Quit Switchboard, `npm install`: it ends with "added" or "changed ... packages". `node_modules\electron\dist\version` says 44.5.1.
+2. `npm test`, `npm run smoke`, `npm run smoke -- --second`: nothing fails, except perhaps the eleven named under [What the checks said](#what-the-checks-said). If other ones fail: do they fail in the version before, too?
+3. A push of this version to the branch `check/windows` runs all checks of the app on GitHub, on the console of Windows 11. It was not done for this version. `node scripts/upgrade/run.js <folder of the version before>` tries the way there and back; how to get that folder stands at its top.
+4. `npm run try`: this version beside the one in use, on a copy of its data. The list, names, pins and groups are the same.
+5. In a session type, delete, paste text with `Ctrl+V`, copy with `Ctrl+C`. Letters, box lines and symbols look as in the other window, at 125, 150 and 200 percent. Drag the window from one screen to another with a different scaling: the text gets sharp, and no line is lost.
+6. Copy a picture (`Win+Shift+S`) and paste it into a session; copy two files in the Explorer and paste them. The picture is there, and the two paths.
+7. Copy from a terminal while a clipboard manager or a remote desktop is open: the text arrives, or the note says that it did not.
+8. Settings, Export to a file, choose a folder other than Downloads. Import from a file: the dialog opens in that folder. Cancel, quit, start, Import again: the same folder.
+9. The + for a project, Browse: it opens where the last project was chosen. Escape, then type into the search: the letters arrive.
+10. Settings, Try a notification, **Show an example**: it appears, and a click on it brings the app to the front.
+11. Minimize a window while its session prints for a minute, and bring it back: the last lines are there at once, with no gap.
+12. Let the computer sleep for some minutes while a session rests, and wake it: typing works, and the plan usage is new within a minute.
+13. In the message of a commit type `teh`: the red line is there, and it goes with the right word.
+14. Drag a session out of its window, and into another one: the picture at the pointer has no black corners.
+15. With **Keep sessions running when Switchboard closes** on: in the version with Electron 41 start a session and quit. Start this one: the session goes on with its text. Task Manager shows `switchboard-terminals.exe`. Then the same back.
+16. Press and release `Alt`, twice: the menu of the window opens and closes, and the terminal has the keyboard again.
+17. Installers: `npx electron-builder --win --dir`, delete `resources\app-update.yml` in `dist\win-unpacked`, then `npm run smoke -- --program dist\win-unpacked\Switchboard.exe`: nothing fails.
+18. Three windows on two screens, sessions in each, the keyboard in the second one. Quit, start, **Reopen**: the second window is in front and has the keyboard, no other one takes it, and each window is where it was. New since the first try, and only Windows has the rules for who may come to the front.
+19. The cards on top of the list, with two, six and twelve sessions, at 125, 150 and 200 percent: no word is cut in the middle of a letter, and a card dragged with the mouse lands where it was dropped. In high contrast (`Left Alt+Left Shift+Print Screen`) the card on screen can be read.
+20. The grid with twelve sessions, at 125 and 150 percent, with a graphics card: letters stand at the same place in a card that has just come into view and in one that was there, and no column is missing at the right edge.
+21. Task Manager with 20 sessions after an hour: the memory of all `electron.exe` together is about what it was with 41. ANGLE is part of every process now, and Linux without a graphics card says little about the one that draws.
 
 # The report of 21 December
 
