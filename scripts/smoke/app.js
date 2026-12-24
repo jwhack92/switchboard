@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const WebSocket = require('ws');
+const { describeHang } = require('./hang');
 const { createLogErrors } = require('./log-errors');
 
 const repo = path.join(__dirname, '..', '..');
@@ -90,7 +91,11 @@ class Page {
     if (this.closed) return Promise.reject(new Error('the window closed'));
     const id = ++this.seq;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`no answer to ${method} in ${ms / 1000} s`)); }, ms);
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        if (method === 'Runtime.evaluate' && ms >= 10000) this.onSilent?.();
+        reject(new Error(`no answer to ${method} in ${ms / 1000} s`));
+      }, ms);
       const done = (settle) => (value) => { clearTimeout(timer); settle(value); };
       this.pending.set(id, { resolve: done(resolve), reject: done(reject) });
       this.ws.send(JSON.stringify({ id, method, params }));
@@ -312,6 +317,7 @@ class App {
       if (this.pages.some((page) => page.targetId === target.id)) continue;
       const page = await new Page(target, (text) => this.errors.push(text), this).open();
       this.pages.push(page);
+      page.onSilent = () => { if (!this.isLookedAt) { this.isLookedAt = true; void describeHang(this); } };
       if (pointer) await page.pointerAway();
     }
     return this.pages;
