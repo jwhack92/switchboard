@@ -28,6 +28,8 @@ function agentWriter({ home, cwd, session }) {
     begin({ id, run, name, type = 'Explore', phase, call: toolUseId = `toolu_${id}`, task, ms }, ...said) {
       const file = fileOf(id, run);
       fs.mkdirSync(path.dirname(file), { recursive: true });
+      // Claude Code makes it when the workflow starts. On Linux a file in a folder that is new at that moment is not told.
+      if (run) fs.mkdirSync(path.join(dir, 'workflows', 'scripts'), { recursive: true });
       fs.writeFileSync(file.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: type, description: name, ...(run ? { workflowPhase: phase } : { toolUseId }) }));
       fs.writeFileSync(file, line('user', task, ms) + said.join(''));
     },
@@ -45,7 +47,6 @@ async function checkWorkflow({ page, w, picture }) {
   await page.waitFor('its overview in place of a conversation', `${seen('#agents-overview')} && !${seen('#jsonl-viewer-body')} && !${seen('#jsonl-viewer-header')} && ${texts('.ago-numbers')}.replace(' of 3', '') === '3 agents done'`);
   await page.waitFor('a line for each phase', `${texts('.ago-phase-name')} === 'Look|Judge'`);
   const kept = path.join(w.dir, 'workflows');
-  fs.mkdirSync(kept, { recursive: true });
   fs.writeFileSync(path.join(kept, 'wf_smoke.json'), JSON.stringify({ runId: 'wf_smoke', workflowName: 'look-at-the-buoys', summary: `Says the color of each buoy ${HOSTILE}`, status: 'completed', startTime: Date.now() - 300000, durationMs: 180000, totalTokens: 123000,
     phases: [{ title: 'Look', detail: 'one for each buoy' }, { title: 'Judge' }, { title: 'Repair' }], logs: ['two are done'], result: Array.from({ length: 200 }, (_, i) => ({ buoy: i, color: `violet ${HOSTILE}` })) }));
   await page.waitFor('its end', `${texts('.ago-state .ag-state')} === 'Done in 3m' && ${texts('.ago-numbers')} === '3 of 3 agents done \u00b7 \u2193 123k tokens' && ${texts('.ago-phase-name')} === 'Look|Judge|Repair'`, 15000);
