@@ -67,14 +67,12 @@ jobs:
         run: |
           npm run bundle:codemirror
           D='C:\crash'; mkdir -p /c/crash
-          K='HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
-          MSYS2_ARG_CONV_EXCL='*' reg add "$K" /v DumpFolder /t REG_EXPAND_SZ /d "$D" /f > /dev/null
-          MSYS2_ARG_CONV_EXCL='*' reg add "$K" /v DumpType /t REG_DWORD /d 1 /f > /dev/null
-          MSYS2_ARG_CONV_EXCL='*' reg query "$K" | tr -d '\r' | grep Dump | tr -s ' ' | sed 's/^/NOTE reg /' >> smoke.log
+          pwsh -NoProfile -File scripts/dumps-on.ps1 > reg.log 2>&1 || true
+          tail -n 3 reg.log | tr -d '\r' | sed 's/^/NOTE reg /' >> smoke.log
           CDB=$(ls "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" 2>/dev/null || true)
           [ -n "$CDB" ] || { choco install -y --no-progress windows-sdk-10-version-2104-windbg > choco.log 2>&1 || true; CDB=$(ls "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" 2>/dev/null || true); }
           echo "NOTE cdb: ${CDB:-none}" >> smoke.log
-          declare -A good bad; ok=0; until=$((SECONDS + 840)); shown=0
+          declare -A good bad; ok=0; until=$((SECONDS + ${TRY_S:-840})); shown=0
           while [ $SECONDS -lt $until ]; do
             for way in asis nodebug nodebug; do
               if WAY=$way node scripts/smoke/run.js --keys-first --out smoke-output/now > one.log 2>&1; then good[$way]=$((${good[$way]:-0}+1)); else
@@ -88,10 +86,10 @@ jobs:
           for way in asis nodebug; do echo "NOTE total $way: ${good[$way]:-0} good, ${bad[$way]:-0} bad" >> smoke.log; done
           ls /c/crash | tr '\n' ' ' | cut -c1-200 | sed 's/^/NOTE dumps: /' >> smoke.log; echo >> smoke.log
           for way in nodebug asis; do
-            f=$(ls /c/crash/$way.*.keep 2>/dev/null | head -1); { [ -n "$f" ] && [ -n "$CDB" ]; } || continue
+            f=$(ls /c/crash/$way.*.keep 2>/dev/null | head -1 || true); { [ -n "$f" ] && [ -n "$CDB" ]; } || continue
             MSYS2_ARG_CONV_EXCL='*' timeout 420 "$CDB" -z "$(cygpath -w "$f")" -y 'srv*C:\sym*https://symbols.electronjs.org;srv*C:\sym*https://msdl.microsoft.com/download/symbols' -c '.ecxr; kc 30; q' > "cdb-$way.log" 2>&1 || true
             echo "NOTE stack of $way" >> smoke.log
-            sed -n '/Call Site/,$p' "cdb-$way.log" | grep -v '^quit' | cut -c1-110 | head -30 | sed 's/^/NOTE /' >> smoke.log
+            sed -n '/Call Site/,$p' "cdb-$way.log" | grep -v '^quit' | cut -c1-110 | head -30 | sed 's/^/NOTE /' >> smoke.log || true
             [ $(grep -c . "cdb-$way.log") -gt 5 ] || { tail -n 5 "cdb-$way.log" | sed 's/^/NOTE /' >> smoke.log; }
           done
           echo "PASS end" >> smoke.log

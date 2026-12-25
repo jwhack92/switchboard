@@ -29,6 +29,7 @@ Nothing in the data changes. After it, go through [To see on Windows](#to-see-on
 | node-abi 4.28.0, which `@electron/rebuild` has, does not know Electron 44: the build of the native modules stopped at "Could not detect abi". | The lock file has 4.36.0. |
 | **The Node.js of 44 takes small buffers out of blocks of 64 KB, not 8 KB**, and one that is kept holds its whole block. Main keeps the lines of each terminal in small packed pieces for a page that crashes (`terminal-copy.js`, newer than the first try of this change). With twenty sessions that print, main grew by 5 MB a minute, for all of the 20 minutes that were measured; with 41 it did not. | Each piece has memory of its own size (`test/terminal-copy-room.test.js`). |
 | The V8 of 44 sorts in another way when the comparison answers by chance. `test/search-exact.test.js` mixed its lists like that, asked other questions than before, and had too few of one kind. No answer of the search was wrong. | The test mixes them itself: the same questions with each Electron. |
+| On Linux the number 42 is an open pipe in main with 44. A page that asks to run a scheduled task and names the number 42 as its file made main read from it, without an end. Only the check of all questions does that. | `schedule-ipc.js` refuses what is not a text. |
 
 The app itself needs nothing of 44: the same source passes the first set of the smoke check on Electron 41.0.3 with better-sqlite3 12 too.
 
