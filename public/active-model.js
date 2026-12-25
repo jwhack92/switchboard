@@ -37,6 +37,7 @@
     card.agents[at] -= 1;
     return true;
   };
+  const linesTo = (most) => (card) => card.lines > most && !!(card.lines -= 1);
   const without = (part) => (card) => { const had = card[part]; card[part] = false; return had; };
   const flowsTo = (most) => (card) => {
     if (card.flows <= most) return false;
@@ -46,10 +47,13 @@
   };
   // What is given up when there is no room for all of it, and in this order.
   const GIVES_UP = [
-    without('asks'), agentsTo(2), agentsTo(1), (card) => card.lines > 2 && !!(card.lines -= 1),
+    without('asks'), agentsTo(2), agentsTo(1), linesTo(2),
     // In all cards at once: a workflow that looks another way in the next card reads as something else.
     (_, all) => { const long = all.filter((card) => card.flows > 0 && !card.isLine); for (const card of long) card.isLine = true; return long.length > 0; },
     agentsTo(0), flowsTo(3), without('next'), without('now'), flowsTo(1),
+    // In all at once too. One that is nearly full says so in its band then.
+    (_, all) => { const had = all.filter((card) => card.context); for (const card of had) card.context = false; return had.length > 0; },
+    linesTo(1),
   ];
 
   /**

@@ -336,7 +336,7 @@ async function runChecks(run, out, results) {
     for (const session of SESSIONS.slice(2, 6)) await open(session);
     await away();
     await count(6);
-    await size(1280, 600);
+    await size(1280, 680);
     await page.waitFor('two lines each', `document.querySelector('.active-cards').dataset.size === 'two'`);
     const ids = () => page.eval(`${CARDS}.map((el) => el.dataset.sessionId)`);
     same('the new ones came last', await ids(), SESSIONS.slice(0, 6).map(({ id }) => id));
