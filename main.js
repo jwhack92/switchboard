@@ -2794,10 +2794,12 @@ ownUse.registerIpc(ipcMain);
 const cardTextModel = () => settingsNow().cardTextModel;
 cardTexts = require('./card-texts').createCardTexts({
   registry, log, titleOf, load: () => getSetting('cardTextsKept'), save: (list) => setSetting('cardTextsKept', list),
+  loadStarts: () => getSetting('cardTextStarts'), saveStarts: (list) => setSetting('cardTextStarts', list),
   settings: () => ({ isOn: settingsNow().cardTexts, model: cardTextModel() }),
   entryOf: (id) => sessionSignals.entry(id), standing: (id) => sessionFiles.standing(id),
   haltedNow: () => driverStore.isHalted().halted,
-  isLimited: () => planUse.ahead()?.kind === 'reached' || [...activeSessions.values()].some((session) => session.sig?.limit?.untilMs > Date.now()),
+  // A limit of one model says nothing of the small one that writes these.
+  isLimited: () => planUse.isUsedUp() || [...activeSessions.values()].some(({ sig }) => sig?.limit?.untilMs > Date.now() && !sig.limit.isOfModel),
   isSeen: (windowId) => { const win = registry.windowById(windowId); return !!win && win.isVisible() && !win.isMinimized(); },
   once: require('./claude-once').createOnce({
     tag: 'card-texts', log, spawn: (...args) => require('./spawn-off-main').spawn(...args), env: cleanPtyEnv,
@@ -2821,6 +2823,7 @@ const compactPoints = require('./compact-points').createCompactPoints({
     const note = await fs.promises.readFile(path.join(claudeCtxDir(), id + '.json'), 'utf8').then(JSON.parse).catch(() => null);
     return Number.isSafeInteger(note?.context_window_size) ? note.context_window_size : 0;
   },
+  startedAt: (id) => sessionSignals.entry(id)?.spawnedAtMs || 0,
   load: () => getSetting('compactPoints'), save: (measured) => setSetting('compactPoints', measured),
 });
 compactPoints.registerIpc(ipcMain);

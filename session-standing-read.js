@@ -20,6 +20,9 @@ const PIECE_CHARS = 3000;             // of one: its beginning and its end
 const BYTES_MAX = 32 * 1024 * 1024;   // a night of work since the last message; further back it is left out
 const LOOKED_AT = 100_000;            // of one text
 
+const RESULTS_KEPT = 20;                // the answer to a question comes right after it
+const RESULT_CHARS = 20_000;
+
 const RESULTS = /"tool_use_id":"([^"\\]+)"/g;
 const NO_TASK = /^(?:!|\/clear\b)/;
 
@@ -47,6 +50,7 @@ const asksOf = ({ name, input }) => (name === 'ExitPlanMode' ? 'Has a plan for y
 async function standingOf(file) {
   const pieces = [];
   const answered = new Set();
+  const results = new Map();   // id of a call → the line with its result, of the last ones looked at
   let wordsMs = 0, typedMs = 0, typed = 0, said = 0, left = SAID_CHARS;
   let isThisTurn = true;
   let isOwnCommand = false;    // the next typed line is the command that this answer belongs to
@@ -59,11 +63,26 @@ async function standingOf(file) {
     said += 1;
     left -= shown.length;
   };
+  /** The user chose an answer. For the text on the card it is the same as if it had been typed. */
+  const decided = (id, line) => {
+    let entry = null;
+    try { entry = JSON.parse(line || ''); } catch { return; }
+    const result = Array.isArray(entry?.message?.content) && entry.message.content.find((one) => one?.tool_use_id === id);
+    if (!result) return;
+    wordsMs ||= timeOf(entry);
+    typedMs ||= timeOf(entry);
+    const words = result.is_error === true ? '' : plain(messageWords(result.content), LOOKED_AT);
+    if (words) pieces.push({ who: 'user', text: beginning(words, TYPED_CHARS) });
+  };
   for await (const { line } of linesFromEnd(file, undefined, {}, BYTES_MAX)) {
     const isUser = line.includes('"type":"user"');
     if (!isUser && !line.includes('"type":"queued_command"') && !line.includes('"type":"assistant"')) continue;
     if (isUser && line.includes('"tool_use_id":"')) {
-      if (isThisTurn) for (const [, id] of line.matchAll(RESULTS)) answered.add(id);
+      if (isThisTurn) for (const [, id] of line.matchAll(RESULTS)) {
+        answered.add(id);
+        if (line.length <= RESULT_CHARS) results.set(id, line);
+        if (results.size > RESULTS_KEPT) results.delete(results.keys().next().value);
+      }
       continue;
     }
     let entry;
@@ -73,7 +92,13 @@ async function standingOf(file) {
     if (entry.type === 'assistant') {
       if (entry.isApiErrorMessage === true || entry.message?.model === '<synthetic>') continue;
       const body = Array.isArray(entry.message?.content) ? entry.message.content.filter(isRecord) : [];
-      if (isThisTurn) for (const block of body) if (block.type === 'tool_use' && !answered.has(block.id)) sayPiece('asks', plain(asksOf(block), PIECE_CHARS), timeOf(entry));
+      if (isThisTurn) {
+        for (const block of body) {
+          if (block.type !== 'tool_use') continue;
+          if (!answered.has(block.id)) sayPiece('asks', plain(asksOf(block), PIECE_CHARS), timeOf(entry));
+          else if (asksOf(block)) decided(block.id, results.get(block.id));
+        }
+      }
       const words = messageWords(body);
       if (words.trim()) sayPiece('claude', plain(prose(words), PIECE_CHARS), timeOf(entry));
     } else if (entry.type === 'user') {

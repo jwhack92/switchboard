@@ -53,8 +53,8 @@ function list() {
   return Array.isArray(recs) ? recs : [];
 }
 
-// Helpers of the app, and nobody's work: one words the spoken summaries (speech-ipc.js), one answers from the notes (ask-notes-answer.js).
-const HELPERS = ['speech-summary-warm', 'ask-notes-warm'];
+// Helpers of the app, and nobody's work: one words the spoken summaries (speech-ipc.js), one answers from the notes (ask-notes-answer.js), and one writes where a session stands (card-texts.js).
+const HELPERS = ['speech-summary-warm', 'ask-notes-warm', 'card-texts'];
 
 /** The scheduled runs that go on without a terminal ("run now"): [{ label, projectPath }], as the tasks tell theirs. mine: not those of another Switchboard. */
 function running({ mine = false } = {}) {

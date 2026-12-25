@@ -25,7 +25,7 @@ function boot() {
       fs: { promises: { readFile: async (file) => { h.facts.push(file); return '{"context_window_size":200000}'; }, mkdir: async (dir) => h.facts.push(dir) } },
       getSetting: (key) => h.kept.get(key), setSetting: (key, value) => h.kept.set(key, value), settingsNow: () => h.settings, titleOf: (id) => id,
       registry: { windowById: () => h.window }, activeSessions: h.sessions, sessionSignals: { entry: (id) => `entry of ${id}` },
-      sessionFiles: { standing: (id) => `words of ${id}`, compactFacts: (...args) => args }, planUse: { ahead: () => h.planned },
+      sessionFiles: { standing: (id) => `words of ${id}`, compactFacts: (...args) => args }, planUse: { isUsedUp: () => h.isUsedUp },
       driverStore: { isHalted: () => ({ halted: h.halted }), paths: () => ({ dir: 'registry' }) }, custody: {}, speechIpc: { resolveClaudeBin: () => 'claude' }, planHelper: null, cleanPtyEnv: {},
       app: { on: (name, fn) => (h.on[name] ||= []).push(fn) },
     },
@@ -40,9 +40,11 @@ test('the texts know the words, the state, the limits, the windows and the setti
   h.settings = { cardTexts: false, cardTextModel: 'large' };
   assert.deepEqual({ ...texts.settings() }, { isOn: false, model: 'large' });
   assert.equal(texts.isLimited(), false);
-  h.planned = { kind: 'reached' };
+  h.isUsedUp = true;
   assert.equal(texts.isLimited(), true);
-  h.planned = null;
+  h.isUsedUp = false;
+  h.sessions.set('c', { sig: { limit: { untilMs: Date.now() + 60_000, isOfModel: true } } });
+  assert.equal(texts.isLimited(), false, 'a limit of one model is not theirs');
   h.sessions.set('b', { sig: { limit: { untilMs: Date.now() + 60_000 } } });
   assert.equal(texts.isLimited(), true, 'one session has met it');
   h.halted = true;
