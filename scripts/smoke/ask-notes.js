@@ -73,9 +73,10 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
-  await check('Escape leaves and keeps the question; the key opens the page again', async () => {
+  await check('Escape leaves and keeps the question, and the list with its search; the key opens the page again', async () => {
     await page.escape();
     await page.waitFor('it to close', `!(${shown('#ask-viewer')})`);
+    same('the tab and its search', await page.eval(`[document.querySelector('.sidebar-tab.active').dataset.tab, document.getElementById('search-input').value]`), ['memory', 'spring']);
     await askKey();
     await page.waitFor('the page', `${shown('#ask-viewer')} && document.activeElement.id === 'ask-field'`);
     same('the field', await page.eval(`document.getElementById('ask-field').value`), 'spring');

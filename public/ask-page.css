@@ -17,6 +17,8 @@
 /* Room below: a follow-up is brought to the top, however short it is, and nothing moves while its answer grows. */
 .ask-column:has(.ask-turn:nth-child(2)) { padding-bottom: calc(100cqh - 80px); }
 .ask-turn > .ask-question { margin: 0 0 14px; color: var(--c-text-92b); font-size: 17px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+/* A long paste scrolls in itself, and half a line says so: the answer and Stop stay in sight. */
+.ask-turn > .ask-question { max-height: min(9.1em, 33cqh); overflow-y: auto; }
 .ask-question:focus { outline: none; }
 
 .ask-parts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 300px); grid-template-areas: "answer notes"; align-items: start; gap: 0 36px; }
@@ -58,7 +60,7 @@
 .ask-hint { margin: 8px 0 0; color: var(--c-quiet-79); font-size: 12px; line-height: 17px; }
 /* The rest of them, once the user has asked for it. */
 .ask-notes:not(.shows-all) .ask-note:nth-child(n+4) { display: none; }
-.ask-notes.shows-all .ask-more { display: none; }
+.ask-notes.shows-all .ask-more, .ask-more:not(.has-rest), .ask-more-narrow { display: none; }
 
 .ask-composer { max-width: 704px; }
 .ask-turns:not(:empty) + .ask-composer { margin-top: 24px; }
@@ -68,6 +70,7 @@
 .ask-row > .ask-btn { padding: 7px 16px; font-size: 13px; }
 .ask-place { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 4px; min-height: 24px; margin-top: 6px; color: var(--c-quiet-79); font-size: 12px; line-height: 24px; }
 .ask-place.is-missing { gap: 6px 10px; margin-top: 12px; color: var(--c-text-91); font-size: 13px; }
+.ask-place.is-long { color: var(--c-waiting-89); }
 .ask-keys { margin-left: auto; }
 .has-turns .ask-keys { display: none; }
 
@@ -86,11 +89,14 @@
 .ask-set-label { color: var(--c-text-86); font-size: 12.5px; }
 .ask-set > .settings-select { min-width: 0; max-width: 55%; }
 
-/* One column: the notes come first in time and are three short lines, so the answer has all the room below them. */
+/* One column: the notes come first in time and are three short lines, so the answer has all the room below them.
+   What they are for and the lines that match come with a press. */
 @container ask (max-width: 820px) {
   .ask-parts { grid-template-columns: minmax(0, 1fr); grid-template-areas: "notes" "answer"; row-gap: 18px; }
-  .ask-note { padding: 0; }
-  .ask-note :is(.ask-note-about, .ask-note-line) { display: none; }
+  .ask-notes:not(.shows-all) .ask-note { padding: 0; }
+  .ask-notes:not(.shows-all) :is(.ask-note-about, .ask-note-line), .ask-more-wide { display: none; }
+  .ask-notes:not(.shows-all) .ask-more:not([hidden]) { display: inline-block; }
+  .ask-more-narrow { display: inline; }
   .ask-notes .ask-note-title { display: block; overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
   .ask-note-rows { margin-top: 2px; }
 }

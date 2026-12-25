@@ -26,6 +26,7 @@ test('what is offered after each end', () => {
   assert.deepEqual(Model.offers(turn({ phase: 'done' })), ['put', 'full']);
   assert.deepEqual(Model.offers(turn({ phase: 'unanswered' })), ['full', 'put']);
   assert.deepEqual(Model.offers(turn({ phase: 'none' })), ['full']);
+  assert.deepEqual(Model.offers(turn({ phase: 'none', searchWhy: 'They are still being read.' })), ['again', 'full']);
   assert.deepEqual(Model.offers(turn({ phase: 'failed' })), ['again', 'full']);
   assert.deepEqual(Model.offers(turn({ phase: 'failed', isLimit: true })), ['again'], 'a session would meet the same limit');
   assert.deepEqual(Model.offers(turn({ phase: 'failed', isLogin: true })), ['again']);
@@ -42,7 +43,7 @@ test('a follow-up takes along the notes the answer before is from, eight in all'
 test('a full session gets the questions before that were answered, as many as main takes', () => {
   const turns = [turn({ phase: 'done', question: 'When?' }), turn({ phase: 'failed', question: 'What?' }), turn({ phase: 'done', question: 'And at night?' })];
   assert.equal(Model.wholeQuestion(turns), 'When?\n\nThen: And at night?');
-  const long = 'x'.repeat(Model.QUESTION_MAX - 5);
+  const long = 'x'.repeat(Model.FULL_MAX - 5); // main cuts the end off what is longer: that is the question itself
   assert.equal(Model.wholeQuestion([turns[0], turn({ question: long })]), long);
 });
 

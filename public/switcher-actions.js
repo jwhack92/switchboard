@@ -205,7 +205,7 @@ function switcherActions(here) {
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(true, 'note-graph', 'Graph of the notes and their links', onPage(() => { clickTab('memory'); openNoteGraph(); }), { also: 'map network connections agent files' });
-  add(!!window.AskPage && !window.AskPage.isOpen(), 'ask', 'Ask the knowledge base', () => window.AskPage.open(), { also: 'question answer notes search wiki documentation', shortcut: AppKeys.label('ask') });
+  add(!!window.AskPage && (view !== 'ask' || covered), 'ask', 'Ask the knowledge base', () => window.AskPage.open(), { also: 'question answer notes search wiki documentation', shortcut: AppKeys.label('ask') });
   add(!processView, 'processes', 'Processes: what is still open, memory and CPU', onPage(openProcessView), { also: 'show stop close end of day uncommitted' });
   add(!window.CloudSessions.isOpen(), 'cloud', 'Cloud sessions', () => window.CloudSessions.open(), { also: 'claude.ai web remote attach teleport' });
   add(true, 'cloud-new', 'New cloud session…', () => window.CloudSessions.startNew(), { also: 'claude.ai web remote start' });

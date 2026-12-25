@@ -9,6 +9,8 @@
 //   AskPage.hide()      another page comes; what stands here stays, also an answer that is on its way
 //   AskPage.refresh()   the folders or the settings have changed
 //   AskPage.isOpen()
+//   AskPage.isBesideList()   it lies over the terminals while the lit tab lists notes or plans: the way back to a
+//                       session leaves that list, and what is searched in it (view-history.js)
 //
 // Main searches the notes and asks the model (ask-notes.js in the root): window.api.askNotes(verb, data)
 // and onAskNotes. What the page says of each state is in ask-page-model.js.
@@ -26,7 +28,7 @@
 // (quick-switcher.js), activeSessionId, activeTab, openSessions, placeholder, terminalArea, launchNewSession (app.js),
 // openNote (note-view.js), SettingsFind (settings-find.js), TakeBack (take-back.js), sessionFilesName (session-files.js),
 // SavedPrompts (saved-prompts.js), resolveDefaultSessionOptions (dialogs.js), launchInView (switcher-actions.js),
-// showCopyNote, openWebPage (copy-text.js), takeViewTurn (view-turn.js), renderMarkdownSafe, morphdom.
+// showCopyNote, copyText, openWebPage (copy-text.js), closeNoteGraph (note-graph-view.js), takeViewTurn (view-turn.js), renderMarkdownSafe, morphdom.
 (function () {
   'use strict';
 
@@ -44,6 +46,10 @@
   let isStarting = false; // a full session is on its way
   let had = null;         // what had the keyboard when the page was left
   let top = 0;            // and where it stood
+  let beside = null;      // the tab with a list of notes or plans that was lit beside the terminals it covers
+  let reads = 0;          // of the state, and the newest that has answered
+  let readLast = 0;
+  let saidLong = 0;       // so many characters too long, as the line under the field says it
   let drawing = 0;
 
   // --- What it is made of ---
@@ -67,7 +73,6 @@
   const composer = makeEl('div', 'ask-composer');
   const field = makeEl('textarea', 'ask-field');
   field.rows = 2;
-  field.maxLength = Model.QUESTION_MAX;
   field.id = 'ask-field';
   const send = button('ask-btn ask-btn-main', 'Ask', () => ask());
   const row = makeEl('div', 'ask-row');
@@ -92,8 +97,12 @@
 
   // --- Where it looks ---
 
+  /** Also while an answer comes: the next question goes by it. */
   async function readState() {
+    const mine = ++reads;
     const got = await call('state');
+    if (mine < readLast) return; // a newer one was faster
+    readLast = mine;
     state = got.ok ? got : { folders: [], folder: null, canAnswer: false, isAuto: true, models: [], error: got.error };
     drawPlace();
   }
@@ -101,10 +110,16 @@
   const toSettings = (id) => () => window.SettingsFind.show(id);
   const modelName = () => state?.models?.find((one) => one.id === state.model)?.name || '';
 
+  /** A long paste stays whole: cut without a word, the question at its end would be gone. */
+  const tooLong = () => Math.max(0, field.value.trim().length - Model.QUESTION_MAX);
+
   function drawPlace() {
     const atIt = place.contains(document.activeElement);
-    place.classList.toggle('is-missing', !!state && !state.folder);
-    if (!state) place.replaceChildren();
+    saidLong = tooLong();
+    place.classList.toggle('is-missing', !saidLong && !!state && !state.folder);
+    place.classList.toggle('is-long', !!saidLong);
+    if (saidLong) place.textContent = `The question is too long, by ${saidLong} ${saidLong === 1 ? 'character' : 'characters'}. ${Model.QUESTION_MAX} at most.`;
+    else if (!state) place.replaceChildren();
     else if (state.error) place.textContent = `The knowledge folders cannot be read: ${state.error}`;
     else if (!state.folder) place.replaceChildren(makeEl('span', '', 'No knowledge folder was chosen yet. '), button('ask-btn', 'Choose folders in Settings', toSettings('sv-knowledge')));
     else {
@@ -129,7 +144,7 @@
     const rows = makeEl('ul', 'ask-note-rows');
     const more = button('ask-link ask-more', '', () => {
       notes.classList.add('shows-all');
-      rows.children[Model.FIRST_NOTES]?.querySelector('button')?.focus({ preventScroll: true });
+      (rows.children[Model.FIRST_NOTES] || rows.children[0]).querySelector('button').focus({ preventScroll: true });
     });
     const instead = makeEl('p', 'ask-hint');
     notes.append(notesTitle, rows, more, instead);
@@ -188,7 +203,7 @@
   });
 
   const OFFERS = {
-    again: ['Try again', () => answerIt()],
+    again: ['Try again', () => tryAgain()],
     put: ['', () => putIntoSession()],
     full: ['Continue as a full session', () => startFull()],
   };
@@ -221,14 +236,21 @@
     const { drawn } = at;
     if (drawn.notes !== turn.notes) {
       drawn.notes = turn.notes;
-      at.notes.hidden = !turn.notes.length;
       at.rows.replaceChildren(...turn.notes.map(noteRow));
-      const rest = turn.notes.length - Model.FIRST_NOTES;
-      at.more.hidden = rest <= 0;
-      at.more.textContent = `Show ${rest} more`;
-      at.instead.textContent = turn.searchWhy || '';
-      at.instead.hidden = !at.instead.textContent;
+      // A narrow page shows the titles alone at first (ask-page.css), so there it is also the way to the lines.
+      const rest = Math.max(0, turn.notes.length - Model.FIRST_NOTES);
+      const hasLines = turn.notes.some((note) => note.about || note.lines?.length);
+      at.more.hidden = !rest && !hasLines;
+      at.more.classList.toggle('has-rest', rest > 0);
+      at.more.replaceChildren(
+        makeEl('span', 'ask-more-wide', `Show ${rest} more`),
+        makeEl('span', 'ask-more-narrow', !hasLines ? `Show ${rest} more` : rest ? `Show ${rest} more, and the lines that match` : 'Show the lines that match'));
     }
+    // Where no note matches at all, the status says it (statusText).
+    const hint = turn.phase === 'none' ? '' : turn.searchWhy;
+    if (at.instead.textContent !== hint) at.instead.textContent = hint;
+    at.instead.hidden = !hint;
+    at.notes.hidden = !turn.notes.length && !hint;
     const said = Model.statusText(turn, { model: turn.model });
     if (at.status.textContent !== said) at.status.textContent = said;
     at.el.dataset.phase = turn.phase;
@@ -299,7 +321,7 @@
 
   async function ask() {
     const question = field.value.trim();
-    if (!question || Model.isBusy(last())) { field.focus(); return; }
+    if (!question || tooLong() || Model.isBusy(last())) { field.focus(); return; }
     if (!state?.folder) {
       await readState(); // it may have been chosen meanwhile
       if (!state.folder) { (place.querySelector('button') || field).focus(); return; }
@@ -318,7 +340,8 @@
 
   async function lookFor(id) {
     const { question } = turns.find((turn) => turn.id === id);
-    const got = await call('find', { question });
+    // Another window can have changed the settings: whether an answer comes by itself is asked anew each time.
+    const [got] = await Promise.all([call('find', { question }), readState()]);
     if (turns.find((turn) => turn.id === id)?.phase !== 'looking') return; // stopped, or a new question
     const isFollowUp = Model.answeredBefore(turns).length > 0; // its words alone may match nothing: the notes from before go along
     if (!got.ok) change(id, { phase: 'failed', error: `The notes cannot be searched: ${got.error}` });
@@ -326,20 +349,28 @@
       const notes = Array.isArray(got.notes) ? got.notes : [];
       change(id, { notes, searchWhy: got.why || '', phase: notes.length || isFollowUp ? 'ready' : 'none' });
     }
-    if (last()?.id === id && last().phase === 'ready' && state.isAuto !== false) await answerIt();
+    if (last()?.id === id && last().phase === 'ready' && state.isAuto !== false) await answerIt({ isFresh: true });
     else { draw(); toField(); }
   }
 
-  /** The answer from the notes that were found. Again: after a failure, or when it was stopped. */
-  async function answerIt() {
+  /** After a failure, or when it was stopped. Without notes the search is what failed, was stopped or came too early. */
+  async function tryAgain() {
+    const turn = last();
+    if (!turn || Model.isBusy(turn)) return;
+    if (turn.notes.length) { await answerIt(); return; }
+    change(turn.id, { ...Model.UNANSWERED, phase: 'looking', searchWhy: '' });
+    draw();
+    await lookFor(turn.id);
+  }
+
+  /** The answer from the notes that were found, and for a follow-up also from those before. isFresh: the state was read just now. */
+  async function answerIt({ isFresh = false } = {}) {
     const turn = last();
     if (!turn || Model.isBusy(turn)) return;
     const earlier = Model.answeredBefore(turns).at(-1) || null;
-    if (!turn.notes.length && !earlier) { change(turn.id, { phase: 'looking', error: '' }); draw(); await lookFor(turn.id); return; }
-    const isAgain = !!turn.why || Model.isOver(turn);
-    change(turn.id, { phase: 'starting', askId: null, why: '', text: '', sources: [], error: '', isLimit: false, isLogin: false });
+    change(turn.id, { ...Model.UNANSWERED, phase: 'starting' });
     draw();
-    if (isAgain || !state) await readState();
+    if (!isFresh) await readState();
     if (last()?.id !== turn.id || last().phase !== 'starting') return;
     if (!state.canAnswer) {
       change(turn.id, { phase: 'ready', why: state.why || state.error || 'There can be no answer now.' });
@@ -411,7 +442,12 @@
   async function putIntoSession() {
     const turn = last();
     const id = sessionThere();
-    if (!turn || !id) return;
+    if (!turn) return;
+    if (!id) { // it ended while the answer was read; the button stays until it is pressed, so that nothing jumps
+      draw();
+      if (await copyText(Model.promptText(turn))) showCopyNote('That session has ended. The answer is in the clipboard instead.', { isKept: true });
+      return;
+    }
     ignoreHeldKey(); // the Enter that pressed it may still be down, and the prompt is next
     const { ok, said, isFar } = await window.TakeBack.deliver(id, Model.promptText(turn)).catch((err) => {
       console.warn('[ask] the answer was not put into the session', err);
@@ -444,12 +480,19 @@
 
   // --- Open and close ---
 
+  /** The session the answer can be put into, unless there is none here. */
+  const cameFrom = (id) => { from = openSessions.get(id) || from; };
+
   function show() {
     globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     closeCoveringViews({ focus: false });
+    closeNoteGraph({ focus: false }); // it can lie over this page too, and then no key gets here
     const was = isOpen();
     if (!was) {
       const wasAt = top; // another page can scroll this one while it goes
+      cameFrom(sessionOnScreen());
+      // From a note or the settings: as it was when it came over the terminals.
+      if (terminalArea.style.display !== 'none') beside = ['plans', 'memory'].includes(activeTab) ? activeTab : null;
       hideAllViewers();
       if (activeTab === 'projects') hideProjectChrome();
       placeholder.style.display = 'none';
@@ -458,11 +501,10 @@
       draw();
       body.scrollTop = wasAt;
     }
-    const busy = Model.isBusy(last());
     const to = had?.isConnected && had.getClientRects().length ? had : composer.hidden ? shown.get(last().id).question : field;
     if (!was || !viewer.contains(document.activeElement)) to.focus({ preventScroll: true });
     // The folder can have been chosen in the settings meanwhile.
-    if (!busy) readState();
+    readState();
   }
 
   function hide() {
@@ -474,10 +516,11 @@
   function open({ question = '', fromSession = null } = {}) {
     // A session whose program has ended takes nothing, and then the button is not there.
     const id = fromSession || sessionOnScreen() || (isOpen() ? null : activeSessionId);
-    if (openSessions.has(id)) from = openSessions.get(id);
     if (question.trim() && !field.value.trim()) field.value = question.trim();
     if (!isOpen()) had = null; // for the next question, not where the last look ended
     show();
+    cameFrom(id);
+    draw();
   }
 
   const closePage = () => closeMessages(new Set(['ask'])).catch((err) => console.error('[ask] the page could not be closed', err));
@@ -486,10 +529,13 @@
   function toggle() { if (isOpen()) leave(); else open(); }
 
   /** Folders were chosen or taken away, or the settings of this page changed. Before the first look nothing is known that could be old. */
-  function refresh() { if (state && !Model.isBusy(last())) readState(); }
+  function refresh() { if (state) readState(); }
 
   body.addEventListener('scroll', () => { if (isOpen()) ({ scrollTop: top } = body); }, { passive: true });
-  field.addEventListener('input', grow);
+  field.addEventListener('input', () => {
+    grow();
+    if (tooLong() !== saidLong) drawPlace();
+  });
   field.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
@@ -511,5 +557,5 @@
   // Beside the search of the Agent files: what is typed there is the beginning of a question.
   document.getElementById('ask-notes-btn')?.addEventListener('click', () => open({ question: document.getElementById('search-input')?.value || '' }));
 
-  window.AskPage = { open, show, hide, toggle, refresh, isOpen };
+  window.AskPage = { open, show, hide, toggle, refresh, isOpen, isBesideList: () => isOpen() && beside === activeTab };
 })();

@@ -2,7 +2,7 @@
 //
 // A turn is one question with its notes and its answer:
 //   { id, question, phase, notes, searchWhy, why, askId, count, text, sources, error, isLimit, isLogin }
-// searchWhy: why the search tool did not answer and that of the app did. Its phases:
+// searchWhy: why the search tool did not answer and that of the app did, or why there is no note yet. Its phases:
 //   looking     main searches the notes
 //   ready       the notes are there, and the answer waits for a press or cannot be had (why)
 //   none        no note matches
@@ -18,7 +18,8 @@
   const QUESTION_MAX = 4000; // characters, as in main
   const NOTES_MAX = 8;       // so many main takes for one answer
   const NOTES_BEFORE = 3;    // of them, for a follow-up: those the last answer is from
-  const FIRST_NOTES = 3;     // so many are seen in a narrow page until the user asks for the rest
+  const FULL_MAX = 3000;     // characters of a question in the first message of a full session: main cuts its end off
+  const FIRST_NOTES = 3;     // so many are seen until the user asks for the rest: else the field for the next question is far below a short answer
 
   const COMES = new Set(['starting', 'reading', 'writing']);
   const OVER = new Set(['done', 'unanswered', 'failed', 'stopped']);
@@ -26,7 +27,9 @@
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const nameOfPath = (path) => String(path).split(/[\\/]/).pop();
 
-  const newTurn = (id, question) => ({ id, question, phase: 'looking', notes: [], searchWhy: '', why: '', askId: null, count: 0, text: '', sources: [], error: '', isLimit: false, isLogin: false });
+  /** What an answer brings, before it comes. */
+  const UNANSWERED = { why: '', askId: null, count: 0, text: '', sources: [], error: '', isLimit: false, isLogin: false };
+  const newTurn = (id, question) => ({ id, question, phase: 'looking', notes: [], searchWhy: '', ...UNANSWERED });
 
   /** Something is on its way that Stop can end. */
   const isBusy = (turn) => !!turn && (turn.phase === 'looking' || COMES.has(turn.phase));
@@ -49,7 +52,8 @@
   function statusText(turn, { model = '' } = {}) {
     switch (turn.phase) {
       case 'looking': return 'Looking for notes\u2026';
-      case 'none': return 'No note matches this question.';
+      // With a reason it may be that not every note was looked at.
+      case 'none': return turn.searchWhy ? `No note was found. ${turn.searchWhy}` : 'No note matches this question.';
       case 'ready': return turn.why || '';
       case 'starting': return `Reading ${turn.notes.length ? count(turn.notes.length, 'note', 'notes') : 'the notes'}\u2026`;
       case 'reading': return `Reading ${turn.count ? count(turn.count, 'note', 'notes') : 'the notes'}\u2026`;
@@ -65,7 +69,7 @@
   /** What is offered under a turn, the first one first. */
   function offers(turn) {
     switch (turn.phase) {
-      case 'none': return ['full'];
+      case 'none': return turn.searchWhy ? ['again', 'full'] : ['full'];
       case 'unanswered': return ['full', 'put'];
       case 'done': return ['put', 'full'];
       case 'failed': return turn.isLimit || turn.isLogin ? ['again'] : ['again', 'full'];
@@ -104,18 +108,18 @@
     ].join('\n');
   }
 
-  /** A follow-up means little without what was asked before it: as much of that as main takes, the newest. */
+  /** A follow-up means little without what was asked before it: as much of that as a first message takes, the newest. */
   function wholeQuestion(turns) {
     let whole = turns.at(-1).question.trim();
     for (const { question } of answeredBefore(turns).reverse()) {
       const longer = `${question.trim()}\n\nThen: ${whole}`;
-      if (longer.length > QUESTION_MAX) break;
+      if (longer.length > FULL_MAX) break;
       whole = longer;
     }
     return whole;
   }
 
-  const api = { QUESTION_MAX, FIRST_NOTES, NOTES_MAX, newTurn, isBusy, isOver, heard, statusText, offers, answeredBefore, notesFor, sourceLabel, lineOf, promptText, wholeQuestion, nameOfPath };
+  const api = { QUESTION_MAX, FULL_MAX, FIRST_NOTES, NOTES_MAX, UNANSWERED, newTurn, isBusy, isOver, heard, statusText, offers, answeredBefore, notesFor, sourceLabel, lineOf, promptText, wholeQuestion, nameOfPath };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.AskPageModel = api;
 })(typeof window !== 'undefined' ? window : globalThis);
