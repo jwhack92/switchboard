@@ -791,6 +791,17 @@ test('reasonCode "kill-switch": Enable only, whatever the reason text says', asy
   assert.ok(button(failed.tokensBody, 'Try again'));
 });
 
+test('what the app itself used has a table, also with the counting of the transcripts turned off', async () => {
+  const use = { today: { cards: { runs: 48, tokens: 96000, usd: 0.02 } }, week: {}, month: {} };
+  for (const isOff of [false, true]) {
+    const app = boot({ respond: (name) => (isOff ? offAnswer('switched off by the user', 'kill-switch') : okData()[METHODS[name]]) });
+    app.api.ownUse = async () => use;
+    app.run('window').OwnUse = require('../public/own-use');
+    await openTokens(app);
+    assert.match(app.tokensBody.textContent, /What Switchboard itself used.*Where each session stands, on its card96K \u00b7 \$0\.02/, `off: ${isOff}`);
+  }
+});
+
 test('no reasonCode (an older main process): the kill-switch text gives Enable, every other reason Try again', async () => {
   const flag = boot({ respond: () => offAnswer('disabled by token-usage.off') });
   await openTokens(flag);
@@ -1630,11 +1641,12 @@ test('R-10: the weighted tooltip takes its ratios from the reply, and keeps the 
     const d = okData();
     d.summary.weighted.ratios = ratios;
     d.summary.weighted.readRatios = [{ model: 'claude-<i>mythos</i>-5-1', read: 0.025 }];
+    d.summary.weighted.longer = ['claude-small'];
     return d[METHODS[name]];
   } });
   await openTokens(app);
   const card = byClass(app.tokensBody, 'token-card-weighted')[0];
-  assert.match(card.title, /^Weighted by API price ratios \(input 1, output 5, cache write 1\.25 \/ 2 for 5 m \/ 1 h, cache read 0\.1; 0\.025 claude-<i>mythos<\/i>-5-1\) as of 2026-09-25\. Not a bill\.\nAbout \$12\.50 at list prices\.$/);
+  assert.match(card.title, /^Weighted by API price ratios \(input 1, output 5, cache write 1\.25 \/ 2 for 5 m \/ 1 h, cache read 0\.1; 0\.025 claude-<i>mythos<\/i>-5-1\) as of 2026-09-25\. Not a bill\.\nAbout \$12\.50 at list prices\.\nRequests of more than 100,000 tokens cost more than is counted here with claude-small\.$/);
   assert.equal(byTag(app.tokensBody, 'i').length, 0);
   assert.equal(app.htmlWrites.length, 0);
 

@@ -148,6 +148,7 @@
   <link rel="stylesheet" href="calm-pages.css">
   <link rel="stylesheet" href="settings-pages.css">
   <link rel="stylesheet" href="agents-page.css">
+  <link rel="stylesheet" href="ask-page.css">
   <link rel="stylesheet" href="keys-settings.css">
   <link rel="stylesheet" href="settings-carry.css">
   <link rel="stylesheet" href="at-rest.css">
@@ -189,6 +190,7 @@
         <span id="loading-status" style="display:none;"></span>
       </div>
       <div id="note-graph-tools" style="display:none;">
+        <button id="ask-notes-btn" type="button" data-key-of="ask" title="Ask: a question, answered from your notes">Ask</button>
         <button id="note-graph-btn" type="button" aria-expanded="false" aria-label="Graph" title="Graph: the notes and the links between them as a picture"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="9" r="3"/><circle cx="9" cy="18" r="3"/><path d="M8.9 6.7l6.2 1.6M6.8 8.9l1.4 6.2M16 11.2l-5 4.6"/></svg></button>
       </div>
     </div>
@@ -260,6 +262,7 @@
       <button id="history-newest-btn" type="button" hidden>&darr; Newest</button>
       <div id="history-note" role="status"></div>
     </div>
+    <div id="ask-viewer" style="display:none;"></div>
     <!-- After the pages: while one of them is open this is not shown (first-start.css). -->
     <div id="placeholder">
       <!-- first-start.js writes what belongs here. -->
@@ -385,6 +388,7 @@
   <script defer src="note-hit.js"></script>
   <script defer src="note-view.js"></script>
   <script defer src="knowledge-settings.js"></script>
+  <script defer src="ask-page-settings.js"></script>
   <!-- The shared file context menu for the project Files tab and the session
        file browser. Declarations only at load; its calls back into
        showContextMenu / showPromptDialog / applyProjectFileAction
@@ -423,6 +427,7 @@
   <script defer src="settings-say.js"></script>
   <script defer src="settings-find.js"></script>
   <script defer src="log-settings.js"></script>
+  <script defer src="own-use.js"></script>
   <script defer src="settings-panel.js"></script>
   <script defer src="session-config.js"></script>
   <script defer src="start-options.js"></script>
@@ -569,6 +574,7 @@
   <script defer src="list-views.js"></script>
   <script defer src="session-chains.js"></script>
   <script defer src="active-model.js"></script>
+  <script defer src="card-texts.js"></script>
   <script defer src="active-top.js"></script>
   <script defer src="sidebar.js"></script>
   <script defer src="sidebar-strip.js"></script>
@@ -673,6 +679,8 @@
   <script defer src="history-later.js"></script>
   <script defer src="agents-model.js"></script>
   <script defer src="agents-page.js"></script>
+  <script defer src="ask-page-model.js"></script>
+  <script defer src="ask-page.js"></script>
   <!-- After git-graph-panel.js, whose panel it opens in. -->
   <script defer src="help-news.js"></script>
   <script defer src="help-more.js"></script>

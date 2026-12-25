@@ -77,6 +77,10 @@ contextBridge.exposeInMainWorld('api', {
   removeKnowledgeFolder: (dir) => ipcRenderer.invoke('remove-knowledge-folder', dir),
   putBackKnowledgeFolder: (dir) => ipcRenderer.invoke('put-back-knowledge-folder', dir),
   onNotesChanged: (callback) => ipcRenderer.on('notes-changed', (_event, what) => callback(what)),
+  // A question to a knowledge folder (ask-notes-ipc.js). verb: 'state', 'set', 'find', 'ask', 'stop', 'end' or 'full'.
+  // Answers { ok: true, ... } or { ok: false, error }; what comes of an 'ask' is told to this window alone.
+  askNotes: (verb, data) => ipcRenderer.invoke('ask-notes', verb, data),
+  onAskNotes: (callback) => ipcRenderer.on('ask-notes-said', (_event, what) => callback(what)),
   // JSON text, see main.js
   getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row
@@ -571,6 +575,16 @@ contextBridge.exposeInMainWorld('api', {
   sessionAsked: (sessionId) => ipcRenderer.invoke('session-asked', sessionId),
   // { said, full, end, last, asks, notes, doing, did, typed, asked } of session-now-read.js, or null.
   sessionNow: (sessionId) => ipcRenderer.invoke('session-now', sessionId),
+  // The sessions with a card on this page now, [] when it is hidden: { ok, texts: { [id]: { where, now, next, atMs } }, isOn } (card-texts.js).
+  cardTexts: (sessionIds) => ipcRenderer.invoke('card-texts', sessionIds),
+  // A new one: { sessionId, where, now, next, atMs }.
+  onCardText: (callback) => ipcRenderer.on('card-text', (_event, text) => callback(text)),
+  // Where each of them compacts, in tokens: { [id]: { at, isMeasured } }, without those nobody knows it of (compact-points.js).
+  compactPoints: (sessionIds) => ipcRenderer.invoke('compact-points', sessionIds),
+  // One that changed: { sessionId, at, isMeasured }. at 0: nobody knows it any more.
+  onCompactPoint: (callback) => ipcRenderer.on('compact-point', (_event, point) => callback(point)),
+  // What Claude Code cost that the app ran for itself: { today, week, month }, each { cards, notes, speech } of { runs, tokens, usd } (own-use.js).
+  ownUse: () => ipcRenderer.invoke('own-use'),
   // The message it began with: { text, hasPicture, isTooLong } of session-first-read.js, or null.
   sessionFirstAsked: (sessionId) => ipcRenderer.invoke('session-first-asked', sessionId),
   // The message sent last: { text, hasPicture, isTooLong, atMs, how } of session-last-read.js, or null.

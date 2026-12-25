@@ -967,6 +967,16 @@ test('only what makes sense now is offered', () => {
   ended.openSessions.get('fix the tools').closed = true;
   ended.messageRecipients = () => [];
   assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
+  const ask = (more) => {
+    const h = here(more);
+    h.window.AskPage = { open: () => h.askedFor = true };
+    return [h.switcherActions('fix the tools').find((a) => a.key === 'action:ask'), h];
+  };
+  const [asks, h] = ask({});
+  asks.run();
+  assert.deepEqual([asks.name, h.askedFor], ['Ask the knowledge base', true]);
+  assert.equal(ask({ view: 'ask' })[0], undefined, 'it is on screen');
+  assert.ok(ask({ view: 'graph' })[0], 'the graph lies over it');
   const button = (label, disabled) => ({ does: 'primary', label, disabled, onClick() {} });
   const named = (h) => h.switcherActions('fix the tools').find((a) => a.key === 'action:handoff')?.name;
   assert.equal(named(here({ handoff: button('Hand off', false) })), 'Hand off');

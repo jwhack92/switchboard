@@ -97,3 +97,8 @@ test('two rows that only stand below each other stay two', async (t) => {
     [['harbor/src/app.js'], ['harbor/main.js']]);
   assert.deepEqual(await clicksIn(t, 'src/app\r\n.js', { cols: 60 }), [[], []], 'far from the edge nothing was cut');
 });
+
+test('a command that goes on in the next line, with its backslash in the last column', async (t) => {
+  const text = 'cat docs/plan.md \\';
+  assert.deepEqual(await clicksIn(t, text, { cols: text.length }), [['harbor/docs/plan.md']]);
+});

@@ -545,6 +545,21 @@ test('the check in the background finds a change nobody reported and tells the w
   await sessionCache.reconcileInBackground();
 });
 
+test('a recheck in the background trusts no report, and one that is asked for meanwhile comes after', async (t) => {
+  const h = bootChecked(t);
+  h.append('F', 's2', user('/p'));     // nobody reports this one
+  h.append('F', 's1', user('/p'));
+  h.report('s1');                      // and this is newer
+  await sessionCache.reconcileInBackground();
+  assert.equal(h.cache.get('s2')?.messageCount, 1, 'an ordinary check trusts the reports');
+  const told = h.announced();
+  const first = sessionCache.recheckInBackground();
+  h.append('G', 'late', user('/g'));   // while the first one looks
+  await Promise.all([first, sessionCache.recheckInBackground(), told]);
+  assert.equal(h.cache.get('s2')?.messageCount, 2);
+  assert.ok(h.cache.has('late'));
+});
+
 test('no half of a first list is shown, not while it is written and not after a quit then', async (t) => {
   const h = boot(t);
   for (let i = 0; i < 90; i++) h.append('F', 's' + i, user('/p') + title('Name ' + i));

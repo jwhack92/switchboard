@@ -79,7 +79,7 @@ function sanitizeTable(parsed) {
     if (!row || typeof row !== 'object') continue;
     if (!isRatio(row.read)) continue;
     const out = { baseUsd: isPositive(row.baseUsd) ? row.baseUsd : null, read: row.read };
-    for (const k of ['output', 'write5m', 'write1h']) {
+    for (const k of ['output', 'write5m', 'write1h', 'longer']) {
       if (isRatio(row[k])) out[k] = row[k];
     }
     // Keys are normalised the same way lookups are, so a row written with a
@@ -160,6 +160,8 @@ function weightsFor(model, table) {
     // A row with ratios but no usable base price weights correctly and has no
     // dollar figure, the same as an unknown model.
     priced: baseUsd !== null,
+    // How many times more a request of more than 100,000 tokens costs. It is said, not counted.
+    ...(isRatio(row.longer) ? { longer: row.longer } : {}),
   };
 }
 

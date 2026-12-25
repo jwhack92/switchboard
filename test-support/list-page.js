@@ -16,7 +16,7 @@ const fs = require('fs');
 const path = require('path');
 const { ROOT, cut, load } = require('./source-cut');
 const { keyPage } = require('./key-page');
-const { nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH } = require('../public/worktree-groups');
+const { nestWorktrees, worktreeName, repositoryOf, samePathKey, WORKTREE_PATH } = require('../public/worktree-groups');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, 'public', file), 'utf8');
 /** The filters of the View menu as they ship, without the menu. */
@@ -92,9 +92,10 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
   const nothing = () => {};
   /** The parts of a row that a card adds to. */
   const withData = (row) => { row.append(Object.assign(document.createElement('span'), { className: 'session-data' })); return row; };
+  const withFolder = (row, label) => { row.append(Object.assign(document.createElement('span'), { className: 'session-folder', text: label || '' })); return row; };
   const block = () => document.createElement('div');
   const store = (kept) => ({ getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; }, removeItem: (key) => { delete kept[key]; } });
-  const context = load(['var window = globalThis;', ...(onTop ? [VIEW_FILTERS] : []), ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', ...(onTop ? ['active-model.js', 'active-top.js'] : []), 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
+  const context = load(['var window = globalThis;', ...(onTop ? [VIEW_FILTERS] : []), ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', ...(onTop ? ['active-model.js', 'card-texts.js', 'active-top.js'] : []), 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
     file: 'public/sidebar.js',
     globals: {
       document, setTimeout, clearTimeout, performance, addEventListener: nothing, SessionState: require('../public/session-state'),
@@ -109,8 +110,8 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
       ICONS: { archive: () => '' }, runsElsewhere: () => false, isSessionSetAside: () => false, stateForSession: () => ({ state: '' }), stateForId: () => ({ state: '' }), showSessionState: nothing,
       escapeHtml: (s) => s, stampHtml: (el, html) => fill(el, html || ''), folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
       ListPlace: { filter: (_was, _is, change) => change(), showUnder: (line, enough) => { if (enough) state.shownUnder.push(line.id); else state.scrolls += 1; }, keepAt: (_id, change) => change() }, projectsLoadedOnce: true,
-      nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH, ProjectStars: { has: () => false, first: (paths) => paths },
-      ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [], shortLabels: (labels) => labels, rowWithFolder: (session) => withData(context.buildSessionItem(session)) },
+      nestWorktrees, worktreeName, repositoryOf, samePathKey, WORKTREE_PATH, devicePixelRatio: 1, ProjectStars: { has: () => false, first: (paths) => paths },
+      ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [], shortLabels: (labels) => labels, rowWithFolder: (session, label) => withData(withFolder(context.buildSessionItem(session), label)) },
       FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat: nothing, foldAll: nothing },
       buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing, branchText: () => '' },
       morphdom: (from, to, { onBeforeElUpdated }) => {

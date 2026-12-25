@@ -230,6 +230,24 @@ test('events without a name lead to one check of everything per burst', () => {
   assert.equal(h.of('reindexMemory').length, 1);
 });
 
+test('burst after burst is one check in ten seconds, and the last one is not lost', () => {
+  const h = boot();
+  for (let i = 0; i < 30; i++) { h.send(null); h.advance(1500); }
+  const { length } = h.of('recover');
+  assert.ok(length >= 4 && length <= 5, String(length));
+  h.advance(20000);
+  assert.ok(h.of('recover').length <= length + 1);
+  h.send(null);
+  h.advance(1000);
+  const last = h.of('recover').length;
+  assert.ok(last > length, 'after a rest it is checked at once');
+  h.send(null);
+  h.advance(11000);
+  assert.equal(h.of('recover').length, last + 1);
+  h.advance(60000);
+  assert.equal(h.of('recover').length, last + 1);
+});
+
 test('a watch that fails is replaced and everything is checked; its late events and errors do not count', () => {
   const h = boot();
   const first = h.watches[0];
@@ -395,12 +413,12 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
     tokenUsage: { noteChanged: note('noteChanged'), catchUp: note('catchUp') },
     searchStore: { changed: note('searchChanged'), check: note('searchCheck') },
     sessionFiles: { noteTranscript: note('noteTranscript'), recheck: note('recheck') },
-    sessionWork: { noteTranscript() {}, recheck() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} }, sessionModel: { noteTranscript() {} },
+    sessionWork: { noteTranscript() {}, recheck() {} }, cardTexts: { noteTranscript() {} }, compactPoints: { noteTranscript() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} }, sessionModel: { noteTranscript() {} },
     sessionLinks: { changed: (ids) => calls.push(['links', ids]) }, getCachedSession() {},
     workflowScanner: { noteChanged: note('workflows') },
     detectSessionTransitions: note('detect'), refreshFolder: note('refreshFolder', true),
     notifyRendererProjectsChanged: note('notify'), memoryIndex: { refresh: note('memories') },
-    reconcileCacheFromFilesystem: note('reconcile', true),
+    sessionCache: { recheckInBackground: note('recheckInBackground') },
     activeSessions: new Map([['a', { projectFolder: 'F' }], ['b', { projectFolder: 'F' }], ['c', { projectFolder: null }], ['d', { projectFolder: 'G' }]]),
   });
   vm.runInContext(src.slice(from, to) + '\nstartProjectsWatcher();', context);
@@ -410,11 +428,11 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
   const ids = new Set(['s1']);
   assert.equal(options.refresh('F', ids), true);
   options.noteTranscript('F/s1.jsonl');
-  assert.equal(options.recover(), true);
+  assert.equal(options.recover(), false, 'the check goes on in the background and tells the windows');
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     ['searchChanged', 'F', {}], ['detect', 'F'], ['refreshFolder', 'F', {}], ['links', {}],
     ['workflows', 'F/s1.jsonl'], ['noteChanged', 'F/s1.jsonl'], ['noteTranscript', 'F/s1.jsonl'],
-    ['workflows', null], ['searchCheck'], ['catchUp'], ['recheck'], ['detect', 'F'], ['detect', 'G'], ['reconcile', { recheck: true }],
+    ['workflows', null], ['searchCheck'], ['catchUp'], ['recheck'], ['detect', 'F'], ['detect', 'G'], ['recheckInBackground'],
   ]);
   assert.equal(calls[0][2], ids);
   assert.equal(calls[2][2], ids);

@@ -14,6 +14,7 @@ const { createLinkIndex, slices } = require('./link-index');
 const { createKnowledgeIndex } = require('./knowledge-index');
 const { wordsOf } = require('./search-text');
 const { tellingWords } = require('./public/search-rank');
+const { forgetTool } = require('./ask-notes-ipc');
 
 const KNOWLEDGE_FOLDERS = 'knowledgeFolders'; // the row in the settings: a list of paths
 const MOST_LINKS = 5000;
@@ -137,6 +138,7 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
   ipcMain.handle('remove-knowledge-folder', (_event, dir) => {
     if (folders().includes(dir)) removed.set(dir, folders().indexOf(dir));
     setSetting(KNOWLEDGE_FOLDERS, folders().filter((known) => known !== dir));
+    forgetTool({ getSetting, setSetting }, dir);
     knowledge.foldersChanged(); // gone at once; only its search rows take a moment
     return foldersNow();
   });

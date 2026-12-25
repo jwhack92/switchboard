@@ -25,7 +25,7 @@ const NEVER = [
   'Passwords, tokens and whatever else looks like one, with the prompt, task or setting it is in',
   'Values of environment variables',
   'Sessions and their transcripts, start sets, and what waits to be sent to a session',
-  'Places that belong to this computer: where new folders are looked for, knowledge folders, hidden folders, windows',
+  'Places that belong to this computer: where new folders are looked for, knowledge folders and how they are asked, hidden folders, windows',
   'The editor that files open in, and how the lists show and search the sessions',
   'Handoff limits, projects with their tracks, and which tasks of a folder may run',
 ];
@@ -91,6 +91,8 @@ const SETTINGS = {
   everywhereKey: line('Key that works everywhere', 60, KEY),
   answerKey: line('Key for a small answer window', 60, KEY),
   trayIcon: onOff('Icon in the notification area'),
+  cardTexts: { ...onOff('Write where each session stands'), risk: (on) => (on ? 'Claude Haiku reads the last words of your sessions, which uses a little of your usage.' : null) },
+  cardTextModel: oneOf('Model that writes where a session stands', { 'claude-haiku-5-5': 'Haiku 5.5', 'claude-sonnet-5-6': 'Sonnet 5.6' }),
   speakReplies: oneOf('Speak replies', { off: 'Off', focused: 'Session on screen' }),
   speakAlerts: onOff('Speak alerts'),
   speechVoice: line('Voice', 200, { say: (value) => value || 'System default' }),

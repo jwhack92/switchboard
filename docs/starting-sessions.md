@@ -46,7 +46,7 @@ A question about something that cannot be undone, such as the stop of a session 
 
 ### When the context is full
 
-The terminal header shows how full the context of a session is, “Context 249K of 1M” for example. Rest the pointer on it to see when a handoff is due. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it, with the options, the labels and the pin of the old one.
+The terminal header shows how full the context of a session is, “Context 249K · compacts at 368K” for example: that is where the session makes its context smaller by itself, as it did before or as its settings say. Where that is not known it is the window of the model, “249K of 1M”. Rest the pointer on it to see when a handoff is due. **Hand off** asks the session to write down what the next one has to know, and **Continue in new session** starts one that reads it, with the options, the labels and the pin of the old one.
 
 This needs a hook for Claude Code, `ctx-handoff`, which is not part of this repository. Its limits are in **Folder settings**. Near the limit **Hand off** is a button in the header; before that, and while the session works, it is behind **…** there. **Auto handoff**, also there, says whether the hook may ask this session by itself.
 

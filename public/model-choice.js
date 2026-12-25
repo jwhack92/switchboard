@@ -18,12 +18,12 @@
 (function () {
   'use strict';
 
-  const { MODELS, EFFORTS, isModelName, modelLabel, effortLabel, labelOf } = window.ModelWords;
+  const { MODELS, EFFORTS, isModelName, modelLabel, versionsOf, effortLabel } = window.ModelWords;
   const DEFAULT_NOTE = 'New sessions start with it too';
   const DEFAULT_TITLE = 'Claude Code keeps what is chosen here as the default for new sessions. Max holds for this session only.';
   const TICK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
-  let names = [];             // of the user's own transcripts
+  let names = [];             // exact ones: used before, or known to Claude Code
   let button = null;
   let shown = { id: null, key: '', use: null };
   const mine = new Set();     // the messages chosen in this window, until their end was said
@@ -39,6 +39,10 @@
   const waitingFor = (id) => messageAllList.flatMap((message) => (isOurs(message.choice) ? message.copies : [])
     .filter((copy) => copy.sessionId === id && (copy.state === 'waiting' || copy.state === 'sending'))
     .map((copy) => ({ ...copy, messageId: message.id, choice: message.choice })));
+
+  /** 'opus' with the version it stands for now, when that is known: 'Opus 5.6'. */
+  const nameOf = (value) => modelLabel(versionsOf(names).newest[value] || value);
+  const labelOf = ({ what, value }) => (what === 'model' ? nameOf(value) : `${effortLabel(value)} effort`);
 
   const modelInUse = (use) => use?.set || (use?.model ? modelLabel(use.model) : '');
 
@@ -70,7 +74,8 @@
       title: `Types ${window.ModelWords.lineOf({ what, value })}`,
     });
     const now = modelInUse(use);
-    const exact = [...new Set([use?.model, started.model, ...names].filter((name) => isModelName(name) && !MODELS.some(([value]) => value === name)))];
+    const { newest, older } = versionsOf([use?.model, started.model, ...names].filter(isModelName));
+    const model = (value, label, about) => item('model', value, label, about, label === now);
     const waiting = waitingFor(id);
     return [
       ...waiting.map(({ messageId, copyId, state, reason, choice }) => ({
@@ -80,9 +85,10 @@
       })),
       waiting.length > 0 && { sep: true },
       { head: now ? `Model: ${now}` : 'Model' },
-      ...MODELS.map(([value, label, about]) => item('model', value, label, about, false)),
-      { label: 'Exact name', submenu: [
-        ...exact.map((name) => item('model', name, name, '', !use?.set && name === use?.model)),
+      ...MODELS.filter(([value]) => value !== 'opusplan').map(([value, , about]) => model(value, modelLabel(newest[value] || value), about)),
+      { label: 'Other versions', submenu: [
+        ...older.map((name) => model(name, modelLabel(name), '')),
+        ...MODELS.filter(([value]) => value === 'opusplan').map(([value, label, about]) => model(value, label, about)),
         { label: 'Another\u2026', onClick: () => askName((choice) => choose(choice, id)) },
       ] },
       { head: 'Effort' },
@@ -107,8 +113,8 @@
       where: about, run: () => choose({ what, value }, id),
     });
     return [
-      ...MODELS.map(([value, label, about]) => line('model', value, label, about)),
-      ...names.map((name) => line('model', name, name, '')),
+      ...MODELS.map(([value, , about]) => line('model', value, nameOf(value), about)),
+      ...versionsOf(names).older.map((name) => line('model', name, modelLabel(name), '')),
       { id: 'model-other', name: 'Model: another name\u2026', also: 'change switch claude', run: () => askName((choice) => choose(choice, id)) },
       ...EFFORTS.map(([value, label, about]) => line('effort', value, label, about)),
     ];
@@ -205,7 +211,9 @@
       list.append(el);
     };
     option('', 'Change the model or the effort\u2026', list);
-    group('Model', [...MODELS.map(([value, label]) => [`model ${value}`, label]), ...names.map((name) => [`model ${name}`, name])]);
+    group('Model', MODELS.map(([value]) => [`model ${value}`, nameOf(value)]));
+    const { older } = versionsOf(names);
+    if (older.length) group('Other versions', older.map((name) => [`model ${name}`, modelLabel(name)]));
     group('Effort', EFFORTS.map(([value, label]) => [`effort ${value}`, label]));
     const go = document.createElement('button');
     go.type = 'button';

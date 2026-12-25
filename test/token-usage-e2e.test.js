@@ -937,7 +937,7 @@ function checkQueries(q, stage, label) {
     assert.deepEqual(pickKeys(q.summary.byKind[kind]), totalsOf(rows, (r) => r.kind === kind), `${label}: summary byKind.${kind}`);
   }
   assert.deepEqual(q.summaryDefault.totals, want, label + ': the default range (last 30 local days) holds the same rows');
-  assert.equal(q.summary.weighted.pricesVersion, '2026-09-25');
+  assert.equal(q.summary.weighted.pricesVersion, '2026-12-25');
   assert.deepEqual(q.summary.weighted.unpricedModels, []);
   assert.ok(q.summary.weighted.tokens > 0 && q.summary.weighted.usd > 0);
 

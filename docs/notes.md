@@ -47,3 +47,22 @@ Under a note stands which notes link to it, and which of its own links lead nowh
 The search box over the **Agent files** finds words in all of these files. Over the **Sessions** list it finds sessions, and says above the list how many notes match too. A click on that line shows them, and the same works the other way round.
 
 When the box is limited to one folder or project, only its sessions are searched.
+
+## Ask a question
+
+`Ctrl+Shift+Q`, or **Ask** beside the search of the **Agent files**, opens a page with a field. Type a question and press `Enter`. The notes that match come first, then a short answer from them. A click on a note or on a source opens it at that line.
+
+- **Stop** ends an answer. You can leave the page while one comes: it is there when you are back.
+- The field under an answer takes a follow-up. **New question** starts anew. What stands on the page is kept only in this window.
+- **Put in** types the question, the answer and its sources at the prompt of the session you came from. You send it.
+- **Continue as a full session** starts a session that looks further, has it checked, and writes what is new into the knowledge folder.
+- When the notes do not answer the question, the page says so and does not guess.
+
+**Ask the knowledge base** in **Global settings** has what it uses. A change applies at once.
+
+- **Folder that is asked**: one of your knowledge folders.
+- **Use the search tool of this folder**: a folder can have a search program of its own, `_kb/kb.py`. It is off until you turn it on, because it is run as a program at each question. Without it, or when it fails, Switchboard searches.
+- **Model**: Haiku at first.
+- **Answer by itself**: off, the notes are listed and a button asks for the answer.
+
+The answer comes from Claude Code and uses your plan. It may read the notes of that folder and nothing else, and it changes nothing.

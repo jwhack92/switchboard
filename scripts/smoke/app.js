@@ -83,7 +83,10 @@ class Page {
     // Without a window manager no window has the focus, and the page would not take keys.
     await this.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     // Most sets look for rows in their folders. With the cards on top (public/active-top.js) those stand behind one line.
-    if (!this.activeOnTop) await this.eval(`localStorage.setItem('activeOnTop', '0'); if (typeof projectsLoadedOnce !== 'undefined' && projectsLoadedOnce) refreshSidebar(); 0`).catch(() => {});
+    // A window that has just come may have no page yet, and nothing to write that in: until then it is tried again.
+    if (!this.activeOnTop) {
+      await waitFor('the page of a window', () => this.eval(`location.protocol === 'file:' && (localStorage.setItem('activeOnTop', '0'), typeof projectsLoadedOnce !== 'undefined' && projectsLoadedOnce && refreshSidebar(), true)`).catch(() => false), 10000).catch(() => {});
+    }
     return this;
   }
 

@@ -132,6 +132,7 @@ function hideAllViewers() {
   memoryViewer.style.display = 'none';
   settingsViewer.style.display = 'none';
   jsonlViewer.style.display = 'none';
+  globalThis.AskPage?.hide();
   terminalArea.style.display = '';
 }
 

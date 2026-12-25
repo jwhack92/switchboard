@@ -27,6 +27,12 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '25 December 2026, 02:00', entries: [
+    { id: 'card-texts', group: 'sessions', text: 'Read on each card where the session stands, what it does now and what comes next, in two or three plain lines.', where: 'The Sessions list, Active. Settings: Write where each session stands', show: 'setting:sv-card-texts', also: 'haiku summary description model cost price tokens overview off' },
+    { id: 'project-colors', group: 'sessions', text: 'See which project a session belongs to by the color of its card; the folder has the same color in All.', where: 'The Sessions list. A project keeps the color of its first card', also: 'band distinguish tell apart hue' },
+    { id: 'compacts-at', group: 'sessions', text: 'See how near a session is to the point where it compacts itself, not only to the whole window of the model.', where: 'The cards, the terminal header, and Details in the menu of a session', also: 'context autocompact limit 1M full' },
+    { id: 'ask', group: 'search', text: 'Ask your notes a question: those that match come first, then a short reply with the lines it is from.', where: 'Ask, beside the search of the Agent files. Which folder is asked is in Settings: Ask the knowledge base', key: 'ask', show: 'action:ask', also: 'wiki claude haiku documentation explain follow-up' },
+  ] },
   { title: '24 December 2026, 21:00', entries: [
     { id: 'list-view', group: 'sessions', text: 'See much more of what runs in Active, and find any other session in All: two buttons over the list switch.', where: 'Over the Sessions list. A search shows All by itself, and Esc goes back', key: 'list-view', also: 'detail mode workflow progress bar tokens agents cards compact' },
   ] },

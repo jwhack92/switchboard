@@ -234,7 +234,11 @@ function deriveCtxDir(diagDir) {
   return (match[1] + '\\AppData\\Local\\claude-ctx').replace(/\//g, '\\');
 }
 
-function meterModel(sidecar, limits) {
+/**
+ * point: { at, isMeasured }, where the session compacts by itself, or null while that is not known.
+ * What the bar is a part of is that point, else the window of the model.
+ */
+function meterModel(sidecar, limits, point = null) {
   if (!sidecar || typeof sidecar !== 'object') return null;
   const tokens = sidecar.total_input_tokens;
   // null = the hook has no reading yet. Nothing to show.
@@ -243,11 +247,16 @@ function meterModel(sidecar, limits) {
   const size = typeof rawSize === 'number' && rawSize > 0 ? rawSize : 0;
   // Not the hook's used_percentage: that is a part of the handoff limit, so "62%"
   // stood beside "249K / 1M". The bar is the part of what the words name.
-  const pct = size > 0 ? tokens / size * 100 : null;
+  // A little over it is a session about to do that. Well over it the point is not true any more: it was given more room.
+  const compactsAt = point && point.at > 0 && (!size || point.at < size) && tokens <= point.at * 1.05 ? point.at : 0;
+  const end = compactsAt || size;
+  const pct = end > 0 ? tokens / end * 100 : null;
   const text = fmtTokens(tokens);
-  const full = size > 0 ? text + ' of ' + fmtTokens(size) : text;
+  const until = compactsAt ? '\u00b7 compacts at ' + fmtTokens(compactsAt) : size > 0 ? 'of ' + fmtTokens(size) : '';
   return {
-    tokens, size, pct, text, full,
+    tokens, size, compactsAt, isMeasured: !!compactsAt && !!point.isMeasured, end, pct, text, until, full: until ? text + ' ' + until : text,
+    // How near the end is, for the color of a bar. The level is that of the handoff, which is another matter.
+    tone: pct >= 95 ? 'full' : pct >= 80 ? 'near' : '',
     level: chipLevel(tokens, limits),
     ts: typeof sidecar.ts === 'number' ? sidecar.ts : null,
   };
@@ -255,12 +264,15 @@ function meterModel(sidecar, limits) {
 
 /**
  * What rests behind the meter: the numbers, and what the color goes by. readAt: a clock time, or ''.
- * A window no larger than the next trigger never gets there, so no due point is named.
+ * A session that compacts, or has its window full, before the next trigger never gets there, so no due point is named.
  */
 function meterTitleOf(meter, limits, readAt) {
   const l = limits || handoffLimits(null, null);
-  const due = meter.size && meter.size <= l.nextTrigger ? '' : ' A handoff to a new session is due at ' + fmtTokens(l.nextTrigger) + '.';
-  return 'Context in use: ' + meter.full + ' tokens' + (readAt ? ' (read ' + readAt + ')' : '') + '.' + due;
+  const due = meter.end && meter.end <= l.nextTrigger ? '' : ' A handoff to a new session is due at ' + fmtTokens(l.nextTrigger) + '.';
+  const read = readAt ? ' (read ' + readAt + ')' : '';
+  if (!meter.compactsAt) return 'Context in use: ' + meter.full + ' tokens' + read + '.' + due;
+  return 'Context in use: ' + meter.text + ' tokens' + read + '. The session compacts itself at about ' + fmtTokens(meter.compactsAt)
+    + (meter.isMeasured ? ', as it did before' : ', by its settings') + (meter.size ? '; the window of the model is ' + fmtTokens(meter.size) : '') + '.' + due;
 }
 
 /**
@@ -272,7 +284,7 @@ function meterTitleOf(meter, limits, readAt) {
 function headerShows({ meter, ultra, model, isDue }) {
   const { kind, enabled } = model.primary;
   return {
-    primary: model.visible && (kind !== 'handoff' || (enabled && (isDue || !!meter?.level || meter?.pct >= 75))),
+    primary: model.visible && (kind !== 'handoff' || (enabled && (isDue || !!meter?.level || meter?.tokens / meter?.size >= 0.75))),
     ultracode: ultra.visible && (ultra.look === 'on' || ultra.label !== 'Ultracode'),
   };
 }
@@ -336,7 +348,7 @@ function canContinue(state, handoffReadable, running) {
 function chipState(input) {
   const o = input || {};
   if (!o.running || o.isTerminal) return null;
-  const meter = meterModel(o.sidecar, o.limits);
+  const meter = meterModel(o.sidecar, o.limits, o.point);
   if (!meter) return null;
   const info = handoffInfo(o.state, o.handoffReadable);
   let chip = { text: meter.text, level: meter.level, title: 'Context ' + meter.full };
@@ -1426,12 +1438,50 @@ function handoffProjectLimits(id, entry) {
   }
 }
 
+/**
+ * Where a session compacts by itself: { at, isMeasured }, or null. Main reads it from the transcript.
+ * Asked once for a session, all of one moment together, and main says when it changes.
+ */
+function handoffCompactPoint(sessionId) {
+  const points = handoffRt.points ||= new Map();
+  if (points.has(sessionId)) return points.get(sessionId);
+  if (typeof window === 'undefined' || typeof window.api?.compactPoints !== 'function') return null;
+  if (Date.now() < handoffRt.pointsAgainMs) return null;    // main gave no answer just now
+  points.set(sessionId, null);
+  if (!handoffRt.pointsAsked) {
+    handoffRt.pointsAsked = [];
+    Promise.resolve().then(async () => {
+      const ids = handoffRt.pointsAsked;
+      handoffRt.pointsAsked = null;
+      const found = await Promise.resolve(window.api.compactPoints(ids)).catch((err) => {
+        for (const id of ids) if (points.get(id) === null) points.delete(id);
+        handoffRt.pointsAgainMs = Date.now() + 20000;
+        throw err;
+      });
+      for (const id of ids) if (found?.[id]) handoffTakePoint({ sessionId: id, ...found[id] });
+    }).catch((err) => handoffLogOnce('compactPoints failed', err));
+  }
+  handoffRt.pointsAsked.push(sessionId);
+  return null;
+}
+
+function handoffTakePoint({ sessionId, at, isMeasured }) {
+  const points = handoffRt.points ||= new Map();
+  const had = points.get(sessionId);
+  if (had?.at === at && had?.isMeasured === isMeasured) return;
+  points.set(sessionId, at > 0 ? { at, isMeasured: !!isMeasured } : null);
+  if (points.size > 500) points.delete(points.keys().next().value);
+  handoffPaintChips(sessionId);
+  if (sessionId === handoffActiveId()) handoffRenderHeader();
+}
+
 function handoffChipState(sessionId) {
   try {
     const entry = handoffRt.cache.get(sessionId);
     if (!entry) return null;
     const stale = handoffStale(entry);
     return chipState({
+      point: handoffCompactPoint(sessionId),
       limits: handoffLimits(entry.state, handoffProjectLimits(sessionId, entry)),
       sidecar: entry.sidecar,
       state: entry.state,
@@ -1446,11 +1496,11 @@ function handoffChipState(sessionId) {
   }
 }
 
-/** How full the context is, for the card of an active session: { text, pct, title, level }, or null where the chip shows nothing. */
+/** How full the context is, for the card of an active session: { text, until, pct, tone, title }, or null where the chip shows nothing. */
 function handoffContextFill(sessionId) {
   const chip = handoffChipState(sessionId);
-  const meter = chip && meterModel(handoffRt.cache.get(sessionId).sidecar);
-  return meter ? { text: meter.text, pct: meter.pct, title: chip.title, level: chip.level || '' } : null;
+  const meter = chip && meterModel(handoffRt.cache.get(sessionId).sidecar, null, handoffCompactPoint(sessionId));
+  return meter ? { text: meter.text, until: meter.until, pct: meter.pct, tone: meter.tone, title: chip.title } : null;
 }
 
 /** The context in tokens, for the details card, or null where the chip shows nothing. */
@@ -1915,7 +1965,7 @@ function handoffHeaderOff(id) {
 /** Everything of ours that the session on screen has: what the header draws, and its "…" menu. The header is on. */
 function handoffControls(id) {
   const input = handoffInputs(id);
-  const meter = meterModel(input.sidecar, input.limits);
+  const meter = meterModel(input.sidecar, input.limits, handoffCompactPoint(id));
   const ultra = ultracodeModel(input);
   const model = buttonModel(input);
   const info = handoffInfo(input.state, input.handoffReadable);
@@ -1976,13 +2026,15 @@ function handoffRenderHeader() {
 
   handoffShow(els.meter, !!meter);
   handoffSetText(els.meterText, meter ? meter.text : '');
-  handoffSetText(els.meterOf, meter && meter.size ? 'of ' + fmtTokens(meter.size) : '');
+  handoffSetText(els.meterOf, meter ? meter.until : '');
   const hasBar = !!meter && meter.pct !== null;
   handoffShow(els.meterTrack, hasBar);
   if (hasBar) {
     const width = meterWidth(meter.pct);
+    // Near its end the bar says so too when the handoff is far, as the bar of its card does: a session can compact before that.
+    const barLevel = meter.tone === 'full' ? 'danger' : meter.level || (meter.tone && 'warn');
     if (els.meterFill.style.width !== width) els.meterFill.style.width = width;
-    handoffSetClass(els.meterFill, 'handoff-meter-fill' + (meter.level ? ' handoff-' + meter.level : ''));
+    handoffSetClass(els.meterFill, 'handoff-meter-fill' + (barLevel ? ' handoff-' + barLevel : ''));
   }
   // A reading that is no longer being updated keeps its number, dimmed, and
   // the tooltip says since when.
@@ -2819,6 +2871,7 @@ function handoffInit() {
       return handoffRefresh(newId);
     }));
   }
+  if (typeof api.onCompactPoint === 'function') api.onCompactPoint(handoffGuard('compact point failed', (point) => { if (point?.sessionId) handoffTakePoint(point); }));
   if (typeof api.onCtxChanged === 'function') api.onCtxChanged(handoffGuard('change listener failed', handoffOnCtxChanged));
   const tick = handoffGuard('tick failed', handoffTick);
   if (typeof window.whileVisible === 'function') {

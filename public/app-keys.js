@@ -25,6 +25,7 @@
     { id: 'away', key: withShift('KeyS'), name: 'Since you were away' },
     { id: 'message-all', key: withShift('KeyY'), name: 'Message all sessions' },
     { id: 'agents', key: withShift('KeyX'), name: 'Agents of this session' },
+    { id: 'ask', key: withShift('KeyQ'), mac: 'Ctrl+Shift+KeyQ', name: 'Ask the knowledge base' }, // Cmd+Shift+Q signs out of a Mac
     { id: 'prompts', key: withShift('KeyE'), name: 'Saved prompts and commands' },
     { id: 'start', key: withShift('KeyB'), name: 'New session with a first message' },
     { id: 'new-session', key: withShift('KeyM'), name: 'New session in the folder of this one' },

@@ -103,3 +103,12 @@ test('heldSigns: under the pointer the signs stay, and a new one goes to the end
 test('the letters of a sign in the strip', () => {
   assert.deepEqual(['Fix the checkout', 'deploy', '/clear', '  «Über» 2 Dinge', 'x', '', '…'].map(initials), ['FT', 'DE', 'CL', 'Ü2', 'X', '?', '?']);
 });
+
+test('a row that names its folder has the color of the project, once that has one', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  const hues = { '/w/a': 3 };
+  const make = () => ({ dataset: {}, classList: { add() {} }, querySelector: () => ({ after() {} }) });
+  const { rowWithFolder } = load(cut('public/list-views.js', '  function rowWithFolder(', '  function buildStateGroup('), {
+    file: 'public/list-views.js', globals: { window: { ActiveTop: { hueOf: (path) => hues[path] || 0 } }, document: { createElement: make }, buildSessionItem: make } });
+  assert.deepEqual([rowWithFolder({}, 'a', '/w/a').dataset.hue, rowWithFolder({}, 'b', '/w/b').dataset.hue], ['3', undefined]);
+});

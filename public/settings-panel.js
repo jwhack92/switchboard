@@ -83,12 +83,13 @@
     // The app's real defaults. Every fallback below comes from here so the page
     // can never show a value the app would not itself have used.
     // What stands in the form is read before it is drawn, or it would grow under the pointer.
-    const [current, globalSettings, appDefaults, limits, knowledge] = await Promise.all([
+    const [current, globalSettings, appDefaults, limits, knowledge, asking] = await Promise.all([
       Promise.resolve(window.api.getSetting(settingsKey)).then((row) => row || {}),
       isProject ? Promise.resolve(window.api.getSetting('global')).then((row) => row || {}) : {},
       quiet(() => window.api.getSettingDefaults(), {}),
       isProject && window.api.readCtxLimits ? quiet(() => window.api.readCtxLimits(projectPath), { error: 'There was no answer.' }) : null,
       !isProject && window.api.getKnowledgeFolders ? quiet(() => window.api.getKnowledgeFolders(), null) : null,
+      !isProject && window.api.askNotes ? quiet(() => window.api.askNotes('state', {}), null) : null,
     ]);
     if (stillWanted && !stillWanted()) return; // the user has gone on, to the settings of another folder for one
 
@@ -106,6 +107,7 @@
     document.getElementById('stats-viewer').style.display = 'none';
     document.getElementById('memory-viewer').style.display = 'none';
     document.getElementById('jsonl-viewer').style.display = 'none';
+    window.AskPage?.hide();
     settingsViewer.style.display = 'flex';
     // Which ones they are, for Back and Forward (view-history.js).
     window._settingsOf = { scope, projectPath };
@@ -121,7 +123,7 @@
     const limitDefaults = { ctxLimit: thousands(limits?.defaults?.limit) ?? 400, ctxRearm: thousands(limits?.defaults?.rearm) ?? 150 };
     if (limits?.own) Object.assign(row, { ctxLimit: thousands(limits.own.limit), ctxRearm: thousands(limits.own.rearm) });
     // What counts where a folder has no value of its own, and the app where nothing was chosen.
-    const under = { ...appDefaults, ...globalSettings, ...limitDefaults };
+    const under = { cardTexts: true, cardTextModel: 'claude-haiku-5-5', ...appDefaults, ...globalSettings, ...limitDefaults };
     const pick = window.SettingsSave.pick;
     const base = (key) => pick(under, key);
 
@@ -249,11 +251,15 @@
       notifySettings.wire(settingsViewerBody);
       anywhereSettings.wire(settingsViewerBody);
       window.SessionKeep?.showOverview(field('sv-keep-text'));
+      quiet(() => window.api.ownUse?.(), null).then((use) => {
+        if (isHere() && field('sv-card-texts-use')) field('sv-card-texts-use').textContent = window.OwnUse?.cardsLine(use) || '';
+      });
       window.KeysSettings?.attach(field('sv-keys'));
       window.LogSettings?.attach(settingsViewerBody);
       window.DataFolderSettings?.attach(settingsViewerBody);
       if (knowledge && typeof drawKnowledgeFolders === 'function') drawKnowledgeFolders(field('sv-knowledge'), knowledge.folders || []);
       if (typeof showKnowledgeFolders === 'function') void showKnowledgeFolders(field('sv-knowledge'));
+      window.AskPageSettings?.attach(field('sv-ask'), asking);
       quiet(() => window.api.getShellProfiles(), []).then((found) => { shells = found; lists('shellProfile', { shells }); });
       // Chromium fills the voice list about a second after load, so ask the engine
       // rather than reading getVoices() directly here.

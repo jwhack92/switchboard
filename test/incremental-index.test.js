@@ -153,6 +153,26 @@ test('a same-size file with a new mtime is re-read, not resumed', () => {
   assert.equal(after.summary, 'ccc', 'changed content must win over the offset');
 });
 
+test('a long one that only got a new time is not read again; one that was changed in it is', () => {
+  const p = write(tmpdir(), 'sess', userMsg('first', '2026-01-01T10:00:00.000Z')
+    + asstMsg('x'.repeat(5 * 1024 * 1024), '2026-01-01T10:00:01.000Z') + asstMsg('last one', '2026-01-01T10:00:02.000Z'));
+  const { size } = fs.statSync(p);
+  const touch = (s) => { const t = new Date(Date.now() + s * 1000); fs.utimesSync(p, t, t); return t.toISOString(); };
+  const first = readSessionFile(p, 'f', '/proj');
+  assert.equal(first.bytesRead, size + 4096);
+  const at = touch(5);
+  const touched = readSessionFile(p, 'f', '/proj', first);
+  assert.equal(touched.bytesRead, 4096);
+  assert.deepStrictEqual(meaningful(touched), { ...meaningful(first), fileMtime: at }, 'only its time is another one');
+  // It goes on from there.
+  fs.appendFileSync(p, asstMsg('one more', '2026-01-01T10:00:03.000Z'));
+  const grown = readSessionFile(p, 'f', '/proj', touched);
+  assert.deepEqual([grown.messageCount, grown.bytesRead < 5000], [4, true]);
+  fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('"last one"', '"lost two"'));
+  touch(10);
+  assert.ok(readSessionFile(p, 'f', '/proj', grown).bytesRead > size, 'written over with as many characters');
+});
+
 test('one malformed line is skipped without discarding the session', () => {
   const dir = tmpdir();
   const torn = '{"type":"assistant","message":{ TORN\n';

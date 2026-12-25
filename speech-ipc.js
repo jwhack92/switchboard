@@ -15,6 +15,7 @@ const { StringDecoder } = require('string_decoder');
 const { spawn } = require('./spawn-off-main');
 const { scanLines } = require('./jsonl-scan');
 const speechText = require('./public/speech-text');
+const { createSpent } = require('./own-claude');
 
 // A summary is a few hundred tokens of Haiku. If it has not answered by now
 // something is wrong, and a spoken summary that arrives a minute late is worse
@@ -25,7 +26,7 @@ const MAX_INPUT_CHARS = 60_000;   // ~15k tokens; longer replies are truncated f
 // The main process reads it, and every window waits meanwhile. A longer turn is read from its later part.
 const MAX_TURN_BYTES = 8 * 1024 * 1024;
 
-let log, cleanEnv, PROJECTS_DIR, getCachedFolder, driverStore, custody, planClaude;
+let log, cleanEnv, PROJECTS_DIR, getCachedFolder, driverStore, custody, planClaude, used = () => {};
 
 function resolveClaudeBin() {
   // Windows installs it as claude.exe; libuv's PATH search handles PATHEXT, but
@@ -130,8 +131,9 @@ function buildPrompt(text, maxWords) {
 // --verbose is mandatory: --output-format stream-json errors without it.
 // --allowed-tools goes last because it is variadic and would otherwise swallow
 // whichever flag followed it.
+const MODEL = 'claude-haiku-4-5';
 const WARM_ARGS = [
-  '-p', '--model', 'claude-haiku-4-5',
+  '-p', '--model', MODEL,
   '--input-format', 'stream-json',
   '--output-format', 'stream-json',
   '--verbose',
@@ -227,6 +229,7 @@ class WarmSummarizer {
     }
 
     this.child = child;
+    this.spent = createSpent(MODEL); // for own-use.js
     this.turns = 0;
     this.buf = '';
     log.info(`[speech] warm summarizer started, pid ${child.pid}`);
@@ -260,7 +263,7 @@ class WarmSummarizer {
     // Nobody answers it any more.
     const p = this.pending;
     this.pending = null;
-    if (p) { clearTimeout(p.timer); p.resolve({ error: 'stopped', detail: reason }); }
+    if (p) { clearTimeout(p.timer); used(this.spent.lost(p.sent, p.text.length)); p.resolve({ error: 'stopped', detail: reason }); }
     if (!child) return;
     log.info(`[speech] warm summarizer stopping (${reason}), pid ${child.pid}`);
     try { custody.endChild(child); } catch (err) { log.warn(`[speech] pid ${child.pid} could not be ended:`, err.message); }
@@ -276,6 +279,7 @@ class WarmSummarizer {
     this.pending = null;
     if (p) {
       clearTimeout(p.timer);
+      used(this.spent.lost(driverStore.isHalted().halted ? p.sent : 0, p.text.length)); // the stop of all ends it from outside
       this.failures++;
       log.warn(`[speech] warm summarizer died mid-request: ${why}`);
       p.resolve({ error: 'process-died', detail: why });
@@ -303,6 +307,7 @@ class WarmSummarizer {
       try { event = JSON.parse(line); } catch { continue; }
       const p = this.pending;
       if (!p) continue;
+      this.spent.heard(event);
 
       if (event.type === 'assistant') {
         const blocks = (event.message && event.message.content) || [];
@@ -313,6 +318,7 @@ class WarmSummarizer {
         // One message produces one result, which is what pairs request to reply.
         this.pending = null;
         clearTimeout(p.timer);
+        used(this.spent.result(event));
         const summary = p.text.trim();
         // "Not logged in", "API Error: ...": the program's own words, not a summary.
         if (event.is_error) {
@@ -354,6 +360,7 @@ class WarmSummarizer {
       this._touchIdle();
 
       const timer = setTimeout(() => {
+        used(this.spent.lost(this.pending.sent, this.pending.text.length));
         this.pending = null;
         this.failures++;
         log.warn(`[speech] warm turn timed out after ${SUMMARY_TIMEOUT_MS}ms; restarting`);
@@ -361,7 +368,7 @@ class WarmSummarizer {
         resolve({ error: 'timeout' });
       }, SUMMARY_TIMEOUT_MS);
 
-      this.pending = { resolve, timer, text: '' };
+      this.pending = { resolve, timer, text: '', sent: prompt.length };
 
       try {
         this.child.stdin.write(JSON.stringify({
@@ -420,6 +427,7 @@ function init(ctx) {
   driverStore = ctx.driverStore;
   custody = ctx.custody;
   planClaude = ctx.planClaude || null; // only on Windows
+  used = ctx.used || used; // what each summary cost (own-use.js)
 
   ipcMain.handle('speech-new-text', (_event, sessionId, sinceBytes) =>
     newTextSince(sessionId, sinceBytes));
@@ -444,7 +452,7 @@ function init(ctx) {
 }
 
 module.exports = {
-  init, newTextSince, summarize, buildPrompt,
+  init, newTextSince, summarize, buildPrompt, resolveClaudeBin,
   warm,
   MAX_TURN_BYTES, RECYCLE_AFTER, MAX_CONSECUTIVE_FAILURES, RETRY_AFTER_MS,
 };

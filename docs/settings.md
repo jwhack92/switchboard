@@ -26,9 +26,21 @@ A key that another action, the terminal or the system needs is refused, with the
 
 `Ctrl+Shift+H` opens Help at the keys, from a terminal too. So does **All keys** in **Global settings**, and **Keyboard shortcuts** in the quick switcher.
 
+## Where each session stands
+
+With **Write where each session stands** a small Claude model writes a few words for the card of each session: what is reached, what goes on now and what comes next. It is on at first. A text is written when a turn has ended, 20 seconds after you sent something, and every 10 minutes while the session works, one at a time and at most 60 an hour. Only sessions with a card on screen get one, and nothing is written while a usage limit is reached.
+
+For that the title and the last messages of the session go to Claude, without what looks like a password or a token. The run has no tools, sees no files and leaves no conversation behind. What Switchboard itself used is counted, for these texts, for questions to the notes and for answers made short to be read aloud: numbers only, for 90 days.
+
+A session is compacted before its window is full. Where is taken from its last compaction or from `/autocompact`, else from another session with the same model, else from the settings of Claude Code.
+
 ## Keep the computer awake
 
 **Keep the computer awake while a session works** in **Global settings** is off at first. With it the computer does not go to sleep by itself until a minute after the last session has stopped or waits for you, and the status bar says **Kept awake**. The screen still turns off. It uses more battery.
+
+## Texts about where each session stands
+
+**Write where each session stands** in **Global settings** is on at first: Claude Haiku writes two or three lines for the [cards](finding-sessions.md#the-active-sessions-on-top) of the sessions you work with. Below it stands what that used today and in the last 7 days, at list price; with a plan it is a part of your usage and not money. **Model that writes where a session stands** offers Sonnet too, which costs more. **Stats**, **Tokens** has a table of all that Switchboard started Claude for by itself.
 
 ## Another computer
 

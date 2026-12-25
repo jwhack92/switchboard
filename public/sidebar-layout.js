@@ -11,6 +11,9 @@ const sidebarList = document.getElementById('sidebar-content');
 /** The count line. With the two buttons in it (active-top.js) it is higher. */
 const countLinePx = () => (sidebarList.classList.contains('has-switch') ? 28 : 22);
 const JUMPED_MS = 1200;
+const FOLDER_UNDER_PX = 300;    // so narrow a sidebar has the name of the folder under that of the session (list-views.css)
+const UNDER_NAME_PX = 12;
+const CARDS_EDGES_PX = 10;    // over and under the cards and over the pinned lines (active-top.css)
 let jumpedToId = null;    // the row of the last jump: the next jump goes on from it
 
 /** The worst alarm under a group header and how many. The stylesheet shows it on a closed one. */
@@ -199,6 +202,8 @@ function fitRows({ hold = false } = {}) {
   let headers = 0;
   let foldsPx = 0;
   let headersSoFar = 0;
+  let underPx = 0;
+  const isNarrow = sidebarList.parentElement.clientWidth <= FOLDER_UNDER_PX;
   for (const el of SidebarMotion.outline(sidebarList, '.folder-group-header, .project-header, .worktree-header, .rowless-header, .older-fold-head, .others-head, .session-item')) {
     // First, for it asks nothing of the layout: an older row counts for nothing, nor does a worktree in a project opened in place.
     const isRow = el.classList.contains('session-item');
@@ -206,9 +211,13 @@ function fitRows({ hold = false } = {}) {
     if (!el.getClientRects().length) continue;    // inside a closed group
     if (el.matches('.older-fold-head, .others-head')) foldsPx += el.offsetHeight;
     else if (!isRow) headersSoFar++;
-    else { rows++; headers = headersSoFar; }
+    else {
+      rows++;
+      headers = headersSoFar;
+      if (isNarrow && el.classList.contains('names-folder')) underPx += UNDER_NAME_PX;
+    }
   }
-  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight - cardsPx, rows, headers, foldsPx, countLinePx: countLinePx() }) + 'px';
+  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight - (cardsPx && cardsPx + CARDS_EDGES_PX) - underPx, rows, headers, foldsPx, countLinePx: countLinePx() }) + 'px';
   if (sidebarList.style.getPropertyValue('--row-h') === px) return;
   if (hold) SidebarMotion.owe();
   else sidebarList.style.setProperty('--row-h', px);
@@ -219,6 +228,7 @@ function fitRows({ hold = false } = {}) {
  * opened or closed. A render gives the places its rows had before it.
  */
 function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.places(sidebarList) } = {}) {
+  window.ActiveTop?.seen();    // or not any more
   if (!sidebarList.clientHeight) return;    // another tab is shown
   fitRows({ hold });
   updateEdgeChips();

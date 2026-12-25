@@ -48,9 +48,9 @@ test('projects and models have the same shares as their sessions, and each adds 
 });
 
 test('a model without a price counts like one of its family, and that is said', () => {
-  const { sessions, guessed } = use([row({ session_id: 'new', model: 'claude-haiku-9', input: 100 }), row({ session_id: 'old', model: HAIKU, input: 100 })]);
+  const { sessions, guessed } = use([row({ session_id: 'new', model: 'claude-haiku-9', input: 100 }), row({ session_id: 'old', model: 'claude-haiku-5-5', input: 100 })]);
   assert.deepEqual(sessions.map((s) => s.share), [0.5, 0.5]);
-  assert.deepEqual(guessed, [{ model: 'claude-haiku-9', like: HAIKU }]);
+  assert.deepEqual(guessed, [{ model: 'claude-haiku-9', like: 'claude-haiku-5-5' }]);
 });
 
 test('nothing used: no shares and no hints', () => {

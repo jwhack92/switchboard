@@ -14,6 +14,7 @@ const { createFolderWatch } = require('./folder-watch');
 const TRANSCRIPTS_MS = [500, 2000];
 const MEMORY_MS = [2000, 15000];   // every rebuild reads all memory files
 const RECOVER_MS = [1000, 10000];  // events without a name come in bursts
+const RECOVER_APART_MS = 10000;    // and burst after burst while a workflow writes: each check looks at everything
 
 const RETRY_FIRST_MS = 1000;
 const RETRY_LONGEST_MS = 60000;
@@ -30,7 +31,8 @@ function lastChange(dir) {
  * noteTranscript(filename)       any transcript changed, subagents' included
  * refresh(folder, sessionIds)    index the folder again; null ids: look at all of it. True: the list changed;
  *                                'activity': only when sessions were used, and notify is told that
- * recover()                      changes were missed: check everything. True: the list changed
+ * recover()                      changes were missed: check everything. True: the list changed. It may go on
+ *                                after that, and then tells the windows itself
  */
 function watchProjects({
   dir, log, report, hasProjectPath, noteTranscript, refresh, notify, reindexMemory, recover,
@@ -105,7 +107,9 @@ function watchProjects({
     try { reindexMemory(); } catch (err) { log.error('[memory] reindex failed:', err.message); }
   });
 
+  let recoveredAt = -Infinity;
   function recoverNow() {
+    recoveredAt = now();
     memory.poke();
     try {
       if (recover()) notify('sessions');
@@ -114,6 +118,8 @@ function watchProjects({
     }
   }
   const missed = burst(RECOVER_MS, () => {
+    const passed = now() - recoveredAt;
+    if (passed >= 0 && passed < RECOVER_APART_MS) { missed.poke(); return; } // less than 0: the clock was set back
     log.warn('[projects-watcher] changes arrived without a name, checking every folder');
     recoverNow();
   });

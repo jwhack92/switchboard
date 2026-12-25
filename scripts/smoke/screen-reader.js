@@ -115,11 +115,19 @@ const IN_PAGE = `(() => {
         if (!opacities.has(el)) opacities.set(el, Number(getComputedStyle(el).opacity) * opacityOf(el.parentElement));
         return opacities.get(el);
       };
+      // One that is placed outside of its parent stands on what is behind it: the name of a session on its card.
+      const behind = (el) => {
+        const at = el.parentElement;
+        if (getComputedStyle(el).position !== 'absolute') return at;
+        const box = el.getBoundingClientRect(), y = box.top + box.height / 2;
+        for (let one = at; one; one = one.parentElement) { const its = one.getBoundingClientRect(); if (y >= its.top && y <= its.bottom) return one; }
+        return at;
+      };
       const groundOf = (el) => {
         if (!el) return channels(getComputedStyle(document.documentElement).getPropertyValue('--c-ground')).slice(0, 3);
         if (grounds.has(el)) return grounds.get(el);
         const style = getComputedStyle(el);
-        const ground = style.backgroundImage !== 'none' && !/^linear-gradient\\(rgba\\(0, 0, 0, 0\\)/.test(style.backgroundImage) ? null : ((under, own) => (own[3] === 1 ? own.slice(0, 3) : under && over(own, under)))(groundOf(el.parentElement), channels(style.backgroundColor));
+        const ground = style.backgroundImage !== 'none' && !/^linear-gradient\\(rgba\\(0, 0, 0, 0\\)/.test(style.backgroundImage) ? null : ((under, own) => (own[3] === 1 ? own.slice(0, 3) : under && over(own, under)))(groundOf(behind(el)), channels(style.backgroundColor));
         grounds.set(el, ground);
         return ground;
       };

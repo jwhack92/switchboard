@@ -53,11 +53,12 @@ function list() {
   return Array.isArray(recs) ? recs : [];
 }
 
-const SPEECH_HELPER = 'speech-summary-warm'; // speech-ipc.js: it words the spoken summaries, and is nobody's work
+// Helpers of the app, and nobody's work: one words the spoken summaries (speech-ipc.js), one answers from the notes (ask-notes-answer.js), and one writes where a session stands (card-texts.js).
+const HELPERS = ['speech-summary-warm', 'ask-notes-warm', 'card-texts'];
 
 /** The scheduled runs that go on without a terminal ("run now"): [{ label, projectPath }], as the tasks tell theirs. mine: not those of another Switchboard. */
 function running({ mine = false } = {}) {
-  return list().filter((run) => (!mine || run.app === process.pid) && run.tag !== SPEECH_HELPER && isPidAlive(run.pid)).map(({ tag, cwd }) => ({ label: tag || 'A scheduled run', projectPath: cwd }));
+  return list().filter((run) => (!mine || run.app === process.pid) && !HELPERS.includes(run.tag) && isPidAlive(run.pid)).map(({ tag, cwd }) => ({ label: tag || 'A scheduled run', projectPath: cwd }));
 }
 
 /**

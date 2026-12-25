@@ -1,9 +1,10 @@
 'use strict';
 
 // A set of its own with `--all`: the active sessions on top of the list (public/active-top.js), with
-// real sessions, clicks and keys. Two are large cards that say what each is at, with its context
-// and a bar for each workflow; six have two lines, and more are rows. The buttons, the key and a
-// search show All, where each is one line, and Esc and Active go back. A card keeps its place
+// real sessions, clicks and keys. Two are large cards that say what each is at, in the color of
+// their project, with a short bar for the context and for each workflow, and then with the text a
+// model wrote (the stand-in answers it); six have two lines, and more are rows. The buttons, the key and a
+// search show All, where each is one line, and Esc and Active go back. A card keeps its place while others change
 // and its height whatever its session does, and all of it is there after a restart.
 // Alone: npm run smoke -- --active-top
 //
@@ -84,12 +85,23 @@ async function runChecks(run, out, results) {
   const open = async (session) => { await page.eval(`openSession(sessionMap.get(${q(session.id)})).then(() => 1)`, 20000); await says(page, session.id, 'stand-in ready', 20000); };
   const away = () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 400 });
   const same = (what, now, before) => { if (q(now) !== q(before)) throw new Error(`${what}: ${q(now)}, before ${q(before)}`); };
+  /** Where the cards are once nothing moves them any more: what the pointer in the list held comes a moment later. */
+  const placesAtRest = async () => {
+    for (let last = null, i = 0; i < 20; i++) {
+      const now = q(await page.eval(PLACES));
+      if (now === last) break;
+      last = now;
+      await sleep(700);
+    }
+    return page.eval(PLACES);
+  };
   const count = (n) => page.waitFor(`${n} cards`, `${CARDS}.length === ${n}`);
   const [one, two] = SESSIONS;
   const view = (what, wanted) => page.waitFor(what, `JSON.stringify(${VIEW}) === ${q(q(wanted))}`, 10000);
   const ACTIVE = { pressed: 'Active', size: 'large', isOpen: false }, ALL = { pressed: 'All', size: 'line', isOpen: true };
   /** How much higher the cards are than active-model.js counts them. */
-  const OFF = `(() => ${CARDS}.reduce((px, el) => px + el.offsetHeight + 6, 0) - ActiveTop.fit())()`;
+  const OFF = `(() => ${CARDS}.reduce((px, el) => px + el.offsetHeight + parseFloat(getComputedStyle(el).marginBottom), 0) - ActiveTop.fit())()`;
+  const setTexts = (isOn) => page.eval(`window.api.mergeSetting('global', { cardTexts: ${isOn} }).then(() => 1)`);
 
   await check('nothing runs: one line for all sessions, and a click on it opens the folders and the older ones', async () => {
     [page] = await app.windows(1);
@@ -105,6 +117,8 @@ async function runChecks(run, out, results) {
   });
 
   await check('two that run are large cards, with what each says, its place and its context', async () => {
+    // Until its own check: what Claude wrote last is looked at first, and a text can come at any time.
+    await setTexts(false);
     await open(one);
     await open(two);
     await away();
@@ -117,38 +131,47 @@ async function runChecks(run, out, results) {
     write(run, one, 'assistant', [{ type: 'text', text: 'First I looked at the whole file.\n\nThe zone is lost when the date is written. I write it with its offset now, and then run the tests.' }]);
     await page.waitFor('what it wrote', `${partOf(one, '.card-says')}.textContent.includes('The zone is lost')`, 15000);
     await page.waitFor('what it was asked under that', `${partOf(one, '.card-asked')}.textContent === 'You: Make the export keep the time zone'`, 15000);
-    await page.waitFor('its place', `${partOf(one, '.card-place')}.textContent.startsWith('harbor')`);
+    await page.waitFor('its project', `${partOf(one, '.session-folder')}.textContent.startsWith('harbor')`);
+    // The band of each has another color, and its words can be seen.
+    const bands = await page.eval(`${CARDS}.map((el) => getComputedStyle(el.querySelector('.session-row')).backgroundColor)`);
+    if (new Set(bands).size !== 2 || bands.some((color) => color === 'rgba(0, 0, 0, 0)')) throw new Error(`the bands of two projects: ${bands}`);
     if (await page.eval(`${partOf(two, '.card-context')}.getClientRects().length`)) throw new Error('a bar for a context nobody knows');
     // What the hook ctx-handoff writes about a session, where main looks for it.
     const hook = path.join(run.env.LOCALAPPDATA || path.join(run.home, 'AppData', 'Local'), 'claude-ctx');
     fs.mkdirSync(hook, { recursive: true });
     fs.writeFileSync(path.join(hook, `${one.id}.json`), q({ total_input_tokens: 312000, context_window_size: 1000000, used_percentage: 31, ts: Date.now() / 1000 }));
     await page.waitFor('its context', `${partOf(one, '.card-tokens')}.textContent === '312K' && parseInt(${partOf(one, '.card-fill')}.style.width, 10) > 20`, 40000);
+    // The eye has not to go over the whole card: the bar is short, and its numbers begin right behind it.
+    const [wide, gap] = await page.eval(`(() => { const [bar, text] = ['.card-meter', '.card-tokens'].map((part) => document.querySelector(${q(card(one))}).querySelector(part).getBoundingClientRect()); return [bar.width, text.left - bar.right]; })()`);
+    if (Math.abs(wide - 72) > 1 || gap > 12) throw new Error(`the bar is ${wide} px wide, and its number ${gap} px behind it`);
     await picture();
   });
   if (results.some(({ outcome }) => outcome === 'FAIL')) return;
 
-  await check('one that asks says what, with a red edge, and no card moves for it', async () => {
-    const before = await page.eval(PLACES);
+  await check('one that asks says what, marked in its band, and the card above it does not move', async () => {
+    // Its own card grows for the question, those above it stay.
+    const above = async () => (await page.eval(PLACES)).slice(0, 1);
+    await sleep(400);
+    const before = await above();
     await type(two.id, 'permit');
     await page.waitFor('that it needs the user', `${partOf(two, '.card-state')}.textContent === 'Needs you'`, 15000);
     await page.waitFor('its question', `${partOf(two, '.card-says')}.textContent.includes('proceed')`, 15000);
     await away();
     await sleep(400);
-    same('the cards moved', await page.eval(PLACES), before);
-    if (!await page.eval(`getComputedStyle(document.querySelector(${q(card(two))})).boxShadow.includes('inset')`)) throw new Error('it has no edge');
+    same('the card above moved', await above(), before);
+    if (!await page.eval(`getComputedStyle(document.querySelector(${q(card(two))})).boxShadow !== 'none' && getComputedStyle(${partOf(two, '.card-state')}).backgroundColor !== 'rgba(0, 0, 0, 0)'`)) throw new Error('nothing marks it');
     await picture();
     await page.click(card(two), 'the card');
     await hasKeyboard(page, two.id, 'after a click on the card');
     await page.key('1', { code: 'Digit1', keyCode: 49, text: '1' });
     await page.waitFor('it to be answered', `${partOf(two, '.card-state')}.textContent !== 'Needs you'`);
     await away();
-    same('the cards moved after the answer', await page.eval(PLACES), before);
+    same('the card above moved after the answer', await above(), before);
   });
 
   await check('the buttons, the key and the line of all others change the view, and the mouse on All leads to the search', async () => {
     await view('Active at first', ACTIVE);
-    const before = await page.eval(PLACES);
+    const before = await placesAtRest();
     const onScreen = await page.eval('activeSessionId');
     await page.click('#list-switch-all', 'All');
     await view('All', ALL);
@@ -206,15 +229,19 @@ async function runChecks(run, out, results) {
     const off = await page.eval(OFF);
     if (Math.abs(off) > 1) throw new Error(`the cards are ${off} px higher than they are counted`);
     await picture();
+    const { journal } = flowFiles(run, one, 4);
+    for (const n of numbers(6)) writeAgent(run, one, 4, 7 + n, 5000);
+    // Each gets the lines for its first three agents, for they come right after it.
+    fs.appendFileSync(journal, linesOf(numbers(3).map((n) => began(7 + n))));
+    await page.waitFor('three more', `${done}.includes('5/10')`, 20000);
+    await sleep(1200);
     const before = await page.eval(PLACES);
     const heights = () => page.eval(`[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].map((el) => el.offsetHeight)`);
     const bars = await heights();
     // More begin, then all end; and it writes a long text.
-    const { journal } = flowFiles(run, one, 4);
-    for (const n of numbers(6)) writeAgent(run, one, 4, 7 + n, 5000);
-    fs.appendFileSync(journal, linesOf(numbers(6).map((n) => began(7 + n))));
+    fs.appendFileSync(journal, linesOf(numbers(3).map((n) => began(10 + n))));
     write(run, one, 'assistant', [{ type: 'text', text: 'The tests of the export pass now, those of the reports too. '.repeat(12).trim() }]);
-    await page.waitFor('six more', `${done}.includes('5/13')`, 20000);
+    await page.waitFor('and three more', `${done}.includes('5/13')`, 20000);
     await page.waitFor('the new text', `${partOf(one, '.card-says')}.textContent.startsWith('The tests of the export')`, 15000);
     same('the cards moved for more agents', await page.eval(PLACES), before);
     same('the bars moved for more agents', await heights(), bars);
@@ -232,7 +259,7 @@ async function runChecks(run, out, results) {
     await page.eval(`window.smokeState = [stateForSession, stateForId, handoffContextFill, listedFolderName];
       stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72, workflows: ${q(flows)} });
       stateForSession = ({ sessionId }) => stateForId(sessionId);
-      handoffContextFill = () => ({ level: 'due', text: '312K', title: '', pct: 60 });
+      handoffContextFill = () => ({ tone: 'near', text: '312K', until: '\u00b7 compacts at 368K', title: '', pct: 85 });
       listedFolderName = () => 'a-folder-with-a-rather-long-name'; refreshSidebar(); 0`);
     const wide = (px) => page.eval(`document.getElementById('sidebar').style.width = ${q(px)}; layoutSidebar(); 1`);
     try {
@@ -257,14 +284,14 @@ async function runChecks(run, out, results) {
       await wide('345px');
       await page.eval(`stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72 }); refreshSidebar(); 0`);
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
-      // The card on screen is filled as every chosen row is, and its bar has the color of its words.
+      // The bar has the color of the system, and so has the frame of the card on screen.
       const wrong = await page.eval(`(() => {
         const color = (name) => { const el = document.body.appendChild(document.createElement('i')); el.style.cssText = 'forced-color-adjust: none; color: ' + name; const is = getComputedStyle(el).color; el.remove(); return is; };
-        const [fill, words] = [color('Highlight'), color('HighlightText')];
+        const fill = color('Highlight');
         return ${CARDS}.flatMap((el) => {
           const of = (part, what) => getComputedStyle(part ? el.querySelector(part) : el)[what];
           const isOn = el.classList.contains('active');
-          return [...(of('.card-fill', 'backgroundColor') === (isOn ? words : fill) ? [] : ['the bar']), ...(!isOn || (of('', 'backgroundColor') === fill && of('.card-says', 'color') === words) ? [] : ['the words on screen'])];
+          return [...(of('.card-fill', 'backgroundColor') === fill ? [] : ['the bar']), ...(!isOn || of('', 'outlineColor') === fill ? [] : ['the frame of the one on screen']), ...(of('.card-says', 'color') === color('CanvasText') ? [] : ['the words'])];
         });
       })()`);
       if (wrong.length) throw new Error(`not to be read in high contrast: ${wrong}`);
@@ -301,10 +328,25 @@ async function runChecks(run, out, results) {
     same('the cards moved after Active', await page.eval(PLACES), before);
   });
 
-  await check('six have two lines, moved with the mouse and the keys, and a second window has the same order', async () => {
+  await check('what a model wrote stands on the cards, with Next and without Now when the turn is over, and turned off it is what Claude wrote', async () => {
+    await setTexts(true);
+    await away();
+    // The card without workflows: it has room for all lines.
+    write(run, two, 'assistant', [{ type: 'text', text: 'The export keeps the time zone now. I look at the reports next.' }]);
+    await type(two.id, 'rest');
+    await page.waitFor('the text', `${partOf(two, '.card-says')}.textContent === 'The stand-in has read what was said last.'`, 90000);
+    await page.waitFor('Next, and no Now', `${partOf(two, '.card-next')}.getClientRects().length && !${partOf(two, '.card-now')}.getClientRects().length`, 5000);
+    await picture();
+    await page.waitFor('what it used', `window.api.ownUse().then((use) => use.today.cards.runs > 0)`, 10000);
+    await setTexts(false);
+    await page.waitFor('what Claude wrote again', `!${partOf(two, '.card-says')}.textContent.includes('stand-in has read') && !${partOf(two, '.card-next')}.getClientRects().length`, 10000);
+  });
+
+  await check('six in a low window have two lines, moved with the mouse and the keys, and a second window has the same order', async () => {
     for (const session of SESSIONS.slice(2, 6)) await open(session);
     await away();
     await count(6);
+    await size(1280, 680);
     await page.waitFor('two lines each', `document.querySelector('.active-cards').dataset.size === 'two'`);
     const ids = () => page.eval(`${CARDS}.map((el) => el.dataset.sessionId)`);
     same('the new ones came last', await ids(), SESSIONS.slice(0, 6).map(({ id }) => id));
@@ -312,6 +354,7 @@ async function runChecks(run, out, results) {
     await page.key('ArrowUp', { keyCode: 38, modifiers: 1 });
     await page.waitFor('Alt+Up to move it', `${CARDS}[4].dataset.sessionId === ${q(SESSIONS[5].id)}`);
     const at = (selector, part) => page.eval(`(() => { const box = document.querySelector(${q(selector)}).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height * ${part} }; })()`);
+    await placesAtRest();    // else the hand takes hold of where the card was
     const [from, to] = [await at(`${card(SESSIONS[2])} .session-drag-handle`, 0.5), await at(card(one), 0.2)];
     const mouse = (kind, place, more) => page.send('Input.dispatchMouseEvent', { type: kind, ...place, ...more });
     // Main looks where the real pointer is, to know the window it is let go over: here in the middle of this one.
@@ -322,8 +365,10 @@ async function runChecks(run, out, results) {
     await mouse('mouseMoved', from);
     await mouse('mousePressed', from, { button: 'left', clickCount: 1 });
     for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', { x: from.x + 3, y: from.y + (to.y - from.y) * i / 8 }, { button: 'left', buttons: 1 }); await sleep(30); }
+    // For the report, should it not come first: whether the drag began, and where it would have gone.
+    const held = await page.eval(`JSON.stringify({ drags: document.body.className, over: [...document.querySelectorAll('.drop-before, .drop-after')].map((el) => [el.dataset.sessionId, el.className]) })`);
     await mouse('mouseReleased', { x: from.x + 3, y: to.y }, { button: 'left', clickCount: 1 });
-    await page.waitFor('the drag to put it first', `${CARDS}[0].dataset.sessionId === ${q(SESSIONS[2].id)}`);
+    await page.waitFor(`the drag to put it first, from ${q(from)} to ${q(to)} with ${held}`, `${CARDS}[0].dataset.sessionId === ${q(SESSIONS[2].id)}`);
     await away();
     await picture();
     const order = await ids();
@@ -331,6 +376,7 @@ async function runChecks(run, out, results) {
     const [, second] = await app.windows(2);
     await second.waitFor('the same order there', `JSON.stringify(${CARDS}.map((el) => el.dataset.sessionId)) === ${q(q(order))}`, 15000);
     await app.closeWindow(second);
+    await size(1280, 900);
   });
 
   await check('twelve are one line each, and nothing is cut off at 800 wide or at 150 %', async () => {
@@ -370,4 +416,4 @@ async function runChecks(run, out, results) {
   });
 }
 
-module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 300000 };
+module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 420000 };

@@ -343,7 +343,10 @@ function showGridView() {
   // Deferred so the rAF of fitAllAndScroll runs first. The active session can be another one by then.
   requestAnimationFrame(() => {
     const now = activeSessionId && sessionIds.includes(activeSessionId) ? activeSessionId : sessionIds[0];
-    if (now) focusGridCard(now);
+    if (now) { focusGridCard(now); return; }
+    // The button that was pressed can be gone with the header, and the keyboard with it.
+    const at = document.activeElement;
+    if (gridViewActive && (!at || at === document.body || !at.checkVisibility())) (document.querySelector('#grid-empty button') || document.getElementById('grid-back-btn'))?.focus();
   });
 }
 
@@ -574,6 +577,7 @@ const WINDOW_SHORTCUTS = {
   'new-session': () => { ignoreHeldKey(); startSessionHere(); },
   'message-all': () => { ignoreHeldKey(); openMessageAll(); },
   agents: () => { ignoreHeldKey(); window.AgentsPage.toggle(); },
+  ask: () => { ignoreHeldKey(); window.AskPage.toggle(); },
 };
 
 /** Runs the shortcut on its first keydown. True for every event of the chord, so that nothing else acts on it. */
