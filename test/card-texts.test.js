@@ -11,8 +11,8 @@ const START = 1_900_000_000_000;
 const rests = (more) => ({ busy: false, ...more });
 const works = (sinceMs, more) => ({ busy: true, busySinceMs: sinceMs, ...more });
 
-function setup({ stored = null } = {}) {
-  const h = { nowMs: START, timers: new Map(), entries: {}, words: {}, reads: [], asked: [], sent: [], logged: [], stored, isHalted: false, isLimited: false, setting: {}, seen: true, running: 0, most: 0, answer: null, stops: 0 };
+function setup({ stored = null, starts = null } = {}) {
+  const h = { starts, nowMs: START, timers: new Map(), entries: {}, words: {}, reads: [], asked: [], sent: [], logged: [], stored, isHalted: false, isLimited: false, setting: {}, seen: true, running: 0, most: 0, answer: null, stops: 0 };
   let ids = 0;
   const page = Object.assign(new EventEmitter(), { id: 1 });
   h.page = page;
@@ -34,7 +34,7 @@ function setup({ stored = null } = {}) {
     entryOf: (id) => h.entries[id] || null, titleOf: (id) => `T-${id}`,
     standing: async (id) => { h.reads.push(id); if (h.unreadable) { h.unreadable -= 1; return { error: 'the thread ended' }; } const { wordsMs, typedMs = 0 } = h.words[id] || {}; return wordsMs ? { pieces: [{ who: 'claude', text: `words of ${id}` }], wordsMs, typedMs } : null; },
     isLimited: () => h.isLimited, haltedNow: () => h.isHalted, settings: () => h.setting, isSeen: () => h.seen,
-    load: () => h.stored, save: (list) => { h.stored = structuredClone(list); },
+    load: () => h.stored, save: (list) => { h.stored = structuredClone(list); }, loadStarts: () => h.starts, saveStarts: (list) => { h.starts = [...list]; },
     now: () => h.nowMs, setTimer: (fn, ms) => { h.timers.set(++ids, { fn, atMs: h.nowMs + Math.max(0, ms) }); return ids; }, clearTimer: (id) => h.timers.delete(id),
   });
   const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(setImmediate); };
@@ -180,7 +180,7 @@ test('a failure: the old text stays, the same words are tried twice, and three i
   const h = setup();
   await resting(h, 'a');
   await h.pass(3000);
-  h.answer = () => ({ text: 'Here is what I think.' });
+  h.answer = () => ({ error: 'died' });
   await h.say('a');
   await h.pass(20 * MIN);
   assert.equal(h.asked.length, 3, 'one text, two tries');
@@ -329,17 +329,44 @@ test('words that could not be read are read again, three times at most', async (
 });
 
 test('a start of the app is no new hour, and no way around the 2 minutes', async () => {
-  const stored = Array.from({ length: MOST_IN_AN_HOUR }, (_, i) => ({ id: `s${i}`, where: 'x', now: '', next: '', atMs: START - 30 * MIN + i, wordsMs: 1 }));
-  const h = setup({ stored });
+  const h = setup({ starts: Array.from({ length: MOST_IN_AN_HOUR }, (_, i) => START - 30 * MIN + i) });
   await resting(h, 'a');
   await h.pass(29 * MIN);
   assert.equal(h.asked.length, 0);
   await h.pass(2 * MIN);
   assert.equal(h.asked.length, 1);
+  assert.equal(h.starts.at(-1), h.asked[0].atMs, 'and it is kept for the next start');
   const soon = setup({ stored: [{ id: 'a', where: 'x', now: '', next: '', atMs: START - 1000, wordsMs: 1 }] });
   await resting(soon, 'a');
   await soon.pass(APART_MS - 2000);
   assert.equal(soon.asked.length, 0);
   await soon.pass(2000);
   assert.equal(soon.asked.length, 1);
+});
+
+test('one session that is not answered as asked takes the texts of no other', async () => {
+  const h = setup();
+  const ids = ['bad', 'b', 'c'];
+  for (const id of ids) { h.entries[id] = works(START); await h.say(id); }
+  h.answer = (title) => ({ text: title === 'T-bad' ? 'I cannot say.' : JSON.stringify({ where: `${title} stands.`, now: '', next: '' }) });
+  await h.cards(ids);
+  for (let i = 0; i < 4 * 60; i++) { for (const id of ids) await h.say(id); await h.pass(MIN); }
+  const count = (title) => h.titles().filter((one) => one === title).length;
+  assert.deepEqual([count('T-b') >= 23, count('T-c') >= 23, count('T-bad') <= 25], [true, true, true], JSON.stringify(ids.map((id) => count(`T-${id}`))));
+});
+
+test('when no text can be had for the end of a turn, the one from its middle goes: what Claude wrote says more', async () => {
+  const h = setup();
+  await h.cards(['a']);
+  await h.is('a', works(h.nowMs));
+  await h.say('a', { typed: true });
+  await h.pass(21_000);
+  assert.equal(h.sent.at(-1)[1].where, 'T-a stands.');
+  h.answer = () => ({ error: 'refused' });
+  await h.pass(5 * MIN);
+  await h.say('a');
+  await h.is('a', rests());
+  await h.pass(10 * MIN);
+  assert.deepEqual(h.sent.at(-1), ['card-text', { sessionId: 'a' }]);
+  assert.deepEqual([h.stored, (await h.cards(['a'])).texts], [[], {}]);
 });

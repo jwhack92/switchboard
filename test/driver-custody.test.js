@@ -59,7 +59,7 @@ test('the runs that go on without a terminal are told with their folder; not one
     custody.register({ pid: LIVE, tag: 'Manual run nightly', cwd: 'C:\\repo\\tree' });
     custody.register({ pid: DEAD, tag: 'ended', cwd: 'C:\\repo' });
     assert.deepEqual(custody.running(), [{ label: 'Manual run nightly', projectPath: 'C:\\repo\\tree' }]);
-    for (const tag of ['speech-summary-warm', require('../ask-notes-answer').HELPER]) {
+    for (const tag of ['speech-summary-warm', require('../ask-notes-answer').HELPER, 'card-texts']) {
       custody.register({ pid: LIVE, tag, cwd: 'C:\\' });
       assert.deepEqual(custody.running(), [], tag);
     }

@@ -216,6 +216,9 @@ function createPlanUse({
     return first ? { name: first.name, kind: first.pace.kind, atMs: first.pace.atMs ?? null, resetsAtMs: first.resetsAtMs } : null;
   }
 
+  /** Whether one of the two limits that count for every model is used up. */
+  const isUsedUp = () => limitsNow().some(({ key, pace }) => ['five', 'week'].includes(key) && pace?.kind === 'reached');
+
   // --- The sessions that stopped ---
 
   const stopped = () => [...activeSessions].filter(([, session]) => !session.exited && !session.stopRequested && !session.isPlainTerminal && session.sig?.limit);
@@ -238,7 +241,7 @@ function createPlanUse({
     listed.add(session);
     limitIds.set(session, id);
     lastLimit.set(session, { which: limit.which, atMs: limit.atMs, untilMs });
-    noteLimit(session, id, { which: limit.which, atMs: limit.atMs, textMs: limit.textMs, untilMs, goOn: isWaiting(session) });
+    noteLimit(session, id, { which: limit.which, atMs: limit.atMs, textMs: limit.textMs, untilMs, goOn: isWaiting(session), ...(limit.isOfModel ? { isOfModel: true } : {}) });
   }
 
   /** It got the message a moment ago, and has not begun: a second one would be sent with it. */
@@ -309,7 +312,7 @@ function createPlanUse({
         log.info(`[plan] session=${lookedAt} stopped at a limit (${which})`);
         said.delete(session);
         if (isWatched && atMs >= sinceMs) watched.add(session); // not one from before that was only opened again
-        setLimit(session, lookedAt, { which, atMs, textMs: textMsOf(session, { which, atMs, untilMs }) });
+        setLimit(session, lookedAt, { which, atMs, textMs: textMsOf(session, { which, atMs, untilMs }), isOfModel: end.limit.isOfModel });
         tickAgain(session, atMs);
         tickByItself(session);
         if (isWatched && session.sig?.limit && !end.limit.isOfModel) queue.limited(session.sig.limit);
@@ -747,7 +750,7 @@ function createPlanUse({
 
   return {
     noteUsage: safely(noteUsage), signals: safely(signals), state, used: limitWhy.used,
-    ahead: () => { try { return ahead(); } catch (err) { log.error('[plan]', err); return null; } }, setGoOn, setWords, hideHint, registerIpc,
+    ahead: () => { try { return ahead(); } catch (err) { log.error('[plan]', err); return null; } }, isUsedUp, setGoOn, setWords, hideHint, registerIpc,
     wake: safely(wake), settingsSaved: safely(settingsSaved), handedOn: safely(handedOn), cameBack: safely(cameBack), pageGone: safely(pageGone),
     /** How many sessions wait to go on by themselves. */
     waiting: () => goOn.size,

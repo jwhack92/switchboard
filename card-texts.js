@@ -51,9 +51,10 @@ function keptTexts(stored) {
  * settings()            { isOn, model }
  * isSeen(windowId)      whether a window can be seen
  * load(), save(list)    the texts
+ * loadStarts(), saveStarts(list)   when the runs of the last hour began: a start of the app is no new hour
  */
 function createCardTexts({
-  registry, log, once, entryOf, standing, titleOf, isLimited, haltedNow, settings, isSeen = () => true, load, save,
+  registry, log, once, entryOf, standing, titleOf, isLimited, haltedNow, settings, isSeen = () => true, load, save, loadStarts = () => null, saveStarts = () => {},
   now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
 }) {
   let texts = new Map();
@@ -62,8 +63,8 @@ function createCardTexts({
   const heard = new WeakSet();
   const states = new Map();  // id → see stateOf(), of the sessions with a card
   let writing = null;        // the id whose text is written now, or whose words are read
-  // When the last hour's runs began. A start of the app is no new hour: the texts tell of most runs before it.
-  let starts = [...texts.values()].map(({ atMs }) => atMs).sort((a, b) => a - b);
+  let starts = [];
+  try { starts = [...(loadStarts() || [])].filter(Number.isFinite); } catch (err) { log.error('[card-texts] the runs of the last hour were not read:', err.message); }
   let failures = 0;
   let pausedUntilMs = 0;
   let timer = null;
@@ -173,12 +174,13 @@ function createCardTexts({
     const message = messageFor({ title: titleOf(id), before, pieces, flows: entry?.workflows?.list || [], isOver: wasOver, mark: crypto.randomBytes(6).toString('hex') });
     state.startedMs = now();
     starts.push(now());
+    try { saveStarts(starts); } catch (err) { log.error('[card-texts] the runs of the last hour were not saved:', err.message); }
     const answer = await once.ask({ model: chosen().model, rules: RULES, message });
     if (isClosed || !answer || answer.error === 'stopped') { state.isNew = true; return; }
     // The turn can have ended while it was written, and another one begun.
     const isOver = wasOver || !mayBeInTurn(entryOf(id)) || state.sinceMs !== sinceMs;
     const text = answer.error ? null : readText(answer.text, { isOver });
-    if (!text) { failed(state, wordsMs, answer); return; }
+    if (!text) { failed(id, state, wordsMs, answer); return; }
     failures = 0;
     Object.assign(state, { tries: 0, triedMs: 0 });
     if (state.sentMs === sentMs) state.sentMs = 0; // else another message came meanwhile
@@ -187,10 +189,22 @@ function createCardTexts({
   }
 
   /** The old text stays. The same words are tried once more, and after that only new ones. */
-  function failed(state, wordsMs, { error = 'not as asked', isLimit }) {
+  function failed(id, state, wordsMs, { error, isLimit }) {
     state.tries = state.triedMs === wordsMs ? state.tries + 1 : 1;
     state.triedMs = wordsMs;
     state.isNew = true;
+    // It is from the middle of a turn that is over, and nothing else would come in its place: what Claude wrote last says more.
+    if (state.tries >= MOST_TRIES && !state.isWorking && texts.get(id)?.atMs < state.sinceMs) {
+      texts.delete(id);
+      saveAll();
+      registry.broadcast('card-text', { sessionId: id });
+    }
+    if (!error) {
+      // It answered, only not as asked. That says something of this session and nothing of the others.
+      Object.assign(state, { sentMs: 0, workedMs: now() });
+      log.warn('[card-texts] no text (not as asked)');
+      return;
+    }
     failures += 1;
     log.warn(`[card-texts] no text (${isLimit ? 'a usage limit' : error}), ${failures} in a row`);
     if (failures >= MOST_FAILURES || isLimit) pausedUntilMs = now() + PAUSE_MS;

@@ -11,6 +11,7 @@ const sidebarList = document.getElementById('sidebar-content');
 /** The count line. With the two buttons in it (active-top.js) it is higher. */
 const countLinePx = () => (sidebarList.classList.contains('has-switch') ? 28 : 22);
 const JUMPED_MS = 1200;
+const CARDS_EDGES_PX = 10;    // over and under the cards and over the pinned lines (active-top.css)
 let jumpedToId = null;    // the row of the last jump: the next jump goes on from it
 
 /** The worst alarm under a group header and how many. The stylesheet shows it on a closed one. */
@@ -208,7 +209,7 @@ function fitRows({ hold = false } = {}) {
     else if (!isRow) headersSoFar++;
     else { rows++; headers = headersSoFar; }
   }
-  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight - cardsPx, rows, headers, foldsPx, countLinePx: countLinePx() }) + 'px';
+  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight - (cardsPx && cardsPx + CARDS_EDGES_PX), rows, headers, foldsPx, countLinePx: countLinePx() }) + 'px';
   if (sidebarList.style.getPropertyValue('--row-h') === px) return;
   if (hold) SidebarMotion.owe();
   else sidebarList.style.setProperty('--row-h', px);

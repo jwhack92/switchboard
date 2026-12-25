@@ -31,7 +31,7 @@ const SMALL_OUTPUT = 2000;
 const SMALL_AGENTS = 10;
 const SMALL_SHARE = 0.05;
 const EDGE_MS = 10 * 60 * 1000;      // so near an end of the span, an agent can have done more outside it
-const DEAR_TIMES = 4;                // the cheapest model of the table
+const DEAR_USD = 4;                  // for a million tokens of input: Opus, and what costs more
 
 const SQL = `
   SELECT session_id, kind, slug, model, wf_id, agent_id, ts_ms, input, output, cache_write, cache_write_5m, cache_write_1h, cache_read, finalized
@@ -51,7 +51,6 @@ function createPrices(prices) {
   };
   const known = new Map();
   return {
-    cheapest: models.length ? Math.min(...models.map(([, row]) => row.baseUsd)) : 0,
     of(model) {
       let one = known.get(model);
       if (!one) {
@@ -107,7 +106,7 @@ function hintsOf({ sessions, agents, total, prices, labelOf }) {
   // No spread into Math.max: a week can have more agents than a call takes arguments.
   let dearest = 0;
   for (const { usd } of [...agents.values(), ...sessions]) dearest = Math.max(dearest, usd);
-  if (prices.cheapest > 0 && dearest >= DEAR_TIMES * prices.cheapest) {
+  if (dearest >= DEAR_USD) {
     const dear = [...agents.values()].filter((agent) => agent.sure && agent.usd === dearest);
     const small = dear.filter((agent) => agent.done && agent.answers <= SMALL_ANSWERS && agent.output <= SMALL_OUTPUT);
     const cost = small.reduce((sum, agent) => sum + agent.cost, 0);

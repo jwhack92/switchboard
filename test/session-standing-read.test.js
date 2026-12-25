@@ -56,7 +56,13 @@ test('a secret is hidden before anything is cut', async (t) => {
 
 test('an open question is told, one with an answer not', async (t) => {
   const ask = (id, question) => says(call(id, 'AskUserQuestion', { questions: [{ question }] }));
-  assert.deepEqual(lines(await of(t, user('Paint'), ask('t1', 'Which color?'), result('t1'), ask('t2', 'And the hinges?'))), ['user: Paint', 'asks: And the hinges?']);
+  assert.deepEqual(lines(await of(t, user('Paint'), ask('t1', 'Which color?'), result('t1'), ask('t2', 'And the hinges?'))), ['user: Paint', 'user: ok', 'asks: And the hinges?']);
+  const chosen = user([{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: '"Which color?"="Blue"' }] }]);
+  const found = await of(t, user('Paint'), says(text('Two would do.')), ask('t1', 'Which color?'), chosen, says(call('t2', 'Bash', { command: 'x' })), result('t2'));
+  assert.deepEqual(lines(found), ['user: Paint', 'claude: Two would do.', 'user: "Which color?"="Blue"']);
+  assert.deepEqual([found.typedMs, found.wordsMs], [Date.parse(chosen.timestamp), Date.parse(chosen.timestamp)], 'as if it had been typed');
+  const refused = user([{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'The user does not want this.' }]);
+  assert.deepEqual(lines(await of(t, user('Paint'), ask('t1', 'Which color?'), refused)), ['user: Paint']);
 });
 
 test('what nobody typed, a helper, an error, code and a command of the program are left out', async (t) => {

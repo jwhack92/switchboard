@@ -83,7 +83,7 @@ function setup({ settings = null, size = 1_000_000, stored = null } = {}) {
   h.points = createCompactPoints({
     registry: { broadcast: (...args) => h.sent.push(args) }, log: { warn() {}, error() {} },
     readFacts: async (id, known) => { h.reads.push([id, !!known]); return h.facts.get(id) ?? null; },
-    claudeSettings: async () => h.settings, windowSize: async () => h.size,
+    claudeSettings: async () => h.settings, windowSize: async () => h.size, startedAt: () => h.startedMs || 0,
     load: () => h.stored, save: (map) => { h.stored = structuredClone(map); },
     setTimer: (fn) => { h.timers.push(fn); return h.timers.length; }, clearTimer() {},
   });
@@ -175,4 +175,20 @@ test('one that rests hears of a new setting and of a new measure, without its tr
   await more();
   assert.deepEqual(told(), {});
   assert.deepEqual(h.reads.slice(reads).map(([id]) => id), ['works', 'works', 'works', 'works']);
+});
+
+test('a session that was started again after its own measure has the window of now, one that runs since before keeps its own', async () => {
+  const h = setup({ settings: { autoCompactWindow: 700_000 } });
+  const ms = Date.now() - 60_000;
+  h.facts.set('old', facts(367_000, ms));
+  h.startedMs = ms - 1000;
+  assert.deepEqual(await h.points.points(['old']), { old: { at: 367_000, isMeasured: true } });
+  const again = setup({ settings: { autoCompactWindow: 700_000 } });
+  again.facts.set('old', facts(367_000, ms));
+  again.startedMs = ms + 1000;
+  assert.deepEqual(await again.points.points(['old']), { old: { at: 668_000, isMeasured: false } });
+  const same = setup({ settings: { autoCompactWindow: 400_000 } });
+  same.facts.set('old', facts(371_000, ms));
+  same.startedMs = ms + 1000;
+  assert.equal((await same.points.points(['old'])).old.at, 371_000, 'the same window: the measure is the better number');
 });

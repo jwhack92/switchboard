@@ -22,6 +22,9 @@ const flagsFor = ({ model, effort, rules }) => [
   '--system-prompt', rules,
 ];
 
+// For its environment. Without these the CLAUDE.md files of the user could go into every one of these runs.
+const WITHOUT_NOTES = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
+
 /** launch(args) → { file, args, verbatim }, or { error }. planClaude(args): on Windows, how one is started that is no program (launch-plan.js). */
 const launcher = ({ claudeProgram, planClaude = null }) => (args) => {
   const file = claudeProgram();
@@ -90,4 +93,4 @@ function createSpent(model) {
   };
 }
 
-module.exports = { flagsFor, launcher, asInput, troubleOf, harmless, JOINER, createSpent };
+module.exports = { flagsFor, WITHOUT_NOTES, launcher, asInput, troubleOf, harmless, JOINER, createSpent };

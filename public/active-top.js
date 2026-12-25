@@ -607,7 +607,7 @@
     const phase = Model.phaseOf(st);
     return {
       id, title, context: fact.hasContext, flows: list.map((flow) => flow.running?.length || 0), list,
-      ...(text ? { lines: Math.max(1, needed), now: hasNow, next: !!text.next } : Model.linesFor(needed, hasAsked)),
+      ...(text ? { lines: Math.max(1, needed), held: 2, now: hasNow, next: !!text.next } : Model.linesFor(needed, hasAsked)),
       // Without how many agents are at work, and without what it says while it works: that changes all the time.
       key: [id, title, text?.atMs || 0, phase, hasNow, phase === 'attention' ? fact.question : '', st.errorText || '', text ? '' : [fact.readIn, !!says, hasAsked], fact.hasContext, ...list.map((flow) => flow.id)],
     };
@@ -622,7 +622,7 @@
     const [availablePx, listPx] = [list.clientHeight, list.clientWidth];
     const pinned = document.getElementById('pinned-top')?.firstElementChild.children.length || 0;
     const linePx = listPx <= FOLDER_UNDER_PX ? 40 : 28;
-    const wants = showsAll() ? [] : [...cards.children].map((item) => wantOf(item, listPx - (listPx <= NARROW_PX ? EDGES_PX.narrow : EDGES_PX.wide)));
+    const wants = showsAll() ? [] : [...cards.children].map((item) => wantOf(item, listPx - (list.parentElement.clientWidth <= NARROW_PX ? EDGES_PX.narrow : EDGES_PX.wide)));
     const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, cards.children.length, wants.map((want) => want.key)]);
     if (key === plan.key && !wants.some(hasNewAgents)) return plan;
     const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, cards: wants });

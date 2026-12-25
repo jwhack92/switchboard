@@ -7,7 +7,7 @@
 
 const os = require('os');
 const { StringDecoder } = require('string_decoder');
-const { flagsFor, asInput, troubleOf, createSpent } = require('./own-claude');
+const { flagsFor, WITHOUT_NOTES, asInput, troubleOf, createSpent } = require('./own-claude');
 const { messageWords } = require('./values');
 
 const LONGEST_MS = 60_000;
@@ -21,8 +21,6 @@ const argsFor = (model, rules) => [
   ...flagsFor({ model, effort: 'low', rules }),
   '--tools', '', // any number of names can follow it, so it is the last
 ];
-// Without these the CLAUDE.md files of the user would go into every one of these runs.
-const WITHOUT_NOTES = { CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
 
 /**
  * launch(args), spawn, env, record, end(child), forget(pid), haltedNow   as in ask-notes-answer.js

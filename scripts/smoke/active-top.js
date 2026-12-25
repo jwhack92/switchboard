@@ -85,6 +85,16 @@ async function runChecks(run, out, results) {
   const open = async (session) => { await page.eval(`openSession(sessionMap.get(${q(session.id)})).then(() => 1)`, 20000); await says(page, session.id, 'stand-in ready', 20000); };
   const away = () => page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 900, y: 400 });
   const same = (what, now, before) => { if (q(now) !== q(before)) throw new Error(`${what}: ${q(now)}, before ${q(before)}`); };
+  /** Where the cards are once nothing moves them any more: what the pointer in the list held comes a moment later. */
+  const placesAtRest = async () => {
+    for (let last = null, i = 0; i < 20; i++) {
+      const now = q(await page.eval(PLACES));
+      if (now === last) break;
+      last = now;
+      await sleep(700);
+    }
+    return page.eval(PLACES);
+  };
   const count = (n) => page.waitFor(`${n} cards`, `${CARDS}.length === ${n}`);
   const [one, two] = SESSIONS;
   const view = (what, wanted) => page.waitFor(what, `JSON.stringify(${VIEW}) === ${q(q(wanted))}`, 10000);
@@ -161,7 +171,7 @@ async function runChecks(run, out, results) {
 
   await check('the buttons, the key and the line of all others change the view, and the mouse on All leads to the search', async () => {
     await view('Active at first', ACTIVE);
-    const before = await page.eval(PLACES);
+    const before = await placesAtRest();
     const onScreen = await page.eval('activeSessionId');
     await page.click('#list-switch-all', 'All');
     await view('All', ALL);
@@ -344,6 +354,7 @@ async function runChecks(run, out, results) {
     await page.key('ArrowUp', { keyCode: 38, modifiers: 1 });
     await page.waitFor('Alt+Up to move it', `${CARDS}[4].dataset.sessionId === ${q(SESSIONS[5].id)}`);
     const at = (selector, part) => page.eval(`(() => { const box = document.querySelector(${q(selector)}).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height * ${part} }; })()`);
+    await placesAtRest();    // else the hand takes hold of where the card was
     const [from, to] = [await at(`${card(SESSIONS[2])} .session-drag-handle`, 0.5), await at(card(one), 0.2)];
     const mouse = (kind, place, more) => page.send('Input.dispatchMouseEvent', { type: kind, ...place, ...more });
     // Main looks where the real pointer is, to know the window it is let go over: here in the middle of this one.

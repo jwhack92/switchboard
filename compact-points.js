@@ -53,9 +53,10 @@ const beforeFull = (window, size) => (size ? Math.min(window, size) : window) - 
  * readFacts(id, known)  compactFacts() of its transcript, null without one, or { error }
  * claudeSettings()      the settings.json of Claude Code; a promise
  * windowSize(id)        the size of the window of its model as Claude Code told the status line, or 0; a promise
+ * startedAt(id)         when the program of the session that runs now was started, or 0
  * load(), save(map)     what was measured last: { model: { at, ms, window, size } }
  */
-function createCompactPoints({ registry, log, readFacts, claudeSettings, windowSize, load, save, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
+function createCompactPoints({ registry, log, readFacts, claudeSettings, windowSize, startedAt = () => 0, load, save, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
   const known = new Map();  // id → { facts, isNew, point, timer, reading }, the one asked for last at the end
   let measured = {};
   try { measured = { ...load() }; } catch (err) { log.error('[compact] not read:', err.message); }
@@ -70,11 +71,14 @@ function createCompactPoints({ registry, log, readFacts, claudeSettings, windowS
     return state;
   }
 
-  function pointOf({ model, ...facts }, setting, size) {
+  function pointOf(id, { model, ...facts }, setting, size) {
     if (setting.isOff) return null;
-    const own = ownPoint({ model, ...facts }, size);
+    const set = Object.hasOwn(facts.sets, model) && facts.sets[model];
+    let own = ownPoint({ model, ...facts }, size);
+    // One that runs keeps the window it was started with. One started after its own measure has that of now.
+    if (own?.isMeasured && setting.window && own.ms < startedAt(id) && !isOfSetting(own.at, set, setting.window, size)) own = null;
     const other = Object.hasOwn(measured, model) ? measured[model] : null;
-    if (own?.isMeasured && own.ms > (other?.ms || 0) && isOfSetting(own.at, Object.hasOwn(facts.sets, model) && facts.sets[model], setting.window, size)) {
+    if (own?.isMeasured && own.ms > (other?.ms || 0) && isOfSetting(own.at, set, setting.window, size)) {
       measured[model] = { at: own.at, ms: own.ms, window: setting.window, size };
       try { save(measured); } catch (err) { log.error('[compact] not saved:', err.message); }
     }
@@ -96,7 +100,7 @@ function createCompactPoints({ registry, log, readFacts, claudeSettings, windowS
   /** The point by what is known of its transcript. */
   async function figure(id, state, settings) {
     const size = await windowSize(id);
-    state.point = state.facts.model ? pointOf(state.facts, settingFor(settings, state.facts.model), size) : null;
+    state.point = state.facts.model ? pointOf(id, state.facts, settingFor(settings, state.facts.model), size) : null;
   }
 
   const told = (point) => JSON.stringify(point);

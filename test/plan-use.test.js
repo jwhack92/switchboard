@@ -618,3 +618,18 @@ test('without a workflow the others go on as soon as the first one says that it 
   await h.goTo(h.T + 25000);
   assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
 });
+
+test('used up for every model are the two limits everybody has; that of one model is told with the session', async () => {
+  const h = boot();
+  h.read([40, T0 + HOUR], [60, T0 + 50 * HOUR]);
+  assert.equal(h.plan.isUsedUp(), false);
+  h.add('a');
+  h.busy('a', true);
+  h.ends.a = { limit: { which: 'other', atMs: h.T, untilMs: T0 + HOUR, isOfModel: true }, atMs: h.T };
+  h.busy('a', false);
+  await h.goTo(h.T + 2500);
+  assert.equal(h.map.get('a').sig.limit.isOfModel, true);
+  assert.equal(h.plan.isUsedUp(), false);
+  h.read([100, T0 + HOUR], [60, T0 + 50 * HOUR]);
+  assert.equal(h.plan.isUsedUp(), true);
+});

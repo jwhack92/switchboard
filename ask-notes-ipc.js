@@ -168,6 +168,7 @@ function registerAskNotes({
     finds.delete(question);
     finds.set(question, new Map(found.notes.map((note) => [note.path, note.lines.map((one) => one.n)])));
     if (finds.size > MOST_FINDS) finds.delete(finds.keys().next().value);
+    if (!found.notes.length && !found.why && ['missing', 'failed'].includes(folder.state)) found.why = 'This folder does not answer now.';
     if (!found.notes.length && !found.why && knowledge.isReading()) found.why = 'The notes are still being read. Try again in a moment.';
     return found;
   }

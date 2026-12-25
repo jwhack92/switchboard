@@ -17,7 +17,7 @@ const DESIGN_5_2 = [
   ['claude-opus-5-5', 4, 20, 5.0, 8.0, 0.2, 0.05],
   ['claude-opus-5', 5, 25, 6.25, 10.0, 0.5, 0.1],
   ['claude-opus-4-8', 5, 25, 6.25, 10.0, 0.5, 0.1],
-  ['claude-sonnet-5-5', 2, 10, 2.5, 4.0, 0.2, 0.1],
+  ['claude-sonnet-5-5', 2, 10, 2.5, 4.0, 0.1, 0.05],
   ['claude-sonnet-5', 2, 10, 2.5, 4.0, 0.2, 0.1],
   ['claude-haiku-4-5', 1, 5, 1.25, 2.0, 0.1, 0.1],
 ];
@@ -36,7 +36,15 @@ const STAGE_2_ROWS = [
   ['claude-sonnet-4-6', 3, 15, 3.75, 6.0, 0.3, 0.1],
 ];
 
-const ALL_ROWS = DESIGN_5_2.concat(STAGE_2_ROWS);
+// From the page with the prices, read on 2026-12-25.
+const LATER_ROWS = [
+  ['claude-fable-5-2', 8, 40, 10, 16, 0.2, 0.025],
+  ['claude-opus-5-6', 4, 20, 5, 8, 0.2, 0.05],
+  ['claude-sonnet-5-6', 2, 10, 2.5, 4, 0.1, 0.05],
+  ['claude-haiku-5-5', 0.1, 0.5, 0.125, 0.2, 0.01, 0.1],
+];
+
+const ALL_ROWS = [...DESIGN_5_2, ...STAGE_2_ROWS, ...LATER_ROWS];
 
 function near(actual, expected, msg) {
   assert.ok(Math.abs(actual - expected) < 1e-9, `${msg}: got ${actual}, want ${expected}`);
@@ -55,10 +63,10 @@ function writeTable(file, obj, mtimeSec) {
   if (mtimeSec) fs.utimesSync(file, mtimeSec, mtimeSec);
 }
 
-test('token-prices.json: version and exactly the models of design 5.2 plus the four added rows', () => {
+test('token-prices.json: version and exactly the models of design 5.2 plus the rows added since', () => {
   const table = loadPriceTable();
-  assert.strictEqual(table.version, '2026-09-25');
-  assert.strictEqual(ALL_ROWS.length, 12);
+  assert.strictEqual(table.version, '2026-12-25');
+  assert.strictEqual(ALL_ROWS.length, 16);
   assert.deepStrictEqual(
     Object.keys(table.models).sort(),
     ALL_ROWS.map((r) => r[0]).sort(),
