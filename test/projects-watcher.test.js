@@ -230,6 +230,24 @@ test('events without a name lead to one check of everything per burst', () => {
   assert.equal(h.of('reindexMemory').length, 1);
 });
 
+test('burst after burst is one check in ten seconds, and the last one is not lost', () => {
+  const h = boot();
+  for (let i = 0; i < 30; i++) { h.send(null); h.advance(1500); }
+  const { length } = h.of('recover');
+  assert.ok(length >= 4 && length <= 5, String(length));
+  h.advance(20000);
+  assert.ok(h.of('recover').length <= length + 1);
+  h.send(null);
+  h.advance(1000);
+  const last = h.of('recover').length;
+  assert.ok(last > length, 'after a rest it is checked at once');
+  h.send(null);
+  h.advance(11000);
+  assert.equal(h.of('recover').length, last + 1);
+  h.advance(60000);
+  assert.equal(h.of('recover').length, last + 1);
+});
+
 test('a watch that fails is replaced and everything is checked; its late events and errors do not count', () => {
   const h = boot();
   const first = h.watches[0];
