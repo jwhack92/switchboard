@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-25 01:10
+Last round: 2026-12-25 02:24
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-25 02:24 02:25 update ready: 758c42db
 - 2026-12-25 01:10 Repairs of the review are in; GitHub checks run
 - 2026-12-25 00:23 Checks of the new cards, the knowledge base page and the model menu run on GitHub
 - 2026-12-24 22:09 Views of the Sessions list: in the last repairs. Next: ask the knowledge base from the app.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-23 07:23 Next version nearly complete: 399 of 405 app checks passed, the rest repaired; three final reviews running
 - 2026-12-23 06:43 Version after this update: Git review joined (522 Git tests, 0 failed); app checks 147 passed so far; 6 cloud runs
 - 2026-12-23 06:22 Version after this update: 8,683 tests, 0 failed on Windows 11; app checks running; 7 cloud runs
-- 2026-12-23 06:10 Version after this update: quick reload is in (reload and move keep every line), whole suite running; 6 cloud runs
