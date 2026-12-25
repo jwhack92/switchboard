@@ -175,6 +175,7 @@ function init(log, runCommand) {
   });
   ipcMain.handle('run-schedule-now', async (_event, filePath) => {
     try {
+      if (typeof filePath !== 'string') throw new TypeError('The file of the task is not named.');
       await folderAccess.mustAnswer(filePath);
       const content = fs.readFileSync(filePath, 'utf8');
       const { meta, body, unread } = parseFrontmatter(content);
