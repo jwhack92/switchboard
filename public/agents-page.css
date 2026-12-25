@@ -88,5 +88,7 @@
   .with-agents #jsonl-file-drawer { left: 0; }
   .with-agents > :is(#history-find, .history-panel) { top: calc(44% + 42px); }
   .with-agents > #agents-text { max-height: 22%; }
-  .ag-head { padding-top: 7px; padding-bottom: 4px; }
+  .ag-head { min-height: 38px; box-sizing: border-box; align-items: center; padding-top: 4px; padding-bottom: 4px; padding-right: 82px; }    /* Close stands there */
+  .with-agents > #jsonl-viewer-header { padding-right: 16px; }
+  .with-agents > #history-close-btn { top: 6px; right: 12px; }
 }
