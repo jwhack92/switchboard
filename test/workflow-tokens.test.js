@@ -8,7 +8,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { createWorkflowTokens, READ_EVERY_MS, FAILURES_MAX } = require('../workflow-tokens');
+const { createWorkflowTokens, READ_EVERY_MS, ANSWER_MS, FAILURES_MAX, FAILURES_MS, KEEP_MS, SILENT_MS } = require('../workflow-tokens');
+const { SCAN_EVERY_MS } = require('../workflow-scanner');
 const { readTokens, BYTES_MAX } = require('../workers/workflow-tokens');
 
 const step = (input, output, more) => ({
@@ -20,7 +21,11 @@ function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-wt-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const write = (id, text) => { const file = path.join(dir, `agent-${id}.jsonl`); fs.writeFileSync(file, text); return fs.statSync(file).size; };
-  const read = async (id, size = 0) => (await readTokens({ dir, agents: [{ id, size }] })).agents[0];
+  const read = async (id, size = 0) => {
+    const { writtenMs, ...one } = (await readTokens({ dir, agents: [{ id, size }] })).agents[0];
+    assert.equal(writtenMs, one.size ? fs.statSync(path.join(dir, `agent-${id}.jsonl`)).mtimeMs : undefined);
+    return one;
+  };
   return { dir, write, read };
 }
 
@@ -75,7 +80,7 @@ function rig(t, extra) {
   });
   h.look = (...agents) => h.tokens.look([{ dir: 'w', agents: agents.map(([id, isEnded = false]) => ({ id, isEnded })) }]);
   h.asked = () => h.workers.at(-1)?.posted.splice(0).map((msg) => msg.agents.map(({ id, size }) => `${id}:${size}`).join(' ')) ?? [];
-  h.answer = (...agents) => h.workers.at(-1).emit('message', { dir: 'w', agents: agents.map(([id, size, tokens]) => ({ id, size, ...(tokens !== undefined && { tokens }) })) });
+  h.answer = (...agents) => h.workers.at(-1).emit('message', { dir: 'w', agents: agents.map(([id, size, tokens, quietMs = 0]) => ({ id, size, ...(tokens !== undefined && { tokens }), writtenMs: h.T - quietMs })) });
   return h;
 }
 
@@ -97,6 +102,50 @@ test('all are read once, then those at work every 10 s; one that has ended once 
   h.T += READ_EVERY_MS;
   h.look(['a', true], ['b', true], ['c']);
   assert.deepEqual(h.asked(), ['c:5']);
+});
+
+test('with a scan every 5 s, and not to the millisecond, one at work is read at every second one', (t) => {
+  const h = rig(t);
+  const asked = [];
+  for (let i = 0; i < 8; i++) {
+    h.look(['a']);
+    if (h.asked().length) { asked.push(i); h.answer(['a', i, 500]); }
+    h.T += SCAN_EVERY_MS + (i % 2 ? 40 : -40);
+  }
+  assert.deepEqual(asked, [0, 2, 4, 6]);
+});
+
+test('one that has long written nothing is silent until it writes again; what is not known is not', (t) => {
+  const h = rig(t);
+  h.look(['a'], ['b'], ['c']);
+  assert.equal(h.tokens.isSilent('w', 'a'), false);
+  h.answer(['a', 10, 500, SILENT_MS], ['b', 10, 500, SILENT_MS - 1]);
+  const silent = () => ['a', 'b', 'c'].filter((id) => h.tokens.isSilent('w', id));
+  assert.deepEqual(silent(), ['a']);
+  h.isSeen = false;
+  h.T += SILENT_MS;
+  h.look(['a'], ['b'], ['c']);
+  assert.deepEqual(silent(), ['a'], 'while nothing is read nothing becomes silent');
+  h.isSeen = true;
+  h.look(['a'], ['b'], ['c']);
+  h.answer(['a', 20, 600], ['b', 10, undefined, SILENT_MS * 2]);
+  assert.deepEqual(silent(), ['b']);
+});
+
+test('what was read of a workflow is kept while nothing of it runs for a moment, but not for ever', (t) => {
+  const h = rig(t);
+  h.look(['a', true]);
+  h.answer(['a', 10, 500]);
+  h.asked();
+  h.T += SCAN_EVERY_MS;
+  h.tokens.look([]);
+  assert.equal(h.tokens.of('w'), 500);
+  h.T += SCAN_EVERY_MS;
+  h.look(['a', true], ['b']);
+  assert.deepEqual([h.tokens.of('w'), h.asked()], [500, ['b:0']]);
+  h.T += KEEP_MS;
+  h.tokens.look([]);
+  assert.equal(h.tokens.of('w'), 0);
 });
 
 test('the scan does not wait for it, and of two scans the last one counts', (t) => {
@@ -153,15 +202,43 @@ test('the thread runs while a workflow does, and ends with the app', (t) => {
   assert.deepEqual([h.workers.length, h.workers[1].ended, h.errors], [2, true, 0]);
 });
 
-test('a thread that fails is started again with the next look, but not for ever', (t) => {
+test('a thread that fails is started again with the next look, but not again and again; then no number stands still', (t) => {
   const h = rig(t);
+  h.look(['a']);
+  h.answer(['a', 1, 500]);
+  h.T += READ_EVERY_MS;
   for (let i = 0; i < FAILURES_MAX + 2; i++) {
+    assert.equal(h.tokens.of('w'), i <= FAILURES_MAX ? 500 : 0);
     h.look(['a']);
     h.workers.at(-1).emit('error', new Error('gone'));
     h.workers.at(-1).emit('exit', 1);
     h.T += READ_EVERY_MS;
   }
   assert.deepEqual([h.workers.length, h.errors], [FAILURES_MAX, FAILURES_MAX]);
+  h.T += FAILURES_MS;
+  h.look(['a']);
+  assert.equal(h.workers.length, FAILURES_MAX + 1, 'an hour later it is tried again');
+});
+
+test('failures far apart never keep it away', (t) => {
+  const h = rig(t);
+  for (let i = 0; i < FAILURES_MAX + 2; i++) {
+    h.look(['a']);
+    h.workers.at(-1).emit('error', new Error('gone'));
+    h.T += FAILURES_MS;
+  }
+  assert.equal(h.workers.length, FAILURES_MAX + 2);
+});
+
+test('a thread that does not answer is ended, and another one is asked', (t) => {
+  const h = rig(t);
+  h.look(['a']);
+  h.T += ANSWER_MS - 1;
+  h.look(['a']);
+  assert.deepEqual([h.workers.length, h.errors], [1, 0]);
+  h.T += 1;
+  h.look(['a']);
+  assert.deepEqual([h.workers.length, h.workers[0].ended, h.errors, h.asked()], [2, true, 1, ['a:0']]);
 });
 
 test('the real thread answers', async (t) => {

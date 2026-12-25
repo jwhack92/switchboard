@@ -4,8 +4,8 @@
 // the root.
 //
 //   main -> worker  { dir, agents: [{ id, size }] }   dir: the folder of the workflow; size: of the file when it was read last, else 0
-//   worker -> main  { dir, agents: [{ id, size, tokens }] }   without tokens where nothing is new; without the agent when its
-//                                                     file could not be read just now
+//   worker -> main  { dir, agents: [{ id, size, tokens, writtenMs }] }   without tokens where nothing is new; without the agent
+//                                                     when its file could not be read just now
 //
 // Requiring this file outside a worker does nothing but give readTokens.
 
@@ -39,9 +39,10 @@ async function readAgent(dir, { id, size }) {
   try {
     const stat = await fsp.lstat(file); // a link is not followed
     if (!stat.isFile()) return { id, size: 0, tokens: 0 };
-    if (stat.size === size) return { id, size };
+    const read = { id, size: stat.size, writtenMs: stat.mtimeMs };
+    if (stat.size === size) return read;
     const tokens = await lastUsage(file, stat.size);
-    return { id, size: stat.size, ...(tokens && { tokens }) };
+    return { ...read, ...(tokens && { tokens }) };
   } catch (err) {
     return err.code === 'ENOENT' ? { id, size: 0, tokens: 0 } : null;
   }

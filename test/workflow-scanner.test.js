@@ -472,15 +472,15 @@ test('main.js: the signals ask the scanner for counts, the scanner tells them of
 
 test('who is at work: three at most, those that began last first, by the label of the journal and since their transcript is there', (t) => {
   const h = rig(t);
-  const items = started(5).map((item, i) => ({ ...item, label: `paint gate ${i}` }));
+  const items = [...started(1, 9), ...started(5)].map((item) => ({ ...item, label: `paint gate ${item.agentId.slice(1)}` }));
   const file = h.write('s1', 'wf_a', [...items, ...result(1, 4), ...failed(1, 3)]);
   const agent = (i) => path.join(path.dirname(file), `agent-a${i}.jsonl`);
-  for (const i of [0, 1]) fs.writeFileSync(agent(i), '');
+  for (const i of [0, 1]) { fs.writeFileSync(agent(i), ''); fs.utimesSync(agent(i), Date.now() / 1000 + 600, Date.now() / 1000 + 600); } // written later than made
   const looked = [];
   h.fs.statSync = (at) => { if (path.basename(at).startsWith('agent-')) looked.push(path.basename(at)); return fs.statSync(at); };
   h.sc.scanOnce();
   const [flow] = h.counts().list;
-  assert.deepEqual(flow.running.map(({ name }) => name), ['paint gate 2', 'paint gate 1', 'paint gate 0']);
+  assert.deepEqual(flow.running.map(({ name }) => name), ['paint gate 2', 'paint gate 1', 'paint gate 0'], 'the fourth is too much');
   assert.deepEqual(flow.running.slice(1).map(({ sinceMs }) => sinceMs), [1, 0].map((i) => Math.round(fs.statSync(agent(i)).birthtimeMs)));
   assert.ok(Math.abs(flow.running[0].sinceMs - Date.now()) < 60000, 'without a transcript: when the journal was written');
   assert.equal(flow.startedMs, Math.round(fs.statSync(file).birthtimeMs));
@@ -489,8 +489,50 @@ test('who is at work: three at most, those that began last first, by the label o
   fs.appendFileSync(file, lines([...failed(1), { ...started(1)[0], agentId: 'b0', label: 'paint gate 0' }]));
   h.sc.scanOnce();
   assert.deepEqual(h.counts().list[0].running.map(({ name }) => name), ['paint gate 0', 'paint gate 2', 'paint gate 1']);
+  assert.deepEqual(looked, ['a2', 'a1', 'a0', 'b0', 'a2'].map((id) => `agent-${id}.jsonl`), 'one that is there is looked at once');
+});
+
+test('an agent whose transcript is not there yet runs since the transcript is, once it is', (t) => {
+  const h = rig(t);
+  const file = h.write('s1', 'wf_a', started(1));
+  fs.utimesSync(file, Date.now() / 1000 - 600, Date.now() / 1000 - 600);
+  const since = () => { h.sc.scanOnce(); return h.counts().list[0].running[0].sinceMs; };
+  const first = since();
+  assert.equal(first, Math.round(fs.statSync(file).mtimeMs));
+  fs.appendFileSync(file, lines(started(1, 1)));
   h.sc.scanOnce();
-  assert.deepEqual(looked, ['agent-a2.jsonl', 'agent-a1.jsonl', 'agent-a0.jsonl', 'agent-b0.jsonl'], 'each is looked at once');
+  assert.equal(h.counts().list[0].running[1].sinceMs, first, 'it does not begin anew with each line of the journal');
+  const agent = path.join(path.dirname(file), 'agent-a0.jsonl');
+  fs.writeFileSync(agent, '');
+  h.sc.scanOnce();
+  assert.equal(h.counts().list[0].running[1].sinceMs, Math.round(fs.statSync(agent).birthtimeMs));
+});
+
+test('an agent that was cut off, and so has long written nothing, is not among those at work, until it writes again', (t) => {
+  const h = rig(t);
+  const silent = new Set(['a3', 'a1']);
+  let dir;
+  h.sc = h.scanner({ tokens: { look() {}, of: () => 0, isSilent: (at, id) => at === dir && silent.has(id) } });
+  dir = path.dirname(h.write('s1', 'wf_a', started(5).map((item) => ({ ...item, label: item.agentId }))));
+  const names = () => { h.sc.scanOnce(); return h.counts().list[0].running.map(({ name }) => name); };
+  assert.deepEqual(names(), ['a4', 'a2', 'a0']);
+  assert.deepEqual(h.pill(), [0, 5], 'it has not ended all the same');
+  silent.delete('a3');
+  assert.deepEqual(names(), ['a4', 'a3', 'a2'], 'without a new line in the journal');
+});
+
+test('an agent that is started again for a step that had answered is at work', (t) => {
+  const h = rig(t);
+  let told;
+  h.sc = h.scanner({ tokens: { look: (list) => { told = list; }, of: () => 0, isSilent: () => false } });
+  const file = h.write('s1', 'wf_a', [...started(1), ...result(1), { ...started(1)[0], agentId: 'b0', label: 'paint again' }]);
+  h.sc.scanOnce();
+  assert.deepEqual(h.pill(), [0, 1]);
+  assert.deepEqual(h.counts().list[0].running.map(({ name }) => name), ['paint again']);
+  assert.deepEqual(told[0].agents, [{ id: 'a0', isEnded: true }, { id: 'b0', isEnded: false }]);
+  fs.appendFileSync(file, lines(result(1)));
+  h.sc.scanOnce();
+  assert.equal(h.counts(), null);
 });
 
 test('a label is one plain line, and an agent without one is an agent; an id that is no name of a file is not looked for', (t) => {
@@ -500,7 +542,7 @@ test('a label is one plain line, and an agent without one is an agent; an id tha
     { type: 'started', key: 'k2', agentId: 'a2', label: `red\n\u001b[31m${'gate '.repeat(40)}` },
   ]);
   const told = [];
-  h.sc = h.scanner({ tokens: { look: (list) => told.push(...list), of: () => 0 } });
+  h.sc = h.scanner({ tokens: { look: (list) => told.push(...list), of: () => 0, isSilent: () => false } });
   h.sc.scanOnce();
   const [long, none] = h.counts().list[0].running;
   assert.match(long.name, /^red gate gate /);
@@ -513,7 +555,7 @@ test('the tokens are asked for at each scan with every agent that began, and wha
   const h = rig(t);
   const looks = [];
   let sum = 0;
-  h.sc = h.scanner({ tokens: { look: (list) => looks.push(list), of: () => sum } });
+  h.sc = h.scanner({ tokens: { look: (list) => looks.push(list), of: () => sum, isSilent: () => false } });
   const file = h.write('s1', 'wf_a', [...started(2), ...result(1), ...failed(1, 1), { ...started(1, 1)[0], agentId: 'b1' }]);
   h.write('s1', 'wf_over', [...started(1), ...result(1)]);
   h.sc.scanOnce();
