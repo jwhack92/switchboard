@@ -23,13 +23,13 @@ function transcript(t, entries) {
   fs.writeFileSync(file, entries.map((entry) => (typeof entry === 'string' ? entry : JSON.stringify(entry))).join('\n') + '\n');
   return file;
 }
-const NONE = { said: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '' };
+const NONE = { said: '', full: '', end: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '', asked: '' };
 const of = (t, ...entries) => lastNow(transcript(t, entries));
 
 test('the beginning and the end of the last answer, and the call that has no result yet', async (t) => {
   assert.deepEqual(await of(t, user('Paint the gate'),
     says(text('I looked at the gate.\n\nThe hinges are **fine**. Now I paint it.')), says(call('t1', 'Bash', { command: 'npm test', description: 'Run the tests' }))),
-  { ...NONE, said: 'I looked at the gate. The hinges are fine. Now I paint it.', last: 'The hinges are fine. Now I paint it.', doing: 'Run the tests', did: 'Run the tests' });
+  { ...NONE, asked: 'Paint the gate', said: 'I looked at the gate. The hinges are fine. Now I paint it.', full: 'I looked at the gate. The hinges are fine. Now I paint it.', last: 'The hinges are fine. Now I paint it.', doing: 'Run the tests', did: 'Run the tests' });
 });
 
 test('a call that has its result is over', async (t) => {
@@ -44,7 +44,7 @@ test('a paragraph that only leads to a list is not the last word', async (t) => 
 
 test('what was said before the message of the user is no word of this turn', async (t) => {
   const found = await of(t, user('Paint'), says(text('It is painted.')), user('And the fence?'));
-  assert.deepEqual(found, { ...NONE, said: 'It is painted.', typed: 'And the fence?' });
+  assert.deepEqual(found, { ...NONE, said: 'It is painted.', full: 'It is painted.', typed: 'And the fence?', asked: 'And the fence?' });
 });
 
 // Answers as Claude Code writes them, and what a card says while the turn goes on and once it is over.
@@ -175,4 +175,31 @@ test('a line longer than what is read at most is not read to its beginning', asy
   });
   assert.equal((await lastNow(file)).doing, 'Run the tests');
   assert.ok(bytes <= 2 * 1024 * 1024, `${bytes} bytes were read`);
+});
+
+test('full has more of the answer than said, by the same rules', async (t) => {
+  const part = 'The gate at the quay was red once, and nobody knows since when it is green. ';
+  const { said, full } = await of(t, user('Paint'), says(text(`${part.repeat(6)}\n\n\`\`\`js\nconst a = 1;\n\`\`\`\n\n## Next\n\nI paint **both**.`)));
+  assert.ok(said.length <= 240 && said.endsWith('\u2026'));
+  assert.equal(full, `${part.repeat(6)}I paint both.`);
+  const { full: long, end } = await of(t, says(text(`${part.repeat(60)}Shall I paint it?`)));
+  assert.ok(end.startsWith('The gate at the quay') && end.endsWith('green. Shall I paint it?') && end.length > 1300, 'whole sentences to the end');
+  assert.equal((await of(t, says(text('paint '.repeat(600))))).end, '', 'no sentence begins in it');
+  assert.ok(long.length > 1400 && long.length <= 1500 && long.endsWith('\u2026'), String(long.length));
+  const secret = await of(t, says(text(`${part.repeat(12)} PASSWORD=swordfish and so on.`)));
+  assert.match(secret.full, /PASSWORD=\[hidden\] and so on\.$/);
+});
+
+test('what the user asked last is there after an answer too: no command, and nothing of others', async (t) => {
+  const back = user('<task-notification>\n<status>completed</status>\n</task-notification>', { origin: { kind: 'task-notification' } });
+  const queued = { type: 'attachment', attachment: { type: 'queued_command', prompt: 'And the lamp' } };
+  const asked = async (...entries) => (await of(t, ...entries)).asked;
+  const step = says(call('t1', 'Bash', { command: 'npm test' }));
+  assert.equal(await asked(user('Paint the gate'), says(text('I begin.')), step, result('t1'), back, says(text('Painted.'))), 'Paint the gate');
+  assert.equal(await asked(user('Paint the gate'), says(text('I begin.')), queued, says(text('Both.'))), 'And the lamp');
+  assert.equal(await asked(user('Paint the gate'), user('<command-name>/deploy</command-name>\n<command-args>now</command-args>'), user('<bash-input>ls</bash-input>'), says(text('Done.'))), 'Paint the gate');
+  assert.equal(await asked(user('/srv/gate is locked'), says(text('I see.'))), '/srv/gate is locked');
+  assert.equal(await asked(user('x'.repeat(500)), says(text('I see.'))).then((words) => words.length), 240);
+  const found = await of(t, user('Paint'), says(text('An older answer.')), says(call('t2', 'Bash', { description: 'Sand it' })), says(text('Painted.')));
+  assert.deepEqual([found.said, found.did, found.typed, found.asked], ['Painted.', '', '', 'Paint'], 'the rest is as of the last answer');
 });

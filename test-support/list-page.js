@@ -14,11 +14,14 @@
 
 const fs = require('fs');
 const path = require('path');
-const { ROOT, load } = require('./source-cut');
+const { ROOT, cut, load } = require('./source-cut');
 const { keyPage } = require('./key-page');
 const { nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH } = require('../public/worktree-groups');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, 'public', file), 'utf8');
+/** The filters of the View menu as they ship, without the menu. */
+const VIEW_FILTERS = `{ const api = window.ViewMenu = {}, paint = () => {};
+${cut('public/view-menu.js', '  const flagsNow = ', '  const scriptedNow = ')} }`;
 const kebab = (name) => 'data-' + name.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
 function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globals }) {
@@ -33,6 +36,7 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
     el.dataset = new Proxy(el.attrs, { get: (attrs, name) => attrs[kebab(name)], set: (attrs, name, value) => { attrs[kebab(name)] = String(value); return true; } });
     Object.defineProperty(el.classList, 0, { get: () => el.className.split(' ')[0] });
     Object.defineProperties(el, {
+      childNodes: { get: () => el.children },
       childElementCount: { get: () => el.children.length },
       nextElementSibling: { get: () => el.parentElement?.children[el.parentElement.children.indexOf(el) + 1] || null },
       innerHTML: { set: (html) => fill(el, html) },
@@ -45,6 +49,8 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
       prepend: { value: (child) => { const rest = el.children.slice(); el.replaceChildren(child, ...rest); } },
     });
     el.style ||= {};
+    // Custom properties, as the page has them.
+    Object.defineProperties(el.style, { getPropertyValue: { value: (name) => el.style[name] || '' }, setProperty: { value: (name, value) => { el.style[name] = value; } } });
     el.append = (...all) => { for (const child of all) { if (typeof child === 'string') el.text += child; else el.appendChild(child); } };
     return el;
   };
@@ -88,7 +94,7 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
   const withData = (row) => { row.append(Object.assign(document.createElement('span'), { className: 'session-data' })); return row; };
   const block = () => document.createElement('div');
   const store = (kept) => ({ getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; }, removeItem: (key) => { delete kept[key]; } });
-  const context = load(['var window = globalThis;', ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', ...(onTop ? ['active-model.js', 'active-top.js'] : []), 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
+  const context = load(['var window = globalThis;', ...(onTop ? [VIEW_FILTERS] : []), ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', ...(onTop ? ['active-model.js', 'active-top.js'] : []), 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
     file: 'public/sidebar.js',
     globals: {
       document, setTimeout, clearTimeout, performance, addEventListener: nothing, SessionState: require('../public/session-state'),
@@ -96,15 +102,17 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
       projectReload: { isOnScreen: () => true }, ListHand: { priorIds: () => [], moved: require('../public/list-hand').moved },
       MutationObserver: class { observe() {} }, ignoreHeldKey: nothing, focusSessionView: nothing,
       sidebarContent: list, openSessions: new Map(), activeSessionId: null, activePtyIds: new Set(), pendingSessions: new Map(), sessionMap: new Map(), sessionSignals: new Map(),
-      searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
+      searchMatchIds: null, activeTab: 'sessions', searchInput: Object.assign(document.createElement('input'), { value: '' }), SidebarModel: require('../public/sidebar-model'),
+      leaveSearchBox: () => { context.openSessions.get(context.activeSessionId)?.terminal.focus(); },
+      clearSearch: () => { context.searchInput.value = ''; context.searchMatchIds = null; context.refreshSidebar(); }, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
       visibleSessionCount: 3, sessionMaxAgeDays: 3, responseReadySessions: new Set(), projectOrder: projects.map((p) => p.projectPath),
       ICONS: { archive: () => '' }, runsElsewhere: () => false, isSessionSetAside: () => false, stateForSession: () => ({ state: '' }), stateForId: () => ({ state: '' }), showSessionState: nothing,
       escapeHtml: (s) => s, stampHtml: (el, html) => fill(el, html || ''), folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
-      ListPlace: { showUnder: (line, enough) => { if (enough) state.shownUnder.push(line.id); else state.scrolls += 1; }, keepAt: (_id, change) => change() }, projectsLoadedOnce: true,
+      ListPlace: { filter: (_was, _is, change) => change(), showUnder: (line, enough) => { if (enough) state.shownUnder.push(line.id); else state.scrolls += 1; }, keepAt: (_id, change) => change() }, projectsLoadedOnce: true,
       nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH, ProjectStars: { has: () => false, first: (paths) => paths },
       ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [], shortLabels: (labels) => labels, rowWithFolder: (session) => withData(context.buildSessionItem(session)) },
       FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat: nothing, foldAll: nothing },
-      buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing },
+      buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing, branchText: () => '' },
       morphdom: (from, to, { onBeforeElUpdated }) => {
         for (const el of to.querySelectorAll('.project-header, .worktree-header, .sessions-more-toggle')) {
           const was = el.id && document.getElementById(el.id);

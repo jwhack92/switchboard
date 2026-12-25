@@ -513,3 +513,18 @@ test('a screen is read once the turn is over, though a workflow runs, and not in
   await h.ctx.refreshSessionSignals();
   assert.deepEqual([h.reads, h.reports], [['a'], [['a', 'empty']]]);
 });
+
+test('tokens and agents at work go to the card of their session and draw no list; an agent that ends does', () => {
+  const flow = (more) => sig({ live: true, workflows: { count: 1, started: 3, finished: 1, list: [{ id: 'wf_a', started: 3, finished: 1, startedMs: 1, running: [{ name: 'paint', sinceMs: 2 }], ...more }] } });
+  const { page, api, ctx } = boot({ running: ['a'], loaded: true });
+  const told = [];
+  ctx.window.ActiveTop = { signalled: (id) => told.push(id) };
+  api.listeners.signals('a', flow());
+  const drawn = page.redraws.length;
+  api.listeners.signals('a', flow({ tokens: 55200000, running: [{ name: 'sand', sinceMs: 3 }] }));
+  assert.deepEqual([page.redraws.length, told], [drawn, ['a', 'a']]);
+  const ended = flow();
+  ended.workflows.finished = 2;
+  api.listeners.signals('a', ended);
+  assert.equal(page.redraws.length, drawn + 1);
+});

@@ -174,6 +174,13 @@
     ListPlace.filter(isFiltered(flagsNow()), isFiltered(flags), () => takeFlags(flags));
   }
 
+  /** Takes back the filters that leave only some in the list. Those that leave some out stay: they are part of both views. */
+  api.clearFilters = () => {
+    const flags = flagsNow();
+    const on = ['running', 'pinned', 'today', 'scheduled'].filter((name) => flags[name] === true);
+    if (on.length) setFlags({ ...flags, ...Object.fromEntries(on.map((name) => [name, false])) });
+  };
+
   function takeFlags(flags) {
     showRunningOnly = flags.running;
     showStarredOnly = flags.pinned;

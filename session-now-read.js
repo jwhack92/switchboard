@@ -1,8 +1,8 @@
 'use strict';
 // session-now-read.js: the last words of Claude in a session, what it noted since, and what
 // it does now, for its card on top of the list (public/active-top.js). Asked again and
-// again while a session works, so it reads only the end of the transcript, never back to
-// what the user asked, as session-asked-read.js does.
+// again while a session works, so it reads only the end of the transcript. What the user
+// asked is told when it stands there too; session-asked-read.js reads back to it.
 //
 // Runs in workers/session-files.js, never on the main thread. The text goes to the
 // page as plain lines, and is only ever set as text there.
@@ -16,7 +16,9 @@ const { asMessage, isFromOthers, OWN_ANSWER } = require('./session-asked-read');
 const { isRecord, messageWords } = require('./values');
 
 const MOST = 240;                    // two lines of the widest card
+const FULL_MOST = 1500;              // a card with much room
 const BYTES_MAX = 2 * 1024 * 1024;   // the results of tools between two sentences; further back it says nothing. One line can be longer than that
+const NOT_ASKED = /^(?:!|\/[\w:-]+(?:\s|$))/;   // a command, or one of the shell. "/srv/gate is locked" is none
 
 const RESULTS = /"tool_use_id":"([^"\\]+)"/g;
 
@@ -83,24 +85,31 @@ function callText({ name, input }) {
 /** What Claude noted for itself between two steps, when it is there to read: "The tests pass, so I join it now." */
 const noteOf = (body) => body.findLast((block) => block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim())?.thinking || '';
 
+/** Its last whole sentences. */
+const endOf = (text) => plainParagraph(text.slice(-FULL_MOST), FULL_MOST).replace(/^.*?(?:[.!?:]\s+|$)/, '');
+
 /**
- * { said, last, asks, notes, doing, did, typed }, each '' when there is none.
+ * { said, full, end, last, asks, notes, doing, did, typed, asked }, each '' when there is none.
  *   said    the beginning of what Claude wrote last
+ *   full    the same with more of it, mostly all
+ *   end     the last sentences of one that is longer than full has room for
  *   last    the end of it, when it wrote that in the turn that runs or ran last
  *   asks    the question it ends with
  *   notes   what it noted since then, in this turn
  *   doing   what the call of this turn is for that has no result yet: "Run the tests"
  *   did     the same of the last call of this turn that says it
  *   typed   what the user asked, when Claude has written nothing since
+ *   asked   what the user asked last, also when Claude has written since. '' too when it stands too far back
  */
 async function lastNow(file) {
-  const found = { said: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '' };
+  const found = { said: '', full: '', end: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '', asked: '' };
   const answered = new Set();
   let isThisTurn = true;
   let isOwnCommand = false;    // the next typed line is the command that this answer belongs to
   for await (const { line } of linesFromEnd(file, undefined, {}, BYTES_MAX)) {
     const isUser = line.includes('"type":"user"');
     if (!isUser && !line.includes('"type":"queued_command"') && !line.includes('"type":"assistant"')) continue;
+    if (found.said && line.includes('"type":"assistant"') && !isUser) continue;    // only what was asked is still looked for
     if (isUser && line.includes('"tool_use_id":"')) {
       for (const [, id] of line.matchAll(RESULTS)) answered.add(id);
       continue;
@@ -124,10 +133,12 @@ async function lastNow(file) {
       }
       const text = prose(words);
       found.said = plainLine(plainParagraph(text), MOST);
+      found.full = plainParagraph(text, FULL_MOST);
+      found.end = found.full.endsWith('\u2026') ? endOf(text) : '';
       const last = lastParagraph(text);
       if (isThisTurn) found.last = plainLine(last, MOST);
       found.asks = plainLine(questionOf(last), MOST);
-      if (found.said) break;
+      if (found.said && found.asked) break;
     } else if (entry.type === 'user') {
       const words = historyMarkdownOf(entry);
       if (OWN_ANSWER.test(words)) { isOwnCommand = true; continue; }
@@ -140,7 +151,9 @@ async function lastNow(file) {
       if (isOwn) continue;
       isThisTurn = false;
       // A command of the shell, and /clear, are nothing it was asked.
-      if (!/^(?:!|\/clear\b)/.test(typed)) found.typed ||= plainLine(typed, MOST);
+      if (!found.said && !/^(?:!|\/clear\b)/.test(typed)) found.typed ||= plainLine(typed, MOST);
+      if (!NOT_ASKED.test(typed)) found.asked ||= plainLine(typed, MOST);
+      if (found.said && found.asked) break;
     }
   }
   return found;

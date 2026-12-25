@@ -47,6 +47,7 @@ function applySessionSignal(sessionId, entry) {
   redrawIfStateChanged();
   window.SidebarDetails?.signalled(sessionId);    // the details list what no row shows
   window.TaskList?.signalled(sessionId);          // and no row shows its tasks
+  window.ActiveTop?.signalled?.(sessionId);       // nor the tokens of its workflows and which of its agents work
 }
 
 function stateForId(sessionId, nowMs = Date.now()) {
