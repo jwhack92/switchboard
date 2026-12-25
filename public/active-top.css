@@ -64,7 +64,7 @@
   background: var(--c-cards-card);
   content-visibility: visible;    /* they are few, and in view */
 }
-#sidebar-content .active-cards[data-size="large"] .card { margin: 0 8px 12px; }
+#sidebar-content .active-cards[data-size="large"] .card { margin: 0 8px 10px; }
 #sidebar-content .active-cards[data-size="two"] .card { margin: 0 8px 12px; border-left: 5px solid var(--project); }
 /* The one on screen. Its line has no color a project can have. */
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active { outline: 2px solid var(--c-cards-line); outline-offset: 1px; }
@@ -134,11 +134,15 @@
 .card-says { overflow-wrap: anywhere; }
 .active-cards[data-size="large"] .card-says { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: var(--says); }
 .card-asked { overflow: hidden; color: var(--c-quiet-78c); text-overflow: ellipsis; white-space: nowrap; }
-.card-row { display: flex; gap: 8px; height: 18px; margin-top: 1px; }
+.card-row { display: flex; gap: 8px; height: 18px; }
 .card-row[hidden] { display: none; }
 .card-row.is-empty { visibility: hidden; }
-.card-row .card-label { width: 34px; }
-.card-words { min-width: 0; overflow: hidden; color: var(--c-text-84); text-overflow: ellipsis; white-space: nowrap; }
+.card-text + .card-row, .card-now[hidden] + .card-row { margin-top: 3px; }
+/* Three things that are not to read as one: the words of where it stands, what goes on now, and what comes after it. */
+.card-row .card-label { width: 38px; height: 16px; margin-top: 1px; border-radius: 4px; background: rgb(var(--c-veil) / 0.1); color: var(--c-quiet-78c); font-size: 11px; font-weight: 600; line-height: 16px; text-align: center; }
+.card-now .card-label { background: color-mix(in srgb, var(--c-busy-78) 24%, transparent); color: var(--c-busy-78); }
+.card-words { min-width: 0; overflow: hidden; color: var(--c-quiet-78c); text-overflow: ellipsis; white-space: nowrap; }
+.card-now .card-words { color: var(--c-text-100); }
 
 /* A workflow lies deeper than the card. Its bar is short, with the numbers right beside it. */
 .card-flow { margin-top: 7px; padding: 5px 9px 7px; border-radius: 6px; background: var(--c-cards-inset); }

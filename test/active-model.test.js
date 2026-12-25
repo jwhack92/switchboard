@@ -17,10 +17,10 @@ const left = (it, availablePx) => availablePx - 65 - pxOf(it);
 test('a card is as high as what is in it, and no higher', () => {
   const small = plan([{ lines: 1, now: false, next: false, context: false }], 900);
   const large = plan([{ flows: 1 }], 900);
-  assert.deepEqual([small.size, pxOf(small)], ['large', 52 + 20 + 4 + 18]);
-  assert.equal(pxOf(large), 52 + 20 + 4 + 54 + 38 + 56 + 21);
+  assert.deepEqual([small.size, pxOf(small)], ['large', 50 + 20 + 4 + 18]);
+  assert.equal(pxOf(large), 50 + 20 + 4 + 54 + 39 + 56 + 21);
   assert.equal(pxOf(plan([{ flows: 1 }], 4000)), pxOf(large), 'more room makes no card larger');
-  assert.equal(pxOf(plan([{ title: 2, lines: 0, now: false, next: false, context: false }], 900)), 52 + 40, 'a terminal');
+  assert.equal(pxOf(plan([{ title: 2, lines: 0, now: false, next: false, context: false }], 900)), 50 + 40, 'a terminal');
 });
 
 test('only the room decides how large they are', () => {
@@ -50,7 +50,7 @@ test('what there is no room for is given up in this order', () => {
     px = 65 + pxOf(it) - 1;
   }
   assert.deepEqual(seen, ['true,3,false,true,true,true', 'false,3,false,true,true,true', 'false,2,false,true,true,true', 'false,2,true,true,true,true',
-    'false,2,true,false,true,true', 'false,2,true,false,false,true', 'false,2,true,false,true,false', 'false,2,true,false,false,false', 'false,1,true,false,false,false']);
+    'false,2,true,false,true,true', 'false,2,true,false,false,true', 'false,2,true,false,false,false', 'false,1,true,false,false,false']);
 });
 
 test('the highest card gives up first, and all workflows change their look together', () => {
@@ -83,7 +83,7 @@ test('five in a list of 610 px keep their band and their name, and all have thei
 
 test('a second line that was only held gives its room to its own card, and lines come back to one without a text of a model', () => {
   const held = Array(5).fill({ lines: 1, held: 2 });
-  assert.deepEqual(of(plan(held, 830), 'next'), Array(5).fill(true), 'they lost it, though everything had room');
+  assert.deepEqual(of(plan(held, 840), 'next'), Array(5).fill(true), 'they lost it, though everything had room');
   for (let px = 300; px < 1000; px += 1) {
     const it = plan(held, px);
     assert.ok(it.size !== 'large' || left(it, px) >= 0, `at ${px}`);

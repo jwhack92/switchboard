@@ -5,11 +5,12 @@
   'use strict';
 
   // What a card takes in the list, with the gap under it. active-top.css has the parts of these.
-  const CARD_PX = 52;        // of a large one its band, its edges and the gap
+  const CARD_PX = 50;        // of a large one its band, its edges and the gap
   const TITLE_PX = 20;       // one line of its name
   const SAYS_PX = 4;         // over what it says
   const LINE_PX = 18;        // one line of that, and "You: …"
-  const ROW_PX = 19;         // Now, and Next
+  const ROW_PX = 18;         // Now, and Next
+  const ROWS_PX = 3;         // over the first of the two
   const FLOW_PX = 56;        // a workflow: its name, and the bar with its numbers under it
   const FLOW_LINE_PX = 34;   // the same in one line
   const MORE_PX = 20;        // "and 3 more"
@@ -25,7 +26,7 @@
 
   const sum = (numbers) => numbers.reduce((all, n) => all + n, 0);
   const cardPx = ({ title, lines, asks, now, next, context, flows, isLine, isMore }) => CARD_PX + title * TITLE_PX
-    + (lines || asks ? SAYS_PX : 0) + (lines + (asks ? 1 : 0)) * LINE_PX + (now ? ROW_PX : 0) + (next ? ROW_PX : 0)
+    + (lines || asks ? SAYS_PX : 0) + (lines + (asks ? 1 : 0)) * LINE_PX + (now ? ROW_PX : 0) + (next ? ROW_PX : 0) + (now || next ? ROWS_PX : 0)
     + flows * (isLine ? FLOW_LINE_PX : FLOW_PX) + (isMore ? MORE_PX : 0) + (context ? CONTEXT_PX : 0);
 
   const linesTo = (most) => (card) => card.lines > most && !!(card.lines -= 1);
@@ -88,11 +89,11 @@
         if (cards[i].asks && !card.asks) { card.asks = true; if (over()) card.asks = false; }
       });
       // A second line that was only held goes. What it frees is for its own card, which has a line for now or next
-      // in its place: that one is a little higher, so each card takes a pixel more.
+      // in its place: that one is a little higher, so each card takes a few pixels more.
       const spare = room - sum(all.map(cardPx));
       all.forEach((card, i) => {
         const own = Math.min(card.lines, cards[i].lines || 0);
-        const part = card.lines > own && i < spare && ['now', 'next'].find((one) => cards[i][one] && !card[one]);
+        const part = card.lines > own && (i + 1) * (ROW_PX + ROWS_PX - LINE_PX) <= spare && ['now', 'next'].find((one) => cards[i][one] && !card[one]);
         card.lines = own;
         if (part) card[part] = true;
       });
