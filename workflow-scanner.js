@@ -1,17 +1,29 @@
 'use strict';
 // Counts each live Claude session's running workflows from the journals Claude
 // Code writes under its project folder, on one timer for every window. A session
-// without a running workflow is looked at when something was written there.
+// without a running workflow is looked at when something was written there. With the
+// counts goes what a card says of a workflow: since when it runs, a few of its agents
+// at work, and its tokens (workflow-tokens.js).
 
 const path = require('path');
+const { plainLine } = require('./session-notify');
 
 /** A journal unchanged this long is a workflow that died inside a live session. */
 const BACKSTOP_MS = 2 * 60 * 60 * 1000;
 const SCAN_EVERY_MS = 5000;
 /** A quiet session is looked at this often all the same. */
 const QUIET_SCAN_MS = 60000;
+/** Of the agents at work, those that go to the windows. */
+const RUNNING_MOST = 3;
+const LABEL_MOST = 60;
 
-const emptyKeys = () => ({ started: new Set(), results: new Set(), failed: new Set() });
+/** It is made into the name of a file. */
+const AGENT_ID = /^[\w-]{1,100}$/;
+/** What an agent answered can be long and is not needed: such a line is not parsed. */
+const RESULT_LINE = /^\{"type":"result","key":"([^"\\]+)"/;
+
+// agents: key -> { id, label } of the one started last for it, in the order they began; past: the ids of those before it
+const emptyKeys = () => ({ started: new Set(), results: new Set(), failed: new Set(), agents: new Map(), past: [] });
 
 /**
  * Adds the agent keys of each complete line to acc, and sets acc.rest to the
@@ -22,12 +34,19 @@ function countLines(text, acc = emptyKeys()) {
   const lines = text.split('\n');
   const rest = lines.pop();
   for (const line of lines) {
+    const answered = RESULT_LINE.exec(line);
+    if (answered && line.endsWith('}')) { acc.results.add(answered[1]); continue; }
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
     if (!entry || typeof entry.key !== 'string') continue;
     if (entry.type === 'started') {
       acc.started.add(entry.key);
       acc.failed.delete(entry.key);
+      const id = typeof entry.agentId === 'string' && AGENT_ID.test(entry.agentId) ? entry.agentId : null;
+      const before = acc.agents.get(entry.key);
+      if (before?.id && before.id !== id) acc.past.push(before.id);
+      acc.agents.delete(entry.key);    // it begins now, after the others
+      acc.agents.set(entry.key, { id, label: entry.label });
     } else if (entry.type === 'result') acc.results.add(entry.key);
     else if (entry.type === 'failed') acc.failed.add(entry.key);
   }
@@ -45,6 +64,8 @@ function createWorkflowScanner({
   nameOf = () => '',
   // Whether noteChanged() is told of every change. Until then each scan looks at every session.
   changesKnown = () => false,
+  // workflow-tokens.js
+  tokens = { look() {}, of: () => 0 },
   setTimer = setInterval,
   clearTimer = clearInterval,
 }) {
@@ -90,10 +111,12 @@ function createWorkflowScanner({
       if (!journal || stat.size < journal.size) {
         journal = { ...emptyKeys(), offset: 0, size: 0 };
         journals.set(file, journal);
+        noteAgents(file, journal);
       }
       // 0 where the file system keeps no creation time.
       journal.birthtimeMs = stat.birthtimeMs || stat.mtimeMs;
       journal.mtimeMs = stat.mtimeMs;
+      journal.startedMs ??= Math.round(journal.birthtimeMs);
       if (stat.size === journal.size || !(journal.birthtimeMs >= openedAt) || !fresh(journal)) return;
       const bytes = readRange(file, journal.offset, stat.size);
       // Only whole lines are taken, so a letter cut in half is read again whole.
@@ -101,17 +124,32 @@ function createWorkflowScanner({
       countLines(bytes.toString('utf8', 0, end), journal);
       journal.size = journal.offset + bytes.length;
       journal.offset += end;
+      if (end) noteAgents(file, journal);
     } catch {
       journals.delete(file);
     }
   }
 
-  function finishedIn(journal) {
-    let finished = 0;
-    for (const agent of journal.started) {
-      if (journal.results.has(agent) || journal.failed.has(agent)) finished += 1;
+  /** Since when an agent works: its transcript is made when it begins. Looked at once. */
+  function sinceOf(file, agent, journal) {
+    if (agent.sinceMs === undefined) {
+      agent.sinceMs = Math.round(journal.mtimeMs);
+      try { if (agent.id) agent.sinceMs = Math.round(fs.statSync(path.join(path.dirname(file), `agent-${agent.id}.jsonl`)).birthtimeMs) || agent.sinceMs; } catch { /* not there yet */ }
     }
-    return finished;
+    return agent.sinceMs;
+  }
+
+  /** What is told of its agents, counted when something was read: it is asked for again and again. */
+  function noteAgents(file, journal) {
+    const hasEnded = (key) => journal.results.has(key) || journal.failed.has(key);
+    const atWork = [...journal.agents].filter(([key]) => !hasEnded(key));
+    journal.finished = journal.started.size - atWork.length;
+    journal.running = atWork.slice(-RUNNING_MOST).reverse()
+      .map(([, agent]) => ({ name: plainLine(typeof agent.label === 'string' ? agent.label : '', LABEL_MOST) || 'Agent', sinceMs: sinceOf(file, agent, journal) }));
+    journal.told = [
+      ...journal.past.map((id) => ({ id, isEnded: true })),
+      ...[...journal.agents].filter(([, { id }]) => id).map(([key, { id }]) => ({ id, isEnded: hasEnded(key) })),
+    ];
   }
 
   /**
@@ -121,7 +159,7 @@ function createWorkflowScanner({
    */
   function noteEnd(file, record) {
     const journal = journals.get(file);
-    if (!journal || !fresh(journal) || finishedIn(journal) >= journal.started.size) return;
+    if (!journal || !fresh(journal) || journal.finished >= journal.started.size) return;
     try { journal.ended = fs.statSync(record).mtimeMs >= journal.mtimeMs; } catch { journal.ended = false; }
   }
 
@@ -146,21 +184,28 @@ function createWorkflowScanner({
     if (found) names.set(id, found.slice(0, -end.length));
   }
 
-  /** What the last scan found for a record, or null when no workflow is running. */
+  /** The workflows of a record that run, as [{ workflow, journal }]. */
+  function atWorkIn(key, session) {
+    if (!scanned(session)) return [];
+    return idsOf(key, session).flatMap((id) => folders.get(folderKey(session, id)) || [])
+      .map((workflow) => ({ workflow, journal: journals.get(workflow.file) }))
+      // A journal older than the terminal belongs to a process that has ended.
+      .filter(({ workflow, journal }) => journal?.birthtimeMs >= session._openedAt && runs(workflow));
+  }
+
+  /**
+   * What the last scan found for a record, or null when no workflow is running:
+   * { count, started, finished, list: [{ id, name?, started, finished, startedMs, tokens?, running: [{ name, sinceMs }] }] }
+   * tokens: those of the last scan, so that a change is told once and with the counts.
+   */
   function countsFor(key, session) {
-    if (!scanned(session)) return null;
-    const list = [];
-    for (const id of idsOf(key, session)) {
-      for (const workflow of folders.get(folderKey(session, id)) || []) {
-        const journal = journals.get(workflow.file);
-        // A journal older than the terminal belongs to a process that has ended.
-        if (!journal || !(journal.birthtimeMs >= session._openedAt) || !fresh(journal) || journal.ended) continue;
-        const finished = finishedIn(journal);
-        if (finished >= journal.started.size) continue;
-        const name = nameOf(session, workflow.id) || names.get(workflow.id);
-        list.push({ id: workflow.id, ...(name && { name }), started: journal.started.size, finished });
-      }
-    }
+    const list = atWorkIn(key, session).map(({ workflow, journal }) => {
+      const name = nameOf(session, workflow.id) || names.get(workflow.id);
+      return {
+        id: workflow.id, ...(name && { name }), started: journal.started.size, finished: journal.finished,
+        startedMs: journal.startedMs, ...(journal.tokens && { tokens: journal.tokens }), running: journal.running,
+      };
+    });
     if (!list.length) return null;
     const sum = (name) => list.reduce((total, workflow) => total + workflow[name], 0);
     return { count: list.length, started: sum('started'), finished: sum('finished'), list };
@@ -175,7 +220,7 @@ function createWorkflowScanner({
 
   const runs = ({ file }) => {
     const journal = journals.get(file);
-    return !!journal && fresh(journal) && !journal.ended && finishedIn(journal) < journal.started.size;
+    return !!journal && fresh(journal) && !journal.ended && journal.finished < journal.started.size;
   };
 
   function hasToList(at) {
@@ -211,6 +256,16 @@ function createWorkflowScanner({
     touched.clear();
     for (const at of folders.keys()) if (!listed.has(at)) { folders.delete(at); listedAt.delete(at); }
     for (const file of journals.keys()) if (!seen.has(file)) journals.delete(file);
+
+    const atWork = new Map(); // folder of a workflow -> what is told of it
+    for (const [key, session] of activeSessions) {
+      for (const { workflow, journal } of atWorkIn(key, session)) {
+        const dir = path.dirname(workflow.file);
+        journal.tokens = tokens.of(dir);
+        atWork.set(dir, { dir, agents: journal.told });
+      }
+    }
+    tokens.look([...atWork.values()]);
 
     for (const key of reported.keys()) if (!activeSessions.has(key)) reported.delete(key);
     for (const [key, session] of activeSessions) {

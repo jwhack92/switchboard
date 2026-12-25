@@ -14,6 +14,9 @@ const result = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ type: 're
 const failed = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ type: 'failed', key: `v2:k${from + i}`, agentId: `a${from + i}` }));
 const lines = (items) => items.map((item) => JSON.stringify(item) + '\n').join('');
 
+/** The counts alone: since when it runs and who is at work has tests of its own. */
+const plain = (list) => list.map(({ startedMs, running, ...counts }) => counts);
+
 const record = (extra) => ({
   projectFolder: 'C--work-demo', _openedAt: Date.now() - 5000, exited: false, isPlainTerminal: false, ...extra,
 });
@@ -92,7 +95,7 @@ test('a workflow is called as its script is, which is looked for once', (t) => {
   h.write('s1', 'wf_a', started(2));
   h.write('s1', 'wf_b', started(1));
   for (let i = 0; i < 3; i++) h.sc.scanOnce();
-  assert.deepEqual(h.counts().list, [{ id: 'wf_a', name: 'paint-the-gate', started: 2, finished: 0 }, { id: 'wf_b', started: 1, finished: 0 }]);
+  assert.deepEqual(plain(h.counts().list), [{ id: 'wf_a', name: 'paint-the-gate', started: 2, finished: 0 }, { id: 'wf_b', started: 1, finished: 0 }]);
   assert.equal(looks, 2, 'once for each');
 });
 
@@ -100,7 +103,7 @@ test('counts the distinct started and result keys of a journal made after the sp
   const h = rig(t);
   h.write('s1', 'wf_a', [...started(8), ...result(3)]);
   h.sc.scanOnce();
-  assert.deepEqual(h.counts(), { count: 1, started: 8, finished: 3, list: [{ id: 'wf_a', started: 8, finished: 3 }] });
+  assert.deepEqual({ ...h.counts(), list: plain(h.counts().list) }, { count: 1, started: 8, finished: 3, list: [{ id: 'wf_a', started: 8, finished: 3 }] });
 });
 
 test('two live workflows add up and are listed by id', (t) => {
@@ -108,7 +111,7 @@ test('two live workflows add up and are listed by id', (t) => {
   h.write('s1', 'wf_b', [...started(2)]);
   h.write('s1', 'wf_a', [...started(3), ...result(1)]);
   h.sc.scanOnce();
-  assert.deepEqual(h.counts(), {
+  assert.deepEqual({ ...h.counts(), list: plain(h.counts().list) }, {
     count: 2, started: 5, finished: 1,
     list: [{ id: 'wf_a', started: 3, finished: 1 }, { id: 'wf_b', started: 2, finished: 0 }],
   });
@@ -161,7 +164,7 @@ test('a started line repeated for one key counts once: 9 started lines over 8 ke
   assert.equal(h.counts(), null);
   h.write('s1', 'wf_b', [...started(3), ...started(1, 0), ...result(1)]);
   h.sc.scanOnce();
-  assert.deepEqual(h.counts().list, [{ id: 'wf_b', started: 3, finished: 1 }]);
+  assert.deepEqual(plain(h.counts().list), [{ id: 'wf_b', started: 3, finished: 1 }]);
 });
 
 test('a failed agent has ended: a workflow whose other agents have results is over', (t) => {
@@ -268,7 +271,7 @@ test('finished never shows above started: a result for a key never started is no
   assert.equal(h.counts(), null);
   h.write('s1', 'wf_b', [...started(2), ...result(1, 5)]);
   h.sc.scanOnce();
-  assert.deepEqual(h.counts().list, [{ id: 'wf_b', started: 2, finished: 0 }]);
+  assert.deepEqual(plain(h.counts().list), [{ id: 'wf_b', started: 2, finished: 0 }]);
 });
 
 test('a bad line counts as nothing, an unreadable file or a missing folder is no workflow', (t) => {
@@ -465,4 +468,72 @@ test('main.js: the signals ask the scanner for counts, the scanner tells them of
   assert.match(call, /projectsDir: PROJECTS_DIR/);
   assert.match(call, /onChange: \(key\) => sessionSignals\.changed\(key\)/);
   assert.equal(src.split('workflowScanner.start()').length - 1, 1);
+});
+
+test('who is at work: three at most, those that began last first, by the label of the journal and since their transcript is there', (t) => {
+  const h = rig(t);
+  const items = started(5).map((item, i) => ({ ...item, label: `paint gate ${i}` }));
+  const file = h.write('s1', 'wf_a', [...items, ...result(1, 4), ...failed(1, 3)]);
+  const agent = (i) => path.join(path.dirname(file), `agent-a${i}.jsonl`);
+  for (const i of [0, 1]) fs.writeFileSync(agent(i), '');
+  const looked = [];
+  h.fs.statSync = (at) => { if (path.basename(at).startsWith('agent-')) looked.push(path.basename(at)); return fs.statSync(at); };
+  h.sc.scanOnce();
+  const [flow] = h.counts().list;
+  assert.deepEqual(flow.running.map(({ name }) => name), ['paint gate 2', 'paint gate 1', 'paint gate 0']);
+  assert.deepEqual(flow.running.slice(1).map(({ sinceMs }) => sinceMs), [1, 0].map((i) => Math.round(fs.statSync(agent(i)).birthtimeMs)));
+  assert.ok(Math.abs(flow.running[0].sinceMs - Date.now()) < 60000, 'without a transcript: when the journal was written');
+  assert.equal(flow.startedMs, Math.round(fs.statSync(file).birthtimeMs));
+
+  // It fails and is started again: now it is the last one.
+  fs.appendFileSync(file, lines([...failed(1), { ...started(1)[0], agentId: 'b0', label: 'paint gate 0' }]));
+  h.sc.scanOnce();
+  assert.deepEqual(h.counts().list[0].running.map(({ name }) => name), ['paint gate 0', 'paint gate 2', 'paint gate 1']);
+  h.sc.scanOnce();
+  assert.deepEqual(looked, ['agent-a2.jsonl', 'agent-a1.jsonl', 'agent-a0.jsonl', 'agent-b0.jsonl'], 'each is looked at once');
+});
+
+test('a label is one plain line, and an agent without one is an agent; an id that is no name of a file is not looked for', (t) => {
+  const h = rig(t);
+  h.write('s1', 'wf_a', [
+    { type: 'started', key: 'k1', agentId: '../../x', label: 7 },
+    { type: 'started', key: 'k2', agentId: 'a2', label: `red\n\u001b[31m${'gate '.repeat(40)}` },
+  ]);
+  const told = [];
+  h.sc = h.scanner({ tokens: { look: (list) => told.push(...list), of: () => 0 } });
+  h.sc.scanOnce();
+  const [long, none] = h.counts().list[0].running;
+  assert.match(long.name, /^red gate gate /);
+  assert.ok([...long.name].length <= 60);
+  assert.equal(none.name, 'Agent');
+  assert.deepEqual(told[0].agents, [{ id: 'a2', isEnded: false }]);
+});
+
+test('the tokens are asked for at each scan with every agent that began, and what is known then is told with the counts', (t) => {
+  const h = rig(t);
+  const looks = [];
+  let sum = 0;
+  h.sc = h.scanner({ tokens: { look: (list) => looks.push(list), of: () => sum } });
+  const file = h.write('s1', 'wf_a', [...started(2), ...result(1), ...failed(1, 1), { ...started(1, 1)[0], agentId: 'b1' }]);
+  h.write('s1', 'wf_over', [...started(1), ...result(1)]);
+  h.sc.scanOnce();
+  assert.deepEqual(looks, [[{ dir: path.dirname(file), agents: [{ id: 'a1', isEnded: true }, { id: 'a0', isEnded: true }, { id: 'b1', isEnded: false }] }]]);
+  assert.equal('tokens' in h.counts().list[0], false, 'not known yet');
+  sum = 55200000;
+  assert.equal('tokens' in h.counts().list[0], false, 'only a scan brings them');
+  h.changed.length = 0;
+  h.sc.scanOnce();
+  assert.equal(h.counts().list[0].tokens, 55200000);
+  h.sc.scanOnce();
+  assert.deepEqual(h.changed, ['s1'], 'told once');
+  fs.appendFileSync(file, lines(result(1, 1)));
+  h.sc.scanOnce();
+  assert.deepEqual(looks.at(-1), [], 'nothing runs');
+});
+
+test('main.js: the tokens are read while a window is on the screen, and their thread ends with the app', () => {
+  const src = mainSource();
+  assert.match(callIn(src, 'createWorkflowScanner'), /tokens: workflowTokens,/);
+  assert.match(callIn(src, "require('./workflow-tokens').createWorkflowTokens"), /isSeen: \(\) => registry\.allWindows\(\)\.some\(\(win\) => win\.isVisible\(\) && !win\.isMinimized\(\)\)/);
+  assert.match(src, /app\.on\('before-quit', \(e\) => \{ if \(!e\.defaultPrevented\) workflowTokens\.shutdown\(\); \}\);/);
 });
