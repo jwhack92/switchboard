@@ -83,8 +83,10 @@ test('a folder two levels above a file that is open can be renamed', async (t) =
   await wait(150);
   p.changed.length = 0;
   fs.writeFileSync(now, 'new\n');
-  await until(() => p.changed.length, 'the change of the renamed file');
-  assert.deepEqual(p.changed[0], [1, now]);
+  // Windows can tell the other window late that the old path is gone.
+  const mine = () => p.changed.filter(([id]) => id === 1);
+  await until(() => mine().length, 'the change of the renamed file');
+  assert.deepEqual(mine()[0], [1, now]);
 });
 
 test('the same for moving it to the trash', async (t) => {
