@@ -52,6 +52,7 @@ async function openPanel(store, { project = null, voices = [], api = {}, turn = 
   let heardFolder = null;
   const window = {
     tts: { loadVoices: async () => voices.map((name) => ({ name })) },
+    OwnUse: require('../public/own-use'),
     SessionKeep: { sizeText: (bytes) => `${bytes / 1e9} GB`, showOverview() {} },
     api: {
       getSetting: async (key) => (store[key] ? structuredClone(store[key]) : null),
@@ -531,4 +532,13 @@ test('a quit hears of a refusal that comes a moment later, and asks nothing abou
   copies.type('sv-keep-copies', '1');
   await copies.window.settingsAnswered();
   assert.deepEqual([copies.window.settingsUnsaved(), copies.asked], [true, []]);
+});
+
+test('under the texts of the cards stands what they used, and nothing with a main that does not count', async () => {
+  const cards = { runs: 48, tokens: 96000, usd: 0.02 };
+  const p = await openPanel({}, { api: { ownUse: async () => ({ today: { cards }, week: { cards }, month: { cards } }) } });
+  assert.equal(p.el('sv-card-texts-use').textContent, 'Today 48 texts, 96K tokens, about $0.02. Last 7 days $0.02, at list price.');
+  assert.equal(p.el('sv-card-texts').checked, true, 'on until it is turned off');
+  assert.match(p.body.html, /On its card, by Claude Haiku\. It uses a little of your plan\./);
+  assert.equal((await openPanel({})).el('sv-card-texts-use').textContent, '');
 });

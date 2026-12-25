@@ -148,6 +148,14 @@
      who does not see red or green: test/pin-colors.test.js. */
   --c-pin-red: #cf687b; --c-pin-orange: #e38f31; --c-pin-yellow: #d1be5a; --c-pin-green: #7db26d;
   --c-pin-blue: #6598ee; --c-pin-purple: #a482c2; --c-pin-brown: #9a7449; --c-pin-gray: #989faa;
+  /* The projects of the cards on top of the list: a dot and a bar, and the band, which has white text on it.
+     None looks as the amber or the red of a bar of the context, nor two of them alike, also to somebody who
+     does not see red or green: test/colors.test.js. */
+  --c-project-1: #7e99cd; --c-project-2: #67cd96; --c-project-3: #ba805b; --c-project-4: #b492f5;
+  --c-project-5: #41bccb; --c-project-6: #d18ea4; --c-project-7: #c6d36d; --c-project-8: #9cc262;
+  --c-project-band-1: #4b5e98; --c-project-band-2: #48634c; --c-project-band-3: #65412e; --c-project-band-4: #53487a;
+  --c-project-band-5: #306774; --c-project-band-6: #693d57; --c-project-band-7: #695618; --c-project-band-8: #59723e;
+  --c-cards-ground: #08080c; --c-cards-card: #1e1f2a; --c-cards-inset: #12131b; --c-cards-line: #ffffff; --c-cards-text: #ffffff;
   /* The editor and code blocks. */
   --c-code-active: #53576c22; --c-code-added: #88ff88; --c-code-bar: #000000; --c-code-comment: #9aa7d0;
   --c-code-constant: #bd93f9; --c-code-edge: #191a21; --c-code-find: #515c6a; --c-code-find-now: #eaa549;
@@ -299,6 +307,12 @@
     --c-lane-11: #a77be0; --c-lane-12: #e96090;
     --c-pin-red: #bf4f54; --c-pin-orange: #a1540a; --c-pin-yellow: #947c02; --c-pin-green: #247e4c;
     --c-pin-blue: #4272b0; --c-pin-purple: #724cbf; --c-pin-brown: #745034; --c-pin-gray: #6c6e7b;
+    /* The projects of the cards on top of the list: a dot and a bar, and the band, which has white text on it. */
+    --c-project-1: #4365c3; --c-project-2: #2a6656; --c-project-3: #a7552f; --c-project-4: #7751a3;
+    --c-project-5: #1a707d; --c-project-6: #ae3f7a; --c-project-7: #685209; --c-project-8: #2f7a4b;
+    --c-project-band-1: #4365c3; --c-project-band-2: #2a6656; --c-project-band-3: #a7552f; --c-project-band-4: #7751a3;
+    --c-project-band-5: #1a707d; --c-project-band-6: #ae3f7a; --c-project-band-7: #685209; --c-project-band-8: #2f7a4b;
+    --c-cards-ground: #c9cad8; --c-cards-card: #ffffff; --c-cards-inset: #ededf4; --c-cards-line: #1b1b26; --c-cards-text: #ffffff;
     /* The editor and code blocks. */
     --c-code-active: #53576c14; --c-code-added: #2e9e4f; --c-code-bar: #c9c9d6; --c-code-comment: #4c5573;
     --c-code-constant: #6438b5; --c-code-edge: #c9c9d6; --c-code-find: #c3cfe6; --c-code-find-now: #eaa549;

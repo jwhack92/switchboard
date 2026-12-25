@@ -11,23 +11,32 @@
 // whether the line of all others is open: nothing else is kept. A search and the filters show
 // All while they are on, whatever is kept, and what they find stands under the lines.
 //
-// Heights change only when a session or a workflow comes or goes, the pinned ones or the size
-// of the list change, or the user does something: never by a longer text, a count, or an agent.
+// A card has a band in the color of its project, so that it is seen which session belongs to what.
+// The color is given to a project that gets its first card, and kept for all windows; a ninth one
+// takes that of the project whose card is longest ago. The same color has the small square before
+// the project in All.
 //
-// The words of a card come from the end of the transcript (session-now-read.js), and
-// those of a question from its screen: no model is asked. They are read after a draw of
-// the list, for the cards that show them, and only when their session went on.
+// A card is as high as what is in it. That is looked at only when a session or a workflow comes or
+// goes, a session asks, fails, begins or ends its turn, a new text about it was written, the pinned
+// ones or the size of the list change, or the user does something: never for a longer remark, a
+// count, a time, or an agent, but the first ones of a workflow.
+//
+// Where a session stands is written by a model when main has that done (card-texts.js). Without
+// that, the words come from the end of the transcript (session-now-read.js), and those of a
+// question from its screen. They are read after a draw of the list, for the cards that show them,
+// and only when their session went on.
 //
 // The rules are in active-model.js. Looks up when it is called: clearSearch, leaveSearchBox, searchInput, activeTab, activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
-// sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js),
+// sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js), layoutSidebar (sidebar-layout.js),
 // stateForSession, stateForId, sessionSignals (signals-client.js), SessionState, SidebarModel, SidebarMotion,
-// ListViews, ListHand, ListPlace, ViewMenu, Attempts, handoffContextFill (ctx-handoff.js), branchText of SidebarDetails.
+// ListViews, ListHand, ListPlace, ViewMenu, Attempts, handoffContextFill (ctx-handoff.js), CardTexts, repositoryOf, worktreeName, samePathKey, WORKTREE_PATH (worktree-groups.js).
 (function () {
   'use strict';
 
   const Model = window.ActiveModel;
   const ON_KEY = 'activeOnTop';
   const ORDER_KEY = 'activeOrder';    // one for all windows
+  const HUES_KEY = 'projectHues';     // one for all windows, too
   const OTHERS_KEY = 'othersOpen';    // each window its own, and the last choice for the next start
   const STARTS_MS = 15000;   // until then not every session that runs is known
   const AGAIN_MS = 4000;     // the words of one card are not read more often than that while it works
@@ -60,6 +69,32 @@
     localStorage.setItem(ON_KEY, isOn() ? '0' : '1');
     SidebarMotion.letGo();    // the pointer is over the sidebar
     refreshSidebar({ resort: true });
+  }
+
+  // --- The colors of the projects ---
+
+  const readHues = () => {
+    try {
+      const kept = JSON.parse(localStorage.getItem(HUES_KEY));
+      return kept && typeof kept === 'object' && !Array.isArray(kept) ? kept : {};
+    } catch { return {}; }
+  };
+  let hues = readHues();
+  /** A worktree is of the project it was made in. */
+  const projectKey = (path) => samePathKey(repositoryOf(path || ''));
+  /** 1 to 8, or 0 for one that never had a card: a color for each of fifty folders would tell none from another. */
+  const hueOf = (path) => (isOn() && hues[projectKey(path)]) || 0;
+
+  let hued = new Set();    // the projects with a card in this window
+
+  /** Each project with a card has a color from now on. */
+  function giveHues(paths) {
+    hues = readHues();
+    const keys = [...new Set(paths.map(projectKey))];
+    const next = Model.huesOf(hues, keys, keys.filter((key) => !hued.has(key)));
+    hued = new Set(keys);
+    if (JSON.stringify(next) !== JSON.stringify(hues)) localStorage.setItem(HUES_KEY, JSON.stringify(next));
+    hues = next;
   }
 
   // --- The two views ---
@@ -192,9 +227,12 @@
       make('div', className, box).append(...rows);
       parts.push(box);
     };
+    pathOf = new Map(order.map((id) => [id, active.get(byId.get(id))]));
+    giveHues([...pathOf.values()]);
+    const names = window.ListViews.shortLabels(new Map([...pathOf.values()].map(repositoryOf).map((path) => [path, listedFolderName(path)])));
     // In All too, for Active can be a click away: so nothing but the size changes then.
     const hasWords = order.length <= Model.WORDS_MOST;
-    part('active-top', 'active-cards', order.map((id) => buildCard(byId.get(id), active.get(byId.get(id)), short, hasWords)));
+    part('active-top', 'active-cards', order.map((id) => (hasWords ? buildCard(byId.get(id), pathOf.get(id), names) : window.ListViews.rowWithFolder(byId.get(id), short.get(pathOf.get(id)), pathOf.get(id)))));
     const cards = parts[0]?.id === 'active-top' ? parts[0].firstElementChild : null;
     // fit() says how large they are, and may have to wait for the pointer.
     if (cards && shownCards()) cards.dataset.size = plan.size;
@@ -206,60 +244,100 @@
 
   // --- A card ---
 
-  const facts = new Map();    // session id -> { now, question, branch, key, askedMs, state, agents }
+  let pathOf = new Map();     // session id -> the path of its folder, for the cards as last drawn
+  const facts = new Map();    // session id -> { now, question, branch, isWorktree, key, askedMs, state, hasContext, readIn, isAtWork, overMs }: readIn is the phase its words were read in
   const factsOf = (id) => {
-    if (!facts.has(id)) facts.set(id, { now: null, question: '', branch: '', key: '', askedMs: 0, state: '', agents: new Map() });
+    if (!facts.has(id)) facts.set(id, { now: null, question: '', branch: '', isWorktree: false, key: '', askedMs: 0, state: '', hasContext: false, readIn: '', isAtWork: false, overMs: 0 });
     return facts.get(id);
   };
+  const textOf = (session) => Model.textInTime(window.CardTexts?.of(session.sessionId), SidebarModel.usedMs(session));
 
-  // What each card has room for (planOf), and the width of its words. fit() makes it, and all cards are drawn by it.
-  let plan = { size: '', key: '', widthPx: 0, byId: new Map(), cards: [] };
-  const NO_ROOM = { lines: 2, asks: false, flows: 0, agents: [], isMore: false };
+  // What each card has room for (planOf). fit() makes it, and all cards are drawn by it.
+  let plan = { size: '', key: '', cards: [], byId: new Map(), agents: new Map() };
+  const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, context: true, flows: 0, isLine: false, agents: [], isMore: false };
   /** After a /clear the card is that of the session before until the next plan. */
   const roomOf = (id) => plan.byId.get(id) || plan.byId.get(ListHand.priorIds(id).findLast((old) => plan.byId.has(old))) || NO_ROOM;
 
-  function buildCard(session, path, short, hasWords) {
-    const item = window.ListViews.rowWithFolder(session, short.get(path), path);
-    if (!hasWords) return item;
+  function buildCard(session, path, names) {
+    const name = names.get(repositoryOf(path));
+    const item = window.ListViews.rowWithFolder(session, name, path);
     item.classList.add('card');
+    item.dataset.hue = String(hueOf(path));
+    make('span', 'card-branch', item.querySelector('.session-folder'));
     item.querySelector('.session-data').prepend(make('span', 'card-state'));
     const more = make('div', 'card-more', item);
-    const place = make('div', 'card-place', more);
-    place.title = path;
-    make('span', 'card-folder', place, short.get(path));
-    make('span', 'card-branch', place);
-    make('div', 'card-says', more);
-    make('div', 'card-asked', more);
+    make('div', 'card-place', more, name);
+    const text = make('div', 'card-text', more);
+    make('div', 'card-says', text);
+    make('div', 'card-asked', text);
+    for (const [part, label] of [['card-now', 'Now'], ['card-next', 'Next']]) {
+      const row = make('div', `card-row ${part}`, more);
+      make('span', 'card-label', row, label);
+      make('span', 'card-words', row);
+    }
+    make('div', 'card-flow-list', more);
     const foot = make('div', 'card-foot', more);
     const context = make('span', 'card-context', foot);
-    make('span', 'card-tokens', context);
+    make('span', 'card-label', context, 'Context');
     make('span', 'card-fill', make('span', 'card-meter', context));
-    const part = make('span', 'card-part', context);
-    make('span', 'card-pct', part);
-    make('span', 'card-word', part, ' of context');
+    make('span', 'card-tokens', context);
+    make('span', 'card-until', context);
     make('span', 'card-agents', foot);
     const flows = make('span', 'card-flows', foot);
     make('span', 'flows-word', flows);
     make('span', 'flows-done', flows);
-    make('div', 'card-flow-list', more);
     fill(item, session);
     return item;
   }
 
+  /** The worktree of a card, or the branch where that tells two cards of one project apart. */
+  function branchWords(id) {
+    const own = (one) => {
+      const path = pathOf.get(one) || '';
+      return WORKTREE_PATH.test(path) ? worktreeName(path) : factsOf(one).branch;
+    };
+    const path = pathOf.get(id) || '';
+    const alike = [...pathOf.keys()].filter((one) => projectKey(pathOf.get(one)) === projectKey(path));
+    const isApart = new Set(alike.map(own).filter(Boolean)).size > 1;
+    return own(id) && (isApart || factsOf(id).isWorktree || WORKTREE_PATH.test(path)) ? ` \u00b7 ${own(id)}` : '';
+  }
+
+  /** What it does now, or ''. */
+  function nowOf(id, st, text) {
+    const fact = factsOf(id);
+    const isAtWork = ['works', 'attention'].includes(Model.phaseOf(st));
+    // The moment it was seen to stop. While the page starts, one that works is not known to do so yet.
+    if (fact.isAtWork && !isAtWork) fact.overMs = Date.now();
+    fact.isAtWork = isAtWork;
+    return Model.nowOf(st, text, fact.overMs);
+  }
+
+  const setVar = (item, name, value) => { if (item.style.getPropertyValue(name) !== String(value)) item.style.setProperty(name, String(value)); };
+
   /** Writes what is known into a card, the one that is built and the one on the page alike. */
   function fill(item, session) {
     const id = session.sessionId;
-    const { now, question, branch } = factsOf(id);
+    const { now, question } = factsOf(id);
     const st = stateForSession(session);
     const room = roomOf(id);
+    const text = textOf(session);
     const find = (className) => item.querySelector('.' + className);
     paintState(item, st, session);
-    say(find('card-branch'), branch);
-    if (item.style.getPropertyValue('--lines') !== String(room.lines)) item.style.setProperty('--lines', String(room.lines));
-    const says = Model.saysOf(st, { now, question, lines: room.lines, widthPx: plan.widthPx });
+    say(find('card-branch'), branchWords(id));
+    setVar(item, '--title', room.title);
+    setVar(item, '--lines', room.lines + (room.asks ? 1 : 0));
+    setVar(item, '--says', Math.min(3, room.lines + (room.asks ? 1 : 0)));
+    const says = Model.saysOf(st, { text, now, question });
     say(find('card-says'), says);
-    find('card-asked').hidden = !room.asks;
-    say(find('card-asked'), room.asks ? Model.askedOf(now, says) : '');
+    say(find('card-asked'), room.asks && !text ? Model.askedOf(now, says) : '');
+    for (const part of ['now', 'next']) {
+      const row = find(`card-${part}`);
+      row.hidden = !room[part];
+      const words = part === 'now' ? nowOf(id, st, text) : text?.next || '';
+      row.classList.toggle('is-empty', !words);    // its line stays until the cards are looked at again
+      say(row.lastElementChild, words);
+    }
+    find('card-foot').hidden = !room.context;
     paintContext(item, id);
     paintFlows(item, st, room);
   }
@@ -285,18 +363,19 @@
     const all = inBox(box, count, () => {
       const el = make('div', 'card-flow', box);
       const head = make('div', 'flow-head', el);
-      make('span', 'flow-name', head);
-      make('span', 'flow-done', head);
-      make('span', 'flow-time', head);
-      const tokens = make('span', 'flow-tokens', head);
+      make('div', 'flow-name', head);
+      const meter = make('div', 'flow-meter', head);
+      make('span', 'flow-fill', make('span', 'flow-bar', meter));
+      make('span', 'flow-done', meter);
+      make('span', 'flow-time', meter);
+      const tokens = make('span', 'flow-tokens', meter);
       make('span', 'flow-number', tokens);
       make('span', 'flow-word', tokens);
-      make('span', 'flow-fill', make('div', 'flow-bar', el));
       make('div', 'flow-agents', el);
     });
     all.forEach((el, i) => {
       const isRest = i === room.flows;
-      const className = 'card-flow' + (isRest ? ' is-more' : '');
+      const className = 'card-flow' + (isRest ? ' is-more' : room.isLine ? ' is-line' : '');
       if (el.className !== className) el.className = className;
       paintFlow(el, isRest ? null : flows[i], isRest ? 0 : room.agents[i], nowMs);
       const left = flows.length - room.flows;
@@ -354,14 +433,13 @@
     const used = typeof handoffContextFill === 'function' ? handoffContextFill(id) : null;
     box.hidden = !used;
     if (!used) return;
-    const className = 'card-context' + (used.level ? ` handoff-${used.level}` : '');
+    const className = 'card-context' + (used.tone ? ` is-${used.tone}` : '');
     if (box.className !== className) box.className = className;
     if (box.title !== used.title) box.title = used.title;
-    say(box.firstElementChild, used.text);
+    say(box.querySelector('.card-tokens'), used.text);
+    say(box.querySelector('.card-until'), used.until);
     const meter = box.querySelector('.card-meter');
-    const part = box.querySelector('.card-part');
-    meter.hidden = part.hidden = used.pct === null;
-    say(part.firstElementChild, used.pct === null ? '' : `${Math.round(used.pct)}%`);
+    meter.hidden = used.pct === null;
     const width = `${Math.min(100, Math.round(used.pct || 0))}%`;
     if (meter.firstElementChild.style.width !== width) meter.firstElementChild.style.width = width;
   }
@@ -377,16 +455,33 @@
     if (item && session) fill(item, session);
   }
 
+  /** Something came that a card may grow by. The list decides when that may be. */
+  const relayout = () => { if (typeof layoutSidebar === 'function') layoutSidebar(); };
+  /** The same, but only when that is so. */
+  function lookAgain() {
+    const cards = shownCards();
+    if (cards && planNow(cards) !== plan) relayout();
+  }
+
   // --- What the cards say is read ---
 
   let timer = null;
+
+  /** The cards that say something and can be seen now, or null. Also asked when the list is folded away or comes back. */
+  function readable() {
+    const cards = shownCards();
+    const isSeen = cards && ['large', 'two'].includes(cards.dataset.size) && projectReload.isOnScreen() && document.getElementById('sidebar-content').clientHeight !== 0;
+    // Main has a text written only for a session whose card somebody can see.
+    window.CardTexts?.show(isSeen ? [...cards.children].map((item) => item.dataset.sessionId).filter((id) => sessionMap.has(id) && sessionMap.get(id).type !== 'terminal') : []);
+    return isSeen ? cards : null;
+  }
 
   /** Asks for the cards that show it, each when its session went on since. A state that changed does not wait. */
   function askAll() {
     clearTimeout(timer);
     timer = null;
-    const cards = shownCards();
-    if (!cards || !['large', 'two'].includes(cards.dataset.size) || !projectReload.isOnScreen()) return;
+    const cards = readable();
+    if (!cards) return;
     const nowMs = Date.now();
     let nextMs = Infinity;
     let questions = null;    // read once for all of them
@@ -404,23 +499,27 @@
       const isNewTurn = !fact.askedMs || fact.state !== state;
       Object.assign(fact, { key, state, askedMs: nowMs });
       if (state === 'attention') questions ||= window.api.getWaitingQuestions().catch(() => []);
-      void askOne(id, fact, { questions: state === 'attention' ? questions : null, isNewTurn });
+      void askOne(id, fact, { questions: state === 'attention' ? questions : null, isNewTurn, phase: Model.phaseOf(stateForId(id)) });
     }
     if (nextMs < Infinity) timer = setTimeout(askAll, nextMs);
   }
 
-  async function askOne(id, fact, { questions, isNewTurn }) {
+  async function askOne(id, fact, { questions, isNewTurn, phase }) {
     const quiet = (promise) => promise.catch(() => null);
     const [now, rows, place] = await Promise.all([
       quiet(window.api.sessionNow(id)), questions, isNewTurn ? quiet(window.api.sessionBranch(id)) : undefined,
     ]);
     if (now) fact.now = now;
+    fact.readIn = phase;
     fact.question = rows?.find((row) => row.sessionId === id)?.text.replace(/\s+/g, ' ').trim() || '';
     if (place !== undefined) {
-      const branch = place?.error ? '' : window.SidebarDetails.branchText(place);
-      fact.branch = branch ? ` · ${branch}` : '';
+      const isKnown = !!place && !place.error;
+      Object.assign(fact, { branch: isKnown ? place.branch || 'no branch' : '', isWorktree: isKnown && !!place.worktree });
+      // Two cards of one project are told apart by it: the other one may have to say its own.
+      for (const one of pathOf.keys()) if (one !== id) paint(one);
     }
     paint(id);
+    lookAgain();
   }
 
   // --- The line of all others ---
@@ -465,39 +564,69 @@
 
   // --- The size ---
 
-  const EDGES_PX = { wide: 52, narrow: 34 };    // what the words of a card leave at both sides (active-top.css)
+  const EDGES_PX = { wide: 46, narrow: 26 };    // what the words of a card leave at both sides (active-top.css)
   const NARROW_PX = 240;
   const FOLDER_UNDER_PX = 300;    // a row has the name of its folder under its own there (list-views.css)
 
-  /** The most agents that were seen at work at once, for each workflow of a session: [3, 1]. */
-  function agentsSeen(id, flows, nowMs) {
-    const seen = factsOf(id).agents;
-    for (const flow of seen.keys()) if (!flows.some((one) => one.id === flow)) seen.delete(flow);
-    return flows.map((flow) => {
-      seen.set(flow.id, Math.max(seen.get(flow.id) || 0, flow.running ? flow.running.length : flow.started - flow.finished));
-      return Model.agentsWanted(flow, seen.get(flow.id), nowMs);
-    });
+  let ruler = null;
+  const measured = new Map();
+  /** How many lines a text takes in a card. kind: 'title' or 'text'. */
+  function linesOf(text, kind, widthPx) {
+    if (!text) return 0;
+    const key = `${kind} ${widthPx} ${devicePixelRatio} ${text}`;
+    if (measured.has(key)) return measured.get(key);
+    ruler ||= make('div', '', document.body);
+    ruler.className = `card-ruler is-${kind}`;
+    ruler.style.width = `${widthPx}px`;
+    say(ruler, text);
+    const px = ruler.offsetHeight;
+    const lines = px ? Math.round(px / (kind === 'title' ? 20 : 18)) : Model.linesGuessed(text, widthPx);
+    say(ruler, '');
+    if (measured.size > 300) measured.clear();
+    measured.set(key, lines);
+    return lines;
   }
+
+  /** What a card would like to have room for, by what is in it now (planOf). */
+  function wantOf(item, widthPx) {
+    const id = item.dataset.sessionId;
+    const session = sessionMap.get(id);
+    const name = item.querySelector('.session-summary');
+    const title = name ? Math.max(1, Math.min(2, linesOf(name.textContent, 'title', widthPx))) : roomOf(id).title;    // none while it is typed
+    if (!session || session.type === 'terminal') return { id, title, key: [id, title] };
+    const st = stateForSession(session);
+    const fact = factsOf(id);
+    fact.hasContext ||= !!(typeof handoffContextFill === 'function' && handoffContextFill(id));
+    const list = st.workflows?.list || [];
+    const text = textOf(session);
+    const says = Model.saysOf(st, { text, now: fact.now, question: fact.question });
+    const needed = linesOf(says, 'text', widthPx);
+    const hasNow = !!nowOf(id, st, text);
+    const hasAsked = !text && !!Model.askedOf(fact.now, says);
+    const phase = Model.phaseOf(st);
+    return {
+      id, title, context: fact.hasContext, flows: list.map((flow) => flow.running?.length || 0), list,
+      ...(text ? { lines: Math.max(1, needed), now: hasNow, next: !!text.next } : Model.linesFor(needed, hasAsked)),
+      // Without how many agents are at work, and without what it says while it works: that changes all the time.
+      key: [id, title, text?.atMs || 0, phase, hasNow, phase === 'attention' ? fact.question : '', st.errorText || '', text ? '' : [fact.readIn, !!says, hasAsked], fact.hasContext, ...list.map((flow) => flow.id)],
+    };
+  }
+
+  /** Whether a workflow has got agents that its card is to have lines for. */
+  const hasNewAgents = ({ id, list = [] }) => list.some((flow) => Model.agentsCame(flow.running?.length || 0, plan.agents.get(`${id} ${flow.id}`), flow.startedMs, Date.now()));
 
   /** The plan for what is on top now. The one that is there, when nothing of what it goes by has changed. */
   function planNow(cards) {
     const list = document.getElementById('sidebar-content');
     const [availablePx, listPx] = [list.clientHeight, list.clientWidth];
     const pinned = document.getElementById('pinned-top')?.firstElementChild.children.length || 0;
-    const nowMs = Date.now();
-    const all = [...cards.children].map((item) => {
-      const session = sessionMap.get(item.dataset.sessionId);
-      const flows = (session && stateForSession(session).workflows?.list) || [];
-      return { id: item.dataset.sessionId, isPlain: session?.type === 'terminal', ids: flows.map(({ id }) => id), flows: agentsSeen(item.dataset.sessionId, flows, nowMs) };
-    });
-    const isNarrow = listPx <= NARROW_PX;
     const linePx = listPx <= FOLDER_UNDER_PX ? 40 : 28;
-    // Without how many agents are at work: they come and go all the time.
-    const key = JSON.stringify([showsAll(), availablePx, isNarrow, linePx, pinned, all.map(({ id, ids }) => [id, ...ids])]);
-    const widthPx = listPx - (isNarrow ? EDGES_PX.narrow : EDGES_PX.wide);
-    if (key === plan.key) return Math.abs(widthPx - plan.widthPx) < 1 ? plan : { ...plan, widthPx };
-    const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, cards: all });
-    return { size, key, widthPx, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])) };
+    const wants = showsAll() ? [] : [...cards.children].map((item) => wantOf(item, listPx - (listPx <= NARROW_PX ? EDGES_PX.narrow : EDGES_PX.wide)));
+    const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, cards.children.length, wants.map((want) => want.key)]);
+    if (key === plan.key && !wants.some(hasNewAgents)) return plan;
+    const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, cards: wants });
+    const agents = new Map(wants.flatMap(({ id, list = [] }) => list.map((flow) => [`${id} ${flow.id}`, flow.running?.length || 0])));
+    return { size, key, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])), agents };
   }
 
   /** Gives the cards their size, and answers what they take of the height of the list: 0 when they are rows as the others. */
@@ -506,10 +635,12 @@
     if (!cards) return 0;
     const next = planNow(cards);
     // The first cards of all have nothing to hold.
-    if (hold && cards.dataset.size && next.key !== plan.key) SidebarMotion.owe();
+    if (hold && cards.dataset.size && next !== plan) SidebarMotion.owe();
     else {
       const isOther = next !== plan;
       plan = next;
+      // The ground under the cards is darker: so each is seen as one.
+      document.getElementById('sidebar-content').classList.toggle('has-cards', ['large', 'two'].includes(plan.size));
       if (cards.dataset.size !== plan.size) {
         cards.dataset.size = plan.size;
         askAll();    // what one line did not show
@@ -522,7 +653,9 @@
   // --- After a draw ---
 
   function drawn() {
-    document.getElementById('sidebar-content').classList.toggle('is-active-view', !!shownCards() && !showsAll());
+    const list = document.getElementById('sidebar-content');
+    list.classList.toggle('is-active-view', !!shownCards() && !showsAll());
+    if (!shownCards()) list.classList.remove('has-cards');
     const head = document.getElementById('others-head');
     if (head) {
       head.onclick = head.classList.contains('is-found') ? null : () => {
@@ -545,10 +678,12 @@
 
   /** The times go on. */
   function tick() {
+    readable();
     for (const item of shownCards()?.children || []) {
       const session = sessionMap.get(item.dataset.sessionId);
       if (session && item.classList.contains('card')) fill(item, session);
     }
+    lookAgain();    // a text got too old
   }
 
   /** Main told something of a session: its workflows go on without a draw of the list. */
@@ -556,6 +691,7 @@
     const [item, session] = [cardOf(id), sessionMap.get(id)];
     if (!item || !session || plan.size === 'line' || !projectReload.isOnScreen()) return;
     paintFlows(item, stateForSession(session), roomOf(id));
+    lookAgain();
   }
 
   // --- The order by hand (list-hand.js has the drag and the keys) ---
@@ -579,7 +715,7 @@
 
   // Another window has moved a card, or taken the cards away.
   window.addEventListener('storage', ({ key }) => {
-    if (![ORDER_KEY, ON_KEY].includes(key)) return;
+    if (![ORDER_KEY, ON_KEY, HUES_KEY].includes(key)) return;
     if (typeof projectsLoadedOnce !== 'undefined' && projectsLoadedOnce) SidebarMotion.drawSoon();
   });
   // A question was answered, or another one stands there.
@@ -588,9 +724,19 @@
     askAll();
   });
 
+  // Main has written where a session stands: its card is looked at again.
+  if (window.CardTexts) window.CardTexts.onChange = (id) => { if (cardOf(id)) { paint(id); relayout(); } };
+  document.addEventListener('visibilitychange', () => askAll());
+
   window.ActiveTop = {
     isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, sayFound,
-    paintContext: (id) => { const item = cardOf(id); if (item) paintContext(item, id); },
+    hueOf, seen: readable,
+    paintContext: (id) => {
+      const item = cardOf(id);
+      if (!item) return;
+      paintContext(item, id);
+      if (!factsOf(id).hasContext && !item.querySelector('.card-context').hidden) relayout();    // it has no line for it yet
+    },
     paintState: (item, st) => { if (item.classList.contains('card')) paintState(item, st, sessionMap.get(item.dataset.sessionId)); },
   };
 })();

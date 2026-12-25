@@ -38,6 +38,10 @@ A session is compacted before its window is full. Where is taken from its last c
 
 **Keep the computer awake while a session works** in **Global settings** is off at first. With it the computer does not go to sleep by itself until a minute after the last session has stopped or waits for you, and the status bar says **Kept awake**. The screen still turns off. It uses more battery.
 
+## Texts about where each session stands
+
+**Write where each session stands** in **Global settings** is on at first: Claude Haiku writes two or three lines for the [cards](finding-sessions.md#the-active-sessions-on-top) of the sessions you work with. Below it stands what that used today and in the last 7 days, at list price; with a plan it is a part of your usage and not money. **Model that writes where a session stands** offers Sonnet too, which costs more. **Stats**, **Tokens** has a table of all that Switchboard started Claude for by itself.
+
 ## Another computer
 
 ### Export

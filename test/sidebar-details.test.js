@@ -60,6 +60,7 @@ test('details: for a session that does not run, the context is that of its end',
   const context = (more) => new Map(D.detailsLines(session, { st: st({ state: '' }), name: 'x', ...more })).get('Context');
   assert.equal(context({ tokensAtEnd: 152010 }), '152,010 tokens at the end');
   assert.equal(context({ tokens: 5000, tokensAtEnd: 152010 }), '5,000 tokens', 'it runs again');
+  assert.equal(context({ tokens: 311000, contextUntil: '\u00b7 compacts at 368K' }), '311,000 tokens \u00b7 compacts at 368K');
 });
 
 test('details: a line with nothing to say is left out', () => {

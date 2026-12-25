@@ -86,7 +86,7 @@
    * or for links a list of { text, title, run, row }; with row each has a line of its own.
    * agents: [{ id, line }], their names as such links (runAgent).
    */
-  function detailsLines(session, { st, name, tokens, tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, shared = '', keepLines = [], last = null, sinceMs = null, timeOf = timeText, nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, contextUntil = '', tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, shared = '', keepLines = [], last = null, sinceMs = null, timeOf = timeText, nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       turnRuns(st) && sinceMs ? `for ${lengthText(nowMs - sinceMs)}` : st.longMinutes === null ? '' : `${st.longMinutes}m`,
@@ -111,7 +111,7 @@
       ['Not listed', st.work?.more ? `${st.work.more} more running` : ''],
       ['Changed', changedText(turn)],
       ['Shared files', shared],
-      ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens` : tokensAtEnd ? `${tokensAtEnd.toLocaleString('en-US')} tokens at the end` : ''],
+      ['Context', tokens ? `${tokens.toLocaleString('en-US')} tokens${contextUntil ? ` ${contextUntil}` : ''}` : tokensAtEnd ? `${tokensAtEnd.toLocaleString('en-US')} tokens at the end` : ''],
       ['Tokens', tokensUsed],
       ['Memory', memoryUsed],
       ['Last activity', timeText(session.modified)],
@@ -276,6 +276,7 @@
     const lines = detailsLines(session, {
       st, nowMs, agents, name, timeOf: clock, sinceMs: SessionState.turnOf(sessionSignals.get(session.sessionId)).sinceMs,
       tokens: handoffContextTokens(session.sessionId),
+      contextUntil: typeof handoffContextFill === 'function' ? handoffContextFill(session.sessionId)?.until : '',
       tokensAtEnd: hasEnded(session.sessionId) ? asked.contextEnd : 0,
       scheduleName: scheduleById(session.scheduleId)?.name,
       tasks: window.TaskList?.cardText(session.sessionId),

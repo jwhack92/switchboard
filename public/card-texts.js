@@ -1,0 +1,58 @@
+// What a model wrote about where each session stands, for its card on top of the Sessions list
+// (active-top.js). Main has it written and keeps it; it only does so for sessions that have a
+// card on screen in some window, so this says which those are.
+//
+//   CardTexts.show(ids)     these have a card on screen now, [] when none can be seen
+//   CardTexts.of(id)        { where, now, next, atMs }, or null
+//   CardTexts.onChange      called with the id of a session whose text is new, set by active-top.js
+//
+// Without the calls of main, or with the setting turned off, there is no text for any.
+(function () {
+  'use strict';
+
+  const texts = new Map();
+  const AGAIN_MS = 20000;
+  let shown = '[]';
+  let asks = 0;
+  let failedMs = 0;    // when main gave no answer; then it is asked again, but not with every draw
+
+  const plain = (text) => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '');
+  const isSame = (a, b) => ['where', 'now', 'next', 'atMs'].every((key) => a?.[key] === b?.[key]);
+
+  function keep(id, text) {
+    const next = text && plain(text.where) ? { where: plain(text.where), now: plain(text.now), next: plain(text.next), atMs: Number(text.atMs) || 0 } : null;
+    const before = texts.get(id) || null;
+    if (!next && !before) return;
+    // The answer to an older question can come after a newer text.
+    if (next && before && (isSame(next, before) || next.atMs < before.atMs)) return;
+    if (next) texts.set(id, next); else texts.delete(id);
+    api.onChange(id);
+  }
+
+  async function ask(ids) {
+    const mine = ++asks;
+    const answer = await Promise.resolve(window.api?.cardTexts ? window.api.cardTexts(ids) : { ok: true, isOn: false }).catch(() => null);
+    if (mine !== asks) return;
+    // What is held stays: a text that was written is not wrong because of that.
+    if (!answer?.ok) { failedMs = Date.now(); return; }
+    failedMs = 0;
+    if (!ids.length) return;
+    // Turned off, or a main that has no such thing: what Claude wrote last stands there.
+    if (!answer.isOn) { for (const id of [...texts.keys()]) keep(id, null); return; }
+    for (const id of ids) if (answer.texts?.[id]) keep(id, answer.texts[id]);
+  }
+
+  function show(ids) {
+    const next = JSON.stringify([...ids].sort());
+    if (next === shown && !(failedMs && Date.now() - failedMs >= AGAIN_MS)) return;
+    shown = next;
+    void ask([...ids]);
+  }
+
+  window.api?.onCardText?.((text) => { if (text?.sessionId) keep(text.sessionId, text); });
+  // Turned on or off: main says anew what there is.
+  window.api?.onSettingsChanged?.((patch) => { if (patch && 'cardTexts' in patch) void ask(JSON.parse(shown)); });
+
+  const api = { show, of: (id) => texts.get(id) || null, onChange: () => {} };
+  window.CardTexts = api;
+})();

@@ -464,6 +464,8 @@ function renderProjects(projects, resort, all = projects) {
     header.className = 'project-header';
     header.id = 'ph-' + fId;
     header.draggable = true;    // project-drag.js
+    const hue = window.ActiveTop?.hueOf(project.projectPath);    // of one that has or had a card
+    if (hue) header.dataset.hue = String(hue);
     // A folder that belongs to a project (its root, or one attached to it) is
     // labelled by the project — "<project> · repos/website" — instead of by its
     // last two path segments, so the Sessions tab and the Projects tab agree on
