@@ -108,3 +108,13 @@ test('what a page asks about a workflow goes to the thread with its own session,
   h.call('workflow', one, { toString: () => 'x' });
   assert.equal(h.workers[0].posts.at(-1).run, 'x');
 });
+
+test('a program that ended while the thread read is known to have ended', async () => {
+  const h = boot();
+  const list = h.call('open', h.window(1), 'a', 'wf_1', 'x1');
+  assert.deepEqual([h.workers[0].posts[0].run, h.workers[0].posts[0].task], ['wf_1', 'x1']);
+  h.alive = null;
+  h.page.runningChanged();
+  h.answer(LIST);
+  assert.equal((await list).aliveSince, null);
+});

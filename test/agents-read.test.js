@@ -259,6 +259,26 @@ test('of very many agents the first ones are answered in time, the rest is sent,
   assert.equal((await other.open(5000)).agents.length, 64);
 });
 
+test('the agent that is looked for is read first, and one that moved into a workflow before it was read is told once', async (t) => {
+  const h = boot(t);
+  for (let i = 0; i < 40; i++) h.put(`subagents/agent-a${i}.jsonl`, lines(user(1, 'Go')));
+  let calls = 0; // time for one agent, then for one in each part until the clock is right again
+  const agents = createAgentsOf({ dir: h.dir, send: (news) => h.news.push(news), now: () => (calls === null ? Date.now() : calls++ < 3 ? 0 : 1e6 * calls) });
+  t.after(() => agents.close());
+  const first = await agents.open(5000, { task: 'a33', listMs: 100 });
+  assert.equal(first.agents[0]?.key, 'agent-a33');
+  assert.equal(first.isPart, true);
+  h.put('subagents/workflows/wf_1/agent-a7.jsonl', lines(user(1, 'Go')));
+  fs.utimesSync(path.join(h.dir, 'subagents', 'workflows', 'wf_1', 'agent-a7.jsonl'), new Date(), new Date(Date.now() + 5000));
+  const told = agents.changed(['subagents/workflows/wf_1/agent-a7.jsonl']);
+  await told;
+  calls = null;
+  await agents.settled();
+  const keys = h.news.flatMap((news) => news.agents.map((a) => a.key));
+  assert.deepEqual(keys.filter((key) => key.endsWith('agent-a7')), ['wf_1/agent-a7']);
+  assert.equal(new Set([...keys, ...first.agents.map((a) => a.key)]).size, 40);
+});
+
 test('a record that was read while it was still being written is told again when it is whole', async (t) => {
   const h = boot(t);
   h.put('subagents/workflows/wf_1/agent-a1.jsonl', lines(user(1, 'Go')));

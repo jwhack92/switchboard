@@ -50,7 +50,7 @@ function boot(agents = []) {
     window: {
       AgentsModel: require('../public/agents-model'), ActiveModel: require('../public/active-model'),
       api: {
-        agentsPageOpen: async (id, run) => { h.asked.push(id); h.runs1 = run; await h.slow; return h.answer(); },
+        agentsPageOpen: async (id, run, task) => { h.asked.push(id); h.runs1 = run; h.task1 = task; await h.slow; return h.answer(); },
         agentsPageLeave: async (state) => { h.told.push(state); },
         agentsPageFind: async () => h.found, agentsPageTexts: async () => ({ task: 'T', answer: h.said }), agentsPageMore: async () => ({}),
         agentsPageWorkflow: async (run) => { h.flows.push(run); return h.about; },
@@ -312,7 +312,10 @@ test('the end of a workflow is found also when nothing told of it', async () => 
   const tick = () => [...h.timers.values()].filter(({ ms }) => ms === 10000).at(-1);
   h.about = { ...ABOUT, status: 'done', result: 'All.' };
   h.aheadMs = 10000;
-  tick().fn();
+  const waits = tick();
+  h.news({ agents: [agent('solo', { ...answered, did: 'more' })], runs: null });
+  assert.equal(tick(), waits, 'it is not begun again by what others do');
+  waits.fn();
   await h.settle();
   assert.deepEqual([h.flows.length, h.says().at(-1)], [2, 'All.']);
   h.timers.clear();
@@ -367,6 +370,55 @@ test('hidden and seen again while main still reads, the page asks again, so that
   await h.settle();
   await h.settle();
   assert.deepEqual([h.told, h.asked, h.page.runNow(), h.rows().length], [['hidden'], ['s', 's'], 'wf_1', 3]);
+});
+
+test('an agent that was asked for and is not read yet is waited for, and no other one is shown', async () => {
+  const h = withFlow();
+  const answer = h.answer;
+  h.answer = () => ({ ...answer(), isPart: true });
+  await h.page.open('s', { task: 'late' });
+  assert.deepEqual([h.task1, h.chosen], ['late', []]);
+  h.news({ agents: [agent('early', answered)], runs: null });
+  assert.deepEqual(h.chosen, []);
+  h.news({ agents: [agent('late', answered)], runs: null });
+  h.news({ agents: [], runs: null, isPart: false });
+  assert.deepEqual(h.chosen, ['late']);
+
+  await h.page.open('s', { task: 'late2' });
+  h.rowsEl.querySelectorAll('.ag-open')[0].fire('click');
+  const mine = h.chosen.at(-1);
+  h.news({ agents: [agent('late2', answered)], runs: null });
+  assert.equal(h.chosen.at(-1), mine, 'the user chose another one meanwhile');
+
+  await h.page.open('s', { task: 'nowhere' });
+  const before = h.chosen.length;
+  h.news({ agents: [], runs: null, isPart: false });
+  assert.equal(h.chosen.length, before + 1, 'it is nowhere: the first one');
+});
+
+test('what is typed while main still reads is looked for in all that was read', async () => {
+  let read;
+  const h = withFlow({ slow: new Promise((resolve) => { read = resolve; }) });
+  await h.page.open('s', { run: 'wf_1' });
+  const search = h.list.querySelector('.ag-search');
+  h.found = [];
+  search.value = 'b1';
+  search.fire('input');
+  [...h.timers.values()].at(-1).fn();
+  await h.settle();
+  h.found = ['b1'];
+  read();
+  await h.settle();
+  await h.settle();
+  assert.deepEqual(h.rows(), ['b1 Running']);
+});
+
+test('a session that cannot be read says nothing about its workflow', async () => {
+  const h = withFlow();
+  h.answer = () => ({ error: 'gone' });
+  await h.page.open('s', { run: 'wf_1' });
+  assert.match(h.list.querySelector('.ag-note').textContent, /cannot be listed: gone/);
+  assert.ok(!h.says().join().includes('has not started'), h.says().join());
 });
 
 test('closed while main still reads, it stays closed', async () => {
