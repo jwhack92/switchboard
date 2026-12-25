@@ -59,6 +59,8 @@ function createWorkflowScanner({
   onTick = () => {},
   // What the transcript of a session calls a workflow, '' while that is not known.
   nameOf = () => '',
+  // How many agents its session said it will have, 0 while that is not known.
+  plannedOf = () => 0,
   // Whether noteChanged() is told of every change. Until then each scan looks at every session.
   changesKnown = () => false,
   // workflow-tokens.js
@@ -180,14 +182,16 @@ function createWorkflowScanner({
 
   /**
    * What the last scan found for a record, or null when no workflow is running:
-   * { count, started, finished, list: [{ id, name?, started, finished, startedMs, tokens? }] }
+   * { count, started, finished, list: [{ id, name?, started, finished, planned?, startedMs, tokens? }] }
    * tokens: those of the last scan, so that a change is told once and with the counts.
    */
   function countsFor(key, session) {
     const list = atWorkIn(key, session).map(({ workflow, journal }) => {
       const name = nameOf(session, workflow.id) || names.get(workflow.id);
+      const planned = plannedOf(session, workflow.id);
       return {
         id: workflow.id, ...(name && { name }), started: journal.started.size, finished: journal.finished,
+        ...(planned >= journal.started.size && { planned }), // with more than that the word was wrong
         startedMs: journal.startedMs, ...(journal.tokens && { tokens: journal.tokens }),
       };
     });

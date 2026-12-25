@@ -483,6 +483,21 @@ test('an agent that is started again for a step that had answered is at work', (
   assert.equal(h.counts(), null);
 });
 
+test('how many agents are planned goes with the counts, but not when more have started', (t) => {
+  const h = rig(t);
+  let planned = 0;
+  h.sc = h.scanner({ plannedOf: (session, id) => (session === h.rec && id === 'wf_a' ? planned : 0) });
+  h.write('s1', 'wf_a', [...started(3), ...result(1)]);
+  h.sc.scanOnce();
+  assert.equal('planned' in h.counts().list[0], false);
+  h.changed.length = 0;
+  planned = 9;
+  h.sc.scanOnce();
+  assert.deepEqual([h.counts().list[0].planned, h.changed], [9, ['s1']]);
+  planned = 2;
+  assert.equal('planned' in h.counts().list[0], false);
+});
+
 test('an id that is no name of a file is not looked for', (t) => {
   const h = rig(t);
   const file = h.write('s1', 'wf_a', [{ type: 'started', key: 'k1', agentId: '../../x' }, { type: 'started', key: 'k2', agentId: 'a2' }]);

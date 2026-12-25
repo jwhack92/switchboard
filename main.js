@@ -659,6 +659,7 @@ workflowScanner = createWorkflowScanner({
   },
   changesKnown: () => !!projectsWatcher && projectsWatcher.running(),
   nameOf: (session, id) => sessionWork?.workflowName(session, id) || '',
+  plannedOf: (session, id) => sessionWork?.workflowPlan(session, id) || 0,
   tokens: workflowTokens,
 });
 workflowScanner.start();
