@@ -37,7 +37,7 @@ const CARDS = `(async () => {
     if (!el.isConnected || el.dataset.sessionId !== id) return { id };
     const st = stateForSession(session), context = handoffContextFill(id), flows = ActiveModel.flowsText(st.workflows);
     const bars = [...el.querySelectorAll('.card-flow:not(.is-more) .flow-name')].map((name) => name.textContent);
-    const [lines, widthPx] = [Number(el.style.getPropertyValue('--lines')), sidebarContent.clientWidth - (sidebarContent.clientWidth <= 240 ? 34 : 52)];
+    const written = ActiveModel.textInTime(CardTexts.of(id), SidebarModel.usedMs(session));
     return { id,
       says: { state: text('.card-state'), context: el.querySelector('.card-context').hidden ? '' : text('.card-tokens'), agents: text('.card-agents'), workflows: text('.card-flows'), bars: bars.join(), ...(now && { words: text('.card-says') }) },
       should: {
@@ -45,7 +45,7 @@ const CARDS = `(async () => {
         context: context?.text || '', agents: ActiveModel.agentsText(st), workflows: flows,
         // How many have a bar is a matter of the room. A place without a workflow is empty.
         bars: bars.map((_, i) => { const flow = st.workflows?.list?.[i]; return flow ? flow.name || flow.id : ''; }).join(),
-        ...(now && { words: ActiveModel.saysOf(st, { now, question, lines, widthPx }) }),
+        ...(now && { words: ActiveModel.saysOf(st, { text: written, now, question }) }),
       } };
   }));
   // All that follows is read at one moment, and not while main reads.
@@ -65,7 +65,10 @@ const CARDS = `(async () => {
   // As it is laid out: while it slides to its place it is elsewhere on the screen.
   const placeOf = (el) => { let px = 0; for (let at = el; at; at = at.offsetParent) px += at.offsetTop; return px; };
   const placed = [...document.querySelectorAll('#active-top > .active-cards > .session-item')].map((el) => ({
-    id: el.dataset.sessionId, grows: !!el.querySelector('.session-passage'), flows: (stateForId(el.dataset.sessionId).workflows?.list || []).map(({ id }) => id).join(), top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight, ...cards.find(({ id }) => id === el.dataset.sessionId),
+    id: el.dataset.sessionId, grows: !!el.querySelector('.session-passage'),
+    // What makes it higher or lower rightly: a workflow, a new text about the session, and what is known of it for the first time.
+    flows: [...(stateForId(el.dataset.sessionId).workflows?.list || []).map(({ id }) => id), CardTexts.of(el.dataset.sessionId)?.atMs, ...['.card-says', '.card-tokens', '.flow-agent', '.session-summary'].map((part) => (part === '.session-summary' ? el.querySelector(part)?.textContent : !!el.querySelector(part)?.textContent))].join(),
+    top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight, ...cards.find(({ id }) => id === el.dataset.sessionId),
   }));
   const label = head?.querySelector('.fold-label').textContent || '';
   return {
@@ -88,7 +91,9 @@ const CARDS = `(async () => {
     belongs: listed.filter(({ session }) => isListedAbove({ ...session, starred: 0 })).map(({ session }) => session.sessionId),
     isAll: filtered || ActiveTop.isOthersOpen(), pressed: document.querySelector('.list-switch [aria-pressed="true"]')?.dataset.view || '',
     size2: !box ? '' : filtered || ActiveTop.isOthersOpen() ? 'line' : ActiveModel.planOf({ availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length, linePx: sidebarContent.clientWidth <= 300 ? 40 : 28,
-      cards: [...box.children].map((el) => ({ id: el.dataset.sessionId, flows: (stateForId(el.dataset.sessionId).workflows?.list || []).map(() => 0) })) }).size,
+      // The least that each takes: its name, two lines, and its context.
+      cards: [...box.children].map((el) => { const px = (name) => Number(el.style.getPropertyValue(name)) || 1;
+        return { id: el.dataset.sessionId, title: px('--title'), lines: Math.min(2, px('--lines')), context: el.querySelector('.card-foot')?.hidden === false, flows: (stateForId(el.dataset.sessionId).workflows?.list || []).map(() => 0) }; }) }).size,
   };
 })()`;
 

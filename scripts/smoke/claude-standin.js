@@ -49,6 +49,7 @@
 // with "Refused" in it not. With --teleport it is a session under an id of its own.
 // While there is a file "hold" beside its run folder, one started with --teleport does not say its id
 // yet, and one with -p goes on.
+// With -p and the rules for a card it answers the text of one: where the session stands, now and next.
 // With SMOKE_HEARD set, a file, every start and everything it gets is added there
 // as a line, whatever it makes of it (scripts/random-user.js).
 // With SMOKE_SAID set all it prints is also in <run folder>/<pid>.said (scripts/random-user/terminals.js).
@@ -145,8 +146,23 @@ function whenLetGo(go) {
   setTimeout(whenLetGo, 200, go);
 }
 if (args.includes('-p')) whenLetGo(() => {});
+// The app asks where a session stands, for its card (card-texts.js): one question on stdin, one JSON object as the answer.
+const isCardText = args.includes('-p') && after('--input-format') === 'stream-json' && /\bwhere\b[^]*\bnow\b[^]*\bnext\b/.test(after('--system-prompt') || '');
+if (isCardText) {
+  process.stdin.once('data', () => {
+    const text = JSON.stringify({ where: 'The stand-in has read what was said last.', now: 'Goes on with the next step', next: 'Your word on it' });
+    const usage = { input_tokens: 900, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 60 };
+    for (const line of [
+      { type: 'assistant', message: { role: 'assistant', model: after('--model'), content: [{ type: 'text', text }], usage } },
+      { type: 'result', subtype: 'success', is_error: false, result: text, usage, total_cost_usd: 0.0004 },
+    ]) process.stdout.write(`${JSON.stringify(line)}\n`);
+  });
+  process.stdin.once('end', () => process.exit(0));
+}
 
-if (isStats) {
+if (isCardText) {
+  // Nothing else is printed: what it says is read line by line.
+} else if (isStats) {
   // What the app waits for: the cache file, then the word "streak" on screen.
   const day = (back) => new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
   fs.writeFileSync(path.join(os.homedir(), '.claude', 'stats-cache.json'), JSON.stringify({
