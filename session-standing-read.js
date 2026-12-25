@@ -53,7 +53,7 @@ async function standingOf(file) {
   const sayPiece = (who, text, ms) => {
     if (!text) return; // a call that asks nothing
     wordsMs ||= ms;
-    if (said >= MOST_SAID || left <= 0) return;
+    if (said >= MOST_SAID || left < 2) return; // room for the dots and a letter
     const shown = text.length > left ? `\u2026${text.slice(1 - left).toWellFormed()}` : text;
     pieces.push({ who, text: shown });
     said += 1;

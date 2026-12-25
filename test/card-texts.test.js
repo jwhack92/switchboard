@@ -32,7 +32,7 @@ function setup({ stored = null } = {}) {
       stop() { h.stops += 1; },
     },
     entryOf: (id) => h.entries[id] || null, titleOf: (id) => `T-${id}`,
-    standing: async (id) => { h.reads.push(id); const { wordsMs, typedMs = 0 } = h.words[id] || {}; return wordsMs ? { pieces: [{ who: 'claude', text: `words of ${id}` }], wordsMs, typedMs } : null; },
+    standing: async (id) => { h.reads.push(id); if (h.unreadable) { h.unreadable -= 1; return { error: 'the thread ended' }; } const { wordsMs, typedMs = 0 } = h.words[id] || {}; return wordsMs ? { pieces: [{ who: 'claude', text: `words of ${id}` }], wordsMs, typedMs } : null; },
     isLimited: () => h.isLimited, haltedNow: () => h.isHalted, settings: () => h.setting, isSeen: () => h.seen,
     load: () => h.stored, save: (list) => { h.stored = structuredClone(list); },
     now: () => h.nowMs, setTimer: (fn, ms) => { h.timers.set(++ids, { fn, atMs: h.nowMs + Math.max(0, ms) }); return ids; }, clearTimer: (id) => h.timers.delete(id),
@@ -255,7 +255,91 @@ test('the kept texts are there after a start, the newest 200, and none is writte
 test('after the end nothing begins', async () => {
   const h = setup();
   await resting(h, 'a');
+  assert.equal(h.asked.length, 1);
   h.texts.shutdown();
+  await h.say('a');
+  await h.is('a', works(h.nowMs));
+  await h.cards(['a', 'b']);
   await h.pass(20 * MIN);
-  assert.deepEqual([h.asked.length <= 1, h.timers.size, h.stops], [true, 0, 1]);
+  assert.deepEqual([h.asked.length, h.timers.size, h.stops], [1, 0, 1]);
+});
+
+/** A session that works, with a text written 20 seconds after the message of the user. */
+async function working(h) {
+  await h.cards(['a']);
+  await h.is('a', works(h.nowMs));
+  await h.say('a', { typed: true });
+  await h.pass(21_000);
+}
+
+test('what goes on now ends with the turn, also when nothing more was said', async () => {
+  const h = setup();
+  await working(h);
+  const { atMs } = h.sent[0][1];
+  assert.equal(h.sent[0][1].now, 'Working');
+  await h.is('a', works(START, { workflows: { list: [] } }));
+  assert.equal(h.sent.length, 1, 'the turn goes on');
+  await h.is('a', works(START, { turnOverMs: h.nowMs }));
+  const over = { where: 'T-a stands.', now: '', next: 'Yours', atMs };
+  assert.deepEqual(h.sent.slice(1), [['card-text', { sessionId: 'a', ...over }]], 'at once, and it is no newer text');
+  assert.deepEqual([(await h.cards(['a'])).texts.a, h.stored[0].now], [over, '']);
+  await h.is('a', rests());
+  await h.pass(HOUR_MS);
+  assert.deepEqual([h.asked.length, h.sent.length], [1, 2]);
+});
+
+test('a text that was kept from before the start of the app has no "now": that turn is over', async () => {
+  const h = setup({ stored: [{ id: 'a', where: 'Old.', now: 'Painting', next: '', atMs: START - MIN, wordsMs: START }] });
+  assert.equal((await h.cards(['a'])).texts.a.now, '');
+});
+
+test('a turn that ends while its text is written leaves no "now" behind', async () => {
+  const h = setup();
+  let open;
+  h.gate = new Promise((resolve) => { open = resolve; });
+  await working(h);
+  await h.is('a', rests());
+  open();
+  await h.settle();
+  assert.deepEqual(h.sent.map(([, { now }]) => now), ['']);
+});
+
+test('a message sent while a text is written gets one of its own, not after 10 minutes', async () => {
+  const h = setup();
+  let open;
+  h.gate = new Promise((resolve) => { open = resolve; });
+  await working(h);
+  await h.is('a', works(START, { turn: { promptAtMs: h.nowMs } }));
+  await h.say('a', { typed: true });
+  open();
+  await h.pass(APART_MS + 1000);
+  assert.equal(h.asked.length, 2);
+});
+
+test('words that could not be read are read again, three times at most', async () => {
+  const h = setup();
+  h.unreadable = 1;
+  await resting(h, 'a');
+  await h.pass(MIN);
+  assert.deepEqual([h.reads.length, h.asked.length], [2, 1]);
+  h.unreadable = Infinity;
+  await h.say('a');
+  await h.pass(HOUR_MS);
+  assert.deepEqual([h.reads.length, h.asked.length], [5, 1]);
+});
+
+test('a start of the app is no new hour, and no way around the 2 minutes', async () => {
+  const stored = Array.from({ length: MOST_IN_AN_HOUR }, (_, i) => ({ id: `s${i}`, where: 'x', now: '', next: '', atMs: START - 30 * MIN + i, wordsMs: 1 }));
+  const h = setup({ stored });
+  await resting(h, 'a');
+  await h.pass(29 * MIN);
+  assert.equal(h.asked.length, 0);
+  await h.pass(2 * MIN);
+  assert.equal(h.asked.length, 1);
+  const soon = setup({ stored: [{ id: 'a', where: 'x', now: '', next: '', atMs: START - 1000, wordsMs: 1 }] });
+  await resting(soon, 'a');
+  await soon.pass(APART_MS - 2000);
+  assert.equal(soon.asked.length, 0);
+  await soon.pass(2000);
+  assert.equal(soon.asked.length, 1);
 });

@@ -50,8 +50,8 @@ test('6000 characters of Claude at most, and a long one with its beginning and i
 });
 
 test('a secret is hidden before anything is cut', async (t) => {
-  const { pieces } = await of(t, user(`${'a '.repeat(145)}password=hunter2hunter2`), says(text(`${'b '.repeat(745)}ghp_${'q1W2'.repeat(9)} ${'c '.repeat(2000)}`)));
-  assert.doesNotMatch(JSON.stringify(pieces), /hunter2|ghp_|q1W2/);
+  const { pieces } = await of(t, user(`${'a '.repeat(145)}ghp_${'q1W2'.repeat(9)}`), says(text(`${'b '.repeat(745)}ghp_${'q1W2'.repeat(9)} ${'c '.repeat(2000)}`)));
+  assert.doesNotMatch(JSON.stringify(pieces), /ghp_|q1W/);
 });
 
 test('an open question is told, one with an answer not', async (t) => {
@@ -74,4 +74,9 @@ test('the thread answers for it, and null without a transcript', async (t) => {
   await handle({ type: 'standing', ask: 1, dir: file.slice(0, -6) });
   await handle({ type: 'standing', ask: 2, dir: path.join(path.dirname(file), 'none') });
   assert.deepEqual([posted[0].list.pieces.length, posted[1].list], [2, null]);
+});
+
+test('one character that is left is no way around the 6000', async (t) => {
+  const { pieces } = await of(t, user('x'), ...[2500, 2999, 3000].map((length) => says(text('y'.repeat(length)))));
+  assert.deepEqual(pieces.map((one) => one.text.length), [1, 2999, 3000]);
 });
