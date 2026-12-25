@@ -60,7 +60,7 @@
     }
     return found;
   }
-  const CLOSED_PARTS = new Set(['session-item', 'folder-group-header', 'project-header', 'worktree-header', 'older-fold-head', 'others-head', 'slug-group-header', 'sessions-more-toggle', 'edge-chips']);
+  const CLOSED_PARTS = new Set(['session-item', 'folder-group-header', 'project-header', 'worktree-header', 'older-fold-head', 'card-texts-line', 'others-head', 'slug-group-header', 'sessions-more-toggle', 'edge-chips']);
 
   // --- the hold ---
 
@@ -268,7 +268,7 @@
   // --- the slide ---
 
   let still = false;
-  const BLOCKS = '#active-top, #pinned-top, #others-fold, .folder-group, .project-group, .worktree-group, #older-fold, .older-folder, .slug-group, #rowless-alarms, .session-item';
+  const BLOCKS = '#active-top, #pinned-top, #card-texts-line, #others-fold, .folder-group, .project-group, .worktree-group, #older-fold, .older-folder, .slug-group, #rowless-alarms, .session-item';
 
   /**
    * Every block that can be seen, and its top inside the block around it. A

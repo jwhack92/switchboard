@@ -267,6 +267,29 @@ test('a usage limit, a stop of all starts and the setting hold it back, and it g
   assert.equal(h.asked.length, 3, 'its own run met the limit: a pause at once');
 });
 
+test('turned off while a text is written: that run is ended, nothing more is started, and turned on it goes on', async () => {
+  const h = setup();
+  let ended;
+  h.gate = new Promise((resolve) => { ended = resolve; });
+  h.answer = () => ({ error: 'stopped' });
+  await resting(h, 'a', 'b');
+  await h.pass(5 * MIN);
+  assert.equal(h.asked.length, 1, 'the first is being written');
+  h.setting = { isOn: false };
+  h.texts.settingsSaved({ cardTexts: false });
+  assert.equal(h.stops, 1);
+  ended();
+  await h.settle();
+  await h.say('a');
+  await h.pass(60 * MIN);
+  assert.deepEqual([h.asked.length, h.timers.size, h.sent, h.logged], [1, 0, [], []], 'no other run, no timer, no text and no failure');
+  h.gate = h.answer = null;
+  h.setting = { isOn: true };
+  h.texts.settingsSaved({ cardTexts: true });
+  await h.pass(5 * MIN);
+  assert.deepEqual(h.titles().slice(1).sort(), ['T-a', 'T-b']);
+});
+
 test('the kept texts are there after a start, the newest 200, and none is written for words it had', async () => {
   const h = setup({ stored: [null, { id: 'a', where: 'Old.', now: '', next: '', atMs: START - MIN, wordsMs: START }, { id: 'bad' }] });
   assert.deepEqual(await h.cards(['a', 7, 'b']), { ok: true, texts: { a: { where: 'Old.', now: '', next: '', atMs: START - MIN } }, isOn: true });

@@ -95,13 +95,14 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
   const withFolder = (row, label) => { row.append(Object.assign(document.createElement('span'), { className: 'session-folder', text: label || '' })); return row; };
   const block = () => document.createElement('div');
   const store = (kept) => ({ getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; }, removeItem: (key) => { delete kept[key]; } });
-  const context = load(['var window = globalThis;', ...(onTop ? [VIEW_FILTERS] : []), ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', ...(onTop ? ['active-model.js', 'card-texts.js', 'active-top.js'] : []), 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
+  const context = load(['var window = globalThis;', ...(onTop ? [VIEW_FILTERS] : []), ...['sidebar-model.js', 'list-stays.js', 'sidebar-motion.js', 'sidebar-keys.js', ...(onTop ? ['active-model.js', 'card-texts.js', 'own-use.js', 'card-texts-line.js', 'active-top.js'] : []), 'sidebar.js', 'fold-all.js'].map(read)].join('\n'), {
     file: 'public/sidebar.js',
     globals: {
       document, setTimeout, clearTimeout, performance, addEventListener: nothing, SessionState: require('../public/session-state'),
       sessionStorage: store(storage), localStorage: store(stored),
       projectReload: { isOnScreen: () => true }, ListHand: { priorIds: () => [], moved: require('../public/list-hand').moved },
-      MutationObserver: class { observe() {} }, ignoreHeldKey: nothing, focusSessionView: nothing,
+      MutationObserver: class { observe() {} }, ResizeObserver: class { observe() {} }, ignoreHeldKey: nothing, noteLayer: nothing, innerHeight: 900,
+      focusSessionView: nothing, restoreFocusAfterAppDialog: (previous) => previous?.focus(),
       sidebarContent: list, openSessions: new Map(), activeSessionId: null, activePtyIds: new Set(), pendingSessions: new Map(), sessionMap: new Map(), sessionSignals: new Map(),
       searchMatchIds: null, activeTab: 'sessions', searchInput: Object.assign(document.createElement('input'), { value: '' }), SidebarModel: require('../public/sidebar-model'),
       leaveSearchBox: () => { context.openSessions.get(context.activeSessionId)?.terminal.focus(); },

@@ -29,7 +29,7 @@
 // The rules are in active-model.js. Looks up when it is called: clearSearch, leaveSearchBox, searchInput, activeTab, activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
 // sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js), layoutSidebar (sidebar-layout.js),
 // stateForSession, stateForId, sessionSignals (signals-client.js), SessionState, SidebarModel, SidebarMotion,
-// ListViews, ListHand, ListPlace, ViewMenu, Attempts, handoffContextFill (ctx-handoff.js), CardTexts, repositoryOf, worktreeName, samePathKey, WORKTREE_PATH (worktree-groups.js).
+// ListViews, ListHand, ListPlace, ViewMenu, Attempts, handoffContextFill (ctx-handoff.js), CardTexts, CardTextsLine, repositoryOf, worktreeName, samePathKey, WORKTREE_PATH (worktree-groups.js).
 (function () {
   'use strict';
 
@@ -241,6 +241,9 @@
     part('pinned-top', 'pinned-lines', window.ListViews.sorted('pinned on top', [...pinned.keys()], { resort }).map((session) => window.ListViews.rowWithFolder(session, short.get(pinned.get(session)), pinned.get(session))));
     return parts;
   }
+
+  /** What the texts on them cost, and their switch: the end of Active, while there is a card. */
+  const textsLine = () => (drawnIds.size && !showsAll() && window.CardTextsLine ? [window.CardTextsLine.build()] : []);
 
   const shownCards = () => document.querySelector('#active-top > .active-cards');
 
@@ -611,9 +614,10 @@
     const pinned = document.getElementById('pinned-top')?.firstElementChild.children.length || 0;
     const linePx = listPx <= FOLDER_UNDER_PX ? 40 : 28;
     const wants = showsAll() ? [] : [...cards.children].map((item) => wantOf(item, listPx - (list.parentElement.clientWidth <= NARROW_PX ? EDGES_PX.narrow : EDGES_PX.wide)));
-    const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, cards.children.length, wants.map((want) => want.key)]);
+    const hasTextsLine = !!document.getElementById('card-texts-line');
+    const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, hasTextsLine, cards.children.length, wants.map((want) => want.key)]);
     if (key === plan.key) return plan;
-    const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, cards: wants });
+    const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, hasTextsLine, cards: wants });
     return { size, key, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])) };
   }
 
@@ -652,6 +656,7 @@
       };
     }
     paintFound();
+    window.CardTextsLine?.drawn();
     for (const id of facts.keys()) if (!drawnIds.has(id)) facts.delete(id);
     askAll();
   }
@@ -667,6 +672,7 @@
   /** The times go on. */
   function tick() {
     readable();
+    window.CardTextsLine?.tick();
     for (const item of shownCards()?.children || []) {
       const session = sessionMap.get(item.dataset.sessionId);
       if (session && item.classList.contains('card')) fill(item, session);
@@ -717,7 +723,7 @@
   document.addEventListener('visibilitychange', () => askAll());
 
   window.ActiveTop = {
-    isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, sayFound,
+    isOn, toggle, switchView, take, textsLine, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, sayFound,
     hueOf, seen: readable,
     paintContext: (id) => {
       const item = cardOf(id);

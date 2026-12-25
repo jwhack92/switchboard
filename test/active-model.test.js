@@ -39,6 +39,12 @@ test('three sessions, two with a workflow and one with a long name, are large in
   assert.deepEqual([of(it, 'title'), of(it, 'lines'), of(it, 'now')], [[1, 2, 1], [2, 2, 2], [true, true, true]]);
 });
 
+test('the line with what the texts cost takes its height from the cards, and only while it is there', () => {
+  const both = [{ asks: true, flows: 2 }, { lines: 3, flows: 1 }];
+  for (let px = 200; px < 900; px += 7) assert.deepEqual(plan(both, px + 28, { hasTextsLine: true }), plan(both, px), `at ${px}`);
+  assert.deepEqual(plan(both, 400, { hasTextsLine: false }), plan(both, 400));
+});
+
 test('what there is no room for is given up in this order', () => {
   // One card with a workflow, one pixel less than it needs each time.
   const seen = [];
