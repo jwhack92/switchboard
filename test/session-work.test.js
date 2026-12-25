@@ -158,6 +158,21 @@ test('a workflow is known by its name from the moment it is started, also one wh
   assert.equal(h.work.workflowName({}, 'wf_a'), '');
 });
 
+test('how many agents a workflow is to have is what its session gave it, also when it is taken up again', async (t) => {
+  const h = rig(t);
+  const flow = (id, runId) => result(id, { status: 'async_launched', taskId: 'w1', taskType: 'local_workflow', workflowName: 'paint', runId });
+  const plan = (id) => h.work.workflowPlan(h.session, id);
+  await h.write(call('c1', 'Workflow', { scriptPath: 'D:/w/all.js', args: { from: 0, plannedAgents: 948 } }), flow('c1', 'wf_a'));
+  assert.equal(plan('wf_a'), 948);
+  await h.write(call('c2', 'Workflow', { scriptPath: 'D:/w/all.js', resumeFromRunId: 'wf_a' }), flow('c2', 'wf_a'), call('c3', 'Workflow', { args: '{"plannedAgents":7}' }), flow('c3', 'wf_b'));
+  assert.deepEqual([plan('wf_a'), plan('wf_b')], [948, 7]);
+  for (const [i, args] of [undefined, null, 'plannedAgents', [5], { plannedAgents: -1 }, { plannedAgents: 2.5 }, { plannedAgents: '9' }].entries()) {
+    await h.write(call(`d${i}`, 'Workflow', { args }), flow(`d${i}`, `wf_d${i}`));
+    assert.equal(plan(`wf_d${i}`), 0, JSON.stringify(args));
+  }
+  assert.equal(h.work.workflowPlan({}, 'wf_a'), 0);
+});
+
 test('a shell is listed by what it is for, or by its command, and is no agent', async (t) => {
   const h = rig(t);
   await h.write(call('t1', 'Bash', { command: 'npm run dev', run_in_background: true }), shell('t1', 'b1'),

@@ -27,8 +27,13 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '25 December 2026, 08:30', entries: [
+    { id: 'workflow-page', group: 'sessions', text: 'See what a workflow is for, how each of its phases goes and what came out, and go from there to each agent.', where: 'Click a workflow on the card of its session, or its name on the Agents page', also: 'progress result log error subagents overview dig details' },
+    { id: 'planned-agents', group: 'sessions', text: 'See how far a workflow really is: the bar runs to the number of agents its session says it will start.', where: 'The card of the session. The session says it with plannedAgents in the args of the workflow', also: 'total progress percent almost done' },
+  ] },
   { title: '25 December 2026, 02:00', entries: [
     { id: 'card-texts', group: 'sessions', text: 'Read on each card where the session stands, what it does now and what comes next, in two or three plain lines.', where: 'The Sessions list, Active. Settings: Write where each session stands', show: 'setting:sv-card-texts', also: 'haiku summary description model cost price tokens overview off' },
+    { id: 'card-texts-cost', group: 'sessions', text: 'See under the cards what their descriptions cost today, and turn them on or off right there.', where: 'The end of the Sessions list in Active. A click on the words shows 7 and 30 days too', show: 'setting:sv-card-texts', also: 'haiku sonnet live price money spend usage tokens switch' },
     { id: 'project-colors', group: 'sessions', text: 'See which project a session belongs to by the color of its card; the folder has the same color in All.', where: 'The Sessions list. A project keeps the color of its first card', also: 'band distinguish tell apart hue' },
     { id: 'compacts-at', group: 'sessions', text: 'See how near a session is to the point where it compacts itself, not only to the whole window of the model.', where: 'The cards, the terminal header, and Details in the menu of a session', also: 'context autocompact limit 1M full' },
     { id: 'ask', group: 'search', text: 'Ask your notes a question: those that match come first, then a short reply with the lines it is from.', where: 'Ask, beside the search of the Agent files. Which folder is asked is in Settings: Ask the knowledge base', key: 'ask', show: 'action:ask', also: 'wiki claude haiku documentation explain follow-up' },

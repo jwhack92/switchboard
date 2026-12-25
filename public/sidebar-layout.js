@@ -204,12 +204,12 @@ function fitRows({ hold = false } = {}) {
   let headersSoFar = 0;
   let underPx = 0;
   const isNarrow = sidebarList.parentElement.clientWidth <= FOLDER_UNDER_PX;
-  for (const el of SidebarMotion.outline(sidebarList, '.folder-group-header, .project-header, .worktree-header, .rowless-header, .older-fold-head, .others-head, .session-item')) {
+  for (const el of SidebarMotion.outline(sidebarList, '.folder-group-header, .project-header, .worktree-header, .rowless-header, .older-fold-head, .card-texts-line, .others-head, .session-item')) {
     // First, for it asks nothing of the layout: an older row counts for nothing, nor does a worktree in a project opened in place.
     const isRow = el.classList.contains('session-item');
     if (el.closest(isRow ? '#older-fold, .older-here' : '.closed .worktree-group') || (cardsPx && isRow && el.closest('.active-cards'))) continue;
     if (!el.getClientRects().length) continue;    // inside a closed group
-    if (el.matches('.older-fold-head, .others-head')) foldsPx += el.offsetHeight;
+    if (el.matches('.older-fold-head, .card-texts-line, .others-head')) foldsPx += el.offsetHeight;
     else if (!isRow) headersSoFar++;
     else {
       rows++;
@@ -231,6 +231,7 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
   window.ActiveTop?.seen();    // or not any more
   if (!sidebarList.clientHeight) return;    // another tab is shown
   fitRows({ hold });
+  window.CardTextsLine?.place();
   updateEdgeChips();
   SidebarMotion.slide(sidebarList, before, updateEdgeChips);
 }

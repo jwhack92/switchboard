@@ -536,8 +536,12 @@ test('a quit hears of a refusal that comes a moment later, and asks nothing abou
 
 test('under the texts of the cards stands what they used, and nothing with a main that does not count', async () => {
   const cards = { runs: 48, tokens: 96000, usd: 0.02 };
-  const p = await openPanel({}, { api: { ownUse: async () => ({ today: { cards }, week: { cards }, month: { cards } }) } });
+  const sums = (one) => ({ today: { cards: one }, week: { cards: one }, month: { cards: one } });
+  let tell = null;
+  const p = await openPanel({}, { api: { ownUse: async () => sums(cards), onOwnUseChanged: (fn) => { tell = fn; } } });
   assert.equal(p.el('sv-card-texts-use').textContent, 'Today 48 texts, 96K tokens, about $0.02. Last 7 days $0.02, at list price.');
+  tell(sums({ runs: 49, tokens: 98000, usd: 0.03 }));
+  assert.match(p.el('sv-card-texts-use').textContent, /^Today 49 texts, 98K tokens, about \$0\.03\./, 'it goes on while the page is open');
   assert.equal(p.el('sv-card-texts').checked, true, 'on until it is turned off');
   assert.match(p.body.html, /On its card, by Claude Haiku\. It uses a little of your plan\./);
   assert.equal((await openPanel({})).el('sv-card-texts-use').textContent, '');

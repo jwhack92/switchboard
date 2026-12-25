@@ -5,8 +5,7 @@
 //
 // All reading is done by a thread (workers/workflow-tokens.js), which runs while a
 // workflow does. An agent that has ended is read once more and never again. While
-// no window is on the screen nothing is read. It also sees which agents have long
-// written nothing.
+// no window is on the screen nothing is read.
 //
 // Pure Node: no Electron.
 
@@ -23,8 +22,6 @@ const FAILURES_MAX = 3;
 const FAILURES_MS = 60 * 60 * 1000;
 /** Between two phases nothing runs for a moment: what was read of a workflow is kept this long. */
 const KEEP_MS = 10 * 60 * 1000;
-/** An agent at work writes sooner: of 6000 that were looked at, 22 were ever silent this long. */
-const SILENT_MS = 5 * 60 * 1000;
 
 /** Three digits: a small change is not worth telling every window. */
 const rounded = (tokens) => Number(tokens.toPrecision(3));
@@ -37,7 +34,7 @@ function createWorkflowTokens({
   let worker = null;
   let failures = []; // when
   let closed = false;
-  // folder of a workflow -> { agents: Map(id -> { size, tokens, isFinal, isSilent }), toldMs, askedMs, ended, sum }
+  // folder of a workflow -> { agents: Map(id -> { size, tokens, isFinal }), toldMs, askedMs, ended, sum }
   // ended: those of the agents asked about that had ended by then, null when no answer is awaited
   const known = new Map();
 
@@ -69,11 +66,7 @@ function createWorkflowTokens({
   function take({ dir, agents }) {
     const one = known.get(dir);
     if (!one?.ended) return; // over by now
-    for (const { id, size, tokens, writtenMs } of agents) {
-      one.agents.set(id, {
-        size, tokens: tokens ?? one.agents.get(id)?.tokens ?? 0, isFinal: one.ended.has(id), isSilent: now() - writtenMs >= SILENT_MS,
-      });
-    }
+    for (const { id, size, tokens } of agents) one.agents.set(id, { size, tokens: tokens ?? one.agents.get(id)?.tokens ?? 0, isFinal: one.ended.has(id) });
     one.ended = null;
     one.sum = 0;
     for (const { tokens } of one.agents.values()) one.sum += tokens;
@@ -114,10 +107,8 @@ function createWorkflowTokens({
     look,
     /** 0 while that is not known. */
     of: (dir) => rounded(known.get(dir)?.sum ?? 0),
-    /** Whether an agent had long written nothing when it was looked at last. False while that is not known. */
-    isSilent: (dir, id) => known.get(dir)?.agents.get(id)?.isSilent ?? false,
     shutdown() { closed = true; stop(); },
   };
 }
 
-module.exports = { createWorkflowTokens, READ_EVERY_MS, ANSWER_MS, FAILURES_MAX, FAILURES_MS, KEEP_MS, SILENT_MS };
+module.exports = { createWorkflowTokens, READ_EVERY_MS, ANSWER_MS, FAILURES_MAX, FAILURES_MS, KEEP_MS };

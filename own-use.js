@@ -19,8 +19,11 @@ const firstDay = (nowMs, days) => { const date = new Date(nowMs); date.setDate(d
 const count = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
 const tokensOf = (row) => count(row.input) + count(row.cached) + count(row.written) + count(row.output);
 
-/** load() and save(rows) keep [{ day, purpose, model, runs, input, cached, written, output, usd }]. */
-function createOwnUse({ load, save, log, now = Date.now }) {
+/**
+ * load() and save(rows) keep [{ day, purpose, model, runs, input, cached, written, output, usd }].
+ * onChange(sums) is called after each run that was added.
+ */
+function createOwnUse({ load, save, log, onChange = () => {}, now = Date.now }) {
   let rows = [];
   try { rows = (load() || []).filter((row) => PURPOSES.includes(row?.purpose) && typeof row.day === 'string'); } catch (err) { log.error('[own-use] not read:', err.message); }
 
@@ -42,6 +45,7 @@ function createOwnUse({ load, save, log, now = Date.now }) {
     const first = firstDay(now(), KEPT_DAYS);
     rows = rows.filter((one) => one.day >= first);
     try { save(rows); } catch (err) { log.error('[own-use] not saved:', err.message); }
+    try { onChange(sums()); } catch (err) { log.error('[own-use] not told:', err.message); }
   }
 
   /** { today, week, month }, each { cards, notes, speech } of { runs, tokens, usd }. */

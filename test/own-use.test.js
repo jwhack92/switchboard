@@ -68,6 +68,23 @@ test('the sums of today, 7 days and 30 days, by purpose', () => {
   assert.deepEqual([...new Set(stored.map((row) => row.purpose))], ['speech'], 'older than 90 days');
 });
 
+test('each run that was added is told with the new sums, and one who cannot hear it stops nothing', () => {
+  const told = [], logged = [];
+  let stored = null, isBroken = false;
+  const use = createOwnUse({
+    load: () => null, save: (rows) => { stored = structuredClone(rows); }, now: () => NOON, log: { error: (...words) => logged.push(words.join(' ')) },
+    onChange: (sums) => { if (isBroken) throw new Error('the window is gone'); told.push(sums); },
+  });
+  assert.equal(told.length, 0, 'nothing was added yet');
+  use.note('cards', 'small', { input: 100, usd: 0.5 });
+  use.note('else', 'small', { input: 100, usd: 0.5 });
+  assert.deepEqual(told.map((sums) => sums.today.cards), [{ runs: 1, tokens: 100, usd: 0.5 }]);
+  assert.deepEqual(told[0], use.sums());
+  isBroken = true;
+  use.note('cards', 'small', { input: 100, usd: 0.5 });
+  assert.deepEqual([use.sums().today.cards.runs, stored[0].runs, logged], [2, 2, ['[own-use] not told: the window is gone']]);
+});
+
 test('a bare name of the program is not looked for in the folder it is started in', () => {
   assert.equal(launcher({ claudeProgram: () => 'claude' })(['-p']).error, 'Claude Code was not found on this computer.');
   assert.deepEqual(launcher({ claudeProgram: () => process.execPath })(['-p']), { file: process.execPath, args: ['-p'] });

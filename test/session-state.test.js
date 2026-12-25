@@ -91,9 +91,21 @@ test('pills: error, needs you, long turn, then workflows', () => {
   assert.deepEqual(S.pillFor({ state: 'error', word: 'exited 1' }), { kind: 'error', text: 'exited 1' });
   assert.deepEqual(S.pillFor({ state: 'attention', workflows: { count: 1, started: 8, finished: 3 } }), { kind: 'attention', text: 'needs you' });
   assert.deepEqual(S.pillFor({ state: 'long', longMinutes: 34 }), { kind: 'long', text: 'working 34m' });
-  assert.deepEqual(S.pillFor({ state: 'running', workflows: { count: 1, started: 8, finished: 3 } }), { kind: 'workflow', text: '3 of 8 agents' });
+  assert.deepEqual(S.pillFor({ state: 'running', workflows: { count: 1, started: 8, finished: 3 } }), { kind: 'workflow', text: '3 agents done' });
   assert.equal(S.pillFor({ state: 'idle', workflows: null }), null);
   assert.equal(S.pillFor({ state: 'idle', workflows: { count: 0, started: 0, finished: 0 } }), null);
+});
+
+test('how far a workflow is: against what its session planned, else what is done and what runs', () => {
+  const said = (wf) => { const { all, parts, words, short } = S.workflowProgress(wf); return [all, parts.join(' + '), words, short]; };
+  assert.deepEqual(said({ started: 645, finished: 635, planned: 948 }), [948, '635/948', '635 of 948 agents done', '635 of 948 agents']);
+  assert.deepEqual(said({ started: 645, finished: 635 }), [0, '635 done + 10 running', '635 agents done, 10 running', '635 agents done']);
+  assert.deepEqual(said({ started: 1, finished: 0 }), [0, '1 running', '1 agent running', '1 agent running']);
+  assert.deepEqual(said({ started: 4, finished: 4 }), [0, '4 done', '4 agents done', '4 agents done']);
+  assert.deepEqual(said({ started: 0, finished: 0 }), [0, 'starting', 'starting', 'starting']);
+  const both = { count: 2, started: 9, finished: 5 };
+  assert.equal(said({ ...both, list: [{ planned: 10 }, { planned: 4 }] })[1], '5/14');
+  assert.equal(said({ ...both, list: [{ planned: 10 }, {}] })[1], '5 done + 4 running', 'one of them did not say');
 });
 
 const flows = (count) => ({ count, started: 8, finished: 3, list: [] });
@@ -182,7 +194,7 @@ test('a turn the user interrupted is over when the title goes idle, though the h
 test('waiting on workflows: it works, as one whose agents do; never long, never idle in the count', () => {
   const w = st2({ busy: true, busySinceMs: NOW - 50 * MIN, turn: turn(50, 45), workflows: wf });
   assert.deepEqual([w.state, w.waiting, w.alarm], ['idle', true, false]);
-  assert.deepEqual(S.pillFor(w), { kind: 'workflow', text: '11 of 12 agents' });
+  assert.deepEqual(S.pillFor(w), { kind: 'workflow', text: '11 agents done' });
   assert.deepEqual([S.shownState(w), S.stateText(w), S.countLine([w]).text], ['running', 'Working', '1 working']);
   const r = st2({ busy: true, busySinceMs: NOW - MIN, turn: turn(1, 5), workflows: wf });  // a turn running while the workflow runs
   assert.deepEqual([r.state, r.waiting], ['running', false]);

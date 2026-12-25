@@ -356,3 +356,93 @@ test('a folder that cannot be listed for a moment empties no list', async (t) =>
   assert.deepEqual(h.news, []);
   assert.notEqual(h.agents.fileOf('agent-a1'), null);
 });
+
+// --- One workflow ---
+
+const SCRIPT = "export const meta = {\n  name: 'review-changes', description: 'Looks at every\\nfile',\n  phases: [{ title: 'Look', detail: 'one per file' }, { title: 'Judge' }],\n}";
+/** A session with a workflow that has one agent. */
+function withRun(t, input, said = {}, run = 'wf_1') {
+  const h = boot(t);
+  h.put('', lines(says(1, call('w', 'Workflow', input)), user(2, result('w', 'started'), { toolUseResult: { runId: run, ...said } })));
+  h.put(`subagents/workflows/${run}/agent-b1.jsonl`, lines(user(3, 'Go')));
+  h.put(`subagents/workflows/${run}/journal.jsonl`, lines({ type: 'started', key: 'k1', agentId: 'b1' }));
+  h.when = (name, s) => fs.utimesSync(path.join(h.dir, name), T0 / 1000 + s, T0 / 1000 + s);
+  return h;
+}
+const RECORD = { summary: 'What it was for', workflowName: 'review-changes', status: 'completed', startTime: T0, durationMs: 90000, totalTokens: 5000, phases: [{ title: 'Look' }], logs: ['one\ntwo', 7, 'three'], result: { ok: true } };
+
+test('a workflow that runs says what it is for by its script, and nothing of an end', async (t) => {
+  const h = withRun(t, { script: SCRIPT });
+  await h.open();
+  assert.deepEqual(await h.agents.workflowOf('wf_1'), {
+    name: 'review-changes', description: 'Looks at every file', phases: [{ title: 'Look', detail: 'one per file' }, { title: 'Judge', detail: '' }],
+    logs: [], result: '', error: '', status: '', startedMs: T0 + 1000, tookMs: 0, tokens: 0,
+  });
+});
+
+test('a script that was given by its path is read there, or where Claude Code kept it, and the name is the one it was started as', async (t) => {
+  const h = withRun(t, { scriptPath: 'elsewhere.js' }, { workflowName: 'by-path' });
+  assert.equal((await h.open()).runs.wf_1.name, 'by-path');
+  assert.deepEqual((await h.agents.workflowOf('wf_1')).phases, []);
+  h.put('workflows/scripts/by-path-wf_1.js', SCRIPT);
+  assert.equal((await h.agents.workflowOf('wf_1')).description, 'Looks at every file');
+
+  const other = withRun(t, { scriptPath: path.join(h.dir, 'workflows', 'scripts', 'by-path-wf_1.js') });
+  await other.open();
+  assert.equal((await other.agents.workflowOf('wf_1')).description, 'Looks at every file');
+});
+
+test('a path to another computer in a transcript is not touched', async (t) => {
+  const h = withRun(t, { scriptPath: '\\\\server\\share\\a.js' }, { scriptPath: '//server/share/a.js' });
+  await h.open();
+  const asked = [], real = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (file, ...more) => { asked.push(String(file)); return real(file, ...more); });
+  assert.deepEqual((await h.agents.workflowOf('wf_1')).phases, []);
+  assert.deepEqual(asked.filter((file) => file.includes('server')), []);
+});
+
+test('a workflow that ended says so by its record, until it is taken up again', async (t) => {
+  const h = withRun(t, { script: SCRIPT });
+  h.put('workflows/wf_1.json', RECORD);
+  h.when('subagents/workflows/wf_1/journal.jsonl', 5);
+  h.when('workflows/wf_1.json', 9);
+  await h.open();
+  assert.deepEqual(await h.agents.workflowOf('wf_1'), {
+    name: 'review-changes', description: 'What it was for', phases: [{ title: 'Look', detail: '' }],
+    logs: ['one two', 'three'], result: '{\n  "ok": true\n}', error: '', status: 'done', startedMs: T0, tookMs: 90000, tokens: 5000,
+  });
+  h.when('subagents/workflows/wf_1/journal.jsonl', 20);
+  const again = await h.agents.workflowOf('wf_1');
+  assert.deepEqual([again.status, again.result, again.description], ['', '', 'Looks at every file']);
+});
+
+test('how it ended in the words of the page, an error without the places inside Claude Code, and a record of any shape', async (t) => {
+  const h = withRun(t, { script: SCRIPT });
+  await h.open();
+  const ended = async (record) => { h.put('workflows/wf_1.json', record); h.when('subagents/workflows/wf_1/journal.jsonl', 5); return h.agents.workflowOf('wf_1'); };
+  const frames = '\n    at <anonymous> (workflow.js:5:787)\n    at runInContext (native)\n    at ir (B:/~BUN/root/chunk.js:79:5)';
+  const failed = await ended({ ...RECORD, status: 'failed', error: `TypeError: no${frames}`, result: undefined });
+  assert.deepEqual([failed.status, failed.error, failed.result], ['failed', 'TypeError: no\n    at <anonymous> (workflow.js:5:787)', '']);
+  const killed = await ended({ ...RECORD, status: 'killed', error: 'Error: Workflow aborted\n    at abort (unknown)', result: 'Half' });
+  assert.deepEqual([killed.status, killed.error, killed.result], ['stopped', '', 'Half']);
+  const odd = await ended({ status: 'constructor', phases: 7, logs: 'x', startTime: 'now', totalTokens: -1, script: SCRIPT });
+  assert.deepEqual([odd.status, odd.phases.length, odd.logs, odd.startedMs, odd.tokens, odd.description], ['stopped', 2, [], 0, 0, 'Looks at every file']);
+  const long = await ended({ ...RECORD, result: 'x'.repeat(2 * 1024 * 1024), logs: Array(500).fill('y'.repeat(900)) });
+  assert.deepEqual([long.result.length, long.logs.length, long.logs[0].length], [1024 * 1024 + 2, 200, 500]);
+  assert.equal((await ended('{"status":"comp')).status, '', 'it is being written');
+});
+
+test('a workflow that is not among those of the session leads to no file', async (t) => {
+  const h = withRun(t, { script: SCRIPT });
+  h.put('workflows/wf_2.json', RECORD);
+  await h.open();
+  for (const run of ['wf_2', '../wf_1', '__proto__', '', undefined]) assert.equal(await h.agents.workflowOf(run), null);
+});
+
+test('its end is told as soon as its record is written, before the session hears of it', async (t) => {
+  const h = withRun(t, { script: SCRIPT });
+  await h.open();
+  h.put('workflows/wf_1.json', RECORD);
+  await h.agents.changed(['workflows/wf_1.json']);
+  assert.deepEqual(h.news.at(-1).runs, { wf_1: { name: 'review-changes', ended: true } });
+});

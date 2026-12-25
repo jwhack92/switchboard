@@ -66,7 +66,7 @@
       { id: 'font-size', key: '`Ctrl+mouse wheel`', mac: 'same', what: 'Font size of the terminals', where: 'Over a terminal', from: [] },
     ] },
     { place: 'Find', keys: [
-      { id: 'find', key: '`Ctrl+F`', mac: '', what: 'Find. In a list of files: in all files of the folder', where: 'Terminal, editors, diffs, files, message history', from: ['find-in-files: f', 'terminal-manager: f', 'history-find: f', 'codemirror-setup: f Mod-f', 'find-in-view: f', 'file-panel: f', 'viewer-panel: f'] },
+      { id: 'find', key: '`Ctrl+F`', mac: '', what: 'Find. In a list of files: in all files of the folder', where: 'Terminal, editors, diffs, files, message history, Agents', from: ['find-in-files: f', 'terminal-manager: f', 'history-find: f', 'codemirror-setup: f Mod-f', 'find-in-view: f', 'file-panel: f', 'viewer-panel: f', 'agents-page: f'] },
       { id: 'find-setting', key: '`Ctrl+F`, `/`', mac: '`Cmd+F`, `/`', what: 'Find a setting. `Enter` goes to the first one found, and saves what is typed into a field', where: 'Settings', from: ['settings-find: f / Enter', 'settings-save: Enter'] },
       { id: 'find-next', key: '`Enter`, `Shift+Enter`', mac: 'same', what: 'Next, previous match', where: 'Find fields', from: ['terminal-manager: Enter', 'history-find: Enter', 'codemirror-setup: Enter', 'git-graph-view: Enter', 'find-in-view: Enter'] },
     ] },
@@ -87,7 +87,7 @@
       { id: 'graph-zoom', key: '`+`, `-`, `0`', mac: 'same', what: 'Zoom in, zoom out, fit the picture to the window', where: 'Graph of the notes', from: ['note-graph-view: + = - 0'] },
     ] },
     { place: 'Agents', keys: [
-      { id: 'agent-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the agents. `Enter` shows the conversation of one', where: 'List of agents', from: ['agents-page: ArrowUp ArrowDown Home End'] },
+      { id: 'agent-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the agents and workflows. `Enter` shows the one that has the keyboard', where: 'List of agents', from: ['agents-page: ArrowUp ArrowDown Home End'] },
     ] },
     { place: 'Ask the knowledge base', keys: [
       { id: 'ask-send', key: '`Enter`', mac: 'same', what: 'Ask. `Shift+Enter`: new line', where: 'Question field of Ask the knowledge base', from: ['ask-page: Enter'] },

@@ -67,7 +67,7 @@ const CARDS = `(async () => {
   const placed = [...document.querySelectorAll('#active-top > .active-cards > .session-item')].map((el) => ({
     id: el.dataset.sessionId, grows: !!el.querySelector('.session-passage'),
     // What makes it higher or lower rightly: a workflow, a new text about the session, and what is known of it for the first time.
-    flows: [...(stateForId(el.dataset.sessionId).workflows?.list || []).map(({ id }) => id), CardTexts.of(el.dataset.sessionId)?.atMs, ...['.card-says', '.card-tokens', '.flow-agent', '.session-summary'].map((part) => (part === '.session-summary' ? el.querySelector(part)?.textContent : !!el.querySelector(part)?.textContent))].join(),
+    flows: [...(stateForId(el.dataset.sessionId).workflows?.list || []).map(({ id }) => id), CardTexts.of(el.dataset.sessionId)?.atMs, ...['.card-says', '.card-tokens', '.session-summary'].map((part) => (part === '.session-summary' ? el.querySelector(part)?.textContent : !!el.querySelector(part)?.textContent))].join(),
     top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight, ...cards.find(({ id }) => id === el.dataset.sessionId),
   }));
   const label = head?.querySelector('.fold-label').textContent || '';
@@ -90,7 +90,7 @@ const CARDS = `(async () => {
     pinned: listed.filter(({ session }) => session.starred && (!session.archived || showArchived) && !Attempts.holds(session) && !isBehind(session)).map(({ session }) => session.sessionId),
     belongs: listed.filter(({ session }) => isListedAbove({ ...session, starred: 0 })).map(({ session }) => session.sessionId),
     isAll: filtered || ActiveTop.isOthersOpen(), pressed: document.querySelector('.list-switch [aria-pressed="true"]')?.dataset.view || '',
-    size2: !box ? '' : filtered || ActiveTop.isOthersOpen() ? 'line' : ActiveModel.planOf({ availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length, linePx: sidebarContent.clientWidth <= 300 ? 40 : 28,
+    size2: !box ? '' : filtered || ActiveTop.isOthersOpen() ? 'line' : ActiveModel.planOf({ availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length, linePx: sidebarContent.clientWidth <= 300 ? 40 : 28, hasTextsLine: !!document.getElementById('card-texts-line'),
       // The least that each takes: its name, two lines, and its context.
       cards: [...box.children].map((el) => { const px = (name) => Number(el.style.getPropertyValue(name)) || 1;
         return { id: el.dataset.sessionId, title: px('--title'), lines: Math.min(2, px('--lines')), context: el.querySelector('.card-foot')?.hidden === false, flows: (stateForId(el.dataset.sessionId).workflows?.list || []).map(() => 0) }; }) }).size,

@@ -8,7 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { createWorkflowTokens, READ_EVERY_MS, ANSWER_MS, FAILURES_MAX, FAILURES_MS, KEEP_MS, SILENT_MS } = require('../workflow-tokens');
+const { createWorkflowTokens, READ_EVERY_MS, ANSWER_MS, FAILURES_MAX, FAILURES_MS, KEEP_MS } = require('../workflow-tokens');
 const { SCAN_EVERY_MS } = require('../workflow-scanner');
 const { readTokens, BYTES_MAX } = require('../workers/workflow-tokens');
 
@@ -22,8 +22,7 @@ function folder(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const write = (id, text) => { const file = path.join(dir, `agent-${id}.jsonl`); fs.writeFileSync(file, text); return fs.statSync(file).size; };
   const read = async (id, size = 0) => {
-    const { writtenMs, ...one } = (await readTokens({ dir, agents: [{ id, size }] })).agents[0];
-    assert.equal(writtenMs, one.size ? fs.statSync(path.join(dir, `agent-${id}.jsonl`)).mtimeMs : undefined);
+    const one = (await readTokens({ dir, agents: [{ id, size }] })).agents[0];
     return one;
   };
   return { dir, write, read };
@@ -80,7 +79,7 @@ function rig(t, extra) {
   });
   h.look = (...agents) => h.tokens.look([{ dir: 'w', agents: agents.map(([id, isEnded = false]) => ({ id, isEnded })) }]);
   h.asked = () => h.workers.at(-1)?.posted.splice(0).map((msg) => msg.agents.map(({ id, size }) => `${id}:${size}`).join(' ')) ?? [];
-  h.answer = (...agents) => h.workers.at(-1).emit('message', { dir: 'w', agents: agents.map(([id, size, tokens, quietMs = 0]) => ({ id, size, ...(tokens !== undefined && { tokens }), writtenMs: h.T - quietMs })) });
+  h.answer = (...agents) => h.workers.at(-1).emit('message', { dir: 'w', agents: agents.map(([id, size, tokens]) => ({ id, size, ...(tokens !== undefined && { tokens }) })) });
   return h;
 }
 
@@ -113,23 +112,6 @@ test('with a scan every 5 s, and not to the millisecond, one at work is read at 
     h.T += SCAN_EVERY_MS + (i % 2 ? 40 : -40);
   }
   assert.deepEqual(asked, [0, 2, 4, 6]);
-});
-
-test('one that has long written nothing is silent until it writes again; what is not known is not', (t) => {
-  const h = rig(t);
-  h.look(['a'], ['b'], ['c']);
-  assert.equal(h.tokens.isSilent('w', 'a'), false);
-  h.answer(['a', 10, 500, SILENT_MS], ['b', 10, 500, SILENT_MS - 1]);
-  const silent = () => ['a', 'b', 'c'].filter((id) => h.tokens.isSilent('w', id));
-  assert.deepEqual(silent(), ['a']);
-  h.isSeen = false;
-  h.T += SILENT_MS;
-  h.look(['a'], ['b'], ['c']);
-  assert.deepEqual(silent(), ['a'], 'while nothing is read nothing becomes silent');
-  h.isSeen = true;
-  h.look(['a'], ['b'], ['c']);
-  h.answer(['a', 20, 600], ['b', 10, undefined, SILENT_MS * 2]);
-  assert.deepEqual(silent(), ['b']);
 });
 
 test('what was read of a workflow is kept while nothing of it runs for a moment, but not for ever', (t) => {

@@ -251,9 +251,7 @@
       notifySettings.wire(settingsViewerBody);
       anywhereSettings.wire(settingsViewerBody);
       window.SessionKeep?.showOverview(field('sv-keep-text'));
-      quiet(() => window.api.ownUse?.(), null).then((use) => {
-        if (isHere() && field('sv-card-texts-use')) field('sv-card-texts-use').textContent = window.OwnUse?.cardsLine(use) || '';
-      });
+      quiet(() => window.api.ownUse?.(), null).then((use) => { if (isHere()) sayCardsUse(use); });
       window.KeysSettings?.attach(field('sv-keys'));
       window.LogSettings?.attach(settingsViewerBody);
       window.DataFolderSettings?.attach(settingsViewerBody);
@@ -339,6 +337,10 @@
 
   // Another window has saved, or Ctrl+wheel: the form shows it, but not over what is typed.
   let listeningForSaves = false;
+  function sayCardsUse(use) {
+    const line = settingsViewerBody.querySelector('#sv-card-texts-use');
+    if (line) line.textContent = window.OwnUse?.cardsLine(use) || '';
+  }
   function listenForSaves() {
     if (listeningForSaves) return;
     listeningForSaves = true;
@@ -346,6 +348,7 @@
       if (window._settingsOf?.scope === 'global') window._settingsSave?.take(patch);
       else if (window._settingsOf) window._settingsSave?.takeUnder(patch);
     });
+    window.api.onOwnUseChanged?.(sayCardsUse);    // it goes on while the page is open
     // Those of one folder. Its handoff limits come in tokens.
     window.api.onFolderSettingsChanged?.((key, patch, unset) => {
       if (window._settingsOf?.scope !== 'project' || key !== `project:${window._settingsOf.projectPath}`) return;

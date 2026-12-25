@@ -237,7 +237,7 @@ test('a row carries its state as a data attribute, a symbol, a word and a pill',
     asks: ['attention', 'Needs you', 'session-pill attention', 'needs you'],
     died: ['error', 'Error: exited 1', 'session-pill error', 'exited 1'],
     long: ['long', 'Long turn', 'session-pill long', 'working 41m'],
-    wf: ['running', 'Working', 'session-pill workflow', '3 of 8 agents'],
+    wf: ['running', 'Working', 'session-pill workflow', '3 agents done'],
     idle: ['idle', 'Idle', 'session-pill', null],
     closed: ['', 'Not running', 'session-pill', null],
   });
@@ -292,7 +292,7 @@ test('a pill with a number has its word apart, so that a narrow row can drop the
   assert.deepEqual([text.textContent, text.querySelector('.pill-word').textContent], ['working 41m', 'working ']);
   assert.match(pill.title, /^How long it has been working/, 'the tooltip has it');
   const flow = bootRow({ wf: st({ workflows: { count: 1, started: 8, finished: 3 } }) }).row('wf').pill.children[1];
-  assert.deepEqual([flow.textContent, flow.querySelector('.pill-word').textContent], ['3 of 8 agents', ' agents']);
+  assert.deepEqual([flow.textContent, flow.querySelector('.pill-word').textContent], ['3 agents done', ' agents done']);
 });
 
 // --- alarms with no row in this window (public/sidebar-layout.js) ---

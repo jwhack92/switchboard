@@ -19,17 +19,19 @@
 // A card is as high as what is in it. That is looked at only when a session or a workflow comes or
 // goes, a session asks, fails, begins or ends its turn, a new text about it was written, the pinned
 // ones or the size of the list change, or the user does something: never for a longer remark, a
-// count, a time, or an agent, but the first ones of a workflow.
+// count, a time or an agent.
 //
 // Where a session stands is written by a model when main has that done (card-texts.js). Without
 // that, the words come from the end of the transcript (session-now-read.js), and those of a
 // question from its screen. They are read after a draw of the list, for the cards that show them,
 // and only when their session went on.
 //
-// The rules are in active-model.js. Looks up when it is called: clearSearch, leaveSearchBox, searchInput, activeTab, activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
+// A workflow on a card leads to its page (AgentsPage of agents-page.js), and the number of agents to all of them.
+//
+// The rules are in active-model.js. Looks up when it is called: AgentsPage, clearSearch, leaveSearchBox, searchInput, activeTab, activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
 // sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js), layoutSidebar (sidebar-layout.js),
 // stateForSession, stateForId, sessionSignals (signals-client.js), SessionState, SidebarModel, SidebarMotion,
-// ListViews, ListHand, ListPlace, ViewMenu, Attempts, handoffContextFill (ctx-handoff.js), CardTexts, repositoryOf, worktreeName, samePathKey, WORKTREE_PATH (worktree-groups.js).
+// ListViews, ListHand, ListPlace, ViewMenu, Attempts, handoffContextFill (ctx-handoff.js), CardTexts, CardTextsLine, repositoryOf, worktreeName, samePathKey, WORKTREE_PATH (worktree-groups.js).
 (function () {
   'use strict';
 
@@ -171,6 +173,18 @@
     else backToSession();
   });
 
+  /**
+   * To the Agents page, narrowed to the workflow that the button stands for now. Heard before the row, whose click
+   * would bring the session on screen; what follows a drag is taken away earlier still (session-drag.js).
+   */
+  document.getElementById('sidebar-content').addEventListener('click', (e) => {
+    const button = e.target.closest('.card-goes');
+    if (!button) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void window.AgentsPage?.open(button.closest('.session-item').dataset.sessionId, { run: button.dataset.run || null });
+  }, true);
+
   // --- Which sessions are on top ---
 
   let drawnIds = new Set();   // the cards as last drawn
@@ -242,6 +256,9 @@
     return parts;
   }
 
+  /** What the texts on them cost, and their switch: the end of Active, while there is a card. */
+  const textsLine = () => (drawnIds.size && !showsAll() && window.CardTextsLine ? [window.CardTextsLine.build()] : []);
+
   const shownCards = () => document.querySelector('#active-top > .active-cards');
 
   // --- A card ---
@@ -255,8 +272,8 @@
   const textOf = (session) => Model.textInTime(window.CardTexts?.of(session.sessionId), SidebarModel.usedMs(session));
 
   // What each card has room for (planOf). fit() makes it, and all cards are drawn by it.
-  let plan = { size: '', key: '', cards: [], byId: new Map(), agents: new Map() };
-  const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, context: true, flows: 0, isLine: false, agents: [], isMore: false };
+  let plan = { size: '', key: '', cards: [], byId: new Map() };
+  const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, context: true, flows: 0, isLine: false, isMore: false };
   /** After a /clear the card is that of the session before until the next plan. */
   const roomOf = (id) => plan.byId.get(id) || plan.byId.get(ListHand.priorIds(id).findLast((old) => plan.byId.has(old))) || NO_ROOM;
 
@@ -284,8 +301,8 @@
     make('span', 'card-fill', make('span', 'card-meter', context));
     make('span', 'card-tokens', context);
     make('span', 'card-until', context);
-    make('span', 'card-agents', foot);
-    const flows = make('span', 'card-flows', foot);
+    makeGoes('card-agents', foot);
+    const flows = makeGoes('card-flows', foot);
     make('span', 'flows-word', flows);
     make('span', 'flows-done', flows);
     fill(item, session);
@@ -352,73 +369,89 @@
     return [...box.children];
   }
 
-  /** The agents and the workflows. A workflow or an agent that is gone leaves its lines empty until there is a new plan. */
+  /** A button to the Agents page. The Tab key gets to it from the row that has the keyboard, as to its other buttons (sidebar-keys.js). */
+  function makeGoes(className, parent) {
+    const button = make('button', `${className} card-goes`, parent);
+    button.type = 'button';
+    button.tabIndex = parent.closest('.has-keyboard') ? 0 : -1;
+    return button;
+  }
+
+  /** What it leads to: a workflow, or all agents without one. Without a name it leads nowhere. */
+  function paintGoes(button, run, name) {
+    if (button.disabled !== !name) button.disabled = !name;
+    if ((button.dataset.run || '') !== run) button.dataset.run = run;
+    if (!name) button.removeAttribute('aria-label');
+    else if (button.getAttribute('aria-label') !== name) button.setAttribute('aria-label', name);
+  }
+
+  const openName = (flow) => `Open the workflow ${flow.name || flow.id}, ${SessionState.workflowProgress(flow).words}`;
+
+  /** How many agents, and the workflows. One that is gone leaves its lines empty until there is a new plan. */
   function paintFlows(item, st, room) {
     const find = (className) => item.querySelector('.' + className);
     const nowMs = Date.now();
-    say(find('card-agents'), Model.agentsText(st));
-    const [, word, done] = /^(.* )?(.*)$/.exec(Model.flowsText(st.workflows));
-    say(find('flows-word'), word || '');
-    say(find('flows-done'), done);
+    const agents = Model.agentsText(st);
+    say(find('card-agents'), agents);
+    paintGoes(find('card-agents'), '', agents && `${agents}, open the Agents page`);
+    const [word, done] = Model.flowsText(st.workflows);
+    say(find('flows-word'), word ? `${word} \u00b7 ` : '');
+    say(find('flows-done'), done || '');
     const flows = st.workflows?.list || [];
+    const said = word && `${word}, ${SessionState.workflowProgress(st.workflows).words}`;
+    paintGoes(find('card-flows'), flows.length === 1 ? flows[0].id : '', flows.length === 1 ? openName(flows[0]) : said && `${said}, open the Agents page`);
     const box = find('card-flow-list');
     const count = room.flows + (room.isMore ? 1 : 0);
     const all = inBox(box, count, () => {
       const el = make('div', 'card-flow', box);
       const head = make('div', 'flow-head', el);
-      make('div', 'flow-name', head);
+      makeGoes('flow-name', head);
       const meter = make('div', 'flow-meter', head);
       make('span', 'flow-fill', make('span', 'flow-bar', meter));
       make('span', 'flow-done', meter);
+      make('span', 'flow-running', meter);
       make('span', 'flow-time', meter);
       const tokens = make('span', 'flow-tokens', meter);
       make('span', 'flow-number', tokens);
       make('span', 'flow-word', tokens);
-      make('div', 'flow-agents', el);
     });
     all.forEach((el, i) => {
       const isRest = i === room.flows;
       const className = 'card-flow' + (isRest ? ' is-more' : room.isLine ? ' is-line' : '');
       if (el.className !== className) el.className = className;
-      paintFlow(el, isRest ? null : flows[i], isRest ? 0 : room.agents[i], nowMs);
       const left = flows.length - room.flows;
-      if (isRest) say(el.querySelector('.flow-name'), left > 0 ? `and ${left} more` : '');
+      paintFlow(el, isRest ? null : flows[i], nowMs, isRest && left > 0 ? `and ${left} more` : '');
     });
   }
 
-  function paintFlow(el, flow, lines, nowMs) {
+  /** rest: what the line for the others says, which is no workflow. */
+  function paintFlow(el, flow, nowMs, rest) {
     const find = (className) => el.querySelector('.' + className);
-    const text = flow ? Model.flowText(flow, nowMs) : { done: '', time: '', tokens: '' };
-    const name = flow ? flow.name || flow.id : '';
+    const text = flow ? Model.flowText(flow, nowMs) : { done: '', running: '', time: '', tokens: '' };
+    const name = flow ? flow.name || flow.id : rest;
     say(find('flow-name'), name);
+    paintGoes(find('flow-name'), flow?.id || '', flow ? openName(flow) : rest && `${rest}, open the Agents page`);
     say(find('flow-done'), text.done);
+    say(find('flow-running'), text.running && ` \u00b7 ${text.running}`);
     say(find('flow-time'), text.time && ` \u00b7 ${text.time}`);
     const [, number, word] = /^(.*?)( tokens)?$/.exec(text.tokens);
     say(find('flow-number'), number && ` \u00b7 ${number}`);
     say(find('flow-word'), word || '');
     const bar = find('flow-bar');
     const set = (key, value) => { if (bar.getAttribute(key) !== value) bar.setAttribute(key, value); };
-    bar.classList.toggle('is-empty', !flow);
-    if (flow) {
+    // Only against how many there will be. Against those that have started it would always look nearly done.
+    const { all, words } = flow ? SessionState.workflowProgress(flow) : { all: 0, words: '' };
+    bar.hidden = !all;
+    if (all) {
       set('role', 'progressbar');
       set('aria-label', name);
       set('aria-valuemin', '0');
-      set('aria-valuemax', String(Math.max(1, flow.started)));
+      set('aria-valuemax', String(all));
       set('aria-valuenow', String(flow.finished));
-      set('aria-valuetext', `${flow.finished} of ${flow.started} agents done`);
+      set('aria-valuetext', words);
     } else for (const key of ['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) bar.removeAttribute(key);
-    const width = `${flow?.started ? Math.min(100, Math.floor(100 * flow.finished / flow.started)) : 0}%`;
+    const width = `${all ? Math.min(100, Math.floor(100 * flow.finished / all)) : 0}%`;
     if (bar.firstElementChild.style.width !== width) bar.firstElementChild.style.width = width;
-    const box = find('flow-agents');
-    inBox(box, lines, () => {
-      const line = make('div', 'flow-agent', box);
-      make('span', 'flow-agent-name', line);
-      make('span', 'flow-agent-time', line);
-    }).forEach((line, i) => {
-      const agent = flow?.running?.[i];
-      say(line.firstElementChild, agent?.name || '');
-      say(line.lastElementChild, agent ? Model.spanText(agent.sinceMs, nowMs) : '');
-    });
   }
 
   function paintState(item, st, session) {
@@ -608,15 +641,12 @@
     const hasAsked = !text && !!Model.askedOf(fact.now, says);
     const phase = Model.phaseOf(st);
     return {
-      id, title, context: fact.hasContext, flows: list.map((flow) => flow.running?.length || 0), list,
+      id, title, context: fact.hasContext, flows: list.length,
       ...(text ? { lines: Math.max(1, needed), held: 2, now: hasNow, next: !!text.next } : Model.linesFor(needed, hasAsked)),
       // Without how many agents are at work, and without what it says while it works: that changes all the time.
       key: [id, title, text?.atMs || 0, phase, hasNow, phase === 'attention' ? fact.question : '', st.errorText || '', text ? '' : [fact.readIn, !!says, hasAsked], fact.hasContext, ...list.map((flow) => flow.id)],
     };
   }
-
-  /** Whether a workflow has got agents that its card is to have lines for. */
-  const hasNewAgents = ({ id, list = [] }) => list.some((flow) => Model.agentsCame(flow.running?.length || 0, plan.agents.get(`${id} ${flow.id}`), flow.startedMs, Date.now()));
 
   /** The plan for what is on top now. The one that is there, when nothing of what it goes by has changed. */
   function planNow(cards) {
@@ -625,11 +655,11 @@
     const pinned = document.getElementById('pinned-top')?.firstElementChild.children.length || 0;
     const linePx = listPx <= FOLDER_UNDER_PX ? 40 : 28;
     const wants = showsAll() ? [] : [...cards.children].map((item) => wantOf(item, listPx - (list.parentElement.clientWidth <= NARROW_PX ? EDGES_PX.narrow : EDGES_PX.wide)));
-    const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, cards.children.length, wants.map((want) => want.key)]);
-    if (key === plan.key && !wants.some(hasNewAgents)) return plan;
-    const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, cards: wants });
-    const agents = new Map(wants.flatMap(({ id, list = [] }) => list.map((flow) => [`${id} ${flow.id}`, flow.running?.length || 0])));
-    return { size, key, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])), agents };
+    const hasTextsLine = !!document.getElementById('card-texts-line');
+    const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, hasTextsLine, cards.children.length, wants.map((want) => want.key)]);
+    if (key === plan.key) return plan;
+    const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, hasTextsLine, cards: wants });
+    return { size, key, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])) };
   }
 
   /** Gives the cards their size, and answers what they take of the height of the list: 0 when they are rows as the others. */
@@ -667,6 +697,7 @@
       };
     }
     paintFound();
+    window.CardTextsLine?.drawn();
     for (const id of facts.keys()) if (!drawnIds.has(id)) facts.delete(id);
     askAll();
   }
@@ -682,6 +713,7 @@
   /** The times go on. */
   function tick() {
     readable();
+    window.CardTextsLine?.tick();
     for (const item of shownCards()?.children || []) {
       const session = sessionMap.get(item.dataset.sessionId);
       if (session && item.classList.contains('card')) fill(item, session);
@@ -732,7 +764,7 @@
   document.addEventListener('visibilitychange', () => askAll());
 
   window.ActiveTop = {
-    isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, sayFound,
+    isOn, toggle, switchView, take, textsLine, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, sayFound,
     hueOf, seen: readable,
     paintContext: (id) => {
       const item = cardOf(id);
