@@ -50,7 +50,7 @@ test('what there is no room for is given up in this order', () => {
     px = 65 + pxOf(it) - 1;
   }
   assert.deepEqual(seen, ['true,3,3,false,true,true,true', 'false,3,3,false,true,true,true', 'false,2,3,false,true,true,true', 'false,1,3,false,true,true,true', 'false,1,2,false,true,true,true',
-    'false,1,2,true,true,true,true', 'false,0,2,true,true,true,true', 'false,0,2,true,false,true,true', 'false,0,2,true,false,false,true', 'false,0,2,true,false,false,false', 'false,0,1,true,false,false,false']);
+    'false,1,2,true,true,true,true', 'false,0,2,true,true,true,true', 'false,0,2,true,false,true,true', 'false,0,2,true,false,false,true', 'false,0,2,true,false,true,false', 'false,0,2,true,false,false,false', 'false,0,1,true,false,false,false']);
 });
 
 test('the highest card gives up first, and all workflows change their look together', () => {
@@ -286,4 +286,37 @@ test('one that runs and is not in the list for a moment, as right after a /clear
 test('one that has just finished says so in words that make sense', () => {
   const at = (usedMs) => stateWords({ state: 'ready' }, { usedMs, nowMs: 10 * 60000, ago: ageText });
   assert.deepEqual([at(10 * 60000 - 5000), at(7 * 60000)], ['Just finished', 'Finished 3m ago']);
+});
+
+test('where the bars of all go, what a model wrote comes back into the room', () => {
+  for (const count of [3, 4, 5, 6, 7]) {
+    for (let px = 300; px < 1300; px += 3) {
+      const it = plan(Array(count).fill({ lines: 2 }), px);
+      if (it.size === 'large' && of(it, 'now').includes(false)) assert.ok(left(it, px) < 21, `${count} at ${px}: ${left(it, px)} free, and no Now`);
+    }
+  }
+});
+
+test('a text that gets a second line changes no other card, and no line is kept empty for it', () => {
+  for (let px = 300; px < 1300; px += 3) {
+    const [one, two] = [1, 2].map((lines) => plan([{ lines, held: 2 }, ...Array(4).fill({ lines: 2, held: 2 })], px));
+    assert.deepEqual([one.size, one.cards.slice(1)], [two.size, two.cards.slice(1)], `at ${px}`);
+    if (one.size === 'large') assert.equal(one.cards[0].lines, 1);
+  }
+});
+
+test('two windows with nine projects between them do not take the colors from each other in turns', () => {
+  const windows = [[...'abcdefgh'], [...'bcdefghi']];
+  let hues = {}, writes = 0;
+  const had = [new Set(), new Set()];
+  for (let round = 0; round < 10; round++) {
+    for (const [i, keys] of windows.entries()) {
+      const next = huesOf(hues, keys, keys.filter((key) => !had[i].has(key)));
+      had[i] = new Set(keys);
+      if (JSON.stringify(next) !== JSON.stringify(hues)) writes += 1;
+      hues = next;
+      assert.ok(keys.every((key) => hues[key]), 'each has a color');
+    }
+  }
+  assert.ok(writes <= 4, `${writes} writes`);
 });

@@ -62,6 +62,7 @@
    *   cards         what each would like to have:
    *     title       the lines of its name, 1 or 2: a name is never cut after the first
    *     lines       of where it stands, up to three; asks: whether "You: …" stands under that
+   *     held        so many of them are counted in any case: a text that gets a second line changes no other card
    *     now, next   whether it has a line for each; context: whether it knows how full that is
    *     flows       for each workflow how many agents are at work
    * { size, cards: [{ id, title, lines, asks, now, next, context, flows, isLine, agents, isMore }] }
@@ -72,9 +73,9 @@
   function planOf({ availablePx, pinned = 0, linePx = 28, cards }) {
     const room = availablePx - ELSE_PX - Math.min(pinned, PINNED_COUNTED) * linePx;
     const count = cards.length;
-    const all = cards.map(({ id, title = 1, lines = 0, asks = false, now = false, next = false, context = false, flows = [] }) => {
+    const all = cards.map(({ id, title = 1, lines = 0, held = 0, asks = false, now = false, next = false, context = false, flows = [] }) => {
       const shown = Math.min(flows.length, FLOWS_MOST);
-      return { id, title, lines: Math.min(lines, SAYS_MOST), asks, now, next, context, flows: shown, isLine: false,
+      return { id, title, lines: Math.min(Math.max(lines, held), SAYS_MOST), asks, now, next, context, flows: shown, isLine: false,
         agents: flows.slice(0, shown).map((n) => Math.min(n, AGENTS_MOST)), isMore: flows.length > shown };
     });
     if (count > WORDS_MOST) return { size: 'line', cards: all };
@@ -83,7 +84,19 @@
       // The highest card first, and one line at a time: the others keep theirs as long as they can.
       for (let isDone = false; !isDone && over();) isDone = ![...all].sort((a, b) => cardPx(b) - cardPx(a)).some((card) => giveUp(card, all));
     }
-    if (!over()) return { size: 'large', cards: all };
+    if (!over()) {
+      // The bars of all give more room than was needed: what a model wrote comes back into it.
+      for (const part of ['now', 'next']) {
+        all.forEach((card, i) => {
+          if (!cards[i][part] || card[part]) return;
+          card[part] = true;
+          if (over()) card[part] = false;
+        });
+      }
+      // Its second line was only held.
+      all.forEach((card, i) => { card.lines = Math.min(card.lines, cards[i].lines || 0); });
+      return { size: 'large', cards: all };
+    }
     return { size: count === 1 || (count <= TWO_MOST && count * TWO_PX <= room) ? 'two' : 'line', cards: all };
   }
 
@@ -130,7 +143,7 @@
       const oldest = free ? null : Object.keys(hues).find((one) => !keys.includes(one) && !here(hues[one]));
       const count = (hue) => Object.values(hues).filter((one) => one === hue).length;
       const hue = free || hues[oldest] || all.reduce((best, one) => (count(one) < count(best) ? one : best));
-      if (oldest) delete hues[oldest];
+      if (oldest && came.includes(key)) delete hues[oldest];
       hues[key] = hue;
     }
     return hues;
