@@ -6,31 +6,34 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createOnce, argsFor, LONGEST_MS, GOES_MS } = require('../claude-once');
+const { createOnce, argsFor, LONGEST_MS, GOES_MS, AGAIN_MS } = require('../claude-once');
 
 const STANDIN = path.join(__dirname, '..', 'test-support', 'claude-once-cli.js');
 const RULES = 'Say where it stands.';
 
 function setup(t) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'once-')));
-  const h = { dir, spawned: [], alive: new Set(), most: 0, ended: [], forgotten: [], used: [], logged: [], isHalted: false, shorter: {} };
+  const h = { dir, spawned: [], alive: new Set(), most: 0, ended: [], forgotten: [], used: [], logged: [], priorities: [], isHalted: false, isDeaf: false, heard: 0, shorter: {} };
   const { spawn } = require('../spawn-off-main');
   h.once = createOnce({
     tag: 'card-texts', launch: (args) => ({ file: process.execPath, args }), env: process.env, record: { dir: 'registry' }, folder: async () => dir,
     spawn: (file, args, { record, ...options }) => {
       const child = spawn(file, [STANDIN, ...args], options);
-      h.spawned.push({ args, record });
+      h.spawned.push({ args, record, options });
       h.alive.add(child);
       h.most = Math.max(h.most, h.alive.size);
       child.on('exit', () => h.alive.delete(child));
+      child.stdout.on('data', () => { h.heard += 1; });
       return child;
     },
-    end: (child) => { h.ended.push(child.pid); child.kill('SIGKILL'); }, forget: (pid) => h.forgotten.push(pid),
+    end: (child) => { h.ended.push(child.pid); if (!h.isDeaf) child.kill('SIGKILL'); }, forget: (pid) => h.forgotten.push(pid),
     haltedNow: () => h.isHalted, log: { warn: (text) => h.logged.push(text) }, used: (spent) => h.used.push(spent),
+    setPriority: (...args) => h.priorities.push(args),
     later: (fn, ms) => setTimeout(fn, h.shorter[ms] ?? ms),
   });
+  h.until = async (is) => { while (!is()) await new Promise((resolve) => setTimeout(resolve, 20)); };
   h.ask = (title) => h.once.ask({ model: 'small', rules: RULES, message: `Title: ${title}` });
-  t.after(async () => { h.once.stop(); for (const child of h.alive) await new Promise((resolve) => child.once('exit', resolve)); await new Promise((resolve) => setTimeout(resolve, 200)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  t.after(async () => { h.isDeaf = false; h.once.stop(); for (const child of h.alive) child.kill('SIGKILL'); for (const child of h.alive) await new Promise((resolve) => child.once('exit', resolve)); await new Promise((resolve) => setTimeout(resolve, 200)); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   return h;
 }
 
@@ -43,6 +46,7 @@ test('it has no tools, no transcript, no settings and no notes of the user, and 
   const said = JSON.parse(text);
   assert.deepEqual([said.where, said.now, said.next, said.args, said.notes], ['About one', h.dir, '1', args, '1']);
   assert.deepEqual(h.spawned[0].record, { dir: 'registry', cwd: h.dir, tag: 'card-texts', cmdlineNeedle: 'claude' });
+  assert.deepEqual([h.spawned[0].options.windowsHide, h.priorities.map(([, value]) => value)], [true, [os.constants.priority.PRIORITY_BELOW_NORMAL]], 'no window, below normal');
   assert.deepEqual(h.used, [{ model: 'small', input: 100, cached: 20, written: 10, output: 40, usd: 0.0004 }]);
   assert.deepEqual([h.forgotten.length, h.ended, h.alive.size], [1, [], 0], 'it ended by itself');
 });
@@ -77,4 +81,30 @@ test('a stop ends it, also while it is being started, and nothing starts while a
   h.isHalted = true;
   assert.deepEqual(await h.ask('one'), { error: 'stopped' });
   assert.equal(h.spawned.length, length);
+});
+
+test('a run that was ended before its answer counts what was sent to it', async (t) => {
+  const h = setup(t);
+  const asked = h.ask('hangs');
+  await h.until(() => h.priorities.length); // it runs, and has the message
+  h.once.stop();
+  await asked;
+  const [{ input, usd, ...more }] = h.used;
+  assert.equal(input, Math.ceil((RULES.length + 'Title: hangs'.length) / 4));
+  assert.deepEqual([usd, more], [null, { model: 'small', cached: 0, written: 0, output: 0 }]);
+});
+
+test('a process that does not end is ended again, and its late answer is still counted', async (t) => {
+  const h = setup(t);
+  h.shorter[AGAIN_MS] = 300;
+  h.isDeaf = true;
+  const asked = h.ask('late');
+  await h.until(() => h.priorities.length);
+  h.once.stop();
+  await h.until(() => h.heard);
+  assert.deepEqual([h.ended.length >= 1, h.once.isBusy()], [true, true]);
+  const { length } = h.ended;
+  h.isDeaf = false;
+  assert.deepEqual(await asked, { error: 'stopped' }, 'too late for the card');
+  assert.deepEqual([h.ended.length > length, h.once.isBusy(), h.used.map(({ usd }) => usd)], [true, false, [0.0004]]);
 });

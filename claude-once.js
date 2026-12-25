@@ -13,6 +13,8 @@ const { messageWords } = require('./values');
 const LONGEST_MS = 60_000;
 const GOES_MS = 3000;                  // it ends by itself after its answer, for nothing more is written to it
 const LAST_MS = 2000;                  // another program can hold its output open
+const AGAIN_MS = 5000;                 // until one that did not end is ended once more, then twice as long each time
+const MOST_AGAIN_MS = 60 * 60_000;
 const MOST_OUTPUT = 2 * 1024 * 1024;
 
 const argsFor = (model, rules) => [
@@ -38,9 +40,15 @@ function createOnce({
 
   const timer = (fn, ms) => { const one = later(fn, ms); one?.unref?.(); return one; };
 
+  /** Tried until it has ended: nothing else is asked as long as it runs. */
   function endChild(mine) {
     if (!mine.isUp || mine.isEnding) return; // else as soon as it is there
     mine.isEnding = true;
+    tryToEnd(mine, AGAIN_MS);
+  }
+
+  function tryToEnd(mine, waitMs) {
+    mine.again = timer(() => tryToEnd(mine, Math.min(waitMs * 2, MOST_AGAIN_MS)), waitMs);
     try { end(mine.child); } catch (err) { log.warn(`[${tag}] pid ${mine.child.pid} could not be ended: ${err.code || err.name}`); }
   }
 
@@ -57,7 +65,9 @@ function createOnce({
     run = null;
     clearTimeout(mine.longest);
     clearTimeout(mine.goes);
-    if (mine.isSent) used(mine.result || mine.spent.lost());
+    clearTimeout(mine.again);
+    // One that was ended here had begun with what was sent, and says nothing of it before its answer.
+    if (mine.isSent) used(mine.result || mine.spent.lost(mine.isEnding ? mine.sent : 0));
     mine.resolve(mine.answer || answer);
   }
 
@@ -67,7 +77,7 @@ function createOnce({
       mine.error = event.error || mine.error;
       mine.words += messageWords(event.message?.content);
     } else if (event.type === 'result') {
-      mine.result = mine.spent.result(event);
+      mine.result ||= mine.spent.result(event); // also of one that comes too late: it was paid
       const words = (mine.words || (typeof event.result === 'string' ? event.result : '')).trim();
       if (event.is_error) decide(mine, { error: 'refused', ...troubleOf(words, mine.error) });
       else decide(mine, words ? { text: words } : { error: 'empty' });
@@ -75,16 +85,16 @@ function createOnce({
   }
 
   function read(mine, piece) {
-    if (mine.answer) return;
+    if (mine.isFull) return;
     mine.buffer += piece;
-    for (let at; !mine.answer && (at = mine.buffer.indexOf('\n')) >= 0;) {
+    for (let at; (at = mine.buffer.indexOf('\n')) >= 0;) {
       const line = mine.buffer.slice(0, at);
       mine.buffer = mine.buffer.slice(at + 1);
       let event = null;
       try { event = JSON.parse(line); } catch { continue; }
       if (event && typeof event === 'object') hear(mine, event);
     }
-    if (mine.buffer.length > MOST_OUTPUT) decide(mine, { error: 'too much' });
+    if (mine.buffer.length > MOST_OUTPUT) { Object.assign(mine, { isFull: true, buffer: '' }); decide(mine, { error: 'too much' }); }
   }
 
   /**
@@ -107,7 +117,7 @@ function createOnce({
         windowsHide: true, windowsVerbatimArguments: !!plan.verbatim,
         record: { ...record, cwd, tag, cmdlineNeedle: 'claude' },
       });
-      const mine = run = { child, resolve, answer: null, isUp: false, isEnding: false, isSent: false, buffer: '', words: '', result: null, spent: createSpent(model) };
+      const mine = run = { child, resolve, answer: null, isUp: false, isEnding: false, isSent: false, isFull: false, sent: rules.length + message.length, buffer: '', words: '', result: null, spent: createSpent(model) };
       const over = () => gone(mine, { error: haltedNow() ? 'stopped' : 'died' });
       mine.longest = timer(() => decide(mine, { error: 'long' }), longestMs);
       child.on('spawn', () => {
@@ -126,6 +136,7 @@ function createOnce({
       child.on('exit', () => {
         forget(child.pid);
         clearTimeout(mine.goes);
+        clearTimeout(mine.again);
         mine.goes = timer(over, LAST_MS);
       });
       child.on('close', over); // after the last of its output, which can come later than its end
@@ -143,4 +154,4 @@ function createOnce({
   };
 }
 
-module.exports = { createOnce, argsFor, LONGEST_MS, GOES_MS, LAST_MS };
+module.exports = { createOnce, argsFor, LONGEST_MS, GOES_MS, LAST_MS, AGAIN_MS };

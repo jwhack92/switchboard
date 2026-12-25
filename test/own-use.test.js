@@ -60,3 +60,17 @@ test('a bare name of the program is not looked for in the folder it is started i
   assert.deepEqual(launcher({ claudeProgram: () => process.execPath })(['-p']), { file: process.execPath, args: ['-p'] });
   assert.deepEqual(troubleOf('Not logged in', undefined), { isLimit: false, isLogin: true });
 });
+
+test('a run that was ended early costs what the others of its model did for as many tokens', () => {
+  const spent = createSpent('no-such-model');
+  assert.equal(spent.lost(), null);
+  const lost = spent.lost(401);
+  assert.deepEqual(lost, { model: 'no-such-model', input: 101, cached: 0, written: 0, output: 0, usd: null }, 'four letters are about a token');
+  const use = createOwnUse({ load: () => null, save() {}, log, now: () => NOON });
+  use.note('cards', 'small', lost);
+  assert.equal(use.sums().today.cards.usd, 0, 'nobody can say yet');
+  use.note('notes', 'small', { input: 900, output: 100, usd: 0.5 });
+  use.note('notes', 'large', { input: 10, output: 0, usd: 9 });
+  use.note('cards', 'small', { input: 200, usd: null });
+  assert.equal(use.sums().today.cards.usd, 0.1);
+});

@@ -45,6 +45,7 @@ const JOINER = '\u2060';
 const harmless = (text) => text.replace(/@/g, '@' + JOINER);
 
 const count = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+const LETTERS = 4; // of a token, about
 const NOTHING = { input: 0, cached: 0, written: 0, output: 0 };
 const tokensOf = (usage) => ({
   input: count(usage?.input_tokens), cached: count(usage?.cache_read_input_tokens),
@@ -56,7 +57,8 @@ const tokensOf = (usage) => ({
  * process has cost since it began: the difference is what this one cost.
  *   heard(event)   every line it says
  *   result(event)  the line that ends an answer → { model, input, cached, written, output, usd }
- *   lost()         an answer that was ended before that line: its tokens as far as they were told, at list price; null when none were
+ *   lost(sent)     an answer that was ended before that line: its tokens as far as they were told, else about what
+ *                  `sent` characters are; null when it is neither. usd: at list price, null when the model has none here
  */
 function createSpent(model) {
   let sofar = 0;
@@ -74,14 +76,15 @@ function createSpent(model) {
       open = new Map();
       return { model, ...tokensOf(event.usage), usd };
     },
-    lost() {
+    lost(sent = 0) {
+      if (!open.size && sent) open.set('', { ...NOTHING, input: Math.ceil(sent / LETTERS) });
       if (!open.size) return null;
       const sum = { ...NOTHING };
       for (const one of open.values()) for (const name of Object.keys(sum)) sum[name] += one[name];
       open = new Map();
       const weights = weightsFor(model);
-      const usd = estimateUsd(weightedTokens({ input: sum.input, output: sum.output, cache_read: sum.cached, cache_write_5m: sum.written }, weights), weights) || 0;
-      sofar += usd;
+      const usd = estimateUsd(weightedTokens({ input: sum.input, output: sum.output, cache_read: sum.cached, cache_write_5m: sum.written }, weights), weights);
+      sofar += usd || 0;
       return { model, ...sum, usd };
     },
   };
