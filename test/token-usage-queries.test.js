@@ -1005,8 +1005,9 @@ function runParent() {
     assert.deepEqual(q.models(range).weighted, a.weighted, 'the models reply carries the same block');
 
     // An edit to the table shows at the next query, in the sentence as in the numbers.
-    table = { version: 't2', models: { 'claude-opus-5-5': { baseUsd: 4, read: 0.2 } } };
+    table = { version: 't2', models: { 'claude-opus-5-5': { baseUsd: 4, read: 0.2, longer: 5 } } };
     const b = q.summary(range);
+    assert.deepEqual([a.weighted.longer, b.weighted.longer], [undefined, ['claude-opus-5-5']]);
     assert.equal(b.weighted.pricesVersion, 't2');
     assert.deepEqual(b.weighted.readRatios, [{ model: 'claude-opus-5-5', read: 0.2 }]);
     assert.deepEqual(b.weighted.ratios, a.weighted.ratios);

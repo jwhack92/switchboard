@@ -958,6 +958,7 @@ function tokRenderHeadline(container, outcome) {
   } else if (unpriced.length) {
     tip += '\nNo dollar estimate: no price for ' + unpriced.join(', ') + '.';
   }
+  if (Array.isArray(w.longer) && w.longer.length) tip += '\nRequests of more than 100,000 tokens cost more than is counted here with ' + w.longer.join(', ') + '.';
   tokCard(grid, formatTokens(w.tokens), 'Weighted (est.)', tip).classList.add('token-card-weighted');
   container.appendChild(grid);
 }
