@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-24 16:44
+Last round: 2026-12-24 17:12
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-24 17:12 Electron 44 is live and on main. Being looked for: a rare crash at the very end of a quit.
 - 2026-12-24 16:44 Electron 44 is ready to install: 4503cf98. It needs an npm install, the steps are in the chat.
 - 2026-12-24 15:37 Electron 44: Windows checks 587 of 587, install and way back tried. Last suites are running.
 - 2026-12-24 15:11 6e1e969d is live and on main. Next: Electron 44 as its own update.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-23 04:31 Quick reload: both causes of lost lines repaired, under comparison. Dialogs, menus, helpers merged.
 - 2026-12-23 03:33 03:34 fdf8bd35 published: status bar names whole or not at all; the quick reload is on trial next
 - 2026-12-23 03:25 03:27 8487 tests without a failure on 6bde2428; b6a52b0f with shorter menus published; twelve app sets run
-- 2026-12-23 03:13 03:15 6bde2428: the longest stop at the start is 0.7 s instead of 2.2 s; two more losses of lines repaired; suite f32 runs; 8 cloud jobs
