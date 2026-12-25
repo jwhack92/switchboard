@@ -77,6 +77,10 @@ contextBridge.exposeInMainWorld('api', {
   removeKnowledgeFolder: (dir) => ipcRenderer.invoke('remove-knowledge-folder', dir),
   putBackKnowledgeFolder: (dir) => ipcRenderer.invoke('put-back-knowledge-folder', dir),
   onNotesChanged: (callback) => ipcRenderer.on('notes-changed', (_event, what) => callback(what)),
+  // A question to a knowledge folder (ask-notes-ipc.js). verb: 'state', 'set', 'find', 'ask', 'stop', 'end' or 'full'.
+  // Answers { ok: true, ... } or { ok: false, error }; what comes of an 'ask' is told to this window alone.
+  askNotes: (verb, data) => ipcRenderer.invoke('ask-notes', verb, data),
+  onAskNotes: (callback) => ipcRenderer.on('ask-notes-said', (_event, what) => callback(what)),
   // JSON text, see main.js
   getProjectLists: () => ipcRenderer.invoke('get-project-lists'),
   // Which CLIs this build can drive, as [{ id, label, enabled }]. One row

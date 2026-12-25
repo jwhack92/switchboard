@@ -148,12 +148,13 @@ test('notes-graph: the notes and links for the picture, and whether more are bei
 test('main.js: the page can neither write the list of folders as a setting nor save one of their files', () => {
   const settings = new Map();
   const channels = {};
+  const ASK_NOTES = 'askNotes';
   const block = cut('main.js', '// Main alone writes the list of knowledge folders', '// --- IPC: project order ---');
   load(block, {
     file: 'main.js',
     globals: {
       ipcMain: { handle: (channel, fn) => { channels[channel] = fn; } },
-      KNOWLEDGE_FOLDERS,
+      KNOWLEDGE_FOLDERS, ASK_NOTES,
       setSetting: (key, value) => settings.set(key, value), deleteSetting: (key) => settings.delete(key),
       mergeSetting: (key, patch) => { settings.set(key, patch); return patch; },
       sessionOutside: { settingsSaved() {} }, registry: { broadcast() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} },
@@ -164,6 +165,9 @@ test('main.js: the page can neither write the list of folders as a setting nor s
   assert.equal(channels['set-setting'](null, KNOWLEDGE_FOLDERS, ['/']).ok, false);
   assert.equal(channels['set-setting'](null, [KNOWLEDGE_FOLDERS], ['/']).ok, false);
   assert.equal(channels['merge-setting'](null, KNOWLEDGE_FOLDERS, { 0: '/' }).ok, false);
+  assert.equal(channels['set-setting'](null, ASK_NOTES, { toolFolders: ['/'] }).ok, false, 'nor which folder has its search tool run');
+  assert.equal(channels['merge-setting'](null, [ASK_NOTES], { toolFolders: ['/'] }).ok, false);
+  assert.equal(settings.has(ASK_NOTES), false);
   assert.equal(channels['delete-setting'], undefined, 'nor is there a way to delete it');
   assert.deepEqual(settings.get(KNOWLEDGE_FOLDERS), ['/a']);
   assert.equal(channels['set-setting'](null, 'other', 1).ok, true);
@@ -171,7 +175,7 @@ test('main.js: the page can neither write the list of folders as a setting nor s
 });
 
 test('no file of these sources is handed to a list of what may be saved', () => {
-  for (const file of ['knowledge-ipc.js', 'knowledge-index.js', 'knowledge-scan.js', 'link-index.js']) {
+  for (const file of ['knowledge-ipc.js', 'knowledge-index.js', 'knowledge-scan.js', 'link-index.js', 'ask-notes-ipc.js', 'ask-notes-find.js', 'ask-notes-answer.js', 'ask-notes-text.js']) {
     const src = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
     assert.doesNotMatch(src, /memoryPaths|panelPaths|\.surface\(|writeFile|saveTextFile/, file);
   }
