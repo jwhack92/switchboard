@@ -557,7 +557,7 @@ function runParent() {
     assert.equal(s.byKind.workflow.responses, 3);
     assert.equal(s.totals.unfinalized, 1, 'f2 never got a stop_reason and is still counted');
     assert.deepEqual(s.weighted.unpricedModels, ['mystery-model-9']);
-    assert.equal(s.weighted.pricesVersion, '2026-09-25');
+    assert.equal(s.weighted.pricesVersion, '2026-12-25');
     near(s.weighted.usd, naive(rows).usd, 0.0001, 'usd counts the priced models only');
     assert.equal(Number.isInteger(s.weighted.tokens), true);
   });
@@ -850,7 +850,7 @@ function runParent() {
     assert.deepEqual(e.summary.totals, { input: 0, output: 0, cache_write: 0, cache_write_5m: 0, cache_write_1h: 0, cache_read: 0, responses: 0, unfinalized: 0 });
     assert.equal(e.summary.byKind.main.input, 0);
     assert.equal(e.summary.byKind.workflow.weighted, 0);
-    assert.deepEqual(e.summary.weighted, { tokens: 0, usd: 0, unpricedModels: [], pricesVersion: '2026-09-25',
+    assert.deepEqual(e.summary.weighted, { tokens: 0, usd: 0, unpricedModels: [], pricesVersion: '2026-12-25',
       ratios: { input: 1, output: 5, write5m: 1.25, write1h: 2, readDefault: 0.1 }, readRatios: [] });
     assert.deepEqual(e.models.models, []);
     assert.deepEqual(e.models.byType, { input: 0, output: 0, cache_write: 0, cache_read: 0 });
