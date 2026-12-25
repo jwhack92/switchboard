@@ -14,7 +14,7 @@ const ANSWER_MAX = 60000;             // the whole answer; more than that is rea
 const BYTES_MAX = 16 * 1024 * 1024;   // further back than this it is no news
 
 /** Markdown as one paragraph: the marks go, the words stay. Never markup: the page sets it as text. */
-function plainParagraph(text) {
+function plainParagraph(text, max = TEXT_MAX) {
   const words = String(text).slice(0, 8000).replace(/\r\n?/g, '\n')
     .replace(/^\s*(?:```|~~~).*$/gm, '')
     .replace(/^\s*\|?[\s|:-]*-{3}[\s|:-]*$/gm, '')      // the line under the head of a table, or a rule
@@ -23,7 +23,7 @@ function plainParagraph(text) {
     .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, '$1')
     .replace(/\*\*|__|`/g, '')
     .replace(/\s*\|\s*/g, ' ');
-  return plainLine(words.replace(/\s+/g, ' '), TEXT_MAX);
+  return plainLine(words.replace(/\s+/g, ' '), max);
 }
 
 /**

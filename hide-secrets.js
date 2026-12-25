@@ -4,7 +4,7 @@
 // It rather hides too much than too little: the session itself shows the rest.
 
 const HIDDEN = '[hidden]';
-const LONGEST = 500; // of the text looked at; what is shown is far shorter
+const LONGEST = 500; // of the text looked at, unless more is asked for; what is shown is mostly far shorter
 
 const NAMES = 'password|passwd|passphrase|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?';
 const KNOWN = [
@@ -37,7 +37,7 @@ function hidden(text) {
   return out.replace(/[A-Za-z0-9_+=]{20,}/g, (run) => (looksRandom(run) ? HIDDEN : run));
 }
 
-const hideSecrets = (text) => hidden(String(text ?? '').slice(0, LONGEST));
+const hideSecrets = (text, longest = LONGEST) => hidden(String(text ?? '').slice(0, longest));
 
 /** Whether anything in the whole text looks like one: such a text stays on this computer (settings-carry.js). */
 const hasSecret = (text) => hidden(String(text ?? '')) !== String(text ?? '');
