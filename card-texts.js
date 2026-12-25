@@ -1,0 +1,258 @@
+'use strict';
+// card-texts.js: where each session stands, written by a small model for its card: { where, now, next }.
+//
+// A page says which sessions have a card on screen, and only for those a text is written, one at a time for the
+// whole app. Nothing else asks for one. What is looked at is the state: the turn is over, or the user sent
+// something a moment ago, or it has worked for a while, and there are words in the transcript that the last text
+// did not have. So a text can never bring about the next one: neither its own words nor those of the program
+// that wrote it stand in that transcript, and nothing here goes by what a window draws.
+//
+//   card-text-words.js        what is sent, and what is read out of the answer
+//   claude-once.js            the process, one for each text
+//   session-standing-read.js  what was said in the session, read by the thread of session-files.js
+
+const crypto = require('crypto');
+const { mayBeInTurn } = require('./public/session-state');
+const { RULES, messageFor, readText } = require('./card-text-words');
+
+const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6'];
+const SETTLE_MS = 1500;                // the last line of a turn can come after its end
+const AFTER_SENT_MS = 20_000;          // by then Claude has mostly said what it makes of it
+const WHILE_WORKING_MS = 10 * 60_000;
+const APART_MS = 2 * 60_000;           // between two texts of one session
+const LOOK_APART_MS = 30_000;          // between two readings that brought nothing new
+const MOST_IN_AN_HOUR = 60;
+const HOUR_MS = 60 * 60_000;
+const MOST_FAILURES = 3;
+const PAUSE_MS = 30 * 60_000;
+const LOOK_AGAIN_MS = 60_000;          // whether a limit is over, or starts are allowed again
+const MOST_TRIES = 2;                  // for the same words
+const MOST_KEPT = 200;
+const MOST_CARDS = 200;
+const MOST_STATES = 400;
+
+const isText = (value) => typeof value === 'string';
+
+/** What was kept, as far as it can be read: [[id, { where, now, next, atMs, wordsMs }]], the oldest first. */
+function keptTexts(stored) {
+  return (Array.isArray(stored) ? stored : [])
+    .filter((one) => one && isText(one.id) && isText(one.where) && isText(one.now) && isText(one.next) && Number.isFinite(one.atMs))
+    .map(({ id, where, now, next, atMs, wordsMs }) => [id, { where, now, next, atMs, wordsMs: Number(wordsMs) || 0 }]).slice(-MOST_KEPT);
+}
+
+/**
+ * once                  claude-once.js
+ * entryOf(id)           the signals of a session (session-signals.js), or null
+ * standing(id)          session-standing-read.js, or null
+ * titleOf(id)
+ * isLimited()           whether a limit of the plan is reached
+ * haltedNow()           whether all starts are stopped
+ * settings()            { isOn, model }
+ * isSeen(windowId)      whether a window can be seen
+ * load(), save(list)    the texts
+ */
+function createCardTexts({
+  registry, log, once, entryOf, standing, titleOf, isLimited, haltedNow, settings, isSeen = () => true, load, save,
+  now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
+}) {
+  let texts = new Map();
+  try { texts = new Map(keptTexts(load())); } catch (err) { log.error('[card-texts] not read:', err.message); }
+  const pages = new Map();   // window id → the sessions with a card on screen there
+  const heard = new WeakSet();
+  const states = new Map();  // id → see stateOf(), of the sessions with a card
+  let writing = null;        // the id whose text is written now, or whose words are read
+  let starts = [];           // when the last hour's runs began
+  let failures = 0;
+  let pausedUntilMs = 0;
+  let timer = null;
+  let isClosed = false;
+
+  const chosen = () => {
+    const { isOn, model } = settings();
+    return { isOn: isOn !== false, model: MODELS.includes(model) ? model : MODELS[0] };
+  };
+
+  function stateOf(id) {
+    let state = states.get(id);
+    if (state) return state;
+    const entry = entryOf(id);
+    const isWorking = mayBeInTurn(entry);
+    states.set(id, state = {
+      isWorking, sinceMs: isWorking ? entry.busySinceMs || now() : 0, promptMs: entry?.turn?.promptAtMs || 0,
+      sentMs: isWorking ? entry.busySinceMs || now() : 0, // when the user may have sent something that no text has yet
+      isNew: true,           // the transcript can have words that were not looked at
+      lookedMs: 0, startedMs: 0, workedMs: 0,
+      triedMs: 0, tries: 0,  // the words a text could not be written for, and how often it was tried
+    });
+    return state;
+  }
+
+  const wanted = () => new Set([...pages].flatMap(([windowId, ids]) => (isSeen(windowId) ? ids : [])));
+
+  // --- When ---
+
+  /** The next moment at which it is worth to look at the words of a session. */
+  function dueAt(id) {
+    const state = stateOf(id);
+    if (!state.isNew) return Infinity;
+    const at = !state.isWorking ? state.sinceMs + SETTLE_MS : Math.min(
+      state.sentMs ? state.sentMs + AFTER_SENT_MS : Infinity,
+      Math.max(texts.get(id)?.atMs || 0, state.sinceMs, state.workedMs) + WHILE_WORKING_MS,
+    );
+    return Math.max(at, state.startedMs && state.startedMs + APART_MS, state.lookedMs && state.lookedMs + LOOK_APART_MS);
+  }
+
+  /** Until when no text may be written at all, or 0. */
+  function heldUntil() {
+    if (pausedUntilMs > now()) return pausedUntilMs;
+    if (haltedNow() || isLimited()) return now() + LOOK_AGAIN_MS;
+    starts = starts.filter((ms) => ms > now() - HOUR_MS && ms <= now());
+    return starts.length >= MOST_IN_AN_HOUR ? starts[0] + HOUR_MS : 0;
+  }
+
+  function plan() {
+    clearTimer(timer);
+    timer = null;
+    if (isClosed || writing || !chosen().isOn) return;
+    const ids = wanted();
+    // One without a card stays known: it is not to get a text sooner because its card was away for a moment.
+    for (const id of [...states.keys()].slice(0, -MOST_STATES)) if (!ids.has(id)) states.delete(id);
+    const [first] = [...ids].map((id) => ({ id, atMs: dueAt(id) })).filter(({ atMs }) => atMs < Infinity).sort((a, b) => a.atMs - b.atMs);
+    if (!first) return;
+    const atMs = Math.max(first.atMs, heldUntil());
+    if (atMs <= now()) { look(first.id); return; }
+    timer = setTimer(plan, atMs - now());
+    timer?.unref?.();
+  }
+
+  /** Whether these words are worth a text, by the time and by what the last one had. */
+  function isWorth(id, state, { pieces, wordsMs, typedMs }) {
+    const had = Math.max(texts.get(id)?.wordsMs || 0, state.tries >= MOST_TRIES ? state.triedMs : 0);
+    if (!pieces.length || wordsMs <= had) return false;
+    if (!state.isWorking || (typedMs > had && now() - typedMs >= AFTER_SENT_MS)) return true;
+    return now() - Math.max(texts.get(id)?.atMs || 0, state.sinceMs, state.workedMs) >= WHILE_WORKING_MS;
+  }
+
+  async function look(id) {
+    writing = id;
+    const state = stateOf(id);
+    try {
+      state.isNew = false; // what is written from here on is new again
+      state.lookedMs = now();
+      let words = null;
+      try { words = await standing(id); } catch (err) { log.warn(`[card-texts] not read: ${err.message}`); }
+      if (isClosed || !words || words.error) return;
+      if (!isWorth(id, state, words)) {
+        if (!state.isWorking) return;
+        if (state.sentMs && now() - state.sentMs >= AFTER_SENT_MS) state.sentMs = 0; // it began by itself
+        else if (!state.sentMs) state.workedMs = now();
+        state.isNew = true;
+        return;
+      }
+      // While it was read the card can have gone, or everything been stopped.
+      if (!chosen().isOn || !wanted().has(id) || heldUntil()) { state.isNew = true; return; }
+      await write(id, state, words);
+    } finally {
+      writing = null;
+      plan();
+    }
+  }
+
+  async function write(id, state, { pieces, wordsMs }) {
+    const entry = entryOf(id);
+    const isOver = !mayBeInTurn(entry);
+    const before = texts.get(id) || null;
+    const message = messageFor({ title: titleOf(id), before, pieces, flows: entry?.workflows?.list || [], isOver, mark: crypto.randomBytes(6).toString('hex') });
+    state.startedMs = now();
+    starts.push(now());
+    const answer = await once.ask({ model: chosen().model, rules: RULES, message });
+    if (isClosed || !answer || answer.error === 'stopped') { state.isNew = true; return; }
+    const text = answer.error ? null : readText(answer.text, { isOver });
+    if (!text) { failed(state, wordsMs, answer); return; }
+    failures = 0;
+    Object.assign(state, { sentMs: 0, tries: 0, triedMs: 0 });
+    keep(id, { ...text, atMs: now(), wordsMs });
+    registry.broadcast('card-text', { sessionId: id, ...shown(texts.get(id)) });
+  }
+
+  /** The old text stays. The same words are tried once more, and after that only new ones. */
+  function failed(state, wordsMs, { error = 'not as asked', isLimit }) {
+    state.tries = state.triedMs === wordsMs ? state.tries + 1 : 1;
+    state.triedMs = wordsMs;
+    state.isNew = true;
+    failures += 1;
+    log.warn(`[card-texts] no text (${isLimit ? 'a usage limit' : error}), ${failures} in a row`);
+    if (failures >= MOST_FAILURES || isLimit) pausedUntilMs = now() + PAUSE_MS;
+  }
+
+  // --- What is kept ---
+
+  const shown = ({ where, now: at, next, atMs }) => ({ where, now: at, next, atMs });
+
+  function keep(id, text) {
+    texts.delete(id); // to the end: the newest stay
+    texts.set(id, text);
+    for (const old of [...texts.keys()].slice(0, -MOST_KEPT)) texts.delete(old);
+    try { save([...texts].map(([one, value]) => ({ id: one, ...value }))); } catch (err) { log.error('[card-texts] not saved:', err.message); }
+  }
+
+  // --- What it is told ---
+
+  /** The signals of a session changed (session-signals.js). */
+  function signals(id, entry) {
+    const state = states.get(id);
+    if (!state) return;
+    const isWorking = mayBeInTurn(entry);
+    const promptMs = entry?.turn?.promptAtMs || 0;
+    if (state.isWorking === isWorking && promptMs <= state.promptMs) return; // a count, a name: nothing for a text
+    if (state.isWorking !== isWorking) Object.assign(state, { isWorking, sinceMs: now(), sentMs: isWorking ? now() : 0, workedMs: 0, isNew: true });
+    if (promptMs > state.promptMs) Object.assign(state, { promptMs, sentMs: isWorking ? now() : 0, isNew: true });
+    state.lookedMs = 0; // what was read before says nothing of this
+    plan();
+  }
+
+  /** relative: "folder/id.jsonl", as the watch on the projects folder reports it. One of an agent has no words of the session. */
+  function noteTranscript(relative) {
+    const [, name = '', ...below] = relative.split(/[\\/]/);
+    const state = !below.length && name.endsWith('.jsonl') && states.get(name.slice(0, -6));
+    if (!state || state.isNew) return;
+    state.isNew = true;
+    plan();
+  }
+
+  /** A page shows the cards of these sessions now. → what is kept of them. */
+  function cards(event, asked) {
+    const windowId = registry.windowIdOf(event);
+    const ids = (Array.isArray(asked) ? asked : []).filter((id) => isText(id) && id).slice(0, MOST_CARDS);
+    if (windowId != null && !isClosed) {
+      const page = event.sender;
+      if (!heard.has(page)) {
+        heard.add(page);
+        // A page that closes, crashes or is loaded again shows nothing any more.
+        for (const end of ['destroyed', 'render-process-gone', 'did-navigate']) page.on(end, () => { pages.delete(windowId); plan(); });
+      }
+      if (ids.length) pages.set(windowId, ids); else pages.delete(windowId);
+      setImmediate(plan); // after the answer to the page
+    }
+    return { ok: true, texts: Object.fromEntries(ids.filter((id) => texts.has(id)).map((id) => [id, shown(texts.get(id))])), isOn: chosen().isOn };
+  }
+
+  function settingsSaved(changed) {
+    if (!('cardTexts' in changed) && !('cardTextModel' in changed)) return;
+    if (!chosen().isOn) once.stop();
+    plan();
+  }
+
+  return {
+    cards, signals, noteTranscript, settingsSaved,
+    /** A window can be seen again, or not any more. */
+    seen: plan,
+    registerIpc: (ipcMain) => ipcMain.handle('card-texts', cards),
+    shutdown() { isClosed = true; clearTimer(timer); once.stop(); },
+  };
+}
+
+module.exports = {
+  createCardTexts, keptTexts, MODELS,
+  SETTLE_MS, AFTER_SENT_MS, WHILE_WORKING_MS, APART_MS, LOOK_APART_MS, MOST_IN_AN_HOUR, HOUR_MS, PAUSE_MS, LOOK_AGAIN_MS, MOST_KEPT,
+};

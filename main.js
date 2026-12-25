@@ -456,6 +456,7 @@ let sessionAside = null; // too
 let keptReturn = null;   // too
 let nextMessages = null; // too
 let startSets = null;    // too
+let cardTexts = null;    // too
 const sessionSignals = createSessionSignals({
   activeSessions,
   stopStateOf: (session) => ptyGuard.stopState(session),
@@ -486,6 +487,7 @@ const sessionSignals = createSessionSignals({
     if (planUse) planUse.signals(id, entry);
     if (nextMessages) nextMessages.changed(id, entry);
     if (pullChecks) pullChecks.signals(id, entry);
+    if (cardTexts) cardTexts.signals(id, entry);
   },
 });
 // Sessions set aside until later.
@@ -2695,6 +2697,7 @@ function globalSettingsSaved(now, value) {
   planUse.settingsSaved(now);
   linkAgain.settingsSaved(now);
   pullChecks.settingsSaved(now);
+  cardTexts.settingsSaved(now);
   if (Object.keys(now).length) registry.broadcast('settings-changed', now);
 }
 
@@ -2780,7 +2783,48 @@ speechIpc.init({
   driverStore,
   custody,
   planClaude: planHelper,
+  used: (spent) => ownUse.note('speech', 'claude-haiku-4-5', spent),
 });
+
+// --- What Claude Code costs that the app runs for itself ---
+const ownUse = require('./own-use').createOwnUse({ log, load: () => getSetting('ownUse'), save: (rows) => setSetting('ownUse', rows) });
+ownUse.registerIpc(ipcMain);
+
+// --- Where each session stands, written for its card (card-texts.js) ---
+const cardTextModel = () => settingsNow().cardTextModel;
+cardTexts = require('./card-texts').createCardTexts({
+  registry, log, titleOf, load: () => getSetting('cardTextsKept'), save: (list) => setSetting('cardTextsKept', list),
+  settings: () => ({ isOn: settingsNow().cardTexts, model: cardTextModel() }),
+  entryOf: (id) => sessionSignals.entry(id), standing: (id) => sessionFiles.standing(id),
+  haltedNow: () => driverStore.isHalted().halted,
+  isLimited: () => planUse.ahead()?.kind === 'reached' || [...activeSessions.values()].some((session) => session.sig?.limit?.untilMs > Date.now()),
+  isSeen: (windowId) => { const win = registry.windowById(windowId); return !!win && win.isVisible() && !win.isMinimized(); },
+  once: require('./claude-once').createOnce({
+    tag: 'card-texts', log, spawn: (...args) => require('./spawn-off-main').spawn(...args), env: cleanPtyEnv,
+    launch: require('./own-claude').launcher({ claudeProgram: speechIpc.resolveClaudeBin, planClaude: planHelper }),
+    async folder() { const dir = path.join(DB_DIR, 'empty'); await fs.promises.mkdir(dir, { recursive: true }); return dir; },
+    record: { dir: driverStore.paths().dir }, haltedNow: () => driverStore.isHalted().halted,
+    end: (child) => custody.endChild(child), forget: (pid) => custody.unregister(pid),
+    used: (spent) => ownUse.note('cards', spent?.model || cardTextModel(), spent),
+  }),
+});
+cardTexts.registerIpc(ipcMain);
+app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore', 'maximize']) win.on(name, cardTexts.seen); });
+app.on('before-quit', (e) => { if (!e.defaultPrevented) cardTexts.shutdown(); });
+
+// --- At how many tokens each session is compacted (compact-points.js) ---
+const compactPoints = require('./compact-points').createCompactPoints({
+  registry, log, readFacts: (id, known) => sessionFiles.compactFacts(id, known),
+  claudeSettings: () => fs.promises.readFile(path.join(CLAUDE_DIR, 'settings.json'), 'utf8').then(JSON.parse).catch(() => null),
+  windowSize: async (id) => {
+    if (!CTX_ID_RE.test(id)) return 0;
+    const note = await fs.promises.readFile(path.join(claudeCtxDir(), id + '.json'), 'utf8').then(JSON.parse).catch(() => null);
+    return Number.isSafeInteger(note?.context_window_size) ? note.context_window_size : 0;
+  },
+  load: () => getSetting('compactPoints'), save: (measured) => setSetting('compactPoints', measured),
+});
+compactPoints.registerIpc(ipcMain);
+app.on('before-quit', (e) => { if (!e.defaultPrevented) compactPoints.shutdown(); });
 
 // --- A question to the knowledge base (ask-notes-ipc.js) ---
 const askNotes = registerAskNotes({
@@ -2791,6 +2835,7 @@ const askNotes = registerAskNotes({
   env: cleanPtyEnv,
   claudeProgram: speechIpc.resolveClaudeBin,
   planClaude: planHelper,
+  used: (spent) => ownUse.note('notes', spent?.model || 'unknown', spent),
 });
 app.on('before-quit', (e) => { if (!e.defaultPrevented) askNotes.shutdown(); });
 
@@ -2820,6 +2865,8 @@ const SETTING_DEFAULTS = {
   goOnAfterLimit: false,    // sessions that a limit stopped go on by themselves when it is over (plan-use.js)
   // How the pull requests of the sessions stand: it asks GitHub, through gh (pull-checks.js).
   pullChecks: false,
+  cardTexts: true,          // where each session stands, written by a small model for its card (card-texts.js)
+  cardTextModel: 'claude-haiku-5-5',
   permissionMode: null,
   dangerouslySkipPermissions: false,
   worktree: false,
@@ -4303,6 +4350,8 @@ function startProjectsWatcher() {
       sessionTasks.noteTranscript(filename);
       agentsPage.noteTranscript(filename);
       sessionModel.noteTranscript(filename);
+      cardTexts.noteTranscript(filename);
+      compactPoints.noteTranscript(filename);
     },
     refresh: mainStall.named('watcher flush', (folder, sessionIds) => {
       searchStore.changed(folder, sessionIds);
