@@ -12,12 +12,12 @@ const { cut, load } = require('../test-support/source-cut');
 
 /** A stall log on a hand-moved clock. The first beat, which carries the start-up label, is done. */
 function make({ first = true } = {}) {
-  const h = { now: 0, lines: [], beat: null, data: null, power: new EventEmitter(), app: new EventEmitter(), proc: new EventEmitter() };
+  const h = { now: 0, computed: null, lines: [], beat: null, data: null, power: new EventEmitter(), app: new EventEmitter(), proc: new EventEmitter() };
   const log = {};
   for (const level of ['info', 'warn']) log[level] = (text) => h.lines.push(`${level} ${text}`);
   h.stall = createMainStall({
     log,
-    clock: () => h.now,
+    clock: () => h.now, computed: () => h.computed, watchFreed: (heard) => { h.freed = heard; },
     startWorker: (data) => { h.data = data; return { on() {}, unref() {} }; },
     setTimer: (fn, ms) => { assert.equal(ms, BEAT_MS); h.beat = fn; return { unref() {} }; },
   });
@@ -31,6 +31,25 @@ function make({ first = true } = {}) {
   if (first) h.pass();
   return h;
 }
+
+test('main stall: the line says how long the thread computed and how much of that was to free memory', () => {
+  const h = make();
+  h.computed = 1000;
+  h.pass();
+  h.freed({ startTime: h.now - 100, duration: 60 }); // before the stall
+  h.now += 2000;
+  h.computed += 700;
+  h.freed({ startTime: h.now - 900, duration: 400 });
+  h.pass();
+  h.pass();
+  assert.deepEqual(h.lines, ['warn [stall] main thread blocked 2000 ms: unnamed 2000 ms; it computed for 700 ms, 400 ms of it to free memory']);
+  h.pass();
+  h.now += 1500;
+  h.computed += 20;
+  h.pass();
+  h.pass();
+  assert.match(h.lines[1], /1500 ms; it computed for 20 ms$/);
+});
 
 test('main stall: a late beat is logged once with the calls that held it, longest first, and the rest unnamed', () => {
   const h = make();
