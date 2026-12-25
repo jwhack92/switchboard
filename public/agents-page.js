@@ -196,6 +196,11 @@
     shown.button.title = [said.name, said.did, said.facts].filter(Boolean).join('\n');
   }
 
+  function stopTick() {
+    clearTimeout(tick);
+    tick = 0;
+  }
+
   /** now: the user asked for it. Otherwise no row moves away from under the pointer. */
   function render(now = false) {
     if (!on) return;
@@ -239,8 +244,9 @@
     }
     mark();
     const flowRuns = paintOverview();
-    clearTimeout(tick);
-    if ((counts.running || flowRuns) && !document.hidden) tick = setTimeout(() => { noteFlow(); render(); }, TICK_MS); // its end may not have been told
+    // One that waits is not begun again: in a busy session something is told all the time.
+    if (!(counts.running || flowRuns) || document.hidden) stopTick();
+    else tick ||= setTimeout(() => { tick = 0; noteFlow(); render(); }, TICK_MS); // its end may not have been told
   }
 
   function place(left) {
@@ -398,7 +404,7 @@
   /** The one that was asked for has no agent, or main still reads. Answers whether that can change without a word of main. */
   function paintAwaited() {
     const { awaited: run, end } = on;
-    const note = on.isReading ? 'Reading\u2026' : end ? 'This workflow ended without starting an agent.' : 'This workflow has not started an agent yet.';
+    const note = on.error ? '' : on.isReading ? 'Reading\u2026' : end ? 'This workflow ended without starting an agent.' : 'This workflow has not started an agent yet.';
     overview.paint({ name: end?.name || (nameOfRun(run) === run ? '' : nameOfRun(run)), note, error: end?.error });
     if (on.isReading || end) return false;
     if (!cardOf(run) && Date.now() - on.askedMs >= ASK_MS) void askAwaited(on);
@@ -454,7 +460,7 @@
     const agent = on?.agents.get(key);
     if (!agent) return;
     on.key = key;
-    on.awaited = null; // the user looks at something else
+    on.awaited = on.task = null; // the user looks at something else
     mark();
     paintOverview();
     historyAgents.setList(forHistory());
@@ -465,6 +471,7 @@
   function shown(key) {
     if (!on) return;
     on.key = key;
+    if (key) on.task = null;
     texts.hidden = !key;
     mark();
     paintOverview();
@@ -529,8 +536,10 @@
     globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     const mine = ++request, before = historyScreen();
     opening = true;
-    const asked = window.api.agentsPageOpen(id, run).catch((err) => ({ error: err.message }));
     const useMarks = await HistoryMarks.load(id);
+    if (mine !== request) return;
+    // Last: what is told after the answer needs the page.
+    const asked = window.api.agentsPageOpen(id, run, task).catch((err) => ({ error: err.message }));
     // The page of a workflow is there at once, with its name: main may have hundreds of agents to read for it.
     const got = run ? null : await asked;
     if (mine !== request) return;
@@ -538,7 +547,7 @@
     if (historyScreen() !== before) { close(); return; } // the user has moved on
     enterHistory({ ...sessionOf(id), sessionId: id }, [], useMarks);
     if (on?.id !== id || on.run !== run) clearSearch();
-    on = { id, agents: new Map(), runs: {}, aliveSince: null, key: null, run: null, awaited: null, error: '', isReading: !!run, isPart: false, askedMs: 0, end: null };
+    on = { id, agents: new Map(), runs: {}, aliveSince: null, key: null, task, run: null, awaited: null, error: '', isReading: !!run, isPart: false, askedMs: 0, end: null };
     rows = new Map();
     order = '';
     most = ROWS;
@@ -559,16 +568,19 @@
       fillFlow(on, asked); // not waited for: the page is there, and the user may go on
       return;
     } else {
-      const wanted = task && [...on.agents.values()].find((agent) => agent.agentId === task || agent.toolUseId === task);
+      const wanted = wantedNow();
       // The one that was asked for has to be in the list.
       if (wanted && (filter !== 'all' || found)) clearSearch();
       render(true);
-      const first = wanted?.key || firstAgent();
+      const first = wanted?.key || (task && on.isPart ? null : firstAgent());
       if (first) choose(first);
       (rows.get(first)?.button || search).focus({ preventScroll: true });
     }
     sayHidden();
   }
+
+  /** The agent that was asked for, once it is read. */
+  const wantedNow = () => (on.task ? [...on.agents.values()].find((agent) => agent.agentId === on.task || agent.toolUseId === on.task) : null);
 
   /** It was hidden while main read. */
   function sayHidden() { if (document.hidden) window.api.agentsPageLeave('hidden').catch(() => {}); }
@@ -581,6 +593,7 @@
     take(got);
     if (hasRun(on.awaited)) setRun(on.awaited);
     showOverview();
+    if (query) find(false); // typed while main read
     // Unless something was typed or pressed meanwhile.
     if (document.activeElement === search && !search.value) (on.run ? top.button : rows.get(firstAgent())?.button || search).focus({ preventScroll: true });
     sayHidden();
@@ -588,7 +601,7 @@
 
   /** The page is left; the view may stay, for the history of a session. */
   function close() {
-    clearTimeout(tick);
+    stopTick();
     clearTimeout(typing);
     clearTimeout(flow?.timer);
     finding++;
@@ -645,7 +658,9 @@
   /** Something is there now that was not: the workflow that was asked for, or an agent to show. */
   function chooseFirst() {
     if (on.key || on.run) return;
-    if (!on.awaited) choose(firstAgent());
+    const wanted = wantedNow();
+    if (on.task && on.isPart && !wanted) return; // it is still to be read
+    if (!on.awaited) choose(wanted?.key || firstAgent());
     else if (hasRun(on.awaited) && !search.value) narrow(on.awaited, { focus: false }); // not while something is looked for
   }
 
@@ -664,7 +679,7 @@
 
   document.addEventListener('visibilitychange', () => {
     if (!on) return;
-    clearTimeout(tick);
+    stopTick();
     if (document.hidden) window.api.agentsPageLeave('hidden').catch(() => {}); else again();
   });
   // Whatever view comes next.

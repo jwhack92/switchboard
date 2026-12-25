@@ -438,9 +438,10 @@ function endedOf(record) {
 
 // --- All of a session ---
 
-/** How long the page waits for its list, and for how long the rest is read before what is written meanwhile has its turn. */
+/** How long the page waits for its list; for how long the rest is read before what is written meanwhile has its turn, and before a question has. */
 const LIST_MS = 1500;
 const PART_MS = 500;
+const BUSY_MS = 20;
 
 /**
  * dir: the session's transcript without .jsonl. send({ agents, gone, runs, isPart }): what is new or different, once it was opened;
@@ -474,7 +475,7 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       const last = written.lastIndexOf(Math.max(...written)); // that of the workflow, if they are the same
       same.forEach((place, i) => { if (i !== last) old.add(place); });
     }
-    for (const { key } of old) known.delete(key);
+    for (const { key } of old) { known.delete(key); rest.delete(key); }
     return places.filter((place) => !old.has(place));
   }
 
@@ -503,12 +504,14 @@ function createAgentsOf({ dir, send, now = Date.now }) {
 
   /** isLate: when it is time to stop. What was read is no longer in `rest`. */
   async function readSome(places, isLate = () => false) {
-    let i = 0;
+    let since = performance.now();
     for (const place of places) {
       if (closed || isLate()) return;
       readOne(place);
       rest.delete(place.key);
-      if (++i % 50 === 0) await breathe(); // a question may wait
+      if (performance.now() - since < BUSY_MS) continue;
+      await breathe(); // a question may wait
+      since = performance.now();
     }
   }
 
@@ -604,7 +607,9 @@ function createAgentsOf({ dir, send, now = Date.now }) {
   /** A part of the rest. What was written meanwhile is read before the next one. */
   const readRest = () => inTurn(async () => {
     const until = now() + PART_MS, had = new Set(journals.keys());
-    await readSome([...rest.values()], () => now() >= until);
+    let read = 0; // one at least, or it would never end
+    await breathe();
+    await readSome([...rest.values()], () => read++ > 0 && now() >= until);
     await readRuns(new Set([...known.values()].map(({ place }) => place.run).filter((run) => run && !had.has(run))));
     if (!rest.size) await readOthers();
     tell();
@@ -615,10 +620,13 @@ function createAgentsOf({ dir, send, now = Date.now }) {
    * What can be read in a moment; the rest is sent. Again: from the start of the list.
    *   forMs   how long the transcript of the session is read, listMs its agents
    *   run     only the agents of this workflow are waited for, and all of them
+   *   task    the id of an agent that is read first
    */
-  const open = (forMs = 100, { run = null, listMs = LIST_MS } = {}) => inTurn(async () => {
+  const open = (forMs = 100, { run = null, task = null, listMs = LIST_MS } = {}) => inTurn(async () => {
     const began = now();
     const places = await newestFirst(await placesNow());
+    const asked = task ? places.findIndex((place) => place.agentId === task) : -1;
+    if (asked > 0) places.unshift(...places.splice(asked, 1));
     const there = new Set(places.map((place) => place.key));
     for (const key of known.keys()) if (!there.has(key)) known.delete(key);
     const wasReading = rest.size > 0;

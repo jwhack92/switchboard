@@ -128,8 +128,8 @@ function createAgentsPage({
     });
   }
 
-  /** The window shows the page of this session, or of one workflow (run): { agents, runs, isPart, aliveSince } or { error }. */
-  async function open(event, id, run) {
+  /** The window shows the page of this session, or of one workflow (run), or with one agent that is looked for (task): { agents, runs, isPart, aliveSince } or { error }. */
+  async function open(event, id, run, task) {
     const windowId = registry.windowIdOf(event);
     if (closed || windowId == null || typeof id !== 'string') return { error: GONE };
     const page = event.sender;
@@ -143,8 +143,8 @@ function createAgentsPage({
     const folder = folderOf(id);
     if (!folder) return { agents: [], runs: {}, aliveSince: alive };
     start();
-    const list = await ask({ type: 'open', id, dir: path.join(projectsDir, folder, id), ...(typeof run === 'string' && { run }) });
-    return list.error ? list : { ...list, aliveSince: alive };
+    const list = await ask({ type: 'open', id, dir: path.join(projectsDir, folder, id), ...(typeof run === 'string' && { run }), ...(typeof task === 'string' && { task }) });
+    return list.error ? list : { ...list, aliveSince: aliveSince(id) }; // it may have ended while the thread read
   }
 
   /** The page is 'hidden' with its window, or 'closed'. It opens again with open(). */
