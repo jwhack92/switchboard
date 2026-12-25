@@ -27,7 +27,7 @@ function plainLine(text, max) {
   const line = String(text ?? '').slice(0, 2000)
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
     .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]+/g, ' ');
-  return cutTo(hideSecrets(line).replace(/\s+/g, ' ').trim(), max);
+  return cutTo(hideSecrets(line, line.length).replace(/\s+/g, ' ').trim(), max);
 }
 
 /** The news of a pull request (pull-checks.js), not of the session itself. */

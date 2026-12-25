@@ -638,6 +638,11 @@ const taskbar = createTaskbar({
   makeImage,
   onCount: (mark) => { fromAnywhere.changed(mark); answerBox.changed(); },
 });
+// The tokens of the workflows at work, read by a thread.
+const workflowTokens = require('./workflow-tokens').createWorkflowTokens({
+  log, isSeen: () => registry.allWindows().some((win) => win.isVisible() && !win.isMinimized()),
+});
+app.on('before-quit', (e) => { if (!e.defaultPrevented) workflowTokens.shutdown(); });
 // Its tick is also where main reads the hook's turn markers, and where a fault
 // or a stop that hangs reaches the taskbar: neither is a change of the signals.
 workflowScanner = createWorkflowScanner({
@@ -651,6 +656,8 @@ workflowScanner = createWorkflowScanner({
     taskbar.update(sessionSignals.snapshot());
   },
   changesKnown: () => !!projectsWatcher && projectsWatcher.running(),
+  nameOf: (session, id) => sessionWork?.workflowName(session, id) || '',
+  tokens: workflowTokens,
 });
 workflowScanner.start();
 

@@ -69,6 +69,8 @@ test('a click where no row is leaves the keyboard where it is, and ends the typi
   assert.equal(isKept(el('#sidebar-content'), 'cm-content'), true, 'and in the text of a file');
   assert.equal(isKept(el('#sidebar-content'), 'session-rename-input'), false);
   assert.equal(isKept(el('.session-item'), 'xterm-helper-textarea'), false, 'a row takes it itself');
+  const button = { closest: (list) => (list.split(', ').includes('.list-switch') ? {} : null), matches: () => false };
+  assert.deepEqual([isKept(button, 'xterm-helper-textarea'), isKept(button, 'session-rename-input')], [true, false], 'Active and All too');
 });
 
 test('the answer of a search waits while a name is typed in a row, and is another list right after it', () => {

@@ -172,7 +172,7 @@ test('main.js: turn markers are read on every tick while their folder cannot be 
     file: 'main.js',
     modules: { './ctx-watch': undefined },
     globals: {
-      createWorkflowScanner: (o) => { options = o; return { start() {} }; }, workflowScanner: null,
+      createWorkflowScanner: (o) => { options = o; return { start() {} }; }, workflowScanner: null, workflowTokens: null,
       PROJECTS_DIR: '', activeSessions: new Map(), log: console, claudeCtxDir: () => dir,
       sessionSignals: { refreshTurns: note('every'), refreshDueTurns: note('due'), noteMarkers: note('noted'), snapshot() {} },
       registry: { broadcast: note('told') },

@@ -558,6 +558,7 @@ const WINDOW_SHORTCUTS = {
   answers: () => { ignoreHeldKey(); window.AnswerOutside.open(); },
   prompts: () => { ignoreHeldKey(); window.SavedPrompts.openForSession(); },
   grid: () => toggleGridView(),
+  'list-view': () => window.ActiveTop.switchView(),
   'recent-files': () => window.RecentFiles.toggle(),
   'new-window': () => window.api.newWindow(),
   'next-part': () => window.WindowParts.go(1),

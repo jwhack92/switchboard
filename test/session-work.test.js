@@ -150,6 +150,14 @@ test('an agent that gets another message runs again, and the late copy of its fi
   assert.equal(h.of().agents, 0);
 });
 
+test('a workflow is known by its name from the moment it is started, also one whose script is a file of its own', async (t) => {
+  const h = rig(t);
+  const flow = (id, runId, workflowName) => result(id, { status: 'async_launched', taskId: 'w1', taskType: 'local_workflow', workflowName, runId, scriptPath: 'D:/work/all.js' });
+  assert.equal(await h.write(flow('c1', 'wf_a', 'paint-the-gate'), flow('c2', 'wf_b', 'two\nlines'), flow('c3', 'wf_c', 7)), null, 'it is no agent');
+  assert.deepEqual(['wf_a', 'wf_b', 'wf_c', 'wf_other'].map((id) => h.work.workflowName(h.session, id)), ['paint-the-gate', 'two lines', '', '']);
+  assert.equal(h.work.workflowName({}, 'wf_a'), '');
+});
+
 test('a shell is listed by what it is for, or by its command, and is no agent', async (t) => {
   const h = rig(t);
   await h.write(call('t1', 'Bash', { command: 'npm run dev', run_in_background: true }), shell('t1', 'b1'),

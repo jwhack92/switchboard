@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '24 December 2026, 21:00', entries: [
+    { id: 'list-view', group: 'sessions', text: 'See much more of what runs in Active, and find any other session in All: two buttons over the list switch.', where: 'Over the Sessions list. A search shows All by itself, and Esc goes back', key: 'list-view', also: 'detail mode workflow progress bar tokens agents cards compact' },
+  ] },
   { title: '24 December 2026, 03:00', entries: [
     { id: 'file-folder', group: 'files', text: 'Import from the folder you last exported to: the dialog for a file opens where the last one was, also after a restart.', where: 'Settings: Import from a file. Also in the saved prompts, and for the export of a message history', show: 'setting:sv-carry-export', also: 'directory downloads save open location remember' },
   ] },

@@ -1290,16 +1290,21 @@ searchClear.addEventListener('click', () => {
   searchInput.focus();
 });
 
+/** Gives the keyboard from the box to the session on screen. It stays when none is to be seen. */
+function leaveSearchBox() {
+  const entry = activeSessionId && isTerminalShown(activeSessionId) ? openSessions.get(activeSessionId) : null;
+  if (!entry) return;
+  ignoreHeldKey();
+  focusSessionView(entry);
+}
+
 // Escape takes the search back. In the empty box it gives the keyboard to the session on screen.
 searchInput.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.isComposing) return;
   e.preventDefault();
   if (searchInput.value) { clearSearch(); return; }
   if (activeTab === 'sessions' && window.SearchIn?.clear()) return;
-  const entry = activeSessionId && isTerminalShown(activeSessionId) ? openSessions.get(activeSessionId) : null;
-  if (!entry) return;
-  ignoreHeldKey();
-  focusSessionView(entry);
+  leaveSearchBox();
 });
 
 searchInput.addEventListener('input', () => {
