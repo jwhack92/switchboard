@@ -65,7 +65,7 @@ function createOnce({
     clearTimeout(mine.goes);
     clearTimeout(mine.again);
     // One that was ended here had begun with what was sent, and says nothing of it before its answer.
-    if (mine.isSent) used(mine.result || mine.spent.lost(mine.isEnding ? mine.sent : 0));
+    if (mine.isSent) used(mine.result || mine.spent.lost(mine.isEnding || haltedNow() ? mine.sent : 0));
     mine.resolve(mine.answer || answer);
   }
 

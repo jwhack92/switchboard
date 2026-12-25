@@ -747,7 +747,8 @@ function createQueries(db, deps) {
           if (typeof read === 'number' && Number.isFinite(read) && read !== ratios.readDefault) readRatios.push({ model: key, read });
         }
         readRatios.sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0));
-        return { ratios, readRatios };
+        const longer = [...perModel].filter(([, m]) => m.w?.longer > 1).map(([key]) => key).sort();
+        return { ratios, readRatios, longer };
       },
       /**
        * USD over per-model weighted sums. Unpriced models add nothing and are
@@ -812,6 +813,7 @@ function createQueries(db, deps) {
         pricesVersion: pr.version,
         ratios: said.ratios,
         readRatios: said.readRatios,
+        ...(said.longer.length ? { longer: said.longer } : {}), // models whose long requests cost more than is counted here
       },
     };
   }

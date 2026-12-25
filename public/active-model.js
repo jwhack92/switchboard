@@ -93,8 +93,22 @@
           if (over()) card[part] = false;
         });
       }
-      // Its second line was only held.
-      all.forEach((card, i) => { card.lines = Math.min(card.lines, cards[i].lines || 0); });
+      // A card without such a text has neither: its lines come back.
+      all.forEach((card, i) => {
+        if (cards[i].now || cards[i].next) return;
+        const most = Math.min(Math.max(cards[i].lines || 0, cards[i].held || 0), SAYS_MOST);
+        while (card.lines < most) { card.lines += 1; if (over()) { card.lines -= 1; break; } }
+        if (cards[i].asks && !card.asks) { card.asks = true; if (over()) card.asks = false; }
+      });
+      // A second line that was only held goes. What it frees is for its own card, which has a line for now or next
+      // in its place: that one is a little higher, so each card takes a pixel more.
+      const spare = room - sum(all.map(cardPx));
+      all.forEach((card, i) => {
+        const own = Math.min(card.lines, cards[i].lines || 0);
+        const part = card.lines > own && i < spare && ['now', 'next'].find((one) => cards[i][one] && !card[one]);
+        card.lines = own;
+        if (part) card[part] = true;
+      });
       return { size: 'large', cards: all };
     }
     return { size: count === 1 || (count <= TWO_MOST && count * TWO_PX <= room) ? 'two' : 'line', cards: all };

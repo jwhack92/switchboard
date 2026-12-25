@@ -216,8 +216,16 @@ function createPlanUse({
     return first ? { name: first.name, kind: first.pace.kind, atMs: first.pace.atMs ?? null, resetsAtMs: first.resetsAtMs } : null;
   }
 
-  /** Whether one of the two limits that count for every model is used up. */
-  const isUsedUp = () => limitsNow().some(({ key, pace }) => ['five', 'week'].includes(key) && pace?.kind === 'reached');
+  /** Whether a limit that counts for this model is used up: one of the two for all, or its own. */
+  function isUsedUp(model = '') {
+    const family = /^claude-([a-z]+)/.exec(model)?.[1];
+    const counts = ({ key, name }) => ['five', 'week'].includes(key) || (!!family && name.toLowerCase().includes(family));
+    if (limitsNow().some((one) => counts(one) && one.pace?.kind === 'reached')) return true;
+    // A session has met one. Not when the service says since then that there is room again: another plan, or a reset.
+    const last = readings.at(-1);
+    return stopped().some(([, { sig: { limit } }]) => limit.untilMs > now() && !limit.isOfModel
+      && !(last?.atMs > limit.atMs && last[limit.which]?.percent < 100));
+  }
 
   // --- The sessions that stopped ---
 

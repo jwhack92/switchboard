@@ -1263,7 +1263,7 @@ sessionCache.init({
   },
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
-const { refreshFolder, reconcileCacheFromFilesystem,
+const { refreshFolder,
         notifyRendererProjectsChanged, populateCacheViaWorker } = sessionCache;
 folderAccess.onAnswer((_root, { known }) => notifyRendererProjectsChanged(known ? 'sessions' : 'project'));
 
@@ -2798,8 +2798,7 @@ cardTexts = require('./card-texts').createCardTexts({
   settings: () => ({ isOn: settingsNow().cardTexts, model: cardTextModel() }),
   entryOf: (id) => sessionSignals.entry(id), standing: (id) => sessionFiles.standing(id),
   haltedNow: () => driverStore.isHalted().halted,
-  // A limit of one model says nothing of the small one that writes these.
-  isLimited: () => planUse.isUsedUp() || [...activeSessions.values()].some(({ sig }) => sig?.limit?.untilMs > Date.now() && !sig.limit.isOfModel),
+  isLimited: (model) => planUse.isUsedUp(model),
   isSeen: (windowId) => { const win = registry.windowById(windowId); return !!win && win.isVisible() && !win.isMinimized(); },
   once: require('./claude-once').createOnce({
     tag: 'card-texts', log, spawn: (...args) => require('./spawn-off-main').spawn(...args), env: cleanPtyEnv,
@@ -4376,7 +4375,8 @@ function startProjectsWatcher() {
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
       }
-      return reconcileCacheFromFilesystem({ recheck: true });
+      void sessionCache.recheckInBackground(); // it tells the windows itself
+      return false;
     }),
   });
 }

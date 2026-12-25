@@ -237,6 +237,24 @@ test('stop in the middle, a new one at once, and one that dies', async (t) => {
   assert.deepEqual(h.warned, []);
 });
 
+test('a folder that went since it was read last is the reason that nothing is found, also when its tool was allowed', async (t) => {
+  const h = await setup(t);
+  const why = async () => (await h.ask('find', { question: 'pump' })).why;
+  fs.renameSync(h.at('app', 'notes'), h.at('app', 'away'));
+  assert.equal(await why(), 'This folder does not answer now.');
+  await h.ask('set', { usesTool: true });
+  assert.equal(await why(), 'This folder does not answer now.');
+});
+
+test('notes that cannot be read any more are not asked about', async (t) => {
+  const h = await setup(t);
+  const note = h.at('app', 'notes', 'a.md');
+  fs.rmSync(note);
+  const { askId } = await h.ask('ask', { question: 'pump', notes: [note] });
+  assert.equal((await h.until(askId)).at(-1).error, 'The notes could not be read.');
+  assert.deepEqual(h.messages, []);
+});
+
 test('no note at all: said without asking Claude', async (t) => {
   const h = await setup(t);
   const { askId } = await h.ask('ask', { question: 'zebra', notes: [] });

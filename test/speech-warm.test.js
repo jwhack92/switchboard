@@ -350,5 +350,7 @@ test('what a summary cost is told once, also when it was stopped before its end'
   await tick();
   h.mod.warm.stop('requested');
   await second;
-  assert.deepEqual(h.used, [{ model: 'claude-haiku-4-5', input: 0, cached: 0, written: 0, output: 0, usd: 0 }, null]);
+  assert.deepEqual(h.used[0], { model: 'claude-haiku-4-5', input: 0, cached: 0, written: 0, output: 0, usd: 0 });
+  assert.equal(h.used.length, 2);
+  assert.ok(h.used[1].input > 4 && h.used[1].usd > 0, 'it was sent');
 });

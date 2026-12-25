@@ -180,7 +180,7 @@ test('a failure: the old text stays, the same words are tried twice, and three i
   const h = setup();
   await resting(h, 'a');
   await h.pass(3000);
-  h.answer = () => ({ error: 'died' });
+  h.answer = () => ({ error: 'empty' });
   await h.say('a');
   await h.pass(20 * MIN);
   assert.equal(h.asked.length, 3, 'one text, two tries');
@@ -197,6 +197,23 @@ test('a failure: the old text stays, the same words are tried twice, and three i
   await h.pass(PAUSE_MS);
   assert.equal(h.asked.length, 6);
   assert.doesNotMatch(h.logged.join(), /words of|think/);
+});
+
+test('while Claude is not reached the same words are tried again, now and then, and a text comes as soon as it is', async () => {
+  for (const answer of [{ error: 'refused' }, { error: 'died' }, { error: 'refused', isLogin: true }]) {
+    const h = setup();
+    h.answer = () => answer;
+    await resting(h, 'a', 'b');
+    await h.pass(5 * HOUR_MS);
+    assert.ok(h.asked.length >= 8 && h.asked.length <= 24, String(h.asked.length));
+    h.answer = null;
+    await h.pass(HOUR_MS);
+    const { texts } = await h.cards(['a', 'b']);
+    assert.deepEqual([texts.a?.where, texts.b?.where], ['T-a stands.', 'T-b stands.']);
+    const { length } = h.asked;
+    await h.pass(5 * HOUR_MS);
+    assert.equal(h.asked.length, length);
+  }
 });
 
 test('with many sessions a failure for all is 3 tries and then one in 30 minutes', async () => {

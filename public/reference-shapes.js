@@ -112,7 +112,7 @@
       const start = words[i].index + cut;
       // In a shell: My\ Report.md
       if (first.endsWith('\\')) {
-        const escaped = /^(?:[^\s\\"'`<>|]|\\.)+/.exec(text.slice(start, start + TOO_LONG))[0];
+        const escaped = /^(?:[^\s\\"'`<>|]|\\.)+/.exec(text.slice(start, start + TOO_LONG))?.[0] || ''; // none: the word is only the \ at the end of a command that goes on
         if (escaped.includes('\\ ')) add(escaped.replace(/\\(.)/g, '$1'), start, start + escaped.length);
       }
       if (ENDS_IN_FILE.test(first.replace(TRAIL, ''))) continue;

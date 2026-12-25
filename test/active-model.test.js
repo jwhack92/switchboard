@@ -81,6 +81,20 @@ test('five in a list of 610 px keep their band and their name, and all have thei
   for (let px = 500; px < 1200; px += 7) assert.equal(new Set(of(plan(five, px), 'context')).size, 1, `at ${px}`);
 });
 
+test('a second line that was only held gives its room to its own card, and lines come back to one without a text of a model', () => {
+  const held = Array(5).fill({ lines: 1, held: 2 });
+  assert.deepEqual(of(plan(held, 830), 'next'), Array(5).fill(true), 'they lost it, though everything had room');
+  for (let px = 300; px < 1000; px += 1) {
+    const it = plan(held, px);
+    assert.ok(it.size !== 'large' || left(it, px) >= 0, `at ${px}`);
+    // One of them gets a real second line: nothing changes in the others.
+    const other = plan([{ lines: 2, held: 2 }, ...held.slice(1)], px);
+    assert.deepEqual([other.size, other.cards.slice(1)], [it.size, it.cards.slice(1)], `at ${px}`);
+  }
+  const plain = plan(Array(3).fill({ lines: 3, asks: true, now: false, next: false }), 463);
+  assert.deepEqual([plain.size, left(plain, 463) < 18], ['large', true], `${left(plain, 463)} px stay empty`);
+});
+
 test('more than six workflows, or no room for them: one line stands for the rest', () => {
   const nine = { flows: Array(9).fill(3) };
   assert.deepEqual([of(plan([nine], 2000), 'flows'), of(plan([nine], 2000), 'isMore')], [[6], [true]]);

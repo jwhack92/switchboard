@@ -33,6 +33,7 @@ const argsFor = (model) => [
 const SAID = {
   halted: 'All starts are stopped, so Claude is not asked.',
   start: 'Claude Code could not be started.',
+  folder: 'This folder does not answer now.',
   record: 'Claude Code was not started: the list of running programs could not be written, and a stop would not find it.',
   silent: 'Claude has said nothing for a minute.',
   long: 'The answer took more than 5 minutes.',
@@ -79,7 +80,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
   function over(event) {
     const { askId, timers } = turn;
     for (const one of Object.values(timers)) clearTimeout(one);
-    if (turn.isSent && !turn.isCounted) used(turn.spent.lost(turn.wasEnded ? RULES.length + turn.message.length : 0));
+    if (turn.isSent && !turn.isCounted) used(turn.spent.lost(turn.wasEnded ? RULES.length + turn.message.length : 0, (turn.whole + turn.piece).length));
     turn = null;
     clearTimeout(idle);
     if (run) idle = timer(() => drop('idle'), idleMs);
@@ -107,7 +108,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
     turn.timers.silent = timer(() => failed(SAID.silent), silentMs);
   }
 
-  function begin({ folder, model }) {
+  function begin({ folder, model, isThere }) {
     const plan = launch(argsFor(model));
     if (plan.error) return { error: plan.error };
     const child = spawn(plan.file, plan.args, {
@@ -135,7 +136,11 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
       log.warn(`[ask-notes] the process: ${err.code || err.name}`);
       if (mine.isUp) return; // about something else: its end is told by 'exit'
       run = null;
-      if (turn) failed(err.code === 'NOT_RECORDED' ? SAID.record : SAID.start);
+      const asked = turn;
+      if (!asked) return;
+      if (err.code !== 'ENOENT') { failed(err.code === 'NOT_RECORDED' ? SAID.record : SAID.start); return; }
+      // The program or the folder it was to begin in is not there: the error is the same.
+      isThere().then((is) => { if (turn === asked && !run) failed(is ? SAID.start : SAID.folder); }, () => { if (turn === asked && !run) failed(SAID.start); });
     });
     child.on('exit', (code) => {
       if (!isMine()) return;
@@ -143,6 +148,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
       clearTimeout(idle);
       forget(child.pid);
       log.info(`[ask-notes] the process has ended, code ${code}`);
+      if (turn && haltedNow()) turn.wasEnded = true; // by the stop, which found it in the list of running programs
       if (turn && !turn.isDone) failed(haltedNow() ? SAID.halted : `${SAID.died}${mine.lastWords ? ` It said: ${mine.lastWords}` : ''}`, troubleOf(mine.lastWords || ''));
     });
     child.stdin.on('error', () => {}); // it has ended, which 'exit' tells

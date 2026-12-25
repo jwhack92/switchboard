@@ -92,6 +92,13 @@ test('a run that was ended before its answer counts what was sent to it', async 
   const [{ input, usd, ...more }] = h.used;
   assert.equal(input, Math.ceil((RULES.length + 'Title: hangs'.length) / 4));
   assert.deepEqual([usd, more], [null, { model: 'small', cached: 0, written: 0, output: 0 }]);
+  // The stop of all starts ends it from outside.
+  const other = h.ask('hangs');
+  await h.until(() => h.priorities.length > 1);
+  h.isHalted = true;
+  for (const child of h.alive) child.kill('SIGKILL');
+  assert.equal((await other).error, 'stopped');
+  assert.equal(h.used.at(-1)?.input, input);
 });
 
 test('a process that does not end is ended again, and its late answer is still counted', async (t) => {

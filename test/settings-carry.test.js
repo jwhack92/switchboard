@@ -59,7 +59,7 @@ test('every row of the settings that the app writes goes along or is said to sta
     editorChoice: /editor/, knowledgeFolders: /knowledge folders/, askNotes: /knowledge folders and how they are asked/, oneRowForWork: /how the lists show/, searchTitlesOnly: /search the sessions/, taskTrust: /tasks of a folder may run/,
     nextMessages: /waits to be sent/, startSets: /start sets/, sessionAttempts: '', cloudSessions: '', pullChecksSeen: '', pullsMade: '',
     sessionsAside: '', planUse: '', sessionRestore: '', programCopies: '', sessionScanWanted: '', dataTidied: '', keptCopiesTold: '',
-    cardTextsKept: '', compactPoints: '', ownUse: '',
+    cardTextsKept: '', cardTextStarts: '', compactPoints: '', ownUse: '',
   };
   const files = ['', 'public'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir)).filter((name) => name.endsWith('.js') && !name.includes('bundle')).map((name) => path.join(ROOT, dir, name)));
   const found = new Set();

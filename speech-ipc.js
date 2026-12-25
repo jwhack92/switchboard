@@ -263,7 +263,7 @@ class WarmSummarizer {
     // Nobody answers it any more.
     const p = this.pending;
     this.pending = null;
-    if (p) { clearTimeout(p.timer); used(this.spent.lost()); p.resolve({ error: 'stopped', detail: reason }); }
+    if (p) { clearTimeout(p.timer); used(this.spent.lost(p.sent, p.text.length)); p.resolve({ error: 'stopped', detail: reason }); }
     if (!child) return;
     log.info(`[speech] warm summarizer stopping (${reason}), pid ${child.pid}`);
     try { custody.endChild(child); } catch (err) { log.warn(`[speech] pid ${child.pid} could not be ended:`, err.message); }
@@ -279,7 +279,7 @@ class WarmSummarizer {
     this.pending = null;
     if (p) {
       clearTimeout(p.timer);
-      used(this.spent.lost());
+      used(this.spent.lost(driverStore.isHalted().halted ? p.sent : 0, p.text.length)); // the stop of all ends it from outside
       this.failures++;
       log.warn(`[speech] warm summarizer died mid-request: ${why}`);
       p.resolve({ error: 'process-died', detail: why });
@@ -360,15 +360,15 @@ class WarmSummarizer {
       this._touchIdle();
 
       const timer = setTimeout(() => {
+        used(this.spent.lost(this.pending.sent, this.pending.text.length));
         this.pending = null;
-        used(this.spent.lost());
         this.failures++;
         log.warn(`[speech] warm turn timed out after ${SUMMARY_TIMEOUT_MS}ms; restarting`);
         this.stop('timeout');
         resolve({ error: 'timeout' });
       }, SUMMARY_TIMEOUT_MS);
 
-      this.pending = { resolve, timer, text: '' };
+      this.pending = { resolve, timer, text: '', sent: prompt.length };
 
       try {
         this.child.stdin.write(JSON.stringify({
