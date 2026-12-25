@@ -5,7 +5,8 @@
 // The main thread beats every BEAT_MS. A beat that comes late is a stall, and
 // the calls timed since the last beat say what held it: every IPC handler
 // (wrapIpc) and the methods named in main.js (nameMethods). Only the part of a
-// call up to its first await counts, since after that others run.
+// call up to its first await counts, since after that others run. The line ends with how long the thread computed:
+// when that is much less than the stall, it waited, for the disk or for a processor that others kept busy.
 //
 // Computer sleep makes a beat late too. A worker thread (workers/stall-watch.js)
 // keeps its own beat: time in which it stood still as well was not the main
@@ -13,6 +14,7 @@
 // file while a stall is still going on, for a freeze the app never leaves.
 
 const path = require('path');
+const { PerformanceObserver } = require('perf_hooks');
 const { Worker } = require('worker_threads');
 
 const BEAT_MS = 250;
@@ -29,7 +31,20 @@ const SLOTS = 4;
 const NAME_BYTES = 64;
 const NAME_MAX = 512;
 
-function createMainStall({ log, clock = () => performance.now(), startWorker, setTimer = setInterval } = {}) {
+/** How long this thread has computed so far, in ms; null where nobody can say. */
+function threadMs() {
+  try {
+    const { user, system } = process.threadCpuUsage();
+    return (user + system) / 1000;
+  } catch { return null; }
+}
+
+/** Tells of each time V8 freed memory: heard({ startTime, duration }), a moment later. */
+function watchMemoryFreed(heard) {
+  new PerformanceObserver((list) => list.getEntries().forEach(heard)).observe({ entryTypes: ['gc'] });
+}
+
+function createMainStall({ log, clock = () => performance.now(), computed = threadMs, watchFreed = watchMemoryFreed, startWorker, setTimer = setInterval } = {}) {
   const shared = new SharedArrayBuffer(SLOTS * 4 + NAME_MAX * NAME_BYTES);
   const slots = new Int32Array(shared, 0, SLOTS);
   const names = new Uint8Array(shared, SLOTS * 4);
@@ -46,6 +61,8 @@ function createMainStall({ log, clock = () => performance.now(), startWorker, se
   let suspendedAt = null;
   let asleep = false;        // suspend was reported and neither resume nor the late beat after it has come
   let sleptMs = 0;
+  let computedMs = null;     // at the last beat
+  let freed = [];            // [start, ms] of what took long enough to matter, of the last beats
   let timer = null;
   const quiet = new Map();
 
@@ -97,7 +114,7 @@ function createMainStall({ log, clock = () => performance.now(), startWorker, se
     }
   }
 
-  function write(ms, stood, { calls, last, outside }) {
+  function write(ms, stood, { calls, last, outside, computed: atWork, at, gap }) {
     // A beat is due up to BEAT_MS after the stall began, so the calls may add up to a little more.
     if (!stood) ms = Math.max(ms, [...calls.values()].reduce((sum, own) => sum + own, 0));
     const list = [...calls].filter(([, own]) => own >= NAME_FROM_MS).sort((a, b) => b[1] - a[1]).slice(0, NAMES_IN_LINE);
@@ -106,6 +123,9 @@ function createMainStall({ log, clock = () => performance.now(), startWorker, se
     const cause = list[0][0];
     let text = `[stall] main thread blocked ${Math.round(ms)} ms: ` + list.map(([name, own]) => `${name} ${Math.round(own)} ms`).join(', ');
     if (cause === 'unnamed' && last) text += ` (last named call before it: ${last})`;
+    if (atWork !== null) text += `; it computed for ${Math.round(atWork)} ms`;
+    const freeing = freed.reduce((sum, [start, own]) => sum + (start >= at - gap - BEAT_MS && start <= at ? own : 0), 0);
+    if (freeing >= NAME_FROM_MS) text += `, ${Math.round(freeing)} ms of it to free memory`;
     if (stood) text += `; the whole app stood still for ${(stood / 1000).toFixed(1)} s more`;
     if (ms >= WARN_FROM_MS) { log.warn(text); return; }
     const now = clock();
@@ -135,9 +155,15 @@ function createMainStall({ log, clock = () => performance.now(), startWorker, se
     if (pending) judge();
     const gap = now - lastBeat - BEAT_MS;
     lastBeat = now;
+    const computedNow = computed();
+    const own = computedNow === null || computedMs === null ? null : computedNow - computedMs;
+    computedMs = computedNow;
     Atomics.add(slots, SLOT.BEAT, 1);
-    if (gap >= LOG_FROM_MS) pending = { gap, calls: spent, last: before, outside: base || 'unnamed', from: stillSeen };
-    else sleptMs = 0;
+    if (gap >= LOG_FROM_MS) pending = { gap, calls: spent, last: before, outside: base || 'unnamed', from: stillSeen, computed: own, at: now };
+    else {
+      sleptMs = 0;
+      if (freed.length) freed = freed.filter(([start]) => start > now - 4 * BEAT_MS);
+    }
     stillSeen = Atomics.load(slots, SLOT.STILL_MS);
     spent = new Map();
     before = latest;
@@ -165,7 +191,9 @@ function createMainStall({ log, clock = () => performance.now(), startWorker, se
         log.info(`[power] resume after ${Math.round(ms / 1000)} s`);
       });
     }
+    try { watchFreed(({ startTime, duration }) => { if (duration >= 10) freed.push([startTime, duration]); }); } catch { /* the line goes without it */ }
     lastBeat = clock();
+    computedMs = computed();
     timer = setTimer(beat, BEAT_MS);
     if (timer && typeof timer.unref === 'function') timer.unref();
   }
