@@ -25,7 +25,7 @@ test('a card is as high as what is in it, and no higher', () => {
 
 test('only the room decides how large they are', () => {
   const size = (count, availablePx) => plan(Array(count).fill({ lines: 2 }), availablePx).size;
-  assert.deepEqual([1, 3, 4, 5].map((n) => size(n, 610)), ['large', 'large', 'large', 'two']);
+  assert.deepEqual([1, 3, 4, 5].map((n) => size(n, 610)), ['large', 'large', 'large', 'large']);
   assert.deepEqual([6, 8, 9].map((n) => size(n, 600)), ['two', 'two', 'line']);
   assert.equal(size(9, 1400), 'large');
   assert.equal(size(21, 9000), 'line');
@@ -44,13 +44,13 @@ test('what there is no room for is given up in this order', () => {
   const seen = [];
   let px = 65 + pxOf(plan([{ asks: true, flows: [3] }], 4000));
   for (let it = plan([{ asks: true, flows: [3] }], px); it.size === 'large'; it = plan([{ asks: true, flows: [3] }], px)) {
-    const { lines, asks, now, next, isLine, agents, title } = it.cards[0];
-    seen.push([asks, agents[0], lines, isLine, next, now].join());
+    const { lines, asks, now, next, isLine, agents, title, context } = it.cards[0];
+    seen.push([asks, agents[0], lines, isLine, next, now, context].join());
     assert.equal(title, 1);
     px = 65 + pxOf(it) - 1;
   }
-  assert.deepEqual(seen, ['true,3,3,false,true,true', 'false,3,3,false,true,true', 'false,2,3,false,true,true', 'false,1,3,false,true,true', 'false,1,2,false,true,true',
-    'false,1,2,true,true,true', 'false,0,2,true,true,true', 'false,0,2,true,false,true', 'false,0,2,true,false,false']);
+  assert.deepEqual(seen, ['true,3,3,false,true,true,true', 'false,3,3,false,true,true,true', 'false,2,3,false,true,true,true', 'false,1,3,false,true,true,true', 'false,1,2,false,true,true,true',
+    'false,1,2,true,true,true,true', 'false,0,2,true,true,true,true', 'false,0,2,true,false,true,true', 'false,0,2,true,false,false,true', 'false,0,2,true,false,false,false', 'false,0,1,true,false,false,false']);
 });
 
 test('the highest card gives up first, and all workflows change their look together', () => {
@@ -74,6 +74,13 @@ test('the plan never needs more than there is, whatever the height, and says no 
   assert.equal(before, 9 + 8);
 });
 
+test('five in a list of 610 px keep their band and their name, and all have their context or none', () => {
+  const five = [{ flows: [2] }, {}, {}, { flows: [1] }, {}];
+  const it = plan(five, 610);
+  assert.deepEqual([it.size, of(it, 'flows')], ['large', [1, 0, 0, 1, 0]]);
+  for (let px = 500; px < 1200; px += 7) assert.equal(new Set(of(plan(five, px), 'context')).size, 1, `at ${px}`);
+});
+
 test('more than six workflows, or no room for them: one line stands for the rest', () => {
   const nine = { flows: Array(9).fill(3) };
   assert.deepEqual([of(plan([nine], 2000), 'flows'), of(plan([nine], 2000), 'isMore')], [[6], [true]]);
@@ -83,8 +90,8 @@ test('more than six workflows, or no room for them: one line stands for the rest
 });
 
 test('pinned ones take their lines first, but not more than four of them', () => {
-  const at = (pinned, linePx) => plan([{}, {}, {}], 610, { pinned, linePx }).size;
-  assert.deepEqual([at(0), at(4), at(4, 40), at(40)], ['large', 'large', 'two', 'large']);
+  const at = (pinned, linePx) => plan([{}, {}, {}, {}], 610, { pinned, linePx }).size;
+  assert.deepEqual([at(0), at(4), at(4, 45), at(40)], ['large', 'large', 'two', 'large']);
 });
 
 test('rows count as the others do', () => {

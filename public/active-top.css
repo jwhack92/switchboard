@@ -72,7 +72,7 @@
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row::before { content: none; }    /* the color of a pin: the band has one */
 
 .active-cards:is([data-size="large"], [data-size="two"]) :is(.session-time, .session-state),
-.active-cards[data-size="large"] .handoff-chip,
+.active-cards[data-size="large"] .has-context .handoff-chip,
 .active-cards:is([data-size="large"], [data-size="two"]) .session-pill:is(.attention, .long, .workflow, .agents) { display: none; }
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.session-item:not(:hover, .has-keyboard) .session-data { display: flex; }    /* also with a long turn, whose row has its time elsewhere */
 .card-state { color: var(--c-quiet-78c); font-size: 12.5px; white-space: nowrap; }
@@ -109,7 +109,7 @@
 .card-branch { font-weight: 400; }
 #sidebar-content .active-cards[data-size="large"] :is(.card-state, .session-marks, .session-actions button, .session-drag-handle) { color: var(--c-cards-text); }
 /* What the row has in gray elsewhere cannot be read on the band. The two that are filled keep their own color. */
-#sidebar-content .active-cards[data-size="large"] .session-row :is(.session-pill:not(.error, .attention), .session-pin, .session-elsewhere, .session-outside, .session-unread, .session-copy, .session-unopened, .handoff-bolt, .pane-tag--schedule) { color: var(--c-cards-text); }
+#sidebar-content .active-cards[data-size="large"] .session-row :is(.session-pill:not(.error, .attention), .session-pin, .session-elsewhere, .session-outside, .session-unread, .session-copy, .session-unopened, .handoff-chip, .handoff-bolt, .pane-tag--schedule) { color: var(--c-cards-text); }
 #sidebar-content .active-cards[data-size="large"] .session-actions button:hover { background: color-mix(in srgb, var(--c-cards-text) 18%, transparent); }
 #sidebar-content .active-cards[data-size="large"] .session-drag-handle { bottom: auto; height: 25px; }
 #sidebar-content .active-cards[data-size="two"] .card:is([data-state="attention"], [data-state="error"]) { border-left-color: var(--project); }

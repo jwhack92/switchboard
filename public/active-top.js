@@ -338,6 +338,7 @@
       say(row.lastElementChild, words);
     }
     find('card-foot').hidden = !room.context;
+    item.classList.toggle('has-context', room.context);
     paintContext(item, id);
     paintFlows(item, st, room);
   }
