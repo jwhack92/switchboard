@@ -112,7 +112,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Shift+PageUp`, `Shift+PageDown` | same | Scroll one page up, down | Terminal |
 | `Esc`, or hold `Space` | same | Go to the program, and also stop the voice of Switchboard | Terminal |
 | `Ctrl+mouse wheel` | same | Font size of the terminals | Over a terminal |
-| `Ctrl+F` | | Find. In a list of files: in all files of the folder | Terminal, editors, diffs, files, message history |
+| `Ctrl+F` | | Find. In a list of files: in all files of the folder | Terminal, editors, diffs, files, message history, Agents |
 | `Ctrl+F`, `/` | `Cmd+F`, `/` | Find a setting. `Enter` goes to the first one found, and saves what is typed into a field | Settings |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
 | `F5` | same | Read the page again. Your place in it stays | Message history, Stats, Plans, Agent files |
