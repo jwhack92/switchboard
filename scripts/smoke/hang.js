@@ -27,15 +27,16 @@ async function stackOf(one) {
   }
 }
 
-/** What the processes of the app do, on Linux. */
+/** What the processes of the app do, on Linux. A child of main in a group of its own too: main waits for it until it has begun its program. */
 function processes(group) {
   if (process.platform !== 'linux') return [];
   const read = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
   return fs.readdirSync('/proc').filter((pid) => /^\d+$/.test(pid)).flatMap((pid) => {
     const stat = read(`/proc/${pid}/stat`);
-    const [state, , pgrp] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-    if (Number(pgrp) !== group) return [];
-    const type = /--type=([\w-]+)/.exec(read(`/proc/${pid}/cmdline`))?.[1] || 'main';
+    const [state, parent, pgrp] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+    if (Number(pgrp) !== group && Number(parent) !== group) return [];
+    const command = read(`/proc/${pid}/cmdline`);
+    const type = /--type=([\w-]+)/.exec(command)?.[1] || (Number(pid) === group ? 'main' : `child "${command.split('\0').slice(0, 3).join(' ').slice(0, 60)}"`);
     const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(' ').slice(11, 13).join('+');
     return [`${type} ${pid} ${state} ${read(`/proc/${pid}/wchan`)} ticks ${ticks}`];
   });

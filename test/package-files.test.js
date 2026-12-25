@@ -23,6 +23,9 @@ const isPackaged = packaged({ build, lock });
 // Asked for, but not there in the source either. The code looks first and goes on without.
 const NOWHERE = {
   'public/pptx-preview.html': 'project-files.js asks whether it is there',
+  // Only where somebody compiled it. The program for each system comes with the package.
+  'node_modules/better-sqlite3/build/Debug/better_sqlite3.node': 'better-sqlite3 looks for it before its prebuilds',
+  'node_modules/better-sqlite3/build/Release/better_sqlite3.node': 'better-sqlite3 looks for it before its prebuilds',
 };
 // Only for the development.
 const NOT_FOR_USERS = {
@@ -96,7 +99,7 @@ test('package: programs and native modules are real files, for each system', () 
   assert.ok(prebuilt.some((file) => file.includes('win32-x64/conpty.node')));
   assert.ok(prebuilt.some((file) => file.includes('darwin-arm64/spawn-helper')));
   for (const file of [...prebuilt, `${pty}/build/Release/pty.node`, `${pty}/build/Release/spawn-helper`, `${pty}/lib/worker/conoutSocketWorker.js`,
-    'node_modules/better-sqlite3/build/Release/better_sqlite3.node']) {
+    ...['win32', 'darwin', 'linux'].flatMap((system) => ['x64', 'arm64'].map((arch) => `node_modules/better-sqlite3/prebuilds/${system}-${arch}.node`))]) {
     assert.ok(isPackaged(file), `${file} is not in the package`);
     assert.ok(outside(file), `${file} is inside app.asar`);
   }
