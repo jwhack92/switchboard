@@ -6,7 +6,8 @@
 // is started before a question was sent, and nothing of a question or an answer goes into the log.
 //
 // What was asked before is kept here, in memory, until the page says that a new question begins: a
-// follow-up can come after the process has ended (idle, stopped, recycled), and the next one is told.
+// follow-up can come after the process has ended (idle, stopped, recycled), and the next one is told. So are
+// the notes that were given: a new process knows none of them.
 
 const { StringDecoder } = require('string_decoder');
 const { limitOf } = require('./session-limit');
@@ -42,19 +43,21 @@ const SAID = {
   long: 'The answer took more than 5 minutes.',
   died: 'Claude Code ended before the answer was there.',
   empty: 'Claude gave no answer.',
+  error: 'Claude Code ended the answer with an error and did not say which.',
 };
 
 /**
  * launch(model)      { file, args, verbatim } of the program with argsFor(model), or { error }
  * spawn              as in spawn-off-main.js; record: what it writes into the registry of running programs
  * end(child)         ends it with all it has started; forget(pid): it has ended by itself
- * haltedNow()        whether all starts are stopped
+ * haltedNow()        whether all starts are stopped; vetoed(): Claude was not asked for that reason
  * tell(event)        to the window: { askId, kind, ... }
  */
-function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, tell, log, later = setTimeout, silentMs = SILENT_MS, idleMs = IDLE_MS, longestMs = LONGEST_MS, sayMs = SAY_MS }) {
-  let run = null;    // the process: { child, folder, model, isUp, turns, given, buffer }
+function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, vetoed = () => {}, tell, log, later = setTimeout, silentMs = SILENT_MS, idleMs = IDLE_MS, longestMs = LONGEST_MS, sayMs = SAY_MS }) {
+  let run = null;    // the process: { child, folder, model, isUp, turns, given, buffer }, given: path → { version, lines }
   let turn = null;   // the question that is being answered
   let before = [];   // [{ question, answer }], all of one folder
+  let noted = new Map(); // and its notes: path → the numbers of the lines that matched; those of the last question at the end
   let lastFolder = null;
   let idle = null;
   let isClosed = false;
@@ -90,6 +93,12 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, te
     over({ kind: 'failed', error, isLimit: false, isLogin: false, ...more });
   }
 
+  /** All starts are stopped, so this question is not asked. */
+  function veto() {
+    vetoed();
+    failed(SAID.halted);
+  }
+
   function remember(question, answer) {
     before = [...before, { question, answer }].slice(-MOST_BEFORE);
   }
@@ -108,7 +117,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, te
       windowsHide: true, windowsVerbatimArguments: !!plan.verbatim,
       record: { ...record, cwd: folder, tag: HELPER, cmdlineNeedle: 'claude' },
     });
-    const mine = { child, folder, model, isUp: false, turns: 0, given: new Set(), buffer: '' };
+    const mine = { child, folder, model, isUp: false, turns: 0, given: new Map(), buffer: '' };
     const isMine = () => run === mine;
     child.on('spawn', () => {
       mine.isUp = true;
@@ -117,7 +126,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, te
         endChild(child);
         if (!isMine()) return;
         run = null;
-        if (turn) failed(SAID.halted);
+        if (turn) veto();
         return;
       }
       log.info(`[ask-notes] the process runs, pid ${child.pid}`);
@@ -152,7 +161,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, te
   }
 
   function send() {
-    if (haltedNow()) { failed(SAID.halted); return; }
+    if (haltedNow()) { veto(); return; }
     turn.isSent = true;
     turn.timers.longest = timer(() => failed(SAID.long), longestMs);
     heard();
@@ -190,9 +199,11 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, te
       const { type, delta } = event.event || {};
       if (type !== 'content_block_delta' || delta?.type !== 'text_delta' || typeof delta.text !== 'string') return;
       turn.piece += delta.text;
+      turn.isStreamed = true;
       turn.timers.say ??= timer(say, sayMs);
     } else if (event.type === 'assistant') {
       turn.error = event.error || turn.error;
+      if (event.error) turn.trouble = messageWords(event.message?.content) || turn.trouble;
       for (const block of Array.isArray(event.message?.content) ? event.message.content : []) {
         if (block?.type === 'text' && typeof block.text === 'string') {
           turn.whole += block.text; // what came in pieces, once more
@@ -215,13 +226,18 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, te
 
   async function finish(event) {
     const mine = turn;
-    const raw = soFar() || (typeof event.result === 'string' ? event.result : '');
+    const result = typeof event.result === 'string' ? event.result : '';
     if (event.is_error) {
-      const words = (raw || (Array.isArray(event.errors) ? event.errors.join(' ') : '')).trim().slice(0, 300);
+      // Not what was written of the answer: it can speak of limits and logins too. Words that did not come in
+      // pieces are not the model's but those of the program.
+      const said = soFar();
+      const words = [Array.isArray(event.errors) ? event.errors.join(' ') : '', mine.trouble, result.trim() === said.trim() ? '' : result, mine.isStreamed ? '' : said]
+        .map((one) => one.trim()).find(Boolean)?.slice(0, 300) || '';
       const about = trouble(words, mine.error);
-      failed(about.isLogin ? 'Claude Code is not signed in. Type /login in a session, then try again.' : words ? `Claude Code said: ${words}` : SAID.empty, about);
+      failed(about.isLogin ? 'Claude Code is not signed in. Type /login in a session, then try again.' : words ? `Claude Code said: ${words}` : SAID.error, about);
       return;
     }
+    const raw = soFar() || result;
     const { text, found, sources } = readAnswer(raw);
     if (!text && found) {
       failed(mine.refused ? `${SAID.empty} Something it wanted to read was refused: ${mine.refused}` : SAID.empty);
@@ -250,26 +266,38 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, te
 
   /**
    * job: { askId, question, folder, model, isFollowUp, sourcesOf(block, text), nameOf(file),
-   *        prepare({ given, before }) → { message, paths } }, prepare reading the notes, which takes a moment
+   *        prepare({ given, before, earlier }) }, prepare reading the notes, which takes a moment. earlier: what was
+   * noted, for a process that does not know it. Answers { message, gave: [{ path, version, lines }], notes: [{ path, matches }] },
+   * gave being what is in the message, and notes all that this answer is from, also those that were given before
    */
   async function ask(job) {
     stop();
     if (isClosed) return;
     clearTimeout(idle);
-    if (!job.isFollowUp || lastFolder !== job.folder) before = [];
+    if (!job.isFollowUp || lastFolder !== job.folder) { before = []; noted = new Map(); }
     lastFolder = job.folder;
     if (run && ((!job.isFollowUp && run.turns) || run.folder !== job.folder || run.model !== job.model || run.turns >= RECYCLE_AFTER)) drop('another question');
-    const mine = turn = { ...job, timers: {}, opened: new Set(), whole: '', piece: '', said: '', isSent: false, isDone: false, refused: '', error: null };
-    if (haltedNow()) { failed(SAID.halted); return; }
+    const mine = turn = { ...job, timers: {}, opened: new Set(), whole: '', piece: '', said: '', isSent: false, isDone: false, isStreamed: false, trouble: '', refused: '', error: null };
+    if (haltedNow()) { veto(); return; }
     if (!run) {
       const begun = begin(job);
       if (begun.error) { failed(begun.error); return; }
       run = begun.run;
     }
     try {
-      const { message, paths } = await job.prepare({ given: run.given, before: run.turns ? [] : before });
+      const known = run.turns ? { before: [], earlier: new Map() } : { before, earlier: noted };
+      const { message, gave, notes } = await job.prepare({ given: run.given, ...known });
       if (turn !== mine || !run) return;
-      for (const one of paths) { run.given.add(one); mine.opened.add(mine.nameOf(one)); }
+      for (const { path, version, lines } of gave) {
+        const had = run.given.get(path);
+        run.given.set(path, { version, lines: new Set([...(had?.version === version ? had.lines : []), ...lines]) });
+      }
+      for (const { path, matches } of notes) {
+        const all = new Set([...(noted.get(path) || []), ...matches]);
+        noted.delete(path);
+        noted.set(path, all);
+      }
+      for (const path of notes.length ? notes.map((one) => one.path) : run.given.keys()) mine.opened.add(mine.nameOf(path));
       tell({ askId: mine.askId, kind: 'reading', count: mine.opened.size });
       mine.message = message;
     } catch (err) {
@@ -284,8 +312,8 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, te
     ask,
     stop: (askId) => { if (turn?.askId === askId) stop(); },
     /** A new question, or the page has gone: nothing of the old one stays. */
-    end(why = 'new question') { stop(); drop(why); before = []; },
-    close() { isClosed = true; stop(); drop('the window closes'); before = []; },
+    end(why = 'new question') { stop(); drop(why); before = []; noted = new Map(); },
+    close() { isClosed = true; stop(); drop('the window closes'); before = []; noted = new Map(); },
     isRunning: () => !!run,
   };
 }

@@ -10,8 +10,8 @@ const { createAnswerer, argsFor, RECYCLE_AFTER, SILENT_MS, IDLE_MS } = require('
 
 const tick = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
 
-function setup({ byHand = false, launch } = {}) {
-  const h = { told: [], children: [], ended: [], forgotten: [], logged: [], isHalted: false, timers: [], prepared: [] };
+function setup({ byHand = false, launch, ...more } = {}) {
+  const h = { vetoes: 0, told: [], children: [], ended: [], forgotten: [], logged: [], isHalted: false, timers: [], prepared: [] };
   const spawn = (file, args, options) => {
     const child = Object.assign(new EventEmitter(), { pid: undefined, file, args, options, written: [], stdout: new EventEmitter(), stderr: new EventEmitter() });
     child.stdin = Object.assign(new EventEmitter(), { write: (text) => child.written.push(JSON.parse(text).message.content) });
@@ -25,8 +25,8 @@ function setup({ byHand = false, launch } = {}) {
   const note = (level) => (text) => h.logged.push(`${level} ${text}`);
   h.answerer = createAnswerer({
     launch: launch || ((args) => ({ file: 'claude', args })), spawn, env: { A: '1' }, record: { dir: 'registry' }, log: { info: note('info'), warn: note('warn') },
-    end: (child) => h.ended.push(child.pid), forget: (pid) => h.forgotten.push(pid), haltedNow: () => h.isHalted, tell: (event) => h.told.push(event),
-    later: (fn, ms) => { const one = setTimeout(() => {}, 0); h.timers.push({ one, fn, ms }); return one; }, sayMs: 1,
+    end: (child) => h.ended.push(child.pid), forget: (pid) => h.forgotten.push(pid), haltedNow: () => h.isHalted, tell: (event) => h.told.push(event), vetoed: () => { h.vetoes += 1; },
+    later: (fn, ms) => { const one = setTimeout(() => {}, 0); h.timers.push({ one, fn, ms }); return one; }, sayMs: 1, ...more,
   });
   /** What a timer of this length would do, the one set last. */
   h.after = (ms) => h.timers.findLast((timer) => timer.ms === ms).fn();
@@ -34,7 +34,11 @@ function setup({ byHand = false, launch } = {}) {
     h.answerer.ask({
       askId, question: `q${askId}`, folder: '/kb', model: 'small', isFollowUp: false, nameOf: (file) => file,
       sourcesOf: async (block) => (block ? [{ path: 'a', n: 1, to: 1 }] : []),
-      prepare: async (known) => { h.prepared.push({ given: [...known.given], before: known.before }); return { message: `m${askId}`, paths: ['a.md', 'b.md'] }; }, ...more,
+      prepare: async ({ given, before, earlier }) => {
+        h.prepared.push({ given: [...given.keys()], before, earlier: [...earlier.keys()] });
+        const notes = ['a.md', 'b.md'].map((file) => ({ path: file, version: 1, lines: [1], matches: [1] }));
+        return { message: `m${askId}`, gave: notes, notes };
+      }, ...more,
     });
     await tick();
     return h.children.at(-1);
@@ -74,9 +78,9 @@ test('a follow-up goes to the same process, a new question to a fresh one', asyn
   (await h.ask(2, { isFollowUp: true })).answer('two');
   await tick();
   assert.equal(h.children.length, 1);
-  assert.deepEqual(h.prepared[1], { given: ['a.md', 'b.md'], before: [] }, 'it knows what it was asked');
+  assert.deepEqual(h.prepared[1], { given: ['a.md', 'b.md'], before: [], earlier: [] }, 'it knows what it was asked');
   await h.ask(3);
-  assert.deepEqual([h.children.length, h.ended, h.prepared[2]], [2, [100 + 1], { given: [], before: [] }]);
+  assert.deepEqual([h.children.length, h.ended, h.prepared[2]], [2, [100 + 1], { given: [], before: [], earlier: [] }]);
 });
 
 test('a follow-up after the process has gone, or with another model, tells what came before', async () => {
@@ -88,11 +92,29 @@ test('a follow-up after the process has gone, or with another model, tells what 
   const before = [{ question: 'q1', answer: 'one' }];
   (await h.ask(2, { isFollowUp: true })).answer('two');
   await tick();
-  assert.deepEqual(h.prepared[1], { given: [], before });
+  assert.deepEqual(h.prepared[1], { given: [], before, earlier: ['a.md', 'b.md'] }, 'and which notes it was from');
   await h.ask(3, { isFollowUp: true, model: 'large' });
   assert.deepEqual(h.prepared[2].before, [...before, { question: 'q2', answer: 'two' }]);
   await h.ask(4, { isFollowUp: true, model: 'large', folder: '/other' });
-  assert.deepEqual(h.prepared[3].before, [], 'nothing of one folder is told to another');
+  assert.deepEqual([h.prepared[3].before, h.prepared[3].earlier], [[], []], 'nothing of one folder is told to another');
+});
+
+test('a follow-up that brings no new note still says how many it is from; lines that were given add up', async () => {
+  const h = setup();
+  let given;
+  const prepare = (gave, notes) => async (known) => { given = known.given; return { message: 'm', gave, notes }; };
+  const note = (lines, version = 1) => ({ path: 'a.md', version, lines });
+  const asked = [{ path: 'a.md', matches: [1] }];
+  (await h.ask(1, { prepare: prepare([note([1, 2])], asked) })).answer('one');
+  await tick();
+  (await h.ask(2, { isFollowUp: true, prepare: prepare([note([9])], asked) })).answer('two');
+  await tick();
+  assert.deepEqual([...given.get('a.md').lines], [1, 2, 9]);
+  (await h.ask(3, { isFollowUp: true, prepare: prepare([], []) })).answer('three');
+  await tick();
+  assert.deepEqual(h.told.filter((event) => event.kind === 'reading').map((event) => event.count), [1, 1, 1]);
+  await h.ask(4, { isFollowUp: true, prepare: prepare([note([5], 2)], asked) });
+  assert.deepEqual([...given.get('a.md').lines], [5], 'the note was changed meanwhile');
 });
 
 test('it is recycled before its conversation grows without bound', async () => {
@@ -142,6 +164,28 @@ test('a minute of silence, five minutes in all, and a process that dies end it w
   assert.deepEqual([h.ended.length, h.forgotten], [2, [103]]);
 });
 
+test('the minute begins again with all that is said, and the ten minutes with each answer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = setup({ later: undefined });
+  const child = await h.ask(1);
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(50_000);
+    child.say({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'more ' } } });
+  }
+  t.mock.timers.tick(59_000);
+  assert.equal(h.kinds(1).at(-1), 'text', '259 seconds, and never a minute of silence');
+  t.mock.timers.tick(1000);
+  assert.equal(h.told.at(-1).error, 'Claude has said nothing for a minute.');
+  for (const askId of [2, 3]) {
+    (await h.ask(askId, { isFollowUp: true })).answer('x');
+    await tick();
+    t.mock.timers.tick(599_000);
+    assert.equal(h.answerer.isRunning(), true);
+  }
+  t.mock.timers.tick(1000);
+  assert.equal(h.answerer.isRunning(), false);
+});
+
 test('an answer that is there is not lost when the process ends right after it', async () => {
   const h = setup();
   let go;
@@ -162,6 +206,22 @@ test('a limit, a missing login and other words of the program', async () => {
   assert.equal((await said(4, '', undefined)).error, 'Claude gave no answer.');
 });
 
+test('an error after the first words of an answer says what went wrong, and not what was answered', async () => {
+  const h = setup();
+  const said = async (askId, ...events) => {
+    const child = await h.ask(askId);
+    child.say({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'To sign in, type /login. You have hit your session limit' } } }, ...events);
+    await tick();
+    const { error, isLimit, isLogin } = h.told.at(-1);
+    return [error, isLimit, isLogin];
+  };
+  const words = 'To sign in, type /login. You have hit your session limit';
+  assert.deepEqual(await said(1, { type: 'result', is_error: true, errors: ['out of turns'] }), ['Claude Code said: out of turns', false, false]);
+  assert.deepEqual(await said(2, { type: 'result', is_error: true, result: words }), ['Claude Code ended the answer with an error and did not say which.', false, false]);
+  assert.deepEqual(await said(3, { type: 'assistant', error: 'server_error', message: { content: [{ type: 'text', text: 'API Error: 500' }] } }, { type: 'result', is_error: true, result: 'API Error: 500' }), ['Claude Code said: API Error: 500', false, false]);
+  assert.deepEqual(await said(4, { type: 'result', is_error: true, result: 'Not logged in' }), ['Claude Code is not signed in. Type /login in a session, then try again.', false, true]);
+});
+
 test('all starts are stopped: before, while it starts, and while it answers', async () => {
   const h = setup({ byHand: true });
   h.isHalted = true;
@@ -178,6 +238,7 @@ test('all starts are stopped: before, while it starts, and while it answers', as
   h.isHalted = true;
   next.emit('exit', null);
   assert.deepEqual(h.told.filter((event) => event.kind === 'failed').map((event) => event.error), Array(3).fill('All starts are stopped, so Claude is not asked.'));
+  assert.equal(h.vetoes, 2, 'the third was asked already');
 });
 
 test('a program that is not there, cannot start or cannot be recorded', async () => {

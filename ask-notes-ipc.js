@@ -16,7 +16,7 @@ const crypto = require('crypto');
 const { isInside } = require('./values');
 const { findNotes, runTool, toolOf, aboutOf, matchingLines, searchWords, MOST_NOTES } = require('./ask-notes-find');
 const { messageFor, placesIn, linesOf, fullSessionPrompt, MOST_SOURCES } = require('./ask-notes-text');
-const { createAnswerer } = require('./ask-notes-answer');
+const { createAnswerer, HELPER } = require('./ask-notes-answer');
 
 const ASK_NOTES = 'askNotes'; // the row in the settings: { folder, toolFolders, model, isAuto }
 const MODELS = [
@@ -26,6 +26,17 @@ const MODELS = [
 ];
 const MOST_QUESTION = 4000;
 const MOST_ANSWER = 20_000;
+
+const MOST_FINDS = 4;     // whose lines are kept for the question they were for
+
+/**
+ * A folder leaves the knowledge folders (knowledge-ipc.js). Its search tool is off again: what stands at this path
+ * when it is added once more can be something else.
+ */
+function forgetTool({ getSetting, setSetting }, dir) {
+  const stored = getSetting(ASK_NOTES);
+  if (Array.isArray(stored?.toolFolders) && stored.toolFolders.includes(dir)) setSetting(ASK_NOTES, { ...stored, toolFolders: stored.toolFolders.filter((one) => one !== dir) });
+}
 
 /** Something the page is told as it is. */
 class Refused extends Error {}
@@ -43,12 +54,17 @@ function registerAskNotes({
   spawn = (...args) => require('./spawn-off-main').spawn(...args),
   execFile = (...args) => require('./spawn-off-main').execFile(...args),
 }) {
-  const windows = new Map(); // id of the page → { answerer, latest, lines: Map(path → the numbers of its lines that matched) }
+  const windows = new Map(); // id of the page → { answerer, latest, folder, found }
   let lastId = 0;
   let isOver = false;
 
   const spelling = (file) => (platform === 'win32' ? path.resolve(file).toLowerCase() : path.resolve(file));
   const haltedNow = () => driverStore.isHalted().halted;
+  function vetoed() {
+    const { reason } = driverStore.isHalted();
+    driverStore.appendEvent('SPAWN_VETOED', { name: HELPER, reason });
+    log.warn(`[ask-notes] Claude is not asked: all starts are stopped (${reason})`);
+  }
 
   // --- The setting ---
 
@@ -119,10 +135,11 @@ function registerAskNotes({
     const known = windows.get(sender.id);
     if (known) return known;
     const mine = {
-      lines: new Map(),
-      latest: 0, // the number of the question that is wanted now
+      found: new Map(), // of the last finds: question → Map(path → the numbers of the lines that match it)
+      folder: null,     // the one that was asked last
+      latest: 0,        // the number of the question that is wanted now
       answerer: createAnswerer({
-        launch, spawn, env, log, haltedNow, later,
+        launch, spawn, env, log, haltedNow, vetoed, later,
         record: { dir: driverStore.paths().dir },
         end: (child) => custody.endChild(child),
         forget: (pid) => custody.unregister(pid),
@@ -139,15 +156,22 @@ function registerAskNotes({
   async function find(data, sender) {
     const question = questionIn(data);
     const { folder, usesTool } = folderNow();
-    const tool = usesTool && !haltedNow() && await answers(folder.path) ? await toolOf(folder.path) : null;
+    let tool = null;
+    let why = ''; // the tool that was allowed is not asked
+    if (usesTool && haltedNow()) why = 'All starts are stopped, so the search tool of this folder was not run.';
+    else if (usesTool && !await answers(folder.path)) why = 'This folder does not answer now.';
+    else if (usesTool && !(tool = await toolOf(folder.path))) why = 'The search tool of this folder (_kb/kb.py) is not there any more.';
     const found = await findNotes({
       question, files: folder.files, read: knowledge.read, findRows, log,
       run: tool && ((text) => runTool({ execFile, tool, dir: folder.path, question: text, env, programs })),
     });
+    if (why) found.why = `${why} Switchboard looked itself.`;
     if (isOver || sender.isDestroyed()) return found;
-    const { lines } = windowOf(sender);
-    lines.clear();
-    for (const note of found.notes) lines.set(note.path, note.lines.map((one) => one.n));
+    // By question: a slow find can end after that of a later question.
+    const { found: finds } = windowOf(sender);
+    finds.delete(question);
+    finds.set(question, new Map(found.notes.map((note) => [note.path, note.lines.map((one) => one.n)])));
+    if (finds.size > MOST_FINDS) finds.delete(finds.keys().next().value);
     if (!found.notes.length && !found.why && knowledge.isReading()) found.why = 'The notes are still being read. Try again in a moment.';
     return found;
   }
@@ -159,21 +183,30 @@ function registerAskNotes({
     const at = new Map(folder.files.map((file) => [file.path, file]));
     const notes = [...new Set(Array.isArray(data.notes) ? data.notes : [])].filter((file) => at.has(file)).slice(0, MOST_NOTES).map((file) => at.get(file));
     const mine = windowOf(sender);
-    const matched = new Map(mine.lines);
+    const matched = mine.found.get(question) || new Map();
+    mine.folder = folder.path;
     const askId = mine.latest = ++lastId;
 
-    async function prepare({ given, before }) {
-      const weights = new Map(searchWords(question).map((word) => [word, 1]));
+    async function prepare({ given, before, earlier }) {
+      const words = searchWords(question);
+      const weights = new Map(words.map((word) => [word, 1]));
+      const older = [...earlier.keys()].reverse().filter((file) => at.has(file) && !notes.includes(at.get(file)));
       const texts = [];
-      for (const file of notes) {
-        if (given.has(file.path)) continue;
+      for (const file of [...notes, ...older.map((one) => at.get(one))].slice(0, MOST_NOTES)) {
         const got = await knowledge.read(file.path);
         if (!got.ok) continue;
         const lines = linesOf(got.content);
         const own = aboutOf(lines);
-        texts.push({ path: file.path, rel: file.rel, title: own.title || file.title, about: own.about, content: got.content, matches: matched.get(file.path)?.length ? matched.get(file.path) : matchingLines(lines, weights, own.body) });
+        const now = matched.get(file.path)?.length ? matched.get(file.path) : matchingLines(lines, weights, own.body);
+        const had = given.get(file.path);
+        texts.push({
+          path: file.path, rel: file.rel, title: own.title || file.title, about: own.about, content: got.content,
+          matches: [...new Set([...now, ...(earlier.get(file.path) || [])])],
+          version: got.modified, had: had?.version === got.modified ? had.lines : undefined, // changed since: given anew
+        });
       }
-      return { message: messageFor({ question, notes: texts, before, mark: crypto.randomBytes(6).toString('hex') }), paths: texts.map((one) => one.path) };
+      const { message, gave } = messageFor({ question, notes: texts, before, words, knows: given.size > 0, mark: crypto.randomBytes(6).toString('hex') });
+      return { message, notes: texts, gave: texts.filter((one) => gave.has(one.path)).map(({ path: file, version }) => ({ path: file, version, lines: gave.get(file) })) };
     }
 
     /** The places under the answer, or else those in it, whose lines are there. */
@@ -213,9 +246,13 @@ function registerAskNotes({
     return known.filter((one) => isPlace(one) && isInside(spelling(one), spelling(dir))).sort((a, b) => b.length - a.length)[0] || dir;
   }
 
-  function full(data) {
+  function full(data, sender) {
     const question = questionIn(data);
-    const { folder } = folderNow();
+    const answer = typeof data.answer === 'string' ? data.answer.replace(/\0/g, '').slice(0, MOST_ANSWER) : '';
+    // An answer belongs to the folder it is from, also when another one was chosen since.
+    const { folder: now } = folderNow();
+    const asked = answer.trim() && chosen().folders.find((one) => one.path === windows.get(sender.id)?.folder);
+    const folder = asked || now;
     const at = new Set(folder.files.map((file) => file.path));
     const sources = (Array.isArray(data.sources) ? data.sources : [])
       .filter((one) => at.has(one?.path) && Number.isSafeInteger(one.n) && one.n > 0).slice(0, MOST_SOURCES).map(({ path: file, n }) => ({ path: file, n }));
@@ -223,7 +260,7 @@ function registerAskNotes({
       folder: startFolder(folder.path),
       prompt: fullSessionPrompt({
         question, sources, folder: folder.path,
-        answer: typeof data.answer === 'string' ? data.answer.replace(/\0/g, '').slice(0, MOST_ANSWER) : '',
+        answer,
         readme: folder.files.find((file) => file.rel.toLowerCase() === 'readme.md')?.path,
       }),
     };
@@ -234,7 +271,7 @@ function registerAskNotes({
     stop: (data, sender) => { windows.get(sender.id)?.answerer.stop(data.askId); return {}; },
     end: (_data, sender) => {
       const mine = windows.get(sender.id);
-      if (mine) { mine.latest = 0; mine.answerer.end(); }
+      if (mine) { mine.latest = 0; mine.folder = null; mine.found.clear(); mine.answerer.end(); }
       return {};
     },
   };
@@ -260,4 +297,4 @@ function registerAskNotes({
   };
 }
 
-module.exports = { registerAskNotes, ASK_NOTES, MODELS };
+module.exports = { registerAskNotes, forgetTool, ASK_NOTES, MODELS };

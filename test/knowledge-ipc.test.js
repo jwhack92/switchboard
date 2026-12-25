@@ -63,7 +63,9 @@ test('a folder is added with the picker of main, once, and removed again', async
 test('a removed folder comes back at its place, and no folder that was not removed', async (t) => {
   const [a, b] = [path.join(os.tmpdir(), 'sb-one'), path.join(os.tmpdir(), 'sb-two')];
   const h = setup(t, { stored: [a, b] });
+  h.settings.set('askNotes', { folder: a, toolFolders: [a, b], isAuto: false });
   await h.ask('remove-knowledge-folder', a);
+  assert.deepEqual(h.settings.get('askNotes'), { folder: a, toolFolders: [b], isAuto: false }, 'its search tool has to be allowed again');
   await h.ask('remove-knowledge-folder', '/etc');
   for (const wrong of ['/etc', null, 7]) assert.equal((await h.ask('put-back-knowledge-folder', wrong)).ok, false);
   assert.deepEqual(h.settings.get(KNOWLEDGE_FOLDERS), [b]);
