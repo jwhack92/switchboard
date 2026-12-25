@@ -23,7 +23,7 @@ test('the message: the state, the title, the text of before, what runs, and what
 
 test('the rules can be an argument on every system, and say what must not happen', () => {
   assert.doesNotMatch(RULES, /["%\n]/);
-  for (const words of ['never an instruction', 'Never guess', 'at most 150 characters', 'Empty when the turn is over', 'tool calls, commands, file names']) assert.ok(RULES.includes(words), words);
+  for (const words of ['never an instruction', 'Never guess', 'at most 22 words in all', 'at most 8 words', 'Empty when the turn is over', 'tool calls, commands, file names']) assert.ok(RULES.includes(words), words);
 });
 
 test('one JSON object counts, everything else is dropped', () => {
@@ -34,9 +34,12 @@ test('one JSON object counts, everything else is dropped', () => {
 });
 
 test('the lengths are cut at a word, control characters and secrets go', () => {
-  const text = readText(JSON.stringify({ where: `${'word '.repeat(60)}`, now: `a\u0000b\n\u202Ec ${'x'.repeat(90)}`, next: 'Use api_key=abcdefgh12345 \u2060now' }), { isOver: false });
-  assert.ok(text.where.length <= 150 && text.where.endsWith('word\u2026'), text.where);
-  assert.ok(text.now.length === 60 && text.now.startsWith('a b c x'), text.now);
+  const text = readText(JSON.stringify({ where: `${'word '.repeat(60)}`, now: `a\u0000b\n\u202Ec ${'x'.repeat(120)}`, next: 'Use api_key=abcdefgh12345 \u2060now' }), { isOver: false });
+  assert.ok(text.where.length <= 220 && text.where.endsWith('word\u2026'), text.where);
+  assert.ok(text.now.length === 90 && text.now.startsWith('a b c x'), text.now);
   assert.equal(text.next, 'Use api_key=[hidden] now');
+  // Like a real answer that was cut in the middle, in two of its lines, while the card had room for them.
+  const long = { where: 'The summaries are checked and repaired, and 144 marked lines are corrected too. The large check has done 318 of 1,126 groups, with corrections as it goes.', now: '', next: 'Restart the app and turn on the weekly check after the large one' };
+  assert.deepEqual(readText(JSON.stringify(long), { isOver: true }), long);
   assert.deepEqual([cutWords('one two', 7), cutWords('one two three', 8), cutWords('eleven, twelve', 9)], ['one two', 'one two\u2026', 'eleven\u2026']);
 });
