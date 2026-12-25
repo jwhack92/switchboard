@@ -15,7 +15,7 @@ const { fill, SESSIONS } = require('./quits');
 
 const ABOVE = os.constants.priority.PRIORITY_ABOVE_NORMAL;
 const LOOK_MS = 2000;
-const WAY = process.env.WAY || 'asis'; // asis, late, nodebug, nofolder
+const WAY = process.env.WAY || 'asis'; // asis, late, nodebug, noreload
 const MOST = 0.3; // of one core. With the fault it is 0.6 to 0.95 for each folder, for as long as the app runs.
 
 async function runChecks(run, out, results) {
@@ -68,9 +68,10 @@ async function runChecks(run, out, results) {
       await picture();
     });
 
-    if (false) await check('a page that was away comes first again when it is back, and after a reload', async () => {
+    await check('a page that was away comes first again when it is back, and after a reload', async () => {
       // With the focus of the debugger (app.js) a page counts as seen, whatever its window does.
       await page.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+      if (WAY === 'nodebug') { await page.send('Emulation.setFocusEmulationEnabled', { enabled: true }); await page.send('Page.reload'); await sleep(1500); return; }
       await inMain(`require('electron').BrowserWindow.getAllWindows()[0].minimize()`);
       await waitFor('the page to be out of sight', () => page.eval('document.hidden'), 8000);
       await sleep(500);
@@ -80,7 +81,7 @@ async function runChecks(run, out, results) {
       await pageFirst('when it is back');
       await sleep(500); // and it stays so
       await pageFirst('a while later');
-      await inMain(`void require('electron').BrowserWindow.getAllWindows()[0].webContents.reload()`);
+      if (WAY !== 'noreload') await inMain(`void require('electron').BrowserWindow.getAllWindows()[0].webContents.reload()`);
       await sleep(1500);
       await pageFirst('after a reload');
     });

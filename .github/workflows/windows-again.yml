@@ -68,7 +68,7 @@ jobs:
           npm run bundle:codemirror
           declare -A good bad; ok=0; until=$((SECONDS + 1080)); n=0
           while [ $SECONDS -lt $until ]; do
-            for way in asis late nodebug nofolder; do
+            for way in asis late nodebug noreload; do
               n=$((n+1))
               if WAY=$way node scripts/smoke/run.js --keys-first --out smoke-output/now > one.log 2>&1; then good[$way]=$((${good[$way]:-0}+1)); else
                 bad[$way]=$((${bad[$way]:-0}+1)); ok=1
@@ -77,7 +77,7 @@ jobs:
               rm -rf smoke-output/now
             done
           done
-          for way in asis late nodebug nofolder; do echo "NOTE total $way: ${good[$way]:-0} good, ${bad[$way]:-0} bad" >> smoke.log; done
+          for way in asis late nodebug noreload; do echo "NOTE total $way: ${good[$way]:-0} good, ${bad[$way]:-0} bad" >> smoke.log; done
           echo "PASS end" >> smoke.log
           cat smoke.log
           exit $ok
