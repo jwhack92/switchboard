@@ -33,7 +33,7 @@ function setup({ byHand = false, launch, ...more } = {}) {
   h.ask = async (askId, more) => {
     h.answerer.ask({
       askId, question: `q${askId}`, folder: '/kb', model: 'small', isFollowUp: false, nameOf: (file) => file,
-      sourcesOf: async (block) => (block ? [{ path: 'a', n: 1, to: 1 }] : []),
+      isThere: async () => !h.isGone, sourcesOf: async (block) => (block ? [{ path: 'a', n: 1, to: 1 }] : []),
       prepare: async ({ given, before, earlier }) => {
         h.prepared.push({ given: [...given.keys()], before, earlier: [...earlier.keys()] });
         const notes = ['a.md', 'b.md'].map((file) => ({ path: file, version: 1, lines: [1], matches: [1] }));
@@ -258,6 +258,7 @@ test('all starts are stopped: before, while it starts, and while it answers', as
   next.emit('exit', null);
   assert.deepEqual(h.told.filter((event) => event.kind === 'failed').map((event) => event.error), Array(3).fill('All starts are stopped, so Claude is not asked.'));
   assert.equal(h.vetoes, 2, 'the third was asked already');
+  assert.ok(h.used.at(-1).input > 0, 'and what was sent to it was paid');
 });
 
 test('a program that is not there, cannot start or cannot be recorded', async () => {
@@ -268,7 +269,13 @@ test('a program that is not there, cannot start or cannot be recorded', async ()
   (await h.ask(1)).emit('error', Object.assign(new Error('x'), { code: 'ENOENT' }));
   (await h.ask(2)).emit('error', Object.assign(new Error('x'), { code: 'NOT_RECORDED' }));
   assert.match(h.told.at(-1).error, /list of running programs/);
-  assert.deepEqual(h.told.filter((event) => event.kind === 'failed').length, 2);
+  assert.deepEqual(h.told.filter((event) => event.kind === 'failed').length, 1, 'the first was not waited for any more');
+  for (const [isGone, words] of [[false, 'Claude Code could not be started.'], [true, 'This folder does not answer now.']]) {
+    h.isGone = isGone;
+    (await h.ask(3)).emit('error', Object.assign(new Error('x'), { code: 'ENOENT' }));
+    await tick();
+    assert.equal(h.told.at(-1).error, words);
+  }
   assert.equal(h.answerer.isRunning(), false);
 });
 

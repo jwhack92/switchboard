@@ -10,6 +10,7 @@
 // only where the user allowed it. main.js refuses the key of this setting in the channels that write settings.
 // Questions and answers are kept in memory only, and never logged.
 
+const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
@@ -25,6 +26,7 @@ const MODELS = [
   { id: 'claude-sonnet-5-6', name: 'Sonnet 5.6' },
   { id: 'claude-opus-5-6', name: 'Opus 5.6' },
 ];
+const SILENT = 'This folder does not answer now.';
 const MOST_QUESTION = 4000;
 const MOST_ANSWER = 20_000;
 
@@ -84,6 +86,7 @@ function registerAskNotes({
     };
   }
 
+  const isThere = async (dir) => await answers(dir) && !!(await fs.promises.stat(dir).catch(() => null))?.isDirectory();
   const hasTool = async (dir) => await answers(dir) && !!await toolOf(dir);
 
   const launch = launcher({ claudeProgram, planClaude });
@@ -155,7 +158,7 @@ function registerAskNotes({
     let tool = null;
     let why = ''; // the tool that was allowed is not asked
     if (usesTool && haltedNow()) why = 'All starts are stopped, so the search tool of this folder was not run.';
-    else if (usesTool && !await answers(folder.path)) why = 'This folder does not answer now.';
+    else if (usesTool && !await answers(folder.path)) why = SILENT;
     else if (usesTool && !(tool = await toolOf(folder.path))) why = 'The search tool of this folder (_kb/kb.py) is not there any more.';
     const found = await findNotes({
       question, files: folder.files, read: knowledge.read, findRows, log,
@@ -168,7 +171,8 @@ function registerAskNotes({
     finds.delete(question);
     finds.set(question, new Map(found.notes.map((note) => [note.path, note.lines.map((one) => one.n)])));
     if (finds.size > MOST_FINDS) finds.delete(finds.keys().next().value);
-    if (!found.notes.length && !found.why && ['missing', 'failed'].includes(folder.state)) found.why = 'This folder does not answer now.';
+    // It can have gone since it was read last. That is the reason then, whatever is said of its tool.
+    if (!found.notes.length && (['missing', 'failed'].includes(folder.state) || !await isThere(folder.path))) found.why = SILENT;
     if (!found.notes.length && !found.why && knowledge.isReading()) found.why = 'The notes are still being read. Try again in a moment.';
     return found;
   }
@@ -202,6 +206,7 @@ function registerAskNotes({
           version: got.modified, had: had?.version === got.modified ? had.lines : undefined, // changed since: given anew
         });
       }
+      if (notes.length && !texts.length && !given.size) throw new Error('none of the notes');
       const { message, gave } = messageFor({ question, notes: texts, before, words, knows: given.size > 0, mark: crypto.randomBytes(6).toString('hex') });
       return { message, notes: texts, gave: texts.filter((one) => gave.has(one.path)).map(({ path: file, version }) => ({ path: file, version, lines: gave.get(file) })) };
     }
@@ -229,7 +234,7 @@ function registerAskNotes({
         sender.send('ask-notes-said', { askId, kind: 'done', text: 'No note was found for this question.', sources: [], found: false });
         return;
       }
-      mine.answerer.ask({ askId, question, folder: folder.path, model, isFollowUp, prepare, sourcesOf, nameOf: (file) => spelling(path.resolve(folder.path, file)) });
+      mine.answerer.ask({ askId, question, folder: folder.path, model, isFollowUp, prepare, sourcesOf, isThere: () => isThere(folder.path), nameOf: (file) => spelling(path.resolve(folder.path, file)) });
     });
     return { askId };
   }

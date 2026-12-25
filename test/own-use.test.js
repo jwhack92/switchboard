@@ -32,6 +32,19 @@ test('an answer that was ended counts as far as it was told, a message in severa
   assert.equal(spent.lost(), null);
 });
 
+test('with the pieces of an answer its input is known before its first word, and the words that came count', () => {
+  const spent = createSpent('claude-haiku-5-5');
+  const piece = (event) => spent.heard({ type: 'stream_event', event });
+  piece({ type: 'message_start', message: { id: 'a', usage: usage(1000, 1) } });
+  let lost = spent.lost(80, 400);
+  assert.deepEqual([lost.input, lost.cached, lost.output], [1000, 5, 100]);
+  piece({ type: 'message_start', message: { id: 'b', usage: usage(1000, 1) } });
+  piece({ type: 'message_delta', usage: { output_tokens: 70 } });
+  spent.heard({ type: 'assistant', message: { id: 'b', usage: usage(1000, 1) } });
+  lost = spent.lost(80, 8);
+  assert.deepEqual([lost.input, lost.output], [1000, 70], 'one message, told in three lines');
+});
+
 test('the sums of today, 7 days and 30 days, by purpose', () => {
   let nowMs = NOON - 40 * DAY;
   let stored = null;

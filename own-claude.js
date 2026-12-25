@@ -60,17 +60,24 @@ const tokensOf = (usage) => ({
  * process has cost since it began: the difference is what this one cost.
  *   heard(event)   every line it says
  *   result(event)  the line that ends an answer → { model, input, cached, written, output, usd }
- *   lost(sent)     an answer that was ended before that line: its tokens as far as they were told, else about what
- *                  `sent` characters are; null when it is neither. usd: at list price, null when the model has none here
+ *   lost(sent, said)  an answer that was ended before that line: its tokens as far as they were told, else about what
+ *                  `sent` characters are, and at least about the `said` ones that came; null when nothing is known of
+ *                  what was sent. usd: at list price, null when the model has none here
  */
 function createSpent(model) {
   let sofar = 0;
   let open = new Map(); // id of a message → its tokens; the same message comes in several lines
+  let streamed = null;  // the id of the one that comes in pieces now
+  const told = (id, tokens) => open.set(id, { ...tokens, output: Math.max(tokens.output, open.get(id)?.output || 0) });
 
   return {
     heard(event) {
       const usage = event?.type === 'assistant' && event.message?.usage;
-      if (usage) open.set(event.message.id || open.size, tokensOf(usage));
+      if (usage) told(event.message.id || open.size, tokensOf(usage));
+      // With the pieces its input is known before the first word, and its output with the last one.
+      const piece = event?.type === 'stream_event' && event.event;
+      if (piece?.type === 'message_start' && piece.message?.usage) told(streamed = piece.message.id || open.size, tokensOf(piece.message.usage));
+      else if (piece?.type === 'message_delta' && piece.usage && open.has(streamed)) told(streamed, { ...open.get(streamed), output: count(piece.usage.output_tokens) });
     },
     result(event) {
       const total = count(event.total_cost_usd);
@@ -79,11 +86,12 @@ function createSpent(model) {
       open = new Map();
       return { model, ...tokensOf(event.usage), usd };
     },
-    lost(sent = 0) {
+    lost(sent = 0, said = 0) {
       if (!open.size && sent) open.set('', { ...NOTHING, input: Math.ceil(sent / LETTERS) });
       if (!open.size) return null;
       const sum = { ...NOTHING };
       for (const one of open.values()) for (const name of Object.keys(sum)) sum[name] += one[name];
+      sum.output = Math.max(sum.output, Math.ceil(said / LETTERS));
       open = new Map();
       const weights = weightsFor(model);
       const usd = estimateUsd(weightedTokens({ input: sum.input, output: sum.output, cache_read: sum.cached, cache_write_5m: sum.written }, weights), weights);
