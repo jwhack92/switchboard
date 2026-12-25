@@ -581,7 +581,7 @@ contextBridge.exposeInMainWorld('api', {
   onCardText: (callback) => ipcRenderer.on('card-text', (_event, text) => callback(text)),
   // Where each of them compacts, in tokens: { [id]: { at, isMeasured } }, without those nobody knows it of (compact-points.js).
   compactPoints: (sessionIds) => ipcRenderer.invoke('compact-points', sessionIds),
-  // One that changed: { sessionId, at, isMeasured }.
+  // One that changed: { sessionId, at, isMeasured }. at 0: nobody knows it any more.
   onCompactPoint: (callback) => ipcRenderer.on('compact-point', (_event, point) => callback(point)),
   // What Claude Code cost that the app ran for itself: { today, week, month }, each { cards, notes, speech } of { runs, tokens, usd } (own-use.js).
   ownUse: () => ipcRenderer.invoke('own-use'),

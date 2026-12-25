@@ -69,7 +69,8 @@ async function fromEnd(file) {
     else if (line.includes(SAID)) {
       const set = windowIn(line);
       if (set && !has(state.sets, set.model)) state.sets[set.model] = { window: set.window, ms: set.ms };
-      if (state.model && has(state.sets, state.model)) break;
+      // A compaction that came right after it is still to be told of which model it was.
+      if (!loose && state.model && has(state.sets, state.model)) break;
     }
   }
   return state;

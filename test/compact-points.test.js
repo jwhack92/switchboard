@@ -39,6 +39,7 @@ test('a window that was set later counts instead, one set before does not', asyn
   assert.deepEqual(await pointOf(t, answer(), compacted(367_000), answer(), told('Opus 5.6 set to 700k tokens'), answer()), [700_000 - RESERVE, false]);
   assert.deepEqual(await pointOf(t, answer(), told('Opus 5.6 unchanged: 1m tokens (from settings)')), [1_000_000 - RESERVE, false]);
   assert.deepEqual(await pointOf(t, answer(), told('Opus 5.6 set to 700k tokens'), answer(), compacted(367_000), answer()), [367_000, true]);
+  assert.deepEqual(await pointOf(t, answer(), told('Opus 5.6 set to 400k tokens'), compacted(372_000), answer()), [372_000, true], 'compacted right after it was set');
   assert.equal(await pointOf(t, answer(), compacted(367_000), answer(), told('Opus 5.6 set to auto'), answer()), null, 'then nobody can say');
 });
 
@@ -132,4 +133,46 @@ test('read once, then only when there is more, and told when it is another numbe
   h.points.shutdown();
   h.points.noteTranscript('p/a.jsonl');
   assert.equal(h.timers.length, 0);
+});
+
+test('a compaction under another window than the one set now says nothing of other sessions', async () => {
+  const h = setup({ settings: { modelSettings: { [M]: { autoCompactWindow: 400_000 } } } });
+  h.facts.set('before', facts(468_000));
+  h.facts.set('own', facts(668_000, Date.now(), { sets: { [M]: { window: 700_000, ms: 1 } } }));
+  h.facts.set('new', facts(0));
+  assert.deepEqual(await h.points.points(['before', 'own']), { before: { at: 468_000, isMeasured: true }, own: { at: 668_000, isMeasured: true } });
+  assert.deepEqual(await h.points.points(['new']), { new: { at: 368_000, isMeasured: false } });
+  h.facts.set('late', facts(371_000, Date.now() - 5000));
+  h.facts.set('new2', facts(0));
+  await h.points.points(['late']);
+  assert.equal((await h.points.points(['new2'])).new2.at, 371_000, 'one under the window of now does');
+  const free = setup({});
+  free.facts.set('own', facts(668_000, Date.now(), { sets: { [M]: { window: 700_000, ms: 1 } } }));
+  free.facts.set('new', facts(0));
+  await free.points.points(['own']);
+  assert.deepEqual(await free.points.points(['new']), {}, 'its own window, and none is in the settings');
+});
+
+test('one that rests hears of a new setting and of a new measure, without its transcript being read again', async () => {
+  const h = setup({ settings: { autoCompactWindow: 400_000 } });
+  h.facts.set('rests', facts(0));
+  h.facts.set('works', facts(0));
+  await h.points.points(['rests', 'works']);
+  const reads = h.reads.length;
+  const more = async () => { h.points.noteTranscript('p/works.jsonl'); await h.timers.shift()(); };
+  h.settings = { autoCompactWindow: 700_000 };
+  assert.equal((await h.points.points(['rests'])).rests.at, 668_000, 'asked again');
+  h.settings = { autoCompactWindow: 500_000 };
+  await more();
+  const told = () => Object.fromEntries(h.sent.splice(0).map(([, { sessionId, ...point }]) => [sessionId, point]));
+  assert.deepEqual(told(), { rests: { at: 468_000, isMeasured: false }, works: { at: 468_000, isMeasured: false } });
+  h.facts.set('works', facts(471_000));
+  await more();
+  assert.deepEqual(told(), { rests: { at: 471_000, isMeasured: false }, works: { at: 471_000, isMeasured: true } });
+  h.settings = { autoCompactEnabled: false };
+  await more();
+  assert.deepEqual(told(), { rests: { at: 0, isMeasured: false }, works: { at: 0, isMeasured: false } }, 'it never compacts by itself now');
+  await more();
+  assert.deepEqual(told(), {});
+  assert.deepEqual(h.reads.slice(reads).map(([id]) => id), ['works', 'works', 'works', 'works']);
 });

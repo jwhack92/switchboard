@@ -5,7 +5,8 @@
 // The transcript tells it best (session-compact-read.js, on the thread of session-files.js): the size the
 // conversation had when Claude Code compacted it by itself, or the window /autocompact set after that. For one
 // that was never compacted: what was measured last in another session with the same model and the same windows,
-// else the window in the settings of Claude Code, which has one for each model besides the common one. Claude Code
+// else the window in the settings of Claude Code, which has one for each model besides the common one. A new setting
+// or a new measure counts at once for those that rest, too: only their transcripts are not read again. Claude Code
 // begins a little before the window is full: RESERVE, the middle of 77 compactions with a window of 400,000.
 
 const { plainModel } = require('./session-compact-read');
@@ -36,6 +37,16 @@ function ownPoint(state, size) {
   return auto && { at: auto.at, isMeasured: true, ms: auto.ms };
 }
 
+/**
+ * Whether it was compacted under the window that is set now, so that its size says something of other sessions. A
+ * transcript does not tell the window of then, but one of another window lies far from where this one ends.
+ */
+function isOfSetting(at, set, window, size) {
+  if (set && set.window !== window) return false; // its own /autocompact, and another setting since
+  const full = Math.min(window || Infinity, size || Infinity);
+  return at <= full && (!window || at > full - 2 * RESERVE);
+}
+
 const beforeFull = (window, size) => (size ? Math.min(window, size) : window) - RESERVE;
 
 /**
@@ -49,6 +60,7 @@ function createCompactPoints({ registry, log, readFacts, claudeSettings, windowS
   let measured = {};
   try { measured = { ...load() }; } catch (err) { log.error('[compact] not read:', err.message); }
   let isClosed = false;
+  let basis = '';           // what the points were made from last, besides the transcripts
 
   function stateOf(id) {
     const state = known.get(id) || { facts: null, isNew: true, point: null, timer: null, reading: null };
@@ -62,7 +74,7 @@ function createCompactPoints({ registry, log, readFacts, claudeSettings, windowS
     if (setting.isOff) return null;
     const own = ownPoint({ model, ...facts }, size);
     const other = Object.hasOwn(measured, model) ? measured[model] : null;
-    if (own?.isMeasured && own.ms > (other?.ms || 0)) {
+    if (own?.isMeasured && own.ms > (other?.ms || 0) && isOfSetting(own.at, Object.hasOwn(facts.sets, model) && facts.sets[model], setting.window, size)) {
       measured[model] = { at: own.at, ms: own.ms, window: setting.window, size };
       try { save(measured); } catch (err) { log.error('[compact] not saved:', err.message); }
     }
@@ -77,9 +89,34 @@ function createCompactPoints({ registry, log, readFacts, claudeSettings, windowS
     const facts = await readFacts(id, state.facts);
     if (!facts || facts.error) { state.isNew = true; return state.point; }
     state.facts = facts;
-    const [settings, size] = await Promise.all([claudeSettings(), windowSize(id)]);
-    state.point = facts.model ? pointOf(facts, settingFor(settings, facts.model), size) : null;
+    await figure(id, state, await claudeSettings());
     return state.point;
+  }
+
+  /** The point by what is known of its transcript. */
+  async function figure(id, state, settings) {
+    const size = await windowSize(id);
+    state.point = state.facts.model ? pointOf(state.facts, settingFor(settings, state.facts.model), size) : null;
+  }
+
+  const told = (point) => JSON.stringify(point);
+  /** at: 0 when nobody can say it any more. */
+  function tell(id, { point }, before) {
+    if (!isClosed && told(point) !== before) registry.broadcast('compact-point', { sessionId: id, ...(point || { at: 0, isMeasured: false }) });
+  }
+
+  /** The settings or what was measured last can be others than the last time: then the points of all are looked at. */
+  async function lookAtAll(settings) {
+    const { autoCompactEnabled, autoCompactWindow, modelSettings } = settings || {};
+    const basisOf = () => JSON.stringify([measured, autoCompactEnabled, autoCompactWindow, modelSettings]);
+    while (!isClosed && basis !== basisOf()) { // one of them can bring a newer measure
+      basis = basisOf();
+      await Promise.all([...known].filter(([, state]) => state.facts).map(async ([id, state]) => {
+        const before = told(state.point);
+        await figure(id, state, settings);
+        tell(id, state, before);
+      }));
+    }
   }
 
   /** One reading of a session at a time. */
@@ -94,8 +131,9 @@ function createCompactPoints({ registry, log, readFacts, claudeSettings, windowS
   /** { id: { at, isMeasured } }. A session is not in it when nobody can say it: then its window is all there is to show. */
   async function points(asked) {
     const ids = [...new Set(Array.isArray(asked) ? asked : [])].filter((id) => typeof id === 'string' && id).slice(0, MOST_ASKED);
-    const found = await Promise.all(ids.map(async (id) => [id, known.get(id)?.isNew === false && !known.get(id).reading ? stateOf(id).point : await read(id)]));
-    return Object.fromEntries(found.filter(([, point]) => point));
+    await Promise.all(ids.map((id) => (known.get(id)?.isNew === false && !known.get(id).reading ? stateOf(id) : read(id))));
+    if (ids.length) await lookAtAll(await claudeSettings());
+    return Object.fromEntries(ids.map((id) => [id, known.get(id)?.point]).filter(([, point]) => point));
   }
 
   /** The transcript of a session has more, as the watch on the projects folder reports it: "folder/id.jsonl". */
@@ -109,9 +147,10 @@ function createCompactPoints({ registry, log, readFacts, claudeSettings, windowS
     state.timer = setTimer(async () => {
       state.timer = null;
       if (isClosed || !state.isNew) return;
-      const before = JSON.stringify(state.point);
-      const point = await read(id);
-      if (!isClosed && point && JSON.stringify(point) !== before) registry.broadcast('compact-point', { sessionId: id, ...point });
+      const before = told(state.point);
+      await read(id);
+      tell(id, state, before);
+      await lookAtAll(await claudeSettings());
     }, READ_APART_MS);
     state.timer?.unref?.();
   }
