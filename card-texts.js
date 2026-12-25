@@ -27,7 +27,8 @@ const MOST_FAILURES = 3;
 const PAUSE_MS = 30 * 60_000;
 const LOOK_AGAIN_MS = 60_000;          // whether a limit is over, or starts are allowed again
 const MOST_TRIES = 2;                  // for the same words
-const OF_THE_WORDS = ['long', 'too much', 'empty']; // these errors come again with the same words; with any other Claude was not reached
+const OF_THE_WORDS = ['too much', 'empty']; // these errors come again with the same words; with any other Claude was not reached
+const LONGEST_WAIT_MS = 2 * 60 * 60_000; // then it was, but refuses these words, or it is away for long
 const MOST_UNREAD = 3;                 // readings in a row that failed; after them only when more is written
 const MOST_KEPT = 200;
 const MOST_CARDS = 200;
@@ -193,13 +194,13 @@ function createCardTexts({
 
   /**
    * The old text stays. The same words are tried once more, and after that only new ones. When Claude was not
-   * reached that says nothing of the words: they are tried again after a longer while.
+   * reached that says nothing of the words: they are tried again after a while, which gets longer up to two hours.
    */
   function failed(id, state, wordsMs, { error, isLimit }) {
     if (state.triedMs !== wordsMs) Object.assign(state, { tries: 0, hopeless: 0 });
     state.tries += 1;
     if (!error || OF_THE_WORDS.includes(error)) state.hopeless += 1;
-    state.laterMs = state.tries >= MOST_TRIES ? now() + PAUSE_MS : 0;
+    state.laterMs = state.tries >= MOST_TRIES ? now() + Math.min(PAUSE_MS * 2 ** (state.tries - MOST_TRIES), LONGEST_WAIT_MS) : 0;
     state.triedMs = wordsMs;
     state.isNew = true;
     // It is from the middle of a turn that is over, and nothing else would come in its place: what Claude wrote last says more.

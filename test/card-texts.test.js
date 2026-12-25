@@ -200,20 +200,35 @@ test('a failure: the old text stays, the same words are tried twice, and three i
 });
 
 test('while Claude is not reached the same words are tried again, now and then, and a text comes as soon as it is', async () => {
-  for (const answer of [{ error: 'refused' }, { error: 'died' }, { error: 'refused', isLogin: true }]) {
+  for (const answer of [{ error: 'refused' }, { error: 'died' }, { error: 'long' }, { error: 'refused', isLogin: true }]) {
     const h = setup();
     h.answer = () => answer;
     await resting(h, 'a', 'b');
     await h.pass(5 * HOUR_MS);
-    assert.ok(h.asked.length >= 8 && h.asked.length <= 24, String(h.asked.length));
+    assert.ok(h.asked.length >= 6 && h.asked.length <= 14, String(h.asked.length));
     h.answer = null;
-    await h.pass(HOUR_MS);
+    await h.pass(2.5 * HOUR_MS);
     const { texts } = await h.cards(['a', 'b']);
     assert.deepEqual([texts.a?.where, texts.b?.where], ['T-a stands.', 'T-b stands.']);
     const { length } = h.asked;
     await h.pass(5 * HOUR_MS);
     assert.equal(h.asked.length, length);
   }
+});
+
+test('words that Claude refuses each time are not sent again more than about every two hours', async () => {
+  const h = setup();
+  h.answer = () => ({ error: 'refused' });
+  await resting(h, 'a');
+  await h.pass(24 * HOUR_MS);
+  assert.ok(h.asked.length <= 16, String(h.asked.length));
+  const { length } = h.asked;
+  h.answer = null;
+  await h.say('a');
+  await h.is('a', works(h.nowMs));
+  await h.is('a', rests(h.nowMs));
+  await h.pass(3 * MIN);
+  assert.equal(h.asked.length, length + 1, 'the end of another turn waits for nothing');
 });
 
 test('with many sessions a failure for all is 3 tries and then one in 30 minutes', async () => {
