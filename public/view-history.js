@@ -27,7 +27,7 @@
 //   history-page.js: historyKeyPlace, historyIsCovered
 //   note-view.js: openedNote, viewOfNote, placeInNote, updateNoteNav
 //   note-graph-view.js: noteGraph
-//   grid-view.js, projects-view.js, task-runner.js, jsonl-viewer.js, agents-page.js,
+//   grid-view.js, projects-view.js, task-runner.js, jsonl-viewer.js, agents-page.js, ask-page.js,
 //   settings-panel.js, dialogs.js: the function that opens each view
 
 const VIEW_HISTORY_MAX = 50;
@@ -182,6 +182,7 @@ function viewOnScreen() {
   if (isViewShown(jsonlViewer)) return historySessionId && { kind: 'messages', id: historySessionId, sessionId: historySessionId };
   if (isViewShown(planViewer) || isViewShown(memoryViewer)) return openedNote && viewOfNote(openedNote);
   if (isViewShown(statsViewer)) return { kind: 'stats', id: '' };
+  if (globalThis.AskPage?.isOpen()) return { kind: 'ask', id: '' };
   if (isViewShown(projectViewer)) return selectedProject() ? { kind: 'project', id: selectedProject().id } : null;
   if (!isViewShown(terminalArea)) return null;
   if (activeTaskView) return { kind: 'task', id: taskViewKey(activeTaskView.projectPath, activeTaskView.label), ...activeTaskView };
@@ -219,8 +220,14 @@ function showStats() {
   else clickTab('stats');
 }
 
+/** The terminals again. From Ask, opened beside the list of the notes, that list stays with what is searched in it. */
+function backToTerminals(sessionId) {
+  if (window.AskPage?.isBesideList()) hideAllViewers();
+  else showTerminalArea(sessionId);
+}
+
 async function showGrid(sessionId) {
-  showTerminalArea(sessionId);
+  backToTerminals(sessionId);
   if (!gridViewActive) showGridView();
   // It was empty when it was left, or a session was opened in it a moment before that.
   if (!sessionId && gridCards.has(activeSessionId)) sessionId = activeSessionId;
@@ -233,7 +240,7 @@ async function showPastView(view) {
   if (view.kind !== 'graph') closeNoteGraph({ focus: false });
   switch (view.kind) {
     case 'session':
-      showTerminalArea(view.id);
+      backToTerminals(view.id);
       if (gridViewActive) hideGridView();
       // Not openSession: it starts one that has ended behind its last output.
       showSession(view.id);
@@ -241,7 +248,7 @@ async function showPastView(view) {
       return undefined;
     case 'grid': return showGrid(view.id);
     case 'task':
-      showTerminalArea(null);
+      backToTerminals(null);
       return showTaskLog(view.projectPath, view.label);
     case 'agents':
     case 'messages':
@@ -259,6 +266,7 @@ async function showPastView(view) {
       clickTab('projects');
       return selectProject(view.id, { tab: projectTab(view.id) });
     case 'stats': return showStats();
+    case 'ask': return window.AskPage.show();
     case 'settings': return returnToSettings(view.scope, view.projectPath) ? undefined : openSettingsViewer(view.scope, view.projectPath);
     default: return undefined;
   }
@@ -308,12 +316,12 @@ function leaveMessages(e) {
   goInViewHistory(-1);
 }
 
-/** "Close" of a message history and of the Agents page: to what was there before all of them, in one click. */
-async function closeMessages() {
+/** "Close" of a message history and of the Agents page: to what was there before all of them, in one click. kinds: for another page (ask-page.js). */
+async function closeMessages(kinds = TRANSCRIPTS) {
   closeOpenMenus();
   ignoreHeldKey(); // Enter on the button would go on into the terminal
-  if (await viewHistory.leaveKinds(TRANSCRIPTS)) return;
-  showTerminalArea(activeSessionId);
+  if (await viewHistory.leaveKinds(kinds)) return;
+  backToTerminals(activeSessionId);
   if (openSessions.has(activeSessionId)) showSession(activeSessionId);
   else placeholder.style.display = '';
 }

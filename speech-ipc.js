@@ -444,7 +444,7 @@ function init(ctx) {
 }
 
 module.exports = {
-  init, newTextSince, summarize, buildPrompt,
+  init, newTextSince, summarize, buildPrompt, resolveClaudeBin,
   warm,
   MAX_TURN_BYTES, RECYCLE_AFTER, MAX_CONSECUTIVE_FAILURES, RETRY_AFTER_MS,
 };

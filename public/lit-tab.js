@@ -36,7 +36,7 @@ function showTerminalsAgain() {
 function isTabCovered() {
   if (activeTab === 'sessions') return !isViewShown(terminalArea);
   if (activeTab === 'stats') return !isViewShown(statsViewer); // the grid or a session can have come by its key
-  return isViewShown(settingsViewer) || isViewShown(jsonlViewer);
+  return isViewShown(settingsViewer) || isViewShown(jsonlViewer) || !!globalThis.AskPage?.isOpen();
 }
 
 function showLitTab() {

@@ -74,6 +74,7 @@
     { id: 'sv-sidebar-strip', key: 'sidebarStrip', group: 'list', kind: 'toggle', only: 'global', label: 'Open sessions in the closed sidebar', help: 'A narrow strip with a sign for each, and its state.', words: 'icons collapsed hidden rail list' },
     { id: 'sv-project-base', key: 'projectBaseDir', group: 'list', more: true, kind: 'text', wide: true, only: 'global', placeholder: 'the last one used', label: 'Where to look for new folders', help: '“Add folder…” opens here.', words: 'project directory path default location browse' },
     { id: 'sv-knowledge', group: 'list', more: true, kind: 'list', wide: true, only: 'global', label: 'Knowledge folders', help: 'Folders of .md files for the Agent files tab, read only.', words: 'notes markdown wiki memory obsidian vault documentation' },
+    { id: 'sv-ask', group: 'list', more: true, kind: 'list', wide: true, only: 'global', label: 'Ask the knowledge base', help: 'Claude answers from the notes of one folder, and uses your plan.', words: 'question answer notes search model haiku sonnet opus python tool kb wiki' },
 
     // --- Notifications ---
     { id: 'sv-notifyNeedsYou', key: 'notifyNeedsYou', group: 'alerts', kind: 'toggle', only: 'global', label: 'Notify when a session needs you', help: 'By the system, while you are not looking at the session.', words: 'notifications desktop alerts popup toast waiting question permission silent disturb banner' },

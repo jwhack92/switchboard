@@ -10,11 +10,11 @@
 
   /** value, name, what it is. */
   const MODELS = [
+    ['fable', 'Fable', 'uses the most'],
+    ['opus', 'Opus', 'for hard work'],
+    ['sonnet', 'Sonnet', 'for everyday work'],
+    ['haiku', 'Haiku', 'quick, uses the least'],
     ['default', 'Default', 'what your account starts with'],
-    ['fable', 'Fable', ''],
-    ['opus', 'Opus', ''],
-    ['sonnet', 'Sonnet', ''],
-    ['haiku', 'Haiku', ''],
     ['opusplan', 'Opus plan', 'Opus to plan, Sonnet to do it'],
   ];
   const EFFORTS = [
@@ -36,13 +36,34 @@
     return '';
   }
 
+  const VERSION = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/;
   /** 'claude-opus-5-5' → 'Opus 5.5', with "[1m]" kept and a date left out. A short name by its own; any other as it is. */
   function modelLabel(id) {
     const text = typeof id === 'string' ? id : '';
     const short = MODELS.find(([value]) => value === text);
     if (short) return short[1];
-    const m = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?(\[1m\])?$/.exec(text);
+    const m = VERSION.exec(text);
     return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? `.${m[3]}` : ''}${m[4] ? ' [1m]' : ''}` : text;
+  }
+
+  /**
+   * The versions behind the short names, out of exact names: { newest: { opus: 'claude-opus-5-6' }, older }.
+   * older: all other names, by the order of MODELS and the newest first. Each version once: the first name of it.
+   */
+  function versionsOf(names) {
+    const found = new Map(); // what it is called -> the rest
+    for (const name of names.filter(isModelName)) {
+      const label = modelLabel(name);
+      if (found.has(label) || MODELS.some(([value]) => value === name)) continue;
+      const [, family = '', major = 0, minor = 0] = VERSION.exec(name) || [];
+      const place = MODELS.findIndex(([value]) => value === family);
+      found.set(label, { name, family, place: place < 0 ? MODELS.length : place, version: major * 100 + Number(minor) });
+    }
+    const all = [...found.values()].sort((a, b) => a.place - b.place || b.version - a.version);
+    const newest = {};
+    for (const { name, family, place } of all) if (place < MODELS.length && !name.endsWith(']')) newest[family] ||= name;
+    const taken = new Set(Object.values(newest));
+    return { newest, older: all.map(({ name }) => name).filter((name) => !taken.has(name)) };
   }
   const effortLabel = (level) => EFFORTS.find(([value]) => value === level)?.[1] || level;
   const labelOf = ({ what, value }) => (what === 'model' ? modelLabel(value) : `${effortLabel(value)} effort`);
@@ -94,7 +115,7 @@
     return '';
   }
 
-  const api = { MODELS, EFFORTS, isModelName, lineOf, modelLabel, effortLabel, labelOf, plain, readAnswer, effortWith, answerOn, echoesOn };
+  const api = { MODELS, EFFORTS, isModelName, lineOf, modelLabel, versionsOf, effortLabel, labelOf, plain, readAnswer, effortWith, answerOn, echoesOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ModelWords = api;
 })(typeof window !== 'undefined' ? window : globalThis);

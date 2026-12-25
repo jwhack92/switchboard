@@ -17,7 +17,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setI
 function boot() {
   const controls = new Element();
   controls.prepend = (el) => controls.appendChild(el);
-  const h = { controls, reads: [], chosen: [], notes: [], alerts: [], canceled: [], menu: null, use: USE, typed: null, reply: { ok: true, id: 1 }, listeners: {} };
+  const h = { controls, reads: [], chosen: [], notes: [], alerts: [], canceled: [], menu: null, use: USE, typed: null, names: ['claude-opus-5-5', 'claude-haiku-4-5', 'claude-opus-5'], reply: { ok: true, id: 1 }, listeners: {} };
   h.signals = new Map([['a', { live: true, busy: false }], ['b', { live: true, busy: false }], ['t', { live: true, isTerminal: true }]]);
   h.document = {
     hidden: false, getElementById: (id) => (id === 'terminal-header-controls' ? controls : null),
@@ -34,7 +34,7 @@ function boot() {
       api: {
         onSessionModelChanged: (fn) => { h.changedByHand = fn; },
         sessionModelUse: async (id) => { h.reads.push(id); return h.use; },
-        sessionModelNames: async () => ['claude-opus-5-5', 'claude-haiku-4-5'],
+        sessionModelNames: async () => h.names,
         sessionModelChoose: async (choice, ids) => { h.chosen.push([choice.what, choice.value, ...ids]); return h.reply; },
         messageAllCancel: (...args) => h.canceled.push(args),
       },
@@ -103,19 +103,30 @@ test('an answer for the session before is not shown at the next one', async () =
 test('the menu marks what is in use and what it was started with, and sends the choice', async () => {
   const h = boot();
   await h.choice.open('a', {});
-  assert.match(h.item('Opus').hint, /started with/);
-  assert.equal(h.item('claude-opus-5-5').hint, 'in use');
+  assert.equal(h.item('Opus 5.5').hint, 'in use \u00b7 started with \u00b7 for hard work');
+  assert.deepEqual([h.item('Opus 5.5').checked, h.item('Haiku 4.5').checked, h.item('Opus 5').checked], [true, false, false]);
   assert.equal(h.item('High').hint, 'in use');
   assert.equal(h.item('Low').checked, false);
-  h.item('Haiku').onClick();
-  h.item('claude-haiku-4-5').onClick();
+  h.item('Haiku 4.5').onClick();
+  h.item('Opus 5').onClick();
   await settle();
-  assert.deepEqual(h.chosen, [['model', 'haiku', 'a'], ['model', 'claude-haiku-4-5', 'a']]);
+  assert.deepEqual(h.chosen, [['model', 'haiku', 'a'], ['model', 'claude-opus-5', 'a']], 'the newest by its short name, which stays right');
   h.use = null;
   h.menu = null;
   await h.choice.open('a', {});
   assert.equal(h.menu, null);
   assert.match(h.notes.at(-1), /does not run/);
+});
+
+test('a version that /model named is marked, an older one too; without known versions the short names stand', async () => {
+  const h = boot();
+  h.use = { ...USE, set: 'Opus 5' };
+  await h.choice.open('a', {});
+  assert.equal(h.menu.flatMap((one) => [one, ...(one.submenu || [])]).filter((one) => one.checked).map((one) => one.label).join(), 'Opus 5,High');
+  h.names = [];
+  h.use = { ...USE, model: '', effort: '' };
+  await h.choice.open('a', {});
+  assert.equal(h.menu.slice(1, 6).map((one) => one.label).join(), 'Fable,Opus,Sonnet,Haiku,Default');
 });
 
 test('another name is looked at before it is sent', async () => {
@@ -130,10 +141,10 @@ test('a change that waits is in the button and the menu, and is taken back there
   const h = boot();
   await h.show('a');
   h.list({ state: 'waiting', reason: 'turn' });
-  assert.equal(h.button().textContent, 'Opus 5.5 \u00b7 High \u2192 Haiku');
+  assert.equal(h.button().textContent, 'Opus 5.5 \u00b7 High \u2192 Haiku 4.5');
   assert.match(h.button().title, /until its turn has ended/);
   await h.choice.open('a', {});
-  h.item('Take back: Haiku').onClick();
+  h.item('Take back: Haiku 4.5').onClick();
   assert.deepEqual(h.canceled, [[1, 9]]);
   h.list({ state: 'canceled' });
   await settle();
@@ -144,7 +155,7 @@ test('how it ended is said once, only in the window it was chosen in, and it is 
   const end = async (copy, here = true) => {
     const h = boot();
     await h.show('a');
-    if (here) { await h.choice.open('a', {}); h.item('Haiku').onClick(); await settle(); }
+    if (here) { await h.choice.open('a', {}); h.item('Haiku 4.5').onClick(); await settle(); }
     const before = h.reads.length;
     h.list({ state: 'sent' });
     assert.equal(h.notes.length, 0, 'the answer is not known yet');
@@ -154,7 +165,7 @@ test('how it ended is said once, only in the window it was chosen in, and it is 
     assert.equal(h.reads.length, before + 1);
     return h.notes;
   };
-  assert.deepEqual(await end({ state: 'sent', took: true, said: 'x' }), ['Haiku is set in \u201cSession a\u201d.']);
+  assert.deepEqual(await end({ state: 'sent', took: true, said: 'x' }), ['Haiku 4.5 is set in \u201cSession a\u201d.']);
   assert.match((await end({ state: 'sent', took: false, said: 'Model not found' }))[0], /Not changed: Model not found/);
   assert.match((await end({ state: 'sent', took: null, said: '' }))[0], /did not confirm/);
   assert.match((await end({ state: 'dropped', reason: 'asks' }))[0], /answer in the session/);

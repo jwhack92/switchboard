@@ -409,6 +409,7 @@ function createNoteReader(container) {
     hide() { container.classList.remove('shows-reader'); },
     isShown: () => container.classList.contains('shows-reader'),
     path: () => open?.path,
+    text: () => open?.text || '',
     refresh: () => (open ? load(open.path) : undefined),
   };
 }
@@ -428,7 +429,7 @@ function noteOnScreen() {
     return isNoteShown(planViewer) && planPanel.filePath === note.panelPath ? { note, panel: planPanel, previewEl: planPanel.previewEl } : null;
   }
   if (!isNoteShown(memoryViewer)) return null;
-  if (noteReader?.isShown()) return noteReader.path() === note.path ? { note, panel: null, previewEl: noteReader.previewEl } : null;
+  if (noteReader?.isShown()) return noteReader.path() === note.path ? { note, panel: null, previewEl: noteReader.previewEl, text: noteReader.text() } : null;
   return memoryPanel.filePath === note.path ? { note, panel: memoryPanel, previewEl: memoryPanel.previewEl } : null;
 }
 
@@ -494,6 +495,7 @@ function viewOfNote(note) {
  *   heading   go there
  *   focus     the keyboard goes into the note; without it, it stays in the list
  *   find      the words of the search that listed it: go to where they stand (note-hit.js)
+ *   line      go to this line of the file
  *   step      { place }: a step back or forward, to where the reader was
  * One at a time, and of several asked for meanwhile only the last. False: it did not come on screen.
  */
@@ -501,7 +503,7 @@ function openNote(note, options = {}) {
   return viewHistory.during(() => showNote(note, options), viewOfNote(note));
 }
 
-function showNote(note, { heading = '', focus = false, find = [], step = null }) {
+function showNote(note, { heading = '', focus = false, find = [], line = 0, step = null }) {
   const stillWanted = takeViewTurn(); // now: what the user asks for while another note is on its way comes after this
   closeNoteGraph({ focus: false }); // it is over the place of the note
   note = { ...note };
@@ -537,6 +539,7 @@ function showNote(note, { heading = '', focus = false, find = [], step = null })
     else {
       if (focus) goToPlace(undefined, true);
       if (heading) goToHeading(heading);
+      else if (line) window.NoteHit.showLine(noteOnScreen(), line);
       else if (find.length) window.NoteHit.show(noteOnScreen(), find);
     }
     return true;

@@ -337,7 +337,7 @@ function createWorld({ windows: count = 2, sessions = 2, folders = null, onPage 
   };
   const told = { settingsSaved: nothing, update: nothing, keepReady: nothing, tidy: nothing, pageGone: nothing };
   if (folders) Object.assign(outside, {
-    SETTING_DEFAULTS: {}, KNOWLEDGE_FOLDERS: 'knowledgeFolders', scratchPath: () => '/orders/scratch', sessionOutside: told, taskbar: told, keepAwake: told, appLook: told, fromAnywhere: told, planUse: told, pullChecks: told, answerBox: told,
+    SETTING_DEFAULTS: {}, KNOWLEDGE_FOLDERS: 'knowledgeFolders', ASK_NOTES: 'askNotes', scratchPath: () => '/orders/scratch', sessionOutside: told, taskbar: told, keepAwake: told, appLook: told, fromAnywhere: told, planUse: told, pullChecks: told, answerBox: told,
     sessionKeep: { ...outside.sessionKeep, ...told }, keptSessions: { ...outside.keptSessions, ...told },
     mergeSetting(key, patch, unset) { const all = { ...outside.getSetting(key), ...patch }; for (const name of unset) delete all[name]; outside.setSetting(key, all); return all; },
   });

@@ -232,12 +232,24 @@ test('a conversation that is on screen when its session goes on under a new id i
   }
 });
 
+test('from Ask back to a session: the list of the notes beside it stays, with its search', () => {
+  const { cut, load } = require('../test-support/source-cut');
+  for (const [isBesideList, wanted] of [[true, 'viewers away'], [false, 'terminals of a']]) {
+    const did = [];
+    load(cut('public/view-history.js', 'function backToTerminals(', 'async function showGrid('), {
+      file: 'public/view-history.js',
+      globals: { window: { AskPage: { isBesideList: () => isBesideList } }, hideAllViewers: () => did.push('viewers away'), showTerminalArea: (id) => did.push(`terminals of ${id}`) },
+    }).backToTerminals('a');
+    assert.deepEqual(did, [wanted]);
+  }
+});
+
 test('back in the grid the session that is on screen there has the keyboard, also when the grid was empty at first', async () => {
   const { cut, load } = require('../test-support/source-cut');
   const shown = [];
   const boot = (activeSessionId, cards) => load(cut('public/view-history.js', 'async function showGrid(', 'async function showPastView('), {
     file: 'public/view-history.js',
-    globals: { showTerminalArea() {}, gridViewActive: true, showGridView() {}, showSession: (id) => shown.push(id), activeTab: 'sessions', onSessionShown() {}, activeSessionId, gridCards: new Map(cards.map((id) => [id, {}])) },
+    globals: { backToTerminals() {}, gridViewActive: true, showGridView() {}, showSession: (id) => shown.push(id), activeTab: 'sessions', onSessionShown() {}, activeSessionId, gridCards: new Map(cards.map((id) => [id, {}])) },
   });
   await boot('a', ['a', 'b']).showGrid('b');
   await boot('a', ['a']).showGrid(null);

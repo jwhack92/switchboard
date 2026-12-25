@@ -96,13 +96,15 @@ A program that uses the mouse gets the right-click itself, and with `Shift` held
 
 ## Change the model or the effort
 
-A button in the terminal header says which model and effort a session uses. A click changes them: choose a model by its short name, by the exact name of one you have used, or type another. It is also:
+A button in the terminal header says which model and effort a session uses. A click changes them: choose a model, each with its version (`Opus 5.6`), an older one under **Other versions**, or type a name. It is also:
 
 - under **More** in the menu of a running session (on a card of the grid, behind **…** or a right-click)
-- in the quick switcher (`Model: Opus`)
+- in the quick switcher (`Model: Opus 5.6`)
 - in **Message all sessions**, for the ticked ones
 
 Switchboard types `/model` or `/effort` for you, only at an empty prompt. While the session works the choice waits until its turn has ended, and the same menu takes it back. A workflow or an agent that goes on in the background after the turn does not hold it up, nor **Hand off**, **Update** and **Ultracode**: Switchboard reads in the transcript that the turn has ended. After an Enter that begins no turn, in a menu for example, they wait two minutes to be certain. Then it says whether Claude Code took it.
+
+The versions come from what you have used and from a list Claude Code keeps on this computer. The newest is typed by its short name (`/model opus`), so new sessions go on to the next version when it comes out; the button shows what Claude Code answered.
 
 Claude Code keeps the choice as the default for new sessions too, except **Max**. The effort is shown only when it was chosen at the start of the session or with `/effort` since.
 

@@ -12,7 +12,7 @@ const { ROOT } = require('../test-support/source-cut');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-const VIEWS = ['placeholder', 'terminal-area', 'terminal-header', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'project-viewer'];
+const VIEWS = ['placeholder', 'terminal-area', 'terminal-header', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'ask-viewer', 'project-viewer'];
 
 /** A page that shows `shown` (id: display); every other view is hidden. */
 function boot(shown, { active = null, open = active ? [active] : [], grid = false, task = null } = {}) {

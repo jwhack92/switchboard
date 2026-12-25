@@ -978,7 +978,7 @@ function leaveProjectViews() {
  * the page of a project, which has just gone, there was nothing left in it.
  */
 function showPaneAfterProject() {
-  if ([planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer].some((el) => el.style.display !== 'none')) return;
+  if ([planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer].some((el) => el.style.display !== 'none') || globalThis.AskPage?.isOpen()) return;
   terminalArea.style.display = '';
   if (gridViewActive) markGridCardAgain();
   if (!gridViewActive && !activeTaskView && !openSessions.has(activeSessionId)) placeholder.style.display = '';
@@ -1042,7 +1042,7 @@ function ensureWorkingTerminalVisible(project, { refit = false } = {}) {
   if (!projectsUi.working || gridViewActive || activeTaskView || !activeSessionId) return;
   // The transcript occupies the same content pane as the terminal, and the
   // settings lie over it: with the terminal back they had no room left.
-  if (jsonlViewer.style.display !== 'none' || settingsViewer.style.display !== 'none') return;
+  if (jsonlViewer.style.display !== 'none' || settingsViewer.style.display !== 'none' || globalThis.AskPage?.isOpen()) return;
   const entry = openSessions.get(activeSessionId);
   const session = sessionMap.get(activeSessionId) || entry?.session;
   const rememberedHere = projectNavigation(project).mode === 'session' &&

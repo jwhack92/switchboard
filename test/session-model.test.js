@@ -215,3 +215,13 @@ test('main tells it when the transcript of a session says something else about i
   given.onChange('a');
   assert.deepEqual(calls, [['signals', 'a'], ['model', 'a']], 'the signals first: they say whether a turn runs');
 });
+
+test('the names: those used first, then those of the price list of Claude Code, of the known families only', async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'names-')), '.claude.json');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+  fs.writeFileSync(file, JSON.stringify({ additionalModelCostsCache: { 'claude-opus-5-6': {}, 'claude-opus-5-5': {}, 'claude-other-1': {}, 'claude-haiku-5 5': {} } }));
+  assert.deepEqual(await rig(t, { claudeFile: file }).call('session-model-names'), ['claude-opus-5-5', 'claude-opus-5-6']);
+  fs.writeFileSync(file, '{ half');
+  assert.deepEqual(await rig(t, { claudeFile: file }).call('session-model-names'), ['claude-opus-5-5']);
+  assert.deepEqual(await rig(t).call('session-model-names'), ['claude-opus-5-5']);
+});
