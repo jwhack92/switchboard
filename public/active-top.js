@@ -91,7 +91,9 @@
   function giveHues(paths) {
     hues = readHues();
     const keys = [...new Set(paths.map(projectKey))];
-    const next = Model.huesOf(hues, keys, keys.filter((key) => !hued.has(key)));
+    // When a card comes, all of this window count as new: else a project that is on screen only here would be the oldest one.
+    const isNew = keys.some((key) => !hued.has(key));
+    const next = Model.huesOf(hues, keys, isNew ? keys : []);
     hued = new Set(keys);
     if (JSON.stringify(next) !== JSON.stringify(hues)) localStorage.setItem(HUES_KEY, JSON.stringify(next));
     hues = next;

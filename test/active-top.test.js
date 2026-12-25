@@ -176,6 +176,19 @@ test('sessions that come at the same time stand in the order they were started i
   assert.deepEqual(page.cards(), ['x', 'b', 'old', 'a']);
 });
 
+test('a new project takes no color from one that has a card in another window only', () => {
+  const stored = {};
+  const names = [...'ijklmno'];
+  const all = [...PROJECTS(), ...names.map((name, i) => project(`/w/${name}`, [name], 30 + i))];
+  const [one, two] = [boot({ stored, projects: all, running: ['x'] }), boot({ stored, projects: all, running: [] })];
+  const hue = () => one.byId('si-x').dataset.hue;
+  const before = hue();
+  for (const name of names) { two.run(name); one.run(name); two.end(name); one.end(name); }
+  two.run('run');
+  one.draw();
+  assert.equal(hue(), before);
+});
+
 test('one that is unread in another window only does not make the two write the order in turns', () => {
   const stored = {};
   const options = { stored, performance: { now: () => 60000 } };
