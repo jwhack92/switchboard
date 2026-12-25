@@ -84,12 +84,14 @@ Object.assign(electron.Tray.prototype, {
   destroy() { tray = null; note('tray-gone'); return destroy.call(this); },
 });
 // The folder that is chosen is the one in the file `folder`.
-electron.dialog.showOpenDialog = async () => {
+electron.dialog.showOpenDialog = async (_win, options) => {
+  note('open dialog', { title: options.title, defaultPath: options.defaultPath });
   const file = path.join(dir, 'folder');
   return fs.existsSync(file) ? { canceled: false, filePaths: [fs.readFileSync(file, 'utf8')] } : { canceled: true, filePaths: [] };
 };
 // And a file is saved where the file `save` says.
-electron.dialog.showSaveDialog = async () => {
+electron.dialog.showSaveDialog = async (_win, options) => {
+  note('save dialog', { title: options.title, defaultPath: options.defaultPath });
   const file = path.join(dir, 'save');
   return fs.existsSync(file) ? { canceled: false, filePath: fs.readFileSync(file, 'utf8') } : { canceled: true };
 };
@@ -117,9 +119,11 @@ const requests = {
     trayMenu.items.find((item) => item.label.startsWith(text))?.click();
   },
   close: () => electron.BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().endsWith('/index.html'))?.close(),
-  copied: (text) => {
+  copied: async (text) => {
     const uris = JSON.parse(text).map((file) => `${pathToFileURL(file)}\r\n`).join('');
-    electron.clipboard.writeBuffer('text/uri-list', Buffer.from(uris));
+    const { clipboard, ClipboardItem } = electron;
+    if (ClipboardItem) await clipboard.write([new ClipboardItem({ 'text/uri-list': uris })]); // since Electron 44
+    else clipboard.writeBuffer('text/uri-list', Buffer.from(uris));
     note('copied');
   },
   // What the status bar is told, for a computer that is short of memory or space.
