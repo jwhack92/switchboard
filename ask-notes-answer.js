@@ -10,9 +10,9 @@
 // the notes that were given: a new process knows none of them.
 
 const { StringDecoder } = require('string_decoder');
-const { limitOf } = require('./session-limit');
 const { messageWords } = require('./values');
 const { RULES, readAnswer } = require('./ask-notes-text');
+const { flagsFor, asInput, troubleOf, createSpent } = require('./own-claude');
 
 const HELPER = 'ask-notes-warm'; // the name of the process in the registry (driver-custody.js)
 const IDLE_MS = 10 * 60_000;
@@ -22,14 +22,9 @@ const SAY_MS = 60;               // the pieces of an answer come faster than a p
 const RECYCLE_AFTER = 20;        // questions; what a process has read stays in its conversation
 const MOST_BEFORE = 6;
 const MOST_LINE = 8 * 1024 * 1024;
-const LOGIN = /not logged in|\/login\b|invalid api key|oauth token|authentication[ _](?:error|failed)/i;
 
 const argsFor = (model) => [
-  '-p', '--model', model, '--effort', 'medium',
-  '--input-format', 'stream-json', '--output-format', 'stream-json', '--include-partial-messages',
-  '--verbose', // the output format above is refused without it
-  '--no-session-persistence', '--restricted', '--strict-mcp-config', '--disable-slash-commands',
-  '--system-prompt', RULES,
+  ...flagsFor({ model, effort: 'medium', rules: RULES }), '--include-partial-messages',
   // Both take any number of names, so a flag ends the first, and the second is the last of all.
   '--tools', 'Read',
   '--allowedTools', 'Read(./**)',
@@ -52,8 +47,9 @@ const SAID = {
  * end(child)         ends it with all it has started; forget(pid): it has ended by itself
  * haltedNow()        whether all starts are stopped; vetoed(): Claude was not asked for that reason
  * tell(event)        to the window: { askId, kind, ... }
+ * used(spent)        once for every question that was sent, for own-use.js
  */
-function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, vetoed = () => {}, tell, log, later = setTimeout, silentMs = SILENT_MS, idleMs = IDLE_MS, longestMs = LONGEST_MS, sayMs = SAY_MS }) {
+function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, vetoed = () => {}, tell, log, used = () => {}, later = setTimeout, silentMs = SILENT_MS, idleMs = IDLE_MS, longestMs = LONGEST_MS, sayMs = SAY_MS }) {
   let run = null;    // the process: { child, folder, model, isUp, turns, given, buffer }, given: path → { version, lines }
   let turn = null;   // the question that is being answered
   let before = [];   // [{ question, answer }], all of one folder
@@ -82,6 +78,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
   function over(event) {
     const { askId, timers } = turn;
     for (const one of Object.values(timers)) clearTimeout(one);
+    if (turn.isSent && !turn.isCounted) used(turn.spent.lost());
     turn = null;
     clearTimeout(idle);
     if (run) idle = timer(() => drop('idle'), idleMs);
@@ -117,7 +114,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
       windowsHide: true, windowsVerbatimArguments: !!plan.verbatim,
       record: { ...record, cwd: folder, tag: HELPER, cmdlineNeedle: 'claude' },
     });
-    const mine = { child, folder, model, isUp: false, turns: 0, given: new Map(), buffer: '' };
+    const mine = { child, folder, model, isUp: false, turns: 0, given: new Map(), buffer: '', spent: createSpent(model) };
     const isMine = () => run === mine;
     child.on('spawn', () => {
       mine.isUp = true;
@@ -145,7 +142,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
       clearTimeout(idle);
       forget(child.pid);
       log.info(`[ask-notes] the process has ended, code ${code}`);
-      if (turn && !turn.isDone) failed(haltedNow() ? SAID.halted : `${SAID.died}${mine.lastWords ? ` It said: ${mine.lastWords}` : ''}`, trouble(mine.lastWords || ''));
+      if (turn && !turn.isDone) failed(haltedNow() ? SAID.halted : `${SAID.died}${mine.lastWords ? ` It said: ${mine.lastWords}` : ''}`, troubleOf(mine.lastWords || ''));
     });
     child.stdin.on('error', () => {}); // it has ended, which 'exit' tells
     const utf8 = new StringDecoder('utf8'); // a letter can be cut in two by the pipe
@@ -154,19 +151,14 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
     return { run: mine };
   }
 
-  /** What the words of an error are about. */
-  function trouble(words, error) {
-    const isLimit = !!limitOf({ type: 'assistant', isApiErrorMessage: true, error, timestamp: new Date().toISOString(), message: { content: words } });
-    return { isLimit, isLogin: !isLimit && (error === 'authentication_failed' || LOGIN.test(words)) };
-  }
-
   function send() {
     if (haltedNow()) { veto(); return; }
     turn.isSent = true;
+    turn.spent = run.spent;
     turn.timers.longest = timer(() => failed(SAID.long), longestMs);
     heard();
     run.turns += 1;
-    run.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: turn.message } }) + '\n');
+    run.child.stdin.write(asInput(turn.message));
   }
 
   // --- What it says ---
@@ -195,6 +187,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
   }
 
   function hear(event) {
+    turn.spent.heard(event);
     if (event.type === 'stream_event') {
       const { type, delta } = event.event || {};
       if (type !== 'content_block_delta' || delta?.type !== 'text_delta' || typeof delta.text !== 'string') return;
@@ -221,7 +214,11 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
       const blocks = Array.isArray(event.message?.content) ? event.message.content : [];
       const refused = blocks.find((block) => block?.type === 'tool_result' && block.is_error);
       if (refused) turn.refused = messageWords(typeof refused.content === 'string' ? refused.content : refused.content || '').replace(/<[^>]{0,40}>/g, '').trim().slice(0, 300);
-    } else if (event.type === 'result') finish(event);
+    } else if (event.type === 'result') {
+      turn.isCounted = true;
+      used(turn.spent.result(event));
+      finish(event);
+    }
   }
 
   async function finish(event) {
@@ -233,7 +230,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
       const said = soFar();
       const words = [Array.isArray(event.errors) ? event.errors.join(' ') : '', mine.trouble, result.trim() === said.trim() ? '' : result, mine.isStreamed ? '' : said]
         .map((one) => one.trim()).find(Boolean)?.slice(0, 300) || '';
-      const about = trouble(words, mine.error);
+      const about = troubleOf(words, mine.error);
       failed(about.isLogin ? 'Claude Code is not signed in. Type /login in a session, then try again.' : words ? `Claude Code said: ${words}` : SAID.error, about);
       return;
     }

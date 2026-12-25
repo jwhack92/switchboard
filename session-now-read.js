@@ -159,4 +159,4 @@ async function lastNow(file) {
   return found;
 }
 
-module.exports = { lastNow };
+module.exports = { lastNow, prose };

@@ -1,0 +1,107 @@
+'use strict';
+// main.js hands the texts of the cards, the points of compaction and what they cost everything they live from.
+// The modules have their own tests; without a line looked at here they would stay silent, and those stay green.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { cut, load, peek } = require('../test-support/source-cut');
+
+const BLOCK = cut('main.js', '// --- What Claude Code costs that the app runs for itself ---', '// --- A question to the knowledge base (ask-notes-ipc.js) ---');
+
+function boot() {
+  const h = { given: {}, on: {}, kept: new Map(), settings: {}, planned: null, halted: false, window: { isVisible: () => true, isMinimized: () => false }, sessions: new Map(), calls: [], facts: [] };
+  const made = (name, methods) => (options) => { h.given[name] = options; return Object.fromEntries(methods.map((one) => [one, (...args) => h.calls.push([name, one, ...args])])); };
+  const stubs = {
+    './card-texts': { createCardTexts: made('texts', ['registerIpc', 'seen', 'shutdown']) },
+    './claude-once': { createOnce: made('once', []) },
+    './compact-points': { createCompactPoints: made('points', ['registerIpc', 'shutdown']) },
+    './own-use': { createOwnUse: made('use', ['registerIpc', 'note']) },
+    './own-claude': require('../own-claude'),
+  };
+  h.context = load(BLOCK, {
+    file: 'main.js',
+    globals: {
+      require: (name) => stubs[name], cardTexts: null, log: {}, ipcMain: {}, path: require('path'), DB_DIR: 'data', CLAUDE_DIR: 'claude', CTX_ID_RE: /^\w+$/, claudeCtxDir: () => 'ctx',
+      fs: { promises: { readFile: async (file) => { h.facts.push(file); return '{"context_window_size":200000}'; }, mkdir: async (dir) => h.facts.push(dir) } },
+      getSetting: (key) => h.kept.get(key), setSetting: (key, value) => h.kept.set(key, value), settingsNow: () => h.settings, titleOf: (id) => id,
+      registry: { windowById: () => h.window }, activeSessions: h.sessions, sessionSignals: { entry: (id) => `entry of ${id}` },
+      sessionFiles: { standing: (id) => `words of ${id}`, compactFacts: (...args) => args }, planUse: { ahead: () => h.planned },
+      driverStore: { isHalted: () => ({ halted: h.halted }), paths: () => ({ dir: 'registry' }) }, custody: {}, speechIpc: { resolveClaudeBin: () => 'claude' }, planHelper: null, cleanPtyEnv: {},
+      app: { on: (name, fn) => (h.on[name] ||= []).push(fn) },
+    },
+  });
+  return h;
+}
+
+test('the texts know the words, the state, the limits, the windows and the settings', async () => {
+  const h = boot();
+  const { texts, once } = h.given;
+  assert.deepEqual([texts.entryOf('a'), texts.standing('a'), texts.titleOf('a')], ['entry of a', 'words of a', 'a']);
+  h.settings = { cardTexts: false, cardTextModel: 'large' };
+  assert.deepEqual({ ...texts.settings() }, { isOn: false, model: 'large' });
+  assert.equal(texts.isLimited(), false);
+  h.planned = { kind: 'reached' };
+  assert.equal(texts.isLimited(), true);
+  h.planned = null;
+  h.sessions.set('b', { sig: { limit: { untilMs: Date.now() + 60_000 } } });
+  assert.equal(texts.isLimited(), true, 'one session has met it');
+  h.halted = true;
+  assert.deepEqual([texts.haltedNow(), once.haltedNow()], [true, true]);
+  assert.equal(texts.isSeen(1), true);
+  h.window.isMinimized = () => true;
+  assert.equal(texts.isSeen(1), false);
+  h.window = null;
+  assert.equal(texts.isSeen(1), false);
+  texts.save([1]);
+  assert.deepEqual(texts.load(), [1]);
+  assert.match(await once.folder(), /empty$/);
+});
+
+test('each run is written down for its purpose', () => {
+  const h = boot();
+  const spent = { model: 'small', usd: 1 };
+  h.given.once.used(spent);
+  h.settings = { cardTextModel: 'large' };
+  h.given.once.used(null);
+  assert.deepEqual(h.calls.filter(([name, method]) => name === 'use' && method === 'note').map(([, , ...args]) => args), [['cards', 'small', spent], ['cards', 'large', null]]);
+  for (const [from, to, purpose] of [['speechIpc.init({', '// --- What Claude Code costs', 'speech'], ['const askNotes = registerAskNotes({', "app.on('before-quit', (e) => { if (!e.defaultPrevented) askNotes.shutdown(); });", 'notes']]) {
+    const noted = [];
+    const used = /used: (\(spent\) => .*),\n/.exec(cut('main.js', from, to).replaceAll('\r', ''))[1];
+    peek(load('', { file: 'main.js', globals: { ownUse: { note: (...args) => noted.push(args) } } }), used)(spent);
+    assert.deepEqual([noted[0][0], noted[0][2]], [purpose, spent]);
+  }
+});
+
+test('a window that is seen again and the end of the app are told, and the size of a window is read', async () => {
+  const h = boot();
+  const heard = [];
+  h.on['browser-window-created'][0](null, { on: (name, fn) => { heard.push(name); fn(); } });
+  assert.deepEqual(heard, ['show', 'restore', 'maximize']);
+  for (const quit of h.on['before-quit']) quit({ defaultPrevented: true });
+  for (const quit of h.on['before-quit']) quit({ defaultPrevented: false });
+  assert.deepEqual(h.calls.map(([name, method]) => `${name} ${method}`), ['use registerIpc', 'texts registerIpc', 'points registerIpc', 'texts seen', 'texts seen', 'texts seen', 'texts shutdown', 'points shutdown']);
+  assert.deepEqual([await h.given.points.windowSize('a'), await h.given.points.windowSize('../a'), h.given.points.readFacts('a', 1)], [200000, 0, ['a', 1]]);
+});
+
+test('every signal, every line of a transcript and every saved setting come to them', () => {
+  const calls = [];
+  const all = (name) => new Proxy({}, { get: (_target, method) => (...args) => { calls.push([name, method, ...args]); return []; } });
+  const names = ['registry', 'taskbar', 'sessionSignals', 'sessionOutside', 'keepAwake', 'sessionFiles', 'agentsPage', 'scheduleRuns', 'whileAway', 'keptSessions', 'planUse', 'nextMessages', 'pullChecks', 'cardTexts', 'compactPoints',
+    'workflowScanner', 'tokenUsage', 'sessionWork', 'sessionKeep', 'sessionTasks', 'sessionModel', 'searchStore', 'sessionLinks', 'mainStall', 'appLook', 'fromAnywhere', 'linkAgain', 'memoryIndex'];
+  const globals = { ...Object.fromEntries(names.map((name) => [name, all(name)])), activeSessions: new Map(), log: {}, PROJECTS_DIR: 'p', SETTING_DEFAULTS: {}, isOwnSetting: () => false };
+  let options = null;
+  load(`const createSessionSignals = (options) => { made(options); return { snapshot() {} }; };\n${cut('main.js', 'const sessionSignals = createSessionSignals({', '// Sessions set aside until later.')}`,
+    { file: 'main.js', globals: { ...globals, sessionSignals: undefined, cliStatus: {}, made: (one) => { options = one; } } });
+  options.onChange('a', { busy: true });
+  assert.deepEqual(calls.filter(([name]) => name === 'cardTexts'), [['cardTexts', 'signals', 'a', { busy: true }]]);
+  calls.length = 0;
+  const { globalSettingsSaved } = load(cut('main.js', 'function globalSettingsSaved(now, value) {', '// --- IPC: project order ---'), { file: 'main.js', globals: { ...globals, ipcMain: all('ipc') } });
+  globalSettingsSaved({ cardTexts: false }, {});
+  assert.deepEqual(calls.filter(([name]) => name === 'cardTexts'), [['cardTexts', 'settingsSaved', { cardTexts: false }]]);
+  calls.length = 0;
+  let watch = null;
+  load(`${cut('main.js', 'function startProjectsWatcher() {', '// --- IPC: app version ---')}\nstartProjectsWatcher();`,
+    { file: 'main.js', globals: { ...globals, projectsWatcher: null, watchProjects: (one) => { watch = one; return {}; }, ipcMain: all('ipc') } });
+  watch.noteTranscript('p/a.jsonl');
+  assert.deepEqual(calls.filter(([name]) => name === 'cardTexts' || name === 'compactPoints'), [['cardTexts', 'noteTranscript', 'p/a.jsonl'], ['compactPoints', 'noteTranscript', 'p/a.jsonl']]);
+});
