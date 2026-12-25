@@ -250,6 +250,22 @@ async function runChecks(run, out, results) {
     same('the cards moved when agents ended', await page.eval(PLACES), before);
     same('the bars moved when agents ended', await heights(), bars);
     await picture();
+    // A click on the bar itself, with the mouse: the page of that workflow, and the same session on screen.
+    const at = await page.eval(`(() => { const box = ${last}.querySelector('.flow-bar').getBoundingClientRect(); return { x: box.left + 30, y: box.top + 3 }; })()`);
+    const shownBefore = await page.eval('activeSessionId');
+    for (const kind of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type: kind, ...at, ...(kind !== 'mouseMoved' && { button: 'left', clickCount: 1 }) });
+    await page.waitFor('the page of the workflow', `document.querySelector('#agents-overview .ago-name')?.checkVisibility() && document.querySelector('.ago-name').textContent === ${q(FLOWS[4])} && document.querySelector('.ago-numbers').textContent.includes(' agents done')`, 15000);
+    same('the session on screen', await page.eval('activeSessionId'), shownBefore);
+    await picture();
+    await page.click('#history-close-btn', 'Close');
+    await page.waitFor('it to close', `!document.getElementById('agents-overview').checkVisibility()`);
+    // The keyboard gets to it from the row of the session.
+    await page.eval(`document.querySelector(${q(card(one))}).focus()`);
+    same('the workflows for the Tab key', await page.eval(`[...document.querySelectorAll(${q(`${card(one)} .flow-name`)})].every((el) => el.tagName === 'BUTTON' && !el.disabled)`), true);
+    await page.eval(`focusSessionView(openSessions.get(activeSessionId)); 1`);
+    await away();
+    await sleep(700);
+    same('the cards moved for a click on a workflow', await page.eval(PLACES), before);
   });
 
   await check('after an hour of work a card still says for how long, a narrow list has cards of two lines, and high contrast has the bar', async () => {
@@ -396,7 +412,7 @@ async function runChecks(run, out, results) {
   await check('one that ends goes with the next click elsewhere, the cards grow again, and a restart brings the order back', async () => {
     for (const session of SESSIONS.slice(3)) await page.eval(`window.api.stopSession(${q(session.id)}).then(() => 1)`);
     await page.waitFor('them to end', `activePtyIds.size === 3`, 15000);
-    await page.click(card(one), 'a card');
+    await page.click(`${card(one)} .session-summary`, 'a card');    // its middle is a workflow
     await away();
     await page.waitFor('three or fewer', `${CARDS}.length === 3 && document.querySelector('.active-cards').dataset.size === 'large'`, 15000);
     const order = await page.eval(`localStorage.getItem('activeOrder')`);

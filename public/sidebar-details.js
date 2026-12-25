@@ -78,22 +78,23 @@
     return lastMs ? `Thinks or writes · last sign ${lengthText(nowMs - lastMs)} ago` : '';
   }
 
+  /** 'review-changes 3/9'. */
+  const flowLine = (flow) => `${flow.name || flow.id} ${flow.finished}/${flow.started}`;
+
   /** A turn of its own runs. Then its state says for how long. */
   const turnRuns = (st) => ['running', 'long'].includes(st.state) && !st.behind;
 
   /**
    * [label, value] for each line that has something to say. The value is a text,
    * or for links a list of { text, title, run, row }; with row each has a line of its own.
-   * agents: [{ id, line }], their names as such links (runAgent).
+   * agents, flows: the names of agents and workflows as such links.
    */
-  function detailsLines(session, { st, name, tokens, contextUntil = '', tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, place = null, worksIn = '', memoryUsed = '', turn = null, shared = '', keepLines = [], last = null, sinceMs = null, timeOf = timeText, nowMs = Date.now() }) {
+  function detailsLines(session, { st, name, tokens, contextUntil = '', tokensAtEnd, scheduleName, marks = [], links = [], tasks = '', tokensUsed = '', agents = null, flows = null, place = null, worksIn = '', memoryUsed = '', turn = null, shared = '', keepLines = [], last = null, sinceMs = null, timeOf = timeText, nowMs = Date.now() }) {
     const state = [
       SessionState.stateText(st),
       turnRuns(st) && sinceMs ? `for ${lengthText(nowMs - sinceMs)}` : st.longMinutes === null ? '' : `${st.longMinutes}m`,
       st.behind || st.waiting ? 'its own turn has ended' : '',
     ];
-    // By the name of their folder: nothing on disk has a better one.
-    const workflows = (st.workflows?.list || []).map((wf) => `${wf.id} ${wf.finished}/${wf.started}`);
     return [
       ['Name', name],
       ['State', state.filter(Boolean).join(' · ')],
@@ -119,7 +120,7 @@
       ...keepLines,
       ['Messages', session.messageCount ? String(session.messageCount) : ''],
       ['Session ID', session.sessionId],
-      ['Workflows', workflows.join(', ')],
+      ['Workflows', flows || (st.workflows?.list || []).map(flowLine).join(', ')],
       ['Scheduled task', scheduleName],
       ['Marks', marks.join(', ')],
       ...links,
@@ -273,8 +274,11 @@
     const agents = workOf(st, 'agent', nowMs).map((agent) => ({
       id: agent.id, text: agent.line, title: 'Show what this agent does', row: true, run: () => window.AgentsPage.open(id, { task: agent.id }),
     }));
+    const flows = (st.workflows?.list || []).map((flow) => ({
+      id: flow.id, text: flowLine(flow), title: 'Show how this workflow goes', row: true, run: () => window.AgentsPage.open(id, { run: flow.id }),
+    }));
     const lines = detailsLines(session, {
-      st, nowMs, agents, name, timeOf: clock, sinceMs: SessionState.turnOf(sessionSignals.get(session.sessionId)).sinceMs,
+      st, nowMs, agents, flows, name, timeOf: clock, sinceMs: SessionState.turnOf(sessionSignals.get(session.sessionId)).sinceMs,
       tokens: handoffContextTokens(session.sessionId),
       contextUntil: typeof handoffContextFill === 'function' ? handoffContextFill(session.sessionId)?.until : '',
       tokensAtEnd: hasEnded(session.sessionId) ? asked.contextEnd : 0,

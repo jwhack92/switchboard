@@ -633,3 +633,60 @@ test('the setting is followed while the page is open', async () => {
   const says = async (next) => { isOn = next; tellSettings({ cardTexts: next }); await readWords(); page.fit(); return page.lines('run')[0]; };
   assert.deepEqual([await says(false), await says(true)], ['It has a test.', 'The export is repaired.']);
 });
+
+// --- From a card to the Agents page ---
+
+/** withFlows() that keeps what the clicks opened, and whether one got to the row, which would bring the session on screen. */
+function withPage(list, height, agents = 0) {
+  const page = withFlows(list, height);
+  page.state.agents = agents;
+  page.draw();
+  page.fit();
+  page.opened = [];
+  page.context.AgentsPage = { open: (id, { run }) => { page.opened.push([id, run]); } };
+  page.rowClicks = 0;
+  page.byId('si-run').onclick = () => { page.rowClicks += 1; };
+  page.go = (el) => { page.opened.length = 0; el.click(); return [...page.opened]; };
+  page.goes = (name) => page.byId('si-run').querySelectorAll(name).map((el) => [el.textContent, el.getAttribute('aria-label'), el.disabled]);
+  return page;
+}
+
+test('a click on a workflow opens it and leaves the session on screen, and goes by what the box shows then', () => {
+  const page = withPage([flow('w1'), flow('w2')], 1400, 13);
+  const [one, two] = page.byId('si-run').querySelectorAll('.flow-name');
+  assert.deepEqual([one.tagName, one.getAttribute('aria-label'), page.go(one), page.go(two)], ['BUTTON', 'Open the workflow name of w1, 3 of 9 agents done', [['run', 'w1']], [['run', 'w2']]]);
+  assert.equal(page.part('run', '.flow-bar').getAttribute('role'), 'progressbar', 'beside the button, not in it');
+  page.set([flow('w2')]);
+  page.context.ActiveTop.signalled('run');
+  assert.deepEqual([page.go(one), two.disabled, page.go(two)], [[['run', 'w2']], true, []], 'nothing stands in the second one now');
+  assert.deepEqual([page.goes('.card-agents'), page.go(page.part('run', '.card-agents'))], [[['13 agents', '13 agents, open the Agents page', false]], [['run', null]]]);
+  assert.equal(page.rowClicks, 0);
+});
+
+test('"and 3 more" opens all agents, and so does the line of a low card with several workflows', () => {
+  const page = withPage(Array.from({ length: 9 }, (_, i) => flow(`w${i}`)), 1400);
+  assert.deepEqual([page.goes('.flow-name').at(-1), page.go(page.byId('si-run').querySelectorAll('.flow-name').at(-1))], [['and 3 more', 'and 3 more, open the Agents page', false], [['run', null]]]);
+  const line = page.part('run', '.card-flows');
+  assert.deepEqual([page.goes('.card-flows'), page.go(line)], [[['9 workflows \u00b7 3/9', '9 workflows \u00b7 3/9 agents done, open the Agents page', false]], [['run', null]]]);
+  page.set([flow('w4')]);
+  page.context.ActiveTop.signalled('run');
+  assert.deepEqual([page.goes('.card-flows'), page.go(line)], [[['1 workflow \u00b7 3/9', 'Open the workflow name of w4, 3 of 9 agents done', false]], [['run', 'w4']]]);
+  page.set(null);
+  page.context.ActiveTop.signalled('run');
+  assert.deepEqual(page.goes('.card-flows'), [['', null, true]], 'nothing for the Tab key without a workflow');
+});
+
+test('the Tab key gets to the workflows of a card from its row alone', () => {
+  const page = withPage([flow('w1')], 1400, 2);
+  const stops = () => page.byId('si-run').querySelectorAll('.card-goes').filter((el) => el.tabIndex === 0).length;
+  assert.equal(stops(), 0);
+  const row = page.byId('si-run'), { matches } = row;
+  row.matches = (list) => list === ':focus-visible' || matches.call(row, list);
+  row.focus();
+  assert.equal(stops(), 3);
+  page.set([flow('w1'), flow('w2')]);
+  page.draw();
+  page.fit();
+  assert.equal(page.page.dispatch(page.byId('si-run'), { type: 'focusout', relatedTarget: null }).defaultPrevented, false);
+  assert.equal(stops(), 0);
+});

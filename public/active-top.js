@@ -26,7 +26,9 @@
 // question from its screen. They are read after a draw of the list, for the cards that show them,
 // and only when their session went on.
 //
-// The rules are in active-model.js. Looks up when it is called: clearSearch, leaveSearchBox, searchInput, activeTab, activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
+// A workflow on a card leads to its page (AgentsPage of agents-page.js), and the number of agents to all of them.
+//
+// The rules are in active-model.js. Looks up when it is called: AgentsPage, clearSearch, leaveSearchBox, searchInput, activeTab, activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
 // sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js), layoutSidebar (sidebar-layout.js),
 // stateForSession, stateForId, sessionSignals (signals-client.js), SessionState, SidebarModel, SidebarMotion,
 // ListViews, ListHand, ListPlace, ViewMenu, Attempts, handoffContextFill (ctx-handoff.js), CardTexts, repositoryOf, worktreeName, samePathKey, WORKTREE_PATH (worktree-groups.js).
@@ -171,6 +173,18 @@
     else backToSession();
   });
 
+  /**
+   * To the Agents page, narrowed to the workflow that the button stands for now. Heard before the row, whose click
+   * would bring the session on screen; what follows a drag is taken away earlier still (session-drag.js).
+   */
+  document.getElementById('sidebar-content').addEventListener('click', (e) => {
+    const button = e.target.closest('.card-goes');
+    if (!button) return;
+    e.preventDefault();
+    e.stopPropagation();
+    void window.AgentsPage?.open(button.closest('.session-item').dataset.sessionId, { run: button.dataset.run || null });
+  }, true);
+
   // --- Which sessions are on top ---
 
   let drawnIds = new Set();   // the cards as last drawn
@@ -284,8 +298,8 @@
     make('span', 'card-fill', make('span', 'card-meter', context));
     make('span', 'card-tokens', context);
     make('span', 'card-until', context);
-    make('span', 'card-agents', foot);
-    const flows = make('span', 'card-flows', foot);
+    makeGoes('card-agents', foot);
+    const flows = makeGoes('card-flows', foot);
     make('span', 'flows-word', flows);
     make('span', 'flows-done', flows);
     fill(item, session);
@@ -352,21 +366,43 @@
     return [...box.children];
   }
 
+  /** A button to the Agents page. The Tab key gets to it from the row that has the keyboard, as to its other buttons (sidebar-keys.js). */
+  function makeGoes(className, parent) {
+    const button = make('button', `${className} card-goes`, parent);
+    button.type = 'button';
+    button.tabIndex = parent.closest('.has-keyboard') ? 0 : -1;
+    return button;
+  }
+
+  /** What it leads to: a workflow, or all agents without one. Without a name it leads nowhere. */
+  function paintGoes(button, run, name) {
+    if (button.disabled !== !name) button.disabled = !name;
+    if ((button.dataset.run || '') !== run) button.dataset.run = run;
+    if (!name) button.removeAttribute('aria-label');
+    else if (button.getAttribute('aria-label') !== name) button.setAttribute('aria-label', name);
+  }
+
+  const openName = (flow) => `Open the workflow ${flow.name || flow.id}, ${flow.finished} of ${flow.started} agents done`;
+
   /** How many agents, and the workflows. One that is gone leaves its lines empty until there is a new plan. */
   function paintFlows(item, st, room) {
     const find = (className) => item.querySelector('.' + className);
     const nowMs = Date.now();
-    say(find('card-agents'), Model.agentsText(st));
+    const agents = Model.agentsText(st);
+    say(find('card-agents'), agents);
+    paintGoes(find('card-agents'), '', agents && `${agents}, open the Agents page`);
     const [, word, done] = /^(.* )?(.*)$/.exec(Model.flowsText(st.workflows));
     say(find('flows-word'), word || '');
     say(find('flows-done'), done);
     const flows = st.workflows?.list || [];
+    const said = done && `${word || ''}${done}`;
+    paintGoes(find('card-flows'), flows.length === 1 ? flows[0].id : '', flows.length === 1 ? openName(flows[0]) : said && `${said} agents done, open the Agents page`);
     const box = find('card-flow-list');
     const count = room.flows + (room.isMore ? 1 : 0);
     const all = inBox(box, count, () => {
       const el = make('div', 'card-flow', box);
       const head = make('div', 'flow-head', el);
-      make('div', 'flow-name', head);
+      makeGoes('flow-name', head);
       const meter = make('div', 'flow-meter', head);
       make('span', 'flow-fill', make('span', 'flow-bar', meter));
       make('span', 'flow-done', meter);
@@ -379,17 +415,18 @@
       const isRest = i === room.flows;
       const className = 'card-flow' + (isRest ? ' is-more' : room.isLine ? ' is-line' : '');
       if (el.className !== className) el.className = className;
-      paintFlow(el, isRest ? null : flows[i], nowMs);
       const left = flows.length - room.flows;
-      if (isRest) say(el.querySelector('.flow-name'), left > 0 ? `and ${left} more` : '');
+      paintFlow(el, isRest ? null : flows[i], nowMs, isRest && left > 0 ? `and ${left} more` : '');
     });
   }
 
-  function paintFlow(el, flow, nowMs) {
+  /** rest: what the line for the others says, which is no workflow. */
+  function paintFlow(el, flow, nowMs, rest) {
     const find = (className) => el.querySelector('.' + className);
     const text = flow ? Model.flowText(flow, nowMs) : { done: '', time: '', tokens: '' };
-    const name = flow ? flow.name || flow.id : '';
+    const name = flow ? flow.name || flow.id : rest;
     say(find('flow-name'), name);
+    paintGoes(find('flow-name'), flow?.id || '', flow ? openName(flow) : rest && `${rest}, open the Agents page`);
     say(find('flow-done'), text.done);
     say(find('flow-time'), text.time && ` \u00b7 ${text.time}`);
     const [, number, word] = /^(.*?)( tokens)?$/.exec(text.tokens);
