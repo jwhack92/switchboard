@@ -2513,6 +2513,7 @@ try {
 
 // --- IPC: knowledge folders, handoffs and the links between notes (knowledge-ipc.js) ---
 const { registerKnowledgeIpc, KNOWLEDGE_FOLDERS } = require('./knowledge-ipc');
+const { registerAskNotes, ASK_NOTES } = require('./ask-notes-ipc');
 const { createMemoryIndex, folderToShortPath } = require('./memory-index');
 const knowledge = registerKnowledgeIpc({
   ipcMain, dialog, registry, log, getSetting, setSetting,
@@ -2638,9 +2639,10 @@ ipcMain.handle('get-setting', (_event, key) => {
   return getSetting(key);
 });
 
-// Main alone writes the list of knowledge folders: every folder in it is one the page may read.
-const isOwnSetting = (key) => String(key) === KNOWLEDGE_FOLDERS;
-const OWN_SETTING = { ok: false, error: 'This setting is changed with the folder picker only.' };
+// Main alone writes the list of knowledge folders: every folder in it is one the page may read. And how they are
+// asked: it says of which one a search tool is run (ask-notes-ipc.js).
+const isOwnSetting = (key) => [KNOWLEDGE_FOLDERS, ASK_NOTES].includes(String(key));
+const OWN_SETTING = { ok: false, error: 'This setting is changed under Knowledge folders only.' };
 
 ipcMain.handle('set-setting', (_event, key, value) => {
   if (isOwnSetting(key)) return OWN_SETTING;
@@ -2766,6 +2768,10 @@ app.on('before-quit', (e) => { if (!e.defaultPrevented) processView.shutdown(); 
 // --- Scheduled tasks ---
 const scheduleIpc = require('./schedule-ipc');
 const speechIpc = require('./speech-ipc');
+// How the helpers that run without a terminal start claude, where it is no program that can be started as it is.
+const planHelper = process.platform === 'win32' ? (args) => planLaunch({
+  ...LAUNCH_HOST, binary: 'claude', args, env: cleanPtyEnv, target: 'child', profile: resolveShell('auto'),
+}) : null;
 speechIpc.init({
   log,
   cleanEnv: cleanPtyEnv,
@@ -2773,10 +2779,20 @@ speechIpc.init({
   getCachedFolder,
   driverStore,
   custody,
-  planClaude: process.platform === 'win32' ? (args) => planLaunch({
-    ...LAUNCH_HOST, binary: 'claude', args, env: cleanPtyEnv, target: 'child', profile: resolveShell('auto'),
-  }) : null,
+  planClaude: planHelper,
 });
+
+// --- A question to the knowledge base (ask-notes-ipc.js) ---
+const askNotes = registerAskNotes({
+  ipcMain, log, knowledge, getSetting, setSetting, driverStore, custody,
+  findRows: searchByType,
+  answers: (dir) => folderAccess.answers(dir),
+  projectFolders: () => [...getAllFolderMeta().values()].map((meta) => meta.projectPath).filter(Boolean),
+  env: cleanPtyEnv,
+  claudeProgram: speechIpc.resolveClaudeBin,
+  planClaude: planHelper,
+});
+app.on('before-quit', (e) => { if (!e.defaultPrevented) askNotes.shutdown(); });
 
 const SETTING_DEFAULTS = {
   // Spoken output. speakReplies: 'off' | 'focused' — whether the focused
