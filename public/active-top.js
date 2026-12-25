@@ -12,12 +12,14 @@
 // All while they are on, whatever is kept, and what they find stands under the lines.
 //
 // A card has a band in the color of its project, so that it is seen which session belongs to what.
-// The color is given once, to a project that gets its first card, and kept for all windows. The
-// same color has the small square before the project in All.
+// The color is given to a project that gets its first card, and kept for all windows; a ninth one
+// takes that of the project whose card is longest ago. The same color has the small square before
+// the project in All.
 //
 // A card is as high as what is in it. That is looked at only when a session or a workflow comes or
-// goes, a new text about a session was written, the pinned ones or the size of the list change, or
-// the user does something: never for a longer remark, a count, a time, or an agent.
+// goes, a session asks, fails, begins or ends its turn, a new text about it was written, the pinned
+// ones or the size of the list change, or the user does something: never for a longer remark, a
+// count, a time, or an agent, but the first ones of a workflow.
 //
 // Where a session stands is written by a model when main has that done (card-texts.js). Without
 // that, the words come from the end of the transcript (session-now-read.js), and those of a
@@ -83,10 +85,14 @@
   /** 1 to 8, or 0 for one that never had a card: a color for each of fifty folders would tell none from another. */
   const hueOf = (path) => (isOn() && hues[projectKey(path)]) || 0;
 
+  let hued = new Set();    // the projects with a card in this window
+
   /** Each project with a card has a color from now on. */
   function giveHues(paths) {
     hues = readHues();
-    const next = Model.huesOf(hues, [...new Set(paths.map(projectKey))]);
+    const keys = [...new Set(paths.map(projectKey))];
+    const next = Model.huesOf(hues, keys, keys.filter((key) => !hued.has(key)));
+    hued = new Set(keys);
     if (JSON.stringify(next) !== JSON.stringify(hues)) localStorage.setItem(HUES_KEY, JSON.stringify(next));
     hues = next;
   }
@@ -239,15 +245,15 @@
   // --- A card ---
 
   let pathOf = new Map();     // session id -> the path of its folder, for the cards as last drawn
-  const facts = new Map();    // session id -> { now, question, branch, isWorktree, key, askedMs, state, hasContext, hasRun }
+  const facts = new Map();    // session id -> { now, question, branch, isWorktree, key, askedMs, state, hasContext, readIn, isAtWork, overMs }: readIn is the phase its words were read in
   const factsOf = (id) => {
-    if (!facts.has(id)) facts.set(id, { now: null, question: '', branch: '', isWorktree: false, key: '', askedMs: 0, state: '', hasContext: false, hasRun: new Set() });
+    if (!facts.has(id)) facts.set(id, { now: null, question: '', branch: '', isWorktree: false, key: '', askedMs: 0, state: '', hasContext: false, readIn: '', isAtWork: false, overMs: 0 });
     return facts.get(id);
   };
   const textOf = (session) => Model.textInTime(window.CardTexts?.of(session.sessionId), SidebarModel.usedMs(session));
 
   // What each card has room for (planOf). fit() makes it, and all cards are drawn by it.
-  let plan = { size: '', key: '', cards: [], byId: new Map() };
+  let plan = { size: '', key: '', cards: [], byId: new Map(), agents: new Map() };
   const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, context: true, flows: 0, isLine: false, agents: [], isMore: false };
   /** After a /clear the card is that of the session before until the next plan. */
   const roomOf = (id) => plan.byId.get(id) || plan.byId.get(ListHand.priorIds(id).findLast((old) => plan.byId.has(old))) || NO_ROOM;
@@ -296,6 +302,16 @@
     return own(id) && (isApart || factsOf(id).isWorktree || WORKTREE_PATH.test(path)) ? ` \u00b7 ${own(id)}` : '';
   }
 
+  /** What it does now, or ''. */
+  function nowOf(id, st, text) {
+    const fact = factsOf(id);
+    const isAtWork = ['works', 'attention'].includes(Model.phaseOf(st));
+    // The moment it was seen to stop. While the page starts, one that works is not known to do so yet.
+    if (fact.isAtWork && !isAtWork) fact.overMs = Date.now();
+    fact.isAtWork = isAtWork;
+    return Model.nowOf(st, text, fact.overMs);
+  }
+
   const setVar = (item, name, value) => { if (item.style.getPropertyValue(name) !== String(value)) item.style.setProperty(name, String(value)); };
 
   /** Writes what is known into a card, the one that is built and the one on the page alike. */
@@ -317,7 +333,7 @@
     for (const part of ['now', 'next']) {
       const row = find(`card-${part}`);
       row.hidden = !room[part];
-      const words = (part === 'next' || !st.errorText) && text?.[part] || '';
+      const words = part === 'now' ? nowOf(id, st, text) : text?.next || '';
       row.classList.toggle('is-empty', !words);    // its line stays until the cards are looked at again
       say(row.lastElementChild, words);
     }
@@ -441,12 +457,17 @@
 
   /** Something came that a card may grow by. The list decides when that may be. */
   const relayout = () => { if (typeof layoutSidebar === 'function') layoutSidebar(); };
+  /** The same, but only when that is so. */
+  function lookAgain() {
+    const cards = shownCards();
+    if (cards && planNow(cards) !== plan) relayout();
+  }
 
   // --- What the cards say is read ---
 
   let timer = null;
 
-  /** The cards that say something and can be seen now, or null. */
+  /** The cards that say something and can be seen now, or null. Also asked when the list is folded away or comes back. */
   function readable() {
     const cards = shownCards();
     const isSeen = cards && ['large', 'two'].includes(cards.dataset.size) && projectReload.isOnScreen() && document.getElementById('sidebar-content').clientHeight !== 0;
@@ -478,18 +499,18 @@
       const isNewTurn = !fact.askedMs || fact.state !== state;
       Object.assign(fact, { key, state, askedMs: nowMs });
       if (state === 'attention') questions ||= window.api.getWaitingQuestions().catch(() => []);
-      void askOne(id, fact, { questions: state === 'attention' ? questions : null, isNewTurn });
+      void askOne(id, fact, { questions: state === 'attention' ? questions : null, isNewTurn, phase: Model.phaseOf(stateForId(id)) });
     }
     if (nextMs < Infinity) timer = setTimeout(askAll, nextMs);
   }
 
-  async function askOne(id, fact, { questions, isNewTurn }) {
+  async function askOne(id, fact, { questions, isNewTurn, phase }) {
     const quiet = (promise) => promise.catch(() => null);
     const [now, rows, place] = await Promise.all([
       quiet(window.api.sessionNow(id)), questions, isNewTurn ? quiet(window.api.sessionBranch(id)) : undefined,
     ]);
-    const isFirst = !!now && !fact.now;
     if (now) fact.now = now;
+    fact.readIn = phase;
     fact.question = rows?.find((row) => row.sessionId === id)?.text.replace(/\s+/g, ' ').trim() || '';
     if (place !== undefined) {
       const isKnown = !!place && !place.error;
@@ -498,7 +519,7 @@
       for (const one of pathOf.keys()) if (one !== id) paint(one);
     }
     paint(id);
-    if (isFirst) relayout();
+    lookAgain();
   }
 
   // --- The line of all others ---
@@ -577,18 +598,22 @@
     const fact = factsOf(id);
     fact.hasContext ||= !!(typeof handoffContextFill === 'function' && handoffContextFill(id));
     const list = st.workflows?.list || [];
-    // One that begins has no agent yet for a moment. It has come once the first is at work.
-    for (const flow of list) if (flow.running?.length) fact.hasRun.add(flow.id);
     const text = textOf(session);
     const says = Model.saysOf(st, { text, now: fact.now, question: fact.question });
     const needed = linesOf(says, 'text', widthPx);
+    const hasNow = !!nowOf(id, st, text);
+    const hasAsked = !text && !!Model.askedOf(fact.now, says);
+    const phase = Model.phaseOf(st);
     return {
-      id, title, context: fact.hasContext, flows: list.map((flow) => flow.running?.length || 0),
-      ...(text ? { lines: Math.max(1, needed), now: !!text.now && !st.errorText, next: !!text.next } : Model.linesFor(needed, !!(fact.now?.typed || fact.now?.asked))),
-      // Without how many agents are at work, what it says and its state: they change all the time.
-      key: [id, title, text?.atMs || 0, !!fact.now, fact.hasContext, ...list.map((flow) => [flow.id, fact.hasRun.has(flow.id)])],
+      id, title, context: fact.hasContext, flows: list.map((flow) => flow.running?.length || 0), list,
+      ...(text ? { lines: Math.max(1, needed), now: hasNow, next: !!text.next } : Model.linesFor(needed, hasAsked)),
+      // Without how many agents are at work, and without what it says while it works: that changes all the time.
+      key: [id, title, text?.atMs || 0, phase, hasNow, phase === 'attention' ? fact.question : '', st.errorText || '', text ? '' : [fact.readIn, !!says, hasAsked], fact.hasContext, ...list.map((flow) => flow.id)],
     };
   }
+
+  /** Whether a workflow has got agents that its card is to have lines for. */
+  const hasNewAgents = ({ id, list = [] }) => list.some((flow) => Model.agentsCame(flow.running?.length || 0, plan.agents.get(`${id} ${flow.id}`), flow.startedMs, Date.now()));
 
   /** The plan for what is on top now. The one that is there, when nothing of what it goes by has changed. */
   function planNow(cards) {
@@ -598,9 +623,10 @@
     const linePx = listPx <= FOLDER_UNDER_PX ? 40 : 28;
     const wants = showsAll() ? [] : [...cards.children].map((item) => wantOf(item, listPx - (listPx <= NARROW_PX ? EDGES_PX.narrow : EDGES_PX.wide)));
     const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, cards.children.length, wants.map((want) => want.key)]);
-    if (key === plan.key) return plan;
+    if (key === plan.key && !wants.some(hasNewAgents)) return plan;
     const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, cards: wants });
-    return { size, key, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])) };
+    const agents = new Map(wants.flatMap(({ id, list = [] }) => list.map((flow) => [`${id} ${flow.id}`, flow.running?.length || 0])));
+    return { size, key, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])), agents };
   }
 
   /** Gives the cards their size, and answers what they take of the height of the list: 0 when they are rows as the others. */
@@ -609,7 +635,7 @@
     if (!cards) return 0;
     const next = planNow(cards);
     // The first cards of all have nothing to hold.
-    if (hold && cards.dataset.size && next.key !== plan.key) SidebarMotion.owe();
+    if (hold && cards.dataset.size && next !== plan) SidebarMotion.owe();
     else {
       const isOther = next !== plan;
       plan = next;
@@ -657,6 +683,7 @@
       const session = sessionMap.get(item.dataset.sessionId);
       if (session && item.classList.contains('card')) fill(item, session);
     }
+    lookAgain();    // a text got too old
   }
 
   /** Main told something of a session: its workflows go on without a draw of the list. */
@@ -664,6 +691,7 @@
     const [item, session] = [cardOf(id), sessionMap.get(id)];
     if (!item || !session || plan.size === 'line' || !projectReload.isOnScreen()) return;
     paintFlows(item, stateForSession(session), roomOf(id));
+    lookAgain();
   }
 
   // --- The order by hand (list-hand.js has the drag and the keys) ---
@@ -702,7 +730,7 @@
 
   window.ActiveTop = {
     isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, sayFound,
-    hueOf,
+    hueOf, seen: readable,
     paintContext: (id) => {
       const item = cardOf(id);
       if (!item) return;

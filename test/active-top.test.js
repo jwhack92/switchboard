@@ -201,7 +201,9 @@ test('for a screen reader what the line of all others opens is one level below i
 
 /** One that the list has the room of: the heights are in active-model.js. */
 function sized(more = {}, height = 900) {
-  const page = boot({ api: { sessionNow: async () => null, sessionBranch: async () => null }, ...more });
+  let aheadMs = 0;
+  const page = boot({ api: { sessionNow: async () => null, sessionBranch: async () => null }, Date: class extends Date { static now() { return super.now() + aheadMs; } }, ...more });
+  page.wait = (ms) => { aheadMs += ms; };
   Object.assign(page.list, { clientHeight: height, clientWidth: 420 });
   page.context.sessionMap = new Map(page.projects.flatMap((p) => p.sessions).map((s) => [s.sessionId, s]));
   const fit = (options) => page.context.ActiveTop.fit(options);
@@ -486,10 +488,11 @@ test('no height changes when a count, a text or the number of agents changes, an
   page.set([flow('w1', { running: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] })]);
   page.draw();
   assert.deepEqual(heights(), before);
-  // A turn ends, and the card says much more than before.
+  // It writes much more than before.
   const said = page.part('run', '.card-says').textContent;
-  now = { ...NOW, said: FULL, last: 'x' };
-  page.state.state = 'ready';
+  now = { ...NOW, asked: '', last: FULL };
+  page.of('run').modified = new Date().toISOString();
+  page.wait(5000);    // the words of one card are read every 4 seconds
   page.draw();
   await readWords();
   assert.notEqual(page.part('run', '.card-says').textContent, said);
@@ -527,4 +530,124 @@ test('a workflow that has only begun gets the lines for its agents once the firs
 test('nine workflows are six and a line for the rest', () => {
   const page = withFlows(Array.from({ length: 9 }, (_, i) => flow(`w${i}`)), 1400);
   assert.deepEqual(page.texts('run', '.flow-name').slice(5), ['name of w5', 'and 3 more']);
+});
+
+// ── What was not so at first: lines without words, and words that are over ──
+
+/** A card of 'run' whose state is what set() was given, with the text of a model or none. */
+function withState(texts, more = {}) {
+  let state = { state: 'running' };
+  const of = (id) => (id === 'run' ? state : { state: 'idle' });
+  const page = withTexts(texts, { stateForSession: (session) => of(session.sessionId), stateForId: of, isOn: !!texts, ...more });
+  const kept = (key) => page.byId('si-run').style[key];
+  return Object.assign(page, {
+    set: async (next) => { state = next; page.draw(); await readWords(); page.fit(); },
+    /** How many lines it has room for, and which rows; a row that is there and says nothing is '-'. */
+    room: () => [Number(kept('--lines')), ...['.card-now', '.card-next'].map((name) => { const row = page.part('run', name); return row.hidden ? null : row.classList.contains('is-empty') ? '-' : row.lastElementChild.textContent; })],
+  });
+}
+const LONG = 'Which of the two should I keep: the table with the old totals that the monthly report reads, or the new one that has the zone in each date?';
+
+test('Now goes when the turn is over, with its line, and an old one does not come back with the next turn', async () => {
+  const page = withState({ run: TEXT });
+  await page.set({ state: 'running' });
+  assert.deepEqual(page.room(), [1, 'Runs the tests', 'Your review']);
+  for (const over of [{ state: 'ready' }, { state: 'idle', limitText: 'limit until 16:00' }, { state: 'aside' }]) {
+    await page.set({ state: 'running' });
+    await page.set(over);
+    assert.deepEqual(page.room(), [1, null, 'Your review'], over.state);
+  }
+  await page.set({ state: 'running' });
+  assert.deepEqual(page.room(), [1, null, 'Your review'], 'what it did before it rested');
+  page.tell({ sessionId: 'run', where: 'The review began.', now: 'Reads your notes', atMs: Date.now() + 1000 });
+  page.fit();
+  assert.deepEqual(page.room(), [1, 'Reads your notes', null]);
+});
+
+test('an error takes only its own lines, and a question gets as many as it needs', async () => {
+  const page = withState({ run: { ...TEXT, where: LONG } }, { api: { getWaitingQuestions: async () => [{ sessionId: 'run', text: LONG }] } });
+  await page.set({ state: 'running' });
+  assert.equal(page.room()[0], 3);
+  await page.set({ state: 'error', word: 'turn failed', errorText: 'Overloaded' });
+  assert.deepEqual([page.lines('run')[0], ...page.room()], ['Overloaded', 1, null, 'Your review']);
+  page.tell({ sessionId: 'run', where: 'Short.', now: 'Waits', atMs: Date.now() + 1000 });
+  await page.set({ state: 'running' });
+  assert.deepEqual(page.room(), [1, 'Waits', null]);
+  await page.set({ state: 'attention' });
+  assert.deepEqual([page.lines('run')[0], ...page.room()], [LONG, 3, null, null]);
+});
+
+test('a card of which nothing is known has no lines, and gets them with the first words', async () => {
+  let words = null;
+  const asked = [];
+  const page = withState(null, { api: { sessionNow: async () => words } });
+  page.context.layoutSidebar = () => { asked.push(1); page.fit(); };
+  await page.set({ state: 'running' });
+  assert.deepEqual(page.room(), [0, null, null]);
+  words = { ...NOW, asked: '' };
+  page.of('run').modified = new Date().toISOString();
+  page.wait(5000);
+  page.draw();
+  await readWords();
+  assert.deepEqual(page.room(), [1, null, null], 'and no empty one under them');
+  assert.ok(asked.length);
+});
+
+test('at the end of a turn the answer gets the lines it needs, also without a model', async () => {
+  let words = { ...NOW, asked: '' };
+  const page = withState(null, { api: { sessionNow: async () => words } });
+  await page.set({ state: 'running' });
+  assert.equal(page.room()[0], 1);
+  words = { ...words, asks: '', said: LONG };
+  await page.set({ state: 'ready' });
+  assert.deepEqual([page.lines('run')[0], page.room()[0]], [LONG, 3]);
+});
+
+test('agents that start right after their workflow get their lines without a draw of the list', () => {
+  const at = (n) => flow('w1', { startedMs: Date.now() - 3000, running: ['a', 'b', 'c', 'd'].slice(0, n).map((name) => ({ name })) });
+  const page = withFlows([at(1)], 900);
+  page.context.layoutSidebar = () => page.fit();
+  page.set([at(4)]);
+  page.context.ActiveTop.signalled('run');
+  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['a', 'b', 'c']);
+  page.set([at(1)]);
+  page.context.ActiveTop.signalled('run');
+  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['a', '', ''], 'one that ends changes no height');
+});
+
+test('main hears at once that the list cannot be seen, and that it can again', async () => {
+  const page = withTexts({ run: TEXT });
+  await readWords();
+  page.list.clientHeight = 0;
+  page.context.ActiveTop.seen();
+  assert.deepEqual(page.calls.at(-1), []);
+  page.list.clientHeight = 900;
+  page.context.ActiveTop.seen();
+  assert.deepEqual(page.calls.at(-1), ['run', 'a']);
+  const layout = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/sidebar-layout.js'), 'utf8');
+  assert.match(layout, /function layoutSidebar\([^\n]*\n\s*window\.ActiveTop\?\.seen\(\);/, 'the list says so before it looks at its height');
+});
+
+test('when main gave no answer it is asked again a while later, and what is there stays', async () => {
+  let isBroken = true;
+  const asked = [];
+  const page = withTexts({}, { api: { cardTexts: async (ids) => { asked.push(ids); if (isBroken) throw new Error('busy'); return { ok: true, isOn: true, texts: { run: TEXT } }; } } });
+  await readWords();
+  page.tell({ sessionId: 'a', where: 'All tests pass.' });
+  page.draw();
+  assert.equal(asked.length, 1, 'not with every draw');
+  isBroken = false;
+  page.wait(21000);
+  page.context.ActiveTop.tick();
+  await readWords();
+  page.context.ActiveTop.tick();
+  page.fit();
+  assert.deepEqual([asked.length, page.lines('run')[0], page.lines('a')[0]], [2, 'The export is repaired.', 'All tests pass.']);
+});
+
+test('the setting is followed while the page is open', async () => {
+  let isOn = true, tellSettings;
+  const page = withTexts({}, { api: { cardTexts: async () => ({ ok: true, isOn, texts: isOn ? { run: TEXT } : {} }), onSettingsChanged: (fn) => { tellSettings = fn; } } });
+  const says = async (next) => { isOn = next; tellSettings({ cardTexts: next }); await readWords(); page.fit(); return page.lines('run')[0]; };
+  assert.deepEqual([await says(false), await says(true)], ['It has a test.', 'The export is repaired.']);
 });

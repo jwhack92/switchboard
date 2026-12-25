@@ -15,7 +15,7 @@
   const AGENT_PX = 17;       // one agent under it
   const MORE_PX = 20;        // "and 3 more"
   const CONTEXT_PX = 21;
-  const TWO_PX = 58;
+  const TWO_PX = 62;
   const TWO_MOST = 8;
   const WORDS_MOST = 20;     // more than that are lines however high the window is
   const ELSE_PX = 65;        // what the count line and the line of all others take, with their edges
@@ -90,28 +90,44 @@
   const CHAR_PX = 6.2;
   const linesGuessed = (text, widthPx) => (text ? Math.max(1, Math.ceil(text.length * CHAR_PX / Math.max(1, widthPx))) : 0);
 
+  /** The lines for what a card says while no model wrote it: { lines, asks }. None for what is not there: a line without words is only a gap. */
+  const linesFor = (needed, hasAsked) => ({ lines: Math.min(SAYS_MOST, needed), asks: hasAsked });
+
+  const AGENTS_COME_MS = 60000;
   /**
-   * The lines for what a card says while no model wrote it: { lines, asks }. Two at least, with "You: …", for a
-   * session that has only written a word or two writes more before the card may be drawn again.
+   * Whether a workflow gets more lines for its agents than it has. A card does not grow with every agent that
+   * starts: only for the first one, and in the minute in which the workflow itself comes, for they start one by one.
+   *   now   how many are at work; had: how many were when its lines were given, undefined for a new one
    */
-  function linesFor(needed, hasAsked) {
-    const lines = Math.min(SAYS_MOST, Math.max(needed, hasAsked ? 1 : 2));
-    return { lines, asks: hasAsked };
-  }
+  const agentsCame = (now, had, startedMs, nowMs) => Math.min(now, AGENTS_MOST) > (had ?? -1)
+    && (!had || (Number.isFinite(startedMs) && nowMs - startedMs < AGENTS_COME_MS));
 
   const HUES = 8;
   /**
-   * The colors of projects, 1 to 8, kept for good: { [key]: hue }. One without gets the first that no other has;
-   * when all are taken the one that fewest have, and of those one that no card here has.
+   * The colors of projects, 1 to 8: { [key]: hue }, the one whose card came last at the end. One without gets the
+   * first that no other has. When all are taken it is that of the project whose last card is longest ago, which has
+   * none from then on: so two have the same only with more than eight on screen, and never while one is free.
    *   keys   the projects that have a card, in the order of the cards
+   *   came   those of them that had none before. Only they go to the end: two windows that show different
+   *          cards would write their orders in turns
    */
-  function huesOf(kept, keys) {
+  function huesOf(kept, keys, came = []) {
     const hues = { ...kept };
+    const here = (hue, but) => keys.some((one) => one !== but && hues[one] === hue);
+    for (const key of came) {
+      const hue = hues[key];
+      delete hues[key];
+      if (hue && !here(hue)) hues[key] = hue;
+    }
     for (const key of keys) {
       if (hues[key]) continue;
-      const here = keys.map((one) => hues[one]);
-      const held = (hue) => Object.values(hues).filter((one) => one === hue).length + (here.includes(hue) ? 1000 : 0);
-      hues[key] = Array.from({ length: HUES }, (_, i) => i + 1).reduce((best, hue) => (held(hue) < held(best) ? hue : best));
+      const all = Array.from({ length: HUES }, (_, i) => i + 1);
+      const free = all.find((hue) => !Object.values(hues).includes(hue));
+      const oldest = free ? null : Object.keys(hues).find((one) => !keys.includes(one) && !here(hues[one]));
+      const count = (hue) => Object.values(hues).filter((one) => one === hue).length;
+      const hue = free || hues[oldest] || all.reduce((best, one) => (count(one) < count(best) ? one : best));
+      if (oldest) delete hues[oldest];
+      hues[key] = hue;
     }
     return hues;
   }
@@ -183,6 +199,23 @@
     return st.state ? upper(st.state) : 'Ended';
   }
 
+  /**
+   * What is said of a session changes as a whole with this, and so its card may get another height with it:
+   * 'error', 'attention', 'works' (also when only its agents do), or 'over'.
+   */
+  function phaseOf(st) {
+    if (st.state === 'error' || st.errorText) return 'error';
+    if (st.state === 'attention') return 'attention';
+    return st.state === 'running' || st.state === 'long' || st.waiting ? 'works' : 'over';
+  }
+
+  /**
+   * What it does now, by the text of a model. '' while it does nothing, whatever the text says: the next text can
+   * be minutes away, and with a usage limit hours.
+   *   overMs   when the session was last seen to rest: a text from before that is about work that is done
+   */
+  const nowOf = (st, text, overMs = 0) => (phaseOf(st) === 'works' && !(overMs > text?.atMs) && text?.now || '');
+
   const HOUR = 3600000;
   /**
    * The text a model wrote about the session, or null. One that is old while its session went on says what is not
@@ -248,7 +281,7 @@
   const agentsText = (st) => (st.agents > 0 ? count(st.agents, 'agent') : '');
 
   const api = {
-    planOf, pxOf, linesGuessed, linesFor, huesOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, spanText, agentsText, WORDS_MOST,
+    planOf, pxOf, linesGuessed, linesFor, agentsCame, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, spanText, agentsText, WORDS_MOST,
   };
   if (typeof window !== 'undefined') window.ActiveModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

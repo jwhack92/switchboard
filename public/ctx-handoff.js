@@ -236,7 +236,7 @@ function deriveCtxDir(diagDir) {
 
 /**
  * point: { at, isMeasured }, where the session compacts by itself, or null while that is not known.
- * What the bar is a part of is that point, for a session never gets past it; else the window of the model.
+ * What the bar is a part of is that point, else the window of the model.
  */
 function meterModel(sidecar, limits, point = null) {
   if (!sidecar || typeof sidecar !== 'object') return null;
@@ -247,7 +247,8 @@ function meterModel(sidecar, limits, point = null) {
   const size = typeof rawSize === 'number' && rawSize > 0 ? rawSize : 0;
   // Not the hook's used_percentage: that is a part of the handoff limit, so "62%"
   // stood beside "249K / 1M". The bar is the part of what the words name.
-  const compactsAt = point && point.at > 0 && (!size || point.at < size) ? point.at : 0;
+  // A little over it is a session about to do that. Well over it the point is not true any more: it was given more room.
+  const compactsAt = point && point.at > 0 && (!size || point.at < size) && tokens <= point.at * 1.05 ? point.at : 0;
   const end = compactsAt || size;
   const pct = end > 0 ? tokens / end * 100 : null;
   const text = fmtTokens(tokens);
@@ -1445,13 +1446,18 @@ function handoffCompactPoint(sessionId) {
   const points = handoffRt.points ||= new Map();
   if (points.has(sessionId)) return points.get(sessionId);
   if (typeof window === 'undefined' || typeof window.api?.compactPoints !== 'function') return null;
+  if (Date.now() < handoffRt.pointsAgainMs) return null;    // main gave no answer just now
   points.set(sessionId, null);
   if (!handoffRt.pointsAsked) {
     handoffRt.pointsAsked = [];
     Promise.resolve().then(async () => {
       const ids = handoffRt.pointsAsked;
       handoffRt.pointsAsked = null;
-      const found = await window.api.compactPoints(ids);
+      const found = await Promise.resolve(window.api.compactPoints(ids)).catch((err) => {
+        for (const id of ids) if (points.get(id) === null) points.delete(id);
+        handoffRt.pointsAgainMs = Date.now() + 20000;
+        throw err;
+      });
       for (const id of ids) if (found?.[id]) handoffTakePoint({ sessionId: id, ...found[id] });
     }).catch((err) => handoffLogOnce('compactPoints failed', err));
   }
@@ -2025,8 +2031,8 @@ function handoffRenderHeader() {
   handoffShow(els.meterTrack, hasBar);
   if (hasBar) {
     const width = meterWidth(meter.pct);
-    // Near its end the bar says so too when the handoff is far: a session can compact before that.
-    const barLevel = meter.level || { near: 'warn', full: 'danger' }[meter.tone];
+    // Near its end the bar says so too when the handoff is far, as the bar of its card does: a session can compact before that.
+    const barLevel = meter.tone === 'full' ? 'danger' : meter.level || (meter.tone && 'warn');
     if (els.meterFill.style.width !== width) els.meterFill.style.width = width;
     handoffSetClass(els.meterFill, 'handoff-meter-fill' + (barLevel ? ' handoff-' + barLevel : ''));
   }

@@ -149,3 +149,31 @@ test('the name of a project can be read on its band, and its bar and square can 
     for (const ground of ['--c-cards-card', '--c-cards-inset']) assert.ok(on(look, text, ground) >= 4.5, `${text} on ${ground}: ${on(look, text, ground)}`);
   }
 });
+
+test('what stands on the band of a card has the color of its text, whatever it has elsewhere', () => {
+  const css = withoutComments(read('active-top.css'));
+  const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selector, body]) => selector.includes('.session-row :is(') && /color: var\(--c-cards-text\)/.test(body))?.[1] || '';
+  for (const mark of ['.session-pill:not(.error, .attention)', '.session-pin', '.session-elsewhere', '.session-outside', '.session-unread', '.session-copy', '.session-unopened', '.handoff-bolt', '.pane-tag--schedule']) assert.ok(rule.includes(mark), mark);
+  for (const [, own] of withoutComments(read('sidebar-marks.css')).matchAll(/\.session-marks :is\(([^)]*)\)/g)) for (const mark of own.split(', ')) assert.ok(rule.includes(mark), mark);
+});
+
+test('no two projects look alike, also to somebody who does not see red or green, and none as a warning of the context', () => {
+  const linear = (color) => channels(color).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const times = (rows, v) => rows.map((row) => row.reduce((sum, part, i) => sum + part * v[i], 0));
+  // As in pin-colors.test.js: Machado, Oliveira and Fernandes 2009, and the distance in OKLab.
+  const eyes = {
+    'all colors': [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+    'no red': [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]],
+    'no green': [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.01182, 0.04294, 0.968881]],
+  };
+  const seen = (rgb) => times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099], [0.0259040371, 0.7827717662, -0.808675766]],
+    times([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], rgb).map(Math.cbrt));
+  const far = (a, b, eye) => { const [p, q] = [a, b].map((color) => seen(times(eye, linear(color)).map((v) => Math.min(1, Math.max(0, v))))); return 100 * Math.hypot(...p.map((v, i) => v - q[i])); };
+  const alike = [];
+  for (const [name, look] of Object.entries({ dark, light })) for (const kind of ['', 'band-']) {
+    const all = Array.from({ length: 8 }, (_, i) => look[`--c-project-${kind}${i + 1}`]);
+    for (const [who, eye] of Object.entries(eyes)) all.forEach((a, i) => all.slice(i + 1).forEach((b, k) => { if (far(a, b, eye) < 5.5) alike.push(`${kind}${i + 1} and ${i + k + 2} in ${name}, ${who}: ${far(a, b, eye).toFixed(1)}`); }));
+    if (!kind) for (const warning of ['--c-waiting-fill-77', '--c-failed-fill-63']) all.forEach((color, i) => { if (far(color, look[warning], eyes['all colors']) < 12) alike.push(`${i + 1} and ${warning} in ${name}`); });
+  }
+  assert.deepEqual(alike, []);
+});

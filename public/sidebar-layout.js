@@ -219,6 +219,7 @@ function fitRows({ hold = false } = {}) {
  * opened or closed. A render gives the places its rows had before it.
  */
 function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.places(sidebarList) } = {}) {
+  window.ActiveTop?.seen();    // or not any more
   if (!sidebarList.clientHeight) return;    // another tab is shown
   fitRows({ hold });
   updateEdgeChips();

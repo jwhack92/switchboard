@@ -11,8 +11,10 @@
   'use strict';
 
   const texts = new Map();
+  const AGAIN_MS = 20000;
   let shown = '[]';
   let asks = 0;
+  let failedMs = 0;    // when main gave no answer; then it is asked again, but not with every draw
 
   const plain = (text) => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '');
   const isSame = (a, b) => ['where', 'now', 'next', 'atMs'].every((key) => a?.[key] === b?.[key]);
@@ -29,16 +31,20 @@
 
   async function ask(ids) {
     const mine = ++asks;
-    const answer = await Promise.resolve(window.api?.cardTexts?.(ids)).catch(() => null);
-    if (mine !== asks || !ids.length) return;
+    const answer = await Promise.resolve(window.api?.cardTexts ? window.api.cardTexts(ids) : { ok: true, isOn: false }).catch(() => null);
+    if (mine !== asks) return;
+    // What is held stays: a text that was written is not wrong because of that.
+    if (!answer?.ok) { failedMs = Date.now(); return; }
+    failedMs = 0;
+    if (!ids.length) return;
     // Turned off, or a main that has no such thing: what Claude wrote last stands there.
-    if (!answer?.ok || !answer.isOn) { for (const id of [...texts.keys()]) keep(id, null); return; }
+    if (!answer.isOn) { for (const id of [...texts.keys()]) keep(id, null); return; }
     for (const id of ids) if (answer.texts?.[id]) keep(id, answer.texts[id]);
   }
 
   function show(ids) {
     const next = JSON.stringify([...ids].sort());
-    if (next === shown) return;
+    if (next === shown && !(failedMs && Date.now() - failedMs >= AGAIN_MS)) return;
     shown = next;
     void ask([...ids]);
   }

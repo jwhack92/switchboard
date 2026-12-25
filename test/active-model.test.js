@@ -3,7 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { planOf, pxOf, linesFor, huesOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, agentsText } = require('../public/active-model');
+const { planOf, pxOf, linesFor, agentsCame, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, agentsText } = require('../public/active-model');
 const { ageText } = require('../public/sidebar-model');
 const { pillFor } = require('../public/session-state');
 
@@ -91,9 +91,9 @@ test('rows count as the others do', () => {
   assert.equal(pxOf(plan(Array(12).fill({}), 600)), 0);
 });
 
-test('without a text of a model there are two lines at least, and three at most', () => {
+test('without a text of a model there are as many lines as it needs, and three at most', () => {
   assert.deepEqual([linesFor(0, false), linesFor(1, true), linesFor(2, true), linesFor(9, true)],
-    [{ lines: 2, asks: false }, { lines: 1, asks: true }, { lines: 2, asks: true }, { lines: 3, asks: true }]);
+    [{ lines: 0, asks: false }, { lines: 1, asks: true }, { lines: 2, asks: true }, { lines: 3, asks: true }]);
 });
 
 test('a project gets the first color that no other has, and keeps it', () => {
@@ -104,6 +104,31 @@ test('a project gets the first color that no other has, and keeps it', () => {
   const eight = huesOf({}, [...'abcdefgh']);
   assert.deepEqual(Object.values(eight), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.equal(huesOf(eight, ['a', 'b', 'i']).i, 3, 'then one that no card beside it has');
+});
+
+test('no two projects on screen have one color while another is free, however many there were', () => {
+  let hues = huesOf({}, [...'abcdefgh']);
+  hues = huesOf(hues, ['i'], ['i']);
+  hues = huesOf(hues, ['a', 'i'], ['a']);
+  assert.notEqual(hues.a, hues.i);
+  assert.equal(Object.keys(hues).length, 8, 'a color is given back');
+  // The one whose card is longest ago gives its color, not the one that came back just now.
+  assert.deepEqual(huesOf({ a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 }, ['a'], ['a']), { b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8, a: 1 });
+  assert.equal(huesOf(huesOf(huesOf({}, [...'abcdefgh']), ['a'], ['a']), ['i'], ['i']).i, 2);
+  // More than eight at once: two have the same, until one of them comes anew.
+  const nine = huesOf({}, [...'abcdefghi']);
+  assert.equal(nine.i, nine.a);
+  const apart = huesOf(nine, ['a', 'i'], ['i']);
+  assert.notEqual(apart.a, apart.i);
+  assert.equal(JSON.stringify(huesOf(nine, ['c', 'a'])), JSON.stringify(nine), 'a draw alone writes nothing, or two windows would do so in turns');
+});
+
+test('a workflow gets lines for its first agents, and later ones make its card no higher', () => {
+  const START = 1000000, at = (now, had, sinceMs) => agentsCame(now, had, START, START + sinceMs);
+  assert.deepEqual([at(1, 0, 600000), at(1, undefined, 600000), at(0, 0, 5000)], [true, true, false]);
+  assert.deepEqual([at(3, 1, 5000), at(3, 1, 61000), at(1, 3, 5000)], [true, false, false]);
+  assert.equal(at(9, 3, 5000), false, 'three are all that have a line');
+  assert.equal(agentsCame(3, 1, undefined, START), false);
 });
 
 test('a card keeps its place, and a new one comes last', () => {
@@ -188,6 +213,15 @@ test('the text of a model stands there, but not over a question or an error', ()
   assert.equal(saysOf({ state: 'attention' }, { text, now, question: 'Which one first?' }), 'Which one first?');
   assert.equal(saysOf({ state: 'attention' }, { text, now }), 'The export is repaired.', 'its question is not read yet');
   assert.equal(saysOf({ state: 'error', errorText: 'The service is overloaded' }, { text, now }), 'The service is overloaded');
+});
+
+test('what it does now is said only while it does something', () => {
+  const text = { where: 'x', now: 'Runs the tests', next: '', atMs: NOW };
+  assert.deepEqual(['running', 'long', 'ready', 'idle', 'aside', 'attention', 'error', ''].map((state) => nowOf({ state }, text)), ['Runs the tests', 'Runs the tests', '', '', '', '', '', '']);
+  assert.equal(nowOf({ state: 'idle', limitText: 'limit until 16:00' }, text), '');
+  assert.equal(nowOf({ state: 'ready', waiting: true }, text), 'Runs the tests', 'its workflow goes on');
+  assert.deepEqual([nowOf({ state: 'running' }, text, NOW + 1), nowOf({ state: 'running' }, text, NOW - 1), nowOf({ state: 'running' }, null)], ['', 'Runs the tests', ''], 'it rested since');
+  assert.deepEqual([{ state: 'error' }, { state: 'attention' }, { state: 'long' }, { state: 'idle', waiting: true }, { state: 'ready' }, { state: '' }].map(phaseOf), ['error', 'attention', 'works', 'works', 'over', 'over']);
 });
 
 test('a text that is old while its session went on does not stand there', () => {

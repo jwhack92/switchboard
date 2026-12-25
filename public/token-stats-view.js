@@ -678,21 +678,26 @@ async function tokLoad(opts) {
   if (gen !== tokGen || tokUi !== ui) return;
 
   const out = settled.map(tokOutcome);
+  const use = settled[5].status === 'fulfilled' ? settled[5].value : null;
+  // One section failing to draw must not take the others with it.
+  const draw = (fn) => { try { fn(); } catch (err) { try { console.error('[token-stats] section failed', err); } catch {} } };
   const off = out.slice(0, 4).find(o => o.kind === 'disabled');
   if (off) {
     if (off.starting) tokRenderStarting(body); else tokRenderOff(body, off);
+    // That is counted elsewhere, and there with the counting of the transcripts turned off.
+    const own = tokEl('div', 'token-section token-section-own');
+    draw(() => tokRenderOwn(own, use));
+    if (!own.hidden) body.appendChild(own);
     return;
   }
 
   const firstOk = out.slice(0, 4).find(o => o.kind === 'ok' && o.data.scan);
   tokRenderScan(firstOk ? firstOk.data.scan : null);
 
-  // One section failing to draw must not take the others with it.
-  const draw = (fn) => { try { fn(); } catch (err) { try { console.error('[token-stats] section failed', err); } catch {} } };
   draw(() => tokRenderHeadline(ui.headline, out[0]));
   draw(() => tokRenderDailyOutcome(ui.daily, out[2]));
   draw(() => tokRenderModels(ui.models, out[1]));
-  draw(() => tokRenderOwn(ui.own, settled[5].status === 'fulfilled' ? settled[5].value : null));
+  draw(() => tokRenderOwn(ui.own, use));
   if (sessGen === tokSessGen) draw(() => tokRenderSessions(ui.sessions, out[3]));
   if (ctxGen === tokCtxGen) draw(() => tokRenderContext(ui.context, tokSelected ? out[4] : null));
   draw(() => tokRenderFooter(ui.footer, out[0]));

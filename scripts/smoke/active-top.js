@@ -216,15 +216,19 @@ async function runChecks(run, out, results) {
     const off = await page.eval(OFF);
     if (Math.abs(off) > 1) throw new Error(`the cards are ${off} px higher than they are counted`);
     await picture();
+    const { journal } = flowFiles(run, one, 4);
+    for (const n of numbers(6)) writeAgent(run, one, 4, 7 + n, 5000);
+    // Each gets the lines for its first three agents, for they come right after it.
+    fs.appendFileSync(journal, linesOf(numbers(3).map((n) => began(7 + n))));
+    await page.waitFor('three more', `${done}.includes('5/10')`, 20000);
+    await sleep(1200);
     const before = await page.eval(PLACES);
     const heights = () => page.eval(`[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].map((el) => el.offsetHeight)`);
     const bars = await heights();
     // More begin, then all end; and it writes a long text.
-    const { journal } = flowFiles(run, one, 4);
-    for (const n of numbers(6)) writeAgent(run, one, 4, 7 + n, 5000);
-    fs.appendFileSync(journal, linesOf(numbers(6).map((n) => began(7 + n))));
+    fs.appendFileSync(journal, linesOf(numbers(3).map((n) => began(10 + n))));
     write(run, one, 'assistant', [{ type: 'text', text: 'The tests of the export pass now, those of the reports too. '.repeat(12).trim() }]);
-    await page.waitFor('six more', `${done}.includes('5/13')`, 20000);
+    await page.waitFor('and three more', `${done}.includes('5/13')`, 20000);
     await page.waitFor('the new text', `${partOf(one, '.card-says')}.textContent.startsWith('The tests of the export')`, 15000);
     same('the cards moved for more agents', await page.eval(PLACES), before);
     same('the bars moved for more agents', await heights(), bars);
