@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { listPage } = require('../test-support/list-page');
+const { MODELS } = require('../card-texts');
 const { cut, load } = require('../test-support/source-cut');
 
 const one = (runs, tokens, usd) => ({ runs, tokens, usd });
@@ -16,7 +17,7 @@ const PROJECTS = () => [{ projectPath: '/w/live', sessions: ['run', 'old'].map((
 
 /** use: what main has counted; global: the settings; answer(patch): what main says to a save. */
 async function boot({ use = cards(one(48, 96000, 0.041), one(260, 510000, 0.11), one(900, 1250000, 0.4)), global = {}, answer = () => ({ ok: true }), running = ['run'], ...more } = {}) {
-  const h = { use, asked: 0, saved: [], notes: [], shown: [], listeners: {}, aheadMs: 0 };
+  const h = { use, asked: 0, saved: [], notes: [], cleared: [], shown: [], listeners: {}, aheadMs: 0 };
   const on = (name) => (fn) => (h.listeners[name] ||= []).push(fn);
   h.tell = (name, ...args) => { for (const fn of h.listeners[name] || []) fn(...args); };
   const page = listPage({
@@ -27,7 +28,7 @@ async function boot({ use = cards(one(48, 96000, 0.041), one(260, 510000, 0.11),
       sessionNow: async () => null, sessionBranch: async () => null,
     },
     Date: class extends Date { constructor(...args) { super(...(args.length ? args : [Date.now() + h.aheadMs])); } static now() { return Date.now() + h.aheadMs; } },
-    showStatusNote: (note) => h.notes.push(note), failureReason: (error) => String(error?.message || error || ''),
+    showStatusNote: (note) => h.notes.push(note), clearStatusNote: (key) => h.cleared.push([key, h.notes.length]), failureReason: (error) => String(error?.message || error || ''),
     viewHistory: { during: (run) => run() }, closeCoveringViews() {}, SettingsFind: { show: (id) => h.shown.push(id) },
     ...more,
   });
@@ -151,7 +152,14 @@ test('when it could not be saved the switch goes back, and a sentence says so', 
     assert.equal(h.isOn(), 'false');
     await settled();
     assert.deepEqual([h.isOn(), h.notes.map(({ text, error }) => [text, error])], ['true', [['The descriptions were not turned off. The disk is full.', true]]]);
+    h.mouse('.texts-switch');
+    assert.deepEqual([h.cleared.at(-1), h.notes[0].ms > 0], [['card-texts-line', 1], true], 'the next click takes the sentence away, and time does');
   }
+});
+
+test('the name is that of the model main writes with, also for one it does not know', async () => {
+  const named = async (cardTextModel) => (await boot({ global: { cardTextModel } })).says().split(' ')[2];
+  assert.deepEqual([...await Promise.all(MODELS.map(named)), await named('claude-sonnet-4'), await named(7)], ['Haiku', 'Sonnet', 'Haiku', 'Haiku']);
 });
 
 test('a press on it leaves the keyboard where it is, and one that it has stays when the list is drawn', async () => {
@@ -173,6 +181,23 @@ test('a click on the words opens the numbers of today, 7 and 30 days, which go o
   h.draw();
   assert.deepEqual([!!h.box(), h.find('.texts-words').getAttribute('aria-expanded')], [true, 'true'], 'a draw of the list leaves it');
   assert.ok(!h.list.contains(h.box()), 'it changes no height in the list');
+});
+
+test('the box goes with its line when the cards get another height, and closes when the line is out of view', async () => {
+  const h = await boot();
+  Object.assign(h.list, { clientHeight: 600, getBoundingClientRect: () => ({ left: 0, right: 340, top: 0, bottom: 600 }) });
+  h.mouse('.texts-words');
+  const { layoutSidebar } = load(cut('public/sidebar-layout.js', 'function layoutSidebar(', '// The second click of a double click'), {
+    file: 'public/sidebar-layout.js',
+    globals: { window: { CardTextsLine: h.context.CardTextsLine }, sidebarList: h.list, fitRows() {}, updateEdgeChips() {}, SidebarMotion: { isHeld: () => false, places: () => null, slide() {} } },
+  });
+  const put = (top) => { Object.assign(h.line(), { getBoundingClientRect: () => ({ top, bottom: top + 28 }) }); layoutSidebar(); };
+  put(400);
+  const before = h.box().style.bottom;
+  put(460);
+  assert.equal(parseInt(before, 10) - parseInt(h.box().style.bottom, 10), 60);
+  put(640);
+  assert.equal(h.box(), null);
 });
 
 test('Escape, a press elsewhere and the words again close it, and the keyboard goes back', async () => {

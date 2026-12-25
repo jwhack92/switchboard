@@ -290,6 +290,24 @@ test('turned off while a text is written: that run is ended, nothing more is sta
   assert.deepEqual(h.titles().slice(1).sort(), ['T-a', 'T-b']);
 });
 
+test('while it is off no page is told of a text: not of one that came just before, and not that a turn has ended', async () => {
+  const h = setup();
+  let ended;
+  h.gate = new Promise((resolve) => { ended = resolve; });
+  await resting(h, 'a');
+  await h.pass(3000);
+  h.setting = { isOn: false };
+  h.texts.settingsSaved({ cardTexts: false });
+  ended(); // it had answered already
+  await h.settle();
+  assert.deepEqual([h.stored.map((one) => one.where), h.sent], [['T-a stands.'], []], 'it is kept, and nobody is told');
+  const t = setup();
+  await working(t);
+  t.setting = { isOn: false };
+  await t.is('a', rests());
+  assert.deepEqual([t.stored[0].now, t.sent.length], ['', 1], 'only the text from before');
+});
+
 test('the kept texts are there after a start, the newest 200, and none is written for words it had', async () => {
   const h = setup({ stored: [null, { id: 'a', where: 'Old.', now: '', next: '', atMs: START - MIN, wordsMs: START }, { id: 'bad' }] });
   assert.deepEqual(await h.cards(['a', 7, 'b']), { ok: true, texts: { a: { where: 'Old.', now: '', next: '', atMs: START - MIN } }, isOn: true });

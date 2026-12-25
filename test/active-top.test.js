@@ -653,5 +653,8 @@ test('the setting is followed while the page is open', async () => {
   const told = [];
   const page = withTexts({}, { api: { cardTexts: async () => ({ ok: true, isOn, texts: isOn ? { run: TEXT } : {} }), onSettingsChanged: (fn) => { told.push(fn); } } });
   const says = async (next) => { isOn = next; for (const tell of told) tell({ cardTexts: next }); await readWords(); page.fit(); return page.lines('run')[0]; };
-  assert.deepEqual([await says(false), await says(true)], ['It has a test.', 'The export is repaired.']);
+  assert.equal(await says(false), 'It has a test.');
+  page.tell({ sessionId: 'run', ...TEXT, where: 'Late.', atMs: Date.now() + 1000 });
+  assert.equal(await says(false), 'It has a test.', 'one that was on its way is not shown');
+  assert.equal(await says(true), 'The export is repaired.');
 });

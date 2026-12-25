@@ -231,6 +231,7 @@ function layoutSidebar({ hold = SidebarMotion.isHeld(), before = SidebarMotion.p
   window.ActiveTop?.seen();    // or not any more
   if (!sidebarList.clientHeight) return;    // another tab is shown
   fitRows({ hold });
+  window.CardTextsLine?.place();
   updateEdgeChips();
   SidebarMotion.slide(sidebarList, before, updateEdgeChips);
 }

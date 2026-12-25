@@ -4,18 +4,21 @@
 //   CardTextsLine.build()   the line as it is now, for a list that is about to be drawn
 //   CardTextsLine.drawn()   the list was drawn, with the line or without
 //   CardTextsLine.tick()    time went on: after midnight "today" is another day
+//   CardTextsLine.place()   the cards can have got another height: the box stays at its line
 //   CardTextsLine.close()   closes the box, if it is open
 //
 // Main counts, and says so after each text (own-use.js). It is asked only at the start, on a new day and when the
 // window is seen again. The switch is the setting cardTexts, one for all windows.
 //
 // Looks up when it is called: OwnUse, SettingsFind, viewHistory, closeCoveringViews (quick-switcher.js), noteLayer (dialog-keys.js),
-// ignoreHeldKey, restoreFocusAfterAppDialog (dialogs.js), showStatusNote, failureReason (failure-note.js).
+// ignoreHeldKey, restoreFocusAfterAppDialog (dialogs.js), showStatusNote, clearStatusNote (status-note.js), failureReason (failure-note.js).
 (function () {
   'use strict';
 
   const GAP_PX = 6;       // around the box
   const MOST_PX = 330;    // its width
+  const NOTE_MS = 20000;
+  const NAMES = { 'claude-sonnet-5-6': 'Sonnet' };    // main writes with Haiku for any other (MODELS in card-texts.js)
   const { api } = window;
   const list = document.getElementById('sidebar-content');
 
@@ -107,7 +110,7 @@
 
   function takeSettings(patch) {
     if ('cardTexts' in patch) saved = patch.cardTexts !== false;
-    if ('cardTextModel' in patch) name = /sonnet/.test(patch.cardTextModel) ? 'Sonnet' : 'Haiku';
+    if ('cardTextModel' in patch) name = NAMES[patch.cardTextModel] || 'Haiku';
     if (!pending) isOn = saved;
     isKnown = true;
     show();
@@ -117,13 +120,14 @@
   async function turn(on) {
     isOn = on;
     pending += 1;
+    clearStatusNote('card-texts-line');
     show();
     const answer = await api.mergeSetting('global', { cardTexts: on }).catch((err) => ({ error: err }));
     pending -= 1;
     if (answer?.ok) saved = on;
     if (!pending) isOn = saved;
     show();
-    if (!answer?.ok) showStatusNote({ key: 'card-texts-line', error: true, text: `The descriptions were not turned ${on ? 'on' : 'off'}. ${failureReason(answer?.error)}`.trim() });
+    if (!answer?.ok) showStatusNote({ key: 'card-texts-line', error: true, ms: NOTE_MS, text: `The descriptions were not turned ${on ? 'on' : 'off'}. ${failureReason(answer?.error)}`.trim() });
   }
 
   // --- The box ---
@@ -239,7 +243,7 @@
   void ask();
 
   window.CardTextsLine = {
-    build, close,
+    build, close, place,
     drawn() { paint(lineNow()); place(); },
     tick() { if (useDay !== dayNow()) void ask(); },
   };
