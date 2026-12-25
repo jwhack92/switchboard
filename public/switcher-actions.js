@@ -18,7 +18,7 @@
 //   task-list.js: TaskList; start-sets.js: StartSets
 //   next-messages.js: NextMessages
 //   projects-view.js: launchTargetFor, showPromptDialog, resumeCommand
-//   copy-text.js: copyText; help-view.js: Help
+//   copy-text.js: copyText; help-view.js: Help; ask-page.js: AskPage
 //   grid-view.js: WINDOW_SHORTCUTS, toggleGridView; settings-panel.js,
 //   undo-list.js: UndoList
 //   process-view.js, git-graph-panel.js, session-files.js, jsonl-viewer.js
@@ -205,6 +205,7 @@ function switcherActions(here) {
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
   add(true, 'note-graph', 'Graph of the notes and their links', onPage(() => { clickTab('memory'); openNoteGraph(); }), { also: 'map network connections agent files' });
+  add(!!window.AskPage && !window.AskPage.isOpen(), 'ask', 'Ask the knowledge base', () => window.AskPage.open(), { also: 'question answer notes search wiki documentation', shortcut: AppKeys.label('ask') });
   add(!processView, 'processes', 'Processes: what is still open, memory and CPU', onPage(openProcessView), { also: 'show stop close end of day uncommitted' });
   add(!window.CloudSessions.isOpen(), 'cloud', 'Cloud sessions', () => window.CloudSessions.open(), { also: 'claude.ai web remote attach teleport' });
   add(true, 'cloud-new', 'New cloud session…', () => window.CloudSessions.startNew(), { also: 'claude.ai web remote start' });
