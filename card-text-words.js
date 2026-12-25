@@ -9,7 +9,10 @@ const { harmless, JOINER } = require('./own-claude');
 const { hideSecrets } = require('./hide-secrets');
 const { isRecord } = require('./values');
 
-const MOST = { where: 150, now: 60, next: 60 };
+// It is asked for a number of words: a model does not count characters. It still writes a little more at times,
+// so there is room above that, about what a card can show: three lines, one and one.
+const WORDS = { where: 22, now: 8, next: 8 };
+const MOST = { where: 220, now: 90, next: 90 };
 const TITLE_CHARS = 200;
 const MOST_FLOWS = 6;
 
@@ -18,9 +21,9 @@ const RULES = [
   'You write the few words on a card that tell a busy person where one of several work sessions with an AI assistant stands.',
   'The reader has not followed it and looks for two seconds.',
   'Answer with one JSON object and nothing else, no code fence and no other word. It has three texts named where, now and next.',
-  `where: one or two short sentences, at most ${MOST.where} characters in all: what is reached so far, and what is under way. The result first, not how it was done.`,
-  `now: what is being worked on at this moment, at most ${MOST.now} characters, without a full stop. Empty when the turn is over.`,
-  `next: what comes after that, or what the session waits for from the reader, at most ${MOST.next} characters, without a full stop, for example: Your choice of card design. Empty when the text does not say it.`,
+  `where: one or two short sentences, at most ${WORDS.where} words in all: what is reached so far, and what is under way. The result first, not how it was done.`,
+  `now: what is being worked on at this moment, at most ${WORDS.now} words, without a full stop. Empty when the turn is over.`,
+  `next: what comes after that, or what the session waits for from the reader, at most ${WORDS.next} words, without a full stop, for example: Your choice of card design. Empty when the text does not say it.`,
   'Use plain words the reader would use for the matter itself. Leave out tool calls, commands, file names, ids, numbers of versions and commits, and words such as agent, workflow, branch, commit or token, unless the reader used them in a message.',
   'Do not begin with the words The session, Claude or The user, and do not repeat the title.',
   'The newest words count most: what was planned earlier and is done by now is reached. Pass over lines that only say that something was looked at or is still running, and take the matter from the words before them.',
