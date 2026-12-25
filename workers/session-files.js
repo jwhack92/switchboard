@@ -18,6 +18,8 @@
 //                   { type: 'context-end', ask, id, dir }   how full its context was at the end (session-context-end.js)
 //                   { type: 'asked', ask, id, dir }   what the user asked last, and what it does now (session-asked-read.js), and its last tests
 //                   { type: 'now', ask, dir }   Claude's last words, and what it does now (session-now-read.js)
+//                   { type: 'standing', ask, dir }   what was said last, for the text on its card (session-standing-read.js)
+//                   { type: 'compact-facts', ask, dir, known }   where it compacts (session-compact-read.js)
 //                   { type: 'first-asked', ask, dir }   the message it began with (session-first-read.js)
 //                   { type: 'last-typed', ask, dir }   the message the user sent last (session-last-read.js)
 //                   { type: 'last-answer', ask, dir }   its last answer, to take it to another session (session-last-answer.js)
@@ -48,6 +50,8 @@ const { pushedSince } = require('../session-pushed-read');
 const { contextAtEnd } = require('../session-context-end');
 const { lastAsked } = require('../session-asked-read');
 const { lastNow } = require('../session-now-read');
+const { standingOf } = require('../session-standing-read');
+const { compactFacts } = require('../session-compact-read');
 const { firstAsked } = require('../session-first-read');
 const { lastTyped } = require('../session-last-read');
 const { lastAnswerOf } = require('../session-last-answer');
@@ -359,6 +363,8 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     'context-end': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? contextAtEnd(msg.dir + '.jsonl') : null),
     asked: (msg) => askedOf(msg.dir),
     now: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastNow(msg.dir + '.jsonl') : null),
+    standing: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? standingOf(msg.dir + '.jsonl') : null),
+    'compact-facts': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? compactFacts(msg.dir + '.jsonl', msg.known) : null),
     'first-asked': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? firstAsked(msg.dir + '.jsonl') : null),
     'last-typed': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastTyped(msg.dir + '.jsonl') : null),
     'last-answer': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastAnswerOf(msg.dir + '.jsonl') : null),
