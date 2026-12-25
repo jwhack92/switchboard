@@ -365,8 +365,10 @@ async function runChecks(run, out, results) {
     await mouse('mouseMoved', from);
     await mouse('mousePressed', from, { button: 'left', clickCount: 1 });
     for (let i = 1; i <= 8; i++) { await mouse('mouseMoved', { x: from.x + 3, y: from.y + (to.y - from.y) * i / 8 }, { button: 'left', buttons: 1 }); await sleep(30); }
+    // For the report, should it not come first: whether the drag began, and where it would have gone.
+    const held = await page.eval(`JSON.stringify({ drags: document.body.className, over: [...document.querySelectorAll('.drop-before, .drop-after')].map((el) => [el.dataset.sessionId, el.className]) })`);
     await mouse('mouseReleased', { x: from.x + 3, y: to.y }, { button: 'left', clickCount: 1 });
-    await page.waitFor('the drag to put it first', `${CARDS}[0].dataset.sessionId === ${q(SESSIONS[2].id)}`);
+    await page.waitFor(`the drag to put it first, from ${q(from)} to ${q(to)} with ${held}`, `${CARDS}[0].dataset.sessionId === ${q(SESSIONS[2].id)}`);
     await away();
     await picture();
     const order = await ids();
