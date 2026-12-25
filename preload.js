@@ -544,7 +544,7 @@ contextBridge.exposeInMainWorld('api', {
   // The Agents page (agents-page.js): { agents, runs, aliveSince } or { error }, and what is new of it until the
   // page is 'hidden' or 'closed'. more: what was written to a conversation from a byte on.
   // workflow: what one is for and how it ended (workflowOf in agents-read.js).
-  agentsPageOpen: (sessionId) => ipcRenderer.invoke('agents-page-open', sessionId),
+  agentsPageOpen: (sessionId, run) => ipcRenderer.invoke('agents-page-open', sessionId, run),
   agentsPageLeave: (state) => ipcRenderer.invoke('agents-page-leave', state),
   agentsPageFind: (text) => ipcRenderer.invoke('agents-page-find', text),
   agentsPageTexts: (key) => ipcRenderer.invoke('agents-page-texts', key),

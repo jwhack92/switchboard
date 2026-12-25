@@ -43,14 +43,14 @@ function boot(agents = []) {
   let ids = 0;
   const viewer = el('jsonl-viewer');
   viewer.style.display = 'none';
-  h.document = { hidden: false, activeElement: null, getElementById: el, addEventListener: (type, fn) => { h.onDocument[type] = fn; } };
+  h.document = { hidden: false, get activeElement() { return this.has === undefined ? El.last : this.has; }, set activeElement(el) { this.has = el; }, getElementById: el, addEventListener: (type, fn) => { h.onDocument[type] = fn; } };
   h.answer = () => ({ agents: h.agents, runs: h.runs || {}, aliveSince: 0 });
   const context = vm.createContext({
     console, Date: class extends Date { static now() { return super.now() + h.aheadMs; } }, document: h.document, jsonlViewer: viewer, jsonlViewerBody: new El(), jsonlViewerTitle: new El(), jsonlViewerSessionId: new El(),
     window: {
       AgentsModel: require('../public/agents-model'), ActiveModel: require('../public/active-model'),
       api: {
-        agentsPageOpen: async (id) => { h.asked.push(id); await h.slow; return h.answer(); },
+        agentsPageOpen: async (id, run) => { h.asked.push(id); h.runs1 = run; await h.slow; return h.answer(); },
         agentsPageLeave: async (state) => { h.told.push(state); },
         agentsPageFind: async () => h.found, agentsPageTexts: async () => ({ task: 'T', answer: h.said }), agentsPageMore: async () => ({}),
         agentsPageWorkflow: async (run) => { h.flows.push(run); return h.about; },
@@ -60,7 +60,7 @@ function boot(agents = []) {
     makeEl: (tag, cls, text) => new El(cls, text), SessionChains: require('../test-support/no-session-chains'), copyText: async (text) => { h.copied.push(text); return true; }, stateForId: () => ({ workflows: h.cards && { list: h.cards } }), historySay() {},
     sessionMap: new Map([['s', { sessionId: 's', name: 'S' }]]), openSessions: new Map(), activeSessionId: 's', historySessionId: null,
     HistoryMarks: { load: async () => () => {} }, enterHistory: () => { h.screen = 'agents'; viewer.style.display = 'flex'; }, historyScreen: () => h.screen,
-    historyFind: { reset() {} }, closeMessages: async (kinds) => { h.closed.push([...kinds]); },
+    historyFind: { reset() {} }, closeJsonlDrawer: () => { h.drawers = (h.drawers || 0) + 1; }, closeMessages: async (kinds) => { h.closed.push([...kinds]); },
     historyAgents: { start() { h.started++; }, setList() {}, open: (agent) => { h.chosen.push(agent.key); context.window.AgentsPage.shown(agent.key); } },
     historyGrow: { more() {} }, viewHistory: { go() {}, changed() { h.views++; } }, showQuickSwitchNote() {},
     MutationObserver: class { observe() {} },
@@ -85,6 +85,8 @@ function boot(agents = []) {
   h.box = box;
   h.openAnswer = () => texts.children[1].children[0].fire('click');
   h.settle = () => new Promise(setImmediate);
+  const { open } = h.page;
+  h.page.open = async (...asked) => { await open(...asked); await h.settle(); }; // of a workflow the agents come later
   return h;
 }
 const NOW = Date.now();
@@ -252,6 +254,7 @@ test('a click on an agent shows it, on the name of the workflow its overview aga
   assert.deepEqual([h.chosen, h.overview.hidden, h.texts.hidden, h.top.children[0].attributes['aria-current']], [['a1'], true, false, undefined]);
   h.top.children[0].fire('click');
   assert.deepEqual([h.overview.hidden, h.texts.hidden, h.started, h.page.runNow()], [false, true, 1, 'wf_1']);
+  assert.equal(h.drawers, 1, 'a file opened from the conversation does not stay over it');
   press('b1');
   h.up.fire('click');
   assert.deepEqual([h.page.runNow(), h.overview.hidden, h.chosen.at(-1), h.up.hidden, h.top.hidden, h.rows().length, h.views], [null, true, 'b1', true, true, 5, 1]);
@@ -323,6 +326,80 @@ test('one that has no agent yet says so, and is shown when its first one comes, 
   h.rowsEl.querySelectorAll('.ag-open')[0].fire('click');
   h.news({ agents: [agent('y', { run: 'wf_8' })], runs: null });
   assert.deepEqual([h.page.runNow(), h.overview.hidden], [null, true]);
+});
+
+test('the page of a workflow is there at once, while main reads its agents', async () => {
+  let read;
+  const h = withFlow({ slow: new Promise((resolve) => { read = resolve; }) });
+  const opened = h.page.open('s', { run: 'wf_1' });
+  await h.settle();
+  assert.deepEqual([h.viewer.style.display, h.runs1, h.says(), h.list.querySelector('.ag-note').textContent, h.page.runNow()], ['flex', 'wf_1', ['Reading\u2026'], 'Reading\u2026', 'wf_1']);
+  h.news({ agents: [agent('early', { run: 'wf_1' })], runs: null });
+  assert.deepEqual([h.says(), h.flows], [['Reading\u2026'], []], 'a part of the list is not shown as all of it');
+  read();
+  await opened;
+  await h.settle();
+  assert.deepEqual([h.says()[0], h.rows().length, h.flows, El.last === h.top.children[0]], ['review', 3, ['wf_1'], true]);
+});
+
+test('hidden and seen again while main still reads, the page asks again, so that it is told what is new', async () => {
+  let read;
+  const h = withFlow({ slow: new Promise((resolve) => { read = resolve; }) });
+  await h.page.open('s', { run: 'wf_1' });
+  h.document.hidden = true;
+  h.onDocument.visibilitychange();
+  h.document.hidden = false;
+  h.onDocument.visibilitychange();
+  read();
+  await h.settle();
+  await h.settle();
+  assert.deepEqual([h.told, h.asked, h.page.runNow(), h.rows().length], [['hidden'], ['s', 's'], 'wf_1', 3]);
+});
+
+test('closed while main still reads, it stays closed', async () => {
+  let read;
+  const h = withFlow({ slow: new Promise((resolve) => { read = resolve; }) });
+  const opened = h.page.open('s', { run: 'wf_1' });
+  await h.settle();
+  h.page.leave();
+  read();
+  await opened;
+  assert.deepEqual([h.page.isOpen(), h.page.runNow(), h.overview.hidden, h.flows], [false, null, true, []]);
+});
+
+test('while main still reads the others the list says so', async () => {
+  const h = withFlow();
+  const answer = h.answer;
+  h.answer = () => ({ ...answer(), isPart: true });
+  await h.page.open('s');
+  const note = () => h.list.querySelector('.ag-note').textContent;
+  assert.match(note(), /still being read/);
+  h.news({ agents: [], runs: null, isPart: false });
+  assert.equal(note(), '');
+  await h.page.open('s', { run: 'wf_1' });
+  assert.equal(note(), '', 'the agents of the workflow are all there');
+});
+
+test('a workflow that ended without an agent says so, with its error', async () => {
+  const h = withFlow({ about: { ...ABOUT, name: 'late', status: 'failed', error: 'SyntaxError: no' } });
+  await h.page.open('s', { run: 'wf_9' });
+  await h.settle();
+  assert.deepEqual(h.says(), ['late', 'This workflow ended without starting an agent.', 'SyntaxError: no']);
+});
+
+test('Ctrl+F leads to the search of the list as long as there is no conversation', async () => {
+  const h = await openFlow();
+  assert.deepEqual([h.page.findInList(), El.last === h.list.querySelector('.ag-search')], [true, true]);
+  h.rowsEl.querySelectorAll('.ag-open')[0].fire('click');
+  assert.equal(h.page.findInList(), false);
+});
+
+test('a phase without agents is not said to be left out when agents of the workflow name no phase', async () => {
+  const h = withFlow({ about: { ...ABOUT, status: 'done', phases: [{ title: 'Settle', detail: '' }] } });
+  h.agents = [agent('x', { run: 'wf_1', phase: '', ...answered })];
+  await h.page.open('s', { run: 'wf_1' });
+  await h.settle();
+  assert.deepEqual(h.says().slice(-2), ['Settle', 'Other agents 1/1']);
 });
 
 test('a click on a phase brings its heading into view, also when a filter had left it out', async () => {

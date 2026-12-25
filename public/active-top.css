@@ -151,7 +151,8 @@
 .card-goes:disabled { cursor: inherit; }
 :is(.card-agents, .card-flows):hover { color: var(--c-text-100); text-decoration: underline; }
 /* The name is what is pressed, and covers the box: so the bar beside it keeps its role for who cannot see it. */
-.card-flow .flow-name::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
+.card-flow .flow-name:not(:disabled)::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
+.card-goes:disabled { pointer-events: none; }    /* a click there is one on the card */
 #sidebar-content .card-flow .flow-name:focus-visible { outline: none; }
 .card-flow .flow-name:focus-visible::after { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 .card-flow:has(> .flow-head > .flow-name:not(:disabled):hover) { background: color-mix(in srgb, var(--c-cards-inset), rgb(var(--c-veil)) 7%); }

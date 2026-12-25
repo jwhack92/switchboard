@@ -35,14 +35,14 @@ function readLiteral(text, at) {
   }
 
   /** In quotes of any kind. undefined when it does not end, or has a value of the program in it. */
-  function readText() {
+  function readText(depth = 0) {
     const quote = text[at++];
     let said = '', isPlain = true;
     for (; at < text.length; at++) {
       const c = text[at];
       if (c === quote) { at++; return isPlain ? said : undefined; }
       if (c === '\n' && quote !== '`') return undefined;
-      if (quote === '`' && is('${')) { isPlain = false; at++; skipPart(0); at--; continue; }
+      if (quote === '`' && is('${')) { isPlain = false; at++; skipPart(depth + 1); at--; continue; }
       if (c !== '\\') { said += c; continue; }
       const [all, hex] = /^\\(?:x([\da-f]{2})|u([\da-f]{4})|u\{([\da-f]{1,6})\})/i.exec(text.slice(at, at + 11))?.filter(Boolean) || [];
       if (all) {
@@ -65,7 +65,7 @@ function readLiteral(text, at) {
       skipBlanks();
       const c = text[at];
       if (c === close) { at++; return; }
-      if (PAIR[c] && depth < 200) skipPart(depth + 1); else if (/['"`]/.test(c)) readText(); else at++;
+      if (PAIR[c] && depth < 200) skipPart(depth + 1); else if (/['"`]/.test(c) && depth < 200) readText(depth + 1); else at++;
     }
   }
 

@@ -113,7 +113,8 @@
 
   /**
    * The phases of a workflow: those its script names, in that order, then others that its agents have.
-   * [{ id: of its heading in the list, name, detail, done, started, running, failed }]; the name is '' for agents without one.
+   * [{ id: of its heading in the list, name, detail, done, started, running, failed, isNoted }]; the name is '' for agents without one.
+   * isNoted: false when agents of it say no phase: then a phase without any may have had them.
    */
   function phasesOf(agents, { run, named = [], ...facts }) {
     const { states } = rowsOf(agents, { ...facts, run });
@@ -125,7 +126,7 @@
     if (names.length && byName.has('')) names.push('');
     return names.map((name) => {
       const of = byName.get(name) || [], count = (...which) => of.filter((agent) => which.includes(states.get(agent.key).state)).length;
-      return { id: `${run}/${name}`, name, detail: details.get(name) || '', done: count('done'), started: of.length, running: count(...RUNS), failed: count('failed') };
+      return { id: `${run}/${name}`, name, detail: details.get(name) || '', done: count('done'), started: of.length, running: count(...RUNS), failed: count('failed'), isNoted: !byName.has('') };
     });
   }
 

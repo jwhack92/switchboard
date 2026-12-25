@@ -231,7 +231,45 @@ test('words of a transcript or a journal that every object knows are only words'
   h.put('subagents/workflows/wf_1/agent-b1.jsonl', lines(user(1, 'Go')));
   h.put('subagents/workflows/wf_1/journal.jsonl', lines({ type: 'constructor', key: 'k', agentId: 'b1' }));
   const { agents } = structuredClone(await h.agents.open(5000)); // so it goes to main: what cannot be cloned ends the thread
-  assert.deepEqual(agents.map((a) => a.ended), [{ status: 'stopped', ms: T0 + 3000 }, null]);
+  assert.deepEqual(new Map(agents.map((a) => [a.key, a.ended])), new Map([['agent-a1', { status: 'stopped', ms: T0 + 3000 }], ['wf_1/agent-b1', null]]));
+});
+
+test('of very many agents the first ones are answered in time, the rest is sent, and those of a workflow that was asked for come first', async (t) => {
+  const h = boot(t);
+  for (let i = 0; i < 60; i++) h.put(`subagents/workflows/wf_1/agent-a${i}.jsonl`, lines(user(1, 'Go')));
+  for (let i = 0; i < 3; i++) h.put(`subagents/workflows/wf_2/agent-b${i}.jsonl`, lines(user(1, 'Go')));
+  const first = await h.agents.open(5000, { run: 'wf_2' });
+  assert.deepEqual([first.agents.map((a) => a.key).sort(), first.isPart, Object.keys(first.runs)], [['wf_2/agent-b0', 'wf_2/agent-b1', 'wf_2/agent-b2'], true, ['wf_2']]);
+  // Written while the rest is not read yet: it is told, and the others are not read for it.
+  h.put('subagents/workflows/wf_2/agent-b9.jsonl', lines(user(1, 'Go')));
+  await h.agents.changed(['subagents/workflows/wf_2/agent-b9.jsonl']);
+  await h.agents.settled();
+  const told = h.news.flatMap((news) => news.agents.map((a) => a.key));
+  assert.equal(new Set(told).size, 61);
+  assert.equal(told.length, 61, 'each once');
+  assert.deepEqual(h.news.filter((news) => 'isPart' in news).map((news) => news.isPart), [false]);
+  // Without a workflow it is the time that counts.
+  const other = createAgentsOf({ dir: h.dir, send: (news) => h.news.push(news) });
+  t.after(() => other.close());
+  const none = await other.open(5000, { listMs: 0 });
+  assert.deepEqual([none.agents.length, none.isPart], [0, true]);
+  h.news.length = 0;
+  await other.settled();
+  assert.deepEqual(h.news.filter((news) => 'isPart' in news).map((news) => news.isPart), [false]);
+  assert.equal((await other.open(5000)).agents.length, 64);
+});
+
+test('a record that was read while it was still being written is told again when it is whole', async (t) => {
+  const h = boot(t);
+  h.put('subagents/workflows/wf_1/agent-a1.jsonl', lines(user(1, 'Go')));
+  h.put('workflows/wf_1.json', '{"runId":"wf_1","sta');
+  await h.open();
+  assert.equal((await h.agents.workflowOf('wf_1')).status, '');
+  h.put('workflows/wf_1.json', { runId: 'wf_1', status: 'completed', result: 'all' });
+  fs.utimesSync(path.join(h.dir, 'workflows', 'wf_1.json'), new Date(), new Date(Date.now() + 5000));
+  await h.agents.changed(['workflows/wf_1.json']);
+  assert.ok(h.news.at(-1)?.runs, 'the page asks again');
+  assert.equal((await h.agents.workflowOf('wf_1')).status, 'done');
 });
 
 test('an agent whose file is gone is told as gone', async (t) => {

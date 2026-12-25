@@ -471,7 +471,8 @@ const historyFind = (() => {
     if (e.key.toLowerCase() === 'f' && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey) {
       if (historyIsCovered()) return;
       e.preventDefault();
-      open();
+      // The page of a workflow has no conversation on screen, but a list to search.
+      if (!window.AgentsPage?.findInList()) open();
     } else if (place !== 'inside' || !isOpen()) {
       return;
     } else if (e.key === 'Escape') {

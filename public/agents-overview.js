@@ -100,9 +100,9 @@
       one.id = phase.id;
       say(one.open, title);
       if (one.open.disabled !== !phase.started) one.open.disabled = !phase.started;    // there is nothing in the list to go to
-      const says = !phase.started ? (isOver ? 'none' : 'not started') : isOver ? `${phase.done}/${phase.started}` : [phase.done && `${phase.done} done`, phase.running && `${phase.running} running`].filter(Boolean).join(' \u00b7 ') || 'none done';
+      const says = !phase.started ? (!phase.isNoted ? '' : isOver ? 'no agents' : 'not started') : isOver ? `${phase.done}/${phase.started}` : [phase.done && `${phase.done} done`, phase.running && `${phase.running} running`].filter(Boolean).join(' \u00b7 ') || 'none done';
       say(one.count, says);
-      hide(one.bar, !isOver);    // before that nobody knows how many there will be
+      hide(one.bar, !isOver || (!phase.started && !phase.isNoted));    // before that nobody knows how many there will be
       say(one.failed, phase.failed ? ` \u00b7 ${phase.failed} failed` : '');
       say(one.detail, phase.detail);
       hide(one.detail, !phase.detail);

@@ -63,7 +63,7 @@ function createAgentsPage({
       if (msg.type === 'answer') {
         asked.get(msg.ask)?.(msg.answer);
         asked.delete(msg.ask);
-      } else tell(msg.id, { agents: msg.agents, gone: msg.gone, runs: msg.runs });
+      } else tell(msg.id, { agents: msg.agents, gone: msg.gone, runs: msg.runs, ...('isPart' in msg && { isPart: msg.isPart }) });
     });
     mine.on('error', gone);
     mine.on('exit', (code) => gone(new Error(`exit code ${code}`)));
@@ -128,8 +128,8 @@ function createAgentsPage({
     });
   }
 
-  /** The window shows the page of this session: { agents, runs, aliveSince } or { error }. */
-  async function open(event, id) {
+  /** The window shows the page of this session, or of one workflow (run): { agents, runs, isPart, aliveSince } or { error }. */
+  async function open(event, id, run) {
     const windowId = registry.windowIdOf(event);
     if (closed || windowId == null || typeof id !== 'string') return { error: GONE };
     const page = event.sender;
@@ -143,7 +143,7 @@ function createAgentsPage({
     const folder = folderOf(id);
     if (!folder) return { agents: [], runs: {}, aliveSince: alive };
     start();
-    const list = await ask({ type: 'open', id, dir: path.join(projectsDir, folder, id) });
+    const list = await ask({ type: 'open', id, dir: path.join(projectsDir, folder, id), ...(typeof run === 'string' && { run }) });
     return list.error ? list : { ...list, aliveSince: alive };
   }
 
