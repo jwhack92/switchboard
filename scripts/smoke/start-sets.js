@@ -109,6 +109,8 @@ async function runChecks(run, out, results) {
     await second.waitFor('its session on screen', `activeSessionId === ${JSON.stringify(lamp.id)}`);
     const lines = await page.eval('[...window.smokeLines].join("|")');
     if (!lines.includes('Starting “Morning <i>round</i>”: 1 of 4|') || !lines.includes('4 of 4')) throw new Error(`the line said ${lines}`);
+    // The record of the last one was once not there yet.
+    await waitFor('the record of each start', () => [gate, crane, lamp].every((one, i) => startsOf(one) > before[i]), 10000).catch(() => {});
     const after = [gate, crane, lamp].map(startsOf);
     if (after.some((n, i) => n !== before[i] + 1)) throw new Error(`started ${before} and then ${after} times`);
     if (!(await programOf(run, lamp.id)).args.includes('--resume')) throw new Error('it was not resumed');

@@ -83,6 +83,15 @@ async function runChecks(run, out, results) {
   const pointerAway = () => page.pointerAway();
   const fail = (at, wrong) => { if (wrong.length) throw new Error(`${at}: ${wrong.slice(0, 5).map((one) => JSON.stringify({ ...one, shape: undefined })).join(' ')}`); };
   const CALLS = ['asks', 'broke'];
+  /** The rows as painted. The app can draw the list once more right after it, with the states it knows: then again. */
+  const painted = async () => {
+    for (let n = 1; ; n++) {
+      await page.eval(paint());
+      await sleep(100);
+      const rows = await page.eval(ROWS);
+      if (n === 3 || rows.some((one) => CALLS.includes(one.kind) && one.said)) return rows;
+    }
+  };
 
   await check('each kind of session has its shape, the names begin at one place, and nothing moves when a state changes', async () => {
     [page] = await app.windows(1);
@@ -95,9 +104,7 @@ async function runChecks(run, out, results) {
       await size(scale);
       await wide(width);
       await pointerAway();
-      await page.eval(paint());
-      await sleep(100);
-      const [before, at] = [await page.eval(ROWS), `at ${width} and ${scale * 100} percent`];
+      const [before, at] = [await painted(), `at ${width} and ${scale * 100} percent`];
       if (before.length !== 20) throw new Error(`${before.length} rows ${at}`);
       if (new Set(before.map((one) => one.name)).size > 1) throw new Error(`names begin at ${[...new Set(before.map((one) => one.name))]} ${at}`);
       const shapes = new Map(before.map((one) => [one.shape, SHAPES[one.kind]]));
