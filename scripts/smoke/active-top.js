@@ -4,7 +4,7 @@
 // real sessions, clicks and keys. Two are large cards that say what each is at, in the color of
 // their project, with a short bar for the context and for each workflow, and then with the text a
 // model wrote (the stand-in answers it); six have two lines, and more are rows. The buttons, the key and a
-// search show All, where each is one line, and Esc and Active go back. A card keeps its place
+// search show All, where each is one line, and Esc and Active go back. A card keeps its place while others change
 // and its height whatever its session does, and all of it is there after a restart.
 // Alone: npm run smoke -- --active-top
 //
@@ -138,14 +138,17 @@ async function runChecks(run, out, results) {
   });
   if (results.some(({ outcome }) => outcome === 'FAIL')) return;
 
-  await check('one that asks says what, marked in its band, and no card moves for it', async () => {
-    const before = await page.eval(PLACES);
+  await check('one that asks says what, marked in its band, and the card above it does not move', async () => {
+    // Its own card grows for the question, those above it stay.
+    const above = async () => (await page.eval(PLACES)).slice(0, 1);
+    await sleep(400);
+    const before = await above();
     await type(two.id, 'permit');
     await page.waitFor('that it needs the user', `${partOf(two, '.card-state')}.textContent === 'Needs you'`, 15000);
     await page.waitFor('its question', `${partOf(two, '.card-says')}.textContent.includes('proceed')`, 15000);
     await away();
     await sleep(400);
-    same('the cards moved', await page.eval(PLACES), before);
+    same('the card above moved', await above(), before);
     if (!await page.eval(`getComputedStyle(document.querySelector(${q(card(two))})).boxShadow !== 'none' && getComputedStyle(${partOf(two, '.card-state')}).backgroundColor !== 'rgba(0, 0, 0, 0)'`)) throw new Error('nothing marks it');
     await picture();
     await page.click(card(two), 'the card');
@@ -153,7 +156,7 @@ async function runChecks(run, out, results) {
     await page.key('1', { code: 'Digit1', keyCode: 49, text: '1' });
     await page.waitFor('it to be answered', `${partOf(two, '.card-state')}.textContent !== 'Needs you'`);
     await away();
-    same('the cards moved after the answer', await page.eval(PLACES), before);
+    same('the card above moved after the answer', await above(), before);
   });
 
   await check('the buttons, the key and the line of all others change the view, and the mouse on All leads to the search', async () => {
@@ -315,23 +318,25 @@ async function runChecks(run, out, results) {
     same('the cards moved after Active', await page.eval(PLACES), before);
   });
 
-  await check('what a model wrote stands on the cards, with Now and Next, and turned off it is what Claude wrote', async () => {
+  await check('what a model wrote stands on the cards, with Next and without Now when the turn is over, and turned off it is what Claude wrote', async () => {
     await setTexts(true);
     await away();
-    write(run, one, 'assistant', [{ type: 'text', text: 'The export keeps the time zone now. I look at the reports next.' }]);
-    await type(one.id, 'rest');
-    await page.waitFor('the text', `${partOf(one, '.card-says')}.textContent === 'The stand-in has read what was said last.'`, 90000);
-    await page.waitFor('Now and Next', `['.card-now', '.card-next'].every((part) => document.querySelector(${q(card(one))}).querySelector(part).getClientRects().length)`, 5000);
+    // The card without workflows: it has room for all lines.
+    write(run, two, 'assistant', [{ type: 'text', text: 'The export keeps the time zone now. I look at the reports next.' }]);
+    await type(two.id, 'rest');
+    await page.waitFor('the text', `${partOf(two, '.card-says')}.textContent === 'The stand-in has read what was said last.'`, 90000);
+    await page.waitFor('Next, and no Now', `${partOf(two, '.card-next')}.getClientRects().length && !${partOf(two, '.card-now')}.getClientRects().length`, 5000);
     await picture();
     await page.waitFor('what it used', `window.api.ownUse().then((use) => use.today.cards.runs > 0)`, 10000);
     await setTexts(false);
-    await page.waitFor('what Claude wrote again', `!${partOf(one, '.card-says')}.textContent.includes('stand-in has read') && !${partOf(one, '.card-now')}.getClientRects().length`, 10000);
+    await page.waitFor('what Claude wrote again', `!${partOf(two, '.card-says')}.textContent.includes('stand-in has read') && !${partOf(two, '.card-next')}.getClientRects().length`, 10000);
   });
 
-  await check('six have two lines, moved with the mouse and the keys, and a second window has the same order', async () => {
+  await check('six in a low window have two lines, moved with the mouse and the keys, and a second window has the same order', async () => {
     for (const session of SESSIONS.slice(2, 6)) await open(session);
     await away();
     await count(6);
+    await size(1280, 600);
     await page.waitFor('two lines each', `document.querySelector('.active-cards').dataset.size === 'two'`);
     const ids = () => page.eval(`${CARDS}.map((el) => el.dataset.sessionId)`);
     same('the new ones came last', await ids(), SESSIONS.slice(0, 6).map(({ id }) => id));
@@ -358,6 +363,7 @@ async function runChecks(run, out, results) {
     const [, second] = await app.windows(2);
     await second.waitFor('the same order there', `JSON.stringify(${CARDS}.map((el) => el.dataset.sessionId)) === ${q(q(order))}`, 15000);
     await app.closeWindow(second);
+    await size(1280, 900);
   });
 
   await check('twelve are one line each, and nothing is cut off at 800 wide or at 150 %', async () => {

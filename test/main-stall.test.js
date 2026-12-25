@@ -132,7 +132,7 @@ test('main stall: the work of the projects watcher has a name in the line', () =
       mainStall: { named: (name, fn) => (...args) => { steps.push(name); const answer = fn(...args); steps.push('/' + name); return answer; } },
       watchProjects: (options) => { watched = options; },
       PROJECTS_DIR: '/p', projectsWatcher: null, workflowScanner: { noteChanged: (filename) => noted.push(filename) }, log: {}, activeSessions: new Map(), memoryIndex: {}, notifyRendererProjectsChanged() {},
-      tokenUsage: { catchUp() {} }, sessionFiles: { noteTranscript() {}, recheck() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} }, sessionWork: { noteTranscript() {}, recheck() {} }, searchStore: { changed() {}, check() {} },
+      tokenUsage: { catchUp() {} }, sessionFiles: { noteTranscript() {}, recheck() {} }, cardTexts: { noteTranscript() {} }, compactPoints: { noteTranscript() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} }, sessionWork: { noteTranscript() {}, recheck() {} }, searchStore: { changed() {}, check() {} },
       detectSessionTransitions: (folder) => steps.push('detect ' + folder), sessionLinks: { changed() {} }, getCachedSession() {},
       refreshFolder: () => 'refreshed', reconcileCacheFromFilesystem: () => 'reconciled',
     },
