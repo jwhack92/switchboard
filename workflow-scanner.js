@@ -41,6 +41,8 @@ function createWorkflowScanner({
   now = Date.now,
   onChange = () => {},
   onTick = () => {},
+  // What the transcript of a session calls a workflow, '' while that is not known.
+  nameOf = () => '',
   // Whether noteChanged() is told of every change. Until then each scan looks at every session.
   changesKnown = () => false,
   setTimer = setInterval,
@@ -134,7 +136,7 @@ function createWorkflowScanner({
       }));
   }
 
-  /** What a workflow is called: Claude Code keeps its script as <name>-<workflow id>.js. Looked for once, when it is first seen at work. */
+  /** What a workflow is called when its session does not say it: Claude Code keeps a script it was given as text as <name>-<workflow id>.js. Looked for once, when it is first seen at work. */
   function noteName({ id, scripts }) {
     if (names.has(id)) return;
     names.set(id, '');
@@ -154,7 +156,9 @@ function createWorkflowScanner({
         // A journal older than the terminal belongs to a process that has ended.
         if (!journal || !(journal.birthtimeMs >= session._openedAt) || !fresh(journal) || journal.ended) continue;
         const finished = finishedIn(journal);
-        if (finished < journal.started.size) list.push({ id: workflow.id, ...(names.get(workflow.id) && { name: names.get(workflow.id) }), started: journal.started.size, finished });
+        if (finished >= journal.started.size) continue;
+        const name = nameOf(session, workflow.id) || names.get(workflow.id);
+        list.push({ id: workflow.id, ...(name && { name }), started: journal.started.size, finished });
       }
     }
     if (!list.length) return null;

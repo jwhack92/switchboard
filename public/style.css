@@ -2621,6 +2621,9 @@ body { display: flex; flex-direction: column; }
 
 #history-find-btn { margin-left: auto; }
 #history-back-btn { flex-shrink: 0; cursor: pointer; }
+/* At the top right of the page, whatever stands there: also on the Agents page without a conversation, or with the list on top. */
+#history-close-btn { position: absolute; top: 8px; right: 16px; z-index: 1; cursor: pointer; }
+#jsonl-viewer-header { padding-right: 82px; }
 
 /* Ctrl+F in the message history: the terminal's bar, below the header. */
 #history-find { top: 42px; }

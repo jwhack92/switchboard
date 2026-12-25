@@ -68,6 +68,20 @@ test('countLines adds the keys of complete lines and hands back the unfinished o
   assert.equal(acc.started.size, 2);
 });
 
+test('the name it was started with comes first, also when it is known only later', (t) => {
+  const h = rig(t);
+  const told = {};
+  h.sc = h.scanner({ nameOf: (session, id) => (session === h.rec && told[id]) || '' });
+  h.write('s1', 'wf_a', started(2));
+  h.sc.scanOnce();
+  assert.equal(h.counts().list[0].name, undefined);
+  told.wf_a = 'read-check-all';
+  h.changed.length = 0;
+  h.sc.scanOnce();
+  assert.equal(h.counts().list[0].name, 'read-check-all');
+  assert.deepEqual(h.changed, ['s1'], 'the list is told');
+});
+
 test('a workflow is called as its script is, which is looked for once', (t) => {
   const h = rig(t);
   const scripts = path.join(h.dir, 'C--work-demo', 's1', 'workflows', 'scripts');

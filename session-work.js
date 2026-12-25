@@ -70,6 +70,7 @@ function noticesOf(entry) {
 function createTasks(openedAt) {
   const tasks = new Map(); // id -> { id, kind, name, front, startedMs, endMs, status, seenMs }
   const calls = new Map(); // id of a call without its result -> what it is for
+  const workflows = new Map(); // id of a workflow -> its name
 
   let comesBack = false;
 
@@ -104,6 +105,7 @@ function createTasks(openedAt) {
     const call = block.tool_use_id;
     const name = calls.get(call);
     calls.delete(call);
+    if (isText(said.runId) && isText(said.workflowName)) workflows.set(said.runId, oneLine(said.workflowName));
     if (said.status === 'async_launched' && isText(said.agentId)) {
       tasks.delete(call);
       begin(said.agentId, 'agent', [said.description, name].find(isText) || 'Agent', ms);
@@ -129,7 +131,7 @@ function createTasks(openedAt) {
     else if (entry.type === 'user') for (const block of blocks) onResult(block, isRecord(entry.toolUseResult) ? entry.toolUseResult : {}, ms);
   }
 
-  return { tasks, onLine, comesBack: () => comesBack };
+  return { tasks, workflows, onLine, comesBack: () => comesBack };
 }
 
 /**
@@ -189,6 +191,9 @@ function createSessionWork({
     const { turn, endedMs } = (isRead(session) && known.get(session)) || {};
     return endedMs && turn.endedMs() === endedMs ? endedMs : null;
   }
+
+  /** What a workflow of this session was started as, or ''. */
+  const workflowName = (session, id) => known.get(session)?.workflows.get(id) || '';
 
   /** Not the transcript of a conversation it has left: another program can go on with that one. */
   function isItsOwn(session, name) {
@@ -341,7 +346,7 @@ function createSessionWork({
     }
   }
 
-  return { workOf, turnEndedMs, noteTranscript, recheck, readNow, goesOn, settled: () => Promise.all(readings), bytesRead: () => bytes };
+  return { workOf, turnEndedMs, workflowName, noteTranscript, recheck, readNow, goesOn, settled: () => Promise.all(readings), bytesRead: () => bytes };
 }
 
 module.exports = { createSessionWork, noticesOf, SILENT_MS, RUNNING_MOST, ENDED_MOST };

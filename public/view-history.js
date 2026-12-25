@@ -125,6 +125,17 @@ function createViewHistory({ current, exists, show, nothing, placeOf = () => und
     await holding(() => show(views[to]));
   }
 
+  /** To the last view before this one that is of none of these kinds. False: there is none. */
+  async function leaveKinds(kinds) {
+    leave();
+    let to = at;
+    while (views[to] && (kinds.has(views[to].kind) || !exists(views[to]))) to--;
+    if (!views[to]) return false;
+    at = to;
+    await holding(() => show(views[to]));
+    return true;
+  }
+
   /** The session goes on under another id. */
   function rekey(oldId, newId) {
     // Its conversation so far can still be on screen, and is left with one step back.
@@ -132,7 +143,7 @@ function createViewHistory({ current, exists, show, nothing, placeOf = () => und
     for (const view of views) if (view.sessionId === oldId && !(TRANSCRIPTS.has(view.kind) && sameView(view, now))) Object.assign(view, { id: newId, sessionId: newId });
   }
 
-  return { changed, during, go, rekey, can: (step) => !!views[target(step)] };
+  return { changed, during, go, leaveKinds, rekey, can: (step) => !!views[target(step)] };
 }
 
 /** One press of a side button can come both ways within this time. */
@@ -296,11 +307,25 @@ function leaveMessages(e) {
   ignoreHeldKey(); // held, it would go on into the terminal and interrupt the session
   goInViewHistory(-1);
 }
+
+/** "Close" of a message history and of the Agents page: to what was there before all of them, in one click. */
+async function closeMessages() {
+  closeOpenMenus();
+  ignoreHeldKey(); // Enter on the button would go on into the terminal
+  if (await viewHistory.leaveKinds(TRANSCRIPTS)) return;
+  showTerminalArea(activeSessionId);
+  if (openSessions.has(activeSessionId)) showSession(activeSessionId);
+  else placeholder.style.display = '';
+}
+
 // After history-find.js and history-jump.js, which take their own Escape first.
 if (typeof document !== 'undefined') document.addEventListener('keydown', leaveMessages);
 
 /** Called by app.js once its elements are there. */
 function startViewHistory() {
+  document.getElementById('history-close-btn').addEventListener('click', () => {
+    closeMessages().catch((err) => console.error('[views] the messages could not be closed', err));
+  });
   const observer = new MutationObserver(viewHistory.changed);
   for (const el of document.querySelectorAll('#main > *')) observer.observe(el, { attributes: true, attributeFilter: ['style'] });
   observer.observe(terminalsEl, { attributes: true, attributeFilter: ['class'] });

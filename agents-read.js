@@ -166,7 +166,10 @@ function readEnd(file, size) {
   }
 }
 
-/** The first message, or null. */
+// Claude Code puts the last words of the user before the task of a workflow's agent, with the time they were typed.
+const USERS_WORDS = '[Workflow harness \u2014 user request]';
+
+/** The first message to the agent, or null. */
 function readFirst(file, size) {
   for (let length = HEAD_BYTES; ; length *= 8) {
     const piece = pieceOf(file, 0, Math.min(length, size));
@@ -174,7 +177,8 @@ function readFirst(file, size) {
     for (let nl = piece.indexOf(0x0A); nl !== -1; nl = piece.indexOf(0x0A, from)) {
       let entry = null;
       try { entry = JSON.parse(piece.toString('utf8', from, nl)); } catch {}
-      if (entry?.type === 'user' && wordsOf(entry)) return entry;
+      const words = entry?.type === 'user' ? wordsOf(entry) : '';
+      if (words && !words.startsWith(USERS_WORDS)) return entry;
       from = nl + 1;
     }
     if (length >= size || length >= HEAD_MOST) return null;

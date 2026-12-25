@@ -64,6 +64,7 @@ Both sets, the upgrade with `run.js`, `goon` and `onalone`, and `npm test` ran w
 | The same some hours before, on an older base | all but one: after one start the list of sessions did not come within a minute. That set ran 128 times more, and it came each time. |
 | `npm run smoke -- --second`, on a computer with Windows 11 | 535 of 538; the three fail for reasons that are not in Electron |
 | `npm test`, there | 9,266 tests. Five failed while the computer was busy, and pass alone, with 44 and with 41. |
+| Quits some seconds after the start, on Windows. With 41 the main process ended now and then with 0x80000003 (`PostQueuedCompletionStatus: (6) The handle is invalid`), after all was saved: 25 of 87 with a debugger that had just left, 2 of 174 without one. | 0 of 90, and 0 of 180 |
 | `scripts/upgrade`, there and back: `run.js`, and `starts`, `goon`, `due`, `texts` of `day.js` | nothing is lost |
 
 ## The breaking changes against this code

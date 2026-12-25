@@ -4,6 +4,7 @@
 // (public/after-limit.js, go-on-queue.js): the notice, its list, "Go on after" in
 // the menu of a session, and the message, in one session first.
 
+const { sleep } = require('./app');
 const { row, rowMenu, hasKeyboard } = require('./checks');
 
 const NOTICE = `(document.getElementById('after-limit-notice').hidden ? '' : document.querySelector('#after-limit-notice span').textContent)`;
@@ -57,7 +58,9 @@ async function checkAfterLimit({ page, second, open, picture, stopped }) {
         if (await page.eval(visible)) throw new Error('the notice is back at once, under a second click');
         await page.waitFor('the notice to be back', visible);
       }
-      const missed = await page.eval(wrong);
+      // The bar takes a frame or two to go by its new width.
+      let missed = await page.eval(wrong);
+      for (let i = 0; missed.length && i < 20; i++) { await sleep(100); missed = await page.eval(wrong); }
       if (missed.length) throw new Error(`with ${line ? 'a line' : 'the notice'} at 800 pixels, a click does not land on: ${missed.join(', ')}`);
       if (await page.eval(visible) === !!line) throw new Error(line ? 'the line lies beside the notice' : 'the notice is not there');
     }

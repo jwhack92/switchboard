@@ -42,6 +42,19 @@ test('back and forward go through sessions and pages; a new place ends the way f
   assert.equal(await h.back(), 'stats');
 });
 
+test('closing goes to the last view of another kind, however many of its own were opened', async () => {
+  const h = harness();
+  const kinds = new Set(['messages', 'agents']);
+  for (const view of [at('session', 'a'), at('session', 'gone'), at('messages', 'a'), at('agents', 'a'), at('agents', 'b')]) h.visit(view);
+  h.gone.add('gone');
+  assert.equal(await h.history.leaveKinds(kinds), true);
+  assert.deepEqual([h.now.kind, h.now.id], ['session', 'a']);
+  const first = harness();
+  first.visit(at('agents', 'a'));
+  assert.equal(await first.history.leaveKinds(kinds), false, 'there was none before it');
+  assert.deepEqual(first.nothing, []);
+});
+
 test('a view that is only passed through is no place, the one on screen always is', async () => {
   const h = harness();
   h.visit(at('session', 'a'));

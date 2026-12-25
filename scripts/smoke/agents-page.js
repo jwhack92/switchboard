@@ -112,6 +112,11 @@ async function checkAgentsPage({ page, run, cwd, session, picture }) {
   await page.waitFor('the page to close', `!(${shown('#agents-list')})`);
   await hasKeyboard(page, session.id, 'after the Agents page');
   await page.key('X', { code: 'KeyX', keyCode: 88, modifiers: 10 });
+  await page.waitFor('the page again', shown('#agents-list'));
+  await page.click('#history-close-btn', 'Close');
+  await page.waitFor('it to close with its button', `!(${shown('#agents-list')})`);
+  await hasKeyboard(page, session.id, 'after Close');
+  await page.key('X', { code: 'KeyX', keyCode: 88, modifiers: 10 });
   await page.waitFor('it to open with its key', shown('#agents-list'));
   await page.key('X', { code: 'KeyX', keyCode: 88, modifiers: 10 });
   await page.waitFor('it to close with its key', `!(${shown('#agents-list')})`);

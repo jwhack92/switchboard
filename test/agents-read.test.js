@@ -47,6 +47,16 @@ function boot(t) {
   return h;
 }
 
+test('the agent of a workflow begins with its own task, not with the older words of the user that stand before it', async (t) => {
+  const h = boot(t);
+  h.agent('w1', {}, user(1, '[Workflow harness \u2014 user request]\nDraw a boat'));
+  h.agent('w2', {}, user(1, '[Workflow harness \u2014 user request]\nDraw a boat'), user(9000, '[Workflow harness \u2014 computed task]\nCount the oars'), says(9005, text('Four.')));
+  const { all } = await h.open();
+  assert.equal(all.get('agent-w2').startedMs, T0 + 9000 * 1000);
+  assert.match((await readTexts(h.agents.fileOf('agent-w2'))).task, /Count the oars$/);
+  assert.ok(all.get('agent-w1').startedMs > T0 + 1000, 'its task is not written yet: the file says when it began');
+});
+
 test('one agent: name, type, model, times, tokens and the last thing it did', async (t) => {
   const h = boot(t);
   h.put('', lines(says(1, call('c1', 'Agent', { description: 'Find the bug', subagent_type: 'Explore', prompt: 'Look' }))));
