@@ -1,7 +1,7 @@
 /* The Agents page (agents-page.js): the list beside the conversation, and over
    it in a narrow view. #jsonl-viewer is the container "history" (looks.css). */
 
-#agents-list, #agents-texts, #agents-text { display: none; }
+#agents-list, #agents-texts, #agents-text, #agents-overview { display: none; }
 .with-agents { --ag-w: clamp(300px, 40%, 460px); }
 .with-agents > #agents-list {
   position: absolute; top: 0; left: 0; bottom: 0; width: var(--ag-w);
@@ -9,7 +9,7 @@
   border-right: 1px solid rgb(var(--c-veil) / 0.08);
   background: var(--c-ground); color: var(--c-text-84b); font-size: 12px; color-scheme: var(--scheme);
 }
-.with-agents > :is(#jsonl-viewer-header, #jsonl-viewer-body, #agents-texts, #agents-text) { margin-left: var(--ag-w); }
+.with-agents > :is(#jsonl-viewer-header, #jsonl-viewer-body, #agents-texts, #agents-text, #agents-overview) { margin-left: var(--ag-w); }
 .with-agents #jsonl-file-drawer { left: var(--ag-w); width: auto; }
 .with-agents #jsonl-viewer-session-id { display: none; }
 .no-agent > #jsonl-viewer-header { display: none; } /* no conversation to search or export */
@@ -34,17 +34,24 @@
 .ag-note { padding: 6px 12px; color: var(--c-quiet-74); }
 .ag-note:empty { display: none; }
 .ag-rows { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0 6px 8px; list-style: none; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
-.with-agents :is(button, input, #agents-text):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+.with-agents :is(button, input, #agents-text, #agents-overview):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
 
 .ag-row { padding-left: calc(var(--ag-depth, 0) * 14px); }
 .ag-agent { content-visibility: auto; contain-intrinsic-height: auto 58px; }
-.ag-run, .ag-phase { display: flex; align-items: baseline; gap: 8px; padding-top: 8px; padding-right: 8px; padding-bottom: 3px; }
-.ag-run { padding-left: 8px; }
+.ag-run { padding-top: 6px; }
+.ag-top { padding: 0 6px 8px; }
+.ag-phase, .ag-heading { display: flex; align-items: baseline; gap: 8px; }
+.ag-phase { padding-top: 8px; padding-right: 8px; padding-bottom: 3px; }
+.ag-heading { width: 100%; box-sizing: border-box; border: 0; border-radius: 6px; padding: 4px 8px; background: none; color: inherit; font: inherit; line-height: 1.4; text-align: left; cursor: pointer; }
+.ag-heading:hover { background: rgb(var(--c-veil) / 0.055); }
+.ag-heading[aria-current="true"] { background: rgb(var(--c-accent-tint) / 0.16); }
+.ag-top .ag-name { font-size: 13px; }
+.with-agents > #agents-list :is(.ag-title, .ag-up, .ag-top)[hidden] { display: none; }
 .ag-phase { padding-left: 22px; }
-.ag-run .ag-name { color: var(--c-text-91); }
+.ag-heading .ag-name { color: var(--c-text-91); }
 .ag-phase .ag-name { color: var(--c-quiet-79); font-weight: 600; }
 .ag-share { flex-shrink: 0; margin-left: auto; color: var(--c-quiet-74); }
-.ag-run[data-state="failed"] .ag-share { color: var(--c-failed-74); }
+:is(.ag-run, .ag-top)[data-state="failed"] .ag-share { color: var(--c-failed-74); }
 .ag-open {
   display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; gap: 1px 6px; width: 100%; box-sizing: border-box;
   border: 0; border-radius: 6px; padding: 6px 8px; background: none; color: inherit; font: inherit; line-height: 1.4; text-align: left; cursor: pointer;
@@ -76,6 +83,44 @@
   font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent;
 }
 
+/* ---- The overview of a workflow (agents-overview.js), in place of a conversation ---- */
+.with-agents > #agents-overview:not([hidden]) {
+  display: block; flex: 1; min-height: 0; overflow-y: auto; box-sizing: border-box; padding: 14px 20px 24px;
+  color: var(--c-text-84b); font-size: 12.5px; line-height: 1.5; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent;
+}
+.with-agents > #agents-overview:not([hidden]) ~ #jsonl-viewer-body { display: none; }
+.ag-overview [hidden] { display: none; }
+.ag-overview p { max-width: 76ch; margin: 0 0 8px; overflow-wrap: anywhere; }
+.ago-name { margin: 0 80px 4px 0; /* Close stands there */ color: var(--c-text-91); font-size: 16px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.ago-state { display: flex; align-items: baseline; gap: 6px; }
+.ago-about { color: var(--c-text-86); }
+.ago-numbers, .ago-done { font-variant-numeric: tabular-nums; }
+.ago-part { margin-top: 18px; }
+.ago-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.ago-label { margin: 0; color: var(--c-text-91); font-size: 12.5px; font-weight: 650; }
+.ago-part > .ago-label { margin-bottom: 4px; }
+
+/* The bars stand in one column, right beside the longest name, and the numbers right beside them. */
+.ago-phases { display: grid; grid-template-columns: fit-content(46%) 72px minmax(0, 1fr); column-gap: 10px; margin: 0 -8px; padding: 0; list-style: none; }
+.ago-phase { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 4px 8px; border-radius: 6px; }
+.ago-phase:has(> .ago-phase-name:not(:disabled):hover) { background: rgb(var(--c-veil) / 0.055); }
+.ago-phase-name { min-width: 0; border: 0; padding: 0; background: none; color: var(--c-text-91); font: inherit; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.ago-phase-name::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }    /* all of the line can be pressed */
+.ago-phase-name:disabled { color: var(--c-quiet-79); cursor: default; }
+.with-agents .ago-phase-name:focus-visible { outline: none; }
+.ago-phase-name:focus-visible::after { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+.ago-bar { height: 6px; border-radius: 3px; background: rgb(var(--c-veil) / 0.2); overflow: hidden; }
+.ago-fill { display: block; height: 100%; border-radius: 3px; background: var(--c-accent-82); }
+.ago-failed { color: var(--c-failed-74); }
+.ago-phase > .ago-detail { position: relative; z-index: 1; grid-column: 1 / -1; justify-self: start; margin: 0; color: var(--c-quiet-74); font-size: 12px; }    /* over what is pressed: its text can be selected */
+
+.ago-text {
+  max-height: 40vh; overflow: hidden; box-sizing: border-box; border-radius: 6px; padding: 9px 12px;
+  background: rgb(var(--c-veil) / 0.035); color: var(--c-text-86); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.ago-text.is-open { max-height: none; }
+.is-error .ago-text { border-left: 3px solid var(--c-failed-74); }
+.ago-more { margin-top: 6px; }
 
 /* The names of the agents in the details of a session (sidebar-details.js). */
 #sidebar-details-card .details-agent { display: block; width: 100%; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
@@ -84,11 +129,19 @@
 /* No room for two columns: the list is above. */
 @container history (max-width: 700px) {
   .with-agents > #agents-list { position: static; width: auto; flex: 0 0 44%; min-height: 0; border-right: 0; border-bottom: 1px solid rgb(var(--c-veil) / 0.14); }
-  .with-agents > :is(#jsonl-viewer-header, #jsonl-viewer-body, #agents-texts, #agents-text) { margin-left: 0; }
+  .with-agents > :is(#jsonl-viewer-header, #jsonl-viewer-body, #agents-texts, #agents-text, #agents-overview) { margin-left: 0; }
+  .ago-name { margin-right: 0; }
   .with-agents #jsonl-file-drawer { left: 0; }
   .with-agents > :is(#history-find, .history-panel) { top: calc(44% + 42px); }
   .with-agents > #agents-text { max-height: 22%; }
   .ag-head { min-height: 38px; box-sizing: border-box; align-items: center; padding-top: 4px; padding-bottom: 4px; padding-right: 82px; }    /* Close stands there */
   .with-agents > #jsonl-viewer-header { padding-right: 16px; }
   .with-agents > #history-close-btn { top: 6px; right: 12px; }
+}
+
+@media (forced-colors: active) {
+  .with-agents :is(.ag-open, .ag-heading)[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .ago-bar { outline: 1px solid; }
+  .ago-fill { background: Highlight; }
+  .ago-text { border: 1px solid; }
 }

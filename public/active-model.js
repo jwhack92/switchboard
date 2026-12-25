@@ -282,15 +282,18 @@
     return String(Math.round(n));
   }
 
+  /** What a workflow used so far, '' when that is not known. */
+  const flowTokens = (tokens) => (tokens > 0 ? `\u2193 ${numberText(tokens)} tokens` : '');
+
   /** What stands beside the name of a workflow. What is not known is ''. */
   const flowText = ({ started, finished, startedMs, tokens }, nowMs) => (
-    { done: `${finished}/${started}`, time: spanText(startedMs, nowMs), tokens: tokens > 0 ? `\u2193 ${numberText(tokens)} tokens` : '' });
+    { done: `${finished}/${started}`, time: spanText(startedMs, nowMs), tokens: flowTokens(tokens) });
 
   /** The agents that no workflow has started. */
   const agentsText = (st) => (st.agents > 0 ? count(st.agents, 'agent') : '');
 
   const api = {
-    planOf, pxOf, linesGuessed, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, spanText, agentsText, WORDS_MOST,
+    planOf, pxOf, linesGuessed, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, flowTokens, spanText, agentsText, WORDS_MOST,
   };
   if (typeof window !== 'undefined') window.ActiveModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

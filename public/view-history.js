@@ -38,6 +38,9 @@ const TRANSCRIPTS = new Set(['messages', 'agents']);
 /** Closing one of these is a step back to what it covered. */
 const VIEWS_ON_TOP = new Set(['settings', 'graph']);
 
+/** Whether `to`, the view before `from`, is where one comes by closing it. The Agents page of one workflow is that of its session, narrowed. */
+const isClosedTo = (from, to) => VIEWS_ON_TOP.has(from?.kind) || (!!from?.run && to?.kind === 'agents');
+
 const sameView = (a, b) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 
 /**
@@ -65,7 +68,7 @@ function createViewHistory({ current, exists, show, nothing, placeOf = () => und
     if (held) return;
     const now = current();
     if (now && !sameView(now, views[at])) {
-      if (VIEWS_ON_TOP.has(views[at]?.kind) && sameView(now, views[at - 1])) at--; else add(now);
+      if (isClosedTo(views[at], now) && sameView(now, views[at - 1])) at--; else add(now);
     }
     moved();
   }
@@ -140,7 +143,7 @@ function createViewHistory({ current, exists, show, nothing, placeOf = () => und
   function rekey(oldId, newId) {
     // Its conversation so far can still be on screen, and is left with one step back.
     const now = current();
-    for (const view of views) if (view.sessionId === oldId && !(TRANSCRIPTS.has(view.kind) && sameView(view, now))) Object.assign(view, { id: newId, sessionId: newId });
+    for (const view of views) if (view.sessionId === oldId && !view.run /* its files stay with the old one */ && !(TRANSCRIPTS.has(view.kind) && sameView(view, now))) Object.assign(view, { id: newId, sessionId: newId });
   }
 
   return { changed, during, go, leaveKinds, rekey, can: (step) => !!views[target(step)] };
@@ -178,7 +181,10 @@ function viewOnScreen() {
     const { scope, projectPath } = window._settingsOf || { scope: 'global' };
     return { kind: 'settings', id: scope === 'project' ? projectPath : '', scope, projectPath };
   }
-  if (isViewShown(jsonlViewer) && window.AgentsPage?.isOpen()) return { kind: 'agents', id: historySessionId, sessionId: historySessionId };
+  if (isViewShown(jsonlViewer) && window.AgentsPage?.isOpen()) {
+    const run = window.AgentsPage.runNow();
+    return { kind: 'agents', id: run ? `${historySessionId} ${run}` : historySessionId, sessionId: historySessionId, run };
+  }
   if (isViewShown(jsonlViewer)) return historySessionId && { kind: 'messages', id: historySessionId, sessionId: historySessionId };
   if (isViewShown(planViewer) || isViewShown(memoryViewer)) return openedNote && viewOfNote(openedNote);
   if (isViewShown(statsViewer)) return { kind: 'stats', id: '' };
@@ -196,7 +202,7 @@ function canShowView(view) {
     case 'session': return openSessions.has(view.id) && !isOwnedElsewhere(view.id);
     case 'grid': return view.id === null || (openSessions.has(view.id) && !isOwnedElsewhere(view.id));
     case 'agents':
-    case 'messages': return sessionMap.has(view.id);
+    case 'messages': return sessionMap.has(view.sessionId);
     case 'project': return !!findTreeProject(view.id);
     case 'task': return taskLogViews.has(view.id);
     default: return true;
@@ -254,7 +260,7 @@ async function showPastView(view) {
     case 'messages':
       if (activeTab === 'projects') hideProjectChrome();
       else clickTab('sessions');
-      return view.kind === 'agents' ? window.AgentsPage.open(view.id) : showJsonlViewer(sessionMap.get(view.id));
+      return view.kind === 'agents' ? window.AgentsPage.open(view.sessionId, { run: view.run }) : showJsonlViewer(sessionMap.get(view.id));
     case 'plan':
     case 'memory':
       clickTab(view.tab);

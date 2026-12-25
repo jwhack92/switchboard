@@ -8,22 +8,24 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'agents-page.js'), 'utf8');
+const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
+const SOURCE = read('agents-page.js'), OVERVIEW = read('agents-overview.js');
 
 class El {
   constructor(cls = '', text = '') {
-    Object.assign(this, { cls, own: text, children: [], parent: null, dataset: {}, attributes: {}, listeners: {}, hidden: false, scrollTop: 0, value: '' });
+    Object.assign(this, { cls, own: text, children: [], parent: null, dataset: {}, attributes: {}, listeners: {}, hidden: false, disabled: false, scrollTop: 0, scrollHeight: 0, clientHeight: 0, value: '', wrote: 0 });
     this.style = { setProperty() {} };
     this.classList = { contains: (name) => this.names.has(name), add: (name) => this.names.add(name), remove: (name) => this.names.delete(name), toggle: (name, is) => this.names[is ? 'add' : 'delete'](name) };
     this.names = new Set(cls.split(' '));
   }
   get textContent() { return this.own + this.children.map((c) => c.textContent).join(''); }
-  set textContent(text) { this.own = String(text); this.children = []; }
+  set textContent(text) { this.own = String(text); this.children = []; this.wrote++; }
   append(...els) { for (const el of els) { el.parent = this; this.children.push(el); } }
   prepend(...els) { this.append(...els); }
   after(...els) { this.append(...els); }
   replaceChildren(...els) { this.children = []; this.append(...els); }
   setAttribute(name, value) { this.attributes[name] = value; }
+  getAttribute(name) { return this.attributes[name] ?? null; }
   removeAttribute(name) { delete this.attributes[name]; }
   addEventListener(type, fn) { this.listeners[type] = fn; }
   fire(type, e = {}) { return this.listeners[type]?.({ target: this, preventDefault() {}, stopPropagation() {}, ...e }); }
@@ -31,12 +33,12 @@ class El {
   all() { return [this, ...this.children.flatMap((c) => c.all())]; }
   querySelectorAll(selector) { return this.all().filter((el) => el.names.has(selector.slice(1))); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
-  scrollIntoView() {}
-  focus() { this.focused = true; }
+  scrollIntoView() { El.scrolledTo = this; }
+  focus() { this.focused = true; El.last = this; }
 }
 
 function boot(agents = []) {
-  const h = { asked: [], told: [], chosen: [], agents, screen: 'terminal', timers: new Map(), onDocument: {} };
+  const h = { asked: [], flows: [], about: {}, started: 0, views: 0, closed: [], copied: [], aheadMs: 0, told: [], chosen: [], agents, screen: 'terminal', timers: new Map(), onDocument: {} };
   const byId = new Map(), el = (id) => byId.get(id) || byId.set(id, new El()).get(id);
   let ids = 0;
   const viewer = el('jsonl-viewer');
@@ -44,31 +46,42 @@ function boot(agents = []) {
   h.document = { hidden: false, activeElement: null, getElementById: el, addEventListener: (type, fn) => { h.onDocument[type] = fn; } };
   h.answer = () => ({ agents: h.agents, runs: h.runs || {}, aliveSince: 0 });
   const context = vm.createContext({
-    console, document: h.document, jsonlViewer: viewer, jsonlViewerBody: new El(), jsonlViewerTitle: new El(), jsonlViewerSessionId: new El(),
+    console, Date: class extends Date { static now() { return super.now() + h.aheadMs; } }, document: h.document, jsonlViewer: viewer, jsonlViewerBody: new El(), jsonlViewerTitle: new El(), jsonlViewerSessionId: new El(),
     window: {
-      AgentsModel: require('../public/agents-model'),
+      AgentsModel: require('../public/agents-model'), ActiveModel: require('../public/active-model'),
       api: {
         agentsPageOpen: async (id) => { h.asked.push(id); await h.slow; return h.answer(); },
         agentsPageLeave: async (state) => { h.told.push(state); },
         agentsPageFind: async () => h.found, agentsPageTexts: async () => ({ task: 'T', answer: h.said }), agentsPageMore: async () => ({}),
+        agentsPageWorkflow: async (run) => { h.flows.push(run); return h.about; },
         onAgentsPageNews: (fn) => { h.news = (news) => fn('s', news); },
       },
     },
-    makeEl: (tag, cls, text) => new El(cls, text), SessionChains: require('../test-support/no-session-chains'), copyText: async () => true, historySay() {},
+    makeEl: (tag, cls, text) => new El(cls, text), SessionChains: require('../test-support/no-session-chains'), copyText: async (text) => { h.copied.push(text); return true; }, stateForId: () => ({ workflows: h.cards && { list: h.cards } }), historySay() {},
     sessionMap: new Map([['s', { sessionId: 's', name: 'S' }]]), openSessions: new Map(), activeSessionId: 's', historySessionId: null,
     HistoryMarks: { load: async () => () => {} }, enterHistory: () => { h.screen = 'agents'; viewer.style.display = 'flex'; }, historyScreen: () => h.screen,
-    historyAgents: { setList() {}, open: (agent) => { h.chosen.push(agent.key); context.window.AgentsPage.shown(agent.key); } },
-    historyGrow: { more() {} }, viewHistory: { go() {} }, showQuickSwitchNote() {},
+    historyFind: { reset() {} }, closeMessages: async (kinds) => { h.closed.push([...kinds]); },
+    historyAgents: { start() { h.started++; }, setList() {}, open: (agent) => { h.chosen.push(agent.key); context.window.AgentsPage.shown(agent.key); } },
+    historyGrow: { more() {} }, viewHistory: { go() {}, changed() { h.views++; } }, showQuickSwitchNote() {},
     MutationObserver: class { observe() {} },
     setTimeout: (fn, ms) => { h.timers.set(++ids, { fn, ms }); return ids; }, clearTimeout: (id) => h.timers.delete(id),
   });
+  vm.runInContext(OVERVIEW, context);
   vm.runInContext(SOURCE, context);
   h.page = context.window.AgentsPage;
   h.viewer = viewer;
   h.list = viewer.children[0];
   h.rowsEl = h.list.querySelector('.ag-rows');
   h.rows = () => h.rowsEl.querySelectorAll('.ag-open').map((button) => [button.dataset.key, button.children[2].textContent.split(' ')[0]].join(' '));
-  const [texts, box] = byId.get('jsonl-viewer-header').children;
+  const [texts, box, overview] = byId.get('jsonl-viewer-header').children;
+  h.overview = overview;
+  h.texts = texts;
+  /** What the overview says, line by line. */
+  h.says = () => ['ago-name', 'ago-state', 'ago-about', 'ago-numbers', 'ago-phase', 'ago-text'].flatMap((name) => overview.querySelectorAll('.' + name)).filter((el) => { for (let at = el; at && at !== overview; at = at.parent) if (at.hidden) return false; return true; })
+    .map((el) => (el.names.has('ago-phase') ? el.children.filter((c) => !c.hidden).map((c) => c.textContent).filter(Boolean).join(' ') : el.textContent));
+  h.top = h.list.querySelector('.ag-top');
+  h.up = h.list.querySelector('.ag-up');
+  h.heads = () => h.rowsEl.querySelectorAll('.ag-heading');
   h.box = box;
   h.openAnswer = () => texts.children[1].children[0].fire('click');
   h.settle = () => new Promise(setImmediate);
@@ -199,4 +212,143 @@ test('a row says who started its agent, for those who do not see the indent', as
   await h.page.open('s');
   const names = Object.fromEntries(h.rowsEl.querySelectorAll('.ag-open').map((button) => [button.dataset.key, button.attributes['aria-label']]));
   assert.deepEqual(names, { Outer: 'Outer, Done in 5s', Inner: 'Inner, Done in 5s, started by Outer', 'Judge it': 'Judge it, Done in 5s, workflow review Judge' });
+});
+
+// --- One workflow ---
+
+const ABOUT = { name: 'review', description: 'Looks at every file.', phases: [{ title: 'Look', detail: 'one per file' }, { title: 'Judge', detail: '' }, { title: 'Repair', detail: '' }], logs: [], result: '', error: '', status: '', startedMs: NOW - 65 * 60000, tookMs: 0, tokens: 0 };
+const answered = { end: 'answered' };
+function withFlow(more = {}) {
+  const h = boot([
+    agent('a1', { run: 'wf_1', phase: 'Look', startedMs: NOW - 90000, ...answered }), agent('a2', { run: 'wf_1', phase: 'Look', startedMs: NOW - 80000, end: 'error' }),
+    agent('b1', { run: 'wf_1', phase: 'Judge' }), agent('solo', answered), agent('c1', { run: 'wf_2', phase: 'Look', ...answered }),
+  ]);
+  return Object.assign(h, { runs: { wf_1: { name: 'review', ended: false }, wf_2: { name: 'other', ended: true } }, about: ABOUT, cards: [{ id: 'wf_1', startedMs: NOW - 65 * 60000, tokens: 55200000 }] }, more);
+}
+const openFlow = async (more) => { const h = withFlow(more); await h.page.open('s', { run: 'wf_1' }); await h.settle(); return h; };
+
+test('a workflow has its overview first, and the list has its phases and agents alone', async () => {
+  const h = await openFlow();
+  assert.deepEqual(h.rows(), ['a2 Failed', 'a1 Done', 'b1 Running']);
+  assert.deepEqual(h.says(), ['review', '\u25cfRunning 1h 5m', 'Looks at every file.', '1 of 3 agents done \u00b7 1 running \u00b7 1 failed \u00b7 \u2193 55.2m tokens',
+    'Look 1/2 \u00b7 1 failed one per file', 'Judge 0/1', 'Repair not started']);
+  assert.deepEqual([h.chosen, h.texts.hidden, h.viewer.names.has('no-agent'), h.overview.hidden], [[], true, true, false]);
+  assert.deepEqual([h.up.hidden, h.top.hidden, h.top.textContent, h.top.children[0].attributes['aria-current'], El.last === h.top.children[0]], [false, false, 'review1 of 3 done', 'true', true]);
+  assert.deepEqual(h.list.querySelectorAll('.ag-filter').map((button) => button.textContent), ['All 3', 'Running 1', 'Failed 1']);
+  assert.equal(h.page.runNow(), 'wf_1');
+});
+
+test('a click on an agent shows it, on the name of the workflow its overview again, and on "All agents" the whole list with the same agent', async () => {
+  const h = await openFlow();
+  const press = (key) => h.rowsEl.querySelectorAll('.ag-open').find((button) => button.dataset.key === key).fire('click');
+  press('a1');
+  assert.deepEqual([h.chosen, h.overview.hidden, h.texts.hidden, h.top.children[0].attributes['aria-current']], [['a1'], true, false, undefined]);
+  h.top.children[0].fire('click');
+  assert.deepEqual([h.overview.hidden, h.texts.hidden, h.started, h.page.runNow()], [false, true, 1, 'wf_1']);
+  press('b1');
+  h.up.fire('click');
+  assert.deepEqual([h.page.runNow(), h.overview.hidden, h.chosen.at(-1), h.up.hidden, h.top.hidden, h.rows().length, h.views], [null, true, 'b1', true, true, 5, 1]);
+  // From the whole list a heading opens its workflow.
+  const heading = h.heads().find((button) => button.textContent.startsWith('other'));
+  assert.equal(heading.attributes['aria-label'], 'Open the workflow other, 1 of 1 agents done');
+  h.about = { ...ABOUT, name: 'other', status: 'done', tookMs: 720000, tokens: 5e6, phases: [], description: '', result: '{\n  "ok": true\n}', logs: ['one', 'two'], error: 'TypeError: no' };
+  heading.fire('click');
+  await h.settle();
+  assert.deepEqual([h.page.runNow(), h.rows(), h.views], ['wf_2', ['c1 Done'], 2]);
+  assert.deepEqual(h.says(), ['other', '\u2713Done in 12m', '1 of 1 agent done \u00b7 \u2193 5m tokens', 'Look 1/1', 'TypeError: no', '{\n  "ok": true\n}', 'one\ntwo']);
+  h.overview.querySelector('.is-result').querySelector('.ag-btn').fire('click');
+  assert.deepEqual(h.copied, ['{\n  "ok": true\n}']);
+  // Without an agent that was chosen, the first one is.
+  h.up.fire('click');
+  assert.equal(h.chosen.at(-1), 'a2');
+});
+
+test('the arrow keys go over the names of the workflows too', async () => {
+  const h = withFlow();
+  await h.page.open('s');
+  const all = () => [...(h.top.hidden ? [] : [h.top.children[0]]), ...h.list.querySelector('.ag-rows').all().filter((el) => el.names.has('ag-open') || el.names.has('ag-heading'))];
+  const press = (at, key) => { h.list.fire('keydown', { target: at, key }); return El.last.textContent; };
+  const [first] = all();
+  assert.match(press(first, 'ArrowDown'), /a2/);
+  assert.match(press(all()[1], 'ArrowUp'), /^review/);
+  assert.match(press(first, 'End'), /c1|solo/);
+  h.heads()[0].fire('click');
+  assert.match(press(all()[1], 'Home'), /^review1 of 3/, 'the name over the narrowed list is one of them');
+  assert.equal(all().filter((el) => el.tabIndex === 0).length, 1, 'one stop of the Tab key');
+});
+
+test('while it runs only what is different is written, and main is asked again after a change, at most every 2 seconds', async () => {
+  const h = await openFlow();
+  assert.deepEqual(h.flows, ['wf_1']);
+  const about = h.overview.querySelector('.ago-about'), numbers = h.overview.querySelector('.ago-numbers');
+  const before = [about.wrote, numbers.wrote];
+  h.overview.scrollTop = 40;
+  h.news({ agents: [agent('solo', { ...answered, did: 'x' })], runs: null });
+  h.news({ agents: [agent('b1', { run: 'wf_1', phase: 'Judge', ...answered })], runs: null });
+  h.news({ agents: [agent('b2', { run: 'wf_1', phase: 'Judge' })], runs: null });
+  await h.settle();
+  assert.deepEqual([about.wrote, h.overview.scrollTop, numbers.wrote > before[1]], [before[0], 40, true]);
+  assert.deepEqual(h.flows, ['wf_1'], 'not at once');
+  const later = [...h.timers.values()].filter(({ ms }) => ms > 1000 && ms <= 2000);
+  assert.equal(later.length, 1);
+  h.aheadMs = 2000;
+  later[0].fn();
+  assert.equal(h.flows.length, 2);
+});
+
+test('while an agent of it is shown main is not asked, and once when the overview comes back', async () => {
+  const h = await openFlow();
+  h.rowsEl.querySelectorAll('.ag-open')[0].fire('click');
+  for (let i = 0; i < 3; i++) h.news({ agents: [agent('b1', { run: 'wf_1', phase: 'Judge', did: `${i}` })], runs: null });
+  assert.deepEqual([h.flows.length, [...h.timers.values()].filter(({ ms }) => ms > 1000 && ms <= 2000).length], [1, 0]);
+  h.top.children[0].fire('click');
+  assert.equal([...h.timers.values()].filter(({ ms }) => ms > 1000 && ms <= 2000).length, 1);
+});
+
+test('one that has no agent yet says so, and is shown when its first one comes, unless the user looks at another', async () => {
+  const h = withFlow();
+  await h.page.open('s', { run: 'wf_9' });
+  assert.deepEqual([h.says(), h.rows().length, h.chosen, h.page.runNow()], [['This workflow has not started an agent yet.'], 5, [], 'wf_9']);
+  h.news({ agents: [agent('z', { run: 'wf_9' })], runs: { ...h.runs, wf_9: { name: 'late', ended: false } } });
+  assert.deepEqual([h.page.runNow(), h.rows(), h.top.textContent], ['wf_9', ['z Running'], 'late0 of 1 done']);
+  await h.page.open('s', { run: 'wf_8' });
+  h.rowsEl.querySelectorAll('.ag-open')[0].fire('click');
+  h.news({ agents: [agent('y', { run: 'wf_8' })], runs: null });
+  assert.deepEqual([h.page.runNow(), h.overview.hidden], [null, true]);
+});
+
+test('a click on a phase brings its heading into view, also when a filter had left it out', async () => {
+  const h = await openFlow();
+  h.list.querySelectorAll('.ag-filter')[2].fire('click');
+  assert.deepEqual(h.rows(), ['a2 Failed']);
+  const [, judge, repair] = h.overview.querySelectorAll('.ago-phase-name');
+  assert.deepEqual([judge.disabled, repair.disabled], [false, true]);
+  judge.fire('click', { detail: 1 });
+  assert.equal(h.rows().length, 3);
+  assert.match(El.scrolledTo.textContent, /^Judge0 of 1/);
+  judge.fire('click', { detail: 0 });
+  assert.match(El.last.textContent, /b1/, 'a key goes on to its first agent');
+});
+
+test('a long result is kept low until it is opened, and a text of a transcript is only text', async () => {
+  const long = '<img src=x onerror=1>'.repeat(2000);
+  const h = await openFlow({ about: { ...ABOUT, status: 'done', result: long } });
+  const part = h.overview.querySelector('.is-result'), box = part.querySelector('.ago-text'), more = part.querySelector('.ago-more');
+  assert.deepEqual([box.textContent.length, more.hidden, box.children.length], [20000, false, 0]);
+  more.fire('click');
+  assert.deepEqual([box.textContent === long, more.textContent], [true, 'Show less']);
+  assert.doesNotMatch(OVERVIEW + SOURCE, /innerHTML|insertAdjacentHTML/);
+});
+
+test('what main cannot read is left out, and the agents are there', async () => {
+  const h = await openFlow({ about: { error: 'no' } });
+  assert.deepEqual(h.says(), ['review', '\u25cfRunning 1h 5m', '1 of 3 agents done \u00b7 1 running \u00b7 1 failed \u00b7 \u2193 55.2m tokens', 'Look 1/2 \u00b7 1 failed', 'Judge 0/1']);
+});
+
+test('its key closes the page however often it was narrowed, and nothing of the workflow is left', async () => {
+  const h = await openFlow();
+  h.page.toggle();
+  assert.deepEqual(h.closed, [['agents']]);
+  h.page.leave();
+  assert.deepEqual([h.page.runNow(), h.overview.hidden], [null, true]);
 });
