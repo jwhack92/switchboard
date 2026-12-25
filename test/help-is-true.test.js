@@ -71,7 +71,7 @@ test('a setting that is named with its place is there, under this name', () => {
 
 test('a name in bold in the docs is in the app', () => {
   // Put together in the code, from a number, a time or one of two words.
-  const MADE = new Set(['Go on after', 'Ask the session to do it', 'Ask the session to solve it', '✉ 2 waiting', 'Global settings > Keep sessions running when Switchboard closes']);
+  const MADE = new Set(['Go on after', 'Ask the session to do it', 'Ask the session to solve it', 'Descriptions by Haiku', '✉ 2 waiting', 'Global settings > Keep sessions running when Switchboard closes']);
   const wrong = [];
   for (const file of DOCS) {
     // At the start of a line or an entry it can be a heading, and of a table a key.

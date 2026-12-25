@@ -28,7 +28,7 @@ A key that another action, the terminal or the system needs is refused, with the
 
 ## Where each session stands
 
-With **Write where each session stands** a small Claude model writes a few words for the card of each session: what is reached, what goes on now and what comes next. It is on at first. A text is written when a turn has ended, 20 seconds after you sent something, and every 10 minutes while the session works, one at a time and at most 60 an hour. Only sessions with a card on screen get one, and nothing is written while a usage limit is reached. The switch at the end of the Sessions list, in Active, is the same setting, and has beside it what the texts cost today.
+With **Write where each session stands** a small Claude model writes a few words for the card of each session: what is reached, what goes on now and what comes next. It is on at first. A text is written when a turn has ended, 20 seconds after you sent something, and every 10 minutes while the session works, one at a time and at most 60 an hour. Only sessions with a card on screen get one, and nothing is written while a usage limit is reached. **Descriptions by Haiku** in the **View** menu above the list is the same setting, and has beside it what the texts cost today.
 
 For that the title and the last messages of the session go to Claude, without what looks like a password or a token. The run has no tools, sees no files and leaves no conversation behind. What Switchboard itself used is counted, for these texts, for questions to the notes and for answers made short to be read aloud: numbers only, for 90 days.
 
@@ -40,7 +40,7 @@ A session is compacted before its window is full. Where is taken from its last c
 
 ## Texts about where each session stands
 
-**Write where each session stands** in **Global settings** is on at first: Claude Haiku writes two or three lines for the [cards](finding-sessions.md#the-active-sessions-on-top) of the sessions you work with. Below it stands what that used today and in the last 7 days, at list price, and the line at the end of the Sessions list in Active says the cost of today; with a plan it is a part of your usage and not money. **Model that writes where a session stands** offers Sonnet too, which costs more. **Stats**, **Tokens** has a table of all that Switchboard started Claude for by itself.
+**Write where each session stands** in **Global settings** is on at first: Claude Haiku writes two or three lines for the [cards](finding-sessions.md#the-active-sessions-on-top) of the sessions you work with. Below it stands what that used today and in the last 7 days, at list price, and the **View** menu above the list says the cost of today; with a plan it is a part of your usage and not money. **Model that writes where a session stands** offers Sonnet too, which costs more. **Stats**, **Tokens** has a table of all that Switchboard started Claude for by itself.
 
 ## Another computer
 

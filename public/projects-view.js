@@ -3387,6 +3387,7 @@ function buildMenu(items, depth = 0) {
         (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
       row.title = item.title || '';
       if (item.disabled) row.setAttribute('aria-disabled', 'true'); else row.removeAttribute('aria-disabled');
+      if (item.checked !== undefined) row.setAttribute('aria-checked', String(item.checked));
     };
     write();
     // For what is only known after the menu has opened: the line stays where it is, and says something else.
@@ -3397,7 +3398,7 @@ function buildMenu(items, depth = 0) {
       keepMenuInside();
     });
     row.setAttribute('role', 'menuitem');
-    if (item.checked !== undefined) { row.setAttribute('role', item.role || 'menuitemcheckbox'); row.setAttribute('aria-checked', String(item.checked)); }
+    if (item.checked !== undefined) row.setAttribute('role', item.role || 'menuitemcheckbox');
     if (item.submenu) {
       row.setAttribute('aria-haspopup', 'menu');
       row.setAttribute('aria-expanded', 'false');

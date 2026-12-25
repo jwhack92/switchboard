@@ -21,7 +21,6 @@
   const TWO_MOST = 8;
   const WORDS_MOST = 20;     // more than that are lines however high the window is
   const ELSE_PX = 65;        // what the count line and the line of all others take, with their edges
-  const TEXTS_LINE_PX = 28;  // the line with what the texts cost (card-texts-line.css), while it is there
   const PINNED_COUNTED = 4;  // more of them do not make the cards small: the list scrolls
   const FLOWS_MOST = 6;
   const SAYS_MOST = 3;
@@ -53,7 +52,6 @@
   /**
    * How large the cards are, and what each has room for. A card is as high as what is in it, and no higher.
    *   availablePx   the height of the list; pinned: how many lines stand under the cards, each of linePx
-   *   hasTextsLine  whether the line with what the texts cost stands under them
    *   cards         what each would like to have:
    *     title       the lines of its name, 1 or 2: a name is never cut after the first
    *     lines       of where it stands, up to three; asks: whether "You: …" stands under that
@@ -64,8 +62,8 @@
    *   size     'large', 'two' or 'line'. One card alone is never less than two lines: there is always room for it
    *   flows    so many workflows are shown, isLine: with the bar beside the name. isMore: one line stands for the rest
    */
-  function planOf({ availablePx, pinned = 0, linePx = 28, hasTextsLine = false, cards }) {
-    const room = availablePx - ELSE_PX - (hasTextsLine ? TEXTS_LINE_PX : 0) - Math.min(pinned, PINNED_COUNTED) * linePx;
+  function planOf({ availablePx, pinned = 0, linePx = 28, cards }) {
+    const room = availablePx - ELSE_PX - Math.min(pinned, PINNED_COUNTED) * linePx;
     const count = cards.length;
     const all = cards.map(({ id, title = 1, lines = 0, held = 0, asks = false, now = false, next = false, context = false, flows = 0 }) => ({
       id, title, lines: Math.min(Math.max(lines, held), SAYS_MOST), asks, now, next, context, flows: Math.min(flows, FLOWS_MOST), isLine: false, isMore: flows > FLOWS_MOST,

@@ -10,6 +10,7 @@ const V = require('../public/view-menu.js');
 const OFF = { running: false, pinned: false, today: false, archived: false };
 const NOW = 1800000000000;
 const DAY = 86400000;
+const TEXTS = { label: 'Descriptions by Haiku', isOn: true, hint: '$0.04 today', title: 'It says.', onRow() {} };
 const labels = (items) => items.map((item) => item.label || (item.sep ? '-' : item.head));
 const act = (calls) => new Proxy({}, { get: (_, name) => (...args) => { calls.push([name, ...args].join(' ')); } });
 
@@ -71,9 +72,26 @@ test('View menu: the voice stands behind "More", ticked while it is on, and cann
   assert.equal(line(null).label, 'Tidy up sessions…');
 });
 
-test('View menu: no more than ten entries come before "More", also with labels and scripted runs', () => {
-  const items = V.items(OFF, {}, { scripted: { count: 3, shown: true }, labels: { names: ['later'], on: [] } });
-  assert.ok(labels(items).filter((label) => label !== '-').indexOf('More') <= 10);
+test('View menu: no more than eleven entries come before "More", also with labels, scripted runs and the descriptions', () => {
+  const items = V.items(OFF, {}, { scripted: { count: 3, shown: true }, labels: { names: ['later'], on: [] }, texts: TEXTS });
+  assert.ok(labels(items).filter((label) => label !== '-').indexOf('More') <= 11);
+});
+
+test('View menu: the descriptions on the cards have a tick and what they cost, which goes on in the open menu; without cards no line', () => {
+  const calls = [];
+  let tell;
+  const items = V.items(OFF, act(calls), { texts: { ...TEXTS, onRow: (write) => { tell = write; } } });
+  assert.deepEqual(labels(items).slice(4, 7), ['Group and order', 'Descriptions by Haiku', '-']);
+  const line = items[5];
+  assert.deepEqual([line.checked, line.role, line.hint, line.title], [true, 'menuitemcheckbox', '$0.04 today', 'It says.']);
+  line.onClick();
+  assert.deepEqual(calls, ['texts Descriptions by Haiku']);
+  const written = [];
+  line.onRow((change) => written.push(change));
+  tell({ ...TEXTS, isOn: false, hint: '$0.05 today' });
+  assert.deepEqual([written[0].checked, written[0].hint], [false, '$0.05 today']);
+  assert.notEqual(written[0].icon, line.icon);
+  for (const more of [{ texts: null }, { texts: TEXTS, onTop: false }]) assert.ok(!labels(all(V.items(OFF, {}, more))).includes('Descriptions by Haiku'));
 });
 
 test('View menu: scripted runs have a line only when there are any, or while they are shown', () => {

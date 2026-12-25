@@ -574,7 +574,7 @@ function renderProjects(projects, resort, all = projects) {
   const fold = isShut ? null : buildOlderFold(olderFolders.filter(({ path }) => !takenHere.has(path)));
   if (top) {
     const groupsLeft = [...drawn.values()].map(({ project, visible, older }) => ({ project, n: visible.length + older.length }));
-    newSidebar.append(...window.ActiveTop.textsLine(), window.ActiveTop.buildOthers(isShut ? null : [...rest, ...(fold ? [fold] : [])], {
+    newSidebar.append(window.ActiveTop.buildOthers(isShut ? null : [...rest, ...(fold ? [fold] : [])], {
       sessions: groupsLeft.reduce((sum, { n }) => sum + n, 0), folders: groupsLeft.filter(({ n }) => n).length,
       found: searchMatchIds !== null ? 'search' : anyFilterActive ? 'filter' : null,
       isAll: top.isEmpty,
@@ -705,7 +705,7 @@ function renderProjects(projects, resort, all = projects) {
   // text, the focus is on the page, and Escape would stop the turn behind it.
   // Asked last: for it the whole page is looked through, and nearly always the terminal has the keyboard already.
   const ae = document.activeElement;
-  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel, #card-texts-use, #sidebar-details-card')
+  const isUserTyping = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable || ae.closest('.modal-overlay, .add-project-overlay, .gg-overlay, .process-view-overlay, .open-failure, #file-panel.open, #task-list-panel, #sidebar-details-card')
     // A button reached with the Tab key: its Enter would send what stands in the prompt.
     || ae.matches?.(':focus-visible')
     // Text selected to copy it would no longer be, and Ctrl+C would interrupt the session.
