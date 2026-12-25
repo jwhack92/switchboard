@@ -67,10 +67,10 @@ jobs:
         run: |
           npm run bundle:codemirror
           D='C:\crash'; mkdir -p /c/crash
-          for k in LocalDumps LocalDumps\\electron.exe; do
-            MSYS2_ARG_CONV_EXCL='*' reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\$k" /v DumpFolder /t REG_EXPAND_SZ /d "$D" /f > /dev/null
-            MSYS2_ARG_CONV_EXCL='*' reg add "HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\$k" /v DumpType /t REG_DWORD /d 1 /f > /dev/null
-          done
+          K='HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          MSYS2_ARG_CONV_EXCL='*' reg add "$K" /v DumpFolder /t REG_EXPAND_SZ /d "$D" /f > /dev/null
+          MSYS2_ARG_CONV_EXCL='*' reg add "$K" /v DumpType /t REG_DWORD /d 1 /f > /dev/null
+          MSYS2_ARG_CONV_EXCL='*' reg query "$K" | tr -d '\r' | grep Dump | tr -s ' ' | sed 's/^/NOTE reg /' >> smoke.log
           CDB=$(ls "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" 2>/dev/null || true)
           [ -n "$CDB" ] || { choco install -y --no-progress windows-sdk-10-version-2104-windbg > choco.log 2>&1 || true; CDB=$(ls "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" 2>/dev/null || true); }
           echo "NOTE cdb: ${CDB:-none}" >> smoke.log
