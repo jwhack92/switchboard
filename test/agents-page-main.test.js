@@ -96,3 +96,15 @@ test('a session without a folder has no agents, and odd questions reach no file'
   h.call('more', one, 'agent-x', -4);
   assert.deepEqual(h.workers[0].posts.at(-1), { type: 'more', key: 'agent-x', from: null, id: 'a', ask: 2 });
 });
+
+test('what a page asks about a workflow goes to the thread with its own session, as text', async () => {
+  const h = boot(), one = h.window(1);
+  assert.match((await h.call('workflow', one, 'wf_1')).error, /failed/, 'no page is open');
+  h.call('open', one, 'a');
+  const asked = h.call('workflow', one, 'wf_1');
+  assert.deepEqual(h.workers[0].posts.at(-1), { type: 'workflow', run: 'wf_1', id: 'a', ask: 2 });
+  h.answer({ status: 'done' });
+  assert.deepEqual(await asked, { status: 'done' });
+  h.call('workflow', one, { toString: () => 'x' });
+  assert.equal(h.workers[0].posts.at(-1).run, 'x');
+});

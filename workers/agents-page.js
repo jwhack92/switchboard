@@ -7,6 +7,7 @@
 //                   { type: 'find', ask, id, text }     answers the keys
 //                   { type: 'texts', ask, id, key }     { task, answer }
 //                   { type: 'more', ask, id, key, from } see readMore()
+//                   { type: 'workflow', ask, id, run }  see workflowOf()
 //                   { type: 'close', id }
 //   worker -> main  { type: 'answer', ask, answer }     { error } when it could not be read
 //                   { type: 'agents', id, agents, gone, runs } what is new, different or no longer there
@@ -15,6 +16,7 @@ const { parentPort } = require('worker_threads');
 const { createAgentsOf, readTexts, readMore } = require('../agents-read');
 
 const NO_FILE = 'This agent has no conversation in the folder of the session.';
+const NO_RUN = 'This workflow is not in the folder of the session.';
 const sessions = new Map(); // id -> createAgentsOf()
 
 async function answerTo(msg) {
@@ -24,6 +26,7 @@ async function answerTo(msg) {
     return session.open();
   }
   if (msg.type === 'find') return session ? session.find(msg.text) : [];
+  if (msg.type === 'workflow') return await session?.workflowOf(msg.run) || { error: NO_RUN };
   // Looked up in what is in the folder, never made into a path (session-agents.js).
   const file = session?.fileOf(msg.key);
   if (!file) return { error: NO_FILE };

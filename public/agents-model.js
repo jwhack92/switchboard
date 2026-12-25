@@ -71,16 +71,76 @@
     return heard;
   }
 
+  /** The agents of a workflow, and those that they started. */
+  function agentsOf(agents, run) {
+    const byKey = new Map(agents.map((agent) => [agent.key, agent]));
+    return agents.filter((agent) => {
+      const seen = new Set(); // the files can lead back to itself
+      for (let at = agent; at && !seen.has(at.key); at = byKey.get(at.parent)) {
+        if (at.run) return at.run === run;
+        seen.add(at.key);
+      }
+      return false;
+    });
+  }
+
+  /**
+   * How a workflow goes, for its page.
+   *   about   workflowOf() of agents-read.js, or null while main was not asked yet
+   *   card    what the list of sessions knows of it while it runs: { startedMs, tokens }, or null
+   * { state, text, tokens, isOver, counts: { done, started, running, failed, stopped } }
+   */
+  function flowOf(agents, { run, runs = {}, aliveSince = null, now, about = null, card = null }) {
+    const mine = agents.filter((agent) => agent.run === run);
+    const { heading, states } = rowsOf(agents, { runs, aliveSince, now, run });
+    const isIn = (...names) => mine.filter((agent) => names.includes(states.get(agent.key).state)).length;
+    const counts = { done: heading.done, started: heading.count, running: isIn(...RUNS), failed: isIn('failed'), stopped: isIn('stopped') };
+    const isOver = !!about?.status;
+    // Between two phases no agent runs. And one that ended with its session has no record.
+    const first = about?.startedMs || Math.min(...mine.map((agent) => agent.startedMs));
+    const last = Math.max(...mine.map((agent) => agent.lastMs));
+    const goesOn = !runs[run]?.ended && (card || (aliveSince !== null && last >= aliveSince && now - last < SILENT_MS));
+    const state = about?.status || (counts.running || goesOn ? 'running' : runs[run]?.ended ? heading.state : 'stopped');
+    const ms = state === 'running' ? now - (card?.startedMs || first) : about?.tookMs || last - first;
+    return { state, text: stateText({ state, ms: Number.isFinite(ms) ? Math.max(0, ms) : 0 }), tokens: (isOver ? about.tokens : card?.tokens) || 0, isOver, counts };
+  }
+
+  /** '12 of 40 agents done · 3 running · 1 failed'. */
+  function countsText({ done, started, running, failed, stopped }) {
+    return [`${done} of ${started} ${started === 1 ? 'agent' : 'agents'} done`, running && `${running} running`, failed && `${failed} failed`, stopped && `${stopped} stopped`].filter(Boolean).join(' \u00b7 ');
+  }
+
+  /**
+   * The phases of a workflow: those its script names, in that order, then others that its agents have.
+   * [{ id: of its heading in the list, name, detail, done, started, failed }]; the name is '' for agents without one.
+   */
+  function phasesOf(agents, { run, named = [], ...facts }) {
+    const { states } = rowsOf(agents, { ...facts, run });
+    const byName = Map.groupBy(agents.filter((agent) => agent.run === run), (agent) => agent.phase);
+    const began = (name) => Math.min(...byName.get(name).map((agent) => agent.startedMs));
+    const details = new Map(named.map(({ title, detail }) => [title, detail]));
+    const names = [...details.keys(), ...[...byName.keys()].filter((name) => name && !details.has(name)).sort((a, b) => began(a) - began(b))];
+    // Without any phase there is nothing to tell apart.
+    if (names.length && byName.has('')) names.push('');
+    return names.map((name) => {
+      const of = byName.get(name) || [], count = (state) => of.filter((agent) => states.get(agent.key).state === state).length;
+      return { id: `${run}/${name}`, name, detail: details.get(name) || '', done: count('done'), started: of.length, failed: count('failed') };
+    });
+  }
+
   /**
    * The rows from top to bottom: what runs first, and the newest first.
    *   { kind: 'agent', id, depth, agent, state }
    *   { kind: 'run', id, depth: 0, name, done, count, state }   a workflow, its phases and agents follow
    *   { kind: 'phase', id, depth: 1, name, done, count }        when the workflow has any
    * states: key -> the state of each agent, also of those left out.
+   * run: only this workflow, whatever its agents started included. Its own heading is then no row but
+   * `heading`, and the rows stand one level less deep.
    * filter: 'all', 'running' or 'failed'. found: a Set of keys, or null. Whoever started an agent that
    * is left out by them is left out too, but the headings above a row stay.
    */
-  function rowsOf(agents, { runs = {}, aliveSince = null, now, filter = 'all', found = null }) {
+  function rowsOf(agents, { runs = {}, aliveSince = null, now, filter = 'all', found = null, run: only = null }) {
+    if (only) agents = agentsOf(agents, only);
     const heard = heardOf(agents);
     const stated = agents.map((agent) => ({ agent, state: stateOf(agent, { aliveSince, now, heardMs: heard.get(agent.key), runEnded: !!runs[agent.run]?.ended }) }));
     const counts = { all: stated.length, running: 0, failed: 0 };
@@ -123,16 +183,20 @@
     };
     const share = (of) => ({ done: of.filter(({ state }) => state.state === 'done').length, count: of.length });
 
+    const headingOf = (run) => {
+      const all = stated.filter(({ agent }) => agent.run === run), has = (...states) => all.some(({ state }) => states.includes(state.state));
+      return { kind: 'run', id: run, depth: 0, name: runs[run]?.name || run, ...share(all), state: has(...RUNS) ? 'running' : has('failed') ? 'failed' : has('stopped') ? 'stopped' : 'done' };
+    };
+
     const blocks = top.map((node) => { weigh(node); return { id: node.agent.key, runs: node.runs, startedMs: node.startedMs, put: () => put(node, 0) }; });
     for (const [run, list] of byRun) {
       list.forEach(weigh);
       const all = stated.filter(({ agent }) => agent.run === run);
-      const runsNow = all.some(({ state }) => RUNS.has(state.state));
+      const heading = headingOf(run);
       blocks.push({
-        id: run, runs: runsNow, startedMs: Math.min(...all.map(({ agent }) => agent.startedMs)),
+        id: run, runs: heading.state === 'running', startedMs: Math.min(...all.map(({ agent }) => agent.startedMs)),
         put() {
-          const bad = all.some(({ state }) => state.state === 'failed'), ended = all.some(({ state }) => state.state === 'stopped');
-          rows.push({ kind: 'run', id: run, depth: 0, name: runs[run]?.name || run, ...share(all), state: runsNow ? 'running' : bad ? 'failed' : ended ? 'stopped' : 'done' });
+          rows.push(heading);
           const phases = Map.groupBy(list, ({ agent }) => agent.phase);
           const began = (name) => Math.min(...all.filter(({ agent }) => agent.phase === name).map(({ agent }) => agent.startedMs));
           // In the order in which they began: that is how the workflow was written.
@@ -144,10 +208,10 @@
       });
     }
     for (const block of inOrder(blocks)) block.put();
-    return { rows, counts, shown: shown.length, states: new Map(stated.map(({ agent, state }) => [agent.key, state])) };
+    return { ...(only ? { heading: headingOf(only), rows: rows.filter((row) => row.id !== only).map((row) => ({ ...row, depth: Math.max(0, row.depth - 1) })) } : { rows }), counts, shown: shown.length, states: new Map(stated.map(({ agent, state }) => [agent.key, state])) };
   }
 
-  const api = { SILENT_MS, stateOf, stateText, lengthText, modelText, tokensText, nameOf, rowsOf };
+  const api = { SILENT_MS, stateOf, stateText, lengthText, modelText, tokensText, nameOf, rowsOf, agentsOf, flowOf, countsText, phasesOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.AgentsModel = api;
 })();

@@ -145,9 +145,18 @@
 .card-now .card-words { color: var(--c-text-100); }
 
 /* A workflow lies deeper than the card. Its bar is short, with the numbers right beside it. */
-.card-flow { margin-top: 7px; padding: 5px 9px 7px; border-radius: 6px; background: var(--c-cards-inset); }
+.card-flow { position: relative; margin-top: 7px; padding: 5px 9px 7px; border-radius: 6px; background: var(--c-cards-inset); }
 .flow-head { min-width: 0; }
-.flow-name { height: 18px; overflow: hidden; color: var(--c-text-89c); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.card-goes { min-width: 0; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.card-goes:disabled { cursor: inherit; }
+:is(.card-agents, .card-flows):hover { color: var(--c-text-100); text-decoration: underline; }
+/* The name is what is pressed, and covers the box: so the bar beside it keeps its role for who cannot see it. */
+.card-flow .flow-name::after { content: ''; position: absolute; inset: 0; border-radius: 6px; }
+#sidebar-content .card-flow .flow-name:focus-visible { outline: none; }
+.card-flow .flow-name:focus-visible::after { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+.card-flow:has(> .flow-head > .flow-name:not(:disabled):hover) { background: color-mix(in srgb, var(--c-cards-inset), rgb(var(--c-veil)) 7%); }
+.card-flow:has(> .flow-head > .flow-name:not(:disabled):hover) .flow-name { color: var(--c-text-100); }
+.flow-name { display: block; width: 100%; height: 18px; overflow: hidden; color: var(--c-text-89c); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .flow-meter { display: flex; align-items: center; height: 19px; font-variant-numeric: tabular-nums; white-space: pre; }
 .flow-bar, .card-meter { flex: none; width: 72px; height: 6px; margin-right: 8px; border-radius: 3px; background: rgb(var(--c-veil) / 0.2); overflow: hidden; }
 .flow-fill, .card-fill { display: block; height: 100%; border-radius: 3px; }
@@ -155,7 +164,7 @@
 .flow-bar.is-empty { visibility: hidden; }
 .card-flow.is-line { margin-top: 6px; padding: 5px 9px; }
 .is-line .flow-head { display: flex; align-items: center; gap: 10px; height: 18px; }
-.is-line .flow-name { flex: 0 1 auto; min-width: 48px; }
+.is-line .flow-name { flex: 0 1 auto; width: auto; min-width: 48px; }
 .is-line .flow-meter { flex: none; height: 18px; }
 .card-flow.is-more { height: 18px; margin-top: 2px; padding: 0 9px; background: none; }
 .is-more .flow-name { color: inherit; font-weight: 400; }
@@ -254,6 +263,7 @@
   #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]):not(.active) { outline: 2px dashed CanvasText; outline-offset: 0; }
   #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) .card-state:not(:empty) { forced-color-adjust: none; background: Highlight; color: HighlightText !important; }
   .card-flow:not(.is-more) { outline: 1px solid CanvasText; }
+  .card-flow .flow-name:focus-visible::after { outline-color: Highlight; }
   .card-meter, .flow-bar { outline: 1px solid; }
   .flow-fill, .card-context .card-fill.card-fill { background: Highlight; }
   #sidebar-countline .list-switch button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }

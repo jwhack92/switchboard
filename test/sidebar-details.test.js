@@ -446,6 +446,18 @@ test('details: a press on the name of an agent shows it', (t) => {
   assert.equal(page.card.hidden, true);
 });
 
+test('details: a workflow has its name, and a press on it shows how it goes', (t) => {
+  const page = bootCard(t), opened = [];
+  page.window.AgentsPage = { open: (...args) => opened.push(args) };
+  page.states.a = st({ state: 'running', workflows: { ...workflows, list: [{ ...workflows.list[0], name: 'review-changes' }, workflows.list[1]] } });
+  page.open();
+  const [named, bare] = page.cellAfter('Workflows').children;
+  assert.deepEqual([named.textContent, bare.textContent], ['review-changes 11/12', 'wf_199d7286-51c 3/8']);
+  named.click();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [['a', { run: 'wf_03b9574f-911' }]]);
+  assert.equal(page.card.hidden, true);
+});
+
 test('details: main is asked when it opens and once a minute while it is open and to be seen, not at every render', async (t) => {
   const page = bootCard(t);
   const asked = () => [page.answers.place.length, page.answers.turn.length];

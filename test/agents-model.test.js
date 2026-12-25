@@ -80,3 +80,51 @@ test('an agent that waits for one it started is not silent, and is once that one
   assert.equal(states(of(NOW - 9 * MIN)).p, 'Silent for 9 minutes');
   assert.equal(M.rowsOf(of(NOW - MIN), { aliveSince: NOW - 100 * MIN, now: NOW }).counts.running, 1, 'not when its program has ended');
 });
+
+// --- One workflow ---
+
+const inRun = (key, phase, startedMs, more) => agent(key, { run: 'wf_1', phase, startedMs, ...more });
+const RUN = { run: 'wf_1', runs: { wf_1: { name: 'review', ended: false } }, aliveSince: 0, now: NOW };
+
+test('narrowed to a workflow there are its phases and agents, what those started, and its own counts', () => {
+  const agents = [inRun('r1', 'Look', 1, { end: 'answered' }), inRun('v1', 'Judge', 2), agent('helper', { parent: 'v1', end: 'error' }), agent('solo'), agent('other', { run: 'wf_2' }), agent('child', { parent: 'solo' })];
+  const got = show(agents, RUN);
+  assert.deepEqual(got.lines, ['Look: 1 of 1', '  r1', 'Judge: 0 of 1', '  v1', '    helper']);
+  assert.deepEqual(got.counts, { all: 3, running: 1, failed: 1 });
+  assert.deepEqual([got.heading.name, got.heading.done, got.heading.count, got.heading.state], ['review', 1, 2, 'running']);
+  const failed = show(agents, { ...RUN, filter: 'failed' });
+  assert.deepEqual([failed.lines, failed.heading.count], [['helper'], 2], 'its heading is there whatever is left out');
+  assert.deepEqual(M.agentsOf([agent('a', { parent: 'b' }), agent('b', { parent: 'a' })], 'wf_1'), [], 'files that lead in a circle end');
+});
+
+const flow = (agents, more) => { const got = M.flowOf(agents, { ...RUN, ...more }); return [got.state, got.text, got.tokens, M.countsText(got.counts)]; };
+
+test('how a workflow goes: by its card while it runs, by its record after that', () => {
+  const agents = [inRun('a', 'Look', NOW - 60 * MIN, { end: 'answered', lastMs: NOW - 50 * MIN }), inRun('b', 'Look', NOW - 9 * MIN), inRun('c', 'Look', NOW - 9 * MIN, { end: 'error' })];
+  assert.deepEqual(flow(agents), ['running', 'Running 1h 0m', 0, '1 of 3 agents done \u00b7 1 running \u00b7 1 failed']);
+  assert.deepEqual(flow(agents, { about: { status: '', startedMs: NOW - 61 * MIN } })[1], 'Running 1h 1m');
+  assert.deepEqual(flow(agents, { card: { startedMs: NOW - 65 * MIN, tokens: 900 } }).slice(1, 3), ['Running 1h 5m', 900]);
+  const about = { status: 'done', startedMs: NOW - 65 * MIN, tookMs: 12 * MIN, tokens: 77 };
+  assert.deepEqual(flow(agents, { about, card: { startedMs: 1, tokens: 900 } }).slice(0, 3), ['done', 'Done in 12m', 77], 'its record counts, not one agent that failed');
+  assert.equal(flow(agents, { about: { ...about, status: 'failed' } })[1], 'Failed after 12m');
+});
+
+test('between two phases a workflow runs, and one that ended with its session does not', () => {
+  const done = [inRun('a', 'Look', NOW - 60 * MIN, { end: 'answered', lastMs: NOW - 50 * MIN })];
+  assert.equal(flow(done, { card: { startedMs: NOW - 60 * MIN } })[0], 'running');
+  assert.equal(flow(done)[1], 'Stopped after 10m');
+  const now = [inRun('a', 'Look', NOW - 60 * MIN, { end: 'answered', lastMs: NOW - MIN })];
+  assert.equal(flow(now)[0], 'running', 'a session of another program has no card');
+  assert.equal(flow(now, { aliveSince: null })[0], 'stopped');
+  assert.equal(flow(now, { runs: { wf_1: { name: '', ended: true } } })[0], 'done', 'its record is there and not read yet: what its agents say');
+  assert.equal(M.countsText({ done: 1, started: 1, running: 0, failed: 0, stopped: 0 }), '1 of 1 agent done');
+});
+
+test('the phases as the script names them, those that have not begun, and then what else there is', () => {
+  const agents = [inRun('a', 'Extra', 5, { end: 'answered' }), inRun('b', 'Judge', 3, { end: 'error' }), inRun('c', 'Judge', 4, { end: 'answered' }), inRun('d', '', 1), agent('solo')];
+  const phases = M.phasesOf(agents, { ...RUN, named: [{ title: 'Look', detail: 'first' }, { title: 'Judge', detail: '' }] });
+  assert.deepEqual(phases.map((p) => [p.id, p.name, p.detail, p.done, p.started, p.failed]), [
+    ['wf_1/Look', 'Look', 'first', 0, 0, 0], ['wf_1/Judge', 'Judge', '', 1, 2, 1], ['wf_1/Extra', 'Extra', '', 1, 1, 0], ['wf_1/', '', '', 0, 1, 0],
+  ]);
+  assert.deepEqual(M.phasesOf([inRun('d', '', 1)], RUN), [], 'without any phase there is nothing to tell apart');
+});

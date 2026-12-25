@@ -166,6 +166,7 @@ function createAgentsPage({
     ipcMain.handle('agents-page-leave', leave);
     ipcMain.handle('agents-page-find', (event, text) => about(event, { type: 'find', text: String(text).slice(0, 1000) }));
     ipcMain.handle('agents-page-texts', (event, key) => about(event, { type: 'texts', key: String(key) }));
+    ipcMain.handle('agents-page-workflow', (event, run) => about(event, { type: 'workflow', run: String(run) }));
     ipcMain.handle('agents-page-more', (event, key, from) => about(event, { type: 'more', key: String(key), from: Number.isSafeInteger(from) && from >= 0 ? from : null }));
   }
 

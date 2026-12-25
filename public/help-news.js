@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '25 December 2026, 07:30', entries: [
+    { id: 'workflow-page', group: 'sessions', text: 'See what a workflow is for, how each of its phases goes and what came out, and go from there to each agent.', where: 'Click a workflow on the card of its session, or its name on the Agents page', also: 'progress result log error subagents overview dig details' },
+  ] },
   { title: '25 December 2026, 02:00', entries: [
     { id: 'card-texts', group: 'sessions', text: 'Read on each card where the session stands, what it does now and what comes next, in two or three plain lines.', where: 'The Sessions list, Active. Settings: Write where each session stands', show: 'setting:sv-card-texts', also: 'haiku summary description model cost price tokens overview off' },
     { id: 'card-texts-cost', group: 'sessions', text: 'See under the cards what their descriptions cost today, and turn them on or off right there.', where: 'The end of the Sessions list in Active. A click on the words shows 7 and 30 days too', show: 'setting:sv-card-texts', also: 'haiku sonnet live price money spend usage tokens switch' },
