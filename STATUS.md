@@ -1,9 +1,10 @@
 # State
-Last round: 2026-12-24 17:56
+Last round: 2026-12-24 21:21
 integ/2026-12-21: be07f79e
 integ/next: be07f79e
 
 ## Rounds, newest first
+- 2026-12-24 21:21 Being built: the two views of the Sessions list, Active and All, with every workflow in full.
 - 2026-12-24 17:56 Electron 44 is live. The rare crash at a quit is gone with it. Nothing is running.
 - 2026-12-24 17:12 Electron 44 is live and on main. Being looked for: a rare crash at the very end of a quit.
 - 2026-12-24 16:44 Electron 44 is ready to install: 4503cf98. It needs an npm install, the steps are in the chat.
@@ -64,4 +65,3 @@ integ/next: be07f79e
 - 2026-12-23 05:25 Quick reload: sixth cause of lost lines repaired, measuring again. Three new functions taken in: same start again, who changed a file, search by weekday.
 - 2026-12-23 05:02 Lost lines at a reload on Windows: five causes found and repaired, measuring. Menus and questions reviewed.
 - 2026-12-23 04:31 Quick reload: both causes of lost lines repaired, under comparison. Dialogs, menus, helpers merged.
-- 2026-12-23 03:33 03:34 fdf8bd35 published: status bar names whole or not at all; the quick reload is on trial next
