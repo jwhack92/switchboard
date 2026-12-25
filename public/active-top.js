@@ -19,7 +19,7 @@
 // A card is as high as what is in it. That is looked at only when a session or a workflow comes or
 // goes, a session asks, fails, begins or ends its turn, a new text about it was written, the pinned
 // ones or the size of the list change, or the user does something: never for a longer remark, a
-// count, a time, or an agent, but the first ones of a workflow.
+// count, a time or an agent.
 //
 // Where a session stands is written by a model when main has that done (card-texts.js). Without
 // that, the words come from the end of the transcript (session-now-read.js), and those of a
@@ -255,8 +255,8 @@
   const textOf = (session) => Model.textInTime(window.CardTexts?.of(session.sessionId), SidebarModel.usedMs(session));
 
   // What each card has room for (planOf). fit() makes it, and all cards are drawn by it.
-  let plan = { size: '', key: '', cards: [], byId: new Map(), agents: new Map() };
-  const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, context: true, flows: 0, isLine: false, agents: [], isMore: false };
+  let plan = { size: '', key: '', cards: [], byId: new Map() };
+  const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, context: true, flows: 0, isLine: false, isMore: false };
   /** After a /clear the card is that of the session before until the next plan. */
   const roomOf = (id) => plan.byId.get(id) || plan.byId.get(ListHand.priorIds(id).findLast((old) => plan.byId.has(old))) || NO_ROOM;
 
