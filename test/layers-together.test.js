@@ -46,7 +46,7 @@ function boot() {
       jsonlViewer: { style: { display: 'none' } }, isViewShown: () => false,
     },
   });
-  page.document.getElementById = () => null;
+  page.document.getElementById = (id) => (id === 'history-close-btn' ? page.make('button') : null);
   const terminal = page.make('textarea');
   terminal.focus();
   app.startViewHistory();
