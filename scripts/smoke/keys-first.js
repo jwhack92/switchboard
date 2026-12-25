@@ -15,6 +15,7 @@ const { fill, SESSIONS } = require('./quits');
 
 const ABOVE = os.constants.priority.PRIORITY_ABOVE_NORMAL;
 const LOOK_MS = 2000;
+const WAY = process.env.WAY || 'asis'; // asis, late, nodebug, noreload
 const MOST = 0.3; // of one core. With the fault it is 0.6 to 0.95 for each folder, for as long as the app runs.
 
 async function runChecks(run, out, results) {
@@ -30,7 +31,7 @@ async function runChecks(run, out, results) {
     try { return await main.eval(`((require) => ${expression})((name) => process.mainModule.require(name))`); } finally { main.ws.terminate(); }
   };
   const start = async () => {
-    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'keys-first.log'), inspect: true });
+    app = run.app = new App({ env: run.env, userData: run.userData, logFile: path.join(out, 'keys-first.log'), inspect: WAY !== 'nodebug' });
     [page] = await app.windows(1);
     await openOlder(page);
   };
@@ -41,6 +42,7 @@ async function runChecks(run, out, results) {
   };
   const isFirst = (pid) => os.getPriority(pid) === ABOVE;
   const pageFirst = async (when) => {
+    if (WAY === 'nodebug') return;
     const pid = await inMain(`require('electron').BrowserWindow.getAllWindows()[0].webContents.getOSProcessId()`);
     await waitFor(`the page to come first ${when}`, () => isFirst(pid), 8000);
   };
@@ -49,7 +51,7 @@ async function runChecks(run, out, results) {
     await check('the app, its page, the terminals and Claude Code come before what sessions start', async () => {
       await start();
       await page.eval(`window.api.mergeSetting('global', { askBeforeQuit: false, restoreOnStartup: 'off', keepSessionsRunning: true })`);
-      if (!isFirst(await inMain('process.pid'))) throw new Error('the main process has the usual priority');
+      if (WAY !== 'nodebug' && !isFirst(await inMain('process.pid'))) throw new Error('the main process has the usual priority');
       await pageFirst('after the start');
       for (const { id, title } of [one, two]) {
         await page.click(`${row({ id })} .session-summary`, title);
@@ -69,6 +71,7 @@ async function runChecks(run, out, results) {
     await check('a page that was away comes first again when it is back, and after a reload', async () => {
       // With the focus of the debugger (app.js) a page counts as seen, whatever its window does.
       await page.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+      if (WAY === 'nodebug') { await page.send('Emulation.setFocusEmulationEnabled', { enabled: true }); await page.send('Page.reload'); await sleep(1500); return; }
       await inMain(`require('electron').BrowserWindow.getAllWindows()[0].minimize()`);
       await waitFor('the page to be out of sight', () => page.eval('document.hidden'), 8000);
       await sleep(500);
@@ -78,7 +81,7 @@ async function runChecks(run, out, results) {
       await pageFirst('when it is back');
       await sleep(500); // and it stays so
       await pageFirst('a while later');
-      await inMain(`void require('electron').BrowserWindow.getAllWindows()[0].webContents.reload()`);
+      if (WAY !== 'noreload') await inMain(`void require('electron').BrowserWindow.getAllWindows()[0].webContents.reload()`);
       await sleep(1500);
       await pageFirst('after a reload');
     });
@@ -86,18 +89,20 @@ async function runChecks(run, out, results) {
 
   await check('a folder that is deleted while the app watches it does not keep the main thread at work', async () => {
     if (!app) await start();
-    for (const name of ['a', 'b']) {
+    if (WAY !== 'nofolder') for (const name of ['a', 'b']) {
       fs.mkdirSync(path.join(gone, name, '.vscode'), { recursive: true });
       fs.writeFileSync(path.join(gone, name, '.vscode', 'tasks.json'), '{ "version": "2.0.0", "tasks": [{ "label": "row", "type": "shell", "command": "echo row" }] }');
       const { tasks } = await page.eval(`window.api.listProjectTasks(${js(path.join(gone, name))})`);
       if (!tasks.length) throw new Error('its tasks were not read, so nothing is watched');
     }
-    for (const name of ['a', 'b']) fs.rmSync(path.join(gone, name), { recursive: true, force: true, maxRetries: 5 });
+    if (WAY !== 'nofolder') for (const name of ['a', 'b']) fs.rmSync(path.join(gone, name), { recursive: true, force: true, maxRetries: 5 });
     await sleep(1000);
+    if (WAY === 'nodebug') { await sleep(LOOK_MS); await picture(); await quit(); return; }
     const used = await inMain(`new Promise((done) => { const from = process.cpuUsage(); setTimeout(() => { const { user, system } = process.cpuUsage(from); done((user + system) / 1000 / ${LOOK_MS}); }, ${LOOK_MS}); })`);
     console.log(`     the main process used ${used.toFixed(2)} of a core`);
     if (!(used < MOST)) throw new Error(`the main process uses ${used.toFixed(2)} of a core after two folders were deleted`);
     await picture();
+    if (WAY === 'late') await sleep(4000);
     await quit();
   });
 }
