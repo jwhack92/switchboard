@@ -712,7 +712,7 @@ const linkAgain = require('./link-again').createLinkAgain({
 onLostChange(linkAgain.lostChanged);
 // The model and the effort of a session, shown and changed with a click.
 const sessionModel = require('./session-model').createSessionModel({
-  ipcMain, projectsDir: PROJECTS_DIR, log, findSession: resolveLiveSession,
+  ipcMain, projectsDir: PROJECTS_DIR, claudeFile: `${CLAUDE_DIR}.json`, log, findSession: resolveLiveSession,
   idOf: (session) => sessionTransitions.keyOf(session),
   usedModels: async () => ((await tokenUsage.models({}))?.models || []).map(({ model }) => model),
   choose: (choice, ids) => messageAll.choose(choice, ids),

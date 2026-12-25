@@ -11,9 +11,10 @@
 //
 // Read when a window asks, never by a clock.
 
+const fs = require('fs');
 const path = require('path');
 const { linesFromEnd } = require('./transcript-tail');
-const { isModelName, lineOf, readAnswer, effortWith, plain } = require('./public/model-words');
+const { MODELS, isModelName, lineOf, readAnswer, effortWith, plain } = require('./public/model-words');
 
 /** What is read at most, of the lines that are new since the last time. */
 const MAX_BYTES = 4 * 1024 * 1024;
@@ -23,8 +24,20 @@ const ANSWER_LOOK_MS = [0, 700, 2000];
 const CLOCK_SLACK_MS = 1000;
 /** One write comes as several events. */
 const QUIET_MS = 300;
+const KNOWN_MAX = 60;
 const NAMES_KEPT_MS = 10 * 60 * 1000;
 const NAMES_MAX = 8;
+
+/**
+ * The exact names Claude Code itself knows: the list of prices it keeps in its settings file.
+ * It is no promise that the account may use them; Claude Code says so when one is chosen. [] when there is none.
+ */
+async function knownNames(file) {
+  try {
+    const prices = JSON.parse(await fs.promises.readFile(file, 'utf8')).additionalModelCostsCache;
+    return Object.keys(prices || {}).filter((name) => MODELS.some(([value]) => name.startsWith(`claude-${value}-`))).filter(isModelName).slice(0, KNOWN_MAX);
+  } catch { return []; }
+}
 
 const STDOUT = /<local-command-stdout>([^]*?)<\/local-command-stdout>/;
 const atMsOf = (entry) => Date.parse(entry.timestamp) || 0;
@@ -100,10 +113,11 @@ async function readAnswerSince(file, what, sinceMs) {
 
 /**
  * findSession(id): { id, session } of a live one, by an earlier id too.
+ * claudeFile: the settings file of Claude Code (.claude.json).
  * idOf(session): the id it has now. usedModels(): the names in the token store, the most used first.
  * inTurn(session): whether a turn of it runs, or may run. choose(choice, ids): message-all.js. tell(id): to the window that shows it, that its answer is another one now.
  */
-function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModels, choose, tell = () => {}, inTurn = (session) => !!session._cliBusy, log, now = Date.now, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+function createSessionModel({ ipcMain, projectsDir, claudeFile = '', findSession, idOf, usedModels, choose, tell = () => {}, inTurn = (session) => !!session._cliBusy, log, now = Date.now, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
   const kept = new WeakMap(); // session record → { file, use: what readUse gave of it, model, effort: the newest this program said, left: the model from before it }
   let names = { list: [], atMs: -Infinity };
 
@@ -194,7 +208,10 @@ function createSessionModel({ ipcMain, projectsDir, findSession, idOf, usedModel
 
   async function modelNames() {
     if (now() - names.atMs > NAMES_KEPT_MS) {
-      try { names = { list: (await usedModels()).filter(isModelName).slice(0, NAMES_MAX), atMs: now() }; } catch (err) { log.warn('[session-model] no names:', err.message); }
+      try {
+        const used = (await usedModels()).filter(isModelName).slice(0, NAMES_MAX);
+        names = { list: [...new Set([...used, ...await knownNames(claudeFile)])], atMs: now() };
+      } catch (err) { log.warn('[session-model] no names:', err.message); }
     }
     return names.list;
   }

@@ -24,6 +24,13 @@ test('a name as people say it', () => {
     ['Opus 5.5', 'Haiku 4.5', 'Sonnet 4.6 [1m]', 'Fable 5', 'Opus plan', 'claude-3-5-sonnet-20241022', 'x.y']);
 });
 
+test('the newest version of each short name, and the others in order', () => {
+  const { newest, older } = W.versionsOf(['claude-opus-5-5', 'my-model', 'claude-opus-5', 'claude-haiku-4-5-20251001', 'claude-opus-5-10', 'claude-haiku-4-5', 'opus', 'a b', 'claude-sonnet-5-6[1m]', 'claude-other-9-1']);
+  assert.deepEqual(newest, { opus: 'claude-opus-5-10', haiku: 'claude-haiku-4-5-20251001' });
+  assert.deepEqual(older, ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-6[1m]', 'claude-other-9-1', 'my-model']);
+  assert.deepEqual(W.versionsOf([]), { newest: {}, older: [] });
+});
+
 test('what an answer says', () => {
   for (const [what, text, took, now] of [
     ['model', 'Set model to \x1b[1mOpus 5.5\x1b[22m and saved as your default for new sessions', true, 'Opus 5.5'],

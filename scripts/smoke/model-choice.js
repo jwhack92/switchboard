@@ -51,7 +51,7 @@ async function choices({ page, session, sleep, picture }) {
   await choose(page, 'Opus');
   await onScreen('the answer to /model', 'Set model to Opus 5.5');
   await button('the new model in the button', "text.startsWith('Opus 5.5')");
-  await note('Opus is set in');
+  await note(' is set in');
   await hasKeyboard(page, id, 'after the menu');
 
   // /effort reports a progress and no turn runs.
@@ -67,7 +67,7 @@ async function choices({ page, session, sleep, picture }) {
   await page.waitFor('it to work', `sessionSignals.get(${JSON.stringify(id)}).busy`);
   await menu();
   await choose(page, 'Haiku');
-  await button('the choice that waits', "text.endsWith('\\u2192 Haiku')");
+  await button('the choice that waits', "/\\u2192 Haiku[ \\d.]*$/.test(text)");
   // The keys just typed hold it for 8 s, and the app looks every 3 s (message-all.js).
   await page.waitFor('it to wait for the turn alone', `window.api.messageAllList().then((list) => list.some((one) => one.copies.some((copy) => copy.state === 'waiting' && copy.reason === 'turn')))`, 20000);
   if (await page.eval(has('/model haiku'))) throw new Error('it was typed into a session at work');
@@ -82,7 +82,7 @@ async function choices({ page, session, sleep, picture }) {
   await page.send('Input.insertText', { text: 'model sonnet' });
   await page.waitFor('the model in it', '/^Model: Sonnet/.test(document.querySelector(".quick-switch-row.selected")?.textContent)');
   await page.enter();
-  await button('the choice that waits', "text.endsWith('\\u2192 Sonnet')");
+  await button('the choice that waits', "/\\u2192 Sonnet[ \\d.]*$/.test(text)");
   await hasKeyboard(page, id, 'after the quick switcher');
   await send('idle');
   await onScreen('the answer after the turn', 'Set model to Sonnet 5.5');
@@ -90,8 +90,8 @@ async function choices({ page, session, sleep, picture }) {
   // One that Claude Code does not know, by its exact name.
   await page.click(`${row(session)} .session-more-btn`, 'the menu of the row');
   await choose(page, 'Model and effort');
-  await page.waitFor('the menu of models', '[...document.querySelectorAll(".ctx-label")].some((el) => el.textContent === "Exact name")');
-  await page.eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'Exact name')._openSub()`);
+  await page.waitFor('the menu of models', '[...document.querySelectorAll(".ctx-label")].some((el) => el.textContent === "Other versions")');
+  await page.eval(`[...document.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === 'Other versions')._openSub()`);
   await choose(page, 'Another');
   await page.waitFor('the field', shown('#ws-prompt-input'));
   await page.send('Input.insertText', { text: 'nowhere-1' });
@@ -108,7 +108,7 @@ async function choices({ page, session, sleep, picture }) {
   await page.enter();
   await page.waitFor('the menu of the card', '!!document.querySelector(".ctx-menu")');
   await choose(page, 'Model and effort');
-  await page.waitFor('the menu of models', '[...document.querySelectorAll(".ctx-label")].some((el) => el.textContent === "Exact name")');
+  await page.waitFor('the menu of models', '[...document.querySelectorAll(".ctx-label")].some((el) => el.textContent === "Other versions")');
   await page.escape();
   await page.eval('toggleGridView()');
   await page.click(`${row(session)} .session-summary`, 'the row of the session');
