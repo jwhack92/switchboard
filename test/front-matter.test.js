@@ -72,8 +72,8 @@ test('a parser of the caller and a change of the Markdown before it work alone a
 test('every preview of a Markdown file goes through it', () => {
   for (const file of fs.readdirSync(PUBLIC).filter((f) => f.endsWith('.js') && !/^(codemirror-|markdown-sanitize|front-matter)/.test(f))) {
     const calls = fs.readFileSync(path.join(PUBLIC, file), 'utf8').split('\n').filter((line) => /renderMarkdownSafe\(\w/.test(line) && !/^\s*(\/\/|\*)/.test(line));
-    // The history shows messages, which are no files.
-    assert.equal(calls.length, file === 'jsonl-viewer.js' ? 1 : 0, `${file}: ${calls}`);
+    // The history shows messages and the page Ask an answer, which are no files.
+    assert.equal(calls.length, ['jsonl-viewer.js', 'ask-page.js'].includes(file) ? 1 : 0, `${file}: ${calls}`);
   }
   const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
   assert.ok(html.includes('src="front-matter.js"') && html.includes('href="front-matter.css"'));

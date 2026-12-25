@@ -5,7 +5,7 @@
 // been there showed the terminal in most of these cases.
 (function () {
   /** Every element openSettingsViewer hides. The project page is left as it is. */
-  const COVERED = ['placeholder', 'terminal-area', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer'];
+  const COVERED = ['placeholder', 'terminal-area', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'ask-viewer'];
 
   /** The display value of each, by id. */
   function coveredViews(displayOf) {

@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '24 December 2026, 23:00', entries: [
+    { id: 'ask', group: 'search', text: 'Ask your notes a question: those that match come first, then a short reply with the lines it is from.', where: 'Ask, beside the search of the Agent files. Which folder is asked is in Settings: Ask the knowledge base', key: 'ask', show: 'action:ask', also: 'wiki claude haiku documentation explain follow-up' },
+  ] },
   { title: '24 December 2026, 21:00', entries: [
     { id: 'list-view', group: 'sessions', text: 'See much more of what runs in Active, and find any other session in All: two buttons over the list switch.', where: 'Over the Sessions list. A search shows All by itself, and Esc goes back', key: 'list-view', also: 'detail mode workflow progress bar tokens agents cards compact' },
   ] },

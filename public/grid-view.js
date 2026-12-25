@@ -574,6 +574,7 @@ const WINDOW_SHORTCUTS = {
   'new-session': () => { ignoreHeldKey(); startSessionHere(); },
   'message-all': () => { ignoreHeldKey(); openMessageAll(); },
   agents: () => { ignoreHeldKey(); window.AgentsPage.toggle(); },
+  ask: () => { ignoreHeldKey(); window.AskPage.toggle(); },
 };
 
 /** Runs the shortcut on its first keydown. True for every event of the chord, so that nothing else acts on it. */
