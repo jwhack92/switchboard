@@ -11,7 +11,7 @@ const { createAnswerer, argsFor, RECYCLE_AFTER, SILENT_MS, IDLE_MS } = require('
 const tick = async () => { for (let i = 0; i < 5; i++) await new Promise(setImmediate); };
 
 function setup({ byHand = false, launch, ...more } = {}) {
-  const h = { vetoes: 0, told: [], children: [], ended: [], forgotten: [], logged: [], isHalted: false, timers: [], prepared: [] };
+  const h = { vetoes: 0, told: [], children: [], ended: [], forgotten: [], logged: [], isHalted: false, timers: [], prepared: [], used: [] };
   const spawn = (file, args, options) => {
     const child = Object.assign(new EventEmitter(), { pid: undefined, file, args, options, written: [], stdout: new EventEmitter(), stderr: new EventEmitter() });
     child.stdin = Object.assign(new EventEmitter(), { write: (text) => child.written.push(JSON.parse(text).message.content) });
@@ -25,7 +25,7 @@ function setup({ byHand = false, launch, ...more } = {}) {
   const note = (level) => (text) => h.logged.push(`${level} ${text}`);
   h.answerer = createAnswerer({
     launch: launch || ((args) => ({ file: 'claude', args })), spawn, env: { A: '1' }, record: { dir: 'registry' }, log: { info: note('info'), warn: note('warn') },
-    end: (child) => h.ended.push(child.pid), forget: (pid) => h.forgotten.push(pid), haltedNow: () => h.isHalted, tell: (event) => h.told.push(event), vetoed: () => { h.vetoes += 1; },
+    end: (child) => h.ended.push(child.pid), forget: (pid) => h.forgotten.push(pid), haltedNow: () => h.isHalted, tell: (event) => h.told.push(event), used: (spent) => h.used.push(spent), vetoed: () => { h.vetoes += 1; },
     later: (fn, ms) => { const one = setTimeout(() => {}, 0); h.timers.push({ one, fn, ms }); return one; }, sayMs: 1, ...more,
   });
   /** What a timer of this length would do, the one set last. */
@@ -69,6 +69,20 @@ test('a question: the notes that are read, the text as it comes, the answer with
     { askId: 1, kind: 'reading', count: 2 }, { askId: 1, kind: 'text', text: 'It is' }, { askId: 1, kind: 'reading', count: 3 },
     { askId: 1, kind: 'done', text: 'It is blue.', sources: [{ path: 'a', n: 1, to: 1 }], found: true },
   ]);
+});
+
+test('what a question cost is told once, also of one that was stopped', async () => {
+  const h = setup();
+  const usage = { input_tokens: 900, output_tokens: 3 };
+  const child = await h.ask(1);
+  child.say({ type: 'assistant', message: { id: 'a', usage, content: [{ type: 'text', text: 'Blue.' }] } }, { type: 'result', usage: { ...usage, output_tokens: 50 }, total_cost_usd: 0.25 });
+  await tick();
+  await h.ask(2, { isFollowUp: true });
+  child.say({ type: 'assistant', message: { id: 'b', usage, content: [{ type: 'text', text: 'Green' }] } });
+  h.answerer.stop(2);
+  h.answerer.end();
+  assert.deepEqual(h.used.map((one) => [one.model, one.input, one.output]), [['small', 900, 50], ['small', 900, 3]]);
+  assert.equal(h.used[0].usd, 0.25);
 });
 
 test('a follow-up goes to the same process, a new question to a fresh one', async () => {

@@ -67,9 +67,10 @@ function loadModule({ halted = false, startFails = false, byHand = false, planCl
   const mod = require(modPath);
 
   let isHalted = halted;
+  const used = [];
   mod.init({
     log: { info() {}, warn() {}, error: (...args) => errors.push(args.join(' ')) },
-    cleanEnv: {}, planClaude,
+    cleanEnv: {}, planClaude, used: (spent) => used.push(spent),
     PROJECTS_DIR: path.join(__dirname, 'nowhere'),
     getCachedFolder: () => 'folder',
     driverStore: {
@@ -87,7 +88,7 @@ function loadModule({ halted = false, startFails = false, byHand = false, planCl
   if (realElectron) require.cache[electronPath] = realElectron; else delete require.cache[electronPath];
 
   return {
-    mod, spawned, custodyCalls, events, errors,
+    mod, spawned, custodyCalls, events, errors, used,
     setHalted: (v) => { isHalted = v; },
     last: () => spawned[spawned.length - 1].child,
   };
@@ -337,4 +338,17 @@ test('two that ask while it is being started start one', async () => {
   h.last().emit('spawn');
   assert.deepEqual(await both, [{ ok: true }, { ok: true }]);
   assert.equal(h.spawned.length, 1);
+});
+
+test('what a summary cost is told once, also when it was stopped before its end', async () => {
+  const h = loadModule();
+  const first = h.mod.summarize('first reply text', 40);
+  await tick();
+  h.last().reply('Short.');
+  await first;
+  const second = h.mod.summarize('second reply text', 40);
+  await tick();
+  h.mod.warm.stop('requested');
+  await second;
+  assert.deepEqual(h.used, [{ model: 'claude-haiku-4-5', input: 0, cached: 0, written: 0, output: 0, usd: 0 }, null]);
 });

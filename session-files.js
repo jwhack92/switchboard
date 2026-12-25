@@ -243,6 +243,18 @@ function createSessionFiles({
     return dir ? ask({ type: 'now', dir }) : Promise.resolve(null);
   }
 
+  /** What was said last in a session: { pieces, wordsMs, typedMs } of session-standing-read.js, or null. */
+  function standing(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'standing', dir }) : Promise.resolve(null);
+  }
+
+  /** What its transcript tells of where it compacts (session-compact-read.js), or null. known: the last answer. */
+  function compactFacts(sessionId, known) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'compact-facts', dir, known }) : Promise.resolve(null);
+  }
+
   /** The message a session began with: { text, hasPicture, isTooLong } of session-first-read.js, or null. */
   function firstAsked(sessionId) {
     const dir = dirOf(sessionId);
@@ -303,7 +315,7 @@ function createSessionFiles({
   }
 
   return {
-    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, awayAnswer, limit, attempt, lastDone, pushed, setRepoView,
+    noteTranscript, recheck, list, watch, registerIpc, ask, turn, away, awayAnswer, limit, attempt, lastDone, pushed, standing, compactFacts, setRepoView,
     runningChanged: update,
     shutdown() { closed = true; stop(); },
   };

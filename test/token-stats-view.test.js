@@ -791,6 +791,17 @@ test('reasonCode "kill-switch": Enable only, whatever the reason text says', asy
   assert.ok(button(failed.tokensBody, 'Try again'));
 });
 
+test('what the app itself used has a table, also with the counting of the transcripts turned off', async () => {
+  const use = { today: { cards: { runs: 48, tokens: 96000, usd: 0.02 } }, week: {}, month: {} };
+  for (const isOff of [false, true]) {
+    const app = boot({ respond: (name) => (isOff ? offAnswer('switched off by the user', 'kill-switch') : okData()[METHODS[name]]) });
+    app.api.ownUse = async () => use;
+    app.run('window').OwnUse = require('../public/own-use');
+    await openTokens(app);
+    assert.match(app.tokensBody.textContent, /What Switchboard itself used.*Where each session stands, on its card96K \u00b7 \$0\.02/, `off: ${isOff}`);
+  }
+});
+
 test('no reasonCode (an older main process): the kill-switch text gives Enable, every other reason Try again', async () => {
   const flag = boot({ respond: () => offAnswer('disabled by token-usage.off') });
   await openTokens(flag);

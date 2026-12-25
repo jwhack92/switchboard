@@ -105,6 +105,11 @@
   .ask-head { padding-inline: 14px; }
   .ask-keys { display: none; }
 }
+/* A small window beside a wide list: the two buttons go under the name of the page. */
+@container ask (max-width: 340px) {
+  .ask-head { flex-wrap: wrap; }
+  .ask-title { flex-basis: 100%; }
+}
 
 @media (forced-colors: active) {
   .ask-btn, .ask-field { border-color: ButtonText; }

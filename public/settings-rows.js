@@ -17,6 +17,7 @@
     uiScale: () => [['0.9', 'Small (90%)'], ['1', 'Default (100%)'], ['1.1', 'Large (110%)'], ['1.2', 'Larger (120%)'], ['1.35', 'Largest (135%)']],
     terminalTheme: () => Object.entries(TERMINAL_THEMES).map(([key, { label }]) => [key, label]),
     restoreOnStartup: () => [['ask', 'Ask'], ['auto', 'Automatically'], ['off', 'Off']],
+    cardTextModel: () => [['claude-haiku-5-5', 'Haiku 5.5'], ['claude-sonnet-5-6', 'Sonnet 5.6']],
     startSetOnStartup: ({ sets = [] }) => [['', 'Off'], ...sets.map(({ id, name }) => [id, name])],
     speakReplies: () => [['off', 'Off'], ['focused', 'Session on screen']],
     speechVoice: ({ voices = [] }) => [['', 'System default'], ...voices.map(({ name }) => [name, name])],

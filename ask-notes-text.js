@@ -8,6 +8,7 @@
 
 const { fold } = require('./search-text');
 const { quoteCmdArg } = require('./windows-quote');
+const { harmless, JOINER } = require('./own-claude');
 
 const MOST_CHARS = 48_000;     // of all notes together, about 12k tokens
 const MOST_OF_ONE = 16_000;
@@ -35,10 +36,6 @@ const RULES = [
 ].join(' ');
 
 const linesOf = (content) => String(content).split(/\r\n|\r|\n/);
-
-// Claude Code puts the file behind an "@name" in a prompt into the conversation. In a note it is only text.
-const JOINER = '\u2060';
-const harmless = (text) => text.replace(/@/g, '@' + JOINER);
 
 const cut = (text, most) => (text.length > most ? text.slice(0, most).toWellFormed() + '\u2026' : text);
 

@@ -160,7 +160,7 @@ test('main.js: the page can neither write the list of folders as a setting nor s
       setSetting: (key, value) => settings.set(key, value), deleteSetting: (key) => settings.delete(key),
       mergeSetting: (key, patch) => { settings.set(key, patch); return patch; },
       sessionOutside: { settingsSaved() {} }, registry: { broadcast() {} }, taskbar: { update() {} }, sessionSignals: { snapshot() {} },
-      ...Object.fromEntries(['keepAwake', 'sessionKeep', 'appLook', 'fromAnywhere', 'planUse', 'linkAgain', 'pullChecks'].map((name) => [name, { settingsSaved() {} }])),
+      ...Object.fromEntries(['keepAwake', 'sessionKeep', 'appLook', 'fromAnywhere', 'planUse', 'linkAgain', 'pullChecks', 'cardTexts'].map((name) => [name, { settingsSaved() {} }])),
     },
   });
   settings.set(KNOWLEDGE_FOLDERS, ['/a']);

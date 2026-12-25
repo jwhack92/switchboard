@@ -5,93 +5,132 @@
   'use strict';
 
   // What a card takes in the list, with the gap under it. active-top.css has the parts of these.
-  const FIXED_PX = 91;       // of a large one its name, place and context, and all edges
-  const LINE_PX = 18;        // one more line of what it says
-  const ASK_PX = 20;         // "You: …"
-  const FLOW_PX = 40;        // a workflow with its bar
+  const CARD_PX = 52;        // of a large one its band, its edges and the gap
+  const TITLE_PX = 20;       // one line of its name
+  const SAYS_PX = 4;         // over what it says
+  const LINE_PX = 18;        // one line of that, and "You: …"
+  const ROW_PX = 19;         // Now, and Next
+  const FLOW_PX = 56;        // a workflow: its name, and the bar with its numbers under it
+  const FLOW_LINE_PX = 34;   // the same in one line
   const AGENT_PX = 17;       // one agent under it
   const MORE_PX = 20;        // "and 3 more"
-  const TWO_PX = 58;
+  const CONTEXT_PX = 21;
+  const TWO_PX = 62;
   const TWO_MOST = 8;
   const WORDS_MOST = 20;     // more than that are lines however high the window is
   const ELSE_PX = 65;        // what the count line and the line of all others take, with their edges
   const PINNED_COUNTED = 4;  // more of them do not make the cards small: the list scrolls
   const FLOWS_MOST = 6;
   const AGENTS_MOST = 3;
-  const LINES = { least: 2, some: 4, most: 12 };
+  const SAYS_MOST = 3;
   const KEPT_MOST = 200;
 
   const sum = (numbers) => numbers.reduce((all, n) => all + n, 0);
-  const cardPx = ({ lines, asks, flows, agents, isMore }) => FIXED_PX + lines * LINE_PX + (asks ? ASK_PX : 0) + flows * FLOW_PX
-    + sum(agents) * AGENT_PX + (isMore ? MORE_PX : 0);
+  const cardPx = ({ title, lines, asks, now, next, context, flows, isLine, agents, isMore }) => CARD_PX + title * TITLE_PX
+    + (lines || asks ? SAYS_PX : 0) + (lines + (asks ? 1 : 0)) * LINE_PX + (now ? ROW_PX : 0) + (next ? ROW_PX : 0)
+    + flows * (isLine ? FLOW_LINE_PX : FLOW_PX) + sum(agents) * AGENT_PX + (isMore ? MORE_PX : 0) + (context ? CONTEXT_PX : 0);
+
+  /** One agent fewer under the workflow that has the most of them, the last one first, when it has more than that. */
+  const agentsTo = (most) => (card) => {
+    const at = card.agents.lastIndexOf(Math.max(...card.agents));
+    if (!(card.agents[at] > most)) return false;
+    card.agents[at] -= 1;
+    return true;
+  };
+  const without = (part) => (card) => { const had = card[part]; card[part] = false; return had; };
+  const flowsTo = (most) => (card) => {
+    if (card.flows <= most) return false;
+    card.flows -= 1;
+    card.agents.pop();
+    return card.isMore = true;
+  };
+  // What is given up when there is no room for all of it, and in this order.
+  const GIVES_UP = [
+    without('asks'), agentsTo(2), agentsTo(1), (card) => card.lines > 2 && !!(card.lines -= 1),
+    // In all cards at once: a workflow that looks another way in the next card reads as something else.
+    (_, all) => { const long = all.filter((card) => card.flows > 0 && !card.isLine); for (const card of long) card.isLine = true; return long.length > 0; },
+    agentsTo(0), flowsTo(3), without('next'), without('now'), flowsTo(1),
+  ];
 
   /**
-   * How large the cards are, and what each has room for. It goes by nothing that changes while a session works, or
-   * the cards would move: not by its text, its state or how many agents are at work now.
+   * How large the cards are, and what each has room for. A card is as high as what is in it, and no higher.
    *   availablePx   the height of the list; pinned: how many lines stand under the cards, each of linePx
-   *   cards         [{ id, flows, isPlain }], flows: for each workflow how many agents are shown at most (0 to 3);
-   *                 isPlain: a terminal without Claude, which says nothing
-   * { size, cards: [{ id, lines, asks, flows, agents, isMore }] }
+   *   cards         what each would like to have:
+   *     title       the lines of its name, 1 or 2: a name is never cut after the first
+   *     lines       of where it stands, up to three; asks: whether "You: …" stands under that
+   *     now, next   whether it has a line for each; context: whether it knows how full that is
+   *     flows       for each workflow how many agents are at work
+   * { size, cards: [{ id, title, lines, asks, now, next, context, flows, isLine, agents, isMore }] }
    *   size     'large', 'two' or 'line'. One card alone is never less than two lines: there is always room for it
-   *   lines    of what it says; asks: whether it has a line for what the user typed
-   *   flows    so many workflows have a bar, and agents: the lines under each. isMore: one line stands for the rest
+   *   flows    so many workflows are shown, isLine: with the bar beside the name, and agents: the lines under each.
+   *            isMore: one line stands for the rest
    */
   function planOf({ availablePx, pinned = 0, linePx = 28, cards }) {
-    let room = availablePx - ELSE_PX - Math.min(pinned, PINNED_COUNTED) * linePx;
+    const room = availablePx - ELSE_PX - Math.min(pinned, PINNED_COUNTED) * linePx;
     const count = cards.length;
-    const all = cards.map(({ id, flows = [] }) => {
+    const all = cards.map(({ id, title = 1, lines = 0, asks = false, now = false, next = false, context = false, flows = [] }) => {
       const shown = Math.min(flows.length, FLOWS_MOST);
-      return { id, lines: LINES.least, asks: false, flows: shown, agents: Array(shown).fill(0), isMore: flows.length > shown };
+      return { id, title, lines: Math.min(lines, SAYS_MOST), asks, now, next, context, flows: shown, isLine: false,
+        agents: flows.slice(0, shown).map((n) => Math.min(n, AGENTS_MOST)), isMore: flows.length > shown };
     });
-    const answer = (size) => ({ size, cards: all });
-    const small = () => answer(count === 1 || (count <= TWO_MOST && count * TWO_PX <= room) ? 'two' : 'line');
-    if (count > WORDS_MOST) return answer('line');
-
-    // Too many workflows: the card with the most of them gives one up at a time, and keeps one.
-    const needed = () => sum(all.map(cardPx));
-    while (needed() > room) {
-      const largest = all.reduce((a, b) => (b.flows > a.flows ? b : a), all[0]);
-      if (!largest || largest.flows < 2) return small();
-      largest.flows -= 1;
-      largest.agents.pop();
-      largest.isMore = true;
+    if (count > WORDS_MOST) return { size: 'line', cards: all };
+    const over = () => sum(all.map(cardPx)) > room;
+    for (const giveUp of GIVES_UP) {
+      // The highest card first, and one line at a time: the others keep theirs as long as they can.
+      for (let isDone = false; !isDone && over();) isDone = ![...all].sort((a, b) => cardPx(b) - cardPx(a)).some((card) => giveUp(card, all));
     }
-
-    room -= needed();
-    const take = (px) => { if (px > room) return false; room -= px; return true; };
-    const texts = all.filter((_, i) => !cards[i].isPlain);
-    /** One line at a time, to the card with the fewest. */
-    const addLines = (most) => {
-      while (texts.length) {
-        const least = texts.reduce((a, b) => (b.lines < a.lines ? b : a));
-        if (least.lines >= most || !take(LINE_PX)) return;
-        least.lines += 1;
-      }
-    };
-    addLines(LINES.some);
-    for (const card of texts) card.asks = take(ASK_PX);
-    for (let n = 1; n <= AGENTS_MOST; n++) {
-      all.forEach((card, i) => card.agents.forEach((_, at) => {
-        if (cards[i].flows[at] >= n && card.agents[at] === n - 1 && take(AGENT_PX)) card.agents[at] = n;
-      }));
-    }
-    addLines(LINES.most);
-    return answer('large');
+    if (!over()) return { size: 'large', cards: all };
+    return { size: count === 1 || (count <= TWO_MOST && count * TWO_PX <= room) ? 'two' : 'line', cards: all };
   }
 
   /** What the cards take of the height of the list, but those of one line, which are rows as the others. */
   const pxOf = ({ size, cards }) => (size === 'large' ? sum(cards.map(cardPx)) : size === 'two' ? TWO_PX * cards.length : 0);
 
+  // Of the usual font, for a page that cannot be measured.
+  const CHAR_PX = 6.2;
+  const linesGuessed = (text, widthPx) => (text ? Math.max(1, Math.ceil(text.length * CHAR_PX / Math.max(1, widthPx))) : 0);
+
+  /** The lines for what a card says while no model wrote it: { lines, asks }. None for what is not there: a line without words is only a gap. */
+  const linesFor = (needed, hasAsked) => ({ lines: Math.min(SAYS_MOST, needed), asks: hasAsked });
+
+  const AGENTS_COME_MS = 60000;
   /**
-   * How many agents a workflow has room for. seen: the most that were at work at once so far. One that has only
-   * begun gets all three: the others follow a moment later, and the card would not grow for them.
+   * Whether a workflow gets more lines for its agents than it has. A card does not grow with every agent that
+   * starts: only for the first one, and in the minute in which the workflow itself comes, for they start one by one.
+   *   now   how many are at work; had: how many were when its lines were given, undefined for a new one
    */
-  function agentsWanted({ started, finished, startedMs, running }, seen, nowMs) {
-    const isYoung = started <= AGENTS_MOST && nowMs - startedMs < YOUNG_MS;
-    const now = running ? running.length : started - finished;
-    return isYoung ? AGENTS_MOST : Math.max(0, Math.min(AGENTS_MOST, Math.max(seen, now)));
+  const agentsCame = (now, had, startedMs, nowMs) => Math.min(now, AGENTS_MOST) > (had ?? -1)
+    && (!had || (Number.isFinite(startedMs) && nowMs - startedMs < AGENTS_COME_MS));
+
+  const HUES = 8;
+  /**
+   * The colors of projects, 1 to 8: { [key]: hue }, the one whose card came last at the end. One without gets the
+   * first that no other has. When all are taken it is that of the project whose last card is longest ago, which has
+   * none from then on: so two have the same only with more than eight on screen, and never while one is free.
+   *   keys   the projects that have a card, in the order of the cards
+   *   came   those of them that had none before. Only they go to the end: two windows that show different
+   *          cards would write their orders in turns
+   */
+  function huesOf(kept, keys, came = []) {
+    const hues = { ...kept };
+    const here = (hue, but) => keys.some((one) => one !== but && hues[one] === hue);
+    for (const key of came) {
+      const hue = hues[key];
+      delete hues[key];
+      if (hue && !here(hue)) hues[key] = hue;
+    }
+    for (const key of keys) {
+      if (hues[key]) continue;
+      const all = Array.from({ length: HUES }, (_, i) => i + 1);
+      const free = all.find((hue) => !Object.values(hues).includes(hue));
+      const oldest = free ? null : Object.keys(hues).find((one) => !keys.includes(one) && !here(hues[one]));
+      const count = (hue) => Object.values(hues).filter((one) => one === hue).length;
+      const hue = free || hues[oldest] || all.reduce((best, one) => (count(one) < count(best) ? one : best));
+      if (oldest) delete hues[oldest];
+      hues[key] = hue;
+    }
+    return hues;
   }
-  const YOUNG_MS = 60000;
 
   /**
    * The order of the cards. One keeps its place whatever it does, and a new one comes last.
@@ -160,39 +199,45 @@
     return st.state ? upper(st.state) : 'Ended';
   }
 
-  // Segoe UI at 13 px has 5.7 in plain English; the rest is what the ends of the lines leave. Measured with 190 to 500 px.
-  const CHAR_PX = 6.2;
-  const fits = (text, lines, widthPx) => text.length * CHAR_PX <= lines * widthPx;
-
-  /** As many whole sentences from the end of a text as there is room for. */
-  function lastOf(text, lines, widthPx) {
-    let from = text.length;
-    for (const at of [...text.matchAll(/[.!?:]["')\u201d]?\s+/g)].map((one) => one.index + one[0].length).reverse()) {
-      if (!fits(text.slice(at), lines, widthPx)) break;
-      from = at;
-    }
-    return text.slice(from);
+  /**
+   * What is said of a session changes as a whole with this, and so its card may get another height with it:
+   * 'error', 'attention', 'works' (also when only its agents do), or 'over'.
+   */
+  function phaseOf(st) {
+    if (st.state === 'error' || st.errorText) return 'error';
+    if (st.state === 'attention') return 'attention';
+    return st.state === 'running' || st.state === 'long' || st.waiting ? 'works' : 'over';
   }
 
   /**
-   * What it is about: no model is asked for it.
-   *   now       session-now-read.js: { said, full, end, last, asks, notes, doing, did, typed, asked }
-   *   question  the words of the question on its screen, when it asks
-   *   lines, widthPx   the room for it. With more than four lines it is all that Claude wrote last. When that
-   *                    does not fit: its end, where the question or the next step stands, else its beginning
+   * What it does now, by the text of a model. '' while it does nothing, whatever the text says: the next text can
+   * be minutes away, and with a usage limit hours.
+   *   overMs   when the session was last seen to rest: a text from before that is about work that is done
    */
-  function saysOf(st, { now = null, question = '', lines = LINES.least, widthPx = 0 } = {}) {
+  const nowOf = (st, text, overMs = 0) => (phaseOf(st) === 'works' && !(overMs > text?.atMs) && text?.now || '');
+
+  const HOUR = 3600000;
+  /**
+   * The text a model wrote about the session, or null. One that is old while its session went on says what is not
+   * true any more: then its own last words are better.
+   *   text     { where, now, next, atMs }; usedMs: when the session was last used
+   */
+  const textInTime = (text, usedMs) => (text?.where && !(usedMs - text.atMs > HOUR / 2) ? text : null);
+
+  /**
+   * What it is about.
+   *   text      what a model wrote of it, if any
+   *   now       session-now-read.js: { said, last, asks, notes, doing, did, typed, asked }
+   *   question  the words of the question on its screen, when it asks
+   */
+  function saysOf(st, { text = null, now = null, question = '' } = {}) {
     if (st.errorText) return st.errorText;
     const asked = now?.typed ? `You: ${now.typed}` : '';    // nothing was written since
-    if (st.state === 'attention') return question || now?.doing || now?.notes || now?.last || asked;
-    const all = lines > LINES.some && now?.full || '';
-    const full = all && fits(all, lines, widthPx) ? all : '';
-    const end = all && !full ? lastOf(now.end || all, lines, widthPx) : '';
-    if (st.state === 'running' || st.state === 'long' || st.waiting) {
-      return now?.notes || (now?.last && (full || (end.length > now.last.length && end))) || now?.last || now?.doing || now?.did || asked || now?.said || '';
-    }
-    // The question at the end is what it waits for: a small card has no room for all that stands before it.
-    return asked || full || (now?.asks && (end.length > now.asks.length ? end : now.asks)) || all || now?.said || '';
+    if (st.state === 'attention') return question || text?.where || now?.doing || now?.notes || now?.last || asked;
+    if (text?.where) return text.where;
+    if (st.state === 'running' || st.state === 'long' || st.waiting) return now?.notes || now?.last || now?.doing || now?.did || asked || now?.said || '';
+    // The question at the end is what it waits for: there is no room for all that stands before it.
+    return asked || now?.asks || now?.said || '';
   }
 
   /** "You: …", what the user typed last, or '' where the card says that already. */
@@ -236,7 +281,7 @@
   const agentsText = (st) => (st.agents > 0 ? count(st.agents, 'agent') : '');
 
   const api = {
-    planOf, pxOf, agentsWanted, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, spanText, agentsText, WORDS_MOST,
+    planOf, pxOf, linesGuessed, linesFor, agentsCame, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, spanText, agentsText, WORDS_MOST,
   };
   if (typeof window !== 'undefined') window.ActiveModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
