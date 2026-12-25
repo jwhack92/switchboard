@@ -585,6 +585,8 @@ contextBridge.exposeInMainWorld('api', {
   onCompactPoint: (callback) => ipcRenderer.on('compact-point', (_event, point) => callback(point)),
   // What Claude Code cost that the app ran for itself: { today, week, month }, each { cards, notes, speech } of { runs, tokens, usd } (own-use.js).
   ownUse: () => ipcRenderer.invoke('own-use'),
+  // The same, each time something was added.
+  onOwnUseChanged: (callback) => ipcRenderer.on('own-use-changed', (_event, sums) => callback(sums)),
   // The message it began with: { text, hasPicture, isTooLong } of session-first-read.js, or null.
   sessionFirstAsked: (sessionId) => ipcRenderer.invoke('session-first-asked', sessionId),
   // The message sent last: { text, hasPicture, isTooLong, atMs, how } of session-last-read.js, or null.
