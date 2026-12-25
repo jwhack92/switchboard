@@ -242,9 +242,9 @@ for (const type of ['click', 'dblclick']) {
 // Bound once on the list: its content is patched on every render.
 const JUMP = '.edge-chip, #sidebar-countline button[data-part]';
 const GAPS = '#sidebar-content, #active-top, .active-cards, #pinned-top, .pinned-lines, #others-fold, .others-list, .folder-group, .folder-group-folders, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .older-here, .slug-group, .slug-group-sessions, .slug-group-older';
-// The keyboard stays where it is, also after a click where no row is. That click still ends the typing of a name.
+// The keyboard stays where it is, also after a click where no row is or on Active and All. Those clicks still end the typing of a name.
 sidebarList.addEventListener('mousedown', (e) => {
-  if (e.target.closest(`${JUMP}, .list-switch`) || (e.target.matches(GAPS) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();
+  if (e.target.closest(JUMP) || ((e.target.matches(GAPS) || e.target.closest('.list-switch')) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();
 });
 sidebarList.addEventListener('click', (e) => {
   const target = e.target.closest(JUMP);

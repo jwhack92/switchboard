@@ -168,11 +168,26 @@ async function runChecks(run, out, results) {
     await view('All by Enter', ALL);
     if (await page.eval('document.activeElement.id') !== 'list-switch-all') throw new Error('the keyboard left the button');
     await page.key('F', { code: 'KeyF', keyCode: 70, modifiers: 10 });
+    // All was there already, so only the keyboard moves. From the search box it goes back.
+    await page.waitFor('the keyboard in the search box by the key', `document.activeElement.matches(${q(SEARCH)})`);
+    await view('All still', ALL);
+    await page.key('F', { code: 'KeyF', keyCode: 70, modifiers: 10 });
     await view('Active by the key', ACTIVE);
     if (await page.eval('activeSessionId') !== onScreen) throw new Error('another session came on screen');
     await away();
     await page.click(card(two), 'the card');
     await hasKeyboard(page, two.id, 'after the views');
+    // The whole way from the session and back, with the key and with the mouse.
+    await page.key('F', { code: 'KeyF', keyCode: 70, modifiers: 10 });
+    await view('All from the session', ALL);
+    await page.waitFor('the keyboard in the search box again', `document.activeElement.matches(${q(SEARCH)})`);
+    await page.key('F', { code: 'KeyF', keyCode: 70, modifiers: 10 });
+    await view('Active again', ACTIVE);
+    await hasKeyboard(page, two.id, 'back by the key');
+    await page.click('#list-switch-all', 'All');
+    await page.click('#list-switch-active', 'Active');
+    await view('Active by the mouse', ACTIVE);
+    await hasKeyboard(page, two.id, 'back by the mouse');
     await away();
   });
 
@@ -229,8 +244,16 @@ async function runChecks(run, out, results) {
         await page.waitFor(`cards of the size ${data}`, `document.querySelector('.active-cards').dataset.size === ${q(data)}`, 5000);
         const px = await page.eval(OFF);
         if (Math.abs(px) > 2) throw new Error(`${data}: the cards are ${px} px higher than they are counted`);
+        const [over, least] = await page.eval(`[sidebarContent.scrollWidth - sidebarContent.clientWidth, Math.min(...${CARDS}.map((el) => el.querySelector('.card-says').clientWidth))]`);
+        if (over > 0 || least < 50) throw new Error(`${data}: ${over} px over the edge, and ${least} px for what a card says`);
       }
       await size(1280, 900);
+      // The name and how many are done stay to the last.
+      const gone = `['.flow-done', '.flow-word', '.flow-time'].filter((part) => !document.querySelector(${q(card(two))}).querySelector(part).getClientRects().length).join()`;
+      for (const [px, parts] of [['345px', ''], ['290px', '.flow-word'], ['240px', '.flow-word,.flow-time']]) {
+        await wide(px);
+        await page.waitFor(`a workflow at ${px} without "${parts}"`, `${gone} === ${q(parts)}`, 5000);
+      }
       await wide('345px');
       await page.eval(`stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72 }); refreshSidebar(); 0`);
       await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });

@@ -19,7 +19,14 @@
   white-space: nowrap;
   cursor: pointer;
 }
-#message-all-slot:has(+ #sidebar-content.has-switch) > #message-all-chip { top: 5px; }
+/* Active and All keep their place at the end (active-top.css): the chip is before them. */
+#message-all-slot:has(+ #sidebar-content.has-switch) > #message-all-chip { top: 5px; right: calc(26px + var(--switch-w)); }    /* 8 of it are the scrollbar of the list */
+#message-all-slot:has(> :not([hidden])) + #sidebar-content.has-switch #sidebar-countline { padding-right: 10px; }
+#message-all-slot:has(> :not([hidden])) + #sidebar-content.has-switch .count-words { margin-right: var(--chip-w, 84px); }
+@container sidebar (max-width: 340px) {
+  #message-all-slot:has(+ #sidebar-content.has-switch) .chip-word { display: none; }
+  #message-all-slot:has(> :not([hidden])) + #sidebar-content.has-switch { --chip-w: 44px; }
+}
 #message-all-chip:hover { color: var(--c-waiting-85); border-color: var(--c-waiting-77); }
 #message-all-chip:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 #message-all-chip[hidden] { display: none; }

@@ -80,7 +80,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+Shift+Y` | | Open or close **Message all sessions** | Everywhere, but not over a dialog |
 | `Ctrl+Shift+E` | | Open the saved prompts, commands, skills and agents of the session; close them again | Everywhere, but not over a dialog |
 | `Ctrl+Shift+B` | | Start a session: type what it is to do; close the field again | Everywhere, but not over a dialog |
-| `Ctrl+Shift+F` | | Find a session: the list goes from **Active** to **All**, with the keyboard in the search box; and back | Everywhere, but not over a dialog |
+| `Ctrl+Shift+F` | | Find a session: the list shows **All**, with the keyboard in the search box. Pressed there: back to **Active** and to the session on screen | Everywhere, but not over a dialog |
 | `Ctrl+Shift+G` | | Show or leave the session grid | Everywhere, but not over a dialog |
 | `Ctrl+Shift+L` | | Open or close the list of the files last opened in this session | Everywhere, but not over a dialog |
 | `Ctrl+Shift+M` | | New session in the project or folder of the current one, with the usual settings | Everywhere, but not over a dialog |

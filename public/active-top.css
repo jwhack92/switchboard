@@ -4,12 +4,15 @@
    (FIXED_PX and those after it), and none of them goes by what stands in it. */
 
 /* ---- Active and All ---- */
+#sidebar { --switch-w: 96px; }    /* "Message all sessions" has its chip before them (message-all-view.css) */
 #sidebar-content.has-switch { --count-h: 28px; }
 #sidebar-countline.has-switch { display: flex; align-items: center; gap: 8px; }
 .count-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .list-switch {
   display: flex;
   flex-shrink: 0;
+  box-sizing: border-box;
+  width: var(--switch-w);
   height: 24px;
   padding: 1px;
   border: 1px solid rgb(var(--c-veil) / 0.12);
@@ -17,7 +20,8 @@
   background: rgb(var(--c-veil) / 0.04);
 }
 #sidebar-countline .list-switch button {
-  padding: 0 10px;
+  flex: 1 1 auto;
+  padding: 0;
   border-radius: 4px;
   color: var(--c-quiet-78c);
   font-size: 12px;
@@ -115,12 +119,15 @@
 .active-cards[data-size="large"] .card-flows { display: none; }
 
 /* ---- Two lines: the place and the words in one ---- */
-.active-cards[data-size="two"] .card-more { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr) auto; gap: 0 8px; }    /* no width makes a third line of it */
+.active-cards[data-size="two"] .card-more { display: grid; grid-template-columns: fit-content(40%) minmax(30%, 1fr) fit-content(45%); gap: 0 8px; }    /* no width makes a third line of it */
 .active-cards[data-size="two"] .card-says { overflow: hidden; color: var(--c-text-89c); text-overflow: ellipsis; white-space: nowrap; }
 .active-cards[data-size="two"] :is(.card-branch, .card-context, .card-agents, .card-asked, .card-flow-list) { display: none; }
 .active-cards[data-size="two"] .card-foot { height: 17px; margin: 0; }
-.active-cards[data-size="two"] .card-flows { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.active-cards[data-size="two"] .card-flows { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+@container sidebar (max-width: 360px) {
+  .flows-word { display: none; }    /* what the card says has the room for it */
+}
 @container sidebar (max-width: 300px) {
   #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row { padding-bottom: 0; }
   .active-cards[data-size="large"] .card-foot { gap: 8px; }
@@ -134,7 +141,7 @@
   .active-cards .card-state { display: none; }
   .active-cards:is([data-size="large"], [data-size="two"]) .card-more { margin-left: 14px; }
   .flow-agent { padding-left: 0; }
-  #sidebar-countline .list-switch button { padding: 0 7px; }
+  .list-switch, #message-all-slot { --switch-w: 72px; }
 }
 
 /* ---- The pinned ones, and the line of all others ---- */

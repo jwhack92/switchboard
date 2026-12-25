@@ -230,16 +230,78 @@ test('two buttons switch between the views, which are kept as the line of all ot
   assert.deepEqual(page.pressed(), ['All']);
 });
 
-test('the mouse on All leads to the search box, and a key leaves the keyboard on the button', () => {
-  const page = sized();
-  let asked = 0;
-  page.context.searchInput.focus = () => { asked += 1; };
-  clickSwitch(page, 'all', 0);
-  assert.equal(asked, 0);
-  clickSwitch(page, 'active');
-  assert.equal(asked, 0);
+/** One with a session on screen, which has the keyboard. has(): who has it now. */
+function typing(more) {
+  const page = sized(more);
+  const { document } = page.page;
+  document.body.append(page.context.searchInput);
+  const terminal = page.page.make('textarea', { id: 'terminal' });
+  page.context.openSessions.set('run', { terminal });
+  page.context.activeSessionId = 'run';
+  terminal.focus();
+  return Object.assign(page, { terminal, now: () => [page.pressed()[0], document.activeElement === terminal ? 'session' : document.activeElement === page.context.searchInput ? 'search' : document.activeElement.id] });
+}
+
+test('the mouse on All leads to the search box and on Active back to the session, and a key leaves the keyboard on the button', () => {
+  const page = typing();
   clickSwitch(page, 'all');
-  assert.equal(asked, 1);
+  assert.deepEqual(page.now(), ['All', 'search']);
+  clickSwitch(page, 'active');
+  assert.deepEqual(page.now(), ['Active', 'session'], 'what is typed next is for the session');
+  // One that is not in the search box is not taken away.
+  const other = page.page.make('input', { id: 'other' });
+  other.focus();
+  clickSwitch(page, 'active');
+  assert.deepEqual(page.now(), ['Active', 'other']);
+  for (const [view, name] of [['all', 'All'], ['active', 'Active']]) {
+    page.byId(`list-switch-${view}`).focus();
+    clickSwitch(page, view, 0);
+    assert.equal(page.pressed()[0], name);
+    assert.notDeepEqual(page.now()[1], view === 'all' ? 'search' : 'session');
+  }
+});
+
+test('the key leads to the search in All from anywhere, and from the search back to Active and the session', () => {
+  const page = typing();
+  const { ActiveTop } = page.context;
+  ActiveTop.switchView();
+  assert.deepEqual(page.now(), ['All', 'search']);
+  ActiveTop.switchView();
+  assert.deepEqual(page.now(), ['Active', 'session']);
+  // Someone who keeps All looks for a session: the folders must not go, nor the words to the session.
+  const kept = typing({ stored: { othersOpen: '1' } });
+  assert.deepEqual(kept.now(), ['All', 'session']);
+  kept.context.ActiveTop.switchView();
+  assert.deepEqual([...kept.now(), !!kept.byId('others-list')], ['All', 'search', true]);
+});
+
+test('from a list that is folded away and from another tab the key leads to the search', () => {
+  const page = typing({ stored: { othersOpen: '1' } });
+  const sidebar = page.byId('sidebar');
+  sidebar.classList.add('collapsed');
+  page.context.searchInput.focus();
+  page.context.ActiveTop.switchView();
+  assert.deepEqual([...page.now(), sidebar.classList.contains('collapsed')], ['All', 'search', false]);
+  const tab = page.page.make('button', { className: 'sidebar-tab', attrs: { 'data-tab': 'sessions' } });
+  tab.addEventListener('click', () => { page.context.activeTab = 'sessions'; });
+  page.context.activeTab = 'plans';
+  page.context.ActiveTop.switchView();
+  assert.deepEqual([...page.now(), page.context.activeTab], ['All', 'search', 'sessions']);
+  // Without cards there are no views, but there is a search.
+  page.terminal.focus();
+  page.context.ActiveTop.toggle();
+  page.context.ActiveTop.switchView();
+  assert.equal(page.now()[1], 'search');
+});
+
+test('each window has its own view: what another one chooses counts for the next start only', () => {
+  const stored = {};
+  const [one, two] = [sized({ stored }), sized({ stored })];
+  clickSwitch(one, 'all');
+  two.draw();
+  two.fit();
+  assert.deepEqual([one.pressed(), two.pressed(), two.size()], [['All'], ['Active'], 'large']);
+  assert.deepEqual(sized({ stored }).pressed(), ['All']);
 });
 
 test('a search shows All while it is on, whatever is kept', () => {
@@ -262,12 +324,14 @@ test('a search shows All while it is on, whatever is kept', () => {
 
 test('Active takes the filters back in the way of the View menu', () => {
   const page = sized();
-  page.context.showTodayOnly = true;
-  page.context.window.ViewMenu = { clearFilters: () => { page.context.showTodayOnly = false; page.draw(); } };
+  Object.assign(page.context, { showTodayOnly: true, showRunningOnly: true, showStarredOnly: 'not', showArchived: true });
   page.draw();
   assert.deepEqual(page.pressed(), ['All']);
   clickSwitch(page, 'active');
-  assert.deepEqual([page.pressed(), page.context.showTodayOnly], [['Active'], false]);
+  const { showTodayOnly, showRunningOnly, showStarredOnly, showArchived } = page.context;
+  assert.deepEqual([page.pressed(), showTodayOnly, showRunningOnly], [['Active'], false, false]);
+  // One turned round leaves only some out, and the archived ones are added: both views have them so.
+  assert.deepEqual([showStarredOnly, showArchived], ['not', true]);
 });
 
 test('with the cards turned off there is no switch, and with nothing on top there is one', () => {
@@ -278,16 +342,39 @@ test('with the cards turned off there is no switch, and with nothing on top ther
   assert.deepEqual(boot({ running: [] }).list.querySelectorAll('.list-switch button').length, 2);
 });
 
+test('the buttons stand at the end of the line that counts, and what that says is before them', () => {
+  const page = boot();
+  page.context.buildCountLine = () => { const line = page.page.document.createElement('div'); line.append(page.page.make('span', { text: '2 working', parent: null })); return line; };
+  page.draw();
+  const line = page.list.firstElementChild;
+  assert.deepEqual([line.children.map((el) => el.className), line.firstElementChild.textContent], [['count-words', 'list-switch'], '2 working']);
+});
+
+const FULL = 'The zone is lost when the date is written. '.repeat(8).trim();
+const NOW = { said: 'The zone is lost…', full: FULL, last: 'It has a test.', asks: '', typed: '', asked: 'Keep the zone' };
+const readWords = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+test('a card with room says all of the answer and what the user typed, and a low one the short words', async () => {
+  const words = async (height, now = NOW) => {
+    const page = sized({ stateForSession: () => ({ state: 'ready' }), stateForId: () => ({ state: 'ready' }), api: { sessionNow: async () => now, sessionBranch: async () => null } }, height);
+    await readWords();
+    return [page.part('run', '.card-says').textContent, page.part('run', '.card-asked').hidden, page.part('run', '.card-asked').textContent];
+  };
+  assert.deepEqual(await words(1200), [FULL, false, 'You: Keep the zone']);
+  assert.deepEqual(await words(340), ['The zone is lost…', true, '']);
+  assert.deepEqual(await words(1200, { ...NOW, typed: 'Go on', asked: 'Go on' }), ['You: Go on', false, ''], 'not said twice');
+});
+
 const flow = (id, more = {}) => ({ id, name: `name of ${id}`, started: 9, finished: 3, startedMs: now - 5 * 60000, tokens: 310000, running: [{ name: 'read the tides', sinceMs: now - 65000 }, { name: 'paint', sinceMs: now - 125000 }], ...more });
 
 /** The state of 'run' with these workflows, as signals-client.js answers. */
-function withFlows(list, height) {
+function withFlows(list, height, more = {}) {
   const state = { state: 'running', workflows: null };
   const set = (flows) => { state.workflows = flows && { count: flows.length, started: 9, finished: 3, list: flows }; };
   set(list);
   const of = (id) => (id === 'run' ? state : { state: 'idle' });
-  const page = sized({ stateForSession: (session) => of(session.sessionId), stateForId: of }, height);
-  return Object.assign(page, { set });
+  const page = sized({ stateForSession: (session) => of(session.sessionId), stateForId: of, ...more }, height);
+  return Object.assign(page, { set, state });
 }
 
 test('a workflow has its numbers, a bar and the agents at work', () => {
@@ -306,8 +393,10 @@ test('it also works without what an older version of main does not say', () => {
   assert.deepEqual(page.texts('run', '.flow-agent-name'), ['', '']);
 });
 
-test('no height changes when a count, a text or the number of agents changes, and one that waits for the pointer keeps the old plan', () => {
-  const page = withFlows([flow('w1')]);
+test('no height changes when a count, a text or the number of agents changes, and one that waits for the pointer keeps the old plan', async () => {
+  let now = { ...NOW, asked: '' };
+  const page = withFlows([flow('w1')], 640, { api: { sessionNow: async () => now, sessionBranch: async () => null } });
+  await readWords();
   const heights = () => [page.fit({ hold: false }), page.part('run', '.card-flow-list').children.length, page.texts('run', '.flow-agent-name').length, page.byId('si-run').style['--lines']];
   const before = heights();
   page.set([flow('w1', { started: 40, finished: 20, running: [] })]);
@@ -317,6 +406,15 @@ test('no height changes when a count, a text or the number of agents changes, an
   page.draw();
   assert.deepEqual(heights(), before);
   page.set([flow('w1', { running: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] })]);
+  page.draw();
+  assert.deepEqual(heights(), before);
+  // A turn ends, and the card says much more than before.
+  const said = page.part('run', '.card-says').textContent;
+  now = { ...NOW, last: 'x', full: `${FULL} ${FULL}` };
+  page.state.state = 'ready';
+  page.draw();
+  await readWords();
+  assert.notEqual(page.part('run', '.card-says').textContent, said);
   page.draw();
   assert.deepEqual(heights(), before);
   // One more workflow is a change, but not under the pointer.

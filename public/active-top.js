@@ -18,7 +18,7 @@
 // those of a question from its screen: no model is asked. They are read after a draw of
 // the list, for the cards that show them, and only when their session went on.
 //
-// The rules are in active-model.js. Looks up when it is called: clearSearch, searchInput, activeTab, activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
+// The rules are in active-model.js. Looks up when it is called: clearSearch, leaveSearchBox, searchInput, activeTab, activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
 // sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js),
 // stateForSession, stateForId, sessionSignals (signals-client.js), SessionState, SidebarModel, SidebarMotion,
 // ListViews, ListHand, ListPlace, ViewMenu, Attempts, handoffContextFill (ctx-handoff.js), branchText of SidebarDetails.
@@ -48,7 +48,9 @@
   };
 
   const isOn = () => localStorage.getItem(ON_KEY) !== '0';
-  const isOthersOpen = () => (sessionStorage.getItem(OTHERS_KEY) ?? localStorage.getItem(OTHERS_KEY)) === '1';
+  // Taken over once: read later, it would be what another window has chosen meanwhile.
+  if (sessionStorage.getItem(OTHERS_KEY) === null) sessionStorage.setItem(OTHERS_KEY, localStorage.getItem(OTHERS_KEY) === '1' ? '1' : '0');
+  const isOthersOpen = () => sessionStorage.getItem(OTHERS_KEY) === '1';
 
   function setOthers(open) {
     for (const store of [sessionStorage, localStorage]) store.setItem(OTHERS_KEY, open ? '1' : '0');
@@ -90,7 +92,7 @@
   /** open: All. The list is drawn right away, wherever the pointer is. */
   function show(open) {
     setOthers(open);
-    if (!open) window.ViewMenu?.clearFilters();
+    if (!open) window.ViewMenu.clearFilters();
     if (!open && (searchMatchIds !== null || searchInput.value)) clearSearch();    // also one whose answer is on its way
     else refreshSidebar({ reason: 'sessions' });
   }
@@ -100,15 +102,25 @@
     document.getElementById('sidebar-content').scrollTop = 0;
   }
 
-  /** The key for it. From elsewhere it leads to the list first, and there is always the search in All. */
+  /** Back in Active nothing is looked for: what is typed next is for the session, and would be a search in the box. */
+  function backToSession() {
+    if (document.activeElement === searchInput || document.activeElement?.closest('.list-switch')) leaveSearchBox();
+  }
+
+  /**
+   * The key for it leads to the search in All, from wherever the keyboard is, and from the search back to Active.
+   * With All shown already nothing changes but the keyboard.
+   */
   function switchView() {
     const sidebar = document.getElementById('sidebar');
     const isElsewhere = activeTab !== 'sessions' || sidebar.classList.contains('collapsed');
     if (activeTab !== 'sessions') document.querySelector('.sidebar-tab[data-tab="sessions"]').click();
     sidebar.classList.remove('collapsed');
-    const isAll = isElsewhere || !isOn() || !showsAll();
-    if (isOn()) choose(isAll);
-    if (isAll) searchInput.focus();
+    const isAll = !isElsewhere && isOn() && showsAll();
+    const isBack = isAll && document.activeElement === searchInput;
+    if (isOn() && (isBack || !isAll)) choose(!isBack);
+    if (isBack) backToSession();
+    else searchInput.focus();
   }
 
   document.getElementById('sidebar-content').addEventListener('click', (e) => {
@@ -116,8 +128,10 @@
     if (!button) return;
     const isAll = button.dataset.view === 'all';
     choose(isAll);
-    // With the mouse: the next thing is mostly to type what is looked for. The keyboard stays on the button.
-    if (isAll && e.detail > 0) searchInput.focus();
+    // With the mouse: the next thing is mostly to type what is looked for. A key leaves the keyboard on the button.
+    if (e.detail === 0) return;
+    if (isAll) searchInput.focus();
+    else backToSession();
   });
 
   // --- Which sessions are on top ---
@@ -224,7 +238,9 @@
     make('span', 'card-pct', part);
     make('span', 'card-word', part, ' of context');
     make('span', 'card-agents', foot);
-    make('span', 'card-flows', foot);
+    const flows = make('span', 'card-flows', foot);
+    make('span', 'flows-word', flows);
+    make('span', 'flows-done', flows);
     make('div', 'card-flow-list', more);
     fill(item, session);
     return item;
@@ -260,7 +276,9 @@
     const find = (className) => item.querySelector('.' + className);
     const nowMs = Date.now();
     say(find('card-agents'), Model.agentsText(st));
-    say(find('card-flows'), Model.flowsText(st.workflows));
+    const [, word, done] = /^(.* )?(.*)$/.exec(Model.flowsText(st.workflows));
+    say(find('flows-word'), word || '');
+    say(find('flows-done'), done);
     const flows = st.workflows?.list || [];
     const box = find('card-flow-list');
     const count = room.flows + (room.isMore ? 1 : 0);

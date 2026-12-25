@@ -307,7 +307,9 @@ function paintMessageAll() {
   if (chip) {
     const n = messageAllList.flatMap((m) => m.copies).filter((c) => c.state === 'waiting').length;
     chip.hidden = n === 0;
-    chip.textContent = `✉ ${n} waiting`;
+    chip.textContent = `✉ ${n}`;
+    // The word is dropped where the sidebar is narrow.
+    chip.append(Object.assign(document.createElement('span'), { className: 'chip-word', textContent: ' waiting' }));
     KeyTitles.put(chip, n === 1 ? '1 message waits to be typed: show the list' : `${n} messages wait to be typed: show the list`, 'message-all');
   }
   messageAllBox?.paint();

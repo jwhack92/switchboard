@@ -4,11 +4,11 @@
 
 The sessions you work with stand on top of the list: those that run, need you, failed or are set aside, and those that finished and that you have not looked at. Pinned ones that do not run are right below them. Everything else is behind one line, **All other sessions**.
 
-Two buttons over the list switch between two views, and `Ctrl+Shift+F` does it too. Which one you use is kept, also after a restart.
+Two buttons over the list switch between two views, and `Ctrl+Shift+F` does it too: from anywhere it leads to the search box in All, and from there back to Active and to the session on screen. Each window has its own view. Which one you use is kept, also after a restart.
 
 - **Active** gives the whole height to the sessions on top. Each has a card: the state and for how long, the folder and the branch, what it is about, what you typed last, how full its context is, and its agents and workflows.
 - **All** makes each of them one line, and has the folders with all other sessions below. A click on **All other sessions** does the same, and on it again goes back. The folders have a **+** for a new session, and the **+** above the list starts one in any folder.
-- **A search** shows All while it is on, whichever view you use, and so do the filters of the View menu. What it finds stands under the sessions on top; when something it found is on top, the line says so. `Esc` in the search box brings your view back. **Active** takes the search and the filters back too.
+- **A search** shows All while it is on, whichever view you use, and so do the filters of the View menu, but not one turned round to "all but those", which only leaves some out. What it finds stands under the sessions on top; when something it found is on top, the line says so. `Esc` in the search box brings your view back. **Active** takes the search and the filters back too.
 
 About the cards:
 

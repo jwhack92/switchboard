@@ -184,7 +184,8 @@
 
   /** "You: …", what the user typed last, or '' where the card says that already. */
   function askedOf(now, says) {
-    const typed = now?.asked || now?.typed;
+    // typed is never the older one, but it can be a command, which asked leaves out.
+    const typed = now?.typed || now?.asked;
     const text = typed ? `You: ${typed}` : '';
     return text === says ? '' : text;
   }

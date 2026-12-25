@@ -185,6 +185,7 @@ test('what the user typed last has a line of its own, unless the card says just 
   assert.equal(askedOf({ asked: 'Keep the zone' }, 'It has a test.'), 'You: Keep the zone');
   assert.equal(askedOf({ typed: 'Keep the zone' }, 'You: Keep the zone'), '');
   assert.equal(askedOf({ typed: 'Keep the zone' }, 'Runs npm test'), 'You: Keep the zone');
+  assert.equal(askedOf({ typed: '/review 12', asked: 'Keep the zone' }, 'You: /review 12'), '', 'the older message is not what was typed last');
   assert.deepEqual([askedOf({}, 'x'), askedOf(null, '')], ['', '']);
 });
 
