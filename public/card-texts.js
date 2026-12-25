@@ -53,6 +53,6 @@
   // Turned on or off: main says anew what there is.
   window.api?.onSettingsChanged?.((patch) => { if (patch && 'cardTexts' in patch) void ask(JSON.parse(shown)); });
 
-  const api = { show, of: (id) => texts.get(id) || null, onChange: () => {} };
+  const api = { show, of: (id) => texts.get(id) || null, onChange: (_id) => {} };
   window.CardTexts = api;
 })();

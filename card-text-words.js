@@ -23,7 +23,7 @@ const RULES = [
   `next: what comes after that, or what the session waits for from the reader, at most ${MOST.next} characters, without a full stop, for example: Your choice of card design. Empty when the text does not say it.`,
   'Use plain words the reader would use for the matter itself. Leave out tool calls, commands, file names, ids, numbers of versions and commits, and words such as agent, workflow, branch, commit or token, unless the reader used them in a message.',
   'Do not begin with the words The session, Claude or The user, and do not repeat the title.',
-  'The newest words count most: what was planned earlier and is done by now is reached.',
+  'The newest words count most: what was planned earlier and is done by now is reached. Pass over lines that only say that something was looked at or is still running, and take the matter from the words before them.',
   'Say only what stands in the text. Never guess, never add a reason, and never promise a time.',
   'When a question to the reader is open, next names what has to be decided.',
   'Keep the wording of the text of before where it is still true, so that the card does not change for nothing.',

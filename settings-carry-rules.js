@@ -92,7 +92,7 @@ const SETTINGS = {
   answerKey: line('Key for a small answer window', 60, KEY),
   trayIcon: onOff('Icon in the notification area'),
   cardTexts: { ...onOff('Write where each session stands'), risk: (on) => (on ? 'Claude Haiku reads the last words of your sessions, which uses a little of your usage.' : null) },
-  cardTextModel: oneOf('Model for these texts', { 'claude-haiku-5-5': 'Haiku 5.5', 'claude-sonnet-5-6': 'Sonnet 5.6' }),
+  cardTextModel: oneOf('Model that writes where a session stands', { 'claude-haiku-5-5': 'Haiku 5.5', 'claude-sonnet-5-6': 'Sonnet 5.6' }),
   speakReplies: oneOf('Speak replies', { off: 'Off', focused: 'Session on screen' }),
   speakAlerts: onOff('Speak alerts'),
   speechVoice: line('Voice', 200, { say: (value) => value || 'System default' }),
