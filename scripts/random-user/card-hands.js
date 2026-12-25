@@ -90,7 +90,7 @@ const CARDS = `(async () => {
     pinned: listed.filter(({ session }) => session.starred && (!session.archived || showArchived) && !Attempts.holds(session) && !isBehind(session)).map(({ session }) => session.sessionId),
     belongs: listed.filter(({ session }) => isListedAbove({ ...session, starred: 0 })).map(({ session }) => session.sessionId),
     isAll: filtered || ActiveTop.isOthersOpen(), pressed: document.querySelector('.list-switch [aria-pressed="true"]')?.dataset.view || '',
-    size2: !box ? '' : filtered || ActiveTop.isOthersOpen() ? 'line' : ActiveModel.planOf({ availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length, linePx: sidebarContent.clientWidth <= 300 ? 40 : 28,
+    size2: !box ? '' : filtered || ActiveTop.isOthersOpen() ? 'line' : ActiveModel.planOf({ availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length, linePx: sidebarContent.clientWidth <= 300 ? 40 : 28, hasTextsLine: !!document.getElementById('card-texts-line'),
       // The least that each takes: its name, two lines, and its context.
       cards: [...box.children].map((el) => { const px = (name) => Number(el.style.getPropertyValue(name)) || 1;
         return { id: el.dataset.sessionId, title: px('--title'), lines: Math.min(2, px('--lines')), context: el.querySelector('.card-foot')?.hidden === false, flows: (stateForId(el.dataset.sessionId).workflows?.list || []).map(() => 0) }; }) }).size,

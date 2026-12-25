@@ -223,7 +223,8 @@ function createCardTexts({
   // --- What is kept ---
 
   const shown = ({ where, now: at, next, atMs }) => ({ where, now: at, next, atMs });
-  const tell = (id) => registry.broadcast('card-text', { sessionId: id, ...shown(texts.get(id)) });
+  /** Turned off, no page is told of one. It is kept, and is there when it is turned on again. */
+  const tell = (id) => { if (chosen().isOn) registry.broadcast('card-text', { sessionId: id, ...shown(texts.get(id)) }); };
 
   function keep(id, text) {
     texts.delete(id); // to the end: the newest stay

@@ -1,0 +1,78 @@
+/* The line at the end of Active with what the texts on the cards cost, and its switch (card-texts-line.js).
+   Its height is TEXTS_LINE_PX in active-model.js, and the same whatever it says. */
+.card-texts-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 8px 0 17px;    /* its words begin where those of the cards do */
+  color: var(--c-quiet-72c);
+  font-size: 12px;
+}
+.card-texts-line.is-unknown { visibility: hidden; }
+/* It has the end of the list, right over the line of all others. */
+.has-switch.is-active-view > #card-texts-line { margin-top: auto; }
+.has-switch.is-active-view > #card-texts-line ~ #others-fold { margin-top: 0; }
+
+.texts-words, .texts-switch, .texts-settings { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.texts-words { min-width: 0; padding: 3px 5px; border-radius: 4px; overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: pre; }
+.texts-words:is(:hover, [aria-expanded="true"]) { background: rgb(var(--c-veil) / 0.08); color: var(--c-text-89c); }
+:is(.texts-words, .texts-switch, .texts-settings):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
+
+/* Smaller than the one of the settings, but as high as the line to click on. */
+.texts-switch { position: relative; flex: none; width: 34px; height: 24px; padding: 0; border-radius: 6px; }
+.texts-switch::before { content: ''; position: absolute; top: 5px; left: 4px; box-sizing: border-box; width: 26px; height: 14px; border-radius: 7px; background: rgb(var(--c-veil) / 0.3); }
+.texts-switch::after { content: ''; position: absolute; top: 7px; left: 6px; width: 10px; height: 10px; border-radius: 50%; background: var(--c-knob); }
+.texts-switch:hover::before { background: rgb(var(--c-veil) / 0.42); }
+.texts-switch[aria-checked="true"]::before { background: var(--c-running-fill-63); }
+.texts-switch[aria-checked="true"]::after { left: 18px; }
+
+/* The words get shorter first, the switch never goes. */
+@container sidebar (max-width: 335px) {
+  .is-long .texts-lead { display: none; }
+}
+@container sidebar (max-width: 310px) {
+  .texts-lead { display: none; }
+}
+@container sidebar (max-width: 240px) {
+  .card-texts-line { padding-left: 7px; }
+}
+
+/* ---- The box over it ---- */
+#card-texts-use {
+  position: fixed;
+  container: texts-use / inline-size;    /* place() gives it a width */
+  z-index: 900;    /* under every dialog */
+  box-sizing: border-box;
+  padding: 9px 12px 10px;
+  overflow: auto;
+  border: 1px solid rgb(var(--c-veil) / 0.16);
+  border-radius: 9px;
+  background: var(--c-raised-23e);
+  box-shadow: 0 10px 30px rgb(var(--c-shadow) / 0.48);
+  color: var(--c-text-86d);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.texts-table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.texts-table :is(th, td) { padding: 2px 0 2px 14px; font-weight: 400; text-align: right; white-space: nowrap; }
+.texts-table :is(th, td):first-child { padding-left: 0; text-align: left; }
+.texts-table th { color: var(--c-quiet-72c); }
+.texts-note { margin: 8px 0 0; color: var(--c-quiet-72c); }
+.texts-settings { margin: 5px 0 0 -4px; padding: 2px 4px; border-radius: 4px; color: var(--c-accent-82); }
+.texts-settings:hover { text-decoration: underline; }
+@container texts-use (max-width: 230px) {
+  .texts-table :is(th, td) { padding-left: 8px; }
+  .texts-table :is(thead th, td) { white-space: normal; }
+}
+@container texts-use (max-width: 190px) {
+  .texts-table :is(th, td):nth-child(3) { display: none; }    /* the tokens: what they cost says as much */
+}
+
+@media (forced-colors: active) {
+  .texts-switch::before { border: 1px solid ButtonText; forced-color-adjust: none; background: Canvas; }
+  .texts-switch::after { forced-color-adjust: none; background: ButtonText; }
+  .texts-switch[aria-checked="true"]::before { background: Highlight; }
+  .texts-switch[aria-checked="true"]::after { background: HighlightText; }
+}
