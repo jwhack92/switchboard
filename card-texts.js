@@ -27,6 +27,7 @@ const MOST_FAILURES = 3;
 const PAUSE_MS = 30 * 60_000;
 const LOOK_AGAIN_MS = 60_000;          // whether a limit is over, or starts are allowed again
 const MOST_TRIES = 2;                  // for the same words
+const OF_THE_WORDS = ['long', 'too much', 'empty']; // these errors come again with the same words; with any other Claude was not reached
 const MOST_UNREAD = 3;                 // readings in a row that failed; after them only when more is written
 const MOST_KEPT = 200;
 const MOST_CARDS = 200;
@@ -46,7 +47,7 @@ function keptTexts(stored) {
  * entryOf(id)           the signals of a session (session-signals.js), or null
  * standing(id)          session-standing-read.js, or null
  * titleOf(id)
- * isLimited()           whether a limit of the plan is reached
+ * isLimited(model)      whether a limit of the plan that counts for the model is reached
  * haltedNow()           whether all starts are stopped
  * settings()            { isOn, model }
  * isSeen(windowId)      whether a window can be seen
@@ -87,6 +88,8 @@ function createCardTexts({
       lookedMs: 0, startedMs: Math.min(texts.get(id)?.atMs || 0, now()), workedMs: 0,
       unread: 0,
       triedMs: 0, tries: 0,  // the words a text could not be written for, and how often it was tried
+      hopeless: 0,           // how many of those tries failed for these words
+      laterMs: 0,            // Claude was not reached for them: not before this
     });
     return state;
   }
@@ -103,13 +106,13 @@ function createCardTexts({
       state.sentMs ? state.sentMs + AFTER_SENT_MS : Infinity,
       Math.max(texts.get(id)?.atMs || 0, state.sinceMs, state.workedMs) + WHILE_WORKING_MS,
     );
-    return Math.max(at, state.startedMs && state.startedMs + APART_MS, state.lookedMs && state.lookedMs + LOOK_APART_MS);
+    return Math.max(at, state.startedMs && state.startedMs + APART_MS, state.lookedMs && state.lookedMs + LOOK_APART_MS, state.laterMs);
   }
 
   /** Until when no text may be written at all, or 0. */
   function heldUntil() {
     if (pausedUntilMs > now()) return pausedUntilMs;
-    if (haltedNow() || isLimited()) return now() + LOOK_AGAIN_MS;
+    if (haltedNow() || isLimited(chosen().model)) return now() + LOOK_AGAIN_MS;
     starts = starts.filter((ms) => ms > now() - HOUR_MS && ms <= now());
     return starts.length >= MOST_IN_AN_HOUR ? starts[0] + HOUR_MS : 0;
   }
@@ -131,7 +134,7 @@ function createCardTexts({
 
   /** Whether these words are worth a text, by the time and by what the last one had. */
   function isWorth(id, state, { pieces, wordsMs, typedMs }) {
-    const had = Math.max(texts.get(id)?.wordsMs || 0, state.tries >= MOST_TRIES ? state.triedMs : 0);
+    const had = Math.max(texts.get(id)?.wordsMs || 0, state.hopeless >= MOST_TRIES ? state.triedMs : 0);
     if (!pieces.length || wordsMs <= had) return false;
     if (!state.isWorking || (typedMs > had && now() - typedMs >= AFTER_SENT_MS)) return true;
     return now() - Math.max(texts.get(id)?.atMs || 0, state.sinceMs, state.workedMs) >= WHILE_WORKING_MS;
@@ -182,15 +185,21 @@ function createCardTexts({
     const text = answer.error ? null : readText(answer.text, { isOver });
     if (!text) { failed(id, state, wordsMs, answer); return; }
     failures = 0;
-    Object.assign(state, { tries: 0, triedMs: 0 });
+    Object.assign(state, { tries: 0, triedMs: 0, hopeless: 0, laterMs: 0 });
     if (state.sentMs === sentMs) state.sentMs = 0; // else another message came meanwhile
     keep(id, { ...text, atMs: now(), wordsMs });
     tell(id);
   }
 
-  /** The old text stays. The same words are tried once more, and after that only new ones. */
+  /**
+   * The old text stays. The same words are tried once more, and after that only new ones. When Claude was not
+   * reached that says nothing of the words: they are tried again after a longer while.
+   */
   function failed(id, state, wordsMs, { error, isLimit }) {
-    state.tries = state.triedMs === wordsMs ? state.tries + 1 : 1;
+    if (state.triedMs !== wordsMs) Object.assign(state, { tries: 0, hopeless: 0 });
+    state.tries += 1;
+    if (!error || OF_THE_WORDS.includes(error)) state.hopeless += 1;
+    state.laterMs = state.tries >= MOST_TRIES ? now() + PAUSE_MS : 0;
     state.triedMs = wordsMs;
     state.isNew = true;
     // It is from the middle of a turn that is over, and nothing else would come in its place: what Claude wrote last says more.
@@ -247,7 +256,7 @@ function createCardTexts({
     if (state.isWorking === isWorking && promptMs <= state.promptMs) return; // a count, a name: nothing for a text
     if (state.isWorking !== isWorking) Object.assign(state, { isWorking, sinceMs: now(), sentMs: isWorking ? now() : 0, workedMs: 0, isNew: true });
     if (promptMs > state.promptMs) Object.assign(state, { promptMs, sentMs: isWorking ? now() : 0, isNew: true });
-    state.lookedMs = 0; // what was read before says nothing of this
+    Object.assign(state, { lookedMs: 0, laterMs: 0 }); // what was read before says nothing of this
     plan();
   }
 

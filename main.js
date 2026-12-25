@@ -2798,8 +2798,7 @@ cardTexts = require('./card-texts').createCardTexts({
   settings: () => ({ isOn: settingsNow().cardTexts, model: cardTextModel() }),
   entryOf: (id) => sessionSignals.entry(id), standing: (id) => sessionFiles.standing(id),
   haltedNow: () => driverStore.isHalted().halted,
-  // A limit of one model says nothing of the small one that writes these.
-  isLimited: () => planUse.isUsedUp() || [...activeSessions.values()].some(({ sig }) => sig?.limit?.untilMs > Date.now() && !sig.limit.isOfModel),
+  isLimited: (model) => planUse.isUsedUp(model),
   isSeen: (windowId) => { const win = registry.windowById(windowId); return !!win && win.isVisible() && !win.isMinimized(); },
   once: require('./claude-once').createOnce({
     tag: 'card-texts', log, spawn: (...args) => require('./spawn-off-main').spawn(...args), env: cleanPtyEnv,

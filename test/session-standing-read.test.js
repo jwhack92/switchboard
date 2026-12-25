@@ -65,6 +65,19 @@ test('an open question is told, one with an answer not', async (t) => {
   assert.deepEqual(lines(await of(t, user('Paint'), ask('t1', 'Which color?'), refused)), ['user: Paint']);
 });
 
+test('the answers to long questions and the approval of a long plan are there', async (t) => {
+  const [one, two] = ['a'.repeat(280), 'b'.repeat(280)];
+  const answer = user([{ type: 'tool_result', tool_use_id: 't1', content: `Your questions have been answered: "${one}"="Blue", "${two}"="Oak"` }]);
+  const found = await of(t, user('Paint'), says(call('t1', 'AskUserQuestion', { questions: [{ question: one }, { question: two }] })), answer);
+  assert.match(found.pieces.at(-1).text, /="Blue".*="Oak"/);
+  const steps = 'One more step. '.repeat(3000);
+  const approval = { ...user([{ type: 'tool_result', tool_use_id: 't2', content: `User has approved your plan. ${steps}` }]), toolUseResult: { plan: steps } };
+  const approved = await of(t, user('Paint'), says(call('t2', 'ExitPlanMode', { plan: steps })), approval);
+  assert.equal(approved.typedMs, Date.parse(approval.timestamp));
+  assert.match(approved.pieces.at(-1).text, /^User has approved your plan\./);
+  assert.equal(approved.pieces.at(-1).text.length, 300);
+});
+
 test('what nobody typed, a helper, an error, code and a command of the program are left out', async (t) => {
   const found = await of(t, user('Paint the gate'), says(text('Done:\n\n```js\nsecretCode()\n```\n\nIt is blue.')),
     user('<task-notification>\n<task-id>a</task-id>\n</task-notification>'), { ...says(text('I am a helper')), isSidechain: true },

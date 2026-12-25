@@ -191,4 +191,11 @@ test('a session that was started again after its own measure has the window of n
   same.facts.set('old', facts(371_000, ms));
   same.startedMs = ms + 1000;
   assert.equal((await same.points.points(['old'])).old.at, 371_000, 'the same window: the measure is the better number');
+  // The window of an own /autocompact goes the same way.
+  for (const [startedMs, at] of [[ms - 1000, 368_000], [ms + 1000, 168_000]]) {
+    const own = setup({ settings: { autoCompactWindow: 200_000 } });
+    own.facts.set('set', facts(0, ms, { sets: { [M]: { window: 400_000, ms } } }));
+    own.startedMs = startedMs;
+    assert.deepEqual(await own.points.points(['set']), { set: { at, isMeasured: false } });
+  }
 });

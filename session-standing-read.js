@@ -21,7 +21,7 @@ const BYTES_MAX = 32 * 1024 * 1024;   // a night of work since the last message;
 const LOOKED_AT = 100_000;            // of one text
 
 const RESULTS_KEPT = 20;                // the answer to a question comes right after it
-const RESULT_CHARS = 20_000;
+const RESULT_CHARS = 200_000;          // an approval has the whole plan in it, twice
 
 const RESULTS = /"tool_use_id":"([^"\\]+)"/g;
 const NO_TASK = /^(?:!|\/clear\b)/;
@@ -64,7 +64,7 @@ async function standingOf(file) {
     left -= shown.length;
   };
   /** The user chose an answer. For the text on the card it is the same as if it had been typed. */
-  const decided = (id, line) => {
+  const decided = ({ id, name }, line) => {
     let entry = null;
     try { entry = JSON.parse(line || ''); } catch { return; }
     const result = Array.isArray(entry?.message?.content) && entry.message.content.find((one) => one?.tool_use_id === id);
@@ -72,7 +72,7 @@ async function standingOf(file) {
     wordsMs ||= timeOf(entry);
     typedMs ||= timeOf(entry);
     const words = result.is_error === true ? '' : plain(messageWords(result.content), LOOKED_AT);
-    if (words) pieces.push({ who: 'user', text: beginning(words, TYPED_CHARS) });
+    if (words) pieces.push({ who: 'user', text: beginning(words, name === 'AskUserQuestion' ? PIECE_CHARS : TYPED_CHARS) }); // each question stands before its answer
   };
   for await (const { line } of linesFromEnd(file, undefined, {}, BYTES_MAX)) {
     const isUser = line.includes('"type":"user"');
@@ -96,7 +96,7 @@ async function standingOf(file) {
         for (const block of body) {
           if (block.type !== 'tool_use') continue;
           if (!answered.has(block.id)) sayPiece('asks', plain(asksOf(block), PIECE_CHARS), timeOf(entry));
-          else if (asksOf(block)) decided(block.id, results.get(block.id));
+          else if (asksOf(block)) decided(block, results.get(block.id));
         }
       }
       const words = messageWords(body);

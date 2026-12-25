@@ -619,6 +619,21 @@ test('without a workflow the others go on as soon as the first one says that it 
   assert.deepEqual(h.typed().map(({ id }) => id), ['a', 'b']);
 });
 
+test('a limit that a session met counts until its time, unless the service says since then that there is room', async () => {
+  for (const [five, isUp] of [[100, true], [3, false]]) {
+    const h = boot();
+    h.read([99, T0 + HOUR], [60, T0 + 50 * HOUR]);
+    h.add('a');
+    await h.stopAt('a', T0 + HOUR);
+    assert.equal(h.plan.isUsedUp('claude-haiku-5-5'), true, 'the session was told so');
+    await h.goTo(h.T + 60_000);
+    h.read([five, T0 + HOUR], [60, T0 + 50 * HOUR]);
+    assert.equal(h.plan.isUsedUp('claude-haiku-5-5'), isUp);
+    await h.goTo(T0 + HOUR + 1000);
+    assert.equal(h.plan.isUsedUp('claude-haiku-5-5'), false);
+  }
+});
+
 test('used up for every model are the two limits everybody has; that of one model is told with the session', async () => {
   const h = boot();
   h.read([40, T0 + HOUR], [60, T0 + 50 * HOUR]);

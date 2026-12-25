@@ -75,8 +75,9 @@ function createCompactPoints({ registry, log, readFacts, claudeSettings, windowS
     if (setting.isOff) return null;
     const set = Object.hasOwn(facts.sets, model) && facts.sets[model];
     let own = ownPoint({ model, ...facts }, size);
-    // One that runs keeps the window it was started with. One started after its own measure has that of now.
-    if (own?.isMeasured && setting.window && own.ms < startedAt(id) && !isOfSetting(own.at, set, setting.window, size)) own = null;
+    // One that runs keeps the window it was started with. One started after its own measure, or its own /autocompact, has that of now.
+    const isOfNow = () => (own.isMeasured ? isOfSetting(own.at, set, setting.window, size) : set.window === setting.window);
+    if (own && setting.window && own.ms < startedAt(id) && !isOfNow()) own = null;
     const other = Object.hasOwn(measured, model) ? measured[model] : null;
     if (own?.isMeasured && own.ms > (other?.ms || 0) && isOfSetting(own.at, set, setting.window, size)) {
       measured[model] = { at: own.at, ms: own.ms, window: setting.window, size };
