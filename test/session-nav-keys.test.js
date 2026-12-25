@@ -39,7 +39,7 @@ function boot({ covered = false, grid = false, mac = false, dialog = false, rows
       moveSessionTo: (...args) => log.push(['move', ...args]), // session-snapshot.js
       isDialogOpen: () => dialog, closeOpenMenus() {},
       shouldSendSpaceDirectly: () => false,
-      window: { api: {
+      window: { ActiveTop: { switchView: () => log.push('list view') }, api: {
         newWindow: () => log.push('new window'),
       } },
       document: { addEventListener: (type, cb) => { onKeydown = cb; } },
@@ -150,8 +150,9 @@ test('Ctrl+V and Ctrl+F work with Caps Lock on', () => {
   for (const letter of ['V', 'F']) {
     const { log, inTerminal } = boot();
     assert.equal(inTerminal(key(letter, { code: `Key${letter}` })), false, `${letter}: not sent to the session as a control character`);
-    assert.equal(inTerminal(key(letter, { code: `Key${letter}`, shiftKey: true })), true);
-    assert.deepEqual(log, []);
+    // With Shift, V is the program's. F is an action of the app: the views of the list.
+    assert.equal(inTerminal(key(letter, { code: `Key${letter}`, shiftKey: true })), letter === 'V');
+    assert.deepEqual(log, letter === 'V' ? [] : ['list view']);
   }
 });
 

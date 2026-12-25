@@ -36,13 +36,16 @@ const CARDS = `(async () => {
     // It can have been drawn anew while main read.
     if (!el.isConnected || el.dataset.sessionId !== id) return { id };
     const st = stateForSession(session), context = handoffContextFill(id), flows = ActiveModel.flowsText(st.workflows);
+    const bars = [...el.querySelectorAll('.card-flow:not(.is-more) .flow-name')].map((name) => name.textContent);
+    const [lines, widthPx] = [Number(el.style.getPropertyValue('--lines')), sidebarContent.clientWidth - (sidebarContent.clientWidth <= 240 ? 34 : 52)];
     return { id,
-      says: { state: text('.card-state'), context: el.querySelector('.card-context').hidden ? '' : text('.card-tokens'), agents: text('.card-agents'), workflows: text('.card-flows'), lines: el.querySelectorAll('.card-flow').length, ...(now && { words: text('.card-says') }) },
+      says: { state: text('.card-state'), context: el.querySelector('.card-context').hidden ? '' : text('.card-tokens'), agents: text('.card-agents'), workflows: text('.card-flows'), bars: bars.join(), ...(now && { words: text('.card-says') }) },
       should: {
         state: ActiveModel.stateWords(st, { pill: SessionState.pillFor(st), sinceMs: SessionState.turnOf(sessionSignals.get(id)).sinceMs, usedMs: SidebarModel.usedMs(session), nowMs: Date.now(), ago: SidebarModel.ageText }),
-        context: context?.text || '', agents: ActiveModel.agentsText(st), workflows: flows ? flows.short + ' · ' + flows.long : '',
-        lines: flows && el.querySelector('.card-flows').getAttribute('aria-expanded') === 'true' ? ActiveModel.flowLines(st.workflows).length : 0,
-        ...(now && { words: ActiveModel.saysOf(st, { now, question }) }),
+        context: context?.text || '', agents: ActiveModel.agentsText(st), workflows: flows,
+        // How many have a bar is a matter of the room. A place without a workflow is empty.
+        bars: bars.map((_, i) => { const flow = st.workflows?.list?.[i]; return flow ? flow.name || flow.id : ''; }).join(),
+        ...(now && { words: ActiveModel.saysOf(st, { now, question, lines, widthPx }) }),
       } };
   }));
   // All that follows is read at one moment, and not while main reads.
@@ -62,7 +65,7 @@ const CARDS = `(async () => {
   // As it is laid out: while it slides to its place it is elsewhere on the screen.
   const placeOf = (el) => { let px = 0; for (let at = el; at; at = at.offsetParent) px += at.offsetTop; return px; };
   const placed = [...document.querySelectorAll('#active-top > .active-cards > .session-item')].map((el) => ({
-    id: el.dataset.sessionId, grows: !!el.querySelector('.session-passage, .card-flow-lines:not([hidden])'), top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight, ...cards.find(({ id }) => id === el.dataset.sessionId),
+    id: el.dataset.sessionId, grows: !!el.querySelector('.session-passage'), flows: (stateForId(el.dataset.sessionId).workflows?.list || []).map(({ id }) => id).join(), top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight, ...cards.find(({ id }) => id === el.dataset.sessionId),
   }));
   const label = head?.querySelector('.fold-label').textContent || '';
   return {
@@ -83,7 +86,9 @@ const CARDS = `(async () => {
     actives: listed.filter(({ session }) => !session.archived && !Attempts.holds(session) && (activePtyIds.has(session.sessionId) || isSessionSetAside(session.sessionId) || responseReadySessions.has(session.sessionId))).map(({ session }) => session.sessionId),
     pinned: listed.filter(({ session }) => session.starred && (!session.archived || showArchived) && !Attempts.holds(session) && !isBehind(session)).map(({ session }) => session.sessionId),
     belongs: listed.filter(({ session }) => isListedAbove({ ...session, starred: 0 })).map(({ session }) => session.sessionId),
-    size2: box ? ActiveModel.sizeOf({ count: box.children.length, availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length }) : '',
+    isAll: filtered || ActiveTop.isOthersOpen(), pressed: document.querySelector('.list-switch [aria-pressed="true"]')?.dataset.view || '',
+    size2: !box ? '' : filtered || ActiveTop.isOthersOpen() ? 'line' : ActiveModel.planOf({ availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length, linePx: sidebarContent.clientWidth <= 300 ? 40 : 28,
+      cards: [...box.children].map((el) => ({ id: el.dataset.sessionId, flows: (stateForId(el.dataset.sessionId).workflows?.list || []).map(() => 0) })) }).size,
   };
 })()`;
 
@@ -128,6 +133,7 @@ function judgeCards(look) {
   }
   if (isOn && !look.filtered && look.unlisted.length) bad('an active session has no card', names(look.unlisted));
   if (isOn && differs(onTop, look.order)) bad('the cards are not in the order that was kept', `${names(onTop)}, and kept is ${names(inOrderOf(look.order, onTop))}`);
+  if (isOn && look.pressed !== (look.isAll ? 'all' : 'active')) bad('the switch shows another view', `"${look.pressed}" is pressed`);
   if (look.size !== look.size2) bad('the cards have another size', `they are "${look.size}" and not "${look.size2}"`);
   for (const { id, says, should } of look.cards) {
     for (const part of Object.keys(says || {})) {
@@ -166,8 +172,8 @@ function judgePlaces(was, look, { still = false, isNew = () => false, goesOn = (
   if (behind.length) bad('a new card is not the last', `${nameOf(look.onTop[oldest])} stands before ${names(behind)}`);
   if (!still) return found;
   if (was.keyboard && !look.keyboard) bad('the list lost the keyboard by itself', `it was on ${was.keyboard}`);
-  // Others came or went, or the room changed: then they get another size. A line for a workflow, or one that a search found, makes its card higher.
-  if (was.onTop.join() !== look.onTop.join() || was.size !== look.size || was.room !== look.room || was.scrolled !== look.scrolled || was.unlisted.join() !== look.unlisted.join() || [...was.cards, ...look.cards].some((card) => card.grows)) return found;
+  // Others came or went, or the room changed: then they get another size. A workflow makes its card higher, and so does a line that a search found.
+  if (was.onTop.join() !== look.onTop.join() || was.size !== look.size || was.room !== look.room || was.scrolled !== look.scrolled || was.unlisted.join() !== look.unlisted.join() || [...was.cards, ...look.cards].some((card) => card.grows) || was.cards.map(({ flows }) => flows).join('|') !== look.cards.map(({ flows }) => flows).join('|')) return found;
   const moved = look.cards.find((card, i) => card.top !== was.cards[i].top || card.height !== was.cards[i].height);
   if (moved) {
     const from = was.cards.find(({ id }) => id === moved.id);
@@ -212,6 +218,13 @@ function createCardHands({ run, tools, steps }) {
   }
 
   const hands = {
+    /** The two buttons over the list, or the key. */
+    async listView(page, { view, how }) {
+      if (how === 'key') return press(page, 'Ctrl+Shift+F');
+      await onSessions(page);
+      return click(page, `#list-switch-${view}`);
+    },
+
     others: async (page) => { await onSessions(page); return click(page, '#others-head:not(.is-found)'); },
 
     async onTop(page, { on }) {
@@ -296,19 +309,13 @@ function createCardHands({ run, tools, steps }) {
       return true;
     },
 
-    /** Workflows of a session as Claude Code writes them, and their line on the card. */
+    /** Workflows of a session as Claude Code writes them, and their bar on the card. */
     async flows(page, { n, act, at: number }) {
       await toCards(page, n);
-      // For all but the first there has to be a line. Main sees new workflows some seconds later.
-      const withLine = act === 'begin' ? null : await page.value(`(() => { const all = [...document.querySelectorAll('#active-top .card-flows:not([hidden])')].filter((el) => el.getClientRects().length); return all.length ? all[${n} % all.length].closest('.session-item').dataset.sessionId : null; })()`);
+      // For all but the first there has to be one. Main sees new workflows some seconds later.
+      const withLine = act === 'begin' ? null : await page.value(`(() => { const all = [...document.querySelectorAll('#active-top .card-flows')].filter((el) => el.textContent); return all.length ? all[${n} % all.length].closest('.session-item').dataset.sessionId : null; })()`);
       const id = withLine || await nth(page, n);
       if (!id) return false;
-      if (act === 'click') return click(page, `${rowOf(id)} .card-flows`);
-      if (act === 'Right' || act === 'Left') {
-        if (!await walkTo(page, id)) return false;
-        await page.key(`Arrow${act}`, { keyCode: act === 'Right' ? 39 : 37 });
-        return true;
-      }
       const dir = fileOf(id, '');
       if (!dir || !isStarted(id)) return false;
       const name = FLOWS[number % FLOWS.length], flow = `wf_${String(number % FLOWS.length).padStart(8, '0')}-abc`;
@@ -317,7 +324,10 @@ function createCardHands({ run, tools, steps }) {
       fs.mkdirSync(path.join(dir, 'workflows', 'scripts'), { recursive: true });
       fs.writeFileSync(path.join(dir, 'workflows', 'scripts', `${name}-${flow}.js`), '');
       const begun = fs.existsSync(journal) ? fs.readFileSync(journal, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
-      const lines = act === 'begin' ? [{ type: 'started', key: `k${number}` }, { type: 'started', key: `m${number}` }] : begun.filter(({ type }) => type === 'started').map(({ key }) => ({ type: 'result', key }));
+      const done = new Set(begun.filter(({ type }) => type === 'result').map(({ key }) => key));
+      const open = begun.filter(({ type, key }) => type === 'started' && !done.has(key)).map(({ key }) => ({ type: 'result', key }));
+      // More agents, one that is done, or all.
+      const lines = act === 'begin' || act === 'more' ? ['k', 'm'].map((letter) => ({ type: 'started', key: `${letter}${number}`, agentId: `a${letter}${number}`, label: `look at boat ${word(number)}` })) : act === 'done' ? open.slice(0, 1) : open;
       if (!lines.length) return false;
       fs.appendFileSync(journal, lines.map((line) => `${say(line)}\n`).join(''));
       return true;

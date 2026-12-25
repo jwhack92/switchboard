@@ -7,10 +7,10 @@ const assert = require('node:assert/strict');
 const { judgeCards, judgeOrders, judgePlaces, timeless } = require('../scripts/random-user/card-hands');
 const { makeSteps, KINDS, CARD_KINDS, SESSIONS, haveSessions } = require('../scripts/random-user/steps');
 
-const card = (id, at, more) => ({ id, top: 24 + at * 127, height: 121, grows: false, says: { state: 'Working 8m', context: '312K' }, should: { state: 'Working 9m', context: '312K' }, ...more });
+const card = (id, at, more) => ({ id, top: 24 + at * 127, height: 121, grows: false, flows: '', says: { state: 'Working 8m', context: '312K' }, should: { state: 'Working 9m', context: '312K' }, ...more });
 /** A window with three cards, a pinned line under them, and two others behind the line, which is closed. */
 const good = (more = {}) => ({
-  window: 1, isOn: true, isHeld: false, filtered: false, active: 'a', size: 'large', size2: 'large', scrolled: 0, room: 700, keyboard: '', order: ['a', 'b', 'c'],
+  window: 1, isOn: true, isHeld: false, filtered: false, active: 'a', size: 'large', size2: 'large', isAll: false, pressed: 'active', scrolled: 0, room: 700, keyboard: '', order: ['a', 'b', 'c'],
   cards: ['a', 'b', 'c'].map((id, i) => card(id, i)), drawn: ['a', 'b', 'c', 'p'], onTop: ['a', 'b', 'c'], pinnedOnTop: ['p'], isWhole: false, unlisted: [],
   label: 'All other sessions · 2 in 1 folder', shouldSay: { n: 2, folders: 1 }, all: ['a', 'b', 'c', 'p', 'x', 'y'], actives: ['a', 'b', 'c'], pinned: ['p'], belongs: ['a', 'b', 'c'], ...more,
 });
@@ -36,6 +36,7 @@ test('each rule finds what it is for', () => {
     ['the line counts wrong', { shouldSay: { n: 3, folders: 1 } }],
     ['the line counts wrong', { label: 'All other sessions · none in 0 folders' }],
     ['the cards have another size', { size2: 'two' }],
+    ['the switch shows another view', { isAll: true }],
     ['the cards are not in the order that was kept', { order: ['b', 'a', 'c'] }],
     ['a card says something else (context)', { cards: [card('a', 0, { should: { state: 'Working', context: '' } })] }],
     ['a card says something else (state)', { cards: [card('a', 0, { should: { state: 'Needs you', context: '312K' } })] }],
@@ -75,7 +76,8 @@ test('a card keeps its place, and in a step that does not touch the list its hei
   const higher = good({ cards: [card('a', 0, { height: 138 }), card('b', 1), card('c', 2)] });
   assert.deepEqual(places(higher, still), ['a card moved by itself']);
   assert.deepEqual(places(higher), [], 'somebody did something there');
-  assert.deepEqual(places(good({ cards: higher.cards.map((one) => ({ ...one, grows: true })) }), still), [], 'its workflows are open');
+  assert.deepEqual(places(good({ cards: higher.cards.map((one) => ({ ...one, grows: true })) }), still), [], 'a search found a line in it');
+  assert.deepEqual(places(good({ cards: higher.cards.map((one, i) => ({ ...one, flows: i ? '' : 'wf_1' })) }), still), [], 'a workflow began');
   assert.deepEqual(places(good(), still, good({ keyboard: 'si-b' })), ['the list lost the keyboard by itself']);
 });
 

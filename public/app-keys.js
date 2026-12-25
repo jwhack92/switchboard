@@ -32,6 +32,7 @@
     { id: 'new-window', key: withShift('KeyN'), name: 'New window' },
     { id: 'tear-off', key: withShift('KeyO'), name: 'Move this session to a new window' },
     { id: 'recent-files', key: withShift('KeyL'), name: 'Recent files of this session' },
+    { id: 'list-view', key: withShift('KeyF'), name: 'Sessions list: from Active to All with its search, and back' },
     { id: 'grid', key: withShift('KeyG'), name: 'Show or leave the session grid' },
     { id: 'session-prev', key: withShift('BracketLeft'), name: 'Previous open session' },
     { id: 'session-next', key: withShift('BracketRight'), name: 'Next open session' },

@@ -343,7 +343,8 @@ function renderProjects(projects, resort, all = projects) {
     return el;
   };
   const topChips = edgeChipsAt('top');
-  newSidebar.append(buildCountLine(), topChips);
+  const countLine = buildCountLine();
+  newSidebar.append(countLine, topChips);
 
   const byPath = new Map(projects.map((project) => [project.projectPath, project]));
   const paths = [...byPath.keys()];
@@ -359,6 +360,8 @@ function renderProjects(projects, resort, all = projects) {
   const anyFilterActive = filters.includes(true) || searchMatchIds !== null;
   // The active sessions as cards on top, and the pinned ones under them. The rest stands behind one line.
   const top = window.ActiveTop?.isOn() ? window.ActiveTop.take(all, { filtered: anyFilterActive, resort }) : null;
+  if (top) window.ActiveTop.addSwitch(countLine);
+  sidebarContent.classList.toggle('has-switch', !!top);    // the line is higher then
   const isShut = !!top && !anyFilterActive && !window.ActiveTop.isOthersOpen();
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder
@@ -596,7 +599,7 @@ function renderProjects(projects, resort, all = projects) {
 
   // Another filter or search is another list, asked for just now: it is there at
   // once, and nothing slides. So is the first one.
-  const view = [!!top, groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
+  const view = [!!top, isShut, groupBy, orderBy, showArchived, showStarredOnly, showRunningOnly, showTodayOnly, showScheduledOnly, ...(searchMatchIds ? [...searchMatchIds].sort() : ['all'])].join();
   // A row that moves takes the keyboard from the name being typed in it, and what
   // is there so far would be saved, and the rest typed into the session on screen.
   // startRename() draws what waited for it, also the answer of a search.

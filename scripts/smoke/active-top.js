@@ -2,8 +2,9 @@
 
 // A set of its own with `--all`: the active sessions on top of the list (public/active-top.js), with
 // real sessions, clicks and keys. Two are large cards that say what each is at, with its context
-// and its workflows; six have two lines, and more are rows. A card keeps its place whatever its
-// session does, a search leaves the cards alone, and all of it is there after a restart.
+// and a bar for each workflow; six have two lines, and more are rows. The buttons, the key and a
+// search show All, where each is one line, and Esc and Active go back. A card keeps its place
+// and its height whatever its session does, and all of it is there after a restart.
 // Alone: npm run smoke -- --active-top
 //
 // All other sets look at the list with this turned off (Page.open in app.js).
@@ -42,21 +43,35 @@ function write(run, session, type, content) {
     cwd: run[session.where], version: '2.1.0', timestamp: new Date().toISOString(), message: { role: type, content } })}\n`);
 }
 
-function writeFlows(run, session) {
-  const dir = dirOf(run, session);
-  fs.mkdirSync(path.join(dir, 'workflows', 'scripts'), { recursive: true });
-  FLOWS.forEach((name, i) => {
-    const id = `wf_0000000${i}-abc`;
-    fs.writeFileSync(path.join(dir, 'workflows', 'scripts', `${name}-${id}.js`), '');
-    fs.mkdirSync(path.join(dir, 'subagents', 'workflows', id), { recursive: true });
-    const lines = [...Array(i + 3).keys()].map((n) => ({ type: 'started', key: `k${n}` })).concat([...Array(i + 1).keys()].map((n) => ({ type: 'result', key: `k${n}` })));
-    fs.writeFileSync(path.join(dir, 'subagents', 'workflows', id, 'journal.jsonl'), lines.map((line) => `${q(line)}\n`).join(''));
-  });
+/** The files of workflow number i, as Claude Code writes them. */
+function flowFiles(run, session, i) {
+  const id = `wf_0000000${i}-abc`, dir = path.join(dirOf(run, session), 'subagents', 'workflows', id);
+  return { id, dir, journal: path.join(dir, 'journal.jsonl') };
+}
+const linesOf = (all) => all.map((line) => `${q(line)}\n`).join('');
+const began = (n) => ({ type: 'started', key: `k${n}`, agentId: `ab${n}`, label: `look at lamp ${n}` });
+const ended = (n) => ({ type: 'result', key: `k${n}`, agentId: `ab${n}`, result: 'done' });
+const numbers = (count) => [...Array(count).keys()];
+
+/** What an agent used, at the end of its own file. */
+function writeAgent(run, session, i, n, tokens) {
+  fs.appendFileSync(path.join(flowFiles(run, session, i).dir, `agent-ab${n}.jsonl`), linesOf([{ type: 'assistant', isSidechain: true, agentId: `ab${n}`, uuid: `${i}-${n}-${tokens}`,
+    timestamp: new Date().toISOString(), message: { role: 'assistant', model: 'claude-test', content: [{ type: 'text', text: 'I look at it.' }], usage: { input_tokens: tokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 } } }]));
+}
+
+function writeFlow(run, session, i) {
+  const { id, dir, journal } = flowFiles(run, session, i);
+  const scripts = path.join(dirOf(run, session), 'workflows', 'scripts');
+  for (const folder of [scripts, dir]) fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(scripts, `${FLOWS[i]}-${id}.js`), '');
+  for (const n of numbers(i + 3)) writeAgent(run, session, i, n, 10000);
+  fs.writeFileSync(journal, linesOf([...numbers(i + 3).map(began), ...numbers(i + 1).map(ended)]));
 }
 
 const card = ({ id }) => `#active-top #si-${id}`;
 const CARDS = `[...document.querySelectorAll('#active-top .active-cards > .session-item')]`;
 const PLACES = `(() => ${CARDS}.map((el) => { const at = el.getBoundingClientRect(); return [el.dataset.sessionId.slice(0, 4), at.top, at.height].map((n) => (typeof n === 'number' ? Math.round(n) : n)).join(); }))()`;
+const VIEW = `(() => ({ pressed: document.querySelector('.list-switch [aria-pressed="true"]').textContent, size: document.querySelector('.active-cards')?.dataset.size, isOpen: !!document.getElementById('others-list') }))()`;
 const partOf = (session, part) => `document.querySelector(${q(`${card(session)} ${part}`)})`;
 
 async function runChecks(run, out, results) {
@@ -71,6 +86,10 @@ async function runChecks(run, out, results) {
   const same = (what, now, before) => { if (q(now) !== q(before)) throw new Error(`${what}: ${q(now)}, before ${q(before)}`); };
   const count = (n) => page.waitFor(`${n} cards`, `${CARDS}.length === ${n}`);
   const [one, two] = SESSIONS;
+  const view = (what, wanted) => page.waitFor(what, `JSON.stringify(${VIEW}) === ${q(q(wanted))}`, 10000);
+  const ACTIVE = { pressed: 'Active', size: 'large', isOpen: false }, ALL = { pressed: 'All', size: 'line', isOpen: true };
+  /** How much higher the cards are than active-model.js counts them. */
+  const OFF = `(() => ${CARDS}.reduce((px, el) => px + el.offsetHeight + 6, 0) - ActiveTop.fit())()`;
 
   await check('nothing runs: one line for all sessions, and a click on it opens the folders and the older ones', async () => {
     [page] = await app.windows(1);
@@ -82,6 +101,7 @@ async function runChecks(run, out, results) {
     await picture();
     await page.click('.others-head', 'the line again');
     await page.waitFor('it to be closed', `!document.querySelector('#others-list')`);
+    if (await page.eval(`document.querySelectorAll('.list-switch button').length`) !== 2) throw new Error('there are no two buttons');
   });
 
   await check('two that run are large cards, with what each says, its place and its context', async () => {
@@ -95,7 +115,8 @@ async function runChecks(run, out, results) {
     write(run, one, 'user', 'Make the export keep the time zone');
     await page.waitFor('what it was asked, until it writes something', `${partOf(one, '.card-says')}.textContent === 'You: Make the export keep the time zone'`, 15000);
     write(run, one, 'assistant', [{ type: 'text', text: 'First I looked at the whole file.\n\nThe zone is lost when the date is written. I write it with its offset now, and then run the tests.' }]);
-    await page.waitFor('what it wrote', `${partOf(one, '.card-says')}.textContent.startsWith('The zone is lost')`, 15000);
+    await page.waitFor('what it wrote', `${partOf(one, '.card-says')}.textContent.includes('The zone is lost')`, 15000);
+    await page.waitFor('what it was asked under that', `${partOf(one, '.card-asked')}.textContent === 'You: Make the export keep the time zone'`, 15000);
     await page.waitFor('its place', `${partOf(one, '.card-place')}.textContent.startsWith('harbor')`);
     if (await page.eval(`${partOf(two, '.card-context')}.getClientRects().length`)) throw new Error('a bar for a context nobody knows');
     // What the hook ctx-handoff writes about a session, where main looks for it.
@@ -125,26 +146,88 @@ async function runChecks(run, out, results) {
     same('the cards moved after the answer', await page.eval(PLACES), before);
   });
 
-  await check('five workflows are one line, and a click on it opens a line for each in its place', async () => {
-    writeFlows(run, one);
-    await page.waitFor('the line', `${partOf(one, '.card-flows')}.textContent === '5 workflows · 10 agents running, 15 done'`, 20000);
+  await check('the buttons, the key and the line of all others change the view, and the mouse on All leads to the search', async () => {
+    await view('Active at first', ACTIVE);
+    const before = await page.eval(PLACES);
     const onScreen = await page.eval('activeSessionId');
-    await page.click(`${card(one)} .card-flows`, 'the workflows');
-    await page.waitFor('all five', `${partOf(one, '.card-flow-lines')}.children.length === 5 && !${partOf(one, '.card-flow-lines')}.hidden`);
-    same('their names', await page.eval(`[...document.querySelectorAll(${q(`${card(one)} .flow-name`)})].map((el) => el.textContent)`), FLOWS);
-    if (await page.eval('activeSessionId') !== onScreen) throw new Error('the click opened the session too');
-    await away();
+    await page.click('#list-switch-all', 'All');
+    await view('All', ALL);
+    await page.waitFor('the keyboard in the search box', `document.activeElement.matches(${q(SEARCH)})`);
     await picture();
-    // And with the keyboard.
-    await page.eval(`document.querySelector(${q(card(one))}).focus()`);
-    await page.key('ArrowLeft', { keyCode: 37 });
-    await page.waitFor('them closed', `${partOf(one, '.card-flow-lines')}.hidden`);
-    await page.key('ArrowRight', { keyCode: 39 });
-    await page.waitFor('them open', `!${partOf(one, '.card-flow-lines')}.hidden`);
+    await page.click('#list-switch-active', 'Active');
+    await view('Active', ACTIVE);
+    await away();
+    same('the cards are not as they were', await page.eval(PLACES), before);
+    await page.click('#others-head', 'the line of all others');
+    await view('All by the line', ALL);
+    await page.click('#others-head', 'the line again');
+    await view('Active by the line', ACTIVE);
+    // With the keyboard it stays on the button.
+    await page.eval(`document.getElementById('list-switch-all').focus()`);
+    await page.enter();
+    await view('All by Enter', ALL);
+    if (await page.eval('document.activeElement.id') !== 'list-switch-all') throw new Error('the keyboard left the button');
+    await page.key('F', { code: 'KeyF', keyCode: 70, modifiers: 10 });
+    // All was there already, so only the keyboard moves. From the search box it goes back.
+    await page.waitFor('the keyboard in the search box by the key', `document.activeElement.matches(${q(SEARCH)})`);
+    await view('All still', ALL);
+    await page.key('F', { code: 'KeyF', keyCode: 70, modifiers: 10 });
+    await view('Active by the key', ACTIVE);
+    if (await page.eval('activeSessionId') !== onScreen) throw new Error('another session came on screen');
+    await away();
+    await page.click(card(two), 'the card');
+    await hasKeyboard(page, two.id, 'after the views');
+    // The whole way from the session and back, with the key and with the mouse.
+    await page.key('F', { code: 'KeyF', keyCode: 70, modifiers: 10 });
+    await view('All from the session', ALL);
+    await page.waitFor('the keyboard in the search box again', `document.activeElement.matches(${q(SEARCH)})`);
+    await page.key('F', { code: 'KeyF', keyCode: 70, modifiers: 10 });
+    await view('Active again', ACTIVE);
+    await hasKeyboard(page, two.id, 'back by the key');
+    await page.click('#list-switch-all', 'All');
+    await page.click('#list-switch-active', 'Active');
+    await view('Active by the mouse', ACTIVE);
+    await hasKeyboard(page, two.id, 'back by the mouse');
+    await away();
+  });
+
+  await check('five workflows have a bar each, and no height changes with a count, a text or the number of agents', async () => {
+    for (const i of numbers(FLOWS.length)) writeFlow(run, one, i);
+    const names = `[...document.querySelectorAll(${q(`${card(one)} .flow-name`)})].map((el) => el.textContent)`;
+    const done = `[...document.querySelectorAll(${q(`${card(one)} .flow-done`)})].map((el) => el.textContent).join()`;
+    await away();
+    await page.waitFor('five bars', `${names}.length === 5`, 20000);
+    same('their names', (await page.eval(names)).sort(), [...FLOWS].sort());
+    const last = `[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].find((el) => el.textContent.startsWith(${q(FLOWS[4])}))`;
+    await page.waitFor('how far the last one is', `${last}.querySelector('.flow-done').textContent === '5/7'`, 10000);
+    same('its bar', await page.eval(`['role', 'aria-valuenow', 'aria-valuemax', 'aria-label'].map((name) => ${last}.querySelector('.flow-bar').getAttribute(name))`), ['progressbar', '5', '7', FLOWS[4]]);
+    await page.waitFor('its time and its tokens', `/^ · \\d+[sm]$/.test(${last}.querySelector('.flow-time').textContent) && ${last}.querySelector('.flow-tokens').textContent === ' · ↓ 70k tokens'`, 30000);
+    await page.waitFor('an agent at work', `${last}.querySelector('.flow-agent-name')?.textContent.startsWith('look at lamp')`, 20000);
+    const off = await page.eval(OFF);
+    if (Math.abs(off) > 1) throw new Error(`the cards are ${off} px higher than they are counted`);
+    await picture();
+    const before = await page.eval(PLACES);
+    const heights = () => page.eval(`[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].map((el) => el.offsetHeight)`);
+    const bars = await heights();
+    // More begin, then all end; and it writes a long text.
+    const { journal } = flowFiles(run, one, 4);
+    for (const n of numbers(6)) writeAgent(run, one, 4, 7 + n, 5000);
+    fs.appendFileSync(journal, linesOf(numbers(6).map((n) => began(7 + n))));
+    write(run, one, 'assistant', [{ type: 'text', text: 'The tests of the export pass now, those of the reports too. '.repeat(12).trim() }]);
+    await page.waitFor('six more', `${done}.includes('5/13')`, 20000);
+    await page.waitFor('the new text', `${partOf(one, '.card-says')}.textContent.startsWith('The tests of the export')`, 15000);
+    same('the cards moved for more agents', await page.eval(PLACES), before);
+    same('the bars moved for more agents', await heights(), bars);
+    fs.appendFileSync(journal, linesOf(numbers(7).map((n) => ended(5 + n))));
+    await page.waitFor('nearly all done', `${done}.includes('12/13')`, 20000);
+    await sleep(1200);
+    same('the cards moved when agents ended', await page.eval(PLACES), before);
+    same('the bars moved when agents ended', await heights(), bars);
+    await picture();
   });
 
   await check('after an hour of work a card still says for how long, a narrow list has cards of two lines, and high contrast has the bar', async () => {
-    const flows = { count: 12, started: 140, finished: 97, list: [] };
+    const flows = { count: 2, started: 140, finished: 97, list: [{ id: 'wf_a', name: 'a-workflow-with-a-rather-long-name', started: 100, finished: 90, startedMs: 1, tokens: 55200000, running: [{ name: 'an agent with a rather long name too', sinceMs: 1 }] }, { id: 'wf_b', started: 40, finished: 7 }] };
     // Drawn as sessionStateOf (session-state.js) answers it, for no session here works that long.
     await page.eval(`window.smokeState = [stateForSession, stateForId, handoffContextFill, listedFolderName];
       stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72, workflows: ${q(flows)} });
@@ -155,10 +238,21 @@ async function runChecks(run, out, results) {
     try {
       await page.waitFor('the words of its state', `${partOf(two, '.card-state')}.checkVisibility() && ${partOf(two, '.card-state')}.textContent.startsWith('Working')`, 3000);
       await wide('240px');
-      for (const data of ['two', 'large']) {
-        await page.eval(`document.querySelector('.active-cards').dataset.size = ${q(data)}`);
-        const px = await page.eval(`document.querySelector(${q(card(two))}).offsetHeight + 6 - ActiveModel.pxOf(${q(data)}, 1)`);
-        if (Math.abs(px) > 2) throw new Error(`${data}: a card is ${px} px higher than it is counted`);
+      // As large as they are, and in a low list.
+      for (const [data, high] of [['large', 900], ['two', 430]]) {
+        await size(1280, high);
+        await page.waitFor(`cards of the size ${data}`, `document.querySelector('.active-cards').dataset.size === ${q(data)}`, 5000);
+        const px = await page.eval(OFF);
+        if (Math.abs(px) > 2) throw new Error(`${data}: the cards are ${px} px higher than they are counted`);
+        const [over, least] = await page.eval(`[sidebarContent.scrollWidth - sidebarContent.clientWidth, Math.min(...${CARDS}.map((el) => el.querySelector('.card-says').clientWidth))]`);
+        if (over > 0 || least < 50) throw new Error(`${data}: ${over} px over the edge, and ${least} px for what a card says`);
+      }
+      await size(1280, 900);
+      // The name and how many are done stay to the last.
+      const gone = `['.flow-done', '.flow-word', '.flow-time'].filter((part) => !document.querySelector(${q(card(two))}).querySelector(part).getClientRects().length).join()`;
+      for (const [px, parts] of [['345px', ''], ['290px', '.flow-word'], ['240px', '.flow-word,.flow-time']]) {
+        await wide(px);
+        await page.waitFor(`a workflow at ${px} without "${parts}"`, `${gone} === ${q(parts)}`, 5000);
       }
       await wide('345px');
       await page.eval(`stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72 }); refreshSidebar(); 0`);
@@ -177,21 +271,34 @@ async function runChecks(run, out, results) {
       await picture();
     } finally {
       await page.send('Emulation.setEmulatedMedia', { features: [] });
+      await size(1280, 900);
       await page.eval(`[stateForSession, stateForId, handoffContextFill, listedFolderName] = smokeState; document.getElementById('sidebar').style.width = ''; refreshSidebar(); layoutSidebar(); 1`);
       await sleep(400);
     }
   });
 
-  await check('a search finds other sessions under the cards, which stay as they are', async () => {
+  await check('a search shows All while it is on, Escape brings the cards back, and so does Active', async () => {
     const before = await page.eval(PLACES);
-    await page.click(SEARCH, 'the search');
-    await page.send('Input.insertText', { text: 'invoice' });
-    await page.waitFor('what it found', `document.querySelector('.others-head')?.textContent === '6 sessions found.' && document.querySelectorAll('#others-list .session-item').length === 6`, 10000);
-    same('the cards moved', await page.eval(PLACES), before);
+    const search = async () => {
+      await page.click(SEARCH, 'the search');
+      await page.send('Input.insertText', { text: 'invoice' });
+      await page.waitFor('what it found', `document.querySelector('.others-head')?.textContent === '6 sessions found.' && document.querySelectorAll('#others-list .session-item').length === 6`, 10000);
+      await view('All while it is on', ALL);
+    };
+    await search();
+    if (await page.eval(`ActiveTop.isOthersOpen()`)) throw new Error('the search changed the view that is kept');
     await picture();
     await page.escape();
-    await page.waitFor('the line again', `document.querySelector('.others-head').textContent.includes('All other sessions') && !document.querySelector('#others-list')`);
+    await view('Active after Escape', ACTIVE);
+    await page.waitFor('the line again', `document.querySelector('.others-head').textContent.includes('All other sessions')`);
+    await away();
     same('the cards moved after the search', await page.eval(PLACES), before);
+    await search();
+    await page.click('#list-switch-active', 'Active');
+    await view('Active', ACTIVE);
+    if (await page.eval(`document.querySelector(${q(SEARCH)}).value`)) throw new Error('the text is still in the box');
+    await away();
+    same('the cards moved after Active', await page.eval(PLACES), before);
   });
 
   await check('six have two lines, moved with the mouse and the keys, and a second window has the same order', async () => {
@@ -248,13 +355,19 @@ async function runChecks(run, out, results) {
     await away();
     await page.waitFor('three or fewer', `${CARDS}.length === 3 && document.querySelector('.active-cards').dataset.size === 'large'`, 15000);
     const order = await page.eval(`localStorage.getItem('activeOrder')`);
+    await page.click('#list-switch-all', 'All');
+    await view('All', ALL);
     await page.eval('window.smokeOld = 1');
     await page.send('Page.reload');
     await page.waitFor('the cards after a reload', `!window.smokeOld && document.readyState === 'complete' && ${CARDS}.length === 3`, 20000);
     same('the order', await page.eval(`localStorage.getItem('activeOrder')`), order);
-    await page.waitFor('the workflows still open', `!${partOf(one, '.card-flow-lines')}.hidden`, 20000);
+    await view('All as before the reload', ALL);
+    await page.click('#list-switch-active', 'Active');
+    await view('Active', ACTIVE);
+    await page.waitFor('the workflows', `document.querySelectorAll(${q(`${card(one)} .flow-bar`)}).length === 5`, 20000);
+    await away();
     await picture();
   });
 }
 
-module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 240000 };
+module.exports = { projects: { harbor: 'harbor', lighthouse: 'lighthouse' }, fill, runChecks, totalMs: 300000 };
