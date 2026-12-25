@@ -12,7 +12,7 @@
 const { StringDecoder } = require('string_decoder');
 const { messageWords } = require('./values');
 const { RULES, readAnswer } = require('./ask-notes-text');
-const { flagsFor, asInput, troubleOf, createSpent } = require('./own-claude');
+const { flagsFor, WITHOUT_NOTES, asInput, troubleOf, createSpent } = require('./own-claude');
 
 const HELPER = 'ask-notes-warm'; // the name of the process in the registry (driver-custody.js)
 const IDLE_MS = 10 * 60_000;
@@ -71,6 +71,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
     run = null;
     if (!gone) return;
     log.info(`[ask-notes] the process ends (${why})${gone.isUp ? `, pid ${gone.child.pid}` : ''}`);
+    if (gone.isUp && turn) turn.wasEnded = true; // it had begun with what was sent
     if (gone.isUp) endChild(gone.child); // else as soon as it is there: started()
   }
 
@@ -78,7 +79,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
   function over(event) {
     const { askId, timers } = turn;
     for (const one of Object.values(timers)) clearTimeout(one);
-    if (turn.isSent && !turn.isCounted) used(turn.spent.lost());
+    if (turn.isSent && !turn.isCounted) used(turn.spent.lost(turn.wasEnded ? RULES.length + turn.message.length : 0));
     turn = null;
     clearTimeout(idle);
     if (run) idle = timer(() => drop('idle'), idleMs);
@@ -110,7 +111,7 @@ function createAnswerer({ launch, spawn, env, record, end, forget, haltedNow, ve
     const plan = launch(argsFor(model));
     if (plan.error) return { error: plan.error };
     const child = spawn(plan.file, plan.args, {
-      cwd: folder, env: { ...env, FORCE_COLOR: '0' }, stdio: ['pipe', 'pipe', 'pipe'],
+      cwd: folder, env: { ...env, ...WITHOUT_NOTES, FORCE_COLOR: '0' }, stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true, windowsVerbatimArguments: !!plan.verbatim,
       record: { ...record, cwd: folder, tag: HELPER, cmdlineNeedle: 'claude' },
     });

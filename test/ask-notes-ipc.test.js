@@ -39,7 +39,7 @@ async function setup(t, { stored = null, projects = [] } = {}) {
     getSetting: (key) => h.settings.get(key) ?? null, setSetting: (key, value) => h.settings.set(key, value),
     driverStore: { isHalted: () => ({ halted: h.isHalted, reason: 'by hand' }), appendEvent: (...event) => h.events.push(event), paths: () => ({ dir: at() }) },
     custody: { endChild: (child) => { h.ended.push(child.pid); child.kill('SIGKILL'); }, unregister() {} },
-    findRows: (_type, [word]) => folders.flatMap((dir) => fs.readdirSync(dir).filter((name) => name.endsWith('.md')).map((name) => path.join(dir, name))).filter((file) => fs.readFileSync(file, 'utf8').toLowerCase().includes(word)),
+    findRows: (_type, [word]) => folders.filter((dir) => fs.existsSync(dir)).flatMap((dir) => fs.readdirSync(dir).filter((name) => name.endsWith('.md')).map((name) => path.join(dir, name))).filter((file) => fs.readFileSync(file, 'utf8').toLowerCase().includes(word)),
     projectFolders: () => projects.map((name) => at(name)), env: process.env, home: at(),
     claudeProgram: () => h.claude, programs: [{ file: process.execPath, before: [STANDIN] }],
     // The registry of running programs has tests of its own (driver-custody.test.js).
@@ -93,6 +93,9 @@ test('no claude, all starts stopped, no knowledge folder', async (t) => {
   h.claude = process.execPath;
   h.isHalted = true;
   assert.equal((await h.ask('state')).canAnswer, false);
+  fs.renameSync(h.at('app', 'notes'), h.at('app', 'away'));
+  await h.knowledge.refresh();
+  assert.deepEqual([(await h.ask('find', { question: 'pump' })).notes, (await h.ask('find', { question: 'pump' })).why], [[], 'This folder does not answer now.'], 'not that no note has it');
   h.folders.length = 0;
   assert.equal((await h.ask('state')).folder, null);
   assert.deepEqual(await h.ask('find', { question: 'x' }), { ok: false, error: 'There is no knowledge folder yet.' });

@@ -83,6 +83,11 @@ test('what a question cost is told once, also of one that was stopped', async ()
   h.answerer.end();
   assert.deepEqual(h.used.map((one) => [one.model, one.input, one.output]), [['small', 900, 50], ['small', 900, 3]]);
   assert.equal(h.used[0].usd, 0.25);
+  // Stopped before it said how much it read: about what was sent.
+  const soon = setup();
+  await soon.ask(1);
+  soon.answerer.stop(1);
+  assert.ok(soon.used[0].input > 100, JSON.stringify(soon.used));
 });
 
 test('a follow-up goes to the same process, a new question to a fresh one', async () => {
