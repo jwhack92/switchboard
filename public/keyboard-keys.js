@@ -87,7 +87,7 @@
       { id: 'graph-zoom', key: '`+`, `-`, `0`', mac: 'same', what: 'Zoom in, zoom out, fit the picture to the window', where: 'Graph of the notes', from: ['note-graph-view: + = - 0'] },
     ] },
     { place: 'Agents', keys: [
-      { id: 'agent-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the agents. `Enter` shows the conversation of one', where: 'List of agents', from: ['agents-page: ArrowUp ArrowDown Home End'] },
+      { id: 'agent-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through the agents and workflows. `Enter` shows the one that has the keyboard', where: 'List of agents', from: ['agents-page: ArrowUp ArrowDown Home End'] },
     ] },
     { place: 'Ask the knowledge base', keys: [
       { id: 'ask-send', key: '`Enter`', mac: 'same', what: 'Ask. `Shift+Enter`: new line', where: 'Question field of Ask the knowledge base', from: ['ask-page: Enter'] },

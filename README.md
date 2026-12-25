@@ -127,7 +127,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Up`, `Down`, `Left`, `Right` | same | Go to the next note on that side. `Home`: to the open one, or the one with the most links | Graph of the notes |
 | `Enter` | same | Open the note. In the filter: go to the picture | Graph of the notes |
 | `+`, `-`, `0` | same | Zoom in, zoom out, fit the picture to the window | Graph of the notes |
-| `Up`, `Down`, `Home`, `End` | same | Go through the agents. `Enter` shows the conversation of one | List of agents |
+| `Up`, `Down`, `Home`, `End` | same | Go through the agents and workflows. `Enter` shows the one that has the keyboard | List of agents |
 | `Enter` | same | Ask. `Shift+Enter`: new line | Question field of Ask the knowledge base |
 | `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown` | same | Go to a row. With `Shift`: choose up to there | Tidy up sessions |
 | `Space` | same | Choose the session, or not | Tidy up sessions |

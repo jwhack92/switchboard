@@ -10,6 +10,14 @@
 - **B** sets a bookmark on a message, with a note if you want one; **Bookmarks** lists them; the button is there once there is one.
 - Mermaid diagrams are drawn, here and in the preview of Markdown files.
 
+## One session: its agents and workflows
+
+**Agents** behind **…** in the terminal header, in the menu of a session, or `Ctrl+Shift+X`, lists the agents of a session, those that run on top: what each did last, for how long it runs or how it ended. A click shows its conversation, which grows while it runs, with its task and its last answer.
+
+- A click on a workflow, there or on the card of its session, opens the page of that workflow: what it is for, how it goes, how many agents are done, run or failed, its tokens, and a bar for each phase, also for those that have not begun. Once it ended its result is there, its log, and the error when it failed.
+- The list beside it has only its phases and agents then. A click on a phase goes to it in the list, a click on an agent shows that agent, and a click on the name of the workflow over the list brings the overview back. **All agents** leads to the whole list.
+- What it is for and its phases come from the start of its script, which is only read and never run. When that is nowhere to be found, the page shows what its agents do.
+
 ## One session: Changed files
 
 **Changed files** is a button in the terminal header, and an entry in the right-click menu of a session. It lists the files the session and its agents changed or read with the file tools, and leads from a change to its place in the message history.
