@@ -352,7 +352,7 @@
     return [...box.children];
   }
 
-  /** The agents and the workflows. A workflow or an agent that is gone leaves its lines empty until there is a new plan. */
+  /** How many agents, and the workflows. One that is gone leaves its lines empty until there is a new plan. */
   function paintFlows(item, st, room) {
     const find = (className) => item.querySelector('.' + className);
     const nowMs = Date.now();
@@ -374,19 +374,18 @@
       const tokens = make('span', 'flow-tokens', meter);
       make('span', 'flow-number', tokens);
       make('span', 'flow-word', tokens);
-      make('div', 'flow-agents', el);
     });
     all.forEach((el, i) => {
       const isRest = i === room.flows;
       const className = 'card-flow' + (isRest ? ' is-more' : room.isLine ? ' is-line' : '');
       if (el.className !== className) el.className = className;
-      paintFlow(el, isRest ? null : flows[i], isRest ? 0 : room.agents[i], nowMs);
+      paintFlow(el, isRest ? null : flows[i], nowMs);
       const left = flows.length - room.flows;
       if (isRest) say(el.querySelector('.flow-name'), left > 0 ? `and ${left} more` : '');
     });
   }
 
-  function paintFlow(el, flow, lines, nowMs) {
+  function paintFlow(el, flow, nowMs) {
     const find = (className) => el.querySelector('.' + className);
     const text = flow ? Model.flowText(flow, nowMs) : { done: '', time: '', tokens: '' };
     const name = flow ? flow.name || flow.id : '';
@@ -409,16 +408,6 @@
     } else for (const key of ['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) bar.removeAttribute(key);
     const width = `${flow?.started ? Math.min(100, Math.floor(100 * flow.finished / flow.started)) : 0}%`;
     if (bar.firstElementChild.style.width !== width) bar.firstElementChild.style.width = width;
-    const box = find('flow-agents');
-    inBox(box, lines, () => {
-      const line = make('div', 'flow-agent', box);
-      make('span', 'flow-agent-name', line);
-      make('span', 'flow-agent-time', line);
-    }).forEach((line, i) => {
-      const agent = flow?.running?.[i];
-      say(line.firstElementChild, agent?.name || '');
-      say(line.lastElementChild, agent ? Model.spanText(agent.sinceMs, nowMs) : '');
-    });
   }
 
   function paintState(item, st, session) {
@@ -608,15 +597,12 @@
     const hasAsked = !text && !!Model.askedOf(fact.now, says);
     const phase = Model.phaseOf(st);
     return {
-      id, title, context: fact.hasContext, flows: list.map((flow) => flow.running?.length || 0), list,
+      id, title, context: fact.hasContext, flows: list.length,
       ...(text ? { lines: Math.max(1, needed), held: 2, now: hasNow, next: !!text.next } : Model.linesFor(needed, hasAsked)),
       // Without how many agents are at work, and without what it says while it works: that changes all the time.
       key: [id, title, text?.atMs || 0, phase, hasNow, phase === 'attention' ? fact.question : '', st.errorText || '', text ? '' : [fact.readIn, !!says, hasAsked], fact.hasContext, ...list.map((flow) => flow.id)],
     };
   }
-
-  /** Whether a workflow has got agents that its card is to have lines for. */
-  const hasNewAgents = ({ id, list = [] }) => list.some((flow) => Model.agentsCame(flow.running?.length || 0, plan.agents.get(`${id} ${flow.id}`), flow.startedMs, Date.now()));
 
   /** The plan for what is on top now. The one that is there, when nothing of what it goes by has changed. */
   function planNow(cards) {
@@ -626,10 +612,9 @@
     const linePx = listPx <= FOLDER_UNDER_PX ? 40 : 28;
     const wants = showsAll() ? [] : [...cards.children].map((item) => wantOf(item, listPx - (list.parentElement.clientWidth <= NARROW_PX ? EDGES_PX.narrow : EDGES_PX.wide)));
     const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, cards.children.length, wants.map((want) => want.key)]);
-    if (key === plan.key && !wants.some(hasNewAgents)) return plan;
+    if (key === plan.key) return plan;
     const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, cards: wants });
-    const agents = new Map(wants.flatMap(({ id, list = [] }) => list.map((flow) => [`${id} ${flow.id}`, flow.running?.length || 0])));
-    return { size, key, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])), agents };
+    return { size, key, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])) };
   }
 
   /** Gives the cards their size, and answers what they take of the height of the list: 0 when they are rows as the others. */

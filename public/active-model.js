@@ -12,7 +12,6 @@
   const ROW_PX = 19;         // Now, and Next
   const FLOW_PX = 56;        // a workflow: its name, and the bar with its numbers under it
   const FLOW_LINE_PX = 34;   // the same in one line
-  const AGENT_PX = 17;       // one agent under it
   const MORE_PX = 20;        // "and 3 more"
   const CONTEXT_PX = 21;
   const TWO_PX = 62;
@@ -21,36 +20,27 @@
   const ELSE_PX = 65;        // what the count line and the line of all others take, with their edges
   const PINNED_COUNTED = 4;  // more of them do not make the cards small: the list scrolls
   const FLOWS_MOST = 6;
-  const AGENTS_MOST = 3;
   const SAYS_MOST = 3;
   const KEPT_MOST = 200;
 
   const sum = (numbers) => numbers.reduce((all, n) => all + n, 0);
-  const cardPx = ({ title, lines, asks, now, next, context, flows, isLine, agents, isMore }) => CARD_PX + title * TITLE_PX
+  const cardPx = ({ title, lines, asks, now, next, context, flows, isLine, isMore }) => CARD_PX + title * TITLE_PX
     + (lines || asks ? SAYS_PX : 0) + (lines + (asks ? 1 : 0)) * LINE_PX + (now ? ROW_PX : 0) + (next ? ROW_PX : 0)
-    + flows * (isLine ? FLOW_LINE_PX : FLOW_PX) + sum(agents) * AGENT_PX + (isMore ? MORE_PX : 0) + (context ? CONTEXT_PX : 0);
+    + flows * (isLine ? FLOW_LINE_PX : FLOW_PX) + (isMore ? MORE_PX : 0) + (context ? CONTEXT_PX : 0);
 
-  /** One agent fewer under the workflow that has the most of them, the last one first, when it has more than that. */
-  const agentsTo = (most) => (card) => {
-    const at = card.agents.lastIndexOf(Math.max(...card.agents));
-    if (!(card.agents[at] > most)) return false;
-    card.agents[at] -= 1;
-    return true;
-  };
   const linesTo = (most) => (card) => card.lines > most && !!(card.lines -= 1);
   const without = (part) => (card) => { const had = card[part]; card[part] = false; return had; };
   const flowsTo = (most) => (card) => {
     if (card.flows <= most) return false;
     card.flows -= 1;
-    card.agents.pop();
     return card.isMore = true;
   };
   // What is given up when there is no room for all of it, and in this order.
   const GIVES_UP = [
-    without('asks'), agentsTo(2), agentsTo(1), linesTo(2),
+    without('asks'), linesTo(2),
     // In all cards at once: a workflow that looks another way in the next card reads as something else.
     (_, all) => { const long = all.filter((card) => card.flows > 0 && !card.isLine); for (const card of long) card.isLine = true; return long.length > 0; },
-    agentsTo(0), flowsTo(3), without('next'), without('now'), flowsTo(1),
+    flowsTo(3), without('next'), without('now'), flowsTo(1),
     // In all at once too. One that is nearly full says so in its band then.
     (_, all) => { const had = all.filter((card) => card.context); for (const card of had) card.context = false; return had.length > 0; },
     linesTo(1),
@@ -64,20 +54,17 @@
    *     lines       of where it stands, up to three; asks: whether "You: …" stands under that
    *     held        so many of them are counted in any case: a text that gets a second line changes no other card
    *     now, next   whether it has a line for each; context: whether it knows how full that is
-   *     flows       for each workflow how many agents are at work
-   * { size, cards: [{ id, title, lines, asks, now, next, context, flows, isLine, agents, isMore }] }
+   *     flows       how many workflows run
+   * { size, cards: [{ id, title, lines, asks, now, next, context, flows, isLine, isMore }] }
    *   size     'large', 'two' or 'line'. One card alone is never less than two lines: there is always room for it
-   *   flows    so many workflows are shown, isLine: with the bar beside the name, and agents: the lines under each.
-   *            isMore: one line stands for the rest
+   *   flows    so many workflows are shown, isLine: with the bar beside the name. isMore: one line stands for the rest
    */
   function planOf({ availablePx, pinned = 0, linePx = 28, cards }) {
     const room = availablePx - ELSE_PX - Math.min(pinned, PINNED_COUNTED) * linePx;
     const count = cards.length;
-    const all = cards.map(({ id, title = 1, lines = 0, held = 0, asks = false, now = false, next = false, context = false, flows = [] }) => {
-      const shown = Math.min(flows.length, FLOWS_MOST);
-      return { id, title, lines: Math.min(Math.max(lines, held), SAYS_MOST), asks, now, next, context, flows: shown, isLine: false,
-        agents: flows.slice(0, shown).map((n) => Math.min(n, AGENTS_MOST)), isMore: flows.length > shown };
-    });
+    const all = cards.map(({ id, title = 1, lines = 0, held = 0, asks = false, now = false, next = false, context = false, flows = 0 }) => ({
+      id, title, lines: Math.min(Math.max(lines, held), SAYS_MOST), asks, now, next, context, flows: Math.min(flows, FLOWS_MOST), isLine: false, isMore: flows > FLOWS_MOST,
+    }));
     if (count > WORDS_MOST) return { size: 'line', cards: all };
     const over = () => sum(all.map(cardPx)) > room;
     for (const giveUp of GIVES_UP) {
@@ -123,15 +110,6 @@
 
   /** The lines for what a card says while no model wrote it: { lines, asks }. None for what is not there: a line without words is only a gap. */
   const linesFor = (needed, hasAsked) => ({ lines: Math.min(SAYS_MOST, needed), asks: hasAsked });
-
-  const AGENTS_COME_MS = 60000;
-  /**
-   * Whether a workflow gets more lines for its agents than it has. A card does not grow with every agent that
-   * starts: only for the first one, and in the minute in which the workflow itself comes, for they start one by one.
-   *   now   how many are at work; had: how many were when its lines were given, undefined for a new one
-   */
-  const agentsCame = (now, had, startedMs, nowMs) => Math.min(now, AGENTS_MOST) > (had ?? -1)
-    && (!had || (Number.isFinite(startedMs) && nowMs - startedMs < AGENTS_COME_MS));
 
   const HUES = 8;
   /**
@@ -312,7 +290,7 @@
   const agentsText = (st) => (st.agents > 0 ? count(st.agents, 'agent') : '');
 
   const api = {
-    planOf, pxOf, linesGuessed, linesFor, agentsCame, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, spanText, agentsText, WORDS_MOST,
+    planOf, pxOf, linesGuessed, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, spanText, agentsText, WORDS_MOST,
   };
   if (typeof window !== 'undefined') window.ActiveModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

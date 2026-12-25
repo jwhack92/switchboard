@@ -214,7 +214,7 @@ async function runChecks(run, out, results) {
     await away();
   });
 
-  await check('five workflows have a bar each, and no height changes with a count, a text or the number of agents', async () => {
+  await check('five workflows have a bar each, no agent has a line, and no height changes with a count or a text', async () => {
     for (const i of numbers(FLOWS.length)) writeFlow(run, one, i);
     const names = `[...document.querySelectorAll(${q(`${card(one)} .flow-name`)})].map((el) => el.textContent)`;
     const done = `[...document.querySelectorAll(${q(`${card(one)} .flow-done`)})].map((el) => el.textContent).join()`;
@@ -225,13 +225,12 @@ async function runChecks(run, out, results) {
     await page.waitFor('how far the last one is', `${last}.querySelector('.flow-done').textContent === '5/7'`, 10000);
     same('its bar', await page.eval(`['role', 'aria-valuenow', 'aria-valuemax', 'aria-label'].map((name) => ${last}.querySelector('.flow-bar').getAttribute(name))`), ['progressbar', '5', '7', FLOWS[4]]);
     await page.waitFor('its time and its tokens', `/^ · \\d+[sm]$/.test(${last}.querySelector('.flow-time').textContent) && ${last}.querySelector('.flow-tokens').textContent === ' · ↓ 70k tokens'`, 30000);
-    await page.waitFor('an agent at work', `${last}.querySelector('.flow-agent-name')?.textContent.startsWith('look at lamp')`, 20000);
+    same('the names of its agents', await page.eval(`${last}.textContent.includes('look at lamp')`), false);
     const off = await page.eval(OFF);
     if (Math.abs(off) > 1) throw new Error(`the cards are ${off} px higher than they are counted`);
     await picture();
     const { journal } = flowFiles(run, one, 4);
     for (const n of numbers(6)) writeAgent(run, one, 4, 7 + n, 5000);
-    // Each gets the lines for its first three agents, for they come right after it.
     fs.appendFileSync(journal, linesOf(numbers(3).map((n) => began(7 + n))));
     await page.waitFor('three more', `${done}.includes('5/10')`, 20000);
     await sleep(1200);
@@ -254,7 +253,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('after an hour of work a card still says for how long, a narrow list has cards of two lines, and high contrast has the bar', async () => {
-    const flows = { count: 2, started: 140, finished: 97, list: [{ id: 'wf_a', name: 'a-workflow-with-a-rather-long-name', started: 100, finished: 90, startedMs: 1, tokens: 55200000, running: [{ name: 'an agent with a rather long name too', sinceMs: 1 }] }, { id: 'wf_b', started: 40, finished: 7 }] };
+    const flows = { count: 2, started: 140, finished: 97, list: [{ id: 'wf_a', name: 'a-workflow-with-a-rather-long-name', started: 100, finished: 90, startedMs: 1, tokens: 55200000 }, { id: 'wf_b', started: 40, finished: 7 }] };
     // Drawn as sessionStateOf (session-state.js) answers it, for no session here works that long.
     await page.eval(`window.smokeState = [stateForSession, stateForId, handoffContextFill, listedFolderName];
       stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72, workflows: ${q(flows)} });

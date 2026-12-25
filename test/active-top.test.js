@@ -458,7 +458,7 @@ test('the context is a short bar with its numbers beside it, up to where the ses
   assert.equal(page.part('a', '.card-foot').hidden, true, 'no empty line where it is not known');
 });
 
-const flow = (id, more = {}) => ({ id, name: `name of ${id}`, started: 9, finished: 3, startedMs: now - 5 * 60000, tokens: 310000, running: [{ name: 'read the tides', sinceMs: now - 65000 }, { name: 'paint', sinceMs: now - 125000 }], ...more });
+const flow = (id, more = {}) => ({ id, name: `name of ${id}`, started: 9, finished: 3, startedMs: now - 5 * 60000, tokens: 310000, ...more });
 
 /** The state of 'run' with these workflows, as signals-client.js answers. */
 function withFlows(list, height, more = {}) {
@@ -470,10 +470,10 @@ function withFlows(list, height, more = {}) {
   return Object.assign(page, { set, state });
 }
 
-test('a workflow has its numbers, a bar and the agents at work', () => {
+test('a workflow has its numbers and a bar, and does not name its agents', () => {
   const page = withFlows([flow('w1')]);
   assert.deepEqual([page.texts('run', '.flow-name'), page.part('run', '.flow-head').textContent], [['name of w1'], 'name of w13/9 · 5m · ↓ 310k tokens']);
-  assert.deepEqual([page.texts('run', '.flow-agent-name'), page.texts('run', '.flow-agent-time')], [['read the tides', 'paint'], ['1m', '2m']]);
+  assert.equal(page.part('run', '.card-flow').textContent, 'name of w13/9 · 5m · ↓ 310k tokens');
   const bar = page.part('run', '.flow-bar');
   assert.deepEqual(['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow'].map((key) => bar.getAttribute(key)), ['progressbar', 'name of w1', '0', '9', '3']);
   assert.equal(bar.firstElementChild.style.width, '33%');
@@ -483,22 +483,17 @@ test('a workflow has its numbers, a bar and the agents at work', () => {
 test('it also works without what an older version of main does not say', () => {
   const page = withFlows([{ id: 'w1', started: 2, finished: 0 }]);
   assert.equal(page.part('run', '.flow-head').textContent, 'w10/2');
-  assert.deepEqual(page.texts('run', '.flow-agent-name'), []);
 });
 
-test('no height changes when a count, a text or the number of agents changes, and one that waits for the pointer keeps the old plan', async () => {
+test('no height changes when a count or a text changes, and one that waits for the pointer keeps the old plan', async () => {
   let now = { ...NOW, asked: '' };
   const page = withFlows([flow('w1')], 640, { api: { sessionNow: async () => now, sessionBranch: async () => null } });
   await readWords();
-  const heights = () => [page.fit({ hold: false }), page.part('run', '.card-flow-list').children.length, page.texts('run', '.flow-agent-name').length, page.byId('si-run').style['--lines']];
+  const heights = () => [page.fit({ hold: false }), page.part('run', '.card-flow-list').children.length, page.byId('si-run').style['--lines']];
   const before = heights();
-  page.set([flow('w1', { started: 40, finished: 20, running: [] })]);
+  page.set([flow('w1', { started: 40, finished: 20 })]);
   page.context.ActiveTop.signalled('run');
   assert.equal(page.part('run', '.flow-done').textContent, '20/40', 'without a draw of the list');
-  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['', '']);
-  page.draw();
-  assert.deepEqual(heights(), before);
-  page.set([flow('w1', { running: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] })]);
   page.draw();
   assert.deepEqual(heights(), before);
   // It writes much more than before.
@@ -519,25 +514,11 @@ test('no height changes when a count, a text or the number of agents changes, an
   assert.equal(page.part('run', '.card-flow-list').children.length, 1);
   assert.notDeepEqual(heights(), before);
   assert.deepEqual(page.texts('run', '.flow-name'), ['name of w1', 'name of w2']);
-  assert.equal(page.texts('run', '.flow-agent-name').length, 4, 'two at work in each');
   // One that ended under the pointer leaves its lines empty.
   page.set([flow('w2')]);
   page.draw();
   page.fit({ hold: true });
   assert.deepEqual([page.texts('run', '.flow-name'), page.part('run', '.card-flow-list').children[1].querySelector('.flow-bar').getAttribute('role')], [['name of w2', ''], null]);
-});
-
-test('a workflow that has only begun gets the lines for its agents once the first is at work', () => {
-  const page = withFlows([flow('w1', { running: [] })]);
-  assert.equal(page.texts('run', '.flow-agent-name').length, 0);
-  page.set([flow('w1')]);
-  page.draw();
-  page.fit();
-  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['read the tides', 'paint']);
-  page.set([flow('w1', { running: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] })]);
-  page.draw();
-  page.fit();
-  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['a', 'b'], 'and none for more of them');
 });
 
 test('nine workflows are six and a line for the rest', () => {
@@ -614,18 +595,6 @@ test('at the end of a turn the answer gets the lines it needs, also without a mo
   words = { ...words, asks: '', said: LONG };
   await page.set({ state: 'ready' });
   assert.deepEqual([page.lines('run')[0], page.room()[0]], [LONG, 3]);
-});
-
-test('agents that start right after their workflow get their lines without a draw of the list', () => {
-  const at = (n) => flow('w1', { startedMs: Date.now() - 3000, running: ['a', 'b', 'c', 'd'].slice(0, n).map((name) => ({ name })) });
-  const page = withFlows([at(1)], 900);
-  page.context.layoutSidebar = () => page.fit();
-  page.set([at(4)]);
-  page.context.ActiveTop.signalled('run');
-  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['a', 'b', 'c']);
-  page.set([at(1)]);
-  page.context.ActiveTop.signalled('run');
-  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['a', '', ''], 'one that ends changes no height');
 });
 
 test('main hears at once that the list cannot be seen, and that it can again', async () => {

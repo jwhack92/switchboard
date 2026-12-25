@@ -149,9 +149,6 @@
 .flow-fill, .card-fill { display: block; height: 100%; border-radius: 3px; }
 .flow-fill { background: var(--project); }
 .flow-bar.is-empty { visibility: hidden; }
-.flow-agent { display: flex; gap: 8px; height: 17px; line-height: 17px; white-space: nowrap; }
-.flow-agent-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.flow-agent-time { flex: none; color: var(--c-quiet-72c); font-variant-numeric: tabular-nums; }
 .card-flow.is-line { margin-top: 6px; padding: 5px 9px; }
 .is-line .flow-head { display: flex; align-items: center; gap: 10px; height: 18px; }
 .is-line .flow-name { flex: 0 1 auto; min-width: 48px; }
