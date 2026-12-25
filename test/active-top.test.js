@@ -196,3 +196,146 @@ test('for a screen reader what the line of all others opens is one level below i
   page.search(['c']);
   assert.deepEqual([level('#others-list .project-header'), level('#si-c')], ['1', '2']);
 });
+
+// --- Active and All ---
+
+/** One that the list has the room of: the heights are in active-model.js. */
+function sized(more = {}, height = 900) {
+  const page = boot({ api: { sessionNow: async () => null, sessionBranch: async () => null }, ...more });
+  Object.assign(page.list, { clientHeight: height, clientWidth: 420 });
+  page.context.sessionMap = new Map(page.projects.flatMap((p) => p.sessions).map((s) => [s.sessionId, s]));
+  const fit = (options) => page.context.ActiveTop.fit(options);
+  const part = (id, name) => page.byId(`si-${id}`).querySelector(name);
+  fit();
+  return Object.assign(page, { fit, part, size: () => page.list.querySelector('.active-cards').dataset.size,
+    texts: (id, name) => page.byId(`si-${id}`).querySelectorAll(name).map((el) => el.textContent),
+    pressed: () => page.list.querySelectorAll('.list-switch button').filter((el) => el.getAttribute('aria-pressed') === 'true').map((el) => el.textContent) });
+}
+
+const clickSwitch = (page, view, detail = 1) => page.page.dispatch(page.byId(`list-switch-${view}`), { type: 'click', detail });
+
+test('two buttons switch between the views, which are kept as the line of all others is', () => {
+  const stored = {};
+  const page = sized({ stored });
+  assert.deepEqual([page.pressed(), page.size(), !!page.byId('others-list')], [['Active'], 'large', false]);
+  clickSwitch(page, 'all');
+  page.fit();
+  assert.deepEqual([page.pressed(), page.size(), !!page.byId('others-list'), stored.othersOpen], [['All'], 'line', true, '1']);
+  assert.deepEqual(page.cards(), ['run', 'a']);
+  clickSwitch(page, 'active');
+  page.fit();
+  assert.deepEqual([page.pressed(), page.size(), !!page.byId('others-list'), stored.othersOpen], [['Active'], 'large', false, '0']);
+  // And the line itself.
+  page.click('others-head');
+  assert.deepEqual(page.pressed(), ['All']);
+});
+
+test('the mouse on All leads to the search box, and a key leaves the keyboard on the button', () => {
+  const page = sized();
+  let asked = 0;
+  page.context.searchInput.focus = () => { asked += 1; };
+  clickSwitch(page, 'all', 0);
+  assert.equal(asked, 0);
+  clickSwitch(page, 'active');
+  assert.equal(asked, 0);
+  clickSwitch(page, 'all');
+  assert.equal(asked, 1);
+});
+
+test('a search shows All while it is on, whatever is kept', () => {
+  const stored = {};
+  const page = sized({ stored });
+  page.context.searchInput.value = 'c';
+  page.search(['c']);
+  page.fit();
+  assert.deepEqual([page.pressed(), page.size(), stored.othersOpen], [['All'], 'line', undefined]);
+  page.search(null);
+  page.fit();
+  assert.deepEqual([page.pressed(), page.size()], [['Active'], 'large']);
+  // Pressed while one is on: All leaves the search, and Active takes it back.
+  page.search(['c']);
+  clickSwitch(page, 'all');
+  assert.deepEqual([page.below(), stored.othersOpen], [['c'], '1']);
+  clickSwitch(page, 'active');
+  assert.deepEqual([page.context.searchInput.value, page.pressed(), page.below()], ['', ['Active'], []]);
+});
+
+test('Active takes the filters back in the way of the View menu', () => {
+  const page = sized();
+  page.context.showTodayOnly = true;
+  page.context.window.ViewMenu = { clearFilters: () => { page.context.showTodayOnly = false; page.draw(); } };
+  page.draw();
+  assert.deepEqual(page.pressed(), ['All']);
+  clickSwitch(page, 'active');
+  assert.deepEqual([page.pressed(), page.context.showTodayOnly], [['Active'], false]);
+});
+
+test('with the cards turned off there is no switch, and with nothing on top there is one', () => {
+  const page = sized();
+  assert.ok(page.list.classList.contains('has-switch'));
+  page.context.ActiveTop.toggle();
+  assert.deepEqual([page.pressed(), page.list.classList.contains('has-switch')], [[], false]);
+  assert.deepEqual(boot({ running: [] }).list.querySelectorAll('.list-switch button').length, 2);
+});
+
+const flow = (id, more = {}) => ({ id, name: `name of ${id}`, started: 9, finished: 3, startedMs: now - 5 * 60000, tokens: 310000, running: [{ name: 'read the tides', sinceMs: now - 65000 }, { name: 'paint', sinceMs: now - 125000 }], ...more });
+
+/** The state of 'run' with these workflows, as signals-client.js answers. */
+function withFlows(list, height) {
+  const state = { state: 'running', workflows: null };
+  const set = (flows) => { state.workflows = flows && { count: flows.length, started: 9, finished: 3, list: flows }; };
+  set(list);
+  const of = (id) => (id === 'run' ? state : { state: 'idle' });
+  const page = sized({ stateForSession: (session) => of(session.sessionId), stateForId: of }, height);
+  return Object.assign(page, { set });
+}
+
+test('a workflow has its numbers, a bar and the agents at work', () => {
+  const page = withFlows([flow('w1')]);
+  assert.deepEqual([page.texts('run', '.flow-name'), page.part('run', '.flow-head').textContent], [['name of w1'], 'name of w13/9 · 5m · ↓ 310k tokens']);
+  assert.deepEqual([page.texts('run', '.flow-agent-name'), page.texts('run', '.flow-agent-time')], [['read the tides', 'paint'], ['1m', '2m']]);
+  const bar = page.part('run', '.flow-bar');
+  assert.deepEqual(['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow'].map((key) => bar.getAttribute(key)), ['progressbar', 'name of w1', '0', '9', '3']);
+  assert.equal(bar.firstElementChild.style.width, '33%');
+  assert.equal(page.part('run', '.card-flows').textContent, '1 workflow · 3/9');
+});
+
+test('it also works without what an older version of main does not say', () => {
+  const page = withFlows([{ id: 'w1', started: 2, finished: 0 }]);
+  assert.equal(page.part('run', '.flow-head').textContent, 'w10/2');
+  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['', '']);
+});
+
+test('no height changes when a count, a text or the number of agents changes, and one that waits for the pointer keeps the old plan', () => {
+  const page = withFlows([flow('w1')]);
+  const heights = () => [page.fit({ hold: false }), page.part('run', '.card-flow-list').children.length, page.texts('run', '.flow-agent-name').length, page.byId('si-run').style['--lines']];
+  const before = heights();
+  page.set([flow('w1', { started: 40, finished: 20, running: [] })]);
+  page.context.ActiveTop.signalled('run');
+  assert.equal(page.part('run', '.flow-done').textContent, '20/40', 'without a draw of the list');
+  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['', '']);
+  page.draw();
+  assert.deepEqual(heights(), before);
+  page.set([flow('w1', { running: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] })]);
+  page.draw();
+  assert.deepEqual(heights(), before);
+  // One more workflow is a change, but not under the pointer.
+  page.over(true);
+  page.set([flow('w1'), flow('w2')]);
+  page.draw();
+  assert.equal(page.fit({ hold: true }), before[0]);
+  assert.equal(page.part('run', '.card-flow-list').children.length, 1);
+  assert.notDeepEqual(heights(), before);
+  assert.deepEqual(page.texts('run', '.flow-name'), ['name of w1', 'name of w2']);
+  assert.equal(page.texts('run', '.flow-agent-name').length, 5, 'w1 had three at work meanwhile');
+  // One that ended under the pointer leaves its lines empty.
+  page.set([flow('w2')]);
+  page.draw();
+  page.fit({ hold: true });
+  assert.deepEqual([page.texts('run', '.flow-name'), page.part('run', '.card-flow-list').children[1].querySelector('.flow-bar').getAttribute('role')], [['name of w2', ''], null]);
+});
+
+test('nine workflows are six and a line for the rest', () => {
+  const page = withFlows(Array.from({ length: 9 }, (_, i) => flow(`w${i}`)), 1400);
+  assert.deepEqual(page.texts('run', '.flow-name').slice(5), ['name of w5', 'and 3 more']);
+});

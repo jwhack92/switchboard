@@ -33,6 +33,7 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
     el.dataset = new Proxy(el.attrs, { get: (attrs, name) => attrs[kebab(name)], set: (attrs, name, value) => { attrs[kebab(name)] = String(value); return true; } });
     Object.defineProperty(el.classList, 0, { get: () => el.className.split(' ')[0] });
     Object.defineProperties(el, {
+      childNodes: { get: () => el.children },
       childElementCount: { get: () => el.children.length },
       nextElementSibling: { get: () => el.parentElement?.children[el.parentElement.children.indexOf(el) + 1] || null },
       innerHTML: { set: (html) => fill(el, html) },
@@ -45,6 +46,8 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
       prepend: { value: (child) => { const rest = el.children.slice(); el.replaceChildren(child, ...rest); } },
     });
     el.style ||= {};
+    // Custom properties, as the page has them.
+    Object.defineProperties(el.style, { getPropertyValue: { value: (name) => el.style[name] || '' }, setProperty: { value: (name, value) => { el.style[name] = value; } } });
     el.append = (...all) => { for (const child of all) { if (typeof child === 'string') el.text += child; else el.appendChild(child); } };
     return el;
   };
@@ -96,7 +99,8 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
       projectReload: { isOnScreen: () => true }, ListHand: { priorIds: () => [], moved: require('../public/list-hand').moved },
       MutationObserver: class { observe() {} }, ignoreHeldKey: nothing, focusSessionView: nothing,
       sidebarContent: list, openSessions: new Map(), activeSessionId: null, activePtyIds: new Set(), pendingSessions: new Map(), sessionMap: new Map(), sessionSignals: new Map(),
-      searchMatchIds: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
+      searchMatchIds: null, activeTab: 'sessions', searchInput: Object.assign(document.createElement('input'), { value: '' }), SidebarModel: require('../public/sidebar-model'),
+      clearSearch: () => { context.searchInput.value = ''; context.searchMatchIds = null; context.refreshSidebar(); }, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
       visibleSessionCount: 3, sessionMaxAgeDays: 3, responseReadySessions: new Set(), projectOrder: projects.map((p) => p.projectPath),
       ICONS: { archive: () => '' }, runsElsewhere: () => false, isSessionSetAside: () => false, stateForSession: () => ({ state: '' }), stateForId: () => ({ state: '' }), showSessionState: nothing,
       escapeHtml: (s) => s, stampHtml: (el, html) => fill(el, html || ''), folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
@@ -104,7 +108,7 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
       nestWorktrees, worktreeName, repositoryOf, WORKTREE_PATH, ProjectStars: { has: () => false, first: (paths) => paths },
       ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [], shortLabels: (labels) => labels, rowWithFolder: (session) => withData(context.buildSessionItem(session)) },
       FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat: nothing, foldAll: nothing },
-      buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing },
+      buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing, branchText: () => '' },
       morphdom: (from, to, { onBeforeElUpdated }) => {
         for (const el of to.querySelectorAll('.project-header, .worktree-header, .sessions-more-toggle')) {
           const was = el.id && document.getElementById(el.id);

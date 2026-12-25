@@ -2,14 +2,20 @@
 
 ## The active sessions on top
 
-The sessions you work with stand on top of the list: those that run, need you, failed or are set aside, and those that finished and that you have not looked at. Pinned ones that do not run are right below them. Everything else is behind one line, **All other sessions**. A click opens it, and it stays open or closed, also after a restart.
+The sessions you work with stand on top of the list: those that run, need you, failed or are set aside, and those that finished and that you have not looked at. Pinned ones that do not run are right below them. Everything else is behind one line, **All other sessions**.
 
-- Up to three have a large card: the state and for how long, the folder and the branch, what it is about, how full its context is, and its agents and workflows. Up to eight have two lines, and more are one line each. In a low window they are smaller.
-- What it is about is, while it works, what Claude wrote or noted last in its own words. Without any it is what the step is for, and before that your message, after "You:". It is never a command. While it asks it is the question, and once it has finished the beginning of the answer, or the question at its end. No model is asked for it, so it uses nothing of your plan.
+Two buttons over the list switch between two views, and `Ctrl+Shift+F` does it too. Which one you use is kept, also after a restart.
+
+- **Active** gives the whole height to the sessions on top. Each has a card: the state and for how long, the folder and the branch, what it is about, what you typed last, how full its context is, and its agents and workflows.
+- **All** makes each of them one line, and has the folders with all other sessions below. A click on **All other sessions** does the same, and on it again goes back. The folders have a **+** for a new session, and the **+** above the list starts one in any folder.
+- **A search** shows All while it is on, whichever view you use, and so do the filters of the View menu. What it finds stands under the sessions on top; when something it found is on top, the line says so. `Esc` in the search box brings your view back. **Active** takes the search and the filters back too.
+
+About the cards:
+
+- They are as high as the list has room for: more lines of text first, then your message and the agents at work. In a low window they have two lines, then one. A card changes its height only when a session or a workflow begins or ends or the list gets another size, never by what it says.
+- What it is about is, while it works, what Claude wrote or noted last in its own words. Without any it is what the step is for, and before that your message, after "You:". It is never a command. While it asks it is the question, and once it has finished the answer. A card with little room has the last paragraph of it, or the question at its end. No model is asked for it, so it uses nothing of your plan.
+- Each workflow has its name, how many of the agents that were started are done, for how long it runs and what it used, as `571/583 · 3h36m · ↓ 55.2m tokens`, with a bar, and up to three of the agents at work. How many agents it will start in all nobody knows beforehand, so a bar can go back. In a card of two lines it is "2 workflows · 609/625".
 - A card keeps its place whatever its session does, and a new one comes last. Drag a card by the handle at its left, or press `Alt+Up` and `Alt+Down`. All windows have the same order. One that needs you has a red edge.
-- All workflows of a session are one line, such as "5 workflows · 14 agents running, 38 done". A click on it, or `Right` on the card, shows a line for each, until you close it.
-- A search looks through all sessions, as always. What it finds stands under the cards, which stay; when something it found is on top, the line says so. The filters of the View menu work on that part too.
-- The folders, with their **+** for a new session, are behind **All other sessions**. **+** above the list starts one in any folder.
 
 **Active sessions on top**, in the View menu under **Group and order**, turns this off. Then the list is as described below.
 

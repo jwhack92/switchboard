@@ -19,6 +19,7 @@
   white-space: nowrap;
   cursor: pointer;
 }
+#message-all-slot:has(+ #sidebar-content.has-switch) > #message-all-chip { top: 5px; }
 #message-all-chip:hover { color: var(--c-waiting-85); border-color: var(--c-waiting-77); }
 #message-all-chip:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 #message-all-chip[hidden] { display: none; }

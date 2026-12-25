@@ -203,7 +203,6 @@
     }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     done();
-    if (window.ActiveTop?.flowsKey(stop, e.key)) return;    // the workflows of a card
     const open = stop.matches('.session-item') ? null : isOpen(stop);
     if (open === null) {
       if (e.key === 'ArrowLeft') moveTo(headOver(stop));

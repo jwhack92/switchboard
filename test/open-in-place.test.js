@@ -141,7 +141,7 @@ test('what is opened in place lowers no row of the list', () => {
     if (fold) fold.offsetHeight = 0;
     Object.assign(page.list, { clientHeight: 22 + 2 * 25 + 4 * 30, style: { getPropertyValue: () => '', setProperty: (_name, value) => { px = value; } } });
     load(cut('public/sidebar-layout.js', 'function fitRows(', '/**\n * After every render'), {
-      file: 'public/sidebar-layout.js', globals: { window: {}, sidebarList: page.list, SidebarModel, SidebarMotion: page.context.SidebarMotion },
+      file: 'public/sidebar-layout.js', globals: { window: {}, countLinePx: () => 22, sidebarList: page.list, SidebarModel, SidebarMotion: page.context.SidebarMotion },
     }).fitRows();
     return px;
   };

@@ -8,7 +8,8 @@
 // functions use nothing from a later file.
 
 const sidebarList = document.getElementById('sidebar-content');
-const COUNT_LINE_PX = 22;
+/** The count line. With the two buttons in it (active-top.js) it is higher. */
+const countLinePx = () => (sidebarList.classList.contains('has-switch') ? 28 : 22);
 const JUMPED_MS = 1200;
 let jumpedToId = null;    // the row of the last jump: the next jump goes on from it
 
@@ -125,7 +126,7 @@ function alarmItems(rows = ALARM_ROWS, kindOf = (row) => row.dataset.state) {
 
 /** The part of the list that can be seen: the count line lies over its top. */
 function listView() {
-  return { top: sidebarList.scrollTop + COUNT_LINE_PX, bottom: sidebarList.scrollTop + sidebarList.clientHeight };
+  return { top: sidebarList.scrollTop + countLinePx(), bottom: sidebarList.scrollTop + sidebarList.clientHeight };
 }
 
 function updateEdgeChips() {
@@ -207,7 +208,7 @@ function fitRows({ hold = false } = {}) {
     else if (!isRow) headersSoFar++;
     else { rows++; headers = headersSoFar; }
   }
-  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight - cardsPx, rows, headers, foldsPx }) + 'px';
+  const px = SidebarModel.fitRowHeight({ availablePx: sidebarList.clientHeight - cardsPx, rows, headers, foldsPx, countLinePx: countLinePx() }) + 'px';
   if (sidebarList.style.getPropertyValue('--row-h') === px) return;
   if (hold) SidebarMotion.owe();
   else sidebarList.style.setProperty('--row-h', px);
@@ -239,11 +240,11 @@ for (const type of ['click', 'dblclick']) {
 }
 
 // Bound once on the list: its content is patched on every render.
-const JUMP = '.edge-chip, #sidebar-countline button';
+const JUMP = '.edge-chip, #sidebar-countline button[data-part]';
 const GAPS = '#sidebar-content, #active-top, .active-cards, #pinned-top, .pinned-lines, #others-fold, .others-list, .folder-group, .folder-group-folders, #older-fold, .older-folders, .older-folder, .sessions-older, .project-group, .project-sessions, .worktree-group, .worktree-sessions, .older-here, .slug-group, .slug-group-sessions, .slug-group-older';
 // The keyboard stays where it is, also after a click where no row is. That click still ends the typing of a name.
 sidebarList.addEventListener('mousedown', (e) => {
-  if (e.target.closest(JUMP) || (e.target.matches(GAPS) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();
+  if (e.target.closest(`${JUMP}, .list-switch`) || (e.target.matches(GAPS) && !document.activeElement?.matches('.session-rename-input'))) e.preventDefault();
 });
 sidebarList.addEventListener('click', (e) => {
   const target = e.target.closest(JUMP);
