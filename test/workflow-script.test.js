@@ -75,3 +75,8 @@ test('no other computer, no folder and no large file is opened', (t) => {
   assert.equal(readScript('//server/share/a.js'), '');
   assert.deepEqual(asked, []);
 });
+
+test('texts within texts, however deep, do not end the reading', () => {
+  const script = `export const meta = { description: 'All', x: ${'`${'.repeat(5400)}`;
+  assert.equal(metaOf(script).description, 'All');
+});

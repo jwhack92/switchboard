@@ -277,6 +277,15 @@ test('back and forward lead to a workflow, and "All agents" is a step back when 
   assert.equal(list.now.kind, 'session', 'not to the workflow that was just left');
 });
 
+test('from one workflow to another and to the first again are three steps', async () => {
+  const h = harness();
+  for (const view of [at('stats'), flowView('a', 'wf_1'), flowView('a', 'wf_2'), flowView('a', 'wf_1')]) h.visit(view);
+  assert.deepEqual([await h.back(), await h.back(), (await h.back(), h.now.kind)], ['a wf_2', 'a wf_1', 'stats']);
+  const two = harness();
+  for (const view of [flowView('b'), flowView('a', 'wf_1'), flowView('b')]) two.visit(view);
+  assert.equal(await two.back(), 'a wf_1', 'the list of another session is not where one comes by closing it');
+});
+
 test('a workflow stays with the session it was started in when that goes on under a new id', async () => {
   const h = harness();
   for (const view of [flowView('a'), flowView('a', 'wf_1'), at('stats')]) h.visit(view);

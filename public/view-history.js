@@ -38,8 +38,8 @@ const TRANSCRIPTS = new Set(['messages', 'agents']);
 /** Closing one of these is a step back to what it covered. */
 const VIEWS_ON_TOP = new Set(['settings', 'graph']);
 
-/** Whether `to`, the view before `from`, is where one comes by closing it. The Agents page of one workflow is that of its session, narrowed. */
-const isClosedTo = (from, to) => VIEWS_ON_TOP.has(from?.kind) || (!!from?.run && to?.kind === 'agents');
+/** Whether `to`, the view before `from`, is where one comes by closing it. The Agents page of one workflow is that of its session, narrowed; that of another workflow is another place. */
+const isClosedTo = (from, to) => VIEWS_ON_TOP.has(from?.kind) || (!!from?.run && to?.kind === 'agents' && !to.run && to.sessionId === from.sessionId);
 
 const sameView = (a, b) => !!a && !!b && a.kind === b.kind && a.id === b.id;
 

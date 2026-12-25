@@ -215,6 +215,7 @@
     title.textContent = counts.all ? `${counts.all} ${counts.all === 1 ? 'agent' : 'agents'}` : 'Agents';
     const seen = all.slice(0, most);
     const text = on.error ? `${on.agents.size ? 'This list is not kept up to date' : 'The agents cannot be listed'}: ${on.error}`
+      : on.isReading ? 'Reading\u2026' : on.isPart && !on.run ? 'There are more. They are still being read.'
       : shown ? '' : found && counts.all ? `${NOT_FOUND[filter]} these words in its name or answer.` : NOTHING[filter];
     if (note.textContent !== text) note.textContent = text;
 
@@ -364,6 +365,7 @@
   /** The overview in place of the conversation, of which nothing is kept or read on. */
   function showOverview() {
     if (on.key) {
+      closeJsonlDrawer();    // a file that was opened from the conversation lies over all of the right side
       on.key = null;
       historyFind.reset();
       historyAgents.start(on.id, forHistory());
@@ -393,12 +395,30 @@
     askFlow();
   }
 
+  /** The one that was asked for has no agent, or main still reads. Answers whether that can change without a word of main. */
+  function paintAwaited() {
+    const { awaited: run, end } = on;
+    const note = on.isReading ? 'Reading\u2026' : end ? 'This workflow ended without starting an agent.' : 'This workflow has not started an agent yet.';
+    overview.paint({ name: end?.name || (nameOfRun(run) === run ? '' : nameOfRun(run)), note, error: end?.error });
+    if (on.isReading || end) return false;
+    if (!cardOf(run) && Date.now() - on.askedMs >= ASK_MS) void askAwaited(on);
+    return true;
+  }
+
+  async function askAwaited(mine) {
+    mine.askedMs = Date.now();
+    const got = await window.api.agentsPageWorkflow(mine.awaited).catch(() => null);
+    if (on !== mine || !on.awaited || !got?.status) return;
+    on.end = got;
+    render();
+  }
+
   /** Writes what is different. Answers whether the workflow runs. */
   function paintOverview() {
     const isShown = !on.key && !!(on.run || on.awaited);
     overview.el.hidden = !isShown;
     if (!isShown) return false;
-    if (!on.run) { overview.paint({ name: '', note: 'This workflow has not started an agent yet.' }); return false; }
+    if (!on.run) return paintAwaited();
     const name = nameOfRun(on.run), { about } = flow;
     if (!about) { overview.paint({ name }); return true; }
     const agents = [...on.agents.values()];
@@ -496,6 +516,7 @@
     if (got.error) return;
     on.agents = new Map(got.agents.map((agent) => [agent.key, agent]));
     on.runs = got.runs;
+    on.isPart = !!got.isPart;
     on.aliveSince = got.aliveSince;
   }
 
@@ -508,24 +529,23 @@
     globalThis.takeViewTurn?.(); // a session that opens late stays behind this
     const mine = ++request, before = historyScreen();
     opening = true;
-    const [got, useMarks] = await Promise.all([
-      window.api.agentsPageOpen(id).catch((err) => ({ error: err.message })),
-      HistoryMarks.load(id),
-    ]);
+    const asked = window.api.agentsPageOpen(id, run).catch((err) => ({ error: err.message }));
+    const useMarks = await HistoryMarks.load(id);
+    // The page of a workflow is there at once, with its name: main may have hundreds of agents to read for it.
+    const got = run ? null : await asked;
     if (mine !== request) return;
     opening = false;
     if (historyScreen() !== before) { close(); return; } // the user has moved on
     enterHistory({ ...sessionOf(id), sessionId: id }, [], useMarks);
     if (on?.id !== id || on.run !== run) clearSearch();
-    on = { id, agents: new Map(), runs: {}, aliveSince: null, key: null, run: null, awaited: null, error: '' };
+    on = { id, agents: new Map(), runs: {}, aliveSince: null, key: null, run: null, awaited: null, error: '', isReading: !!run, isPart: false, askedMs: 0, end: null };
     rows = new Map();
     order = '';
     most = ROWS;
     pointerInside = waits = false;
-    take(got);
-    const isThere = !!run && hasRun(run);
-    setRun(isThere ? run : null);
-    if (run && !isThere) on.awaited = run;
+    if (got) take(got);
+    setRun(null);
+    on.awaited = run;
     jsonlViewer.classList.add('with-agents');
     session.textContent = SessionChains.nameOf(sessionOf(id)) || `Session ${id.slice(0, 8)}`;
     session.title = session.textContent;
@@ -533,19 +553,37 @@
     texts.hidden = true;
     box.hidden = true;
     jsonlViewerBody.replaceChildren();
-    const asked = task && [...on.agents.values()].find((agent) => agent.agentId === task || agent.toolUseId === task);
-    // The one that was asked for has to be in the list.
-    if (asked && (filter !== 'all' || found)) clearSearch();
     if (run) {
       showOverview();
-      (isThere ? top.button : rows.get(firstAgent())?.button || search).focus({ preventScroll: true });
+      search.focus({ preventScroll: true });
+      fillFlow(on, asked); // not waited for: the page is there, and the user may go on
+      return;
     } else {
+      const wanted = task && [...on.agents.values()].find((agent) => agent.agentId === task || agent.toolUseId === task);
+      // The one that was asked for has to be in the list.
+      if (wanted && (filter !== 'all' || found)) clearSearch();
       render(true);
-      const first = asked?.key || firstAgent();
+      const first = wanted?.key || firstAgent();
       if (first) choose(first);
       (rows.get(first)?.button || search).focus({ preventScroll: true });
     }
-    if (document.hidden) window.api.agentsPageLeave('hidden').catch(() => {}); // it was hidden meanwhile
+    sayHidden();
+  }
+
+  /** It was hidden while main read. */
+  function sayHidden() { if (document.hidden) window.api.agentsPageLeave('hidden').catch(() => {}); }
+
+  /** Main has read the agents of the workflow that is waited for. */
+  async function fillFlow(mine, asked) {
+    const got = await asked;
+    if (on !== mine) return;
+    on.isReading = false;
+    take(got);
+    if (hasRun(on.awaited)) setRun(on.awaited);
+    showOverview();
+    // Unless something was typed or pressed meanwhile.
+    if (document.activeElement === search && !search.value) (on.run ? top.button : rows.get(firstAgent())?.button || search).focus({ preventScroll: true });
+    sayHidden();
   }
 
   /** The page is left; the view may stay, for the history of a session. */
@@ -580,11 +618,12 @@
   }
 
   function onNews(id, news) {
-    if (on?.id !== id || document.hidden) return;
+    if (on?.id !== id || document.hidden || on.isReading) return;    // what is told while main reads is in its answer too
     if (news.again) { again(); return; }
     if (news.error) on.error = news.error;
     if ('aliveSince' in news) on.aliveSince = news.aliveSince;
     if (news.runs) on.runs = news.runs;
+    if ('isPart' in news) on.isPart = news.isPart;
     for (const agent of news.agents || []) on.agents.set(agent.key, agent);
     for (const key of news.gone || []) on.agents.delete(key);
     if (news.agents?.length || news.gone?.length) {
@@ -612,7 +651,7 @@
 
   async function again() {
     const mine = on;
-    const got = await window.api.agentsPageOpen(mine.id).catch((err) => ({ error: err.message }));
+    const got = await window.api.agentsPageOpen(mine.id, mine.run || mine.awaited).catch((err) => ({ error: err.message }));
     if (on !== mine || document.hidden) return;
     take(got);
     noteFlow();
@@ -628,12 +667,6 @@
     clearTimeout(tick);
     if (document.hidden) window.api.agentsPageLeave('hidden').catch(() => {}); else again();
   });
-  // Without a conversation there is nothing to find in it: the search of the list is there.
-  jsonlViewer_().addEventListener('keydown', (e) => {
-    if (!on || on.key || e.key.toLowerCase() !== 'f' || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
-    e.preventDefault();
-    search.focus();
-  });
   // Whatever view comes next.
   new MutationObserver(() => { if (on && jsonlViewer.style.display === 'none') close(); })
     .observe(jsonlViewer_(), { attributes: true, attributeFilter: ['style'] });
@@ -643,6 +676,8 @@
     open, toggle, leave, isOpen, shown,
     /** The workflow it is narrowed to, or that is waited for; null for all agents of the session (view-history.js). */
     runNow: () => on?.run || on?.awaited || null,
+    /** For Ctrl+F: to the search of the list when no conversation is on screen. */
+    findInList() { if (!isOpen() || on.key) return false; search.focus(); return true; },
     /** Where the conversation ends now, so that it can grow from there; nothing when the page is closed. */
     endOf: async (key) => (on ? (await window.api.agentsPageMore(key, null)).end : undefined),
   };
