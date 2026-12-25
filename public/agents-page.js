@@ -240,7 +240,7 @@
     mark();
     const flowRuns = paintOverview();
     clearTimeout(tick);
-    if ((counts.running || flowRuns) && !document.hidden) tick = setTimeout(render, TICK_MS);
+    if ((counts.running || flowRuns) && !document.hidden) tick = setTimeout(() => { noteFlow(); render(); }, TICK_MS); // its end may not have been told
   }
 
   function place(left) {
@@ -413,7 +413,7 @@
     render();
   }
 
-  /** Writes what is different. Answers whether the workflow runs. */
+  /** Writes what is different. Answers whether the workflow can still change: it runs, or nothing says how it ended. */
   function paintOverview() {
     const isShown = !on.key && !!(on.run || on.awaited);
     overview.el.hidden = !isShown;
@@ -429,7 +429,7 @@
       phases: Model.phasesOf(agents, { run: on.run, ...facts(), named: about.phases }),
       error: about.error, result: about.result, log: about.logs?.join('\n'),
     });
-    return now.state === 'running';
+    return !now.isOver;
   }
 
   /** Its heading comes to the top of the list. With a key the keyboard goes on to its first agent. */

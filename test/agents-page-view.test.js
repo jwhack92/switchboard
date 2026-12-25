@@ -307,6 +307,19 @@ test('while it runs only what is different is written, and main is asked again a
   assert.equal(h.flows.length, 2);
 });
 
+test('the end of a workflow is found also when nothing told of it', async () => {
+  const h = await openFlow();
+  const tick = () => [...h.timers.values()].filter(({ ms }) => ms === 10000).at(-1);
+  h.about = { ...ABOUT, status: 'done', result: 'All.' };
+  h.aheadMs = 10000;
+  tick().fn();
+  await h.settle();
+  assert.deepEqual([h.flows.length, h.says().at(-1)], [2, 'All.']);
+  h.timers.clear();
+  h.news({ agents: [agent('b1', { run: 'wf_1', phase: 'Judge', ...answered })], runs: null });
+  assert.equal(tick(), undefined, 'nothing is asked any more');
+});
+
 test('while an agent of it is shown main is not asked, and once when the overview comes back', async () => {
   const h = await openFlow();
   h.rowsEl.querySelectorAll('.ag-open')[0].fire('click');
