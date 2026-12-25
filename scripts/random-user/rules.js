@@ -37,7 +37,7 @@ const LOOK = `(() => {
     layers: layers.map(nameOf), modal: !!layers.length && !layers.at(-1).matches('.history-panel, .ctx-menu, .new-session-popover, .session-move-menu'),
     question: seen(document.querySelector('.app-dialog')),
     dialogs: ${JSON.stringify(DIALOGS)}.flatMap((kind) => [...document.querySelectorAll(kind)].filter(seen).map(() => kind)),
-    views: [settingsViewer, jsonlViewer, planViewer, memoryViewer, statsViewer, projectViewer].filter(seen).map((el) => el.id),
+    views: [settingsViewer, jsonlViewer, planViewer, memoryViewer, statsViewer, projectViewer, document.getElementById('ask-viewer')].filter(Boolean).filter(seen).map((el) => el.id),
     area: seen(terminalArea), placeholder: seen(placeholder), placeholderOnTop: !!onTop && placeholder.contains(onTop), gridShown: seen(gridViewer),
     header: seen(terminalHeader) ? { id: terminalHeaderId.textContent, name: terminalHeaderName.textContent } : null,
     title: document.title, wantedTitle: isViewShown(projectViewer) && selectedProject() ? windowTitleOf(null, selectedProject()) : windowTitleOf(session),

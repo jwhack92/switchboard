@@ -133,6 +133,22 @@ test('the grid shows every open session, also one that a search or a filter leav
   assert.deepEqual([...page.gridCardIds()], ['b', 'a']);
 });
 
+test('without an open session the grid gives the keyboard to its own button when the one that was pressed is gone, and takes it from nothing else', () => {
+  const opened = (at) => {
+    const { page, openSessions } = boot();
+    openSessions.clear();
+    const focused = [];
+    const find = { focus: () => focused.push('open a session') };
+    Object.assign(page.document, { body: {}, querySelector: (selector) => (selector === '#grid-empty button' ? find : null) });
+    page.document.activeElement = at === 'body' ? page.document.body : at;
+    page.showGridView();
+    return focused;
+  };
+  assert.deepEqual(opened('body'), ['open a session']);
+  assert.deepEqual(opened({ checkVisibility: () => false }), ['open a session']);
+  assert.deepEqual(opened({ checkVisibility: () => true }), [], 'a field in the list keeps it');
+});
+
 test('a grid that opens is laid out and marked once, and not for each card', () => {
   const { page, log } = boot();
   const cards = () => page.terminalsEl.children.filter((el) => el.className === 'grid-card').length;
