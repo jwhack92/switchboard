@@ -510,7 +510,7 @@ function tokBuildSkeleton(body) {
   ui.scanNotice = tokEl('div', 'token-scan-notice');
   body.appendChild(ui.scanNotice);
 
-  for (const key of ['headline', 'daily', 'models', 'sessions', 'context']) {
+  for (const key of ['headline', 'daily', 'models', 'own', 'sessions', 'context']) {
     ui[key] = tokEl('div', 'token-section token-section-' + key);
     body.appendChild(ui[key]);
   }
@@ -671,6 +671,7 @@ async function tokLoad(opts) {
     tokCall('getTokenStatsDaily', q),
     tokCall('getTokenStatsSessions', { from: q.from, to: q.to, ...tokOrder(), limit: tokLimit }),
     tokSelected ? tokCall('getTokenStatsContext', { sessionId: tokSelected }) : Promise.resolve(null),
+    tokCall('ownUse'),
   ]);
   if (gen === tokGen) tokInFlight = false;
   // A newer load owns the tab now; this response is history.
@@ -691,6 +692,7 @@ async function tokLoad(opts) {
   draw(() => tokRenderHeadline(ui.headline, out[0]));
   draw(() => tokRenderDailyOutcome(ui.daily, out[2]));
   draw(() => tokRenderModels(ui.models, out[1]));
+  draw(() => tokRenderOwn(ui.own, settled[5].status === 'fulfilled' ? settled[5].value : null));
   if (sessGen === tokSessGen) draw(() => tokRenderSessions(ui.sessions, out[3]));
   if (ctxGen === tokCtxGen) draw(() => tokRenderContext(ui.context, tokSelected ? out[4] : null));
   draw(() => tokRenderFooter(ui.footer, out[0]));
@@ -1117,6 +1119,40 @@ function tokRenderModels(container, outcome) {
   table.appendChild(tbody);
   wrap.appendChild(table);
 
+  container.appendChild(wrap);
+}
+
+/** What the app started Claude for by itself (own-use.js). Nothing where main does not count it. */
+function tokRenderOwn(container, use) {
+  tokClear(container);
+  const own = typeof window !== 'undefined' && window.OwnUse;
+  const rows = own ? own.rowsOf(use) : null;
+  container.hidden = !rows;
+  if (!rows) return;
+  const wrap = tokEl('div', 'token-block');
+  tokTitle(wrap, 'What Switchboard itself used');
+  const table = tokEl('table', 'token-table');
+  const head = tokEl('tr');
+  for (const label of ['For', ...own.SPANS.map(([, name]) => name)]) {
+    const th = tokEl('th', label === 'For' ? '' : 'num', label);
+    th.setAttribute('scope', 'col');
+    head.appendChild(th);
+  }
+  const thead = tokEl('thead');
+  thead.appendChild(head);
+  table.appendChild(thead);
+  const tbody = tokEl('tbody');
+  for (const { label, cells, isAll } of rows) {
+    const tr = tokEl('tr', isAll ? 'token-row-total' : '');
+    tokCell(tr, label, 'token-model', '');
+    for (const { runs, tokens, usd } of cells) {
+      tokCell(tr, runs ? own.tokensText(tokens) + ' · ' + own.usdText(usd) : '–', 'num', runs ? tokNum(runs) + (runs === 1 ? ' run, ' : ' runs, ') + tokNum(tokens) + ' tokens' : '');
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  wrap.appendChild(tokEl('div', 'token-card-note', 'Tokens, and about what they cost at list price. With a plan it is a part of your usage, not money.'));
   container.appendChild(wrap);
 }
 

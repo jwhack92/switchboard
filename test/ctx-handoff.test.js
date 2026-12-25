@@ -6670,6 +6670,32 @@ test('browser: far from the limit the header says only how full the context is, 
   assert.deepEqual(menuLabels(h), [['Hand off', undefined, false], ['Auto handoff', 'off', false], ['Ultracode', 'not known yet', true]].map(([a, b, c]) => [a, b ?? null, c]));
 });
 
+test('the meter goes up to where the session compacts, when that is known and before the end of the window', () => {
+  const read = (tokens, at, size = 1000000) => meterModel(sidecar({ total_input_tokens: tokens, context_window_size: size }), null, at && { at, isMeasured: true });
+  const near = read(311000, 368000);
+  assert.deepEqual([near.full, Math.round(near.pct), near.tone], ['311K \u00b7 compacts at 368K', 85, 'near']);
+  assert.deepEqual([read(290000, 368000).tone, read(350000, 368000).tone], ['', 'full']);
+  assert.equal(read(311000, 0).full, '311K of 1M');
+  assert.equal(read(150000, 200000, 200000).full, '150K of 200K', 'the window itself is no such point');
+  assert.equal(near.level, read(311000, 0).level, 'when a handoff is due is another matter');
+});
+
+test('browser: main is asked once where the sessions compact, and what it says goes into the header', async () => {
+  const h = await bootAuto({ off: true });
+  h.run(`globalThis.asked = []; window.api.compactPoints = async (ids) => { asked.push(...ids); return { [ids[0]]: { at: 368000, isMeasured: true } }; }; handoffRt.points = undefined;`);
+  h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 249000 });
+  await h.refresh();
+  await h.refresh();
+  await flush();
+  h.run('handoffRenderHeader()');
+  assert.deepEqual(headerWords(h), ['Context 249K \u00b7 compacts at 368K']);
+  assert.match(h.byId['handoff-meter'].getAttribute('title'), /The session compacts itself at about 368K, as it did before; the window of the model is 1M\.$/, 'and no handoff at 400K, which it never gets to');
+  assert.equal(h.run('asked.length'), 1);
+  h.run(`handoffTakePoint({ sessionId: '${SID}', at: 468000, isMeasured: false })`);
+  h.run('handoffRenderHeader()');
+  assert.deepEqual(headerWords(h), ['Context 249K \u00b7 compacts at 468K']);
+});
+
 test('browser: near the limit Hand off is in the header, once, and only while it can be pressed', async () => {
   const h = await bootAuto();
   h.setSidecar({ ...VM_SIDECAR, total_input_tokens: 320000 });

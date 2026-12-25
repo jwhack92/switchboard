@@ -354,15 +354,93 @@ const FULL = 'The zone is lost when the date is written. '.repeat(8).trim();
 const NOW = { said: 'The zone is lost…', full: FULL, last: 'It has a test.', asks: '', typed: '', asked: 'Keep the zone' };
 const readWords = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-test('a card with room says all of the answer and what the user typed, and a low one the short words', async () => {
+test('without a text of a model a card says what Claude wrote and what the user typed, and a low one only the first', async () => {
   const words = async (height, now = NOW) => {
     const page = sized({ stateForSession: () => ({ state: 'ready' }), stateForId: () => ({ state: 'ready' }), api: { sessionNow: async () => now, sessionBranch: async () => null } }, height);
     await readWords();
-    return [page.part('run', '.card-says').textContent, page.part('run', '.card-asked').hidden, page.part('run', '.card-asked').textContent];
+    page.fit();
+    return [page.part('run', '.card-says').textContent, page.part('run', '.card-asked').textContent, page.part('run', '.card-now').hidden];
   };
-  assert.deepEqual(await words(1200), [FULL, false, 'You: Keep the zone']);
-  assert.deepEqual(await words(340), ['The zone is lost…', true, '']);
-  assert.deepEqual(await words(1200, { ...NOW, typed: 'Go on', asked: 'Go on' }), ['You: Go on', false, ''], 'not said twice');
+  assert.deepEqual(await words(1200), ['The zone is lost\u2026', 'You: Keep the zone', true]);
+  assert.deepEqual(await words(250), ['The zone is lost\u2026', '', true]);
+  assert.deepEqual(await words(1200, { ...NOW, typed: 'Go on', asked: 'Go on' }), ['You: Go on', '', true], 'not said twice');
+});
+
+/** With a main that has texts written: calls has what it was asked for, tell() sends a new one. */
+function withTexts(texts, { height = 900, isOn = true, ...more } = {}) {
+  const listeners = {}, calls = [];
+  const usedMs = Date.now();
+  const page = sized({ stateForSession: () => ({ state: 'running' }), stateForId: () => ({ state: 'running' }),
+    window: undefined, ...more,
+    api: { sessionNow: async () => NOW, sessionBranch: async () => null, cardTexts: async (ids) => { calls.push([...ids]); return { ok: true, isOn, texts }; }, onCardText: (fn) => { listeners.text = fn; }, ...more.api } }, height);
+  return Object.assign(page, { calls, usedMs, tell: (text) => listeners.text({ atMs: usedMs, now: '', next: '', ...text }),
+    lines: (id) => ['.card-says', '.card-now', '.card-next'].map((part) => { const el = page.part(id, part); return el.hidden ? null : el.textContent; }) });
+}
+const TEXT = { where: 'The export is repaired.', now: 'Runs the tests', next: 'Your review', atMs: Date.now() };
+
+test('what a model wrote stands on the card, with Now and Next, and a line without words is not there', async () => {
+  const page = withTexts({ run: TEXT, a: { ...TEXT, now: '' } });
+  await readWords();
+  page.fit();
+  assert.deepEqual(page.calls, [['run', 'a']], 'main is told once who can be seen');
+  assert.deepEqual(page.lines('run'), ['The export is repaired.', 'NowRuns the tests', 'NextYour review']);
+  assert.deepEqual(page.lines('a'), ['The export is repaired.', null, 'NextYour review']);
+  assert.equal(page.part('run', '.card-asked').textContent, '');
+  page.tell({ sessionId: 'a', where: 'All tests pass.', atMs: page.usedMs + 1 });
+  page.fit();
+  assert.deepEqual(page.lines('a'), ['All tests pass.', null, null]);
+  // In All nobody sees a text, and main has none written.
+  clickSwitch(page, 'all');
+  page.fit();
+  page.draw();
+  assert.deepEqual(page.calls.at(-1), []);
+});
+
+test('turned off, or with a main that has no such thing, the card says what Claude wrote last', async () => {
+  for (const more of [{ isOn: false }, { api: { cardTexts: undefined, onCardText: undefined } }, { api: { cardTexts: async () => null } }, { api: { cardTexts: async () => { throw new Error('no'); } } }]) {
+    const page = withTexts({ run: TEXT }, more);
+    await readWords();
+    page.fit();
+    assert.deepEqual(page.lines('run'), ['It has a test.', null, null]);
+  }
+});
+
+test('a card has the color of its project, which stays, and the folder has it too once it had a card', () => {
+  const stored = {};
+  const page = boot({ stored });
+  const hue = (id) => page.byId(`si-${id}`).dataset.hue;
+  assert.deepEqual([hue('run'), hue('a')], ['1', '2']);
+  page.run('old', 'x');
+  assert.deepEqual([hue('old'), hue('x')], ['1', '3'], 'one project, one color');
+  page.end('run', 'old', 'a');
+  assert.equal(hue('x'), '3');
+  assert.deepEqual(JSON.parse(stored.projectHues), { '/w/live': 1, '/w/shop': 2, '/w/docs': 3 });
+  page.click('others-head');
+  const heads = Object.fromEntries(page.list.querySelectorAll('.project-header').map((el) => [el.textContent.replace(/[^a-z]/g, ''), el.dataset.hue]));
+  assert.deepEqual(heads, { live: '1', shop: '2', docs: '3' });
+});
+
+test('a worktree is named beside its project and has its color, and a branch only where it tells two cards apart', async () => {
+  const branches = { run: 'main', old: 'fix/zone', a: 'main' };
+  const projects = [...PROJECTS(), project('/w/live/.claude/worktrees/night', ['n'], 1)];
+  const page = sized({ projects, running: ['run', 'a', 'n'], api: { sessionNow: async () => null, sessionBranch: async (id) => ({ branch: branches[id] || 'x', worktree: null }) } });
+  const place = (id) => page.part(id, '.session-folder').textContent;
+  await readWords();
+  assert.deepEqual([place('run'), place('n'), place('a')], ['live \u00b7 main', 'live \u00b7 night', 'shop']);
+  assert.equal(page.byId('si-n').dataset.hue, page.byId('si-run').dataset.hue);
+  page.end('n');
+  await readWords();
+  assert.equal(place('run'), 'live');
+  page.run('old');
+  await readWords();
+  assert.deepEqual([place('run'), place('old')], ['live \u00b7 main', 'live \u00b7 fix/zone']);
+});
+
+test('the context is a short bar with its numbers beside it, up to where the session compacts', () => {
+  const page = sized({ handoffContextFill: (id) => (id === 'run' ? { text: '311K', until: '\u00b7 compacts at 368K', pct: 84.5, tone: 'near', title: 'x' } : null) });
+  const box = page.part('run', '.card-context');
+  assert.deepEqual([box.textContent, box.className, page.part('run', '.card-fill').style.width], ['Context311K\u00b7 compacts at 368K', 'card-context is-near', '85%']);
+  assert.equal(page.part('a', '.card-foot').hidden, true, 'no empty line where it is not known');
 });
 
 const flow = (id, more = {}) => ({ id, name: `name of ${id}`, started: 9, finished: 3, startedMs: now - 5 * 60000, tokens: 310000, running: [{ name: 'read the tides', sinceMs: now - 65000 }, { name: 'paint', sinceMs: now - 125000 }], ...more });
@@ -390,7 +468,7 @@ test('a workflow has its numbers, a bar and the agents at work', () => {
 test('it also works without what an older version of main does not say', () => {
   const page = withFlows([{ id: 'w1', started: 2, finished: 0 }]);
   assert.equal(page.part('run', '.flow-head').textContent, 'w10/2');
-  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['', '']);
+  assert.deepEqual(page.texts('run', '.flow-agent-name'), []);
 });
 
 test('no height changes when a count, a text or the number of agents changes, and one that waits for the pointer keeps the old plan', async () => {
@@ -410,7 +488,7 @@ test('no height changes when a count, a text or the number of agents changes, an
   assert.deepEqual(heights(), before);
   // A turn ends, and the card says much more than before.
   const said = page.part('run', '.card-says').textContent;
-  now = { ...NOW, last: 'x', full: `${FULL} ${FULL}` };
+  now = { ...NOW, said: FULL, last: 'x' };
   page.state.state = 'ready';
   page.draw();
   await readWords();
@@ -425,12 +503,25 @@ test('no height changes when a count, a text or the number of agents changes, an
   assert.equal(page.part('run', '.card-flow-list').children.length, 1);
   assert.notDeepEqual(heights(), before);
   assert.deepEqual(page.texts('run', '.flow-name'), ['name of w1', 'name of w2']);
-  assert.equal(page.texts('run', '.flow-agent-name').length, 5, 'w1 had three at work meanwhile');
+  assert.equal(page.texts('run', '.flow-agent-name').length, 4, 'two at work in each');
   // One that ended under the pointer leaves its lines empty.
   page.set([flow('w2')]);
   page.draw();
   page.fit({ hold: true });
   assert.deepEqual([page.texts('run', '.flow-name'), page.part('run', '.card-flow-list').children[1].querySelector('.flow-bar').getAttribute('role')], [['name of w2', ''], null]);
+});
+
+test('a workflow that has only begun gets the lines for its agents once the first is at work', () => {
+  const page = withFlows([flow('w1', { running: [] })]);
+  assert.equal(page.texts('run', '.flow-agent-name').length, 0);
+  page.set([flow('w1')]);
+  page.draw();
+  page.fit();
+  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['read the tides', 'paint']);
+  page.set([flow('w1', { running: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] })]);
+  page.draw();
+  page.fit();
+  assert.deepEqual(page.texts('run', '.flow-agent-name'), ['a', 'b'], 'and none for more of them');
 });
 
 test('nine workflows are six and a line for the rest', () => {

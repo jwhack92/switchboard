@@ -121,7 +121,7 @@
     const limitDefaults = { ctxLimit: thousands(limits?.defaults?.limit) ?? 400, ctxRearm: thousands(limits?.defaults?.rearm) ?? 150 };
     if (limits?.own) Object.assign(row, { ctxLimit: thousands(limits.own.limit), ctxRearm: thousands(limits.own.rearm) });
     // What counts where a folder has no value of its own, and the app where nothing was chosen.
-    const under = { ...appDefaults, ...globalSettings, ...limitDefaults };
+    const under = { cardTexts: true, cardTextModel: 'claude-haiku-5-5', ...appDefaults, ...globalSettings, ...limitDefaults };
     const pick = window.SettingsSave.pick;
     const base = (key) => pick(under, key);
 
@@ -249,6 +249,9 @@
       notifySettings.wire(settingsViewerBody);
       anywhereSettings.wire(settingsViewerBody);
       window.SessionKeep?.showOverview(field('sv-keep-text'));
+      quiet(() => window.api.ownUse?.(), null).then((use) => {
+        if (isHere() && field('sv-card-texts-use')) field('sv-card-texts-use').textContent = window.OwnUse?.cardsLine(use) || '';
+      });
       window.KeysSettings?.attach(field('sv-keys'));
       window.LogSettings?.attach(settingsViewerBody);
       window.DataFolderSettings?.attach(settingsViewerBody);

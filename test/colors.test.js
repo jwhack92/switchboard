@@ -137,3 +137,15 @@ test('the light terminal: each of its colors can be read, and plain text that a 
   const half = channels(theme.foreground).map((v, i) => (v + channels(theme.background)[i]) / 2).join(' ');
   assert.ok(contrast(half, theme.background) >= 3.9);
 });
+
+test('the name of a project can be read on its band, and its bar and square can be seen, in both looks', () => {
+  const on = (look, color, ground) => contrast(look[color], look[ground]);
+  for (const look of [dark, light]) for (let n = 1; n <= 8; n++) {
+    assert.ok(on(look, '--c-cards-text', `--c-project-band-${n}`) >= 4.5, `band ${n}`);
+    assert.ok(on(look, `--c-project-${n}`, '--c-cards-inset') >= 3, `bar ${n}`);
+    assert.ok(on(look, `--c-project-${n}`, '--c-raised-24d') >= 3, `square ${n}`);
+  }
+  for (const look of [dark, light]) for (const text of ['--c-text-100', '--c-text-89c', '--c-text-84', '--c-quiet-78c', '--c-quiet-72c']) {
+    for (const ground of ['--c-cards-card', '--c-cards-inset']) assert.ok(on(look, text, ground) >= 4.5, `${text} on ${ground}: ${on(look, text, ground)}`);
+  }
+});
