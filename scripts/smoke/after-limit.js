@@ -4,6 +4,7 @@
 // (public/after-limit.js, go-on-queue.js): the notice, its list, "Go on after" in
 // the menu of a session, and the message, in one session first.
 
+const { sleep } = require('./app');
 const { row, rowMenu, hasKeyboard } = require('./checks');
 
 const NOTICE = `(document.getElementById('after-limit-notice').hidden ? '' : document.querySelector('#after-limit-notice span').textContent)`;
