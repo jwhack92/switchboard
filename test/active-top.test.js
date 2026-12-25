@@ -529,27 +529,6 @@ test('no height changes when a count or a text changes, and one that waits for t
   assert.deepEqual([page.texts('run', '.flow-name'), page.part('run', '.card-flow-list').children[1].querySelector('.flow-bar').getAttribute('role')], [['name of w2', ''], null]);
 });
 
-test('the line with what the texts cost is counted with the cards, and turning them off gives it no other height', async () => {
-  const told = [];
-  const page = withFlows([flow('w1')], 640, { api: { sessionNow: async () => NOW, sessionBranch: async () => null, getSetting: async () => ({}), onSettingsChanged: (fn) => told.push(fn) } });
-  await readWords();
-  const { ActiveModel, ActiveTop } = page.context;
-  const { planOf } = ActiveModel;
-  const asked = [];
-  ActiveModel.planOf = (all) => { asked.push(all.hasTextsLine); return planOf(all); };
-  page.list.clientHeight -= 1;
-  const px = page.fit();
-  for (const tell of told) tell({ cardTexts: false });
-  page.draw();
-  assert.equal(page.byId('card-texts-switch').getAttribute('aria-checked'), 'false');
-  assert.equal(page.fit(), px);
-  clickSwitch(page, 'all');
-  clickSwitch(page, 'active');
-  page.fit();
-  assert.ok(asked.length && asked.every((has) => has === true), String(asked));
-  assert.equal(ActiveTop.textsLine().length, 1);
-});
-
 test('nine workflows are six and a line for the rest', () => {
   const page = withFlows(Array.from({ length: 9 }, (_, i) => flow(`w${i}`)), 1400);
   assert.deepEqual(page.texts('run', '.flow-name').slice(5), ['name of w5', 'and 3 more']);

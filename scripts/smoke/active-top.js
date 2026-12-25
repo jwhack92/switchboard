@@ -3,7 +3,7 @@
 // A set of its own with `--all`: the active sessions on top of the list (public/active-top.js), with
 // real sessions, clicks and keys. Two are large cards that say what each is at, in the color of
 // their project, with a short bar for the context and for each workflow, and then with the text a
-// model wrote (the stand-in answers it), and under them what that cost, with its switch; six have two lines, and more are rows. The buttons, the key and a
+// model wrote (the stand-in answers it), and what that cost in the View menu, with its switch; six have two lines, and more are rows. The buttons, the key and a
 // search show All, where each is one line, and Esc and Active go back. A card keeps its place while others change
 // and its height whatever its session does, and all of it is there after a restart.
 // Alone: npm run smoke -- --active-top
@@ -13,7 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { App, sleep } = require('./app');
-const { says, hasKeyboard, newWindow, createChecks } = require('./checks');
+const { says, choose, closeMenu, hasKeyboard, newWindow, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
 
@@ -296,8 +296,6 @@ async function runChecks(run, out, results) {
         if (Math.abs(px) > 2) throw new Error(`${data}: the cards are ${px} px higher than they are counted`);
         const [over, least] = await page.eval(`[sidebarContent.scrollWidth - sidebarContent.clientWidth, Math.min(...${CARDS}.map((el) => el.querySelector('.card-says').clientWidth))]`);
         if (over > 0 || least < 50) throw new Error(`${data}: ${over} px over the edge, and ${least} px for what a card says`);
-        const [isCut, end] = await page.eval(`(() => { const words = document.querySelector('.texts-words'); return [words.scrollWidth > words.clientWidth, document.querySelector('.texts-switch').getBoundingClientRect().right]; })()`);
-        if (isCut || end > 240) throw new Error(`${data}: the line of the descriptions ${isCut ? 'is cut' : `ends at ${end} px`}`);
       }
       await size(1280, 900);
       // The name and how many are done stay to the last.
@@ -353,14 +351,18 @@ async function runChecks(run, out, results) {
     same('the cards moved after Active', await page.eval(PLACES), before);
   });
 
-  await check('what a model wrote stands on the cards, with Next and without Now when the turn is over, what it cost under them, and turned off there it is what Claude wrote', async () => {
-    const line = `document.getElementById('card-texts-line')`, words = `${line}.querySelector('.texts-words').textContent`;
-    const isOn = (on) => page.waitFor(`the switch to be ${on ? 'on' : 'off'}`, `document.getElementById('card-texts-switch').getAttribute('aria-checked') === '${on}'`, 5000);
-    const lineAt = () => page.eval(`(() => { const at = ${line}.getBoundingClientRect(); return [at.top, at.height].map(Math.round); })()`);
-    await page.waitFor('no cost before the first text', `${words} === 'Descriptions by Haiku · off'`, 5000);
-    const at = await lineAt();
-    await setTexts(true);
-    await isOn(true);
+  await check('what a model wrote stands on the cards, with Next and without Now when the turn is over; the View menu says what it cost, and turned off there it is what Claude wrote', async () => {
+    const LABEL = 'Descriptions by Haiku';
+    const line = `[...document.querySelectorAll('.ctx-menu .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ${q(LABEL)})`;
+    /** { on, cost } as the open menu says it. */
+    const menuSays = (what, on, cost) => page.waitFor(what, `(() => { const el = ${line}; return !!el && el.getAttribute('aria-checked') === '${on}' && (el.querySelector('.ctx-hint')?.textContent || '') === ${q(cost)}; })()`, 10000);
+    const openMenu = () => page.click('#view-menu-btn', 'the View menu');
+    await openMenu();
+    await menuSays('it to be off, and no cost before the first text', false, '');
+    await choose(page, LABEL);
+    await menuSays('it to be on, in the menu that stays open', true, '');
+    await page.waitFor('the setting to be saved', `window.api.getSetting('global').then((all) => all.cardTexts === true)`, 5000);
+    await closeMenu(page);
     await away();
     // The card without workflows: it has room for all lines.
     write(run, two, 'assistant', [{ type: 'text', text: 'The export keeps the time zone now. I look at the reports next.' }]);
@@ -368,40 +370,30 @@ async function runChecks(run, out, results) {
     await page.waitFor('the text', `${partOf(two, '.card-says')}.textContent === 'The stand-in has read what was said last.'`, 90000);
     await page.waitFor('Next, and no Now', `${partOf(two, '.card-next')}.getClientRects().length && !${partOf(two, '.card-now')}.getClientRects().length`, 5000);
     await picture();
-    // Main says it: nobody asks here.
-    await page.waitFor('what it cost', `${words} === 'Descriptions by Haiku · under $0.01 today'`, 10000);
-    same('the line moved', await lineAt(), at);
-    // Its words open the numbers right above it, inside the sidebar, and Escape closes them.
+    // Nothing of it stands in the list: the cards have the room.
+    const words = await page.eval(`document.getElementById('sidebar-content').textContent`);
+    if (/Descriptions by|\$\d/.test(words)) throw new Error('the list says what the descriptions cost');
     const cardsAt = await placesAtRest();
-    const box = `document.getElementById('card-texts-use')`;
-    await page.click('#card-texts-words', 'the words of the line');
-    await page.waitFor('the numbers', `${box}?.querySelectorAll('.texts-row').length === 3`, 5000);
-    const [inside, gap] = await page.eval(`(() => { const [a, b, side] = [${box}, ${line}, document.getElementById('sidebar')].map((el) => el.getBoundingClientRect()); return [a.left >= side.left && a.right <= side.right && a.top >= 0, b.top - a.bottom]; })()`);
-    if (!inside || gap < 0 || gap > 12) throw new Error(`the numbers are ${inside ? 'inside' : 'outside'} the sidebar, ${gap} px over the line`);
-    if (!await page.eval(`Number(${box}.querySelector('.texts-row').children[1].textContent) > 0`)) throw new Error('no description is counted today');
+    await openMenu();
+    await menuSays('what it cost', true, 'under $0.01 today');
+    const [cut, over] = await page.eval(`(() => { const el = ${line}, label = el.querySelector('.ctx-label'), hint = el.querySelector('.ctx-hint'); return [label.scrollWidth > label.clientWidth, hint.getClientRects().length > 1 || hint.offsetHeight > 20]; })()`);
+    if (cut || over) throw new Error(`the line is ${cut ? 'cut' : 'two lines high'}`);
     await picture();
-    same('the cards moved for it', await page.eval(PLACES), cardsAt);
-    await page.escape();
-    await page.waitFor('it to close', `!${box}`, 5000);
-    // Off by its switch: every window and the settings have it, and the keyboard stays with the session.
-    const keyboard = `document.activeElement.className`;
-    const had = await page.eval(keyboard);
-    await page.click('#card-texts-switch', 'the switch');
-    await isOn(false);
-    same('the keyboard went elsewhere', await page.eval(keyboard), had);
-    same('the line moved when it was turned off', await lineAt(), at);
+    // Off: every window and the settings have it.
+    await choose(page, LABEL);
+    await menuSays('it to be off, with the cost of today', false, 'under $0.01 today');
     await page.waitFor('the setting to be saved', `window.api.getSetting('global').then((all) => all.cardTexts === false)`, 5000);
+    await closeMenu(page);
     await away();
     await page.waitFor('what Claude wrote again', `!${partOf(two, '.card-says')}.textContent.includes('stand-in has read') && !${partOf(two, '.card-next')}.getClientRects().length`, 10000);
-    await page.waitFor('that it is off, with the cost of today', `${words} === 'Descriptions by Haiku · off · under $0.01 today'`, 5000);
-    await picture();
-    // On again: the text is still there.
-    await page.click('#card-texts-switch', 'the switch again');
-    await isOn(true);
+    // On again: the text is still there, and the cards are where they were.
+    await openMenu();
+    await choose(page, LABEL);
+    await closeMenu(page);
     await away();
     await page.waitFor('the text again', `${partOf(two, '.card-says')}.textContent === 'The stand-in has read what was said last.'`, 10000);
+    same('the cards moved', await placesAtRest(), cardsAt);
     await setTexts(false);
-    await isOn(false);
     await page.waitFor('what Claude wrote for the other checks', `!${partOf(two, '.card-says')}.textContent.includes('stand-in has read')`, 10000);
   });
 
@@ -448,7 +440,7 @@ async function runChecks(run, out, results) {
     await count(COUNT);
     await page.waitFor('one line each', `document.querySelector('.active-cards').dataset.size === 'line'`);
     const outside = `(() => { const list = document.getElementById('sidebar-content'), right = list.getBoundingClientRect().right;
-      return [...list.querySelectorAll('.session-item, .card-more, .card-texts-line, .texts-switch, .others-head')].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > right + 0.5).length; })()`;
+      return [...list.querySelectorAll('.session-item, .card-more, .others-head')].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > right + 0.5).length; })()`;
     for (const [width, height, scale] of [[800, 600, 1], [1024, 640, 1.5], [1280, 900, 1]]) {
       await size(width, height, scale);
       await sleep(300);
