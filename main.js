@@ -651,6 +651,7 @@ workflowScanner = createWorkflowScanner({
     taskbar.update(sessionSignals.snapshot());
   },
   changesKnown: () => !!projectsWatcher && projectsWatcher.running(),
+  nameOf: (session, id) => sessionWork?.workflowName(session, id) || '',
 });
 workflowScanner.start();
 
