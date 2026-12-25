@@ -109,6 +109,27 @@ function hashHead(fd, stat) {
     .update(`${stat.dev}:${stat.ino}:`).update(buf).digest('hex');
 }
 
+// The end of each long transcript this process has read: path -> { size, hash }.
+const tails = new Map();
+const TAIL_BYTES = 65536;
+const LONG_FILE = 4 * 1024 * 1024;
+
+function hashTail(fd, size) {
+  const buf = Buffer.allocUnsafe(Math.min(TAIL_BYTES, size));
+  if (fs.readSync(fd, buf, 0, buf.length, size - buf.length) !== buf.length) return null;
+  return crypto.createHash('sha1').update(buf).digest('hex');
+}
+
+/**
+ * A long transcript with another time, but the same size, beginning and end: something gave it a new
+ * time and wrote nothing. That comes every hour for sessions that run. To read 200 MB for it again
+ * stopped the app for more than a second.
+ */
+function wasOnlyTouched(fd, filePath, size) {
+  const known = size >= LONG_FILE && tails.get(filePath);
+  return !!known && known.size === size && known.hash === hashTail(fd, size);
+}
+
 /** Accumulator. Every field is either a first-occurrence or a running total,
  *  which is what makes resuming mid-file valid. */
 function emptyState() {
@@ -248,7 +269,7 @@ function messageText(entry) {
  * Parse metadata in bounded chunks. A cached row lets append-only transcripts
  * resume at the previous newline instead of re-reading their entire history.
  * Head changes, replacement, truncation, or a changed file with no growth reset
- * the accumulator. In-place edits beyond the head while also growing the file
+ * the accumulator; a long one that was only touched does not (wasOnlyTouched). In-place edits beyond the head while also growing the file
  * are outside this append-only contract; a full re-index is needed for those.
  *
  * Null is also the answer for a transcript without a conversation. onUnread() is
@@ -268,7 +289,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
       && prev.sessionId === sessionId && prev.headHash === headHash
       && Number.isSafeInteger(prev.indexedBytes) && prev.indexedBytes > 0
       && prev.indexedBytes <= stat.size
-      && (prev.indexedBytes < stat.size || prev.fileMtime === fileMtime);
+      && (prev.indexedBytes < stat.size || prev.fileMtime === fileMtime || wasOnlyTouched(fd, filePath, stat.size));
     const st = canResume ? stateFrom(prev, folder) : emptyState();
     const start = canResume ? prev.indexedBytes : 0;
     // Hash and scan the same descriptor and only the size captured above.
@@ -281,6 +302,7 @@ function readSessionFile(filePath, folder, projectPath, prev = null, onUnread = 
       return null;
     }
     if (!st.summary || st.messageCount < 1) return null;
+    if (stat.size >= LONG_FILE && !tail && consumed === stat.size) tails.set(filePath, { size: stat.size, hash: hashTail(fd, stat.size) });
     return {
       sessionId, folder, projectPath, cwd: st.cwd,
       summary: st.summary, firstPrompt: st.summary,
