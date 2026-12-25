@@ -164,22 +164,35 @@
   const CHAR_PX = 6.2;
   const fits = (text, lines, widthPx) => text.length * CHAR_PX <= lines * widthPx;
 
+  /** As many whole sentences from the end of a text as there is room for. */
+  function lastOf(text, lines, widthPx) {
+    let from = text.length;
+    for (const at of [...text.matchAll(/[.!?:]["')\u201d]?\s+/g)].map((one) => one.index + one[0].length).reverse()) {
+      if (!fits(text.slice(at), lines, widthPx)) break;
+      from = at;
+    }
+    return text.slice(from);
+  }
+
   /**
    * What it is about: no model is asked for it.
-   *   now       session-now-read.js: { said, last, asks, notes, doing, did, typed, full, asked }
+   *   now       session-now-read.js: { said, full, end, last, asks, notes, doing, did, typed, asked }
    *   question  the words of the question on its screen, when it asks
-   *   lines, widthPx   the room for it. With more than four lines it is all that Claude wrote last, if that fits
+   *   lines, widthPx   the room for it. With more than four lines it is all that Claude wrote last. When that
+   *                    does not fit: its end, where the question or the next step stands, else its beginning
    */
   function saysOf(st, { now = null, question = '', lines = LINES.least, widthPx = 0 } = {}) {
     if (st.errorText) return st.errorText;
     const asked = now?.typed ? `You: ${now.typed}` : '';    // nothing was written since
     if (st.state === 'attention') return question || now?.doing || now?.notes || now?.last || asked;
-    const full = lines > LINES.some && now?.full && fits(now.full, lines, widthPx) ? now.full : '';
+    const all = lines > LINES.some && now?.full || '';
+    const full = all && fits(all, lines, widthPx) ? all : '';
+    const end = all && !full ? lastOf(now.end || all, lines, widthPx) : '';
     if (st.state === 'running' || st.state === 'long' || st.waiting) {
-      return now?.notes || (now?.last && full) || now?.last || now?.doing || now?.did || asked || now?.said || '';
+      return now?.notes || (now?.last && (full || (end.length > now.last.length && end))) || now?.last || now?.doing || now?.did || asked || now?.said || '';
     }
     // The question at the end is what it waits for: a small card has no room for all that stands before it.
-    return asked || full || now?.asks || now?.said || '';
+    return asked || full || (now?.asks && (end.length > now.asks.length ? end : now.asks)) || all || now?.said || '';
   }
 
   /** "You: …", what the user typed last, or '' where the card says that already. */

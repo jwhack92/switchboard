@@ -173,12 +173,26 @@ test('with room for more it is all that Claude wrote last, when that fits', () =
   assert.equal(says('ready'), full);
   assert.equal(says('running'), full);
   assert.equal(says('ready', {}, 360, 4), 'Shall I?', 'four lines are what a small card has');
-  assert.equal(says('ready', {}, 150), 'Shall I?', 'it does not fit');
   assert.equal(says('ready', { full: undefined }), 'Shall I?');
   assert.equal(says('running', { notes: 'The tests pass.' }), 'The tests pass.', 'what it noted since is newer');
   assert.equal(says('running', { last: '' }), 'Runs npm test', 'it is the answer of an earlier turn');
   assert.equal(says('ready', { typed: 'Go on' }), 'You: Go on');
   assert.equal(says('attention'), 'Runs npm test');
+});
+
+test('of a text that is too long for the card it is the end, or the beginning when it asks nothing', () => {
+  const full = Array.from({ length: 30 }, (_, i) => `This is sentence number ${i + 10}.`).join(' ');
+  const says = (state, now, lines = 9) => saysOf({ state }, { now: { full, said: full.slice(0, 240), ...now }, lines, widthPx: 360 });
+  const asks = says('ready', { full: `${full} Shall I?`, asks: 'Shall I?', last: 'Shall I?' });
+  assert.match(asks, /^This is sentence number \d\d\. .*number 39\. Shall I\?$/);
+  assert.ok(asks.length > 400 && asks.length <= 9 * 360 / 6.2, `${asks.length}`);
+  assert.match(says('running', { last: 'This is sentence number 39.' }), /^This is .*number 39\.$/);
+  assert.ok(says('running', { last: 'This is sentence number 39.' }).length > 400);
+  assert.equal(says('ready', { asks: '' }), full, 'the card cuts it at its last line');
+  assert.match(says('ready', { asks: 'And now?', full: full + '\u2026', end: `${full.slice(-300)} And now?` }), /number 39\. And now\?$/, 'longer than what was read');
+  const long = `Which of them ${'and which '.repeat(60)}one?`;
+  assert.equal(says('ready', { full: long, asks: 'Which one?' }), 'Which one?', 'one sentence that is too long');
+  assert.equal(says('ready', { asks: 'Shall I?', full: `${full} Shall I?` }, 4), 'Shall I?', 'four lines are what a small card has');
 });
 
 test('what the user typed last has a line of its own, unless the card says just that', () => {

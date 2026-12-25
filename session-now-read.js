@@ -85,10 +85,14 @@ function callText({ name, input }) {
 /** What Claude noted for itself between two steps, when it is there to read: "The tests pass, so I join it now." */
 const noteOf = (body) => body.findLast((block) => block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim())?.thinking || '';
 
+/** Its last whole sentences. */
+const endOf = (text) => plainParagraph(text.slice(-FULL_MOST), FULL_MOST).replace(/^.*?(?:[.!?:]\s+|$)/, '');
+
 /**
- * { said, full, last, asks, notes, doing, did, typed, asked }, each '' when there is none.
+ * { said, full, end, last, asks, notes, doing, did, typed, asked }, each '' when there is none.
  *   said    the beginning of what Claude wrote last
  *   full    the same with more of it, mostly all
+ *   end     the last sentences of one that is longer than full has room for
  *   last    the end of it, when it wrote that in the turn that runs or ran last
  *   asks    the question it ends with
  *   notes   what it noted since then, in this turn
@@ -98,7 +102,7 @@ const noteOf = (body) => body.findLast((block) => block.type === 'thinking' && t
  *   asked   what the user asked last, also when Claude has written since. '' too when it stands too far back
  */
 async function lastNow(file) {
-  const found = { said: '', full: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '', asked: '' };
+  const found = { said: '', full: '', end: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '', asked: '' };
   const answered = new Set();
   let isThisTurn = true;
   let isOwnCommand = false;    // the next typed line is the command that this answer belongs to
@@ -130,6 +134,7 @@ async function lastNow(file) {
       const text = prose(words);
       found.said = plainLine(plainParagraph(text), MOST);
       found.full = plainParagraph(text, FULL_MOST);
+      found.end = found.full.endsWith('\u2026') ? endOf(text) : '';
       const last = lastParagraph(text);
       if (isThisTurn) found.last = plainLine(last, MOST);
       found.asks = plainLine(questionOf(last), MOST);

@@ -23,7 +23,7 @@ function transcript(t, entries) {
   fs.writeFileSync(file, entries.map((entry) => (typeof entry === 'string' ? entry : JSON.stringify(entry))).join('\n') + '\n');
   return file;
 }
-const NONE = { said: '', full: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '', asked: '' };
+const NONE = { said: '', full: '', end: '', last: '', asks: '', notes: '', doing: '', did: '', typed: '', asked: '' };
 const of = (t, ...entries) => lastNow(transcript(t, entries));
 
 test('the beginning and the end of the last answer, and the call that has no result yet', async (t) => {
@@ -182,7 +182,9 @@ test('full has more of the answer than said, by the same rules', async (t) => {
   const { said, full } = await of(t, user('Paint'), says(text(`${part.repeat(6)}\n\n\`\`\`js\nconst a = 1;\n\`\`\`\n\n## Next\n\nI paint **both**.`)));
   assert.ok(said.length <= 240 && said.endsWith('\u2026'));
   assert.equal(full, `${part.repeat(6)}I paint both.`);
-  const long = (await of(t, says(text(part.repeat(60))))).full;
+  const { full: long, end } = await of(t, says(text(`${part.repeat(60)}Shall I paint it?`)));
+  assert.ok(end.startsWith('The gate at the quay') && end.endsWith('green. Shall I paint it?') && end.length > 1300, 'whole sentences to the end');
+  assert.equal((await of(t, says(text('paint '.repeat(600))))).end, '', 'no sentence begins in it');
   assert.ok(long.length > 1400 && long.length <= 1500 && long.endsWith('\u2026'), String(long.length));
   const secret = await of(t, says(text(`${part.repeat(12)} PASSWORD=swordfish and so on.`)));
   assert.match(secret.full, /PASSWORD=\[hidden\] and so on\.$/);
