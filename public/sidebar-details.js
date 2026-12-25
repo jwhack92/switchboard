@@ -78,8 +78,8 @@
     return lastMs ? `Thinks or writes · last sign ${lengthText(nowMs - lastMs)} ago` : '';
   }
 
-  /** 'review-changes 3/9'. */
-  const flowLine = (flow) => `${flow.name || flow.id} ${flow.finished}/${flow.started}`;
+  /** 'review-changes 3/9', or 'review-changes · 3 done · 6 running' while nobody knows how many there will be. */
+  const flowLine = (flow) => { const { all, parts } = SessionState.workflowProgress(flow); return [flow.name || flow.id, ...parts].join(all ? ' ' : ' · '); };
 
   /** A turn of its own runs. Then its state says for how long. */
   const turnRuns = (st) => ['running', 'long'].includes(st.state) && !st.behind;

@@ -141,6 +141,23 @@
   /** What the lists show: a session whose workflow goes on works, as one whose agents do. */
   const shownState = (st) => (st.waiting ? 'running' : st.state);
 
+  /**
+   * How far a workflow is, or all of a session together. A script starts its agents as it goes: how many there will
+   * be is known only when its session has said so (planned), and what has started so far is no measure for the end.
+   *   all    how many there will be, or 0
+   *   parts  ['571/948'], else ['571 done', '10 running'], or one of the two
+   *   words  the same in full, for who cannot see it
+   *   short  as short as a pill
+   */
+  function workflowProgress({ started = 0, finished = 0, planned = 0, count = 0, list = [] }) {
+    const all = planned || (count > 0 && list.length === count && list.every((one) => one.planned) ? list.reduce((sum, one) => sum + one.planned, 0) : 0);
+    if (all) return { all, parts: [`${finished}/${all}`], words: `${finished} of ${all} agents done`, short: `${finished} of ${all} agents` };
+    const parts = [[finished, 'done'], [started - finished, 'running']].filter(([n]) => n > 0);
+    if (!parts.length) return { all: 0, parts: ['starting'], words: 'starting', short: 'starting' };
+    const [n, word] = parts[0], short = `${n} ${n === 1 ? 'agent' : 'agents'} ${word}`;
+    return { all: 0, parts: parts.map((part) => part.join(' ')), short, words: [short, ...parts.slice(1).map((part) => part.join(' '))].join(', ') };
+  }
+
   function pillFor(st) {
     if (st.state === 'error') return { kind: 'error', text: st.word };
     if (st.limitText) return { kind: 'limit', text: st.limitText, ...(st.goesOn && { goesOn: true }) };
@@ -149,7 +166,7 @@
     if (st.unsent) return { kind: 'unsent', text: 'not sent' };
     if (st.state === 'long') return { kind: 'long', text: `working ${st.longMinutes}m` };
     const wf = st.workflows;
-    if (wf && wf.count > 0) return { kind: 'workflow', text: `${wf.finished} of ${wf.started} agents` };
+    if (wf && wf.count > 0) return { kind: 'workflow', text: workflowProgress(wf).short };
     if (st.agents > 0) return { kind: 'agents', text: st.agents === 1 ? '1 agent' : `${st.agents} agents` };
     return null;
   }
@@ -208,7 +225,7 @@
 
   const api = {
     LONG_TURN_MS, TURN_LAG_MS, STATE_ORDER, STATE_LABEL,
-    turnOf, mayBeInTurn, sessionStateOf, isSetAside, callsUser, asideText, limitText, errorWord, stateText, shownState, isAlarm, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
+    turnOf, mayBeInTurn, sessionStateOf, isSetAside, callsUser, asideText, limitText, errorWord, stateText, shownState, isAlarm, workflowProgress, pillFor, groupStateOf, rollupOf, alarmText, countLine, snapshotAlarms,
   };
 
   if (typeof window !== 'undefined') window.SessionState = api;

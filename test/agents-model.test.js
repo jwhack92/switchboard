@@ -101,11 +101,13 @@ const flow = (agents, more) => { const got = M.flowOf(agents, { ...RUN, ...more 
 
 test('how a workflow goes: by its card while it runs, by its record after that', () => {
   const agents = [inRun('a', 'Look', NOW - 60 * MIN, { end: 'answered', lastMs: NOW - 50 * MIN }), inRun('b', 'Look', NOW - 9 * MIN), inRun('c', 'Look', NOW - 9 * MIN, { end: 'error' })];
-  assert.deepEqual(flow(agents), ['running', 'Running 1h 0m', 0, '1 of 3 agents done \u00b7 1 running \u00b7 1 failed']);
+  assert.deepEqual(flow(agents), ['running', 'Running 1h 0m', 0, '1 agent done \u00b7 1 running \u00b7 1 failed'], 'more can come');
+  assert.equal(flow(agents, { card: { startedMs: NOW, planned: 40 } })[3], '1 of 40 agents done \u00b7 1 running \u00b7 1 failed');
   assert.deepEqual(flow(agents, { about: { status: '', startedMs: NOW - 61 * MIN } })[1], 'Running 1h 1m');
   assert.deepEqual(flow(agents, { card: { startedMs: NOW - 65 * MIN, tokens: 900 } }).slice(1, 3), ['Running 1h 5m', 900]);
   const about = { status: 'done', startedMs: NOW - 65 * MIN, tookMs: 12 * MIN, tokens: 77 };
   assert.deepEqual(flow(agents, { about, card: { startedMs: 1, tokens: 900 } }).slice(0, 3), ['done', 'Done in 12m', 77], 'its record counts, not one agent that failed');
+  assert.equal(flow(agents, { about })[3], '1 of 3 agents done \u00b7 1 running \u00b7 1 failed', 'it is over: these were all');
   assert.equal(flow(agents, { about: { ...about, status: 'failed' } })[1], 'Failed after 12m');
 });
 
@@ -117,7 +119,7 @@ test('between two phases a workflow runs, and one that ended with its session do
   assert.equal(flow(now)[0], 'running', 'a session of another program has no card');
   assert.equal(flow(now, { aliveSince: null })[0], 'stopped');
   assert.equal(flow(now, { runs: { wf_1: { name: '', ended: true } } })[0], 'done', 'its record is there and not read yet: what its agents say');
-  assert.equal(M.countsText({ done: 1, started: 1, running: 0, failed: 0, stopped: 0 }), '1 of 1 agent done');
+  assert.equal(M.countsText({ done: 1, all: 1, running: 0, failed: 0, stopped: 0 }), '1 of 1 agent done');
 });
 
 test('the phases as the script names them, those that have not begun, and then what else there is', () => {

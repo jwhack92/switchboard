@@ -102,6 +102,8 @@
 
 /* The bars stand in one column, right beside the longest name, and the numbers right beside them. */
 .ago-phases { display: grid; grid-template-columns: fit-content(46%) 72px minmax(0, 1fr); column-gap: 10px; margin: 0 -8px; padding: 0; list-style: none; }
+.no-bars > .ago-phases { grid-template-columns: fit-content(46%) minmax(0, 1fr); }
+.ago-bar[hidden] { display: none; }
 .ago-phase { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 4px 8px; border-radius: 6px; }
 .ago-phase:has(> .ago-phase-name:not(:disabled):hover) { background: rgb(var(--c-veil) / 0.055); }
 .ago-phase-name { min-width: 0; border: 0; padding: 0; background: none; color: var(--c-text-91); font: inherit; font-weight: 600; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }

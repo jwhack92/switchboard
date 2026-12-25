@@ -127,8 +127,14 @@
     return one;
   }
 
+  /** Between two phases no agent runs, but its session still has it among those that go on. */
+  function shareOf(row, run) {
+    const card = cardOf(run);
+    return Model.shareText({ ...row, runs: row.runs || !!card, planned: row.kind === 'run' ? card?.planned : 0 });
+  }
+
   function fillHeading(one, row, name) {
-    const share = `${row.done} of ${row.count} done`, isTop = one === top;
+    const share = shareOf(row, row.id), isTop = one === top;
     one.run = row.id;
     const text = [name, share, row.state].join('\n');
     if (one.text === text) return;
@@ -136,7 +142,7 @@
     one.parts.name.textContent = name;
     one.parts.share.textContent = share;
     one.el.dataset.state = row.state;
-    one.button.setAttribute('aria-label', `${isTop ? 'Overview of the workflow' : 'Open the workflow'} ${name}, ${row.done} of ${row.count} agents done`);
+    one.button.setAttribute('aria-label', `${isTop ? 'Overview of the workflow' : 'Open the workflow'} ${name}, ${share}`);
   }
 
   function makeRow(row) {
@@ -166,7 +172,7 @@
   function fillRow(shown, row) {
     if (row.kind === 'run') { fillHeading(shown, row, nameOfRun(row.id)); return; }
     if (row.kind !== 'agent') {
-      const share = `${row.done} of ${row.count} done`;
+      const share = shareOf(row, row.id.split('/')[0]);
       if (shown.text === row.name + share) return;
       shown.text = row.name + share;
       shown.parts.name.textContent = row.name;
@@ -399,7 +405,7 @@
     const now = Model.flowOf(agents, { run: on.run, ...facts(), about, card: cardOf(on.run) });
     overview.paint({
       name, state: now.state, mark: MARKS[now.state], words: now.text, about: about.description,
-      numbers: [Model.countsText(now.counts), window.ActiveModel?.flowTokens(now.tokens)].filter(Boolean).join(' \u00b7 '),
+      isOver: now.state !== 'running', numbers: [Model.countsText(now.counts), window.ActiveModel?.flowTokens(now.tokens)].filter(Boolean).join(' \u00b7 '),
       phases: Model.phasesOf(agents, { run: on.run, ...facts(), named: about.phases }),
       error: about.error, result: about.result, log: about.logs?.join('\n'),
     });

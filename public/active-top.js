@@ -385,7 +385,7 @@
     else if (button.getAttribute('aria-label') !== name) button.setAttribute('aria-label', name);
   }
 
-  const openName = (flow) => `Open the workflow ${flow.name || flow.id}, ${flow.finished} of ${flow.started} agents done`;
+  const openName = (flow) => `Open the workflow ${flow.name || flow.id}, ${SessionState.workflowProgress(flow).words}`;
 
   /** How many agents, and the workflows. One that is gone leaves its lines empty until there is a new plan. */
   function paintFlows(item, st, room) {
@@ -394,12 +394,12 @@
     const agents = Model.agentsText(st);
     say(find('card-agents'), agents);
     paintGoes(find('card-agents'), '', agents && `${agents}, open the Agents page`);
-    const [, word, done] = /^(.* )?(.*)$/.exec(Model.flowsText(st.workflows));
-    say(find('flows-word'), word || '');
-    say(find('flows-done'), done);
+    const [word, done] = Model.flowsText(st.workflows);
+    say(find('flows-word'), word ? `${word} \u00b7 ` : '');
+    say(find('flows-done'), done || '');
     const flows = st.workflows?.list || [];
-    const said = done && `${word || ''}${done}`;
-    paintGoes(find('card-flows'), flows.length === 1 ? flows[0].id : '', flows.length === 1 ? openName(flows[0]) : said && `${said} agents done, open the Agents page`);
+    const said = word && `${word}, ${SessionState.workflowProgress(st.workflows).words}`;
+    paintGoes(find('card-flows'), flows.length === 1 ? flows[0].id : '', flows.length === 1 ? openName(flows[0]) : said && `${said}, open the Agents page`);
     const box = find('card-flow-list');
     const count = room.flows + (room.isMore ? 1 : 0);
     const all = inBox(box, count, () => {
@@ -409,6 +409,7 @@
       const meter = make('div', 'flow-meter', head);
       make('span', 'flow-fill', make('span', 'flow-bar', meter));
       make('span', 'flow-done', meter);
+      make('span', 'flow-running', meter);
       make('span', 'flow-time', meter);
       const tokens = make('span', 'flow-tokens', meter);
       make('span', 'flow-number', tokens);
@@ -426,27 +427,30 @@
   /** rest: what the line for the others says, which is no workflow. */
   function paintFlow(el, flow, nowMs, rest) {
     const find = (className) => el.querySelector('.' + className);
-    const text = flow ? Model.flowText(flow, nowMs) : { done: '', time: '', tokens: '' };
+    const text = flow ? Model.flowText(flow, nowMs) : { done: '', running: '', time: '', tokens: '' };
     const name = flow ? flow.name || flow.id : rest;
     say(find('flow-name'), name);
     paintGoes(find('flow-name'), flow?.id || '', flow ? openName(flow) : rest && `${rest}, open the Agents page`);
     say(find('flow-done'), text.done);
+    say(find('flow-running'), text.running && ` \u00b7 ${text.running}`);
     say(find('flow-time'), text.time && ` \u00b7 ${text.time}`);
     const [, number, word] = /^(.*?)( tokens)?$/.exec(text.tokens);
     say(find('flow-number'), number && ` \u00b7 ${number}`);
     say(find('flow-word'), word || '');
     const bar = find('flow-bar');
     const set = (key, value) => { if (bar.getAttribute(key) !== value) bar.setAttribute(key, value); };
-    bar.classList.toggle('is-empty', !flow);
-    if (flow) {
+    // Only against how many there will be. Against those that have started it would always look nearly done.
+    const { all, words } = flow ? SessionState.workflowProgress(flow) : { all: 0, words: '' };
+    bar.hidden = !all;
+    if (all) {
       set('role', 'progressbar');
       set('aria-label', name);
       set('aria-valuemin', '0');
-      set('aria-valuemax', String(Math.max(1, flow.started)));
+      set('aria-valuemax', String(all));
       set('aria-valuenow', String(flow.finished));
-      set('aria-valuetext', `${flow.finished} of ${flow.started} agents done`);
+      set('aria-valuetext', words);
     } else for (const key of ['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext']) bar.removeAttribute(key);
-    const width = `${flow?.started ? Math.min(100, Math.floor(100 * flow.finished / flow.started)) : 0}%`;
+    const width = `${all ? Math.min(100, Math.floor(100 * flow.finished / all)) : 0}%`;
     if (bar.firstElementChild.style.width !== width) bar.firstElementChild.style.width = width;
   }
 

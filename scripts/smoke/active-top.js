@@ -39,9 +39,9 @@ function fill(run) {
 }
 
 /** Adds a line to the transcript, as Claude Code does while it works. */
-function write(run, session, type, content) {
+function write(run, session, type, content, more = {}) {
   fs.appendFileSync(`${dirOf(run, session)}.jsonl`, `${q({ parentUuid: null, isSidechain: false, type, uuid: `${Date.now()}-${Math.random()}`, sessionId: session.id,
-    cwd: run[session.where], version: '2.1.0', timestamp: new Date().toISOString(), message: { role: type, content } })}\n`);
+    cwd: run[session.where], version: '2.1.0', timestamp: new Date().toISOString(), message: { role: type, content }, ...more })}\n`);
 }
 
 /** The files of workflow number i, as Claude Code writes them. */
@@ -59,6 +59,9 @@ function writeAgent(run, session, i, n, tokens) {
   fs.appendFileSync(path.join(flowFiles(run, session, i).dir, `agent-ab${n}.jsonl`), linesOf([{ type: 'assistant', isSidechain: true, agentId: `ab${n}`, uuid: `${i}-${n}-${tokens}`,
     timestamp: new Date().toISOString(), message: { role: 'assistant', model: 'claude-test', content: [{ type: 'text', text: 'I look at it.' }], usage: { input_tokens: tokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 } } }]));
 }
+
+/** The session said how many agents this one will have. */
+const PLANNED = { i: 3, agents: 40 };
 
 function writeFlow(run, session, i) {
   const { id, dir, journal } = flowFiles(run, session, i);
@@ -214,16 +217,21 @@ async function runChecks(run, out, results) {
     await away();
   });
 
-  await check('five workflows have a bar each, no agent has a line, and no height changes with a count or a text', async () => {
+  await check('five workflows say how far they are, one of them with a bar, no agent has a line, and no height changes with a count or a text', async () => {
+    write(run, one, 'assistant', [{ type: 'tool_use', id: 'toolu_flow', name: 'Workflow', input: { script: '', args: { plannedAgents: PLANNED.agents } } }]);
+    write(run, one, 'user', [{ type: 'tool_result', tool_use_id: 'toolu_flow', content: 'started' }], { toolUseResult: { status: 'async_launched', taskId: 'w1', workflowName: FLOWS[PLANNED.i], runId: flowFiles(run, one, PLANNED.i).id } });
     for (const i of numbers(FLOWS.length)) writeFlow(run, one, i);
     const names = `[...document.querySelectorAll(${q(`${card(one)} .flow-name`)})].map((el) => el.textContent)`;
-    const done = `[...document.querySelectorAll(${q(`${card(one)} .flow-done`)})].map((el) => el.textContent).join()`;
+    const running = `[...document.querySelectorAll(${q(`${card(one)} .flow-running`)})].map((el) => el.textContent).join()`;
     await away();
-    await page.waitFor('five bars', `${names}.length === 5`, 20000);
+    await page.waitFor('five workflows', `${names}.length === 5`, 20000);
     same('their names', (await page.eval(names)).sort(), [...FLOWS].sort());
-    const last = `[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].find((el) => el.textContent.startsWith(${q(FLOWS[4])}))`;
-    await page.waitFor('how far the last one is', `${last}.querySelector('.flow-done').textContent === '5/7'`, 10000);
-    same('its bar', await page.eval(`['role', 'aria-valuenow', 'aria-valuemax', 'aria-label'].map((name) => ${last}.querySelector('.flow-bar').getAttribute(name))`), ['progressbar', '5', '7', FLOWS[4]]);
+    const boxOf = (i) => `[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].find((el) => el.textContent.startsWith(${q(FLOWS[i])}))`;
+    const last = boxOf(4), planned = boxOf(PLANNED.i);
+    await page.waitFor('how far the last one is', `${last}.querySelector('.flow-meter').textContent.startsWith('5 done · 2 running')`, 10000);
+    same('no bar where nobody knows how many there will be', await page.eval(`${last}.querySelector('.flow-bar').checkVisibility()`), false);
+    await page.waitFor('the one whose session said it', `${planned}.querySelector('.flow-done').textContent === '4/40' && ${planned}.querySelector('.flow-bar').checkVisibility()`, 10000);
+    same('its bar', await page.eval(`['role', 'aria-valuenow', 'aria-valuemax', 'aria-label'].map((name) => ${planned}.querySelector('.flow-bar').getAttribute(name))`), ['progressbar', '4', '40', FLOWS[PLANNED.i]]);
     await page.waitFor('its time and its tokens', `/^ · \\d+[sm]$/.test(${last}.querySelector('.flow-time').textContent) && ${last}.querySelector('.flow-tokens').textContent === ' · ↓ 70k tokens'`, 30000);
     same('the names of its agents', await page.eval(`${last}.textContent.includes('look at lamp')`), false);
     const off = await page.eval(OFF);
@@ -232,7 +240,7 @@ async function runChecks(run, out, results) {
     const { journal } = flowFiles(run, one, 4);
     for (const n of numbers(6)) writeAgent(run, one, 4, 7 + n, 5000);
     fs.appendFileSync(journal, linesOf(numbers(3).map((n) => began(7 + n))));
-    await page.waitFor('three more', `${done}.includes('5/10')`, 20000);
+    await page.waitFor('three more', `${running}.includes('5 running')`, 20000);
     await sleep(1200);
     const before = await page.eval(PLACES);
     const heights = () => page.eval(`[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].map((el) => el.offsetHeight)`);
@@ -240,18 +248,18 @@ async function runChecks(run, out, results) {
     // More begin, then all end; and it writes a long text.
     fs.appendFileSync(journal, linesOf(numbers(3).map((n) => began(10 + n))));
     write(run, one, 'assistant', [{ type: 'text', text: 'The tests of the export pass now, those of the reports too. '.repeat(12).trim() }]);
-    await page.waitFor('and three more', `${done}.includes('5/13')`, 20000);
+    await page.waitFor('and three more', `${running}.includes('8 running')`, 20000);
     await page.waitFor('the new text', `${partOf(one, '.card-says')}.textContent.startsWith('The tests of the export')`, 15000);
     same('the cards moved for more agents', await page.eval(PLACES), before);
     same('the bars moved for more agents', await heights(), bars);
     fs.appendFileSync(journal, linesOf(numbers(7).map((n) => ended(5 + n))));
-    await page.waitFor('nearly all done', `${done}.includes('12/13')`, 20000);
+    await page.waitFor('nearly all done', `${last}.querySelector('.flow-meter').textContent.startsWith('12 done · 1 running')`, 20000);
     await sleep(1200);
     same('the cards moved when agents ended', await page.eval(PLACES), before);
     same('the bars moved when agents ended', await heights(), bars);
     await picture();
-    // A click on the bar itself, with the mouse: the page of that workflow, and the same session on screen.
-    const at = await page.eval(`(() => { const box = ${last}.querySelector('.flow-bar').getBoundingClientRect(); return { x: box.left + 30, y: box.top + 3 }; })()`);
+    // A click on the numbers, with the mouse: the page of that workflow, and the same session on screen.
+    const at = await page.eval(`(() => { const box = ${last}.querySelector('.flow-done').getBoundingClientRect(); return { x: box.left + 10, y: box.top + 5 }; })()`);
     const shownBefore = await page.eval('activeSessionId');
     for (const kind of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type: kind, ...at, ...(kind !== 'mouseMoved' && { button: 'left', clickCount: 1 }) });
     await page.waitFor('the page of the workflow', `document.querySelector('#agents-overview .ago-name')?.checkVisibility() && document.querySelector('.ago-name').textContent === ${q(FLOWS[4])} && document.querySelector('.ago-numbers').textContent.includes(' agents done')`, 15000);
@@ -269,7 +277,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('after an hour of work a card still says for how long, a narrow list has cards of two lines, and high contrast has the bar', async () => {
-    const flows = { count: 2, started: 140, finished: 97, list: [{ id: 'wf_a', name: 'a-workflow-with-a-rather-long-name', started: 100, finished: 90, startedMs: 1, tokens: 55200000 }, { id: 'wf_b', started: 40, finished: 7 }] };
+    const flows = { count: 2, started: 140, finished: 97, list: [{ id: 'wf_a', name: 'a-workflow-with-a-rather-long-name', started: 100, finished: 90, planned: 200, startedMs: 1, tokens: 55200000 }, { id: 'wf_b', started: 40, finished: 7 }] };
     // Drawn as sessionStateOf (session-state.js) answers it, for no session here works that long.
     await page.eval(`window.smokeState = [stateForSession, stateForId, handoffContextFill, listedFolderName];
       stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72, workflows: ${q(flows)} });

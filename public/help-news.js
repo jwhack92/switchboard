@@ -27,8 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
-  { title: '25 December 2026, 07:30', entries: [
+  { title: '25 December 2026, 08:30', entries: [
     { id: 'workflow-page', group: 'sessions', text: 'See what a workflow is for, how each of its phases goes and what came out, and go from there to each agent.', where: 'Click a workflow on the card of its session, or its name on the Agents page', also: 'progress result log error subagents overview dig details' },
+    { id: 'planned-agents', group: 'sessions', text: 'See how far a workflow really is: the bar runs to the number of agents its session says it will start.', where: 'The card of the session. The session says it with plannedAgents in the args of the workflow', also: 'total progress percent almost done' },
   ] },
   { title: '25 December 2026, 02:00', entries: [
     { id: 'card-texts', group: 'sessions', text: 'Read on each card where the session stands, what it does now and what comes next, in two or three plain lines.', where: 'The Sessions list, Active. Settings: Write where each session stands', show: 'setting:sv-card-texts', also: 'haiku summary description model cost price tokens overview off' },

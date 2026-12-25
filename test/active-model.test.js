@@ -260,19 +260,21 @@ test('what the user typed last has a line of its own, unless the card says just 
 });
 
 test('the workflows of a card with two lines are a few words', () => {
-  assert.equal(flowsText({ count: 2, started: 625, finished: 609, list: [] }), '2 workflows · 609/625');
-  assert.equal(flowsText({ count: 1, started: 1, finished: 0 }), '1 workflow · 0/1');
-  assert.equal(flowsText(null), '');
+  assert.deepEqual(flowsText({ count: 2, started: 625, finished: 609, list: [] }), ['2 workflows', '609 done']);
+  assert.deepEqual(flowsText({ count: 1, started: 1, finished: 0, list: [{ planned: 8 }] }), ['1 workflow', '0/8']);
+  assert.deepEqual(flowsText({ count: 1, started: 1, finished: 0 }), ['1 workflow', '1 running']);
+  assert.deepEqual(flowsText(null), []);
   assert.equal(agentsText({ agents: 1 }), '1 agent');
   assert.equal(agentsText({ agents: 0 }), '');
 });
 
-test('a workflow says how far it is, for how long it runs and what it used, as Claude Code does', () => {
+test('a workflow says how far it is, for how long it runs and what it used', () => {
   const at = (ms, tokens) => flowText({ started: 583, finished: 571, startedMs: NOW - ms, tokens }, NOW);
-  assert.deepEqual(at(3.6 * 3600000, 55200000), { done: '571/583', time: '3h36m', tokens: '\u2193 55.2m tokens' });
+  assert.deepEqual(at(3.6 * 3600000, 55200000), { done: '571 done', running: '12 running', time: '3h36m', tokens: '\u2193 55.2m tokens' });
   assert.deepEqual([45000, 59999, 60000, 12.9 * 60000, 3600000, 27.2 * 3600000, -5000].map((ms) => at(ms).time), ['45s', '59s', '1m', '12m', '1h0m', '27h12m', '0s']);
   assert.deepEqual([950, 1000, 1240, 310000, 999400, 999950, 4100000, 99960000, 1.2e9].map((n) => at(0, n).tokens.split(' ')[1]), ['950', '1k', '1.2k', '310k', '999k', '1m', '4.1m', '100m', '1.2b']);
-  assert.deepEqual(flowText({ started: 3, finished: 1 }, NOW), { done: '1/3', time: '', tokens: '' }, 'what is not known is left out');
+  assert.deepEqual(flowText({ started: 3, finished: 1 }, NOW), { done: '1 done', running: '2 running', time: '', tokens: '' }, 'what is not known is left out');
+  assert.deepEqual(flowText({ started: 583, finished: 571, planned: 948 }, NOW), { done: '571/948', running: '', time: '', tokens: '' });
   assert.equal(at(0, 0).tokens, '');
 });
 

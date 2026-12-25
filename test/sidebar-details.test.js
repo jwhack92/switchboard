@@ -38,7 +38,7 @@ test('details: every line for a long turn with context, workflows and a schedule
     ['Started', at('2026-12-01T08:00:00.000Z')],
     ['Messages', '212'],
     ['Session ID', '0a1b2c3d-1111'],
-    ['Workflows', 'wf_03b9574f-911 11/12, wf_199d7286-51c 3/8'],
+    ['Workflows', 'wf_03b9574f-911 · 11 done · 1 running, wf_199d7286-51c · 3 done · 5 running'],
     ['Scheduled task', 'Nightly audit'],
     ['Marks', 'Pinned, Ultracode'],
   ]);
@@ -449,10 +449,10 @@ test('details: a press on the name of an agent shows it', (t) => {
 test('details: a workflow has its name, and a press on it shows how it goes', (t) => {
   const page = bootCard(t), opened = [];
   page.window.AgentsPage = { open: (...args) => opened.push(args) };
-  page.states.a = st({ state: 'running', workflows: { ...workflows, list: [{ ...workflows.list[0], name: 'review-changes' }, workflows.list[1]] } });
+  page.states.a = st({ state: 'running', workflows: { ...workflows, list: [{ ...workflows.list[0], name: 'review-changes', planned: 40 }, workflows.list[1]] } });
   page.open();
   const [named, bare] = page.cellAfter('Workflows').children;
-  assert.deepEqual([named.textContent, bare.textContent], ['review-changes 11/12', 'wf_199d7286-51c 3/8']);
+  assert.deepEqual([named.textContent, bare.textContent], ['review-changes 11/40', 'wf_199d7286-51c · 3 done · 5 running']);
   named.click();
   assert.deepEqual(JSON.parse(JSON.stringify(opened)), [['a', { run: 'wf_03b9574f-911' }]]);
   assert.equal(page.card.hidden, true);

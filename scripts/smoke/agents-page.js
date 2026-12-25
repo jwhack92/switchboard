@@ -42,7 +42,7 @@ async function checkWorkflow({ page, w, picture }) {
   await sleep(600); // else the list was only passed through
   await page.click('.ag-run .ag-heading', 'the name of the workflow');
   await page.waitFor('its phases and its agents alone', `document.querySelectorAll('.ag-open').length === 3 && ${seen('.ag-top')} && ${seen('.ag-up')}`);
-  await page.waitFor('its overview in place of a conversation', `${seen('#agents-overview')} && !${seen('#jsonl-viewer-body')} && !${seen('#jsonl-viewer-header')} && ${texts('.ago-numbers')} === '3 of 3 agents done'`);
+  await page.waitFor('its overview in place of a conversation', `${seen('#agents-overview')} && !${seen('#jsonl-viewer-body')} && !${seen('#jsonl-viewer-header')} && ${texts('.ago-numbers')}.replace(' of 3', '') === '3 agents done'`);
   await page.waitFor('a line for each phase', `${texts('.ago-phase-name')} === 'Look|Judge'`);
   const kept = path.join(w.dir, 'workflows');
   fs.mkdirSync(kept, { recursive: true });

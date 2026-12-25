@@ -470,19 +470,27 @@ function withFlows(list, height, more = {}) {
   return Object.assign(page, { set, state });
 }
 
-test('a workflow has its numbers and a bar, and does not name its agents', () => {
-  const page = withFlows([flow('w1')]);
-  assert.deepEqual([page.texts('run', '.flow-name'), page.part('run', '.flow-head').textContent], [['name of w1'], 'name of w13/9 · 5m · ↓ 310k tokens']);
-  assert.equal(page.part('run', '.card-flow').textContent, 'name of w13/9 · 5m · ↓ 310k tokens');
+test('a workflow whose session said how many agents it will have has a bar, and does not name its agents', () => {
+  const page = withFlows([{ ...flow('w1'), planned: 12 }]);
+  assert.deepEqual([page.texts('run', '.flow-name'), page.part('run', '.flow-head').textContent], [['name of w1'], 'name of w13/12 · 5m · ↓ 310k tokens']);
+  assert.equal(page.part('run', '.card-flow').textContent, 'name of w13/12 · 5m · ↓ 310k tokens');
   const bar = page.part('run', '.flow-bar');
-  assert.deepEqual(['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow'].map((key) => bar.getAttribute(key)), ['progressbar', 'name of w1', '0', '9', '3']);
-  assert.equal(bar.firstElementChild.style.width, '33%');
-  assert.equal(page.part('run', '.card-flows').textContent, '1 workflow · 3/9');
+  assert.deepEqual(['role', 'aria-label', 'aria-valuemin', 'aria-valuemax', 'aria-valuenow', 'aria-valuetext'].map((key) => bar.getAttribute(key)), ['progressbar', 'name of w1', '0', '12', '3', '3 of 12 agents done']);
+  assert.deepEqual([bar.hidden, bar.firstElementChild.style.width], [false, '25%']);
+  assert.equal(page.part('run', '.card-flows').textContent, '1 workflow · 3/12');
+});
+
+test('without that number it has no bar, for it would always look nearly done: only what is done and what runs', () => {
+  const page = withFlows([flow('w1')]);
+  const bar = page.part('run', '.flow-bar');
+  assert.equal(page.part('run', '.flow-head').textContent, 'name of w13 done · 6 running · 5m · ↓ 310k tokens');
+  assert.deepEqual([bar.hidden, bar.getAttribute('role'), bar.getAttribute('aria-valuenow')], [true, null, null]);
+  assert.equal(page.part('run', '.card-flows').textContent, '1 workflow · 3 done');
 });
 
 test('it also works without what an older version of main does not say', () => {
   const page = withFlows([{ id: 'w1', started: 2, finished: 0 }]);
-  assert.equal(page.part('run', '.flow-head').textContent, 'w10/2');
+  assert.equal(page.part('run', '.flow-head').textContent, 'w12 running');
 });
 
 test('no height changes when a count or a text changes, and one that waits for the pointer keeps the old plan', async () => {
@@ -493,7 +501,7 @@ test('no height changes when a count or a text changes, and one that waits for t
   const before = heights();
   page.set([flow('w1', { started: 40, finished: 20 })]);
   page.context.ActiveTop.signalled('run');
-  assert.equal(page.part('run', '.flow-done').textContent, '20/40', 'without a draw of the list');
+  assert.equal(page.part('run', '.flow-done').textContent, '20 done', 'without a draw of the list');
   page.draw();
   assert.deepEqual(heights(), before);
   // It writes much more than before.
@@ -677,9 +685,9 @@ function withPage(list, height, agents = 0) {
 }
 
 test('a click on a workflow opens it and leaves the session on screen, and goes by what the box shows then', () => {
-  const page = withPage([flow('w1'), flow('w2')], 1400, 13);
+  const page = withPage([{ ...flow('w1'), planned: 12 }, flow('w2')], 1400, 13);
   const [one, two] = page.byId('si-run').querySelectorAll('.flow-name');
-  assert.deepEqual([one.tagName, one.getAttribute('aria-label'), page.go(one), page.go(two)], ['BUTTON', 'Open the workflow name of w1, 3 of 9 agents done', [['run', 'w1']], [['run', 'w2']]]);
+  assert.deepEqual([one.tagName, one.getAttribute('aria-label'), page.go(one), page.go(two)], ['BUTTON', 'Open the workflow name of w1, 3 of 12 agents done', [['run', 'w1']], [['run', 'w2']]]);
   assert.equal(page.part('run', '.flow-bar').getAttribute('role'), 'progressbar', 'beside the button, not in it');
   page.set([flow('w2')]);
   page.context.ActiveTop.signalled('run');
@@ -692,10 +700,10 @@ test('"and 3 more" opens all agents, and so does the line of a low card with sev
   const page = withPage(Array.from({ length: 9 }, (_, i) => flow(`w${i}`)), 1400);
   assert.deepEqual([page.goes('.flow-name').at(-1), page.go(page.byId('si-run').querySelectorAll('.flow-name').at(-1))], [['and 3 more', 'and 3 more, open the Agents page', false], [['run', null]]]);
   const line = page.part('run', '.card-flows');
-  assert.deepEqual([page.goes('.card-flows'), page.go(line)], [[['9 workflows \u00b7 3/9', '9 workflows \u00b7 3/9 agents done, open the Agents page', false]], [['run', null]]]);
+  assert.deepEqual([page.goes('.card-flows'), page.go(line)], [[['9 workflows \u00b7 3 done', '9 workflows, 3 agents done, 6 running, open the Agents page', false]], [['run', null]]]);
   page.set([flow('w4')]);
   page.context.ActiveTop.signalled('run');
-  assert.deepEqual([page.goes('.card-flows'), page.go(line)], [[['1 workflow \u00b7 3/9', 'Open the workflow name of w4, 3 of 9 agents done', false]], [['run', 'w4']]]);
+  assert.deepEqual([page.goes('.card-flows'), page.go(line)], [[['1 workflow \u00b7 3 done', 'Open the workflow name of w4, 3 agents done, 6 running', false]], [['run', 'w4']]]);
   page.set(null);
   page.context.ActiveTop.signalled('run');
   assert.deepEqual(page.goes('.card-flows'), [['', null, true]], 'nothing for the Tab key without a workflow');

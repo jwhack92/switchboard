@@ -4,6 +4,8 @@
 (function () {
   'use strict';
 
+  const { workflowProgress } = typeof window !== 'undefined' ? window.SessionState : require('./session-state');
+
   // What a card takes in the list, with the gap under it. active-top.css has the parts of these.
   const CARD_PX = 50;        // of a large one its band, its edges and the gap
   const TITLE_PX = 20;       // one line of its name
@@ -260,8 +262,8 @@
     return text === says ? '' : text;
   }
 
-  /** All workflows of a session in a few words, '2 workflows · 609/625', or ''. */
-  const flowsText = (workflows) => (workflows?.count ? `${count(workflows.count, 'workflow')} · ${workflows.finished}/${workflows.started}` : '');
+  /** All workflows of a session in a few words: ['2 workflows', '609/948'] or ['2 workflows', '609 done'], or [] without any. */
+  const flowsText = (workflows) => (workflows?.count ? [count(workflows.count, 'workflow'), workflowProgress(workflows).parts[0]] : []);
 
   const MIN = 60000;
   /** '45s', '12m', '3h36m'. '' for no time at all. */
@@ -289,8 +291,10 @@
   const flowTokens = (tokens) => (tokens > 0 ? `\u2193 ${numberText(tokens)} tokens` : '');
 
   /** What stands beside the name of a workflow. What is not known is ''. */
-  const flowText = ({ started, finished, startedMs, tokens }, nowMs) => (
-    { done: `${finished}/${started}`, time: spanText(startedMs, nowMs), tokens: flowTokens(tokens) });
+  function flowText(flow, nowMs) {
+    const [done, running = ''] = workflowProgress(flow).parts;
+    return { done, running, time: spanText(flow.startedMs, nowMs), tokens: flowTokens(flow.tokens) };
+  }
 
   /** The agents that no workflow has started. */
   const agentsText = (st) => (st.agents > 0 ? count(st.agents, 'agent') : '');

@@ -230,12 +230,19 @@ const openFlow = async (more) => { const h = withFlow(more); await h.page.open('
 test('a workflow has its overview first, and the list has its phases and agents alone', async () => {
   const h = await openFlow();
   assert.deepEqual(h.rows(), ['a2 Failed', 'a1 Done', 'b1 Running']);
-  assert.deepEqual(h.says(), ['review', '\u25cfRunning 1h 5m', 'Looks at every file.', '1 of 3 agents done \u00b7 1 running \u00b7 1 failed \u00b7 \u2193 55.2m tokens',
-    'Look 1/2 \u00b7 1 failed one per file', 'Judge 0/1', 'Repair not started']);
+  assert.deepEqual(h.says(), ['review', '\u25cfRunning 1h 5m', 'Looks at every file.', '1 agent done \u00b7 1 running \u00b7 1 failed \u00b7 \u2193 55.2m tokens',
+    'Look 1 done \u00b7 1 failed one per file', 'Judge 1 running', 'Repair not started']);
+  assert.ok(h.overview.querySelectorAll('.ago-bar').every((bar) => bar.hidden), 'more agents can come: a bar would say it is nearly done');
   assert.deepEqual([h.chosen, h.texts.hidden, h.viewer.names.has('no-agent'), h.overview.hidden], [[], true, true, false]);
-  assert.deepEqual([h.up.hidden, h.top.hidden, h.top.textContent, h.top.children[0].attributes['aria-current'], El.last === h.top.children[0]], [false, false, 'review1 of 3 done', 'true', true]);
+  assert.deepEqual([h.up.hidden, h.top.hidden, h.top.textContent, h.top.children[0].attributes['aria-current'], El.last === h.top.children[0]], [false, false, 'review1 done', 'true', true]);
   assert.deepEqual(h.list.querySelectorAll('.ag-filter').map((button) => button.textContent), ['All 3', 'Running 1', 'Failed 1']);
   assert.equal(h.page.runNow(), 'wf_1');
+});
+
+test('how many agents are planned is what it is measured against while it runs', async () => {
+  const h = await openFlow({ cards: [{ id: 'wf_1', startedMs: NOW - 65 * 60000, tokens: 0, planned: 40 }] });
+  assert.equal(h.overview.querySelector('.ago-numbers').textContent, '1 of 40 agents done \u00b7 1 running \u00b7 1 failed');
+  assert.equal(h.top.textContent, 'review1 of 40 done');
 });
 
 test('a click on an agent shows it, on the name of the workflow its overview again, and on "All agents" the whole list with the same agent', async () => {
@@ -250,12 +257,13 @@ test('a click on an agent shows it, on the name of the workflow its overview aga
   assert.deepEqual([h.page.runNow(), h.overview.hidden, h.chosen.at(-1), h.up.hidden, h.top.hidden, h.rows().length, h.views], [null, true, 'b1', true, true, 5, 1]);
   // From the whole list a heading opens its workflow.
   const heading = h.heads().find((button) => button.textContent.startsWith('other'));
-  assert.equal(heading.attributes['aria-label'], 'Open the workflow other, 1 of 1 agents done');
+  assert.equal(heading.attributes['aria-label'], 'Open the workflow other, 1 of 1 done');
   h.about = { ...ABOUT, name: 'other', status: 'done', tookMs: 720000, tokens: 5e6, phases: [], description: '', result: '{\n  "ok": true\n}', logs: ['one', 'two'], error: 'TypeError: no' };
   heading.fire('click');
   await h.settle();
   assert.deepEqual([h.page.runNow(), h.rows(), h.views], ['wf_2', ['c1 Done'], 2]);
   assert.deepEqual(h.says(), ['other', '\u2713Done in 12m', '1 of 1 agent done \u00b7 \u2193 5m tokens', 'Look 1/1', 'TypeError: no', '{\n  "ok": true\n}', 'one\ntwo']);
+  assert.equal(h.overview.querySelector('.ago-bar').hidden, false, 'now they are all');
   h.overview.querySelector('.is-result').querySelector('.ag-btn').fire('click');
   assert.deepEqual(h.copied, ['{\n  "ok": true\n}']);
   // Without an agent that was chosen, the first one is.
@@ -273,7 +281,7 @@ test('the arrow keys go over the names of the workflows too', async () => {
   assert.match(press(all()[1], 'ArrowUp'), /^review/);
   assert.match(press(first, 'End'), /c1|solo/);
   h.heads()[0].fire('click');
-  assert.match(press(all()[1], 'Home'), /^review1 of 3/, 'the name over the narrowed list is one of them');
+  assert.match(press(all()[1], 'Home'), /^review1 done/, 'the name over the narrowed list is one of them');
   assert.equal(all().filter((el) => el.tabIndex === 0).length, 1, 'one stop of the Tab key');
 });
 
@@ -310,7 +318,7 @@ test('one that has no agent yet says so, and is shown when its first one comes, 
   await h.page.open('s', { run: 'wf_9' });
   assert.deepEqual([h.says(), h.rows().length, h.chosen, h.page.runNow()], [['This workflow has not started an agent yet.'], 5, [], 'wf_9']);
   h.news({ agents: [agent('z', { run: 'wf_9' })], runs: { ...h.runs, wf_9: { name: 'late', ended: false } } });
-  assert.deepEqual([h.page.runNow(), h.rows(), h.top.textContent], ['wf_9', ['z Running'], 'late0 of 1 done']);
+  assert.deepEqual([h.page.runNow(), h.rows(), h.top.textContent], ['wf_9', ['z Running'], 'late0 done']);
   await h.page.open('s', { run: 'wf_8' });
   h.rowsEl.querySelectorAll('.ag-open')[0].fire('click');
   h.news({ agents: [agent('y', { run: 'wf_8' })], runs: null });
@@ -325,7 +333,7 @@ test('a click on a phase brings its heading into view, also when a filter had le
   assert.deepEqual([judge.disabled, repair.disabled], [false, true]);
   judge.fire('click', { detail: 1 });
   assert.equal(h.rows().length, 3);
-  assert.match(El.scrolledTo.textContent, /^Judge0 of 1/);
+  assert.match(El.scrolledTo.textContent, /^Judge0 done/);
   judge.fire('click', { detail: 0 });
   assert.match(El.last.textContent, /b1/, 'a key goes on to its first agent');
 });
@@ -342,7 +350,7 @@ test('a long result is kept low until it is opened, and a text of a transcript i
 
 test('what main cannot read is left out, and the agents are there', async () => {
   const h = await openFlow({ about: { error: 'no' } });
-  assert.deepEqual(h.says(), ['review', '\u25cfRunning 1h 5m', '1 of 3 agents done \u00b7 1 running \u00b7 1 failed \u00b7 \u2193 55.2m tokens', 'Look 1/2 \u00b7 1 failed', 'Judge 0/1']);
+  assert.deepEqual(h.says(), ['review', '\u25cfRunning 1h 5m', '1 agent done \u00b7 1 running \u00b7 1 failed \u00b7 \u2193 55.2m tokens', 'Look 1 done \u00b7 1 failed', 'Judge 1 running']);
 });
 
 test('its key closes the page however often it was narrowed, and nothing of the workflow is left', async () => {

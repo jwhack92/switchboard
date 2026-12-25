@@ -95,23 +95,25 @@
       return one;
     }
 
-    function paintPhase(one, phase) {
+    function paintPhase(one, phase, isOver) {
       const title = phase.name || 'Other agents';
       one.id = phase.id;
       say(one.open, title);
       if (one.open.disabled !== !phase.started) one.open.disabled = !phase.started;    // there is nothing in the list to go to
-      say(one.count, phase.started ? `${phase.done}/${phase.started}` : 'not started');
+      const says = !phase.started ? (isOver ? 'none' : 'not started') : isOver ? `${phase.done}/${phase.started}` : [phase.done && `${phase.done} done`, phase.running && `${phase.running} running`].filter(Boolean).join(' \u00b7 ') || 'none done';
+      say(one.count, says);
+      hide(one.bar, !isOver);    // before that nobody knows how many there will be
       say(one.failed, phase.failed ? ` \u00b7 ${phase.failed} failed` : '');
       say(one.detail, phase.detail);
       hide(one.detail, !phase.detail);
       for (const [key, value] of [['role', 'progressbar'], ['aria-label', title], ['aria-valuemin', '0'], ['aria-valuemax', String(Math.max(1, phase.started))], ['aria-valuenow', String(phase.done)],
-        ['aria-valuetext', phase.started ? `${phase.done} of ${phase.started} agents done` : 'not started']]) set(one.bar, key, value);
+        ['aria-valuetext', phase.started ? `${phase.done} of ${phase.started} agents done` : says]]) set(one.bar, key, value);
       const width = `${phase.started ? Math.floor(100 * phase.done / phase.started) : 0}%`;
       if (one.fill.style.width !== width) one.fill.style.width = width;
     }
 
-    /** { name, note } while nothing else is known, or all of it: { name, state, mark, words, about, numbers, phases, error, result, log }. What is '' or empty has no line. */
-    function paint({ name: title, note = '', state: is = '', mark: sign = '', words: said = '', about: text = '', numbers: line = '', phases: list = [], error: fault = '', result: answer = '', log: logged = '' }) {
+    /** { name, note } while nothing else is known, or all of it: { name, state, mark, words, about, numbers, phases, isOver, error, result, log }. What is '' or empty has no line. */
+    function paint({ name: title, note = '', state: is = '', mark: sign = '', words: said = '', about: text = '', numbers: line = '', phases: list = [], isOver = false, error: fault = '', result: answer = '', log: logged = '' }) {
       say(name, title);
       hide(name, !title);
       if (state.dataset.state !== is) state.dataset.state = is;
@@ -125,7 +127,8 @@
       hide(phases, !list.length);
       if (rows.length > list.length) { rows = rows.slice(0, list.length); phaseList.replaceChildren(...rows.map((row) => row.el)); }
       while (rows.length < list.length) { rows.push(makePhase()); phaseList.append(rows.at(-1).el); }
-      list.forEach((phase, i) => paintPhase(rows[i], phase));
+      phases.classList.toggle('no-bars', !isOver);
+      list.forEach((phase, i) => paintPhase(rows[i], phase, isOver));
       error.paint(fault);
       result.paint(answer);
       log.paint(logged);

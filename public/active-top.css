@@ -161,7 +161,7 @@
 .flow-bar, .card-meter { flex: none; width: 72px; height: 6px; margin-right: 8px; border-radius: 3px; background: rgb(var(--c-veil) / 0.2); overflow: hidden; }
 .flow-fill, .card-fill { display: block; height: 100%; border-radius: 3px; }
 .flow-fill { background: var(--project); }
-.flow-bar.is-empty { visibility: hidden; }
+.flow-bar[hidden] { display: none; }
 .card-flow.is-line { margin-top: 6px; padding: 5px 9px; }
 .is-line .flow-head { display: flex; align-items: center; gap: 10px; height: 18px; }
 .is-line .flow-name { flex: 0 1 auto; width: auto; min-width: 48px; }
@@ -199,6 +199,7 @@
   .is-line .flow-word { display: none; }    /* the arrow says it, and the name has more of it to read */
 }
 @container sidebar (max-width: 370px) {
+  .flow-bar[hidden] ~ .flow-tokens .flow-word { display: none; }    /* what runs stands there as well */
   .card-foot { gap: 8px; }
   .card-context:has(+ .card-agents:not(:empty)) .card-label { display: none; }    /* its bar says it, and the agents have the room */
 }
@@ -209,10 +210,10 @@
 @container sidebar (max-width: 300px) {
   #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row { padding-bottom: 0; }
   .flow-word, .card-context .card-label { display: none; }
-  .is-line .flow-tokens { display: none; }
+  .is-line .flow-tokens, .is-line .flow-running { display: none; }
 }
 @container sidebar (max-width: 270px) {
-  .flow-time { display: none; }
+  .flow-time, .flow-running { display: none; }
 }
 @container sidebar (max-width: 240px) {
   .active-cards .card-state { display: none; }
