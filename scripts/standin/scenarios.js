@@ -269,7 +269,7 @@
         // The parent folder makes room for the project's own name.
         { ...visible('.project-parent', { equals: 0 }), at: [185] },
         { ...visible('.project-parent', { min: 1 }), at: [340, 444] },
-        px('#sidebar-countline', 'height', 22),
+        px('#sidebar-countline', 'height', 28),
         // Two lines above the list: the tabs, and the search with the two menus.
         { check: 'metric', name: 'topBlockPx', max: 72 },
         { check: 'px', selector: '#sidebar-tabs', prop: 'height', max: 30 },
