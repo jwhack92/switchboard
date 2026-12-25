@@ -77,7 +77,10 @@ function createWalk({ page, home }) {
     // A session that comes from the other window has the keyboard once it is here.
     const nowhere = () => page.eval('document.activeElement === document.body');
     for (let i = 0; i < 20 && await nowhere(); i++) await sleep(100);
-    if (await nowhere()) reader.add(`the keyboard is nowhere after: ${name}`, 'closed');
+    if (await nowhere()) {
+      const there = await page.eval(`JSON.stringify({ tab: activeTab, session: !!activeSessionId, grid: gridViewActive, cards: gridCards.size, open: openSessions.size, page: document.hasFocus() })`).catch((err) => err.message);
+      reader.add(`the keyboard is nowhere after: ${name}`, `closed, ${there}`);
+    }
   }
 
   /** Each entry of the menu that open (an expression) opens, and of the menus behind its entries. */
