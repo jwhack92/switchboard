@@ -48,6 +48,7 @@ function init(ctx) {
   populatingCache = false;
   scanned = false;
   closed = false;
+  wantsRecheck = false;
   checking = null;
   checkedAt = -Infinity;
   listIsOut = new Promise((resolve) => { listGiven = resolve; });
@@ -394,19 +395,36 @@ function checkFolders() {
 }
 
 let telling = false;
+let wantsRecheck = false;
 /** For a check nobody waits for: tells the windows when the list may look different. */
 async function reconcileInBackground() {
-  if (telling) return;
+  if (telling) return; // the one that runs sees to a recheck as well
   telling = true;
   try {
-    if (!await checkFolders() || closed) return;
-    unannounced.clear(); // every window reads the list again now
-    notifyRendererProjectsChanged('sessions');
+    do {
+      if (wantsRecheck) {
+        await checking?.catch(() => {}); // what it knows of the disk can be from before the change that was missed
+        wantsRecheck = false;
+        checkedTimes.clear();
+      }
+      if (!await checkFolders() || closed) continue;
+      unannounced.clear(); // every window reads the list again now
+      notifyRendererProjectsChanged('sessions');
+    } while (wantsRecheck && !closed);
   } catch (err) {
     log.error('[projects] the check of the projects folder failed', err);
   } finally {
     telling = false;
   }
+}
+
+/**
+ * The watcher missed changes, so nothing learned from it counts: every folder is asked again. In a
+ * worker: while agents write a lot that comes about once a minute, and took 100 to 240 ms each time.
+ */
+function recheckInBackground() {
+  wantsRecheck = true;
+  return reconcileInBackground();
 }
 
 /** One step is one folder. times: of folderTimes, or null. */
@@ -899,6 +917,7 @@ module.exports = {
   hasScanned: () => scanned,
   whenListed,
   reconcileInBackground,
+  recheckInBackground,
   buildProjectLists,
   buildProjectsFromCache,
   listStamp,

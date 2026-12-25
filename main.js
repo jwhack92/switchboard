@@ -1263,7 +1263,7 @@ sessionCache.init({
   },
 });
 mainStall.nameMethods(sessionCache, { refreshFolder: 'refresh folder', reconcileCacheFromFilesystem: 'reconcile sessions', buildProjectLists: 'build session list' });
-const { refreshFolder, reconcileCacheFromFilesystem,
+const { refreshFolder,
         notifyRendererProjectsChanged, populateCacheViaWorker } = sessionCache;
 folderAccess.onAnswer((_root, { known }) => notifyRendererProjectsChanged(known ? 'sessions' : 'project'));
 
@@ -4376,7 +4376,8 @@ function startProjectsWatcher() {
       for (const folder of new Set([...activeSessions.values()].map((s) => s.projectFolder))) {
         if (folder) detectSessionTransitions(folder);
       }
-      return reconcileCacheFromFilesystem({ recheck: true });
+      void sessionCache.recheckInBackground(); // it tells the windows itself
+      return false;
     }),
   });
 }

@@ -134,14 +134,14 @@ test('main stall: the work of the projects watcher has a name in the line', () =
       PROJECTS_DIR: '/p', projectsWatcher: null, workflowScanner: { noteChanged: (filename) => noted.push(filename) }, log: {}, activeSessions: new Map(), memoryIndex: {}, notifyRendererProjectsChanged() {},
       tokenUsage: { catchUp() {} }, sessionFiles: { noteTranscript() {}, recheck() {} }, cardTexts: { noteTranscript() {} }, compactPoints: { noteTranscript() {} }, sessionKeep: { noteTranscript() {} }, sessionTasks: { noteTranscript() {}, recheck() {} }, agentsPage: { noteTranscript() {}, recheck() {} }, sessionWork: { noteTranscript() {}, recheck() {} }, searchStore: { changed() {}, check() {} },
       detectSessionTransitions: (folder) => steps.push('detect ' + folder), sessionLinks: { changed() {} }, getCachedSession() {},
-      refreshFolder: () => 'refreshed', reconcileCacheFromFilesystem: () => 'reconciled',
+      refreshFolder: () => 'refreshed', sessionCache: { recheckInBackground: () => steps.push('look again') },
     },
   });
   ctx.startProjectsWatcher();
   assert.equal(watched.refresh('app', null), 'refreshed');
-  assert.equal(watched.recover(), 'reconciled');
+  watched.recover();
   assert.deepEqual(noted, [null], 'after missed changes the workflow counts look at every session');
-  assert.deepEqual(steps, ['watcher flush', 'detect app', '/watcher flush', 'watcher recovery', '/watcher recovery']);
+  assert.deepEqual(steps, ['watcher flush', 'detect app', '/watcher flush', 'watcher recovery', 'look again', '/watcher recovery']);
 });
 
 test('main stall: what of a memory pass holds the thread has a name in the line', () => {

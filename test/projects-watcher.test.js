@@ -400,7 +400,7 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
     workflowScanner: { noteChanged: note('workflows') },
     detectSessionTransitions: note('detect'), refreshFolder: note('refreshFolder', true),
     notifyRendererProjectsChanged: note('notify'), memoryIndex: { refresh: note('memories') },
-    reconcileCacheFromFilesystem: note('reconcile', true),
+    sessionCache: { recheckInBackground: note('recheckInBackground') },
     activeSessions: new Map([['a', { projectFolder: 'F' }], ['b', { projectFolder: 'F' }], ['c', { projectFolder: null }], ['d', { projectFolder: 'G' }]]),
   });
   vm.runInContext(src.slice(from, to) + '\nstartProjectsWatcher();', context);
@@ -410,11 +410,11 @@ test('main.js: transitions are looked for before the folder is refreshed, and ag
   const ids = new Set(['s1']);
   assert.equal(options.refresh('F', ids), true);
   options.noteTranscript('F/s1.jsonl');
-  assert.equal(options.recover(), true);
+  assert.equal(options.recover(), false, 'the check goes on in the background and tells the windows');
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     ['searchChanged', 'F', {}], ['detect', 'F'], ['refreshFolder', 'F', {}], ['links', {}],
     ['workflows', 'F/s1.jsonl'], ['noteChanged', 'F/s1.jsonl'], ['noteTranscript', 'F/s1.jsonl'],
-    ['workflows', null], ['searchCheck'], ['catchUp'], ['recheck'], ['detect', 'F'], ['detect', 'G'], ['reconcile', { recheck: true }],
+    ['workflows', null], ['searchCheck'], ['catchUp'], ['recheck'], ['detect', 'F'], ['detect', 'G'], ['recheckInBackground'],
   ]);
   assert.equal(calls[0][2], ids);
   assert.equal(calls[2][2], ids);

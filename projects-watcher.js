@@ -30,7 +30,8 @@ function lastChange(dir) {
  * noteTranscript(filename)       any transcript changed, subagents' included
  * refresh(folder, sessionIds)    index the folder again; null ids: look at all of it. True: the list changed;
  *                                'activity': only when sessions were used, and notify is told that
- * recover()                      changes were missed: check everything. True: the list changed
+ * recover()                      changes were missed: check everything. True: the list changed. It may go on
+ *                                after that, and then tells the windows itself
  */
 function watchProjects({
   dir, log, report, hasProjectPath, noteTranscript, refresh, notify, reindexMemory, recover,
