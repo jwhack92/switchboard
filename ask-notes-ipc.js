@@ -17,6 +17,7 @@ const { isInside } = require('./values');
 const { findNotes, runTool, toolOf, aboutOf, matchingLines, searchWords, MOST_NOTES } = require('./ask-notes-find');
 const { messageFor, placesIn, linesOf, fullSessionPrompt, MOST_SOURCES } = require('./ask-notes-text');
 const { createAnswerer } = require('./ask-notes-answer');
+const { launcher } = require('./own-claude');
 
 const ASK_NOTES = 'askNotes'; // the row in the settings: { folder, toolFolders, model, isAuto }
 const MODELS = [
@@ -34,12 +35,13 @@ class Refused extends Error {}
  * knowledge            the index of the notes (knowledge-ipc.js)
  * findRows(type, words)  the search index; answers(dir): whether the drive or share of a folder answers
  * projectFolders()     the folders of the projects that are known
+ * used(spent)          what each question cost (own-use.js)
  * claudeProgram()      the full path of claude, or 'claude' when it was not found; planClaude(args): on Windows,
  *                      how one is started that is no program (launch-plan.js)
  */
 function registerAskNotes({
   ipcMain, log, knowledge, getSetting, setSetting, driverStore, custody, findRows, answers = async () => true, projectFolders = () => [],
-  env, claudeProgram, planClaude = null, platform = process.platform, home = os.homedir(), programs, later,
+  env, claudeProgram, planClaude = null, used = () => {}, platform = process.platform, home = os.homedir(), programs, later,
   spawn = (...args) => require('./spawn-off-main').spawn(...args),
   execFile = (...args) => require('./spawn-off-main').execFile(...args),
 }) {
@@ -68,13 +70,7 @@ function registerAskNotes({
 
   const hasTool = async (dir) => await answers(dir) && !!await toolOf(dir);
 
-  function launch(args) {
-    const file = claudeProgram();
-    if (path.isAbsolute(file)) return { file, args };
-    // A bare name would first be looked for in the folder that is asked.
-    const plan = planClaude ? planClaude(args) : { how: 'none' };
-    return plan.how === 'none' ? { error: 'Claude Code was not found on this computer.' } : plan;
-  }
+  const launch = launcher({ claudeProgram, planClaude });
 
   async function state() {
     const { folders, folder, usesTool, model, isAuto } = chosen();
@@ -122,7 +118,7 @@ function registerAskNotes({
       lines: new Map(),
       latest: 0, // the number of the question that is wanted now
       answerer: createAnswerer({
-        launch, spawn, env, log, haltedNow, later,
+        launch, spawn, env, log, haltedNow, later, used,
         record: { dir: driverStore.paths().dir },
         end: (child) => custody.endChild(child),
         forget: (pid) => custody.unregister(pid),
