@@ -166,3 +166,14 @@ test('a schedule file on a share that does not answer is not read, and the reaso
   assert.deepEqual(await handlers.get('run-schedule-now')(null, '//server/share/schedule-a.md'), { ok: false, error: 'share cannot be reached' });
   assert.equal(read.mock.callCount(), 0);
 });
+
+test('a number is not a file: Node would read what is open under it, and wait for ever at a pipe', async (t) => {
+  const file = path.join(HOME, 'open.md');
+  fs.writeFileSync(file, LF);
+  const fd = fs.openSync(file, 'r');
+  t.after(() => fs.closeSync(fd));
+  const read = t.mock.method(fs, 'readFileSync');
+  runs.length = 0;
+  const { ok, error } = await handlers.get('run-schedule-now')(null, fd);
+  assert.deepEqual([ok, error, read.mock.callCount(), runs.length], [false, 'The file of the task is not named.', 0, 0]);
+});

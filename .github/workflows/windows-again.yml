@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: |
           npm run bundle:codemirror
-          good=0; bad=0; ok=0; until=$((SECONDS + 1140))
+          good=0; bad=0; ok=0; until=$((SECONDS + 420))
           while [ $SECONDS -lt $until ]; do
             if timeout 420 xvfb-run -a node scripts/smoke/run.js --ipc-answers --out smoke-output/now > one.log 2>&1; then good=$((good+1)); else
               bad=$((bad+1)); ok=1
