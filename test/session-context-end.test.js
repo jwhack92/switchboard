@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { contextAtEnd } = require('../session-context-end');
+const { contextAtEnd, compactedAtEnd } = require('../session-context-end');
 const { createFilesOfSessions } = require('../workers/session-files');
 
 const answer = (usage, more = {}) => ({ type: 'assistant', message: { role: 'assistant', model: 'claude-x', content: [{ type: 'text', text: 'x' }], usage }, ...more });
@@ -39,11 +39,29 @@ test('after a compaction it is what was left, and without that number not known 
   assert.equal(await contextAtEnd(transcript(t, [{ type: 'user', message: { content: 'hi' } }])), null);
 });
 
+test('compacted since its last answer: when, and how much it had before, until it answers again', async (t) => {
+  const compacted = { type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-26T00:50:06.639Z', compactMetadata: { trigger: 'auto', preTokens: 288866, postTokens: 38036 } };
+  const said = { atMs: Date.parse(compacted.timestamp), was: 288866 };
+  const notes = [{ type: 'attachment' }, { type: 'last-prompt' }, { type: 'assistant', message: { model: '<synthetic>', usage: { input_tokens: 0 } } }];
+  const of = async (...entries) => compactedAtEnd(transcript(t, entries));
+  assert.deepEqual(await of(answer(FULL), compacted, ...notes), said);
+  assert.equal(await of(answer(FULL), compacted, answer({ input_tokens: 90000 })), null);
+  assert.equal(await of(answer(FULL)), null);
+  assert.equal(await of(compacted, answer(FULL), { ...compacted, isSidechain: true }), null, 'that of an agent');
+  assert.deepEqual(await of({ ...compacted, compactMetadata: undefined }), { ...said, was: 0 });
+  assert.equal(await of({ ...compacted, timestamp: undefined }), null);
+});
+
 test('the reading thread answers it, and null for a session without a transcript', async (t) => {
   const file = transcript(t, [answer(FULL)]);
   const said = [];
   const files = createFilesOfSessions({ post: (msg) => said.push(msg) });
   await files.handle({ type: 'context-end', ask: 1, id: 's1', dir: file.replace(/\.jsonl$/, '') });
   await files.handle({ type: 'context-end', ask: 2, id: 's2', dir: path.join(path.dirname(file), 's2') });
-  assert.deepEqual(said.map(({ list }) => list), [152010, null]);
+  await files.handle({ type: 'compacted-end', ask: 3, dir: file.replace(/\.jsonl$/, '') });
+  await files.handle({ type: 'compacted-end', ask: 4, dir: path.join(path.dirname(file), 's2') });
+  assert.deepEqual(said.map(({ list }) => list), [152010, null, null, null]);
+  fs.appendFileSync(file, JSON.stringify({ type: 'system', subtype: 'compact_boundary', timestamp: '2026-12-26T00:50:06.639Z', compactMetadata: { preTokens: 152010 } }) + '\n');
+  await files.handle({ type: 'compacted-end', ask: 5, dir: file.replace(/\.jsonl$/, '') });
+  assert.equal(said.at(-1).list.was, 152010);
 });
