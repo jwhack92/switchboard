@@ -63,7 +63,7 @@ function createAgentsPage({
       if (msg.type === 'answer') {
         asked.get(msg.ask)?.(msg.answer);
         asked.delete(msg.ask);
-      } else tell(msg.id, { agents: msg.agents, gone: msg.gone, runs: msg.runs });
+      } else tell(msg.id, { agents: msg.agents, gone: msg.gone, runs: msg.runs, ...('isPart' in msg && { isPart: msg.isPart }) });
     });
     mine.on('error', gone);
     mine.on('exit', (code) => gone(new Error(`exit code ${code}`)));
@@ -128,8 +128,8 @@ function createAgentsPage({
     });
   }
 
-  /** The window shows the page of this session: { agents, runs, aliveSince } or { error }. */
-  async function open(event, id) {
+  /** The window shows the page of this session, or of one workflow (run), or with one agent that is looked for (task): { agents, runs, isPart, aliveSince } or { error }. */
+  async function open(event, id, run, task) {
     const windowId = registry.windowIdOf(event);
     if (closed || windowId == null || typeof id !== 'string') return { error: GONE };
     const page = event.sender;
@@ -143,8 +143,8 @@ function createAgentsPage({
     const folder = folderOf(id);
     if (!folder) return { agents: [], runs: {}, aliveSince: alive };
     start();
-    const list = await ask({ type: 'open', id, dir: path.join(projectsDir, folder, id) });
-    return list.error ? list : { ...list, aliveSince: alive };
+    const list = await ask({ type: 'open', id, dir: path.join(projectsDir, folder, id), ...(typeof run === 'string' && { run }), ...(typeof task === 'string' && { task }) });
+    return list.error ? list : { ...list, aliveSince: aliveSince(id) }; // it may have ended while the thread read
   }
 
   /** The page is 'hidden' with its window, or 'closed'. It opens again with open(). */
@@ -166,6 +166,7 @@ function createAgentsPage({
     ipcMain.handle('agents-page-leave', leave);
     ipcMain.handle('agents-page-find', (event, text) => about(event, { type: 'find', text: String(text).slice(0, 1000) }));
     ipcMain.handle('agents-page-texts', (event, key) => about(event, { type: 'texts', key: String(key) }));
+    ipcMain.handle('agents-page-workflow', (event, run) => about(event, { type: 'workflow', run: String(run) }));
     ipcMain.handle('agents-page-more', (event, key, from) => about(event, { type: 'more', key: String(key), from: Number.isSafeInteger(from) && from >= 0 ? from : null }));
   }
 

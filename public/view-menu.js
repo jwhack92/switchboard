@@ -5,7 +5,7 @@
 // startScratchSession, startScratchTerminal (scratch-session.js), openMessageAll (message-all-view.js),
 // showNewSessionPopover, showAddProjectDialog (dialogs.js), toggleGridView
 // and WINDOW_SHORTCUTS (grid-view.js), openQuickSwitcher (quick-switcher.js), goInViewHistory (view-history.js),
-// StartBox (start-box.js), StartSets (start-sets.js), CloudSessions (cloud-sessions.js), SchedulesPage (schedules-page.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), AppKeys (app-keys.js),
+// StartBox (start-box.js), StartSets (start-sets.js), CloudSessions (cloud-sessions.js), SchedulesPage (schedules-page.js), isDialogOpen (dialogs.js), closeOpenMenus (open-menus.js), AppKeys (app-keys.js), CardTextsSwitch (card-texts-switch.js),
 // isListedAbove, listedFolderName (sidebar.js),
 // and app.js: the show* flags, sortedOrder, cachedAllProjects, refreshSidebar, loadProjects, scriptedRuns
 (function () {
@@ -56,7 +56,7 @@
   const TIDY_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M12 6h8M12 12h8M12 18h8"/></svg>';
 
   /**
-   * Never more than ten entries before "More", whatever there is: labels and scripted runs, which not everybody has, stand behind it.
+   * Never more than eleven entries before "More", whatever there is: labels and scripted runs, which not everybody has, stand behind it.
    * flags: { running, pinned, today, archived, scheduled }, each true, false, or 'not' when it is turned round. The items are for showContextMenu (projects-view.js).
    * keys: { grid, window, switcher, answers, away, back, forward } as text. groups: { open, folded }, whether there is one to fold and one to unfold (fold-all.js).
    * hasScheduled: whether there is a session from a schedule: without one the filter has no line.
@@ -66,10 +66,12 @@
    * voice: { on, available }, or null where there is none to switch.
    * view: { group, order }, how the list is put together (list-views.js).
    * onTop: whether the active sessions stand on top as cards (active-top.js).
+   * texts: { label, isOn, hint, title, onRow } of what a model writes on those cards (card-texts-switch.js), or null. Without cards it has no line.
    */
-  function items(flags, act, { keys = {}, hasScheduled = false, scripted = null, labels = null, oneRow = true, groups = {}, voice = null, view = { group: 'folder', order: 'used' }, onTop = true } = {}) {
+  function items(flags, act, { keys = {}, hasScheduled = false, scripted = null, labels = null, oneRow = true, groups = {}, voice = null, view = { group: 'folder', order: 'used' }, onTop = true, texts = null } = {}) {
     const oneOf = (part, labels) => Object.entries(labels).map(([name, label]) => (
       { label, icon: view[part] === name ? CHOSEN : NOT_CHOSEN, checked: view[part] === name, role: 'menuitemradio', onClick: () => act.choose(part, name) }));
+    const textsLine = ({ label, isOn, hint, title }) => ({ ...tick(label, isOn, () => act.texts(label)), hint, title });
     const some = [
       ...(hasScheduled || flags.scheduled ? [filterLine('scheduled', flags.scheduled, act)] : []),
       ...(scripted && (scripted.count || scripted.shown)
@@ -91,6 +93,7 @@
         { label: 'Fold all groups', icon: FOLD_ICON, disabled: !groups.open, title: groups.open ? '' : 'All are folded', onClick: () => act.fold(true) },
         { label: 'Unfold all groups', icon: UNFOLD_ICON, disabled: !groups.folded, title: groups.folded ? '' : 'None is folded', onClick: () => act.fold(false) },
       ] },
+      ...(texts && onTop ? [{ ...textsLine(texts), onRow: (write) => texts.onRow((now) => write(textsLine(now))) }] : []),
       { sep: true },
       { label: 'Session grid', icon: GRID_ICON, hint: keys.grid, onClick: () => act.overview() },
       { label: 'New window', icon: WINDOW_ICON, hint: keys.window, onClick: () => act.newWindow() },
@@ -216,6 +219,7 @@
       scripted: () => { scriptedRuns.toggle(); openViewMenu(SCRIPTED, MORE); },
       label: (name) => window.SessionLabels.toggleFilter(name),
       onTop: () => { window.ActiveTop.toggle(); openViewMenu(ON_TOP, HOW); },
+      texts: (label) => { void window.CardTextsSwitch.turn(); openViewMenu(label); },
       oneRow: () => { SessionChains.toggle(); refreshSidebar({ resort: true }); openViewMenu(ONE_ROW, HOW); },
       choose: (part, name) => { window.ListViews.choose({ [part]: name }); openViewMenu((part === 'group' ? GROUPINGS : ORDERS)[name], HOW); },
       overview: toggleGridView,
@@ -237,7 +241,7 @@
       voice: switchVoice,
       fold: (fold) => window.FoldAll.setGroups(fold),
     }, { keys: { grid: AppKeys.label('grid'), window: AppKeys.label('new-window'), switcher: AppKeys.label('switcher'), answers: AppKeys.label('answers'),
-      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, onTop: window.ActiveTop.isOn(), scripted: scriptedNow(), hasScheduled: cachedAllProjects.some((project) => project.sessions.some((session) => session.scheduleId)), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups(),
+      away: AppKeys.label('away'), back: AppKeys.label('back'), forward: AppKeys.label('forward') }, onTop: window.ActiveTop.isOn(), texts: window.CardTextsSwitch.now(), scripted: scriptedNow(), hasScheduled: cachedAllProjects.some((project) => project.sessions.some((session) => session.scheduleId)), oneRow: SessionChains.isOn(), view: window.ListViews.now(), labels: window.SessionLabels?.filter(), groups: window.FoldAll.groups(),
       voice: window.speech && window.tts ? { on: window.speech.isEnabled(), available: window.tts.isAvailable() } : null }), { anchor: viewBtn });
     const lineOf = (root, label) => [...root.querySelectorAll('.ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === label);
     const parent = behind && lineOf(menu, behind);

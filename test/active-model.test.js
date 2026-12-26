@@ -3,12 +3,12 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { planOf, pxOf, linesFor, agentsCame, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, agentsText } = require('../public/active-model');
+const { planOf, pxOf, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, agentsText } = require('../public/active-model');
 const { ageText } = require('../public/sidebar-model');
 const { pillFor } = require('../public/session-state');
 
 /** A card with all it can have. */
-const FULL = { title: 1, lines: 3, now: true, next: true, context: true, flows: [] };
+const FULL = { title: 1, lines: 3, now: true, next: true, context: true, flows: 0 };
 const plan = (cards, availablePx, more = {}) => planOf({ availablePx, cards: cards.map((card, i) => ({ id: `s${i}`, ...FULL, ...card })), ...more });
 const of = ({ cards }, part) => cards.map((card) => card[part]);
 /** What stays free of the list, but for the count line and that of all others. */
@@ -16,11 +16,11 @@ const left = (it, availablePx) => availablePx - 65 - pxOf(it);
 
 test('a card is as high as what is in it, and no higher', () => {
   const small = plan([{ lines: 1, now: false, next: false, context: false }], 900);
-  const large = plan([{ flows: [2] }], 900);
-  assert.deepEqual([small.size, pxOf(small)], ['large', 52 + 20 + 4 + 18]);
-  assert.equal(pxOf(large), 52 + 20 + 4 + 54 + 38 + 56 + 34 + 21);
-  assert.equal(pxOf(plan([{ flows: [2] }], 4000)), pxOf(large), 'more room makes no card larger');
-  assert.equal(pxOf(plan([{ title: 2, lines: 0, now: false, next: false, context: false }], 900)), 52 + 40, 'a terminal');
+  const large = plan([{ flows: 1 }], 900);
+  assert.deepEqual([small.size, pxOf(small)], ['large', 50 + 20 + 4 + 18]);
+  assert.equal(pxOf(large), 50 + 20 + 4 + 54 + 39 + 56 + 21);
+  assert.equal(pxOf(plan([{ flows: 1 }], 4000)), pxOf(large), 'more room makes no card larger');
+  assert.equal(pxOf(plan([{ title: 2, lines: 0, now: false, next: false, context: false }], 900)), 50 + 40, 'a terminal');
 });
 
 test('only the room decides how large they are', () => {
@@ -33,7 +33,7 @@ test('only the room decides how large they are', () => {
 });
 
 test('three sessions, two with a workflow and one with a long name, are large in a list of 610 px', () => {
-  const it = plan([{ lines: 2, flows: [2] }, { title: 2, flows: [2] }, { lines: 2 }], 610);
+  const it = plan([{ lines: 2, flows: 1 }, { title: 2, flows: 1 }, { lines: 2 }], 610);
   assert.equal(it.size, 'large');
   assert.ok(left(it, 610) >= 0);
   assert.deepEqual([of(it, 'title'), of(it, 'lines'), of(it, 'now')], [[1, 2, 1], [2, 2, 2], [true, true, true]]);
@@ -42,26 +42,26 @@ test('three sessions, two with a workflow and one with a long name, are large in
 test('what there is no room for is given up in this order', () => {
   // One card with a workflow, one pixel less than it needs each time.
   const seen = [];
-  let px = 65 + pxOf(plan([{ asks: true, flows: [3] }], 4000));
-  for (let it = plan([{ asks: true, flows: [3] }], px); it.size === 'large'; it = plan([{ asks: true, flows: [3] }], px)) {
-    const { lines, asks, now, next, isLine, agents, title, context } = it.cards[0];
-    seen.push([asks, agents[0], lines, isLine, next, now, context].join());
+  let px = 65 + pxOf(plan([{ asks: true, flows: 1 }], 4000));
+  for (let it = plan([{ asks: true, flows: 1 }], px); it.size === 'large'; it = plan([{ asks: true, flows: 1 }], px)) {
+    const { lines, asks, now, next, isLine, title, context } = it.cards[0];
+    seen.push([asks, lines, isLine, next, now, context].join());
     assert.equal(title, 1);
     px = 65 + pxOf(it) - 1;
   }
-  assert.deepEqual(seen, ['true,3,3,false,true,true,true', 'false,3,3,false,true,true,true', 'false,2,3,false,true,true,true', 'false,1,3,false,true,true,true', 'false,1,2,false,true,true,true',
-    'false,1,2,true,true,true,true', 'false,0,2,true,true,true,true', 'false,0,2,true,false,true,true', 'false,0,2,true,false,false,true', 'false,0,2,true,false,true,false', 'false,0,2,true,false,false,false', 'false,0,1,true,false,false,false']);
+  assert.deepEqual(seen, ['true,3,false,true,true,true', 'false,3,false,true,true,true', 'false,2,false,true,true,true', 'false,2,true,true,true,true',
+    'false,2,true,false,true,true', 'false,2,true,false,false,true', 'false,2,true,false,false,false', 'false,1,true,false,false,false']);
 });
 
 test('the highest card gives up first, and all workflows change their look together', () => {
-  const both = [{ flows: [3, 3] }, { flows: [1] }];
+  const both = [{ asks: true, flows: 2 }, { lines: 3, flows: 1 }];
   const all = pxOf(plan(both, 4000));
-  assert.deepEqual(of(plan(both, 65 + all - 1), 'agents'), [[3, 2], [1]]);
+  assert.deepEqual(of(plan(both, 65 + all - 1 - 18), 'lines'), [2, 3]);
   for (let px = 300; px < 65 + all; px += 7) assert.equal(new Set(of(plan(both, px), 'isLine')).size, 1, `at ${px}`);
 });
 
 test('the plan never needs more than there is, whatever the height, and says no less in a higher list', () => {
-  const cards = [{ flows: [3, 2] }, {}, { flows: [1, 0, 3, 3, 3, 3, 3] }];
+  const cards = [{ flows: 2 }, {}, { flows: 7 }];
   let before = 0;
   for (let px = 200; px < 2600; px += 7) {
     const it = plan(cards, px);
@@ -75,7 +75,7 @@ test('the plan never needs more than there is, whatever the height, and says no 
 });
 
 test('five in a list of 610 px keep their band and their name, and all have their context or none', () => {
-  const five = [{ flows: [2] }, {}, {}, { flows: [1] }, {}];
+  const five = [{ flows: 1 }, {}, {}, { flows: 1 }, {}];
   const it = plan(five, 610);
   assert.deepEqual([it.size, of(it, 'flows')], ['large', [1, 0, 0, 1, 0]]);
   for (let px = 500; px < 1200; px += 7) assert.equal(new Set(of(plan(five, px), 'context')).size, 1, `at ${px}`);
@@ -83,7 +83,7 @@ test('five in a list of 610 px keep their band and their name, and all have thei
 
 test('a second line that was only held gives its room to its own card, and lines come back to one without a text of a model', () => {
   const held = Array(5).fill({ lines: 1, held: 2 });
-  assert.deepEqual(of(plan(held, 830), 'next'), Array(5).fill(true), 'they lost it, though everything had room');
+  assert.deepEqual(of(plan(held, 840), 'next'), Array(5).fill(true), 'they lost it, though everything had room');
   for (let px = 300; px < 1000; px += 1) {
     const it = plan(held, px);
     assert.ok(it.size !== 'large' || left(it, px) >= 0, `at ${px}`);
@@ -96,9 +96,9 @@ test('a second line that was only held gives its room to its own card, and lines
 });
 
 test('more than six workflows, or no room for them: one line stands for the rest', () => {
-  const nine = { flows: Array(9).fill(3) };
+  const nine = { flows: 9 };
   assert.deepEqual([of(plan([nine], 2000), 'flows'), of(plan([nine], 2000), 'isMore')], [[6], [true]]);
-  const low = plan([nine, { flows: [1, 1] }], 520);
+  const low = plan([nine, { flows: 2 }], 520);
   assert.deepEqual([low.size, of(low, 'isLine')], ['large', [true, true]]);
   assert.ok(low.cards[0].flows >= 1 && low.cards[0].flows <= 3 && low.cards[0].isMore, JSON.stringify(low.cards[0]));
 });
@@ -142,14 +142,6 @@ test('no two projects on screen have one color while another is free, however ma
   const apart = huesOf(nine, ['a', 'i'], ['i']);
   assert.notEqual(apart.a, apart.i);
   assert.equal(JSON.stringify(huesOf(nine, ['c', 'a'])), JSON.stringify(nine), 'a draw alone writes nothing, or two windows would do so in turns');
-});
-
-test('a workflow gets lines for its first agents, and later ones make its card no higher', () => {
-  const START = 1000000, at = (now, had, sinceMs) => agentsCame(now, had, START, START + sinceMs);
-  assert.deepEqual([at(1, 0, 600000), at(1, undefined, 600000), at(0, 0, 5000)], [true, true, false]);
-  assert.deepEqual([at(3, 1, 5000), at(3, 1, 61000), at(1, 3, 5000)], [true, false, false]);
-  assert.equal(at(9, 3, 5000), false, 'three are all that have a line');
-  assert.equal(agentsCame(3, 1, undefined, START), false);
 });
 
 test('a card keeps its place, and a new one comes last', () => {
@@ -262,19 +254,21 @@ test('what the user typed last has a line of its own, unless the card says just 
 });
 
 test('the workflows of a card with two lines are a few words', () => {
-  assert.equal(flowsText({ count: 2, started: 625, finished: 609, list: [] }), '2 workflows · 609/625');
-  assert.equal(flowsText({ count: 1, started: 1, finished: 0 }), '1 workflow · 0/1');
-  assert.equal(flowsText(null), '');
+  assert.deepEqual(flowsText({ count: 2, started: 625, finished: 609, list: [] }), ['2 workflows', '609 done']);
+  assert.deepEqual(flowsText({ count: 1, started: 1, finished: 0, list: [{ planned: 8 }] }), ['1 workflow', '0/8']);
+  assert.deepEqual(flowsText({ count: 1, started: 1, finished: 0 }), ['1 workflow', '1 running']);
+  assert.deepEqual(flowsText(null), []);
   assert.equal(agentsText({ agents: 1 }), '1 agent');
   assert.equal(agentsText({ agents: 0 }), '');
 });
 
-test('a workflow says how far it is, for how long it runs and what it used, as Claude Code does', () => {
+test('a workflow says how far it is, for how long it runs and what it used', () => {
   const at = (ms, tokens) => flowText({ started: 583, finished: 571, startedMs: NOW - ms, tokens }, NOW);
-  assert.deepEqual(at(3.6 * 3600000, 55200000), { done: '571/583', time: '3h36m', tokens: '\u2193 55.2m tokens' });
+  assert.deepEqual(at(3.6 * 3600000, 55200000), { done: '571 done', running: '12 running', time: '3h36m', tokens: '\u2193 55.2m tokens' });
   assert.deepEqual([45000, 59999, 60000, 12.9 * 60000, 3600000, 27.2 * 3600000, -5000].map((ms) => at(ms).time), ['45s', '59s', '1m', '12m', '1h0m', '27h12m', '0s']);
   assert.deepEqual([950, 1000, 1240, 310000, 999400, 999950, 4100000, 99960000, 1.2e9].map((n) => at(0, n).tokens.split(' ')[1]), ['950', '1k', '1.2k', '310k', '999k', '1m', '4.1m', '100m', '1.2b']);
-  assert.deepEqual(flowText({ started: 3, finished: 1 }, NOW), { done: '1/3', time: '', tokens: '' }, 'what is not known is left out');
+  assert.deepEqual(flowText({ started: 3, finished: 1 }, NOW), { done: '1 done', running: '2 running', time: '', tokens: '' }, 'what is not known is left out');
+  assert.deepEqual(flowText({ started: 583, finished: 571, planned: 948 }, NOW), { done: '571/948', running: '', time: '', tokens: '' });
   assert.equal(at(0, 0).tokens, '');
 });
 

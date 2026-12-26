@@ -17,6 +17,7 @@ const fsp = require('fs/promises');
 const path = require('path');
 const { filesOf } = require('./session-agents');
 const { noticesOf } = require('./session-work');
+const { metaOf, readScript, HEAD_BYTES: SCRIPT_BYTES } = require('./workflow-script');
 
 const HEAD_BYTES = 8 * 1024;
 const HEAD_MOST = 512 * 1024;          // a first message can bring whole files along
@@ -29,6 +30,10 @@ const FOUND_IN_MOST = 64 * 1024;       // of an answer, for the search
 const PARENTS_MOST = 64 * 1024 * 1024; // read of other agents, to find who started one
 const QUICK_MOST = 4 * 1024 * 1024;     // of it before the list is shown
 const LINE_MOST = 160;
+const RECORD_MOST = 32 * 1024 * 1024;  // of a workflow that ended
+const LOGS_MOST = 200;
+const PHASES_MOST = 100;
+const PHASE_MOST = 60;                 // of the name of a phase
 
 const isText = (value) => typeof value === 'string' && value.trim() !== '';
 const isRecord = (value) => !!value && typeof value === 'object';
@@ -209,7 +214,7 @@ function readAgent({ key, agentId, run, file: name, metaFile }, before) {
       ...(first || !before ? { startedMs: Date.parse(first?.timestamp) || 0, task } : {}),
       ...(meta || !before ? {
         named: !!meta, name: oneLine(textOf(meta?.description), 100), type: oneLine(textOf(meta?.agentType), 60),
-        phase: oneLine(textOf(meta?.workflowPhase), 60), toolUseId: textOf(meta?.toolUseId),
+        phase: oneLine(textOf(meta?.workflowPhase), PHASE_MOST), toolUseId: textOf(meta?.toolUseId),
       } : {}),
       size: stat.size, ino: stat.ino, birthMs: stat.birthtimeMs || stat.mtimeMs,
       lastMs: end?.lastMs || stat.mtimeMs, model: end?.model || before?.model || '', tokens: end?.tokens || before?.tokens || 0,
@@ -282,10 +287,11 @@ function workflowName(input) {
  *   ends     id of an agent or of a call -> { status: 'done' | 'failed' | 'stopped' | 'running', ms, tokens }
  *   agents   id of an agent -> id of its call
  *   runs     id of a workflow -> its name
+ *   scripts  id of a workflow -> { ms: when it was started, script: the start of it, scriptPath }, as far as they are there
  *   again    id of an agent -> when it was given more to do
  */
 function createStartsReader(name) {
-  const calls = new Map(), ends = new Map(), agents = new Map(), runs = new Map(), again = new Map();
+  const calls = new Map(), ends = new Map(), agents = new Map(), runs = new Map(), scripts = new Map(), again = new Map();
   const open = new Set(); // calls without a result
   let offset = 0, held = [];
 
@@ -306,7 +312,11 @@ function createStartsReader(name) {
     const said = isRecord(entry.toolUseResult) ? entry.toolUseResult : {};
     for (const block of blocksOf(entry)) {
       if (entry.type === 'assistant' && block.type === 'tool_use' && STARTS.has(block.name) && isText(block.id) && isRecord(block.input)) {
-        calls.set(block.id, { ms, name: block.name === 'Workflow' ? workflowName(block.input) : oneLine(textOf(block.input.description), 100), type: oneLine(textOf(block.input.subagent_type), 60) });
+        const isRun = block.name === 'Workflow';
+        calls.set(block.id, {
+          ms, name: isRun ? workflowName(block.input) : oneLine(textOf(block.input.description), 100), type: oneLine(textOf(block.input.subagent_type), 60),
+          ...(isRun && { script: textOf(block.input.script).slice(0, SCRIPT_BYTES), scriptPath: textOf(block.input.scriptPath) }),
+        });
         open.add(block.id);
       } else if (entry.type === 'user' && block.type === 'tool_result' && isText(block.tool_use_id)) {
         const id = block.tool_use_id;
@@ -315,7 +325,11 @@ function createStartsReader(name) {
         else if (isText(said.task_id) && /^Successfully stopped/.test(said.message)) end(said.task_id, 'stopped');
         if (!open.delete(id)) continue;
         if (isText(said.agentId)) agents.set(said.agentId, id);
-        if (isText(said.runId)) runs.set(said.runId, calls.get(id).name);
+        if (isText(said.runId)) {
+          const { name, script = '', scriptPath = '' } = calls.get(id);
+          runs.set(said.runId, name || oneLine(textOf(said.workflowName), 80));
+          scripts.set(said.runId, { ms: calls.get(id).ms, script, scriptPath: scriptPath || textOf(said.scriptPath) });
+        }
         const words = typeof block.content === 'string' ? block.content : wordsOf({ message: block });
         const status = said.status || (block.is_error !== true ? 'completed' : REFUSED.test(words) ? 'stopped' : 'failed');
         end(id, status, said.totalTokens);
@@ -357,7 +371,7 @@ function createStartsReader(name) {
     }
   }
 
-  return { calls, ends, agents, runs, again, read };
+  return { calls, ends, agents, runs, scripts, again, read };
 }
 
 /** agent id -> 'running' | 'done' | 'failed' in the journal of a workflow. The rest of a line that is being written is left out. */
@@ -375,18 +389,71 @@ function readJournal(text) {
   return states;
 }
 
+// --- What a workflow is for, and how it ended ---
+
+const inLine = (value, most) => oneLine(textOf(value), most);
+/** One paragraph of a script or a record. phases: [{ title, detail }] of any shape. */
+const aboutOf = ({ description, phases }) => ({
+  description: inLine(description, 2000),
+  phases: (Array.isArray(phases) ? phases : []).filter((phase) => isRecord(phase) && isText(phase.title)).slice(0, PHASES_MOST)
+    .map((phase) => ({ title: inLine(phase.title, PHASE_MOST), detail: inLine(phase.detail, 500) })),
+});
+
+const shortened = (text) => (text.length > TEXT_MOST ? text.slice(0, TEXT_MOST) + '\n\u2026' : text);
+function resultOf(value) {
+  if (value === undefined || value === null) return '';
+  return shortened(typeof value === 'string' ? value : JSON.stringify(value, null, 2));
+}
+
+/** Without the places inside Claude Code: those in the script stay. */
+function errorOf(value) {
+  const text = isRecord(value) && isText(value.message) ? value.message : resultOf(value);
+  return text.split('\n').filter((line) => !/^\s+at .*(?:~BUN|native|unknown)/.test(line)).join('\n').trim();
+}
+
+/** The record that Claude Code writes when a workflow ends, or null. */
+function readRecord(name) {
+  try {
+    if (mustBeFile(fs.lstatSync(name)).size > RECORD_MOST) return null;
+    const record = JSON.parse(fs.readFileSync(name, 'utf8'));
+    return isRecord(record) ? record : null; // it can be in the middle of being written
+  } catch { return null; }
+}
+
+/** What the page shows of a workflow that has ended. */
+function endedOf(record) {
+  const status = ENDS.get(record.status) || 'stopped';
+  const number = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+  const said = aboutOf({ description: record.summary, phases: record.phases });
+  const meta = aboutOf(metaOf(record.script));
+  const error = errorOf(record.error);
+  return {
+    name: inLine(record.workflowName, 80), description: said.description || meta.description, phases: said.phases.length ? said.phases : meta.phases,
+    logs: (Array.isArray(record.logs) ? record.logs : []).slice(-LOGS_MOST).map((line) => inLine(line, 500)).filter(Boolean),
+    result: resultOf(record.result),
+    error: status === 'stopped' && error === 'Error: Workflow aborted' ? '' : error, // the state says it
+    status, startedMs: number(record.startTime), tookMs: number(record.durationMs), tokens: number(record.totalTokens),
+  };
+}
+
 // --- All of a session ---
 
+/** How long the page waits for its list; for how long the rest is read before what is written meanwhile has its turn, and before a question has. */
+const LIST_MS = 1500;
+const PART_MS = 500;
+const BUSY_MS = 20;
+
 /**
- * dir: the session's transcript without .jsonl. send({ agents, gone, runs }): what is new or different, once it was opened;
- * gone: the keys of those whose file is no longer there.
+ * dir: the session's transcript without .jsonl. send({ agents, gone, runs, isPart }): what is new or different, once it was opened;
+ * gone: the keys of those whose file is no longer there. isPart: there are more, which were not read yet.
  * An agent goes out as facts: see factsOf(). runs: { id: { name, ended } }.
  */
 function createAgentsOf({ dir, send, now = Date.now }) {
   const main = createStartsReader(dir + '.jsonl');
   const known = new Map();   // key -> { place, read }
+  const rest = new Map();    // key -> the place of one that is not read yet: a session can have thousands
   const others = new Map();  // key of an agent -> what its transcript says of agents it started itself
-  const journals = new Map(); // run -> { states, ended }
+  const journals = new Map(); // run -> { states, ended, recordMs }
   const sent = new Map();    // key -> the facts as text
   let sentRuns = '';
   let othersRead = 0;
@@ -408,7 +475,7 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       const last = written.lastIndexOf(Math.max(...written)); // that of the workflow, if they are the same
       same.forEach((place, i) => { if (i !== last) old.add(place); });
     }
-    for (const { key } of old) known.delete(key);
+    for (const { key } of old) { known.delete(key); rest.delete(key); }
     return places.filter((place) => !old.has(place));
   }
 
@@ -431,15 +498,28 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       } catch {} // gone, or not to be read: the record can still say that it ended
       // Written when it completes, fails or is stopped. A resume writes to the journal again.
       const record = await fsp.stat(path.join(dir, 'workflows', `${run}.json`)).catch(() => null);
-      journals.set(run, { states, ended: !!record && record.mtimeMs >= writtenMs });
+      journals.set(run, { states, ended: !!record && record.mtimeMs >= writtenMs, recordMs: record?.mtimeMs || 0 });
     }
   }
 
-  async function readSome(places) {
-    for (let i = 0; i < places.length && !closed; i++) {
-      readOne(places[i]);
-      if (i % 50 === 49) await breathe(); // a question may wait
+  /** isLate: when it is time to stop. What was read is no longer in `rest`. */
+  async function readSome(places, isLate = () => false) {
+    let since = performance.now();
+    for (const place of places) {
+      if (closed || isLate()) return;
+      readOne(place);
+      rest.delete(place.key);
+      if (performance.now() - since < BUSY_MS) continue;
+      await breathe(); // a question may wait
+      since = performance.now();
     }
+  }
+
+  /** Those of the workflow that was written to last come first. */
+  async function newestFirst(places) {
+    const folders = new Map(places.map(({ file }) => [path.dirname(file), 0]));
+    await Promise.all([...folders.keys()].map(async (folder) => folders.set(folder, await fsp.stat(folder).then(({ mtimeMs }) => mtimeMs, () => 0))));
+    return places.sort((a, b) => folders.get(path.dirname(b.file)) - folders.get(path.dirname(a.file)));
   }
 
   /** Who started it: null for the session, the key of an agent, or undefined while nobody knows. */
@@ -502,15 +582,19 @@ function createAgentsOf({ dir, send, now = Date.now }) {
     }
     const gone = [...sent.keys()].filter((key) => !known.has(key));
     for (const key of gone) sent.delete(key);
-    const runs = runsNow(), text = JSON.stringify(runs);
+    // With when each record was written: one can be read while Claude Code still writes it.
+    const runs = runsNow(), text = JSON.stringify([runs, [...journals].map(([run, { recordMs }]) => [run, recordMs])]);
     const newRuns = text === sentRuns ? null : runs;
     sentRuns = text;
     return { agents, gone, runs: newRuns };
   }
 
+  let saidPart = false;
   function tell() {
-    const { agents, gone, runs } = news();
-    if (!closed && (agents.length || gone.length || runs)) send({ agents, gone, runs });
+    const { agents, gone, runs } = news(), isPart = rest.size > 0;
+    if (closed || !(agents.length || gone.length || runs || isPart !== saidPart)) return;
+    send({ agents, gone, runs, ...(isPart !== saidPart && { isPart }) });
+    saidPart = isPart;
   }
 
   /** One after the other. What fails does not stop what comes after it. */
@@ -520,22 +604,49 @@ function createAgentsOf({ dir, send, now = Date.now }) {
     return done;
   }
 
-  /** Everything as far as `forMs` goes; the rest is sent. Again: from the start of the list. */
-  const open = (forMs = 100) => inTurn(async () => {
-    const until = now() + forMs;
-    const places = await placesNow();
+  /** A part of the rest. What was written meanwhile is read before the next one. */
+  const readRest = () => inTurn(async () => {
+    const until = now() + PART_MS, had = new Set(journals.keys());
+    let read = 0; // one at least, or it would never end
+    await breathe();
+    await readSome([...rest.values()], () => read++ > 0 && now() >= until);
+    await readRuns(new Set([...known.values()].map(({ place }) => place.run).filter((run) => run && !had.has(run))));
+    if (!rest.size) await readOthers();
+    tell();
+  }).then(() => (rest.size && !closed ? readRest() : undefined));
+
+  let reading = Promise.resolve();
+  /**
+   * What can be read in a moment; the rest is sent. Again: from the start of the list.
+   *   forMs   how long the transcript of the session is read, listMs its agents
+   *   run     only the agents of this workflow are waited for, and all of them
+   *   task    the id of an agent that is read first
+   */
+  const open = (forMs = 100, { run = null, task = null, listMs = LIST_MS } = {}) => inTurn(async () => {
+    const began = now();
+    const places = await newestFirst(await placesNow());
+    const asked = task ? places.findIndex((place) => place.agentId === task) : -1;
+    if (asked > 0) places.unshift(...places.splice(asked, 1));
     const there = new Set(places.map((place) => place.key));
     for (const key of known.keys()) if (!there.has(key)) known.delete(key);
-    const [whole] = await Promise.all([main.read(() => now() >= until), readSome(places).then(() => readRuns())]);
-    if (whole) await readOthers(true);
+    const wasReading = rest.size > 0;
+    rest.clear();
+    for (const place of places) rest.set(place.key, place);
+    const mine = run ? places.filter((place) => place.run === run) : [];
+    const agents = mine.length ? readSome(mine) : readSome(places, () => now() >= began + listMs);
+    const [whole] = await Promise.all([main.read(() => now() >= began + forMs), agents.then(() => readRuns())]);
+    if (whole && !rest.size) await readOthers(true);
     if (opened) tell(); else news(); // another window may show the page already
     opened = true;
-    const answer = { agents: [...known.values()].map(({ read }) => factsOf(read)), runs: runsNow() };
+    saidPart = rest.size > 0;
+    const answer = { agents: [...known.values()].map(({ read }) => factsOf(read)), runs: runsNow(), isPart: saidPart };
     inTurn(async () => {
       if (!whole) { await main.read(() => closed); tell(); }
+      if (rest.size) return;
       await readOthers();
       tell();
     }).catch(() => {});
+    if (rest.size && !wasReading) reading = readRest().catch(() => {});
     return answer;
   });
 
@@ -548,6 +659,7 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       const last = parts.pop();
       if (!last) { own = true; continue; }
       if (parts[1] === 'workflows' && parts[2]) runs.add(parts[2]);
+      if (parts.length === 1 && parts[0] === 'workflows') runs.add(path.basename(last, '.json')); // its record: it has ended
       const id = /^agent-([\w-]+)\.jsonl$/.exec(last)?.[1];
       if (!id) continue;
       const key = parts[2] ? `${parts[2]}/agent-${id}` : `agent-${id}`;
@@ -560,12 +672,12 @@ function createAgentsOf({ dir, send, now = Date.now }) {
       for (const [run, { ended }] of journals) if (!ended) runs.add(run);
     }
     const places = unknown ? await placesNow() : [...known.values()].map(({ place }) => place);
-    await readSome(places.filter(({ key }) => keys.has(key) || !known.has(key)));
+    await readSome(places.filter(({ key }) => keys.has(key) || (!known.has(key) && !rest.has(key))));
     for (const key of keys) {
       const reader = others.get(key);
       if (reader) await reader.read().catch(() => {});
     }
-    if (unknown) await readOthers();
+    if (unknown && !rest.size) await readOthers();
     if (runs.size) await readRuns(runs);
     tell();
   });
@@ -582,7 +694,37 @@ function createAgentsOf({ dir, send, now = Date.now }) {
 
   const fileOf = (key) => known.get(key)?.place.file || null;
 
-  return { open, changed, find, fileOf, close() { closed = true; }, settled: () => busy };
+  /** The start of the script: as it was given, as Claude Code kept it, or where the call says it is. */
+  async function scriptOf(run) {
+    const { script = '', scriptPath = '' } = main.scripts.get(run) || {};
+    if (script) return script;
+    const kept = path.join(dir, 'workflows', 'scripts');
+    const name = (await fsp.readdir(kept).catch(() => [])).find((one) => one.endsWith(`-${run}.js`));
+    return (name && readScript(path.join(kept, name))) || readScript(scriptPath);
+  }
+
+  /**
+   * What one workflow is for, and how it ended:
+   *   { name, description, phases: [{ title, detail }], logs, result, error, status: '' | 'done' | 'failed' | 'stopped', startedMs, tookMs, tokens }
+   * status '': it has not ended, and what only the end tells is empty. null for one that is not among those of the session:
+   * a page cannot say which file is read.
+   */
+  async function workflowOf(run) {
+    // One without an agent is known by its call.
+    if (![...known.values()].some(({ place }) => place.run === run) && !(main.runs.has(run) && /^[\w-]+$/.test(run))) return null;
+    const file = path.join(dir, 'workflows', `${run}.json`);
+    const writtenMs = (name) => fsp.lstat(name).then((stat) => stat.mtimeMs, () => 0);
+    const [recordMs, journalMs] = await Promise.all([writtenMs(file), writtenMs(path.join(dir, 'subagents', 'workflows', run, 'journal.jsonl'))]);
+    // Taken up again, it writes to its journal: what the record says is over.
+    const record = recordMs >= journalMs ? readRecord(file) : null;
+    if (record) return endedOf(record);
+    return {
+      name: main.runs.get(run) || '', ...aboutOf(metaOf(await scriptOf(run))),
+      logs: [], result: '', error: '', status: '', startedMs: main.scripts.get(run)?.ms || 0, tookMs: 0, tokens: 0,
+    };
+  }
+
+  return { open, changed, find, fileOf, workflowOf, close() { closed = true; }, settled: () => reading.then(() => busy) };
 }
 
 module.exports = { createAgentsOf, readAgent, readTexts, readMore, readJournal, createStartsReader, doingOf, oneLine };

@@ -3,7 +3,7 @@
 // A set of its own with `--all`: the active sessions on top of the list (public/active-top.js), with
 // real sessions, clicks and keys. Two are large cards that say what each is at, in the color of
 // their project, with a short bar for the context and for each workflow, and then with the text a
-// model wrote (the stand-in answers it); six have two lines, and more are rows. The buttons, the key and a
+// model wrote (the stand-in answers it), and what that cost in the View menu, with its switch; six have two lines, and more are rows. The buttons, the key and a
 // search show All, where each is one line, and Esc and Active go back. A card keeps its place while others change
 // and its height whatever its session does, and all of it is there after a restart.
 // Alone: npm run smoke -- --active-top
@@ -13,7 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { App, sleep } = require('./app');
-const { says, hasKeyboard, newWindow, createChecks } = require('./checks');
+const { says, choose, closeMenu, hasKeyboard, newWindow, createChecks } = require('./checks');
 const { encodeProjectPath } = require('../../encode-project-path');
 const { makeTranscript } = require('./transcripts');
 
@@ -39,9 +39,9 @@ function fill(run) {
 }
 
 /** Adds a line to the transcript, as Claude Code does while it works. */
-function write(run, session, type, content) {
+function write(run, session, type, content, more = {}) {
   fs.appendFileSync(`${dirOf(run, session)}.jsonl`, `${q({ parentUuid: null, isSidechain: false, type, uuid: `${Date.now()}-${Math.random()}`, sessionId: session.id,
-    cwd: run[session.where], version: '2.1.0', timestamp: new Date().toISOString(), message: { role: type, content } })}\n`);
+    cwd: run[session.where], version: '2.1.0', timestamp: new Date().toISOString(), message: { role: type, content }, ...more })}\n`);
 }
 
 /** The files of workflow number i, as Claude Code writes them. */
@@ -59,6 +59,9 @@ function writeAgent(run, session, i, n, tokens) {
   fs.appendFileSync(path.join(flowFiles(run, session, i).dir, `agent-ab${n}.jsonl`), linesOf([{ type: 'assistant', isSidechain: true, agentId: `ab${n}`, uuid: `${i}-${n}-${tokens}`,
     timestamp: new Date().toISOString(), message: { role: 'assistant', model: 'claude-test', content: [{ type: 'text', text: 'I look at it.' }], usage: { input_tokens: tokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 0 } } }]));
 }
+
+/** The session said how many agents this one will have. */
+const PLANNED = { i: 3, agents: 40 };
 
 function writeFlow(run, session, i) {
   const { id, dir, journal } = flowFiles(run, session, i);
@@ -214,26 +217,30 @@ async function runChecks(run, out, results) {
     await away();
   });
 
-  await check('five workflows have a bar each, and no height changes with a count, a text or the number of agents', async () => {
+  await check('five workflows say how far they are, one of them with a bar, no agent has a line, and no height changes with a count or a text', async () => {
+    write(run, one, 'assistant', [{ type: 'tool_use', id: 'toolu_flow', name: 'Workflow', input: { script: '', args: { plannedAgents: PLANNED.agents } } }]);
+    write(run, one, 'user', [{ type: 'tool_result', tool_use_id: 'toolu_flow', content: 'started' }], { toolUseResult: { status: 'async_launched', taskId: 'w1', workflowName: FLOWS[PLANNED.i], runId: flowFiles(run, one, PLANNED.i).id } });
     for (const i of numbers(FLOWS.length)) writeFlow(run, one, i);
     const names = `[...document.querySelectorAll(${q(`${card(one)} .flow-name`)})].map((el) => el.textContent)`;
-    const done = `[...document.querySelectorAll(${q(`${card(one)} .flow-done`)})].map((el) => el.textContent).join()`;
+    const running = `[...document.querySelectorAll(${q(`${card(one)} .flow-running`)})].map((el) => el.textContent).join()`;
     await away();
-    await page.waitFor('five bars', `${names}.length === 5`, 20000);
+    await page.waitFor('five workflows', `${names}.length === 5`, 20000);
     same('their names', (await page.eval(names)).sort(), [...FLOWS].sort());
-    const last = `[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].find((el) => el.textContent.startsWith(${q(FLOWS[4])}))`;
-    await page.waitFor('how far the last one is', `${last}.querySelector('.flow-done').textContent === '5/7'`, 10000);
-    same('its bar', await page.eval(`['role', 'aria-valuenow', 'aria-valuemax', 'aria-label'].map((name) => ${last}.querySelector('.flow-bar').getAttribute(name))`), ['progressbar', '5', '7', FLOWS[4]]);
+    const boxOf = (i) => `[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].find((el) => el.textContent.startsWith(${q(FLOWS[i])}))`;
+    const last = boxOf(4), planned = boxOf(PLANNED.i);
+    await page.waitFor('how far the last one is', `${last}.querySelector('.flow-meter').textContent.startsWith('5 done · 2 running')`, 10000);
+    same('no bar where nobody knows how many there will be', await page.eval(`${last}.querySelector('.flow-bar').checkVisibility()`), false);
+    await page.waitFor('the one whose session said it', `${planned}.querySelector('.flow-done').textContent === '4/40' && ${planned}.querySelector('.flow-bar').checkVisibility()`, 10000);
+    same('its bar', await page.eval(`['role', 'aria-valuenow', 'aria-valuemax', 'aria-label'].map((name) => ${planned}.querySelector('.flow-bar').getAttribute(name))`), ['progressbar', '4', '40', FLOWS[PLANNED.i]]);
     await page.waitFor('its time and its tokens', `/^ · \\d+[sm]$/.test(${last}.querySelector('.flow-time').textContent) && ${last}.querySelector('.flow-tokens').textContent === ' · ↓ 70k tokens'`, 30000);
-    await page.waitFor('an agent at work', `${last}.querySelector('.flow-agent-name')?.textContent.startsWith('look at lamp')`, 20000);
+    same('the names of its agents', await page.eval(`${last}.textContent.includes('look at lamp')`), false);
     const off = await page.eval(OFF);
     if (Math.abs(off) > 1) throw new Error(`the cards are ${off} px higher than they are counted`);
     await picture();
     const { journal } = flowFiles(run, one, 4);
     for (const n of numbers(6)) writeAgent(run, one, 4, 7 + n, 5000);
-    // Each gets the lines for its first three agents, for they come right after it.
     fs.appendFileSync(journal, linesOf(numbers(3).map((n) => began(7 + n))));
-    await page.waitFor('three more', `${done}.includes('5/10')`, 20000);
+    await page.waitFor('three more', `${running}.includes('5 running')`, 20000);
     await sleep(1200);
     const before = await page.eval(PLACES);
     const heights = () => page.eval(`[...document.querySelectorAll(${q(`${card(one)} .card-flow`)})].map((el) => el.offsetHeight)`);
@@ -241,20 +248,36 @@ async function runChecks(run, out, results) {
     // More begin, then all end; and it writes a long text.
     fs.appendFileSync(journal, linesOf(numbers(3).map((n) => began(10 + n))));
     write(run, one, 'assistant', [{ type: 'text', text: 'The tests of the export pass now, those of the reports too. '.repeat(12).trim() }]);
-    await page.waitFor('and three more', `${done}.includes('5/13')`, 20000);
+    await page.waitFor('and three more', `${running}.includes('8 running')`, 20000);
     await page.waitFor('the new text', `${partOf(one, '.card-says')}.textContent.startsWith('The tests of the export')`, 15000);
     same('the cards moved for more agents', await page.eval(PLACES), before);
     same('the bars moved for more agents', await heights(), bars);
     fs.appendFileSync(journal, linesOf(numbers(7).map((n) => ended(5 + n))));
-    await page.waitFor('nearly all done', `${done}.includes('12/13')`, 20000);
+    await page.waitFor('nearly all done', `${last}.querySelector('.flow-meter').textContent.startsWith('12 done · 1 running')`, 20000);
     await sleep(1200);
     same('the cards moved when agents ended', await page.eval(PLACES), before);
     same('the bars moved when agents ended', await heights(), bars);
     await picture();
+    // A click on the numbers, with the mouse: the page of that workflow, and the same session on screen.
+    const at = await page.eval(`(() => { const box = ${last}.querySelector('.flow-done').getBoundingClientRect(); return { x: box.left + 10, y: box.top + 5 }; })()`);
+    const shownBefore = await page.eval('activeSessionId');
+    for (const kind of ['mouseMoved', 'mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type: kind, ...at, ...(kind !== 'mouseMoved' && { button: 'left', clickCount: 1 }) });
+    await page.waitFor('the page of the workflow', `document.querySelector('#agents-overview .ago-name')?.checkVisibility() && document.querySelector('.ago-name').textContent === ${q(FLOWS[4])} && document.querySelector('.ago-numbers').textContent.includes(' agents done')`, 15000);
+    same('the session on screen', await page.eval('activeSessionId'), shownBefore);
+    await picture();
+    await page.click('#history-close-btn', 'Close');
+    await page.waitFor('it to close', `!document.getElementById('agents-overview').checkVisibility()`);
+    // The keyboard gets to it from the row of the session.
+    await page.eval(`document.querySelector(${q(card(one))}).focus()`);
+    same('the workflows for the Tab key', await page.eval(`[...document.querySelectorAll(${q(`${card(one)} .flow-name`)})].every((el) => el.tagName === 'BUTTON' && !el.disabled)`), true);
+    await page.eval(`focusSessionView(openSessions.get(activeSessionId)); 1`);
+    await away();
+    await sleep(700);
+    same('the cards moved for a click on a workflow', await page.eval(PLACES), before);
   });
 
   await check('after an hour of work a card still says for how long, a narrow list has cards of two lines, and high contrast has the bar', async () => {
-    const flows = { count: 2, started: 140, finished: 97, list: [{ id: 'wf_a', name: 'a-workflow-with-a-rather-long-name', started: 100, finished: 90, startedMs: 1, tokens: 55200000, running: [{ name: 'an agent with a rather long name too', sinceMs: 1 }] }, { id: 'wf_b', started: 40, finished: 7 }] };
+    const flows = { count: 2, started: 140, finished: 97, list: [{ id: 'wf_a', name: 'a-workflow-with-a-rather-long-name', started: 100, finished: 90, planned: 200, startedMs: 1, tokens: 55200000 }, { id: 'wf_b', started: 40, finished: 7 }] };
     // Drawn as sessionStateOf (session-state.js) answers it, for no session here works that long.
     await page.eval(`window.smokeState = [stateForSession, stateForId, handoffContextFill, listedFolderName];
       stateForId = (id) => ({ ...smokeState[1](id), state: 'long', longMinutes: 72, workflows: ${q(flows)} });
@@ -328,8 +351,18 @@ async function runChecks(run, out, results) {
     same('the cards moved after Active', await page.eval(PLACES), before);
   });
 
-  await check('what a model wrote stands on the cards, with Next and without Now when the turn is over, and turned off it is what Claude wrote', async () => {
-    await setTexts(true);
+  await check('what a model wrote stands on the cards, with Next and without Now when the turn is over; the View menu says what it cost, and turned off there it is what Claude wrote', async () => {
+    const LABEL = 'Descriptions by Haiku';
+    const line = `[...document.querySelectorAll('.ctx-menu .ctx-item')].find((el) => el.querySelector('.ctx-label').textContent === ${q(LABEL)})`;
+    /** { on, cost } as the open menu says it. */
+    const menuSays = (what, on, cost) => page.waitFor(what, `(() => { const el = ${line}; return !!el && el.getAttribute('aria-checked') === '${on}' && (el.querySelector('.ctx-hint')?.textContent || '') === ${q(cost)}; })()`, 10000);
+    const openMenu = () => page.click('#view-menu-btn', 'the View menu');
+    await openMenu();
+    await menuSays('it to be off, and no cost before the first text', false, '');
+    await choose(page, LABEL);
+    await menuSays('it to be on, in the menu that stays open', true, '');
+    await page.waitFor('the setting to be saved', `window.api.getSetting('global').then((all) => all.cardTexts === true)`, 5000);
+    await closeMenu(page);
     await away();
     // The card without workflows: it has room for all lines.
     write(run, two, 'assistant', [{ type: 'text', text: 'The export keeps the time zone now. I look at the reports next.' }]);
@@ -337,9 +370,31 @@ async function runChecks(run, out, results) {
     await page.waitFor('the text', `${partOf(two, '.card-says')}.textContent === 'The stand-in has read what was said last.'`, 90000);
     await page.waitFor('Next, and no Now', `${partOf(two, '.card-next')}.getClientRects().length && !${partOf(two, '.card-now')}.getClientRects().length`, 5000);
     await picture();
-    await page.waitFor('what it used', `window.api.ownUse().then((use) => use.today.cards.runs > 0)`, 10000);
-    await setTexts(false);
+    // Nothing of it stands in the list: the cards have the room.
+    const words = await page.eval(`document.getElementById('sidebar-content').textContent`);
+    if (/Descriptions by|\$\d/.test(words)) throw new Error('the list says what the descriptions cost');
+    const cardsAt = await placesAtRest();
+    await openMenu();
+    await menuSays('what it cost', true, 'under $0.01 today');
+    const [cut, over] = await page.eval(`(() => { const el = ${line}, label = el.querySelector('.ctx-label'), hint = el.querySelector('.ctx-hint'); return [label.scrollWidth > label.clientWidth, hint.getClientRects().length > 1 || hint.offsetHeight > 20]; })()`);
+    if (cut || over) throw new Error(`the line is ${cut ? 'cut' : 'two lines high'}`);
+    await picture();
+    // Off: every window and the settings have it.
+    await choose(page, LABEL);
+    await menuSays('it to be off, with the cost of today', false, 'under $0.01 today');
+    await page.waitFor('the setting to be saved', `window.api.getSetting('global').then((all) => all.cardTexts === false)`, 5000);
+    await closeMenu(page);
+    await away();
     await page.waitFor('what Claude wrote again', `!${partOf(two, '.card-says')}.textContent.includes('stand-in has read') && !${partOf(two, '.card-next')}.getClientRects().length`, 10000);
+    // On again: the text is still there, and the cards are where they were.
+    await openMenu();
+    await choose(page, LABEL);
+    await closeMenu(page);
+    await away();
+    await page.waitFor('the text again', `${partOf(two, '.card-says')}.textContent === 'The stand-in has read what was said last.'`, 10000);
+    same('the cards moved', await placesAtRest(), cardsAt);
+    await setTexts(false);
+    await page.waitFor('what Claude wrote for the other checks', `!${partOf(two, '.card-says')}.textContent.includes('stand-in has read')`, 10000);
   });
 
   await check('six in a low window have two lines, moved with the mouse and the keys, and a second window has the same order', async () => {
@@ -397,7 +452,7 @@ async function runChecks(run, out, results) {
   await check('one that ends goes with the next click elsewhere, the cards grow again, and a restart brings the order back', async () => {
     for (const session of SESSIONS.slice(3)) await page.eval(`window.api.stopSession(${q(session.id)}).then(() => 1)`);
     await page.waitFor('them to end', `activePtyIds.size === 3`, 15000);
-    await page.click(card(one), 'a card');
+    await page.click(`${card(one)} .session-summary`, 'a card');    // its middle is a workflow
     await away();
     await page.waitFor('three or fewer', `${CARDS}.length === 3 && document.querySelector('.active-cards').dataset.size === 'large'`, 15000);
     const order = await page.eval(`localStorage.getItem('activeOrder')`);

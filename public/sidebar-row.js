@@ -46,7 +46,7 @@ function fillSessionPill(pill, st) {
   const text = pill.querySelector('.pill-text');
   text.textContent = shown ? shown.text : '';
   // The word is dropped where the sidebar is narrow.
-  const [, before, count, behind] = ['long', 'agents', 'workflow'].includes(shown?.kind) ? /^(\D*)(\d.*?)( agents?)?$/.exec(shown.text) : [];
+  const [, before, count, behind] = ['long', 'agents', 'workflow'].includes(shown?.kind) ? /^(\D*)(\d.*?)( agents?(?: done| running)?)?$/.exec(shown.text) : [];
   if (count) {
     const word = document.createElement('span');
     word.className = 'pill-word';

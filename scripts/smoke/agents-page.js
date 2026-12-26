@@ -28,11 +28,42 @@ function agentWriter({ home, cwd, session }) {
     begin({ id, run, name, type = 'Explore', phase, call: toolUseId = `toolu_${id}`, task, ms }, ...said) {
       const file = fileOf(id, run);
       fs.mkdirSync(path.dirname(file), { recursive: true });
+      // Claude Code makes it when the workflow starts. On Linux a file in a folder that is new at that moment is not told.
+      if (run) fs.mkdirSync(path.join(dir, 'workflows', 'scripts'), { recursive: true });
       fs.writeFileSync(file.replace(/\.jsonl$/, '.meta.json'), JSON.stringify({ agentType: type, description: name, ...(run ? { workflowPhase: phase } : { toolUseId }) }));
       fs.writeFileSync(file, line('user', task, ms) + said.join(''));
     },
     journal: (run, entries) => fs.writeFileSync(path.join(dir, 'subagents', 'workflows', run, 'journal.jsonl'), entries.map((e) => JSON.stringify(e) + '\n').join('')),
   };
+}
+
+/** From the whole list to a workflow by its heading: its overview, its end, one of its agents, and back again. */
+async function checkWorkflow({ page, w, picture }) {
+  const seen = (selector) => `!!document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`;
+  const texts = (selector) => `[...document.querySelectorAll(${JSON.stringify(selector)})].filter((el) => el.checkVisibility()).map((el) => el.textContent).join('|')`;
+  await sleep(600); // else the list was only passed through
+  await page.click('.ag-run .ag-heading', 'the name of the workflow');
+  await page.waitFor('its phases and its agents alone', `document.querySelectorAll('.ag-open').length === 3 && ${seen('.ag-top')} && ${seen('.ag-up')}`);
+  await page.waitFor('its overview in place of a conversation', `${seen('#agents-overview')} && !${seen('#jsonl-viewer-body')} && !${seen('#jsonl-viewer-header')} && ${texts('.ago-numbers')}.replace(' of 3', '') === '3 agents done'`);
+  await page.waitFor('a line for each phase', `${texts('.ago-phase-name')} === 'Look|Judge'`);
+  const kept = path.join(w.dir, 'workflows');
+  fs.writeFileSync(path.join(kept, 'wf_smoke.json'), JSON.stringify({ runId: 'wf_smoke', workflowName: 'look-at-the-buoys', summary: `Says the color of each buoy ${HOSTILE}`, status: 'completed', startTime: Date.now() - 300000, durationMs: 180000, totalTokens: 123000,
+    phases: [{ title: 'Look', detail: 'one for each buoy' }, { title: 'Judge' }, { title: 'Repair' }], logs: ['two are done'], result: Array.from({ length: 200 }, (_, i) => ({ buoy: i, color: `violet ${HOSTILE}` })) }));
+  await page.waitFor('its end', `${texts('.ago-state .ag-state')} === 'Done in 3m' && ${texts('.ago-numbers')} === '3 of 3 agents done \u00b7 \u2193 123k tokens' && ${texts('.ago-phase-name')} === 'Look|Judge|Repair'`, 15000);
+  const [box, most] = await page.eval(`[document.querySelector('.is-result .ago-text').clientHeight, innerHeight * 0.41]`);
+  if (box > most || box < 100) throw new Error(`the result is ${box} px high`);
+  await picture();
+  await page.click('.is-result .ago-more', 'Show all');
+  await page.waitFor('all of the result', `document.querySelector('.is-result .ago-text').clientHeight > ${box} * 2`);
+  if (await page.eval('window.smokeHacked || document.querySelector("#agents-overview img")')) throw new Error('text of a workflow became HTML');
+  await page.click('.ag-open', 'an agent of it');
+  await page.waitFor('its conversation', `${seen('#jsonl-viewer-body')} && !${seen('#agents-overview')} && document.getElementById('jsonl-viewer-body').textContent.includes('is violet')`);
+  await page.click('.ag-top .ag-heading', 'the name over the list');
+  await page.waitFor('the overview again', seen('#agents-overview'));
+  await sleep(600);
+  await page.key('ArrowLeft', { code: 'ArrowLeft', keyCode: 37, modifiers: 1 });
+  await page.waitFor('the whole list', `document.querySelectorAll('.ag-open').length === 5 && !${seen('.ag-top')}`);
+  await sleep(600);
 }
 
 async function checkAgentsPage({ page, run, cwd, session, picture }) {
@@ -100,6 +131,8 @@ async function checkAgentsPage({ page, run, cwd, session, picture }) {
   await page.key('ArrowDown', { keyCode: 40 });
   await page.enter();
   await page.waitFor('the next one', `document.activeElement.getAttribute('aria-current') === 'true' && document.getElementById('jsonl-viewer-title').textContent.includes('buoy') === document.activeElement.textContent.includes('buoy') && document.activeElement !== ${rowOf('run')}`);
+
+  await checkWorkflow({ page, w, picture });
 
   await page.send('Emulation.setDeviceMetricsOverride', { width: 800, height: 600, deviceScaleFactor: 1, mobile: false });
   try {

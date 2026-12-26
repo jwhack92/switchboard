@@ -67,7 +67,7 @@ const CARDS = `(async () => {
   const placed = [...document.querySelectorAll('#active-top > .active-cards > .session-item')].map((el) => ({
     id: el.dataset.sessionId, grows: !!el.querySelector('.session-passage'),
     // What makes it higher or lower rightly: a workflow, a new text about the session, and what is known of it for the first time.
-    flows: [...(stateForId(el.dataset.sessionId).workflows?.list || []).map(({ id }) => id), CardTexts.of(el.dataset.sessionId)?.atMs, ...['.card-says', '.card-tokens', '.flow-agent', '.session-summary'].map((part) => (part === '.session-summary' ? el.querySelector(part)?.textContent : !!el.querySelector(part)?.textContent))].join(),
+    flows: [...(stateForId(el.dataset.sessionId).workflows?.list || []).map(({ id }) => id), CardTexts.of(el.dataset.sessionId)?.atMs, ...['.card-says', '.card-tokens', '.session-summary'].map((part) => (part === '.session-summary' ? el.querySelector(part)?.textContent : !!el.querySelector(part)?.textContent))].join(),
     top: placeOf(el) - placeOf(sidebarContent) - sidebarContent.scrollTop, height: el.offsetHeight, ...cards.find(({ id }) => id === el.dataset.sessionId),
   }));
   const label = head?.querySelector('.fold-label').textContent || '';

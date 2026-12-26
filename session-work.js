@@ -29,7 +29,7 @@ const ENDED_MOST = 3;
 
 const RESULT = Buffer.from('"tool_use_id":"');
 const NAMES_A_TASK = [
-  '"name":"Agent"', '"name":"Task"', '"run_in_background":true',
+  '"name":"Agent"', '"name":"Task"', '"name":"Workflow"', '"run_in_background":true',
   '"name":"Monitor"', '"name":"CronCreate"', '"name":"ScheduleWakeup"',
   '"async_launched"', '"backgroundTaskId":"', '"resumedAgentId":"', '"task_id":"', '<task-notification>',
 ].map((text) => Buffer.from(text));
@@ -48,6 +48,17 @@ const isRecord = (value) => !!value && typeof value === 'object';
 function oneLine(text) {
   const line = String(text).slice(0, 1000).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
   return line.length > NAME_MOST ? line.slice(0, NAME_MOST - 1) + '\u2026' : line;
+}
+
+/**
+ * How many agents a workflow is to start, or 0. Its script starts them as it goes, so only whoever starts it can
+ * know: a session says it as plannedAgents in what it gives the workflow.
+ */
+function plannedOf(args) {
+  let given = args;
+  if (isText(args)) { try { given = JSON.parse(args); } catch { return 0; } }
+  const planned = isRecord(given) ? given.plannedAgents : 0;
+  return Number.isSafeInteger(planned) && planned > 0 ? planned : 0;
 }
 
 /** [[task, status]] of the notices the program itself wrote in this line. One that is quoted in other text is none. */
@@ -70,7 +81,8 @@ function noticesOf(entry) {
 function createTasks(openedAt) {
   const tasks = new Map(); // id -> { id, kind, name, front, startedMs, endMs, status, seenMs }
   const calls = new Map(); // id of a call without its result -> what it is for
-  const workflows = new Map(); // id of a workflow -> its name
+  const plans = new Map(); // id of a call that starts a workflow -> how many agents it is to have
+  const workflows = new Map(); // id of a workflow -> { name, planned }
 
   let comesBack = false;
 
@@ -92,6 +104,7 @@ function createTasks(openedAt) {
   function onCall(block, ms) {
     if (block?.type !== 'tool_use' || !isText(block.id) || !isRecord(block.input)) return;
     if (COMES_BACK.has(block.name)) comesBack = true;
+    if (block.name === 'Workflow') plans.set(block.id, plannedOf(block.input.args));
     const { description, subagent_type: type, command, run_in_background: behind } = block.input;
     if (AGENT_TOOLS.has(block.name)) {
       const name = [description, type].find(isText) || 'Agent';
@@ -105,7 +118,11 @@ function createTasks(openedAt) {
     const call = block.tool_use_id;
     const name = calls.get(call);
     calls.delete(call);
-    if (isText(said.runId) && isText(said.workflowName)) workflows.set(said.runId, oneLine(said.workflowName));
+    if (isText(said.runId)) {
+      const before = workflows.get(said.runId); // taken up again, perhaps without a word of it
+      workflows.set(said.runId, { name: isText(said.workflowName) ? oneLine(said.workflowName) : before?.name || '', planned: plans.get(call) || before?.planned || 0 });
+    }
+    plans.delete(call);
     if (said.status === 'async_launched' && isText(said.agentId)) {
       tasks.delete(call);
       begin(said.agentId, 'agent', [said.description, name].find(isText) || 'Agent', ms);
@@ -193,7 +210,9 @@ function createSessionWork({
   }
 
   /** What a workflow of this session was started as, or ''. */
-  const workflowName = (session, id) => known.get(session)?.workflows.get(id) || '';
+  const workflowName = (session, id) => known.get(session)?.workflows.get(id)?.name || '';
+  /** How many agents it is to start in all, or 0 when its session did not say. */
+  const workflowPlan = (session, id) => known.get(session)?.workflows.get(id)?.planned || 0;
 
   /** Not the transcript of a conversation it has left: another program can go on with that one. */
   function isItsOwn(session, name) {
@@ -346,7 +365,7 @@ function createSessionWork({
     }
   }
 
-  return { workOf, turnEndedMs, workflowName, noteTranscript, recheck, readNow, goesOn, settled: () => Promise.all(readings), bytesRead: () => bytes };
+  return { workOf, turnEndedMs, workflowName, workflowPlan, noteTranscript, recheck, readNow, goesOn, settled: () => Promise.all(readings), bytesRead: () => bytes };
 }
 
 module.exports = { createSessionWork, noticesOf, SILENT_MS, RUNNING_MOST, ENDED_MOST };

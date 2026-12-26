@@ -659,6 +659,7 @@ workflowScanner = createWorkflowScanner({
   },
   changesKnown: () => !!projectsWatcher && projectsWatcher.running(),
   nameOf: (session, id) => sessionWork?.workflowName(session, id) || '',
+  plannedOf: (session, id) => sessionWork?.workflowPlan(session, id) || 0,
   tokens: workflowTokens,
 });
 workflowScanner.start();
@@ -2787,7 +2788,9 @@ speechIpc.init({
 });
 
 // --- What Claude Code costs that the app runs for itself ---
-const ownUse = require('./own-use').createOwnUse({ log, load: () => getSetting('ownUse'), save: (rows) => setSetting('ownUse', rows) });
+const ownUse = require('./own-use').createOwnUse({
+  log, load: () => getSetting('ownUse'), save: (rows) => setSetting('ownUse', rows), onChange: (sums) => registry.broadcast('own-use-changed', sums),
+});
 ownUse.registerIpc(ipcMain);
 
 // --- Where each session stands, written for its card (card-texts.js) ---

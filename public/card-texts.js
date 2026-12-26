@@ -13,6 +13,7 @@
   const texts = new Map();
   const AGAIN_MS = 20000;
   let shown = '[]';
+  let isOff = false;   // by the last word of main
   let asks = 0;
   let failedMs = 0;    // when main gave no answer; then it is asked again, but not with every draw
 
@@ -36,6 +37,7 @@
     // What is held stays: a text that was written is not wrong because of that.
     if (!answer?.ok) { failedMs = Date.now(); return; }
     failedMs = 0;
+    isOff = !answer.isOn;
     if (!ids.length) return;
     // Turned off, or a main that has no such thing: what Claude wrote last stands there.
     if (!answer.isOn) { for (const id of [...texts.keys()]) keep(id, null); return; }
@@ -49,9 +51,14 @@
     void ask([...ids]);
   }
 
-  window.api?.onCardText?.((text) => { if (text?.sessionId) keep(text.sessionId, text); });
+  // One can be on its way while the setting is turned off.
+  window.api?.onCardText?.((text) => { if (text?.sessionId && !isOff) keep(text.sessionId, text); });
   // Turned on or off: main says anew what there is.
-  window.api?.onSettingsChanged?.((patch) => { if (patch && 'cardTexts' in patch) void ask(JSON.parse(shown)); });
+  window.api?.onSettingsChanged?.((patch) => {
+    if (!patch || !('cardTexts' in patch)) return;
+    isOff = patch.cardTexts === false;
+    void ask(JSON.parse(shown));
+  });
 
   const api = { show, of: (id) => texts.get(id) || null, onChange: (_id) => {} };
   window.CardTexts = api;

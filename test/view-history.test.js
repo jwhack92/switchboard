@@ -257,3 +257,39 @@ test('back in the grid the session that is on screen there has the keyboard, als
   await boot(null, []).showGrid(null);
   assert.deepEqual(shown, ['b', 'a']);
 });
+
+// --- The page of a workflow: the Agents page of its session, narrowed ---
+
+const flowView = (id, run) => ({ kind: 'agents', id: run ? `${id} ${run}` : id, sessionId: id, run: run || null });
+
+test('back and forward lead to a workflow, and "All agents" is a step back when the whole list was before it', async () => {
+  const h = harness();
+  for (const view of [at('session', 'a'), flowView('a', 'wf_1'), at('session', 'a')]) h.visit(view);
+  assert.equal(await h.back(), 'a wf_1');
+  assert.deepEqual([h.now.sessionId, h.now.run], ['a', 'wf_1']);
+  assert.equal(await h.back(), 'a');
+  assert.equal(h.now.kind, 'session');
+  assert.equal(await h.forward(), 'a wf_1');
+
+  const list = harness();
+  for (const view of [at('session', 'b'), flowView('b'), flowView('b', 'wf_1'), flowView('b')]) list.visit(view);
+  await list.back();
+  assert.equal(list.now.kind, 'session', 'not to the workflow that was just left');
+});
+
+test('from one workflow to another and to the first again are three steps', async () => {
+  const h = harness();
+  for (const view of [at('stats'), flowView('a', 'wf_1'), flowView('a', 'wf_2'), flowView('a', 'wf_1')]) h.visit(view);
+  assert.deepEqual([await h.back(), await h.back(), (await h.back(), h.now.kind)], ['a wf_2', 'a wf_1', 'stats']);
+  const two = harness();
+  for (const view of [flowView('b'), flowView('a', 'wf_1'), flowView('b')]) two.visit(view);
+  assert.equal(await two.back(), 'a wf_1', 'the list of another session is not where one comes by closing it');
+});
+
+test('a workflow stays with the session it was started in when that goes on under a new id', async () => {
+  const h = harness();
+  for (const view of [flowView('a'), flowView('a', 'wf_1'), at('stats')]) h.visit(view);
+  h.history.rekey('a', 'new');
+  assert.equal(await h.back(), 'a wf_1');
+  assert.equal(await h.back(), 'new');
+});
