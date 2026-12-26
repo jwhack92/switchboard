@@ -451,6 +451,12 @@ test('a worktree is named beside its project and has its color, and a branch onl
   assert.deepEqual([place('run'), place('old')], ['live \u00b7 main', 'live \u00b7 fix/zone']);
 });
 
+test('after a compaction the line of the context has words and no bar', () => {
+  const page = sized({ handoffContextFill: (id) => (id === 'run' ? { text: 'compacted at 4:50 PM,', until: 'was 289K', pct: null, tone: '', title: 'x' } : null) });
+  const box = page.part('run', '.card-context');
+  assert.deepEqual([box.hidden, box.textContent, page.part('run', '.card-meter').hidden], [false, 'Contextcompacted at 4:50 PM,was 289K', true]);
+});
+
 test('the context is a short bar with its numbers beside it, up to where the session compacts', () => {
   const page = sized({ handoffContextFill: (id) => (id === 'run' ? { text: '311K', until: '\u00b7 compacts at 368K', pct: 84.5, tone: 'near', title: 'x' } : null) });
   const box = page.part('run', '.card-context');

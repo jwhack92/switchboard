@@ -29,6 +29,7 @@ const {
   chipLevel,
   deriveCtxDir,
   meterModel,
+  compactedWords,
   meterWidth,
   turnEnded,
   handoffInfo,
@@ -6725,6 +6726,45 @@ test('browser: when main gave no answer where a session compacts, it is asked ag
   await flush();
   h.run('handoffRenderHeader()');
   assert.deepEqual([h.run('asked'), headerWords(h)[0]], [2, 'Context 249K \u00b7 compacts at 368K']);
+});
+
+test('compactedWords: the time on the same day, the date on another, and what it had when that is known', () => {
+  const at = new Date(2026, 11, 25, 16, 50).getTime();
+  const words = (nowMs, was = 288866) => compactedWords({ atMs: at, was }, nowMs, 'en-US');
+  const line = ({ text, until }) => `${text} ${until}`.trim().replace(/\u202f/g, ' ');
+  assert.equal(line(words(at + 3600000)), 'compacted at 4:50 PM, was 289K');
+  assert.equal(line(words(at + 12 * 3600000)), 'compacted on Dec 25, was 289K');
+  assert.equal(line(words(at, 0)), 'compacted at 4:50 PM');
+  assert.deepEqual([words(at).pct, words(at).tone], [null, ''], 'no bar for a size nobody knows');
+});
+
+test('browser: a session that was compacted while it rested says so on its card, until its next answer has a number', async () => {
+  const h = await bootAuto({ off: true });
+  h.run(`globalThis.asked = 0; globalThis.answer = async () => null; window.api.sessionCompactedEnd = () => { asked += 1; return answer(); };`);
+  const fill = () => JSON.parse(h.run(`JSON.stringify(handoffContextFill('${SID}'))`));
+  const at = (ts, tokens) => h.setSidecar({ ...VM_SIDECAR, total_input_tokens: tokens, ts });
+  at(h.sec, null);
+  await h.refresh();
+  assert.equal(fill(), null, 'one that has just begun has no line');
+  assert.equal(h.run('asked'), 1, 'and is not asked about with every draw');
+  h.run(`globalThis.answer = async () => ({ atMs: ${h.sec * 1000}, was: 288866 })`);
+  await h.advance(61000);
+  fill();
+  await flush();
+  assert.match(fill().text, /^compacted (at|on) .*,$/, 'found a minute later');
+  assert.equal(fill().until, 'was 289K');
+  assert.equal(h.run('asked'), 2);
+  h.run(`globalThis.answer = async () => { throw new Error('busy'); }`);
+  at(h.sec + 100, null);
+  await h.refresh();
+  assert.equal(fill().until, 'was 289K', 'what is known stays while it is asked again');
+  at(h.sec + 200, 101000);
+  await h.refresh();
+  assert.equal(fill().text, '101K');
+  h.run(`globalThis.answer = async () => null`);
+  at(h.sec + 300, null);
+  await h.refresh();
+  assert.equal(fill(), null, 'nothing is left of the last time');
 });
 
 test('browser: near the limit Hand off is in the header, once, and only while it can be pressed', async () => {

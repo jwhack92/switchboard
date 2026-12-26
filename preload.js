@@ -573,6 +573,8 @@ contextBridge.exposeInMainWorld('api', {
   sessionMemoryOf: (sessionId) => ipcRenderer.invoke('session-memory-of', sessionId),
   // Tokens, or null: for one that does not run.
   sessionContextEnd: (sessionId) => ipcRenderer.invoke('session-context-end', sessionId),
+  // { atMs, was } of one that was compacted after its last answer, was in tokens, or null.
+  sessionCompactedEnd: (sessionId) => ipcRenderer.invoke('session-compacted-end', sessionId),
   // { asked, then, said, doing, lastMs } of session-asked-read.js, or null.
   sessionAsked: (sessionId) => ipcRenderer.invoke('session-asked', sessionId),
   // { said, full, end, last, asks, notes, doing, did, typed, asked } of session-now-read.js, or null.

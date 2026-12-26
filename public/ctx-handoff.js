@@ -1496,8 +1496,49 @@ function handoffChipState(sessionId) {
   }
 }
 
-/** How full the context is, for the card of an active session: { text, until, pct, tone, title }, or null where the chip shows nothing. */
+/** The words for a session that was compacted and has not answered since: { text, until, pct, tone, title }. */
+function compactedWords({ atMs, was }, nowMs, language) {
+  const at = new Date(atMs);
+  const time = at.toLocaleTimeString(language, { hour: 'numeric', minute: '2-digit' });
+  const day = at.toDateString() === new Date(nowMs).toDateString() ? '' : at.toLocaleDateString(language, { month: 'short', day: 'numeric' });
+  const text = 'compacted ' + (day ? 'on ' + day : 'at ' + time);
+  return {
+    text: was ? text + ',' : text, until: was ? 'was ' + fmtTokens(was) : '', pct: null, tone: '',
+    title: 'The session was compacted ' + (day ? 'on ' + day + ' ' : '') + 'at ' + time + (was ? ', at ' + fmtTokens(was) + ' tokens' : '') + '. How full its context is now is known with its next answer.',
+  };
+}
+
+/**
+ * { atMs, was } of a running session that was compacted since its last answer, or null. The hook has no number
+ * then. Main reads it from the transcript, once for each note of the hook, and where it found none once a minute.
+ */
+function handoffCompacted(sessionId) {
+  const all = handoffRt.compacted ||= new Map();
+  const sidecar = handoffRt.cache.get(sessionId)?.sidecar;
+  if (!sidecar || sidecar.total_input_tokens > 0 || !handoffIsRunning(sessionId) || handoffIsTerminal(sessionId)) {
+    all.delete(sessionId);
+    return null;
+  }
+  if (typeof window === 'undefined' || typeof window.api?.sessionCompactedEnd !== 'function') return null;
+  const had = all.get(sessionId);
+  if (had && had.ts === sidecar.ts && (had.said || Date.now() < had.againMs)) return had.said;
+  const asked = { ts: sidecar.ts, said: had?.said || null, againMs: Date.now() + HANDOFF_RECHECK_MS };
+  all.set(sessionId, asked);
+  Promise.resolve(window.api.sessionCompactedEnd(sessionId)).then((said) => {
+    if (all.get(sessionId) !== asked) return;    // it has answered, or was asked about again
+    asked.said = said?.atMs > 0 ? said : null;
+    handoffPaintChips(sessionId);
+  }).catch((err) => handoffLogOnce('sessionCompactedEnd failed', err));
+  return asked.said;
+}
+
+/**
+ * How full the context is, for the card of an active session: { text, until, pct, tone, title }, or null where nothing
+ * is known. pct is null after a compaction, until the next answer: then the words say when that was.
+ */
 function handoffContextFill(sessionId) {
+  const compacted = handoffCompacted(sessionId);
+  if (compacted) return compactedWords(compacted, Date.now());
   const chip = handoffChipState(sessionId);
   const meter = chip && meterModel(handoffRt.cache.get(sessionId).sidecar, null, handoffCompactPoint(sessionId));
   return meter ? { text: meter.text, until: meter.until, pct: meter.pct, tone: meter.tone, title: chip.title } : null;
@@ -2894,7 +2935,7 @@ if (typeof module !== 'undefined' && module.exports) {
     HANDOFF_NOT_SENT, ENTER_HOLD,
     REQUEST_EXPIRY_MS, POLL_EVERY_TICKS,
     fmtTokens, chipLevel, deriveCtxDir, meterModel, meterWidth, turnEnded, handoffInfo,
-    canContinue, chipState, buttonModel, continuePrompt, requestOutcome, nextRequest,
+    canContinue, chipState, compactedWords, buttonModel, continuePrompt, requestOutcome, nextRequest,
     parseStoredRequest, pollDue, launchFolder,
     ULTRACODE_TEXT, ULTRACODE_UNKNOWN_TITLE, ULTRACODE_NOT_CONFIRMED, ULTRACODE_NO_WORKFLOWS, ULTRACODE_NO_MODEL,
     STALE_AFTER_MS,
