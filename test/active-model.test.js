@@ -53,6 +53,26 @@ test('what there is no room for is given up in this order', () => {
     'false,2,true,false,true,true', 'false,2,true,false,false,true', 'false,2,true,false,false,false', 'false,1,true,false,false,false']);
 });
 
+test('Next and Now stand there whole where there is room, and nothing else is given up for that', () => {
+  const both = [{ lines: 2, nowLines: 2, nextLines: 3 }, { lines: 2, now: false, nextLines: 2 }];
+  const rows = (it) => it.cards.map(({ now, next, nowLines, nextLines }) => [now && nowLines, next && nextLines]);
+  const whole = plan(both, 4000);
+  assert.deepEqual(rows(whole), [[2, 3], [false, 2]]);
+  const oneEach = both.map((card) => ({ ...card, nowLines: 1, nextLines: 1 }));
+  const least = pxOf(plan(oneEach, 4000));
+  assert.equal(pxOf(whole), least + 4 * 18);
+  // From one line each to all of them: what there is no room for is only cut off.
+  const seen = [0, 1, 2, 3, 4].map((n) => rows(plan(both, 65 + least + n * 18)).flat().join());
+  assert.deepEqual(seen, ['1,1,false,1', '1,2,false,1', '1,2,false,2', '1,3,false,2', '2,3,false,2']);
+  for (let px = 100; px < 65 + pxOf(whole) + 20; px += 5) {
+    const [it, plain] = [plan(both, px), plan(oneEach, px)];
+    for (const part of ['lines', 'now', 'next', 'context']) assert.deepEqual(of(it, part), of(plain, part), `${part} at ${px}`);
+    assert.equal(it.size, plain.size);
+    if (it.size === 'large') assert.ok(left(it, px) >= 0, `at ${px}`);
+  }
+  assert.deepEqual(rows(plan([{ nextLines: 9 }], 4000)), [[1, 3]], 'no more than three');
+});
+
 test('the highest card gives up first, and all workflows change their look together', () => {
   const both = [{ asks: true, flows: 2 }, { lines: 3, flows: 1 }];
   const all = pxOf(plan(both, 4000));

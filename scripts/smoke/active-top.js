@@ -369,6 +369,8 @@ async function runChecks(run, out, results) {
     await type(two.id, 'rest');
     await page.waitFor('the text', `${partOf(two, '.card-says')}.textContent === 'The stand-in has read what was said last.'`, 90000);
     await page.waitFor('Next, and no Now', `${partOf(two, '.card-next')}.getClientRects().length && !${partOf(two, '.card-now')}.getClientRects().length`, 5000);
+    const cutOff = await page.eval(`[...document.querySelectorAll('.card-row:not([hidden], .is-empty) .card-words')].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)`);
+    if (cutOff.length) throw new Error(`cut off, though the list has room: ${cutOff.join(' | ')}`);
     await picture();
     // Nothing of it stands in the list: the cards have the room.
     const words = await page.eval(`document.getElementById('sidebar-content').textContent`);
