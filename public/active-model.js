@@ -11,7 +11,7 @@
   const TITLE_PX = 20;       // one line of its name
   const SAYS_PX = 4;         // over what it says
   const LINE_PX = 18;        // one line of that, and "You: …"
-  const ROW_PX = 18;         // Now, and Next
+  const ROW_PX = 18;         // one line of Now, and of Next
   const ROWS_PX = 3;         // over the first of the two
   const FLOW_PX = 56;        // a workflow: its name, and the bar with its numbers under it
   const FLOW_LINE_PX = 34;   // the same in one line
@@ -24,11 +24,12 @@
   const PINNED_COUNTED = 4;  // more of them do not make the cards small: the list scrolls
   const FLOWS_MOST = 6;
   const SAYS_MOST = 3;
+  const ROW_MOST = 3;        // lines of Now, and of Next
   const KEPT_MOST = 200;
 
   const sum = (numbers) => numbers.reduce((all, n) => all + n, 0);
-  const cardPx = ({ title, lines, asks, now, next, context, flows, isLine, isMore }) => CARD_PX + title * TITLE_PX
-    + (lines || asks ? SAYS_PX : 0) + (lines + (asks ? 1 : 0)) * LINE_PX + (now ? ROW_PX : 0) + (next ? ROW_PX : 0) + (now || next ? ROWS_PX : 0)
+  const cardPx = ({ title, lines, asks, now, next, nowLines = 1, nextLines = 1, context, flows, isLine, isMore }) => CARD_PX + title * TITLE_PX
+    + (lines || asks ? SAYS_PX : 0) + (lines + (asks ? 1 : 0)) * LINE_PX + (now ? nowLines * ROW_PX : 0) + (next ? nextLines * ROW_PX : 0) + (now || next ? ROWS_PX : 0)
     + flows * (isLine ? FLOW_LINE_PX : FLOW_PX) + (isMore ? MORE_PX : 0) + (context ? CONTEXT_PX : 0);
 
   const linesTo = (most) => (card) => card.lines > most && !!(card.lines -= 1);
@@ -57,8 +58,9 @@
    *     lines       of where it stands, up to three; asks: whether "You: …" stands under that
    *     held        so many of them are counted in any case: a text that gets a second line changes no other card
    *     now, next   whether it has a line for each; context: whether it knows how full that is
+   *     nowLines, nextLines   how many each needs to stand there whole
    *     flows       how many workflows run
-   * { size, cards: [{ id, title, lines, asks, now, next, context, flows, isLine, isMore }] }
+   * { size, cards: [{ id, title, lines, asks, now, next, nowLines, nextLines, context, flows, isLine, isMore }] }
    *   size     'large', 'two' or 'line'. One card alone is never less than two lines: there is always room for it
    *   flows    so many workflows are shown, isLine: with the bar beside the name. isMore: one line stands for the rest
    */
@@ -66,7 +68,7 @@
     const room = availablePx - ELSE_PX - Math.min(pinned, PINNED_COUNTED) * linePx;
     const count = cards.length;
     const all = cards.map(({ id, title = 1, lines = 0, held = 0, asks = false, now = false, next = false, context = false, flows = 0 }) => ({
-      id, title, lines: Math.min(Math.max(lines, held), SAYS_MOST), asks, now, next, context, flows: Math.min(flows, FLOWS_MOST), isLine: false, isMore: flows > FLOWS_MOST,
+      id, title, lines: Math.min(Math.max(lines, held), SAYS_MOST), asks, now, next, nowLines: 1, nextLines: 1, context, flows: Math.min(flows, FLOWS_MOST), isLine: false, isMore: flows > FLOWS_MOST,
     }));
     if (count > WORDS_MOST) return { size: 'line', cards: all };
     const over = () => sum(all.map(cardPx)) > room;
@@ -99,6 +101,17 @@
         card.lines = own;
         if (part) card[part] = true;
       });
+      // What is left over goes to those that are cut off, one line at a time: nothing else is given up for it.
+      for (const part of ['next', 'now']) {
+        const key = `${part}Lines`;
+        for (let most = 2; most <= ROW_MOST; most += 1) {
+          all.forEach((card, i) => {
+            if (!card[part] || !(cards[i][key] >= most) || card[key] !== most - 1) return;
+            card[key] = most;
+            if (over()) card[key] = most - 1;
+          });
+        }
+      }
       return { size: 'large', cards: all };
     }
     return { size: count === 1 || (count <= TWO_MOST && count * TWO_PX <= room) ? 'two' : 'line', cards: all };

@@ -815,6 +815,7 @@ test('when the first scan keeps failing, the list is whole once a session was wr
   sessionCache.startIndexing({ empty: false });
   assert.equal((await lists.read()).length, 6, 'nor is it empty at the next start');
   await failedAgain;
+  await sessionCache.checkFolders(); // the one that follows a failed scan ends here and not in the next test
 });
 
 test('a scan whose result cannot be stored is made again, each time later, and never after the close', async (t) => {
