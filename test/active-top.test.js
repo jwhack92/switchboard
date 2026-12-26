@@ -548,6 +548,15 @@ function withState(texts, more = {}) {
     room: () => [Number(kept('--lines')), ...['.card-now', '.card-next'].map((name) => { const row = page.part('run', name); return row.hidden ? null : row.classList.contains('is-empty') ? '-' : row.lastElementChild.textContent; })],
   });
 }
+test('a long Next has the lines it needs, and what is short has one', async () => {
+  const next = 'Switch on the weekly check of the export before Sunday evening, or say why not';
+  const page = withTexts({ run: { ...TEXT, next }, a: TEXT });
+  await readWords();
+  page.fit();
+  const linesOf = (id, part) => Number(page.part(id, part).style['--row-lines']);
+  assert.deepEqual([linesOf('run', '.card-next'), linesOf('run', '.card-now'), linesOf('a', '.card-next')], [2, 1, 1]);
+});
+
 const LONG = 'Which of the two should I keep: the table with the old totals that the monthly report reads, or the new one that has the zone in each date?';
 
 test('Now goes when the turn is over, with its line, and an old one does not come back with the next turn', async () => {

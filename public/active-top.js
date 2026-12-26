@@ -270,7 +270,7 @@
 
   // What each card has room for (planOf). fit() makes it, and all cards are drawn by it.
   let plan = { size: '', key: '', cards: [], byId: new Map() };
-  const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, context: true, flows: 0, isLine: false, isMore: false };
+  const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, nowLines: 1, nextLines: 1, context: true, flows: 0, isLine: false, isMore: false };
   /** After a /clear the card is that of the session before until the next plan. */
   const roomOf = (id) => plan.byId.get(id) || plan.byId.get(ListHand.priorIds(id).findLast((old) => plan.byId.has(old))) || NO_ROOM;
 
@@ -350,6 +350,7 @@
       const row = find(`card-${part}`);
       row.hidden = !room[part];
       const words = part === 'now' ? nowOf(id, st, text) : text?.next || '';
+      setVar(row, '--row-lines', room[`${part}Lines`]);
       row.classList.toggle('is-empty', !words);    // its line stays until the cards are looked at again
       say(row.lastElementChild, words);
     }
@@ -599,6 +600,7 @@
 
   const EDGES_PX = { wide: 46, narrow: 26 };    // what the words of a card leave at both sides (active-top.css)
   const NARROW_PX = 240;
+  const TAG_PX = 46;    // Now and Next have it before their words, with the gap
   const FOLDER_UNDER_PX = 300;    // a row has the name of its folder under its own there (list-views.css)
 
   let ruler = null;
@@ -634,12 +636,14 @@
     const text = textOf(session);
     const says = Model.saysOf(st, { text, now: fact.now, question: fact.question });
     const needed = linesOf(says, 'text', widthPx);
-    const hasNow = !!nowOf(id, st, text);
+    const goesOn = nowOf(id, st, text);
+    const hasNow = !!goesOn;
+    const rowLines = (words) => linesOf(words, 'text', widthPx - TAG_PX);
     const hasAsked = !text && !!Model.askedOf(fact.now, says);
     const phase = Model.phaseOf(st);
     return {
       id, title, context: fact.hasContext, flows: list.length,
-      ...(text ? { lines: Math.max(1, needed), held: 2, now: hasNow, next: !!text.next } : Model.linesFor(needed, hasAsked)),
+      ...(text ? { lines: Math.max(1, needed), held: 2, now: hasNow, next: !!text.next, nowLines: rowLines(goesOn), nextLines: rowLines(text.next) } : Model.linesFor(needed, hasAsked)),
       // Without how many agents are at work, and without what it says while it works: that changes all the time.
       key: [id, title, text?.atMs || 0, phase, hasNow, phase === 'attention' ? fact.question : '', st.errorText || '', text ? '' : [fact.readIn, !!says, hasAsked], fact.hasContext, ...list.map((flow) => flow.id)],
     };
