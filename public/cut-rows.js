@@ -32,12 +32,15 @@
       first: cells.slice(from, first), last: cells.slice(last, to), oneWord: first === to };
   }
 
-  /** The words cut between the row `y` (from 1) and its neighbours, in every way they can go together: `[{ text, positions }]`, as logicalLine has them. */
-  function cutTokens(terminal, y) {
-    const rows = new Map();
+  /**
+   * The words cut between the row `y` (from 1) and its neighbours, in every way they can go together:
+   * `[{ text, positions }]`, as logicalLine has them. `seen`: one Map for several rows, which reads
+   * each row once and answers with each word once.
+   */
+  function cutTokens(terminal, y, seen = new Map()) {
     const row = at => {
-      if (!rows.has(at)) rows.set(at, rowOf(terminal, at));
-      return rows.get(at);
+      if (!seen.has(at)) seen.set(at, rowOf(terminal, at));
+      return seen.get(at);
     };
     const cutAfter = at => !!row(at)?.atEdge && !!row(at + 1) && !row(at + 1).wrapped;
     const found = new Map();
@@ -50,17 +53,22 @@
       // The widest first. A word beside it that only ended at the edge, too, is no part of it.
       for (let rows = bottom - top; rows >= 1; rows--) {
         for (let from = Math.max(top, after + 1 - rows); from <= after && from + rows <= bottom; from++) {
-          const cells = [...row(from).last];
-          for (let at = from + 1; at <= from + rows; at++) cells.push(...row(at).first);
-          const positions = cells.flatMap(({ text, start, end }) => Array.from({ length: text.length }, () => ({ start, end })));
-          found.set(`${from} ${rows}`, { rows, text: cells.map(item => item.text).join(''), positions });
+          const key = `${from} ${rows}`;
+          if (seen.has(key)) continue;
+          seen.set(key, true);
+          const cut = { rows, text: '', positions: [] };
+          const put = cells => { for (const item of cells) { cut.text += item.text; for (let i = 0; i < item.text.length; i++) cut.positions.push(item); } };
+          put(row(from).last);
+          for (let at = from + 1; at <= from + rows; at++) put(row(at).first);
+          found.set(key, cut);
         }
       }
     }
     return [...found.values()].sort((a, b) => b.rows - a.rows).map(({ text, positions }) => ({ text, positions }));
   }
 
-  const MAX_AROUND = 8;   // rows of a paragraph over and under the one that is looked at
+  const MAX_AROUND = 8;   // rows of a paragraph over and under the one that is looked at,
+  const CHARS_AROUND = 600; // and fewer of long ones: all of it is read at each row the pointer comes to
   // What begins a line of a list, and the signs before what Claude says and what a tool printed.
   const BULLET = /^(?:[-*+\u2022\u25cf\u23fa\u23bf\u2514]|\d{1,3}[.)])$/;
   const DRAWN = /^[\s\u2500-\u257f|+=-]*$/;
@@ -90,12 +98,13 @@
     if (!row(y)) return null;
     let top = y;
     let bottom = y;
-    while (y - top < MAX_AROUND && goesOn(top - 1)) top--;
-    while (bottom - y < MAX_AROUND && goesOn(bottom)) bottom++;
+    const most = Math.min(MAX_AROUND, Math.max(1, Math.floor(CHARS_AROUND / terminal.cols)));
+    while (y - top < most && goesOn(top - 1)) top--;
+    while (bottom - y < most && goesOn(bottom)) bottom++;
     let text = '';
     const positions = [];
-    const put = (value, { start, end }) => {
-      for (let i = 0; i < value.length; i++) positions.push({ start, end });
+    const put = (value, item) => {
+      for (let i = 0; i < value.length; i++) positions.push(item);
       text += value;
     };
     for (let at = top; at <= bottom; at++) {

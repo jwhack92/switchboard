@@ -101,24 +101,37 @@
     return { text, positions, first, cols: terminal.cols, buffer };
   }
 
+  /** The same for the same words at the same places. */
+  const whereCut = cuts => JSON.stringify(cuts.map(({ text, positions }) => [text, positions[0].start, positions.at(-1).end]));
+
   // The places that the text of a row names, for the names in it that have none:
   // `near` are those of its own paragraph, `around` those of the rows beside it.
   const ROWS_AROUND = 12;
   const MOST_AROUND = 8;
-  function placesFor(terminal, y, paragraph) {
+  const MOST_CUT = 12;   // words put together again in one paragraph: a sentence has a few, a list of files one at every row
+  const MAY_BE_FULL = /(?:^|[^a-z0-9])(?:[a-z]:[\\/]|~[\\/])|(?:^|[\s"'`(<=[])\/\w|file:\/\//i;
+  /** `said`: the readings of the paragraph. */
+  function placesFor(terminal, y, paragraph, said) {
     const buffer = terminal.buffer.active;
+    const seen = new Map();
     // One that the edge cut is there whole and in halves, which are hardly ever a folder.
-    const named = (rows, text) => placesNamed([...rows.flatMap(row => cutTokens(terminal, row)).flatMap(cut => findReadings(cut.text)), ...findReadings(text)]);
+    const named = (rows, whole) => {
+      const cuts = [];
+      for (const row of rows) if (cuts.length < MOST_CUT) cuts.push(...cutTokens(terminal, row, seen).filter(cut => /[\\/]/.test(cut.text)));
+      return placesNamed([...cuts.slice(0, MOST_CUT).flatMap(cut => findReadings(cut.text)), ...whole]);
+    };
     const { top, bottom } = paragraph || { top: y, bottom: y };
     const rows = [];
     for (let at = top; at <= bottom; at++) if (/[\\/]/.test(buffer.getLine(at - 1)?.translateToString(true))) rows.push(at);
-    const near = rows.length ? named(rows, paragraph?.text || '') : [];
+    rows.sort((a, b) => Math.abs(a - y) - Math.abs(b - y));
+    const near = rows.length ? named(rows, said) : [];
     const around = [];
     for (let step = 1; step <= ROWS_AROUND && around.length < MOST_AROUND; step++) {
       for (const at of [top - step, bottom + step]) {
         const text = at >= 1 ? buffer.getLine(at - 1)?.translateToString(true) : '';
-        if (!text || !/[\\/]/.test(text)) continue;
-        for (const place of named([at], text)) {
+        // Only a full path counts from here.
+        if (!text || !MAY_BE_FULL.test(text)) continue;
+        for (const place of named([at], findReadings(text))) {
           if (ABSOLUTE.test(place) && !near.includes(place) && !around.includes(place)) around.push(place);
         }
       }
@@ -167,7 +180,8 @@
         const paragraph = paragraphOf(terminal, y);
         const isBroken = match => match.range.start?.y !== match.range.end?.y;
         // With the whole paragraph: a name with spaces can go over two rows, and whether it is one is seen best there.
-        const spaced = paragraph ? placed(paragraph, findReadings(paragraph.text)).filter(match => /\s/.test(match.reference)) : [];
+        const said = paragraph ? findReadings(paragraph.text) : [];
+        const spaced = paragraph ? placed(paragraph, said.filter(one => /\s/.test(one.reference))).filter(match => /\s/.test(match.reference)) : [];
         const matches = [
           ...cuts.flatMap(cut => placed(cut, findReadings(cut.text)).filter(isBroken)),
           ...spaced,
@@ -196,7 +210,7 @@
           const current = logicalLine(terminal, y);
           return !!current && current.text === context.text &&
             current.first === context.first && current.cols === context.cols && current.buffer === context.buffer
-            && JSON.stringify(cutTokens(terminal, y)) === JSON.stringify(cuts)
+            && whereCut(cutTokens(terminal, y)) === whereCut(cuts)
             && (!matches.some(isBroken) || paragraphOf(terminal, y)?.text === paragraph?.text);
         };
         const isThere = ({ reference }) => !!(targets.get(reference)?.filePath || targets.get(reference)?.choices?.length);
@@ -220,7 +234,7 @@
           .filter(reference => ABSOLUTE.test(reference) === absolute));
         const targets = new Map();
         // A full path needs no place to lie in.
-        const places = groups[1].length ? placesFor(terminal, y, paragraph) : {};
+        const places = groups[1].length ? placesFor(terminal, y, paragraph, said) : {};
         const asked = groups.map((references, n) => ask(references, n ? { ...scope, ...places } : scope).then(answers =>
           references.forEach((reference, index) => targets.set(reference, answers?.[index]))));
         const all = Promise.all(asked);

@@ -1,5 +1,5 @@
 'use strict';
-// "REPORT.md and Known problems by store.xlsx, both in C:\work\reports": a name without
+// "REPORT.md and Known knots of a pier.xlsx, both in C:\work\reports": a name without
 // a folder is looked for where the text around it says. In the terminal, over the rows
 // that Claude Code broke (public/terminal-links.js, cut-rows.js), on the disk
 // (terminal-file-links.js), and in messages and notes (text-refs.js, file-refs.js).
@@ -13,11 +13,11 @@ const { Terminal } = require('@xterm/xterm');
 const { createFileLinkProvider, findReadings, placesNamed } = require('../public/terminal-links');
 const { resolveFileReferences } = require('../terminal-file-links');
 
-const DIR = 'C:\\work\\Bitbucket\\tools\\support\\known-problems-sweep-20260224';
+const DIR = 'C:\\work\\harbor-shop\\tools\\ropes\\spring-inspection-of-ropes-20260224';
 const REPORT = `${DIR}\\REPORT.md`;
-const BOOK = `${DIR}\\Known problems by store.xlsx`;
-const SAID = `I updated REPORT.md and Known problems by store.xlsx, both in ${DIR}. The totals are the same: 120 problems hurting now, 36 that will hurt later and 68 harmless or unclear.`;
-const BASE = 'C:\\work\\Bitbucket\\tools\\general';
+const BOOK = `${DIR}\\Known knots of a pier.xlsx`;
+const SAID = `I updated REPORT.md and Known knots of a pier.xlsx, both in ${DIR}. The totals are the same: 12 ropes that are to be replaced now, 7 in summer and 90 that last another year.`;
+const BASE = 'C:\\work\\harbor-shop\\tools\\general';
 
 /** A disk with these files and their folders. */
 function disk(...files) {
@@ -75,19 +75,19 @@ test('both names lead into the folder at the end of the sentence, however wide t
   const files = disk(REPORT, BOOK, `${BASE}\\REPORT.md`);
   for (const cols of [40, 58, 70, 78, 100, 101, 104, 120, 200]) {
     assert.deepEqual(await linksOn(t, cols, broken(SAID, cols), files),
-      { 'REPORT.md': REPORT, 'Known problems by store.xlsx': BOOK, [DIR]: DIR }, `${cols} columns`);
+      { 'REPORT.md': REPORT, 'Known knots of a pier.xlsx': BOOK, [DIR]: DIR }, `${cols} columns`);
   }
 });
 
 test('a name with spaces over two rows is one link with both parts', async (t) => {
   const terminal = new Terminal({ cols: 46, rows: 10, allowProposedApi: true });
   const provider = createFileLinkProvider(terminal, { getSession: () => ({}), openFile() {},
-    resolve: async (references) => references.map((one) => (one === 'Known problems by store.xlsx' ? { filePath: BOOK } : null)) });
+    resolve: async (references) => references.map((one) => (one === 'Known knots of a pier.xlsx' ? { filePath: BOOK } : null)) });
   t.after(() => { provider.dispose(); terminal.dispose(); });
-  await new Promise((done) => terminal.write('\u25cf It is all in tools/a now, in Known problems\r\n  by store.xlsx and nowhere else.', done));
+  await new Promise((done) => terminal.write('\u25cf It is all in tools/a now, in Known knots\r\n  of a pier.xlsx and nowhere else.', done));
   for (const y of [1, 2]) {
     const [link] = await new Promise((done) => provider.provideLinks(y, done));
-    assert.deepEqual(link.range, { start: { x: 32, y: 1 }, end: { x: 15, y: 2 } }, `row ${y}`);
+    assert.deepEqual(link.range, { start: { x: 32, y: 1 }, end: { x: 16, y: 2 } }, `row ${y}`);
   }
 });
 
@@ -102,9 +102,30 @@ test('a row with room left, an empty row and a new line of a list end the paragr
 });
 
 test('names in a list lie in the folder of the line above it', async (t) => {
-  const rows = [`\u25cf Files are in ${DIR}:`, '', '  - REPORT.md', '  - Known problems by store.xlsx (new)'];
+  const rows = [`\u25cf Files are in ${DIR}:`, '', '  - REPORT.md', '  - Known knots of a pier.xlsx (new)'];
   const files = disk(REPORT, BOOK);
-  assert.deepEqual(await linksOn(t, 120, rows, files), { [DIR]: DIR, 'REPORT.md': REPORT, 'Known problems by store.xlsx': BOOK });
+  assert.deepEqual(await linksOn(t, 120, rows, files), { [DIR]: DIR, 'REPORT.md': REPORT, 'Known knots of a pier.xlsx': BOOK });
+});
+
+test('a row in a long list of files costs little: the pointer goes over many of them', async (t) => {
+  const terminal = new Terminal({ cols: 60, rows: 60, allowProposedApi: true });
+  let asked = 0;
+  const provider = createFileLinkProvider(terminal, { getSession: () => ({}), getContext: () => ({}), openFile() {},
+    resolve: async (references) => { asked += references.length; return references.map(() => null); } });
+  t.after(() => { provider.dispose(); terminal.dispose(); });
+  const rows = Array.from({ length: 58 }, (_, i) => `node_modules/package-${i}/dist/very/long/path/to/some/file/${i}/index.d.ts`.slice(0, 60));
+  await new Promise((done) => terminal.write(rows.join('\r\n'), done));
+  const buffer = terminal.buffer.active;
+  const real = buffer.getLine;
+  let read = 0;
+  Object.defineProperty(terminal.buffer, 'active', { value: new Proxy(buffer, { get: (target, name) => {
+    if (name === 'getLine') return (at) => { read++; return real.call(target, at); };
+    const value = Reflect.get(target, name, target);
+    return typeof value === 'function' ? value.bind(target) : value;
+  } }) });
+  await new Promise((done) => { provider.provideLinks(30, () => {}).then(done); });
+  assert.ok(read > 0 && read < 250, `${read} rows were read`);
+  assert.ok(asked < 200, `${asked} names were asked for`);
 });
 
 const one = async (reference, options) => (await resolveFileReferences([reference], { bases: [BASE], ...options }))[0];
