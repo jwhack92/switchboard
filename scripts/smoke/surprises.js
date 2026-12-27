@@ -73,6 +73,7 @@ async function runChecks(run, out, results) {
     await view('settings');
     await tab('stats');
     await view('stats');
+    await page.eval(`window.api.createProject({ name: 'Harbor' }).then(() => loadProjects()).then(() => 1)`); // without one there is no tab
     await tab('projects');
     await gear();
     await view('settings');
