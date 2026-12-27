@@ -118,7 +118,7 @@ async function runChecks(run, out, results) {
     await press('Show more');
     await page.waitFor('all twelve', `${ROWS}.length === 12`);
     await page.fill(`${PAGE} .folder-search`, 'boat number 7', 'the search');
-    await page.waitFor('the one', `${q([HARBOR[7].id])} === JSON.stringify(${ROWS})`, 20000);
+    await page.waitFor('the one', `${ROWS}.join() === ${q(HARBOR[7].id)}`, 20000);
     await page.fill(`${PAGE} .folder-search`, 'oil the lamp', 'the search');
     await page.waitFor('none of another folder', `document.querySelector('${PAGE} .folder-search ~ .folder-note').textContent === 'None found'`, 20000);
     await page.escape();
