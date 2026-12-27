@@ -20,6 +20,7 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
     files, reads: [], saves: [], responses: [], questions: [], answer: true, held: new Map(),
     watched: watchList(), saveAnswer: { ok: true }, listings: { '': [] }, mcp: {}, keys: [],
     roots: [], menus: [], copied: [], alerts: [], outside: [], opens: false, finds: [], searched: [], drafts: [],
+    disk: null, looks: [], managed: [], said: [],
   };
   const byId = new Map();
   const make = (tag, id) => { const el = new Element(tag); if (id) { el.id = id; byId.set(id, el); } return el; };
@@ -72,7 +73,17 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       findInFiles: request => page.finds.push(request),
       stopFindInFiles: id => page.finds.push(id),
       onFindInFiles: fn => { page.found = fn; },
-      listProjectDirectory: async (_projectPath, relativePath) => ({ ok: true, entries: page.listings[relativePath] || [] }),
+      listProjectDirectory: async (projectPath, relativePath) => {
+        if (!page.disk) return { ok: true, entries: page.listings[relativePath] || [] };
+        const at = relativePath ? `${projectPath.replace(/\\$/, '')}\\${relativePath.replace(/\//g, '\\')}` : projectPath;
+        const entries = page.disk[at];
+        if (entries === 'file') return { ok: false, code: 'NOT_A_FOLDER', error: 'This is not a folder' };
+        return entries ? { ok: true, entries: entries.map(entry => ({ ...entry, relativePath: relativePath ? `${relativePath.replace(/\//g, '\\')}\\${entry.name}` : entry.name })) }
+          : { ok: false, code: 'ENOENT', error: `ENOENT: no such file or directory, lstat '${at}'` };
+      },
+      folderOnScreen: folder => page.looks.push(folder),
+      onFolderOnScreenChanged: fn => { page.diskChanged = fn; },
+      manageProjectEntry: async (...args) => { page.managed.push(args); return page.manage(...args); },
       saveFileForPanel: async (filePath, content) => {
         page.saves.push({ filePath, content });
         if (page.saveAnswer.ok) page.files[filePath] = content;
@@ -107,7 +118,9 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
       getElementById: id => byId.get(id) || root.querySelector('#' + id),
       addEventListener: (type, fn) => {
         if (type === 'keydown') page.keys.push(fn);
-        if (type === 'visibilitychange') page.seen = hidden => { context.document.hidden = hidden; fn(); };
+        if (type !== 'visibilitychange') return;
+        const { seen } = page;
+        page.seen = hidden => { seen?.(hidden); context.document.hidden = hidden; fn(); };
       },
       createTextNode: text => Object.assign(new Element(), { textContent: text }),
       hidden: false,
@@ -163,6 +176,9 @@ function panelPage({ files = {}, storage = {}, splitWidth = 1400 } = {}) {
   run('panel-tabs.js');
   run('find-matches.js');
   run('file-browser.js');
+  run('folder-path.js');
+  run('file-names.js');
+  run('panel-by-hand.js');
   run('find-in-files.js');
   run('file-menu.js');
   run('file-to-prompt.js');
@@ -797,13 +813,13 @@ test('with nothing open, Files lists the launch folder; a file from it opens in 
   const rows = () => page.panel.all('.file-browser-row');
   const list = page.panel.querySelector('.file-browser-list');
   assert.equal(page.shown('file-panel-browser'), true);
-  assert.equal(rows().length, 2);
-  list.emit('click', { target: rows()[0] });
+  assert.equal(rows().length, 3, 'with the way up');
+  list.emit('click', { target: rows()[1] });
   await tick();
   page.viewer.opts.history.back();
   await tick();
   assert.equal(page.tabs('A')[0].path, '', 'back walks folders');
-  list.emit('click', { target: rows()[1] });
+  list.emit('click', { target: rows()[2] });
   await tick();
   await tick();
   assert.equal(page.reads.at(-1), 'C:\\work\\app|a.md', 'the contained read, as before');
@@ -822,6 +838,14 @@ test('a reference to a folder lists it, below the session folder or on its own',
   assert.deepEqual(folder(), { type: 'folder', root: 'C:\\work\\app', path: '' });
   await page.open('A', 'D:\\else', { directory: true });
   assert.deepEqual(folder(), { type: 'folder', root: 'D:\\else', path: '' });
+});
+
+test('a workbook named in a terminal goes to its own program, and no tab is made for it', async () => {
+  const page = panelPage();
+  page.show('A');
+  await page.open('A', 'C:\\work\\app\\Counts by store.xlsx');
+  assert.deepEqual(page.outside, [['open', 'C:\\work\\app\\Counts by store.xlsx']]);
+  assert.equal(page.state('A')?.tabs.tabs.length || 0, 0);
 });
 
 test('the folder button opens the folder of the file on screen', async () => {
@@ -1102,7 +1126,7 @@ test('a file in the session folders shows a breadcrumb, and a folder in it opens
   const folder = page.tabs('A').find(tab => tab.type === 'folder');
   assert.deepEqual([folder.root, folder.path], ['C:\\work\\app', 'src']);
   const listToolbar = page.panel.querySelector('#file-panel-browser').querySelector('.viewer-toolbar-path');
-  assert.deepEqual(crumbsOf({ pathEl: listToolbar }), ['app', 'src']);
+  assert.deepEqual(crumbsOf({ pathEl: listToolbar }), ['C:', 'work', 'app', 'src'], 'the list has every folder from the drive on');
 
   await page.open('A', 'C:\\elsewhere\\z.js');
   assert.equal(toolbar.pathEl.textContent, 'C:\\elsewhere\\z.js', 'outside every root: plain text');
@@ -1498,4 +1522,216 @@ test('a lost link belongs to the terminal: it goes along to another conversation
   assert.deepEqual([lost('B'), lost('other')], [false, true]);
   page.context.setSessionMcpActive('C', true);
   assert.equal(lost('C'), true);
+});
+
+// ── The folder list: up, a typed path, by hand ──────────────────────
+
+const inFolder = (names) => names.map(name => (name.includes('.') ? { name, type: 'file', viewable: true, size: 1 } : { name, type: 'directory', size: 0 }));
+
+/** The panel with its list open, on a disk of some folders. */
+async function listed(disk = {}, options = {}) {
+  const page = panelPage(options);
+  page.disk = Object.fromEntries(Object.entries({
+    'C:\\': ['work'], 'C:\\work': ['app', 'other', 'notes.txt'], 'C:\\work\\app': ['src', 'a.md'], 'C:\\work\\app\\src': ['m.js'], ...disk,
+  }).map(([folder, names]) => [folder, Array.isArray(names) ? inFolder(names) : names]));
+  const { context } = page;
+  Object.assign(context, {
+    openSessions: new Map(options.open || []), applyProjectFileAction: async change => page.said.push(['followed', change.action]),
+    applyBrowserFileAction: async () => {}, launchInView: fn => fn(), resolveDefaultSessionOptions: async () => ({}),
+    launchNewSession: async target => { page.started = target.projectPath; },
+  });
+  context.document.hasFocus = () => true;
+  const { showStatusNote } = context;
+  context.showStatusNote = note => { showStatusNote(note); page.said.push(note.text); };
+  context.window.FilesByHand = { binQuestion: (name, found) => ({ title: name, text: `${found.files} files` }) };
+  page.browser = page.panel.querySelector('#file-panel-browser');
+  page.list = page.browser.querySelector('.file-browser-list');
+  page.names = () => page.list.all('.file-browser-row').map(row => row.all('.file-browser-name')[0].textContent);
+  page.chosen = () => page.list.all('.fb-selected')[0]?.all('.file-browser-name')[0].textContent;
+  page.at = () => { const { root, path } = page.state('A').tabs.active; return `${root}|${path}`; };
+  page.settle = async () => { for (let i = 0; i < 6; i++) await tick(); };
+  page.press = async (selector, fields) => { page.browser.querySelector(selector).emit('click', fields); await page.settle(); };
+  page.typed = async (key, fields = {}) => { const event = (fields.on || page.list).emit('keydown', { key, ...fields }); await page.settle(); return event; };
+  page.show('A');
+  page.filesButton();
+  await page.settle();
+  return page;
+}
+
+test('Up goes above the folder of the session and marks where it came from; one button leads back', async () => {
+  const page = await listed();
+  const home = () => page.browser.querySelector('.viewer-home-btn').style.display !== 'none';
+  assert.equal(home(), false);
+  await page.press('.viewer-up-btn', { detail: 1 });
+  assert.equal(page.at(), 'C:\\work|');
+  assert.equal(page.chosen(), 'app');
+  assert.equal(page.focused, page.list);
+  assert.equal(home(), true);
+  assert.equal((await page.typed('ArrowUp', { altKey: true })).defaultPrevented, true);
+  assert.equal(page.at(), 'C:\\|');
+  assert.equal(page.browser.querySelector('.viewer-up-btn').disabled, true);
+  await page.typed('Enter');
+  await page.typed('Enter');
+  assert.equal(page.at(), 'C:\\work\\app|', 'coming down again it is the folder of the session');
+  assert.equal(home(), false);
+  await page.press('.viewer-back-btn');
+  assert.equal(page.at(), 'C:\\work|', 'each step is in the history');
+  await page.press('.viewer-home-btn');
+  assert.equal(page.at(), 'C:\\work\\app|');
+});
+
+test('Up with the keyboard on the button leaves it there', async () => {
+  const page = await listed();
+  const up = page.browser.querySelector('.viewer-up-btn');
+  page.focused = up;
+  await page.press('.viewer-up-btn', { detail: 0 });
+  assert.equal(page.focused, up);
+});
+
+test('a path is typed over the list: a folder, a file, and one that is not there', async () => {
+  const page = await listed({ 'C:\\work\\notes.txt': 'file' }, { files: { 'C:\\work\\notes.txt': 'words' } });
+  const field = () => page.browser.querySelector('.folder-path-field');
+  const note = page.browser.querySelector('.folder-path-note');
+  const enter = async text => { field().value = text; field().emit('input'); await page.typed('Enter', { on: field() }); };
+  await page.typed('l', { ctrlKey: true });
+  assert.equal(page.focused, field());
+  assert.equal(field().value, 'C:\\work\\app');
+  await enter('C:\\nowhere');
+  assert.equal(note.textContent, 'There is no folder or file with this path.');
+  assert.ok(field(), 'the field stays, to put it right');
+  await enter('src');
+  assert.equal(page.at(), 'C:\\work\\app|src');
+  assert.equal(field(), null);
+  assert.equal(note.style.display, 'none');
+  await page.typed('l', { ctrlKey: true });
+  await enter('C:\\work\\app\\src');
+  assert.equal(field(), null, 'also when it is the folder on screen');
+  page.browser.querySelector('.viewer-toolbar-path').click();
+  await page.typed('Escape', { on: field() });
+  assert.equal(field(), null);
+  assert.equal(page.focused, page.list);
+  page.browser.querySelector('.viewer-toolbar-path').click();
+  await enter('"C:\\work\\notes.txt"');
+  assert.equal(page.state('A').tabs.active.filePath, 'C:\\work\\notes.txt');
+});
+
+test('main is asked to look at the folder on screen only, and what it says is read again', async () => {
+  const page = await listed();
+  assert.deepEqual(page.looks, ['C:\\work\\app']);
+  page.disk['C:\\work\\app'].push(...inFolder(['new.md']));
+  page.diskChanged('C:\\else');
+  await page.settle();
+  assert.equal(page.names().includes('new.md'), false);
+  page.diskChanged('C:\\work\\app');
+  await page.settle();
+  assert.equal(page.names().includes('new.md'), true);
+  await page.press('.viewer-up-btn', { detail: 1 });
+  page.seen(true);
+  page.seen(false);
+  await page.open('A', 'C:\\work\\notes.txt');
+  assert.deepEqual(page.looks.slice(1), ['C:\\work', null, 'C:\\work', null]);
+});
+
+test('F2 renames in the row; the name goes to main with the folder it is in, and Ctrl+Z takes it back', async () => {
+  const page = await listed();
+  page.manage = (_root, rel, action, value) => {
+    if (action === 'rename' && value === 'taken.md') return { ok: false, code: 'taken', error: '“taken.md” is already there.' };
+    page.disk['C:\\work\\app'][1].name = action === 'rename' ? value : 'a.md';
+    return { ok: true, action, projectPath: 'C:\\work\\app', relativePath: rel, newRelativePath: action === 'rename' ? value : 'a.md', id: '7' };
+  };
+  await page.typed('End');
+  await page.typed('F2');
+  const field = () => page.list.querySelector('.fh-name');
+  const problem = () => page.list.querySelector('.fh-problem').textContent;
+  assert.equal(page.focused, field());
+  field().value = 'a?.md';
+  field().emit('input');
+  assert.match(problem(), /Windows does not allow/);
+  field().value = 'taken.md';
+  field().emit('input');
+  await page.typed('Enter', { on: field() });
+  assert.match(problem(), /already there/);
+  // Something else changes meanwhile: the field stays.
+  page.disk['C:\\work\\app'].push(...inFolder(['z.md']));
+  page.diskChanged('C:\\work\\app');
+  await page.settle();
+  assert.ok(field());
+  field().value = 'b.md';
+  await page.typed('Enter', { on: field() });
+  assert.deepEqual(page.managed.at(-1), ['C:\\work\\app', 'a.md', 'rename', 'b.md']);
+  assert.equal(field(), null);
+  assert.deepEqual([page.chosen(), page.focused === page.list], ['b.md', true]);
+  assert.deepEqual(page.said, [['followed', 'rename'], 'Renamed “a.md” to “b.md”.']);
+  await page.typed('z', { ctrlKey: true });
+  const [, from, action, { to, id }] = page.managed.at(-1);
+  assert.deepEqual([from, action, to, id], ['b.md', 'put-back', 'a.md', '7']);
+  assert.equal(page.chosen(), 'a.md');
+  await page.typed('z', { ctrlKey: true });
+  assert.equal(page.said.at(-1), 'There is no rename to take back.');
+});
+
+test('a new file is named in the list and opened; Escape makes nothing', async () => {
+  const page = await listed({}, { files: { 'C:\\work\\app\\src\\n.js': '' } });
+  page.manage = (projectPath, relativePath, action, name) => {
+    page.disk['C:\\work\\app\\src'].push(...inFolder([name]));
+    return { ok: true, action, projectPath, relativePath: `src\\${name}` };
+  };
+  await page.open('A', 'C:\\work\\app\\src', { directory: true });
+  await page.settle();
+  const make = async label => { page.browser.querySelector('.viewer-more-btn').click(); await page.settle(); await choose(page, label); };
+  const field = () => page.list.querySelector('.fh-name');
+  await make('New folder');
+  field().value = 'x';
+  await page.typed('Escape', { on: field() });
+  assert.deepEqual([page.managed, field()], [[], null]);
+  await make('New file');
+  field().value = 'n.js';
+  await page.typed('Enter', { on: field() });
+  assert.deepEqual(page.managed, [['C:\\work\\app', 'src', 'create-file', 'n.js']]);
+  assert.equal(page.state('A').tabs.active.filePath, 'C:\\work\\app\\src\\n.js');
+});
+
+test('Delete asks first and moves what was asked about; a folder that a session works in is left alone', async () => {
+  const page = await listed({}, { open: [['B', { session: { projectPath: 'C:\\work\\other\\deep' } }], ['C', { closed: true, session: { projectPath: 'C:\\work\\old' } }]] });
+  page.manage = (projectPath, relativePath, action) => ({ ok: true, action, projectPath, relativePath, files: 4, id: '9' });
+  page.answer = false;
+  await page.typed('Delete');
+  assert.deepEqual(page.questions.map(one => [one.title, one.message, one.danger]), [['src', '4 files', true]]);
+  assert.deepEqual(page.managed.map(([, , action]) => action), ['look']);
+  page.answer = true;
+  await page.typed('Delete');
+  assert.deepEqual(page.managed.at(-1), ['C:\\work\\app', 'src', 'trash', '9']);
+  assert.match(page.said.at(-1), /^Moved “src” to the Recycle Bin/);
+
+  page.disk['C:\\work'].push(...inFolder(['old']));
+  await page.press('.viewer-up-btn', { detail: 1 });
+  const before = page.managed.length;
+  for (const name of ['app', 'other']) {
+    assert.equal(page.chosen(), name);
+    await page.typed('Delete');
+    await page.typed('F2');
+    assert.match(page.said.at(-1), /stays as it is/);
+    await page.typed('ArrowDown');
+  }
+  assert.equal(page.managed.length, before);
+  assert.equal(page.list.querySelector('.fh-name'), null);
+  assert.equal(page.chosen(), 'old');
+  await page.typed('Delete');
+  assert.equal(page.managed.length, before + 2, 'the session there is closed');
+});
+
+test('the menu of a row: what opens it, where it goes, a session in a folder', async () => {
+  const page = await listed();
+  const menu = async at => { page.list.emit('contextmenu', { target: page.list.all('.file-browser-row')[at], clientX: 1, clientY: 2 }); await page.settle(); return rowsOf(page).map(item => item.label); };
+  const folder = await menu(1);
+  for (const label of ['Open', 'Open in Explorer', 'New session here', 'Copy path', 'New', 'Rename', 'Move to Recycle Bin…']) assert.ok(folder.includes(label), label);
+  await choose(page, 'New session here');
+  assert.equal(page.started, 'C:\\work\\app\\src');
+  const file = await menu(2);
+  for (const label of ['Open', 'Show in folder', 'Sessions that changed it…', 'Copy path', 'Rename']) assert.ok(file.includes(label), label);
+  await choose(page, 'Copy path');
+  assert.deepEqual(page.copied, ['C:\\work\\app\\a.md']);
+  assert.ok((await menu(0)).includes('Sort by'), 'on ".." it is the menu of the folder');
+  const event = await page.typed('F10', { shiftKey: true });
+  assert.equal(event.defaultPrevented, true);
 });

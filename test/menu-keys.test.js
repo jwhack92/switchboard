@@ -29,6 +29,7 @@ function boot({ later = (cb) => cb(), restore = (previous) => previous.focus() }
       setTimeout: later,
       clearTimeout: () => {},
       escapeHtml: String,
+      getComputedStyle: () => ({ gridTemplateColumns: '32px 32px 32px' }),
       PICONS: { chevronRight: () => '' },
       ignoreHeldKey: () => {},
       restoreFocusAfterAppDialog: (previous) => { elsewhere.push(previous); restore(previous); },
@@ -45,6 +46,20 @@ function boot({ later = (cb) => cb(), restore = (previous) => previous.focus() }
   const at = () => page.document.activeElement.textContent;
   return { ...page, app, calls, elsewhere, button, open, at };
 }
+
+test('in a grid the arrows go as it looks, and out of it above and below; Left closes from its first column', () => {
+  const { app, button, press, document, calls } = boot();
+  const dot = (name) => ({ label: name, onClick: () => calls.push(name) });
+  button.focus();
+  app.showContextMenu([{ label: 'Color', submenu: [dot('None'), { dots: ['a', 'b', 'c', 'd', 'e', 'f'].map(dot) }, dot('Any')] }], { anchor: button });
+  const at = () => document.activeElement.textContent;
+  const walk = (...keys) => keys.map((key) => { press(key); return at(); });
+  assert.deepEqual(walk('ArrowRight', 'ArrowDown', 'ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowDown'), ['None', 'a', 'b', 'e', 'Any', 'None'], 'three in a row');
+  assert.deepEqual(walk('ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowUp'), ['Any', 'f', 'c', 'None']);
+  assert.deepEqual(walk('ArrowDown', 'ArrowRight', 'ArrowLeft', 'ArrowLeft'), ['a', 'b', 'a', 'Color']);
+  press('ArrowRight'); press('ArrowDown'); press('ArrowRight'); press('Enter');
+  assert.deepEqual(calls, ['b']);
+});
 
 test('opened with a key it starts at the first item, and the arrows go round past what cannot be chosen', () => {
   const { button, open, at, press } = boot();

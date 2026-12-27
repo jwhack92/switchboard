@@ -59,7 +59,8 @@ async function cleanUp(run) {
   const holder = heldBy(run);
   if (holder) try { process.kill(holder); } catch { /* it has just ended */ }
   // A stand-in that is left ends when its record goes. No kill by pid: Windows gives those out again soon.
-  fs.rmSync(run.runDir, { recursive: true, force: true });
+  // One that starts just now can write its own while they go: then the loop below takes the rest.
+  try { fs.rmSync(run.runDir, { recursive: true, force: true }); } catch { /* see above */ }
   // A program that has just ended can still hold a file (Windows) or write one.
   await waitFor('the temporary folder to be removable', () => {
     fs.rmSync(run.root, { recursive: true, force: true });

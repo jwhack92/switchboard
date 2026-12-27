@@ -27,6 +27,16 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '27 December 2026, 14:00', entries: [
+    { id: 'folder-page', group: 'sessions', text: 'Open the page of a project: where it stands, its sessions, and a field that starts a new one there.', where: 'Click the name of the project on a card, or Open project page in the menu of a folder', also: 'overview summary done next status dashboard' },
+    { id: 'folders-30-days', group: 'sessions', text: 'Find every folder of the last 30 days in the list; temporary ones and older ones are at its end.', where: 'The Sessions list, All. A star keeps a folder there for good', also: 'tidy hide unused week recent scratch' },
+    { id: 'names-in-folder', group: 'files', text: 'Open a file by its bare name when the text beside it says the folder; an Excel or Word file opens in its program.', where: 'File names in a terminal, a message or a note', also: 'link click xlsx docx report spaces' },
+    { id: 'folder-up', group: 'files', text: 'Go up from the folder of a session, as far as the drive, and back to its folder with one click.', where: 'Files in the terminal header: the arrow up, the row .. and the house in front of the path', key: 'file-up', show: 'folder', also: 'parent directory above navigate home explorer' },
+    { id: 'folder-path', group: 'files', text: 'Type or paste a path to go to a folder or file, or click any part of the path to go there.', where: 'Files in the terminal header: click beside the path', key: 'file-path', show: 'folder', also: 'address bar breadcrumb location directory' },
+    { id: 'folder-sort', group: 'files', text: 'Sort the files beside a terminal by name, date or size; what changes on disk appears by itself.', where: 'Files in the terminal header: Name, Changed and Size over the list', show: 'folder', also: 'order latest modified biggest columns refresh' },
+    { id: 'folder-by-hand', group: 'files', text: 'Make, rename and delete files beside a terminal, and start a session in any folder you see there.', where: 'Files in the terminal header: right click on a row, or below the rows', key: 'file-menu', show: 'folder', also: 'create trash recycle bin context' },
+    { id: 'folder-outside', group: 'files', text: 'Open a workbook or another file without a preview in its own program with one click in the list.', where: 'Files in the terminal header', show: 'folder', also: 'excel word default application xlsx docx' },
+  ] },
   { title: '25 December 2026, 08:30', entries: [
     { id: 'workflow-page', group: 'sessions', text: 'See what a workflow is for, how each of its phases goes and what came out, and go from there to each agent.', where: 'Click a workflow on the card of its session, or its name on the Agents page', also: 'progress result log error subagents overview dig details' },
     { id: 'planned-agents', group: 'sessions', text: 'See how far a workflow really is: the bar runs to the number of agents its session says it will start.', where: 'The card of the session. The session says it with plannedAgents in the args of the workflow', also: 'total progress percent almost done' },
@@ -34,7 +44,7 @@ const HELP_NEWS = [
   { title: '25 December 2026, 02:00', entries: [
     { id: 'card-texts', group: 'sessions', text: 'Read on each card where the session stands, what it does now and what comes next, in two or three plain lines.', where: 'The Sessions list, Active. Settings: Write where each session stands', show: 'setting:sv-card-texts', also: 'haiku summary description model cost price tokens overview off' },
     { id: 'card-texts-cost', group: 'sessions', text: 'See in the View menu what the descriptions on the cards cost today, and turn them on or off there.', where: 'View, above the Sessions list: Descriptions by Haiku', show: 'setting:sv-card-texts', also: 'sonnet live price money spend usage tokens switch' },
-    { id: 'project-colors', group: 'sessions', text: 'See which project a session belongs to by the color of its card; the folder has the same color in All.', where: 'The Sessions list. A project keeps the color of its first card', also: 'band distinguish tell apart hue' },
+    { id: 'project-colors', group: 'sessions', text: 'Give a project one of 16 colors, or any other, and see by the color of its cards what belongs to it.', where: 'Project color, under More in the menu of a session, or Color in that of its folder', also: 'band distinguish tell apart hue palette colour' },
     { id: 'compacts-at', group: 'sessions', text: 'See how near a session is to the point where it compacts itself, not only to the whole window of the model.', where: 'The cards, the terminal header, and Details in the menu of a session', also: 'context autocompact limit 1M full' },
     { id: 'ask', group: 'search', text: 'Ask your notes a question: those that match come first, then a short reply with the lines it is from.', where: 'Ask, beside the search of the Agent files. Which folder is asked is in Settings: Ask the knowledge base', key: 'ask', show: 'action:ask', also: 'wiki claude haiku documentation explain follow-up' },
   ] },

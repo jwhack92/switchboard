@@ -27,7 +27,8 @@ async function runChecks(run, out, results) {
   });
 
   await check('every view without content has words and a button', async () => {
-    for (const [name, id] of [['projects', 'project'], ['plans', 'folder'], ['memory', 'folder']]) {
+    if (await page.eval(shown('.sidebar-tab[data-tab="projects"]'))) throw new Error('the tab Projects is there without a project');
+    for (const [name, id] of [['plans', 'folder'], ['memory', 'folder']]) {
       await tab(name);
       await page.waitFor(`the button in ${name}`, shown(button(id)));
     }

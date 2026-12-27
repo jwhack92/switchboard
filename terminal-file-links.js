@@ -31,6 +31,7 @@ const MAX_CHOICES = 20;
 const MAX_STATS_IN_FLIGHT = 16;
 const MAX_INDEX_MATCHES = 40;
 const MAX_INDEXED_WORKTREES = 2;
+const MAX_PLACES = 12; // named beside a name, as public/reference-shapes.js has it
 const NOT_INDEXED = { found: [], unseen: 0 };
 const TIMED_OUT = Symbol('timed out');
 // `and/or` has the shape of a path, and is far more often two words.
@@ -220,9 +221,16 @@ function boundedDisk({ stat, realpath, deadlineMs }) {
  * about (`worktrees: true`), as it is another version of the project, and so is
  * a file of the folder beside the project (`beside: true`). `incomplete`: a folder could not be
  * looked up in time, so what the others hold may not be all there is.
+ *
+ * `near` and `around` are paths, as text, that stand beside the references
+ * ("REPORT.md and PLAN.md, both in C:\\work"); a file stands for its folder. A bare
+ * name that lies in one of `near` is that file, whatever else has the name. Those of
+ * `around` stand further off and count only when nothing else gives one certain file.
+ * A file of the session's own folders counts last: in "public/app.js and main.js" the
+ * second is not said to lie beside the first.
  */
 async function resolveFileReferences(references, {
-  bases, guesses, fromDir, rootDir, mode, names, indexRoots, worktrees, incomplete = false, platform = process.platform, home = os.homedir(),
+  bases, guesses, fromDir, rootDir, mode, names, indexRoots, worktrees, near, around, incomplete = false, platform = process.platform, home = os.homedir(),
   deadlineMs = 1500, stat = folderAccess.fsp.stat, realpath = folderAccess.fsp.realpath,
 } = {}) {
   if (!Array.isArray(references) || references.length > MAX_REFERENCES) return [];
@@ -240,6 +248,34 @@ async function resolveFileReferences(references, {
   const otherTrees = folders(worktrees);
   const separator = platform === 'win32' ? /[\\/]/ : /\//;
   const disk = boundedDisk({ stat, realpath, deadlineMs });
+
+  // Each place is looked at once for the whole call, and only when a name asks.
+  const isOfSession = file => [...baseFolders, ...indexed].some(({ path: folder }) => {
+    const relative = paths.relative(folder, file);
+    return !relative.startsWith('..') && !paths.isAbsolute(relative);
+  });
+  const placeOf = async file => {
+    const kind = paths.dirname(file) === file || /^[/\\]{2}/.test(file) ? null : await disk.kindOf(file);
+    if (kind === 'folder') return { path: file, isSure: true };
+    return kind === 'file' ? { path: paths.dirname(file), isSure: !isOfSession(file) } : null;
+  };
+  async function folderNamed(place) {
+    const full = parseTerminalFileReference(place, { platform, home }).map(candidate => candidate.filePath);
+    const wanted = full.length ? full
+      : parseRelativeReference(place, { platform }).flatMap(form => baseFolders.map(folder => paths.resolve(folder.path, form.relative)));
+    for (const file of wanted) {
+      const found = await placeOf(file);
+      if (found) return found;
+    }
+    return null;
+  }
+  const foldersNamed = list => {
+    let asked;
+    return () => (asked ||= Promise.all((Array.isArray(list) ? list : []).slice(0, MAX_PLACES).map(folderNamed))
+      .then(found => found.filter(Boolean).map(folder => ({ ...folder, label: 'Named beside it' }))));
+  };
+  const nearFolders = foldersNamed(near);
+  const aroundFolders = foldersNamed(around);
 
   async function resolveOne(reference) {
     if (typeof reference !== 'string') return null;
@@ -337,40 +373,60 @@ async function resolveFileReferences(references, {
     const forms = parseRelativeReference(reference, { platform });
     const beside = await firstForm(forms, from);
     if (beside.length) return answer(beside);
-    if (forms.length) partial ||= incomplete;
-    // A bare name is looked up in the folders and the index together, so that
-    // it asks whenever it is not unique.
-    for (const form of forms) {
-      const here = await inFolders(form, baseFolders);
-      const below = form.kind === 'name' ? await inIndex(form, form.relative) : NOT_INDEXED;
-      // A folder of that name says nothing when there is a file.
-      const all = below.found.length ? [...here.filter(target => !target.directory), ...below.found] : here;
-      if (all.length) return answer(all, false, below.unseen);
+    const filesIn = async (wanted, list) => (list.length ? (await firstForm(wanted, list)).filter(target => !target.directory) : []);
+    const bare = link ? [] : forms.filter(form => form.kind === 'name');
+    const sure = list => list.filter(folder => folder.isSure);
+    const told = bare.length ? await filesIn(bare, sure(await nearFolders())) : [];
+    if (told.length) return answer(told);
+    const usual = await lookUp(forms);
+    if (link || (usual?.filePath && !usual.directory)) return usual;
+    // Not certain so far: what the text around it names can say it.
+    const others = forms.filter(form => form.kind !== 'explicit');
+    if (!others.length) return usual;
+    const places = [...await nearFolders(), ...await aroundFolders()];
+    const isNothing = !usual?.choices?.length || usual.guessed || usual.worktrees || usual.beside;
+    partial = false;
+    const said = await filesIn(others, sure(places));
+    if (said.length) return answer(said);
+    const last = isNothing && !usual?.filePath ? await filesIn(others, places) : [];
+    return last.length ? answer(last) : usual;
+
+    async function lookUp(forms) {
+      if (forms.length) partial ||= incomplete;
+      // A bare name is looked up in the folders and the index together, so that
+      // it asks whenever it is not unique.
+      for (const form of forms) {
+        const here = await inFolders(form, baseFolders);
+        const below = form.kind === 'name' ? await inIndex(form, form.relative) : NOT_INDEXED;
+        // A folder of that name says nothing when there is a file.
+        const all = below.found.length ? [...here.filter(target => !target.directory), ...below.found] : here;
+        if (all.length) return answer(all, false, below.unseen);
+      }
+      // `src/x.js` is read from the index only when no folder has it.
+      for (const form of forms.filter(item => item.kind === 'path')) {
+        const parts = form.relative.split(separator).filter(Boolean);
+        if (parts.some(part => part === '.' || part === '..') || !FILE_NAME.test(parts.at(-1))) continue;
+        const below = await inIndex(form, parts.at(-1), parts.join('/'));
+        if (below.found.length) return answer(below.found, false, below.unseen);
+      }
+      // `harbor/src/x.js`, said of the folder harbor itself or of one that lies beside it.
+      const above = [];
+      for (const { path: folder } of baseFolders) {
+        const parent = paths.dirname(folder);
+        if (paths.dirname(parent) !== parent && !above.some(item => item.path === parent)) above.push({ path: parent, label: 'Beside this project' });
+      }
+      const named = await firstForm(forms.filter(form => form.kind === 'path' && FILE_NAME.test(form.relative.split(separator).at(-1))), above);
+      if (named.length) {
+        const inProject = named.filter(target => baseFolders.some(({ path: folder }) => {
+          const relative = paths.relative(folder, target.filePath);
+          return !relative.startsWith('..') && !paths.isAbsolute(relative);
+        }));
+        return answer(inProject.length ? inProject : named, false, 0, false, !inProject.length);
+      }
+      const elsewhere = await inWorktrees(forms);
+      if (elsewhere.found.length) return answer(elsewhere.found, false, elsewhere.unseen, true);
+      return answer(await firstForm(forms.filter(form => form.kind !== 'name'), guessFolders), true);
     }
-    // `src/x.js` is read from the index only when no folder has it.
-    for (const form of forms.filter(item => item.kind === 'path')) {
-      const parts = form.relative.split(separator).filter(Boolean);
-      if (parts.some(part => part === '.' || part === '..') || !FILE_NAME.test(parts.at(-1))) continue;
-      const below = await inIndex(form, parts.at(-1), parts.join('/'));
-      if (below.found.length) return answer(below.found, false, below.unseen);
-    }
-    // `harbor/src/x.js`, said of the folder harbor itself or of one that lies beside it.
-    const above = [];
-    for (const { path: folder } of baseFolders) {
-      const parent = paths.dirname(folder);
-      if (paths.dirname(parent) !== parent && !above.some(item => item.path === parent)) above.push({ path: parent, label: 'Beside this project' });
-    }
-    const named = await firstForm(forms.filter(form => form.kind === 'path' && FILE_NAME.test(form.relative.split(separator).at(-1))), above);
-    if (named.length) {
-      const inProject = named.filter(target => baseFolders.some(({ path: folder }) => {
-        const relative = paths.relative(folder, target.filePath);
-        return !relative.startsWith('..') && !paths.isAbsolute(relative);
-      }));
-      return answer(inProject.length ? inProject : named, false, 0, false, !inProject.length);
-    }
-    const elsewhere = await inWorktrees(forms);
-    if (elsewhere.found.length) return answer(elsewhere.found, false, elsewhere.unseen, true);
-    return answer(await firstForm(forms.filter(form => form.kind !== 'name'), guessFolders), true);
   }
 
   try {

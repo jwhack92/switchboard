@@ -2,8 +2,14 @@
 
 ## Look through the folder of a session
 
-**Files** in the terminal header browses the folder of a session in a panel next to the terminal. File names and paths in the terminal output open there too. When several files fit a name, you choose from a list.
+**Files** in the terminal header browses the folder of a session in a panel next to the terminal. File names and paths in the terminal output open there too. When several files fit a name, you choose from a list. A name without a folder is looked for first in the folder that the same sentence names, as in “REPORT.md and Counts by store.xlsx, both in C:\work\reports”, then in those of the session; for a list, the folder can stand in the line above it. A workbook, a Word document or another file that has no preview here, but is safe to open, opens in its usual program.
 
+- **Up** — The arrow up in front of the path, the row `..`, `Backspace` or `Alt+Up` go to the folder above, as far as the drive, and the folder you came from is chosen there. The house goes back to the folder of the session. The two arrows, `Alt+Left` and `Alt+Right`, go through what you had open.
+- **The path** — Click a part of it to go there. Click beside it, or press `Ctrl+L`, to type or paste the path of a folder or file.
+- **Sort by** — Click **Name**, **Changed** or **Size** over the list; a second click turns the order around. Folders stay on top. In a narrow panel the size goes first, then the date; the order is also in the menu **…**.
+- **By hand** — The menu of a row, or of the empty space below, makes, renames and deletes files and folders, with the rules of the Files tab below. **New session here** starts one in that folder. A folder in which an open session works is neither renamed nor deleted.
+- A file without a preview, such as a workbook, opens in its own program. For one that could start something, its row says that it stays closed, and **Show in folder** leads to it.
+- The list follows what changes in the folder, within a few seconds. `F5` reads it at once.
 - **Find** — The field above the list finds files by a few letters of their name, and words in the files of the whole folder. Ignored files are left out in a Git repository.
 - **Replace** — The arrows beside it (`Ctrl+H`) open a second field that replaces what was found: one match, all of a file, or all, each shown with the new text beside the old one. A file that changed since the search is left as it is and named, text that is not saved is changed in its editor, and **Undo** takes a replace back.
 - **Go to symbol** — In an open file, `Ctrl+J` lists its functions, classes and headings to go to. It is also behind **…**, with **Go to line**, **Wrap lines**, **Copy path** and the ways to open the file in another program.
@@ -20,6 +26,8 @@ The **Files** tab of a project shows the project folder with an editor beside it
 - Drag a file or folder onto a folder to move it, or use `Ctrl+X` and `Ctrl+V`. `Ctrl+Z` takes back the last rename or move. An open file follows its new name and keeps unsaved text.
 - Drop files from Explorer on a folder to copy them there.
 - `Delete` moves to the recycle bin, after a question that says how many files are in a folder and which text is not saved.
+
+The list beside a terminal does the same, but for moving and copying in.
 
 Nothing there replaces a file: when a name is taken you are told, and choose. Nothing leaves the project folder, also not through a link.
 

@@ -571,6 +571,7 @@ body { display: flex; flex-direction: column; }
 }
 
 /* ---- The right end of a project's and a worktree's header ---- */
+.project-page-btn,
 .project-new-btn,
 .project-more-btn,
 .worktree-hide-btn {
@@ -587,9 +588,9 @@ body { display: flex; flex-direction: column; }
   color: var(--c-text-83d);
   cursor: pointer;
 }
-:is(.project-header, .worktree-header, .sessions-more-toggle):hover :is(.project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
+:is(.project-header, .worktree-header, .sessions-more-toggle):hover :is(.project-page-btn, .project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
 .project-new-btn:hover { background: rgb(var(--c-running-tint5) / 0.1); color: var(--c-running-84b); }
-.project-more-btn:hover { background: rgb(var(--c-veil) / 0.1); color: var(--c-text-100); }
+:is(.project-page-btn, .project-more-btn):hover { background: rgb(var(--c-veil) / 0.1); color: var(--c-text-100); }
 .worktree-hide-btn:hover { background: rgb(var(--c-failed-tint3) / 0.1); color: var(--c-failed-82b); }
 
 /* The task badge: only while a task runs or has failed. */
@@ -6313,6 +6314,12 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .ctx-item.disabled:hover { background: none; }
 .ctx-item.muted { color: var(--c-quiet-64d); }
 .ctx-icon { width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; color: var(--c-accent-68b); flex-shrink: 0; }
+/* Many of one kind, as the colors: a grid, and the name of the one under the pointer or with the keyboard above it. */
+.ctx-dots { display: grid; grid-template-columns: repeat(4, 32px); justify-content: start; gap: 2px; padding: 0 2px 4px; }
+.ctx-dots-name { padding: 5px 6px 4px; font-size: 11px; color: var(--c-quiet-67); }
+.ctx-dot { height: 32px; padding: 0; justify-content: center; }
+.ctx-dot .ctx-icon { width: 20px; height: 20px; }
+.ctx-dot .ctx-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 /* Text-only menus do not need an empty icon column. */
 .ctx-menu:not(:has(.ctx-icon > *)) .ctx-icon { display: none; }
 .ctx-item.danger .ctx-icon { color: var(--c-failed-63); }
@@ -7666,21 +7673,51 @@ body.session-drop-target #session-drop-overlay { display: flex; }
 .viewer-toolbar .viewer-toolbar-copy-path svg { width: 12px; height: 12px; }
 
 /* The folder list: the toolbar above, the list scrolling on its own. */
-.file-browser { flex: 1; flex-direction: column; min-height: 0; }
+.file-browser { --name-width: 100%; flex: 1; flex-direction: column; min-height: 0; }
 .file-browser-list { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: 4px 0; outline: none; scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.08) transparent; }
 .file-browser-list:empty { flex: 0; padding: 0; }
 .file-browser-row { display: flex; align-items: center; gap: 8px; box-sizing: border-box; height: 26px; padding: 0 12px; font-size: 12.5px; color: var(--c-text-86); cursor: pointer; user-select: none; }
 .file-browser-row:hover { background: rgb(var(--c-veil) / 0.04); }
 .file-browser-row.fb-selected { background: rgb(var(--c-accent-tint2) / 0.14); }
 .file-browser-list:focus-visible .file-browser-row.fb-selected { outline: 1px solid var(--c-accent-82); outline-offset: -1px; }
-.file-browser-row.unviewable { opacity: 0.7; }
-.file-browser-row.unviewable .file-browser-size { color: var(--c-quiet-79); }
 .file-browser-row.toggle,
 .file-browser-row.file-browser-up { color: var(--c-quiet-79); }
 .file-browser-row.fb-open .file-browser-name { color: var(--c-accent-82); font-weight: 600; }
 .file-browser-icon { display: inline-flex; flex-shrink: 0; width: 14px; color: var(--c-quiet-79); }
-.file-browser-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.file-browser-size { flex-shrink: 0; font-size: 11px; color: var(--c-quiet-69); font-variant-numeric: tabular-nums; }
+/* The name column is as wide as the longest name (file-browser.js), so that date and size stand right beside it in a wide panel. */
+.file-browser-name { flex: 0 1 var(--name-width, 100%); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.file-browser-row.toggle .file-browser-name { flex: 1; }
+.file-browser-changed, .file-browser-size { flex-shrink: 0; box-sizing: border-box; font-size: 11px; color: var(--c-quiet-69); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.file-browser-changed { width: 82px; padding-left: 8px; }
+.file-browser-size { width: 60px; text-align: right; }
+.no-changed .file-browser-changed, .no-size .file-browser-size { display: none; }
+.file-browser-probe { position: absolute; visibility: hidden; display: flex; flex-direction: column; align-items: flex-start; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+
+/* The headings sort. The first stands over the names, behind the room of the icons. */
+.file-browser-head { display: flex; flex-shrink: 0; gap: 8px; padding: 2px 12px 0 34px; }
+.file-browser-heading { height: 22px; font-size: 11px; color: var(--c-quiet-69); text-align: left; background: none; border: none; cursor: pointer; }
+.file-browser-heading.file-browser-name { padding: 0; }
+.file-browser-heading.file-browser-changed { padding: 0 0 0 8px; }
+.file-browser-heading.file-browser-size { padding: 0; text-align: right; }
+.file-browser-heading:hover { color: var(--c-accent-82); }
+.file-browser-heading:focus-visible { outline: 1px solid var(--c-accent-82); outline-offset: -1px; border-radius: 3px; }
+.file-browser-arrow { margin-left: 4px; }
+.file-browser-arrow:empty { display: none; }
+
+/* Why a file was not opened, under its row. */
+.file-browser-why { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 4px 12px 8px 34px; font-size: 12px; line-height: 1.4; color: var(--c-quiet-79); }
+.file-browser-why .fp-toolbar-btn { flex-shrink: 0; border-color: rgb(var(--c-veil) / 0.35); }
+
+/* A name that is typed stands where the names stand. */
+.file-browser-list .fh-field { padding: 0 12px 2px 27px; }
+.file-browser-list .fh-name { font-size: 12.5px; }
+
+/* The path as a field, and what is wrong with it. */
+.viewer-toolbar-path.crumbs { cursor: text; }
+.folder-path-field { flex: 1; min-width: 40px; height: 26px; box-sizing: border-box; margin-left: 4px; padding: 0 7px; font: inherit; font-size: 12px; color: var(--c-text-91); background: rgb(var(--c-veil) / 0.05); border: 1px solid var(--c-accent-82); border-radius: 4px; }
+.folder-path-field:focus-visible { outline: 1px solid var(--c-accent-82); outline-offset: 0; }
+.folder-path-field[aria-invalid="true"] { border-color: var(--c-failed-78); outline-color: var(--c-failed-78); }
+.folder-path-note { flex-shrink: 0; padding: 6px 12px; font-size: 12px; color: var(--c-failed-78); overflow-wrap: anywhere; }
 .file-browser-foot { display: flex; flex-direction: column; flex-shrink: 0; align-items: center; }
 .file-browser-empty,
 .file-browser-error { padding: 20px 16px 10px; font-size: 13px; color: var(--c-text-86); text-align: center; overflow-wrap: anywhere; }
@@ -7710,6 +7747,8 @@ button.crumb:focus-visible { outline: 1px solid var(--c-accent-82); outline-offs
   .viewer-wrap-btn,
   .viewer-goto-btn,
   .viewer-forward-btn:disabled { display: none !important; }
+  /* Up is clicked several times in a row: no button beside it comes or goes. */
+  #file-panel-browser .viewer-forward-btn:disabled { display: inline-flex !important; }
 }
 
 /* The find and go-to-line bars have a row of their own above the text: over it

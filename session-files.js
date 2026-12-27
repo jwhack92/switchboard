@@ -231,6 +231,12 @@ function createSessionFiles({
     return dir ? ask({ type: 'context-end', id: sessionId, dir }) : Promise.resolve(null);
   }
 
+  /** { atMs, was } of a session that was compacted after its last answer, or null (session-context-end.js). */
+  function compactedEnd(sessionId) {
+    const dir = dirOf(sessionId);
+    return dir ? ask({ type: 'compacted-end', dir }) : Promise.resolve(null);
+  }
+
   /** What the user asked a session last, what it said to that and does now (session-asked-read.js), or null. */
   function lastAsked(sessionId) {
     const dir = dirOf(sessionId);
@@ -312,6 +318,7 @@ function createSessionFiles({
     ipcMain.handle('session-last-typed', (_event, sessionId) => (typeof sessionId === 'string' ? lastTyped(sessionId) : null));
     ipcMain.handle('session-last-answer', (_event, sessionId) => (typeof sessionId === 'string' ? lastAnswer(sessionId) : null));
     ipcMain.handle('session-context-end', (_event, sessionId) => (typeof sessionId === 'string' ? contextEnd(sessionId) : null));
+    ipcMain.handle('session-compacted-end', (_event, sessionId) => (typeof sessionId === 'string' ? compactedEnd(sessionId) : null));
   }
 
   return {

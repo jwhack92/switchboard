@@ -148,6 +148,10 @@
      who does not see red or green: test/pin-colors.test.js. */
   --c-pin-red: #cf687b; --c-pin-orange: #e38f31; --c-pin-yellow: #d1be5a; --c-pin-green: #7db26d;
   --c-pin-blue: #6598ee; --c-pin-purple: #a482c2; --c-pin-brown: #9a7449; --c-pin-gray: #989faa;
+  --c-pin-pink: #e5a0cc; --c-pin-coral: #f9aa96; --c-pin-lime: #c8e967; --c-pin-olive: #8d8b0c;
+  --c-pin-teal: #6fe4d9; --c-pin-sky: #76c8f1; --c-pin-indigo: #6574e6; --c-pin-magenta: #b654ba;
+  /* How dark and how light one may be that the user made, and how light it is as the band of a card. */
+  --c-pin-darkest: 0.58; --c-pin-lightest: 0.93; --c-band-light: calc(0.33 + (l - 0.55) * 0.4);
   /* The projects of the cards on top of the list: a dot and a bar, and the band, which has white text on it.
      None looks as the amber or the red of a bar of the context, nor two of them alike, also to somebody who
      does not see red or green: test/colors.test.js. */
@@ -307,6 +311,9 @@
     --c-lane-11: #a77be0; --c-lane-12: #e96090;
     --c-pin-red: #bf4f54; --c-pin-orange: #a1540a; --c-pin-yellow: #947c02; --c-pin-green: #247e4c;
     --c-pin-blue: #4272b0; --c-pin-purple: #724cbf; --c-pin-brown: #745034; --c-pin-gray: #6c6e7b;
+    --c-pin-pink: #ab6190; --c-pin-coral: #aa2822; --c-pin-lime: #465a02; --c-pin-olive: #3c3f0d;
+    --c-pin-teal: #006458; --c-pin-sky: #098897; --c-pin-indigo: #333194; --c-pin-magenta: #953996;
+    --c-pin-darkest: 0.25; --c-pin-lightest: 0.58; --c-band-light: min(l, 0.53);
     /* The projects of the cards on top of the list: a dot and a bar, and the band, which has white text on it. */
     --c-project-1: #4365c3; --c-project-2: #2a6656; --c-project-3: #a7552f; --c-project-4: #7751a3;
     --c-project-5: #1a707d; --c-project-6: #ae3f7a; --c-project-7: #685209; --c-project-8: #2f7a4b;

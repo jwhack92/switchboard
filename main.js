@@ -222,7 +222,7 @@ const { needsFolders, resolveFileReferences } = require('./terminal-file-links')
 const { createSessionFolders } = require('./session-folders');
 const { createFileNameIndex } = require('./file-name-index');
 const { rendererLogLevel } = require('./renderer-log');
-const { readProjectFile, readPreviewFile, isViewableFile, resolveProjectEntry } = require('./project-files');
+const { readProjectFile, readPreviewFile, isViewableFile, isLongText, resolveProjectEntry } = require('./project-files');
 const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('./preview-assets');
 const { createTaskManager } = require('./task-manager');
 const { createPanelPathGuard } = require('./save-containment');
@@ -1889,7 +1889,7 @@ ipcMain.handle('resolve-terminal-files', async (_event, references, context) => 
   let options = {};
   // Without folders, absolute references still resolve.
   try { if (needsFolders(references, context)) options = await sessionFolders.forContext(context); } catch (err) { log.warn('[file-links] folders:', err?.message || String(err)); }
-  return resolveFileReferences(references, { ...options, names: fileNames });
+  return resolveFileReferences(references, { ...options, near: context?.near, around: context?.around, names: fileNames });
 });
 ipcMain.handle('session-folder-now', (_event, sessionId) => sessionFolders.latestCwd(sessionId)); // for its details
 ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.rootsFor(sessionId));
@@ -1934,7 +1934,7 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
   await folderAccess.mustAnswer(projectPath);
   const { root, resolved } = resolveProjectEntry(projectPath, relativePath);
   const directoryStat = await fsp.lstat(resolved);
-  if (!directoryStat.isDirectory()) throw new Error('This is not a folder');
+  if (!directoryStat.isDirectory()) throw Object.assign(new Error('This is not a folder'), { code: 'NOT_A_FOLDER' });
 
   const dirents = await fsp.readdir(resolved, { withFileTypes: true });
 
@@ -1977,15 +1977,22 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
     // the preview read will accept. It samples the head of a text file
     // synchronously; that is one small read between two awaits, not a whole
     // folder's worth of them back to back.
+    let isLong = false;
     if (type === 'file') {
-      try { viewable = isViewableFile(absolutePath, stat, { forList: true }); } catch {}
+      try {
+        viewable = isViewableFile(absolutePath, stat, { forList: true });
+        isLong = !viewable && isLongText(absolutePath, stat, { forList: true }); // the viewer shows its end
+      } catch {}
     }
     entries.push({
       name: dirent.name,
       relativePath: path.relative(root, absolutePath),
       type,
       size: stat.size,
+      mtimeMs: stat.mtimeMs,
       viewable,
+      ...(isLong && { isLong }),
+      ...(stat.isSymbolicLink() && { isLink: true }),
     });
   }
 
@@ -2079,7 +2086,14 @@ ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.re
 /** Drop a closed window's file subscriptions. */
 function releaseFileWatchers(windowId) {
   fileWatchers.release(windowId);
+  folderLook.release(windowId);
 }
+
+// The folder that the file panel of a window lists (folder-look.js).
+const folderLook = require('./folder-look').createFolderLook({
+  fsp: folderAccess.fsp, isFar: folderAccess.isAsked, send: (windowId, folder) => registry.sendTo(windowId, 'folder-on-screen-changed', folder),
+});
+ipcMain.on('folder-on-screen', (event, folder) => folderLook.look(registry.windowIdOf(event), folder));
 
 // Files and folders of a project, by hand in its Files tab.
 require('./file-by-hand').registerFilesByHand({
@@ -2129,8 +2143,9 @@ ipcMain.handle('get-project-lists', async () => {
 // Which session goes on from which, for one row for the whole work.
 const ONE_ROW = 'oneRowForWork';
 const isOneRow = () => getSetting(ONE_ROW) !== false;
+const HANDOFFS_DIR = path.join(os.homedir(), '.claude', 'handoffs');
 const sessionLinks = require('./session-links').createSessionLinks({
-  projectsDir: PROJECTS_DIR, notesDir: claudeCtxDir, handoffsDir: path.join(os.homedir(), '.claude', 'handoffs'),
+  projectsDir: PROJECTS_DIR, notesDir: claudeCtxDir, handoffsDir: HANDOFFS_DIR,
   db: dbModule, sessions: getAllCached, gone: sessionKeep.goneRows, log,
   readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
   isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
@@ -2815,6 +2830,15 @@ cardTexts = require('./card-texts').createCardTexts({
 cardTexts.registerIpc(ipcMain);
 app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore', 'maximize']) win.on(name, cardTexts.seen); });
 app.on('before-quit', (e) => { if (!e.defaultPrevented) cardTexts.shutdown(); });
+
+// --- Where a folder stands, written for its page (folder-texts.js) ---
+const { createFolderTexts, newestHandoff } = require('./folder-texts');
+createFolderTexts({
+  registry, log, titleOf, askOther: cardTexts.askOther, isOn: cardTexts.isOn, kept: cardTexts.kept,
+  standing: (id) => sessionFiles.standing(id), slugOf: (id) => getCachedSession(id)?.folder || '',
+  isWorking: (id) => !!sessionSignals.entry(id)?.busy, handoff: (slug) => newestHandoff(HANDOFFS_DIR, slug),
+  load: () => getSetting('folderTextsKept'), save: (list) => setSetting('folderTextsKept', list),
+}).registerIpc(ipcMain);
 
 // --- At how many tokens each session is compacted (compact-points.js) ---
 const compactPoints = require('./compact-points').createCompactPoints({

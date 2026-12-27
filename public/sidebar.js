@@ -194,6 +194,7 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
     stampHtml(btn, html);
     header.appendChild(btn);
   };
+  if (!worktree) button('project-page-btn', 'Open project page', ICONS.page(14));
   button('project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
   button('project-more-btn', 'More actions', PICONS.dots(14));
 }
@@ -444,6 +445,7 @@ function renderProjects(projects, resort, all = projects) {
       path: group.project.projectPath, lastUsedMs: group.lastUsedMs, hasTaskBadge: group.hasTaskBadge,
       starred: [group, ...(group.worktrees || [])].some((one) => ProjectStars.has(one.project.projectPath)),
       hasAboveFold: isOpen(group),
+      isTemporary: SidebarModel.isTemporaryFolder(group.project.projectPath, window.api?.tempFolder),
       stays: !anyFilterActive && ListStays.isLow(group.project.projectPath, isOpen(group), opened.has(group.project.projectPath)),
     })), Date.now());
     const placed = new Map([...open, ...recent].map((path) => [path, { ...byPath.get(path), closed: !isOpen(byPath.get(path)), low: !open.includes(path) }]));
@@ -464,8 +466,7 @@ function renderProjects(projects, resort, all = projects) {
     header.className = 'project-header';
     header.id = 'ph-' + fId;
     header.draggable = true;    // project-drag.js
-    const hue = window.ActiveTop?.hueOf(project.projectPath);    // of one that has or had a card
-    if (hue) header.dataset.hue = String(hue);
+    window.ActiveTop?.dye(header, project.projectPath);    // of one that has or had a card, or was given one
     // A folder that belongs to a project (its root, or one attached to it) is
     // labelled by the project — "<project> · repos/website" — instead of by its
     // last two path segments, so the Sessions tab and the Projects tab agree on
@@ -746,6 +747,7 @@ function bindHeaderButtons(header, project) {
     const btn = header.querySelector(selector);
     if (btn) btn.onclick = (e) => { e.stopPropagation(); run(btn); };
   };
+  bind('.project-page-btn', () => window.FolderPage.toggle(project.projectPath)); // folder-page.js
   bind('.project-new-btn', (btn) => showNewSessionPopover(project, btn));
   bind('.project-more-btn', (btn) => openHeaderMenu(project, { anchor: btn }));
   bind('.project-task-btn', (btn) => showTaskPopover(project, btn));
@@ -1011,6 +1013,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     keepCopy: !!session.keepCopy,
     nextMessages: window.NextMessages?.menuItems(session),
     color: window.PinColors?.sessionItem(sessionMap.get(id) || session),
+    projectColor: window.PinColors?.projectItem(sessionMap.get(id) || session),
   };
   // Not for a terminal: filing one needs persistTerminalSession(), which
   // terminal-manager.js does not have.
@@ -1059,6 +1062,7 @@ function openHeaderMenu(project, { anchor, x, y }) {
   // Whether the menu was opened with a key: the list of tasks then takes the keyboard.
   const byKey = !!document.activeElement?.matches?.('#sidebar-content :focus-visible');
   const act = {
+    page: () => window.FolderPage.open(project.projectPath),
     start: {
       claude: async () => launchNewSession(project, await resolveDefaultSessionOptions(project)),
       options: () => showNewSessionDialog(project),

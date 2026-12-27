@@ -86,13 +86,22 @@
   const projectKey = (path) => samePathKey(repositoryOf(path || ''));
   /** 1 to 8, or 0 for one that never had a card: a color for each of fifty folders would tell none from another. */
   const hueOf = (path) => (isOn() && hues[projectKey(path)]) || 0;
+  const chosen = (path) => window.PinColors?.ofFolder(path) || null;
+
+  /** Gives a row, a card or the header of a folder the color of its project: the one that was chosen for it, else its own. */
+  function dye(el, path) {
+    const own = isOn() && chosen(path);
+    if (own) el.style.setProperty('--project-own', window.PinColors.cssOf(own));
+    const hue = own ? 'own' : hueOf(path);
+    if (hue) el.dataset.hue = String(hue);
+  }
 
   let hued = new Set();    // the projects with a card in this window
 
   /** Each project with a card has a color from now on. */
   function giveHues(paths) {
     hues = readHues();
-    const keys = [...new Set(paths.map(projectKey))];
+    const keys = [...new Set(paths.filter((path) => !chosen(path)).map(projectKey))];
     // When a card comes, all of this window count as new: else a project that is on screen only here would be the oldest one.
     const isNew = keys.some((key) => !hued.has(key));
     const next = Model.huesOf(hues, keys, isNew ? keys : []);
@@ -278,7 +287,8 @@
     const name = names.get(repositoryOf(path));
     const item = window.ListViews.rowWithFolder(session, name, path);
     item.classList.add('card');
-    item.dataset.hue = String(hueOf(path));
+    dye(item, path);
+    window.FolderPage?.dressCard(item, path); // its name leads to the page of the project
     make('span', 'card-branch', item.querySelector('.session-folder'));
     item.querySelector('.session-data').prepend(make('span', 'card-state'));
     const more = make('div', 'card-more', item);
@@ -763,7 +773,7 @@
 
   window.ActiveTop = {
     isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, sayFound,
-    hueOf, seen: readable,
+    dye, seen: readable,
     paintContext: (id) => {
       const item = cardOf(id);
       if (!item) return;

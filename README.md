@@ -134,7 +134,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+A` | | Choose all sessions that are shown, but none with a mark | Tidy up sessions |
 | `Up`, `Down`, `Home`, `End`, `PageUp`, `PageDown` | same | Choose a file or folder. Typed letters go to a name | The Files panel next to a terminal |
 | `Enter`, `Right` | same | Open it. `Right`: folders only | The Files panel next to a terminal |
-| `Left`, `Backspace` | same | Go to the folder above | The Files panel next to a terminal |
+| `Alt+Up`, `Left`, `Backspace` | `Option+Up`, `Left`, `Backspace` | Go to the folder above, up to the drive | The Files panel next to a terminal |
+| `Ctrl+L` | | Type or paste the path of a folder or file to go to | The Files panel next to a terminal |
 | `F5` | same | Read the folder again | The Files panel next to a terminal |
 | `Esc` | same | Back to the terminal | The Files panel next to a terminal |
 | `Up`, `Down`, `PageUp`, `PageDown` | same | Choose a file or line that was found | Find field of a list of files |
@@ -142,11 +143,11 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `F5` | same | Search again | Find field of a list of files |
 | `Ctrl+H` | `Option+Cmd+F` | Replace in the files of the folder | A list of files, and its find field |
 | `Enter` | same | Replace the chosen match and go to the next. `Shift+Enter`: all in this file. `Ctrl+Enter`: all | Replace field of a list of files |
-| `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project |
-| `F2` | same | Rename the file or folder | Files tab of a project |
-| `Delete` | `Delete`, `Cmd+Backspace` | Move it to the recycle bin, after a question | Files tab of a project |
+| `Menu`, `Shift+F10` | same | Open the file menu | Files tab of a project, the Files panel next to a terminal |
+| `F2` | same | Rename the file or folder | Files tab of a project, the Files panel next to a terminal |
+| `Delete` | `Delete`, `Cmd+Backspace` | Move it to the recycle bin, after a question | Files tab of a project, the Files panel next to a terminal |
 | `Ctrl+X`, then `Ctrl+V` | | Move it to the chosen folder; `Esc` before that lets go of it. `Ctrl+V` alone copies in the files that were copied outside | Files tab of a project |
-| `Ctrl+Z` | | Take back the last rename or move | Files tab of a project |
+| `Ctrl+Z` | | Take back the last rename or move | Files tab of a project. In the Files panel next to a terminal: a rename |
 | `Up`, `Down`, `Home`, `End` | same | Go through sessions and folders. `Tab` goes to the buttons of a session | Sessions list |
 | `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu) | Sessions list |
 | `Enter` | same | Open the session; open or close the folder | Sessions list |
@@ -185,7 +186,7 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Home`, `End` | same | First, last loaded commit | Git history |
 | `Up`, `Down` | same | Choose a row | Quick switcher, saved prompts, recent files, folders of the New session field, menus, My messages, Bookmarks, Set aside, files of Compare, Go to symbol |
 | `Home`, `End` | same | First, last row | Menus, My messages, Bookmarks |
-| `Right`, `Left` | same | Open, close a submenu. Typed letters go to an entry | Menus |
+| `Right`, `Left` | same | Open, close a submenu; go through the colors. Typed letters go to an entry | Menus |
 | `Shift+Enter` | same | Turn the filter round: all but those. With the mouse: `Shift`+click | Running, Pinned, Today and From a schedule in the View menu |
 | `Enter`, `Space` | same | Press what has the keyboard | Rows, tabs, buttons, menus, the small window for answers |
 | `Enter` | same | Open or run the chosen row; confirm; save a name | Quick switcher; recent files; Go to symbol; dialogs; name fields |
@@ -212,6 +213,6 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Tab`, `Shift+Tab` | same | Next, previous button or field | Dialogs, pages |
 | `Esc` | same | Clear the search. In the empty box: go to the terminal | Search box of the lists |
 | `Backspace` | same | Search all sessions again, not one folder or project | The empty search box over the Sessions list |
-| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Graph of the notes, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, the details of a session, Agents, Ask the knowledge base, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol, the small window for answers |
+| `Esc` | same | Close or cancel | Dialogs, menus, find fields, name fields, quick switcher, Settings, Help, message history, Processes, Git history, Graph of the notes, Changed files, Needs you, dragging a session, Since you were away, New session field, Message all sessions, the tasks of a session, the details of a session, Agents, Ask the knowledge base, the page of a project, Next messages, list of files or commands in a text for Claude, Export and Import of the settings, Replace, Go to symbol, the small window for answers |
 
 An open dialog, the quick switcher and **Processes** keep most keys to themselves. The editors also have the default keys of CodeMirror.

@@ -8,6 +8,7 @@
 
   const MAX_CHARS = 200000;  // of one message: the rest of a very long output has no links
   const MAX_PLACES = 1200;
+  const NEXT_CHARS = 4000;   // of what stands before and after
   const AT_ONCE = 4000;      // of one line: some have no end, in the output of a tool
   const MAY_NAME = /\.[a-z]|[\\/]|\[\[|README|LICENSE|Makefile|Dockerfile|CHANGELOG/i;
   const INLINE = new Set(['A', 'B', 'CODE', 'DEL', 'EM', 'I', 'INS', 'KBD', 'MARK', 'S', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'U']);
@@ -86,6 +87,25 @@
     return found;
   }
 
+  /**
+   * What names without a folder can lie in, as `{ near, around }` for main: `near`
+   * are the places that the same text names, `around` those of the rest of the
+   * element and of the ones before and after it. `{}` for a text that needs none.
+   */
+  function placesBeside(element, found) {
+    const isBare = ({ reference }) => !/^(?:[a-z]:|~)?[\\/]/i.test(reference);
+    if (!found.some(one => one.places.some(isBare))) return found.map(() => ({}));
+    const isFull = place => /^(?:[a-z]:|~)?[\\/]/i.test(place);
+    const nextTo = [element.previousElementSibling, element.nextElementSibling]
+      .filter(one => one && (one.textContent || '').length <= NEXT_CHARS && /[\\/]/.test(one.textContent)).flatMap(findPlaces);
+    const around = links.placesNamed([...found, ...nextTo].flatMap(one => one.places)).filter(isFull);
+    return found.map(one => {
+      if (!one.places.some(isBare)) return {};
+      const near = links.placesNamed(one.places);
+      return { ...(near.length ? { near } : {}), ...(around.length ? { around } : {}) };
+    });
+  }
+
   // A selection has its ends in the node that is split; they stay on their letters.
   function keepSelection(text, change) {
     const selection = root.getSelection?.();
@@ -131,7 +151,7 @@
     return span;
   }
 
-  const api = { mayName, textsIn, findPlaces, elementFor };
+  const api = { mayName, textsIn, findPlaces, placesBeside, elementFor };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TextRefs = api;
 })(typeof window !== 'undefined' ? window : globalThis);

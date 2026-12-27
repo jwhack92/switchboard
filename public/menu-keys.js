@@ -12,6 +12,7 @@
 //
 // Up and Down go round, Home and End to the ends, Enter and Space choose, Right
 // opens a submenu and Left closes it, Escape closes the menu on top, Tab all.
+// In a grid (.ctx-dots) the arrows go as it looks, and Left closes from its first column.
 // So does a shortcut, or another window, that goes on to something else.
 // Letters go to the next item that begins with them, and to nobody behind the menu.
 // An item with a submenu has _openSub and _closeSub, and _sub while it is open.
@@ -80,6 +81,23 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     [...all.slice(Math.max(from, 0)), ...all.slice(0, Math.max(from, 0))].find((el) => nameOf(el).startsWith(wanted))?.focus();
   }
 
+  /** Where an arrow leads in a grid, or null: there the key does what it does in a list. */
+  function inGrid(at, e) {
+    const cells = [...(at?.closest?.('.ctx-dots')?.children || [])];
+    if (!cells.length) return null;
+    const columns = getComputedStyle(at.parentNode).gridTemplateColumns.split(' ').length;
+    const i = cells.indexOf(at);
+    if (e.key === 'ArrowRight') return cells[(i + 1) % cells.length];
+    if (e.key === 'ArrowLeft') return i % columns ? cells[i - 1] : null;
+    const isDown = e.key === 'ArrowDown';
+    if (!isDown && e.key !== 'ArrowUp') return null;
+    const next = cells[i + (isDown ? columns : -columns)];
+    if (next) return next;
+    // Out of it, to what stands above or below.
+    const all = itemsOf(at.closest('[role="menu"]'));
+    return all[(all.indexOf(cells[isDown ? cells.length - 1 : 0]) + (isDown ? 1 : -1) + all.length) % all.length];
+  }
+
   // On the document and before anybody else: the page behind has shortcuts,
   // and the dialog or view under the menu an Escape of its own.
   function onKey(e) {
@@ -92,7 +110,9 @@ function holdMenuKeys(menu, { items, close, menus = () => [menu] }) {
     const i = all.indexOf(at);
     const go = (n) => all[(n + all.length) % all.length]?.focus();
     const isLetter = [...e.key].length === 1 && (e.key !== ' ' || isInWord(e, all));
+    const cell = inGrid(at, e);
     if (isLetter) toLetters(e, all, i);
+    else if (cell) cell.focus();
     else if (e.key === 'ArrowDown') go(i + 1);
     else if (e.key === 'ArrowUp') go(i < 0 ? -1 : i - 1);
     else if (e.key === 'Home') go(0);

@@ -16,6 +16,7 @@
 //                   { type: 'last-done', ask, id, dir }   what it was at before that (session-limit.js)
 //                   { type: 'pushed', ask, id, dir, since }   whether it pushed since then (session-pushed-read.js)
 //                   { type: 'context-end', ask, id, dir }   how full its context was at the end (session-context-end.js)
+//                   { type: 'compacted-end', ask, dir }   when it was compacted, if that came after its last answer (the same file)
 //                   { type: 'asked', ask, id, dir }   what the user asked last, and what it does now (session-asked-read.js), and its last tests
 //                   { type: 'now', ask, dir }   Claude's last words, and what it does now (session-now-read.js)
 //                   { type: 'standing', ask, dir }   what was said last, for the text on its card (session-standing-read.js)
@@ -47,7 +48,7 @@ const { lastSaid, lastAnswer, hasMore } = require('../session-away-read');
 const { readAttempt } = require('../session-attempt-read');
 const { limitAtEnd, lastDone } = require('../session-limit');
 const { pushedSince } = require('../session-pushed-read');
-const { contextAtEnd } = require('../session-context-end');
+const { contextAtEnd, compactedAtEnd } = require('../session-context-end');
 const { lastAsked } = require('../session-asked-read');
 const { lastNow } = require('../session-now-read');
 const { standingOf } = require('../session-standing-read');
@@ -361,6 +362,7 @@ function createFilesOfSessions({ post, keyFor = fileKey, now = Date.now, setTime
     'last-done': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastDone(msg.dir + '.jsonl') : null),
     pushed: (msg) => fs.existsSync(msg.dir + '.jsonl') && pushedSince(msg.dir + '.jsonl', msg.since),
     'context-end': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? contextAtEnd(msg.dir + '.jsonl') : null),
+    'compacted-end': (msg) => (fs.existsSync(msg.dir + '.jsonl') ? compactedAtEnd(msg.dir + '.jsonl') : null),
     asked: (msg) => askedOf(msg.dir),
     now: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? lastNow(msg.dir + '.jsonl') : null),
     standing: (msg) => (fs.existsSync(msg.dir + '.jsonl') ? standingOf(msg.dir + '.jsonl') : null),

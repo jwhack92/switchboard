@@ -12,7 +12,7 @@ const { keyPage } = require('../test-support/key-page');
 const { ELEMENTS } = require('../test-support/page-elements');
 const { foldersByLastStart } = require('../public/start-box');
 const { filterQuickSwitchItems } = require('../public/quick-switcher');
-const { WORKTREE_PATH } = require('../public/worktree-groups');
+const { WORKTREE_PATH, samePathKey } = require('../public/worktree-groups');
 const PromptText = require('../public/prompt-text');
 
 const SOURCE = ['field-files.js', 'start-box.js'].map((name) => fs.readFileSync(path.join(__dirname, '../public', name), 'utf8')).join('\n');
@@ -75,7 +75,7 @@ function boot({ entries = [entry('/w/harbor', day(9)), entry('/w/pier', day(1))]
   const storage = new Map();
   const ctx = vm.createContext({
     ...require('../public/plain-words'),
-    ...page.globals, console, Date, setTimeout: () => 0, clearTimeout() {}, WORKTREE_PATH, AppKeys: require('../public/app-keys').createAppKeys(), isMac: false, KEY_LAYERS: '.new-session-overlay', openSessions,
+    ...page.globals, console, Date, setTimeout: () => 0, clearTimeout() {}, WORKTREE_PATH, samePathKey, AppKeys: require('../public/app-keys').createAppKeys(), isMac: false, KEY_LAYERS: '.new-session-overlay', openSessions,
     localStorage: storage, readPicks: () => new Map(storage), rememberPick: (_s, key, at) => storage.set(key, at),
     ResizeObserver: class { observe() {} },
     switcherProjects: () => entries, filterQuickSwitchItems, ignoreHeldKey() {},
@@ -471,4 +471,41 @@ test('a folder that is not listed is not exchanged for another one', async () =>
   await settle();
   assert.equal(at.problem(), 'Choose a folder.');
   assert.equal(at.launches().length, 0);
+});
+
+// --- The one of a folder (folder-page.js) ---
+
+test('the field of a folder starts there and asks for no folder; its text is its own', async () => {
+  const at = boot();
+  const kept = new Map();
+  at.window.TypedDrafts = { take: (place) => kept.get(place) || null, keep: (place, value) => { if (value) kept.set(place, value); else kept.delete(place); } };
+  at.box.open();
+  at.type('for any folder');
+  at.press('Escape');
+  const box = at.box.forFolder('/w/pier', 'pier');
+  at.document.body.append(box.root);
+  assert.equal(box.field.placeholder ?? box.field.getAttribute('placeholder'), 'What do you want done in pier?');
+  assert.equal(at.find('.start-box-folder-name'), null);
+  assert.equal(box.field.value, '');
+  at.type('paint it', box.field);
+  assert.deepEqual([...kept.keys()].map((place) => place.split(':')[0]), ['start', 'start']);
+  assert.equal(at.box.forFolder('/w/pier', 'pier').field.value, 'paint it', 'it is there again');
+  box.field.focus();
+  at.press('Enter');
+  await settle();
+  assert.deepEqual(at.launches().map(([, folder, options]) => [folder, options.initialPrompt]), [['/w/pier', 'paint it']]);
+  assert.equal(box.field.value, '');
+  assert.equal(kept.get('start').text, 'for any folder');
+});
+
+test('a folder that has no entry in the list is started in all the same, and a text that did not start is back in its field', async () => {
+  const at = boot({ started: null });
+  const box = at.box.forFolder('/w/far', 'far');
+  at.document.body.append(box.root);
+  at.type('paint it', box.field);
+  at.press('Enter', { ctrlKey: true });
+  await settle();
+  assert.equal(at.launches()[0][1], '/w/far');
+  assert.equal(box.field.value, 'paint it');
+  assert.match(at.note(), /did not start.*your text is in the field again/);
 });

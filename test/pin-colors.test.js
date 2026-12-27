@@ -11,7 +11,7 @@ const { createThreadHost } = require('../test-support/thread-host');
 const { load } = require('../test-support/source-cut');
 const { dark, light } = require('../test-support/colors');
 const { createFolderColors, registerPinColors } = require('../pin-colors');
-const { samePathKey } = require('../public/worktree-groups');
+const { samePathKey, repositoryOf } = require('../public/worktree-groups');
 const Pin = require('../public/pin-colors');
 const M = require('../public/sidebar-menu');
 
@@ -38,6 +38,15 @@ test('a folder has one color, however it is written, and the windows hear of a c
   assert.deepEqual(colors.set(null, 'red'), []);
 });
 
+test('one that the user made is kept too, and nothing that could be more than a color', () => {
+  const { colors } = store('win32');
+  colors.set('C:\\w', '#12ab34');
+  assert.deepEqual(colors.get(), [{ folder: 'C:\\w', color: '#12ab34' }]);
+  for (const bad of ['#12AB34', '#12a', '#12ab34;x', 'red;', '#12ab3g', ['#12ab34'], {}]) assert.equal(Pin.cleanColor(bad), null, String(bad));
+  assert.match(Pin.cssOf('#12ab34'), /^oklch\(from #12ab34 clamp\(/);
+  assert.equal(Pin.cssOf('teal'), 'var(--c-pin-teal)');
+});
+
 test('on Linux two folders that differ in capitals are two', () => {
   const { colors } = store('linux');
   colors.set('/w/a', 'red'); colors.set('/w/A', 'green');
@@ -52,7 +61,7 @@ test('main keeps the color of a session, tells the windows, and says when it cou
     db: { getSetting: () => null, setSetting: () => { throw new Error('disk full'); }, setColor: (...args) => { if (broken) throw new Error('disk full'); kept.push(args); } },
   });
   const set = handlers['set-session-color'];
-  assert.deepEqual([set({}, 's', 'teal'), set({}, 's', 'blue')], [{ ok: true }, { ok: true }]);
+  assert.deepEqual([set({}, 's', 'mauve'), set({}, 's', 'blue')], [{ ok: true }, { ok: true }]);
   assert.deepEqual(kept, [['s', null], ['s', 'blue']]);
   assert.equal(set({}, null, 'blue').ok, false);
   broken = true;
@@ -85,18 +94,26 @@ test('a color shows only with a pin, and is named wherever it shows', () => {
   assert.deepEqual([Pin.pinText(blue), Pin.pinText({ starred: 1 }), Pin.pinText({ starred: 1, color: '"><b>' })], ['Pinned, blue', 'Pinned', 'Pinned']);
   assert.deepEqual([Pin.ofSession(blue), Pin.ofSession({ starred: 0, color: 'blue' }), Pin.ofSession(undefined)], ['blue', null, null]);
   assert.deepEqual([Pin.signOf(blue), Pin.signOf({ starred: 0, color: 'blue' })], ['\u{1F535} ', '']);
-  assert.equal(new Set(Pin.COLORS.map((color) => color.sign)).size, 8);
+  assert.equal(new Set(Pin.COLORS.map((color) => color.sign)).size, 16);
 });
 
-test('the menu: the eight and none, the one in use is ticked, and a click hands on its id', () => {
-  const picked = [];
-  const item = Pin.menuItem('blue', (id) => picked.push(id));
+/** The entries of the menu, those of the grid too. */
+const entries = (item) => item.submenu.flatMap((one) => one.dots || [one]);
+
+test('the menu: the sixteen in a grid, none and any other; the one in use is ticked, and a click hands on its id', () => {
+  const picked = [], asked = [];
+  const item = Pin.menuItem('blue', (id) => picked.push(id), { another: (...args) => asked.push(args) });
   assert.deepEqual([item.label, item.hint], ['Color', 'Blue']);
-  assert.deepEqual(item.submenu.map((one) => one.label), ['None', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Brown', 'Gray']);
-  assert.deepEqual(item.submenu.filter((one) => one.checked).map((one) => one.label), ['Blue']);
-  item.submenu[0].onClick(); item.submenu[1].onClick();
+  assert.deepEqual(entries(item).map((one) => one.label), ['None', 'Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Brown', 'Gray', 'Pink', 'Coral', 'Lime', 'Teal', 'Sky', 'Magenta', 'Olive', 'Indigo', 'Any color\u2026']);
+  assert.equal(item.submenu[1].dots.length, 16);
+  assert.deepEqual(entries(item).filter((one) => one.checked).map((one) => one.label), ['Blue']);
+  entries(item)[0].onClick(); entries(item)[1].onClick();
+  entries(item).at(-1).onClick({ left: 5 });
+  assert.deepEqual(asked.map(([now, , place]) => [now, place]), [['blue', { left: 5 }]]);
+  const own = Pin.menuItem('#12ab34', () => {});
+  assert.deepEqual([own.hint, entries(own).filter((one) => one.checked).map((one) => one.label)], ['Own color', ['Any color\u2026']]);
   assert.deepEqual(picked, [null, 'red']);
-  assert.deepEqual(Pin.menuItem(null, () => {}).submenu.filter((one) => one.checked).map((one) => one.label), ['None']);
+  assert.deepEqual(entries(Pin.menuItem(null, () => {})).filter((one) => one.checked).map((one) => one.label), ['None']);
   // Where it stands: behind "More", for a session and for a folder.
   const act = new Proxy({}, { get: () => () => {} });
   const more = M.sessionItems({}, { alive: true, starred: true, color: item }, act).find((one) => one.label === 'More').submenu;
@@ -108,7 +125,7 @@ test('the menu: the eight and none, the one in use is ticked, and a click hands 
 async function page({ folders = [], ok = true } = {}) {
   const calls = [];
   const element = () => ({
-    dataset: {}, attributes: {}, children: [], className: '', title: '',
+    dataset: {}, attributes: {}, children: [], className: '', title: '', style: { setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; } },
     setAttribute(name, value) { this.attributes[name] = value; },
     prepend(el) { this.children.unshift(el); el.remove = () => { this.children.splice(this.children.indexOf(el), 1); }; },
     querySelector() { return this.children.find((el) => el.className === 'pin-color') || null; },
@@ -121,7 +138,7 @@ async function page({ folders = [], ok = true } = {}) {
       getFolderColors: async () => folders, onFolderColors: (fn) => { listeners.folders = fn; },
       setSessionColor: async (...args) => { calls.push(args); return ok ? { ok } : { ok, error: 'disk full' }; }, setFolderColor: async (...args) => { calls.push(args); return { ok: true }; },
     } },
-    document: { createElement: element }, terminalHeader, samePathKey, sessionMap: sessions, gridCards: new Map(), projectsLoadedOnce: true,
+    document: { createElement: element }, terminalHeader, samePathKey, repositoryOf, sessionMap: sessions, gridCards: new Map(), projectsLoadedOnce: true,
     refreshSidebar: () => calls.push('drawn'), alertDialog: async (text, { title }) => { calls.push(`${title}. ${text}`); },
   } });
   await new Promise(setImmediate);
@@ -129,17 +146,56 @@ async function page({ folders = [], ok = true } = {}) {
   return { calls, listeners, sessions, element, terminalHeader, pin: context.window.PinColors };
 }
 
+test('the color of a project: its folder has it, or for a worktree its repository, and a session can set it', async () => {
+  const { pin, calls } = await page({ folders: [{ folder: 'C:\\w\\a', color: '#12ab34' }] });
+  assert.deepEqual(['c:/w/a', 'C:\\w\\a\\.claude\\worktrees\\x', 'C:\\w\\b', '', undefined].map(pin.ofFolder), ['#12ab34', '#12ab34', null, null, null]);
+  const item = pin.projectItem({ projectPath: 'C:\\w\\a\\.claude\\worktrees\\x' });
+  assert.deepEqual([item.label, item.hint], ['Project color', 'Own color']);
+  await entries(item).find((one) => one.label === 'Teal').onClick();
+  assert.equal(calls[0][1], 'teal');
+  assert.equal(samePathKey(calls[0][0]), samePathKey('C:\\w\\a'));
+  assert.equal(pin.projectItem({}), null);
+});
+
+test('any color: the palette answers once, and the keyboard goes back however it ends', () => {
+  const boot = (showPicker) => {
+    const gone = [], said = [], on = {}, clicks = [];
+    const input = { style: {}, setAttribute() {}, focus() {}, showPicker, remove: () => gone.push('gone'), addEventListener: (type, fn) => { on[type] = fn; } };
+    const context = load(fs.readFileSync(path.join(ROOT, 'public/pin-colors.js'), 'utf8'), { file: 'public/pin-colors.js', globals: {
+      window: { api: {} }, samePathKey, repositoryOf, console: { warn: (...args) => said.push(args.join(' ')) },
+      document: { createElement: () => input, querySelector: () => null, body: { append() {} }, addEventListener: (type, fn) => clicks.push(fn) },
+      restoreFocusAfterAppDialog: () => gone.push('back'),
+    } });
+    const picked = [];
+    entries(context.window.PinColors.menuItem('#12ab34', (color) => picked.push(color))).at(-1).onClick({ left: 7, top: 9 });
+    return { input, on, gone, said, picked, clicks };
+  };
+  const one = boot(() => {});
+  assert.deepEqual([one.input.value, one.input.style.left, one.input.style.top, one.gone], ['#12ab34', '7px', '9px', []]);
+  one.input.value = '#AB34CD';
+  one.on.change();
+  assert.deepEqual([one.picked, one.gone], [['#ab34cd'], ['gone', 'back']]);
+  // Closed with Escape it says nothing. The next key is for the terminal.
+  const typed = boot(() => {});
+  typed.on.keydown({ key: 'a', stopPropagation() {} });
+  assert.deepEqual([typed.picked, typed.gone], [[], ['gone', 'back']]);
+  // The browser refuses it without a click of the user.
+  const refused = boot(() => { throw new Error('needs a click'); });
+  assert.deepEqual([refused.picked, refused.gone, refused.clicks.length], [[], ['gone', 'back'], 0]);
+  assert.match(refused.said[0], /needs a click/);
+});
+
 test('only a pinned session has the entry; a click is saved, and shown in this window at once', async () => {
   const { pin, sessions, calls } = await page();
   assert.equal(pin.sessionItem(sessions.get('t')), null);
-  await pin.sessionItem(sessions.get('s')).submenu.find((one) => one.label === 'Green').onClick();
+  await entries(pin.sessionItem(sessions.get('s'))).find((one) => one.label === 'Green').onClick();
   assert.deepEqual(plain(calls), [['s', 'green'], 'drawn']);
   assert.equal(sessions.get('s').color, 'green');
 });
 
 test('a color that was not saved is said, and does not show', async () => {
   const { pin, sessions, calls } = await page({ ok: false });
-  await pin.sessionItem(sessions.get('s')).submenu.find((one) => one.label === 'Green').onClick();
+  await entries(pin.sessionItem(sessions.get('s'))).find((one) => one.label === 'Green').onClick();
   assert.equal(calls.at(-1), 'The color of the session was not saved. disk full');
   assert.equal(sessions.get('s').color, 'red');
 });
@@ -204,12 +260,15 @@ test('no two colors look alike to somebody who does not see red or green', () =>
   // OKLab: the distance between two colors is about how different they look. 2 can just be seen side by side.
   const seen = (rgb) => times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099], [0.0259040371, 0.7827717662, -0.808675766]],
     times([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], rgb).map(Math.cbrt));
+  // Sixteen that are dark enough for a light ground cannot all be as far apart and still look as they are called. There the
+  // second eight have less between them for such eyes. The name stands beside every one.
+  const least = (name, who, ...at) => (who === 'all colors' ? 5.5 : name === 'light' && Math.max(...at) >= 8 ? 3 : 5.5);
   const alike = [];
   for (const [name, look] of Object.entries({ dark, light })) for (const [who, eye] of Object.entries(eyes)) {
     const all = Pin.COLORS.map(({ id }) => ({ id, at: seen(times(eye, linear(look[`--c-pin-${id}`])).map((v) => Math.min(1, Math.max(0, v)))) }));
-    all.forEach((a, i) => all.slice(i + 1).forEach((b) => {
+    all.forEach((a, i) => all.slice(i + 1).forEach((b, k) => {
       const far = 100 * Math.hypot(...a.at.map((v, k) => v - b.at[k]));
-      if (far < 5.5) alike.push(`${a.id} and ${b.id} in ${name}, ${who}: ${far.toFixed(1)}`);
+      if (far < least(name, who, i, i + 1 + k)) alike.push(`${a.id} and ${b.id} in ${name}, ${who}: ${far.toFixed(1)}`);
     }));
   }
   assert.deepEqual(alike, []);

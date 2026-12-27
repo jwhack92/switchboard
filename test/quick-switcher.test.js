@@ -845,7 +845,7 @@ test('a name finds sessions, then new sessions, then actions; the folder of a pr
   h.typeText('new shop');
   assert.deepEqual(h.names(), ['New session in Webshop']);
   h.typeText('new');
-  assert.deepEqual(h.names(), ['Move this session to a new window', 'New session with a first message', 'Add folder…', 'New cloud session…', 'Open Help', 'New window'], 'the words of the label alone list no project');
+  assert.deepEqual(h.names(), ['Move this session to a new window', 'New session with a first message', 'Add folder…', 'New project: folders, tracks and a plan…', 'New cloud session…', 'Open Help', 'New window'], 'the words of the label alone list no project');
   h.typeText('session');
   assert.deepEqual(h.names(), ['Cloud sessions', 'Tidy up sessions'], 'nearly every action has that word, and two are about all of them');
 });
@@ -960,13 +960,13 @@ test('an Undo is there for the word undo, narrowed by what was done, and the new
 
 test('only what makes sense now is offered', () => {
   const offered = (h) => Array.from(h.switcherActions(h.sessionOnScreen()), (a) => a.key.slice(7));
-  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
-  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window'], 'no session on screen');
-  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'grid', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
+  assert.deepEqual(offered(here()), ['stop', 'rename', 'star', 'aside', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'move', 'prompts', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'grid', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
+  assert.deepEqual(offered(here({ covered: true, view: 'stats' })), ['waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'grid', 'settings', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window'], 'no session on screen');
+  assert.deepEqual(offered(here({ session: { type: 'terminal' } })), ['stop', 'rename', 'star', 'aside', 'git', 'move', 'waiting', 'away', 'plan-use', 'message-all', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'grid', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
   const ended = here();
   ended.openSessions.get('fix the tools').closed = true;
   ended.messageRecipients = () => [];
-  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'edit-prompts', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
+  assert.deepEqual(offered(ended), ['rename', 'star', 'messages', 'agents', 'next', 'files', 'work', 'copy-id', 'git', 'waiting', 'away', 'plan-use', 'start', 'attempts', 'start-sets', 'save-set', 'add-project', 'new-project', 'edit-prompts', 'settings', 'stats', 'note-graph', 'processes', 'cloud', 'cloud-new', 'schedules', 'stop-tasks', 'tidy', 'help', 'moved', 'keys', 'window']);
   const ask = (more) => {
     const h = here(more);
     h.window.AskPage = { open: () => h.askedFor = true };
@@ -983,6 +983,13 @@ test('only what makes sense now is offered', () => {
   assert.equal(named(here({ handoff: button('Hand off', true) })), undefined, 'the button is off');
   const grid = here({ view: 'grid' }).switcherActions('fix the tools').find((a) => a.key === 'action:grid');
   assert.deepEqual([grid.name, grid.shortcut], ['Leave the session grid', 'Ctrl+Shift+G']);
+});
+
+test('each folder has its page here, found by its name, and "New project…" is here without the tab', async () => {
+  const h = here();
+  h.window.FolderPage = { ways: () => [{ path: '/w/harbor', name: 'harbor', where: '/w' }], open: (path) => h.calls.push(['page', path]) };
+  assert.deepEqual(await pick(h, 'project harbor'), [['page', '/w/harbor']]);
+  assert.ok(h.switcherActions('fix the tools').some(({ key }) => key === 'action:new-project'));
 });
 
 test('a session that is set aside: no place among those that need you, its own label, and the way back', () => {

@@ -86,6 +86,7 @@ function setActiveSession(id) {
   if (id && typeof activeTaskView !== 'undefined' && activeTaskView) leaveTaskLogView();
   // Update file panel to show this session's open files/diffs
   if (typeof switchPanel === 'function') switchPanel(id);
+  window.FolderPage?.screenChanged();
   // Context meter + Hand off button in the terminal header (ctx-handoff.js)
   if (typeof onActiveSessionChanged === 'function') onActiveSessionChanged(id);
   if (typeof viewHistory !== 'undefined') viewHistory.changed();
@@ -1178,6 +1179,7 @@ function refreshSidebar({ resort = false, reason = 'project' } = {}) {
   if (typeof nameGridCards === 'function') nameGridCards(); // a row can be called something else now
   showSessionsFound(); // a filter button draws the list again and changes what the line has to say
   if (typeof refreshProjectViews === 'function') refreshProjectViews({ reason });
+  window.FolderPage?.refresh();
 }
 
 // --- The filters this window had before a reload (list-place.js) ---
@@ -1786,6 +1788,7 @@ function takeProjectLists(answer) {
   SessionChains.setOn(oneRow);
   cachedProjectTree = tree;
   cachedProjectTreeAll = treeAll;
+  window.FolderPage?.showProjectsTab(!!treeAll?.projects?.length);
   loadingStatus.style.display = 'none';
   loadingStatus.className = '';
   dedup(cachedProjects);

@@ -13,8 +13,8 @@
 
 /* ---- What only the pointer showed ---- */
 /* "+" and the menu of a folder, and the menu of the session on screen: in their place at rest too, so nothing moves. */
-:is(.project-header, .worktree-header) :is(.project-new-btn, .project-more-btn) { display: flex; opacity: 0.6; }
-:is(.project-header, .worktree-header):is(:hover, .has-keyboard) :is(.project-new-btn, .project-more-btn) { opacity: 1; }
+:is(.project-header, .worktree-header) :is(.project-page-btn, .project-new-btn, .project-more-btn) { display: flex; opacity: 0.6; }
+:is(.project-header, .worktree-header):is(:hover, .has-keyboard) :is(.project-page-btn, .project-new-btn, .project-more-btn) { opacity: 1; }
 .session-item.active:not(:hover, .has-keyboard, :has(.session-rename-input)) .session-actions { display: flex; opacity: 0.6; }
 .session-item.active:not(:hover, .has-keyboard) .session-actions button:not(.session-more-btn) { display: none; }
 /* Buttons in a row or on a card. */
@@ -57,8 +57,8 @@
 .pane-row-archive, .tcard-more { min-width: 24px; min-height: 24px; }
 .ws-tab { min-width: 24px; text-align: center; }
 .np-link, .ws-link-danger { min-height: 24px; }
-.stop-btn, .usage-refresh-btn, .project-schedule-btn, .project-new-btn, .project-more-btn { position: relative; }
-:is(.stop-btn, .usage-refresh-btn, .project-schedule-btn, .project-new-btn, .project-more-btn)::before {
+.stop-btn, .usage-refresh-btn, .project-schedule-btn, .project-page-btn, .project-new-btn, .project-more-btn { position: relative; }
+:is(.stop-btn, .usage-refresh-btn, .project-schedule-btn, .project-page-btn, .project-new-btn, .project-more-btn)::before {
   content: ''; position: absolute; top: 50%; left: 50%; width: max(100%, 24px); height: 24px; translate: -50% -50%;
 }
 

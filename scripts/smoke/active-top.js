@@ -147,6 +147,17 @@ async function runChecks(run, out, results) {
     // The eye has not to go over the whole card: the bar is short, and its numbers begin right behind it.
     const [wide, gap] = await page.eval(`(() => { const [bar, text] = ['.card-meter', '.card-tokens'].map((part) => document.querySelector(${q(card(one))}).querySelector(part).getBoundingClientRect()); return [bar.width, text.left - bar.right]; })()`);
     if (Math.abs(wide - 72) > 1 || gap > 12) throw new Error(`the bar is ${wide} px wide, and its number ${gap} px behind it`);
+    // Compacted while it rests: the hook has no number then, and the card says when that was, in the same place.
+    const heightOf = () => page.eval(`document.querySelector(${q(card(one))}).getBoundingClientRect().height`);
+    const high = await heightOf();
+    fs.appendFileSync(`${dirOf(run, one)}.jsonl`, q({ type: 'system', subtype: 'compact_boundary', timestamp: new Date().toISOString(), sessionId: one.id, compactMetadata: { trigger: 'auto', preTokens: 312000 } }) + '\n');
+    fs.writeFileSync(path.join(hook, `${one.id}.json`), q({ total_input_tokens: null, context_window_size: 1000000, used_percentage: 0, ts: Date.now() / 1000 }));
+    await page.waitFor('when it was compacted', `/^compacted at .*,$/.test(${partOf(one, '.card-tokens')}.textContent) && ${partOf(one, '.card-until')}.textContent === 'was 312K' && ${partOf(one, '.card-meter')}.hidden`, 40000);
+    const cut = await page.eval(`(() => { const until = ${partOf(one, '.card-until')}; return until.scrollWidth - until.clientWidth; })()`);
+    if (cut > 0 || Math.abs(await heightOf() - high) > 0.5) throw new Error(`cut off by ${cut} px, and the card is ${await heightOf()} px high, not ${high}`);
+    await picture();
+    fs.writeFileSync(path.join(hook, `${one.id}.json`), q({ total_input_tokens: 312000, context_window_size: 1000000, used_percentage: 31, ts: Date.now() / 1000 }));
+    await page.waitFor('its context again', `${partOf(one, '.card-tokens')}.textContent === '312K' && !${partOf(one, '.card-meter')}.hidden`, 40000);
     await picture();
   });
   if (results.some(({ outcome }) => outcome === 'FAIL')) return;

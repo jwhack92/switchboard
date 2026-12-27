@@ -1,8 +1,21 @@
 # Projects and tasks
 
-## Projects
+## The page of a project
 
-The Projects tab puts folders, sessions, a plan, files and Git of one project on one page.
+Every folder in the Sessions list is a project and has a page. It is there without setting anything up.
+
+- **To it** — A click on the name of the project on a card, the small page sign in the header of a folder in **All**, **Open project page** at the top of the menu of a folder, or `Ctrl+Shift+P` and the name of the folder.
+- **Back** — `Esc`, **Close**, the same way once more, or a click on a session. The session on screen goes on, and the list stays where it is.
+- **What do you want done** — Type it and press `Enter`: a session starts in that folder with it, with the settings of the folder. The text stays there until it is sent.
+- **Where it stands** — What was finished last, what is open and what comes next, in a few lines. Claude Haiku writes them from the ends of the last five sessions and from the newest handoff of the folder, only while the page is open and something was used since. They are switched, counted and limited together with the [texts on the cards](finding-sessions.md#the-active-sessions-on-top). With **Write where each session stands** off, the last words of the newest sessions stand there instead.
+- **Sessions** — Those that run come first, with what they do now and what is next, then the others, each with a line of what it was about. The search beside it looks only in this project. Sessions of its worktrees are among them.
+- **Files** opens the files of the folder beside the page, and **Git history** is there for a repository.
+
+A worktree has no page of its own: its name leads to the page of its project.
+
+## Projects made by hand
+
+A project that you make by hand can have several folders, tracks, a plan and todos. **New project…** in the quick switcher makes one, and once there is one the Projects tab is beside the others. It puts folders, sessions, a plan, files and Git of one project on one page.
 
 - **New project** over the list makes one: a name, and the folders it works in, as they are or each as a new Git worktree. It gets a folder of its own for its brief, plan and todos.
 - **Plan** — This tab shows the phases that sessions keep in `plan-tracker.md`, and the open items of `todos.md`. You can tick them, and start a session on one.
