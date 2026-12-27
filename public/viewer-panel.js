@@ -191,7 +191,7 @@ class ViewerPanel {
     // big tree is not undone by a save.
     this._jsonState = null;
 
-    const openTarget = target => (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target));
+    const openTarget = target => window.FileMenu?.openedOutside(target.filePath) || (this.opts.openTarget ? this.opts.openTarget(target) : this.openLinked(target));
     this.editorRefs = window.EditorRefs?.attach(this, { open: openTarget, openFolder: opts.openFolder, context: () => this._linkContext() });
     this.refs = window.FileRefs?.attach(this.previewEl, {
       getContext: () => this._linkContext(),

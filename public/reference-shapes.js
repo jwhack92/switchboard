@@ -8,6 +8,7 @@
 (function (root) {
   const TOO_LONG = 1024;        // as main has it
   const WORDS_IN_A_NAME = 6;
+  const MOST_PLACES = 12;       // as main has it
   const NAMED_LINES = String.raw`lines?\s+(\d{1,7})(?:\s*(?:-|\u2013|to|through)\s*(\d{1,7}))?`;
   // `main.js line 12`, `main.js, lines 12-20`, `File "x.py", line 12`, `x.cs:line 12`, `x.sh: line 12:`
   const LINE_AFTER = new RegExp(String.raw`^["'\x60\u201d\u2019)*]{0,3}(?:\s*[,:(\u00b7]\s*|\s+)${NAMED_LINES}(?!\d|\s+(?:of|in)\s+\S*\.\w)`, 'i');
@@ -56,6 +57,7 @@
     }
     const words = [...text.matchAll(/\S+/g)];
     if (/[\\/]/.test(text)) spacedNames(text, words, add);
+    looseNames(text, words, add);
     found.push(...plain);
     const seen = new Set(plain.map(one => one.start));
     for (const word of words) partsOfWord(word[0], word.index, (reference, start, end) => {
@@ -127,6 +129,47 @@
     }
   }
 
+  const LINE_AT_END = /(?::\d+(?::\d+)?(?:-\d+)?|#L\d+(?:-L?\d+)?)$/i;
+  // A word after which no name goes on: `REPORT.md and`, `Saved.`, `a|b`
+  const ENDS_A_NAME = /["'`<>|*?\\/\u2192\u2014\u2026]|[.,;:!)\]}]$/;
+
+  // `My Report.xlsx` without quotes and without a folder: up to a word that ends as
+  // a file does, from as many words before it. The longest first. In a text that
+  // names no folder only from a word that begins like a title.
+  function looseNames(text, words, add) {
+    const isNamed = /[\\/]/.test(text);
+    for (let n = 1; n < words.length; n++) {
+      const [last] = words[n];
+      if (!last.includes('.') || /["`<>|*?\\/]/.test(last)) continue;
+      const trimmed = unbalanced(last.replace(TRAIL, ''));
+      const file = trimmed.replace(LINE_AT_END, '');
+      if (!ENDS_IN_FILE.test(file) || EDGE.test(last)) continue;
+      const end = words[n].index + trimmed.length;
+      const names = [];
+      for (let i = n - 1; i >= 0 && i >= n - WORDS_IN_A_NAME; i--) {
+        const [word] = words[i];
+        if (words[i + 1].index !== words[i].index + word.length + 1) break;
+        const cut = word.match(EDGE)?.[0].length || 0;
+        const first = word.slice(cut);
+        if (!first || ENDS_A_NAME.test(first) || ENDS_IN_FILE.test(first)) break;
+        if (isNamed || /^[\p{Lu}\p{Lo}\d]/u.test(first)) names.unshift(words[i].index + cut);
+        if (cut) break;
+      }
+      for (const start of names) add(text.slice(start, end), start, end);
+    }
+  }
+
+  /**
+   * The folders and the files with a folder that a text names, of its `readings`:
+   * what a name without one, beside them, can lie in. Full paths first.
+   */
+  function placesNamed(list) {
+    const isFull = value => /^(?:[a-z]:[\\/]|~[\\/]|\/|file:)/i.test(value);
+    const rank = value => (isFull(value) ? 0 : 2) + (/\s/.test(value) ? 1 : 0);
+    return [...new Set(list.map(one => one.reference).filter(value => /[\\/]/.test(value) && value.length > 1))]
+      .sort((a, b) => rank(a) - rank(b)).slice(0, MOST_PLACES);
+  }
+
   // What one word holds: `a.js,b.js`, `--config=a.json`, `x.Foo.bar(Foo.java:31)`, `b.ts(12,5)`
   function partsOfWord(word, at, add) {
     if (word.length > TOO_LONG || !/[.\\/]/.test(word) || /^[a-z][a-z\d+.-]+:\/\//i.test(word)) return;
@@ -182,7 +225,7 @@
     return kept.sort((a, b) => a.start - b.start);
   }
 
-  const api = { readings, choose, unbalanced };
+  const api = { readings, choose, unbalanced, placesNamed };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.ReferenceShapes = api;
 })(typeof window !== 'undefined' ? window : globalThis);

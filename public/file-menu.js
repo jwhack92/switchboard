@@ -37,6 +37,17 @@
   const open = filePath => run(root.api.openInDefaultProgram, filePath);
   const show = filePath => run(root.api.showFileInFolder, filePath);
 
+  // What the viewer has no preview of and main opens (project-files.js, open-outside.js).
+  const FOR_ITS_PROGRAM = /\.(?:xlsx|docx|pptx|heic|tiff?)$/i;
+  /**
+   * A click on the name of a workbook opens it in its program at once: the viewer could
+   * only say that it cannot show it. Answers false for a file that is the viewer's.
+   */
+  function openedOutside(filePath) {
+    if (!FOR_ITS_PROGRAM.test(filePath)) return false;
+    return open(filePath).then(() => true);
+  }
+
   /** The editors as rows: the one used last by its name, the others behind one row. */
   function editorItems({ editors, chosen }, filePath, line, first) {
     const row = ({ id, name }, label) => ({ label, onClick: () => run(file => root.api.openInEditor({ filePath: file, line, editor: id }), filePath) });
@@ -146,7 +157,7 @@
     return group;
   }
 
-  const api = { showFileMenu, showTextMenu, showOpenMenu, lineInView, openFolder, outsideButtons, relativePath, copyItems };
+  const api = { openedOutside, showFileMenu, showTextMenu, showOpenMenu, lineInView, openFolder, outsideButtons, relativePath, copyItems };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FileMenu = api;
 })(typeof window !== 'undefined' ? window : globalThis);

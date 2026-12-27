@@ -40,6 +40,8 @@ class El {
   }
   appendChild(child) { child.parentNode = this; this.childNodes.push(child); return child; }
   get parentElement() { return this.parentNode; }
+  get previousElementSibling() { const all = this.parentNode?.children || []; return all[all.indexOf(this) - 1] || null; }
+  get nextElementSibling() { const all = this.parentNode?.children || []; return all[all.indexOf(this) + 1] || null; }
   get children() { return this.childNodes.filter((child) => child.nodeType === 1); }
   get textContent() { return this.childNodes.map((child) => child.textContent).join(''); }
   get isConnected() { return true; }
@@ -94,6 +96,20 @@ test('names in a sentence become links, and all other text stays as it was', asy
   for (const link of page.container.querySelectorAll('.file-ref')) assert.deepEqual([link.tabIndex, link.attributes.role], [0, 'link']);
   await page.click(page.container.querySelectorAll('.file-ref')[0]);
   assert.deepEqual(page.opened, [at('/w/src/a.js', 3)]);
+});
+
+test('a name goes with the folder of its own text, or of the text beside it, also when it is clicked', async () => {
+  const asked = [];
+  const resolve = async (references, { near = [], around = [] }) => {
+    asked.push({ references, near, around });
+    const [folder] = [...near, ...around];
+    return references.map((one) => (one === 'REPORT.md' && folder ? { filePath: `${folder}/REPORT.md` } : null));
+  };
+  const page = await shown([el('p', 'REPORT.md is in /w/one.'), el('p', 'Files are in /w/two:'), el('ul', el('li', 'REPORT.md'), el('li', el('code', 'REPORT.md'), ' again')), el('p', 'REPORT.md')], {}, { resolve });
+  const names = page.container.querySelectorAll('.file-ref').filter((one) => one.textContent === 'REPORT.md');
+  assert.deepEqual(names.map((one) => one.title), ['/w/one/REPORT.md', '/w/two/REPORT.md', '/w/two/REPORT.md'], 'the last one has nothing beside it');
+  for (const name of names) await page.click(name);
+  assert.deepEqual(page.opened.map((one) => one.filePath), ['/w/one/REPORT.md', '/w/two/REPORT.md', '/w/two/REPORT.md']);
 });
 
 test('a name with markup in it stays text', async () => {

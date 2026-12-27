@@ -955,6 +955,8 @@ function showLoaded(state, tab, result) {
  */
 async function openFileInPanel(sessionId, filePath, target) {
   if (target?.directory) return openFolderInPanel(sessionId, filePath, { focus: target.focus !== false });
+  const outside = window.FileMenu?.openedOutside(filePath);
+  if (outside) return outside;
   await openFile(sessionId, filePath, { target });
 }
 

@@ -28,11 +28,11 @@
     while (first < to && !blank(cells[first])) first++;
     let last = to;
     while (last > from && !blank(cells[last - 1])) last--;
-    return { wrapped: line.isWrapped, atEdge: cells[to - 1].end.x >= terminal.cols - NEAR_EDGE,
+    return { cells: cells.slice(from, to), wrapped: line.isWrapped, atEdge: cells[to - 1].end.x >= terminal.cols - NEAR_EDGE,
       first: cells.slice(from, first), last: cells.slice(last, to), oneWord: first === to };
   }
 
-  /** The words cut between the row `y` (from 1) and its neighbours: `[{ text, positions }]`, as logicalLine has them. */
+  /** The words cut between the row `y` (from 1) and its neighbours, in every way they can go together: `[{ text, positions }]`, as logicalLine has them. */
   function cutTokens(terminal, y) {
     const rows = new Map();
     const row = at => {
@@ -47,15 +47,70 @@
       let bottom = after + 1;
       while (bottom - top < MAX_ROWS && row(top).oneWord && cutAfter(top - 1)) top--;
       while (bottom - top < MAX_ROWS && row(bottom).oneWord && cutAfter(bottom)) bottom++;
-      const cells = [...row(top).last];
-      for (let at = top + 1; at <= bottom; at++) cells.push(...row(at).first);
-      const positions = cells.flatMap(({ text, start, end }) => Array.from({ length: text.length }, () => ({ start, end })));
-      found.set(top, { text: cells.map(item => item.text).join(''), positions });
+      // The widest first. A word beside it that only ended at the edge, too, is no part of it.
+      for (let rows = bottom - top; rows >= 1; rows--) {
+        for (let from = Math.max(top, after + 1 - rows); from <= after && from + rows <= bottom; from++) {
+          const cells = [...row(from).last];
+          for (let at = from + 1; at <= from + rows; at++) cells.push(...row(at).first);
+          const positions = cells.flatMap(({ text, start, end }) => Array.from({ length: text.length }, () => ({ start, end })));
+          found.set(`${from} ${rows}`, { rows, text: cells.map(item => item.text).join(''), positions });
+        }
+      }
     }
-    return [...found.values()];
+    return [...found.values()].sort((a, b) => b.rows - a.rows).map(({ text, positions }) => ({ text, positions }));
   }
 
-  const api = { cutTokens };
+  const MAX_AROUND = 8;   // rows of a paragraph over and under the one that is looked at
+  // What begins a line of a list, and the signs before what Claude says and what a tool printed.
+  const BULLET = /^(?:[-*+\u2022\u25cf\u23fa\u23bf\u2514]|\d{1,3}[.)])$/;
+  const DRAWN = /^[\s\u2500-\u257f|+=-]*$/;
+
+  /**
+   * The text that the row `y` is in, put together from the rows that a program broke
+   * at the edge: `{ text, positions, top, bottom }`, or null for an empty row. A row
+   * that had room for the next word ends it, and so does a new line of a list.
+   */
+  function paragraphOf(terminal, y) {
+    const rows = new Map();
+    const row = at => {
+      if (!rows.has(at)) {
+        const found = rowOf(terminal, at);
+        rows.set(at, found && !DRAWN.test(found.cells.map(item => item.text).join('')) ? found : null);
+      }
+      return rows.get(at);
+    };
+    const goesOn = at => {
+      const above = row(at);
+      const below = row(at + 1);
+      if (!above || !below) return false;
+      if (below.wrapped) return true;
+      if (BULLET.test(below.first.map(item => item.text).join(''))) return false;
+      return above.cells.at(-1).end.x + 1 + below.first.length > terminal.cols - NEAR_EDGE;
+    };
+    if (!row(y)) return null;
+    let top = y;
+    let bottom = y;
+    while (y - top < MAX_AROUND && goesOn(top - 1)) top--;
+    while (bottom - y < MAX_AROUND && goesOn(bottom)) bottom++;
+    let text = '';
+    const positions = [];
+    const put = (value, { start, end }) => {
+      for (let i = 0; i < value.length; i++) positions.push({ start, end });
+      text += value;
+    };
+    for (let at = top; at <= bottom; at++) {
+      const { cells, wrapped } = row(at);
+      const before = at > top && row(at - 1).cells.at(-1);
+      const [first] = cells;
+      // A wide character that did not fit any more leaves one cell free.
+      const isCut = before && wrapped && first.start.x === 1 && before.end.x + first.end.x > terminal.cols;
+      if (before && !isCut) put(' ', before);
+      for (const item of cells) put(item.text, item);
+    }
+    return { text, positions, top, bottom };
+  }
+
+  const api = { cutTokens, paragraphOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CutRows = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '27 December 2026, 12:00', entries: [
+    { id: 'names-in-folder', group: 'files', text: 'Open a file by its bare name when the text beside it says the folder; an Excel or Word file opens in its program.', where: 'File names in a terminal, a message or a note', also: 'link click xlsx docx report spaces' },
+  ] },
   { title: '25 December 2026, 08:30', entries: [
     { id: 'workflow-page', group: 'sessions', text: 'See what a workflow is for, how each of its phases goes and what came out, and go from there to each agent.', where: 'Click a workflow on the card of its session, or its name on the Agents page', also: 'progress result log error subagents overview dig details' },
     { id: 'planned-agents', group: 'sessions', text: 'See how far a workflow really is: the bar runs to the number of agents its session says it will start.', where: 'The card of the session. The session says it with plannedAgents in the args of the workflow', also: 'total progress percent almost done' },

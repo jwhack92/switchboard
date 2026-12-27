@@ -12,8 +12,8 @@
 // stat, not a wrong file.
 (function (root) {
   // How a name can be written otherwise, and names that the edge of the window cut.
-  const { readings, choose, unbalanced } = typeof module !== 'undefined' && module.exports ? require('./reference-shapes.js') : root.ReferenceShapes;
-  const { cutTokens } = typeof module !== 'undefined' && module.exports ? require('./cut-rows.js') : root.CutRows;
+  const { readings, choose, unbalanced, placesNamed } = typeof module !== 'undefined' && module.exports ? require('./reference-shapes.js') : root.ReferenceShapes;
+  const { cutTokens, paragraphOf } = typeof module !== 'undefined' && module.exports ? require('./cut-rows.js') : root.CutRows;
   const ABSOLUTE = /^(?:\/(?![/\\])|~[/\\]|[a-z]:[/\\]|(?:file|vscode|vscode-insiders|cursor|windsurf):\/\/)/i;
   // `:12`, `:12:3`, `:300-320` or `#L10-L20` after a name.
   const LOCATION = /(?::\d+(?::\d+)?(?:-\d+(?::\d+)?)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/i;
@@ -101,6 +101,31 @@
     return { text, positions, first, cols: terminal.cols, buffer };
   }
 
+  // The places that the text of a row names, for the names in it that have none:
+  // `near` are those of its own paragraph, `around` those of the rows beside it.
+  const ROWS_AROUND = 12;
+  const MOST_AROUND = 8;
+  function placesFor(terminal, y, paragraph) {
+    const buffer = terminal.buffer.active;
+    // One that the edge cut is there whole and in halves, which are hardly ever a folder.
+    const named = (rows, text) => placesNamed([...rows.flatMap(row => cutTokens(terminal, row)).flatMap(cut => findReadings(cut.text)), ...findReadings(text)]);
+    const { top, bottom } = paragraph || { top: y, bottom: y };
+    const rows = [];
+    for (let at = top; at <= bottom; at++) if (/[\\/]/.test(buffer.getLine(at - 1)?.translateToString(true))) rows.push(at);
+    const near = rows.length ? named(rows, paragraph?.text || '') : [];
+    const around = [];
+    for (let step = 1; step <= ROWS_AROUND && around.length < MOST_AROUND; step++) {
+      for (const at of [top - step, bottom + step]) {
+        const text = at >= 1 ? buffer.getLine(at - 1)?.translateToString(true) : '';
+        if (!text || !/[\\/]/.test(text)) continue;
+        for (const place of named([at], text)) {
+          if (ABSOLUTE.test(place) && !near.includes(place) && !around.includes(place)) around.push(place);
+        }
+      }
+    }
+    return { ...(near.length ? { near } : {}), ...(around.length ? { around: around.slice(0, MOST_AROUND) } : {}) };
+  }
+
   // Open the file an answer names, or ask which one when it names several.
   // The session is read at click time, not at creation: a session's id is
   // replaced once the real one is detected and again on a fork (public/app.js
@@ -139,26 +164,31 @@
           const at = place => (place ? place.y * (terminal.cols + 1) + place.x : NaN);
           return { reference, range, start: at(range.start), end: at(range.end) + 1 };
         });
+        const paragraph = paragraphOf(terminal, y);
+        const isBroken = match => match.range.start?.y !== match.range.end?.y;
+        // With the whole paragraph: a name with spaces can go over two rows, and whether it is one is seen best there.
+        const spaced = paragraph ? placed(paragraph, findReadings(paragraph.text)).filter(match => /\s/.test(match.reference)) : [];
         const matches = [
-          ...cuts.flatMap(cut => placed(cut, findReadings(cut.text)).filter(match => match.range.start?.y !== match.range.end?.y)),
+          ...cuts.flatMap(cut => placed(cut, findReadings(cut.text)).filter(isBroken)),
+          ...spaced,
           ...placed(context, findReadings(context.text)),
         ].filter(match => match.range.start?.y <= y && match.range.end?.y >= y).slice(0, MAX_READINGS);
         const scope = getContext();
         const scopeKey = JSON.stringify(scope);
-        const askBatch = references => {
-          const key = JSON.stringify([scopeKey, references]);
+        const askBatch = (references, about) => {
+          const key = JSON.stringify([about, references]);
           let cached = cache.get(key);
           if (!cached || cached.until < Date.now()) {
-            const promise = Promise.resolve().then(() => resolve(references, scope)).catch(() => []);
+            const promise = Promise.resolve().then(() => resolve(references, about)).catch(() => []);
             cached = { promise, until: Date.now() + 1500 };
             cache.set(key, cached);
             if (cache.size > 128) cache.delete(cache.keys().next().value);
           }
           return cached.promise;
         };
-        const ask = async references => {
+        const ask = async (references, about) => {
           const batches = [];
-          for (let i = 0; i < references.length; i += BATCH) batches.push(askBatch(references.slice(i, i + BATCH)).then(all => all || []));
+          for (let i = 0; i < references.length; i += BATCH) batches.push(askBatch(references.slice(i, i + BATCH), about).then(all => all || []));
           return (await Promise.all(batches)).flat();
         };
         const unchanged = () => {
@@ -166,7 +196,8 @@
           const current = logicalLine(terminal, y);
           return !!current && current.text === context.text &&
             current.first === context.first && current.cols === context.cols && current.buffer === context.buffer
-            && JSON.stringify(cutTokens(terminal, y)) === JSON.stringify(cuts);
+            && JSON.stringify(cutTokens(terminal, y)) === JSON.stringify(cuts)
+            && (!matches.some(isBroken) || paragraphOf(terminal, y)?.text === paragraph?.text);
         };
         const isThere = ({ reference }) => !!(targets.get(reference)?.filePath || targets.get(reference)?.choices?.length);
         const linksFor = targets => choose(matches, isThere).map(match => {
@@ -188,7 +219,9 @@
         const groups = [true, false].map(absolute => [...new Set(matches.map(match => match.reference))]
           .filter(reference => ABSOLUTE.test(reference) === absolute));
         const targets = new Map();
-        const asked = groups.map(references => ask(references).then(answers =>
+        // A full path needs no place to lie in.
+        const places = groups[1].length ? placesFor(terminal, y, paragraph) : {};
+        const asked = groups.map((references, n) => ask(references, n ? { ...scope, ...places } : scope).then(answers =>
           references.forEach((reference, index) => targets.set(reference, answers?.[index]))));
         const all = Promise.all(asked);
         let replied = false;
@@ -314,7 +347,7 @@
     };
   }
 
-  const api = { findFileReferences, findReadings, chooseReadings: choose, createFileLinkProvider, createLinkHandler, createTooltip, formatTarget };
+  const api = { findFileReferences, findReadings, chooseReadings: choose, placesNamed, createFileLinkProvider, createLinkHandler, createTooltip, formatTarget };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.TerminalFileLinks = api;
 })(typeof window !== 'undefined' ? window : globalThis);
