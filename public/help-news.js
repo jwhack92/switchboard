@@ -27,6 +27,13 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '27 December 2026, 18:00', entries: [
+    { id: 'folder-up', group: 'files', text: 'Go up from the folder of a session, as far as the drive, and back to its folder with one click.', where: 'Files in the terminal header: the arrow up, the row .. and the house in front of the path', key: 'file-up', show: 'folder', also: 'parent directory above navigate home explorer' },
+    { id: 'folder-path', group: 'files', text: 'Type or paste a path to go to a folder or file, or click any part of the path to go there.', where: 'Files in the terminal header: click beside the path', key: 'file-path', show: 'folder', also: 'address bar breadcrumb location directory' },
+    { id: 'folder-sort', group: 'files', text: 'Sort the files beside a terminal by name, date or size; what changes on disk appears by itself.', where: 'Files in the terminal header: Name, Changed and Size over the list', show: 'folder', also: 'order latest modified biggest columns refresh' },
+    { id: 'folder-by-hand', group: 'files', text: 'Make, rename and delete files beside a terminal, and start a session in any folder you see there.', where: 'Files in the terminal header: right click on a row, or below the rows', key: 'file-menu', show: 'folder', also: 'create trash recycle bin context' },
+    { id: 'folder-outside', group: 'files', text: 'Open a workbook or another file without a preview in its own program with one click in the list.', where: 'Files in the terminal header', show: 'folder', also: 'excel word default application xlsx docx' },
+  ] },
   { title: '25 December 2026, 08:30', entries: [
     { id: 'workflow-page', group: 'sessions', text: 'See what a workflow is for, how each of its phases goes and what came out, and go from there to each agent.', where: 'Click a workflow on the card of its session, or its name on the Agents page', also: 'progress result log error subagents overview dig details' },
     { id: 'planned-agents', group: 'sessions', text: 'See how far a workflow really is: the bar runs to the number of agents its session says it will start.', where: 'The card of the session. The session says it with plannedAgents in the args of the workflow', also: 'total progress percent almost done' },

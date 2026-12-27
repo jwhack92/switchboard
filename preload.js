@@ -794,6 +794,9 @@ contextBridge.exposeInMainWorld('api', {
   // partial list read as the whole folder.
   listProjectDirectory: (projectPath, relativePath) =>
     ipcRenderer.invoke('list-project-directory', projectPath, relativePath),
+  // The folder that the file panel has on screen, or null: main says when something in it changes (folder-look.js).
+  folderOnScreen: (folder) => ipcRenderer.send('folder-on-screen', folder),
+  onFolderOnScreenChanged: (callback) => ipcRenderer.on('folder-on-screen-changed', (_event, folder) => callback(folder)),
   // options: { asText } as for readFileForPanel.
   readProjectFile: (projectPath, relativePath, options) =>
     ipcRenderer.invoke('read-project-file', projectPath, relativePath, options),

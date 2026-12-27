@@ -37,6 +37,13 @@
   const open = filePath => run(root.api.openInDefaultProgram, filePath);
   const show = filePath => run(root.api.showFileInFolder, filePath);
 
+  /** Opens a file the viewer does not show in its usual program. Answers why not, when main does not allow it, or null. */
+  async function openOrWhy(filePath) {
+    if (!await root.api.canOpenInDefaultProgram(filePath).catch(() => false)) return 'It has no preview, and Switchboard starts no program for this kind of file.';
+    await open(filePath);
+    return null;
+  }
+
   /** The editors as rows: the one used last by its name, the others behind one row. */
   function editorItems({ editors, chosen }, filePath, line, first) {
     const row = ({ id, name }, label) => ({ label, onClick: () => run(file => root.api.openInEditor({ filePath: file, line, editor: id }), filePath) });
@@ -146,7 +153,7 @@
     return group;
   }
 
-  const api = { showFileMenu, showTextMenu, showOpenMenu, lineInView, openFolder, outsideButtons, relativePath, copyItems };
+  const api = { showFileMenu, showTextMenu, showOpenMenu, lineInView, openFolder, outsideButtons, relativePath, copyItems, show, openOrWhy };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FileMenu = api;
 })(typeof window !== 'undefined' ? window : globalThis);

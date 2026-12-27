@@ -225,9 +225,10 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  * @param {boolean} opts.back         - Make a back button, hidden until wanted
  * @param {boolean} opts.forward      - Make a forward button, hidden until wanted
  * @param {boolean} opts.folder       - Make a button for the file's folder
+ * @param {boolean} opts.up           - Make a button for the folder above, hidden until wanted
+ * @param {boolean} opts.home         - Make a button for the session's folder, hidden until wanted
  * @param {boolean} opts.find         - Show a find button
  * @param {boolean} opts.symbols      - Show a button for "go to symbol"
- * @param {boolean} opts.refresh      - Show a refresh button
  * @param {boolean} opts.open         - Show "Open…", the ways out of the app
  * @param {boolean} opts.more         - Show a "..." button for a menu
  *
@@ -246,12 +247,13 @@ function toggleMarkdownPreview({ editorEl, previewEl, toggleBtn, editorView, isP
  *   .backBtn      - Back button (or null)
  *   .forwardBtn   - Forward button (or null)
  *   .folderBtn    - Folder button (or null)
+ *   .upBtn        - Up button (or null)
+ *   .homeBtn      - Button of the session's folder (or null)
  *   .findBtn      - Find button (or null)
  *   .symbolBtn    - Go to symbol button (or null)
- *   .refreshBtn   - Refresh button (or null)
  *   .openBtn      - "Open…" button (or null)
  *   .moreBtn      - Menu button (or null)
- *   .setNav({ back, forward, folder })
+ *   .setNav({ back, forward, folder, up, home })
  *   .setTitle(text)
  *   .setPath(text)
  *   .setWrapMode(active)
@@ -272,7 +274,7 @@ function createViewerToolbar(opts = {}) {
     parent.appendChild(element);
     return element;
   };
-  const historyEl = opts.back || opts.forward || opts.folder ? group(infoEl, 'viewer-toolbar-history') : null;
+  const historyEl = opts.back || opts.forward || opts.folder || opts.up ? group(infoEl, 'viewer-toolbar-history') : null;
 
   const navButton = (wanted, className, title, icon, key = null, n = 0) => {
     if (!wanted) return null;
@@ -288,6 +290,8 @@ function createViewerToolbar(opts = {}) {
   const backBtn = navButton(opts.back, 'viewer-back-btn', 'Back', window.ICONS.back, 'back');
   const forwardBtn = navButton(opts.forward, 'viewer-forward-btn', 'Forward', window.ICONS.forward, 'back', 1);
   const folderBtn = navButton(opts.folder, 'viewer-folder-btn', 'Open this folder', window.ICONS.folder);
+  const upBtn = navButton(opts.up, 'viewer-up-btn', 'Up to the folder above', window.ICONS.up, 'file-up');
+  const homeBtn = navButton(opts.home, 'viewer-home-btn', 'The folder of the session', window.ICONS.home);
 
   const titleEl = document.createElement('span');
   titleEl.className = 'viewer-toolbar-title';
@@ -353,7 +357,6 @@ function createViewerToolbar(opts = {}) {
   outlineBtn?.setAttribute('aria-haspopup', 'menu');
   const findBtn = iconButton(opts.find, 'viewer-find-btn', 'Find', window.ICONS.find, 'find');
   const symbolBtn = iconButton(opts.symbols, 'viewer-symbol-btn', 'Go to symbol', window.ICONS.symbol, 'go-to-symbol');
-  const refreshBtn = iconButton(opts.refresh, 'viewer-refresh-btn', 'Refresh', window.ICONS.refresh, 'file-refresh');
 
   let wrapBtn = null;
   if (opts.wrap) {
@@ -432,20 +435,22 @@ function createViewerToolbar(opts = {}) {
     backBtn,
     forwardBtn,
     folderBtn,
+    upBtn,
+    homeBtn,
     findBtn,
     symbolBtn,
-    refreshBtn,
     openBtn,
     moreBtn,
 
     /** For an owner with a history: what can be done now. */
-    setNav({ back, forward, folder }) {
-      for (const [button, on] of [[backBtn, back], [forwardBtn, forward]]) {
+    setNav({ back, forward, folder, up, home }) {
+      for (const [button, on] of [[backBtn, back], [forwardBtn, forward], [upBtn, up]]) {
         if (!button) continue;
         button.style.display = '';
         button.disabled = !on;
       }
       if (folderBtn) folderBtn.style.display = folder ? '' : 'none';
+      if (homeBtn) homeBtn.style.display = home ? '' : 'none';
     },
 
     setTitle(text) { titleEl.textContent = titleEl.title = text; },

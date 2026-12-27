@@ -35,7 +35,7 @@ async function panelPage() {
   page.window.applyProjectFileAction = async () => { page.told++; };
   page.api.onFindInFiles = () => {};
   page.eval('var messageAllList = []'); // link-again.js
-  page.run('file-actions.js', 'diff-draft.js', 'diff-follow.js', 'file-renames.js', 'panel-tabs.js', 'find-matches.js', 'file-browser.js', 'find-in-files.js', 'recent-files.js', 'link-again.js', 'file-panel.js');
+  page.run('file-actions.js', 'diff-draft.js', 'diff-follow.js', 'file-renames.js', 'panel-tabs.js', 'find-matches.js', 'file-browser.js', 'folder-path.js', 'panel-by-hand.js', 'find-in-files.js', 'recent-files.js', 'link-again.js', 'file-panel.js');
   page.eval('initFilePanel()');
   page.viewer = page.eval('fpViewerPanel');
   page.go = async (id) => { page.eval(`switchPanel(${JSON.stringify(id)})`); await page.settle(); };

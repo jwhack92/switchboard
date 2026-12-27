@@ -49,7 +49,8 @@ let diffFollow = null;
 // Project file browser DOM
 let browserToolbar = null;
 let folderList = null;
-let browserListEl = null;
+let browserHeadEl = null;
+let folderPath = null;
 let filesToggleEl = null;
 
 // One width for all sessions: the last one dragged.
@@ -147,11 +148,18 @@ function initFilePanel() {
   browserContainer.style.display = 'none';
   filePanelContentEl.appendChild(browserContainer);
 
-  browserToolbar = createPanelToolbar({ refresh: true });
+  browserToolbar = createPanelToolbar({ up: true, home: true });
   browserToolbar.setTitle('Files');
   browserContainer.appendChild(browserToolbar.el);
+  const pathNoteEl = document.createElement('div');
+  pathNoteEl.className = 'folder-path-note';
+  pathNoteEl.setAttribute('role', 'alert');
+  browserContainer.appendChild(pathNoteEl);
 
-  browserListEl = document.createElement('div');
+  browserHeadEl = document.createElement('div');
+  browserHeadEl.className = 'file-browser-head';
+  browserContainer.appendChild(browserHeadEl);
+  const browserListEl = document.createElement('div');
   browserListEl.className = 'file-browser-list';
   browserContainer.appendChild(browserListEl);
   const browserFootEl = document.createElement('div');
@@ -161,6 +169,7 @@ function initFilePanel() {
   folderList = window.FileBrowser.createFileBrowser({
     listEl: browserListEl,
     footEl: browserFootEl,
+    headEl: browserHeadEl,
     document,
     platform: window.api.platform,
     storage: localStorage,
@@ -169,16 +178,32 @@ function initFilePanel() {
       const state = filePanelState.get(currentPanelSessionId);
       return !!state && isOnScreen(state, tab);
     },
-    openDir: (root, path) => openFileBrowser(currentPanelSessionId, path, { root, focus: true }),
-    openFile: (root, path) => {
-      openProjectFile(currentPanelSessionId, root, path);
-      // The list is hidden now; the panel keeps the keyboard.
-      filePanelEl.focus();
-    },
+    openDir: (root, path) => openFolderInPanel(currentPanelSessionId, path ? below(root, path) : root),
+    openAbove: folder => openFolderInPanel(currentPanelSessionId, folder),
+    openFile: openListedFile,
+    openOutside: filePath => window.FileMenu.openOrWhy(filePath),
+    showInFolder: filePath => window.FileMenu.show(filePath),
+    menu: showEntryMenu,
     leave: focusTerminal,
     openPath: lastShownFile,
+    isBusy: () => window.PanelByHand.busy(),
   });
-  browserToolbar.refreshBtn.addEventListener('click', () => folderList.refresh());
+  folderPath = window.FolderPath.createPathField({
+    document, platform: window.api.platform, pathEl: browserToolbar.pathEl, noteEl: pathNoteEl,
+    folder: () => folderOf(folderOnScreen()), go: goToPath, leave: () => folderList.focus(),
+  });
+  window.PanelByHand.bind({
+    list: folderList, listEl: browserListEl, openFile: openListedFile,
+    place: () => { const tab = folderOnScreen(); return tab && { root: tab.root, path: tab.path }; },
+    home: () => sessionProjectPath(currentPanelSessionId),
+  });
+  // With the key on the button the keyboard stays there, to go up further.
+  browserToolbar.upBtn.addEventListener('click', event => { folderList.goUp(); if (!event.detail) browserToolbar.upBtn.focus(); });
+  browserToolbar.homeBtn.addEventListener('click', event => pickRoot(event, currentPanelSessionId, sessionRoots(currentPanelSessionId), sessionProjectPath(currentPanelSessionId)));
+  browserContainer.addEventListener('keydown', folderKeys);
+  window.api.onFolderOnScreenChanged?.(folder => { if (folder === lookedAt) folderList.refresh(); });
+  // Nobody sees the list of a hidden window. It is read again when it is seen.
+  document.addEventListener('visibilitychange', () => { if (lookAtFolder() && !document.hidden) folderList.refresh(); });
   window.FindInFiles.onFindKey(browserContainer, () => shownFinder?.focus());
   window.FindInFiles.onReplaceKey(browserContainer, () => shownFinder?.replace());
 
@@ -247,15 +272,54 @@ function showTabMenu(tab, position, before = [], after = []) {
   const roots = sessionRoots(currentPanelSessionId);
   const onScreen = tab === filePanelState.get(currentPanelSessionId).tabs.active;
   if (tab.type !== 'folder') return window.FileMenu.showFileMenu(tab.filePath, position, { roots, before, beside: window.FileToPrompt.items(currentPanelSessionId, tab.filePath, onScreen && tab.type === 'file' && !tab.dirty ? fpViewerPanel : null).concat(window.FileSessions.item(tab.filePath, position)), after, line: !onScreen ? null : tab.type === 'diff' ? window.FileMenu.lineInView(tab.editorView?.b || tab.editorView) : fpViewerPanel.lineInView() });
-  const folder = tab.path ? below(tab.root, tab.path) : tab.root;
   return showContextMenu([
-    ...before,
-    { label: 'Open folder', icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
-    ...window.FileToPrompt.items(currentPanelSessionId, folder),
-    { sep: true },
-    ...window.FileMenu.copyItems(folder, roots),
+    ...before, before.length ? { sep: true } : null,
+    // What is done in the list, when it is the list one sees.
+    ...(onScreen ? [...window.PanelByHand.menuRows(null).make, { sep: true }, ...listItems(), { sep: true }] : []),
+    ...folderItems(folderOf(tab), roots),
     after.length ? { sep: true } : null, ...after,
   ], position);
+}
+
+const FILE_MANAGER = { win32: 'Explorer', darwin: 'Finder' }[window.api.platform] || 'the file manager';
+
+/** Where a folder goes from here, and its path. */
+const folderItems = (folder, roots, label = 'Open folder') => [
+  { label, icon: window.ICONS.outside(14), onClick: () => window.FileMenu.openFolder(folder) },
+  { label: 'New session here', icon: window.ICONS.claude(14), onClick: () => startSessionIn(folder) },
+  ...window.FileToPrompt.items(currentPanelSessionId, folder),
+  { sep: true },
+  ...window.FileMenu.copyItems(folder, roots),
+];
+
+const listItems = () => [
+  { label: 'Sort by', submenu: window.FileBrowser.COLUMNS.map(([id, label]) => window.ViewMenu.dot(label, folderList.sort().by === id, () => folderList.sortBy(id))) },
+  { label: 'Go to a path…', hint: window.api.platform === 'darwin' ? 'Cmd+L' : 'Ctrl+L', onClick: () => folderPath.open() },
+  { label: 'Refresh', icon: window.ICONS.refresh(14), hint: 'F5', onClick: () => folderList.refresh() },
+];
+
+/** The menu of a row of the folder list; beside the rows, that of the folder. */
+function showEntryMenu(entry, position) {
+  const tab = folderOnScreen();
+  if (!tab) return null;
+  if (!entry) return showTabMenu(tab, position);
+  const roots = sessionRoots(currentPanelSessionId);
+  const path = below(tab.root, entry.relativePath);
+  const { make, change, end } = window.PanelByHand.menuRows(entry);
+  const byHand = [{ label: 'New', submenu: make }, ...change, ...end];
+  const open = { label: 'Open', onClick: () => folderList.open(entry) };
+  if (entry.type === 'directory') return showContextMenu([open, ...folderItems(path, roots, `Open in ${FILE_MANAGER}`), { sep: true }, ...byHand], position);
+  return window.FileMenu.showFileMenu(path, position, {
+    roots, before: entry.viewable || entry.isLong || entry.isLink ? [open] : [], after: byHand,
+    beside: [...window.FileToPrompt.items(currentPanelSessionId, path), window.FileSessions.item(path, position)],
+  });
+}
+
+function startSessionIn(folder) {
+  return launchInView(async () => {
+    const target = { projectPath: folder };
+    await launchNewSession(target, await resolveDefaultSessionOptions(target));
+  });
 }
 
 /** What only a tab of the strip has. */
@@ -460,7 +524,7 @@ function showFinder(state, tab) {
   if (tab?.type === 'folder') {
     next = finderOf(state);
     next.setFolder(tab.root);
-    next.mount(document.getElementById('file-panel-browser'), browserListEl);
+    next.mount(document.getElementById('file-panel-browser'), browserHeadEl);
   } else if (tab?.fromFinder && state.finder) {
     next = state.finder;
     next.mount(filePanelContentEl, filePanelContentEl.firstChild);
@@ -518,12 +582,19 @@ function showPath(toolbar, filePath) {
   else drawCrumbs(toolbar, crumb, sessionId, roots);
 }
 
+/** The path of the folder list, from the drive on: every folder of it can be opened. */
 function showFolderPath(tab) {
-  const roots = sessionRoots(currentPanelSessionId);
-  const inside = tab.path ? `${tab.root.replace(/[\\/]+$/, '')}/${tab.path}` : tab.root;
-  const crumb = window.FileBrowser.breadcrumbFor(inside, [{ path: tab.root }], window.api.platform);
-  if (!crumb) browserToolbar.setPath(tab.path || '.');
-  else drawCrumbs(browserToolbar, crumb, currentPanelSessionId, roots);
+  const sessionId = currentPanelSessionId;
+  const crumb = window.FileBrowser.wholePath(folderOf(tab), window.api.platform);
+  if (!crumb) return browserToolbar.setPath(folderOf(tab));
+  const open = folder => openFolderInPanel(sessionId, folder);
+  window.FileBrowser.renderBreadcrumb(browserToolbar, crumb, {
+    document,
+    onFolder: open,
+    onRoot: () => open(crumb.root.path),
+    onMore: (event, folders) => showContextMenu(folders.map(({ name, path }) => (
+      { label: name, icon: window.ICONS.folder(14), onClick: () => open(path) })), { anchor: event.currentTarget }),
+  });
 }
 
 function drawCrumbs(toolbar, crumb, sessionId, roots) {
@@ -960,10 +1031,11 @@ async function openFileInPanel(sessionId, filePath, target) {
 
 // ── Project File Browser ────────────────────────────────────────────
 //
-// Session-scoped: the root is the session's own project path, and every path
-// crossing IPC is RELATIVE to it. project-files.js resolves and re-checks it
-// against that root (resolveProjectEntry), so a `..` or a symlink out of the
-// tree is refused in the main process rather than trusted from here.
+// The root is one of the session's folders, or the folder itself when it is in
+// none of them, and every path crossing IPC is RELATIVE to it. project-files.js
+// resolves and re-checks it against that root (resolveProjectEntry), so a `..`
+// or a symlink out of the tree is refused in the main process rather than
+// trusted from here.
 
 /**
  * The project root for a session, or '' if it has none yet.
@@ -1004,6 +1076,57 @@ function openFolderInPanel(sessionId, folder, { focus = true } = {}) {
   openFileBrowser(sessionId, crumb?.segments.at(-1)?.path || '', { root: crumb ? crumb.root.path : folder, focus });
 }
 
+const folderOf = tab => (tab ? (tab.path ? below(tab.root, tab.path) : tab.root) : '');
+
+/** The tab of the folder list, when that is what the panel shows. */
+function folderOnScreen() {
+  const tabs = filePanelState.get(currentPanelSessionId)?.tabs;
+  return tabs?.visible && tabs.active?.type === 'folder' ? tabs.active : null;
+}
+
+let lookedAt = null;
+
+/** Main says when something in the folder on screen changes (folder-look.js). Answers that folder. */
+function lookAtFolder() {
+  const folder = document.hidden ? null : folderOf(folderOnScreen()) || null;
+  if (folder !== lookedAt) window.api.folderOnScreen?.(folder);
+  lookedAt = folder;
+  return folder;
+}
+
+/** What the folder list does with the keyboard anywhere in it, also on a button. */
+function folderKeys(event) {
+  const mod = window.api.platform === 'darwin' ? event.metaKey : event.ctrlKey;
+  if (event.defaultPrevented || event.shiftKey) return;
+  if (event.altKey && !mod && event.key === 'ArrowUp') folderList.goUp();
+  else if (mod && !event.altKey && event.key.toLowerCase() === 'l') folderPath.open();
+  else return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
+function openListedFile(root, path) {
+  openProjectFile(currentPanelSessionId, root, path);
+  // The list is hidden now; the panel keeps the keyboard.
+  filePanelEl.focus();
+}
+
+/** Opens the folder or the file of a path that was typed. Answers what is wrong with it, or null. */
+async function goToPath(path) {
+  const sessionId = currentPanelSessionId;
+  let answer;
+  try { answer = await window.api.listProjectDirectory(path, ''); } catch (err) { answer = { ok: false, error: err.message }; }
+  if (sessionId !== currentPanelSessionId || !folderOnScreen()) return null;
+  if (answer.ok) openFolderInPanel(sessionId, path);
+  else if (answer.code === 'NOT_A_FOLDER') {
+    openFileInPanel(sessionId, path);
+    filePanelEl.focus();
+  } else return /^ENOENT\b/.test(answer.error) ? 'There is no folder or file with this path.' : answer.error;
+  // Also when it is the folder that is on screen.
+  folderPath.close();
+  return null;
+}
+
 /** The folder of the file on screen, or the launch folder. */
 function openCurrentFolder() {
   const tab = filePanelState.get(currentPanelSessionId)?.tabs.active;
@@ -1042,8 +1165,9 @@ function focusTerminal() {
   if (entry) focusSessionView(entry);
 }
 
+/** folder: a drive or "/" too, which end with their separator. */
 const below = (folder, relativePath) => (folder.includes('\\')
-  ? `${folder}\\${relativePath.replace(/\//g, '\\')}` : `${folder}/${relativePath}`);
+  ? `${folder.replace(/\\+$/, '')}\\${relativePath.replace(/\//g, '\\')}` : `${folder.replace(/\/+$/, '')}/${relativePath}`);
 
 // The first read goes through read-project-file, which keeps the path inside
 // the project; its tab is keyed by the absolute path like any other.
@@ -1132,6 +1256,14 @@ function ideEmulationItems(sessionId) {
 
 // ── Panel Rendering ─────────────────────────────────────────────────
 
+let listedFolder = '';
+
+/** The path does not lead to the session's folder, or the session has several. */
+function isAwayFromHome(tab) {
+  const roots = sessionRoots(currentPanelSessionId);
+  return roots.length > 1 || !window.FileBrowser.breadcrumbFor(folderOf(tab), roots, window.api.platform);
+}
+
 /** Draw the current session's active tab, or hide the panel. */
 function renderPanel() {
   if (!filePanelEl) return;
@@ -1141,6 +1273,12 @@ function renderPanel() {
   if (shownTab && shownTab !== tab) leaveShown();
   diffFollow.show(tab?.type === 'diff' ? tab : null);
   showFinder(state, tab);
+  lookAtFolder();
+  if (tab?.type !== 'folder' || folderOf(tab) !== listedFolder) {
+    folderPath.close();
+    window.PanelByHand.close();
+  }
+  listedFolder = folderOf(tab?.type === 'folder' ? tab : null);
   if (!tab) {
     hidePanel();
     return;
@@ -1158,10 +1296,10 @@ function renderPanel() {
     renderDiffContent(tab);
   } else if (tab.type === 'folder') {
     showView('file-panel-browser');
-    browserToolbar.setNav(historyState());
-    browserToolbar.setTitle(basename(tab.root));
+    browserToolbar.setTitle(basename(folderOf(tab)));
     showFolderPath(tab);
     folderList.show(tab);
+    browserToolbar.setNav({ ...historyState(), up: folderList.canGoUp(), home: isAwayFromHome(tab) });
   } else {
     renderFileTab(state, tab);
   }
