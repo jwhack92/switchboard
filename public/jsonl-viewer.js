@@ -724,7 +724,7 @@ function watchJsonlReferences() {
       return { sessionId: jsonlSessionId, ...(node?.dataset.cwd ? { cwd: node.dataset.cwd } : {}) };
     },
     anchorScope: element => element.closest('.jsonl-entry') || jsonlViewerBody,
-    open: openInJsonlDrawer,
+    open: target => window.FileMenu?.openedOutside(target.filePath) || openInJsonlDrawer(target),
     notice: showJsonlNotice,
   });
   return jsonlRefs;
