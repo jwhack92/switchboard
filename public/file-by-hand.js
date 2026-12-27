@@ -10,6 +10,7 @@
 //                                go in front of `before`
 //   markRow(row, project)        for each row that is drawn
 //   menuRows(entry)              { change, end }: rows for the menu of a file (file-actions.js)
+//   binQuestion(name, found)     { text, title }: what is asked before something goes to the recycle bin
 //   busy()                       a name is being typed or a row dragged: nothing
 //                                may draw the list anew under it
 //
@@ -338,15 +339,8 @@
 
   // --- The recycle bin --------------------------------------------------------
 
-  async function toBin(project, rel) {
-    const name = nameOf(rel);
-    const found = await ask(project, rel, 'look');
-    if (!found.ok) {
-      await reread(project);
-      goTo(project, rel);
-      if (found.code === 'gone') say(found.error); else await refuse('Not moved', found.error);
-      return;
-    }
+  /** What is asked before something goes there. `found`: what main says of it. The file panel asks it too. */
+  function binQuestion(name, found) {
     const lines = [];
     if (found.isFolder) {
       lines.push(found.more ? `More than ${count(found.files, 'file')} are in it.`
@@ -358,7 +352,20 @@
     if (unsaved.length) {
       lines.push(`Text in ${unsaved.slice(0, 5).map(quoted).join(', ')}${unsaved.length > 5 ? ` and ${unsaved.length - 5} more` : ''} is not saved, and is lost.`);
     }
-    if (!await confirmDialog(lines.join('\n'), { title: `Move ${quoted(name)} to the ${bin}?`, confirm: moveToBin, danger: true })) return;
+    return { text: lines.join('\n'), title: `Move ${quoted(name)} to the ${bin}?` };
+  }
+
+  async function toBin(project, rel) {
+    const name = nameOf(rel);
+    const found = await ask(project, rel, 'look');
+    if (!found.ok) {
+      await reread(project);
+      goTo(project, rel);
+      if (found.code === 'gone') say(found.error); else await refuse('Not moved', found.error);
+      return;
+    }
+    const { text, title } = binQuestion(name, found);
+    if (!await confirmDialog(text, { title, confirm: moveToBin, danger: true })) return;
 
     const rows = [...shown.list.querySelectorAll('.ws-file-row')];
     const at = rows.findIndex((row) => row.dataset.rel === rel);
@@ -566,5 +573,5 @@
   // A drag from outside that is given up says nothing either.
   document.addEventListener('pointermove', () => { stopDrag(); markDrop(null); });
 
-  window.FilesByHand = { bind, markRow, menuRows, busy };
+  window.FilesByHand = { bind, markRow, menuRows, busy, binQuestion };
 })();

@@ -4,6 +4,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { cut, load } = require('../test-support/source-cut');
 const { createFolderTold } = require('../folder-told');
@@ -145,7 +147,7 @@ test('a share that goes away while a folder is listed ends the list with the rea
   let left = 4;   // questions it still answers
   const looked = [];
   const names = Array.from({ length: 50 }, (_, i) => `f${i}`);
-  const stat = { isDirectory: () => false, isFile: () => true, size: 1 };
+  const stat = { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false, size: 1 };
   const context = load(cut('main.js', 'const MAX_BROWSER_ENTRIES = 2000;', "ipcMain.handle('list-project-directory'"), {
     file: 'main.js',
     globals: {
@@ -160,4 +162,26 @@ test('a share that goes away while a folder is listed ends the list with the rea
   });
   await assert.rejects(context.listProjectDirectoryAsync('/share/p', ''), /cannot be reached/);
   assert.equal(looked.length, 4, 'the folder and three files');
+});
+
+test('a folder listing says when each entry changed, what is a link and which long text the viewer can show the end of', async (t) => {
+  const { isViewableFile, isLongText, resolveProjectEntry, MAX_PREVIEW_BYTES } = require('../project-files');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'listing-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const at = (name) => path.join(root, name);
+  fs.mkdirSync(at('docs'));
+  fs.symlinkSync(at('docs'), at('link'), 'junction');
+  fs.writeFileSync(at('a.txt'), 'words');
+  fs.utimesSync(at('a.txt'), 1000, 1000);
+  fs.writeFileSync(at('b.exe'), Buffer.from([77, 90, 0, 0]));
+  fs.writeFileSync(at('long.log'), Buffer.alloc(MAX_PREVIEW_BYTES + 1, 'words\n'));
+  const context = load(cut('main.js', 'const MAX_BROWSER_ENTRIES = 2000;', "ipcMain.handle('list-project-directory'"), {
+    file: 'main.js', globals: { path, Intl, fs, folderAccess: { mustAnswer: async () => {} }, resolveProjectEntry, isViewableFile, isLongText },
+  });
+  const { entries } = await context.listProjectDirectoryAsync(root, '');
+  const of = (name) => entries.find((entry) => entry.name === name);
+  assert.equal(of('a.txt').mtimeMs, 1000000);
+  assert.deepEqual([of('link').type, of('link').isLink, of('docs').isLink], ['other', true, undefined]);
+  assert.deepEqual(['a.txt', 'b.exe', 'long.log'].map((name) => [of(name).viewable, !!of(name).isLong]), [[true, false], [false, false], [false, true]]);
+  await assert.rejects(context.listProjectDirectoryAsync(root, 'a.txt'), { code: 'NOT_A_FOLDER' });
 });

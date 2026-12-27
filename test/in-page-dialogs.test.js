@@ -321,6 +321,8 @@ const QUESTIONS = {
     "if (!await confirmDialog(…, { title, confirm: moveToBin, danger: true })) return;",
     "const again = await confirmDialog(…, { title, confirm: 'Copy with a number', cancel: 'Leave out' });",
   ],
+  // The same in the folder list beside a terminal.
+  'panel-by-hand.js': ["if (!await confirmDialog(…, { title, confirm: moveToBin, danger: true })) return;"],
   // The question has the numbers; Undo is beside it, so it is not red.
   'replace-in-files.js': ["if (!await confirmDialog(…, { title, confirm: 'Replace' })) return;"],
   'saved-prompts.js': ["if (editing.isChanged() && !await confirmDialog(…, { title, confirm: 'Discard', danger: true })) return;"],
@@ -459,7 +461,7 @@ test('alertDialog is awaited where the next step has to wait, and called bare on
   // Nor a pull request that was not made, when its dialog was closed meanwhile.
   // Nor how several branches were brought up to date, when that dialog was closed meanwhile.
   // Of several attempts at one task: worktrees that were not made, and four on the way to keeping one.
-  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'branch-behind.js', 'change-undo.js', 'change-undo.js', 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(5).fill('projects-view.js'), 'pull-make.js', 'review-place.js', 'review-place.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'worktree-remove.js', 'worktree-remove.js']);
+  assert.deepEqual(files(uses.awaited), ['attempts-start.js', ...Array(4).fill('attempts.js'), 'branch-behind.js', 'change-undo.js', 'change-undo.js', 'failure-note.js', 'file-by-hand.js', 'file-menu.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'folder-moved.js', 'git-discard.js', 'git-edit.js', 'git-edit.js', 'git-file-viewer.js', 'git-land.js', 'git-stage.js', ...Array(6).fill('git-worktrees-view.js'), 'hide-undo.js', 'hide-undo.js', 'history-save.js', 'model-choice.js', 'panel-by-hand.js', 'pin-colors.js', 'plain-words.js', ...Array(4).fill('plans-memory-view.js'), 'project-git-view.js', 'project-undo.js', ...Array(5).fill('projects-view.js'), 'pull-make.js', 'review-place.js', 'review-place.js', 'scratch-session.js', 'session-delete.js', 'session-delete.js', 'session-keep.js', 'session-labels.js', 'set-aside.js', 'start-sets.js', 'task-runner.js', 'task-runner.js', 'worktree-remove.js', 'worktree-remove.js']);
 });
 
 test('index.html loads dialogs.js once, after terminal-diagnostics.js', () => {

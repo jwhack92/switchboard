@@ -28,6 +28,7 @@ class Element {
   }
   get firstChild() { return this.children[0] || null; }
   get offsetWidth() { return parseInt(this.style.width, 10) || 0; }
+  append(...nodes) { for (const node of nodes) this.appendChild(node); }
   appendChild(child) { child.parentElement?.removeChild(child); child.parentElement = this; this.children.push(child); return child; }
   insertBefore(child, before) {
     this.appendChild(child);
@@ -76,6 +77,8 @@ class Element {
   querySelector(selector) { return this.all(selector)[0] || null; }
   querySelectorAll(selector) { return this.all(selector); }
   focus() {}
+  scrollIntoView() {}
+  setSelectionRange() {}
 }
 
 /** A CodeMirror state: the text, the selection and what undo would go back to. */
