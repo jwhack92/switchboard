@@ -206,15 +206,17 @@ test('no emoji in the panel and the list', () => {
 // ── The list ────────────────────────────────────────────────────────
 
 function listPage({ folders, open = null, stored = {}, truncated } = {}) {
-  const page = { folders, listed: [], opened: [], entered: [], left: 0, held: new Map(), open, now: 0 };
+  const page = { folders, listed: [], opened: [], entered: [], above: [], outside: [], shownIn: [], menus: [], left: 0, held: new Map(), open, now: 0, busy: false };
   const storage = new Map(Object.entries(stored));
   page.listEl = new Element('div');
   page.footEl = new Element('div');
-  page.tab = { type: 'folder', root: 'C:\\w', path: '' };
+  page.headEl = new Element('div');
+  page.tab = { type: 'folder', root: 'C:\\', path: '' };
   page.current = true;
   const list = createFileBrowser({
     listEl: page.listEl,
     footEl: page.footEl,
+    headEl: page.headEl,
     document: { createElement: tag => new Element(tag) },
     platform: 'win32',
     storage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) },
@@ -223,7 +225,7 @@ function listPage({ folders, open = null, stored = {}, truncated } = {}) {
       page.listed.push(relative);
       const answer = () => {
         const entries = page.folders[relative];
-        if (!entries) return { ok: false, error: `ENOENT ${rootPath} ${relative}` };
+        if (!entries) return page.answers?.[relative] || { ok: false, error: `not read: ${rootPath} ${relative}` };
         return { ok: true, entries, total: truncated || entries.length, truncated: !!truncated };
       };
       if (!page.held.has(relative)) return Promise.resolve(answer());
@@ -231,7 +233,12 @@ function listPage({ folders, open = null, stored = {}, truncated } = {}) {
     },
     isCurrent: () => page.current,
     openDir: (_root, relative) => { page.tab.path = relative; page.pending = list.show(page.tab); },
+    openAbove: folder => { page.above.push(folder); Object.assign(page.tab, { root: folder, path: '' }); page.pending = list.show(page.tab); },
     openFile: (_root, relative) => page.opened.push(relative),
+    openOutside: async filePath => { page.outside.push(filePath); return page.problem || null; },
+    showInFolder: filePath => page.shownIn.push(filePath),
+    menu: (entry, position) => page.menus.push([entry?.name || null, position]),
+    isBusy: () => page.busy,
     leave: () => page.left++,
     openPath: () => page.open,
   });
@@ -359,7 +366,7 @@ test('an error shows the reason and Retry reads again', async () => {
   const page = listPage({ folders });
   await page.show();
   assert.deepEqual(page.rows(), []);
-  assert.match(page.footEl.all('.file-browser-error')[0].textContent, /ENOENT/);
+  assert.match(page.footEl.all('.file-browser-error')[0].textContent, /not read/);
   folders[''] = [file('a')];
   page.footEl.all('.file-browser-retry')[0].click();
   await tick();
@@ -368,15 +375,241 @@ test('an error shows the reason and Retry reads again', async () => {
 });
 
 test('the open file is marked and a cut listing says so', async () => {
-  const page = listPage({ folders: TREE, open: 'c:\\W\\src\\m.js', truncated: 2500 });
+  const page = listPage({ folders: TREE, open: 'c:\\SRC\\m.js', truncated: 2500 });
   await page.show('src');
   const marked = page.rows().filter(row => row.classList.contains('fb-open'));
   assert.deepEqual(marked.map(row => row.all('.file-browser-name')[0].textContent), ['m.js']);
   assert.equal(marked[0].attributes['aria-current'], 'true');
-  assert.equal(page.footEl.all('.file-browser-truncated')[0].textContent, 'Showing the first 2 of 2500 entries.');
+  assert.equal(page.footEl.all('.file-browser-truncated')[0].textContent, 'Showing the first 2 of 2500 entries by name.');
 });
 
 test('a size in words, as the list, the notice of a long file and the pictures of a diff show it', () => {
   const { formatBytes } = require('../public/file-browser');
   assert.deepEqual([12, 1536, 20480, 3 * 1048576, null].map(formatBytes), ['12 B', '1.5 KB', '20 KB', '3.0 MB', '']);
+});
+
+// ── Whole paths ─────────────────────────────────────────────────────
+
+test('the folder above, up to the drive, the share or "/"', () => {
+  const up = (path, platform = 'win32') => browser.parentFolder(path, platform);
+  assert.equal(up('C:\\w\\app'), 'C:\\w');
+  assert.equal(up('c:/w/app/'), 'C:\\w');
+  assert.equal(up('C:\\w'), 'C:\\', 'not "C:", which is where some program is on that drive');
+  assert.equal(up('C:\\'), null);
+  assert.equal(up('C:'), null);
+  assert.equal(up('\\\\nas\\share\\a'), '\\\\nas\\share');
+  assert.equal(up('\\\\nas\\share'), null);
+  assert.equal(up('/w/app', 'linux'), '/w');
+  assert.equal(up('/w', 'linux'), '/');
+  assert.equal(up('/', 'linux'), null);
+  assert.equal(up('w\\app'), null);
+});
+
+test('the breadcrumb of a whole path has every folder from the drive on', () => {
+  const parts = (path, platform) => { const { root, name, segments } = browser.wholePath(path, platform); return [[name, root.path], ...segments.map(one => [one.name, one.path])]; };
+  assert.deepEqual(parts('C:\\w\\app', 'win32'), [['C:', 'C:\\'], ['w', 'C:\\w'], ['app', 'C:\\w\\app']]);
+  assert.deepEqual(parts('\\\\nas\\share\\a', 'win32'), [['\\\\nas\\share', '\\\\nas\\share'], ['a', '\\\\nas\\share\\a']]);
+  assert.deepEqual(parts('/w/a b', 'linux'), [['/', '/'], ['w', '/w'], ['a b', '/w/a b']]);
+  assert.equal(browser.wholePath('w', 'linux'), null);
+});
+
+test('a path that is typed: whole, from the folder on screen on, with quotes, with dots', () => {
+  const typed = (text, platform = 'win32') => browser.typedPath(text, platform === 'win32' ? 'C:\\w\\app' : '/w/app', platform);
+  assert.equal(typed(' "D:\\x y\\z.txt" '), 'D:\\x y\\z.txt');
+  assert.equal(typed('d:/x//y/'), 'D:\\x\\y');
+  assert.equal(typed('src\\lib'), 'C:\\w\\app\\src\\lib');
+  assert.equal(typed('..'), 'C:\\w');
+  assert.equal(typed('..\\..\\..\\..'), 'C:\\');
+  assert.equal(typed('C:\\w\\.\\app\\..\\other'), 'C:\\w\\other');
+  assert.equal(typed('\\x'), 'C:\\x', 'from the top of this drive');
+  assert.equal(typed('C:'), 'C:\\');
+  assert.equal(typed('  '), null);
+  assert.equal(typed('src/lib', 'linux'), '/w/app/src/lib');
+  assert.equal(typed('/etc/hosts', 'linux'), '/etc/hosts');
+});
+
+test('a click on the dots of a whole path gives what is folded, the deepest first', () => {
+  const pathEl = new Element('span');
+  let folded = null;
+  browser.renderBreadcrumb({ el: new Element(), pathEl }, browser.wholePath('/w/app/one/two', 'linux'), {
+    document: { createElement: tag => new Element(tag) }, onFolder() {}, onRoot() {}, onMore: (_event, parts) => { folded = parts.map(part => part.path); },
+  });
+  const parts = pathEl.all('.crumb-part');
+  const shown = () => parts.filter(part => part.style.display !== 'none').length * 100;
+  Object.defineProperty(pathEl, 'scrollWidth', { get: shown });
+  const at = width => { pathEl.clientWidth = width; browser.fitCrumbs(pathEl); pathEl.all('.crumb-more')[0].click(); return folded; };
+  assert.deepEqual(at(400), ['/w/app', '/w']);
+  assert.deepEqual(at(200), ['/w/app/one', '/w/app', '/w', '/'], 'the drive too, once it is folded');
+});
+
+// ── Order and columns ───────────────────────────────────────────────
+
+test('folders first, then by name, date or size, and those that are equal by name', () => {
+  const entries = [{ ...dir('a'), mtimeMs: 1 }, { ...dir('b'), mtimeMs: 9 },
+    file('c', { mtimeMs: 5, size: 3 }), file('d', { mtimeMs: 7, size: 1 }), file('e', { mtimeMs: 5, size: 2 })];
+  const names = (by, down) => browser.sortEntries(entries, { by, down }).map(entry => entry.name).join('');
+  assert.equal(names('name', false), 'abcde');
+  assert.equal(names('name', true), 'baedc');
+  assert.equal(names('changed', true), 'badce');
+  assert.equal(names('changed', false), 'abced');
+  assert.equal(names('size', true), 'abced', 'a folder has no size');
+  assert.equal(names('size', false), 'abdec');
+  const next = (stored, by) => { const { by: to, down } = browser.nextSort(browser.sortOf(stored), by); return `${to} ${down}`; };
+  assert.equal(next(null, 'name'), 'name true');
+  assert.equal(next(null, 'changed'), 'changed true', 'the newest first');
+  assert.equal(next('changed:down', 'changed'), 'changed false');
+  assert.equal(next('size:up', 'name'), 'name false');
+  assert.deepEqual(browser.sortOf('nonsense:down'), { by: 'name', down: false });
+});
+
+test('the date is a time today, a day this year, and has its year before that', () => {
+  const now = new Date(2026, 11, 27, 14).getTime();
+  const said = (...at) => browser.shortDate(new Date(...at).getTime(), now);
+  assert.match(said(2026, 11, 27, 10, 42), /10.42/);
+  assert.match(said(2026, 11, 24, 10, 42), /24/);
+  assert.doesNotMatch(said(2026, 11, 24, 10, 42), /42|2026/);
+  assert.match(said(2025, 11, 27, 10, 42), /2025/);
+  assert.equal(browser.shortDate(0, now), '');
+});
+
+test('in a narrow panel the size goes first, then the date; a very long name takes neither from the others', () => {
+  const at = (width, name) => { const { changed, size } = browser.columnsFor(width, name); return `${changed ? 'date' : ''}${size ? ' size' : ''}`; };
+  assert.equal(at(440, 200), 'date size');
+  assert.equal(at(440, 900), 'date size');
+  assert.equal(at(360, 200), 'date');
+  assert.equal(at(290, 200), '');
+  assert.equal(at(290, 80), 'date size');
+});
+
+const cells = (page, name) => page.rows().map(row => row.all(`.file-browser-${name}`)[0]?.textContent || '');
+
+test('a click on a heading sorts and is remembered; an empty folder has no headings', async () => {
+  const folders = { '': [file('a', { mtimeMs: 1e12 }), file('b', { mtimeMs: 2e12, size: 2048 })], none: [] };
+  const page = listPage({ folders });
+  page.now = 2e12;
+  await page.show();
+  const [name, changed] = page.headEl.all('.file-browser-heading');
+  assert.equal(name.attributes['aria-label'], 'Name, A to Z');
+  changed.click();
+  assert.deepEqual(page.names(), ['b', 'a']);
+  assert.equal(changed.attributes['aria-label'], 'Changed, newest first');
+  assert.equal(page.storage.get('fileBrowserSort'), 'changed:down');
+  assert.equal(page.selected(), 'a', 'the row that was chosen');
+  assert.deepEqual(cells(page, 'size'), ['2.0 KB', '10 B']);
+  assert.equal(cells(page, 'changed').every(Boolean), true);
+  changed.click();
+  assert.deepEqual(page.names(), ['a', 'b']);
+  await page.show('none');
+  assert.equal(page.headEl.style.display, 'none');
+});
+
+// ── Up, and what does not open here ─────────────────────────────────
+
+test('from the top of its root the list goes on to the folder above, up to the drive, and marks where it came from', async () => {
+  const page = listPage({ folders: { '': [dir('app'), dir('Docs'), dir('w')] } });
+  page.tab.root = 'C:\\w\\docs';
+  await page.show();
+  assert.equal(page.names()[0], '..');
+  page.listEl.emit('click', { target: page.rows()[0] });
+  await tick();
+  assert.deepEqual(page.above, ['C:\\w']);
+  assert.equal(page.selected(), 'Docs', 'however it was spelled');
+  const [first] = page.rows();
+  await page.list.refresh();
+  assert.equal(page.rows()[0], first, 'brought into view once, not at each look');
+  assert.equal(page.list.canGoUp(), true);
+  await page.key('Backspace');
+  assert.deepEqual(page.above, ['C:\\w', 'C:\\']);
+  assert.equal(page.selected(), 'w');
+  assert.equal(page.names()[0], 'app', 'nothing is above the drive');
+  assert.equal(page.list.canGoUp(), false);
+  await page.key('Backspace');
+  assert.equal(page.above.length, 2);
+});
+
+test('a double click opens once', async () => {
+  const page = listPage({ folders: TREE });
+  await page.show();
+  const click = detail => page.listEl.emit('click', { target: page.rows()[0], detail });
+  click(1);
+  await tick();
+  assert.equal(page.tab.path, 'docs');
+  click(2);   // on the row that stands there now
+  await tick();
+  assert.equal(page.tab.path, 'docs');
+});
+
+test('a file with no preview goes to its program, or its row says why not and shows it in its folder', async () => {
+  const folders = { '': [file('big.log', { viewable: false, isLong: true }), file('setup.exe', { viewable: false }), file('z.md')] };
+  const page = listPage({ folders });
+  page.tab.root = 'C:\\w';
+  await page.show();
+  const click = async at => { page.listEl.emit('click', { target: page.rows()[at] }); await tick(); };
+  const why = () => page.listEl.all('.file-browser-why');
+  await click(1);
+  assert.deepEqual(page.opened, ['big.log'], 'the viewer shows the end of a long text');
+  await click(2);
+  assert.deepEqual(page.outside, ['C:\\w\\setup.exe']);
+  assert.deepEqual(why(), []);
+  page.problem = 'It could start something.';
+  await click(2);
+  assert.match(why()[0].textContent, /^It could start something\./);
+  assert.equal(page.listEl.children.indexOf(why()[0]), page.listEl.children.indexOf(page.rows()[2]) + 1, 'right under it');
+  why()[0].all('.fp-toolbar-btn')[0].click();
+  assert.deepEqual(page.shownIn, ['C:\\w\\setup.exe']);
+  await page.list.refresh();
+  assert.equal(why().length, 1, 'nothing changed: it stays');
+  await page.key('ArrowDown');
+  assert.deepEqual(why(), []);
+});
+
+test('a link opens what it leads to in the folder; one that leads out of it says so', async () => {
+  const link = name => ({ name, relativePath: name, type: 'other', isLink: true });
+  const page = listPage({ folders: { '': [link('in'), link('note'), link('out'), link('dead')], in: [] } });
+  page.answers = { note: { ok: false, code: 'NOT_A_FOLDER', error: 'x' }, out: { ok: false, error: 'It leads outside.' }, dead: { ok: false, code: 'ENOENT', error: 'ENOENT: x' } };
+  await page.show();
+  const click = async at => { page.listEl.emit('click', { target: page.rows()[at] }); await tick(); return page.listEl.all('.file-browser-why')[0]?.textContent || ''; };
+  await click(1);
+  assert.deepEqual(page.opened, ['note']);
+  assert.match(await click(2), /^It leads outside\./);
+  assert.match(await click(3), /^This link leads to nothing\./);
+  await click(0);
+  assert.equal(page.tab.path, 'in');
+});
+
+test('the rows stay when nothing changed, and while a name is typed among them', async () => {
+  const folders = { '': [file('a'), file('b')] };
+  const page = listPage({ folders });
+  await page.show();
+  const [first] = page.rows();
+  await page.list.refresh();
+  assert.equal(page.rows()[0], first);
+  folders[''] = [file('a'), file('b', { size: 11 })];
+  page.busy = true;
+  await page.list.refresh();
+  assert.equal(page.rows()[0], first);
+  page.busy = false;
+  await page.list.refresh();
+  assert.notEqual(page.rows()[0], first);
+  assert.deepEqual(cells(page, 'size'), ['10 B', '11 B']);
+});
+
+test('the menu is that of the row under the pointer, or of the folder', async () => {
+  const page = listPage({ folders: { '': [file('a')], docs: [file('b')] } });
+  await page.show('docs');
+  const press = target => page.listEl.emit('contextmenu', { target, clientX: 3, clientY: 4 });
+  assert.equal(press(page.rows()[1]).defaultPrevented, true);
+  press(page.rows()[0]);
+  press(page.listEl);
+  assert.deepEqual(page.menus.map(([name]) => name), ['b', null, null]);
+  assert.deepEqual(page.menus[0][1], { x: 3, y: 4 });
+});
+
+test('a folder that went away is said in words', async () => {
+  const page = listPage({ folders: {} });
+  page.answers = { '': { ok: false, code: 'ENOENT', error: "ENOENT: no such file or directory, lstat 'C:\\w'" }, locked: { ok: false, error: 'EPERM: operation not permitted, scandir' } };
+  await page.show();
+  assert.equal(page.footEl.all('.file-browser-error')[0].textContent, 'This folder is not there any more.');
+  await page.show('locked');
+  assert.equal(page.footEl.all('.file-browser-error')[0].textContent, 'You are not allowed to read this folder.');
 });

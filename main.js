@@ -222,7 +222,7 @@ const { needsFolders, resolveFileReferences } = require('./terminal-file-links')
 const { createSessionFolders } = require('./session-folders');
 const { createFileNameIndex } = require('./file-name-index');
 const { rendererLogLevel } = require('./renderer-log');
-const { readProjectFile, readPreviewFile, isViewableFile, resolveProjectEntry } = require('./project-files');
+const { readProjectFile, readPreviewFile, isViewableFile, isLongText, resolveProjectEntry } = require('./project-files');
 const { PREVIEW_SCHEME, PREVIEW_SCHEMES, handlePreviewAssetRequest } = require('./preview-assets');
 const { createTaskManager } = require('./task-manager');
 const { createPanelPathGuard } = require('./save-containment');
@@ -1934,7 +1934,7 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
   await folderAccess.mustAnswer(projectPath);
   const { root, resolved } = resolveProjectEntry(projectPath, relativePath);
   const directoryStat = await fsp.lstat(resolved);
-  if (!directoryStat.isDirectory()) throw new Error('This is not a folder');
+  if (!directoryStat.isDirectory()) throw Object.assign(new Error('This is not a folder'), { code: 'NOT_A_FOLDER' });
 
   const dirents = await fsp.readdir(resolved, { withFileTypes: true });
 
@@ -1977,15 +1977,22 @@ async function listProjectDirectoryAsync(projectPath, relativePath) {
     // the preview read will accept. It samples the head of a text file
     // synchronously; that is one small read between two awaits, not a whole
     // folder's worth of them back to back.
+    let isLong = false;
     if (type === 'file') {
-      try { viewable = isViewableFile(absolutePath, stat, { forList: true }); } catch {}
+      try {
+        viewable = isViewableFile(absolutePath, stat, { forList: true });
+        isLong = !viewable && isLongText(absolutePath, stat, { forList: true }); // the viewer shows its end
+      } catch {}
     }
     entries.push({
       name: dirent.name,
       relativePath: path.relative(root, absolutePath),
       type,
       size: stat.size,
+      mtimeMs: stat.mtimeMs,
       viewable,
+      ...(isLong && { isLong }),
+      ...(stat.isSymbolicLink() && { isLink: true }),
     });
   }
 
@@ -2079,7 +2086,14 @@ ipcMain.handle('unwatch-file', (event, filePath) => fileWatchers.unwatch(path.re
 /** Drop a closed window's file subscriptions. */
 function releaseFileWatchers(windowId) {
   fileWatchers.release(windowId);
+  folderLook.release(windowId);
 }
+
+// The folder that the file panel of a window lists (folder-look.js).
+const folderLook = require('./folder-look').createFolderLook({
+  fsp: folderAccess.fsp, isFar: folderAccess.isAsked, send: (windowId, folder) => registry.sendTo(windowId, 'folder-on-screen-changed', folder),
+});
+ipcMain.on('folder-on-screen', (event, folder) => folderLook.look(registry.windowIdOf(event), folder));
 
 // Files and folders of a project, by hand in its Files tab.
 require('./file-by-hand').registerFilesByHand({

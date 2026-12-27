@@ -135,8 +135,8 @@ function readProjectFile(projectPath, relativePath, options) {
 }
 
 /** Text over the limit, a log most of all. Not HTML: half a page is none. */
-function isLongText(filePath, stat) {
-  return stat.size > MAX_PREVIEW_BYTES && previewType(filePath) === 'text' && holdsText(filePath, stat);
+function isLongText(filePath, stat, { forList = false } = {}) {
+  return stat.size > MAX_PREVIEW_BYTES && previewType(filePath) === 'text' && holdsText(filePath, stat, forList);
 }
 
 /**
@@ -180,6 +180,7 @@ module.exports = {
   MAX_PREVIEW_BYTES,
   MAX_MEDIA_PREVIEW_BYTES,
   isViewableFile,
+  isLongText,
   listProjectDirectory,
   readProjectFile,
   readPreviewFile,

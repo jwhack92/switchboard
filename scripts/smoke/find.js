@@ -47,6 +47,18 @@ async function checkFind({ page, harbor, session, open, tab, picture }) {
     await open(session);
     await page.click('.fp-files-btn', 'Files');
     await page.waitFor('the list with the keyboard', 'document.activeElement.matches(".file-browser-list") && document.activeElement.textContent.includes("README.md")');
+    // Up, above the folder of the session, and down again.
+    const chosen = '#file-panel-browser .fb-selected .file-browser-name';
+    await page.click('#file-panel-browser .viewer-up-btn', 'Up');
+    await page.waitFor('the folder it came from, chosen', `document.activeElement.matches(".file-browser-list") && document.querySelector('${chosen}')?.textContent === ${JSON.stringify(path.basename(harbor))}`);
+    await page.enter();
+    await page.waitFor('the list of the folder again', 'document.activeElement.matches(".file-browser-list") && document.activeElement.textContent.includes("README.md")');
+    // Main sees a file that comes, and the list has it.
+    const late = path.join(harbor, 'late-lamp.txt');
+    fs.writeFileSync(late, '');
+    try {
+      await page.waitFor('the new file in the list', 'document.querySelector(".file-browser-list").textContent.includes("late-lamp.txt")');
+    } finally { fs.rmSync(late, { force: true }); }
     await ctrlF();
     await page.waitFor('the field to have the keyboard', 'document.activeElement.matches(".ff-input")');
     await page.send('Input.insertText', { text: 'lantern' });

@@ -4,7 +4,7 @@
 .ff { display: flex; flex: none; flex-direction: column; min-height: 0; color: var(--c-text-86); font-size: 12.5px; }
 .ff.finding { flex: 1 1 0; }
 /* What is found stands where the folder was. */
-.ff.finding ~ .file-browser-list, .ff.finding ~ .file-browser-foot,
+.ff.finding ~ .file-browser-head, .ff.finding ~ .file-browser-list, .ff.finding ~ .file-browser-foot,
 .ff.finding ~ .ws-files-list, .ff.finding ~ .ws-files-hint { display: none; }
 
 .ff-bar { display: flex; flex: none; align-items: center; gap: 4px; padding: 6px 8px; }
