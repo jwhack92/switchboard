@@ -35,6 +35,27 @@ test('the newest compaction by itself, not one the user asked for', async (t) =>
   assert.equal(await pointOf(t, answer(), { type: 'user', message: { content: '"subtype":"compact_boundary"' } }), null, 'text that only names one');
 });
 
+// Claude Code also compacts a conversation that rests: 54 to 57 minutes after its last answer, at any size.
+const HOUR_ALMOST = 55 * 60_000;
+const rested = (preTokens, more) => { clock += HOUR_ALMOST; const entry = compacted(preTokens); Object.assign(entry.compactMetadata, more); return entry; };
+
+test('a compaction because the session rested does not tell where it is full', async (t) => {
+  assert.deepEqual(await pointOf(t, answer(), compacted(367_000), answer(), rested(288_866), answer()), [367_000, true]);
+  assert.equal(await pointOf(t, answer(), rested(288_866), answer(), rested(215_000), answer()), null, 'then the settings say it');
+  assert.deepEqual(await pointOf(t, answer(), rested(367_202, { precomputed: true }), answer()), [367_202, true], 'one that was full and had its summary ready');
+  assert.deepEqual(await pointOf(t, answer(), told('Opus 5.6 set to 700k tokens'), rested(288_866), answer()), [700_000 - RESERVE, false]);
+});
+
+test('the same for one that is added while the session is watched', async (t) => {
+  const { file, add } = transcript(t, [answer(), compacted(367_000), answer()]);
+  const first = await compactFacts(file);
+  add(rested(288_866));
+  const second = await compactFacts(file, structuredClone(first));
+  assert.equal(second.autos[M].at, 367_000, 'its last answer was read the time before');
+  add(answer(), rested(215_000), answer(), compacted(371_000));
+  assert.equal((await compactFacts(file, second)).autos[M].at, 371_000);
+});
+
 test('a window that was set later counts instead, one set before does not', async (t) => {
   assert.deepEqual(await pointOf(t, answer(), compacted(367_000), answer(), told('Opus 5.6 set to 700k tokens'), answer()), [700_000 - RESERVE, false]);
   assert.deepEqual(await pointOf(t, answer(), told('Opus 5.6 unchanged: 1m tokens (from settings)')), [1_000_000 - RESERVE, false]);
