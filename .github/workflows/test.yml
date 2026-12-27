@@ -26,9 +26,9 @@ jobs:
         os: [windows-2022, ubuntu-latest]
 
     runs-on: ${{ matrix.os }}
-    # About twice the slowest leg seen: windows-2022 took 3.0 min (run
-    # 40809535728) and 4.8 min (run 40811269778), npm ci 122 s and 185 s.
-    timeout-minutes: 10
+    # About twice what windows-2022 takes: 6.4 min on 2026-12-26 (db3c594b). Once it was
+    # not done after 10 (run 51905299231).
+    timeout-minutes: 15
 
     env:
       # Lets test/schedule-dst.test.js run; it skips where the zone has no
@@ -105,7 +105,9 @@ jobs:
         run: |
           c=$(grep -E '^(# |ℹ )(tests|pass|fail|cancelled|skipped|todo) [0-9]+' "$RUNNER_TEMP/suite.log" \
               | sed -E 's/^(# |ℹ )//' | paste -sd' ' -)
-          echo "::notice title=Suite counts (${{ matrix.os }})::${c:-no summary found}"
+          # Stopped at its limit: the last lines tell where it was.
+          last=$(tail -n 6 "$RUNNER_TEMP/suite.log" | tr -d '\r' | sed 's/%/%25/g' | cut -c1-200 | paste -sd'|' - | sed 's/|/%0A/g')
+          echo "::notice title=Suite counts (${{ matrix.os }})::${c:-no summary found, it ended at:%0A$last}"
 
       # The failed tests by name, with the start of each error, as annotations:
       # they are readable without a login too. Spec output only (Node 20+).
