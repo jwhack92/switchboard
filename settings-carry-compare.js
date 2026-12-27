@@ -14,7 +14,7 @@ const { samePathKey } = require('./public/worktree-groups');
 const { cleanGroups, GROUPS_KEY } = require('./folder-groups');
 const { STARS_KEY, createProjectStars } = require('./project-stars');
 const { FOLDER_COLORS_KEY, createFolderColors } = require('./pin-colors');
-const { COLORS } = require('./public/pin-colors');
+const { nameOf: colorName } = require('./public/pin-colors');
 const { FOLDER, SETTINGS, LOOKS, valueIn, written, taskRisks, taskOptions } = require('./settings-carry-rules');
 const { fullDirs, pathsOf } = require('./settings-carry-file');
 const { isRecord: isObject } = require('./values');
@@ -207,7 +207,6 @@ function compareFile(file, map, { rows, defaults, mac, platform, shells = null }
       else if (stars.has(samePathKey(here))) isSame('stars');
       else put('stars', i, { name: `Star: ${pathsOf(platform).basename(here)}`, state: 'new', there: here, write: (draft) => { draft.stars.push(here); } });
     }
-    const colorName = (id) => COLORS.find((color) => color.id === id).name;
     const painted = new Map(createFolderColors({ getSetting: () => rows.settings[FOLDER_COLORS_KEY], platform }).get().map(({ folder, color }) => [samePathKey(folder), color]));
     for (const [i, { folder, color }] of colors.entries()) {
       const here = place(folder);

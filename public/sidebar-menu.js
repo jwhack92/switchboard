@@ -106,7 +106,7 @@
    *
    * facts: { alive, dismissible, unread, starred, muted, isTerminal, archived, aside, canSetAside, afterLimit }: aside and canSetAside for asideItem,
    *   afterLimit the entry of one that stopped at a limit (after-limit.js), or null
-   * facts.color: the item of pin-colors.js, or null without a pin
+   * facts.color: the item of pin-colors.js, or null without a pin; facts.projectColor: the one for its folder
    * facts.nextMessages: the item of next-messages.js, in a list, or nothing
    * act: one function per item. The items are for showContextMenu (projects-view.js).
    * more: { act, look, copy }, lists of what else can be done with it, looked at and copied (projects-view.js). moves: { label, items } for where it can be filed, or null.
@@ -145,6 +145,7 @@
             aside && { label: 'Set aside until another time…', icon: icon.aside, onClick: act.setAside },
             claude && act.labels && { label: 'Labels…', icon: icon.labels, onClick: act.labels },
             facts.color, // of pin-colors.js, for a pinned one
+            facts.projectColor, // and the one for its folder
             { label: muted ? 'Unmute' : 'Mute', icon: icon.mute, onClick: act.toggleMute },
             // A pinned one has a copy anyway: this is for one that is not, or no longer.
             claude && act.keepCopy && { label: keepCopy ? 'Stop keeping a copy' : 'Keep a copy', icon: icon.copy, hint: starred ? 'pinned: has one' : '', onClick: act.keepCopy },

@@ -150,6 +150,46 @@ test('the name of a project can be read on its band, and its bar and square can 
   }
 });
 
+test('a color that was chosen for a project can be read under its name and seen as its mark, whichever it is', () => {
+  const css = withoutComments(read('active-top.css'));
+  assert.match(css, /\[data-hue="own"\] \{ --project: var\(--project-own\); --band: oklch\(from var\(--project-own\) var\(--c-band-light\) min\(c, 0\.13\) h\); \}/);
+  const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const times = (rows, v) => rows.map((row) => row.reduce((sum, part, i) => sum + part * v[i], 0));
+  const labOf = (color) => times([[0.2104542553, 0.793617785, -0.0040720468], [1.9779984951, -2.428592205, 0.4505937099], [0.0259040371, 0.7827717662, -0.808675766]],
+    times([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005]], channels(color).map((v) => linear(v / 255))).map(Math.cbrt));
+  const rgbOf = (lab) => times([[4.0767416621, -3.3077115913, 0.2309699292], [-1.2684380046, 2.6097574011, -0.3413193965], [-0.0041960863, -0.7034186147, 1.707614701]],
+    times([[1, 0.3963377774, 0.2158037573], [1, -0.1055613458, -0.0638541728], [1, -0.0894841775, -1.291485548]], lab).map((v) => v ** 3));
+  // What a screen cannot show is brought nearer to gray, as the browser does it.
+  const shown = ([l, a, b]) => {
+    for (let part = 1; part >= 0; part -= 0.02) { const rgb = rgbOf([l, a * part, b * part]); if (rgb.every((v) => v > -0.001 && v < 1.001)) return rgb.map((v) => Math.min(1, Math.max(0, v))); }
+    return rgbOf([l, 0, 0]);
+  };
+  const light1 = (rgb) => rgb.reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const between = (a, b) => { const [high, low] = [a, b].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+  const of = (look, name) => light1(channels(look[name]).map((v) => linear(v / 255)));
+  const own = ['00', '55', 'aa', 'ff'].flatMap((r, _i, all) => all.flatMap((g) => all.map((b) => `#${r}${g}${b}`)));
+  const weak = [];
+  for (const [name, look] of Object.entries({ dark, light })) {
+    const least = Number(look['--c-pin-darkest']), most = Number(look['--c-pin-lightest']);
+    const band = (l) => (name === 'dark' ? 0.33 + (l - 0.55) * 0.4 : Math.min(l, 0.53));
+    assert.equal(look['--c-band-light'], name === 'dark' ? 'calc(0.33 + (l - 0.55) * 0.4)' : 'min(l, 0.53)');
+    const sixteen = Object.keys(look).filter((key) => /^--c-pin-[a-z]+$/.test(key) && look[key].startsWith('#')).map((key) => look[key]);
+    assert.equal(sixteen.length, 16);
+    for (const [colors, isOwn] of [[sixteen, false], [own, true]]) for (const color of colors) {
+      const [l, a, b] = labOf(color);
+      const seen = [isOwn ? Math.min(most, Math.max(least, l)) : l, a, b];
+      const c = Math.hypot(a, b) || 1, part = Math.min(c, 0.13) / c;
+      const onBand = between(of(look, '--c-cards-text'), light1(shown([band(seen[0]), a * part, b * part])));
+      if (onBand < 4.5) weak.push(`text on ${color} in ${name}: ${onBand.toFixed(2)}`);
+      for (const ground of ['--c-cards-inset', '--c-raised-24d', '--c-ground']) {
+        const mark = between(of(look, ground), light1(shown(seen)));
+        if (mark < 3) weak.push(`${color} on ${ground} in ${name}: ${mark.toFixed(2)}`);
+      }
+    }
+  }
+  assert.deepEqual(weak, []);
+});
+
 test('what stands on the band of a card has the color of its text, whatever it has elsewhere', () => {
   const css = withoutComments(read('active-top.css'));
   const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selector, body]) => selector.includes('.session-row :is(') && /color: var\(--c-cards-text\)/.test(body))?.[1] || '';
