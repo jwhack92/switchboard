@@ -109,6 +109,6 @@ test('a row that names its folder has the color of the project, once that has on
   const hues = { '/w/a': 3 };
   const make = () => ({ dataset: {}, classList: { add() {} }, querySelector: () => ({ after() {} }) });
   const { rowWithFolder } = load(cut('public/list-views.js', '  function rowWithFolder(', '  function buildStateGroup('), {
-    file: 'public/list-views.js', globals: { window: { ActiveTop: { hueOf: (path) => hues[path] || 0 } }, document: { createElement: make }, buildSessionItem: make } });
+    file: 'public/list-views.js', globals: { window: { ActiveTop: { dye: (el, path) => { if (hues[path]) el.dataset.hue = String(hues[path]); } } }, document: { createElement: make }, buildSessionItem: make } });
   assert.deepEqual([rowWithFolder({}, 'a', '/w/a').dataset.hue, rowWithFolder({}, 'b', '/w/b').dataset.hue], ['3', undefined]);
 });

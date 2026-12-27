@@ -8,6 +8,14 @@
 [data-pin-color="purple"] { --pin-color: var(--c-pin-purple); }
 [data-pin-color="brown"] { --pin-color: var(--c-pin-brown); }
 [data-pin-color="gray"] { --pin-color: var(--c-pin-gray); }
+[data-pin-color="pink"] { --pin-color: var(--c-pin-pink); }
+[data-pin-color="coral"] { --pin-color: var(--c-pin-coral); }
+[data-pin-color="lime"] { --pin-color: var(--c-pin-lime); }
+[data-pin-color="teal"] { --pin-color: var(--c-pin-teal); }
+[data-pin-color="sky"] { --pin-color: var(--c-pin-sky); }
+[data-pin-color="magenta"] { --pin-color: var(--c-pin-magenta); }
+[data-pin-color="olive"] { --pin-color: var(--c-pin-olive); }
+[data-pin-color="indigo"] { --pin-color: var(--c-pin-indigo); }
 
 .pin-color::before,
 #sidebar-content .session-item[data-pin-color] .session-row::before,
@@ -32,6 +40,9 @@
 /* In a menu. The one in use has a ring. */
 .pin-swatch { width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%; border: 1.5px solid var(--pin-color, var(--c-quiet-64d)); background: var(--pin-color, transparent); }
 .pin-swatch.on { outline: 1.5px solid currentColor; outline-offset: 1.5px; }
+.ctx-dot .pin-swatch { width: 16px; height: 16px; }
+/* The palette opens at its place. */
+.pin-own-color { position: fixed; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
 
 /* The system takes backgrounds away. The frame can be seen on any ground, whatever the color is. */
 @media (forced-colors: active) {

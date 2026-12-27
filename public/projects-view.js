@@ -3375,13 +3375,16 @@ function buildMenu(items, depth = 0) {
     if (!menu.querySelector('.ctx-item.open')) go();
     else submenuTimer = setTimeout(() => { if (menu.isConnected) go(); }, SUBMENU_REST_MS);
   };
-  for (const item of items) {
+  let into = menu;
+  // dots: entries that are only a sign, side by side. Their names are said above them.
+  for (const item of items.flatMap((one) => (one?.dots ? [{ dotsOf: one.dots }, ...one.dots.map((dot) => ({ ...dot, isDot: true })), { dotsOf: null }] : [one]))) {
     if (!item) continue;
+    if (item.dotsOf !== undefined) { into = item.dotsOf ? buildDots(menu, item.dotsOf) : menu; continue; }
     if (item.sep) { const sep = document.createElement('div'); sep.className = 'ctx-sep'; sep.setAttribute('role', 'separator'); menu.appendChild(sep); continue; }
     if (item.head) { const head = document.createElement('div'); head.className = 'ctx-head' + (item.isPath ? ' ctx-head--path' : ''); head.textContent = item.head; menu.appendChild(head); continue; }
     const row = document.createElement('div');
     const write = () => {
-      row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '');
+      row.className = 'ctx-item' + (item.danger ? ' danger' : '') + (item.disabled ? ' disabled' : '') + (item.muted ? ' muted' : '') + (item.isDot ? ' ctx-dot' : '');
       row.innerHTML = `<span class="ctx-icon">${item.icon || ''}</span><span class="ctx-label">${escapeHtml(item.label)}</span>` +
         (item.hint ? `<span class="ctx-hint">${escapeHtml(item.hint)}</span>` : '') +
         (item.submenu ? `<span class="ctx-arrow">${PICONS.chevronRight(10)}</span>` : '');
@@ -3425,12 +3428,35 @@ function buildMenu(items, depth = 0) {
     } else if (!item.disabled || item.onRow) {
       row.onmouseenter = () => { if (!item.disabled) settle(() => menu.querySelectorAll('.ctx-item.open').forEach(o => o._closeSub?.())); };
       // onShift: what it does with Shift, for a line that has something (view-menu.js).
-      row._press = (shift) => { if (item.disabled) return; closeContextMenu(); (shift && item.onShift ? item.onShift : item.onClick)?.(); };
+      // knowsPlace: it opens something where the entry was.
+      row._press = (shift) => {
+        if (item.disabled) return;
+        const place = item.knowsPlace ? [row.getBoundingClientRect()] : [];
+        closeContextMenu();
+        (shift && item.onShift ? item.onShift : item.onClick)?.(...place);
+      };
       row.onclick = (e) => { e.stopPropagation(); row._press(e.shiftKey); };
     }
-    menu.appendChild(row);
+    into.appendChild(row);
   }
   return menu;
+}
+
+/** The grid for entries that are only a sign, under a line with the name of the one that is meant. */
+function buildDots(menu, dots) {
+  const name = document.createElement('div');
+  name.className = 'ctx-dots-name';
+  const now = dots.find((dot) => dot.checked)?.label || `${dots.length} to choose from`;
+  name.textContent = now;
+  const grid = document.createElement('div');
+  grid.className = 'ctx-dots';
+  grid.setAttribute('role', 'group');
+  const say = (event) => { name.textContent = event.target.closest?.('.ctx-dot')?.querySelector('.ctx-label')?.textContent || now; };
+  grid.addEventListener('mouseover', say);
+  grid.addEventListener('focusin', say);
+  for (const type of ['mouseleave', 'focusout']) grid.addEventListener(type, () => { name.textContent = now; });
+  menu.append(name, grid);
+  return grid;
 }
 
 /** One menu style for every right-click and every "…" button. */

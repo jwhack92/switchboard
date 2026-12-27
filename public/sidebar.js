@@ -464,8 +464,7 @@ function renderProjects(projects, resort, all = projects) {
     header.className = 'project-header';
     header.id = 'ph-' + fId;
     header.draggable = true;    // project-drag.js
-    const hue = window.ActiveTop?.hueOf(project.projectPath);    // of one that has or had a card
-    if (hue) header.dataset.hue = String(hue);
+    window.ActiveTop?.dye(header, project.projectPath);    // of one that has or had a card, or was given one
     // A folder that belongs to a project (its root, or one attached to it) is
     // labelled by the project — "<project> · repos/website" — instead of by its
     // last two path segments, so the Sessions tab and the Projects tab agree on
@@ -1011,6 +1010,7 @@ function sessionMenuEntries(session, position, { fork = () => forkRow(session) }
     keepCopy: !!session.keepCopy,
     nextMessages: window.NextMessages?.menuItems(session),
     color: window.PinColors?.sessionItem(sessionMap.get(id) || session),
+    projectColor: window.PinColors?.projectItem(sessionMap.get(id) || session),
   };
   // Not for a terminal: filing one needs persistTerminalSession(), which
   // terminal-manager.js does not have.

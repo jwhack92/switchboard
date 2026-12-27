@@ -196,8 +196,7 @@
     folder.textContent = label;
     folder.title = path;
     item.classList.add('names-folder');
-    const hue = window.ActiveTop?.hueOf(path);    // the color of its project (active-top.js)
-    if (hue) item.dataset.hue = String(hue);
+    window.ActiveTop?.dye(item, path);    // the color of its project (active-top.js)
     item.querySelector('.session-summary').after(folder);
     return item;
   }

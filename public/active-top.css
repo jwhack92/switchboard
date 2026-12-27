@@ -42,6 +42,8 @@
 [data-hue="6"] { --project: var(--c-project-6); --band: var(--c-project-band-6); }
 [data-hue="7"] { --project: var(--c-project-7); --band: var(--c-project-band-7); }
 [data-hue="8"] { --project: var(--c-project-8); --band: var(--c-project-band-8); }
+/* One that was chosen for the folder (pin-colors.js). The band has white text on it. */
+[data-hue="own"] { --project: var(--project-own); --band: oklch(from var(--project-own) var(--c-band-light) min(c, 0.13) h); }
 /* Before its name, in a row and in the line of its folder. */
 #sidebar-content :is(.project-header[data-hue] .project-name, .session-item[data-hue]:not(.card) .session-folder, .active-cards:not([data-size="large"], [data-size="two"]) .session-folder)::before {
   content: '';
