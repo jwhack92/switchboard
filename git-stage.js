@@ -60,8 +60,10 @@ const lockedError = (file, what = NOTHING) => Object.assign(new Error(`Another G
 /** Resolves when no git has the index. Rejects when one still has it after the wait. */
 async function indexFree(file, { waitMs = LOCK_WAIT_MS, lookMs = LOCK_LOOK_MS } = {}) {
   const until = Date.now() + waitMs;
-  while (await fsp.lstat(file).then(() => true, () => false)) {
-    if (Date.now() >= until) throw lockedError(file);
+  for (;;) {
+    const isLast = Date.now() >= until; // before the look: on a busy computer its answer can be older than the wait
+    if (!await fsp.lstat(file).then(() => true, () => false)) return;
+    if (isLast) throw lockedError(file);
     await new Promise(resolve => setTimeout(resolve, lookMs));
   }
 }

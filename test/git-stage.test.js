@@ -324,3 +324,15 @@ test('the page offers what main does', () => {
     ['stage', 'unstage', 'stage,unstage', 'stage', 'unstage', 'stage,unstage', 'stage', 'unstage', '', '']);
   assert.equal(offered('??', 'inner/'), '');
 });
+
+test('a look at the lock that is older than the wait is not the last one: git has gone meanwhile', async (t) => {
+  const fsp = require('fs').promises;
+  let looks = 0;
+  t.mock.method(fsp, 'lstat', async () => {
+    if (++looks > 1) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+    await new Promise((resolve) => setTimeout(resolve, 60)); // a busy computer
+    return {};
+  });
+  await require('../git-stage').indexFree('x.lock', { waitMs: 20, lookMs: 1 });
+  assert.equal(looks, 2);
+});
