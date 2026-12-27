@@ -291,6 +291,7 @@ test('the keyboard walks the list, enters folders, goes up to the folder it left
   assert.equal(event.defaultPrevented, true);
   assert.equal(page.tab.path, 'src');
   assert.deepEqual(page.names(), ['..', 'lib', 'm.js']);
+  assert.deepEqual(page.listEl.all('.file-browser-up').map((row) => row.attributes['aria-label']), ['Up one folder']); // ".." is only a sign
   assert.equal(page.selected(), 'lib');
   await page.key('Enter');
   assert.equal(page.tab.path, 'src\\lib');
