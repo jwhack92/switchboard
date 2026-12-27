@@ -82,4 +82,4 @@ function readText(raw, { isOver }) {
   return text;
 }
 
-module.exports = { RULES, messageFor, readText, cutWords, MOST };
+module.exports = { RULES, WHO, messageFor, readText, oneLine, cleaned, cutWords, MOST };

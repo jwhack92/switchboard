@@ -28,6 +28,8 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '27 December 2026, 14:00', entries: [
+    { id: 'folder-page', group: 'sessions', text: 'Open the page of a project: where it stands, its sessions, and a field that starts a new one there.', where: 'Click the name of the project on a card, or Open project page in the menu of a folder', also: 'overview summary done next status dashboard' },
+    { id: 'folders-30-days', group: 'sessions', text: 'Find every folder of the last 30 days in the list; temporary ones and older ones are at its end.', where: 'The Sessions list, All. A star keeps a folder there for good', also: 'tidy hide unused week recent scratch' },
     { id: 'names-in-folder', group: 'files', text: 'Open a file by its bare name when the text beside it says the folder; an Excel or Word file opens in its program.', where: 'File names in a terminal, a message or a note', also: 'link click xlsx docx report spaces' },
     { id: 'folder-up', group: 'files', text: 'Go up from the folder of a session, as far as the drive, and back to its folder with one click.', where: 'Files in the terminal header: the arrow up, the row .. and the house in front of the path', key: 'file-up', show: 'folder', also: 'parent directory above navigate home explorer' },
     { id: 'folder-path', group: 'files', text: 'Type or paste a path to go to a folder or file, or click any part of the path to go there.', where: 'Files in the terminal header: click beside the path', key: 'file-path', show: 'folder', also: 'address bar breadcrumb location directory' },

@@ -3,10 +3,11 @@
 // state. Plain functions, so node can test them.
 (function () {
   const SessionState = typeof window !== 'undefined' ? window.SessionState : require('./session-state.js');
+  const samePath = (path) => (typeof window !== 'undefined' ? samePathKey : require('./worktree-groups').samePathKey)(path).replace(/\\/g, '/');
   const MIN = 60000;
   const HOUR = 60 * MIN;
   const DAY = 24 * HOUR;
-  const RECENT_CLOSED_MS = 7 * DAY;    // a folder with nothing open is still near at hand this long
+  const RECENT_CLOSED_MS = 30 * DAY;    // a folder with nothing open is still near at hand this long
 
   /** Short enough for a one-line row: 'now', '5m', '3h', '2d', '6w'. */
   function ageText(modifiedMs, nowMs) {
@@ -86,11 +87,22 @@
    */
   function classifyGroups(groups, nowMs) {
     const places = { open: [], recent: [], rest: [] };
-    for (const { path, hasAboveFold, hasTaskBadge, starred, lastUsedMs, stays = false } of groups) {
-      const place = stays ? 'recent' : hasAboveFold ? 'open' : hasTaskBadge || starred || nowMs - lastUsedMs <= RECENT_CLOSED_MS ? 'recent' : 'rest';
+    for (const { path, hasAboveFold, hasTaskBadge, starred, lastUsedMs, isTemporary = false, stays = false } of groups) {
+      const isNear = nowMs - lastUsedMs <= RECENT_CLOSED_MS && !isTemporary;
+      const place = stays ? 'recent' : hasAboveFold ? 'open' : hasTaskBadge || starred || isNear ? 'recent' : 'rest';
       places[place].push(path);
     }
     return places;
+  }
+
+  /**
+   * A folder for one task, that nobody comes back to: in the temporary folder of the system (tempFolder, '' for unknown),
+   * in the scratchpad of a session, or called tmp or temp.
+   */
+  function isTemporaryFolder(path, tempFolder = '') {
+    const key = samePath(path);
+    const temp = samePath(tempFolder).replace(/\/+$/, '');
+    return (!!temp && key.startsWith(`${temp}/`)) || /\/scratchpad(?:\/|$)/i.test(key) || /(?:^|[/_.-])te?mp\/?$/i.test(key);
   }
 
   /**
@@ -195,7 +207,7 @@
   };
 
   const api = {
-    RECENT_CLOSED_MS, ageText, usedMs, groupBySlug, passes, isAboveFold, arrangeGroups, dropBefore, classifyGroups, olderFold, openHere, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
+    RECENT_CLOSED_MS, ageText, usedMs, groupBySlug, passes, isAboveFold, arrangeGroups, dropBefore, classifyGroups, isTemporaryFolder, olderFold, openHere, foldLabel, splitFolderLabel, edgeChips, nextAlarm, rowlessAlarms, fitRowHeight,
     stateSymbol: (state) => STATE_SYMBOLS[state] || '',
     pillSymbol: (kind) => PILL_SYMBOLS[kind] || '',
   };

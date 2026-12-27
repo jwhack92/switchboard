@@ -187,6 +187,17 @@ test('the place in a view is kept when it is left, and can() tells what the butt
   assert.ok(h.moves > 4);
 });
 
+test('the page of a folder is a place: one of another folder too, and closing goes to what was before both', async () => {
+  const h = harness();
+  h.visit({ kind: 'session', id: 'a', sessionId: 'a' });
+  h.visit(at('folder', '/w/harbor'));
+  h.visit(at('folder', '/w/pier'));
+  await h.history.go(-1);
+  assert.deepEqual([h.now.kind, h.now.id], ['folder', '/w/harbor']);
+  assert.equal(await h.history.leaveKinds(new Set(['folder'])), true);
+  assert.deepEqual([h.now.kind, h.now.id], ['session', 'a']);
+});
+
 test('the list stays short', async () => {
   const h = harness();
   for (let i = 0; i < VIEW_HISTORY_MAX + 5; i++) h.visit(at('session', String(i)));

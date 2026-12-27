@@ -263,6 +263,7 @@ async function runChecks(run, out, results) {
       await timed('back to the list', shown(row(OPEN[0])), () => tab('sessions'));
     });
     await profiled('projects', async () => {
+      await page.eval(`window.api.createProject({ name: 'Harbor' }).then(() => loadProjects()).then(() => 1)`); // without one there is no tab
       await timed('the Projects tab opens', shown('#projects-content'), () => tab('projects'));
       await sleep(500);
       await timed('back to the list', shown(row(OPEN[0])), () => tab('sessions'));

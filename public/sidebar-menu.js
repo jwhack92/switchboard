@@ -23,6 +23,7 @@
       files: PICONS.list(14),
       agents: ICONS.agents(14),
       work: ICONS.work(14),
+      page: ICONS.page(14),
       config: ICONS.launchConfig(14),
       pin: ICONS.pin(14),
       mute: muted ? ICONS.speakerOn(14) : ICONS.speakerMuted(14),
@@ -203,6 +204,7 @@
     const icon = glyphs({});
     const allArchived = project.sessions.every((s) => s.archived);
     return inGroups([
+      [{ label: 'Open project page', icon: icon.page, onClick: act.page }],
       [
         { label: 'New session', icon: icon.plus, submenu: newSessionItems(act.start) },
         { label: 'Tasks…', icon: icon.tasks, onClick: act.tasks },

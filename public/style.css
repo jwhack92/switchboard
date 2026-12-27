@@ -571,6 +571,7 @@ body { display: flex; flex-direction: column; }
 }
 
 /* ---- The right end of a project's and a worktree's header ---- */
+.project-page-btn,
 .project-new-btn,
 .project-more-btn,
 .worktree-hide-btn {
@@ -587,9 +588,9 @@ body { display: flex; flex-direction: column; }
   color: var(--c-text-83d);
   cursor: pointer;
 }
-:is(.project-header, .worktree-header, .sessions-more-toggle):hover :is(.project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
+:is(.project-header, .worktree-header, .sessions-more-toggle):hover :is(.project-page-btn, .project-new-btn, .project-more-btn, .worktree-hide-btn) { display: flex; }
 .project-new-btn:hover { background: rgb(var(--c-running-tint5) / 0.1); color: var(--c-running-84b); }
-.project-more-btn:hover { background: rgb(var(--c-veil) / 0.1); color: var(--c-text-100); }
+:is(.project-page-btn, .project-more-btn):hover { background: rgb(var(--c-veil) / 0.1); color: var(--c-text-100); }
 .worktree-hide-btn:hover { background: rgb(var(--c-failed-tint3) / 0.1); color: var(--c-failed-82b); }
 
 /* The task badge: only while a task runs or has failed. */

@@ -1050,6 +1050,7 @@ async function openFileInPanel(sessionId, filePath, target) {
  * order of a file this one does not own.
  */
 function sessionProjectPath(sessionId) {
+  if (window.FolderPage?.folderOfPanel(sessionId)) return window.FolderPage.folderOfPanel(sessionId);
   try {
     const session = sessionMap.get(sessionId);
     return (session && session.projectPath) || '';
@@ -1204,7 +1205,7 @@ function closeDiffByDiffId(sessionId, diffId) {
 
 /** The stored or wanted width, leaving the terminal its share of the split. */
 function panelWidth(wanted = parseInt(localStorage.getItem(PANEL_WIDTH_KEY), 10) || DEFAULT_PANEL_WIDTH) {
-  const split = terminalSplitEl.clientWidth;
+  const split = (filePanelEl?.parentElement || terminalSplitEl).clientWidth; // the page of a folder has it too
   const most = split ? split - MIN_TERMINAL_WIDTH - RESIZE_HANDLE_WIDTH : Infinity;
   return Math.max(MIN_PANEL_WIDTH, Math.min(wanted, most));
 }

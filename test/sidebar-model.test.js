@@ -135,16 +135,30 @@ test('foldLabel: "Older · 311 sessions in 40 folders" and "Older · 1 session i
   assert.equal(M.foldLabel({ sessionCount: 0, folderCount: 0, folders: [{}, {}] }), '2 folders with no sessions');
 });
 
-test('classifyGroups: a group with a row above the fold is open; closed and used 6 days ago is recent; 8 days ago is only in Older; a kept error keeps its group open', () => {
+test('classifyGroups: a group with a row above the fold is open; closed and used 29 days ago is recent; 31 days ago is only in Older; a kept error keeps its group open', () => {
   const NOW = 1800000000000;
   const group = (path, days, hasAboveFold = false) => ({ path, hasAboveFold, lastUsedMs: NOW - days * 86400000 });
   const kept = M.isAboveFold({ alive: false, alarm: true, starred: false });
   assert.deepEqual(M.classifyGroups([
-    group('/eight', 8), group('/six', 6), group('/error', 30, kept), group('/live', 0, true), group('/one', 1),
+    group('/late', 31), group('/near', 29), group('/error', 40, kept), group('/live', 0, true), group('/one', 1),
     { path: '/unused', hasAboveFold: false, lastUsedMs: 0 },
-    { ...group('/task', 30), hasTaskBadge: true },
-  ], NOW), { open: ['/error', '/live'], recent: ['/six', '/one', '/task'], rest: ['/eight', '/unused'] },
+    { ...group('/task', 60), hasTaskBadge: true },
+  ], NOW), { open: ['/error', '/live'], recent: ['/near', '/one', '/task'], rest: ['/late', '/unused'] },
   'a folder whose task runs or failed has a header to show it, however old it is');
+});
+
+test('classifyGroups: a temporary folder is in Older from the first day, unless something is open in it or it has a star', () => {
+  const NOW = 1800000000000;
+  const group = (path, more) => ({ path, hasAboveFold: false, lastUsedMs: NOW - 1000, isTemporary: true, ...more });
+  assert.deepEqual(M.classifyGroups([group('/a'), group('/open', { hasAboveFold: true }), group('/star', { starred: true }), group('/own', { isTemporary: false })], NOW),
+    { open: ['/open'], recent: ['/star', '/own'], rest: ['/a'] });
+});
+
+test('isTemporaryFolder: in the temporary folder of the system, in a scratchpad, or called tmp', () => {
+  const temp = 'C:\\Users\\Me\\AppData\\Local\\Temp';
+  for (const path of ['c:/users/me/appdata/local/temp/x', `${temp}\\claude\\1`, 'C:/work/x/scratchpad/try', '/home/me/scratchpad', 'C:\\work\\claude-tmp', '/work/tmp', '/work/my.temp/']) assert.equal(M.isTemporaryFolder(path, temp), true, path);
+  for (const path of ['C:/work/site', temp, 'C:/Users/Me/AppData/Local/Templates', '/work/attempt', '/work/tmpl', '/work/tmp/site', 'C:/work/scratchpads']) assert.equal(M.isTemporaryFolder(path, `${temp}\\`), path === temp, path);
+  assert.equal(M.isTemporaryFolder('/anything/x'), false, 'nobody said which it is');
 });
 
 test('a worktree in the Older fold is named after its parent, which it does not stand under there', () => {

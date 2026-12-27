@@ -133,6 +133,7 @@ function hideAllViewers() {
   settingsViewer.style.display = 'none';
   jsonlViewer.style.display = 'none';
   globalThis.AskPage?.hide();
+  globalThis.FolderPage?.hide();
   terminalArea.style.display = '';
 }
 

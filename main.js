@@ -2143,8 +2143,9 @@ ipcMain.handle('get-project-lists', async () => {
 // Which session goes on from which, for one row for the whole work.
 const ONE_ROW = 'oneRowForWork';
 const isOneRow = () => getSetting(ONE_ROW) !== false;
+const HANDOFFS_DIR = path.join(os.homedir(), '.claude', 'handoffs');
 const sessionLinks = require('./session-links').createSessionLinks({
-  projectsDir: PROJECTS_DIR, notesDir: claudeCtxDir, handoffsDir: path.join(os.homedir(), '.claude', 'handoffs'),
+  projectsDir: PROJECTS_DIR, notesDir: claudeCtxDir, handoffsDir: HANDOFFS_DIR,
   db: dbModule, sessions: getAllCached, gone: sessionKeep.goneRows, log,
   readNote: (id) => (CTX_ID_RE.test(id) ? readCtxJson(path.join(claudeCtxDir(), id + '.origin.json')).value : null),
   isRunning: (id) => { const session = activeSessions.get(id); return !!session && !session.exited; },
@@ -2829,6 +2830,15 @@ cardTexts = require('./card-texts').createCardTexts({
 cardTexts.registerIpc(ipcMain);
 app.on('browser-window-created', (_event, win) => { for (const name of ['show', 'restore', 'maximize']) win.on(name, cardTexts.seen); });
 app.on('before-quit', (e) => { if (!e.defaultPrevented) cardTexts.shutdown(); });
+
+// --- Where a folder stands, written for its page (folder-texts.js) ---
+const { createFolderTexts, newestHandoff } = require('./folder-texts');
+createFolderTexts({
+  registry, log, titleOf, askOther: cardTexts.askOther, isOn: cardTexts.isOn, kept: cardTexts.kept,
+  standing: (id) => sessionFiles.standing(id), slugOf: (id) => getCachedSession(id)?.folder || '',
+  isWorking: (id) => !!sessionSignals.entry(id)?.busy, handoff: (slug) => newestHandoff(HANDOFFS_DIR, slug),
+  load: () => getSetting('folderTextsKept'), save: (list) => setSetting('folderTextsKept', list),
+}).registerIpc(ipcMain);
 
 // --- At how many tokens each session is compacted (compact-points.js) ---
 const compactPoints = require('./compact-points').createCompactPoints({
