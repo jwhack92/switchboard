@@ -12,7 +12,8 @@ function boot() {
   const h = { given: {}, on: {}, kept: new Map(), told: [], settings: {}, planned: null, halted: false, window: { isVisible: () => true, isMinimized: () => false }, sessions: new Map(), calls: [], facts: [] };
   const made = (name, methods) => (options) => { h.given[name] = options; return Object.fromEntries(methods.map((one) => [one, (...args) => h.calls.push([name, one, ...args])])); };
   const stubs = {
-    './card-texts': { createCardTexts: made('texts', ['registerIpc', 'seen', 'shutdown']) },
+    './card-texts': { createCardTexts: made('texts', ['registerIpc', 'seen', 'shutdown', 'askOther', 'isOn', 'kept']) },
+    './folder-texts': { createFolderTexts: made('folders', ['registerIpc']), newestHandoff: (...args) => args },
     './claude-once': { createOnce: made('once', []) },
     './compact-points': { createCompactPoints: made('points', ['registerIpc', 'shutdown']) },
     './own-use': { createOwnUse: made('use', ['registerIpc', 'note']) },
@@ -21,7 +22,7 @@ function boot() {
   h.context = load(BLOCK, {
     file: 'main.js',
     globals: {
-      require: (name) => stubs[name], cardTexts: null, log: {}, ipcMain: {}, path: require('path'), DB_DIR: 'data', CLAUDE_DIR: 'claude', CTX_ID_RE: /^\w+$/, claudeCtxDir: () => 'ctx',
+      require: (name) => stubs[name], cardTexts: null, log: {}, ipcMain: {}, path: require('path'), DB_DIR: 'data', HANDOFFS_DIR: 'handoffs', getCachedSession: (id) => (id === 'a' ? { folder: 'slug-a' } : null), CLAUDE_DIR: 'claude', CTX_ID_RE: /^\w+$/, claudeCtxDir: () => 'ctx',
       fs: { promises: { readFile: async (file) => { h.facts.push(file); return '{"context_window_size":200000}'; }, mkdir: async (dir) => h.facts.push(dir) } },
       getSetting: (key) => h.kept.get(key), setSetting: (key, value) => h.kept.set(key, value), settingsNow: () => h.settings, titleOf: (id) => id,
       registry: { windowById: () => h.window, broadcast: (...args) => h.told.push(args) }, activeSessions: h.sessions, sessionSignals: { entry: (id) => `entry of ${id}` },
@@ -51,6 +52,18 @@ test('the texts know the words, the state, the limits, the windows and the setti
   texts.save([1]);
   assert.deepEqual(texts.load(), [1]);
   assert.match(await once.folder(), /empty$/);
+});
+
+test('the text of a folder has the same words, the switch of the cards, and is kept apart from theirs', () => {
+  const h = boot();
+  const { folders } = h.given;
+  assert.deepEqual([folders.standing('a'), folders.titleOf('a'), folders.slugOf('a'), folders.slugOf('b'), folders.handoff('slug-a')], ['words of a', 'a', 'slug-a', '', ['handoffs', 'slug-a']]);
+  folders.isOn();
+  folders.askOther({ message: 'm' });
+  assert.deepEqual(h.calls.slice(-2), [['texts', 'isOn'], ['texts', 'askOther', { message: 'm' }]]);
+  h.given.texts.save([1]);
+  folders.save([2]);
+  assert.deepEqual([h.given.texts.load(), folders.load()], [[1], [2]]);
 });
 
 test('each run is written down for its purpose', () => {
@@ -83,7 +96,7 @@ test('a window that is seen again and the end of the app are told, and the size 
   assert.deepEqual(heard, ['show', 'restore', 'maximize']);
   for (const quit of h.on['before-quit']) quit({ defaultPrevented: true });
   for (const quit of h.on['before-quit']) quit({ defaultPrevented: false });
-  assert.deepEqual(h.calls.map(([name, method]) => `${name} ${method}`), ['use registerIpc', 'texts registerIpc', 'points registerIpc', 'texts seen', 'texts seen', 'texts seen', 'texts shutdown', 'points shutdown']);
+  assert.deepEqual(h.calls.map(([name, method]) => `${name} ${method}`), ['use registerIpc', 'texts registerIpc', 'folders registerIpc', 'points registerIpc', 'texts seen', 'texts seen', 'texts seen', 'texts shutdown', 'points shutdown']);
   assert.deepEqual([await h.given.points.windowSize('a'), await h.given.points.windowSize('../a'), h.given.points.readFacts('a', 1)], [200000, 0, ['a', 1]]);
 });
 
