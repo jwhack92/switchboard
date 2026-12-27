@@ -279,6 +279,7 @@
     const item = window.ListViews.rowWithFolder(session, name, path);
     item.classList.add('card');
     item.dataset.hue = String(hueOf(path));
+    window.FolderPage?.dressCard(item, path); // its name leads to the page of the project
     make('span', 'card-branch', item.querySelector('.session-folder'));
     item.querySelector('.session-data').prepend(make('span', 'card-state'));
     const more = make('div', 'card-more', item);

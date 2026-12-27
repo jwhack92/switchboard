@@ -181,6 +181,12 @@ const PLACES = {
     await git('worktrees');
     has('the menu over them', await menu('[aria-label="More for the worktrees"]'), ['Clean up…', 'Refresh', 'Fetch']);
   },
+  async 'projects-tab'({ page, rightClick, tab, has }) {
+    await tab('sessions');
+    has('the menu of a folder', await rightClick('.project-header'), ['Open project page']);
+    // Here one was made by hand.
+    has('the tab', [await page.eval(shown('.sidebar-tab[data-tab="projects"]'))], [true]);
+  },
   async 'project-page'({ page, project, menu, has }) {
     await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); selectProject(${js(project())}, { tab: 'overview' }); 0`);
     has('its menu', await menu('#ws-more'), ['New track…', 'Tasks…', 'More > Attach folder…', 'More > New scheduled task…']);

@@ -178,22 +178,22 @@ test('the buttons under the pointer: a live row stops, a dead one dismisses, a t
   assert.deepEqual(M.rowActions({ ...row, alive: true, isTerminal: true }), ['stop', 'more']);
 });
 
-test('folder menu: a new session first, archiving and stopping last, what is rare behind "More", each calling its action', () => {
+test('folder menu: its page first, then a new session, archiving and stopping last, what is rare behind "More", each calling its action', () => {
   const project = { projectPath: 'C:/work/tools', sessions: [{ sessionId: 's1', archived: 0 }] };
   const did = [];
   const does = (names) => Object.fromEntries(names.map((name) => [name, () => did.push(name)]));
   const place = Object.fromEntries([['open', 'Open folder'], ['web', 'Open repository in the browser'], ['copy', 'Copy path']].map(([part, label]) => [part, [{ label, onClick: () => did.push(part) }]]));
-  const acts = { ...does(['tasks', 'schedule', 'search', 'group', 'settings', 'archiveAll']), star: { label: 'Star: keep at the top', onClick: () => did.push('star') }, start: does(['claude', 'options', 'prompt', 'attempts', 'terminal']) };
+  const acts = { ...does(['page', 'tasks', 'schedule', 'search', 'group', 'settings', 'archiveAll']), star: { label: 'Star: keep at the top', onClick: () => did.push('star') }, start: does(['claude', 'options', 'prompt', 'attempts', 'terminal']) };
   const items = M.headerItems(project, acts, place);
-  assert.deepEqual(names(items), ['New session', 'Tasks…', '-', 'Search in this folder', 'Open folder', 'More', '-', 'Archive all sessions…']);
+  assert.deepEqual(names(items), ['Open project page', '-', 'New session', 'Tasks…', '-', 'Search in this folder', 'Open folder', 'More', '-', 'Archive all sessions…']);
   assert.deepEqual(names(more(items)), ['New scheduled task…', 'Star: keep at the top', 'Group…', 'Folder settings…', '-', 'Open repository in the browser', '-', 'Copy path']);
-  assert.deepEqual(names(items[0].submenu), ['Claude', 'Claude with options…', 'Claude with a saved prompt…', 'Several attempts…', 'Terminal']);
+  assert.deepEqual(names(items[2].submenu), ['Claude', 'Claude with options…', 'Claude with a saved prompt…', 'Several attempts…', 'Terminal']);
   for (const item of all(items)) item.onClick?.();
-  assert.deepEqual(did, ['claude', 'options', 'prompt', 'attempts', 'terminal', 'tasks', 'search', 'open', 'schedule', 'star', 'group', 'settings', 'web', 'copy', 'archiveAll']);
+  assert.deepEqual(did, ['page', 'claude', 'options', 'prompt', 'attempts', 'terminal', 'tasks', 'search', 'open', 'schedule', 'star', 'group', 'settings', 'web', 'copy', 'archiveAll']);
   // A worktree. What removes it stays where it is when the last session has stopped and all are archived.
   const tree = (sessions, stopAll) => names(M.headerItems({ ...project, sessions }, { ...acts, ...does(['merge', 'removeTree']), stopAll }, place));
   const runs = tree(project.sessions, { label: 'Stop all sessions…' });
-  assert.deepEqual([runs[2], ...runs.slice(-3)], ['Merge into…', 'Archive all sessions…', 'Remove worktree…', 'Stop all sessions…']);
+  assert.deepEqual([runs[4], ...runs.slice(-3)], ['Merge into…', 'Archive all sessions…', 'Remove worktree…', 'Stop all sessions…']);
   assert.deepEqual(tree([{ sessionId: 's1', archived: 1 }], null), runs.slice(0, -1));
   assert.ok(!names(items).includes('Remove worktree…'), 'a folder that is no worktree has none');
   const none = M.headerItems({ ...project, sessions: [{ sessionId: 's1', archived: 1 }] }, { start: {} });

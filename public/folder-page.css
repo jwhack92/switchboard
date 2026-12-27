@@ -1,0 +1,84 @@
+/* The page of a folder (folder-page.js): one column with the field for a new session, where the work stands, and the
+   sessions. Its bar with Close is that of the other pages. Loaded after ask-page.css. */
+
+#folder-viewer { position: absolute; inset: 0; display: flex; background: var(--c-ground); color: var(--c-text-84b); font-size: 13px; color-scheme: var(--scheme); }
+.sidebar-tab[hidden] { display: none; }
+
+.folder-page { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.folder-head { display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 16px; border-bottom: 1px solid rgb(var(--c-veil) / 0.06); background: var(--c-raised-21); }
+.folder-kind { color: var(--c-text-86); font-size: 13px; font-weight: 500; }
+
+/* The file panel of the terminals can stand beside the page. */
+.folder-split { position: relative; display: flex; flex: 1; min-height: 0; container: split / inline-size; }
+.folder-body { flex: 1; min-width: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.folder-column { box-sizing: border-box; width: 100%; max-width: 860px; margin: 0 auto; padding: 28px 28px 48px; }
+
+/* ---- What it is ---- */
+.folder-top { margin-bottom: 18px; }
+.folder-name { margin: 0; color: var(--c-text-100); font-size: 24px; font-weight: 650; line-height: 32px; overflow-wrap: anywhere; user-select: text; }
+.folder-name:is([data-hue], [data-pin-color])::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 10px; border-radius: 4px; background: var(--project, var(--pin-color)); vertical-align: 1px; }
+.folder-name[data-pin-color]::before { background: var(--pin-color); }
+.folder-where { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 2px; color: var(--c-quiet-79); font-size: 12.5px; line-height: 24px; }
+.folder-path { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.folder-link { min-height: 24px; border: 0; border-radius: 4px; padding: 0 2px; background: none; color: var(--c-accent-82); font: inherit; cursor: pointer; }
+.folder-link:hover, .folder-more:hover { text-decoration: underline; }
+.folder-link[hidden], .folder-more[hidden], .folder-part[hidden], .folder-search[hidden] { display: none; }
+
+/* ---- The two parts ---- */
+.folder-part { margin-top: 30px; }
+.folder-part-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 28px; margin-bottom: 8px; }
+.folder-part-head h2 { margin: 0; color: var(--c-text-92b); font-size: 15px; font-weight: 600; line-height: 28px; }
+.folder-note { color: var(--c-quiet-79); font-size: 12px; }
+
+.folder-lines { display: flex; flex-direction: column; gap: 8px; }
+.folder-line { display: flex; gap: 12px; }
+/* As Now and Next on a card: three things that are not to read as one. */
+.folder-label { flex: 0 0 44px; box-sizing: border-box; height: 18px; margin-top: 2px; border-radius: 4px; background: rgb(var(--c-veil) / 0.1); color: var(--c-quiet-78c); font-size: 11px; font-weight: 600; line-height: 18px; text-align: center; }
+.folder-line:is([data-part="open"], [data-part="now"]) .folder-label { background: color-mix(in srgb, var(--c-busy-78) 24%, transparent); color: var(--c-busy-78); }
+.folder-words { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; user-select: text; }
+.folder-lines :is(.folder-words, .folder-said) p { max-width: 76ch; margin: 0; color: var(--c-text-89c); font-size: 14px; line-height: 22px; overflow-wrap: anywhere; user-select: text; }
+.folder-lines .folder-words p + p { margin-top: 2px; }
+.folder-said-name { max-width: 100%; overflow: hidden; border: 0; padding: 0; background: none; color: var(--c-quiet-79); font: inherit; font-size: 12.5px; line-height: 20px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.folder-said-name:hover { color: var(--c-text-92b); text-decoration: underline; }
+
+/* ---- The sessions ---- */
+.folder-search { box-sizing: border-box; width: 240px; max-width: 100%; height: 28px; border: 1px solid rgb(var(--c-veil) / 0.16); border-radius: 6px; padding: 0 10px; background: rgb(var(--c-veil) / 0.05); color: var(--c-text-92b); font: inherit; }
+.folder-search::placeholder { color: var(--c-quiet-73c); }
+.folder-search:focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: -1px; }
+.folder-sessions { margin: 0 -12px; }
+.folder-session { padding: 9px 12px 10px; border-radius: 8px; cursor: pointer; }
+.folder-session + .folder-session { margin-top: 1px; }
+.folder-session:hover { background: rgb(var(--c-veil) / 0.05); }
+.folder-session.is-first-recent { margin-top: 12px; }
+.folder-session-name { display: block; max-width: 100%; border: 0; padding: 0; background: none; color: var(--c-text-92b); font: inherit; font-size: 14px; font-weight: 550; line-height: 20px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.folder-session-line { display: -webkit-box; overflow: hidden; margin-top: 2px; color: var(--c-quiet-79); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.folder-session-line > * + *::before { content: '\00B7'; margin: 0 7px; color: var(--c-quiet-73c); font-weight: 400; }
+.folder-tree { color: var(--c-quiet-79); }
+.folder-about { color: var(--c-text-84b); }
+
+/* What runs is a card with its state: it is what one looks for first. */
+.folder-session[data-state] { margin-right: 12px; margin-left: 12px; border: 1px solid rgb(var(--c-veil) / 0.1); padding: 11px 14px 12px; background: rgb(var(--c-veil) / 0.04); }
+.folder-session[data-state] + .folder-session[data-state] { margin-top: 8px; }
+.folder-session[data-state]:hover { background: rgb(var(--c-veil) / 0.07); }
+/* What runs is read to its end. */
+.folder-session[data-state] .folder-session-line { display: block; }
+.folder-session[data-state] .folder-line { margin-top: 5px; gap: 10px; font-size: 13px; line-height: 20px; }
+.folder-session[data-state] .folder-label { margin-top: 1px; }
+.folder-state { color: var(--c-quiet-79); font-weight: 600; }
+.folder-session:is([data-state="running"], [data-state="long"]) .folder-state { color: var(--c-busy-78); }
+.folder-session[data-state="attention"] .folder-state { color: var(--c-waiting-89); }
+.folder-session[data-state="error"] .folder-state { color: var(--c-failed-82); }
+.folder-session[data-state="ready"] .folder-state { color: var(--c-running-84b); }
+.folder-more { min-height: 28px; margin-top: 6px; border: 0; padding: 0 2px; background: none; color: var(--c-accent-82); font: inherit; cursor: pointer; }
+
+/* ---- The way to it on a card: only the words, so that the band beside them opens the session ---- */
+.card-project { max-width: 100%; overflow: hidden; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; vertical-align: top; cursor: pointer; }
+.card-project:hover { text-decoration: underline; }
+
+@container split (max-width: 620px) {
+  .folder-column { padding: 18px 16px 40px; }
+  .folder-name { font-size: 20px; line-height: 28px; }
+  .folder-part { margin-top: 24px; }
+  .folder-session-line { -webkit-line-clamp: 4; }
+  .start-box.is-fixed .start-box-hint { flex-basis: 100%; }
+}
