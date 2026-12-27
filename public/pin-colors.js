@@ -80,10 +80,12 @@
     input.style.top = `${place?.top || 0}px`;
     const end = () => { input.remove(); restoreFocusAfterAppDialog(); };
     input.addEventListener('change', () => { const color = input.value.toLowerCase(); end(); pick(color); });
-    input.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); end(); } });
+    // While the palette is open the keys are its own. One that comes here was typed after it, for what had the keyboard before.
+    input.addEventListener('keydown', (event) => { if (event.key === 'Escape') event.stopPropagation(); end(); });
     document.body.append(input);
     input.focus();
-    input.showPicker();
+    // The browser opens it only after a click or a key of the user.
+    try { input.showPicker(); } catch (err) { end(); console.warn('[colors] the palette did not open:', err.message); return; }
     // Closed without a choice nothing is said: it goes with the next click elsewhere. With one, that click comes first.
     document.addEventListener('pointerdown', () => setTimeout(() => input.remove(), 500), { once: true, capture: true });
   }

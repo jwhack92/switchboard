@@ -157,6 +157,34 @@ test('the color of a project: its folder has it, or for a worktree its repositor
   assert.equal(pin.projectItem({}), null);
 });
 
+test('any color: the palette answers once, and the keyboard goes back however it ends', () => {
+  const boot = (showPicker) => {
+    const gone = [], said = [], on = {}, clicks = [];
+    const input = { style: {}, setAttribute() {}, focus() {}, showPicker, remove: () => gone.push('gone'), addEventListener: (type, fn) => { on[type] = fn; } };
+    const context = load(fs.readFileSync(path.join(ROOT, 'public/pin-colors.js'), 'utf8'), { file: 'public/pin-colors.js', globals: {
+      window: { api: {} }, samePathKey, repositoryOf, console: { warn: (...args) => said.push(args.join(' ')) },
+      document: { createElement: () => input, querySelector: () => null, body: { append() {} }, addEventListener: (type, fn) => clicks.push(fn) },
+      restoreFocusAfterAppDialog: () => gone.push('back'),
+    } });
+    const picked = [];
+    entries(context.window.PinColors.menuItem('#12ab34', (color) => picked.push(color))).at(-1).onClick({ left: 7, top: 9 });
+    return { input, on, gone, said, picked, clicks };
+  };
+  const one = boot(() => {});
+  assert.deepEqual([one.input.value, one.input.style.left, one.input.style.top, one.gone], ['#12ab34', '7px', '9px', []]);
+  one.input.value = '#AB34CD';
+  one.on.change();
+  assert.deepEqual([one.picked, one.gone], [['#ab34cd'], ['gone', 'back']]);
+  // Closed with Escape it says nothing. The next key is for the terminal.
+  const typed = boot(() => {});
+  typed.on.keydown({ key: 'a', stopPropagation() {} });
+  assert.deepEqual([typed.picked, typed.gone], [[], ['gone', 'back']]);
+  // The browser refuses it without a click of the user.
+  const refused = boot(() => { throw new Error('needs a click'); });
+  assert.deepEqual([refused.picked, refused.gone, refused.clicks.length], [[], ['gone', 'back'], 0]);
+  assert.match(refused.said[0], /needs a click/);
+});
+
 test('only a pinned session has the entry; a click is saved, and shown in this window at once', async () => {
   const { pin, sessions, calls } = await page();
   assert.equal(pin.sessionItem(sessions.get('t')), null);
