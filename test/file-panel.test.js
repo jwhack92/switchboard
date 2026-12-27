@@ -824,6 +824,14 @@ test('a reference to a folder lists it, below the session folder or on its own',
   assert.deepEqual(folder(), { type: 'folder', root: 'D:\\else', path: '' });
 });
 
+test('a workbook named in a terminal goes to its own program, and no tab is made for it', async () => {
+  const page = panelPage();
+  page.show('A');
+  await page.open('A', 'C:\\work\\app\\Counts by store.xlsx');
+  assert.deepEqual(page.outside, [['open', 'C:\\work\\app\\Counts by store.xlsx']]);
+  assert.equal(page.state('A')?.tabs.tabs.length || 0, 0);
+});
+
 test('the folder button opens the folder of the file on screen', async () => {
   const deep = 'C:\\work\\app\\src\\x\\y.js';
   const page = panelPage({ files: { [deep]: 'y', 'C:\\elsewhere\\z.js': 'z' } });

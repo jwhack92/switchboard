@@ -87,6 +87,7 @@
   // ── References in rendered Markdown and messages ──────────────────
 
   const BATCH = 32; // what main takes in one call
+  const MOST_GROUPS = 40; // calls for what came into view at once; the texts after these go without what stands beside them
   // When to look again for a name the search did not get to: the first look in a
   // large tree also reads the tree.
   const LOOK_AGAIN_MS = [2000, 4000, 8000];
@@ -226,7 +227,8 @@
     const answers = new Map(); // [context, reference] → answer, undefined when main could not be asked
     let generation = 0;
 
-    const contextOf = item => ({ ...getContext(item.element), ...(item.link ? { mode: 'link' } : {}) });
+    // beside: the places that the text around a name says (text-refs.js).
+    const contextOf = item => ({ ...getContext(item.element), ...item.beside, ...(item.link ? { mode: 'link' } : {}) });
     const ask = async (references, context) => {
       try { return await resolve(references, context) || undefined; } catch { return undefined; }
     };
@@ -248,9 +250,9 @@
     }
 
     // The names in the plain text of a part, each with the fullest reading that is there.
-    function markPlaces(part, found, targets) {
+    function markPlaces(part, list, unfinishedNames) {
       // From the end: a link splits the text that the ones before it are in.
-      for (const text of [...found].reverse()) {
+      for (const { text, beside, targets } of [...list].reverse()) {
         const isThere = ({ reference }) => {
           const target = targets.get(reference);
           return !!(target?.filePath || target?.choices?.length);
@@ -260,6 +262,7 @@
           if (!element) continue;
           const item = items.get(element) || { element };
           item.reference = place.reference;
+          item.beside = beside;
           item.better = true;
           items.set(element, item);
           mark(item, targets.get(place.reference), true);
@@ -267,7 +270,7 @@
       }
       // What the search did not get to is looked for again, as for a link.
       const looks = parts.get(part);
-      if (![...targets.values()].some(unfinished) || looks >= LOOK_AGAIN_MS.length) return;
+      if (!unfinishedNames || looks >= LOOK_AGAIN_MS.length) return;
       const current = generation;
       parts.set(part, looks + 1);
       later(() => { if (current === generation) observer.observe(part); }, LOOK_AGAIN_MS[looks]);
@@ -291,16 +294,19 @@
         if (!items.has(part)) observer.unobserve(part);
         const found = texts().findPlaces(part);
         if (!found.length) continue;
-        const context = contextOf({ element: part });
-        const key = JSON.stringify(context);
-        if (!groups.has(key)) groups.set(key, { context, list: [] });
-        const references = [...new Set(found.flatMap(text => text.places.map(place => place.reference)))];
-        named.push({ part, found, key, references });
+        const places = texts().placesBeside(part, found);
+        named.push({ part, texts: found.map((text, n) => {
+          const beside = groups.size < MOST_GROUPS ? places[n] : {};
+          const context = contextOf({ element: part, beside });
+          const key = JSON.stringify(context);
+          if (!groups.has(key)) groups.set(key, { context, list: [] });
+          return { text, beside, key, references: [...new Set(text.places.map(place => place.reference))] };
+        }) });
       }
       const current = generation;
       for (const [key, { context, list }] of groups) {
         const keyOf = reference => JSON.stringify([key, reference]);
-        const wanted = [...list.map(item => item.reference), ...named.filter(one => one.key === key).flatMap(one => one.references)];
+        const wanted = [...list.map(item => item.reference), ...named.flatMap(one => one.texts).filter(one => one.key === key).flatMap(one => one.references)];
         const fresh = [...new Set(wanted)].filter(reference => !answers.has(keyOf(reference)));
         for (let i = 0; i < fresh.length; i += BATCH) {
           const batch = fresh.slice(i, i + BATCH);
@@ -323,17 +329,20 @@
           });
         }
       }
-      for (const { part, found, key, references } of named) {
-        const keyOf = reference => JSON.stringify([key, reference]);
-        const asked = references.map(reference => answers.get(keyOf(reference)));
-        Promise.all(asked).then(all => {
-          if (current !== generation) return;
-          const targets = new Map(references.map((reference, n) => [reference, all[n]]));
-          references.forEach((reference, n) => {
-            if (unfinished(all[n]) && answers.get(keyOf(reference)) === asked[n]) answers.delete(keyOf(reference));
-          });
-          markPlaces(part, found, targets);
-        });
+      for (const { part, texts: list } of named) {
+        let isUnfinished = false;
+        Promise.all(list.map(async one => {
+          one.targets = new Map();
+          await Promise.all(one.references.map(async reference => {
+            const key = JSON.stringify([one.key, reference]);
+            const asked = answers.get(key);
+            const target = await asked;
+            one.targets.set(reference, target);
+            if (current !== generation || !unfinished(target)) return;
+            isUnfinished = true;
+            if (answers.get(key) === asked) answers.delete(key);
+          }));
+        })).then(() => { if (current === generation) markPlaces(part, list, isUnfinished); });
       }
     }
     const observer = new Observer(onVisible);

@@ -116,7 +116,7 @@ const DOES = {
   renameGroup: (world, [window, name]) => at(world, window, (scope) => { const [group] = scope.FolderGroups.all(); return group && scope.FolderGroups.rename(group.id, name); }),
   fold: (world, [window, folded]) => at(world, window, (scope) => { const [group] = scope.FolderGroups.all(); if (group) scope.FolderGroups.fold(group.id, folded); }),
   star: (world, [window, n]) => at(world, window, (_scope, page) => page.names.ProjectStars.item(ALL[n]).onClick()),
-  color: (world, [window, n, color]) => at(world, window, (_scope, page) => page.names.PinColors.folderItem(ALL[n]).submenu.find((item) => (color ? item.label.toLowerCase() === color : item.label === 'None'))?.onClick()),
+  color: (world, [window, n, color]) => at(world, window, (_scope, page) => page.names.PinColors.folderItem(ALL[n]).submenu.flatMap((item) => item.dots || [item]).find((item) => (color ? item.label.toLowerCase() === color : item.label === 'None'))?.onClick()),
   hide: (world, [window, n]) => at(world, window, (scope) => (scope.cachedAllProjects.some((one) => one.projectPath === ALL[n]) ? scope.hideFolder(ALL[n], ALL[n]) : null)),
   rename: (world, [window, n, name]) => at(world, window, (scope) => { const row = scope.sessionMap.get(world.sessions[n]); return row && scope.saveSessionName(row, name); }),
   /** As the box "Labels…" saves them (session-labels.js). */

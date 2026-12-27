@@ -62,6 +62,21 @@ async function checkTextLinks({ page, run, harbor, session, open, picture }) {
     await atLine('#jsonl-file-drawer', 9);
     await page.escape();
     await page.waitFor('the file to close', `!(${shown('#jsonl-file-drawer')})`);
+
+    // Names without a folder, which the end of the sentence names. The workbook is not clicked: that starts another program.
+    const folder = path.join(harbor, 'ropes', 'reports');
+    fs.mkdirSync(folder);
+    for (const name of ['TALLY.md', 'Known knots by pier.xlsx']) fs.writeFileSync(path.join(folder, name), '# Tally of the ropes\n');
+    appendTurn(run.home, run, session, [], 'toolu_smoke_names', 'done', `I updated TALLY.md and Known knots by pier.xlsx, both in ${folder}. The sums are the same.`);
+    await openOlder(page);
+    await viewMessages(page, session);
+    const names = `[...document.querySelectorAll('${said}')].filter((el) => el.title.includes('reports')).map((el) => el.textContent + ' ' + el.title.split(/[\\\\/]/).at(-1)).slice(0, 2).join('|')`;
+    await page.waitFor('both names to lead into that folder', `${names} === 'TALLY.md TALLY.md|Known knots by pier.xlsx Known knots by pier.xlsx'`);
+    await page.eval(`[...document.querySelectorAll('${said}')].find((el) => el.textContent === 'TALLY.md').setAttribute('data-smoke', 'tally')`);
+    await page.click('[data-smoke="tally"]', 'the report');
+    await page.waitFor('the report beside the message', `document.querySelector('#jsonl-file-drawer')?.textContent.includes('Tally of the ropes')`);
+    await page.escape();
+    await page.waitFor('the report to close', `!(${shown('#jsonl-file-drawer')})`);
   } finally {
     await page.eval(`filePanelState.get(${JSON.stringify(session.id)})?.tabs.tabs.slice().forEach((tab) => closeTab(tab))`).catch(() => {});
     fs.rmSync(path.dirname(code), { recursive: true, force: true });

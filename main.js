@@ -1889,7 +1889,7 @@ ipcMain.handle('resolve-terminal-files', async (_event, references, context) => 
   let options = {};
   // Without folders, absolute references still resolve.
   try { if (needsFolders(references, context)) options = await sessionFolders.forContext(context); } catch (err) { log.warn('[file-links] folders:', err?.message || String(err)); }
-  return resolveFileReferences(references, { ...options, names: fileNames });
+  return resolveFileReferences(references, { ...options, near: context?.near, around: context?.around, names: fileNames });
 });
 ipcMain.handle('session-folder-now', (_event, sessionId) => sessionFolders.latestCwd(sessionId)); // for its details
 ipcMain.handle('session-file-roots', (_event, sessionId) => sessionFolders.rootsFor(sessionId));

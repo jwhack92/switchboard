@@ -2,7 +2,7 @@
 
 ## Look through the folder of a session
 
-**Files** in the terminal header browses the folder of a session in a panel next to the terminal. File names and paths in the terminal output open there too. When several files fit a name, you choose from a list.
+**Files** in the terminal header browses the folder of a session in a panel next to the terminal. File names and paths in the terminal output open there too. When several files fit a name, you choose from a list. A name without a folder is looked for first in the folder that the same sentence names, as in “REPORT.md and Counts by store.xlsx, both in C:\work\reports”, then in those of the session; for a list, the folder can stand in the line above it. A workbook, a Word document or another file that has no preview here, but is safe to open, opens in its usual program.
 
 - **Find** — The field above the list finds files by a few letters of their name, and words in the files of the whole folder. Ignored files are left out in a Git repository.
 - **Replace** — The arrows beside it (`Ctrl+H`) open a second field that replaces what was found: one match, all of a file, or all, each shown with the new text beside the old one. A file that changed since the search is left as it is and named, text that is not saved is changed in its editor, and **Undo** takes a replace back.
