@@ -583,6 +583,13 @@ contextBridge.exposeInMainWorld('api', {
   cardTexts: (sessionIds) => ipcRenderer.invoke('card-texts', sessionIds),
   // A new one: { sessionId, where, now, next, atMs }.
   onCardText: (callback) => ipcRenderer.on('card-text', (_event, text) => callback(text)),
+  // Where a folder stands, for its page (folder-texts.js). of: { folder, name, ids }, ids: its sessions, the one used last first.
+  // What is there: { ok, isOn, text: { done, open, next, atMs } or null, cards: { [id]: its text on a card }, isWriting }.
+  folderText: (of) => ipcRenderer.invoke('folder-text', of),
+  // Reads what was said last, and has a newer text written when there is something new: { ok, words: [{ id, said }], isWriting }.
+  folderTextLook: (of) => ipcRenderer.invoke('folder-text-look', of),
+  // The end of that: { folder, how: 'written', 'held' or 'failed', text }.
+  onFolderText: (callback) => ipcRenderer.on('folder-text', (_event, said) => callback(said)),
   // Where each of them compacts, in tokens: { [id]: { at, isMeasured } }, without those nobody knows it of (compact-points.js).
   compactPoints: (sessionIds) => ipcRenderer.invoke('compact-points', sessionIds),
   // One that changed: { sessionId, at, isMeasured }. at 0: nobody knows it any more.
@@ -718,6 +725,12 @@ contextBridge.exposeInMainWorld('api', {
 
   // Platform
   platform: process.platform,
+  // The temporary folder of the system, for the list (sidebar-model.js). '' where the data of the app itself is in it: a
+  // trial has all its folders there.
+  tempFolder: (({ TEMP, TMPDIR, SWITCHBOARD_DATA_DIR = '' } = {}) => {
+    const temp = TEMP || TMPDIR || (process.platform === 'win32' ? '' : '/tmp');
+    return temp && !SWITCHBOARD_DATA_DIR.toLowerCase().startsWith(temp.toLowerCase()) ? temp : '';
+  })(process.env),
 
   // App version
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),

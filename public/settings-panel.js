@@ -108,6 +108,7 @@
     document.getElementById('memory-viewer').style.display = 'none';
     document.getElementById('jsonl-viewer').style.display = 'none';
     window.AskPage?.hide();
+    window.FolderPage?.hide();
     settingsViewer.style.display = 'flex';
     // Which ones they are, for Back and Forward (view-history.js).
     window._settingsOf = { scope, projectPath };

@@ -7,6 +7,8 @@
 // did not have. So a text can never bring about the next one: neither its own words nor those of the program
 // that wrote it stand in that transcript, and nothing here goes by what a window draws.
 //
+// Another text for the page can go the same way (askOther): it takes its turn among these, and counts in the same hour.
+//
 //   card-text-words.js        what is sent, and what is read out of the answer
 //   claude-once.js            the process, one for each text
 //   session-standing-read.js  what was said in the session, read by the thread of session-files.js
@@ -65,6 +67,7 @@ function createCardTexts({
   const heard = new WeakSet();
   const states = new Map();  // id → see stateOf(), of the sessions with a card
   let writing = null;        // the id whose text is written now, or whose words are read
+  let other = null;          // { rules, message, done }: a text that is for no card, and comes before the next one
   let starts = [];
   try { starts = [...(loadStarts() || [])].filter(Number.isFinite); } catch (err) { log.error('[card-texts] the runs of the last hour were not read:', err.message); }
   let failures = 0;
@@ -121,6 +124,7 @@ function createCardTexts({
   function plan() {
     clearTimer(timer);
     timer = null;
+    if (other && !writing) { writeOther(); return; }
     if (isClosed || writing || !chosen().isOn) return;
     const ids = wanted();
     // One without a card stays known: it is not to get a text sooner because its card was away for a moment.
@@ -169,6 +173,38 @@ function createCardTexts({
     }
   }
 
+  /** One question to the model. Each counts in the hour. */
+  function run(rules, message) {
+    starts.push(now());
+    try { saveStarts(starts); } catch (err) { log.error('[card-texts] the runs of the last hour were not saved:', err.message); }
+    return once.ask({ model: chosen().model, rules, message });
+  }
+
+  /**
+   * A text that is not about one session (folder-texts.js), under the same switch, model, limits and pause.
+   * → { text } or { error }. 'held': none may be written now, or another one waits already.
+   */
+  function askOther({ rules, message }) {
+    if (isClosed || other || !chosen().isOn || heldUntil()) return Promise.resolve({ error: 'held' });
+    return new Promise((done) => {
+      other = { rules, message, done };
+      plan();
+    });
+  }
+
+  async function writeOther() {
+    const { rules, message, done } = other;
+    other = null;
+    if (isClosed || !chosen().isOn || heldUntil()) { done({ error: 'held' }); plan(); return; } // since it was asked for
+    writing = '(another text)';
+    let answer = null;
+    try { answer = await run(rules, message) || { error: 'stopped' }; } catch (err) { answer = { error: err.message }; } finally { writing = null; }
+    if (!answer.error) failures = 0;
+    else if (answer.error !== 'stopped') unreached(answer);
+    done(answer);
+    plan();
+  }
+
   /** sentMs: the message that this text is about. */
   async function write(id, state, { pieces, wordsMs }, sentMs) {
     const entry = entryOf(id);
@@ -177,9 +213,7 @@ function createCardTexts({
     const before = texts.get(id) || null;
     const message = messageFor({ title: titleOf(id), before, pieces, flows: entry?.workflows?.list || [], isOver: wasOver, mark: crypto.randomBytes(6).toString('hex') });
     state.startedMs = now();
-    starts.push(now());
-    try { saveStarts(starts); } catch (err) { log.error('[card-texts] the runs of the last hour were not saved:', err.message); }
-    const answer = await once.ask({ model: chosen().model, rules: RULES, message });
+    const answer = await run(RULES, message);
     if (isClosed || !answer || answer.error === 'stopped') { state.isNew = true; return; }
     // The turn can have ended while it was written, and another one begun.
     const isOver = wasOver || !mayBeInTurn(entryOf(id)) || state.sinceMs !== sinceMs;
@@ -215,6 +249,11 @@ function createCardTexts({
       log.warn('[card-texts] no text (not as asked)');
       return;
     }
+    unreached({ error, isLimit });
+  }
+
+  /** After some of them, or at a limit, there is none for a while. */
+  function unreached({ error, isLimit }) {
     failures += 1;
     log.warn(`[card-texts] no text (${isLimit ? 'a usage limit' : error}), ${failures} in a row`);
     if (failures >= MOST_FAILURES || isLimit) pausedUntilMs = now() + PAUSE_MS;
@@ -295,11 +334,14 @@ function createCardTexts({
   }
 
   return {
-    cards, signals, noteTranscript, settingsSaved,
+    cards, signals, noteTranscript, settingsSaved, askOther,
+    /** What is kept of a session, whether it has a card or not: { where, now, next, atMs }, or null. */
+    kept: (id) => (chosen().isOn && texts.has(id) ? shown(texts.get(id)) : null),
+    isOn: () => chosen().isOn,
     /** A window can be seen again, or not any more. */
     seen: plan,
     registerIpc: (ipcMain) => ipcMain.handle('card-texts', cards),
-    shutdown() { isClosed = true; clearTimer(timer); once.stop(); },
+    shutdown() { isClosed = true; clearTimer(timer); once.stop(); other?.done({ error: 'stopped' }); other = null; },
   };
 }
 

@@ -443,3 +443,48 @@ test('when no text can be had for the end of a turn, the one from its middle goe
   assert.deepEqual(h.sent.at(-1), ['card-text', { sessionId: 'a' }]);
   assert.deepEqual([h.stored, (await h.cards(['a'])).texts], [[], {}]);
 });
+
+// --- A text that is for no card (folder-texts.js) ---
+
+const other = (h, title = 'Harbor') => h.texts.askOther({ rules: 'r', message: `Title: ${title}` });
+
+test('another text comes before the next card, never beside one, and counts in the hour', async () => {
+  const h = setup();
+  let open;
+  h.gate = new Promise((done) => { open = done; });
+  await resting(h, 'a', 'b');
+  await h.pass(3000);
+  const answer = other(h);
+  assert.deepEqual(await other(h, 'Second'), { error: 'held' }, 'one waits already');
+  await h.settle();
+  assert.deepEqual(h.titles(), ['T-a']);
+  open();
+  await h.pass(60_000);
+  assert.match((await answer).text, /Harbor stands/);
+  assert.deepEqual(h.titles(), ['T-a', 'Harbor', 'T-b']);
+  assert.equal(h.most, 1);
+  assert.equal(h.starts.length, 3);
+});
+
+test('turned off, at the limit of an hour or in a pause there is no other text', async () => {
+  const off = setup();
+  off.setting = { isOn: false };
+  assert.deepEqual(await other(off), { error: 'held' });
+  const full = setup({ starts: Array.from({ length: MOST_IN_AN_HOUR }, () => START - 1000) });
+  assert.deepEqual(await other(full), { error: 'held' });
+  const limited = setup();
+  limited.answer = () => ({ error: 'limit', isLimit: true });
+  assert.equal((await other(limited)).error, 'limit');
+  assert.deepEqual(await other(limited), { error: 'held' }, 'the pause is for all texts');
+  assert.equal(limited.asked.length, 1);
+});
+
+test('one that waits when the app ends is answered', async () => {
+  const h = setup();
+  h.gate = new Promise(() => {});
+  await resting(h, 'a');
+  await h.pass(3000);
+  const answer = other(h);
+  h.texts.shutdown();
+  assert.deepEqual(await answer, { error: 'stopped' });
+});

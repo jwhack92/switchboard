@@ -341,7 +341,7 @@
       row.id = `${id}-row-${index}`;
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', 'false');
-      if (item.type === 'up') row.classList.add('file-browser-up');
+      if (item.type === 'up') { row.classList.add('file-browser-up'); row.setAttribute('aria-label', 'Up one folder'); }
       if (item.type === 'file' && open && fold(absolute(shown.root, item.relativePath)) === open) {
         row.classList.add('fb-open');
         row.setAttribute('aria-current', 'true');

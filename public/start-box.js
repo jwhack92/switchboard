@@ -3,6 +3,7 @@
 // Type what the session is to do, choose the folder beside it, Enter. The field
 // stands on the page before a session is chosen (first-start.js), and
 // Cmd/Ctrl+Shift+B opens it over everything else (grid-view.js WINDOW_SHORTCUTS).
+// The page of a folder has one for that folder alone, with a text of its own (forFolder, folder-page.js).
 //
 // Alt+Enter starts the session without it and puts the text at its prompt, unsent,
 // by the way and the rules of a saved prompt (typeWhenReady in prompt-typing.js).
@@ -62,6 +63,13 @@
   let inlineBox = null; // the one of the empty page: made once, so that it keeps its text and its cursor
   let layer = null;     // { close, refresh } while the field lies over the page
   let boxes = 0;
+  // Whose text a field holds: this is the one for any folder, forFolder makes the others.
+  const common = {
+    draft, save: keepDraft, isGiven,
+    refresh() { inlineBox?.refresh(); layer?.refresh(); },
+    items: () => folders(),
+    label: 'New session: what is it to do?',
+  };
 
   const el = (...args) => makeWith(...args); // utils.js
 
@@ -77,8 +85,10 @@
   const folders = () => foldersByLastStart(switcherProjects(), readPicks(localStorage));
   const isStartKey = (e) => AppKeys.actionOf(e) === 'start';
 
-  /** onStart(background): the text was taken, and the session is about to start. */
-  function build({ onStart }) {
+  /** onStart(background): the text was taken, and the session is about to start. its: of one folder (forFolder), then there is none to choose. */
+  function build({ onStart, its = common }) {
+    const { draft, save, isGiven } = its;
+    const isFixed = its !== common;
     const id = `start-box-${++boxes}`;
     const mod = isMac ? 'Cmd' : 'Ctrl';
     let items = [];
@@ -90,7 +100,7 @@
     let left = false;     // the user has closed it
 
     const field = el('textarea', 'start-box-text', {
-      rows: 2, placeholder: 'New session: what is it to do?', 'aria-label': 'New session: what is it to do?', 'aria-describedby': `${id}-hint`,
+      rows: 2, placeholder: its.label, 'aria-label': its.label, 'aria-describedby': `${id}-hint`,
     });
     const folder = el('input', 'start-box-folder-name', {
       type: 'text', spellcheck: false, autocomplete: 'off', placeholder: 'Choose a folder', role: 'combobox', 'aria-label': 'Folder',
@@ -103,12 +113,13 @@
     // Enter and Alt+Enter are what the two buttons do, and stand in their titles.
     const hint = el('div', 'start-box-hint', { id: `${id}-hint`, textContent: `${mod}+Enter: starts it in the background · Shift+Enter: new line` });
     const foot = el('div', 'start-box-foot', {}, hint);
-    const root = el('div', 'start-box', { role: 'group', 'aria-label': 'New session' },
+    const root = el('div', `start-box${isFixed ? ' is-fixed' : ''}`, { role: 'group', 'aria-label': 'New session' },
       field,
-      el('div', 'start-box-row', {}, el('span', 'start-box-in', { textContent: 'in' }), el('div', 'start-box-folder', {}, folder, listEl), unsentBtn, startBtn),
+      ...(isFixed ? [] : [el('div', 'start-box-row', {}, el('span', 'start-box-in', { textContent: 'in' }), el('div', 'start-box-folder', {}, folder, listEl), unsentBtn, startBtn)]),
       problem, foot);
     window.SavedPrompts.addButton(field, { place: () => ({ folder: chosen?.target.projectPath || '', name: chosen?.target.projectName || '' }) });
     foot.append(field.nextElementSibling);
+    if (isFixed) foot.append(unsentBtn, startBtn);
 
     // --- The folder ---
 
@@ -122,7 +133,7 @@
     /** The lists were read again, or the field comes on screen. A folder that was chosen stays, and is not exchanged for another when it is gone. */
     function refresh() {
       if (busy || rows) return;
-      items = folders();
+      items = its.items();
       if (field.value !== draft.text) { field.value = draft.text; window.KeptText?.mark(field, isGiven() ? { says: given.says } : {}); }
       const used = root.contains(document.activeElement) && chosen;
       const wanted = draft.key || used?.key;
@@ -166,7 +177,7 @@
     function pick(item, { stay = false } = {}) {
       choose(item);
       draft.key = item.key;
-      keepDraft();
+      save();
       problem.textContent = '';
       closeList();
       if (!stay) field.focus();
@@ -208,7 +219,7 @@
     field.addEventListener('input', () => {
       draft.text = field.value;
       if (chosen) draft.key = chosen.key;
-      keepDraft();
+      save();
       problem.textContent = '';
     });
 
@@ -251,14 +262,14 @@
         const there = !!stillWanted?.();
         // Nobody could type meanwhile, but a text that no session took can have come back below this one (keepUnsent).
         const rest = draft.text.startsWith(text) ? draft.text.slice(text.length).trimStart() : '';
-        given = null;
+        if (!isFixed) given = null;
         Object.assign(draft, { text: rest, key: rest ? draft.key : null });
-        keepDraft();
+        save();
         field.value = rest;
         window.KeptText?.mark(field);
         rememberPick(localStorage, item.key, Date.now());
         onStart(there);
-        launch(item, options, text, there, send);
+        launch(item, options, text, there, send, its);
       } finally {
         busy = false;
         field.readOnly = false;
@@ -270,15 +281,14 @@
   }
 
   /** The text of a session that did not start is in the field again, unless there is a new one. Says whether it is. */
-  function keep(text, key) {
-    const isFree = !draft.text;
-    if (isFree) { Object.assign(draft, { text, key }); keepDraft(); }
-    inlineBox?.refresh();
-    layer?.refresh();
+  function keep(text, key, its) {
+    const isFree = !its.draft.text;
+    if (isFree) { Object.assign(its.draft, { text, key }); its.save(); }
+    its.refresh();
     return isFree;
   }
 
-  async function launch(item, options, text, there, send) {
+  async function launch(item, options, text, there, send, its) {
     let id = null;
     window.SidebarMotion?.letGo();    // the user asked for it: its row does not wait for the pointer to leave the list
     const run = async () => { id = await launchNewSession(item.target, options, { focus: there }); };
@@ -286,8 +296,8 @@
     let isOver = false;
     const failed = () => {
       isOver = true;
-      if (!send) { note(`The session in ${item.name} did not start. Its row in the list shows why. Your text is in the field ${keepUnsent(text, item.key)}.`); return; }
-      const kept = keep(text, item.key);
+      if (!send) { note(`The session in ${item.name} did not start. Its row in the list shows why. Your text is in the field ${keepUnsent(text, item.key, its)}.`); return; }
+      const kept = keep(text, item.key, its);
       if (!there) note(`The session in ${item.name} did not start. Its row in the list shows why${kept ? ', and your text is in the field again' : ' and can start it again with your text'}.`);
     };
     if (!id) { failed(); return; }
@@ -297,16 +307,15 @@
     if (send || !entry) return;
     const { typed, why } = await window.PromptTyping.typeWhenReady({ id, entry }, text);
     if (typed || isOver) return;
-    note(`The text was not put at the prompt of the session in ${item.name}. ${why} It is in the field for a new session ${keepUnsent(text, item.key)}.`);
+    note(`The text was not put at the prompt of the session in ${item.name}. ${why} It is in the field for a new session ${keepUnsent(text, item.key, its)}.`);
   }
 
   /** For a text no session has: it is never dropped. Says where it is now. */
-  function keepUnsent(text, key) {
-    if (keep(text, key)) return 'again';
-    draft.text += `\n\n${text}`;
-    keepDraft();
-    inlineBox?.refresh();
-    layer?.refresh();
+  function keepUnsent(text, key, its) {
+    if (keep(text, key, its)) return 'again';
+    its.draft.text += `\n\n${text}`;
+    its.save();
+    its.refresh();
     return 'below your new one';
   }
 
@@ -325,6 +334,28 @@
 
   const isInlineShown = () => !!inlineBox?.root.offsetParent;
   function refreshInline() { if (isInlineShown()) inlineBox.refresh(); }
+
+  // --- On the page of a folder ---
+
+  /**
+   * One that starts in this folder and asks for none, for folder-page.js: { root, field, refresh, leave }. What is typed in
+   * it is kept for the folder alone. name: as the page calls it.
+   */
+  function forFolder(projectPath, name) {
+    const place = `start:${promptProjectKey(projectPath)}`;
+    const draft = { text: '', key: null, ...window.TypedDrafts?.take(place) };
+    const itself = { key: `folder:${projectPath}`, name, target: { projectPath, sessions: [] } };
+    let box = null;
+    const its = {
+      draft, isGiven: () => false, save: () => window.TypedDrafts?.keep(place, draft.text ? { ...draft } : null),
+      refresh: () => box?.refresh(), label: `What do you want done in ${name}?`,
+      // A project that starts there has settings of its own, as with its + (switcherProjects).
+      items: () => [folders().find(({ target }) => samePathKey(target.projectPath) === samePathKey(projectPath)) || itself],
+    };
+    box = build({ onStart: () => {}, its });
+    box.refresh();
+    return box;
+  }
 
   // --- Over the page ---
 
@@ -398,5 +429,5 @@
     open({ isOver: true });
   }
 
-  window.StartBox = { open, openWith, close, inline, refresh: refreshInline };
+  window.StartBox = { open, openWith, close, inline, forFolder, refresh: refreshInline };
 })();

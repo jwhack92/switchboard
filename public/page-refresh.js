@@ -65,7 +65,7 @@
 
   /** What reads the page on screen again, or null. */
   function run() {
-    if (isViewShown(settingsViewer) || root.AskPage?.isOpen()) return null;
+    if (isViewShown(settingsViewer) || root.AskPage?.isOpen() || root.FolderPage?.isOpen()) return null;
     if (isViewShown(jsonlViewer)) return root.AgentsPage?.isOpen() || historyAgents.shown().agentKey ? null : readHistoryOn;
     if (activeTab === 'stats') return isViewShown(statsViewer) ? loadStats : null;
     return activeTab === 'plans' || activeTab === 'memory' ? () => readListAgain(activeTab) : null;

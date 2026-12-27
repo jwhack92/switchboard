@@ -177,6 +177,9 @@
     return { projects: folded.projects, rowOf: (id) => folded.rowOf.get(id) || id, hits: hits && new Set([...hits].map((id) => folded.rowOf.get(id) || id)) };
   };
 
+  /** The id of the row that a session is found in: its own, or that of the work it is an earlier part of. */
+  api.rowOf = (id) => shown.rowOf.get(id) || id;
+
   /** All parts of the work a session belongs to, the first one first; only itself when there are no others. */
   api.partsOf = (session) => chains.get(session.sessionId) || [session];
 

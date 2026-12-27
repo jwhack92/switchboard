@@ -148,9 +148,11 @@ function whenLetGo(go) {
 if (args.includes('-p')) whenLetGo(() => {});
 // The app asks where a session stands, for its card (card-texts.js): one question on stdin, one JSON object as the answer.
 const isCardText = args.includes('-p') && after('--input-format') === 'stream-json' && /\bwhere\b[^]*\bnow\b[^]*\bnext\b/.test(after('--system-prompt') || '');
-if (isCardText) {
+// And where a whole folder stands, for its page (folder-texts.js).
+const isFolderText = args.includes('-p') && /named done, open and next/.test(after('--system-prompt') || '');
+if (isCardText || isFolderText) {
   process.stdin.once('data', () => {
-    const text = JSON.stringify({ where: 'The stand-in has read what was said last.', now: 'Goes on with the next step', next: 'Your word on it' });
+    const text = JSON.stringify(isFolderText ? { done: ['The stand-in has painted the gate.'], open: [], next: ['The boats come after it.'] } : { where: 'The stand-in has read what was said last.', now: 'Goes on with the next step', next: 'Your word on it' });
     const usage = { input_tokens: 900, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 60 };
     for (const line of [
       { type: 'assistant', message: { role: 'assistant', model: after('--model'), content: [{ type: 'text', text }], usage } },
@@ -160,7 +162,7 @@ if (isCardText) {
   process.stdin.once('end', () => process.exit(0));
 }
 
-if (isCardText) {
+if (isCardText || isFolderText) {
   // Nothing else is printed: what it says is read line by line.
 } else if (isStats) {
   // What the app waits for: the cache file, then the word "streak" on screen.
