@@ -7,7 +7,7 @@
 // preview, could then read every CLAUDE.md, plan and note on the machine.
 // Its write twin `save-memory` was already contained to memoryPaths, the set
 // main seeds from its own Memory scan (memory-index.js); the
-// read now asks the same set. Only the Memory tab calls it (openMemory, whose
+// read now asks the same set. Only the Notes page calls it (openMemory, whose
 // items come from that scan); the Projects view's side cards read through
 // `read-project-side-file`, by project id.
 //

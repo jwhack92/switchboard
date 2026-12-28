@@ -1,6 +1,6 @@
 'use strict';
 
-// The notes of the Memory tab in the REAL app, with invented files.
+// The notes of the Notes page in the REAL app, with invented files.
 //
 //   npm run smoke -- --notes [--out <dir>]
 //
@@ -306,7 +306,7 @@ async function runChecks(run, out, results) {
     await title(name);
     if (await page.eval('activeTab !== "sessions" || searchInput.value !== "tide"')) throw new Error('the search is gone');
     await page.click('.search-also-all');
-    await page.waitFor('the Memory tab with the same words', `activeTab === 'memory' && searchInput.value === 'tide' && !!document.querySelector('.memory-source-badge') && /sessions? match(es)? too/.test(${also}.textContent)`);
+    await page.waitFor('the Notes page with the same words', `activeTab === 'memory' && searchInput.value === 'tide' && !!document.querySelector('.memory-source-badge') && /sessions? match(es)? too/.test(${also}.textContent)`);
     await page.click('.search-also-row');
     await page.waitFor('the messages of the session', '!!jsonlViewer.offsetParent');
     if (await page.eval('openSessions.size')) throw new Error('a session was started');
