@@ -21,6 +21,8 @@ const HARBOR = [GATE, ...Array.from({ length: 11 }, (_, i) => at(i + 1, `Boat nu
 const LAMP = at(20, 'Oil the lamp', 'lighthouse', 26);
 const LONG_AGO = at(21, 'Count the crates', 'pier', 60 * 24);
 const q = JSON.stringify;
+/** The name of the project in the header over its card. */
+const PROJECT_OVER_IT = `#active-top .card-group:has(#si-${GATE.id}) > .top-head .card-project`;
 const PAGE = '#folder-viewer';
 const ROWS = `[...document.querySelectorAll('${PAGE} .folder-session')].map((el) => el.dataset.sessionId)`;
 
@@ -85,7 +87,7 @@ async function runChecks(run, out, results) {
   });
   if (results.at(-1).outcome !== 'PASS') return;
 
-  await check('Escape leads back to the terminal; the menu of the folder and the card lead to the page too', async () => {
+  await check('Escape leads back to the terminal; the menu of the folder and the header over the card lead to the page too', async () => {
     await page.escape();
     await closed();
     await hasKeyboard(page, GATE.id);
@@ -96,15 +98,15 @@ async function runChecks(run, out, results) {
     await press('Close');
     await closed();
     await page.click('#list-switch-active', 'Active');
-    await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card');
+    await page.click(PROJECT_OVER_IT, 'the project over the card');
     await open();
-    await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card, again');
+    await page.click(PROJECT_OVER_IT, 'the project over the card, again');
     await closed();
   });
 
   await check('a model writes where it stands, once the descriptions are on', async () => {
     await setTexts(true);
-    await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card');
+    await page.click(PROJECT_OVER_IT, 'the project over the card');
     await open();
     await page.waitFor('the text', `document.querySelector('${PAGE} .folder-lines').textContent.includes('The stand-in has painted the gate.')`, 60000);
     same('its parts', await page.eval(`[...document.querySelectorAll('${PAGE} .folder-lines .folder-label')].map((el) => el.textContent)`), ['Done', 'Next']);
@@ -140,7 +142,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('what is typed into the field starts a session in that folder', async () => {
-    await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card');
+    await page.click(PROJECT_OVER_IT, 'the project over the card');
     await open();
     await page.send('Input.insertText', { text: 'Sweep the deck' });
     await page.enter();

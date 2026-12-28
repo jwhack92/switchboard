@@ -19,6 +19,8 @@ const GATE = at(0, 'Paint the gate', 'harbor', 5);
 const LAMP = at(1, 'Oil the lamp', 'lighthouse', 2);
 const CRATES = at(2, 'Count the crates', 'pier', 24 * 60);
 const q = JSON.stringify;
+/** The name of the project in the header over its card. */
+const PROJECT_OVER_IT = `#active-top .card-group:has(#si-${GATE.id}) > .top-head .card-project`;
 const PAGE = '#overview-viewer';
 const TAB = '.sidebar-tab[data-tab="projects"]';
 const NAMES = `[...document.querySelectorAll('${PAGE} .overview-row')].filter((el) => el.checkVisibility()).map((el) => el.querySelector('.overview-name').textContent)`;
@@ -90,7 +92,7 @@ async function runChecks(run, out, results) {
     await hasKeyboard(page, GATE.id);
     same('the lit tab', await lit(), 'sessions');
     // From its page the tab leads to all of them, and the tab of the sessions to the terminal.
-    await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card');
+    await page.click(PROJECT_OVER_IT, 'the project over the card');
     await page.waitFor('the page', shown('#folder-viewer'));
     await page.click(TAB, 'the tab Projects');
     await isOpen();
