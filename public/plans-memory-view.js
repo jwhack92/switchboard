@@ -33,7 +33,8 @@ async function openPlan(plan, stillWanted = takeViewTurn()) { // the first one w
   terminalArea.style.display = 'none';
   planViewer.style.display = 'flex';
 
-  if (!holdsFile(planPanel, currentPlanFilePath, currentPlanContent)) {
+  if (isKept) planPanel.openKept(plan.title, plan.path);
+  else if (!holdsFile(planPanel, currentPlanFilePath, currentPlanContent)) {
     planPanel.open(plan.title, currentPlanFilePath, currentPlanContent, { notUtf8: result.notUtf8 });
   }
   window.PlanSession?.show(plan.filename); // plan-session.js
@@ -221,7 +222,7 @@ window.api.onNotesChanged?.((what) => {
 function searchNotesAgain() {
   const search = memorySearch;
   if (!search?.reading || !shownNotes || shownNotes === 'failed' || shownNotes.reading) return undefined;
-  return searchMemories(search.query, search.titlesOnly, () => memorySearch === search);
+  return searchMemories(search.query, search.titlesOnly, () => memorySearch === search && activeTab === 'memory');
 }
 
 /** The whole list; the search is over. */
@@ -280,6 +281,78 @@ async function searchMemories(query, titlesOnly, isCurrent) {
   }
 }
 
+// --- A note that is gone, with typed text that was never saved ---
+//
+// Its row stays where it was until the text is saved or thrown away: there would be no other way
+// to the text. The text itself outlives the app (unsaved-reload.js), and so does what its row says.
+
+const UNSAVED_NOTES_KEY = 'unsavedNotes'; // in localStorage: path → { kind, file, group } of notes in which something was typed
+const MOST_UNSAVED_NOTES = 100;           // the newest; whether there still is text is asked each time
+let lastTyped = '';
+
+const readUnsavedNotes = () => { try { return new Map(JSON.parse(localStorage.getItem(UNSAVED_NOTES_KEY))); } catch { return new Map(); } };
+
+/** For the two panels of app.js. */
+function notePanelOpts(kind) {
+  const panel = () => (kind === 'plan' ? planPanel : memoryPanel);
+  return {
+    onDirtyChange: (isDirty) => noteTyped(kind, panel(), isDirty),
+    onThrownAway(path) {
+      drawMemories();
+      const title = openedNote?.path === path ? openedNote.title : path.split(/[\\/]/).pop();
+      openNote({ kind, path, title }, { step: {} }); // says that it is gone
+    },
+  };
+}
+
+/** Runs at each key. */
+function noteTyped(kind, { filePath: path, title }, isDirty) {
+  if (!isDirty) { lastTyped = ''; return; }
+  if (path === lastTyped) return;
+  lastTyped = path;
+  const row = rowOfNote(kind, path);
+  const kept = readUnsavedNotes();
+  if (!row && kept.has(path)) return;
+  const filename = path.split(/[\\/]/).pop();
+  const modified = new Date().toISOString();
+  kept.delete(path); // to the end
+  kept.set(path, row || { kind, file: kind === 'plan' ? { filename, path, title, modified } : { filePath: path, filename, displayPath: '', modified } });
+  localStorage.setItem(UNSAVED_NOTES_KEY, JSON.stringify([...kept].slice(-MOST_UNSAVED_NOTES)));
+}
+
+/** What the lists have of a note. */
+function rowOfNote(kind, path) {
+  if (kind === 'plan') {
+    const file = cachedPlans.find((plan) => plan.path === path);
+    return file && { kind, file };
+  }
+  for (const { files, folder, shortName } of [cachedMemoryData.global, ...cachedMemoryData.projects]) {
+    const file = files.find((one) => one.filePath === path);
+    if (file) return { kind, file, ...(folder ? { group: { folder, shortName } } : {}) };
+  }
+  return undefined;
+}
+
+/** The memory files and the plans, with those that are gone and hold typed text. */
+function withUnsaved(memory, plans) {
+  const kept = readUnsavedNotes();
+  if (!kept.size) return { memory, plans };
+  const listed = listedNotes();
+  const isRead = (answer) => !!answer && answer !== 'failed';
+  for (const [path, { kind, file: was, group }] of kept) {
+    const isPlan = kind === 'plan';
+    if (listed.has(path) || !isRead(isPlan ? plans : memory)) continue;
+    if (!(isPlan ? planPanel : memoryPanel).hasTyped(path) && !window.isTextLeft?.(path)) continue;
+    const file = { ...was, isUnsaved: true };
+    if (isPlan) { plans = [...plans, file]; continue; }
+    if (!group) { memory = { ...memory, global: { files: [...memory.global.files, file] } }; continue; }
+    const isThere = memory.projects.some((project) => project.folder === group.folder);
+    const projects = isThere ? memory.projects : [...memory.projects, { ...group, files: [] }];
+    memory = { ...memory, projects: projects.map((project) => (project.folder === group.folder ? { ...project, files: [...project.files, file] } : project)) };
+  }
+  return { memory, plans };
+}
+
 /** Draws the list anew, and leaves the scroll place and the keyboard where they were. */
 function drawMemories() {
   const { scrollTop } = memoryContent;
@@ -288,8 +361,7 @@ function drawMemories() {
   const view = window.NoteList.noteView({
     kind,
     most: noteRowsShown,
-    memory: memoryState === 'ok' ? cachedMemoryData : memoryState,
-    plans: plansState === 'ok' ? cachedPlans : plansState,
+    ...withUnsaved(memoryState === 'ok' ? cachedMemoryData : memoryState, plansState === 'ok' ? cachedPlans : plansState),
     notes: shownNotes,
     planWhere: planFolders(),
     openState: (key) => memoryGroups.get(key),
@@ -379,7 +451,7 @@ function newestItems(rows, kind) {
     // The name of the file, where nothing else tells what it is, or two plans have one title.
     const filename = (row.kind === 'plan' && isTwin(row)) || (row.kind === 'handoff' && !row.where && kind !== 'all') ? row.path.split(/[\\/]/).pop() : '';
     const below = kind === 'all' ? '' : filename;
-    const where = [row.where, kind === 'all' && filename].filter(Boolean).join(', ');
+    const where = [row.where, kind === 'all' && filename, row.file.isUnsaved && 'unsaved text'].filter(Boolean).join(', ');
     const dead = memoryDeadLinks.get(row.path) || 0;
     const sign = JSON.stringify([kind === 'all', row.kind, row.title, where, below, row.file.error, dead]);
     const was = newestDrawn.get(row.path);
@@ -448,7 +520,7 @@ function buildMemoryGroup(group, section, words) {
     for (const file of group.files) {
       const isFound = !!memorySearch;
       const below = { memory: isFound || isTwin(file) ? file.displayPath : '', plan: isTwin(file) ? file.filename : '', kb: file.rel, handoff: file.project ? '' : file.rel }[section.kind];
-      const item = buildNote(section.kind, file, { below, where: section.kind === 'handoff' ? file.project : '', source: isFound ? section.source : '' }); // a search says of each hit what it is
+      const item = buildNote(section.kind, file, { below, where: file.isUnsaved ? 'unsaved text' : section.kind === 'handoff' ? file.project : '', source: isFound ? section.source : '' }); // a search says of each hit what it is
       filesList.appendChild(memorySearch ? withSearchLine(item, memorySearch.lines[item.dataset.filepath], memorySearch.words) : item);
     }
     for (const inner of group.groups) filesList.appendChild(buildMemoryGroup(inner, section, words));
@@ -634,9 +706,11 @@ async function openMemory(file, stillWanted = takeViewTurn()) {
   if (error) { await alertDialog(error, { title: `“${file.filename}” was not opened` }); return undefined; }
   currentMemoryFilePath = file.filePath;
 
+  const title = file.name ? `${file.name}/${file.filename}` : file.filename;
   showMemoryViewer();
-  if (holdsFile(memoryPanel, file.filePath, content)) memoryPanel.links.refresh();
-  else memoryPanel.open(file.name ? `${file.name}/${file.filename}` : file.filename, file.filePath, content, { notUtf8 });
+  if (missing) memoryPanel.openKept(title, file.filePath);
+  else if (holdsFile(memoryPanel, file.filePath, content)) memoryPanel.links.refresh();
+  else memoryPanel.open(title, file.filePath, content, { notUtf8 });
   return true;
 }
 

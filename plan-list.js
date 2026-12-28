@@ -63,26 +63,34 @@ function createPlanList({ dir, entryIds, deleteRows, writeRow, log = console }) 
   }
 
   async function write() {
-    try {
-      if (toDelete) {
+    let isAll = true;
+    if (toDelete) {
+      toDelete = false; // first: another plan can go while these are deleted
+      try {
         const gone = entryIds().filter((id) => !known.has(id));
         if (gone.length) await deleteRows(gone);
-        toDelete = false;
+      } catch (err) {
+        toDelete = true;
+        log.warn('[plans] the search still has some that are gone: ' + err.message);
       }
-    } catch (err) { log.warn('[plans] the search still has some that are gone: ' + err.message); }
+    }
     for (const [name, row] of [...toWrite]) {
       if (toWrite.get(name) !== row) continue; // read again meanwhile, or gone
       try {
         await writeRow(row);
         if (toWrite.get(name) === row) toWrite.delete(name);
-      } catch (err) { log.warn('[plans] the search does not have one of them yet: ' + err.message); }
+      } catch (err) {
+        isAll = false;
+        log.warn('[plans] the search does not have one of them yet: ' + err.message);
+      }
     }
+    return isAll;
   }
 
   return {
     /** [{ filename, path, title, modified }]. Rejects when the folder is there and cannot be read. */
     list: () => (looking = looking.then(look, look)),
-    /** Brings the search rows to what list() found last. Never rejects; what failed is tried at the next call. */
+    /** Brings the search rows to what list() found last. Never rejects. False: one could not be written, which is tried at the next call. */
     write: () => (writing = writing.then(write)),
   };
 }

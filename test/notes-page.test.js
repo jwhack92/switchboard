@@ -6,13 +6,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { viewerPage, type } = require('../test-support/viewer-page');
+const { createTypedDrafts } = require('../public/typed-drafts');
+const { pageStore } = require('../test-support/page-store');
 
 const day = (n) => `2026-01-${String(n).padStart(2, '0')}T00:00:00.000Z`;
 const A = '/m/a.md';
 const PLAN = '/p/calm-red-boat.md';
 
-function setup({ stored = {}, handoffs = 1 } = {}) {
-  const page = viewerPage({ disk: new Map([[A, '# A']]) });
+/** computer: what outlives the page, { storage, drafts }. */
+function setup({ stored = {}, handoffs = 1, computer = null } = {}) {
+  const leaving = [];
+  const page = viewerPage({ disk: new Map([[A, '# A']]), globals: {
+    filePanelState: new Map(), showStatusNote() {}, addEventListener: (event, fn) => leaving.push(fn),
+    ...(computer ? { localStorage: computer.storage, TypedDrafts: computer.drafts } : {}),
+  } });
   const { El, window, body, api } = page;
   for (const [key, value] of Object.entries(stored)) window.localStorage.setItem(key, value);
   // The selectors of the list, which the small page does not read.
@@ -56,11 +63,13 @@ function setup({ stored = {}, handoffs = 1 } = {}) {
     searchAlsoWithList: async () => {}, showSearchStatus: (text) => { h.status = text; }, searchStatusText: ({ found }) => `${found} found.`, withSearchLine: (item) => item,
     clickTab: (name) => { h.tabs.push(name); window.activeTab = name; }, FirstStart: { show: () => { h.first++; } },
   });
-  page.run('note-markup.js', 'note-list.js', 'plans-memory-view.js');
-  window.planPanel = page.panel();
-  window.memoryPanel = page.panel();
+  page.run('unsaved-reload.js', 'note-markup.js', 'note-list.js', 'plans-memory-view.js');
+  window.planPanel = page.panel(page.eval('notePanelOpts')('plan'));
+  window.memoryPanel = page.panel(page.eval('notePanelOpts')('memory'));
+  h.leave = () => { for (const fn of leaving) fn(); };
   window.memoryPanel.links = { refresh() {} };
   h.titles = () => list.querySelectorAll('.memory-item').map((el) => el.querySelector('.session-summary').textContent);
+  h.metas = () => list.querySelectorAll('.memory-item').map((el) => el.querySelector('.session-meta').textContent);
   h.choose = (kind) => kinds.children.find((b) => b.dataset.kind === kind).click();
   h.lit = () => kinds.children.filter((b) => b.attributes['aria-pressed'] === 'true').map((b) => b.textContent);
   h.load = () => page.eval('loadMemories')();
@@ -364,4 +373,99 @@ test('the plans that could not be read are not said to be none', async () => {
   await h.page.settle();
   h.choose('plan');
   assert.match(h.list.textContent, /The plans could not be read/);
+});
+
+// --- Typed text of a note that was deleted ---
+
+const GONE = { content: '', filePath: '', missing: true, error: 'This plan is not there any more.' };
+const planRow = { filename: 'calm-red-boat.md', path: PLAN, title: 'Build a pier' };
+const memoryRow = { filePath: A, filename: 'a.md' };
+const newComputer = () => ({ storage: pageStore(), drafts: createTypedDrafts({ disk: pageStore(), here: pageStore(), windows: () => ({ own: 'w', open: ['w'] }), later() {} }) });
+
+/** Types in a plan and in a memory file, and deletes both. */
+async function deleteTyped(h) {
+  const { window, eval: run } = h.page;
+  await h.load();
+  await run('openPlan')(planRow);
+  type(window.planPanel, ' PLAN');
+  await run('openMemory')(memoryRow);
+  type(window.memoryPanel, ' FILE');
+  isGone(h);
+}
+function isGone(h) {
+  h.page.api.readPlan = async () => GONE;
+  h.page.api.readMemory = async () => ({ content: '', missing: true });
+  h.plans = [];
+  h.memory = { global: { files: [] }, projects: [] };
+}
+
+test('a deleted plan or memory file with typed text stays in the list, at its place, until the text is saved or thrown away', async () => {
+  const h = setup();
+  h.plans.push({ filename: 'b.md', path: '/p/b.md', title: 'Other', modified: day(1) });
+  await deleteTyped(h);
+  h.changed({ memory: true, plans: true });
+  await h.page.settle();
+  assert.deepEqual(h.titles(), ['Paint 0', 'a.md', 'Build a pier'], 'the one without typed text is gone');
+  assert.deepEqual(h.metas(), ['w/appHandoff', 'w/app, unsaved textMemory', 'unsaved textPlan']); // the small page reads the badge last
+  h.choose('memory');
+  assert.deepEqual([h.titles(), h.list.querySelectorAll('.project-name').map((el) => el.textContent)], [['a.md'], ['w/app']]);
+  h.choose('plan');
+  assert.deepEqual(h.titles(), ['Build a pier']);
+  h.choose('all');
+  h.list.querySelectorAll('.memory-item').at(-1).click();
+  assert.deepEqual(h.opened, [['plan', PLAN, 'Build a pier']]);
+
+  const { window, eval: run } = h.page;
+  await run('openPlan')(planRow);
+  await window.planPanel._save(); // it is there again
+  h.plans = [{ ...planRow, modified: day(9) }];
+  h.changed({ memory: false, plans: true });
+  await h.page.settle();
+  assert.deepEqual([h.titles(), h.metas()[0]], [['Build a pier', 'Paint 0', 'a.md'], 'Plan']);
+
+  window.confirmDialog = async () => true;
+  await run('openMemory')(memoryRow);
+  await window.memoryPanel._throwAway();
+  assert.deepEqual(h.titles(), ['Build a pier', 'Paint 0']);
+  assert.deepEqual(h.opened.at(-1), ['memory', A, 'a.md'], 'its place says that the file is gone');
+});
+
+test('after a restart the typed text of deleted notes is in the list and opens, and nothing over it can empty it', async () => {
+  const computer = newComputer();
+  const before = setup({ computer });
+  await deleteTyped(before);
+  before.leave();
+
+  const h = setup({ computer });
+  isGone(h);
+  await h.load();
+  assert.deepEqual(h.titles(), ['Paint 0', 'a.md', 'Build a pier']);
+  const { window, eval: run } = h.page;
+  assert.equal(await run('openPlan')(planRow), true);
+  assert.equal(await run('openMemory')(memoryRow), true);
+  for (const [panel, text] of [[window.planPanel, '# Build a pier PLAN'], [window.memoryPanel, '# A FILE']]) {
+    assert.deepEqual([panel.getContent(), panel.isDirty(), panel.notice.kind], [text, true, 'goneTyped']);
+  }
+  assert.deepEqual([h.page.saves, h.said], [[], []]);
+  h.changed({ memory: true, plans: true });
+  await h.page.settle();
+  assert.deepEqual(h.titles(), ['Paint 0', 'a.md', 'Build a pier']);
+});
+
+test('a search that is made again does not write over another tab', async () => {
+  const h = setup();
+  await h.load();
+  h.notes = { ...h.notes, reading: true };
+  h.page.api.searchNotes = async () => ({ ids: [], lines: {}, words: ['x'], reading: true });
+  await h.search('x');
+  let go;
+  h.page.api.searchNotes = () => new Promise((resolve) => { go = resolve; });
+  h.notes = { ...h.notes, reading: false };
+  h.changed({ memory: false });
+  await h.page.settle();
+  h.page.window.activeTab = 'sessions';
+  h.status = 'of the sessions';
+  go({ ids: ['/h/0.md'], lines: {}, words: ['x'] });
+  await h.page.settle();
+  assert.equal(h.status, 'of the sessions');
 });

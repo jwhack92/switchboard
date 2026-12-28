@@ -191,6 +191,25 @@ test('typed text outlives its tab, and says so when the file is opened again', a
   assert.equal(notice(page.viewer), 'restored');
 });
 
+test('typed text outlives its tab and its file', async () => {
+  const page = await panelPage();
+  type(page.viewer, 'mine\n');
+  await page.close();
+  page.disk.delete(FILE);
+  await page.openIn('s1', FILE);
+  assert.equal(page.shown(), true);
+  assert.equal(page.viewer.getContent(), 'v1\nmine\n');
+  assert.equal(notice(page.viewer), 'goneTyped');
+  assert.equal(page.eval("getSessionState('s1').tabs.active.dirty"), true);
+  await page.go('s2');
+  await page.go('s1');
+  assert.deepEqual([page.viewer.getContent(), notice(page.viewer)], ['v1\nmine\n', 'goneTyped']);
+  page.viewer._throwAway();
+  await page.settle();
+  assert.equal(page.shown(), false);
+  assert.match(page.body.querySelector('#file-panel-message').textContent, /does not exist any more/);
+});
+
 test('closing a tab asks when there is unsaved text, and only then', async () => {
   const page = await panelPage();
   type(page.viewer, 'typed');

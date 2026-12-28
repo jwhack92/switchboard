@@ -30,8 +30,8 @@
  * Depends on: viewer-toolbar.js, viewer-notice.js, text-base.js, viewer-follow.js, preview-place.js,
  * codemirror-bundle.js, which the caller of open() has asked for (editor-load.js),
  * markdown-sanitize.js, file-refs.js for the links of a
- * preview (looked up when a panel is made) and find-in-view.js for finding in a
- * preview.
+ * preview (looked up when a panel is made), find-in-view.js for finding in a
+ * preview, and confirmDialog (dialogs.js) when typed text is thrown away.
  */
 
 // Where each file was scrolled to, while the window lives.
@@ -89,6 +89,8 @@ class ViewerPanel {
    * @param {Function}  opts.fileMenu     - (anchor, viewItems, panel) => show the menu of the
    *                                        file; with it there is a "..." button
    * @param {Function}  opts.onDirtyChange - (isDirty) => void
+   * @param {Function}  opts.onThrownAway - (filePath) => the user threw the typed text of a file away
+   *                                        that is gone; the panel is empty now
    * @param {Function}  opts.showPath     - (toolbar, filePath) draws the path its
    *                                        own way; without it the path is text
    */
@@ -142,6 +144,7 @@ class ViewerPanel {
       load: () => this._answer(() => this._loadDisk(this._disk)),
       keep: () => this._answer(() => this._keepText()),
       save: () => this._answer(() => { this._keepText(); this._save(); }),
+      discard: () => this._throwAway(),
     });
     container.appendChild(this.notice.el);
 
@@ -307,6 +310,7 @@ class ViewerPanel {
    *                                       { anchor } for a heading of the preview,
    *                                       or { text, endText } to select; with
    *                                       focus: false the keyboard stays where it is
+   * @param {boolean} [options.missing]    there is no such file: `content` is not what it holds (openKept)
    * @param {boolean} [options.notUtf8]    show the text, but do not let it be edited
    * @param {Object} [options.tail]        { size }: the text is only the end of a file of
    *                                       that size, so it is not edited either
@@ -320,6 +324,12 @@ class ViewerPanel {
     const again = filePath === this.filePath;
     this._letGoOfLinks();
     this._show(title, filePath, content, options, { again });
+  }
+
+  /** The typed text of a file that is not there any more: ask holdsUnsaved() first. */
+  openKept(title, filePath) {
+    if (filePath === this.filePath && !this.viewingLink() && this.isDirty()) this._fileGone(); // with its undo
+    else this.open(title, filePath, '', { missing: true });
   }
 
   /** The files behind the one a link led to are not gone back to. */
@@ -337,7 +347,7 @@ class ViewerPanel {
     this._closeText();
     this._clearMedia();
     this._readOnly = !!(options.readOnly || options.notUtf8 || options.tail);
-    const { target: _target, ...kept } = options;
+    const { target: _target, missing, ...kept } = options;
     this._options = kept;
     this.title = title;
     this.showNav();
@@ -372,13 +382,16 @@ class ViewerPanel {
     // A new editor for every file. The text used to be swapped in the old one,
     // which is an edit like any other: undo brought the file before back under
     // this file's path, and a save wrote it there.
-    const draft = snapshot || this._readOnly ? null : this._takeDraft(filePath, again);
+    const draft = snapshot || this._readOnly ? null : this._takeDraft(filePath, again && !missing);
     const text = window.TextBase.plainText(content);
     this._createEditor(draft ? draft.text : text, filePath);
     // Side by side both texts have a name of their own (createDiffEditor).
     if (this.editorView.contentDOM && !options.against?.split) this.editorView.contentDOM.ariaLabel = `Text of ${title}`;
     this._doc = snapshot?.doc || draft?.doc || { base: text, failed: '' };
-    if (draft) {
+    if (draft && missing) {
+      this._fileGone();
+      this._dirtyChanged();
+    } else if (draft) {
       this._diskHolds(content);
       // Not when the file was on screen a moment ago: the user never left it.
       // Text of a deleted file is shown instead of this file's, so it is always said.
@@ -826,10 +839,20 @@ class ViewerPanel {
   /** The text of the file on screen as it was last read or saved, without what was typed since. */
   fileText() { return this._doc?.base; }
 
-  /** True when text typed in this file is not saved, on screen or left for another file. */
+  /** True when text typed in this file is not saved: on screen, left for another file, or brought by a reload. */
+  hasTyped(filePath) {
+    if (filePath === this.filePath && this.isDirty()) return true;
+    const draft = this._drafts.get(filePath);
+    if (draft && draft.text !== draft.doc.base) return true;
+    return this._aside.has(filePath) || ViewerPanel.reloaded.has(filePath)
+      || this._back.some((snapshot) => snapshot.filePath === filePath && unsavedIn(snapshot) !== null);
+  }
+
+  /** The same, for a file that is about to be opened: what a window left that was closed since is this window's from now on. */
   holdsUnsaved(filePath) {
-    if (filePath === this.filePath) return this.isDirty();
-    return this._drafts.has(filePath) || this._back.some((snapshot) => snapshot.filePath === filePath && unsavedIn(snapshot) !== null);
+    if (this.hasTyped(filePath)) return true;
+    window.takeKeptText?.(filePath); // unsaved-reload.js
+    return ViewerPanel.reloaded.has(filePath);
   }
 
   _dirtyChanged() {
@@ -1227,9 +1250,21 @@ class ViewerPanel {
     }
   }
 
-  /** The text stays on screen. What the user has to answer is worth more than this. */
+  /** The text stays on screen. What another notice offered to load is gone as well. That a save failed is worth more. */
   _fileGone() {
-    if (!['changed', 'refused', 'failed'].includes(this.notice.kind)) this.notice.show('gone');
+    if (this.notice.kind !== 'failed') this.notice.show(this.isDirty() ? 'goneTyped' : 'gone');
+  }
+
+  /** Else the text of a file that is gone would come back for good. */
+  async _throwAway() {
+    const { filePath, _shown: shown } = this;
+    const question = 'The file is not there any more, so this text is nowhere else.';
+    if (!await confirmDialog(question, { title: `Throw away your text in “${filePath.split(/[\\/]/).pop()}”?`, confirm: 'Throw it away', danger: true })) return;
+    if (shown !== this._shown || this.notice.kind !== 'goneTyped') return; // the file is back
+    this.destroy({ discard: true });
+    this._dirtyChanged();
+    if (this.opts.onThrownAway) this.opts.onThrownAway(filePath);
+    else this.notice.say('This file is not there any more.');
   }
 
   /** `announce`: say so when the file cannot be read. */
@@ -1249,10 +1284,11 @@ class ViewerPanel {
 
     if (shown !== this._shown || filePath !== this.filePath) return;
     if (!result.ok) {
-      if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`This file could not be read again. What you see is what it held before. ${result.error}`);
+      if (announce && this.isDirty() && (result.code === 'ENOENT' || /^ENOENT\b/.test(result.error || ''))) this._fileGone();
+      else if (announce || result.code === 'PREVIEW_UNAVAILABLE') this.notice.say(`This file could not be read again. What you see is what it held before. ${result.error}`);
       return;
     }
-    if (this.notice.kind === 'gone') this._standingNotice();
+    if (this.notice.kind === 'gone' || this.notice.kind === 'goneTyped') this._standingNotice();
     if (this._mediaMode) {
       const { ok: _ok, content, filePath: _filePath, ...preview } = result;
       const { readOnly, base64, previewUrl } = this._options;

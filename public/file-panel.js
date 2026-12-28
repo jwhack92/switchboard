@@ -124,6 +124,11 @@ function initFilePanel() {
     },
     fileMenu: (anchor, before) => showPanelMenu(anchor, before),
     onDirtyChange: handleDirtyChange,
+    onThrownAway: () => { // the tab says that its file is not there
+      if (shownTab) Object.assign(shownTab, { dirty: false, error: null });
+      shownTab = null;
+      renderPanel();
+    },
     showPath,
   });
 
@@ -987,6 +992,14 @@ function showLoaded(state, tab, result) {
   // placeholder, not a failure.
   const unavailable = !result.ok && result.code === 'PREVIEW_UNAVAILABLE';
   if (!result.ok && !unavailable) {
+    // Deleted, with text that was typed in it and never saved.
+    if ((result.code === 'ENOENT' || /^ENOENT\b/.test(result.error || '')) && isOnScreen(state, tab) && fpViewerPanel.holdsUnsaved(tab.filePath)) {
+      shownTab = tab;
+      showView('file-panel-viewer');
+      fpViewerPanel.openKept(basename(tab.filePath), tab.filePath);
+      renderTabStrip(state);
+      return;
+    }
     tab.error = result.error || 'The file could not be read.';
     if (isOnScreen(state, tab)) renderPanel();
     return;
