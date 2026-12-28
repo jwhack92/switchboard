@@ -76,6 +76,19 @@ test('each kind goes where the question says, and all texts are in the bin', nee
   assert.deepEqual(binned(repo), { [`${bin}/half.txt`]: 'later\n', [`${bin}/staged.txt`]: 'S\n', [`${bin}/sub/deep.txt`]: 'D\n', 'added.txt': 'added\n', 'renamed.txt': text, 'new größe.txt': 'new\n' });
 });
 
+// Git on Windows writes a file with other line ends than a session did, so with another size than the one it has noted.
+test('a file that comes back with other line ends is no change any more, also while another git has the index', needsGit, async (t) => {
+  const repo = makeRepo(t);
+  gitIn(repo, 'config', 'core.autocrlf', 'true');
+  write(repo, 'a.txt', 'mine\n');
+  write(repo, 'b.txt', 'other\n');
+  const { left, changes } = await run(repo, await seenIn(repo, 'a.txt'));
+  assert.deepEqual([left, read(repo, 'a.txt'), changes.map((change) => change.path), codes(repo)], [[], 'a\r\n', ['b.txt'], { 'b.txt': ' M' }]);
+  fs.writeFileSync(path.join(repo, '.git', 'index.lock'), '');
+  await run(repo, await seenIn(repo, 'b.txt'));
+  assert.equal(read(repo, 'b.txt'), 'b\r\n', 'git cannot note it then, and it is written all the same');
+});
+
 test('when the bin does not take it, nothing is discarded', needsGit, async (t) => {
   const repo = makeRepo(t);
   write(repo, 'a.txt', 'mine\n');

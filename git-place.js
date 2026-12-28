@@ -87,13 +87,25 @@ async function guardOf(dir, place) {
   return [top, ...rest].join('|');
 }
 
-function parsePlace(dir, stdout) {
+/**
+ * The folder that git named with --git-common-dir. It says that from the folder it stands in, and that is where a link leads
+ * to: `../.git` beside the link is another one, or none. Only then is the way there looked up; git has just gone it.
+ */
+async function commonFrom(dir, root, named) {
+  const isUp = (way) => way.split(/[\\/]/)[0] === '..';
+  const below = root ? path.relative(root, dir) : '..';
+  const isThroughLink = isUp(named) && (path.isAbsolute(below) || isUp(below));
+  return path.resolve(isThroughLink ? await fsp.realpath(dir).catch(() => dir) : dir, named);
+}
+
+async function parsePlace(dir, stdout) {
   const lines = stdout.split(/\r?\n/);
   if (lines.at(-1) === '') lines.pop();
   const inside = lines[1] === 'true';
   // Another number of lines: a folder has a line break in its name.
   if (lines.length !== (inside ? 5 : 4) || !/^(true|false)$/.test(lines[0])) return null;
-  return { bare: lines[0] === 'true', inside, root: inside ? path.resolve(lines[4]) : '', gitDir: path.resolve(dir, lines[2]), commonDir: path.resolve(dir, lines[3]) };
+  const root = inside ? path.resolve(lines[4]) : '';
+  return { bare: lines[0] === 'true', inside, root, gitDir: path.resolve(dir, lines[2]), commonDir: await commonFrom(dir, root, lines[3]) };
 }
 
 async function askGit(read, dir) {
@@ -105,12 +117,13 @@ async function askGit(read, dir) {
     failed = err;
     stdout = err.stdout;
   }
-  const place = parsePlace(dir, stdout);
+  const place = await parsePlace(dir, stdout);
   if (place && !(failed && place.inside)) return place;
   const one = async (question) => (await read(['rev-parse', question], dir)).stdout.replace(/\r?\n$/, '');
   const inside = await one('--is-inside-work-tree') === 'true';
-  return { bare: await one('--is-bare-repository') === 'true', inside, root: inside ? path.resolve(await one('--show-toplevel')) : '',
-    gitDir: path.resolve(dir, await one('--absolute-git-dir')), commonDir: path.resolve(dir, await one('--git-common-dir')) };
+  const root = inside ? path.resolve(await one('--show-toplevel')) : '';
+  return { bare: await one('--is-bare-repository') === 'true', inside, root,
+    gitDir: path.resolve(dir, await one('--absolute-git-dir')), commonDir: await commonFrom(dir, root, await one('--git-common-dir')) };
 }
 
 async function placeOf(read, dir) {
