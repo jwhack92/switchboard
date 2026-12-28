@@ -324,15 +324,21 @@ test('app-build: a note about another version than the one that runs, or one tha
 });
 
 test('app-build: the setting is written where the start reads it, at each start of a source folder and when it changes', async (t) => {
-  const { h, dataDir } = withNote(t, null, { settings: { on: true } });
+  const { h, root, dataDir } = withNote(t, null, { settings: { on: true } });
   const { isTurnedOff } = require('../scripts/update-at-start');
   assert.equal(h.build.state(1).updatesAtStart, true);
   await h.build.start({ watch: false });
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'update-at-start.json'), 'utf8')), { on: true });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'update-at-start.json'), 'utf8')), { on: true, root });
   assert.equal(isTurnedOff(dataDir), false);
   h.settings.on = false;
   h.build.keepUpdateSetting();
   assert.equal(isTurnedOff(dataDir), true);
+
+  fs.writeFileSync(path.join(dataDir, 'update-at-start.json'), '{ "on": false }'); // by hand, as the app did not open
+  const later = boot(root, { dataDir });
+  later.settings.global = { cardTexts: false };
+  await later.start({ watch: false });
+  assert.deepEqual(later.settings.global, { cardTexts: false, updateAtStart: false });
 
   const elsewhere = folder(t);
   const other = boot(installed(t), { packaged: true, dataDir: elsewhere });

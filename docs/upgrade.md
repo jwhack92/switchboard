@@ -11,16 +11,16 @@ The version that is there starts, and nothing is changed, when
 - Switchboard runs already, or there is no network and nothing new was fetched before,
 - the folder is a worktree made with `git worktree`, or no branch is checked out,
 - the branch has commits of its own,
-- a file of Switchboard was changed here, or a file of yours has the name of a new one,
+- a file of Switchboard was changed here, if only in the ends of its lines, or a file of yours has the name of a new one,
 - the new version needs other packages. The status bar then has the lines to run.
 
 The status bar says the last two. A missing network and commits of its own are only said in the terminal.
 
-An update that breaks off, on a full disk for one, is put back.
+An update that breaks off, on a full disk for one, is put back. `Ctrl+C` does not break it off: Git goes on to the end. After a power cut the next `npm start` puts the files back; if it cannot, run `git restore --staged --worktree .` in the folder.
 
 **To turn it off:** **Install a new version at each start** in **Global settings**. If the app does not open, write `{ "on": false }` into the file `update-at-start.json` in the folder `.switchboard` in your home folder.
 
-**To go back to an older version and stay there:** quit, `git checkout <commit>`, `npm start`. Without a branch nothing is installed. When other packages belong to it, run `npm install` between the two. `git checkout <branch>` goes back to the branch, and the next `npm start` installs what is new.
+**To go back to an older version and stay there:** quit, `git checkout <commit>`, `npm start`. Only without a branch nothing is installed: a branch made for the older version gets the new one too. When other packages belong to it, run `npm install` between the two. `git checkout <branch>` goes back to the branch, and the next `npm start` installs what is new.
 
 ## A look at it first
 

@@ -18,7 +18,7 @@ These are the releases of the upstream project, `doctly/switchboard`. They do no
 
 ```bash
 npm install        # also builds the native modules for Electron
-npm start          # bundles CodeMirror and Mermaid and starts the app
+npm start          # installs a released version if there is one, and starts the app
 ```
 
 It needs macOS 13 or later on a Mac, Node.js 22.12+, npm 11.16+ (it comes with Node.js 24.18; an older one compiles better-sqlite3 and may fail) and the build tools for native modules:

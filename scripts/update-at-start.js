@@ -18,10 +18,15 @@
 //   { kind, from, to, detail, atMs }
 //   updated    detail: ''
 //   packages   the version needs other packages. detail: what to merge, "origin/..."
-//   changed    detail: what is in the way here, as the end of a sentence
+//   changed    detail: what is in the way here, as the end of a sentence. Nothing was touched
 //   failed     detail: Git's own words. All files are as they were
 //   half       the same, but they could not be put back
 // The setting is update-at-start.json there, { "on": false }, written by the app.
+//
+// The step itself is one git, and it goes on when this program is ended, by Ctrl+C or with its window. For what
+// ends that git too, a power cut for one, .git/switchboard-update.json says what was being done:
+//   { from, to, pid, newFolders, atMs }
+// The next start puts the files of "from" back before anything else.
 
 // Before anything is loaded: a file of this version that cannot be read must not keep the app from starting.
 if (require.main === module) for (const kind of ['uncaughtException', 'unhandledRejection']) process.on(kind, () => process.exit(0));
@@ -38,8 +43,9 @@ const { writeWhole } = require('../write-whole');
 const FETCH_MS = 8_000;         // all that a start waits for the network, with the end of a git that hangs
 const LOCAL_MS = 25_000;        // and for all the looks at the folder together
 const MERGE_MS = 120_000;       // that one is not cut short for being slow
-const OTHER_START_MS = 20_000;  // another start of the same folder is at it
-const LOCK_KEPT_MS = 10 * 60_000;
+const OTHER_START_MS = 180_000; // another start of the same folder is at it, and may be writing files
+const TOUCH_MS = 1_000;         // that one says so often that it still is
+const SILENT_MS = 10_000;       // and is gone when it has said nothing for so long
 const MAX_OUTPUT = 32 * 1024 * 1024;
 const MAX_DETAIL = 2_000;
 const ARGS_LENGTH = 20_000;     // Windows takes 32,767 characters
@@ -98,16 +104,24 @@ function isAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (err) { return err.code !== 'ESRCH'; }
 }
 
-function isTurnedOff(dataDir) {
-  try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'update-at-start.json'), 'utf8').replace(/^\ufeff/, '')).on === false; } catch { return false; }
+/** What the app wrote at its last start, { on, root }, and what the user may have written there. */
+function readSetting(dataDir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dataDir, 'update-at-start.json'), 'utf8').replace(/^\ufeff/, '')) || {}; } catch { return {}; }
+}
+const isTurnedOff = (dataDir) => readSetting(dataDir).on === false;
+
+/** With a data folder of its own: whether the usual app runs, and from this folder. */
+function isUsualHere({ root, env: { SWITCHBOARD_DATA_DIR: own, ...env }, platform, home }) {
+  const from = own && readSetting(dataFolder({ env, home })).root;
+  return !!from && path.relative(from, root) === '' && isRunning(userDataFolder({ root, env, platform, home }), platform);
 }
 
-/** A lock whose start is gone, or one so old that its number can be that of another program by now. */
+/** A lock whose start is gone. Its number alone does not tell: another program can have it by now. */
 function isLeftOver(file) {
   try {
-    const age = Date.now() - fs.statSync(file).mtimeMs;
+    const silent = Date.now() - fs.statSync(file).mtimeMs;
     const pid = Number(fs.readFileSync(file, 'utf8'));
-    return age > LOCK_KEPT_MS || (pid ? !isAlive(pid) : age > 2_000); // its number is written a moment after it is made
+    return silent > SILENT_MS || (pid ? !isAlive(pid) : silent > 2_000); // its number is written a moment after it is made
   } catch { return false; }
 }
 
@@ -117,16 +131,17 @@ function isLeftOver(file) {
  */
 async function takeTurn(gitDir, waitMs) {
   const file = path.join(gitDir, 'switchboard-update.lock');
-  const letGo = () => { try { fs.rmSync(file, { force: true }); } catch { /* the next start sees that nobody holds it */ } };
+  const remove = () => { try { fs.rmSync(file, { force: true }); } catch { /* the next start sees that nobody holds it */ } };
   let hasWaited = false;
   for (const until = Date.now() + waitMs; Date.now() < until; await wait(100)) {
     try {
       fs.writeFileSync(file, String(process.pid), { flag: 'wx' });
-      if (!hasWaited) return letGo;
-      letGo();
-      return null;
+      if (hasWaited) { remove(); return null; }
+      const touching = setInterval(() => { try { fs.utimesSync(file, new Date(), new Date()); } catch { /* seen as gone */ } }, TOUCH_MS);
+      return () => { clearInterval(touching); remove(); };
     } catch (err) { if (err.code !== 'EEXIST') return null; }
-    if (isLeftOver(file)) letGo(); else hasWaited = true;
+    // One that was ended has not done it, and this one does.
+    if (isLeftOver(file)) { remove(); hasWaited = false; } else hasWaited = true;
   }
   return null;
 }
@@ -134,14 +149,14 @@ async function takeTurn(gitDir, waitMs) {
 // ---- Git ----
 
 /**
- * git(args, { timeout, input, encoding }) -> { ok, code, out, said, timedOut }, and never throws. Null without a git.
+ * git(args, { timeout, and what else runGit takes }) -> { ok, code, out, said, timedOut }, and never throws. Null without a git.
  * runGit ends a git that takes too long with all it has started, and does not wait for output that somebody else holds open.
  */
 function gitIn({ root, env, platform }) {
   const found = findGit({ platform, env });
   if (!found) return null;
-  return (args, { timeout, input, encoding }) => new Promise((resolve) => {
-    runGit(found.file, [...QUIET, ...args], { cwd: root, vars: { ...found.vars, ...QUIET_ENV }, timeout, maxBuffer: MAX_OUTPUT, input, encoding },
+  return (args, options) => new Promise((resolve) => {
+    runGit(found.file, [...QUIET, ...args], { cwd: root, vars: { ...found.vars, ...QUIET_ENV }, maxBuffer: MAX_OUTPUT, ...options },
       (err, out, said) => resolve({ ok: !err, code: err ? err.code : 0, out: out || '', said: String(said || '').trim(), timedOut: err?.killed === true }));
   });
 }
@@ -190,24 +205,25 @@ function underWay(gitDir) {
   return lstat(path.join(gitDir, 'index.lock')) ? 'another Git command is working here, or has left the file .git/index.lock' : '';
 }
 
-/** The texts of these files of commits, "commit:path", with one git. Null for one that is not there. */
+/** The files of these names, "commit:path" or the hash of a text, with one git, as bytes. Null for one that is not there. */
 async function readBlobs(git, names, timeout) {
   const result = await git(['cat-file', '--batch'], { timeout, input: `${names.join('\n')}\n`, encoding: 'base64' });
   if (!result.ok) return null;
   const bytes = Buffer.from(result.out, 'base64');
-  const texts = [];
-  for (let at = 0; texts.length < names.length;) {
+  const blobs = [];
+  for (let at = 0; blobs.length < names.length;) {
     const end = bytes.indexOf(10, at);
     if (end < 0) return null;
     const size = / blob (\d+)$/.exec(bytes.toString('utf8', at, end))?.[1];
-    texts.push(size === undefined ? null : bytes.toString('utf8', end + 1, end + 1 + Number(size)));
+    blobs.push(size === undefined ? null : bytes.subarray(end + 1, end + 1 + Number(size)));
     at = end + 1 + (size === undefined ? 0 : Number(size) + 1);
   }
-  return texts;
+  return blobs;
 }
 
 /** Whether the other version needs an "npm install". What cannot be read may need one. */
-function packagesDiffer([wasPackage, isPackage, wasLock, isLock]) {
+function packagesDiffer(blobs) {
+  const [wasPackage, isPackage, wasLock, isLock] = blobs.map((blob) => blob && blob.toString());
   const partsOf = (text) => { const all = JSON.parse(text); return PACKAGE_FIELDS.map((name) => all[name] || {}); };
   // Of the app itself the lock has only its version, and once more what package.json says.
   const lockOf = (text) => {
@@ -222,21 +238,20 @@ function packagesDiffer([wasPackage, isPackage, wasLock, isLock]) {
 
 // ---- the step forward, and back when it breaks off ----
 
-/** What tells whether a file was written since: null when it is not there. */
-function stampOf(file) {
-  const stat = lstat(file);
-  return stat && `${stat.mode} ${stat.size} ${stat.mtimeMs} ${stat.ino}`;
-}
-
-/** The files in which the two commits differ, as they are now: [{ name, file, isNew, stamp }]. Null when Git does not say. */
+/**
+ * The files in which the two commits differ: [{ name, file, was, is, mode }]. was and is are the hashes of the texts,
+ * null in the commit that does not have it. mode: whether only that is another one. Null when Git does not say.
+ */
 async function filesBetween(git, root, from, to, timeout) {
-  const result = await git(['diff-tree', '-r', '-z', '--no-renames', '--name-status', from, to], { timeout });
+  const result = await git(['diff-tree', '-r', '-z', '--no-renames', '--raw', '--no-abbrev', from, to], { timeout });
   if (!result.ok) return null;
   const parts = result.out.split('\0');
   const files = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
-    const file = path.join(root, parts[i + 1]);
-    files.push({ name: parts[i + 1], file, isNew: parts[i] === 'A', stamp: stampOf(file) });
+    const [wasMode, isMode, was, is] = parts[i].slice(1).split(' ');
+    if ([wasMode, isMode].includes('160000')) continue; // another repository: Git leaves its files alone
+    const hash = (one) => (/^0+$/.test(one) ? null : one);
+    files.push({ name: parts[i + 1], file: path.join(root, parts[i + 1]), was: hash(was), is: hash(is), mode: was === is && wasMode !== isMode });
   }
   return files;
 }
@@ -262,31 +277,71 @@ function inParts(names) {
   return parts;
 }
 
+/** What is in a file: null when it is not there, undefined when it cannot be read. */
+function readNow(file) {
+  try { return fs.readFileSync(file); } catch (err) { return ['ENOENT', 'ENOTDIR', 'EISDIR'].includes(err.code) ? null : undefined; }
+}
+
+/** Without what Git makes of the ends of lines. */
+const plain = (bytes) => bytes && bytes.toString('latin1').replace(/\r/g, '');
+
 /**
- * Git changes the files first, then its index, then the branch, and stops where it cannot go on. The tree was clean before.
- * So of the files in which the two versions differ, those that were written since then get the text of the old one, and
- * nothing else is touched: a file that Git refused to write over is as it was. Answers whether all is as before.
+ * Whose the text is that a file has now: 'old', 'new' (Git wrote it, all or the beginning, or took the old one away),
+ * 'other' (somebody else did), or 'unknown'.
  */
-async function putBack({ git, root, gitDir, from, files, newFolders, wasStopped }) {
+function whose(now, was, is) {
+  if (now === undefined) return 'unknown';
+  if (now === was) return 'old';
+  if (now === null) return 'new';
+  return is !== null && is.startsWith(now) ? 'new' : 'other';
+}
+
+/**
+ * Git changes the files first, then its index, then the branch, and stops where it cannot go on. The tree was clean
+ * before. So the files in which the two versions differ get the text of the old one again when they have that of the
+ * new one, or its beginning. What somebody else wrote into one meanwhile stays. Answers whether nothing of the new
+ * version is left.
+ *   lockedUntilMs  an index.lock from before that is of the git that broke off
+ */
+async function putBack({ git, root, gitDir, from, to, newFolders, lockedUntilMs }) {
   const quick = { timeout: 30_000 };
-  // There was none before, and the git that made it was ended.
-  if (wasStopped) try { fs.rmSync(path.join(gitDir, 'index.lock'), { force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* seen below */ }
-  if (!(await git(['diff-index', '--cached', '--quiet', from], quick)).ok) {
-    for (const part of inParts(files.map(({ name }) => name))) await git(['reset', '--quiet', from, '--', ...part], quick);
-  }
+  const lock = path.join(gitDir, 'index.lock');
+  const age = lstat(lock);
+  if (age && age.mtimeMs <= lockedUntilMs) try { fs.rmSync(lock, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* said by the git below */ }
+  const files = await filesBetween(git, root, from, to, quick.timeout);
+  const blobs = files && await readBlobs(git, files.flatMap(({ was, is }) => [was || 'none', is || 'none']), quick.timeout);
+  if (!blobs) return false;
+  files.forEach((one, i) => { one.was = plain(blobs[2 * i]); one.is = plain(blobs[2 * i + 1]); });
+  const isSame = async () => (await git(['diff-index', '--cached', '--quiet', from], quick)).ok;
+  if (!await isSame()) for (const part of inParts(files.map(({ name }) => name))) await git(['reset', '--quiet', from, '--', ...part], quick);
   for (let tries = 0; tries < 3; tries++) {
     if (tries) await wait(500); // a scanner has the new files for a moment
-    const written = files.filter(({ file, stamp }) => stampOf(file) !== stamp);
-    for (const { file } of written.filter(({ isNew, stamp }) => isNew && stamp === null)) {
-      try { fs.rmSync(file, { force: true }); } catch { /* once more, or seen below */ }
-    }
+    const left = files.filter((one) => ['new', 'unknown'].includes(whose(plain(readNow(one.file)), one.was, one.is)));
+    for (const { file } of left.filter(({ was }) => was === null)) try { fs.rmSync(file, { force: true }); } catch { /* once more, or seen below */ }
     for (const dir of newFolders) try { fs.rmdirSync(dir); } catch { /* it was not made, or somebody uses it */ }
-    for (const part of inParts(written.filter(({ isNew }) => !isNew).map(({ name }) => name))) await git(['checkout', '--quiet', from, '--', ...part], quick);
-    const [head, status] = [await git(['rev-parse', 'HEAD'], quick), await git(['status', '--porcelain', '--untracked-files=no'], quick)];
-    const isLeft = files.some(({ file, isNew, stamp }) => isNew && stamp === null && lstat(file));
-    if (head.out.trim() === from && status.ok && !status.out && !isLeft) return true;
+    const written = [...left.filter(({ was }) => was !== null), ...(tries ? [] : files.filter(({ mode }) => mode))];
+    for (const part of inParts(written.map(({ name }) => name))) await git(['checkout', '--quiet', from, '--', ...part], quick);
+    if (files.every((one) => ['old', 'other'].includes(whose(plain(readNow(one.file)), one.was, one.is))) && await isSame()) return true;
   }
   return false;
+}
+
+/** Why Git did not begin, as the end of a sentence, or '' when it had begun. It looks at all files before it writes one. */
+function refusedFor(said) {
+  const [, how, listed] = /(untracked|local changes|directories)[^\n]* would (?:be overwritten|be removed|lose untracked files)[^\n]*\n((?:\s+[^\n]+\n?)+)/i.exec(said) || [];
+  if (!how) return '';
+  const names = listed.split('\n').map((name) => name.trim()).filter(Boolean);
+  if (/local/i.test(how)) return sayChanged(names);
+  if (/directories/i.test(how)) return `files of yours are in ${names[0]}, and the new version has a file of that name`;
+  return `${names[0]} is a file of yours, and the new version has one of that name`;
+}
+
+/** What the last start was doing when it was ended, or null. */
+function readJournal(file) {
+  try {
+    const journal = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return [journal.from, journal.to].every((one) => /^[0-9a-f]{40,64}$/.test(one)) && Array.isArray(journal.newFolders) ? journal : null;
+  } catch { return null; }
 }
 
 // ---- the start ----
@@ -302,19 +357,53 @@ async function updateAtStart({ root: folder = path.join(__dirname, '..'), env = 
   const gitDir = path.join(root, '.git');
   if (!lstat(gitDir)?.isDirectory()) return { kind: 'no-checkout' }; // a worktree is somebody's work, and has data of its own
   const dataDir = dataFolder({ env, home });
-  if (isTurnedOff(dataDir)) return { kind: 'off' };
-  const userData = userDataFolder({ root, env, platform, home });
-  if (isRunning(userData, platform)) return { kind: 'running' };
+  const journal = path.join(gitDir, 'switchboard-update.json');
+  const isOff = isTurnedOff(dataDir);
+  if (isOff && !lstat(journal)) return { kind: 'off' };
+  const isRunningNow = () => isRunning(userDataFolder({ root, env, platform, home }), platform) || isUsualHere({ root, env, platform, home });
+  if (isRunningNow()) return { kind: 'running' };
   const git = gitIn({ root, env, platform });
   if (!git) return { kind: 'no-git' };
   const letGo = await takeTurn(gitDir, limits.turn);
   if (!letGo) return { kind: 'other-start' };
   try {
-    return await install({ root, gitDir, dataDir, git, say, limits, isRunningNow: () => isRunning(userData, platform) });
+    const here = { root, gitDir, dataDir, git, say, limits, journal, isRunningNow };
+    return await endLast(here) || (isOff ? { kind: 'off' } : await install(here));
   } finally { letGo(); }
 }
 
-async function install({ root, gitDir, dataDir, git, say, limits, isRunningNow }) {
+/** Says it here, and leaves the note for the app. */
+function tell({ dataDir, say }, note, line) {
+  note.atMs = Date.now();
+  say(line);
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    writeWhole(path.join(dataDir, 'update-note.json'), `${JSON.stringify(note)}\n`);
+  } catch { /* it was said here */ }
+  return note;
+}
+
+const sayUpdated = (here, { from, to }) => tell(here, { from, to, detail: '', kind: 'updated' }, `Switchboard was updated from ${short(from)} to ${short(to)}.`);
+const sayHalf = (here, { from, to }, detail) => tell(here, { from, to, detail, kind: 'half' }, 'A new version of Switchboard was installed only in part. "git status" shows which files differ.');
+
+/** Brings to its end what the start before this one was doing. Answers what there is to say about it, or null. */
+async function endLast(here) {
+  const { root, gitDir, git, limits, journal } = here;
+  const last = readJournal(journal);
+  const drop = () => fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 });
+  if (!last) { drop(); return null; }
+  // Its git may be at it still: that goes on after Ctrl+C.
+  const until = last.atMs + limits.merge;
+  while (last.pid && isAlive(last.pid) && Date.now() < until) await wait(100);
+  const head = (await git(['rev-parse', 'HEAD'], { timeout: 30_000 })).out.trim();
+  if (head === last.to) { drop(); return sayUpdated(here, last); }
+  if (head === last.from && !await putBack({ git, root, gitDir, ...last, lockedUntilMs: until })) return sayHalf(here, last, 'An update was broken off, and its files could not be put back.');
+  if (head) drop(); // somebody has gone elsewhere since
+  return null;
+}
+
+async function install(here) {
+  const { root, gitDir, git, say, limits, journal, isRunningNow } = here;
   let left = limits.local;
   /** One look at the folder. All of them together have a limit, on a drive that hardly answers too. */
   const look = async (args) => {
@@ -339,20 +428,13 @@ async function install({ root, gitDir, dataDir, git, say, limits, isRunningNow }
   const contains = async (one, other) => (await look(['merge-base', '--is-ancestor', other, one])).code;
   if (await contains(from, to) === 0) return { kind: 'newest' };
 
-  const note = { from, to, detail: '' };
-  const tell = (kind, detail, line) => {
-    Object.assign(note, { kind, detail, atMs: Date.now() });
-    say(line);
-    try {
-      fs.mkdirSync(dataDir, { recursive: true });
-      writeWhole(path.join(dataDir, 'update-note.json'), `${JSON.stringify(note)}\n`);
-    } catch { /* it was said here */ }
-    return note;
-  };
+  const done = { from, to };
+  const notInstalled = (why) => tell(here, { ...done, detail: why, kind: 'changed' }, `A new version of Switchboard was not installed: ${why}.`);
 
   const isAhead = await contains(to, from);
   if (isAhead === 1) { // somebody works on this branch, and would be told at each start: here is enough
-    say(`${short(to)} of ${release} was not installed: this branch has commits of its own.`);
+    const isOld = (await look(['merge-base', '--fork-point', `refs/remotes/${release}`, 'HEAD'])).out.trim() === from;
+    say(`${short(to)} of ${release} was not installed: ${isOld ? `that branch was made anew. To take it: git reset --keep ${release}` : 'this branch has commits of its own.'}`);
     return { kind: 'apart' };
   }
   const status = await look(['status', '--porcelain', '-z', '--untracked-files=no']);
@@ -363,21 +445,28 @@ async function install({ root, gitDir, dataDir, git, say, limits, isRunningNow }
     return { kind: 'no-answer' };
   }
   const inTheWay = underWay(gitDir) || (status.out && sayChanged(changedNames(status.out)));
-  if (inTheWay) return tell('changed', inTheWay, `A new version of Switchboard was not installed: ${inTheWay}.`);
+  if (inTheWay) return notInstalled(inTheWay);
   if (packagesDiffer(blobs)) {
-    return tell('packages', release, `A new version of Switchboard is ready and needs other packages. To install it: git merge --ff-only ${release}, npm install, npm start`);
+    return tell(here, { ...done, detail: release, kind: 'packages' }, `A new version of Switchboard is ready and needs other packages. To install it: git merge --ff-only ${release}, npm install, npm start`);
   }
   if (isRunningNow()) return { kind: 'running' }; // opened with its icon meanwhile
 
-  const newFolders = missingFolders(root, files);
-  const merged = await git(['merge', '--ff-only', '--no-overwrite-ignore', '--quiet', to], { timeout: limits.merge });
+  const doing = { ...done, newFolders: missingFolders(root, files), atMs: Date.now() };
+  const write = (more) => writeWhole(journal, `${JSON.stringify(Object.assign(doing, more))}\n`);
+  try { write(); } catch (err) { return notInstalled(`${path.basename(journal)} could not be written into .git (${err.code})`); }
+  const merged = await git(['merge', '--ff-only', '--no-squash', '--no-overwrite-ignore', '--quiet', to],
+    { timeout: limits.merge, alone: true, started: (pid) => { try { write({ pid }); } catch { /* it is there without the number */ } } });
+  const drop = () => { try { fs.rmSync(journal, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* the next start sees that all is done */ } };
   // The branch is the last thing that Git moves: one that was stopped after that has done it all.
-  if (merged.ok || (await git(['rev-parse', 'HEAD'], { timeout: 30_000 })).out.trim() === to) return tell('updated', '', `Switchboard was updated from ${short(from)} to ${short(to)}.`);
+  if ((await git(['rev-parse', 'HEAD'], { timeout: 30_000 })).out.trim() === to) { drop(); return sayUpdated(here, done); }
+  const refused = refusedFor(merged.said);
+  if (refused) { drop(); return notInstalled(refused); }
   // Without the lock Git has touched nothing, and what changes meanwhile is somebody else's.
-  const isBack = /Unable to create '[^\n]*index\.lock'/.test(merged.said) || await putBack({ git, root, gitDir, from, files, newFolders, wasStopped: merged.timedOut });
-  return tell(isBack ? 'failed' : 'half', wordsOf(merged), isBack
-    ? `A new version of Switchboard could not be installed, and the one from before starts. Git says: ${lineOf(wordsOf(merged))}`
-    : 'A new version of Switchboard was installed only in part. "git status" shows which files differ.');
+  const words = wordsOf(merged);
+  const isBack = /Unable to create '[^\n]*index\.lock'/.test(merged.said) || await putBack({ git, root, gitDir, ...doing, lockedUntilMs: Date.now() });
+  if (!isBack) return sayHalf(here, done, words); // the next start tries it once more
+  drop();
+  return tell(here, { ...done, detail: words, kind: 'failed' }, `A new version of Switchboard could not be installed, and the one from before starts. Git says: ${lineOf(words)}`);
 }
 
 /** At once, so that nothing is lost at the end, and nobody has to read it. */
@@ -390,4 +479,4 @@ if (require.main === module) {
   updateAtStart().then(end, end);
 }
 
-module.exports = { updateAtStart, isTurnedOff, userDataFolder, isRunning, takeTurn, packagesDiffer, changedNames, sayChanged };
+module.exports = { updateAtStart, isTurnedOff, userDataFolder, isRunning, takeTurn, packagesDiffer, changedNames, sayChanged, refusedFor };

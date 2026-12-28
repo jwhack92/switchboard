@@ -17,7 +17,7 @@ fs.writeFileSync(NO_CONFIG, '');
 process.on('exit', () => fs.rmSync(path.dirname(NO_CONFIG), { recursive: true, force: true }));
 Object.assign(process.env, { GIT_CONFIG_GLOBAL: NO_CONFIG, GIT_CONFIG_NOSYSTEM: '1' });
 const { gitIn, initRepo, commitAll, hashOf, configure } = require('../test-support/git-repo');
-const { updateAtStart, userDataFolder, isRunning, takeTurn, packagesDiffer, changedNames, sayChanged } = require('../scripts/update-at-start');
+const { updateAtStart, userDataFolder, isRunning, takeTurn, packagesDiffer, changedNames, sayChanged, refusedFor } = require('../scripts/update-at-start');
 
 const ROOT = path.join(__dirname, '..');
 const WINDOWS = process.platform === 'win32';
@@ -264,6 +264,26 @@ test('of two starts at once one does it, and the other waits and leaves it alone
   assert.equal(read(lock), String(process.pid));
   letGo();
   assert.equal(fs.existsSync(lock), false);
+  fs.writeFileSync(lock, String(process.pid)); // the number is that of another program by now
+  fs.utimesSync(lock, new Date(), new Date(Date.now() - 60_000));
+  const again = await takeTurn(path.join(h.app, '.git'), 5_000);
+  assert.equal(typeof again, 'function');
+  again();
+});
+
+test('files of the usual app are not changed by a start with a data folder of its own', async (t) => {
+  const h = make(t);
+  h.release({ 'main.js': 'two\n' });
+  const home = path.join(h.base, 'home');
+  const env = { ...process.env, SWITCHBOARD_DATA_DIR: h.data, APPDATA: path.join(h.base, 'conf'), XDG_CONFIG_HOME: path.join(h.base, 'conf') };
+  const dir = WINDOWS || process.platform === 'linux' ? path.join(h.base, 'conf', 'board') : path.join(home, 'Library', 'Application Support', 'board');
+  put(home, { '.switchboard/update-at-start.json': JSON.stringify({ on: true, root: h.app }) });
+  const letGo = await holdMark(dir);
+  try {
+    assert.equal((await h.run({ env, home })).kind, 'running');
+    put(home, { '.switchboard/update-at-start.json': JSON.stringify({ on: true, root: h.origin }) });
+    assert.equal((await h.run({ env, home })).kind, 'updated', 'it runs from another folder');
+  } finally { await letGo(); }
 });
 
 // ---- the network ----
@@ -327,8 +347,8 @@ test('a file of the user with the name of a new one is not written over, also wh
   const h = make(t);
   h.release({ 'main.js': 'two\n', 'public/new.js': 'new\n' });
   put(h.app, { 'public/new.js': 'mine\n' });
-  assert.equal((await h.run()).kind, 'failed');
-  assert.match(h.note().detail, /public\/new\.js/);
+  assert.equal((await h.run()).kind, 'changed');
+  assert.equal(h.note().detail, 'public/new.js is a file of yours, and the new version has one of that name');
   assert.equal(read(h.app, 'public/new.js'), 'mine\n');
   untouched(h, '?? public/new.js');
   fs.rmSync(path.join(h.app, 'public/new.js'));
@@ -336,7 +356,7 @@ test('a file of the user with the name of a new one is not written over, also wh
   gitIn(h.origin, 'rm', '-q', '.gitignore');
   h.release({ 'notes.log': 'new\n' });
   put(h.app, { 'notes.log': 'mine\n' });
-  assert.equal((await h.run()).kind, 'failed');
+  assert.equal((await h.run()).kind, 'changed');
   assert.equal(read(h.app, 'notes.log'), 'mine\n');
   untouched(h);
 });
@@ -382,6 +402,116 @@ test('a merge that takes too long is ended and put back', async (t) => {
   assert.match(h.note().detail, /took too long/);
   untouched(h);
   assert.equal(read(h.app, 'main.js'), 'one\n');
+});
+
+/** A start that ends itself without a word when its git writes this file; that git goes on. */
+async function endedStart(t, h, { killGit = false } = {}) {
+  const dir = path.join(h.base, 'end');
+  put(dir, { 'here': '' });
+  const slash = (file) => file.split(path.sep).join('/');
+  configure(h.app, { 'filter.stop.clean': 'cat', 'filter.stop.smudge': `cat; echo x > '${slash(dir)}/there'; while [ -e '${slash(dir)}/here' ]; do sleep 0.1; done`, 'filter.stop.required': 'true' });
+  const start = spawn(process.execPath, ['-e', `require(${JSON.stringify(path.join(ROOT, 'scripts/update-at-start'))}).updateAtStart({ root: ${JSON.stringify(h.app)} })`],
+    { env: { ...process.env, SWITCHBOARD_DATA_DIR: h.data }, stdio: 'ignore', windowsHide: true });
+  for (const until = Date.now() + 30_000; !fs.existsSync(path.join(dir, 'there'));) { assert.ok(Date.now() < until, 'the filter runs'); await sleep(50); }
+  const ended = new Promise((resolve) => { start.once('exit', resolve); });
+  start.kill('SIGKILL');
+  await ended;
+  const goOn = () => fs.rmSync(path.join(dir, 'here'), { force: true });
+  t.after(goOn);
+  const { pid } = JSON.parse(read(h.app, '.git', 'switchboard-update.json'));
+  if (killGit) {
+    process.kill(pid, 'SIGKILL');
+    goOn();
+    await sleep(500);
+  }
+  return { goOn, pid };
+}
+
+test('a start that is ended in the middle: its git goes on, and the next start waits for it', async (t) => {
+  const h = make(t, { files: { '.gitattributes': 'stop.txt filter=stop\n' } });
+  const next = h.release({ 'main.js': 'two\n', 'stop.txt': 'new\n' });
+  const { goOn, pid } = await endedStart(t, h);
+  process.kill(pid, 0); // it runs
+  const second = h.run();
+  await sleep(1_000);
+  assert.equal(h.note(), null, 'the second one waits');
+  goOn();
+  assert.equal((await second).kind, 'updated');
+  assert.equal(hashOf(h.app), next);
+  assert.equal(h.status(), '');
+  assert.deepEqual(fs.readdirSync(path.join(h.app, '.git')).filter((name) => /switchboard|\.lock$/.test(name)), []);
+});
+
+test('all of it ended in the middle, as by a power cut: the next start puts the files back and installs it, also when turned off since', async (t) => {
+  const h = make(t, { files: { '.gitattributes': 'stop.txt filter=stop\n', 'zz.js': 'old\n' } });
+  const next = h.release({ 'main.js': 'two\n', 'made/new.js': 'new\n', 'stop.txt': 'new\n', 'zz.js': 'new\n' });
+  await endedStart(t, h, { killGit: true });
+  assert.equal(hashOf(h.app), h.first);
+  assert.ok(fs.existsSync(path.join(h.app, '.git', 'index.lock')), 'as git leaves it');
+  fs.writeFileSync(path.join(h.app, 'main.js'), ''); // what was not on the disk yet
+  put(h.data, { 'update-at-start.json': '{ "on": false }' });
+  assert.equal((await h.run()).kind, 'off');
+  untouched(h);
+  assert.deepEqual([read(h.app, 'main.js'), read(h.app, 'zz.js'), fs.existsSync(path.join(h.app, 'made'))], ['one\n', 'old\n', false]);
+  fs.rmSync(path.join(h.data, 'update-at-start.json'));
+  assert.equal((await h.run()).kind, 'updated');
+  assert.equal(hashOf(h.app), next);
+});
+
+test('what is saved in the last moment is not lost, and is named', async (t) => {
+  const h = make(t);
+  h.release({ 'main.js': 'two\n', 'public/x.js': 'x two\n', 'public/new.js': 'new\n' });
+  /** Saves right before the merge: when the journal is written. */
+  const saving = async (files) => {
+    const write = fs.renameSync;
+    t.mock.method(fs, 'renameSync', (from, to) => { write(from, to); if (to.endsWith('switchboard-update.json')) put(h.app, files); });
+    try { return await h.run(); } finally { t.mock.restoreAll(); }
+  };
+  const first = await saving({ 'public/x.js': 'mine\n' });
+  assert.deepEqual([first.kind, first.detail], ['changed', 'public/x.js was changed here']);
+  assert.equal(read(h.app, 'public/x.js'), 'mine\n');
+  assert.equal(read(h.app, 'main.js'), 'one\n');
+  put(h.app, { 'public/x.js': 'x\n' });
+  const second = await saving({ 'public/new.js': 'mine\n' });
+  assert.deepEqual([second.kind, second.detail], ['changed', 'public/new.js is a file of yours, and the new version has one of that name']);
+  assert.equal(read(h.app, 'public/new.js'), 'mine\n');
+  assert.equal(fs.existsSync(path.join(h.app, '.git', 'switchboard-update.json')), false);
+});
+
+test('what somebody writes while files are put back stays', { skip: !WINDOWS && process.getuid?.() === 0 && 'root may write everywhere' }, async (t) => {
+  const h = make(t, { files: { 'zz/held.js': 'old\n' } });
+  h.release({ 'main.js': 'two\n', 'public/x.js': 'x two\n', 'zz/held.js': 'new\n' });
+  const letGo = await breakOff(h);
+  const remove = fs.readFileSync;
+  let isSaved = false;
+  // The first look at a file of the app comes after the merge.
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (!isSaved && String(file).startsWith(path.join(h.app, 'main.js'))) { isSaved = true; put(h.app, { 'public/x.js': 'mine\n' }); }
+    return remove(file, ...rest);
+  });
+  let note;
+  try { note = await h.run(); } finally { t.mock.restoreAll(); await letGo(); }
+  assert.deepEqual([isSaved, note.kind], [true, 'failed']);
+  assert.deepEqual([read(h.app, 'public/x.js'), read(h.app, 'main.js'), h.status()], ['mine\n', 'one\n', 'M public/x.js']);
+});
+
+test('why Git did not begin', () => {
+  const said = (what, ...names) => `error: ${what}\n${names.map((name) => `\t${name}\n`).join('')}Please do something.\nAborting`;
+  assert.equal(refusedFor(said('Your local changes to the following files would be overwritten by merge:', 'a.js', 'b c.js')), 'a.js and b c.js were changed here');
+  assert.match(refusedFor(said('The following untracked working tree files would be removed by merge:', 'a.js')), /^a\.js is a file of yours/);
+  assert.match(refusedFor(said('Updating the following directories would lose untracked files in them:', 'dir')), /^files of yours are in dir, /);
+  assert.equal(refusedFor("error: unable to unlink old 'a.js': Permission denied"), '');
+});
+
+test('a release that was made anew is said to be that', async (t) => {
+  const h = make(t);
+  const old = h.release({ 'main.js': 'two\n' });
+  assert.equal((await h.run()).kind, 'updated');
+  gitIn(h.origin, 'reset', '-q', '--hard', h.first);
+  h.release({ 'main.js': 'other\n' }, 'anew');
+  assert.equal((await h.run()).kind, 'apart');
+  assert.match(h.said.at(-1), /made anew\. To take it: git reset --keep origin\/integ\/features$/);
+  assert.equal(hashOf(h.app), old);
 });
 
 test('files that cannot be put back are said, and the start goes on', async (t) => {

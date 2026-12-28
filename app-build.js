@@ -21,7 +21,7 @@
 // once; the setting that turns it off is a file beside it, since that script has no
 // database.
 
-const { promises: fsp, statSync } = require('fs');
+const { promises: fsp, readFileSync, statSync } = require('fs');
 const os = require('os');
 const path = require('path');
 const { createHash } = require('crypto');
@@ -198,11 +198,21 @@ function createAppBuild({
 
   const updatesAtStart = fromSource && !!dataDir && isCheckout(root);
 
+  const updateSetting = dataDir && path.join(dataDir, 'update-at-start.json');
+
+  /** "on": false that is in the file and not in the settings was written by hand, when the app did not open. */
+  function readUpdateSetting() {
+    if (!updatesAtStart || installsUpdates() === false) return;
+    let isOff = false;
+    try { isOff = JSON.parse(readFileSync(updateSetting, 'utf8').replace(/^\ufeff/, '')).on === false; } catch { /* not there yet */ }
+    if (isOff) setSetting('global', { ...getSetting('global'), updateAtStart: false });
+  }
+
   /** For scripts/update-at-start.js, at each start and when the setting is changed. */
   function keepUpdateSetting() {
     if (!updatesAtStart) return;
     try {
-      writeWhole(path.join(dataDir, 'update-at-start.json'), `${JSON.stringify({ on: installsUpdates() !== false })}\n`);
+      writeWhole(updateSetting, `${JSON.stringify({ on: installsUpdates() !== false, root })}\n`);
     } catch (err) { log.warn('[build] the setting for the start could not be written:', err.message); }
   }
 
@@ -259,6 +269,7 @@ function createAppBuild({
 
   /** After the app is ready. watch false: something else restarts it when a file changes. */
   async function start({ watch = true } = {}) {
+    readUpdateSetting();
     keepUpdateSetting();
     updateNote ||= readUpdateNote();
     if (watch) {
