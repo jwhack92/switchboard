@@ -19,6 +19,7 @@ const planPanel = new ViewerPanel(planViewer, {
   fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => PlanSession.save(filePath, content, base), // plan-session.js
+  ...notePanelOpts('plan'), // plans-memory-view.js
 });
 
 // currentPlanContent, currentPlanFilePath, currentPlanFilename → plans-memory-view.js
@@ -34,6 +35,7 @@ const memoryPanel = new NotePanel(memoryViewer, {
   fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
   language: 'markdown', storageKey: 'markdownPreviewMode',
   onSave: (filePath, content, base) => window.api.saveMemory(filePath, content, base),
+  ...notePanelOpts('memory'),
 });
 const terminalArea = document.getElementById('terminal-area');
 const settingsViewer = document.getElementById('settings-viewer');
