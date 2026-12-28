@@ -1,6 +1,6 @@
 'use strict';
 
-// Part of late-comers.js: the status bar, which stands beside the list, at every width of its own from 700 to 1700 pixels, with everything that can
+// Part of late-comers.js: the status bar, which stands beside the list, at widths of its own from 380 to 1700 pixels, with everything that can
 // come into it. A name is there whole or not at all, nothing lies on something else, and what is gone went
 // for want of room, the least important first (public/bar-notices.css, bar-room.js).
 
@@ -84,7 +84,11 @@ function room() {
     // A button that is there in the page but was cut away altogether, other than those that may go.
     for (const one of there) if (!parts.includes(one) && !one.text && !CAN_WAIT.includes(one.id)) found.push(`${one.id} is not to be seen`);
     parts.sort((a, b) => a.at.left - b.at.left);
-    for (let i = 1; i < parts.length; i++) if (parts[i].at.left < parts[i - 1].at.right - 0.5) found.push(`${parts[i].id} lies on ${parts[i - 1].id}`);
+    // A narrow bar has two lines.
+    parts.forEach((one, i) => {
+      const under = parts.slice(0, i).find(({ at }) => one.at.left < at.right - 0.5 && one.at.top < at.bottom - 3.5 && at.top < one.at.bottom - 3.5);
+      if (under) found.push(`${one.id} lies on ${under.id}`);
+    });
 
     const here = CAN_WAIT.filter((id) => parts.some((one) => one.id === id));
     const wanted = CAN_WAIT.filter((id) => !$(id).hidden);
@@ -97,7 +101,7 @@ function room() {
       const free = box(holder).right - from + box($('status-bar-gap')).width;
       if (free >= widths[gone[0]] + gap) found.push(`${gone[0]} is gone, with ${Math.round(free)} pixels free`);
     }
-    if (here.length) for (const { el, id, text } of parts) if (text && !el.matches('.status-low, .status-note-text') && el.scrollWidth > el.clientWidth + 1) found.push(`the text \u201c${id.slice(0, 20)}\u201d is cut beside ${here.at(-1)}`);
+    if (here.length && box(bar).width > 640) for (const { el, id, text } of parts) if (text && !el.matches('.status-low, .status-note-text') && el.scrollWidth > el.clientWidth + 1) found.push(`the text \u201c${id.slice(0, 20)}\u201d is cut beside ${here.at(-1)}`);
     // All that may go is gone, no word of the line is left, and what has to stay is wider than the bar.
     const full = !here.length && !parts.some(({ el }) => el.matches('.bar-notice-text, .status-note-text, .start-set-line-text'));
     return { found, here, full };
@@ -153,18 +157,25 @@ function room() {
   return window.smokeRoom.begin();
 }
 
-const WIDTHS = Array.from({ length: 41 }, (_, i) => 700 + i * 25);
+/** Up to 640 what the app has to say has a line of its own. */
+const WIDTHS = [380, 440, 500, 560, 620, ...Array.from({ length: 41 }, (_, i) => 700 + i * 25)];
 /** From here on what has to stay has room, whatever comes. Below it the buttons of a notice can be cut (as before). */
-const ROOM_FOR_ALL = 960;
+const ROOM_FOR_ALL = 1100;
 
 /** In each width a third of the 480 ways, and others in the next one. All of them take a minute: PARTS 1. */
 const PARTS = 3;
 
 async function checkBarRoom({ page, picture }) {
-  let list = 0;    // what the list takes of the window
-  const size = (width, scale = 1) => page.send('Emulation.setDeviceMetricsOverride', { width: width + list, height: 700, deviceScaleFactor: scale, mobile: false });
-  await size(1700);
-  list = await page.eval(`Math.round(innerWidth - document.getElementById('status-bar').getBoundingClientRect().width)`);
+  let list = 0;    // what the list beside it takes of the window
+  const size = async (width, scale = 1) => {
+    for (let i = 0; i < 3; i++) {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: width + list, height: 700, deviceScaleFactor: scale, mobile: false });
+      const more = width - await page.eval(`Math.round(document.getElementById('status-bar').getBoundingClientRect().width)`);
+      if (!more) return;
+      list += more;
+    }
+    throw new Error(`the bar does not get ${width} pixels`);
+  };
   await size(1700);
   await page.eval(`(${room})()`);
   try {
@@ -189,10 +200,10 @@ async function checkBarRoom({ page, picture }) {
       }
     }
     // The one with the keyboard keeps it when it goes, and is not found once more.
-    await size(700);
+    await size(650);
     await page.eval(`document.getElementById('process-view-btn').focus(); smokeRoom.set(${JSON.stringify(how)})`);
     const { here } = await page.eval('smokeRoom.reached()');
-    if (here.includes('process-view-btn')) throw new Error('Processes has room at 700');
+    if (here.includes('process-view-btn')) throw new Error('Processes has room at 650');
     if (await page.eval('document.activeElement.id') !== 'process-view-btn') throw new Error('the keyboard is nowhere');
     await page.eval(`document.getElementById('waiting-count-btn').focus()`);
     if ((await page.eval('smokeRoom.reached()')).tab.includes('process-view-btn')) throw new Error('Tab finds Processes, which is gone');

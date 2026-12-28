@@ -64,7 +64,11 @@
     if (!text) return null;
     const button = document.createElement('button');
     button.dataset.part = 'shared';
-    button.textContent = text;
+    // As the others there: without room for the words the number stands alone.
+    const words = document.createElement('span');
+    words.className = 'count-words';
+    words.textContent = text.replace(/^\d+/, '');
+    button.append(/^\d+/.exec(text)[0], words);
     button.title = 'Sessions that changed the same files in the last hour. Show the next one in the list';
     return button;
   }

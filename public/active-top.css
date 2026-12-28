@@ -18,7 +18,7 @@
   #sidebar-countline .count-words { display: none; }
   #sidebar-countline [data-part="attention"]::before { content: '\25C6\00A0'; }
   #sidebar-countline [data-part="error"]::before { content: '\25B2\00A0'; }
-  #sidebar-countline [data-part="shared"] { display: none; }
+  #sidebar-countline [data-part="shared"]::before { content: '\21C4\00A0'; }
   #sidebar-countline [data-part="yours"]::before { content: 'You\00A0'; }
 }
 
