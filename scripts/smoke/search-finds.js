@@ -37,8 +37,8 @@ async function checkSearchFinds({ page, home, titled, words, deep, word, wrong, 
   await page.waitFor('it to close', '!document.querySelector(".quick-switch")');
 
   fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), '# Rules\n\nAsk before you move the crane at night.\n', { flag: 'wx' });
-  // An agent file: a line of its text, where the name does not say it.
-  await page.click('.sidebar-tab[data-tab="memory"]', 'the Agent files tab');
+  // A memory file: a line of its text, where the name does not say it.
+  await page.click('.sidebar-tab[data-tab="memory"]', 'the Notes tab');
   await page.waitFor('the files', "!!document.querySelector('.memory-item')");
   await page.fill('#search-input', 'crane', 'the search box');
   await page.waitFor('the line with the word', "document.querySelector('.memory-item .search-line mark')?.textContent === 'crane'");

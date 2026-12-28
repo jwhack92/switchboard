@@ -249,8 +249,8 @@ async function runChecks(run, out, results) {
         });
       }
       await second.eval(`document.querySelectorAll('#sidebar-content .session-item').forEach((row) => showSessionState(row, stateForId(row.dataset.sessionId)))`);
-      for (const [name, open, where] of [['plans', '#plans-content .session-item', '#plan-viewer'], ['memory', '#memory-content .session-item', '#memory-viewer']]) {
-        await other.buttons(name, where, { arrive: async () => { await tab(name); await sleep(150); await second.eval(`document.querySelector(${JSON.stringify(open)}).click()`); await second.waitFor(`the page of ${name}`, `[...document.querySelectorAll(${JSON.stringify(where + ' button')})].some((el) => el.offsetParent)`); await sleep(100); } });
+      for (const [name, open, where] of [['a plan', '#memory-content .plan-item', '#plan-viewer'], ['a memory file', '#memory-content .memory-item:not(.plan-item)', '#memory-viewer']]) {
+        await other.buttons(name, where, { arrive: async () => { await tab('memory'); await sleep(150); await second.eval(`document.querySelector(${JSON.stringify(open)}).click()`); await second.waitFor(`the page of ${name}`, `[...document.querySelectorAll(${JSON.stringify(where + ' button')})].some((el) => el.offsetParent)`); await sleep(100); } });
       }
       await other.buttons('Stats', '#stats-viewer', { arrive: async () => { await tab('stats'); await sleep(100); } });
       await other.buttons('Settings', '#settings-viewer', { skip: /^(Hide folder|None: |.*: (Ctrl|Alt|F\d).*)/, // the rows of the keys: own-keys.js

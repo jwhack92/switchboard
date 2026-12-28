@@ -8,5 +8,4 @@
   line-height: 1.4;
   overflow-wrap: anywhere; /* in one line the word that was found was often cut off */
 }
-.plan-item .search-line { margin-left: 10px; }
 .search-line mark { background: rgb(var(--c-waiting-tint10) / 0.3); color: var(--c-text-91); border-radius: 2px; }

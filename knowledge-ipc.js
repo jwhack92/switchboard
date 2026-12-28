@@ -30,24 +30,31 @@ const spelling = (dir) => (process.platform === 'win32' ? path.resolve(dir).toLo
  * projectName(slug)            the name of the project behind a folder of ~/.claude/projects
  * entryIds, deleteRows, writeRows   the search index (db.js)
  * findRows(type, words, { titleOnly })  its ids that match, the best first
- * searchMemory(query, titleOnly)        the same for the agent files, which are few: also with a word that was typed
- *                                       wrong, and with the place where each matches (search-small.js)
+ * searchFew(type, query, titleOnly)     the same for the memory files and the plans, which are few: also with a word
+ *                                       that was typed wrong, and with the place where each matches (search-small.js)
  * reachable(paths), answers(path), reads  see knowledge-index.js
  * Answers the index, for main.js to hand it the memory files and to close it.
  */
-function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, projectName, getSetting, setSetting, entryIds, deleteRows, writeRows, findRows, searchMemory, reachable, answers = async () => true, reads }) {
+function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, projectName, getSetting, setSetting, entryIds, deleteRows, writeRows, findRows, searchFew, reachable, answers = async () => true, reads }) {
   function folders() {
     const stored = getSetting(KNOWLEDGE_FOLDERS);
     return Array.isArray(stored) ? stored.filter((dir) => typeof dir === 'string' && path.isAbsolute(dir)) : [];
   }
 
+  const plansDir = path.join(claudeDir, 'plans');
   const links = createLinkIndex({ projectsDir: path.join(claudeDir, 'projects') });
   const knowledge = createKnowledgeIndex({
     links, reachable, answers, reads, folders, projectName, entryIds, deleteRows, writeRows, log,
     handoffsDir: path.join(claudeDir, 'handoffs'),
-    plansDir: path.join(claudeDir, 'plans'),
+    plansDir,
     changed: (what) => registry.broadcast('notes-changed', what),
   });
+
+  /** The search knows a plan by the name of its file. */
+  const byPath = ({ ids, lines = {}, ...rest }) => {
+    const at = (name) => path.join(plansDir, name);
+    return { ...rest, ids: ids.map(at), lines: Object.fromEntries(Object.entries(lines).map(([name, line]) => [at(name), line])) };
+  };
 
   const foldersNow = () => ({
     ok: true,
@@ -58,7 +65,7 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
   function refusal(dir) {
     if (folders().some((known) => spelling(known) === spelling(dir))) return 'This folder is already in the list.';
     const inClaude = path.relative(spelling(claudeDir), spelling(dir));
-    if (!inClaude.startsWith('..') && !path.isAbsolute(inClaude)) return 'This folder belongs to Claude Code. Its notes are in the Agent files tab already.';
+    if (!inClaude.startsWith('..') && !path.isAbsolute(inClaude)) return 'This folder belongs to Claude Code. Its notes are on the Notes page already.';
     return '';
   }
 
@@ -69,31 +76,37 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
   ipcMain.handle('read-note', (_event, file) => knowledge.read(file));
 
   // { ids, count, top, reading, lines, words, instead }: the paths of the notes that match, the best of each source first,
-  // and the first of each source as notes. lines: where an agent file matches. instead: the words that were searched for
+  // and the first of each source as notes. lines: where a memory file or a plan matches. instead: the words that were searched for
   // because nothing at all has those that were typed.
   ipcMain.handle('search-notes', async (_event, query, titleOnly) => {
     const typed = typeof query === 'string' ? query.slice(0, MOST_TYPED) : '';
     const words = tellingWords(wordsOf(typed));
-    let memory = { ids: [], lines: {}, words };
-    const found = { memory: [], kb: [], handoff: [] };
+    const found = { memory: [], plan: [], kb: [], handoff: [] };
+    const few = { memory: null, plan: null }; // what search-small.js said of each
     for (const type of words.length ? Object.keys(found) : []) {
       await new Promise(setImmediate); // each question holds the main thread
-      const own = new Set();
-      if (type === 'memory') memory = searchMemory(typed, !!titleOnly);
+      let hits;
+      if (type in few) {
+        few[type] = searchFew(type, typed, !!titleOnly);
+        if (type === 'plan') few.plan = byPath(few.plan);
+        hits = few[type].ids;
+      } else hits = findRows(type, words, { titleOnly: !!titleOnly });
       // A long note is several rows: "path", "path\u001f1", ... What was removed a moment ago can still have rows.
-      for (const id of type === 'memory' ? memory.ids : findRows(type, words, { titleOnly: !!titleOnly })) own.add(id.split('\u001f')[0]);
-      found[type] = [...own].map((file) => links.get(file)).filter((note) => note?.kind === type);
+      found[type] = [...new Set(hits.map((id) => id.split('\u001f')[0]))].map((file) => links.get(file)).filter((note) => note?.kind === type);
     }
-    // Another note has the words as they were typed: then those are what was meant.
-    if (memory.instead && found.kb.length + found.handoff.length) {
-      memory = { ids: [], lines: {}, words };
-      found.memory = [];
+    // Another note has the words as they were typed: then those are what was meant. Else all are listed for the same ones.
+    const isTyped = Object.keys(found).some((type) => found[type].length && !few[type]?.instead);
+    const meant = isTyped ? null : [few.memory, few.plan].find((one) => one?.instead);
+    const lines = {};
+    for (const type of ['memory', 'plan']) {
+      if (few[type]?.instead && String(few[type].instead) !== String(meant?.instead)) found[type] = [];
+      else Object.assign(lines, few[type]?.lines);
     }
+    const searched = meant?.words || [few.memory, few.plan].find((one) => one?.ids.length && !one.instead)?.words || words;
     const ids = Object.values(found).flat().map((note) => note.path);
     const top = Object.values(found).flatMap((notes) => notes.slice(0, FIRST_HITS).map((note, i) => [i, note]))
       .sort((a, b) => a[0] - b[0]).slice(0, FIRST_HITS).map(([, note]) => note);
-    const { lines, words: searched, instead } = memory;
-    return { ids, count: ids.length, top, reading: knowledge.isReading(), lines, words: searched, ...(instead ? { instead } : {}) };
+    return { ids, count: ids.length, top, reading: knowledge.isReading(), lines, words: searched, ...(meant ? { instead: meant.instead } : {}) };
   });
 
   // known: false until the file was read once. While `reading`, a link without a target may still get one.
@@ -110,7 +123,7 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
   });
 
   // Every note and every link, for the graph (public/note-graph-view.js).
-  ipcMain.handle('notes-graph', async () => ({ ...await links.graph(), reading: knowledge.isReading() }));
+  ipcMain.handle('notes-graph', async () => ({ ...await links.graph({ without: knowledge.followedHandoffs() }), reading: knowledge.isReading() }));
 
   ipcMain.handle('get-knowledge-folders', foldersNow);
   ipcMain.handle('add-knowledge-folder', async (event) => {

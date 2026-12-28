@@ -31,10 +31,12 @@ The list beside a terminal does the same, but for moving and copying in.
 
 Nothing there replaces a file: when a name is taken you are told, and choose. Nothing leaves the project folder, also not through a link.
 
-## Plans and agent files
+## Plans and memory files
+
+**Notes**, the tab with the notebook, lists them, with your handoffs and your own folders of notes. [More about it](notes.md)
 
 - **Plans** — View and edit the plan files in `~/.claude/plans`. **Back to its session** opens the session that wrote the plan. If you changed it, it is saved first, and the prompt says that the plan is to be read again; you send it.
-- **Agent files** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder. Your own folders of notes stand beside them. [More about it](notes.md)
+- **Memory** — View and edit `CLAUDE.md`, memory files and other Markdown files that Claude uses, global and per folder.
 
 ## Use Switchboard as an IDE for Claude
 

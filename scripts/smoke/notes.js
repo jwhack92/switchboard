@@ -77,6 +77,7 @@ async function runChecks(run, out, results) {
     }
     throw new Error(`the arrow keys do not reach ${name}`);
   }
+  const kind = (name) => page.click(`#note-kinds [data-kind="${name}"]`, `the kind ${name}`);
   const reader = '.note-reader .markdown-preview';
   const title = (text) => page.waitFor(`the note "${text}"`, `[...document.querySelectorAll('.viewer-toolbar-title')].find((el) => el.offsetParent)?.textContent === ${JSON.stringify(text)}`);
   const linkOf = (text, where = reader) => `[...document.querySelectorAll(${JSON.stringify(where + ' a')})].find((a) => a.textContent === ${JSON.stringify(text)})`;
@@ -91,20 +92,45 @@ async function runChecks(run, out, results) {
     throw new Error(`Tab does not reach the link "${text}"`);
   }
 
-  await check('the tab lists every source', async () => {
+  await check('each kind lists its notes', async () => {
     [page] = await app.windows(1);
     await page.waitFor('the page', 'document.readyState === "complete" && window._getMyWindowId() != null');
     await page.click('.sidebar-tab[data-tab="memory"]');
     await page.waitFor('everything to be read', 'shownNotes && shownNotes !== "failed" && !shownNotes.reading', 15000);
     // The rows have no text before they were laid out once (content-visibility in notes.css).
-    const said = await page.waitFor('the last row to be laid out', '(() => { const text = document.getElementById("memory-content").innerText; return text.includes("part two") && text; })()');
-    for (const text of ['Knowledge', 'harbor-book', 'moved-away', 'This folder was not found.', 'Handoffs', 'Paint the lighthouse, part two', 'work/lighthouse']) {
-      if (!said.includes(text)) throw new Error(`"${text}" is not in the list: ${said}`);
-    }
-    if (/Not listed|Paint the lighthouse\n/.test(said)) throw new Error(`too much is listed: ${said}`);
+    const lists = async (name, texts) => {
+      await kind(name);
+      const said = await page.waitFor(`the rows of ${name}`, `(() => { const text = document.getElementById('memory-content').innerText; return ${JSON.stringify(texts)}.every((one) => text.includes(one)) && text; })()`);
+      if (said.includes('Not listed')) throw new Error(`too much is listed: ${said}`);
+    };
+    await lists('memory', ['harbor', 'tide.md']);
+    await lists('plan', ['Build a pier']);
+    await lists('handoff', ['Paint the lighthouse, part two', 'Paint the lighthouse\n', 'work/lighthouse']);
+    await lists('kb', ['harbor-book', 'moved-away', 'This folder was not found.']);
   });
 
   if (results.at(-1).outcome !== 'PASS') return; // the others all need the list
+
+  await check('all kinds are one list, the newest first, drawn in pieces, and the kind that was chosen is kept', async () => {
+    await kind('all');
+    const seen = await page.eval(`({ rows: document.querySelectorAll('#memory-content .memory-item').length, last: document.getElementById('memory-content').lastElementChild.textContent,
+      times: [...document.querySelectorAll('#memory-content .memory-item')].slice(0, 5).map((el) => el.querySelector('.note-time').textContent), pressed: [...document.querySelectorAll('#note-kinds [aria-pressed="true"]')].map((el) => el.textContent) })`);
+    if (seen.rows !== 50 || !/^Show more \(\d+\)$/.test(seen.last) || seen.pressed.join() !== 'All') throw new Error(JSON.stringify(seen));
+    await page.screenshot(path.join(out, 'notes-all.png'));
+    await page.eval(`document.getElementById('memory-content').lastElementChild.click()`);
+    // The handoffs are of January, and so the last ones.
+    await page.waitFor('the oldest at the end', `[...document.querySelectorAll('#memory-content .session-summary')].at(-1).textContent === 'Paint the lighthouse'`);
+    const kinds = await page.eval(`[...new Set([...document.querySelectorAll('.memory-source-badge')].map((el) => el.textContent))].sort().join()`);
+    if (kinds !== 'Handoff,Knowledge,Memory,Plan') throw new Error(`the rows say ${kinds}`);
+    await kind('kb');
+    if (await page.eval(`localStorage.getItem('noteKind')`) !== 'kb') throw new Error('the choice is not kept');
+    const tops = await page.eval(`['note-kinds', 'memory-content'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().top))`);
+    await page.click('.sidebar-tab[data-tab="sessions"]', 'Sessions');
+    if (await page.eval(`document.getElementById('note-kinds').checkVisibility()`)) throw new Error('the kinds are over the sessions');
+    await page.click('.sidebar-tab[data-tab="memory"]', 'Notes');
+    await page.waitFor('the same kind', `document.querySelector('#note-kinds [aria-pressed="true"]').dataset.kind === 'kb'`);
+    if (tops[1] - tops[0] > 40) throw new Error(`the list begins ${tops[1] - tops[0]} pixels under the kinds`);
+  });
 
   await check('the arrow keys open a group and a note', async () => {
     await page.eval('searchInput.focus()');
@@ -264,7 +290,7 @@ async function runChecks(run, out, results) {
     await page.eval('searchInput.value = "zzz"; searchInput.dispatchEvent(new Event("input"))');
     await page.waitFor('no hit', 'document.getElementById("memory-content").textContent.includes("Nothing found for “zzz”.")');
     await page.click('#search-clear');
-    await page.waitFor('the whole list', '!!document.querySelector(".note-list-title")');
+    await page.waitFor('the whole list', '!!document.querySelector("#memory-content .project-header") && document.querySelector("#note-kinds [aria-pressed=\\"true\\"]").dataset.kind === "kb"');
   });
 
   await check('one search finds notes and sessions, and leads from one tab to the other', async () => {

@@ -9,7 +9,7 @@ const { findClaude } = require('../claude-found');
 // whether a session would find claude (claude-found.js). The page itself is in
 // the smoke check.
 
-const NOW = { folder: '', sessions: false, projects: false, plans: false, files: false, claude: true, reading: false, canLookAgain: true };
+const NOW = { folder: '', sessions: false, projects: false, plans: false, notes: false, claude: true, reading: false, canLookAgain: true };
 const words = (place, more) => firstStartWords(place, { ...NOW, ...more });
 const ids = (place, more) => words(place, more).actions.map(([id]) => id);
 
@@ -29,7 +29,7 @@ test('a folder without sessions: the button names the folder it starts in', () =
 });
 
 test('with something to choose it says so, and has no title', () => {
-  const some = { folder: 'a', sessions: true, projects: true, plans: true, files: true };
+  const some = { folder: 'a', sessions: true, projects: true, plans: true, notes: true };
   for (const place of ['sessions', 'projects', 'plans', 'memory']) {
     assert.match(words(place, some).text, /^Choose/, place);
     assert.equal(words(place, some).title, '', place);

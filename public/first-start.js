@@ -1,5 +1,5 @@
 // What the app says where there is nothing to show yet: the page before a
-// session is chosen (#placeholder), the lists of Plans and Agent files, the
+// session is chosen (#placeholder), the Notes page, the
 // grid without a session, and Stats without Claude.
 //
 // Each says in one or two short sentences what belongs there, with a button for
@@ -7,7 +7,7 @@
 // presses the button.
 //
 // Depends on globals, read when it is called: cachedProjects, cachedAllProjects,
-// cachedProjectTree, cachedPlans, activeTab, showAddProjectDialog,
+// cachedProjectTree, cachedPlans, cachedMemoryData, shownNotes, noteKindShown (plans-memory-view.js), activeTab, showAddProjectDialog,
 // openFirstSession, resolveDefaultSessionOptions, launchNewSession, openQuickSwitcher, Help (help-view.js), placeholder (app.js,
 // dialogs.js, quick-switcher.js), launchInView (switcher-actions.js),
 // showNewProjectDialog (projects-view.js), shortProjectPath (utils.js),
@@ -18,9 +18,9 @@ const INSTALL_GIT_URL = 'https://git-scm.com/downloads';
 const LOOK_MS = 400;
 
 /**
- * place: 'sessions', 'projects', 'plans', 'memory', 'grid'
+ * place: 'sessions', 'projects', 'plans' (the Notes page with only these), 'memory' (Notes), 'grid'
  * now:   { folder      the name of the folder a first session would start in, or ''
- *          sessions, projects, plans, files    whether there is one
+ *          sessions, projects, plans, notes    whether there is one
  *          claude      false when a session would not find the program
  *          reading     the sessions of this computer are still being read
  *          canLookAgain  a program installed meanwhile can be found without a restart
@@ -50,8 +50,8 @@ function firstStartWords(place, now) {
         actions: [now.folder ? ['plan', `New session in plan mode in ${now.folder}`] : start] };
   }
   if (place === 'memory') {
-    return now.files ? { title: '', text: 'Choose a file in the list to read or edit it.', actions: [] }
-      : { title: 'No agent files yet', text: 'These are CLAUDE.md and the other files Claude reads at the start of a session. Type /init in a session, and Claude writes one.', actions: [start] };
+    return now.notes ? { title: '', text: 'Choose a note in the list to read it.', actions: [] }
+      : { title: 'No notes yet', text: 'CLAUDE.md is one, and so are the other files Claude reads at the start of a session. Type /init in a session, and Claude writes one.', actions: [start] };
   }
   if (now.reading && !now.sessions) return { title: '', text: 'Reading the sessions on this computer…', actions: [] };
   if (place === 'grid') {
@@ -82,7 +82,8 @@ function firstStartWords(place, now) {
       sessions: hasSession(),
       projects: !!cachedProjectTree?.projects?.length,
       plans: cachedPlans.length > 0,
-      files: cachedMemoryData.global.files.length > 0 || cachedMemoryData.projects.some((p) => p.files.length > 0),
+      notes: cachedPlans.length > 0 || cachedMemoryData.global.files.length > 0 || cachedMemoryData.projects.some((p) => p.files.length > 0)
+        || !!shownNotes?.handoffs?.files.length || !!shownNotes?.folders?.some((folder) => folder.files.length),
       claude,
       reading,
       looking,
@@ -170,7 +171,8 @@ function firstStartWords(place, now) {
 
   /** The page behind everything, for the tab that is open. Called when a tab opens and when a list was read. */
   function show() {
-    fill(placeholder, firstStartWords(activeTab === 'stats' ? 'sessions' : activeTab, now()));
+    const place = activeTab === 'stats' ? 'sessions' : activeTab === 'memory' && noteKindShown() === 'plan' ? 'plans' : activeTab;
+    fill(placeholder, firstStartWords(place, now()));
     window.StartBox.refresh();
     const grid = document.getElementById('grid-empty');
     if (grid && !grid.hidden) fill(grid, firstStartWords('grid', now()));

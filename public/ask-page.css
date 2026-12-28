@@ -76,7 +76,7 @@
 
 #ask-viewer :is(button, textarea):focus-visible { outline: 2px solid var(--c-accent-82); outline-offset: 1px; }
 
-/* Beside the search of the Agent files, as high as the button of the graph. */
+/* Beside the search of the notes, as high as the button of the graph. */
 #note-graph-tools { gap: 4px; }
 #ask-notes-btn { height: 26px; border: 1px solid transparent; border-radius: 6px; padding: 0 8px; background: transparent; color: var(--c-text-80c); font: inherit; font-size: 12px; cursor: pointer; }
 #ask-notes-btn:hover { border-color: rgb(var(--c-veil) / 0.12); background: rgb(var(--c-veil) / 0.04); color: var(--c-text-81); }

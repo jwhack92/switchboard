@@ -109,6 +109,7 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
   const SHOW = {
     settings: { needs: () => '', run: () => openSettingsViewer('global') },
     stats: { needs: () => '', run: showStats },
+    notes: { needs: () => '', run: () => clickTab('memory') },
     switcher: { needs: () => '', run: openQuickSwitcher },
     search: {
       needs: () => '',

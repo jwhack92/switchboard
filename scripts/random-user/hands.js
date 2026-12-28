@@ -223,7 +223,7 @@ function createHands({ run, repo, inMain, typing, promised, isStarted, noteStopp
     answers: (page) => press(page, 'Ctrl+Shift+A'),
     recent: (page) => press(page, 'Ctrl+Shift+L'),
     projects: viaTab('projects'),
-    plans: viaTab('plans'),
+    plans: async (page) => await viaTab('memory')(page) && click(page, '#note-kinds [data-kind="plan"]'),
     memory: viaTab('memory'),
     project: async (page) => await viaTab('projects')(page) && (await sleep(100), click(page, '#overview-viewer .overview-name')),
     projectSettings: (page) => choose(page, '#sidebar-content .project-more-btn', 'Folder settings'),

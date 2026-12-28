@@ -8,7 +8,7 @@ const { cut, load } = require('../test-support/source-cut');
 
 const APP = 'public/app.js';
 const PAGE = cut(APP, '// --- Search (debounced, per-tab FTS) ---', '// --- Stop session helper ---')
-  + cut(APP, '// --- Tab switching ---', '// Plans & viewer helpers') + cut('public/lit-tab.js', '/** The terminals, or the grid');
+  + cut(APP, '// --- Tab switching ---', '// The notes & viewer helpers') + cut('public/lit-tab.js', '/** The terminals, or the grid');
 
 const settle = () => new Promise(setImmediate);
 
@@ -26,7 +26,7 @@ function element() {
 function boot() {
   const byId = {};
   const get = (id) => (byId[id] ||= element());
-  const tabs = ['sessions', 'projects', 'plans', 'stats', 'memory'].map((tab) => Object.assign(element(), { dataset: { tab } }));
+  const tabs = ['sessions', 'projects', 'stats', 'memory'].map((tab) => Object.assign(element(), { dataset: { tab } }));
   const requests = [];
   const left = [];     // for each time the page said that it waits no more: how many searches there were
   const shown = {};   // what each list was last drawn with; null = everything
@@ -45,20 +45,18 @@ function boot() {
     searchStatusText: () => '', setSearchPassages: nothing, searchLimit: null, searchShown: null, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false,
     searchInput: get('search-input'), searchBar: element(),
     searchMatchIds: null, searchMatchProjectPaths: null, activeTab: 'sessions',
-    cachedAllProjects: [], cachedPlans: [{ filename: 'p1' }, { filename: 'p2' }],
+    cachedAllProjects: [],
     refreshSidebar: () => { shown.sessions = context.searchMatchIds && [...context.searchMatchIds]; },
-    renderPlans: (plans) => { shown.plans = plans.map((p) => p.filename); },
-    loadPlans: () => { shown.plans = ['p1', 'p2']; },
     renderMemories: (ids) => { shown.memory = ids ? [...ids] : null; },
     loadMemories: () => { shown.memory = null; },
     searchMemories: async (query, titlesOnly, isCurrent) => {
       const { ids } = await globals.window.api.search('memory', query);
       if (isCurrent()) shown.memory = ids;
     },
-    loadStats: nothing, hideAllViewers: nothing, showNoteGraphButton: nothing, searchAlso: nothing, searchAlsoWithList: nothing, hideSearchAlso: nothing, loadProjects: async () => {},
+    loadStats: nothing, hideAllViewers: nothing, showNoteGraphButton: nothing, showNoteKinds: nothing, searchAlso: nothing, searchAlsoWithList: nothing, hideSearchAlso: nothing, loadProjects: async () => {},
     gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => false }, activeSessionId: null, openSessions: new Map(), projectReload: { pending: () => false }, SidebarMotion: { seenAgain: nothing },
   };
-  for (const name of ['sidebarContent', 'projectsContent', 'plansContent', 'statsContent', 'memoryContent', 'sessionFilters',
+  for (const name of ['sidebarContent', 'projectsContent', 'statsContent', 'memoryContent', 'sessionFilters',
     'placeholder', 'terminalHeader', 'terminalArea', 'gridViewer', 'planViewer', 'memoryViewer', 'settingsViewer', 'statsViewer']) globals[name] = element();
   const context = load(PAGE, { file: APP, globals });
   return {
@@ -112,16 +110,16 @@ test('an answer that comes while more is typed is not applied', async () => {
 test('an answer that comes after a tab switch filters neither tab', async () => {
   const h = boot();
   h.type('abc');
-  h.tab('plans');
+  h.tab('memory');
   h.requests[0].answer('s1');
   await settle();
   assert.equal(h.context.searchMatchIds, null);
   h.type('abc');
+  h.tab('stats');
   h.tab('memory');
-  h.tab('plans');
   h.requests[1].answer('p1');
   await settle();
-  assert.deepEqual(h.shown.plans, ['p1', 'p2']);
+  assert.equal(h.shown.memory, null);
 });
 
 test('the notes are asked whether the search still counts', async () => {
@@ -147,13 +145,13 @@ test('a tab switch empties the box, so the filtered session list is drawn in ful
   h.requests[0].answer('s1');
   await settle();
   assert.deepEqual(h.shown.sessions, ['s1']);
-  h.tab('plans');
+  h.tab('memory');
   h.tab('sessions');
   assert.equal(h.shown.sessions, null);
 });
 
 test('main is told at once when nobody waits for a search any more', () => {
-  for (const leave of [(h) => h.type('abcd', { wait: false }), (h) => h.clear(), (h) => h.tab('plans')]) {
+  for (const leave of [(h) => h.type('abcd', { wait: false }), (h) => h.clear(), (h) => h.tab('memory')]) {
     const h = boot();
     h.type('abc');
     leave(h);

@@ -480,13 +480,12 @@ let noteOpening = Promise.resolve();
 
 const nameOfPath = (path) => path.split(/[\\/]/).pop();
 
-/** What the history of the window keeps of a note (view-history.js). tab: the one it was opened from. */
+/** What the history of the window keeps of a note (view-history.js). tab: the one it was opened from; list: the kind that was chosen there. */
 function viewOfNote(note) {
   const isPlan = note.kind === 'plan';
-  const tabs = isPlan ? ['plans', 'memory', 'sessions'] : ['memory', 'sessions'];
   return {
     kind: isPlan ? 'plan' : 'memory', id: isPlan ? nameOfPath(note.path) : note.path,
-    tab: tabs.includes(activeTab) ? activeTab : tabs[0], note,
+    tab: activeTab === 'sessions' ? 'sessions' : 'memory', list: noteKind, note,
   };
 }
 

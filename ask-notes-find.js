@@ -5,7 +5,7 @@
 // it runs only when the user has allowed it for that folder (ask-notes-ipc.js). It gets the question as
 // one argument, without a shell, and what it prints is only read for names of notes that are known here
 // and for numbers of lines: titles and texts come from the notes themselves. Without the tool, or when it
-// fails, the notes are found through the search index, as the search box of the Agent files tab does.
+// fails, the notes are found through the search index, as the search box of the Notes page does.
 
 const fs = require('fs');
 const path = require('path');

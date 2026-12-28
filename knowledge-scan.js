@@ -1,5 +1,5 @@
 'use strict';
-// knowledge-scan.js: which files the Memory tab takes from the knowledge folders and the handoffs.
+// knowledge-scan.js: which files the Notes page takes from the knowledge folders and the handoffs.
 //
 // It lists and looks at files, it does not read notes; knowledge-index.js does. What is on disk can be
 // missing, damaged or half written at any time: that is part of the answer, never an exception.
@@ -11,7 +11,7 @@ const MAX_FILES = 5000;
 const MAX_FOLDERS = 20000;            // somebody may choose a whole drive
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_TOTAL = 100 * 1024 * 1024; // of one folder: the search index takes three to four times as much
-const MOST_HANDOFFS = 50;
+const MOST_HANDOFFS = 2000;
 
 /** Folders that hold no notes of the user: hidden ones, drafts, and installed packages with a README each. */
 const isPassedOver = (name) => /^[._]/.test(name) || name.toLowerCase() === 'node_modules';
@@ -80,14 +80,14 @@ function writtenAt(value) {
 }
 
 /**
- * The last handoff of each chain, newest first: the given `files`, each with `when` and the `slug` of
- * its project ('' when no entry names it).
+ * All handoffs, newest first: the given `files`, each with `when`, the `slug` of its project ('' when
+ * no entry names it), and `followed`: a session took it over and wrote one itself, which says more by now.
  *
  * latest: [{ slug, entries }] as the handoff hook writes them. An entry is the end of a chain when
  * nobody took it over, or a session did that wrote no handoff itself. A session that is named as the
  * one that took its own is still the same piece of work, so that is an end too.
  */
-function chainEnds({ dir, files, latest, platform = process.platform }) {
+function inChains({ dir, files, latest, platform = process.platform }) {
   const paths = platform === 'win32' ? path.win32 : path.posix;
   const idOf = (file) => {
     if (platform !== 'win32') return paths.resolve(dir, file);
@@ -109,16 +109,20 @@ function chainEnds({ dir, files, latest, platform = process.platform }) {
   const found = [];
   for (const file of files) {
     const named = byFile.get(idOf(file.path));
-    if (!named) { found.push({ ...file, when: file.mtimeMs, slug: '' }); continue; }
+    if (!named) { found.push({ ...file, when: file.mtimeMs, slug: '', followed: false }); continue; }
     // One session writes its handoffs of a day to one file, so a file can have several entries.
-    const last = named.filter(isEnd).map(({ entry, slug }) => ({ when: writtenAt(entry.written_at), slug }))
+    const ends = named.filter(isEnd);
+    const last = (ends.length ? ends : named).map(({ entry, slug }) => ({ when: writtenAt(entry.written_at), slug }))
       .sort((a, b) => (b.when || 0) - (a.when || 0))[0];
-    if (last) found.push({ ...file, when: last.when ?? file.mtimeMs, slug: last.slug });
+    found.push({ ...file, when: last.when ?? file.mtimeMs, slug: last.slug, followed: !ends.length });
   }
   return found.sort((a, b) => b.when - a.when);
 }
 
-/** () → { state, error, real, files, older, large }: the newest ends of chains, how many more there are, and how many files are too large. */
+/** The last handoff of each chain. */
+const chainEnds = (given) => inChains(given).filter((file) => !file.followed);
+
+/** () → { state, error, real, files, older, large }: the newest handoffs, how many more there are, and how many files are too large. */
 function createHandoffScan({ dir, most = MOST_HANDOFFS }) {
   // name of a list → { mtimeMs, size, entries } as last read, so that one that is being written
   // does not make old handoffs come back for a moment.
@@ -162,9 +166,9 @@ function createHandoffScan({ dir, most = MOST_HANDOFFS }) {
       const { state, error } = problem(err);
       return { state: state === 'missing' ? 'ok' : state, error, real, files: [], older: 0, large: 0 };
     }
-    const ends = chainEnds({ dir, files, latest: await readLists() });
-    return { state: 'ok', error: '', real, files: ends.slice(0, most), older: Math.max(0, ends.length - most), large };
+    const all = inChains({ dir, files, latest: await readLists() });
+    return { state: 'ok', error: '', real, files: all.slice(0, most), older: Math.max(0, all.length - most), large };
   };
 }
 
-module.exports = { walkFolder, chainEnds, createHandoffScan, isNote, isPassedOver, MAX_FILES, MAX_BYTES };
+module.exports = { walkFolder, inChains, chainEnds, createHandoffScan, isNote, isPassedOver, MAX_FILES, MAX_BYTES };

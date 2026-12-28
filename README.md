@@ -53,8 +53,8 @@ On a Mac, use `Cmd` for `Ctrl`.
 - [Seeing what needs you](docs/what-needs-you.md): notifications, setting aside, voice, usage limits, memory and CPU
 - [Several windows and the session grid](docs/windows-and-grid.md): moving sessions, closing windows, full screen
 - [Reviewing what sessions changed](docs/reviewing-changes.md): message history, changed files, commits, worktrees, several attempts, merging, staying up to date with main, pull requests
-- [Agent files and notes](docs/notes.md): your own folders of notes, the links between them, and their graph
-- [Files beside the terminal, and IDE emulation](docs/files-and-ide.md): find and replace, files by hand, plans and agent files
+- [Notes](docs/notes.md): memory files, plans, handoffs and your own folders of notes in one list, the links between them, and their graph
+- [Files beside the terminal, and IDE emulation](docs/files-and-ide.md): find and replace, files by hand, plans and memory files
 - [Projects and tasks](docs/projects.md): folders, tracks, and the tasks of `tasks.json`
 - [Scheduled tasks](docs/schedules.md): sessions that start at set times
 - [Settings, keys and another computer](docs/settings.md): look, own keys, export and import, updates, the log
@@ -115,14 +115,14 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+F` | | Find. In a list of files: in all files of the folder | Terminal, editors, diffs, files, message history, Agents |
 | `Ctrl+F`, `/` | `Cmd+F`, `/` | Find a setting. `Enter` goes to the first one found, and saves what is typed into a field | Settings |
 | `Enter`, `Shift+Enter` | same | Next, previous match | Find fields |
-| `F5` | same | Read the page again. Your place in it stays | Message history, Stats, Plans, Agent files |
+| `F5` | same | Read the page again. Your place in it stays | Message history, Stats, Notes |
 | `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Previous, next message you wrote. With `Shift`: select up to there | Message history |
 | `B` | same | Bookmark the message, or take the bookmark off | Message history |
 | `N`, `P` | same | Next, previous bookmark | Message history |
 | `Ctrl+A` | | Select all loaded messages | Message history |
-| `Up`, `Down`, `Home`, `End` | same | Go through groups and files | Agent files list |
-| `Enter`, `Space` | same | Open the file; open or close the group | Agent files list |
-| `Right`, `Left` | same | Open, close a group; `Left` on a file goes to its group | Agent files list |
+| `Up`, `Down`, `Home`, `End` | same | Go through groups and files | Notes list |
+| `Enter`, `Space` | same | Open the file; open or close the group | Notes list |
+| `Right`, `Left` | same | Open, close a group; `Left` on a file goes to its group | Notes list |
 | `Up`, `Down` | same | Go through the notes that a link can mean | List under a link of a note |
 | `Up`, `Down`, `Left`, `Right` | same | Go to the next note on that side. `Home`: to the open one, or the one with the most links | Graph of the notes |
 | `Enter` | same | Open the note. In the filter: go to the picture | Graph of the notes |
