@@ -27,6 +27,25 @@ async function checkTextLinks({ page, run, harbor, session, open, picture }) {
   })()`);
   try {
     await open(session);
+    // In the terminal: blue without the pointer on it, and a click there opens it (public/link-colors.js).
+    const terminal = `window._openSessions.get(${JSON.stringify(session.id)}).terminal`;
+    const blue = `(() => {
+      const { buffer: { active }, options, _core } = ${terminal};
+      return [..._core._decorationService.decorations].filter((one) => one.options.foregroundColor === options.theme.blue).map(({ marker, options: { x, width } }) => ({ x, y: marker.line - active.viewportY,
+        text: active.getLine(marker.line).translateToString(false, x, x + width) })).filter((one) => one.text.startsWith('ropes/'));
+    })()`;
+    await page.eval(`${terminal}.write('\\r\\nThe sum is in ropes/count.js:9, not in ropes/gone.js.\\r\\n')`);
+    await page.waitFor('the name in the terminal to be blue', `${blue}.map((one) => one.text).join() === 'ropes/count.js:9'`);
+    await picture();
+    const spot = await page.eval(`(() => {
+      const [{ x, y }] = ${blue}, { element, cols, rows } = ${terminal}, box = element.querySelector('.xterm-screen').getBoundingClientRect();
+      return { x: box.left + (x + 2.5) * box.width / cols, y: box.top + (y + 0.5) * box.height / rows };
+    })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...spot });
+    await page.waitFor('the link under the pointer', `${terminal}._core.linkifier.currentLink?.link.text === 'ropes/count.js:9'`);
+    for (const type of ['mousePressed', 'mouseReleased']) await page.send('Input.dispatchMouseEvent', { type, ...spot, button: 'left', clickCount: 1 });
+    await atLine('#file-panel-viewer', 9);
+
     await page.eval(`openFileInPanel(${JSON.stringify(session.id)}, ${JSON.stringify(note)}, { anchor: 'moorings' })`);
     const inNote = '#file-panel-viewer .markdown-preview';
     await page.waitFor('the names in the text to be links', `${linksIn(inNote)} === 'ropes/count.js count.js:7:1|ropes/count.js:3 count.js:3:1|ropes/count.js:5:3 count.js:5:3'`);

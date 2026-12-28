@@ -205,6 +205,8 @@
 
     const first = crumbOf(crumb.name, menu ? 'crumb-root has-menu' : 'crumb-root', onRoot);
     first.title = crumb.root.path;
+    // "/" alone is not read out.
+    if (onRoot && crumb.name === '/') first.setAttribute('aria-label', 'The top folder');
     const isFolded = part => part.style.display === 'none';
     const more = crumbOf('...', 'crumb-more', event => {
       if (!onMore) return onFolder(more.dataset.path || '');

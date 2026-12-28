@@ -443,6 +443,18 @@ test('a click on the dots of a whole path gives what is folded, the deepest firs
   assert.deepEqual(at(200), ['/w/app/one', '/w/app', '/w', '/'], 'the drive too, once it is folded');
 });
 
+test('a screen reader hears what the "/" at the start of a path is, and the names of the others', () => {
+  const first = (path, platform) => {
+    const pathEl = new Element('span');
+    browser.renderBreadcrumb({ el: new Element(), pathEl }, browser.wholePath(path, platform), {
+      document: { createElement: tag => new Element(tag) }, onFolder() {}, onRoot() {},
+    });
+    return pathEl.all('.crumb-root')[0];
+  };
+  assert.equal(first('/w/app', 'linux').attributes['aria-label'], 'The top folder');
+  assert.equal(first('C:\\w\\app', 'win32').attributes['aria-label'], undefined);
+});
+
 // ── Order and columns ───────────────────────────────────────────────
 
 test('folders first, then by name, date or size, and those that are equal by name', () => {

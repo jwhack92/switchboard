@@ -1,0 +1,138 @@
+'use strict';
+// public/link-colors.js: the names in a terminal that a click opens are blue, whoever printed
+// them. With a real xterm buffer and the real provider of the links; what is on the disk is given.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Terminal } = require('@xterm/xterm');
+const { attach } = require('../public/link-colors');
+const { createFileLinkProvider } = require('../public/terminal-links');
+
+const BLUE = '#7fa6f0';
+const rest = (ms = 320) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function setup(t, { cols = 100, rows = 8, there = () => true, Observer = null } = {}) {
+  const terminal = new Terminal({ cols, rows, allowProposedApi: true });
+  const asked = [];
+  const look = { color: BLUE };
+  const provider = createFileLinkProvider(terminal, {
+    getSession: () => ({ sessionId: 's' }),
+    resolve: async (list) => { asked.push(...list); return list.map((name) => (there(name) ? { filePath: name } : null)); },
+  });
+  const colors = attach(terminal, { provider, color: () => look.color, element: {}, Observer });
+  t.after(() => terminal.dispose());
+  const decorations = () => [...terminal._core._decorationService.decorations];
+  return { terminal, asked, look, colors, decorations,
+    write: (text) => new Promise((resolve) => terminal.write(text, resolve)),
+    /** What is colored: 'line:text', in the order of the screen. */
+    blue: () => decorations().filter((one) => one.options.foregroundColor === look.color)
+      .sort((a, b) => a.marker.line - b.marker.line || a.options.x - b.options.x)
+      .map(({ marker, options }) => `${marker.line}:${terminal.buffer.active.getLine(marker.line).translateToString(false, options.x, options.x + options.width)}`) };
+}
+
+test('a name that a click opens is blue, one that is not there is not, and the text stays as it is', async (t) => {
+  const s = setup(t, { there: (name) => ['REPORT.md', 'and/or', './src/app.js:12'].includes(name) });
+  await s.write('I updated REPORT.md and gone.md, and/or ./src/app.js:12.');
+  assert.deepEqual(s.blue(), [], 'only when main has said that it is there');
+  await rest();
+  assert.deepEqual(s.blue(), ['0:REPORT.md', '0:and/or', '0:./src/app.js:12']);
+  assert.equal(s.terminal.buffer.active.getLine(0).translateToString(true), 'I updated REPORT.md and gone.md, and/or ./src/app.js:12.');
+});
+
+test('a name over two rows is blue in both, without the margin', async (t) => {
+  const s = setup(t, { cols: 40, there: (name) => name === 'Counts by store.xlsx' });
+  await s.write('\u25cf I have now updated the Counts by\r\n  store.xlsx for you.');
+  await rest();
+  assert.deepEqual(s.blue(), ['0:Counts by', '1:store.xlsx']);
+});
+
+test('text that has a color of its own keeps it, white and gray text does not', async (t) => {
+  const s = setup(t);
+  await s.write(['\x1b[32mgreen.md\x1b[0m', '\x1b[38;2;177;185;249mcode.md\x1b[0m', '\x1b[48;2;34;92;43madded.md\x1b[0m', '\x1b[7mturned.md\x1b[0m',
+    '\x1b[38;2;255;255;255mwhite.md\x1b[0m', '\x1b[38;5;246mgray.md\x1b[0m', '\x1b[48;2;55;55;55mmine.md\x1b[0m'].join(' '));
+  await rest();
+  assert.deepEqual(s.blue(), ['0:white.md', '0:gray.md', '0:mine.md']);
+});
+
+test('a row that is written over loses its color at once, and one that comes back has it at once', async (t) => {
+  const s = setup(t);
+  await s.write('see plan.md');
+  await rest();
+  assert.deepEqual(s.blue(), ['0:plan.md']);
+  await s.write('\r\x1b[2Kwait a moment');
+  assert.deepEqual(s.blue(), []);
+  assert.equal(s.decorations().length, 0);
+  const before = s.asked.length;
+  await s.write('\r\x1b[2K\r\n\r\nsee plan.md');
+  assert.deepEqual(s.blue(), ['2:plan.md']);
+  await rest();
+  assert.deepEqual(s.blue(), ['2:plan.md']);
+  assert.equal(s.asked.length, before, 'and nobody is asked again');
+});
+
+test('a program that never rests has its links after a second', async (t) => {
+  const s = setup(t);
+  await s.write('see plan.md\r\n');
+  const from = Date.now();
+  while (!s.blue().length && Date.now() - from < 4000) { await s.write(`\r${Date.now()}`); await rest(40); }
+  assert.deepEqual(s.blue(), ['0:plan.md']);
+  assert.ok(Date.now() - from >= 700, 'not before');
+});
+
+test('only the rows on screen are asked and marked, also after scrolling', async (t) => {
+  const s = setup(t, { rows: 4 });
+  await s.write(Array.from({ length: 20 }, (_, i) => `file-${i}.md`).join('\r\n'));
+  await rest();
+  assert.deepEqual(s.blue(), [16, 17, 18, 19].map((i) => `${i}:file-${i}.md`));
+  assert.deepEqual([...new Set(s.asked)].sort(), ['file-16.md', 'file-17.md', 'file-18.md', 'file-19.md']);
+  s.terminal.scrollToTop();
+  await rest();
+  assert.deepEqual(s.blue(), [0, 1, 2, 3].map((i) => `${i}:file-${i}.md`));
+  assert.equal(s.decorations().length, 4);
+  assert.equal(s.terminal.markers.length, 4);
+});
+
+test('the other screen begins without marks, and the usual one has them again', async (t) => {
+  const s = setup(t);
+  await s.write('see plan.md');
+  await rest();
+  await s.write('\x1b[?1049h\x1b[Hno names here');
+  assert.deepEqual(s.blue(), []);
+  await s.write('\x1b[?1049l');
+  assert.deepEqual(s.blue(), ['0:plan.md']);
+});
+
+test('another theme gives another blue', async (t) => {
+  const s = setup(t);
+  await s.write('see plan.md');
+  await rest();
+  s.look.color = '#2a56b8';
+  s.colors.look();
+  assert.deepEqual(s.blue(), ['0:plan.md']);
+  assert.equal(s.decorations().length, 1);
+});
+
+test('a terminal that is not on screen asks nothing until it is shown', async (t) => {
+  let tell;
+  const s = setup(t, { Observer: class { constructor(run) { tell = (isIntersecting) => run([{ isIntersecting }]); } observe() {} disconnect() {} } });
+  await s.write('see plan.md');
+  await rest();
+  assert.deepEqual([s.asked, s.blue()], [[], []]);
+  tell(true);
+  await rest();
+  assert.deepEqual(s.blue(), ['0:plan.md']);
+  tell(false);
+  const before = s.asked.length;
+  await s.write('\r\nand notes.md');
+  await rest();
+  assert.equal(s.asked.length, before);
+});
+
+test('nothing is left behind when the terminal closes while it asks', async (t) => {
+  const s = setup(t);
+  await s.write('see plan.md');
+  await rest(205);
+  s.terminal.dispose();
+  await rest(60);
+  assert.equal(s.decorations().length, 0);
+});

@@ -19,9 +19,10 @@
     const mine = ++turn; // a newer theme takes the place of one that is still on its way
     forget();
     const contrast = theme.contrast || 1;
-    const dress = ({ terminal }) => {
+    const dress = ({ terminal, linkColors }) => {
       if (terminal.options.theme !== theme) terminal.options.theme = theme;
       if (terminal.options.minimumContrastRatio !== contrast) terminal.options.minimumContrastRatio = contrast;
+      linkColors?.look();
     };
     const due = [], hidden = [];
     for (const one of list()) {
