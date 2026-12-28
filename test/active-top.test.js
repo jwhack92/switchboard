@@ -101,7 +101,7 @@ test('a session in a worktree stands under the header of its repository, also wh
   };
   assert.deepEqual(boundOf({ projects: [only], running: ['n'] }), [['live: n'], ['/w/live', 'n', 'n'], true]);
   const [, [, own, onTop]] = boundOf({ projects: [...PROJECTS(), night], running: ['run', 'n'] });
-  assert.deepEqual([own.includes('n'), onTop], [false, 'run,n'], 'what is archived there are its own, what is stopped all under it');
+  assert.deepEqual([own.split(',').includes('n'), onTop], [false, 'run,n'], 'what is archived there are its own, what is stopped all under it');
 });
 
 test('one line says the worktree or the branch behind the name, also of more sessions than cards are made for', async () => {
