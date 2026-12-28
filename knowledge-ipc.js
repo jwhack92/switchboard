@@ -79,6 +79,7 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
   // and the first of each source as notes. lines: where a memory file or a plan matches. instead: the words that were searched for
   // because nothing at all has those that were typed.
   ipcMain.handle('search-notes', async (_event, query, titleOnly) => {
+    const hasPlans = await knowledge.plansReady(); // one that a session has just written is found too
     const typed = typeof query === 'string' ? query.slice(0, MOST_TYPED) : '';
     const words = tellingWords(wordsOf(typed));
     const found = { memory: [], plan: [], kb: [], handoff: [] };
@@ -106,7 +107,7 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
     const ids = Object.values(found).flat().map((note) => note.path);
     const top = Object.values(found).flatMap((notes) => notes.slice(0, FIRST_HITS).map((note, i) => [i, note]))
       .sort((a, b) => a[0] - b[0]).slice(0, FIRST_HITS).map(([, note]) => note);
-    return { ids, count: ids.length, top, reading: knowledge.isReading(), lines, words: searched, ...(meant ? { instead: meant.instead } : {}) };
+    return { ids, count: ids.length, top, reading: knowledge.isReading() || !hasPlans, lines, words: searched, ...(meant ? { instead: meant.instead } : {}) };
   });
 
   // known: false until the file was read once. While `reading`, a link without a target may still get one.
@@ -119,11 +120,11 @@ function registerKnowledgeIpc({ ipcMain, dialog, registry, log, claudeDir, proje
       found.push([key, links.resolve(file, key).slice(0, MOST_CHOICES)]);
     }
     const backlinks = await links.backlinks(file);
-    return { known: !!links.get(file), reading: knowledge.isReading(), links: found, backlinks: backlinks.slice(0, MOST_BACKLINKS), backlinkCount: backlinks.length };
+    return { known: !!links.get(file), reading: knowledge.isListing(), links: found, backlinks: backlinks.slice(0, MOST_BACKLINKS), backlinkCount: backlinks.length };
   });
 
   // Every note and every link, for the graph (public/note-graph-view.js).
-  ipcMain.handle('notes-graph', async () => ({ ...await links.graph({ without: knowledge.followedHandoffs() }), reading: knowledge.isReading() }));
+  ipcMain.handle('notes-graph', async () => ({ ...await links.graph({ without: knowledge.followedHandoffs() }), reading: knowledge.isListing() }));
 
   ipcMain.handle('get-knowledge-folders', foldersNow);
   ipcMain.handle('add-knowledge-folder', async (event) => {

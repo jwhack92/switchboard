@@ -292,7 +292,7 @@ const panelPaths = createPanelPathGuard({ log });
 // A SEPARATE set, deliberately: previewing a .md in the file browser must not
 // make it a memory file, and a memory file must not become panel-savable. The
 // only seeder is memory-index.js -- main's own scan of the memory
-// locations -- so "savable" means "the Memory tab listed this", which is
+// locations -- so "savable" means "the Notes page listed this", which is
 // precisely the set of files the editor can open.
 //
 // NOT seeded from `read-memory`: that handler only reads what this set already
@@ -355,7 +355,7 @@ const {
   isCachePopulated, getAllCached, getCachedByFolder, getCachedFolder, getCachedSession, upsertCachedSessions,
   deleteCachedSession, deleteCachedFolder,
   getFolderMeta, getAllFolderMeta, setFolderMeta,
-  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder, syncSearchType,
+  upsertSearchEntries, updateSearchTitle, deleteSearchSession, deleteSearchFolder,
   searchByType, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   getProjectPathsBySlug,
@@ -2170,12 +2170,7 @@ ipcMain.handle('set-one-row', (_event, on) => {
 ipcMain.handle('session-tokens', (_event, ids) => require('./session-links').tokensOfParts(ids, tokenUsage.ofSessions));
 
 // --- IPC: get-plans ---
-const listPlans = require('./plan-list').createPlanList({ dir: PLANS_DIR, sync: (rows) => syncSearchType('plan', rows), log });
-ipcMain.handle('get-plans', () => {
-  const plans = listPlans();
-  knowledge.plansRead(plans);
-  return plans;
-});
+ipcMain.handle('get-plans', () => knowledge.plans()); // knowledge-index.js, below
 
 // --- IPC: read-plan ---
 ipcMain.handle('read-plan', (_event, filename) => {
@@ -2552,7 +2547,7 @@ const memoryIndex = createMemoryIndex({
 ipcMain.handle('get-memories', () => memoryIndex.list());
 
 // --- IPC: read-memory ---
-// Contained like `save-memory` below: only a file the Memory tab listed
+// Contained like `save-memory` below: only a file the Notes page listed
 // (memoryPaths) is read; anything else is empty and a warn. See memory-read.js.
 ipcMain.handle('read-memory', async (_event, filePath) => {
   if (!await folderAccess.answers(filePath)) return { content: '', error: folderAccess.whyNot(filePath) };
@@ -2560,7 +2555,7 @@ ipcMain.handle('read-memory', async (_event, filePath) => {
 });
 
 // --- IPC: save-memory ---
-// Contained to the files the Memory tab itself listed (memoryPaths, seeded by
+// Contained to the files the Notes page itself listed (memoryPaths, seeded by
 // memory-index.js). The extension check stays, but it was never the
 // protection it looked like: "ends in .md and exists" is true of every CLAUDE.md
 // on the machine, which is the one kind of file worth overwriting if you can get
@@ -4833,8 +4828,8 @@ if (!gotSingleInstanceLock) {
     }, 3000);
 
     // Memory written while the app was closed would otherwise stay out of
-    // search until someone opened the Memory tab. This pass reads every file, so
-    // it waits until the first window has its list. The Memory tab does not wait for it: it begins a pass itself.
+    // search until someone opened the Notes page. This pass reads every file, so
+    // it waits until the first window has its list. The Notes page does not wait for it: it begins a pass itself.
     firstWindow.webContents.once('did-finish-load', () => sessionCache.whenListed().then(() => { setTimeout(memoryIndex.refresh, MEMORY_AFTER_LIST_MS); answerBox.keepReady(); }));
     // The first time it reads every conversation, some gigabytes: after the windows, the resumed
     // sessions and the token store have started.
