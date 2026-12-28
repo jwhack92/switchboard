@@ -424,7 +424,8 @@ test('plans that come, change and go are told, also when their folder is made la
 });
 
 /** Until it is so, with the clock standing still. */
-const turns = async (is) => { for (let i = 0; i < 20000 && !is(); i++) await new Promise(setImmediate); assert.ok(is(), String(is)); };
+// By the clock, not by how many turns: a busy computer needs many more of them to read the long notes.
+const turns = async (is) => { for (const from = performance.now(); performance.now() - from < 30000 && !is();) await new Promise(setImmediate); assert.ok(is(), String(is)); };
 
 /** Six notes of which the texts are too many to be held, so that the writer reads some again: those are for `again` (path) => nothing, or what the disk says. */
 async function readAgain(t, h, again, count = 6) {
