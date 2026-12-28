@@ -60,6 +60,7 @@ async function runChecks(run, out, results) {
     await setTexts(false);
     await page.eval(`openSession(sessionMap.get(${q(GATE.id)})).then(() => 1)`, 20000);
     await says(page, GATE.id, 'stand-in ready', 20000);
+    await page.waitFor('its card', shown(`#active-top #si-${GATE.id}`)); // with the pointer over the sidebar it would not come
     await page.click(TAB, 'the tab Projects');
     await isOpen();
     await page.waitFor('the two of the last days', `${NAMES}.sort().join() === ${q(['harbor', 'lighthouse'].map((name) => path.basename(run[name])).sort().join())}`);
