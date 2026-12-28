@@ -19,7 +19,7 @@ const GONE = [
   [/\bAdd project( folder)?…/, 'Add folder…: a group of the Sessions list is a folder, a project is on the Projects tab'],
   [/\bCreate scheduled task\b/, 'New scheduled task'],
   [/\bStop tasks\b|>Schedules</, 'Stop scheduled tasks; Scheduled tasks. A task is one of tasks.json'],
-  [/\bWaiting for you\b|\bneeds? (your )?input\b/i, 'Needs you'],
+  [/\bWaiting for you\b|\b[Nn]eeds? (your )?input\b/, 'Needs you'], // "2 waiting for you" is another thing: they rest, and the next step is the user's
   [/\b(Snoozed?|Wake now|Take it back)\b/, 'Set aside, Bring back'],
   [/\bRetry\b/, 'Try again'],
   [/\bwith config\b/, 'with options'],

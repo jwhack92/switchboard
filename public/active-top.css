@@ -195,6 +195,9 @@
 .card-now .card-label { background: color-mix(in srgb, var(--c-busy-78) 24%, transparent); color: var(--c-busy-78); }
 .card-words { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; color: var(--c-quiet-78c); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: var(--row-lines, 1); }
 .card-now .card-words { color: var(--c-text-100); }
+/* What waits for the user. Softer than "Needs you": nothing stands still in the middle of a turn. */
+.card-next.is-yours .card-label { background: color-mix(in srgb, var(--c-waiting-77c) 20%, transparent); color: var(--c-waiting-77c); }
+.card-next.is-yours .card-words { color: var(--c-text-100); }
 
 /* A workflow lies deeper than the card. Its bar is short, with the numbers right beside it. */
 .card-flow { position: relative; margin-top: 7px; padding: 5px 9px 7px; border-radius: 6px; background: var(--c-cards-inset); }

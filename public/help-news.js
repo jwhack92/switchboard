@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '28 December 2026, 12:30', entries: [
+    { id: 'waits-for-you', group: 'sessions', text: 'See which resting sessions wait for you: a yellow You on the card, and how many of them above the list.', where: 'The Sessions list, Active, with Descriptions by Haiku on. A click on the number goes to the next one', also: 'turn step count idle time decide' },
+  ] },
   { title: '27 December 2026, 23:30', entries: [
     { id: 'active-groups', group: 'sessions', text: 'See the sessions of one project together on top, under one header with + for a new one and the menu of the project.', where: 'The Sessions list, Active. Drag a header, or press the key on it, to move the whole project', key: 'list-move', also: 'group grouped box same folder headers cards order worktree' },
   ] },

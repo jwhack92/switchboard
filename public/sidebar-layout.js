@@ -157,7 +157,8 @@ function updateEdgeChips() {
 /** A chip goes to the nearest alarm past its edge; the count line to the next one after the last jump. */
 function jumpToAlarm(kind, edge) {
   SidebarMotion.flush();    // the count line counts a session whose row still waits
-  const items = kind === 'shared' ? alarmItems(SHARED_ROWS, () => kind) : alarmItems();
+  const items = kind === 'shared' ? alarmItems(SHARED_ROWS, () => kind)
+    : kind === 'yours' ? alarmItems('.session-item', (row) => (window.ActiveTop.isYours(row.dataset.sessionId) ? kind : '')) : alarmItems();
   const view = listView();
   let at;
   if (edge === 'top') {

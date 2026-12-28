@@ -3,7 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { planOf, pxOf, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, groupsOf, moveSession, moveGroup, othersLabel, foundText, stateWords, stateParts, saysOf, askedOf, flowsText, flowText, agentsText } = require('../public/active-model');
+const { planOf, pxOf, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, groupsOf, moveSession, moveGroup, othersLabel, foundText, isYours, stateWords, stateParts, saysOf, askedOf, flowsText, flowText, agentsText } = require('../public/active-model');
 const { ageText } = require('../public/sidebar-model');
 const { pillFor } = require('../public/session-state');
 
@@ -342,6 +342,8 @@ test('the state is said in words, with its time', () => {
   assert.equal(words({ state: 'ready' }, { usedMs: NOW - 3 * 60000 }), 'Finished 3m ago');
   assert.equal(words({ state: 'ready' }, { usedMs: NOW - 20000 }), 'Just finished');
   assert.equal(words({ state: 'idle' }), 'Idle');
+  assert.deepEqual([5000, 25 * 60000, 3 * 3600000].map((ms) => words({ state: 'idle' }, { usedMs: NOW - ms })), ['Idle', 'Idle 25m', 'Idle 3h']);
+  assert.deepEqual(stateParts('Idle 25m'), ['Idle', ' 25m', '']);
   assert.equal(words({ state: '' }), 'Ended');
   assert.equal(words({ state: 'running', behind: true, agents: 2 }), 'Agents at work');
   assert.equal(words({ state: 'idle', waiting: true, workflows: { count: 1, started: 3, finished: 1 } }), 'Workflow at work');
@@ -387,6 +389,14 @@ test('what it does now is said only while it does something', () => {
   assert.equal(nowOf({ state: 'ready', waiting: true }, text), 'Runs the tests', 'its workflow goes on');
   assert.deepEqual([nowOf({ state: 'running' }, text, NOW + 1), nowOf({ state: 'running' }, text, NOW - 1), nowOf({ state: 'running' }, null)], ['', 'Runs the tests', ''], 'it rested since');
   assert.deepEqual([{ state: 'error' }, { state: 'attention' }, { state: 'long' }, { state: 'idle', waiting: true }, { state: 'ready' }, { state: '' }].map(phaseOf), ['error', 'attention', 'works', 'works', 'over', 'over']);
+});
+
+test('it waits for the user only while it rests, with a next step that is for the user and not answered since', () => {
+  const text = { where: 'x', now: '', next: 'Your choice of a name', isYours: true, atMs: NOW };
+  const states = [{ state: 'ready' }, { state: 'idle' }, { state: 'running' }, { state: 'long' }, { state: 'attention' }, { state: 'error' }, { state: 'aside' }, { state: '' }, { state: 'idle', waiting: true }, { state: 'idle', behind: 2 }];
+  assert.deepEqual(states.map((st) => isYours(st, text)), [true, true, false, false, false, false, false, false, false, false]);
+  assert.deepEqual([null, { ...text, isYours: false }, { ...text, next: '' }].map((one) => isYours({ state: 'idle' }, one)), [false, false, false]);
+  assert.deepEqual([{ promptMs: NOW + 1 }, { overMs: NOW + 1 }, { promptMs: NOW - 1, overMs: NOW - 1 }].map((since) => isYours({ state: 'idle' }, text, since)), [false, false, true]);
 });
 
 test('a text that is old while its session went on does not stand there', () => {

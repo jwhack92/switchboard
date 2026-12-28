@@ -85,7 +85,7 @@ function paintSessionRow(sessionId) {
 
 /** Counts every session main knows of, not the rows: filters and folds hide rows. */
 function buildCountLine() {
-  const { parts, text, all } = SessionState.countLine(countedStates().map(({ st }) => st));
+  const { parts, text, all } = SessionState.countLine(countedStates().map(({ id, st }) => (window.ActiveTop?.isYours(id, st) ? { ...st, state: 'yours' } : st)));
   const line = document.createElement('div');
   line.id = 'sidebar-countline';
   line.title = [all, totalsText()].filter(Boolean).join('\n');
@@ -93,7 +93,7 @@ function buildCountLine() {
   parts.forEach((part, i) => {
     if (i > 0) line.append(document.createTextNode(' · '));
     // An alarm is a button that goes to the next session in it (sidebar-layout.js).
-    const alarm = SessionState.isAlarm(part.key);
+    const alarm = SessionState.isAlarm(part.key) || part.key === 'yours';
     const el = document.createElement(alarm ? 'button' : 'span');
     el.dataset.part = part.key;
     el.textContent = part.text;

@@ -152,7 +152,7 @@ const isCardText = args.includes('-p') && after('--input-format') === 'stream-js
 const isFolderText = args.includes('-p') && /named done, open and next/.test(after('--system-prompt') || '');
 if (isCardText || isFolderText) {
   process.stdin.once('data', () => {
-    const text = JSON.stringify(isFolderText ? { done: ['The stand-in has painted the gate.'], open: [], next: ['The boats come after it.'] } : { where: 'The stand-in has read what was said last.', now: 'Goes on with the next step', next: 'Your word on it' });
+    const text = JSON.stringify(isFolderText ? { done: ['The stand-in has painted the gate.'], open: [], next: ['The boats come after it.'] } : { where: 'The stand-in has read what was said last.', now: 'Goes on with the next step', next: 'Your word on it', who: 'reader' });
     const usage = { input_tokens: 900, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 60 };
     for (const line of [
       { type: 'assistant', message: { role: 'assistant', model: after('--model'), content: [{ type: 'text', text }], usage } },

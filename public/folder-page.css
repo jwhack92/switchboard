@@ -63,6 +63,7 @@
 .folder-session[data-state] .folder-session-line { display: block; }
 .folder-session[data-state] .folder-line { margin-top: 5px; gap: 10px; font-size: 13px; line-height: 20px; }
 .folder-session[data-state] .folder-label { margin-top: 1px; }
+.folder-line[data-part="yours"] .folder-label { background: color-mix(in srgb, var(--c-waiting-77c) 20%, transparent); color: var(--c-waiting-77c); }
 .folder-state { color: var(--c-quiet-79); font-weight: 600; }
 .folder-session:is([data-state="running"], [data-state="long"]) .folder-state { color: var(--c-busy-78); }
 .folder-session[data-state="attention"] .folder-state { color: var(--c-waiting-89); }

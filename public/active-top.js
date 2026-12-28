@@ -138,6 +138,18 @@
     }
   }
 
+  /** The line that counts, when a text came or a card was drawn after it: how many wait for the user goes by both. */
+  function paintCountLine() {
+    const words = document.getElementById('sidebar-countline')?.querySelector('.count-words');
+    if (!words || typeof buildCountLine !== 'function') return;
+    const line = buildCountLine();
+    if (line.textContent === words.textContent) return;
+    const held = words.contains(document.activeElement) ? document.activeElement.dataset.part : null;
+    words.replaceChildren(...line.childNodes);
+    words.parentElement.title = line.title;
+    if (held) words.querySelector(`button[data-part="${held}"]`)?.focus();
+  }
+
   /** open: All. The list is drawn right away, wherever the pointer is. */
   function show(open) {
     setOthers(open);
@@ -395,6 +407,9 @@
     return Model.nowOf(st, text, fact.overMs);
   }
 
+  /** Whether it waits for the user with what its text says comes next. */
+  const isYours = (id, st, text) => Model.isYours(st, text, { promptMs: sessionSignals.get(id)?.turn?.promptAtMs || 0, overMs: factsOf(id).overMs || 0 });
+
   const setVar = (item, name, value) => { if (item.style.getPropertyValue(name) !== String(value)) item.style.setProperty(name, String(value)); };
 
   /** Writes what is known into a card, the one that is built and the one on the page alike. */
@@ -419,6 +434,11 @@
       row.hidden = !room[part];
       const words = part === 'now' ? nowOf(id, st, text) : text?.next || '';
       setVar(row, '--row-lines', room[`${part}Lines`]);
+      if (part === 'next') {
+        const mine = isYours(id, st, text);
+        row.classList.toggle('is-yours', mine);
+        say(row.firstElementChild, mine ? 'You' : 'Next');
+      }
       row.classList.toggle('is-empty', !words);    // its line stays until the cards are looked at again
       say(row.lastElementChild, words);
     }
@@ -781,6 +801,7 @@
       };
     }
     paintFound();
+    paintCountLine();
     // Also one that is gone and waits for the pointer to leave.
     for (const group of shownCards()?.children || []) {
       const onTop = cardsIn(group).map((item) => sessionMap.get(item.dataset.sessionId)).filter(Boolean);
@@ -808,6 +829,7 @@
       if (session && item.classList.contains('card')) fill(item, session);
     }
     lookAgain();    // a text got too old
+    paintCountLine();
   }
 
   /** Main told something of a session: its workflows go on without a draw of the list. */
@@ -852,12 +874,14 @@
   });
 
   // Main has written where a session stands: its card is looked at again.
-  if (window.CardTexts) window.CardTexts.onChange = (id) => { if (cardOf(id)) { paint(id); relayout(); } };
+  if (window.CardTexts) window.CardTexts.onChange = (id) => { if (cardOf(id)) { paint(id); relayout(); } paintCountLine(); };
   document.addEventListener('visibilitychange', () => askAll());
 
   window.ActiveTop = {
     isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, putProject, sayFound,
     dye, seen: readable,
+    /** For the line that counts: whether this session waits for the user, by its text. */
+    isYours: (id, st = stateForId(id)) => isOn() && sessionMap.has(id) && isYours(id, st, textOf(sessionMap.get(id))),
     paintContext: (id) => {
       const item = cardOf(id);
       if (!item) return;
