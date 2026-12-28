@@ -302,6 +302,9 @@ const QUESTIONS = {
   'kept-notice.js': [
     "const sure = await confirmDialog(…, { title, confirm: 'Stop', danger: true });",
   ],
+  'program-notice.js': [
+    "const isCopied = await confirmDialog(…, { title, confirm: 'Copy the lines', cancel: 'Close' }) && await copyText(text);", // to be run by hand
+  ],
   'projects-view.js': [
     'if (!await confirmDialog(…, question)) return;',       // a running session, from its row on either tab
     'if (!await confirmDialog(…, question)) return;',       // the same, when main found something to lose
