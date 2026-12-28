@@ -302,6 +302,19 @@ test('a file that went while its watch was held is reported as gone', async (t) 
   assert.deepEqual(sent, [[1, filePath, { gone: true }]]);
 });
 
+test('a file that is missing when it is opened is reported when it comes', async (t) => {
+  const filePath = path.join(dir, 'later.md');
+  const sent = [];
+  const w = createFileWatchers({ send: (...args) => sent.push(args), settleMs: 20, retryMs: 10, retries: 2 });
+  t.after(() => w.release(1));
+  assert.equal(w.watch(filePath, 1).ok, false);
+  await wait(100);
+  assert.deepEqual(sent, []);
+  fs.writeFileSync(filePath, 'there\n');
+  await until(() => sent.length, 'the message that it is there');
+  assert.deepEqual(sent[0], [1, filePath]);
+});
+
 test('a file is gone, and then its folder too: the watch for its return ends', async (t) => {
   const folder = path.join(dir, 'goes');
   const filePath = path.join(folder, 'a.md');

@@ -326,10 +326,19 @@ class ViewerPanel {
     this._show(title, filePath, content, options, { again });
   }
 
-  /** The typed text of a file that is not there any more: ask holdsUnsaved() first. */
-  openKept(title, filePath) {
-    if (filePath === this.filePath && !this.viewingLink() && this.isDirty()) this._fileGone(); // with its undo
-    else this.open(title, filePath, '', { missing: true });
+  /** The typed text of a file that is not there any more, or 'unread': that cannot be read. Ask holdsUnsaved() first. */
+  openKept(title, filePath, notice = 'goneTyped') {
+    // On screen it stays, with its undo.
+    if (filePath !== this.filePath || this.viewingLink() || !this.isDirty()) this.open(title, filePath, '', { missing: true });
+    this.notice.show(notice);
+  }
+
+  /** The file on screen was just read, so it is there: a notice that it is gone goes. */
+  isThere() {
+    if (this.notice.kind !== 'gone' && this.notice.kind !== 'goneTyped') return;
+    this._unwatchFile(); // its folder may have been gone too, and then nothing was watched
+    this._watchFile(this.filePath);
+    this._reloadFromDisk();
   }
 
   /** The files behind the one a link led to are not gone back to. */
@@ -857,6 +866,7 @@ class ViewerPanel {
 
   _dirtyChanged() {
     this._showSave();
+    if (this.notice.kind === 'gone' && this.isDirty()) this._fileGone(); // typed after it was deleted
     this.opts.onDirtyChange?.(this.isDirty());
     window.unsavedTextChanged?.(); // unsaved-reload.js
   }
@@ -1258,9 +1268,14 @@ class ViewerPanel {
   /** Else the text of a file that is gone would come back for good. */
   async _throwAway() {
     const { filePath, _shown: shown } = this;
+    const isGone = async () => {
+      await this._reloadFromDisk(); // that it is back may not have been heard
+      return shown === this._shown && this.notice.kind === 'goneTyped';
+    };
+    if (!await isGone()) return;
     const question = 'The file is not there any more, so this text is nowhere else.';
     if (!await confirmDialog(question, { title: `Throw away your text in “${filePath.split(/[\\/]/).pop()}”?`, confirm: 'Throw it away', danger: true })) return;
-    if (shown !== this._shown || this.notice.kind !== 'goneTyped') return; // the file is back
+    if (!await isGone()) return;
     this.destroy({ discard: true });
     this._dirtyChanged();
     if (this.opts.onThrownAway) this.opts.onThrownAway(filePath);

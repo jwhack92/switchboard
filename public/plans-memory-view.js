@@ -34,7 +34,8 @@ async function openPlan(plan, stillWanted = takeViewTurn()) { // the first one w
   planViewer.style.display = 'flex';
 
   if (isKept) planPanel.openKept(plan.title, plan.path);
-  else if (!holdsFile(planPanel, currentPlanFilePath, currentPlanContent)) {
+  else if (holdsFile(planPanel, currentPlanFilePath, currentPlanContent)) planPanel.isThere();
+  else {
     planPanel.open(plan.title, currentPlanFilePath, currentPlanContent, { notUtf8: result.notUtf8 });
   }
   window.PlanSession?.show(plan.filename); // plan-session.js
@@ -317,7 +318,8 @@ function noteTyped(kind, { filePath: path, title }, isDirty) {
   const modified = new Date().toISOString();
   kept.delete(path); // to the end
   kept.set(path, row || { kind, file: kind === 'plan' ? { filename, path, title, modified } : { filePath: path, filename, displayPath: '', modified } });
-  localStorage.setItem(UNSAVED_NOTES_KEY, JSON.stringify([...kept].slice(-MOST_UNSAVED_NOTES)));
+  // Full: only the row is missing then. The text itself is kept after this (unsavedTextChanged).
+  try { localStorage.setItem(UNSAVED_NOTES_KEY, JSON.stringify([...kept].slice(-MOST_UNSAVED_NOTES))); } catch { lastTyped = ''; }
 }
 
 /** What the lists have of a note. */
@@ -699,17 +701,20 @@ function addScheduleParts(row, file) {
 // Through openNote() (note-view.js), which keeps the way back.
 // Answers as openPlan(). False: there is no typed text of it to show either.
 async function openMemory(file, stillWanted = takeViewTurn()) {
-  const [{ content, notUtf8, missing, error }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
+  const [{ content, notUtf8, missing, unlisted, error }, noEditor] = await Promise.all([window.api.readMemory(file.filePath), needEditor()]);
   if (!stillWanted()) return undefined;
   if (missing && !memoryPanel.holdsUnsaved(file.filePath)) return false;
   if (noEditor) { await alertDialog(noEditor, { title: file.filename }); return undefined; }
-  if (error) { await alertDialog(error, { title: `“${file.filename}” was not opened` }); return undefined; }
+  // Emptied, or its project was hidden: its typed text can be seen nowhere else.
+  const isKept = unlisted && memoryPanel.holdsUnsaved(file.filePath);
+  if (error && !isKept) { await alertDialog(error, { title: `“${file.filename}” was not opened` }); return undefined; }
   currentMemoryFilePath = file.filePath;
 
   const title = file.name ? `${file.name}/${file.filename}` : file.filename;
   showMemoryViewer();
   if (missing) memoryPanel.openKept(title, file.filePath);
-  else if (holdsFile(memoryPanel, file.filePath, content)) memoryPanel.links.refresh();
+  else if (isKept) memoryPanel.openKept(title, file.filePath, 'unread');
+  else if (holdsFile(memoryPanel, file.filePath, content)) { memoryPanel.links.refresh(); memoryPanel.isThere(); }
   else memoryPanel.open(title, file.filePath, content, { notUtf8 });
   return true;
 }

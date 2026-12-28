@@ -215,6 +215,16 @@ test('what a reload brought is held by whichever panel is asked', () => {
   });
 });
 
+test('isTextLeft: also what another window had only in memory, which comes with the answer of main', () => {
+  const { createTypedDrafts } = require('../public/typed-drafts');
+  const store = () => { const map = new Map(); return { get length() { return map.size; }, key: (i) => [...map.keys()][i] ?? null, getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) }; };
+  const disk = store();
+  const [first, here] = [store(), store()];
+  createTypedDrafts({ disk, here: first, windows: () => ({ own: 'w1', open: ['w1'] }) }).keepLoose('file:secret.md', 'mine');
+  const drafts = createTypedDrafts({ disk, here, windows: () => { for (let i = 0; i < first.length; i++) here.setItem(first.key(i), first.getItem(first.key(i))); return { own: 'w2', open: ['w2'] }; } });
+  assert.equal(drafts.isLeft('file:secret.md'), true);
+});
+
 test('isTextLeft: a window that is gone left text of this file; nothing is taken for the question', () => {
   const open = ['w1', 'w2'];
   const draftsOf = windowsOf(open);
