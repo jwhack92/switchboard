@@ -197,7 +197,8 @@ function switcherActions(here) {
   add(true, 'start-sets', 'Start sets: start, edit or delete one', () => window.StartSets.open(), { also: 'morning group several' });
   add(true, 'save-set', 'Save as a start set…', () => window.StartSets.save(), { also: 'morning remember open group' });
   add(true, 'add-project', 'Add folder…', onPage(() => showAddProjectDialog()), { also: 'new project open' });
-  add(true, 'new-project', 'New project: folders, tracks and a plan…', onPage(() => showNewProjectDialog()), { also: 'create projects tab' });
+  add(true, 'new-project', 'New project: folders, tracks and a plan…', onPage(() => showNewProjectDialog()), { also: 'create by hand' });
+  add(!!window.ProjectsOverview && (view !== 'projects' || covered), 'projects', 'Projects: what waits, what runs, and where each stands', onPage(() => window.ProjectsOverview.open()), { also: 'overview all folders tab' });
   for (const { path, name, where } of window.FolderPage?.ways() || []) add(true, `page-${path}`, `Project ${name}`, onPage(() => window.FolderPage.open(path)), { where, also: 'page open', asked: name });
   add(true, 'edit-prompts', 'Edit the saved prompts', () => window.SavedPrompts.openEditor(null), { also: 'text snippet template list' });
   if (view === 'grid' && !covered) add(true, 'grid', 'Leave the session grid', toggleGridView, { also: 'overview hide', shortcut: AppKeys.label('grid') });

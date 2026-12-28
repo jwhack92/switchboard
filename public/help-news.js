@@ -28,6 +28,7 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '27 December 2026, 19:30', entries: [
+    { id: 'projects-overview', group: 'sessions', text: 'See all projects at once: what waits for you, what runs, and where each one stands.', where: 'Projects, second among the tabs over the list. A click opens the page of a project, and + starts a session there', also: 'overview dashboard folders progress', show: 'action:projects' },
     { id: 'links-blue', group: 'terminal', text: 'See which names in a terminal open something: they are blue, whoever wrote them.', where: 'File and folder names in a terminal. Text that has a color of its own keeps it, as in a diff', also: 'link click path underline' },
   ] },
   { title: '27 December 2026, 14:00', entries: [

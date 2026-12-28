@@ -51,6 +51,7 @@ const FINE = {
   'history-agents.js MutationObserver': 'only app.js and what comes after it show a history',
   'history-place.js ResizeObserver': 'does nothing before a place in a history is kept',
   'agents-page.js MutationObserver': 'asks first whether its page is open',
+  'projects-overview.js MutationObserver activeTab': 'both pages come only with a press, after app.js',
 };
 
 test('nothing else is listened to that needs a script of later', () => {
