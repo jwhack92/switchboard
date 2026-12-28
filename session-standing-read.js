@@ -45,7 +45,7 @@ const asksOf = ({ name, input }) => (name === 'ExitPlanMode' ? 'Has a plan for y
 /**
  * { pieces, wordsMs, typedMs }
  *   pieces    [{ who: 'user' | 'claude' | 'asks', text }], the oldest first. asks: a question that has no answer yet
- *   wordsMs   when the last word of either was written, 0 when there is none; typedMs: the last one of the user
+ *   wordsMs   when the last word of either was written, 0 when there is none; typedMs: the last one of the user, or a command run with "!"
  */
 async function standingOf(file) {
   const pieces = [];
@@ -110,6 +110,7 @@ async function standingOf(file) {
       if (!text) continue;
       const isOwn = isOwnCommand && text.startsWith('/');
       isOwnCommand = false;
+      if (text.startsWith('!')) typedMs ||= timeOf(entry); // no words for a text, but it can be what was to be done
       if (isOwn || NO_TASK.test(text)) continue;
       isThisTurn = false;
       wordsMs ||= timeOf(entry);

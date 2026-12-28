@@ -456,6 +456,45 @@ test('words of the user that no text can be had for are tried again after 2 minu
   assert.equal(h.asked.length, 2);
 });
 
+test('a step that is done goes while the text of another session is written, and after a reading that failed', async () => {
+  const h = setup();
+  h.answer = READER;
+  await resting(h, 'a', 'b');
+  await h.pass(3000);
+  assert.equal(h.texts.kept('a').isYours, true);
+  await h.pass(10 * MIN);
+  let done;
+  h.gate = new Promise((resolve) => { done = resolve; });
+  await h.is('b', works(h.nowMs));
+  await h.say('b', { typed: true });
+  await h.is('b', rests());
+  await h.pass(2000);
+  assert.equal(h.running, 1);
+  await h.is('a', works(h.nowMs));
+  await h.say('a', { typed: true });
+  await h.is('a', rests());
+  h.unreadable = 1;
+  await h.pass(5000);
+  assert.deepEqual([h.running, h.texts.kept('a').isYours, h.texts.kept('a').next], [1, false, '']);
+  done();
+  await h.settle();
+});
+
+test('turns that begin by themselves have their step looked at once a minute and at their end, and many answers leave room for the others', async () => {
+  const h = setup();
+  h.answer = READER;
+  await resting(h, 'a');
+  await h.pass(3000);
+  const { length } = h.reads;
+  for (let i = 0; i < 60; i++) { await h.is('a', works(h.nowMs)); await h.pass(5000); await h.say('a'); await h.is('a', rests()); await h.pass(5000); }
+  assert.equal(h.texts.kept('a').isYours, true);
+  assert.ok(h.reads.length - length <= 60 + 10 + 10, String(h.reads.length - length));
+  const many = setup();
+  await resting(many, 'a');
+  for (let i = 0; i < 60; i++) { await many.is('a', works(many.nowMs)); await many.say('a', { typed: true }); await many.pass(20_000); await many.say('a'); await many.is('a', rests()); await many.pass(40_000); }
+  assert.ok(many.asked.length <= 50, String(many.asked.length));
+});
+
 test('a session the user went to does not call for its step any more, until it says something new', async () => {
   const h = setup();
   h.answer = READER;

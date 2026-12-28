@@ -49,7 +49,8 @@ const SessionRecent = (() => {
     }
     ignoreHeldKey(); // the Enter that said "Stop" may still be down
     if (typeof ListPlace !== 'undefined') ListPlace.stay(id);
-    showSession(id);
+    const show = () => showSession(id);
+    if (globalThis.CardTexts) CardTexts.byItself(show); else show();
     return true;
   }
 

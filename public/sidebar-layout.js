@@ -259,11 +259,16 @@ const keepKeyboard = (e) => {
 // Beside the gear and beside the search (index.html).
 const countLine = document.getElementById('sidebar-countline');
 for (const el of [sidebarList, countLine, document.getElementById('list-view-switch')]) el?.addEventListener('mousedown', keepKeyboard);
-// Who calls is opened. Of those that share files the list is what one wants to see.
 countLine?.addEventListener('click', (e) => {
   const part = e.target.closest(JUMP)?.dataset.part;
-  const row = part && jumpToAlarm(part);
-  if (row && part !== 'shared') row.click();
+  if (!part || e.detail > 1) return;    // the second click of two would open the next one as well
+  const row = jumpToAlarm(part);
+  if (!row || part === 'shared') return;
+  // Who calls is opened. One that has ended or broke is only shown: a click on its row can start it again.
+  const id = row.dataset.sessionId;
+  if (!activePtyIds.has(id) || openSessions.get(id)?.closed) return;
+  if (!e.detail) ignoreHeldKey();    // held, Enter would go on into its terminal
+  row.click();
 });
 // The Tab key can bring one into view for which there is no room: then the first ones come back.
 countLine?.addEventListener('focusout', () => { countLine.scrollTop = 0; });

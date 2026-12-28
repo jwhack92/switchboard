@@ -35,6 +35,14 @@ test('what both said, in order, with the time of the last word of each', async (
   assert.deepEqual([found.typedMs, found.wordsMs], [asked, last].map((entry) => Date.parse(entry.timestamp)), 'a tool is no word');
 });
 
+test('a command run with "!" is no word for a text, but the user did something', async (t) => {
+  const said = says(text('Run the start.'));
+  const ran = user('<bash-input>npm start</bash-input>');
+  const found = await of(t, user('Paint'), said, ran);
+  assert.deepEqual(lines(found), ['user: Paint', 'claude: Run the start.']);
+  assert.deepEqual([found.typedMs, found.wordsMs], [ran, said].map((entry) => Date.parse(entry.timestamp)));
+});
+
 test('three messages of the user and eight pieces of Claude, the newest', async (t) => {
   const found = await of(t, ...[1, 2, 3, 4].flatMap((n) => [user(`Message ${n}`), ...[1, 2, 3, 4].map((m) => says(text(`Answer ${n}.${m}`)))]));
   assert.deepEqual(lines(found), ['user: Message 2', 'user: Message 3', ...[1, 2, 3, 4].map((m) => `claude: Answer 3.${m}`), 'user: Message 4', ...[1, 2, 3, 4].map((m) => `claude: Answer 4.${m}`)]);
