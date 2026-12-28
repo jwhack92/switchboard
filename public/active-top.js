@@ -408,7 +408,7 @@
   }
 
   /** Whether it waits for the user with what its text says comes next. */
-  const isYours = (id, st, text) => Model.isYours(st, text, { promptMs: sessionSignals.get(id)?.turn?.promptAtMs || 0, overMs: factsOf(id).overMs || 0 });
+  const isYours = (id, st, text) => Model.isYours(st, text, sessionSignals.get(id)?.turn?.promptAtMs || 0);
 
   const setVar = (item, name, value) => { if (item.style.getPropertyValue(name) !== String(value)) item.style.setProperty(name, String(value)); };
 
@@ -781,6 +781,7 @@
       if (cards.dataset.size !== plan.size) {
         cards.dataset.size = plan.size;
         askAll();    // what one line did not show
+        paintCountLine();
       }
       if (isOther) for (const item of cardsIn(cards)) paint(item.dataset.sessionId);
     }
@@ -880,8 +881,11 @@
   window.ActiveTop = {
     isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, putProject, sayFound,
     dye, seen: readable,
-    /** For the line that counts: whether this session waits for the user, by its text. */
-    isYours: (id, st = stateForId(id)) => isOn() && sessionMap.has(id) && isYours(id, st, textOf(sessionMap.get(id))),
+    /**
+     * For the line that counts: whether the card of this session says that it waits for the user. Not in All, nor with cards
+     * of one line: main is not asked for their texts, and the number would be too small.
+     */
+    isYours: (id, st = stateForId(id)) => isOn() && !showsAll() && ['large', 'two'].includes(plan.size) && drawnIds.has(id) && sessionMap.has(id) && isYours(id, st, textOf(sessionMap.get(id))),
     paintContext: (id) => {
       const item = cardOf(id);
       if (!item) return;

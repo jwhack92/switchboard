@@ -3,7 +3,7 @@
 // card on screen in some window, so this says which those are.
 //
 //   CardTexts.show(ids)     these have a card on screen now, [] when none can be seen
-//   CardTexts.of(id)        { where, now, next, isYours, atMs }, or null. isYours: next is for the user to do
+//   CardTexts.of(id)        { where, now, next, isYours, atMs, wordsMs }, or null. isYours: next is for the user to do. wordsMs: the last words it is about
 //   CardTexts.onChange      called with the id of a session whose text is new, set by active-top.js
 //
 // Without the calls of main, or with the setting turned off, there is no text for any.
@@ -18,10 +18,10 @@
   let failedMs = 0;    // when main gave no answer; then it is asked again, but not with every draw
 
   const plain = (text) => (typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '');
-  const isSame = (a, b) => ['where', 'now', 'next', 'isYours', 'atMs'].every((key) => a?.[key] === b?.[key]);
+  const isSame = (a, b) => ['where', 'now', 'next', 'isYours', 'atMs', 'wordsMs'].every((key) => a?.[key] === b?.[key]);
 
   function keep(id, text) {
-    const next = text && plain(text.where) ? { where: plain(text.where), now: plain(text.now), next: plain(text.next), isYours: text.isYours === true, atMs: Number(text.atMs) || 0 } : null;
+    const next = text && plain(text.where) ? { where: plain(text.where), now: plain(text.now), next: plain(text.next), isYours: text.isYours === true, atMs: Number(text.atMs) || 0, wordsMs: Number(text.wordsMs) || 0 } : null;
     const before = texts.get(id) || null;
     if (!next && !before) return;
     // The answer to an older question can come after a newer text.

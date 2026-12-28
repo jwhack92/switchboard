@@ -70,8 +70,13 @@ function cutWords(text, most) {
 const cleaned = (value, most) => (typeof value === 'string'
   ? cutWords(hideSecrets(value.replaceAll(JOINER, ''), 2000).replace(/[\p{C}\s]+/gu, ' ').trim(), most) : '');
 
-// "What would you like to work on?" is there in every new session, and says nothing.
-const OFFER = /^(?:what (?:would|do|should|can) (?:you|we|I)\b.{0,30}\b(?:work on|do|help(?: you)?(?: with)?)(?: next| now| today| first)?|how can I help(?: you)?(?: today)?|(?:is there )?anything else.{0,30})\s*\??$/i;
+// "What would you like to work on?" is there in every new session, and says nothing. Only such whole sentences: what is
+// asked about something is a step.
+const OFFER = new RegExp(`^(?:${[
+  "(?:tell me )?what (?:would you like|do you want|you want|you(?:'d| would) like)(?: me| us)?(?: to)? (?:work on|do|build)",
+  '(?:tell me )?what to (?:work on|do)', 'what (?:can|should|shall) I (?:help(?: you)? with|work on|do)(?: for you)?',
+  'how can I help(?: you)?', 'your next (?:task|request|message)', '(?:is there )?anything else(?: you need| to do| I can (?:do|help(?: you)? with))?',
+].join('|')})(?: next| now| today)?\\s*\\??$`, 'i');
 
 /** { where, now, next, isYours } of the answer, isYours when next is for the reader to do, or null when it is anything but the one object that was asked for. */
 function readText(raw, { isOver }) {
@@ -84,8 +89,7 @@ function readText(raw, { isOver }) {
   for (const name of ['now', 'next']) text[name] = text[name].replace(/\.$/, '');
   if (isOver) text.now = '';
   if (OFFER.test(text.next)) text.next = '';
-  // While it works nobody waits: what it asks for stands in the text after that.
-  return { ...text, isYours: isOver && !!text.next && String(value.who).trim().toLowerCase() === 'reader' };
+  return { ...text, isYours: !!text.next && String(value.who).trim().toLowerCase() === 'reader' };
 }
 
 module.exports = { RULES, WHO, messageFor, readText, oneLine, cleaned, cutWords, MOST };

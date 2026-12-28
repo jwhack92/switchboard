@@ -334,11 +334,10 @@
 
   /**
    * Whether it rests and what comes next is for the user: a decision, an answer, something to do.
-   *   promptMs   when the user last sent something: a text from before that was answered with it
-   *   overMs     as in nowOf()
+   *   promptMs   when the user last sent something: what was said before that is answered with it
    */
-  const isYours = (st, text, { promptMs = 0, overMs = 0 } = {}) => !!text?.isYours && !!text.next && ['ready', 'idle'].includes(st.state)
-    && !st.behind && phaseOf(st) === 'over' && !(Math.max(promptMs, overMs) > text.atMs);
+  const isYours = (st, text, promptMs = 0) => !!text?.isYours && !!text.next && ['ready', 'idle'].includes(st.state)
+    && !st.behind && phaseOf(st) === 'over' && !(promptMs > text.wordsMs);
 
   const HOUR = 3600000;
   /**

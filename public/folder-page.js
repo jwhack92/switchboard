@@ -198,7 +198,7 @@
       facts.append(el('span', 'folder-state', { textContent: words }));
       row.append(facts);
       const now = window.ActiveModel.nowOf(st, text);
-      const isYours = window.ActiveModel.isYours(st, text, { promptMs: sessionSignals.get(id)?.turn?.promptAtMs || 0 });
+      const isYours = window.ActiveModel.isYours(st, text, sessionSignals.get(id)?.turn?.promptAtMs || 0);
       for (const [part, label, line] of [['now', 'Now', now], ['next', isYours ? 'You' : 'Next', text?.next]]) {
         if (line) row.append(el('div', 'folder-line', { 'data-part': part === 'next' && isYours ? 'yours' : part }, el('span', 'folder-label', { textContent: label }), el('p', 'folder-words', { textContent: line, dir: 'auto' })));
       }
