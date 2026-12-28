@@ -119,7 +119,7 @@
     return { text, positions, top, bottom };
   }
 
-  const api = { cutTokens, paragraphOf };
+  const api = { cutTokens, paragraphOf, rowOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CutRows = api;
 })(typeof window !== 'undefined' ? window : globalThis);
