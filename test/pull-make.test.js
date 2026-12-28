@@ -191,6 +191,18 @@ test('the branch is pushed and the pull request made with title and text by stdi
   assert.notEqual(post.cwd, repo);
 });
 
+test('right before the push the folder is asked for once more: when it is another checkout, nothing is pushed or made', async (t) => {
+  const { repo, commit, there, calls, pulls } = setUp(t);
+  commit('b.txt', 'Add b');
+  const seen = await pulls.look(repo);
+  let asked = 0;
+  const own = async () => { asked += 1; throw new Error('This is another checkout.'); };
+  const { failed, pushed, pull } = await pulls.make(repo, { ...seen, draft: false }, { own });
+  assert.deepEqual([asked, pushed, pull, failed.why], [1, false, null, 'Nothing was pushed, and no pull request was made. This is another checkout.']);
+  assert.equal(there(), '');
+  assert.ok(!calls().some(({ args }) => args.includes('POST')));
+});
+
 test('a branch that is there is not pushed, and one with more commits only adds them', async (t) => {
   const { repo, pulls, commit, hook, there, makeAll } = setUp(t);
   commit('b.txt', 'Add b');
@@ -432,7 +444,7 @@ test('main looks the folder up, keeps the pull request for known sessions and te
   let changes = 0;
   registerPullMakeIpc({
     ipcMain: { handle: (name, f) => { handlers[name] = f; } }, log: { info() {} },
-    projects: { attachedFolder: () => ({ path: '/w/project' }), mustBeOnScreen: async () => {} },
+    projects: { attachedFolder: () => ({ path: '/w/project' }), ...require('../test-support/held-checkout') },
     cachedFolder: (id) => ({ a: '/w/a', share: '//host/x' })[id], liveFolder: () => null, isSession: (id) => id === 'a' || id === 'b',
     made: { ofBranch: () => null, add: (pull, ids) => { added.push([pull, ids]); return true; } }, keptOf: () => null,
     changed: () => { changes += 1; }, told: (_event, folder) => told.push(folder),

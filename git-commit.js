@@ -231,7 +231,7 @@ async function commit(dir, request, options) {
     let error = null;
     let stopped = false;
     await git.runBounded(args, root, {
-      env: { ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' }, input: request.message, timeout: options?.timeoutMs || COMMIT_TIMEOUT_MS, hooks: true,
+      env: { ...NO_TERMINAL, SSH_ASKPASS: process.env.SSH_ASKPASS || 'false' }, input: request.message, timeout: options?.timeoutMs || COMMIT_TIMEOUT_MS, hooks: true, top: root,
       onStart: (stop) => stops.set(root, () => { stopped = true; stop(); }),
     }).catch((err) => { error = err; });
     stops.delete(root);

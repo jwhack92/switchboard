@@ -56,7 +56,7 @@ const folderAccess = require('./folder-access');
 const { watchFolder } = require('./folder-watch');
 const gitCommit = require('./git-commit');
 const gitDiscard = require('./git-discard');
-const { mustBeOwn } = require('./own-checkout');
+const { mustBeOwn, isSame } = require('./own-checkout');
 const planParser = require('./public/plan-parser');
 const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
@@ -2167,7 +2167,12 @@ async function readFolderGit(folderPath) {
   try {
     await folderAccess.mustAnswer(folderPath);
     if (!fs.existsSync(folderPath)) status = { git: false, gone: true };
-    else if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) status = { git: true, ...(await git.status(folderPath)) };
+    else if (!folderAccess.whatIsWrong(folderPath) && await git.isGitRepo(folderPath)) {
+      const read = await git.status(folderPath);
+      const { root } = await mustBeOwn(folderPath, { isTop: ownTops().includes(folderPath) });
+      status = { git: true, ...read };
+      noteTop(folderPath, root);
+    }
   } catch (err) {
     log.info?.('[projects] git status failed for', folderPath, err.message);
     // Not kept: the page asks again as soon as the share is back.
@@ -2208,15 +2213,35 @@ function foldersOf(projectId) {
   return db.listProjectFolders(projectId);
 }
 
-const topShown = new Map(); // path of a folder → the top of its checkout, as the pages have it
-/** For before anything is shown or written: rejects when Git answers for another checkout than this folder is (own-checkout.js). read: its top, as just listed. */
-const ownCheckout = (folder) => (read = null) => mustBeOwn(folder.path, { isTop: !!folder.isTop || folder.mode === 'worktree', shown: topShown.get(folder.path), read });
-/** The same for what is done elsewhere to a folder of a project. Whatever else is wrong with the folder is said there. */
-async function mustBeOnScreen(projectId, folderPath) {
-  const folder = attachedFolder(projectId, folderPath);
-  await folderAccess.mustAnswer(folder.path);
-  await ownCheckout(folder)().catch((err) => { if (err.code === 'NOT_OWN') throw err; });
+const topShown = new Map(); // path of a folder → { root, gitDir } of its checkout, as the pages have it
+/** Written down with the folder: once its .git is gone, Git answers for the repository around it, also after the next start of the app. */
+function noteTop(folderPath, root) {
+  if (!root || !isSame(root, folderPath)) return;
+  try { db.noteOwnTop(folderPath); } catch (err) { log.warn?.('[projects] not written down as a checkout of its own:', err.message); }
 }
+/** The folders of all projects that are the top of a checkout: made as a worktree, or seen as one. */
+const ownTops = () => (db.listAllProjectFolders?.() || []).filter((one) => one.mode === 'worktree' || one.ownTop).map((one) => one.path);
+/** For before anything is shown or written: rejects when Git answers for another checkout than this folder is (own-checkout.js). read: its top, as just listed. */
+const ownCheckout = (folder, shown = topShown.get(folder.path)) => (read = null) => mustBeOwn(folder.path, { isTop: !!folder.isTop || folder.mode === 'worktree' || !!folder.ownTop, tops: ownTops(), inProject: !folder.isTop, shown, read });
+/**
+ * The same for what is done elsewhere to a folder: of a project, or without a projectId the one of a session. Answers what asks
+ * again, for right before something is written: then it has to be the checkout it was now, whatever has happened to it.
+ * Here only another checkout is a reason to reject. Whatever else is wrong with the folder is said by who does something in it.
+ */
+async function holdCheckout(projectId, folderPath) {
+  const folder = projectId === null ? { path: folderPath } : attachedFolder(projectId, folderPath);
+  if (projectId !== null) await folderAccess.mustAnswer(folder.path);
+  let held = projectId === null ? null : topShown.get(folder.path); // of a session nothing is on screen
+  const own = async () => {
+    try { held = await ownCheckout(folder, held)(); } catch (err) {
+      if (err.code !== 'NO_FILES' || held) throw err; // a bare repository
+    }
+  };
+  own.look = () => own().catch((err) => { if (err.code === 'NOT_OWN') throw err; });
+  await own.look();
+  return own;
+}
+const mustBeOnScreen = async (projectId, folderPath) => { await holdCheckout(projectId, folderPath); };
 
 /** { ok, byPath: { [folderPath]: folderGitInfo(folderPath) } } for every folder of a project. */
 async function folderGitStatus(projectId, { force = false } = {}) {
@@ -2237,11 +2262,13 @@ async function folderSnapshot(folder) {
   const state = await git.snapshot(folderPath);
   if (!state.git) return { ...state, problem: folderAccess.whatIsWrong(folderPath, { failed: true }) };
   topShown.delete(folderPath); // it is this one from now on
-  try { await ownCheckout(folder)(state.root); } catch (err) {
+  let place;
+  try { place = await ownCheckout(folder)(state.root); } catch (err) {
     if (err.code !== 'NOT_OWN') throw err;
     return { git: false, problem: err.message };
   }
-  topShown.set(folderPath, state.root);
+  topShown.set(folderPath, place);
+  noteTop(folderPath, place.root);
   return state;
 }
 
@@ -2337,7 +2364,7 @@ module.exports = {
   projectsRoot, slugify,
   createProject, updateProject, deleteProject, attachFolder, detachFolder, undoRemoval, sessionGoesOn,
   folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, projectGitStage,
-  projectGitCommit, projectGitCommitStop, projectGitLastCommit, projectGitDiscard, attachedFolder, mustBeOnScreen,
+  projectGitCommit, projectGitCommitStop, projectGitLastCommit, projectGitDiscard, attachedFolder, mustBeOnScreen, holdCheckout,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink,

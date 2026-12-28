@@ -116,7 +116,7 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const WORKTREE_TIMEOUT_MS = 10 * 60_000;
 
 /** The options every git child shares. */
-function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, input, encoding, hooks } = {}) {
+function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, input, encoding, hooks, top } = {}) {
   return {
     cwd,
     encoding,
@@ -125,8 +125,19 @@ function childOptions(cwd, timeout, vars, { maxBuffer = MAX_BUFFER, env = {}, in
     input,
     hooks,
     // Beside the environment of the app. Never hang on a credential prompt; a worktree add has no reason to ask.
-    vars: { GIT_TERMINAL_PROMPT: '0', ...vars, ...env },
+    vars: { GIT_TERMINAL_PROMPT: '0', ...vars, ...env, ...(top ? notAbove(top) : {}) },
   };
+}
+
+/**
+ * For each git that writes: it looks for its repository no further up than `top`, the folder its checkout begins at. When the
+ * .git there goes in that moment it fails, and does not write into the checkout around it. Its hooks get it too: what they do
+ * not find by it is only the repository around, from a plain folder that is right beside `top`.
+ * Twice: git compares the first with the place that links lead to, and what is after an empty one as it is written.
+ */
+function notAbove(top, { GIT_CEILING_DIRECTORIES: before } = process.env) {
+  const parent = path.dirname(top);
+  return { GIT_CEILING_DIRECTORIES: [parent, ...(before ? [before] : []), '', parent].join(path.delimiter) };
 }
 
 // Without it git for Windows fails on a file or an object past 260 characters,
@@ -177,7 +188,8 @@ function childError(args, err, stdout, stderr, timeout) {
   return error;
 }
 
-function run(args, cwd, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
+/** top: as in notAbove(), for one that writes. */
+function run(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, top } = {}) {
   return new Promise((resolve, reject) => {
     spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
       if (err) {
@@ -185,7 +197,7 @@ function run(args, cwd, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
         return;
       }
       resolve(String(stdout).trim());
-    });
+    }, { top });
   });
 }
 
@@ -193,9 +205,9 @@ function run(args, cwd, { timeout = DEFAULT_TIMEOUT_MS } = {}) {
  * Run git and keep at most maxBytes of its output: { stdout, truncated }. Where
  * run() treats too much output as a failure, this stops git there and hands
  * over what came so far. For git-graph-service.js and read(). hooks: as in
- * git-child.js. onStart(stop) gets what ends it before its time.
+ * git-child.js. onStart(stop) gets what ends it before its time. top: as in run().
  */
-function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, input, encoding, hooks, onStart, allowExitCodes = [] } = {}) {
+function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BUFFER, env, input, encoding, hooks, onStart, allowExitCodes = [], top } = {}) {
   return new Promise((resolve, reject) => {
     const stop = spawnGit(args, cwd, timeout, (err, stdout, stderr) => {
       const truncated = !!err && err.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
@@ -206,7 +218,7 @@ function runBounded(args, cwd, { timeout = DEFAULT_TIMEOUT_MS, maxBytes = MAX_BU
         return;
       }
       resolve({ stdout: String(stdout), truncated });
-    }, { maxBuffer: maxBytes, env, input, encoding, hooks });
+    }, { maxBuffer: maxBytes, env, input, encoding, hooks, top });
     onStart?.(stop);
   });
 }
@@ -258,10 +270,11 @@ async function branchExists(repo, name) {
  * isThere: the branch was just made, so git is not asked whether there is one.
  * The user's own order, and so is worktreeRemove: hooks and filters run, and a
  * partial clone fetches the files it needs.
+ * repo: the top of a checkout, or a bare repository.
  */
 async function worktreeAdd(repo, targetPath, branch, { from, isThere = false } = {}) {
   // A first checkout of a large repo is slow on purpose: it gets the long budget.
-  const slow = { timeout: WORKTREE_TIMEOUT_MS };
+  const slow = { timeout: WORKTREE_TIMEOUT_MS, top: repo };
   if (from) {
     // Not tracked: a push would otherwise go to the branch it begins at.
     await run(['worktree', 'add', '--no-track', '-b', branch, targetPath, from], repo, slow);
@@ -275,7 +288,7 @@ async function worktreeAdd(repo, targetPath, branch, { from, isThere = false } =
   // has: its files would be listed as changed. A plain status in a later second
   // settles it.
   await new Promise(resolve => setTimeout(resolve, 1020 - Date.now() % 1000));
-  await run(['status', '--porcelain', '--untracked-files=no'], targetPath, slow).catch(() => {}); // the worktree is there either way
+  await run(['status', '--porcelain', '--untracked-files=no'], targetPath, { ...slow, top: targetPath }).catch(() => {}); // the worktree is there either way
 }
 
 /** Remove a worktree. Refuses a dirty one unless force; the branch always stays. */
@@ -283,8 +296,8 @@ async function worktreeRemove(repo, targetPath, { force = false } = {}) {
   const args = ['worktree', 'remove'];
   if (force) args.push('--force');
   args.push(targetPath);
-  await run(args, repo, { timeout: WORKTREE_TIMEOUT_MS });
-  try { await run(['worktree', 'prune'], repo); } catch {}
+  await run(args, repo, { timeout: WORKTREE_TIMEOUT_MS, top: repo });
+  try { await run(['worktree', 'prune'], repo, { top: repo }); } catch {}
 }
 
 /** True when git refused to remove a worktree because it has local changes. */
@@ -1001,7 +1014,7 @@ async function appendIgnoreLine(dir, filePath, own) {
 }
 
 module.exports = {
-  run, runBounded, version, isGitRepo, repoRoot, branchExists,
+  run, runBounded, notAbove, version, isGitRepo, repoRoot, branchExists,
   worktreeAdd, worktreeRemove, isDirtyWorktreeError, gitCommonDir, currentBranch, folderBranch, status,
   parsePorcelain, countUntrackedInsertions, gitOperation, snapshot, changedFiles, filtersLeftOff, NO_REPOSITORY, stateAfter, fileDiff, addToGitignore, worktrees, lastCommits, originUrl, filePictures,
   safeRelative, GLOBAL_ARGS, GIT_ENV, DIFF_ARGS, MISSING, openCheckout, changesIn, folderChanges, listChanges, read, placeOf,

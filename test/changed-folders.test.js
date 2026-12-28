@@ -15,6 +15,7 @@ require('../test-support/patient-git'); // before git.js
 const git = require('../git');
 const known = require('../known-folders');
 const projects = require('../projects');
+projects.init({ log: {}, db: { listAllProjectFolders: () => [], noteOwnTop() {} } }); // no folder is in a project here
 const { createChangedFolders, recentFolders, createFew } = require('../changed-folders');
 const { createChangedBy } = require('../changed-by');
 const { gitRaw: gitIn, repoWith } = require('../test-support/git-repo');

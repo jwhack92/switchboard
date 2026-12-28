@@ -108,11 +108,20 @@ test('the Git tab: an answer counts though newer questions are open, and one fro
   assert.notEqual(state.shownRequest, 4, 'it was asked before the commit');
 
   // No answer in time: what is known stays, and it says of when it is.
+  const told = [];
+  ctx.ChangesPage = { told: (id, changes, _branch, readMs) => told.push(readMs) };
+  const since = Date.now();
   const last = asked.length - 1;
   await asked[last]({ ok: true, repositories: [repo('5')] });
   ctx.renderProjectGitTab({ id: 'p1' }, body);
   await asked.at(-1)({ ok: true, repositories: [{ path: '/r', git: false, slow: true, error: 'git status timed out after 20000ms' }] });
   assert.deepEqual([state.repositories[0].head, state.repositories[0].git], ['5', true]);
+  assert.equal(told.length, 1, 'an old list is not told as a new one');
+  ctx.renderProjectGitTab({ id: 'p1' }, body);
+  const asks = Date.now();
+  while (Date.now() <= asks);
+  await asked.at(-1)({ ok: true, repositories: [repo('5')] });
+  assert.ok(told[1] >= since && told[1] <= asks, 'told with the time the read began');
   assert.match(body.innerHTML + page.overview().innerHTML, /Git is slow now, so this is as it was at/);
   // A fault that git names is news.
   ctx.renderProjectGitTab({ id: 'p1' }, body);

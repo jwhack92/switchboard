@@ -24,7 +24,7 @@ function boot() {
   viewer.style.display = 'none';
   const tab = page.make('button', { className: 'sidebar-tab' });
   tab.setAttribute('data-tab', 'changes');
-  const h = { ...page, viewer, list, did: [], shown: [], answers: [], timers: [], states: {}, search: { value: '' }, git: null, isKept: false };
+  const h = { ...page, viewer, list, did: [], shown: [], answers: [], timers: [], late: [], states: {}, search: { value: '' }, git: null, isKept: false };
   Object.assign(window, {
     ChangesPageModel,
     api: {
@@ -35,7 +35,7 @@ function boot() {
   });
   const ctx = vm.createContext({
     ...page.globals, window, document, console, Date, activeTab: 'sessions', searchInput: h.search, placeholder: page.make('div'), terminalArea: page.make('div'),
-    setTimeout: (fn) => h.timers.push(fn), clearTimeout() {}, requestAnimationFrame: (fn) => fn(), sessionFilesName: (id) => `Name ${id}`, gitChangeCode: () => 'M',
+    setTimeout: (fn, ms) => { (ms >= 30000 ? h.late : h.timers).push(fn); return fn; }, clearTimeout: (fn) => { h.late = h.late.filter((one) => one !== fn); }, requestAnimationFrame: (fn) => fn(), sessionFilesName: (id) => `Name ${id}`, gitChangeCode: () => 'M',
     hideAllViewers() { window.ChangesPage.hide(); }, hideProjectChrome() {}, closeNoteGraph() {}, closeCoveringViews() {}, showWindowTitle() {}, rememberFocus: () => null, viewHistory: { changed() {} },
     gitTabState: (id) => (h.states[id] ||= {}),
     /** As the real one: one view, made for one folder. */
@@ -236,6 +236,19 @@ test('a look that read the files before a commit and answers after it does not p
   assert.deepEqual(h.files(), ['/w/harbor c.txt', '/w/ropes a.txt', '/w/ropes b.txt'], 'one that read after it counts');
 });
 
+test('a list that the view began to read before the folders were looked at does not take their place, and asks for nothing', async () => {
+  const h = await boot().two();
+  h.timers.length = 0;
+  h.tell({ row: { ...row('/w/harbor', 9, ['a.txt', 'new.txt']), readMs: Date.now() } });
+  h.page.told('folder:/w/harbor', [file('a.txt')], 'main', Date.now() - 5000);
+  assert.deepEqual(h.files().slice(0, 2), ['/w/harbor a.txt', '/w/harbor new.txt']);
+  // Read at one time, and told after the look had answered: no look follows from it, or it would never end.
+  const began = Date.now();
+  h.page.told('folder:/w/harbor', [file('a.txt')], 'main', began + 1);
+  h.tell({ row: { ...row('/w/harbor', 9, ['b.txt']), readMs: began + 2 } });
+  assert.deepEqual([h.files()[0], h.timers.length], ['/w/harbor b.txt', 0]);
+});
+
 test('another branch with the same files has its name in the list', async () => {
   const h = await boot().two();
   const branch = () => h.list.querySelector('.cp-part').querySelector('.cp-branch')?.textContent;
@@ -267,20 +280,66 @@ test('the keyboard stays at its row, and goes to the nearest one when that row g
   assert.equal(at(), '/w/harbor\na.txt');
 });
 
-test('the next look at the changed folders waits for the answer of the one before', async () => {
+test('a folder is looked at again when it has answered, and holds up no other one', async () => {
   const h = await boot().two();
   const looks = () => h.did.filter(([what]) => what === 'look').length;
   h.timers.length = 0;
   h.touch({ paths: ['/w/harbor'], again: false });
   h.timers.pop()();
   assert.equal(looks(), 2);
+  const last = () => Array.from(h.did.filter(([what]) => what === 'look').at(-1)[1]);
   h.touch({ paths: ['/w/harbor'], again: false });
-  h.touch({ paths: ['/w/ropes'], again: false });
   assert.deepEqual([h.timers.length, looks()], [0, 2]);
+  h.touch({ paths: ['/w/ropes'], again: false });
+  h.timers.pop()();
+  assert.deepEqual(last(), ['/w/ropes']);
+  await h.answer(['/w/ropes']);
+  assert.equal(h.timers.length, 0);
   await h.answer(['/w/harbor']);
   assert.equal(h.timers.length, 1);
   h.timers.pop()();
-  assert.deepEqual(Array.from(h.did.filter(([what]) => what === 'look').at(-1)[1]), ['/w/harbor', '/w/ropes']);
+  assert.deepEqual(last(), ['/w/harbor']);
+  // One that never answers: after a minute, or with "Refresh", it is asked again.
+  h.touch({ paths: ['/w/harbor'], again: false });
+  assert.deepEqual([h.timers.length, h.late.length], [0, 1]);
+  h.late.pop()();
+  h.timers.pop()();
+  assert.deepEqual(last(), ['/w/harbor']);
+  h.page.refresh();
+  h.timers.length = 0;
+  h.touch({ paths: ['/w/harbor'], again: false });
+  assert.equal(h.timers.length, 1);
+});
+
+test('a folder that could not be read is named below the list, and looked at once more later', async () => {
+  const h = await boot().two();
+  const looks = () => h.did.filter(([what]) => what === 'look').length;
+  const note = () => h.list.querySelectorAll('.cp-unread').map((el) => el.textContent);
+  const ask = () => { h.timers.length = 0; h.touch({ paths: ['/w/ropes'], again: false }); h.timers.pop()(); };
+  ask();
+  await h.answer([], [{ folder: '/w/ropes', why: 'git status timed out\nmore' }]);
+  assert.deepEqual([note(), h.names(), h.late.length], [['Not looked at: /w/ropes. git status timed out'], ['harbor', 'ropes'], 1]);
+  h.late.pop()();
+  h.timers.pop()();
+  assert.equal(looks(), 3);
+  await h.answer([], [{ folder: '/w/ropes', why: 'git status timed out' }]);
+  assert.deepEqual([note().length, h.late.length], [1, 0], 'once: after that the next change asks, or "Refresh"');
+  ask();
+  h.tell({ row: row('/w/ropes', 5, ['a.txt']) });
+  await h.answer(['/w/ropes']);
+  assert.deepEqual(note(), []);
+  ask();
+  h.answers.pop()({ ok: false, error: 'This window is closed' });
+  await settle();
+  assert.deepEqual(note(), ['Not looked at: /w/ropes. This window is closed']);
+});
+
+test('the title above the changes is the name in the list, also when another folder of that name comes', async () => {
+  const h = await boot().two();
+  const title = () => h.viewer.querySelector('.cp-title').textContent;
+  assert.equal(title(), 'harbor');
+  h.tell({ row: row('/x/harbor', 99, ['c.txt']) });
+  assert.deepEqual([title(), h.names()[0], h.page.project().name], ['w/harbor', 'w/harbor', 'w/harbor']);
 });
 
 test('a folder that is gone while it is open says so', async () => {
