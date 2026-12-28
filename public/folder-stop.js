@@ -16,19 +16,24 @@
   /** sessionBusyState knows only the sessions of this window, the state of the row those of every one, and agents that go on after a turn. */
   const isWorking = ({ sessionId }) => sessionBusyState.get(sessionId) === true || ['running', 'long'].includes(stateForId(sessionId).state);
 
-  /** Also those that a filter of the list leaves out. */
+  const ownOf = (folder) => cachedAllProjects.find((project) => project.projectPath === folder);
+  const treesOf = (folder) => {
+    const key = samePathKey(folder);
+    return cachedAllProjects.filter(({ projectPath }) => WORKTREE_PATH.test(projectPath) && samePathKey(projectPath) !== key && samePathKey(repositoryOf(projectPath)) === key);
+  };
+
+  /** Also those that a filter of the list leaves out. Of a repository that has a header on top only for its worktrees, those in them. */
   function runningIn(folder) {
-    const all = cachedAllProjects.find((project) => project.projectPath === folder)?.sessions || [];
+    const own = ownOf(folder);
+    const all = own ? own.sessions : treesOf(folder).flatMap((project) => project.sessions);
     const sessions = all.filter((session) => isSessionRunning(session.sessionId));
     return { sessions, tasks: [], busy: sessions.filter(isWorking) };
   }
 
   /** What the question says of the sessions in the worktrees of the folder, or ''. */
   function inWorktrees(folder) {
-    const key = samePathKey(folder);
-    const count = cachedAllProjects
-      .filter(({ projectPath }) => WORKTREE_PATH.test(projectPath) && samePathKey(projectPath) !== key && samePathKey(repositoryOf(projectPath)) === key)
-      .reduce((sum, { projectPath }) => sum + runningIn(projectPath).sessions.length, 0);
+    if (!ownOf(folder)) return '';
+    const count = treesOf(folder).reduce((sum, { projectPath }) => sum + runningIn(projectPath).sessions.length, 0);
     return count ? `${count} more ${count === 1 ? 'runs' : 'run'} in its worktrees and ${count === 1 ? 'goes' : 'go'} on.` : '';
   }
 

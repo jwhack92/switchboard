@@ -23,8 +23,9 @@
   function dropAt(e) {
     if (!dragged) return null;
     if (isTop(dragged)) {
-      // Between two boxes it is the one above that counts.
-      const el = [...e.target.closest('.active-cards')?.children || []].findLast((one) => one.getBoundingClientRect().top <= e.clientY);
+      // Between two boxes it is the one above that counts, and in the empty part of the list under them the last one.
+      const box = e.target === list && list.matches('.is-active-view') ? list.querySelector('.active-cards') : e.target.closest('.active-cards');
+      const el = [...box?.children || []].findLast((one) => !ListHand.isGone(one) && one.getBoundingClientRect().top <= e.clientY);
       if (!el || el === dragged) return null;
       const { top, height } = el.getBoundingClientRect();
       return { el, mark: e.clientY - top > height / 2 ? 'after' : 'before' };

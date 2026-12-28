@@ -69,6 +69,7 @@
 .active-cards:not([data-size="large"], [data-size="two"]) .top-head:not(:hover, .has-keyboard) :is(.project-new-btn, .project-more-btn) { opacity: 0.6; }
 #sidebar-content .active-cards:not([data-size="large"], [data-size="two"]) .session-item { padding-left: 12px; }
 .card-side { display: contents; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .line-branch, .line-branch:empty { display: none; }
 
 /* Where a dragged project would go. */
 .card-group { position: relative; }
@@ -108,7 +109,7 @@
 
 /* The name, and beside its first line the state, the marks and the buttons in a box of one width: the lines of the
    name are the same with any of them. How wide that box is, is in active-top.js too (EDGES). */
-#sidebar-content .active-cards { --side: 120px; --side-gap: 10px; }
+#sidebar-content .active-cards { --side: 120px; --side-gap: 10px; --state-w: 52px; }
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row { align-items: flex-start; gap: var(--side-gap); padding: 0 14px; border-radius: 0; background: none; }
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row::before { content: none; }    /* the color of a pin: the header has one */
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-drag-handle { bottom: auto; height: 20px; }
@@ -127,9 +128,23 @@
 .active-cards:is([data-size="large"], [data-size="two"]) :is(.session-time, .session-state),
 .active-cards[data-size="large"] .has-context .handoff-chip,
 .active-cards:is([data-size="large"], [data-size="two"]) .session-pill:is(.attention, .long, .workflow, .agents) { display: none; }
-.card-state { min-width: 0; overflow: hidden; color: var(--c-quiet-78c); font-size: 12.5px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.card-state { display: flex; flex-wrap: wrap; justify-content: flex-end; min-width: 0; height: 20px; overflow: hidden; color: var(--c-quiet-78c); font-size: 12.5px; line-height: 20px; white-space: pre; }
+/* How long is what cannot be guessed. Without room " ago" goes first, below the line, and then the word gets dots. */
+.card-state:has(.state-time) { min-width: 46px; }
+.state-line { display: flex; min-width: 0; max-width: 100%; }
+.state-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.state-time, .state-rest { flex: none; }
 .active-cards:not([data-size="large"], [data-size="two"]) .card-state { display: none; }
-#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) .card-state:not(:empty) { padding: 0 5px; border-radius: 4px; background: var(--c-waiting-fill-77); color: var(--c-on-bright-17); font-weight: 700; line-height: 18px; }    /* so that its words stand there whole beside the buttons */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) .card-state:not(:empty) { padding: 0 5px; border-radius: 4px; background: var(--c-waiting-fill-77); color: var(--c-on-bright-17); height: 18px; font-weight: 700; line-height: 18px; }    /* so that its words stand there whole beside the buttons */
+/* Marks that would leave no room for that wrap out of sight, whole: the details card names them all. One that did not open says so in its marks. */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-side .session-marks:not(:has(.session-unopened)) { flex: 0 0 auto; flex-wrap: wrap; box-sizing: border-box; min-width: 0; max-width: calc(var(--side) - var(--state-w)); height: 20px; overflow: hidden; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-side .session-marks > * { height: 20px; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-side .session-marks:not(:has(.session-unopened))::before { content: ''; height: 20px; margin-right: -6px; }    /* the first one never wraps, so it must not be a mark */
+/* One that needs the user says that whole, and what gives way for the buttons are the marks. */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) .card-side .session-marks { flex-shrink: 100000; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]):is(:hover, .has-keyboard) .card-side .session-marks:not(:has(.session-unopened)) { display: none; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is(:hover, .has-keyboard) .card-state { min-width: 0; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:not([data-state="attention"], [data-state="error"]):is(:hover, .has-keyboard):has(.session-marks > :nth-child(2 of :not(:empty))) .card-state { display: none; }    /* the buttons and the marks have the room */
 
 .card-more { display: none; }
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-more { display: block; color: var(--c-quiet-78c); font-size: 13px; line-height: 18px; }
@@ -217,11 +232,14 @@
 .card-branch { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--c-quiet-72c); text-overflow: ellipsis; white-space: nowrap; }
 .card-branch:empty { display: none; }
 
-/* ---- Two lines: its branch, what it says and its workflows in the second ---- */
+/* ---- Two lines: its branch, what it says and its workflows in the second, if it has any of these ---- */
 #sidebar-content .active-cards[data-size="two"] .session-row { height: 24px; padding-top: 4px; }
 #sidebar-content .active-cards[data-size="two"] .session-drag-handle { top: 4px; }
 #sidebar-content .active-cards[data-size="two"] .session-summary { line-height: 20px; }
 #sidebar-content .active-cards[data-size="two"] .card-more { box-sizing: content-box; display: flex; gap: 8px; height: 17px; margin: 0 14px; padding-bottom: 5px; font-size: 12px; line-height: 17px; }
+/* Nothing for the second line, and none for it. */
+#sidebar-content .active-cards[data-size="two"] .is-bare .session-row { height: 28px; }
+#sidebar-content .active-cards[data-size="two"] .is-bare .card-more { display: none; }
 .card-place { flex: none; max-width: 40%; overflow: hidden; color: var(--c-quiet-72c); text-overflow: ellipsis; white-space: nowrap; }
 .card-place:empty { display: none; }
 .active-cards[data-size="two"] .card-text { flex: 1; }
@@ -243,12 +261,15 @@
   .card-context:has(+ .card-agents:not(:empty)) .card-label { display: none; }    /* its bar says it, and the agents have the room */
 }
 @container sidebar (max-width: 360px) {
-  #sidebar-content .active-cards { --side: 104px; }
+  #sidebar-content .active-cards { --side: 116px; }
   .flows-word { display: none; }    /* what the card says has the room for it */
   .is-line .flow-time { display: none; }
 }
 @container sidebar (max-width: 300px) {
   #sidebar-content .active-cards { --side: 76px; }
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) .card-side .session-marks:not(:has(.session-unopened)) { display: none; }
+  /* The buttons have the room, and the frame says who needs the user. */
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is(:hover, .has-keyboard) .card-state { display: none; }
   .card-context:has(~ .card-branch:not(:empty)) .card-until { display: none; }    /* the bar says how near that is */
   .flow-word, .card-context .card-label { display: none; }
   .is-line .flow-tokens, .is-line .flow-running { display: none; }
@@ -257,7 +278,8 @@
   .flow-time, .flow-running { display: none; }
 }
 @container sidebar (max-width: 240px) {
-  #sidebar-content .active-cards { --side: 44px; --side-gap: 8px; }
+  #sidebar-content .active-cards { --side: 44px; --side-gap: 8px; --state-w: 0px; }
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is(:hover, .has-keyboard) .card-side .session-marks { flex-shrink: 1; }
   .active-cards .card-state { display: none; }
   /* A pill is its sign alone: two letters of a word say nothing. */
   #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-side .session-pill.error .pill-text { display: none; }

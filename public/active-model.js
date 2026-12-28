@@ -20,6 +20,7 @@
   const MORE_PX = 20;        // "and 3 more"
   const CONTEXT_PX = 21;
   const TWO_PX = 46;         // a card of two lines
+  const BARE_PX = 28;        // the same without anything for the second one
   const WORDS_MOST = 20;     // more than that are lines however high the window is
   const ELSE_PX = 65;        // what the count line and the line of all others take, with their edges
   const PINNED_COUNTED = 4;  // more of them do not make the cards small: the list scrolls
@@ -32,6 +33,8 @@
   const cardPx = ({ title, lines, asks, now, next, nowLines = 1, nextLines = 1, context, flows, isLine, isMore }) => CARD_PX + title * TITLE_PX
     + (lines || asks ? SAYS_PX : 0) + (lines + (asks ? 1 : 0)) * LINE_PX + (now ? nowLines * ROW_PX : 0) + (next ? nextLines * ROW_PX : 0) + (now || next ? ROWS_PX : 0)
     + flows * (isLine ? FLOW_LINE_PX : FLOW_PX) + (isMore ? MORE_PX : 0) + (context ? CONTEXT_PX : 0);
+
+  const twoPx = ({ isBare }) => (isBare ? BARE_PX : TWO_PX);
 
   const linesTo = (most) => (card) => card.lines > most && !!(card.lines -= 1);
   const without = (part) => (card) => { const had = card[part]; card[part] = false; return had; };
@@ -64,8 +67,9 @@
    *     held        so many of them are counted in any case: a text that gets a second line changes no other card
    *     now, next   whether it has a line for each; context: whether it has one at its foot, for how full that is and its branch
    *     nowLines, nextLines   how many each needs to stand there whole
+   *     isBare      it has nothing for the second line of a low card
    *     flows       how many workflows run
-   * { size, groups, cards: [{ id, title, lines, asks, now, next, nowLines, nextLines, context, flows, isLine, isMore }] }
+   * { size, groups, cards: [{ id, title, lines, asks, now, next, nowLines, nextLines, context, flows, isLine, isMore, isBare }] }
    *   groups   how many projects have a header
    *   size     'large', 'two' or 'line'. One card alone is never less than two lines: there is always room for it
    *   flows    so many workflows are shown, isLine: with the bar beside the name. isMore: one line stands for the rest
@@ -75,8 +79,8 @@
     const count = cards.length;
     const groups = new Set(cards.map(({ group }, i) => group ?? i)).size;
     const frame = framePx(groups, count);
-    const all = cards.map(({ id, title = 1, lines = 0, held = 0, asks = false, now = false, next = false, context = false, flows = 0 }) => ({
-      id, title, lines: Math.min(Math.max(lines, held), SAYS_MOST), asks, now, next, nowLines: 1, nextLines: 1, context, flows: Math.min(flows, FLOWS_MOST), isLine: false, isMore: flows > FLOWS_MOST,
+    const all = cards.map(({ id, title = 1, lines = 0, held = 0, asks = false, now = false, next = false, context = false, flows = 0, isBare = false }) => ({
+      id, title, lines: Math.min(Math.max(lines, held), SAYS_MOST), asks, now, next, nowLines: 1, nextLines: 1, context, flows: Math.min(flows, FLOWS_MOST), isLine: false, isMore: flows > FLOWS_MOST, isBare,
     }));
     if (count > WORDS_MOST) return { size: 'line', groups, cards: all };
     const over = () => frame + sum(all.map(cardPx)) > room;
@@ -122,13 +126,13 @@
       }
       return { size: 'large', groups, cards: all };
     }
-    return { size: count === 1 || frame + count * TWO_PX <= room ? 'two' : 'line', groups, cards: all };
+    return { size: count === 1 || frame + sum(all.map(twoPx)) <= room ? 'two' : 'line', groups, cards: all };
   }
 
   /** What the cards and their headers take of the height of the list. Nothing for those of one line, which are rows and heads as the others. */
   function pxOf({ size, groups, cards }) {
     if (size !== 'large' && size !== 'two') return 0;
-    return framePx(groups, cards.length) + (size === 'large' ? sum(cards.map(cardPx)) : TWO_PX * cards.length);
+    return framePx(groups, cards.length) + (size === 'large' ? sum(cards.map(cardPx)) : sum(cards.map(twoPx)));
   }
 
   // Of the usual font, for a page that cannot be measured.
@@ -170,7 +174,7 @@
 
   // --- The order: one flat list of sessions, and the projects by the place of their first one ---
 
-  /** [{ key, ids }], for ids in their order. keyOf(id): of which project it is. */
+  /** [{ key, ids }], for ids in their order. keyOf(id): of which project it is, '' for one that this window does not know. */
   function groupsOf(ids, keyOf) {
     const groups = new Map();
     for (const id of ids) {
@@ -181,7 +185,7 @@
     return [...groups.values()];
   }
 
-  /** The kept order with the ids that are shown here in another one. What only another window shows stays after the one it stands after. */
+  /** The kept order with those of its ids in another one. What is not among them stays after the one it stands after. */
   function reordered(kept, next) {
     const here = new Set(next);
     const head = [];
@@ -194,8 +198,6 @@
     return [...head, ...next.flatMap((id) => parts.get(id) || [])];
   }
 
-  const flat = (groups) => groups.flatMap(({ ids }) => ids);
-
   function movedIn(list, what, over, after) {
     const [from, to] = [list.indexOf(what), list.indexOf(over)];
     if (from < 0 || to < 0 || from === to) return list;
@@ -204,17 +206,20 @@
     return rest;
   }
 
+  /** The groups of all whose project is known, shown here or not: so the projects have one order in all windows, and stay where they are when a card comes or goes. */
+  const groupsIn = (kept, keyOf) => groupsOf(kept.filter(keyOf), keyOf);
+  const written = (kept, groups) => reordered(kept, groups.flatMap(({ ids }) => ids));
+
   /**
    * The order after a move by hand. It is written by projects then: else a first session that goes down in its
    * project could take the project along.
-   *   kept, shown   the order as it was, and the ids this window shows
+   *   kept          the order as it was
    *   move(groups)  gives them another order. Nothing is written when it is the one they had
    */
-  function afterMove({ kept, shown, keyOf }, move) {
-    const here = new Set(shown);
-    const groups = groupsOf(kept.filter((id) => here.has(id)), keyOf);
-    const next = flat(move(groups));
-    return next.join() === flat(groups).join() ? kept : reordered(kept, next);
+  function afterMove({ kept, keyOf }, move) {
+    const groups = groupsIn(kept, keyOf);
+    const next = written(kept, move(groups));
+    return next.join() === written(kept, groups).join() ? kept : next;
   }
 
   /** A session right before or after another one of its project. */
@@ -235,11 +240,12 @@
    *   drawn    the cards this window has, or null before it had any. The order is one for all windows, and not
    *            all have the same cards (unread is each window's own): each takes away only those it had itself,
    *            and one that another window took away goes back to where it stands here
-   *   keyOf(id) of which project it is: the first session of one can go, and the project keeps its place
+   *   keyOf(id) of which project it is, also for one that has no card here: the first session of a project can go,
+   *            and the project keeps its place
    *   runs(id) whether it runs: right after a /clear such a one is not in the list for a moment, and comes back
-   * { kept, order }: what to keep, and those to draw
+   * { kept, order }: what to keep, and those to draw, project by project
    */
-  function orderOf({ kept, active, settled = true, priorOf = () => [], drawn = null, keyOf = null, runs = () => false }) {
+  function orderOf({ kept, active, settled = true, priorOf = () => [], drawn = null, keyOf = () => 'one', runs = () => false }) {
     const now = new Set(active);
     let next = [...kept];
     const fresh = [];
@@ -251,16 +257,20 @@
     }
     (drawn || []).forEach((id, i) => {
       if (!now.has(id) || next.includes(id)) return;
-      const over = drawn.slice(0, i).findLast((one) => next.includes(one));
-      next.splice(next.indexOf(over) + 1, 0, id);
+      // Among those of its project, also where all of them are only in another window: else it takes the project along.
+      const isOwn = (one) => next.includes(one) && keyOf(one) === keyOf(id);
+      const over = drawn.slice(0, i).findLast(isOwn);
+      const under = over ? null : next.find(isOwn);
+      const last = over || drawn.slice(0, i).findLast((one) => next.includes(one));
+      next.splice(under ? next.indexOf(under) : next.indexOf(last) + 1, 0, id);
     });
     if (settled) {
       const stays = (id) => now.has(id) || runs(id) || (drawn && !drawn.includes(id));
-      if (keyOf && !next.every(stays)) next = reordered(next, flat(groupsOf(next.filter((id) => now.has(id) || drawn?.includes(id)), keyOf)));
+      if (!next.every(stays)) next = written(next, groupsIn(next, keyOf));
       next = next.filter(stays);
     }
     next = [...next, ...fresh].slice(-KEPT_MOST);
-    return { kept: next, order: next.filter((id) => now.has(id)) };
+    return { kept: next, order: written(next, groupsIn(next, keyOf)).filter((id) => now.has(id)) };
   }
 
   const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -296,6 +306,12 @@
     if (st.state === 'ready') return !usedMs ? 'Finished' : nowMs - usedMs < 60000 ? 'Just finished' : `Finished ${ago(usedMs, nowMs)} ago`;
     if (st.state === 'idle') return 'Idle';
     return st.state ? upper(st.state) : 'Ended';
+  }
+
+  /** The same in its parts: [word, time, rest]. Where there is no room the rest goes first, then the word gets dots: "Fin… 12m". */
+  function stateParts(words) {
+    const [, word, time = '', rest = ''] = /^(.*?)( \d+\w+)?( ago| at work)?$/.exec(words);
+    return [word, time, rest];
   }
 
   /**
@@ -385,7 +401,7 @@
   const agentsText = (st) => (st.agents > 0 ? count(st.agents, 'agent') : '');
 
   const api = {
-    planOf, pxOf, linesGuessed, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, groupsOf, moveSession, moveGroup, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, flowTokens, spanText, agentsText, WORDS_MOST,
+    planOf, pxOf, linesGuessed, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, groupsOf, moveSession, moveGroup, othersLabel, foundText, stateWords, stateParts, saysOf, askedOf, flowsText, flowText, flowTokens, spanText, agentsText, WORDS_MOST,
   };
   if (typeof window !== 'undefined') window.ActiveModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

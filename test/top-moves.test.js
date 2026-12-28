@@ -47,7 +47,7 @@ function boot() {
   const folder = box(add(list, 'project-group', { projectPath: '/w/one' }), 400, 30);
   const folderHead = add(folder, 'project-header');
   const drag = (type, el, clientY = 0) => page.dispatch(el, { type, clientY, dataTransfer: { setData() {} } });
-  return { page, seen, tops, folderHead, cards, drag };
+  return { page, seen, tops, folderHead, cards, list, drag };
 }
 
 test('a project is dragged by its header, and can be taken back', () => {
@@ -70,6 +70,31 @@ test('between two projects it goes under the one above', () => {
   drag('dragstart', three.head);
   drag('drop', cards, 104);
   assert.deepEqual([seen.put, one.group.className], [[['/w/three', '/w/one', true]], 'card-group']);
+});
+
+test('in the empty part of the list under them it goes behind the last one, but not in All', () => {
+  const { seen, tops: [one, , three], list, drag } = boot();
+  drag('dragstart', one.head);
+  assert.equal(drag('dragover', list, 700).defaultPrevented, false, 'the folders stand there');
+  list.className = 'is-active-view';
+  assert.equal(drag('dragover', list, 700).defaultPrevented, true);
+  assert.ok(three.group.classList.contains('drop-after'));
+  drag('drop', list, 700);
+  assert.deepEqual(seen.put, [['/w/one', '/w/three', true]]);
+});
+
+test('one that has ended and waits for the pointer to leave is no neighbor', () => {
+  const { page, seen, tops: [one, two, three], drag } = boot();
+  for (const row of two.rows) row.className += ' held-gone';
+  one.head.focus();
+  page.press('ArrowDown', { altKey: true });
+  drag('dragstart', three.head);
+  drag('drop', two.head, 112);
+  three.rows[1].className += ' held-gone';
+  three.rows[0].tabIndex = 0;
+  three.rows[0].focus();
+  page.press('ArrowDown', { altKey: true });
+  assert.deepEqual(seen.put, [['/w/one', '/w/three', true], ['/w/three', '/w/one', true]]);
 });
 
 test('a project on top goes to no folder of the list, and a folder not between those on top', () => {

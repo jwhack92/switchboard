@@ -91,9 +91,20 @@ test('a session in a worktree stands under the header of its repository, also wh
   assert.deepEqual(boot({ projects: [...PROJECTS(), night], running: ['run', 'n', 'a'] }).groups(), ['live 2: run n', 'shop: a']);
   const page = boot({ projects: [night], running: ['n'] });
   const bound = [];
-  page.context.bindHeaderButtons = (head, { projectPath, sessions }) => bound.push([head.id, projectPath, sessions.length]);
+  page.context.bindHeaderButtons = (head, { projectPath, sessions }) => bound.push([head.id, projectPath, sessions.map(({ sessionId }) => sessionId).join()]);
   page.draw();
-  assert.deepEqual([page.groups(), bound], [['live: n'], [['ah-' + page.context.folderId('/w/live'), '/w/live', 0]]]);
+  assert.deepEqual([page.groups(), bound], [['live: n'], [['ah-' + page.context.folderId('/w/live'), '/w/live', 'n']]], 'what its menu is for are those in the worktree');
+});
+
+test('one line says the worktree or the branch behind the name, also of more sessions than cards are made for', async () => {
+  const night = project('/w/live/.claude/worktrees/night', ['n'], 1);
+  const places = (page) => page.list.querySelectorAll('.group-cards .line-branch').map((el) => el.textContent);
+  const page = sized({ projects: [...PROJECTS(), night], running: ['run', 'n', 'a'], stored: { othersOpen: '1' } });
+  assert.deepEqual([page.size(), places(page)], ['line', ['', 'night', '']]);
+  assert.equal(page.part('n', '.session-summary').nextElementSibling.className, 'card-side', 'on a card it stands with what is beside the name');
+  const names = Array.from({ length: 22 }, (_, i) => `m${i}`);
+  const many = boot({ projects: [project('/w/live', names, 0), night], running: [...names, 'n'] });
+  assert.deepEqual([places(many).length, places(many).at(-1)], [23, 'night']);
 });
 
 test('two projects of one name are told apart', () => {
@@ -188,6 +199,13 @@ test('while the pointer is on the list no card comes or goes', () => {
   assert.deepEqual(page.cards(), ['a', 'old']);
 });
 
+test('a project whose worktree has a color of its own has one all the same', () => {
+  const night = '/w/live/.claude/worktrees/night';
+  const PinColors = { ofFolder: (path) => (path === night ? 'red' : null), cssOf: (id) => id, dressRow() {}, dressFolder() {}, refresh() {} };
+  const page = boot({ projects: [project(night, ['n'], 1)], running: ['n'], PinColors });
+  assert.equal(page.list.querySelector('.card-group').dataset.hue, '1');
+});
+
 test('while the pointer is on the list no project comes or goes either, and the counts say what stands there', () => {
   const page = boot({ running: ['run', 'a'], performance: { now: () => 60000 } });
   page.over(true);
@@ -239,6 +257,30 @@ test('a project keeps its place when its first session ends', () => {
   const page = boot({ running: ['run', 'a', 'old'], performance: { now: () => 60000 } });    // after the start
   page.end('run');
   assert.deepEqual(page.groups(), ['live: old', 'shop: a']);
+});
+
+test('after a start a project stands where it did, also when the session it stood there for has gone', () => {
+  const projects = PROJECTS();
+  const known = new Map(projects.flatMap(({ projectPath, sessions }) => sessions.map((session) => [session.sessionId, { ...session, projectPath }])));
+  const page = boot({ projects, sessionMap: known, running: ['a', 'old'], stored: { activeOrder: JSON.stringify(['run', 'a', 'old']) }, performance: { now: () => 60000 } });
+  assert.deepEqual(page.groups(), ['live: old', 'shop: a']);
+});
+
+test('two windows with other cards have the projects in one order, and one that ends moves no other', () => {
+  const projects = PROJECTS();
+  const stored = {};
+  const options = { projects, stored, performance: { now: () => 60000 }, sessionMap: new Map(projects.flatMap(({ projectPath, sessions }) => sessions.map((session) => [session.sessionId, { ...session, projectPath }]))) };
+  const one = boot({ ...options, running: ['run', 'a', 'x'], responseReadySessions: new Set(['run']) });
+  const two = boot({ ...options, running: ['run', 'a', 'x'] });
+  const draw = () => { for (const page of [one, two, one, two]) page.draw(); };
+  for (const page of [one, two]) page.context.activePtyIds.delete('run');    // unread in the first window only
+  draw();
+  for (const page of [one, two]) page.context.activePtyIds.add('old');
+  draw();
+  assert.deepEqual([one.groups(), two.groups()], [['live 2: run old', 'shop: a', 'docs: x'], ['live: old', 'shop: a', 'docs: x']]);
+  for (const page of [one, two]) page.context.activePtyIds.delete('x');
+  draw();
+  assert.deepEqual([one.groups(), two.groups()], [['live 2: run old', 'shop: a'], ['live: old', 'shop: a']]);
 });
 
 test('a start that does not know yet what runs loses no place', () => {
@@ -649,6 +691,14 @@ function withState(texts, more = {}) {
     room: () => [Number(kept('--lines')), ...['.card-now', '.card-next'].map((name) => { const row = page.part('run', name); return row.hidden ? null : row.classList.contains('is-empty') ? '-' : row.lastElementChild.textContent; })],
   });
 }
+test('of two lines a card without words has only the first, once they were looked for', async () => {
+  const bare = (page) => ['run', 'a'].map((id) => page.byId(`si-${id}`).classList.contains('is-bare'));
+  const page = sized({ stateForSession: () => ({ state: 'idle' }), stateForId: () => ({ state: 'idle' }), api: { sessionNow: async (id) => (id === 'run' ? NOW : null), sessionBranch: async () => null } }, 225);
+  const before = bare(page);
+  await readWords();
+  assert.deepEqual([page.fit(), page.size(), before, bare(page)], [2 * 39 + 46 + 28, 'two', [false, false], [false, true]]);
+});
+
 test('a long Next has the lines it needs, and what is short has one', async () => {
   const next = 'Switch on the weekly check of the export before Sunday evening, or say why not';
   const page = withTexts({ run: { ...TEXT, next }, a: TEXT });
@@ -822,7 +872,7 @@ test('what stands beside a name is as wide as the measured names leave it', () =
   const rules = [];
   for (const part of css.split('@container sidebar ')) {
     const most = Number(/^\(max-width: (\d+)px\)/.exec(part)?.[1] || Infinity);
-    const rule = /\.active-cards \{ --side: (\d+)px;(?: --side-gap: (\d+)px;)? \}/.exec(part);
+    const rule = /\.active-cards \{ --side: (\d+)px;(?: --side-gap: (\d+)px;)?(?: --state-w: \d+px;)? \}/.exec(part);
     if (!rule) continue;
     side = Number(rule[1]);
     gap = Number(rule[2] || gap);
@@ -831,4 +881,19 @@ test('what stands beside a name is as wide as the measured names leave it', () =
   assert.equal(rules.length, edges.length);
   assert.deepEqual(edges.map(([, px]) => px), rules.map(([, px]) => px));
   assert.deepEqual(edges.map(([from]) => from - 1).slice(0, -1), rules.slice(1).map(([most]) => most));
+});
+
+test('the state is a word, its number, and what can go: the number is never what is cut off', async () => {
+  const page = sized({ projects: [project('/w/live', ['run'], 0), project('/w/shop', ['a'], 0.2)], stateForSession: ({ sessionId }) => ({ state: sessionId === 'a' ? 'ready' : 'attention' }) });
+  const parts = (id) => ['.state-word', '.state-time', '.state-rest'].map((name) => page.part(id, name)?.textContent || null);
+  assert.deepEqual([parts('a'), parts('run')], [['Finished', ' 12m', ' ago'], ['Needs you', null, null]]);
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/active-top.css'), 'utf8');
+  assert.match(css, /\n\.card-state \{[^}]*flex-wrap: wrap;[^}]*height: 20px; overflow: hidden;/, '" ago" goes below the line, whole');
+  assert.match(css, /\n\.state-time, \.state-rest \{ flex: none; \}/);
+  // "Needs you" takes 72 px and the two buttons 40. Where both do not fit, the words go: the frame says it.
+  const narrow = css.split('@container sidebar (max-width: 300px)');
+  for (const [, side] of narrow[0].matchAll(/--side: (\d+)px/g)) assert.ok(side >= 72 + 40, `${side} px`);
+  assert.match(narrow[1], /^ \{[^@]*:is\(:hover, \.has-keyboard\) \.card-state \{ display: none; \}/);
+  // And what gives way for them are the marks.
+  assert.match(narrow[0], /\.card:is\(\[data-state="attention"\], \[data-state="error"\]\):is\(:hover, \.has-keyboard\) \.card-side \.session-marks:not\(:has\(\.session-unopened\)\) \{ display: none; \}/);
 });

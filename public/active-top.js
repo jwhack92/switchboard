@@ -15,7 +15,7 @@
 // The header of a project has a color, which is given to it with its first card, and kept for all windows;
 // a ninth one takes that of the project whose card is longest ago. The same color has the small square
 // before the project in All. A worktree is of the project it was made in, and its name stands at the foot
-// of its card, as does the branch where that tells two sessions of one project apart.
+// of its card, or behind the name of a line, as does the branch where that tells two sessions of one project apart.
 //
 // A card is as high as what is in it. That is looked at only when a session or a workflow comes or
 // goes, a session asks, fails, begins or ends its turn, a new text about it was written, the pinned
@@ -204,9 +204,10 @@
   let isSettled = false;      // the places of those that did not come back after the start were given up
   let staysId = null;         // the card of one that is not active any more, but on screen
   let known = new Map();      // the projects of the list: key -> the one its folder has there
+  let inTrees = new Map();    // key -> the sessions in its worktrees
 
-  /** The project of a header. Of one whose worktree alone is known there is no more than its folder. */
-  const projectOf = (path) => known.get(projectKey(path)) || { projectPath: repositoryOf(path), sessions: [] };
+  /** The project of a header. Where the list has only worktrees of it, their sessions are what "Archive all" is for. */
+  const projectOf = (path) => known.get(projectKey(path)) || { projectPath: repositoryOf(path), sessions: inTrees.get(projectKey(path)) || [] };
 
   function isActive(session) {
     // Its star is no reason: a pinned one that does not run has a line under the cards.
@@ -225,7 +226,12 @@
   function take(projects, { filtered, resort }) {
     staysId = null;
     isFiltered = filtered;
-    known = new Map(projects.filter(({ projectPath }) => projectKey(projectPath) === samePathKey(projectPath)).map((project) => [projectKey(project.projectPath), project]));
+    [known, inTrees] = [new Map(), new Map()];
+    for (const project of projects) {
+      const key = projectKey(project.projectPath);
+      if (key === samePathKey(project.projectPath)) known.set(key, project);
+      else inTrees.set(key, [...inTrees.get(key) || [], ...project.sessions]);
+    }
     const [active, pinned] = [new Map(), new Map()];    // session -> the path of its folder
     for (const { projectPath, sessions } of projects) {
       for (const session of sessions) {
@@ -245,9 +251,7 @@
     const started = new Map([...activePtyIds, ...pendingSessions.keys()].map((id, i) => [id, i]));
     const ids = [...byId.keys()].sort((a, b) => (started.get(a) ?? -1) - (started.get(b) ?? -1));
     const settled = performance.now() > STARTS_MS;
-    // Also of one that goes now, as it was when it was drawn.
-    const wasIn = pathOf;
-    const keyOf = (id) => projectKey(byId.has(id) ? active.get(byId.get(id)) : wasIn.get(id));
+    const keyOf = (id) => (byId.has(id) ? projectKey(active.get(byId.get(id))) : keyOfId(id));
     const { kept, order } = Model.orderOf({
       kept: before, active: ids, settled, priorOf: ListHand.priorIds, drawn: settled && !isSettled ? null : [...drawnIds], keyOf, runs: (id) => activePtyIds.has(id),
     });
@@ -265,11 +269,11 @@
       parts.push(box);
     };
     pathOf = new Map(order.map((id) => [id, active.get(byId.get(id))]));
-    giveHues([...pathOf.values()]);
     const groups = Model.groupsOf(order, keyOf).map(({ ids }) => ({ ids, path: projectOf(pathOf.get(ids[0])).projectPath }));
+    giveHues(groups.map(({ path }) => path));
     const names = window.ListViews.shortLabels(new Map(groups.map(({ path }) => [path, listedFolderName(path)])));
     // In All too, for Active can be a click away: so nothing but the size changes then.
-    const buildOne = order.length <= Model.WORDS_MOST ? buildCard : buildSessionItem;
+    const buildOne = order.length <= Model.WORDS_MOST ? buildCard : buildLine;
     part('active-top', 'active-cards', groups.map(({ ids, path }) => buildGroup(path, names.get(path), ids.map((id) => buildOne(byId.get(id))))));
     const cards = parts[0]?.id === 'active-top' ? parts[0].firstElementChild : null;
     // fit() says how large they are, and may have to wait for the pointer.
@@ -313,6 +317,8 @@
   // --- A card ---
 
   let pathOf = new Map();     // session id -> the path of its folder, for the cards as last drawn
+  /** Of any session that this window knows, '' for others: also of one that has just gone, or that has a card only in another window. */
+  const keyOfId = (id) => projectKey(pathOf.get(id) || sessionMap.get(id)?.projectPath);
   const facts = new Map();    // session id -> { now, question, branch, isWorktree, key, askedMs, state, hasContext, readIn, isAtWork, overMs }: readIn is the phase its words were read in
   const factsOf = (id) => {
     if (!facts.has(id)) facts.set(id, { now: null, question: '', branch: '', isWorktree: false, key: '', askedMs: 0, state: '', hasContext: false, readIn: '', isAtWork: false, overMs: 0 });
@@ -322,12 +328,21 @@
 
   // What each card has room for (planOf). fit() makes it, and all cards are drawn by it.
   let plan = { size: '', key: '', groups: 0, cards: [], byId: new Map() };
-  const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, nowLines: 1, nextLines: 1, context: true, flows: 0, isLine: false, isMore: false };
+  const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, nowLines: 1, nextLines: 1, context: true, flows: 0, isLine: false, isMore: false, isBare: false };
   /** After a /clear the card is that of the session before until the next plan. */
   const roomOf = (id) => plan.byId.get(id) || plan.byId.get(ListHand.priorIds(id).findLast((old) => plan.byId.has(old))) || NO_ROOM;
 
-  function buildCard(session) {
+  /** A row under the line of its project. Its worktree or branch stands behind its name, as the folder does in other rows. */
+  function buildLine(session) {
     const item = buildSessionItem(session);
+    const where = make('span', 'session-folder line-branch');
+    say(where, branchWords(session.sessionId));
+    item.querySelector('.session-summary').after(where);
+    return item;
+  }
+
+  function buildCard(session) {
+    const item = buildLine(session);
     item.classList.add('card');
     // All that stands beside the name, in a box of one width: the name has the same lines with any of it.
     const row = item.querySelector('.session-row');
@@ -393,8 +408,8 @@
     const text = textOf(session);
     const find = (className) => item.querySelector('.' + className);
     paintState(item, st, session);
-    // With two lines there is no foot, and it stands before what the card says.
-    for (const part of ['card-branch', 'card-place']) say(find(part), branchWords(id));
+    // With two lines there is no foot, and it stands before what the card says. In one line it is behind the name.
+    for (const part of ['card-branch', 'card-place', 'line-branch']) say(find(part), branchWords(id));
     setVar(item, '--title', room.title);
     setVar(item, '--lines', room.lines + (room.asks ? 1 : 0));
     setVar(item, '--says', Math.min(3, room.lines + (room.asks ? 1 : 0)));
@@ -410,6 +425,7 @@
       say(row.lastElementChild, words);
     }
     find('card-foot').hidden = !room.context;
+    item.classList.toggle('is-bare', room.isBare);
     paintContext(item, id);
     item.classList.toggle('has-context', room.context && !find('card-context').hidden);
     paintFlows(item, st, room);
@@ -510,10 +526,18 @@
   function paintState(item, st, session) {
     const el = item.querySelector('.card-state');
     if (!el || !session) return;
-    say(el, Model.stateWords(st, {
+    const words = Model.stateWords(st, {
       pill: SessionState.pillFor(st), sinceMs: SessionState.turnOf(sessionSignals.get(session.sessionId)).sinceMs,
       usedMs: SidebarModel.usedMs(session), nowMs: Date.now(), ago: SidebarModel.ageText,
-    }));
+    });
+    if (el.textContent === words) return;
+    el.replaceChildren();
+    if (!words) return;
+    const [word, time, rest] = Model.stateParts(words);
+    const line = make('span', 'state-line', el);
+    make('span', 'state-word', line, word);
+    if (time) make('span', 'state-time', line, time);
+    if (rest) make('span', 'state-rest', el, rest);
   }
 
   function paintContext(item, id) {
@@ -654,7 +678,7 @@
   // --- The size ---
 
   // What the words of a card leave at both sides, and what the first line of its name leaves for what stands beside it, with the gap: by the width of the sidebar (active-top.css).
-  const EDGES = [{ from: 361, px: 46, sidePx: 130 }, { from: 301, px: 46, sidePx: 114 }, { from: 241, px: 46, sidePx: 86 }, { from: 0, px: 26, sidePx: 52 }];
+  const EDGES = [{ from: 361, px: 46, sidePx: 130 }, { from: 301, px: 46, sidePx: 126 }, { from: 241, px: 46, sidePx: 86 }, { from: 0, px: 26, sidePx: 52 }];
   const TAG_PX = 46;    // Now and Next have it before their words, with the gap
   const FOLDER_UNDER_PX = 300;    // a row has the name of its folder under its own there (list-views.css)
 
@@ -686,7 +710,7 @@
     const session = sessionMap.get(id);
     const name = item.querySelector('.session-summary');
     const title = name ? Math.max(1, Math.min(2, linesOf(name.textContent, 'title', widthPx, sidePx))) : roomOf(id).title;    // none while it is typed
-    if (!session || session.type === 'terminal') return { id, group, title, context: hasBranch, key: [id, group, title, hasBranch] };
+    if (!session || session.type === 'terminal') return { id, group, title, context: hasBranch, isBare: !hasBranch, key: [id, group, title, hasBranch] };
     const st = stateForSession(session);
     const fact = factsOf(id);
     fact.hasContext ||= !!(typeof handoffContextFill === 'function' && handoffContextFill(id));
@@ -701,6 +725,8 @@
     const phase = Model.phaseOf(st);
     return {
       id, group, title, context: fact.hasContext || hasBranch, flows: list.length,
+      // While nobody has looked for its words it is not known.
+      isBare: !hasBranch && !says && !list.length && !!fact.readIn,
       ...(text ? { lines: Math.max(1, needed), held: 2, now: hasNow, next: !!text.next, nowLines: rowLines(goesOn), nextLines: rowLines(text.next) } : Model.linesFor(needed, hasAsked)),
       // Without how many agents are at work, and without what it says while it works: that changes all the time.
       key: [id, group, title, hasBranch, text?.atMs || 0, phase, hasNow, phase === 'attention' ? fact.question : '', st.errorText || '', text ? '' : [fact.readIn, !!says, hasAsked], fact.hasContext, ...list.map((flow) => flow.id)],
@@ -795,7 +821,7 @@
 
   // --- The order by hand (list-hand.js has the drag and the keys) ---
 
-  const onPage = () => ({ kept: readList(ORDER_KEY), shown: [...drawnIds], keyOf: (id) => projectKey(pathOf.get(id)) });
+  const onPage = () => ({ kept: readList(ORDER_KEY), keyOf: keyOfId });
   /** Puts a card right before or after another one of its project, or a project beside another one. The answer takes it back, or is null when nothing moved. */
   const put = (id, overId, after) => keepOrder(Model.moveSession(onPage(), id, overId, after));
   const putProject = (path, overPath, after) => keepOrder(Model.moveGroup(onPage(), projectKey(path), projectKey(overPath), after));

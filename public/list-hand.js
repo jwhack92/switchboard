@@ -195,10 +195,12 @@
 
   // --- The keys ---
 
+  /** One that has ended, a session or all those of a project on top, and only waits for the pointer to leave: nothing can stand beside it. */
+  const isGone = (el) => (el.matches('.card-group') ? !el.querySelector('.session-item:not(.held-gone)') : el.matches('.held-gone'));
   /** The nearest one of the same kind on that side that can be seen. */
   function neighbour(el, down, selector) {
     let next = el;
-    do next = down ? next.nextElementSibling : next.previousElementSibling; while (next && !next.matches(selector));
+    do next = down ? next.nextElementSibling : next.previousElementSibling; while (next && (!next.matches(selector) || isGone(next)));
     return next;
   }
 
@@ -302,5 +304,5 @@
     if (isOn() && typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' }); // app.js may not have run yet, and draws it then
   });
 
-  Object.assign(api, { places, priorIds, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder, moveTop });
+  Object.assign(api, { places, priorIds, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder, moveTop, isGone });
 })();

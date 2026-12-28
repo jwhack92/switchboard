@@ -61,6 +61,14 @@ test('stop all: one that works in another window is said to work, and one whose 
   assert.deepEqual(page.asked[0].busy, ['a', 'b']);
 });
 
+test('stop all: a repository that is in the list only for its worktrees stands on top for these, and stops them', async () => {
+  const worktrees = [{ projectPath: '/w/far/.claude/worktrees/one', sessions: [{ sessionId: 'd' }, { sessionId: 'e' }] }];
+  const page = bootStop({ running: ['a', 'd'], worktrees });
+  assert.equal(page.item('/w/far').hint, '1 running');
+  await page.item('/w/far').onClick();
+  assert.deepEqual([page.said, page.stopped], [[''], ['d']]);
+});
+
 test('stop all: the question says what goes on in the worktrees of the folder, which stand under it in the list', async () => {
   const at = (path, ...ids) => ({ projectPath: path, sessions: ids.map((sessionId) => ({ sessionId })) });
   const worktrees = [at('/w/harbor/.claude/worktrees/one', 'd', 'e'), at('/w/harbor/.claude/worktrees/one/.claude/worktrees/in', 'f'), at('/w/other/.claude/worktrees/two', 'g')];

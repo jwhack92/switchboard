@@ -53,13 +53,15 @@ test('each rule finds what it is for', () => {
 test('a project stands on top once, over its own sessions, and where its first one does in the kept order', () => {
   const two = (more) => good({ ...boxes(['harbor', 'a', 'd'], ['pier', 'b']), order: ['a', 'b', 'd'], actives: ['a', 'b'], belongs: ['a', 'b', 'd'], drawn: ['a', 'b', 'd', 'p'], ...more });
   assert.deepEqual(rules(two()), [], 'the last of the kept order stands in its project');
+  const away = { order: ['x', 'b', 'a', 'd'] };
+  assert.deepEqual([rules(two(away)), rules(two({ ...away, of: { ...OF, x: undefined } }))], [[], ['the cards are not in the order that was kept']], 'also where another window alone shows the first one');
   assert.deepEqual(rules(two(boxes(['pier', 'b'], ['harbor', 'a', 'd']))), ['the cards are not in the order that was kept']);
   assert.deepEqual(rules(two(boxes(['harbor', 'a'], ['pier', 'b'], ['harbor', 'd']))), ['a project has two headers on top', 'the cards are not in the order that was kept']);
   const { groups } = boxes(['harbor', 'a', 'd'], ['pier', 'b']);
   assert.deepEqual(rules(two({ groups: [...groups, { key: 'site', count: '', ids: [] }] })), ['a header on top with no card']);
   assert.deepEqual(rules(two({ groups: [{ ...groups[0], count: '' }, groups[1]] })), ['a header counts its cards wrong']);
   assert.deepEqual(rules(two({ groups: [groups[0], { ...groups[1], count: '1' }] })), ['a header counts its cards wrong']);
-  assert.deepEqual(rules(two({ of: { ...OF, d: 'pier' } })), ['a card under the header of another project']);
+  assert.deepEqual(rules(two({ of: { ...OF, d: 'pier' }, order: ['a', 'd', 'b'] })), ['a card under the header of another project']);
 });
 
 test('while the pointer is on the list what is new waits, but no session is there twice', () => {
@@ -78,9 +80,9 @@ test('two windows have the cards that both have in one order', () => {
   const [harbor, pier, site] = [['harbor', 'a'], ['pier', 'b'], ['site', 'c']];
   assert.deepEqual(judgeOrders([good(), other([harbor, site])]), []);
   assert.equal(judgeOrders([good(), other([site, harbor, pier])]).length, 1, 'the same cards, and the projects in another order');
-  assert.deepEqual(judgeOrders([good(), other([site, harbor])]), [], 'with other cards a project can stand elsewhere');
+  assert.equal(judgeOrders([good(), other([site, harbor])]).length, 1, 'with other cards too');
   const two = good(boxes(['harbor', 'a', 'd'], pier));
-  assert.equal(judgeOrders([two, other([['harbor', 'd', 'a']])]).length, 1, 'those of one project do not');
+  assert.equal(judgeOrders([two, other([['harbor', 'd', 'a']])]).length, 1, 'those of one project');
   assert.deepEqual(judgeOrders([good(), null, other([site, harbor, pier], { isHeld: true })]), []);
 });
 
@@ -99,7 +101,8 @@ test('a card keeps its place, and in a step that does not touch the list its hei
   assert.deepEqual(places(now(['harbor', 'd'], pier, site), { goesOn: (id) => id === 'd' }), [], 'after a /clear it has the place of a');
   assert.deepEqual(places(now(['harbor', 'a', 'd'], pier, site), {}, good({ order: ['a', 'd', 'b', 'c'] })), [], 'another window has it already');
   const was = good({ ...boxes(pier, ['harbor', 'd']), order: ['a', 'b', 'd'] });
-  assert.deepEqual(places(now(['harbor', 'a', 'd'], pier), {}, was), [], 'one that comes back to its place takes its project there');
+  assert.deepEqual(places(now(['harbor', 'a', 'd'], pier), {}, was), ['a card left its place'], 'one that comes back takes its project nowhere: it stood there for it already');
+  assert.deepEqual(places(now(['harbor', 'd'], pier, site), {}, good({ ...boxes(pier, site), order: ['a', 'b', 'c'] })), [], 'nor is that the last place for one that has a card in another window');
   const higher = good({ cards: [card('a', 0, { height: 138 }), card('b', 1), card('c', 2)] });
   assert.deepEqual(places(higher, still), ['a card moved by itself']);
   assert.deepEqual(places(higher), [], 'somebody did something there');
