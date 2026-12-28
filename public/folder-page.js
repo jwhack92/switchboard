@@ -10,7 +10,6 @@
 //   FolderPage.refresh()      the lists were read or drawn again
 //   FolderPage.screenChanged()     another session is the active one: the files beside the page stay the page's
 //   FolderPage.folderOfPanel(id)   the folder the file panel shows for this page, or ''
-//   FolderPage.dressCard(card, path)   the name of the project on a card becomes a button to its page
 //   FolderPage.paint(mark, path)   gives an element the color of a project
 //   FolderPage.ways()         { path, name, where } of each page there is, for the quick switcher
 //
@@ -427,18 +426,7 @@
 
   // --- The ways to it from the list ---
 
-  /** The name in the band of a card. Only the words are the button: beside them a click opens the session. */
-  function dressCard(card, path) {
-    const name = card.querySelector('.session-folder');
-    const words = name?.firstChild;
-    if (!words || words.nodeType !== 3) return;
-    const goes = button('card-project', '', null, { title: 'Open the page of this project' });
-    goes.dataset.project = path;
-    words.replaceWith(goes);
-    goes.append(words);
-  }
-
-  // Heard before the card, whose click would bring its session on screen. The cards are drawn again over what is there.
+  // The name in the header of a project on top (active-top.js). Heard here for all of them: they are drawn again over what is there.
   document.getElementById('sidebar-content')?.addEventListener('click', (e) => {
     const goes = e.target.closest?.('.card-project');
     if (!goes) return;
@@ -447,5 +435,5 @@
     toggle(goes.dataset.project);
   }, true);
 
-  window.FolderPage = { paint, open, toggle, show: (path) => show(path), showAgain: () => show('', { isAgain: true }), hide, isOpen, folderNow, refresh, screenChanged, folderOfPanel, dressCard, ways };
+  window.FolderPage = { paint, open, toggle, show: (path) => show(path), showAgain: () => show('', { isAgain: true }), hide, isOpen, folderNow, refresh, screenChanged, folderOfPanel, ways };
 })();

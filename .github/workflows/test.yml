@@ -22,12 +22,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # windows-2022 is pinned for the reason build.yml gives.
-        os: [windows-2022, ubuntu-latest]
+        # windows-2022 is pinned for the reason build.yml gives. It needs several times as long
+        # as Linux for the tests that run git, so its files are split over three machines.
+        include:
+          - { os: windows-2022, part: 1/3 }
+          - { os: windows-2022, part: 2/3 }
+          - { os: windows-2022, part: 3/3 }
+          - { os: ubuntu-latest, part: 1/1 }
 
     runs-on: ${{ matrix.os }}
-    # About twice what windows-2022 takes: 6.4 min on 2026-12-26 (db3c594b). Once it was
-    # not done after 10 (run 51905299231).
+    # In one part windows-2022 took 6.4 min on 2026-12-26 (db3c594b), and was not done after 15
+    # on 2026-12-27 (92e771a6), when many tests of git had come.
     timeout-minutes: 15
 
     env:
@@ -85,9 +90,9 @@ jobs:
         run: |
           set -o pipefail
           # Six files at a time, not one less than the processors: most of them wait for git or a shell.
-          # A test that never ends is named after two minutes; before, the job stood until its own limit
-          # and named none. The slowest one took 44 s on a slow Windows runner.
-          npm test -- --test-concurrency=6 --test-timeout=120000 2>&1 | tee "$RUNNER_TEMP/suite.log"
+          # A test that never ends is named after five minutes; before, the job stood until its own limit
+          # and named none. The time is that of a whole file too, and those of git take minutes on Windows.
+          npm test -- --test-concurrency=6 --test-timeout=300000 --test-shard=${{ matrix.part }} 2>&1 | tee "$RUNNER_TEMP/suite.log"
 
       # Also after a failed test. The smoke job of the same system has the same packages.
       - name: Keep the packages for the next run
@@ -107,7 +112,7 @@ jobs:
               | sed -E 's/^(# |ℹ )//' | paste -sd' ' -)
           # Stopped at its limit: the last lines tell where it was.
           last=$(tail -n 6 "$RUNNER_TEMP/suite.log" | tr -d '\r' | sed 's/%/%25/g' | cut -c1-200 | paste -sd'|' - | sed 's/|/%0A/g')
-          echo "::notice title=Suite counts (${{ matrix.os }})::${c:-no summary found, it ended at:%0A$last}"
+          echo "::notice title=Suite counts (${{ matrix.os }} ${{ matrix.part }})::${c:-no summary found, it ended at:%0A$last}"
 
       # The failed tests by name, with the start of each error, as annotations:
       # they are readable without a login too. Spec output only (Node 20+).

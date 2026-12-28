@@ -190,11 +190,17 @@ test('a color that was chosen for a project can be read under its name and seen 
   assert.deepEqual(weak, []);
 });
 
-test('what stands on the band of a card has the color of its text, whatever it has elsewhere', () => {
+test('what stands on the band of a project has the color of its text, and the marks of its sessions below keep their own', () => {
   const css = withoutComments(read('active-top.css'));
-  const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(([, selector, body]) => selector.includes('.session-row :is(') && /color: var\(--c-cards-text\)/.test(body))?.[1] || '';
-  for (const mark of ['.session-pill:not(.error, .attention)', '.session-pin', '.session-elsewhere', '.session-outside', '.session-unread', '.session-copy', '.session-unopened', '.handoff-bolt', '.pane-tag--schedule']) assert.ok(rule.includes(mark), mark);
-  for (const [, own] of withoutComments(read('sidebar-marks.css')).matchAll(/\.session-marks :is\(([^)]*)\)/g)) for (const mark of own.split(', ')) assert.ok(rule.includes(mark), mark);
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => ({ selector: selector.trim(), body }));
+  const large = '.active-cards:is([data-size="large"], [data-size="two"]) .top-head';
+  const bodyOf = (selector) => rules.filter((rule) => rule.selector === selector).map(({ body }) => body).join();
+  assert.match(bodyOf(large), /background: var\(--band\); color: var\(--c-cards-text\)/);
+  assert.match(bodyOf(`${large} :is(.project-new-btn, .project-more-btn)`), /color: inherit/);
+  assert.match(bodyOf('.card-project'), /color: inherit/);
+  assert.doesNotMatch(bodyOf('.top-count'), /(^|[^-])color:/);
+  // White on a white card is not seen.
+  assert.deepEqual(rules.filter(({ selector, body }) => /(^|[;{\s])(outline-)?color: var\(--c-cards-text\)/.test(body) && !selector.includes('.top-head')).map(({ selector }) => selector), []);
 });
 
 test('no two projects look alike, also to somebody who does not see red or green, and none as a warning of the context', () => {

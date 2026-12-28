@@ -137,7 +137,7 @@ test('stage, unstage, commit, amend, discard: with all that the page shows after
 
   seen = await seenIn(repo, 'b.txt');
   const binned = [];
-  await step(() => discard(repo, seen, { trash: async (file) => { binned.push(fs.readFileSync(file, 'utf8')); } }), 'checkout-index, config, diff, log, status, status');
+  await step(() => discard(repo, seen, { trash: async (file) => { binned.push(fs.readFileSync(file, 'utf8')); } }), 'checkout-index, config, diff, log, ls-files, status, status');
   assert.deepEqual([binned, fs.readFileSync(path.join(repo, 'b.txt'), 'utf8')], [['other\n'], 'b\n']);
 });
 

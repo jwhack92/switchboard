@@ -128,6 +128,7 @@ test('the Git state of a folder whose share was silent is read as soon as it is 
   boot(t, { folders: [{ path: folder }] });
   t.mock.method(require('../git'), 'isGitRepo', async () => true);
   t.mock.method(require('../git'), 'status', async () => ({ branch: 'main' }));
+  t.mock.method(require('../git'), 'placeOf', async (dir) => ({ inside: true, root: dir, gitDir: path.join(dir, '.git'), commonDir: path.join(dir, '.git') }));
   const asked = t.mock.method(folderAccess, 'mustAnswer', async () => { throw Object.assign(new Error('silent'), { code: 'NOT_REACHABLE' }); });
   fs.mkdirSync(folder);
   const state = async () => (await projects.folderGitStatus('p1')).byPath[folder];

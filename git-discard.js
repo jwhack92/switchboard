@@ -188,7 +188,10 @@ async function apply(dir, files, { trash, own = async () => {}, now = new Date()
     }
     const back = wanted.map(target).filter(Boolean);
     if (back.length) await mustNameNoOther(); // the bin takes its time
-    if (back.length) await look(root, [...off, ...filters.args, 'checkout-index', '-f', '-z', '--stdin'], { timeout: TIMEOUT_MS, input: list(back), top: root });
+    // -u: git notes the new size too. A file that comes back with other line ends would be listed as changed for good.
+    const put = (...more) => look(root, [...off, ...filters.args, 'checkout-index', ...more, '-f', '-z', '--stdin'], { timeout: TIMEOUT_MS, input: list(back), top: root });
+    // Another git has the index: this one has written nothing yet, and can do without the note.
+    if (back.length) await put('-u').catch((err) => { if (/index\.lock/.test(err.message)) return put(); throw err; });
   } catch (err) {
     if (err.code === 'NOT_OWN') throw Object.assign(new Error(`${err.message}${bin || wanted.some(({ binned }) => binned) ? ' The recycle bin has what the files held.' : ''}`), { code: err.code });
     error = err;

@@ -292,16 +292,16 @@ test('what is not committed stands there with its number, and leads to the page 
   }
 });
 
-test('the name on a card leads to the page and opens no session; the band beside it is the card', async () => {
+test('the name of a project on top leads to its page, and what is around it does not hear that', async () => {
   const h = boot({ projects: harbor() });
-  const card = h.make('div', { parent: h.list });
-  card.onclick = () => h.did.push('card');
-  const goes = h.make('button', { parent: card, className: 'card-project' });
+  const head = h.make('div', { parent: h.list, className: 'top-head' });
+  head.onclick = () => h.did.push('head');
+  const goes = h.make('button', { parent: head, className: 'card-project' });
   goes.dataset.project = 'C:/w/harbor';
   goes.click();
-  assert.deepEqual([h.page.folderNow(), h.did.includes('card')], ['C:/w/harbor', false]);
-  card.click();
-  assert.ok(h.did.includes('card'));
+  assert.deepEqual([h.page.folderNow(), h.did.includes('head')], ['C:/w/harbor', false]);
+  head.click();
+  assert.ok(h.did.includes('head'));
 });
 
 test('a folder that was never used has its field and no search', async () => {

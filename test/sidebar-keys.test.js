@@ -73,3 +73,41 @@ test('the row on screen is said to be it, and a change of another row does not g
   changed([a]);
   assert.deepEqual(current(), ['b']);
 });
+
+test('the header of a project on top is a stop of its own: its sessions are a level under it, and Enter opens its page', () => {
+  const page = keyPage();
+  const list = page.make('div', { id: 'sidebar-content' });
+  page.document.getElementById = (id) => (id === 'sidebar-content' ? list : null);
+  load(read('sidebar-keys.js'), {
+    file: 'public/sidebar-keys.js',
+    globals: { ...page.globals, module: undefined, activeSessionId: null, openSessions: new Map(), ignoreHeldKey() {}, SidebarMotion: { outline: (root, selector) => root.querySelectorAll(selector) }, MutationObserver: class { observe() {} } },
+  });
+  const add = (parent, className, id = '', tag = 'div') => page.make(tag, { parent, className, id });
+  const cards = add(list, 'active-cards');
+  const opened = [];
+  const [one, two] = ['one', 'two'].map((name) => {
+    const group = add(cards, 'card-group', `ag-${name}`);
+    const head = add(group, 'top-head', `ah-${name}`);
+    const goes = add(head, 'card-project', '', 'button');
+    goes.tabIndex = -1;
+    goes.addEventListener('click', () => opened.push(name));
+    const more = add(head, 'project-more-btn', '', 'button');
+    const box = add(group, 'group-cards');
+    return { head, goes, more, rows: ['a', 'b'].map((id) => add(box, 'session-item', `si-${name}-${id}`)) };
+  });
+  const pin = add(add(list, 'pinned-lines'), 'session-item', 'si-pin');
+  page.window.SidebarKeys.dress(list);
+  assert.deepEqual([one.head, one.rows[0], pin].map((el) => el.getAttribute('aria-level')), ['1', '2', '1']);
+  assert.equal(one.head.getAttribute('aria-expanded'), null, 'it cannot be folded');
+
+  // Only the header that has the keyboard has its buttons in the way of the Tab key, and never the name.
+  const { matches } = one.head;
+  one.head.matches = (selector) => selector === ':focus-visible' || matches.call(one.head, selector);
+  one.head.focus();
+  assert.deepEqual([one.more, one.goes, two.more].map((button) => button.tabIndex), [0, -1, -1]);
+  const at = () => page.document.activeElement.id;
+  const seen = ['ArrowDown', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowLeft'].map((key) => { page.press(key); return at(); });
+  assert.deepEqual(seen, ['si-one-a', 'si-one-b', 'ah-two', 'ah-two', 'si-two-a', 'ah-two', 'si-one-b', 'ah-one']);
+  page.press('Enter');
+  assert.deepEqual(opened, ['one']);
+});

@@ -356,6 +356,9 @@ const QUESTIONS = {
   'tidy-sessions.js': ["if (!await confirmDialog(…, { title, confirm: 'Delete', danger: true })) return;"],
   // tokConfirm hands its label on, and answers yes for an explicit true only.
   'token-stats-view.js': ["try { return typeof confirmDialog === 'function' ? (await confirmDialog(…, { title, confirm, danger })) === true : false; } catch { return false; }"],
+  'viewer-panel.js': [
+    "if (!await confirmDialog(…, { title, confirm: 'Throw it away', danger: true })) return;",
+  ],
 };
 
 /** What stands between the commas from `from` to the bracket that closes it, and where that is: texts and templates have commas and brackets of their own. */

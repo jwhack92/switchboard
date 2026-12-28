@@ -281,3 +281,17 @@ test.describe('with repositories', { concurrency: 3 }, () => {
     assert.deepEqual([stateOf(harbor), fs.readFileSync(path.join(fix, 'note.txt'), 'utf8')], [before, 'fix\n']);
   });
 });
+
+test('a folder reached through a link says the repository it is of, and one in a worktree without its .git is refused there too', needsGit, async (t) => {
+  const { harbor, fix } = two(t);
+  const link = (name, to) => { const at = path.join(path.dirname(harbor), name); fs.symlinkSync(to, at, 'junction'); return at; };
+  const [plain, top, deep] = [link('to-sub', path.join(harbor, 'sub')), link('to-fix', fix), link('to-fix-sub', path.join(fix, 'sub'))];
+  const common = path.join(harbor, '.git');
+  for (const dir of [plain, top, deep]) {
+    assert.equal((await git.placeOf(dir)).commonDir, common, dir);
+    await mustBeOwn(dir);
+  }
+  loseGit(fix);
+  for (const dir of [top, deep]) await assert.rejects(mustBeOwn(dir), { code: 'NOT_OWN' }, dir);
+  assert.equal((await mustBeOwn(plain)).root, harbor, 'the folder of the repository itself goes on');
+});
