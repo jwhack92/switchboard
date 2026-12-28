@@ -17,10 +17,10 @@ const left = (it, availablePx) => availablePx - 65 - pxOf(it);
 test('a card is as high as what is in it, and no higher', () => {
   const small = plan([{ lines: 1, now: false, next: false, context: false }], 900);
   const large = plan([{ flows: 1 }], 900);
-  assert.deepEqual([small.size, pxOf(small)], ['large', 39 + 14 + 20 + 4 + 18]);
-  assert.equal(pxOf(large), 39 + 14 + 20 + 4 + 54 + 39 + 56 + 21);
+  assert.deepEqual([small.size, pxOf(small)], ['large', 48 + 12 + 20 + 4 + 18]);
+  assert.equal(pxOf(large), 48 + 12 + 20 + 4 + 54 + 39 + 56 + 21);
   assert.equal(pxOf(plan([{ flows: 1 }], 4000)), pxOf(large), 'more room makes no card larger');
-  assert.equal(pxOf(plan([{ title: 2, lines: 0, now: false, next: false, context: false }], 900)), 39 + 14 + 40, 'a terminal');
+  assert.equal(pxOf(plan([{ title: 2, lines: 0, now: false, next: false, context: false }], 900)), 48 + 12 + 40, 'a terminal');
 });
 
 test('only the room decides how large they are', () => {
@@ -32,10 +32,10 @@ test('only the room decides how large they are', () => {
   assert.equal(size(1, 100), 'two', 'one says what it is at, whatever the height');
 });
 
-test('three sessions, two with a workflow and one with a long name, are large in a list of 620 px', () => {
-  const it = plan([{ lines: 2, flows: 1 }, { title: 2, flows: 1 }, { lines: 2 }], 620);
+test('three sessions, two with a workflow and one with a long name, are large in a list of 641 px', () => {
+  const it = plan([{ lines: 2, flows: 1 }, { title: 2, flows: 1 }, { lines: 2 }], 641);
   assert.equal(it.size, 'large');
-  assert.ok(left(it, 620) >= 0);
+  assert.ok(left(it, 641) >= 0);
   assert.deepEqual([of(it, 'title'), of(it, 'lines'), of(it, 'now')], [[1, 2, 1], [2, 2, 2], [true, true, true]]);
 });
 
@@ -94,16 +94,16 @@ test('the plan never needs more than there is, whatever the height, and says no 
   assert.equal(before, 9 + 8);
 });
 
-test('five in a list of 610 px keep their band and their name, and all have their context or none', () => {
+test('five in a list of 645 px keep their band and their name, and all have their context or none', () => {
   const five = [{ flows: 1 }, {}, {}, { flows: 1 }, {}];
-  const it = plan(five, 610);
+  const it = plan(five, 645);
   assert.deepEqual([it.size, of(it, 'flows')], ['large', [1, 0, 0, 1, 0]]);
   for (let px = 500; px < 1200; px += 7) assert.equal(new Set(of(plan(five, px), 'context')).size, 1, `at ${px}`);
 });
 
 test('a second line that was only held gives its room to its own card, and lines come back to one without a text of a model', () => {
   const held = Array(5).fill({ lines: 1, held: 2 });
-  assert.deepEqual(of(plan(held, 855), 'next'), Array(5).fill(true), 'they lost it, though everything had room');
+  assert.deepEqual(of(plan(held, 890), 'next'), Array(5).fill(true), 'they lost it, though everything had room');
   for (let px = 300; px < 1000; px += 1) {
     const it = plan(held, px);
     assert.ok(it.size !== 'large' || left(it, px) >= 0, `at ${px}`);
@@ -132,24 +132,24 @@ test('rows count as the others do', () => {
   assert.equal(pxOf(plan(Array(12).fill({}), 600)), 0);
 });
 
-test('sessions of one project have one header, and a thin line between them', () => {
+test('sessions of one project have one header, and each a frame of its own', () => {
   const bare = { title: 1, lines: 0, now: false, next: false, context: false };
   const px = (groups, availablePx = 4000) => pxOf(plan(groups.map((group) => ({ ...bare, group })), availablePx));
-  assert.equal(px(['a']), 39 + 34);
-  assert.equal(px(['a', 'a']), 39 + 34 + 1 + 34);
-  assert.equal(px(['a', 'b']), 2 * (39 + 34));
-  assert.equal(px(['a', 'a', 'b', 'a']), 2 * 39 + 4 * 34 + 2);
+  assert.equal(px(['a']), 41 + 7 + 32);
+  assert.equal(px(['a', 'a']), 41 + 2 * (7 + 32));
+  assert.equal(px(['a', 'b']), 2 * (41 + 7 + 32));
+  assert.equal(px(['a', 'a', 'b', 'a']), 2 * 41 + 4 * (7 + 32));
   assert.deepEqual([plan([{ group: 'a' }, { group: 'b' }, { group: 'a' }], 900).groups, plan([{}, {}], 900).groups], [2, 2]);
-  // Of two lines each: the headers and the lines between are counted as well.
-  const two = plan(Array(8).fill({ group: 'a' }), 65 + 39 + 7 + 8 * 46);
-  assert.deepEqual([two.size, pxOf(two)], ['two', 39 + 7 + 8 * 46]);
-  assert.equal(plan(Array(8).fill({ group: 'a' }), 65 + 39 + 7 + 8 * 46 - 1).size, 'line');
+  // Of two lines each: the headers and the frames are counted as well, and stand closer together.
+  const two = plan(Array(8).fill({ group: 'a' }), 65 + 38 + 8 * (5 + 46));
+  assert.deepEqual([two.size, pxOf(two)], ['two', 38 + 8 * (5 + 46)]);
+  assert.equal(plan(Array(8).fill({ group: 'a' }), 65 + 38 + 8 * (5 + 46) - 1).size, 'line');
 });
 
 test('of two lines a card without anything for the second one has only the first', () => {
   const cards = [{ group: 'a', isBare: true }, { group: 'a' }, { group: 'b' }];
   const low = plan(cards, 300);
-  assert.deepEqual([low.size, pxOf(low)], ['two', 2 * 39 + 1 + 28 + 2 * 46]);
+  assert.deepEqual([low.size, pxOf(low)], ['two', 2 * 38 + 3 * 5 + 28 + 2 * 46]);
   assert.equal(plan(cards, 65 + pxOf(low)).size, 'two', 'its room is enough');
   assert.equal(plan(cards, 64 + pxOf(low)).size, 'line');
 });
@@ -163,7 +163,7 @@ test('one to twenty sessions in one to eight projects never need more than there
         const it = plan(cards, px);
         sizes.add(it.size);
         assert.equal(it.groups, groups);
-        if (it.size === 'line') assert.ok(count > 1 && px < 65 + groups * 39 + count - groups + count * 46, `${count} in ${groups} at ${px}: there is room for two lines`);
+        if (it.size === 'line') assert.ok(count > 1 && px < 65 + groups * 38 + count * (5 + 46), `${count} in ${groups} at ${px}: there is room for two lines`);
         else if (count > 1) assert.ok(left(it, px) >= 0, `${count} in ${groups} at ${px}: ${left(it, px)}`);
       }
     }

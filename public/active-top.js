@@ -676,7 +676,7 @@
   // --- The size ---
 
   // What the words of a card leave at both sides, and what the first line of its name leaves for what stands beside it, with the gap: by the width of the sidebar (active-top.css).
-  const EDGES = [{ from: 361, px: 46, sidePx: 130 }, { from: 301, px: 46, sidePx: 126 }, { from: 241, px: 46, sidePx: 86 }, { from: 0, px: 26, sidePx: 52 }];
+  const EDGES = [{ from: 361, px: 50, sidePx: 130 }, { from: 301, px: 50, sidePx: 126 }, { from: 241, px: 50, sidePx: 86 }, { from: 0, px: 30, sidePx: 52 }];
   const TAG_PX = 46;    // Now and Next have it before their words, with the gap
   const FOLDER_UNDER_PX = 300;    // a row has the name of its folder under its own there (list-views.css)
 

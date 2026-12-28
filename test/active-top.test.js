@@ -704,7 +704,7 @@ test('of two lines a card without words has only the first, once they were looke
   const page = sized({ stateForSession: () => ({ state: 'idle' }), stateForId: () => ({ state: 'idle' }), api: { sessionNow: async (id) => (id === 'run' ? NOW : null), sessionBranch: async () => null } }, 225);
   const before = bare(page);
   await readWords();
-  assert.deepEqual([page.fit(), page.size(), before, bare(page)], [2 * 39 + 46 + 28, 'two', [false, false], [false, true]]);
+  assert.deepEqual([page.fit(), page.size(), before, bare(page)], [2 * (38 + 5) + 46 + 28, 'two', [false, false], [false, true]]);
 });
 
 test('a long Next has the lines it needs, and what is short has one', async () => {
@@ -889,6 +889,22 @@ test('what stands beside a name is as wide as the measured names leave it', () =
   assert.equal(rules.length, edges.length);
   assert.deepEqual(edges.map(([, px]) => px), rules.map(([, px]) => px));
   assert.deepEqual(edges.map(([from]) => from - 1).slice(0, -1), rules.slice(1).map(([most]) => most));
+});
+
+test('the frame of a card takes the height and the width that are counted for it', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/active-top.css'), 'utf8');
+  const px = (text, name) => Number(new RegExp(`${name}: (\\d+)px`).exec(text)[1]);
+  const large = /\.active-cards \{ --over: [^}]*\}/.exec(css)[0], two = /\[data-size="two"\] \{ --over: [^}]*\}/.exec(css)[0];
+  const narrow = css.split('@container sidebar (max-width: 240px)')[1];
+  const { pxOf } = require('../public/active-model');
+  const bare = { title: 0, lines: 0, flows: 0, isBare: true };
+  // The header, the edges of the box and of the card, and the two that are open: over the card and under it.
+  const box = (vars, inside) => 27 + 2 + px(vars, '--over') + px(vars, '--gap') + px(vars, '--over') + 2 + inside;
+  assert.equal(pxOf({ size: 'large', groups: 1, cards: [bare] }), box(large, 12));
+  assert.equal(pxOf({ size: 'two', groups: 1, cards: [bare] }), box(two, 28));
+  const words = [...require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/active-top.js'), 'utf8').matchAll(/\{ from: \d+, px: (\d+)/g)].map(([, n]) => Number(n));
+  const sides = (margin, vars) => 2 * (margin + 1 + px(vars, '--apart') + 1 + px(vars, '--pad'));
+  assert.deepEqual([...new Set(words)], [sides(Number(/\.card-group \{ margin: 0 (\d+)px var/.exec(css)[1]), large), sides(px(narrow, 'margin-inline'), narrow)]);
 });
 
 test('the state is a word, its number, and what can go: the number is never what is cut off', async () => {

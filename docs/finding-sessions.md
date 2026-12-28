@@ -6,7 +6,7 @@ The sessions you work with stand on top of the list: those that run, need you, f
 
 Two buttons over the list switch between two views, and `Ctrl+Shift+F` does it too: from anywhere it leads to the search box in All, and from there back to Active and to the session on screen. Each window has its own view. Which one you use is kept, also after a restart.
 
-- **Active** gives the whole height to the sessions on top. Those of one project stand together in one box, under the header of the project. Each has a card: the name and the state, where it stands, what it does now and what comes next, its workflows, and how full its context is.
+- **Active** gives the whole height to the sessions on top. Those of one project stand together in one box, under the header of the project. Each has a card with a frame of its own there: the name and the state, where it stands, what it does now and what comes next, its workflows, and how full its context is.
 - **All** makes each of them one line, under a line for its project, and has the folders with all other sessions below. A click on **All other sessions** does the same, and on it again goes back. The folders have a **+** for a new session, and the **+** above the list starts one in any folder.
 - **A search** shows All while it is on, whichever view you use, and so do the filters of the View menu, but not one turned round to "all but those", which only leaves some out. What it finds stands under the sessions on top; when something it found is on top, the line says so. `Esc` in the search box brings your view back. **Active** takes the search and the filters back too.
 
