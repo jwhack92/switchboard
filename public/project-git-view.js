@@ -129,6 +129,9 @@ const gitPageItems = (project) => [
   window.GitPageMenu?.refresh(() => readGitChangesAgain(project, rememberFocus(gitPageView()))),
 ].filter(Boolean);
 
+/** The branch that is checked out, '' for a commit without one. */
+const gitBranchOf = (repo) => (repo.detached ? '' : repo.branch || '');
+
 /** The full path of a file of the repository, as the system writes it. */
 function gitPathOf(repo, path) {
   const full = `${repo.root || repo.path}/${path}`;
@@ -278,7 +281,7 @@ function showGitChanges(project, repoPath, changes, now = null) {
   const back = rememberFocus(view);
   const state = gitTabState(project.id);
   const at = state.repositories ? state.repositories.findIndex(item => item.path === repoPath) : -1;
-  globalThis.ChangesPage?.told(project.id, changes);
+  globalThis.ChangesPage?.told(project.id, changes, now ? gitBranchOf(now) : undefined);
   state.changedAt = state.request; // what was asked up to now can be of before the change
   if (at < 0 || !now || state.reading) {
     if (at >= 0) state.repositories[at].changes = changes;
@@ -515,7 +518,7 @@ function renderProjectGitTab(project, body, back = () => {}) {
     state.shownRequest = request;
     state.repositories = gitKeepKnown(repositories, state.repositories);
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
-    if (state.repositories[0]?.git) globalThis.ChangesPage?.told(project.id, state.repositories[0].changes);
+    if (state.repositories[0]?.git) globalThis.ChangesPage?.told(project.id, state.repositories[0].changes, gitBranchOf(state.repositories[0]));
     // The page may have been built again since.
     paintGitAgain(project, state, body.isConnected ? body : gitPageView() || body, back);
   }).catch((err) => {

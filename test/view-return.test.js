@@ -12,7 +12,7 @@ const { ROOT } = require('../test-support/source-cut');
 
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-const VIEWS = ['placeholder', 'terminal-area', 'terminal-header', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'ask-viewer', 'folder-viewer', 'overview-viewer', 'project-viewer'];
+const VIEWS = ['placeholder', 'terminal-area', 'terminal-header', 'plan-viewer', 'stats-viewer', 'memory-viewer', 'jsonl-viewer', 'ask-viewer', 'folder-viewer', 'overview-viewer', 'changes-viewer', 'project-viewer'];
 
 /** A page that shows `shown` (id: display); every other view is hidden. */
 function boot(shown, { active = null, open = active ? [active] : [], grid = false, task = null } = {}) {
@@ -111,6 +111,25 @@ test('a page with projects takes the keyboard again when Settings over it close,
     await p.close();
     assert.deepEqual([shown, p.focus], [1, ['tab']], name);
   }
+});
+
+test('Settings over the page Changes put it away and bring it back, with what was written meanwhile', async () => {
+  const p = boot({ 'changes-viewer': 'flex' }, { active: 'a' });
+  let drawn = 0;
+  p.window.ChangesPage = { isOpen: () => p.views()['changes-viewer'] === 'flex', hide: () => p.set('changes-viewer', 'none'), show: () => { drawn += 1; } };
+  p.window.keyboardSomewhere = () => { p.focus.push('somewhere'); };
+  await p.openSettings();
+  assert.deepEqual([p.views(), p.settingsShown()], [{}, true]);
+  await p.close();
+  assert.deepEqual([p.views(), drawn, p.focus], [{ 'changes-viewer': 'flex' }, 1, ['somewhere']]);
+  // The form that was left with something typed in it, by Back.
+  await p.openSettings();
+  p.set('settings-viewer', 'none');
+  p.set('changes-viewer', 'flex');
+  assert.equal(p.window.returnToSettings('global', undefined), true);
+  assert.deepEqual(p.views(), {});
+  await p.close();
+  assert.deepEqual(p.views(), { 'changes-viewer': 'flex' });
 });
 
 test('a session that ended behind Settings leaves the placeholder, a view that covered it stays', async () => {
