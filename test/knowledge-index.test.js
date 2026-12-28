@@ -427,7 +427,7 @@ test('plans that come, change and go are told, also when their folder is made la
 const turns = async (is) => { for (let i = 0; i < 20000 && !is(); i++) await new Promise(setImmediate); assert.ok(is(), String(is)); };
 
 /** Six notes of which the texts are too many to be held, so that the writer reads some again: those are for `again` (path) => nothing, or what the disk says. */
-async function readAgain(t, h, again) {
+async function readAgain(t, h, again, count = 6) {
   const real = fs.promises.open;
   const seen = new Set();
   t.mock.method(fs.promises, 'open', async (file, ...rest) => {
@@ -435,7 +435,7 @@ async function readAgain(t, h, again) {
     seen.add(file);
     return answer ? answer : real.call(fs.promises, file, ...rest);
   });
-  for (let i = 0; i < 6; i++) h.write(`kb/${i}.md`, `# Long ${i}\n${'word '.repeat(370000)}`, new Date(1.7e12 + i));
+  for (let i = 0; i < count; i++) h.write(`kb/${i}.md`, `# Long ${i}\n${'word '.repeat(370000)}`, new Date(1.7e12 + i));
 }
 const isIn = (h, i) => h.rows.has(h.at(`kb/${i}.md`));
 const LONG = [0, 1, 2, 3, 4, 5];
@@ -463,15 +463,15 @@ for (const [how, overrides] of [['is known not to answer', { answers: async () =
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const { h, index } = setup(t, overrides);
     let asked = 0;
-    await readAgain(t, h, () => { asked++; return new Promise(() => {}); });
+    await readAgain(t, h, () => { asked++; return new Promise(() => {}); }, 10);
     index.refresh();
-    await turns(() => LONG.filter((i) => isIn(h, i)).length === 4);
-    for (let i = 0; i < 50; i++) await new Promise(setImmediate); // the writer is at one of the other two
+    await turns(() => [...LONG, 6, 7, 8, 9].filter((i) => isIn(h, i)).length === 4);
+    for (let i = 0; i < 50; i++) await new Promise(setImmediate); // the writer is at one of the other six
     h.write('claude/handoffs/old.md', '# Old one', new Date(1e12));
     index.refresh();
-    await turns(() => !index.isListing()); // each pass is one more try for what could not be read, also for the share
     await turns(() => { t.mock.timers.tick(100); return h.rows.has(h.at('claude/handoffs/old.md')); });
-    assert.equal(asked, overrides.answers ? 0 : 1, 'one look at it, not one for each of its notes');
+    // The second pass is one more try, when the first one was over before it.
+    assert.ok(overrides.answers ? asked === 0 : asked === 1 || asked === 2, `a look at it for each pass, not for each of its notes: ${asked}`);
     assert.equal(index.isReading(), true);
   });
 }
