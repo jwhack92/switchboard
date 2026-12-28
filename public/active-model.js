@@ -332,12 +332,9 @@
    */
   const nowOf = (st, text, overMs = 0) => (phaseOf(st) === 'works' && !(overMs > text?.atMs) && text?.now || '');
 
-  /**
-   * Whether it rests and what comes next is for the user: a decision, an answer, something to do.
-   *   promptMs   when the user last sent something: what was said before that is answered with it
-   */
-  const isYours = (st, text, promptMs = 0) => !!text?.isYours && !!text.next && ['ready', 'idle'].includes(st.state)
-    && !st.behind && phaseOf(st) === 'over' && !(promptMs > text.wordsMs);
+  /** Whether it rests and what comes next is for the user: a decision, an answer, something to do. */
+  const isYours = (st, text) => !!text?.isYours && !!text.next && ['ready', 'idle'].includes(st.state)
+    && !st.behind && phaseOf(st) === 'over';
 
   const HOUR = 3600000;
   /**

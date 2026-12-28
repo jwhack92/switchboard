@@ -407,9 +407,6 @@
     return Model.nowOf(st, text, fact.overMs);
   }
 
-  /** Whether it waits for the user with what its text says comes next. */
-  const isYours = (id, st, text) => Model.isYours(st, text, sessionSignals.get(id)?.turn?.promptAtMs || 0);
-
   const setVar = (item, name, value) => { if (item.style.getPropertyValue(name) !== String(value)) item.style.setProperty(name, String(value)); };
 
   /** Writes what is known into a card, the one that is built and the one on the page alike. */
@@ -435,7 +432,7 @@
       const words = part === 'now' ? nowOf(id, st, text) : text?.next || '';
       setVar(row, '--row-lines', room[`${part}Lines`]);
       if (part === 'next') {
-        const mine = isYours(id, st, text);
+        const mine = Model.isYours(st, text);
         row.classList.toggle('is-yours', mine);
         say(row.firstElementChild, mine ? 'You' : 'Next');
       }
@@ -885,7 +882,7 @@
      * For the line that counts: whether the card of this session says that it waits for the user. Not in All, nor with cards
      * of one line: main is not asked for their texts, and the number would be too small.
      */
-    isYours: (id, st = stateForId(id)) => isOn() && !showsAll() && ['large', 'two'].includes(plan.size) && drawnIds.has(id) && sessionMap.has(id) && isYours(id, st, textOf(sessionMap.get(id))),
+    isYours: (id, st = stateForId(id)) => isOn() && !showsAll() && ['large', 'two'].includes(plan.size) && drawnIds.has(id) && sessionMap.has(id) && Model.isYours(st, textOf(sessionMap.get(id))),
     paintContext: (id) => {
       const item = cardOf(id);
       if (!item) return;

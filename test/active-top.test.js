@@ -555,8 +555,7 @@ test('what a model wrote stands on the card, with Now and Next, and a line witho
 });
 
 test('a session that rests with a step for the user says You, and is counted, until the user has answered', async () => {
-  const signals = new Map();
-  const page = withTexts({ run: { ...TEXT, isYours: true, wordsMs: TEXT.atMs }, a: { ...TEXT, isYours: false } }, { stateForSession: () => ({ state: 'idle' }), stateForId: () => ({ state: 'idle' }), sessionSignals: signals });
+  const page = withTexts({ run: { ...TEXT, isYours: true }, a: { ...TEXT, isYours: false } }, { stateForSession: () => ({ state: 'idle' }), stateForId: () => ({ state: 'idle' })});
   await readWords();
   page.fit();
   const tag = (id) => [page.part(id, '.card-next').firstElementChild.textContent, page.part(id, '.card-next').classList.contains('is-yours'), page.context.window.ActiveTop.isYours(id)];
@@ -568,9 +567,9 @@ test('a session that rests with a step for the user says You, and is counted, un
   clickSwitch(page, 'active');
   page.fit();
   assert.deepEqual(tag('run'), ['You', true, true]);
-  signals.set('run', { turn: { promptAtMs: TEXT.atMs + 1000 } });
-  page.context.window.ActiveTop.tick();
-  assert.deepEqual(tag('run'), ['Next', false, false], 'answered: the text is from before that');
+  page.tell({ sessionId: 'run', ...TEXT, isYours: false });
+  page.fit();
+  assert.deepEqual(tag('run'), ['Next', false, false], 'main says that it is answered: the same text, and no newer one');
 });
 
 test('turned off, or with a main that has no such thing, the card says what Claude wrote last', async () => {
