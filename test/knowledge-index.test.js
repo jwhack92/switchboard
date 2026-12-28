@@ -49,6 +49,17 @@ function setup(t, overrides = {}) {
   return { h, index };
 }
 
+/**
+ * The clock stands still until a test moves it, but not for the rests of the writer after a write that took
+ * a while: on a slow computer the test would wait for ever for one of those. They are the only ones as short.
+ */
+function stopClock(t) {
+  const real = setTimeout;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const still = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', (run, ms, ...rest) => (ms < 1000 ? real : still)(run, ms, ...rest));
+}
+
 test('a pass lists and indexes the notes; the next one touches only what changed', async (t) => {
   const { h, index } = setup(t);
   const a = h.write('kb/a.md', '# Alpha\n[[beta]] [[none]]');
@@ -240,7 +251,7 @@ test('memory notes take part in the links, and a change of theirs is told', asyn
 });
 
 test('the watch: a note, a list of handoffs or a folder starts a pass; other files do not', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t);
   await h.pass();
   h.write('kb/new.md');
@@ -260,7 +271,7 @@ test('the watch: a note, a list of handoffs or a folder starts a pass; other fil
 });
 
 test('the watch: a folder with a dot in its name counts too, also the watched one itself', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t, { platform: 'linux' });
   h.folders = [h.at('v1.2')];
   const a = h.write('v1.2/a.md');
@@ -286,7 +297,7 @@ test('the watch: a folder with a dot in its name counts too, also the watched on
 });
 
 test('the watch: a folder that is deleted is no longer watched, and is again when it is back', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t);
   const kb = h.at('kb');
   h.write('kb/a.md');
@@ -398,7 +409,7 @@ test('a knowledge folder that is slow holds up neither the handoffs nor the plan
 });
 
 test('plans that come, change and go are told, also when their folder is made later', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t, { watch: (dir, options, cb) => {
     if (!fs.existsSync(dir)) throw Object.assign(new Error('none'), { code: 'ENOENT' });
     h.watched.set(dir, cb);
@@ -442,7 +453,7 @@ const isIn = (h, i) => h.rows.has(h.at(`kb/${i}.md`));
 const LONG = [0, 1, 2, 3, 4, 5];
 
 test('a note that is locked when its search rows are written is said to be missing, and is there a minute later', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t);
   let isLocked = true;
   await readAgain(t, h, () => isLocked && Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' })));
@@ -461,7 +472,7 @@ test('a note that is locked when its search rows are written is said to be missi
 
 for (const [how, overrides] of [['is known not to answer', { answers: async () => false }], ['hangs in the middle', {}]]) {
   test(`a share that ${how} when a note of it is read again does not hold up the others`, async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+    stopClock(t);
     const { h, index } = setup(t, overrides);
     let asked = 0;
     await readAgain(t, h, () => { asked++; return new Promise(() => {}); }, 10);
@@ -501,7 +512,7 @@ test('plans whose search rows cannot be written do not make the page ask in a ci
 });
 
 test('plans that failed to be written are tried again by themselves, and then the page is told', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   let fails = true;
   const { h, index } = setup(t, { writeRows: (rows) => { if (fails) throw new Error('disk is full'); for (const r of rows) h.rows.set(r.id, r); } });
   h.write('claude/plans/a.md', '# One');
@@ -656,7 +667,7 @@ test('a file that is no text is listed with the reason, and not indexed', async 
 });
 
 test('while a folder is missing, the others are left alone until it is back', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   const { h, index } = setup(t);
   h.write('kb/a.md');
   h.folders.push(h.at('usb'));
@@ -672,7 +683,7 @@ test('while a folder is missing, the others are left alone until it is back', as
 });
 
 test('a folder that could not be watched is, once it can be, and is looked at then', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+  stopClock(t);
   let isFull = true;
   const { h, index } = setup(t, { watch: () => { if (isFull) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return { on() {}, close() {} }; } });
   await h.pass();
