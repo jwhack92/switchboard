@@ -19,7 +19,7 @@ test('the headers on top count for the height of a row while they are lines, and
   const counted = (cardsPx) => {
     let seen = null;
     load(cut('public/sidebar-layout.js', 'function fitRows(', '/**\n * After every render'), { file: 'public/sidebar-layout.js', globals: {
-      window: { ActiveTop: { fit: () => cardsPx } }, FOLDER_UNDER_PX: 300, UNDER_NAME_PX: 12, CARDS_EDGES_PX: 10, countLinePx: () => 28, sidebarList: page.list, SidebarMotion: page.context.SidebarMotion,
+      window: { ActiveTop: { fit: () => cardsPx } }, FOLDER_UNDER_PX: 300, UNDER_NAME_PX: 12, CARDS_EDGES_PX: 10, sidebarList: page.list, SidebarMotion: page.context.SidebarMotion,
       SidebarModel: { fitRowHeight: ({ rows, headers, availablePx }) => { seen = { rows, headers, availablePx }; return 32; } },
     } }).fitRows();
     return seen;
@@ -32,7 +32,7 @@ test('the second click of a double click belongs to a header on top as to any ot
   const listeners = {};
   const page = boot();
   page.list.addEventListener = (type, run) => { listeners[type] ||= run; };
-  load(cut('public/sidebar-layout.js', "const NOTHING = Symbol('no part", "sidebarList.addEventListener('mousedown'"), { file: 'public/sidebar-layout.js', globals: { sidebarList: page.list } });
+  load(cut('public/sidebar-layout.js', "const NOTHING = Symbol('no part", 'const keepKeyboard = '), { file: 'public/sidebar-layout.js', globals: { sidebarList: page.list } });
   const goesOn = (target, detail) => { let stopped = false; listeners.click({ target, detail, stopPropagation: () => { stopped = true; }, preventDefault() {} }); return !stopped; };
   const [one, two] = page.list.querySelectorAll('.top-head');
   goesOn(one, 1);

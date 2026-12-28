@@ -13,7 +13,7 @@ const { runSettings } = require('../test-support/settings-files');
 const DEFAULTS = {
   permissionMode: null, dangerouslySkipPermissions: false, worktree: false, worktreeName: '', chrome: false, preLaunchCmd: '', addDirs: '',
   visibleSessionCount: 10, terminalTheme: 'neutral', terminalFontFamily: '', terminalFontSize: 12, terminalLineHeight: 1, readingSize: 100, keepCopiesGb: 2, sessionMaxAgeDays: 3, uiScale: 1, projectBaseDir: '',
-  mcpEmulation: false, shellProfile: 'auto', restoreOnStartup: 'ask', speakReplies: 'focused', speakAlerts: true, speechVoice: '', speechRate: 1, speechWindowSec: 30,
+  mcpEmulation: false, shellProfile: 'auto', restoreOnStartup: 'ask', speakReplies: 'focused', speakAlerts: true, speechVoice: '', speechRate: 1, speechWindowSec: 30, updateAtStart: true,
 };
 
 function control(attrs, value) {
@@ -40,7 +40,7 @@ function parse(html) {
 const settle = () => new Promise((resolve) => { setImmediate(resolve); });
 
 /** `store`: key -> settings, shared by every page opened on it. `session`: the sessionStorage, which outlives a reload. */
-async function openPanel(store, { project = null, voices = [], api = {}, turn = null, session = new Map(), yes = false, scratch = false } = {}) {
+async function openPanel(store, { project = null, voices = [], api = {}, turn = null, session = new Map(), yes = false, scratch = false, source = false } = {}) {
   const patches = [];
   const notes = [];
   const body = {
@@ -86,6 +86,7 @@ async function openPanel(store, { project = null, voices = [], api = {}, turn = 
   window.SettingsMarks = { attach: (_form, list) => { marks = list; return { update() {} }; } };
   window.SettingsFind = { attach: (given) => { told = given; }, reveal: (id) => shown.push(id) };
   runSettings(context, { before: ['view-return.js'] });
+  window.SettingsList.updatesAtStart = source;
   await window.openSettingsViewer(project ? 'project' : 'global', project);
   await settle();
   const el = (id) => body.byId?.get(id);
@@ -545,4 +546,23 @@ test('under the texts of the cards stands what they used, and nothing with a mai
   assert.equal(p.el('sv-card-texts').checked, true, 'on until it is turned off');
   assert.match(p.body.html, /On its card, by Claude Haiku\. It uses a little of your plan\./);
   assert.equal((await openPanel({})).el('sv-card-texts-use').textContent, '');
+});
+
+test('new versions at the start: a setting of a source folder alone, and "Check for updates" says what is so', async () => {
+  const api = { updaterCheck: async () => ({ available: false, dev: true }) };
+  const says = async (p) => { await p.el('sv-check-updates-btn').fire('click'); await settle(); return p.el('sv-update-status').textContent; };
+  const other = await openPanel({}, { api });
+  assert.equal(other.el('sv-update-at-start'), undefined);
+  assert.equal(other.window.SettingsList.settingsByLabel('new version start').length, 0, 'nor does the quick switcher offer it');
+  assert.equal(await says(other), '— only an installed Switchboard can look for updates');
+
+  const store = {};
+  const p = await openPanel(store, { api, source: true });
+  assert.equal(p.el('sv-update-at-start').checked, true);
+  assert.equal(await says(p), '— npm start looks for a new version, and installs it');
+  await p.set('sv-update-at-start', false);
+  assert.deepEqual(store.global, { updateAtStart: false });
+  assert.equal(await says(p), '— looking for one at the start is turned off');
+  assert.equal(p.window.SettingsList.settingsByLabel('new version start').length, 1);
+  assert.equal((await openPanel({}, { project: '/p', source: true })).el('sv-update-at-start'), undefined);
 });

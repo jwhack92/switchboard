@@ -350,8 +350,7 @@ function renderProjects(projects, resort, all = projects) {
     return el;
   };
   const topChips = edgeChipsAt('top');
-  const countLine = buildCountLine();
-  newSidebar.append(countLine, topChips);
+  newSidebar.append(topChips);
 
   const byPath = new Map(projects.map((project) => [project.projectPath, project]));
   const paths = [...byPath.keys()];
@@ -367,8 +366,9 @@ function renderProjects(projects, resort, all = projects) {
   const anyFilterActive = filters.includes(true) || searchMatchIds !== null;
   // The active sessions as cards on top, and the pinned ones under them. The rest stands behind one line.
   const top = window.ActiveTop?.isOn() ? window.ActiveTop.take(all, { filtered: anyFilterActive, resort }) : null;
-  if (top) window.ActiveTop.addSwitch(countLine);
-  sidebarContent.classList.toggle('has-switch', !!top);    // the line is higher then
+  window.ActiveTop?.paintSwitch();
+  paintCountLine();
+  sidebarContent.classList.toggle('has-switch', !!top);
   const isShut = !!top && !anyFilterActive && !window.ActiveTop.isOthersOpen();
   const newSortedOrder = [];
   const olderFolders = [];    // what stays below the fold, by folder

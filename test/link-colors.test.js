@@ -81,6 +81,68 @@ test('a program that never rests has its links after a second', async (t) => {
   assert.ok(Date.now() - from >= 700, 'not before');
 });
 
+/** Draws a screen again and again, and says how often a color came or went after it was first there. */
+async function changes(s, rows, { times = 24, everyMs = 80 } = {}) {
+  let was = null;
+  let count = 0;
+  for (let i = 0; i < times; i++) {
+    await s.write(`\x1b[H${rows(i).map((row) => `${row}\x1b[K`).join('\r\n')}\x1b[J`);
+    await rest(everyMs);
+    const is = s.blue().join('|');
+    if (was !== null && is !== was) count++;
+    if (was !== null || is) was = is;
+  }
+  return count;
+}
+
+test('what a tool call runs and prints is never blue while it changes, and a click still opens it', async (t) => {
+  const s = setup(t, { rows: 20 });
+  const rows = (i) => [`${i % 4 < 2 ? '\u25cf' : ' '} Bash(node src/app.js &&`, '      node src/more.js)', '  \u23bf  Running\u2026', '',
+    '\u25cf Running 1 shell command\u2026', `  \u23bf  $ node src/step-${i >> 3}.js`, '     node src/next.js', '', '     src/late.js', '',
+    '\u25cf Read(notes.md)', '', `* Baking\u2026 (${i}s)`];
+  await changes(s, rows);
+  assert.deepEqual([s.blue(), s.asked], [[], []]);
+  const provider = createFileLinkProvider(s.terminal, { getSession: () => ({ sessionId: 's' }), resolve: async (list) => list.map((name) => ({ filePath: name })) });
+  const links = [];
+  await provider.provideLinks(1, (list) => links.push(...list));
+  assert.deepEqual(links.map((link) => link.text), ['src/app.js']);
+});
+
+test('what Claude says is blue between two calls, also a list and a row that is deeper', async (t) => {
+  const s = setup(t, { rows: 16 });
+  await s.write(['  \u23bf  src/printed.js', '', '\u25cf I changed src/app.js (see below):', '  - src/list.js', '', '      src/deep.js', '', '\u25cf Done (see the end) with plan.md', '', '\u25cf Bash(cat src/no.js)'].join('\r\n'));
+  await shows(s, ['2:src/app.js', '3:src/list.js', '5:src/deep.js', '7:plan.md']);
+});
+
+test('a row that turns out to be of a tool call loses its color', async (t) => {
+  const s = setup(t, { there: (name) => name === 'plan.md' });
+  await s.write('\u25cf Reading plan.md');
+  await shows(s, ['0:plan.md']);
+  await s.write('\r\n  \u23bf  12 lines');
+  await shows(s, []);
+});
+
+test('a name beside a clock stays blue, and one that becomes longer is another one', async (t) => {
+  const s = setup(t, { there: (name) => name === 'plan.md' });
+  const count = await changes(s, (i) => [`plan.md is open for ${i}s`, '', `* Baking\u2026 (${i}s)`]);
+  assert.equal(count, 0);
+  await shows(s, ['0:plan.md']);
+  await s.write('\x1b[Hplan.md.bak is open\x1b[K');
+  assert.deepEqual(s.blue(), []);
+});
+
+test('a row whose paragraph changed while it was asked is asked again, and not taken for one without names', async (t) => {
+  const s = setup(t, { cols: 40, rows: 10 });
+  let wait = true;
+  const long = (sign) => `\x1b[H${sign} These are the words of a long row that\r\n  goes on here with even more of its own\r\n  and then it names a file of src/app.js`;
+  await s.write(long('-'));
+  // The first answer comes after the first row has changed.
+  const { asked } = s;
+  const push = asked.push.bind(asked);
+  asked.push = (...list) => { if (wait) { wait = false; s.terminal._core.writeSync(long('*')); } return push(...list); };
+  await shows(s, ['2:src/app.js']);
+});
+
 test('only the rows on screen are asked and marked, also after scrolling', async (t) => {
   const s = setup(t, { rows: 4 });
   await s.write(Array.from({ length: 20 }, (_, i) => `file-${i}.md`).join('\r\n'));

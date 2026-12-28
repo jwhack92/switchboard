@@ -867,34 +867,6 @@ body { display: flex; flex-direction: column; }
    Memory lists use .session-item and .session-row too, so everything here is
    under #sidebar-content. A group adds no height but its header's: 12 sessions
    in 7 groups have to fit. */
-#sidebar-countline {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  height: var(--count-h, 22px);
-  padding: 0 10px;
-  font-size: 11.5px;
-  line-height: var(--count-h, 22px);
-  color: var(--c-quiet-78c);
-  background: var(--c-raised-21);
-  /* At a UI scale of 135% its top falls between two pixels, and a line of the
-     row passing under it showed above it. */
-  box-shadow: 0 -1px 0 var(--c-raised-21);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#sidebar-countline button {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-#sidebar-countline button:hover { text-decoration: underline; }
-#sidebar-countline [data-part="attention"] { color: var(--c-waiting-77); font-weight: 600; }
-#sidebar-countline [data-part="error"] { color: var(--c-failed-73); font-weight: 600; }
-
 #sidebar-content .project-group {
   margin: 0;
   border: 0;
@@ -942,7 +914,7 @@ body { display: flex; flex-direction: column; }
 /* ---- The Older fold: one line for every session that has no row above ---- */
 .older-fold-head {
   position: sticky;    /* it can be closed again from anywhere in it */
-  top: var(--count-h, 22px);
+  top: 0;
   z-index: 2;
   display: flex;
   align-items: center;
@@ -961,7 +933,7 @@ body { display: flex; flex-direction: column; }
 .older-fold-head .arrow { font-size: 9px; color: var(--c-accent-82); transition: transform 0.2s; }
 .older-fold-head.collapsed .arrow { transform: rotate(-90deg); }
 .fold-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#older-fold { scroll-margin-top: var(--count-h, 22px); }
+#older-fold { scroll-margin-top: 0; }
 
 .sessions-more-toggle {
   display: flex;
@@ -1105,7 +1077,7 @@ body { display: flex; flex-direction: column; }
   justify-content: center;
   gap: 4px;
 }
-.edge-chips-top { top: var(--count-h, 22px); align-content: flex-start; }
+.edge-chips-top { top: 0; align-content: flex-start; }
 .edge-chips-bottom { bottom: 0; align-content: flex-end; }
 .edge-chips-top .edge-chip { margin-top: 4px; }
 .edge-chips-bottom .edge-chip { margin-bottom: 4px; }
@@ -1376,6 +1348,16 @@ body { display: flex; flex-direction: column; }
 }
 
 /* ========== MAIN AREA ========== */
+/* The main area and the bar under it. The bar has the width that the list leaves, and its rules go by that. */
+#beside-list {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+#bar-place { flex-shrink: 0; container: bar / inline-size; }
+
 #main {
   flex: 1;
   display: flex;

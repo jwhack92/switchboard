@@ -401,6 +401,11 @@ async function runChecks(run, out, results) {
     await type(two.id, 'rest');
     await page.waitFor('the text', `${partOf(two, '.card-says')}.textContent === 'The stand-in has read what was said last.'`, 90000);
     await page.waitFor('Next, and no Now', `${partOf(two, '.card-next')}.getClientRects().length && !${partOf(two, '.card-now')}.getClientRects().length`, 5000);
+    const COUNTED = `#sidebar-countline [data-part="yours"]`;
+    await page.waitFor('You, for the turn is over and its next step is for the user', `${partOf(two, '.card-next .card-label')}.textContent === 'You' && document.querySelector(${q(COUNTED)})?.textContent === '1 waiting for you'`, 10000);
+    await page.click(COUNTED, 'the count of those that wait');
+    await page.waitFor('the mark on the one it leads to', `document.getElementById('si-${two.id}').classList.contains('jumped')`, 5000);
+    await away();
     const cutOff = await page.eval(`[...document.querySelectorAll('.card-row:not([hidden], .is-empty) .card-words')].filter((el) => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent)`);
     if (cutOff.length) throw new Error(`cut off, though the list has room: ${cutOff.join(' | ')}`);
     await picture();
@@ -445,7 +450,8 @@ async function runChecks(run, out, results) {
     await page.waitFor('Alt+Up to move it', `${CARDS}[4].dataset.sessionId === ${q(SESSIONS[5].id)}`);
     const at = (selector, part) => page.eval(`(() => { const box = document.querySelector(${q(selector)}).getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height * ${part} }; })()`);
     await placesAtRest();    // else the hand takes hold of where the card was
-    const [from, to] = [await at(`${card(SESSIONS[2])} .session-drag-handle`, 0.5), await at(card(one), 0.2)];
+    const [from, to] = [await at(`${card(SESSIONS[2])} .session-drag-handle`, 0.5), await at(card(one), 0)];
+    to.y -= 2;    // in the gap over the first card: the nearest one counts
     const mouse = (kind, place, more) => page.send('Input.dispatchMouseEvent', { type: kind, ...place, ...more });
     // Main looks where the real pointer is, to know the window it is let go over: here in the middle of this one.
     const main = await app.main();

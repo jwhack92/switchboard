@@ -71,7 +71,7 @@ test('the bundle is built with the CodeMirror one, wherever that is, and is not 
   // npm runs it after bundle:codemirror by itself, also for the launchers and the build on GitHub.
   assert.equal(scripts['postbundle:codemirror'], 'npm run bundle:diagrams');
   for (const name of ['start', 'smoke', 'electron', 'electron-dev', 'build', 'build:mac', 'build:mac:arm64', 'build:win', 'build:linux', 'release']) {
-    assert.match(scripts[name], /^npm run bundle:codemirror && /, name);
+    assert.match(scripts[name], name === 'start' ? /^node scripts\/update-at-start\.js && npm run bundle:codemirror && / : /^npm run bundle:codemirror && /, name);
   }
   assert.ok(fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8').split(/\r?\n/).includes('public/diagram-bundle.js'));
 });

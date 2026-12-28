@@ -198,8 +198,9 @@
       facts.append(el('span', 'folder-state', { textContent: words }));
       row.append(facts);
       const now = window.ActiveModel.nowOf(st, text);
-      for (const [part, label, line] of [['now', 'Now', now], ['next', 'Next', text?.next]]) {
-        if (line) row.append(el('div', 'folder-line', { 'data-part': part }, el('span', 'folder-label', { textContent: label }), el('p', 'folder-words', { textContent: line, dir: 'auto' })));
+      const isYours = window.ActiveModel.isYours(st, text);
+      for (const [part, label, line] of [['now', 'Now', now], ['next', isYours ? 'You' : 'Next', text?.next]]) {
+        if (line) row.append(el('div', 'folder-line', { 'data-part': part === 'next' && isYours ? 'yours' : part }, el('span', 'folder-label', { textContent: label }), el('p', 'folder-words', { textContent: line, dir: 'auto' })));
       }
     } else {
       facts.append(el('span', 'folder-age', { textContent: Model.agoText(usedMs, nowMs) || 'not used yet' }));

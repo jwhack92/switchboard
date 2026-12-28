@@ -6,7 +6,7 @@
   "author": "Doctly <support@doctly.ai>",
   "main": "main.js",
   "scripts": {
-    "start": "npm run bundle:codemirror && electron .",
+    "start": "node scripts/update-at-start.js && npm run bundle:codemirror && electron .",
     "test": "node --test",
     "smoke": "npm run bundle:codemirror && node scripts/smoke/run.js",
     "random-user": "npm run bundle:codemirror && node scripts/random-user.js",

@@ -30,7 +30,7 @@ function boot({ tab = 'sessions', search = null } = {}) {
     searchMatchIds: search, forgetSearch: () => { ctx.searchMatchIds = null; ctx.searchInput.value = ''; }, projectReload: { pending: () => ctx.changedWhileAway }, SidebarMotion: { seenAgain() {} },
     activeTab: tab, gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => { ctx.askedForLast = true; return ctx.last; } }, activeSessionId: null, openSessions: new Map(),
     currentPlanContent: '', currentPlanFilePath: '', currentPlanFilename: '', currentMemoryFilePath: '',
-    document: { querySelectorAll: () => tabs },
+    document: { querySelectorAll: () => tabs, getElementById: () => box('') },
     CSS: { escape: String },
     needEditor: async () => '',
     takeViewTurn: () => { const mine = ++turn; return () => mine === turn; },

@@ -15,7 +15,7 @@ const css = read('bar-notices.css').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\r
 
 /** Every rule of the sheet: the width it starts to hold at, its selectors and what it sets. */
 const rules = [];
-for (const [, width, within, selector, body] of css.matchAll(/@media \(max-width: (\d+)px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|([^{}@]+)\{([^{}]*)\}/g)) {
+for (const [, width, within, selector, body] of css.matchAll(/@(?:media|container bar) \(max-width: (\d+)px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}|([^{}@]+)\{([^{}]*)\}/g)) {
   const add = (below, sel, set) => rules.push({ below, selector: sel.replace(/\s+/g, ' ').trim(), body: set });
   if (width) for (const [, sel, set] of within.matchAll(/([^{}]+)\{([^{}]*)\}/g)) add(Number(width), sel, set);
   else add(Infinity, selector, body);
@@ -23,7 +23,6 @@ for (const [, width, within, selector, body] of css.matchAll(/@media \(max-width
 const LINE = '#status-bar-note:not(:empty)';
 const setting = (words) => rules.filter((rule) => rule.body.includes(words));
 
-const BAR = `#status-bar:has(> ${LINE}, > .start-set-line, .bar-notice:not(.hidden, :empty, [hidden]))`;
 /** The last one goes first. */
 const CAN_WAIT = ['#help-btn', '#saved-prompts-btn', '#process-view-btn', '#session-memory', '#keep-awake-btn'];
 
@@ -62,7 +61,8 @@ test('a button that can wait is there whole or not at all, by the room there is 
   assert.match(rule('#bar-can-wait > *'), /flex-shrink: 0/, 'none is cut');
   assert.match(rule('#bar-can-wait::before'), /content: ''/, 'also the first one goes to the next line');
   const goes = setting('display: none').filter((one) => one.selector.includes('#bar-can-wait') || CAN_WAIT.some((id) => one.selector.includes(id)));
-  assert.deepEqual(goes.map((one) => [one.below, one.selector]), [[640, `${BAR} > #bar-can-wait`]], 'only where the bar has two lines');
+  assert.deepEqual(goes, [], 'none goes by a rule: in a narrow bar a notice has a line of its own');
+  assert.match(css, /#status-bar-note:not\(:empty\), \.start-set-line\), #status-bar:has\([^{]*\) > #bar-notices \{ order: -1; flex: 0 1 100%; max-width: none; \}/, 'over the others');
 });
 
 test('the least important goes first, and those before it keep their places', () => {

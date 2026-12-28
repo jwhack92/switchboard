@@ -241,7 +241,7 @@ const PLACES = {
   },
   async totals({ page, tab }) {
     await tab('sessions');
-    await page.waitFor('the numbers', `/\\d+ sessions · \\d+ folders?/.test(document.getElementById('sidebar-countline').title)`);
+    await page.waitFor('the numbers', `/\\d+ sessions · \\d+ folders?/.test(document.querySelector('.sidebar-tab[data-tab="sessions"]').title)`);
   },
   async 'start-unsent'({ page }) {
     await page.eval('window.StartBox.open(); 0');

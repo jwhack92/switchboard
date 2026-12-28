@@ -39,6 +39,10 @@ const SPEECH_FILE = cut(SPEECH, '// Decides what gets said, and for which sessio
 test('a name cannot turn the words around it: what changes the direction of writing is taken out, other writing stays', () => {
   const { cleanDisplayName } = load(CLEAN_NAME, { file: 'public/utils.js' });
   assert.equal(cleanDisplayName('\u202Egnp.x\u2066 a'), 'gnp.x a');
+  // Begun with a command that only sets something, whole or cut off in the middle.
+  const command = (name) => `<command-name>/${name}</command-name>\n            <command-message>${name}</command-message>`;
+  for (const raw of [command('login'), command('effort').slice(0, 45), '<command-message>clear</command-message>\n<command-name>/clear</command-name>']) assert.equal(cleanDisplayName(raw), 'New session', raw);
+  assert.deepEqual([command('review'), command('login-page'), '/login does not work', 'Repair <command-name>/login</command-name>'].map(cleanDisplayName), ['/review review', '/login-page login-page', '/login does not work', 'Repair /login']);
   assert.equal(cleanDisplayName('שלום \u{1F468}\u200D\u{1F469} & "b"'), 'שלום \u{1F468}\u200D\u{1F469} & "b"');
 });
 

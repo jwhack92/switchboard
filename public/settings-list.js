@@ -17,6 +17,7 @@
 //   wide    the field stands below its words, as wide as the page
 //   button  what the button says
 //   asks    saving it can need a question (mayWrite in settings-panel.js)
+//   source  only in a copy that runs from a source folder and can install a new version at its start
 //   late    a line that is known a moment later: it has its room from the start
 //
 // The order in here is the order on the page: what is changed most comes first.
@@ -104,6 +105,7 @@
 
     // --- Updates and data ---
     { id: 'sv-check-updates-btn', group: 'help', kind: 'button', button: 'Check for updates', only: 'global', label: 'Version', late: 'sv-program', words: 'updates upgrade release about autoupdate new latest' },
+    { id: 'sv-update-at-start', key: 'updateAtStart', group: 'help', source: true, kind: 'toggle', only: 'global', label: 'Install a new version at each start', help: 'With npm start. A file of yours is never written over.', words: 'updates upgrade release automatic autoupdate git pull merge latest' },
     { id: 'sv-carry-export', group: 'help', kind: 'button', button: 'Export…', helpId: 'sv-carry-export-text', only: 'global', label: 'Export to a file', help: 'Settings, keys, prompts and scheduled tasks, for another computer.', words: 'backup save sync transfer move laptop second copy share groups' },
     { id: 'sv-carry-import', group: 'help', kind: 'button', button: 'Import…', helpId: 'sv-carry-import-text', only: 'global', label: 'Import from a file', help: 'You see what is different first, and tick what you want.', words: 'restore load sync transfer move laptop second copy another computer' },
     { id: 'sv-carry-undo', group: 'help', more: true, kind: 'button', button: 'Undo', helpId: 'sv-carry-undo-text', only: 'global', label: 'Undo the last import', help: 'There is no import to undo.', words: 'revert back restore before' },
@@ -117,8 +119,10 @@
 
   /** What the filter knows of a setting beside what stands in its row. */
   const wordsFor = (one) => `${one.words} ${GROUPS.find(({ id }) => id === one.group).was}`;
+  /** Whether this copy has it. updatesAtStart is set when main has said so (program-notice.js). */
+  const isHere = ({ source }) => !source || api.updatesAtStart;
   /** The settings of one of the two forms. */
-  const settingsOf = (isProject) => SETTINGS.filter(({ only }) => !only || only === (isProject ? 'project' : 'global'));
+  const settingsOf = (isProject) => SETTINGS.filter((one) => isHere(one) && (!one.only || one.only === (isProject ? 'project' : 'global')));
 
   const wordsOf = (text) => String(text || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
@@ -131,11 +135,11 @@
   /** For the quick switcher: by the label. "setting" may stand beside it, but alone finds none. */
   function settingsByLabel(query) {
     const typed = wordsOf(query);
-    return SETTINGS.filter((setting) => setting.only !== 'project' && settingMatches(`${setting.label} setting settings`, query)
+    return SETTINGS.filter((setting) => setting.only !== 'project' && isHere(setting) && settingMatches(`${setting.label} setting settings`, query)
       && typed.some((word) => settingMatches(setting.label, word)));
   }
 
-  const api = { GROUPS, SETTINGS, settingsOf, wordsFor, settingMatches, settingsByLabel, wordsOf };
+  const api = { updatesAtStart: false, GROUPS, SETTINGS, settingsOf, wordsFor, settingMatches, settingsByLabel, wordsOf };
   if (typeof window !== 'undefined') window.SettingsList = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

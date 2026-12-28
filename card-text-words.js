@@ -20,10 +20,11 @@ const MOST_FLOWS = 6;
 const RULES = [
   'You write the few words on a card that tell a busy person where one of several work sessions with an AI assistant stands.',
   'The reader has not followed it and looks for two seconds.',
-  'Answer with one JSON object and nothing else, no code fence and no other word. It has three texts named where, now and next.',
+  'Answer with one JSON object and nothing else, no code fence and no other word. It has four texts named where, now, next and who.',
   `where: one or two short sentences, at most ${WORDS.where} words in all: what is reached so far, and what is under way. The result first, not how it was done.`,
   `now: what is being worked on at this moment, at most ${WORDS.now} words, without a full stop. Empty when the turn is over.`,
-  `next: what comes after that, or what the session waits for from the reader, at most ${WORDS.next} words, without a full stop, for example: Your choice of card design. Empty when the text does not say it.`,
+  `next: what comes after that, or what the session waits for from the reader, at most ${WORDS.next} words, without a full stop, for example: Your choice of card design. Empty when the text does not say it, and when the assistant only asks what to work on or offers more help.`,
+  'who: the word reader when next is something the reader has to decide, answer, look at or do. The word assistant when the assistant can go on with it alone. Empty when next is empty.',
   'Use plain words the reader would use for the matter itself. Leave out tool calls, commands, file names, ids, numbers of versions and commits, and words such as agent, workflow, branch, commit or token, unless the reader used them in a message.',
   'Do not begin with the words The session, Claude or The user, and do not repeat the title.',
   'The newest words count most: what was planned earlier and is done by now is reached. Pass over lines that only say that something was looked at or is still running, and take the matter from the words before them.',
@@ -69,7 +70,15 @@ function cutWords(text, most) {
 const cleaned = (value, most) => (typeof value === 'string'
   ? cutWords(hideSecrets(value.replaceAll(JOINER, ''), 2000).replace(/[\p{C}\s]+/gu, ' ').trim(), most) : '');
 
-/** { where, now, next } of the answer, or null when it is anything but the one object that was asked for. */
+// "What would you like to work on?" is there in every new session, and says nothing. Only such whole sentences: what is
+// asked about something is a step.
+const OFFER = new RegExp(`^(?:${[
+  "(?:tell me )?what (?:would you like|do you want|you want|you(?:'d| would) like)(?: me| us)?(?: to)? (?:work on|do|build)",
+  '(?:tell me )?what to (?:work on|do)', 'what (?:can|should|shall) I (?:help(?: you)? with|work on|do)(?: for you)?',
+  'how can I help(?: you)?', 'your next (?:task|request|message)', '(?:is there )?anything else(?: you need| to do| I can (?:do|help(?: you)? with))?',
+].join('|')})(?: next| now| today)?\\s*\\??$`, 'i');
+
+/** { where, now, next, isYours } of the answer, isYours when next is for the reader to do, or null when it is anything but the one object that was asked for. */
 function readText(raw, { isOver }) {
   let value;
   // The fence is the one thing around it that models add against the rule.
@@ -79,7 +88,8 @@ function readText(raw, { isOver }) {
   if (!text.where) return null;
   for (const name of ['now', 'next']) text[name] = text[name].replace(/\.$/, '');
   if (isOver) text.now = '';
-  return text;
+  if (OFFER.test(text.next)) text.next = '';
+  return { ...text, isYours: !!text.next && String(value.who).trim().toLowerCase() === 'reader' };
 }
 
 module.exports = { RULES, WHO, messageFor, readText, oneLine, cleaned, cutWords, MOST };

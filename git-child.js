@@ -103,6 +103,8 @@ async function askToEnd(pid) {
  * what they print is kept and not the beginning, a program one of them has left
  * running is not waited for, and git is asked to end before it is ended (not on
  * Windows, which has no way to ask).
+ * alone: git goes on when this program ends, and Ctrl+C in its terminal does not reach it.
+ * started(pid): it runs.
  * Answers a function that ends git now, as the time limit does.
  * done(err, stdout, stderr) is called once, with what execFile would give:
  * err.code is the exit code, ENOENT for a program that is not there, or
@@ -113,9 +115,10 @@ async function askToEnd(pid) {
  * waited for. On Windows it need not even be git's own: one that another thread
  * starts in the same moment gets the other end of git's output as well.
  */
-function runGit(file, args, { cwd, vars, timeout, maxBuffer, input, encoding = 'utf8', hooks = false }, done) {
+function runGit(file, args, { cwd, vars, timeout, maxBuffer, input, encoding = 'utf8', hooks = false, alone = false, started = null }, done) {
   const windows = process.platform === 'win32';
-  const child = childProcess.spawn(file, args, { cwd, env: { ...process.env, ...vars }, windowsHide: true, detached: !windows });
+  const child = childProcess.spawn(file, args, { cwd, env: { ...process.env, ...vars }, windowsHide: true, detached: !windows || alone });
+  if (child.pid) started?.(child.pid);
   const out = [];
   const errors = [];
   let size = 0;

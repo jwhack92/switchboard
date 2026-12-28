@@ -1,5 +1,5 @@
 'use strict';
-// card-texts.js: where each session stands, written by a small model for its card: { where, now, next }.
+// card-texts.js: where each session stands, written by a small model for its card: { where, now, next, isYours }.
 //
 // A page says which sessions have a card on screen, and only for those a text is written, one at a time for the
 // whole app. Nothing else asks for one. What is looked at is the state: the turn is over, or the user sent
@@ -38,11 +38,14 @@ const MOST_STATES = 400;
 
 const isText = (value) => typeof value === 'string';
 
-/** What was kept, as far as it can be read: [[id, { where, now, next, atMs, wordsMs }]], the oldest first. No turn of before the start goes on. */
+/**
+ * What was kept, as far as it can be read: [[id, { where, now, next, isYours, atMs, wordsMs }]], the oldest first. No turn of
+ * before the start goes on. One of an older version does not know whose turn it is: its words count as new, for one more text.
+ */
 function keptTexts(stored) {
   return (Array.isArray(stored) ? stored : [])
     .filter((one) => one && isText(one.id) && isText(one.where) && isText(one.now) && isText(one.next) && Number.isFinite(one.atMs))
-    .map(({ id, where, next, atMs, wordsMs }) => [id, { where, now: '', next, atMs, wordsMs: Number(wordsMs) || 0 }]).slice(-MOST_KEPT);
+    .map(({ id, where, next, isYours, atMs, wordsMs }) => [id, { where, now: '', next, isYours: isYours === true, atMs, wordsMs: typeof isYours === 'boolean' && Number(wordsMs) || 0 }]).slice(-MOST_KEPT);
 }
 
 /**
@@ -129,11 +132,13 @@ function createCardTexts({
     const ids = wanted();
     // One without a card stays known: it is not to get a text sooner because its card was away for a moment.
     for (const id of [...states.keys()].slice(0, -MOST_STATES)) if (!ids.has(id)) states.delete(id);
-    const [first] = [...ids].map((id) => ({ id, atMs: dueAt(id) })).filter(({ atMs }) => atMs < Infinity).sort((a, b) => a.atMs - b.atMs);
+    const held = heldUntil();
+    // Whether the user has answered is only read, also while no text may be written.
+    const mayRead = (id) => texts.get(id)?.isYours && !stateOf(id).lookedMs;
+    const [first] = [...ids].map((id) => ({ id, atMs: mayRead(id) ? dueAt(id) : Math.max(dueAt(id), held) })).filter(({ atMs }) => atMs < Infinity).sort((a, b) => a.atMs - b.atMs);
     if (!first) return;
-    const atMs = Math.max(first.atMs, heldUntil());
-    if (atMs <= now()) { look(first.id); return; }
-    timer = setTimer(plan, atMs - now());
+    if (first.atMs <= now()) { look(first.id); return; }
+    timer = setTimer(plan, first.atMs - now());
     timer?.unref?.();
   }
 
@@ -157,6 +162,9 @@ function createCardTexts({
       if (isClosed || !words) return; // without a transcript its first line will tell
       if (words.error) { state.isNew ||= ++state.unread < MOST_UNREAD; return; }
       state.unread = 0;
+      const old = texts.get(id);
+      // What the user typed or chose since then was the step. The hook's time of a prompt is no measure: notices count there.
+      if (old?.isYours && words.typedMs > old.wordsMs) { texts.set(id, { ...old, isYours: false }); saveAll(); tell(id); }
       if (!isWorth(id, state, words)) {
         if (!state.isWorking) return;
         if (state.sentMs && now() - state.sentMs >= AFTER_SENT_MS) state.sentMs = 0; // it began by itself
@@ -262,7 +270,7 @@ function createCardTexts({
 
   // --- What is kept ---
 
-  const shown = ({ where, now: at, next, atMs }) => ({ where, now: at, next, atMs });
+  const shown = ({ where, now: at, next, isYours, atMs }) => ({ where, now: at, next, isYours, atMs });
   /** Turned off, no page is told of one. It is kept, and is there when it is turned on again. */
   const tell = (id) => { if (chosen().isOn) registry.broadcast('card-text', { sessionId: id, ...shown(texts.get(id)) }); };
 
@@ -336,7 +344,7 @@ function createCardTexts({
 
   return {
     cards, signals, noteTranscript, settingsSaved, askOther,
-    /** What is kept of a session, whether it has a card or not: { where, now, next, atMs }, or null. */
+    /** What is kept of a session, whether it has a card or not: { where, now, next, isYours, atMs }, or null. */
     kept: (id) => (chosen().isOn && texts.has(id) ? shown(texts.get(id)) : null),
     isOn: () => chosen().isOn,
     /** A window can be seen again, or not any more. */

@@ -58,13 +58,17 @@
     return mark;
   }
 
-  /** The part of the count line, a button that goes to the next of these rows (sidebar-layout.js), or null. */
+  /** Its part of the count beside the gear, a button that goes to the next of these rows (sidebar-layout.js), or null. */
   function buildCount() {
     const text = countWords(overlapsNow());
     if (!text) return null;
     const button = document.createElement('button');
     button.dataset.part = 'shared';
-    button.textContent = text;
+    // As the others there: without room for the words the number stands alone.
+    const words = document.createElement('span');
+    words.className = 'count-words';
+    words.textContent = text.replace(/^\d+/, '');
+    button.append(/^\d+/.exec(text)[0], words);
     button.title = 'Sessions that changed the same files in the last hour. Show the next one in the list';
     return button;
   }

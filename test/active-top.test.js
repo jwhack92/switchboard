@@ -367,7 +367,7 @@ function sized(more = {}, height = 900) {
   fit();
   return Object.assign(page, { fit, part, size: () => page.list.querySelector('.active-cards').dataset.size,
     texts: (id, name) => page.byId(`si-${id}`).querySelectorAll(name).map((el) => el.textContent),
-    pressed: () => page.list.querySelectorAll('.list-switch button').filter((el) => el.getAttribute('aria-pressed') === 'true').map((el) => el.textContent) });
+    pressed: () => (page.byId('list-view-switch').hidden ? [] : page.byId('list-view-switch').children).filter((el) => el.getAttribute('aria-pressed') === 'true').map((el) => el.textContent) });
 }
 
 const clickSwitch = (page, view, detail = 1) => page.page.dispatch(page.byId(`list-switch-${view}`), { type: 'click', detail });
@@ -497,15 +497,17 @@ test('with the cards turned off there is no switch, and with nothing on top ther
   assert.ok(page.list.classList.contains('has-switch'));
   page.context.ActiveTop.toggle();
   assert.deepEqual([page.pressed(), page.list.classList.contains('has-switch')], [[], false]);
-  assert.deepEqual(boot({ running: [] }).list.querySelectorAll('.list-switch button').length, 2);
+  assert.equal(boot({ running: [] }).byId('list-view-switch').hidden, false);
+  page.context.ActiveTop.toggle();
+  page.context.activeTab = 'memory';
+  page.context.ActiveTop.paintSwitch();
+  assert.deepEqual(page.pressed(), [], 'and it is for the Sessions list alone');
 });
 
-test('the buttons stand at the end of the line that counts, and what that says is before them', () => {
-  const page = boot();
-  page.context.buildCountLine = () => { const line = page.page.document.createElement('div'); line.append(page.page.make('span', { text: '2 working', parent: null })); return line; };
-  page.draw();
-  const line = page.list.firstElementChild;
-  assert.deepEqual([line.children.map((el) => el.className), line.firstElementChild.textContent], [['count-words', 'list-switch'], '2 working']);
+test('the two buttons stand beside the search, and what waits beside the gear: no line of the list is taken', () => {
+  const html = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'index.html'), 'utf8');
+  const at = ['id="sidebar-tabs"', 'id="sidebar-countline"', 'id="global-settings-btn"', 'id="search-bar"', 'id="list-view-switch"', 'id="session-filters"', 'id="sidebar-content"', 'id="beside-list"', 'id="main"', 'id="status-bar"', '<!-- /app-container -->'].map((part) => html.indexOf(part));
+  assert.ok(at.every((place, i) => place > (at[i - 1] ?? 0)), String(at));
 });
 
 const FULL = 'The zone is lost when the date is written. '.repeat(8).trim();
@@ -552,6 +554,24 @@ test('what a model wrote stands on the card, with Now and Next, and a line witho
   page.fit();
   page.draw();
   assert.deepEqual(page.calls.at(-1), []);
+});
+
+test('a session that rests with a step for the user says You, and is counted, until the user has answered', async () => {
+  const page = withTexts({ run: { ...TEXT, isYours: true }, a: { ...TEXT, isYours: false } }, { stateForSession: () => ({ state: 'idle' }), stateForId: () => ({ state: 'idle' })});
+  await readWords();
+  page.fit();
+  const tag = (id) => [page.part(id, '.card-next').firstElementChild.textContent, page.part(id, '.card-next').classList.contains('is-yours'), page.context.window.ActiveTop.isYours(id)];
+  assert.deepEqual([tag('run'), tag('a')], [['You', true, true], ['Next', false, false]]);
+  // In All no texts are asked for, so the number would be too small there.
+  clickSwitch(page, 'all');
+  page.fit();
+  assert.equal(page.context.window.ActiveTop.isYours('run'), false);
+  clickSwitch(page, 'active');
+  page.fit();
+  assert.deepEqual(tag('run'), ['You', true, true]);
+  page.tell({ sessionId: 'run', ...TEXT, isYours: false });
+  page.fit();
+  assert.deepEqual(tag('run'), ['Next', false, false], 'main says that it is answered: the same text, and no newer one');
 });
 
 test('turned off, or with a main that has no such thing, the card says what Claude wrote last', async () => {
@@ -701,10 +721,10 @@ function withState(texts, more = {}) {
 }
 test('of two lines a card without words has only the first, once they were looked for', async () => {
   const bare = (page) => ['run', 'a'].map((id) => page.byId(`si-${id}`).classList.contains('is-bare'));
-  const page = sized({ stateForSession: () => ({ state: 'idle' }), stateForId: () => ({ state: 'idle' }), api: { sessionNow: async (id) => (id === 'run' ? NOW : null), sessionBranch: async () => null } }, 225);
+  const page = sized({ stateForSession: () => ({ state: 'idle' }), stateForId: () => ({ state: 'idle' }), api: { sessionNow: async (id) => (id === 'run' ? NOW : null), sessionBranch: async () => null } }, 197);
   const before = bare(page);
   await readWords();
-  assert.deepEqual([page.fit(), page.size(), before, bare(page)], [2 * 39 + 46 + 28, 'two', [false, false], [false, true]]);
+  assert.deepEqual([page.fit(), page.size(), before, bare(page)], [2 * (38 + 5) + 46 + 28, 'two', [false, false], [false, true]]);
 });
 
 test('a long Next has the lines it needs, and what is short has one', async () => {
@@ -889,6 +909,22 @@ test('what stands beside a name is as wide as the measured names leave it', () =
   assert.equal(rules.length, edges.length);
   assert.deepEqual(edges.map(([, px]) => px), rules.map(([, px]) => px));
   assert.deepEqual(edges.map(([from]) => from - 1).slice(0, -1), rules.slice(1).map(([most]) => most));
+});
+
+test('the frame of a card takes the height and the width that are counted for it', () => {
+  const css = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/active-top.css'), 'utf8');
+  const px = (text, name) => Number(new RegExp(`${name}: (\\d+)px`).exec(text)[1]);
+  const large = /\.active-cards \{ --over: [^}]*\}/.exec(css)[0], two = /\[data-size="two"\] \{ --over: [^}]*\}/.exec(css)[0];
+  const narrow = css.split('@container sidebar (max-width: 240px)')[1];
+  const { pxOf } = require('../public/active-model');
+  const bare = { title: 0, lines: 0, flows: 0, isBare: true };
+  // The header, the edges of the box and of the card, and the two that are open: over the card and under it.
+  const box = (vars, inside) => 27 + 2 + px(vars, '--over') + px(vars, '--gap') + px(vars, '--over') + 2 + inside;
+  assert.equal(pxOf({ size: 'large', groups: 1, cards: [bare] }), box(large, 12));
+  assert.equal(pxOf({ size: 'two', groups: 1, cards: [bare] }), box(two, 28));
+  const words = [...require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/active-top.js'), 'utf8').matchAll(/\{ from: \d+, px: (\d+)/g)].map(([, n]) => Number(n));
+  const sides = (margin, vars) => 2 * (margin + 1 + px(vars, '--apart') + 1 + px(vars, '--pad'));
+  assert.deepEqual([...new Set(words)], [sides(Number(/\.card-group \{ margin: 0 (\d+)px var/.exec(css)[1]), large), sides(px(narrow, 'margin-inline'), narrow)]);
 });
 
 test('the state is a word, its number, and what can go: the number is never what is cut off', async () => {

@@ -56,7 +56,7 @@ test('a click where no row is leaves the keyboard where it is, and ends the typi
   let press;
   const list = { addEventListener: (_type, fn) => { press = fn; } };
   const el = (selector) => ({ closest: () => null, matches: (list) => list.split(', ').includes(selector) });
-  const document = { activeElement: null };
+  const document = { activeElement: null, getElementById: () => null };
   load(cut('public/sidebar-layout.js', 'const JUMP = ', "sidebarList.addEventListener('click'"), { file: 'public/sidebar-layout.js', globals: { sidebarList: list, document } });
   const isKept = (target, focused) => {
     let kept = false;

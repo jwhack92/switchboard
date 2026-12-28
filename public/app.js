@@ -2451,6 +2451,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     if (leftTab === 'changes') window.ChangesPage.hideTab();
     searchTitlesToggle.hidden = tabName === 'changes'; // it has no texts to leave out
     sessionFilters.style.display = 'none';
+    window.ActiveTop?.paintSwitch();
+    document.getElementById('sidebar-countline').hidden = tabName !== 'sessions';
     searchBar.style.display = 'none';
     showNoteGraphButton(tabName === 'memory');
     showNoteKinds(tabName === 'memory');

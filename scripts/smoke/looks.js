@@ -13,7 +13,9 @@ const outside = (page, selector) => page.eval(`[...document.querySelectorAll(${J
 async function checkNarrow({ page, session, file, picture }) {
   await page.send('Emulation.setDeviceMetricsOverride', { width: 640, height: 400, deviceScaleFactor: 2, mobile: false });
   try {
-    const cut = await page.eval(`JSON.stringify([...document.querySelectorAll('#status-bar .stop-btn')].filter((el) => el.checkVisibility())
+    // Beside the list the bar has room for Help alone: the others are marked as gone (bar-room.js), which takes a moment.
+    await page.waitFor('Help alone', `!document.getElementById('help-btn').classList.contains('no-room') && document.getElementById('process-view-btn').classList.contains('no-room')`);
+    const cut = await page.eval(`JSON.stringify([...document.querySelectorAll('#status-bar .stop-btn:not(.no-room)')].filter((el) => el.checkVisibility())
       .filter((el) => { const box = el.getBoundingClientRect(); return box.bottom > innerHeight || box.right > innerWidth; }).map((el) => el.id))`);
     if (cut !== '[]') throw new Error(`buttons of the status bar out of the window: ${cut}`);
     await page.click('#global-settings-btn', 'the Settings button');

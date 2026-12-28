@@ -189,19 +189,21 @@
   }
 
   /**
-   * The count line: which need the user, which work, which are done. The others are said
+   * For the count beside the gear and the title of the Sessions tab: which need the user, which work, which wait with a next step for the user (their state is given as
+   * 'yours', active-top.js), which are done. The others are said
    * where there is none of these, and in `all`, which names every state that has any.
    */
   function countLine(sts) {
-    const n = { attention: 0, error: 0, running: 0, ready: 0, idle: 0, aside: 0 };
+    const n = { attention: 0, error: 0, running: 0, yours: 0, ready: 0, idle: 0, aside: 0 };
     for (const st of sts) {
-      const state = st.state === 'long' ? 'running' : shownState(st);
+      const state = st.state === 'long' ? 'running' : st.state === 'yours' ? 'yours' : shownState(st);
       if (Object.hasOwn(n, state)) n[state] += 1;
     }
     const all = [
       ['attention', n.attention, alarmText('attention', n.attention)],
       ['error', n.error, alarmText('error', n.error)],
       ['running', n.running, `${n.running} working`],
+      ['yours', n.yours, `${n.yours} waiting for you`],
       ['ready', n.ready, `${n.ready} finished`],
       ['idle', n.idle, `${n.idle} idle`],
       ['aside', n.aside, `${n.aside} set aside`],

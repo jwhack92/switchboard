@@ -58,7 +58,7 @@
 .ws-files, .add-project-dialog.np-dialog, #project-viewer { scrollbar-width: thin; scrollbar-color: rgb(var(--c-veil) / 0.2) transparent; }
 
 /* The bar at the foot of the window takes a second line, not half of each button. */
-@media (max-width: 640px) {
+@container bar (max-width: 640px) {
   #status-bar { flex-wrap: wrap; height: auto; row-gap: 2px; }
   #status-bar .stop-btn { flex-shrink: 0; white-space: nowrap; }
 }

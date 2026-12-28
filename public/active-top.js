@@ -117,25 +117,12 @@
 
   const showsAll = () => isFiltered || isOthersOpen();
 
-  /** The two buttons, at the end of the line that counts. */
-  function addSwitch(line) {
-    line.classList.add('has-switch');
-    // Its words get an end in dots before the buttons do.
-    const words = make('span', 'count-words');
-    words.append(...line.childNodes);
-    line.append(words);
-    const group = make('div', 'list-switch', line);
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'What the list shows');
-    group.title = '';    // not the numbers behind the line
-    for (const [view, label, isPressed] of [['active', 'Active', !showsAll()], ['all', 'All', showsAll()]]) {
-      const button = make('button', '', group, label);
-      button.type = 'button';
-      button.id = `list-switch-${view}`;    // the keyboard stays on it when the list is drawn
-      button.dataset.view = view;
-      button.setAttribute('aria-pressed', String(isPressed));
-      if (view === 'all') button.setAttribute('aria-label', 'All sessions');
-    }
+  /** The two buttons beside the search, for the Sessions list alone. */
+  const listSwitch = document.getElementById('list-view-switch');
+  function paintSwitch() {
+    if (!listSwitch) return;
+    listSwitch.hidden = activeTab !== 'sessions' || !isOn();
+    for (const button of listSwitch.children) button.setAttribute('aria-pressed', String((button.dataset.view === 'all') === showsAll()));
   }
 
   /** open: All. The list is drawn right away, wherever the pointer is. */
@@ -172,8 +159,8 @@
     else searchInput.focus();
   }
 
-  document.getElementById('sidebar-content').addEventListener('click', (e) => {
-    const button = e.target.closest('.list-switch button');
+  listSwitch?.addEventListener('click', (e) => {
+    const button = e.target.closest('button');
     if (!button) return;
     const isAll = button.dataset.view === 'all';
     choose(isAll);
@@ -419,6 +406,11 @@
       row.hidden = !room[part];
       const words = part === 'now' ? nowOf(id, st, text) : text?.next || '';
       setVar(row, '--row-lines', room[`${part}Lines`]);
+      if (part === 'next') {
+        const mine = Model.isYours(st, text);
+        row.classList.toggle('is-yours', mine);
+        say(row.firstElementChild, mine ? 'You' : 'Next');
+      }
       row.classList.toggle('is-empty', !words);    // its line stays until the cards are looked at again
       say(row.lastElementChild, words);
     }
@@ -676,7 +668,7 @@
   // --- The size ---
 
   // What the words of a card leave at both sides, and what the first line of its name leaves for what stands beside it, with the gap: by the width of the sidebar (active-top.css).
-  const EDGES = [{ from: 361, px: 46, sidePx: 130 }, { from: 301, px: 46, sidePx: 126 }, { from: 241, px: 46, sidePx: 86 }, { from: 0, px: 26, sidePx: 52 }];
+  const EDGES = [{ from: 361, px: 50, sidePx: 130 }, { from: 301, px: 50, sidePx: 126 }, { from: 241, px: 50, sidePx: 86 }, { from: 0, px: 30, sidePx: 52 }];
   const TAG_PX = 46;    // Now and Next have it before their words, with the gap
   const FOLDER_UNDER_PX = 300;    // a row has the name of its folder under its own there (list-views.css)
 
@@ -761,6 +753,7 @@
       if (cards.dataset.size !== plan.size) {
         cards.dataset.size = plan.size;
         askAll();    // what one line did not show
+        paintCountLine();
       }
       if (isOther) for (const item of cardsIn(cards)) paint(item.dataset.sessionId);
     }
@@ -781,6 +774,7 @@
       };
     }
     paintFound();
+    paintCountLine();
     // Also one that is gone and waits for the pointer to leave.
     for (const group of shownCards()?.children || []) {
       const onTop = cardsIn(group).map((item) => sessionMap.get(item.dataset.sessionId)).filter(Boolean);
@@ -808,6 +802,7 @@
       if (session && item.classList.contains('card')) fill(item, session);
     }
     lookAgain();    // a text got too old
+    paintCountLine();
   }
 
   /** Main told something of a session: its workflows go on without a draw of the list. */
@@ -852,12 +847,17 @@
   });
 
   // Main has written where a session stands: its card is looked at again.
-  if (window.CardTexts) window.CardTexts.onChange = (id) => { if (cardOf(id)) { paint(id); relayout(); } };
+  if (window.CardTexts) window.CardTexts.onChange = (id) => { if (cardOf(id)) { paint(id); relayout(); } paintCountLine(); };
   document.addEventListener('visibilitychange', () => askAll());
 
   window.ActiveTop = {
-    isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, putProject, sayFound,
+    isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, paintSwitch, fit, drawn, screenChanged, tick, signalled, put, putProject, sayFound,
     dye, seen: readable,
+    /**
+     * For the line that counts: whether the card of this session says that it waits for the user. Not in All, nor with cards
+     * of one line: main is not asked for their texts, and the number would be too small.
+     */
+    isYours: (id, st = stateForId(id)) => isOn() && !showsAll() && ['large', 'two'].includes(plan.size) && drawnIds.has(id) && sessionMap.has(id) && Model.isYours(st, textOf(sessionMap.get(id))),
     paintContext: (id) => {
       const item = cardOf(id);
       if (!item) return;

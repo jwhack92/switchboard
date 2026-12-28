@@ -7,9 +7,10 @@
   const { workflowProgress } = typeof window !== 'undefined' ? window.SessionState : require('./session-state');
 
   // What stands on top takes this much of the list. active-top.css has the parts of these.
-  const GROUP_PX = 39;       // of a project its header of 27, the edges of its box and the gap under it
-  const SPLIT_PX = 1;        // the line between two sessions of one project
-  const CARD_PX = 14;        // over and under what a large card has
+  // GROUP: of a project its header of 27, the edges of its box, what is under its last card, and the gap to the next box.
+  // CARD: of a session the gap over its card, and the edges of that. Low cards stand closer together.
+  const FRAME_PX = { large: { GROUP: 41, CARD: 7 }, two: { GROUP: 38, CARD: 5 } };
+  const CARD_PX = 12;        // over and under what a large card has
   const TITLE_PX = 20;       // one line of its name
   const SAYS_PX = 4;         // over what it says
   const LINE_PX = 18;        // one line of that, and "You: …"
@@ -22,7 +23,7 @@
   const TWO_PX = 46;         // a card of two lines
   const BARE_PX = 28;        // the same without anything for the second one
   const WORDS_MOST = 20;     // more than that are lines however high the window is
-  const ELSE_PX = 65;        // what the count line and the line of all others take, with their edges
+  const ELSE_PX = 37;        // what the line of all others takes, with the edges
   const PINNED_COUNTED = 4;  // more of them do not make the cards small: the list scrolls
   const FLOWS_MOST = 6;
   const SAYS_MOST = 3;
@@ -54,8 +55,8 @@
     linesTo(1),
   ];
 
-  /** What is there however low the cards are: the headers of the projects, and the lines between their sessions. */
-  const framePx = (groups, count) => groups * GROUP_PX + (count - groups) * SPLIT_PX;
+  /** What is there however low the cards are: the headers of the projects, and the frames of their sessions. */
+  const framePx = (size, groups, count) => groups * FRAME_PX[size].GROUP + count * FRAME_PX[size].CARD;
 
   /**
    * How large the cards are, and what each has room for. A card is as high as what is in it, and no higher.
@@ -78,7 +79,7 @@
     const room = availablePx - ELSE_PX - Math.min(pinned, PINNED_COUNTED) * linePx;
     const count = cards.length;
     const groups = new Set(cards.map(({ group }, i) => group ?? i)).size;
-    const frame = framePx(groups, count);
+    const frame = framePx('large', groups, count);
     const all = cards.map(({ id, title = 1, lines = 0, held = 0, asks = false, now = false, next = false, context = false, flows = 0, isBare = false }) => ({
       id, title, lines: Math.min(Math.max(lines, held), SAYS_MOST), asks, now, next, nowLines: 1, nextLines: 1, context, flows: Math.min(flows, FLOWS_MOST), isLine: false, isMore: flows > FLOWS_MOST, isBare,
     }));
@@ -105,11 +106,13 @@
         if (cards[i].asks && !card.asks) { card.asks = true; if (over()) card.asks = false; }
       });
       // A second line that was only held goes. What it frees is for its own card, which has a line for now or next
-      // in its place: that one is a little higher, so each card takes a few pixels more.
-      const spare = room - frame - sum(all.map(cardPx));
+      // in its place: the first of these two is a little higher, so its card takes a few pixels more.
+      let spare = room - frame - sum(all.map(cardPx));
       all.forEach((card, i) => {
         const own = Math.min(card.lines, cards[i].lines || 0);
-        const part = card.lines > own && (i + 1) * (ROW_PX + ROWS_PX - LINE_PX) <= spare && ['now', 'next'].find((one) => cards[i][one] && !card[one]);
+        const morePx = ROW_PX - LINE_PX + (card.now || card.next ? 0 : ROWS_PX);
+        spare -= morePx;    // also when this card needs none of it: what the others show does not go by that
+        const part = card.lines > own && (!morePx || spare >= 0) && ['now', 'next'].find((one) => cards[i][one] && !card[one]);
         card.lines = own;
         if (part) card[part] = true;
       });
@@ -126,13 +129,13 @@
       }
       return { size: 'large', groups, cards: all };
     }
-    return { size: count === 1 || frame + sum(all.map(twoPx)) <= room ? 'two' : 'line', groups, cards: all };
+    return { size: count === 1 || framePx('two', groups, count) + sum(all.map(twoPx)) <= room ? 'two' : 'line', groups, cards: all };
   }
 
   /** What the cards and their headers take of the height of the list. Nothing for those of one line, which are rows and heads as the others. */
   function pxOf({ size, groups, cards }) {
     if (size !== 'large' && size !== 'two') return 0;
-    return framePx(groups, cards.length) + (size === 'large' ? sum(cards.map(cardPx)) : sum(cards.map(twoPx)));
+    return framePx(size, groups, cards.length) + (size === 'large' ? sum(cards.map(cardPx)) : sum(cards.map(twoPx)));
   }
 
   // Of the usual font, for a page that cannot be measured.
@@ -292,7 +295,7 @@
   const PILLS = ['error', 'limit', 'aside', 'unsent'];
 
   /**
-   * The state in words, with its time: 'Working 8m', 'Finished 3m ago'. '' where the pill says it.
+   * The state in words, with its time: 'Working 8m', 'Finished 3m ago', 'Idle 2h'. '' where the pill says it.
    *   pill      pillFor() of session-state.js
    *   sinceMs   when its turn began; usedMs: when it was last used
    *   ago(ms)   '3m'
@@ -304,7 +307,7 @@
     if (st.behind) return 'Agents at work';
     if (st.state === 'running' || st.state === 'long') return sinceMs && nowMs - sinceMs >= 60000 ? `Working ${ago(sinceMs, nowMs)}` : 'Working';
     if (st.state === 'ready') return !usedMs ? 'Finished' : nowMs - usedMs < 60000 ? 'Just finished' : `Finished ${ago(usedMs, nowMs)} ago`;
-    if (st.state === 'idle') return 'Idle';
+    if (st.state === 'idle') return usedMs && nowMs - usedMs >= 60000 ? `Idle ${ago(usedMs, nowMs)}` : 'Idle';
     return st.state ? upper(st.state) : 'Ended';
   }
 
@@ -330,6 +333,10 @@
    *   overMs   when the session was last seen to rest: a text from before that is about work that is done
    */
   const nowOf = (st, text, overMs = 0) => (phaseOf(st) === 'works' && !(overMs > text?.atMs) && text?.now || '');
+
+  /** Whether it rests and what comes next is for the user: a decision, an answer, something to do. */
+  const isYours = (st, text) => !!text?.isYours && !!text.next && ['ready', 'idle'].includes(st.state)
+    && !st.behind && phaseOf(st) === 'over';
 
   const HOUR = 3600000;
   /**
@@ -401,7 +408,7 @@
   const agentsText = (st) => (st.agents > 0 ? count(st.agents, 'agent') : '');
 
   const api = {
-    planOf, pxOf, linesGuessed, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, groupsOf, moveSession, moveGroup, othersLabel, foundText, stateWords, stateParts, saysOf, askedOf, flowsText, flowText, flowTokens, spanText, agentsText, WORDS_MOST,
+    planOf, pxOf, linesGuessed, linesFor, huesOf, phaseOf, nowOf, isYours, textInTime, orderOf, groupsOf, moveSession, moveGroup, othersLabel, foundText, stateWords, stateParts, saysOf, askedOf, flowsText, flowText, flowTokens, spanText, agentsText, WORDS_MOST,
   };
   if (typeof window !== 'undefined') window.ActiveModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
