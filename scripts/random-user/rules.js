@@ -37,10 +37,14 @@ const LOOK = `(() => {
     layers: layers.map(nameOf), modal: !!layers.length && !layers.at(-1).matches('.history-panel, .ctx-menu, .new-session-popover, .session-move-menu'),
     question: seen(document.querySelector('.app-dialog')),
     dialogs: ${JSON.stringify(DIALOGS)}.flatMap((kind) => [...document.querySelectorAll(kind)].filter(seen).map(() => kind)),
-    views: [settingsViewer, jsonlViewer, planViewer, memoryViewer, statsViewer, projectViewer, document.getElementById('ask-viewer'), document.getElementById('folder-viewer')].filter(Boolean).filter(seen).map((el) => el.id),
+    views: [settingsViewer, jsonlViewer, planViewer, memoryViewer, statsViewer, projectViewer, ...['ask-viewer', 'folder-viewer', 'overview-viewer', 'changes-viewer'].map((id) => document.getElementById(id))].filter(Boolean).filter(seen).map((el) => el.id),
     area: seen(terminalArea), placeholder: seen(placeholder), placeholderOnTop: !!onTop && placeholder.contains(onTop), gridShown: seen(gridViewer),
     header: seen(terminalHeader) ? { id: terminalHeaderId.textContent, name: terminalHeaderName.textContent } : null,
-    title: document.title, wantedTitle: isViewShown(projectViewer) && selectedProject() ? windowTitleOf(null, selectedProject()) : windowTitleOf(session),
+    title: document.title, wantedTitle: (() => {
+      const own = seen(document.getElementById('overview-viewer')) ? { name: 'Projects' } : seen(document.getElementById('folder-viewer')) ? { name: listedFolderName(FolderPage.folderNow()) }
+        : seen(document.getElementById('changes-viewer')) ? { name: 'Changes' } : isViewShown(projectViewer) ? selectedProject() : null;
+      return windowTitleOf(own ? null : session, own);
+    })(),
     // What is one for all windows (judgeShared).
     colors: getComputedStyle(document.body).backgroundColor,
     keys: Object.fromEntries(${JSON.stringify(OWN)}.map((id) => [id, AppKeys.label(id)])),

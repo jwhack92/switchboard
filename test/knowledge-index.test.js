@@ -469,6 +469,7 @@ for (const [how, overrides] of [['is known not to answer', { answers: async () =
     for (let i = 0; i < 50; i++) await new Promise(setImmediate); // the writer is at one of the other two
     h.write('claude/handoffs/old.md', '# Old one', new Date(1e12));
     index.refresh();
+    await turns(() => !index.isListing()); // each pass is one more try for what could not be read, also for the share
     await turns(() => { t.mock.timers.tick(100); return h.rows.has(h.at('claude/handoffs/old.md')); });
     assert.equal(asked, overrides.answers ? 0 : 1, 'one look at it, not one for each of its notes');
     assert.equal(index.isReading(), true);
