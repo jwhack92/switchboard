@@ -37,7 +37,7 @@ function makeRepo(root, name, files = { 'note.txt': 'one\n', 'sub/deep.txt': 'on
   fs.mkdirSync(path.join(root, name), { recursive: true });
   return repoWith(files, path.join(root, name), { date: iso(NOW - DAY) });
 }
-const everyDrive = { reachable: async (paths) => paths, whyNot: (one) => `${one} cannot be reached.` };
+const everyDrive = { mustAnswer: async () => {}, reachable: async (paths) => paths, whyNot: (one) => `${one} cannot be reached.` };
 
 function boot({ sessions, access = everyDrive, git: own = {}, ...more }) {
   const sent = [];
@@ -170,6 +170,113 @@ test.describe('with repositories', { concurrency: 4 }, () => {
     assert.deepEqual([h.sent, h.views.size], [[], 0]);
   });
 
+  const until = async (is) => { for (let i = 0; i < 800 && !is(); i += 1) await new Promise((done) => setTimeout(done, 25)); assert.ok(is()); };
+  /** What a repository keeps of a worktree, written by hand: `at` is where it says its files are. */
+  function nameWorktree(repo, name, at) {
+    const entry = path.join(repo, '.git', 'worktrees', name);
+    fs.mkdirSync(entry, { recursive: true });
+    fs.writeFileSync(path.join(entry, 'gitdir'), `${at.replace(/\\/g, '/')}/.git\n`);
+    fs.writeFileSync(path.join(entry, 'HEAD'), 'ref: refs/heads/x\n');
+    fs.writeFileSync(path.join(entry, 'commondir'), '../..\n');
+  }
+
+  test('a worktree that lost its .git is no folder of the list: git would answer for the one around it', needsGit, async (t) => {
+    const root = folder(t);
+    const harbor = makeRepo(root, 'harbor', { '.gitignore': '.wt/\n', 'note.txt': 'one\n' });
+    const fix = path.join(harbor, '.wt', 'fix');
+    gitIn(harbor, 'worktree', 'add', '-q', '-b', 'fix', fix);
+    write(harbor, 'note.txt', 'two\n');
+    write(fix, 'note.txt', 'three\n');
+    const h = boot({ sessions: [{ projectPath: harbor }, { projectPath: fix }] });
+    await h.lookFor(h.page);
+    assert.deepEqual(h.rows().map((row) => row.path).sort(), [harbor, fix].sort());
+    assert.equal((await h.stateOf(fix)).path, fix);
+    fs.rmSync(path.join(fix, '.git'));
+    h.sent.length = 0;
+    await h.lookFor(h.page, { only: [fix] });
+    assert.deepEqual(h.rows().map((row) => [row.path, row.count, row.files, row.gone]), [[fix, 0, [], true]], 'the page is told that it is gone');
+    h.sent.length = 0;
+    const { paths, unread } = await h.lookFor(h.page);
+    assert.deepEqual([paths, h.rows().map((row) => [row.path, names(row)]), unread], [[harbor], [[harbor, ['note.txt']]], []]);
+    assert.equal(await h.stateOf(fix), null, 'nor does the page of that folder count the files of the other');
+  });
+
+  test('a worktree that was removed is told to the page once', needsGit, async (t) => {
+    const root = folder(t);
+    const harbor = makeRepo(root, 'harbor');
+    const pier = path.join(root, 'pier');
+    gitIn(harbor, 'worktree', 'add', '-q', '-b', 'pier', pier);
+    write(pier, 'note.txt', 'two\n');
+    const h = boot({ sessions: [{ projectPath: harbor }] });
+    await h.lookFor(h.page);
+    gitIn(harbor, 'worktree', 'remove', '--force', pier);
+    h.sent.length = 0;
+    await h.lookFor(h.page, { only: [pier] });
+    await h.lookFor(h.page, { only: [pier] });
+    assert.deepEqual(h.rows().map((row) => [row.path, row.count, row.gone]), [[pier, 0, true]]);
+  });
+
+  test('what a repository names as its worktrees: another share is not looked at, nor a repository that is not its own', needsGit, async (t) => {
+    const root = folder(t);
+    const [harbor, stranger] = ['harbor', 'stranger'].map((name) => makeRepo(root, name));
+    for (const repo of [harbor, stranger]) write(repo, 'note.txt', 'two\n');
+    nameWorktree(harbor, 'x', '//harbor.example/share/x');
+    nameWorktree(harbor, 'y', stranger);
+    const looked = [];
+    const spy = new Proxy(fs.promises, { get: (all, name) => (typeof all[name] !== 'function' ? all[name] : (at, ...more) => {
+      looked.push(String(at));
+      if (/^[\\/]{2}/.test(at)) throw Object.assign(new Error('asked'), { code: 'ENOENT' });
+      return all[name](at, ...more);
+    }) });
+    const asked = [];
+    const access = { ...everyDrive, reachable: async (paths) => { asked.push(...paths); return paths; } };
+    const ran = [];
+    const h = boot({ fs: spy, access, sessions: [{ projectPath: harbor }], git: { folderChanges: (dir) => { ran.push(dir); return git.folderChanges(dir); } } });
+    const { paths, unread } = await h.lookFor(h.page);
+    assert.deepEqual([paths, unread, ran], [[harbor], [], [harbor]]);
+    if (process.platform === 'win32') assert.deepEqual([...looked, ...asked].filter((one) => /^[\\/]{2}/.test(one)), []);
+  });
+
+  test('a worktree on a drive that does not answer is named, and is not looked at', needsGit, async (t) => {
+    const root = folder(t);
+    const harbor = makeRepo(root, 'harbor');
+    const pier = path.join(root, 'pier');
+    gitIn(harbor, 'worktree', 'add', '-q', '-b', 'pier', pier);
+    const ran = [];
+    const h = boot({ sessions: [{ projectPath: harbor }], access: { ...everyDrive, reachable: async (paths) => paths.filter((one) => one !== pier) },
+      git: { folderChanges: (dir) => { ran.push(dir); return git.folderChanges(dir); } } });
+    const { paths, unread } = await h.lookFor(h.page);
+    assert.deepEqual([paths, unread, ran], [[harbor], [{ folder: pier, why: `${pier} cannot be reached.` }], [harbor]]);
+  });
+
+  test('a folder that answers slowly is looked at once at a time, and once more for all who asked meanwhile', needsGit, async (t) => {
+    const root = folder(t);
+    const repo = makeRepo(root, 'harbor');
+    write(repo, 'note.txt', 'two\n');
+    let [ran, busy, most, open] = [0, 0, 0, null];
+    let gate = null;
+    const h = boot({ sessions: [{ projectPath: repo }], git: { folderChanges: async (dir) => {
+      ran += 1;
+      most = Math.max(most, ++busy);
+      if (gate) await gate;
+      try { return await git.folderChanges(dir); } finally { busy -= 1; }
+    } } });
+    await h.lookFor(h.page);
+    gate = new Promise((done) => { open = done; });
+    ran = h.sent.length = 0;
+    const looks = [h.lookFor(h.page, { only: [repo] })];
+    await until(() => ran === 1);
+    write(repo, 'late.txt', 'new\n');
+    for (let i = 0; i < 6; i += 1) looks.push(h.lookFor(h.page, { only: [repo] }));
+    await new Promise((done) => setTimeout(done, 100));
+    assert.equal(ran, 1);
+    open();
+    const answers = await Promise.all(looks);
+    assert.deepEqual([ran, most], [2, 1]);
+    assert.ok(answers.every(({ paths }) => paths[0] === repo), 'everybody has an answer');
+    assert.deepEqual(names(h.rows().at(-1)), ['late.txt', 'note.txt'], 'and the last one is of after the last question');
+  });
+
   test('the sessions come after the folders, and tell the page which folder to look at again', needsGit, async (t) => {
     const root = folder(t);
     const [one, two] = ['one', 'two'].map((name) => makeRepo(root, name));
@@ -202,6 +309,13 @@ test.describe('with repositories', { concurrency: 4 }, () => {
     assert.equal(await h.admit(stranger, 's1'), null);
     assert.equal(known.pathOf(known.idOf(stranger)), null);
     for (const bad of [null, 5, 'harbor', '\\\\server\\share\\x']) assert.equal(await h.admit(bad), null);
+    // No git runs in a repository that no session has to do with, not even when it names the folder of one as its worktree.
+    nameWorktree(stranger, 'x', harbor);
+    const ran = [];
+    const other = boot({ sessions: [{ projectPath: harbor }], git: { worktrees: (dir) => { ran.push(dir); return git.worktrees(dir); } } });
+    assert.equal(await other.admit(stranger), null);
+    assert.deepEqual(ran, []);
+    assert.equal((await other.admit(pier)).path, pier);
     // From then on it is one of the list.
     write(ropes, 'note.txt', 'two\n');
     await h.lookFor(h.page);
@@ -318,6 +432,6 @@ test.describe('with repositories', { concurrency: 4 }, () => {
 test('no project is asked for or made: the database is not even open here', () => {
   const folderPath = path.resolve(os.homedir(), 'never-there');
   const id = known.idOf(known.add(folderPath));
-  assert.deepEqual(projects.attachedFolder(id, folderPath), { path: folderPath, mode: 'in-place', sourcePath: null });
+  assert.deepEqual(projects.attachedFolder(id, folderPath), { path: folderPath, mode: 'in-place', sourcePath: null, isTop: true });
   assert.throws(() => projects.attachedFolder('p', folderPath));
 });
