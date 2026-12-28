@@ -26,13 +26,17 @@
 
   /** Where projects of one name are: the folders over each, as few as tell them apart. One made by hand has a name of its own, so its folder counts. */
   function placesOf(rows) {
-    const all = rows.map(({ kind, path }) => String(path || '').split(/[\\/]/).filter(Boolean).slice(0, kind === 'made' ? undefined : -1));
-    const most = Math.max(...all.map((parts) => parts.length));
-    for (let n = 1; n <= most; n++) {
-      const places = all.map((parts) => parts.slice(-n).join('/'));
-      if (new Set(places.map((place) => place.toLowerCase())).size === rows.length) return places;
+    const parts = rows.map(({ path }) => String(path || '').split(/[\\/]/).filter(Boolean));
+    const above = parts.map((one) => one.slice(0, -1));
+    const withOwn = parts.map((one, i) => (rows[i].kind === 'made' ? one : above[i]));
+    for (const all of [above, withOwn]) {
+      const most = Math.max(...all.map((one) => one.length));
+      for (let n = 1; n <= most; n++) {
+        const places = all.map((one) => one.slice(-n).join('/'));
+        if (new Set(places.map((place) => place.toLowerCase())).size === rows.length) return places;
+      }
     }
-    return all.map((parts) => parts.at(-1) || ''); // of one folder
+    return withOwn.map((one) => one.at(-1) || ''); // of one folder
   }
 
   /**

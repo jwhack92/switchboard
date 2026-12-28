@@ -18,7 +18,7 @@ function rig() {
 test('Merge into…: what git says is logged without its folders', async () => {
   const { lines, handlers, log, ipcMain } = rig();
   require('../git-land-ipc').registerGitLandIpc({
-    ipcMain, log, projects: { attachedFolder: () => ({ path: PLACE }) }, sessionFolders: () => [], worktrees: {},
+    ipcMain, log, projects: { attachedFolder: () => ({ path: PLACE }), mustBeOnScreen: async () => {} }, sessionFolders: () => [], worktrees: {},
     create: () => ({ merges: async () => { throw new Error(MESSAGE); } }),
   });
   const answer = await handlers.get('git-land')({ sender: { id: 1 } }, 'merges', { projectId: 'p', folderPath: PLACE });

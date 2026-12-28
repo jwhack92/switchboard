@@ -39,7 +39,7 @@ function page(t, content = NOW, diff = DIFF) {
   ctx.TextBase = TextBase;
   ctx.api = {
     readProjectFile: read, readFileForPanel: read,
-    saveFileForPanel: async (...args) => { said.beforeSave?.(); return saveTextFile(...args); },
+    saveFileForPanel: async (...args) => { said.beforeSave?.(); said.savedIn = args[3]; return saveTextFile(...args); },
     getProjectGitDiff: async () => { said.diffs += 1; return { ok: true, diff: said.fresh || diff }; },
   };
   for (const name of ['git-diff-model.js', 'git-diff-apply.js', 'git-edit.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', name), 'utf8'), ctx);
@@ -59,6 +59,9 @@ test('a change goes, and Undo brings it back; the last one first', async (t) => 
   const p = page(t);
   await p.take(1);
   assert.equal(p.disk(), NOW.replace('why\nmore\n', 'y\n'));
+  const place = JSON.stringify(p.said.savedIn);
+  assert.match(place, /^\{"projectId":"p","folderPath":".+"\}$/, 'main asks whether this folder is still the one on screen');
+  p.said.savedIn = null;
   await p.take(0);
   assert.equal(p.disk(), NOW.replace('why\nmore\n', 'y\n').replace('zwei', 'two'));
   assert.deepEqual([p.said.alerts, p.said.written], [[], 2]);
@@ -67,6 +70,7 @@ test('a change goes, and Undo brings it back; the last one first', async (t) => 
   assert.equal(p.disk(), NOW.replace('why\nmore\n', 'y\n'));
   await p.undo();
   assert.equal(p.disk(), NOW);
+  assert.equal(JSON.stringify(p.said.savedIn), place);
   assert.equal(p.said.notes.length, 3, 'none for a list that is empty');
 });
 

@@ -945,9 +945,9 @@ function ignoreLine(name) {
 // One at a time: two clicks at once would both find the line missing.
 let ignoring = Promise.resolve();
 
-/** Append one untracked file to the .gitignore at the top of the repository. */
-function addToGitignore(dir, filePath) {
-  const result = ignoring.then(() => appendIgnoreLine(dir, filePath));
+/** Append one untracked file to the .gitignore at the top of the repository. own: as in git-stage.js. */
+function addToGitignore(dir, filePath, { own = async () => {} } = {}) {
+  const result = ignoring.then(() => appendIgnoreLine(dir, filePath, own));
   ignoring = result.catch(() => {});
   return result;
 }
@@ -965,8 +965,9 @@ async function rulingLine(root, name) {
   return rule ? ` because of the rule "${rule}" in ${source}, line ${line}` : '';
 }
 
-async function appendIgnoreLine(dir, filePath) {
+async function appendIgnoreLine(dir, filePath, own) {
   const { root, checkout } = await openCheckout(dir);
+  await own(root);
   const name = safeRelative(root, filePath);
   const line = ignoreLine(name);
   const file = path.join(root, '.gitignore');
@@ -992,6 +993,7 @@ async function appendIgnoreLine(dir, filePath) {
 
   const eol = text[text.lastIndexOf('\n') - 1] === '\r' ? '\r\n' : '\n';
   const complete = !text || text.endsWith('\n');
+  await own(root);
   await fsp.appendFile(file, complete ? line + eol : eol + line);
   // Where git cannot say it now, the line is still there.
   if (await isListed().catch(() => false)) throw new Error(`The line ${line} is in .gitignore now, but the file is still listed${await why()}`);

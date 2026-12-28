@@ -56,6 +56,7 @@ const folderAccess = require('./folder-access');
 const { watchFolder } = require('./folder-watch');
 const gitCommit = require('./git-commit');
 const gitDiscard = require('./git-discard');
+const { mustBeOwn } = require('./own-checkout');
 const planParser = require('./public/plan-parser');
 const { newestFirst } = require('./newest-first');
 const { slugify, saysTheName } = require('./public/project-slug');
@@ -2201,10 +2202,20 @@ function foldersOf(projectId) {
   if (knownFolders.isFolderId(projectId)) {
     const folder = knownFolders.pathOf(projectId);
     if (!folder) throw new Error('This folder is not known from a session. Open the page Changes again.');
-    return [{ path: folder, mode: 'in-place', sourcePath: null }];
+    return [{ path: folder, mode: 'in-place', sourcePath: null, isTop: true }];
   }
   if (!db.getProject(projectId)) throw new Error('This project is not there any more. It may have been removed in another window.');
   return db.listProjectFolders(projectId);
+}
+
+const topShown = new Map(); // path of a folder → the top of its checkout, as the pages have it
+/** For before anything is shown or written: rejects when Git answers for another checkout than this folder is (own-checkout.js). read: its top, as just listed. */
+const ownCheckout = (folder) => (read = null) => mustBeOwn(folder.path, { isTop: !!folder.isTop || folder.mode === 'worktree', shown: topShown.get(folder.path), read });
+/** The same for what is done elsewhere to a folder of a project. Whatever else is wrong with the folder is said there. */
+async function mustBeOnScreen(projectId, folderPath) {
+  const folder = attachedFolder(projectId, folderPath);
+  await folderAccess.mustAnswer(folder.path);
+  await ownCheckout(folder)().catch((err) => { if (err.code === 'NOT_OWN') throw err; });
 }
 
 /** { ok, byPath: { [folderPath]: folderGitInfo(folderPath) } } for every folder of a project. */
@@ -2218,12 +2229,20 @@ async function folderGitStatus(projectId, { force = false } = {}) {
 
 const withReviewed = (folderPath) => (info) => (info.git ? { ...info, reviewed: gitReviewed.of(folderPath, info.changes) } : info);
 /** git.snapshot, with a `problem` when the folder itself cannot be used: that is not "not a repository". */
-async function folderSnapshot(folderPath) {
+async function folderSnapshot(folder) {
+  const folderPath = folder.path;
   try { await folderAccess.mustAnswer(folderPath); } catch (err) { return { git: false, problem: err.message }; }
   const problem = folderAccess.whatIsWrong(folderPath);
   if (problem) return { git: false, problem };
   const state = await git.snapshot(folderPath);
-  return state.git ? state : { ...state, problem: folderAccess.whatIsWrong(folderPath, { failed: true }) };
+  if (!state.git) return { ...state, problem: folderAccess.whatIsWrong(folderPath, { failed: true }) };
+  topShown.delete(folderPath); // it is this one from now on
+  try { await ownCheckout(folder)(state.root); } catch (err) {
+    if (err.code !== 'NOT_OWN') throw err;
+    return { git: false, problem: err.message };
+  }
+  topShown.set(folderPath, state.root);
+  return state;
 }
 
 /**
@@ -2237,7 +2256,7 @@ const projectGitInfo = require('./shared-read').createSharedRead(async (projectI
     mode: folder.mode || 'in-place',
     sourcePath: folder.sourcePath || null,
     // One that cannot be read keeps its place, with what git says about it.
-    ...(await folderSnapshot(folder.path).then(withReviewed(folder.path)).catch((err) => {
+    ...(await folderSnapshot(folder).then(withReviewed(folder.path)).catch((err) => {
       log.info?.('[projects] git info failed for', folder.path, err.message);
       // slow: it says nothing about the folder, so the page keeps what it has.
       return { git: false, error: err.message, ...(err.timedOut ? { slow: true } : {}) };
@@ -2256,13 +2275,14 @@ function attachedFolder(projectId, folderPath) {
 /** Diff one changed file, restricted to a folder already attached to the project. */
 async function projectGitDiff(projectId, folderPath, filePath) {
   const folder = attachedFolder(projectId, folderPath);
-  await folderAccess.mustAnswer(folder.path);
+  await mustBeOnScreen(projectId, folderPath);
   return { ok: true, ...(await git.fileDiff(folder.path, filePath)) };
 }
 
 /** The same file as a picture, before and after. */
 async function projectGitPictures(projectId, folderPath, filePath, oldPath) {
   const folder = attachedFolder(projectId, folderPath);
+  await mustBeOnScreen(projectId, folderPath);
   return { ok: true, ...(await git.filePictures(folder.path, filePath, oldPath)) };
 }
 
@@ -2277,7 +2297,7 @@ async function setProjectGitReviewed(projectId, folderPath, filePath, mark) {
 async function projectGitIgnore(projectId, folderPath, filePath) {
   const folder = attachedFolder(projectId, folderPath);
   await folderAccess.mustAnswer(folder.path);
-  return { ok: true, ...(await git.addToGitignore(folder.path, filePath)) };
+  return { ok: true, ...(await git.addToGitignore(folder.path, filePath, { own: ownCheckout(folder) })) };
 }
 
 /** An answer of git-stage.js, git-commit.js or git-discard.js for the page: `state` with the marks, and without the list, which is there already. */
@@ -2290,25 +2310,26 @@ function withState(folderPath, { state, ...answer }) {
 /** Stage changed files, or take them out of the index again (git-stage.js). Same restriction. */
 async function projectGitStage(projectId, folderPath, files, on) {
   const folder = attachedFolder(projectId, folderPath);
-  return withState(folder.path, await gitStage.setStaged(folder.path, files, !!on));
+  return withState(folder.path, await gitStage.setStaged(folder.path, files, !!on, { own: ownCheckout(folder) }));
 }
 
 /** Commit what is staged (git-commit.js), end that, and the commit that could be amended. Same restriction. */
 async function projectGitCommit(projectId, folderPath, request) {
   const folder = attachedFolder(projectId, folderPath);
-  return withState(folder.path, await gitCommit.commit(folder.path, request || {}));
+  return withState(folder.path, await gitCommit.commit(folder.path, request || {}, { own: ownCheckout(folder) }));
 }
 async function projectGitCommitStop(projectId, folderPath) {
   return { ok: true, ...(await gitCommit.stop(attachedFolder(projectId, folderPath).path)) };
 }
 async function projectGitLastCommit(projectId, folderPath) {
-  return { ok: true, commit: await gitCommit.lastCommit(attachedFolder(projectId, folderPath).path) };
+  await mustBeOnScreen(projectId, folderPath);
+  return { ok: true, commit: await gitCommit.lastCommit(folderPath) };
 }
 
 /** Take changes back (git-discard.js). trash(path): into the recycle bin. Same restriction. */
 async function projectGitDiscard(projectId, folderPath, files, trash) {
   const folder = attachedFolder(projectId, folderPath);
-  return withState(folder.path, await gitDiscard.discard(folder.path, files, { trash }));
+  return withState(folder.path, await gitDiscard.discard(folder.path, files, { trash, own: ownCheckout(folder) }));
 }
 
 module.exports = {
@@ -2316,7 +2337,7 @@ module.exports = {
   projectsRoot, slugify,
   createProject, updateProject, deleteProject, attachFolder, detachFolder, undoRemoval, sessionGoesOn,
   folderGitStatus, folderGitBranch, projectGitInfo, projectGitDiff, projectGitPictures, setProjectGitReviewed, projectGitIgnore, projectGitStage,
-  projectGitCommit, projectGitCommitStop, projectGitLastCommit, projectGitDiscard, attachedFolder,
+  projectGitCommit, projectGitCommitStop, projectGitLastCommit, projectGitDiscard, attachedFolder, mustBeOnScreen,
   syncProjectBrief, syncAllProjectBriefs, saveBrief, createProjectFile, addProjectFiles, listRecentProjectFiles,
   launchContext, mergeAddDirs, worktreeParentFor,
   readProjectPlan, readProjectSideFile, PROJECT_SIDE_FILES, setPlanItem, appendPlanItem, recordPlanLink,

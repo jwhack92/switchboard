@@ -189,6 +189,18 @@ test('Escape and the same way again lead back; opened first of all it closes', a
   assert.equal(h.page.folderNow(), null);
 });
 
+test('given back by the settings it takes no turn: what is being opened still comes to the front', async () => {
+  const h = boot({ projects: harbor() });
+  let turns = 0;
+  h.ctx.takeViewTurn = () => { turns += 1; };
+  await h.open('C:/w/harbor');
+  h.document.activeElement = h.document.body;
+  h.page.showAgain();
+  assert.deepEqual([turns, h.page.folderNow(), h.document.activeElement.className], [1, 'C:/w/harbor', 'field']);
+  h.page.show('C:/w/pier');
+  assert.equal(turns, 2);
+});
+
 test('another folder takes the place of the first: the history is told, and each keeps its field', async () => {
   const h = boot({ projects: harbor() });
   await h.open('C:/w/harbor');
@@ -329,4 +341,10 @@ test('the history of places and the title of the window know the page', () => {
     document, FolderPage, WINDOW_NAME_MAX: 60, WINDOW_TITLE_END: ' \u2013 Switchboard', activeSessionId: null, listedFolderName: (folder) => folder.slice(1), isViewShown: () => false, projectViewer: off } });
   title.showWindowTitle();
   assert.equal(document.title, 'w/harbor \u2013 Switchboard');
+});
+
+test('what was never used has no time, and is not of 1970', () => {
+  const { agoText } = require('../public/folder-page-model');
+  const now = Date.parse('2026-12-27T20:00:00Z');
+  assert.deepEqual([0, null, now - 5 * 60_000].map((ms) => agoText(ms, now)), ['', '', '5m ago']);
 });

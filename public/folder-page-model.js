@@ -83,9 +83,9 @@
     });
   }
 
-  /** 'just now', '5m ago', '3d ago'. */
+  /** 'just now', '5m ago', '3d ago', and '' for what was never used. */
   function agoText(ms, nowMs) {
-    const age = ageText(ms, nowMs);
+    const age = ms ? ageText(ms, nowMs) : '';
     return !age ? '' : age === 'now' ? 'just now' : `${age} ago`;
   }
 

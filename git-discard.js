@@ -140,9 +140,10 @@ async function copyToBin(root, names, { trash, now }) {
 
 const GETS_WRITTEN = { staged: change => change.path, committed: change => change.path, renamed: change => change.oldPath };
 
-async function apply(dir, files, { trash, now = new Date(), ...options }) {
+async function apply(dir, files, { trash, own = async () => {}, now = new Date(), ...options }) {
   if (!Array.isArray(files) || !files.every(file => !!file && typeof file.path === 'string' && typeof file.code === 'string')) throw new Error('This is not a list of files');
   const { root, head, changes, named, off, mustNameNoOther } = await git.changedFiles(dir);
+  await own(root);
   notWhileCommitting(root);
   let { wanted, left } = await sortOut(root, changes, files);
   const leave = (which, why) => {
@@ -158,6 +159,7 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
   if (wanted.some(needsIndex)) await indexFree(lock, options).catch((err) => { throw err.code === 'LOCKED' ? lockedError(lock, NOT_DONE) : err; });
 
   const bin = await copyToBin(root, wanted.filter(({ kind }) => kind === 'staged' || kind === 'committed').map(({ change }) => change.path), { trash, now });
+  await own(root);
   // A session may have written one of them while the others were copied: its new text is in no bin.
   const late = await changedSince(root, wanted.map(({ file }) => file));
   leave(({ change }) => late.has(change.path), CHANGED);
@@ -179,6 +181,7 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
 
   let error = null;
   try {
+    await own(root); // the bin takes its time
     const names = wanted.filter(needsIndex).flatMap(({ change, kind }) => (kind === 'renamed' ? [change.oldPath, change.path] : [change.path]));
     if (names.length) {
       await unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input }), !!head.oid);
@@ -186,7 +189,10 @@ async function apply(dir, files, { trash, now = new Date(), ...options }) {
     const back = wanted.map(target).filter(Boolean);
     if (back.length) await mustNameNoOther(); // the bin takes its time
     if (back.length) await look(root, [...off, ...filters.args, 'checkout-index', '-f', '-z', '--stdin'], { timeout: TIMEOUT_MS, input: list(back) });
-  } catch (err) { error = err; }
+  } catch (err) {
+    if (err.code === 'NOT_OWN') throw Object.assign(new Error(`${err.message}${bin || wanted.some(({ binned }) => binned) ? ' The recycle bin has what the files held.' : ''}`), { code: err.code });
+    error = err;
+  }
   const state = await git.stateAfter(dir);
   const after = state.changes;
   // By what is there now: a file that another program holds open cannot be written on Windows, and the others are.

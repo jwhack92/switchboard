@@ -13,6 +13,8 @@ const Model = require('../public/projects-overview-model');
 const FolderPageModel = require('../public/folder-page-model');
 const SidebarModel = require('../public/sidebar-model');
 const ActiveModel = require('../public/active-model');
+const { createCardTexts, MOST_IN_AN_HOUR } = require('../card-texts');
+const { createFolderTexts } = require('../folder-texts');
 
 const NOW = Date.now();
 const MIN = 60000;
@@ -81,6 +83,8 @@ test('two projects of one name say as much of their place as tells them apart', 
   assert.deepEqual(at('/w/src', '/b/w/src'), ['w', 'b/w'], 'one of them has no more to say');
   const made = [1, 2].map((id) => ({ id, name: 'Pier', root: `/p/pier-${id}`, folders: [], sessions: [session(`m${id}`, '/p', id)] }));
   assert.deepEqual(rowsOf([], { made }).rows.map(({ parent }) => parent), ['pier-1', 'pier-2'], 'the names of their folders, which are not their own');
+  const harbor = [{ id: 1, name: 'Harbor', root: '/p/harbor', folders: [], sessions: [session('m', '/p/harbor', 2)] }];
+  assert.deepEqual(rowsOf([folder('/b/harbor', session('a', '/b/harbor', 1))], { made: harbor }).rows.map(({ parent }) => parent), ['b', 'p'], 'and not its own folder where the ones above tell them apart');
 });
 
 test('a folder that is gone is said to be gone, for a project made by hand and one with worktrees only too', () => {
@@ -425,6 +429,146 @@ test('a new text is asked for only by who stays, for few projects, and for none 
   await off.stay();
   assert.deepEqual(wrote(off), []);
   assert.equal(off.asked.filter(([what]) => what === 'look').length, 9);
+});
+
+/** Main as it is, for some windows: folder-texts.js and card-texts.js with its queue. ask: what stands in for Claude. */
+function realMain(windows, { ask = async () => ({ text: '{"done":["Painted."],"open":[],"next":[]}' }), starts = null } = {}) {
+  const slowly = async (one) => { for (let i = 0; i < 15; i++) await new Promise(setImmediate); return ask(one); }; // the pages ask for more meanwhile
+  const [{ clock }] = windows;
+  const m = { runs: [], ends: [], looks: [], isLimited: false };
+  const now = () => windows[0].clock;
+  const log = { warn() {}, error() {} };
+  const registry = { broadcast: (name, of) => { if (name !== 'folder-text') return; m.ends.push([of.folder, of.how]); for (const h of windows) h.sent.text(structuredClone(of)); }, windowIdOf: () => 1 };
+  const cards = createCardTexts({
+    registry, log, now, entryOf: () => null, standing: async () => null, titleOf: String, isLimited: () => m.isLimited, haltedNow: () => false, settings: () => ({}),
+    load: () => null, save() {}, loadStarts: () => starts, once: { ask: (one) => { m.runs.push(now()); return slowly(one); }, stop() {} }, setTimer: () => 0, clearTimer() {},
+  });
+  const main = createFolderTexts({ registry, log, now, askOther: cards.askOther, isOn: cards.isOn, kept: cards.kept, standing: async () => ({ pieces: [{ who: 'claude', text: 'Said.' }], wordsMs: clock - H }), titleOf: String, slugOf: () => '', load: () => null, save() {} });
+  for (const h of windows) Object.assign(h.window.api, { folderTexts: async (of) => main.states(of), folderTextLook: async (of) => { if (of.mayWrite) m.looks.push(of.folder); return main.look(of); } });
+  m.minutes = async (count) => {
+    for (let i = 0; i < count; i++) {
+      for (const h of windows) h.clock += MIN;
+      for (let again = 0; again < 8; again++) for (const h of windows) await h.news();
+    }
+  };
+  m.begin = async () => { for (const h of windows) await h.open(); for (const h of windows) h.clock += 3000; for (const h of windows) { h.clock -= 3000; await h.stay(); } for (let i = 0; i < 8; i++) for (const h of windows) await h.news(); };
+  /** The most that went to Claude within any ten minutes. */
+  m.most = () => Math.max(...m.runs.map((from) => m.runs.filter((ms) => ms >= from && ms < from + 10 * MIN).length));
+  return m;
+}
+const manyFolders = (count) => Array.from({ length: count }, (_, i) => folder(`/w/p${i}`, session(`s${i}`, `/w/p${i}`, i + 1)));
+
+test('with the real way to Claude five texts are written one after another, and the next ones ten minutes later', async () => {
+  for (const count of [1, 3]) {
+    const windows = Array.from({ length: count }, () => boot({ folders: manyFolders(9) }));
+    const m = realMain(windows);
+    await m.begin();
+    assert.deepEqual(m.ends, [0, 1, 2, 3, 4].map((i) => [`/w/p${i}`, 'written']), `${count} windows`);
+    for (const h of windows) assert.match(h.row('/w/p4').textContent, /DonePainted\.$/);
+    await m.minutes(9);
+    assert.equal(m.runs.length, 5);
+    await m.minutes(2);
+    assert.deepEqual([m.runs.length, m.most()], [9, 5]);
+    await m.minutes(60);
+    assert.equal(m.runs.length, 9, 'nothing new was said');
+  }
+});
+
+test('at a usage limit nothing is used up: the first rows come when it is over', async () => {
+  const windows = [boot({ folders: manyFolders(9) }), boot({ folders: manyFolders(9) })];
+  const m = realMain(windows);
+  m.isLimited = true;
+  await m.begin();
+  await m.minutes(5);
+  assert.equal(m.runs.length, 0);
+  assert.ok(m.looks.length <= 2 * 6, `${m.looks.length} looks, at most one in a minute for each window`);
+  m.isLimited = false;
+  await m.minutes(2);
+  assert.deepEqual(m.ends.filter(([, how]) => how === 'written').map(([at]) => at), ['/w/p0', '/w/p1', '/w/p2', '/w/p3', '/w/p4']);
+});
+
+test('answers that are no use, and an hour that is nearly full, bring no more than allowed', async () => {
+  const bad = [boot({ folders: manyFolders(40) }), boot({ folders: manyFolders(40) })];
+  const m = realMain(bad, { ask: async () => ({ error: 'died' }) });
+  await m.begin();
+  await m.minutes(120);
+  assert.ok(m.runs.length > 5 && m.most() <= 5, `${m.runs.length} in two hours, ${m.most()} in ten minutes`);
+  const full = [boot({ folders: manyFolders(9) })];
+  const near = realMain(full, { starts: Array.from({ length: MOST_IN_AN_HOUR - 2 }, () => NOW - 1000) });
+  await near.begin();
+  await near.minutes(30);
+  assert.equal(near.runs.length, 2);
+  await near.minutes(31);
+  assert.equal(near.runs.length, 7);
+});
+
+test('a clock that is set back does not keep the texts away', async () => {
+  const h = boot({ folders: manyFolders(9) });
+  const m = realMain([h]);
+  await m.begin();
+  h.clock -= 24 * H;
+  await m.minutes(11);
+  assert.equal(m.runs.length, 9);
+});
+
+test('a click on the fold reads what is kept for the older ones, in the order of a real click', async () => {
+  const h = boot({ folders: three(), texts: { '/w/old': { done: [], open: ['Kept.'], next: [], atMs: NOW } } });
+  await h.open();
+  const fold = h.find('.overview-fold');
+  h.dispatch(fold, { type: 'pointerdown' });
+  h.dispatch(fold, { type: 'pointerup' });
+  h.dispatch(fold, { type: 'click' });
+  assert.deepEqual(h.rows(), ['/w/harbor', '/w/pier', '/w/old']);
+  await settle();
+  assert.match(h.row('/w/old').textContent, /OpenKept\.$/);
+});
+
+test('a project made by hand that was deleted while its row is held does nothing any more', async () => {
+  const projects = [{ id: 7, name: 'Quay', root: '/w/quay', folders: [], sessions: [session('q', '/w/quay', 1)] }];
+  const h = boot({ folders: three(), projects });
+  await h.open();
+  h.hover(true);
+  projects.pop();
+  await h.news();
+  h.did.length = 0;
+  h.dispatch(h.row('made:7'), { type: 'contextmenu' });
+  h.row('made:7').querySelector('.overview-name').click();
+  h.row('made:7').querySelector('.overview-start').click();
+  await settle();
+  assert.deepEqual(h.did, []);
+});
+
+test('a session that ended while its row is held says so on its line', async () => {
+  const h = boot({ folders: [folder('/w/a', session('one', '/w/a', 1), session('two', '/w/a', 2))], states: { one: 'works', two: 'works' } });
+  await h.open();
+  h.hover(true);
+  h.states.one = '';
+  await h.news();
+  const live = () => h.all('.overview-live').map((one) => [one.dataset.state, one.textContent]);
+  assert.deepEqual([live()[0], live()[1][0]], [['ended', 'Endedone'], 'running']);
+  h.hover(false);
+  assert.equal(live().length, 1);
+});
+
+test('left with the pointer on a row, it is opened again in the order of now', async () => {
+  const h = boot({ folders: three() });
+  await h.open();
+  h.hover(true);
+  h.page.hide();
+  h.states.p = 'asks';
+  h.page.open();
+  assert.deepEqual(h.rows(), ['/w/pier', '/w/harbor']);
+});
+
+test('given back by the settings it takes no turn: a session that is being started still comes to the front', async () => {
+  const h = boot({ folders: three() });
+  let turns = 0;
+  h.ctx.takeViewTurn = () => { turns += 1; };
+  await h.open();
+  assert.equal(turns, 1);
+  h.document.activeElement = h.document.body;
+  h.page.showAgain();
+  assert.deepEqual([turns, h.document.activeElement.className], [1, 'overview-body']);
 });
 
 test('a new project is made from the menu of the page, and without any folder there is only a way to add one', async () => {

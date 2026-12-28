@@ -181,6 +181,25 @@ test('for the list of all folders: the last session of each file, of those used 
   assert.deepEqual(await h.by.changedIn('nobody'), []);
 });
 
+test('for the list of all folders: sessions of other places and no project take no place from those of the repository, and are not tied to it', needsGit, async (t) => {
+  const h = boot(t);
+  const [one, two] = ['one', 'two'].map((name) => makeRepo(h.root, name, { 'a.txt': TEXT, 'b.txt': TEXT }));
+  const others = Array.from({ length: 20 }, (_, i) => `${String(i).padStart(8, '0')}-1111-4111-8111-111111111111`);
+  const [runs, idle] = others;
+  h.sessions = { [A]: { cwd: one }, [B]: { cwd: one }, ...Object.fromEntries(others.map((id) => [id, { cwd: two, running: id === runs }])) };
+  h.write(A, done('1', 'Edit', path.join(one, 'a.txt'), NOW - 5 * MIN));
+  h.write(B, said(NOW, 'Only a question'));
+  for (const id of others) h.write(id, done('2', 'Edit', path.join(id === runs ? one : two, 'b.txt'), NOW));
+  const files = ['a.txt', 'b.txt'].map((name) => ({ path: name, oldPath: null }));
+  const ask = async (max) => {
+    const { by, ids } = await h.by.whoChanged({ root: one, roots: [one], head: '', files, sinceMs: NOW - 10 * MIN, max });
+    return [Object.fromEntries(by.map(([name, list]) => [name, list[0].sessionId])), ids.sort()];
+  };
+  assert.deepEqual(await ask(15), [{ 'a.txt': A, 'b.txt': runs }, [runs, A, B].sort()], 'one that runs elsewhere is read too');
+  assert.deepEqual(h.posts.filter((msg) => msg.type === 'changed-by').at(-1).sessions.map(({ id }) => id).includes(idle), false);
+  assert.deepEqual(await ask(2), [{ 'a.txt': A }, [A, B]], 'those of the repository come first');
+});
+
 test('a repository without a commit', needsGit, async (t) => {
   const h = boot(t);
   const repo = makeRepo(h.root, 'repo', { 'a.txt': TEXT });

@@ -155,6 +155,16 @@ test('a click on the lit tab brings back what is covered, and does nothing else'
   assert.deepEqual([plans.shown(), plans.calls], [['planViewer'], []]);
 });
 
+test('a tab with a page of its own puts the settings away, and only the notes leave them there', () => {
+  for (const [name, left] of [['sessions', 'none'], ['stats', 'none'], ['memory', 'flex']]) {
+    const page = boot();
+    page.ctx.jsonlViewer.style.display = 'none';
+    page.ctx.settingsViewer.style.display = 'flex'; // they cover all projects, beside the list of the sessions
+    page.click(name);
+    assert.equal(page.ctx.settingsViewer.style.display, left, name);
+  }
+});
+
 test('the page of a project whose lists come late does not cover what the user went to since', async () => {
   // Another tab, whose click is heard in view-turn.js as well, a session of the list, and nothing.
   for (const goOn of [(page) => { page.ctx.takeViewTurn(); page.click('sessions'); }, (page) => page.ctx.takeViewTurn(), null]) {

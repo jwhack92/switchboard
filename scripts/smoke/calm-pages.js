@@ -76,11 +76,12 @@ async function runChecks(run, out, results) {
     const [first, second, third] = await heights('.plan-item');
     if (first !== second || third >= first || third > 40) throw new Error(`the rows are ${first}, ${second} and ${third} high`);
     await page.click('.plan-item:nth-child(5)', 'the fifth plan');
-    const state = `({ top: memoryContent.scrollTop, open: nameOfPath(document.querySelector('.plan-item.active')?.dataset.filepath || ''), keys: nameOfPath(document.activeElement.dataset.row || '') })`;
+    // top: where the open one is on screen. What is new comes in over it, and must not push it down.
+    const state = `({ top: Math.round((document.querySelector('.plan-item.active')?.getBoundingClientRect().top || 0) - memoryContent.getBoundingClientRect().top), open: nameOfPath(document.querySelector('.plan-item.active')?.dataset.filepath || ''), keys: nameOfPath(document.activeElement.dataset.row || '') })`;
     await page.waitFor('it to be open', `${shown('#plan-viewer')} && !!document.querySelector('.plan-item.active')`);
     await page.eval(`focusMemoryRow(memoryContent.querySelector('.plan-item.active [data-row]')); memoryContent.scrollTop = 60`);
     const before = await page.eval(state);
-    same('the open one', [before.open, before.keys, before.top], ['calm-harbor-4.md', 'calm-harbor-4.md', 60]);
+    same('the open one', [before.open, before.keys, await page.eval('memoryContent.scrollTop')], ['calm-harbor-4.md', 'calm-harbor-4.md', 60]);
     fs.writeFileSync(path.join(run.home, '.claude', 'plans', 'new.md'), '# A plan from now\n');
     await f5();
     await page.waitFor('the new one', `document.querySelector('.plan-item').textContent.startsWith('A plan from now')`);
@@ -89,7 +90,8 @@ async function runChecks(run, out, results) {
     await tab('memory');
     await page.waitFor('the plans again', `document.querySelectorAll('.plan-item').length === ${PLANS + 1} && !!document.querySelector('.plan-item.active')`);
     await sleep(300);
-    same('after another tab', await page.eval(`[memoryContent.scrollTop, nameOfPath(document.querySelector('.plan-item.active').dataset.filepath)]`), [60, before.open]);
+    const after = await page.eval(state);
+    same('after another tab', [after.top, after.open], [before.top, before.open]);
     await picture();
   });
 

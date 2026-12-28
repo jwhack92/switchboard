@@ -20,7 +20,7 @@ function gitFileParts() {
     fileMenu: (...args) => window.FileMenu.showTextMenu(...args),
     language: 'auto',
     onSave: async (filePath, content, base) => {
-      const result = await window.api.saveFileForPanel(filePath, content, base);
+      const result = await window.api.saveFileForPanel(filePath, content, base, gitFile.repo);
       if (result.ok) gitFileWritten(gitFile.project);
       return result;
     },
@@ -36,7 +36,7 @@ function gitFileParts() {
     e.preventDefault();
     closeGitFile();
   });
-  return gitFile = { host, panel, project: null, projectId: null, open: false, view: null, back: null, request: 0 };
+  return gitFile = { host, panel, project: null, projectId: null, repo: null, open: false, view: null, back: null, request: 0 };
 }
 
 /** The diff of a file that was written here is an old one now. */
@@ -67,7 +67,7 @@ async function openGitFile(project, repo, path, line, compare = null) {
     await alertDialog(result?.error || 'There was no answer. Try it again.', { title: path });
     return;
   }
-  Object.assign(viewer, { project, projectId: project.id, open: true, back: from });
+  Object.assign(viewer, { project, projectId: project.id, repo: { projectId: project.id, folderPath: repo.path }, open: true, back: from });
   viewer.host.classList.toggle('git-edit', !!place.against);
   viewer.host.querySelector('.git-file-back span').textContent = place.against ? 'Done ' : 'Back to changes ';
   viewer.host.querySelector('.git-file-back').setAttribute('aria-label', place.against ? 'Done, back to changes' : 'Back to changes');

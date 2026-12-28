@@ -68,8 +68,8 @@ async function runChecks(run, out, results) {
     await page.waitFor('the sessions beside it', `activeTab === 'sessions' && ${shown(`#si-${GATE.id}`)}`);
     same('the title', await page.eval(`document.title.startsWith('Projects')`), true);
     await page.waitFor('the running session by its name', `document.querySelector('${PAGE} .overview-live .overview-session')?.textContent === ${q(GATE.title)}`);
-    await row(path.basename(run.lighthouse));
-    await page.waitFor('what was said last', `document.querySelector('[data-smoke-row]').textContent.includes('Answer 2.')`, 20000);
+    // Its row is made anew when the answer is read, so it is looked for each time.
+    await page.waitFor('what was said last', `[...document.querySelectorAll('${PAGE} .overview-row')].find((el) => el.querySelector('.overview-name').textContent === ${q(path.basename(run.lighthouse))})?.textContent.includes('Answer 2.')`, 20000);
     await picture();
     await page.click(`${PAGE} .overview-fold`, 'Older');
     await page.waitFor('the old one', `${NAMES}.includes(${q(path.basename(run.pier))})`);
@@ -149,6 +149,7 @@ async function runChecks(run, out, results) {
     await page.escape();
     await page.waitFor('it to close', `!document.querySelector('#np-add-folder')`);
     if (!await page.eval(`${NAMES}.includes('Smoke boats')`)) await page.click(`${PAGE} .overview-fold`, 'Older');
+    same('one without a session', await page.eval(`document.querySelector(${q(await row('Smoke boats'))}).textContent.includes('not used yet')`), true);
     await page.click(await row('Smoke boats', '.overview-name'), 'the project');
     await page.waitFor('its page and its list', `${shown('#project-viewer')} && ${shown('#projects-content .proj-row')} && selectedProject()?.name === 'Smoke boats'`);
     same('the lit tab', await lit(), 'projects');

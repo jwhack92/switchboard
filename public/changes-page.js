@@ -3,7 +3,7 @@
 //
 //   ChangesPage.open({ folderPath })   the page, at this folder; without one at the last
 //   ChangesPage.project()              what the Changes view is shown for, or null
-//   ChangesPage.told(id, changes)      what that view found out about its folder
+//   ChangesPage.told(id, changes, branch)   what that view found out about its folder
 //   ChangesPage.selected(id, path)     the file it shows
 //
 // The view is that of a project's Git tab (project-git-view.js, git-changes-view.js). It
@@ -11,7 +11,9 @@
 // sessions (known-folders.js). There is no project behind it.
 //
 // Main looks at the folders when the page opens, for "Refresh", and at the few whose
-// sessions changed something. What stands in the list keeps its place meanwhile.
+// sessions changed something. The folder changed last is on top when the page opens. After
+// that nothing in the list changes its place: what is new comes last. While the pointer moves over
+// the list nothing in it goes or is pushed down, and between press and release it is not drawn.
 //
 // Names of files, branches and sessions come from outside: they are only ever set as text.
 //
@@ -28,14 +30,17 @@
   if (!viewer || !list) return;
 
   const CHOOSE_MS = 900;     // a folder is opened by itself after this, also while others are still looked at
+  const GATHER_MS = 2000;    // and the list is shown, with what is there by then on top
   const TOUCHED_MS = 1500;   // sessions write often: one look for all of that time
   const OLD_MS = 30000;
+  const RESTS_MS = 8000;     // a pointer that has not moved for so long was left there
 
   const el = (...args) => makeWith(...args);
   const isOpen = () => viewer.style.display !== 'none';
   const isWanted = () => isOpen() || activeTab === 'changes';
 
-  let rows = [];              // as withRow() keeps them
+  let rows = [];              // as withRow() keeps them, a new list for each change
+  let drawn = [];             // those that stand in the list
   let unread = [];            // [{ folder, why }]
   let isLooking = false;
   let looks = 0;
@@ -44,11 +49,19 @@
   let chosen = null;          // { id, name, folders }: the "project" of the view
   let view = null;            // the element the view is in
   let marked = null;          // the file that was clicked last: { folder, path }
-  let isListKept = false;     // the order on screen stays
+  let isGathering = false;    // the page was just opened: what comes is put in order first
+  const toldMs = new Map();   // path of a folder → when the Changes view last said what is in it
+  let movedMs = 0;
+  let isPressed = false;
+  let isWaiting = false;      // something new is not drawn while the pointer is there
+  let restTimer = null;
   const unfolded = new Set(); // folders whose files are all shown
 
   const query = () => (activeTab === 'changes' ? searchInput.value : '');
   const rowOf = (path) => rows.find((row) => row.path === path);
+  /** One that has just gone can still stand under the pointer. */
+  const rowOnScreen = (path) => rowOf(path) || drawn.find((row) => row.path === path);
+  const isHeld = () => Date.now() - movedMs < RESTS_MS && list.matches(':hover');
   const openPath = () => chosen?.folders[0].path || null;
 
   // --- The list ---
@@ -72,7 +85,7 @@
     const head = el('button', `cp-folder${isHere ? ' is-open' : ''}`, { type: 'button', title: row.path },
       el('span', 'cp-folder-name', { textContent: name, dir: 'auto' }),
       row.branch ? el('span', 'cp-branch', { textContent: row.branch }) : null,
-      el('span', 'cp-count', { textContent: row.total ? `${row.files.length} of ${Model.filesText(row.total)}` : row.count ? Model.filesText(row.count) : 'all committed' }));
+      el('span', 'cp-count', { textContent: row.total ? `${row.files.length} of ${Model.filesText(row.total)}` : row.count ? Model.filesText(row.count) : row.gone ? 'not there any more' : 'all committed' }));
     if (isHere) head.ariaCurrent = 'page';
     head.dataset.key = row.path;
     head.addEventListener('click', () => { marked = null; void openFolder(row.path); });
@@ -90,29 +103,54 @@
     return part;
   }
 
-  /** Why the list is empty, in one sentence. */
-  function emptyText() {
+  /** Why there is nothing, in one sentence. */
+  function emptyText(all = rows) {
     if (failed) return `The folders could not be looked at: ${failed}`;
-    if (isLooking && !rows.length) return 'Looking at the folders of your sessions…';
-    if (query().trim() && rows.length) return 'No changed file and no folder has these words.';
+    if (isLooking && !all.length) return 'Looking at the folders of your sessions…';
+    if (query().trim() && all.length) return 'No changed file and no folder has these words.';
     return 'Everything is committed in the folders of your sessions.';
+  }
+
+  /** What is known now goes into the list, unless something would move under the pointer. */
+  function takeRows() {
+    if (isGathering) return;
+    if (!drawn.length || !isHeld()) { drawn = rows; isWaiting = false; return; }
+    if (rows === drawn) return;
+    isWaiting = true;
+    restTimer ??= setTimeout(() => { restTimer = null; if (isWaiting) draw(); }, RESTS_MS);
+  }
+
+  /** From the top of what can be seen, a button that is still there stays where it was. */
+  function keepPlace(before, top) {
+    const now = new Map([...list.querySelectorAll('button')].map((button) => [button.dataset.key, button]));
+    list.scrollTop = top;
+    const same = before.find(({ key }) => now.has(key));
+    if (same) list.scrollTop += now.get(same.key).getBoundingClientRect().top - same.y;
   }
 
   function draw() {
     if (activeTab !== 'changes') return;
+    if (isPressed) { isWaiting = true; return; }
+    takeRows();
     const top = list.scrollTop;
-    const at = list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-    const names = Model.namesOf(rows);
-    const shown = Model.found(rows, query(), sessionFilesName);
+    const was = [...list.querySelectorAll('button')];
+    const edge = top > 0 ? list.getBoundingClientRect().top : 0;
+    const seen = top > 0 ? was.map((button) => ({ key: button.dataset.key, ...button.getBoundingClientRect().toJSON() })).filter((one) => one.bottom > edge) : [];
+    const at = was.indexOf(document.activeElement);
+    const names = Model.namesOf(drawn);
+    const shown = Model.found(drawn, query(), sessionFilesName);
     const content = shown.map((row) => folderPart(row, names.get(row.path)));
     // That nothing is uncommitted stands in the big area, once.
-    if (!shown.length && (isLooking || failed || rows.length)) content.push(el('div', 'plans-empty', { textContent: emptyText() }));
+    if (!shown.length && (isLooking || failed || drawn.length)) content.push(el('div', 'plans-empty', { textContent: emptyText(drawn) }));
     if (!isLooking && !query().trim()) {
       for (const { folder, why } of unread) content.push(el('div', 'cp-note cp-unread', { textContent: `Not looked at: ${folder}. ${String(why).split('\n')[0]}` }));
     }
     list.replaceChildren(...content);
-    list.scrollTop = top;
-    if (at) [...list.querySelectorAll('button')].find((button) => button.dataset.key === at)?.focus({ preventScroll: true });
+    if (top > 0) keepPlace(seen.map(({ key, top: y }) => ({ key, y })), top);
+    if (at < 0) return;
+    // The one that had the keyboard, or the nearest that is left.
+    const now = [...list.querySelectorAll('button')];
+    (now.find((button) => button.dataset.key === was[at].dataset.key) || now[Math.min(at, now.length - 1)])?.focus({ preventScroll: true });
   }
 
   let isDue = false;
@@ -161,7 +199,7 @@
   }
 
   async function openFolder(path) {
-    const row = rowOf(path);
+    const row = rowOnScreen(path);
     if (!row) return;
     if (row.id !== chosen?.id) {
       if (!await leaveFile()) return;
@@ -178,7 +216,7 @@
     marked = { folder, path };
     const isShown = folder === openPath() && isOpen() && gitChanges?.key.startsWith(`${chosen.id}\n`);
     if (isShown && gitChanges.view.show(path)) { draw(); return; }
-    const row = rowOf(folder);
+    const row = rowOnScreen(folder);
     if (row) gitTabState(row.id).pick = path; // taken when the view has its list
     await openFolder(folder);
   }
@@ -188,11 +226,15 @@
   function take(more) {
     if (!isWanted()) return;
     if (more.row) {
-      rows = Model.withRow(rows, more.row, { keeps: isListKept, open: openPath() });
+      const { row } = more;
+      // Its files were read before a commit here, and the answer came after it.
+      if (row.readMs < toldMs.get(row.path) && !Model.isSameList(row, rowOf(row.path) || { count: 0, files: [] })) { lookSoon([row.path]); return; }
+      rows = Model.withRow(rows, row, { keeps: !isGathering, open: openPath() });
+      if (!isLooking) openFirst(); // until now there was nothing
     } else if (more.by) {
       const row = rowOf(more.path);
       if (!row) return;
-      row.by = new Map(more.by);
+      rows = rows.map((one) => (one === row ? { ...row, by: new Map(more.by) } : one));
     }
     drawSoon();
   }
@@ -207,6 +249,13 @@
     if (row) viewHistory.changed();
   }
 
+  /** From now on what stands in the list keeps its place. */
+  function endGathering() {
+    if (!isGathering) return;
+    isGathering = false;
+    drawSoon();
+  }
+
   async function look() {
     const mine = ++looks;
     isLooking = true;
@@ -214,26 +263,29 @@
     lookedMs = Date.now();
     drawSoon();
     const first = setTimeout(() => { if (mine === looks) openFirst(); }, CHOOSE_MS);
+    const gathered = isGathering && setTimeout(endGathering, GATHER_MS);
     const answer = await window.api.changedFolders().catch((err) => ({ ok: false, error: err.message }));
     clearTimeout(first);
     if (mine !== looks) return;
+    if (gathered) clearTimeout(gathered);
     isLooking = false;
     if (answer.ok) {
       const there = new Set(answer.paths);
       // One that did not answer now is said to be so below the list. A repository that is gone goes.
       rows = rows.filter((row) => there.has(row.path) || row.path === openPath());
       unread = answer.unread;
-      isListKept = true;
     } else failed = answer.error || 'no answer';
+    isGathering = false;
     openFirst();
     draw();
   }
 
   const due = new Set();
   let timer = null;
+  let isAgain = false; // the last look is not answered yet: a large repository can take longer than sessions write
   function lookSoon(paths) {
     for (const path of paths) due.add(path);
-    if (due.size && !document.hidden && isWanted()) timer ??= setTimeout(lookAgain, TOUCHED_MS);
+    if (due.size && !isAgain && !document.hidden && isWanted()) timer ??= setTimeout(lookAgain, TOUCHED_MS);
   }
   async function lookAgain() {
     timer = null;
@@ -241,7 +293,10 @@
     const only = [...due];
     due.clear();
     if (isOpen() && only.includes(openPath())) readGitChangesAgain(chosen, rememberFocus(view));
+    isAgain = true;
     await window.api.changedFolders({ only }).catch(() => {}); // each comes by itself
+    isAgain = false;
+    lookSoon([]);
   }
 
   /** "Refresh": the folder that is open, and all others. */
@@ -283,7 +338,7 @@
   /** The tab was clicked: the list and the page. */
   function showTab() {
     list.style.display = '';
-    isListKept = false; // now the one changed last is on top again
+    isGathering = true; // now the one changed last is on top again
     show();
     draw();
     void look();
@@ -310,13 +365,20 @@
   }
 
   /** The Changes view of this folder knows its files: after a stage, a commit, or because it read them. */
-  function told(id, changes) {
-    if (id !== chosen?.id || !Array.isArray(changes)) return;
+  function told(id, changes, branch) {
+    if (!Array.isArray(changes)) return;
+    if (id !== chosen?.id) {
+      // A commit in it ended after another folder was opened.
+      const other = rows.find((row) => row.id === id);
+      if (other) lookSoon([other.path]);
+      return;
+    }
     const path = openPath();
-    const row = rowOf(path) || { id, path, repo: path, branch: '', head: '', files: [], by: new Map() };
-    const next = Model.rowFrom(row, changes, Date.now());
-    if (JSON.stringify(next.files) === JSON.stringify(row.files)) return;
-    rows = Model.withRow(rows, next, { keeps: isListKept || !!rowOf(path), open: path });
+    toldMs.set(path, Date.now());
+    const row = rowOf(path) || { id, path, repo: path, branch: '', head: '', count: 0, files: [], by: new Map() };
+    const { gone, ...next } = Model.rowFrom({ ...row, branch: branch ?? row.branch }, changes, Date.now());
+    if (!gone && next.branch === row.branch && JSON.stringify(next.files) === JSON.stringify(row.files)) return;
+    rows = Model.withRow(rows, next, { keeps: true, open: path });
     drawSoon();
   }
 
@@ -346,6 +408,13 @@
     next?.focus({ preventScroll: true });
     next?.scrollIntoView({ block: 'nearest' });
   });
+
+  list.addEventListener('pointermove', () => { movedMs = Date.now(); }, { passive: true });
+  list.addEventListener('pointerdown', () => { isPressed = true; });
+  // The click comes right after the release, on the element that was pressed.
+  const release = () => { if (isPressed) setTimeout(() => { isPressed = false; if (isWaiting) draw(); }, 0); };
+  for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, release, true);
+  list.addEventListener('pointerleave', () => { movedMs = 0; if (isWaiting) draw(); });
 
   window.api.onChangedFolder?.(take);
   window.api.onChangedFoldersTouched?.(({ paths, again }) => { if (again && isWanted()) void look(); else lookSoon(paths); });

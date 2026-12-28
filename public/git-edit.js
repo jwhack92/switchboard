@@ -18,7 +18,7 @@
 // openGitFile, gitFileWritten, TextBase, showStatusNote, alertDialog, confirmDialog, copyText
 
 const GIT_TAKEN_KEPT = 20; // what Undo can put back, in this window
-const gitTaken = [];       // { project, name, filePath, back }
+const gitTaken = [];       // { project, at, name, filePath, back }
 
 /** The line of the new diff that was `line` in the old one: the same text, as near as there is one. */
 function gitSameLine(model, line) {
@@ -68,6 +68,7 @@ async function gitNotTaken(text) { await alertDialog(text, { title: 'Not taken b
 /** Answers whether the file was written. */
 async function takeBackGitChange({ project, repo, file, change }) {
   const block = gitBlockOf(file.rows, change);
+  const at = { projectId: project.id, folderPath: repo.path };
   const again = 'This file was changed after its diff was read, so nothing was taken back. The diff is read again: look at it, and then take the change back.';
   let read;
   try { read = await window.api.readProjectFile(repo.root || repo.path, file.path, { asText: true }); } catch (err) { read = { error: err.message }; }
@@ -92,19 +93,19 @@ async function takeBackGitChange({ project, repo, file, change }) {
     await gitNotTaken('Without this change the file has no line end left, and Undo could not give it back its Windows line ends. Change it in the editor instead.');
     return false;
   }
-  const result = await gitWrite(read.filePath, taken.text, now);
+  const result = await gitWrite(read.filePath, taken.text, now, at);
   gitFileWritten(project);
   if (!result.ok) { await gitNotTaken(result.disk === undefined ? result.error : again); return false; }
-  gitTaken.push({ project, name: gitBaseName(file.path), filePath: read.filePath, back: taken.back });
+  gitTaken.push({ project, at, name: gitBaseName(file.path), filePath: read.filePath, back: taken.back });
   if (gitTaken.length > GIT_TAKEN_KEPT) gitTaken.shift();
   sayGitTaken();
   return true;
 }
 
-/** Never rejects. */
-async function gitWrite(filePath, content, base) {
+/** Never rejects. at: the folder on screen, { projectId, folderPath }: main writes only while Git still answers for it. */
+async function gitWrite(filePath, content, base, at) {
   try {
-    const result = await window.api.saveFileForPanel(filePath, content, base);
+    const result = await window.api.saveFileForPanel(filePath, content, base, at);
     return result.ok ? result : { ...result, ok: false, error: result.error || 'The file could not be written.' };
   } catch (err) { return { ok: false, error: err.message }; }
 }
@@ -131,7 +132,7 @@ async function undoGitTaken() {
   else {
     const now = window.TextBase.plainText(read.content);
     const text = gitPutBlock(last.back, now);
-    const result = text === null ? { ok: false } : await gitWrite(last.filePath, text, now);
+    const result = text === null ? { ok: false } : await gitWrite(last.filePath, text, now, last.at);
     gitFileWritten(last.project);
     const unwritten = !!result.error && result.disk === undefined;
     if (!result.ok) await failed(unwritten ? result.error : `${last.name} was changed at this place since then, so nothing was overwritten.`, unwritten);
