@@ -19,9 +19,10 @@ function setup(t) {
   };
   const plans = createPlanList({
     dir, log: { warn: (text) => h.errors.push(text), error: (...text) => h.errors.push(text.join(' ')) },
-    entryIds: () => [...h.rows.keys()], deleteRows: async (ids) => { for (const id of ids) h.rows.delete(id); },
+    entryIds: () => [...h.rows.keys()], deleteRows: async (ids) => { await h.whileDeleting?.(); for (const id of ids) h.rows.delete(id); },
     writeRow: async (row) => { if (row.id === h.fails) throw new Error('busy'); h.rows.set(row.id, row); h.written.push(row.id); },
   });
+  h.plans = plans;
   h.list = async () => { h.written = []; const all = await plans.list(); await plans.write(); return all; };
   h.titles = async () => (await h.list()).map((plan) => plan.title).sort();
   return h;
@@ -104,6 +105,47 @@ test('a folder that cannot be read is an error and not an empty list, and nothin
   readdir.mock.restore();
   assert.equal(fs.promises.readdir, real);
   assert.deepEqual([await h.titles(), h.written], [['One'], []]);
+});
+
+test('a plan that goes while the row of another is being deleted loses its row too', async (t) => {
+  const h = setup(t);
+  for (const name of ['a.md', 'b.md', 'c.md']) h.write(name, '# ' + name);
+  await h.list();
+  fs.rmSync(path.join(h.dir, 'a.md'));
+  let isSecond = false;
+  h.whileDeleting = async () => {
+    if (isSecond) return;
+    isSecond = true;
+    fs.rmSync(path.join(h.dir, 'b.md'));
+    await h.plans.list();
+  };
+  await h.list();
+  await h.plans.write();
+  assert.deepEqual([...h.rows.keys()], ['c.md']);
+});
+
+test('rows that could not be deleted are deleted at the next look', async (t) => {
+  const h = setup(t);
+  h.write('a.md', '# One');
+  h.write('b.md', '# Two');
+  await h.list();
+  fs.rmSync(path.join(h.dir, 'a.md'));
+  h.whileDeleting = async () => { throw new Error('busy'); };
+  await h.list();
+  assert.equal(h.rows.size, 2);
+  h.whileDeleting = null;
+  await h.list();
+  assert.deepEqual([...h.rows.keys()], ['b.md']);
+});
+
+test('write() answers whether the search has all of them', async (t) => {
+  const h = setup(t);
+  h.write('a.md', '# One');
+  await h.plans.list();
+  h.fails = 'a.md';
+  assert.equal(await h.plans.write(), false);
+  h.fails = null;
+  assert.equal(await h.plans.write(), true);
 });
 
 test('search rows that could not be written are written at the next look, and hold up no other', async (t) => {
