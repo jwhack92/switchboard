@@ -146,7 +146,7 @@
     const to = drop && { id: drop.row.dataset.sessionId, after: drop.after, isCard: inCards(drop.row) };
     mark(null);
     return (id) => {
-      if (to?.isCard) sayMovedCard(id, window.ActiveTop.put(id, to.id, to.after));
+      if (to?.isCard) sayMovedTop(sessionNameOf(id) || 'New session', window.ActiveTop.put(id, to.id, to.after));
       else if (to) sayMovedRow(id, put(id, to.id, to.after));
     };
   }
@@ -156,9 +156,10 @@
   const MOVED_UNDO_MS = 10000;
   const sayMoved = (text, run, still) => showStatusNote({ text, ms: MOVED_UNDO_MS, action: { label: 'Undo', run, still } });
 
-  function sayMovedCard(id, move) {
+  /** One on top: a session or a whole project. move: the answer of active-top.js, null when nothing was moved. */
+  function sayMovedTop(name, move) {
     if (!move) return;
-    sayMoved(`Moved “${sessionNameOf(id) || 'New session'}”`, () => { if (move.isAsMoved()) move.back(); else sayNotBack(); }, move.isAsMoved);
+    sayMoved(`Moved “${name}”`, () => { if (move.isAsMoved()) move.back(); else sayNotBack(); }, move.isAsMoved);
   }
 
   function sayMovedRow(id, before) {
@@ -202,6 +203,13 @@
   }
 
   // --- Folders and groups of folders: el is their .project-group or .folder-group ---
+
+  /** A project on top, right before or after another one there. Its folder in the list below keeps its place. byDrag: with Undo. */
+  function moveTop(el, over, after, { byDrag = false } = {}) {
+    const name = el.querySelector('.card-project').textContent;    // before the list is drawn
+    const move = window.ActiveTop.putProject(el.dataset.projectPath, over.dataset.projectPath, after);
+    if (byDrag) sayMovedTop(name, move);
+  }
 
   const isGroup = (el) => el.matches('.folder-group');
   const groupOf = (el) => el.dataset.groupId || FolderGroups.groupOf(el.dataset.projectPath)?.id || null;
@@ -259,10 +267,15 @@
     if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !['ArrowUp', 'ArrowDown'].includes(e.key)) return;
     const down = e.key === 'ArrowDown';
     const row = e.target.closest(ROW);
-    const head = e.target.closest('.project-header, .folder-group-header');
+    const head = e.target.closest('.top-head, .project-header, .folder-group-header');
     if (!row && !head) return;
     e.preventDefault();
     e.stopPropagation();
+    if (head?.matches('.top-head')) {
+      const next = neighbour(head.parentElement, down, '.card-group');
+      if (next) moveTop(head.parentElement, next, down);
+      return;
+    }
     if (head) { if (head.parentElement.matches('[data-project-path], .folder-group')) moveFolder(head.parentElement, down); return; }
     if (inCards(row)) {
       const over = neighbour(row, down, ROW);
@@ -289,5 +302,5 @@
     if (isOn() && typeof refreshSidebar === 'function') refreshSidebar({ reason: 'sessions' }); // app.js may not have run yet, and draws it then
   });
 
-  Object.assign(api, { places, priorIds, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder });
+  Object.assign(api, { places, priorIds, begin, canPlace, over, end, isGroup, partOf, canMeet, isTogether, dropFolder, moveTop });
 })();
