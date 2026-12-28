@@ -29,7 +29,7 @@ function setUp(t, { live = () => [], ...more } = {}) {
   const detached = [];
   let attempts;
   const trees = registerGitWorktreesIpc({
-    ipcMain: { handle() {} }, log, projects: { detachFolder: async (id, at) => detached.push(at) }, allFolders: () => [], projectName: () => '',
+    ipcMain: { handle() {} }, log, projects: { ...require('../test-support/held-checkout'), detachFolder: async (id, at) => detached.push(at) }, allFolders: () => [], projectName: () => '',
     allSessions: () => [], liveSessions: live, elsewhereIds: () => [], tasks: () => [], withoutWatches: (_top, act) => act(),
     gone: (place) => attempts.removed(place),
   });

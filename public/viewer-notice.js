@@ -11,6 +11,7 @@ const VIEWER_NOTICES = {
   restored: { text: 'Your unsaved text from before is back.', buttons: ['load'] },
   gone: { text: 'This file was deleted or moved. This is what it held.', buttons: [] },
   goneTyped: { text: 'This file was deleted or moved. Your unsaved text is still here.', buttons: ['discard'] },
+  unread: { text: 'This file is not in the list of notes any more, so it was not read. Your unsaved text is still here.', buttons: [] },
   tail: { text: 'Only the end of this file is shown, read only. All of it has ', buttons: [] },
   readOnly: { text: 'This file is not UTF-8 text. It is shown read only: saving it here would destroy the letters shown as \uFFFD.', buttons: [] },
   failed: { text: 'Not saved. Your text is still here. ', buttons: [] },

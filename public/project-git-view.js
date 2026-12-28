@@ -503,6 +503,7 @@ function renderProjectGitTab(project, body, back = () => {}) {
 
   const request = ++state.request;
   const marksAsked = gitMarksSet;
+  const began = Date.now();
   state.error = '';
   window.api.getProjectGitInfo(project.id).then(async (result) => {
     // Every change of a session asks, and the answer can take longer than the next change: the
@@ -518,7 +519,9 @@ function renderProjectGitTab(project, body, back = () => {}) {
     state.shownRequest = request;
     state.repositories = gitKeepKnown(repositories, state.repositories);
     for (const repo of state.repositories) repo.marksAsked = marksAsked;
-    if (state.repositories[0]?.git) globalThis.ChangesPage?.told(project.id, state.repositories[0].changes, gitBranchOf(state.repositories[0]));
+    const [top] = state.repositories;
+    // Not a list that stayed because git took too long.
+    if (top?.git && !top.lateAt) globalThis.ChangesPage?.told(project.id, top.changes, gitBranchOf(top), began);
     // The page may have been built again since.
     paintGitAgain(project, state, body.isConnected ? body : gitPageView() || body, back);
   }).catch((err) => {

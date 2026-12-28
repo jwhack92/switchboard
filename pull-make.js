@@ -307,16 +307,16 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
   }
 
   /** Pushes this commit. Answers null, or { why, output, pushed }. pushed: null when nobody can say. */
-  async function push(folder, { branch, head, hasUpstream }, run) {
+  async function push(folder, { branch, head, hasUpstream }, run, top) {
     let error = null;
     await git.runBounded(['-c', 'core.fsmonitor=', 'push', '--porcelain', '--progress', '--no-follow-tags', '--recurse-submodules=check', 'origin', `${head}:refs/heads/${branch}`], folder, {
-      env: netEnv(), timeout: PUSH_TIMEOUT_MS, hooks: true,
+      env: netEnv(), timeout: PUSH_TIMEOUT_MS, hooks: true, top,
       onStart: (stop) => { run.end = stop; if (run.stopped) stop(); },
     }).catch((err) => { error = err; });
     run.end = () => {};
     if (!error) {
       // For "ahead" and "behind" in the Git tab, and the next "git push" in a terminal.
-      if (!hasUpstream) await git.run(['branch', `--set-upstream-to=origin/${branch}`, branch], folder).catch((err) => log.info(`[pull-make] upstream: ${withoutFolders(err.message)}`));
+      if (!hasUpstream) await git.run(['branch', `--set-upstream-to=origin/${branch}`, branch], folder, { top }).catch((err) => log.info(`[pull-make] upstream: ${withoutFolders(err.message)}`));
       return null;
     }
     // Not there, but sent: the server can be at it still.
@@ -353,19 +353,20 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
    * request: { repo, branch, head, into, title, body, draft }, the first three as the look had them.
    * Answers { pushed, pull } or { pushed, pull: null, failed: { why, output } }. pushed: whether this did it.
    * { existing }, as from look(), when there is one by now: then nothing was done.
+   * own: rejects when Git does not answer for the checkout of this folder any more. Asked right before the push.
    */
-  async function make(folder, request, { by = null } = {}) {
+  async function make(folder, request, { by = null, own = async () => {} } = {}) {
     const wanted = checked(request);
     const { repo, branch } = wanted;
     if ([...runs].some((one) => isSame(one.repo, repo) && one.branch === branch)) throw new Error('A pull request for this branch is being made already.');
     const run = { by, folder, repo, branch, stopped: false, end: () => {} };
     runs.add(run); // before anything is awaited: Stop has to find it
-    try { return await makeIt(folder, wanted, run); } finally { runs.delete(run); }
+    try { return await makeIt(folder, wanted, run, own); } finally { runs.delete(run); }
   }
 
   const moved = (repo, now) => `“origin” is ${now} now, and not ${repo} any more.`;
 
-  async function makeIt(folder, wanted, run) {
+  async function makeIt(folder, wanted, run, own) {
     const { repo, branch, head, into } = wanted;
     const nothing = (why, output = '') => ({ pushed: false, pull: null, failed: { why: `Nothing was pushed, and no pull request was made. ${sentence(why)}`, output } });
     const here = await local(folder);
@@ -377,7 +378,7 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
     if (!remotes.has(into) || into === branch) throw stale(`The branch “${into}” is not at origin any more. Nothing was pushed or made.`);
     const stopped = () => nothing('It was stopped.');
     if (run.stopped) return stopped();
-    let wants;
+    let wants, top;
     try {
       // GitHub takes a second one of the same branch when it goes into another one.
       const [there, existing] = await Promise.all([
@@ -390,11 +391,13 @@ function createPullMake({ log, gh = createGh(), madeFor = () => null }) {
       const now = await repositoryOf(folder);
       if (now.why) return nothing(now.why);
       if (!isSame(now.repo, repo)) return nothing(moved(repo, now.repo));
+      top = (await git.placeOf(folder)).root || folder;
+      if (!run.stopped) await own();
     } catch (err) { return nothing(asText(err.message), err.output); }
     if (run.stopped) return stopped();
     const pushes = wants.kind !== 'none';
     if (pushes) {
-      const failed = await push(folder, here, run);
+      const failed = await push(folder, here, run, top);
       if (failed) {
         const { pushed, why, output } = failed;
         if (pushed === false) return nothing(why, output);

@@ -27,6 +27,7 @@ async function run(body) {
       db.insertProject({ id: 'p', name: 'Harbor', slug: 'harbor', root, status: 'active', sharedBranch: 1, created: at, modified: at });
       db.updateProject('p', { defaultCwd: '/w/api/src' });
       db.upsertProjectFolder({ projectId: 'p', path: '/w/api', mode: 'worktree', sourcePath: '/s/api', branch: 'b', sortOrder: 3 });
+      db.noteOwnTop('/w/api'); db.noteOwnTop('/w/none');
       db.insertTrack({ id: 't', projectId: 'p', name: 'Build', cwd: '/w/api', cli: 'claude', status: 'done', sortOrder: 2, created: at });
       db.insertSchedule({ id: 's', name: 'Nightly', projectId: 'p', trackId: 't', prompt: 'x', every: 'day', atHour: 3, enabled: false, lastRunAt: at, created: at, sessionConfig: { model: 'm' } });
       db.insertPlanLink({ projectId: 'p', file: 'plan.md', itemText: 'i', sessionId: 'one', kind: 'start', at });

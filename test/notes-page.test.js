@@ -395,6 +395,7 @@ async function deleteTyped(h) {
 function isGone(h) {
   h.page.api.readPlan = async () => GONE;
   h.page.api.readMemory = async () => ({ content: '', missing: true });
+  h.page.api.readFileForPanel = async () => ({ ok: false, error: 'ENOENT' });
   h.plans = [];
   h.memory = { global: { files: [] }, projects: [] };
 }
@@ -428,6 +429,29 @@ test('a deleted plan or memory file with typed text stays in the list, at its pl
   await window.memoryPanel._throwAway();
   assert.deepEqual(h.titles(), ['Build a pier', 'Paint 0']);
   assert.deepEqual(h.opened.at(-1), ['memory', A, 'a.md'], 'its place says that the file is gone');
+});
+
+test('typed text of a memory file the list does not hold any more is shown, and another such file is refused with words', async () => {
+  const h = setup();
+  await deleteTyped(h);
+  const { window, eval: run } = h.page;
+  h.page.api.readMemory = async () => ({ content: '', unlisted: true, error: 'Not in the list.' });
+  assert.equal(await run('openMemory')(memoryRow), true);
+  assert.deepEqual([window.memoryPanel.getContent(), window.memoryPanel.isDirty(), window.memoryPanel.notice.kind, h.said], ['# A FILE', true, 'unread', []]);
+  assert.equal(await run('openMemory')({ ...memoryRow, filePath: '/m/other.md' }), undefined);
+  assert.equal(h.said.length, 1);
+});
+
+test('with a full store the row is not kept, and the text still is', async () => {
+  const h = setup();
+  const { window, eval: run } = h.page;
+  await run('openPlan')(planRow);
+  let kept = 0;
+  window.unsavedTextChanged = () => { kept += 1; };
+  run('localStorage').setItem = () => { throw new Error('QuotaExceededError'); };
+  assert.doesNotThrow(() => run('noteTyped')('plan', { filePath: PLAN, title: 'Build a pier' }, true));
+  window.planPanel._dirtyChanged();
+  assert.equal(kept, 1);
 });
 
 test('after a restart the typed text of deleted notes is in the list and opens, and nothing over it can empty it', async () => {

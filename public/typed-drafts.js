@@ -186,10 +186,8 @@
       keep, keepLoose, take, drop, places, isSecret, writeSoon: flushSoon,
       has: (place) => !!ownAt(place),
       isLeft(place) {
-        const others = () => everywhere((one) => one === place).filter(({ owner }) => owner !== own());
-        if (!others().length) return false; // mostly, and main is not asked
-        const { open } = windows();
-        return others().some(({ owner }) => !open.includes(owner));
+        const { own: mine, open } = windows(); // first: with the answer comes what other windows had only in memory
+        return everywhere((one) => one === place).some(({ owner }) => owner !== mine && !open.includes(owner));
       },
       adopt(start) {
         const { own: mine, open } = windows();

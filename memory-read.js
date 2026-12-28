@@ -22,6 +22,7 @@ const { readTextFile } = require('./text-file');
  * readMemoryFile(filePath, { allows, readFile, log }) -> { content, notUtf8 }
  *   What readTextFile answers, or an empty text with `error` when it is not a .md
  *   the guard allows, or cannot be read. `missing: true` when there is no such file.
+ *   `unlisted: true` with the error of one the guard does not allow.
  *   After a start of the app the guard does not know one that was deleted before.
  *   Never the empty text alone: the page would take it for what the file holds, and
  *   put it in the place of text that was typed there. A refusal writes one warn
@@ -29,7 +30,7 @@ const { readTextFile } = require('./text-file');
  */
 function readMemoryFile(filePath, { allows, readFile = readTextFile, log } = {}) {
   const nothing = { content: '' };
-  const refused = { ...nothing, error: 'This file is not in the list of notes. Read the list again with F5, and open the file from there.' };
+  const refused = { ...nothing, unlisted: true, error: 'This file is not in the list of notes. Read the list again with F5, and open the file from there.' };
   if (typeof filePath !== 'string' || !filePath) return refused;
   let resolved;
   try { resolved = path.resolve(filePath); } catch { return refused; }

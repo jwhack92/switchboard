@@ -3,7 +3,7 @@
 //
 //   ChangesPage.open({ folderPath })   the page, at this folder; without one at the last
 //   ChangesPage.project()              what the Changes view is shown for, or null
-//   ChangesPage.told(id, changes, branch)   what that view found out about its folder
+//   ChangesPage.told(id, changes, branch, readMs)   what that view found out about its folder, and when it began to read it (now)
 //   ChangesPage.selected(id, path)     the file it shows
 //
 // The view is that of a project's Git tab (project-git-view.js, git-changes-view.js). It
@@ -33,6 +33,7 @@
   const GATHER_MS = 2000;    // and the list is shown, with what is there by then on top
   const TOUCHED_MS = 1500;   // sessions write often: one look for all of that time
   const OLD_MS = 30000;
+  const LATE_MS = 60000;     // no answer after so long: the folder can be asked for again
   const RESTS_MS = 8000;     // a pointer that has not moved for so long was left there
 
   const el = (...args) => makeWith(...args);
@@ -50,7 +51,7 @@
   let view = null;            // the element the view is in
   let marked = null;          // the file that was clicked last: { folder, path }
   let isGathering = false;    // the page was just opened: what comes is put in order first
-  const toldMs = new Map();   // path of a folder → when the Changes view last said what is in it
+  const toldMs = new Map();   // path of a folder → when the Changes view read what it last said is in it
   let movedMs = 0;
   let isPressed = false;
   let isWaiting = false;      // something new is not drawn while the pointer is there
@@ -138,6 +139,7 @@
     const seen = top > 0 ? was.map((button) => ({ key: button.dataset.key, ...button.getBoundingClientRect().toJSON() })).filter((one) => one.bottom > edge) : [];
     const at = was.indexOf(document.activeElement);
     const names = Model.namesOf(drawn);
+    nameChosen(names.get(openPath()));
     const shown = Model.found(drawn, query(), sessionFilesName);
     const content = shown.map((row) => folderPart(row, names.get(row.path)));
     // That nothing is uncommitted stands in the big area, once.
@@ -162,6 +164,15 @@
   }
 
   // --- The big area ---
+
+  /** The title is the name in the list, which gets longer when another folder of that name comes. */
+  function nameChosen(name) {
+    if (!name || name === chosen.name) return;
+    chosen.name = name;
+    if (!view) return;
+    viewer.querySelector('.cp-title').textContent = name;
+    view.setAttribute('aria-label', `Changes in ${name}`);
+  }
 
   function buildView() {
     const { name, folders: [{ path }] } = chosen;
@@ -227,6 +238,8 @@
     if (!isWanted()) return;
     if (more.row) {
       const { row } = more;
+      unread = unread.filter(({ folder }) => folder !== row.path);
+      secondTry.delete(row.path);
       // Its files were read before a commit here, and the answer came after it.
       if (row.readMs < toldMs.get(row.path) && !Model.isSameList(row, rowOf(row.path) || { count: 0, files: [] })) { lookSoon([row.path]); return; }
       rows = Model.withRow(rows, row, { keeps: !isGathering, open: openPath() });
@@ -258,6 +271,7 @@
 
   async function look() {
     const mine = ++looks;
+    asked.clear(); // this one asks for all of them
     isLooking = true;
     failed = '';
     lookedMs = Date.now();
@@ -282,21 +296,43 @@
 
   const due = new Set();
   let timer = null;
-  let isAgain = false; // the last look is not answered yet: a large repository can take longer than sessions write
+  const asked = new Map(); // folder → the look at it that is not answered yet: a large repository can take longer than sessions write
+  const secondTry = new Set(); // folders that could not be read, and are looked at once more
+  const next = () => [...due].filter((path) => !asked.has(path));
   function lookSoon(paths) {
     for (const path of paths) due.add(path);
-    if (due.size && !isAgain && !document.hidden && isWanted()) timer ??= setTimeout(lookAgain, TOUCHED_MS);
+    if (next().length && !document.hidden && isWanted()) timer ??= setTimeout(lookAgain, TOUCHED_MS);
   }
   async function lookAgain() {
     timer = null;
     if (document.hidden || !isWanted()) return;
-    const only = [...due];
-    due.clear();
+    const only = next();
+    if (!only.length) return;
+    const mine = {};
+    for (const path of only) { due.delete(path); asked.set(path, mine); }
+    const end = () => {
+      const isMine = only.filter((path) => asked.get(path) === mine);
+      for (const path of isMine) asked.delete(path);
+      lookSoon([]);
+      return isMine;
+    };
+    const late = setTimeout(end, LATE_MS);
     if (isOpen() && only.includes(openPath())) readGitChangesAgain(chosen, rememberFocus(view));
-    isAgain = true;
-    await window.api.changedFolders({ only }).catch(() => {}); // each comes by itself
-    isAgain = false;
-    lookSoon([]);
+    const answer = await window.api.changedFolders({ only }).catch((err) => ({ ok: false, error: err.message })); // each comes by itself
+    clearTimeout(late);
+    notRead(end(), answer.ok ? answer.unread : only.map((folder) => ({ folder, why: answer.error || 'no answer' })));
+  }
+
+  /** What could not be read of the folders of a small look is said below the list, and each is looked at once more later. */
+  function notRead(paths, failures) {
+    const isOne = ({ folder }) => paths.includes(folder);
+    const now = failures.filter(isOne);
+    if (!now.length && !unread.some(isOne)) return;
+    unread = [...unread.filter((one) => !isOne(one)), ...now];
+    const again = now.map(({ folder }) => folder).filter((folder) => !secondTry.delete(folder));
+    for (const folder of again) secondTry.add(folder);
+    if (again.length) setTimeout(() => lookSoon(again.filter((folder) => secondTry.has(folder))), OLD_MS);
+    drawSoon();
   }
 
   /** "Refresh": the folder that is open, and all others. */
@@ -365,7 +401,7 @@
   }
 
   /** The Changes view of this folder knows its files: after a stage, a commit, or because it read them. */
-  function told(id, changes, branch) {
+  function told(id, changes, branch, readMs = Date.now()) {
     if (!Array.isArray(changes)) return;
     if (id !== chosen?.id) {
       // A commit in it ended after another folder was opened.
@@ -374,8 +410,10 @@
       return;
     }
     const path = openPath();
-    toldMs.set(path, Date.now());
-    const row = rowOf(path) || { id, path, repo: path, branch: '', head: '', count: 0, files: [], by: new Map() };
+    const known = rowOf(path);
+    if (readMs < known?.readMs) return; // the look at the folders began later
+    toldMs.set(path, readMs);
+    const row = known || { id, path, repo: path, branch: '', head: '', count: 0, files: [], by: new Map() };
     const { gone, ...next } = Model.rowFrom({ ...row, branch: branch ?? row.branch }, changes, Date.now());
     if (!gone && next.branch === row.branch && JSON.stringify(next.files) === JSON.stringify(row.files)) return;
     rows = Model.withRow(rows, next, { keeps: true, open: path });

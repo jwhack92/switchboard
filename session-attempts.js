@@ -65,13 +65,14 @@ function cleanTasks(stored) {
  * changed(tasks)          tells the windows
  * worktrees               git-worktrees.js
  * check, remove           of git-worktrees-ipc.js: (folder, windowId, tree, …)
+ * hold(folder)            of git-worktrees-ipc.js: rejects when Git answers for another checkout, else what asks that again
  * git, history            git.js, git-graph-service.js
  * sessionsIn(folder)      the ids of the sessions there, the one used last first
  * readSession(id)         { text, workedMs } of session-attempt-read.js, or null
  * tokensOf(ids)           { id: weighted tokens }, or null
  */
 function createSessionAttempts({
-  load, save, changed, worktrees, check, remove, git = require('./git'), history,
+  load, save, changed, worktrees, check, remove, hold, git = require('./git'), history,
   sessionsIn, readSession, tokensOf, log, now = Date.now, newId = () => randomUUID().slice(0, 8),
 }) {
   const list = () => cleanTasks(load());
@@ -100,10 +101,11 @@ function createSessionAttempts({
 
   /** { refs, from, open }: what it can start from, and how many files of the folder are not committed. open: null when unknown. */
   async function plan(folder) {
-    folderGiven(folder);
-    const [{ refs, from }, own, open] = await Promise.all([worktrees.plan(folder), git.folderBranch(folder).catch(() => null), openFiles(folder).catch(() => null)]);
+    const own = await hold(folderGiven(folder));
+    const [{ refs, from }, at, open] = await Promise.all([worktrees.plan(folder), git.folderBranch(folder).catch(() => null), openFiles(folder).catch(() => null)]);
     if (!refs.length) throw new Error('The repository has no commit yet, so there is nothing to start from.');
-    const here = own?.branch && `refs/heads/${own.branch}`;
+    await own.look();
+    const here = at?.branch && `refs/heads/${at.branch}`;
     return { refs, from: refs.includes(here) ? here : from, open };
   }
 
@@ -133,7 +135,7 @@ function createSessionAttempts({
    * Answers the task. Its sessions are started by the page.
    */
   async function make(folder, { name, from, attempts } = {}) {
-    folderGiven(folder);
+    const own = await hold(folderGiven(folder));
     if (!Array.isArray(attempts) || attempts.length < MIN || attempts.length > MAX) throw new Error(`${MIN} to ${MAX} sessions can try it.`);
     const title = tidyName(name) || 'Task';
     // A folder inside the repository is the same folder inside each worktree.
@@ -147,7 +149,7 @@ function createSessionAttempts({
     let task;
     try {
       for (const [i, branch] of names.entries()) {
-        const { path: tree, base } = await worktrees.add(folder, { name: branch, from, target: path.join(place, folderNameOf(branch)) });
+        const { path: tree, base } = await worktrees.add(folder, { name: branch, from, target: path.join(place, folderNameOf(branch)) }, { own });
         made.push({ n: i + 1, tree, folder: tree, branch, base, model: word(attempts[i]?.model), effort: word(attempts[i]?.effort) });
         if (inside && await isFolder(path.join(tree, inside))) made[i].folder = path.join(tree, inside).replace(/[\\/]+$/, '');
         if (made.length < names.length) save({ v: 1, tasks: withMade() });

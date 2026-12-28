@@ -797,6 +797,31 @@ test('openKept: the typed text of a file that is not there, also when the file w
   }
 });
 
+test('typed after the file was deleted, or after a save that failed: the notice says what can be done', async () => {
+  const { page, panel } = opened();
+  await page.gone(A);
+  assert.deepEqual([notice(panel), labels(panel)], ['gone', []]);
+  type(panel, 'MINE');
+  assert.deepEqual([notice(panel), labels(panel)], ['goneTyped', [THROW]]);
+  panel.notice.show('failed', 'It is not there.');
+  panel.openKept('a.md', A);
+  assert.deepEqual([notice(panel), labels(panel), panel.getContent()], ['goneTyped', [THROW], 'one\nMINE']);
+});
+
+test('a file that came back unheard is not thrown away as gone, and its notice goes when it is opened again', async () => {
+  for (const act of ['press', 'open']) {
+    const { page, panel } = opened();
+    let asked = 0;
+    page.window.confirmDialog = async () => { asked += 1; return true; };
+    type(panel, 'MINE');
+    await page.gone(A);
+    page.disk.set(A, 'one\n'); // and nobody is told
+    if (act === 'press') press(panel, THROW); else panel.isThere();
+    await page.settle();
+    assert.deepEqual([asked, panel.getContent(), panel.isDirty(), notice(panel)], [0, 'one\nMINE', true, null], act);
+  }
+});
+
 test('text that was saved after its file was left is not unsaved', async () => {
   const { page, panel } = opened();
   let done;
@@ -824,6 +849,7 @@ test('typed text of a file that is gone is thrown away only after a question', a
   page.window.confirmDialog = async () => { await page.write(A, 'one\n'); return true; };
   press(panel, THROW);
   await page.settle();
+  await page.settle(); // the question waited for one itself
   assert.deepEqual([panel.getContent(), thrown], ['one\nMINE', []], 'the file came back while the question stood there');
   await page.gone(A);
   page.window.confirmDialog = async () => answer;

@@ -692,6 +692,7 @@ function createKnowledgeIndex({
       clearTimeout(timer);
       // Told only when they are there. Told of a failure too, the page would search again, which tries them again, and so on.
       if (!isReady) written.then((isAll) => (isAll ? tell({ memory: false }) : tryLater()));
+      else if (isMissing) startWriter(); // perhaps that was all that was missing
       return isReady;
     },
 
