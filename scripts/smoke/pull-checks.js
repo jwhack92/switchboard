@@ -116,7 +116,7 @@ async function checkAtWorktree({ page, run, out, set, looks }) {
   const isSaid = (text) => page.waitFor(`"${text}" at the worktree`, `[...document.querySelectorAll('.wt-row')].map((row) => row.dataset.path + '=' + (row.querySelector('.wt-pull')?.textContent || '')).join('|') === ${JSON.stringify(`${repo}=|${tree}=${text}`)}`, 20000);
   try {
     await page.eval('loadProjects()');
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`clickTab('projects'); 1`);
     const before = looks().length;
     await page.eval(`selectProject(${id}, { tab: 'git' }); 1`);
     await page.click('#git-workspace-worktrees-tab', 'Worktrees');

@@ -86,7 +86,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('the lists', 'typeof cachedProjectTreeAll !== "undefined" && !!cachedProjectTreeAll && cachedAllProjects.length > 0', 20000);
     project = await page.eval(`window.api.createProject(${js({ name: 'Harbor', folders: [{ path: run.harbor, mode: 'in-place' }] })}).then((made) => made.project?.id || Promise.reject(new Error(made.error)))`);
     await page.eval('loadProjects()');
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`clickTab('projects'); 1`);
     await size(800);
     await watch('.git-file-row');
     await page.eval(`setProjectGitView(${js(project)}, 'changes'); selectProject(${js(project)}, { tab: 'git' }); 1`);
@@ -149,7 +149,7 @@ async function runChecks(run, out, results) {
   await check('the worktrees are at their place from the first look on, and F5, another tab and back leave them there', async () => {
     await page.send('Page.reload');
     await page.waitFor('the page again', 'document.readyState === "complete" && typeof cachedProjectTreeAll !== "undefined" && !!cachedProjectTreeAll', 20000);
-    await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); 1`);
+    await page.eval(`clickTab('projects'); 1`);
     await page.waitFor('the project in the list', `!!document.querySelector('.proj-row')`, 20000);
     await watch('.wt-row');
     await page.eval(`setProjectGitView(${js(project)}, 'worktrees'); selectProject(${js(project)}, { tab: 'git' }); 1`);
@@ -187,7 +187,7 @@ async function runChecks(run, out, results) {
         git('update-ref', 'refs/remotes/origin/main', git('commit-tree', '-p', 'refs/remotes/origin/main', '-m', `One more for ${view}`, 'refs/remotes/origin/main^{tree}'));
         await page.send('Page.reload');
         await page.waitFor('the page again', 'document.readyState === "complete" && typeof cachedProjectTreeAll !== "undefined" && !!cachedProjectTreeAll', 20000);
-        await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); 1`);
+        await page.eval(`clickTab('projects'); 1`);
         // Again when the list of projects has come only now and has drawn its empty page over it.
         await page.waitFor('the project', `!!document.getElementById('git-workspace-view') || (setProjectGitView(${js(project)}, '${view}'), selectProject(${js(project)}, { tab: 'git' }), false)`, 20000);
         await page.waitFor('the rows', shown(rows), 20000);

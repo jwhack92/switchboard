@@ -260,7 +260,7 @@ async function runChecks(run, out, results) {
     if (appDir) {
       hands.way('copy each, Projects, the project, Add, paste, Enter, and back: here once, for the three as one');
       await hands.key(page, ...ctrl('c'));
-      await hands.click(page, '.sidebar-tab[data-tab="projects"]', 'Projects', `!!document.querySelector('.proj-row')`);
+      await hands.press(() => page.eval(`clickTab('projects'); 1`), `!!document.querySelector('.proj-row')`, page);
       await hands.click(page, '.proj-row', 'the project');
       hands.look();
       await picture();

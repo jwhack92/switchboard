@@ -237,7 +237,7 @@ async function runChecks(run, out, results) {
     // The pages, in the second.
     const other = createWalk({ page: second, home: homeOf(second, main) });
     const pages = async () => {
-      const tab = (name) => second.eval(`if (activeTab !== '${name}') document.querySelector('.sidebar-tab[data-tab="${name}"]').click()`);
+      const tab = (name) => second.eval(`clickTab('${name}')`);
       await other.buttons('Message history', '#jsonl-viewer-header', { arrive: () => second.eval(`showJsonlViewer(sessionMap.get(${JSON.stringify(SESSIONS.agents.id)}))`) });
       // The rows of the invented sessions are idle. The colors and words of the other states are painted into one.
       for (const [state, more] of Object.entries({

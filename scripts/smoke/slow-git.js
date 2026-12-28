@@ -169,7 +169,7 @@ async function runChecks(run, out, results, part = numberAfter('--quarter', 0)) 
   await step(quarter, 'a project of one of the worktrees', async () => {
     gits.off();
     project = await projectOf('Smoke tree', first);
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`clickTab('projects'); 1`);
     await sleep(QUIET_MS);
     gits.on();
   });
@@ -279,7 +279,7 @@ async function runChecks(run, out, results, part = numberAfter('--quarter', 0)) 
 
   if (quarter === MENUS) await step(MENUS, 'the dialog for a new worktree says that it reads the branches, and then has them', async () => {
     await page.eval(`setProjectGitView(${js(project)}, 'worktrees'); 1`);
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`clickTab('projects'); 1`);
     await page.eval(`selectProject(${js(project)}, { tab: 'git' }); 1`);
     await press('New worktree');
     const chosen = `document.querySelector('.wt-new select').selectedOptions[0]?.textContent`;

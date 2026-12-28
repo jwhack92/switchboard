@@ -116,7 +116,7 @@ async function runChecks(run, out, results) {
     if (made.error) throw new Error(made.error);
     project = made.id || made.project?.id;
     await page.eval('loadProjects()');
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`clickTab('projects'); 1`);
     await page.eval(`selectProject(${JSON.stringify(project)}, { tab: 'git' }); 1`);
     await page.waitFor('the button', `(${shown('#git-pull-make')}) && document.getElementById('git-pull-make').textContent === 'Make a pull request…'`, 15000);
     await pictures('button');
@@ -148,7 +148,7 @@ async function runChecks(run, out, results) {
     await page.eval('window.beforeReload = true');
     await page.send('Page.reload');
     await page.waitFor('the new page', 'typeof projectsLoadedOnce !== "undefined" && projectsLoadedOnce && !window.beforeReload', 15000);
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`clickTab('projects'); 1`);
     await page.eval(`selectProject(${JSON.stringify(project)}, { tab: 'git' }); 1`);
     await openAgain();
 
