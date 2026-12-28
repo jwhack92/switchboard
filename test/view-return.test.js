@@ -97,6 +97,22 @@ test('closing Settings gives the keyboard back, but not out of a field the user 
   assert.deepEqual(stats.focus, []);
 });
 
+test('a page with projects takes the keyboard again when Settings over it close, but not from a field', async () => {
+  for (const [name, id] of [['ProjectsOverview', 'overview-viewer'], ['FolderPage', 'folder-viewer']]) {
+    const p = boot({ [id]: 'flex' }, { active: 'a' });
+    let shown = 0;
+    p.window[name] = { isOpen: () => p.views()[id] === 'flex', show: () => { shown += 1; }, hide() {} };
+    p.window.keyboardSomewhere = () => { p.focus.push('tab'); };
+    await p.openSettings();
+    await p.close();
+    assert.deepEqual([shown, p.focus], [1, []], name);
+    await p.openSettings();
+    p.page.activeElement = { name: 'search' };
+    await p.close();
+    assert.deepEqual([shown, p.focus], [1, ['tab']], name);
+  }
+});
+
 test('a session that ended behind Settings leaves the placeholder, a view that covered it stays', async () => {
   const single = boot(TERMINAL, { active: 'a' });
   await single.openSettings();

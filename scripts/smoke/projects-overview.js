@@ -105,6 +105,7 @@ async function runChecks(run, out, results) {
     await page.waitFor('them', `${shown('#settings-viewer')} && !(${shown(PAGE)})`);
     await page.click('#settings-close', 'Close');
     await isOpen();
+    await page.waitFor('the keyboard on it', `document.querySelector('${PAGE}').contains(document.activeElement)`);
     same('the lit tab', await lit(), 'projects');
   });
 

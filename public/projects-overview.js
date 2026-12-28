@@ -12,11 +12,12 @@
 // (projects-view.js), where everything is as it was.
 //
 // It draws what the Sessions list was drawn from and asks nobody how things are. A row is made anew when something in it
-// is new. While the pointer moves over the rows none of them moves away from under it.
+// is new. While the pointer moves over the rows none of them moves away from under it, and none is made anew between
+// press and release.
 //
 // The line of a row is the text of its page (folder-texts.js), else what a model wrote for the card of the session used
 // last, else the last words of that session. Those are read one after another, only for rows that can be seen. A new
-// text costs something, so only few are asked for: see TEXTS_MOST. The switch and the limit of the cards count too.
+// text costs something, so main begins only few for all windows (FEW_MOST there). The switch and the limit of the cards count too.
 //
 // The rules are in projects-overview-model.js. Names and texts go in as text and never as HTML.
 //
@@ -39,8 +40,6 @@
 
   const LOOK_MS = 60_000;           // between two looks at the last words of one project
   const TEXT_AGAIN_MS = 30 * 60_000; // before a text is asked for once more
-  const TEXTS_MOST = 5;             // new texts in TEXTS_MS, all openings together: at most $0.02 an hour with Haiku
-  const TEXTS_MS = 10 * 60_000;
   const STAYS_MS = 3000;            // who only passes through has none written
   const RESTS_MS = 8000;            // a pointer that has not moved for so long was left there
   const SCROLLED_MS = 150;
@@ -49,14 +48,15 @@
   const cards = new Map();     // id of a session → what was written for its card
   const said = new Map();      // id of a session → its last words
   const looks = new Map();     // key of a row → { usedMs, atMs, textMs }: up to when it was read, when, and when a text was asked for
-  const drawn = new Map();     // key of a row → { el, row, sign, shape, line }
-  let written = [];            // when the last texts were asked for
+  const drawn = new Map();     // key of a row → { el, row, sign, facts }
+  let fullTillMs = 0;          // until then main begins no more texts
   let isTextOn = true;
   let isOlderOpen = false;
   let hadKey = null;           // the row that was opened last
   let scrollTop = 0;
   let openedMs = 0;
   let movedMs = 0;
+  let isPressed = false;
   let isWaiting = false;       // something new is not drawn while the pointer is there
 
   const isOpen = () => viewer.style.display !== 'none';
@@ -141,55 +141,76 @@
   const isHeld = () => Date.now() - movedMs < RESTS_MS && (list.matches(':hover') || olderList.matches(':hover'));
   const shownKeys = (at) => [...at.children].map((one) => one.dataset.key);
 
-  function fill(at, rows, held, nowMs) {
+  /** gone: keys of rows that stay for as long as the pointer is there. */
+  function fill(at, rows, held, nowMs, gone) {
     const elements = rows.map((row) => {
       const was = drawn.get(row.key);
+      if (gone.has(row.key)) return was.el;
       const facts = factsOf(row, nowMs);
-      const shape = facts.live.length + (facts.more ? 0.5 : 0);
       if (held && was) {
-        // Its height stays, and so all under it.
-        if (shape !== was.shape) { isWaiting = true; return was.el; }
-        if (JSON.stringify(facts.line) !== JSON.stringify(was.line)) { isWaiting = true; facts.line = was.line; }
+        // Its height stays, and so all under it; and each of its sessions stays on its line.
+        const lines = was.facts.live.map(({ id }) => id);
+        const place = ({ id }) => lines.indexOf(id);
+        if (facts.live.some((one, i) => place(one) !== i) || facts.live.length !== lines.length) isWaiting = true;
+        if (facts.live.length !== lines.length || !facts.more !== !was.facts.more || facts.live.some((one) => place(one) < 0)) { isWaiting = true; return was.el; }
+        facts.live.sort((a, b) => place(a) - place(b));
+        if (JSON.stringify(facts.line) !== JSON.stringify(was.facts.line)) { isWaiting = true; facts.line = was.facts.line; }
       }
       const sign = JSON.stringify(facts);
       if (was?.sign === sign) { was.row = row; return was.el; }
       const it = buildRow(row, facts);
-      const had = was && was.el.contains(document.activeElement) ? document.activeElement : null;
       if (was?.el.parentElement === at) at.replaceChild(it, was.el);
-      if (had) (it.querySelector(`.${had.className}`) || it.querySelector('.overview-name')).focus({ preventScroll: true });
-      drawn.set(row.key, { el: it, row, sign, shape, line: facts.line });
+      drawn.set(row.key, { el: it, row, sign, facts });
       return it;
     });
-    if (elements.length !== at.children.length || elements.some((one, i) => at.children[i] !== one)) {
-      const had = at.contains(document.activeElement) ? document.activeElement : null;
-      at.replaceChildren(...elements);
-      had?.focus({ preventScroll: true }); // moved, it lost the keyboard
-    }
+    if (elements.length !== at.children.length || elements.some((one, i) => at.children[i] !== one)) at.replaceChildren(...elements);
     rows.forEach((row, i) => window.FolderPage.paint(elements[i].querySelector('.overview-mark'), row.path));
   }
 
+  /** Where the keyboard is in the rows, or null. A row that is made anew or goes to the other list loses it. */
+  function keyboardNow() {
+    const at = document.activeElement;
+    const key = body.contains(at) && at.closest('.overview-row')?.dataset.key;
+    return key ? { at, key, sessionId: at.closest('.overview-live, .folder-line')?.dataset.sessionId, isStart: at.classList.contains('overview-start') } : null;
+  }
+  function keepKeyboard(had) {
+    if (!had || (document.activeElement === had.at && had.at.isConnected)) return;
+    const row = drawn.get(had.key)?.el;
+    const line = had.sessionId && [...(row?.querySelectorAll('.overview-live, .folder-line') || [])].find((one) => one.dataset.sessionId === had.sessionId);
+    const to = row?.contains(had.at) ? had.at : line?.querySelector('.overview-session') || (had.isStart && row?.querySelector('.overview-start')) || row?.querySelector('.overview-name');
+    (to || body).focus({ preventScroll: true });
+  }
+
   function draw() {
+    if (isPressed) { isWaiting = true; return; }
     const nowMs = Date.now();
     const held = isHeld();
+    const had = keyboardNow();
+    const gone = new Set();
     isWaiting = false;
     let { rows, older } = rowsNow();
     if (held) {
-      // One that would go below the fold, or come out of it, does so when the pointer has left.
-      const was = shownKeys(list);
+      // One that is gone, or that would go below the fold or come out of it, does so when the pointer has left. What is new comes last.
+      const [upper, lower] = [shownKeys(list), shownKeys(olderList)];
+      const shown = new Set([...upper, ...lower]);
       const byKey = new Map([...rows, ...older].map((row) => [row.key, row]));
-      const now = Model.inPlace([...was.map((key) => byKey.get(key)).filter(Boolean), ...rows.filter(({ key }) => !was.includes(key) && !(isOlderOpen && drawn.has(key)))], was);
-      if (now.map(({ key }) => key).join('\n') !== rows.map(({ key }) => key).join('\n')) isWaiting = true;
-      rows = now;
-      older = older.filter(({ key }) => !was.includes(key));
+      const stay = (key) => { if (!byKey.has(key)) gone.add(key); return byKey.get(key) || drawn.get(key).row; };
+      const isNew = ({ key }) => !shown.has(key);
+      const now = [...upper.map(stay), ...(olderList.matches(':hover') ? [] : rows.filter(isNew))]; // over the older ones it would push them down
+      const nowOlder = [...lower.map(stay), ...older.filter(isNew)];
+      const order = (some) => some.map(({ key }) => key).join('\n');
+      if (order(now) !== order(rows) || order(nowOlder) !== order(older)) isWaiting = true;
+      [rows, older] = [now, nowOlder];
     }
-    fill(list, rows, held, nowMs);
+    fill(list, rows, held, nowMs, gone);
     fold.hidden = !older.length;
     fold.textContent = `Older \u00b7 ${older.length} project${older.length === 1 ? '' : 's'}`;
     fold.setAttribute('aria-expanded', String(isOlderOpen));
     olderList.hidden = !isOlderOpen || !older.length;
-    fill(olderList, isOlderOpen ? older : [], held, nowMs);
+    fill(olderList, isOlderOpen ? older : [], held, nowMs, gone);
     const stays = new Set([...shownKeys(list), ...shownKeys(olderList)]);
     for (const key of [...drawn.keys()]) if (!stays.has(key)) drawn.delete(key);
+    keepKeyboard(had);
     empty.hidden = !!(rows.length || older.length);
     if (!empty.hidden) {
       const isRead = typeof projectsLoadedOnce === 'undefined' || projectsLoadedOnce;
@@ -210,9 +231,10 @@
     const answer = await quiet(window.api.folderTexts?.({ folders: rows.map((row) => ({ folder: row.path, ids: row.newest ? [row.newest.sessionId] : [] })) }));
     if (!answer?.ok) return;
     isTextOn = answer.isOn;
-    answer.folders.forEach((one, i) => {
-      texts.set(rows[i].key, one.text);
-      for (const [id, text] of Object.entries(one.cards)) cards.set(id, text);
+    rows.forEach(({ key }, i) => {
+      const one = answer.folders[i];
+      texts.set(key, one?.text || null); // main answers for so many at most: the others are not asked for again and again
+      for (const [id, text] of Object.entries(one?.cards || {})) cards.set(id, text);
     });
     if (!isOpen()) return;
     draw();
@@ -227,8 +249,7 @@
   /** The next row on screen with something to read, or null: { row, mayWrite }. First all last words, then the texts. */
   function nextToRead() {
     const nowMs = Date.now();
-    written = written.filter((ms) => nowMs - ms < TEXTS_MS);
-    const mayWrite = isTextOn && nowMs - openedMs >= STAYS_MS && written.length < TEXTS_MOST;
+    const mayWrite = isTextOn && nowMs - openedMs >= STAYS_MS && nowMs >= fullTillMs;
     const inView = [...list.children, ...(isOlderOpen ? olderList.children : [])].filter(isSeen).map((one) => drawn.get(one.dataset.key)?.row).filter((row) => row?.newest);
     const isBehind = (row) => Model.isBehind(row, isTextOn ? texts.get(row.key) : null);
     const wantsWords = (row) => {
@@ -240,7 +261,7 @@
     const words = inView.find(wantsWords);
     if (words) return { row: words, mayWrite: false };
     const text = mayWrite && inView.find((row) => !olderList.contains(drawn.get(row.key).el) && isBehind(row) && !(nowMs - looks.get(row.key)?.textMs < TEXT_AGAIN_MS));
-    return text ? { row: text, mayWrite: true } : null;
+    return text ? { row: text, mayWrite: 'few' } : null;
   }
 
   let isReading = false;
@@ -252,11 +273,15 @@
         const { row, mayWrite } = next;
         const ids = (mayWrite ? Pages.tellingOf(row.sessions).slice(0, 5) : [row.newest]).map(({ sessionId }) => sessionId);
         const nowMs = Date.now();
-        looks.set(row.key, { usedMs: SidebarModel.usedMs(row.newest), atMs: nowMs, textMs: mayWrite ? nowMs : looks.get(row.key)?.textMs });
+        const { textMs } = looks.get(row.key) || {};
+        looks.set(row.key, { usedMs: SidebarModel.usedMs(row.newest), atMs: nowMs, textMs: mayWrite ? nowMs : textMs });
         const answer = await quiet(window.api.folderTextLook?.({ folder: row.path, name: row.name, ids, mayWrite }));
         if (!answer?.ok) continue;
         for (const one of answer.words) said.set(one.id, one.said);
-        if (mayWrite && answer.isWriting) written.push(nowMs);
+        if (mayWrite) {
+          fullTillMs = answer.fullTillMs || 0;
+          if (fullTillMs && !answer.isWriting) looks.get(row.key).textMs = textMs; // not begun: its turn comes
+        }
         if (isOpen() && answer.words.length) draw();
       }
     } finally {
@@ -279,14 +304,18 @@
     }));
   }
 
+  /** The folder of a row as the Sessions list has it. */
+  const folderOf = (row) => cachedProjects.find(({ projectPath }) => projectPath && samePathKey(projectPath) === samePathKey(row.path)) || { projectPath: row.path, sessions: row.sessions };
+
   /** As the + of that folder in the Sessions list: with its settings, and without a question. */
   let isStarting = false;
   async function start(row) {
     if (isStarting) return;
     isStarting = true;
     try {
-      const entry = switcherProjects().find(({ key, target }) => (row.kind === 'made' ? key === `project:${row.id}` : samePathKey(target.projectPath) === samePathKey(row.path)));
-      await quiet(entry ? entry.run() : launchInView(() => openFirstSession({ projectPath: row.path, sessions: [] })));
+      // A project made by hand can start in this folder too, and stands in the switcher in its place.
+      const entry = switcherProjects().find(({ key, target }) => (row.kind === 'made' ? key === `project:${row.id}` : key.startsWith('folder:') && samePathKey(target.projectPath) === samePathKey(row.path)));
+      await quiet(entry ? entry.run() : launchInView(() => openFirstSession(folderOf(row))));
     } finally {
       isStarting = false;
     }
@@ -310,7 +339,7 @@
     const session = sessionAt(e.target);
     if (session) { openSessionMenu(session, at); return; }
     if (row.kind === 'made') { showProjectMenu(findTreeProject(row.id), at); return; }
-    openHeaderMenu(cachedProjects.find(({ projectPath }) => samePathKey(projectPath) === samePathKey(row.path)) || { projectPath: row.path, sessions: row.sessions }, at);
+    openHeaderMenu(folderOf(row), at);
   });
   body.addEventListener('keydown', (e) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -323,6 +352,10 @@
     to.focus();
   });
   body.addEventListener('pointermove', () => { movedMs = Date.now(); }, { passive: true });
+  body.addEventListener('pointerdown', () => { isPressed = true; });
+  // The click comes right after the release, on the element that was pressed.
+  const release = () => { if (isPressed) setTimeout(() => { isPressed = false; if (isWaiting && isOpen()) draw(); }, 0); };
+  for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, release, true);
   body.addEventListener('pointerleave', () => { movedMs = 0; if (isWaiting && isOpen()) draw(); });
   let scrollTimer = 0;
   body.addEventListener('scroll', () => {
@@ -367,10 +400,11 @@
     if (!isOpen()) return;
     viewer.style.display = 'none';
     clearTimeout(stayTimer);
+    isPressed = false;
     showWindowTitle();
   }
 
-  const closePage = () => quiet(closeMessages(new Set(['projects', 'folder'])));
+  const closePage = () => quiet(closeMessages(new Set(['projects', 'folder', 'project'])));
 
   let isDue = false;
   /** The list is drawn again some times a second while much goes on: once per picture is enough. */

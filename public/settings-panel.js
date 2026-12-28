@@ -31,7 +31,12 @@
     if (displayOf('terminal-area') !== 'none') {
       const at = document.activeElement;
       restoreFocusAfterAppDialog(settingsViewer.contains(at) ? null : at);
-    } else window.keyboardSomewhere?.();
+      return;
+    }
+    const at = document.activeElement;
+    const page = [window.ProjectsOverview, window.FolderPage].find((one) => one?.isOpen());
+    if (page && (!at || at === document.body || settingsViewer.contains(at))) page.show(); // the keyboard goes to it
+    else window.keyboardSomewhere?.();
   }
 
   /** Back to the form the user left without closing it, with what was typed. False: there is none for these. */

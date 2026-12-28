@@ -589,7 +589,7 @@ contextBridge.exposeInMainWorld('api', {
   // The same of many, for the overview of the projects. of: { folders: [{ folder, ids }] } → { ok, isOn, folders: [{ text, cards, isWriting }] }, in their order.
   folderTexts: (of) => ipcRenderer.invoke('folder-texts', of),
   // Reads what was said last, and has a newer text written when there is something new: { ok, words: [{ id, said }], isWriting }.
-  // mayWrite: false in `of`: it only reads.
+  // mayWrite in `of`: false, it only reads; 'few', for the overview, whose windows share a limit.
   folderTextLook: (of) => ipcRenderer.invoke('folder-text-look', of),
   // The end of that: { folder, how: 'written', 'held' or 'failed', text }.
   onFolderText: (callback) => ipcRenderer.on('folder-text', (_event, said) => callback(said)),
