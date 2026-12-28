@@ -974,11 +974,13 @@ function leaveProjectViews() {
 }
 
 /**
- * The Notes page shows its list and leave the pane as it is. Coming from
+ * The Notes page shows its list and leaves the pane as it is. Coming from
  * the page of a project, which has just gone, there was nothing left in it.
+ * The overview of all projects belongs to its own icon and goes too.
  */
 function showPaneAfterProject() {
-  if ([planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer].some((el) => el.style.display !== 'none') || globalThis.AskPage?.isOpen() || globalThis.FolderPage?.isOpen() || globalThis.ProjectsOverview?.isOpen()) return;
+  globalThis.ProjectsOverview?.hide();
+  if ([planViewer, statsViewer, memoryViewer, settingsViewer, jsonlViewer].some((el) => el.style.display !== 'none') || globalThis.AskPage?.isOpen() || globalThis.FolderPage?.isOpen()) return;
   terminalArea.style.display = '';
   if (gridViewActive) markGridCardAgain();
   if (!gridViewActive && !activeTaskView && !openSessions.has(activeSessionId)) placeholder.style.display = '';

@@ -2490,7 +2490,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadMemories();
     }
     window.SearchIn?.paint();
-    if (leftTab === 'projects' && tabName === 'memory') showPaneAfterProject();
+    if (tabName === 'memory' && (leftTab === 'projects' || window.ProjectsOverview?.isOpen())) showPaneAfterProject();
     // The notes are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';
     if (query) {

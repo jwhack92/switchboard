@@ -63,6 +63,18 @@ test('from the page of a project to the Notes the pane is not left empty', () =>
   assert.deepEqual(after({ shown: 'settingsViewer' }), ['settingsViewer'], 'what else is open stays');
 });
 
+test('from the overview of all projects to the Notes, the overview goes and what was under it is back', () => {
+  for (const [options, left] of [[{}, ['terminalArea', 'placeholder']], [{ open: ['a'], active: 'a' }, ['terminalArea']]]) {
+    const { page, onScreen } = boot(options);
+    let isOpen = true;
+    page.ProjectsOverview = { isOpen: () => isOpen, hide: () => { isOpen = false; } };
+    page.leaveProjectViews();
+    page.showPaneAfterProject();
+    assert.equal(isOpen, false);
+    assert.deepEqual(onScreen(), left);
+  }
+});
+
 test('when a session takes the place of the page of its project, the window has its name again', () => {
   const titled = [];
   const viewer = { style: { display: 'flex' } };
