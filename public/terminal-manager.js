@@ -1325,6 +1325,11 @@ function createTerminalEntry(session) {
     getSession: () => entry.session, ...linkActions,
   });
   const fileLinkRegistration = terminal.registerLinkProvider(fileLinks);
+  // One of its own: the one above keeps what was asked last, by the pointer.
+  entry.linkColors = window.LinkColors?.attach(terminal, {
+    provider: TerminalFileLinks.createFileLinkProvider(terminal, { getSession: () => entry.session, getContext: linkActions.getContext, resolve: linkActions.resolve }),
+    color: () => terminal.options.theme.blue, element: container,
+  });
   const folderReports = watchTerminalFolder(terminal, entry, window.api.platform === 'win32');
   // A tooltip is positioned in viewport coordinates, so anything that moves
   // the text out from under the pointer without a mouseout has to dismiss it.

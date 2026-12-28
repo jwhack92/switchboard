@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '27 December 2026, 19:30', entries: [
+    { id: 'links-blue', group: 'terminal', text: 'See which names in a terminal open something: they are blue, whoever wrote them.', where: 'File and folder names in a terminal. Text that has a color of its own keeps it, as in a diff', also: 'link click path underline' },
+  ] },
   { title: '27 December 2026, 14:00', entries: [
     { id: 'folder-page', group: 'sessions', text: 'Open the page of a project: where it stands, its sessions, and a field that starts a new one there.', where: 'Click the name of the project on a card, or Open project page in the menu of a folder', also: 'overview summary done next status dashboard' },
     { id: 'folders-30-days', group: 'sessions', text: 'Find every folder of the last 30 days in the list; temporary ones and older ones are at its end.', where: 'The Sessions list, All. A star keeps a folder there for good', also: 'tidy hide unused week recent scratch' },
