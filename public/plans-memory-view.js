@@ -18,10 +18,13 @@ let currentMemoryFilePath = null;
 async function openPlan(plan, stillWanted = takeViewTurn()) { // the first one waits for the editor
   const [result, noEditor] = await Promise.all([window.api.readPlan(plan.filename), needEditor()]);
   if (!stillWanted()) return undefined;
-  if (result.missing) return false;
-  if (noEditor || result.error) { await alertDialog(noEditor || result.error, { title: plan.title }); return undefined; }
+  // Deleted or renamed, with typed text in it that is not saved: that is shown, as of a memory file.
+  const isKept = result.missing && !!plan.path && planPanel.holdsUnsaved(plan.path);
+  if (result.missing && !isKept) return false;
+  const error = noEditor || (!isKept && result.error);
+  if (error) { await alertDialog(error, { title: plan.title }); return undefined; }
   currentPlanContent = result.content;
-  currentPlanFilePath = result.filePath;
+  currentPlanFilePath = isKept ? plan.path : result.filePath;
   currentPlanFilename = plan.filename;
 
   // Hide everything else, the message history of a session too, show plan viewer
@@ -75,10 +78,10 @@ let noteKind = window.NoteList.isNoteKind(localStorage.getItem(NOTE_KIND_KEY)) ?
 let noteRowsShown = NOTE_ROWS;
 
 /** A search looks through all kinds and begins with all of them; what was chosen before it is back after it. */
-const noteKindShown = () => memorySearch?.kind || noteKind;
+const noteKindShown = () => memorySearch?.kind || searchUnderWay?.kind || noteKind;
 
 function drawNoteKind() {
-  noteRowsShown = NOTE_ROWS;
+  if (!memorySearch) noteRowsShown = NOTE_ROWS;
   memoryContent.scrollTop = 0;
   drawMemories();
   window.FirstStart?.show();
@@ -87,6 +90,7 @@ function drawNoteKind() {
 /** The user chose it. In a search it is for that search. */
 function chooseNoteKind(kind) {
   if (memorySearch) memorySearch.kind = kind;
+  else if (searchUnderWay) searchUnderWay.kind = kind; // its answer comes in a moment
   else {
     noteKind = kind;
     localStorage.setItem(NOTE_KIND_KEY, kind);
@@ -97,7 +101,7 @@ function chooseNoteKind(kind) {
 /** The Notes page with this kind, for a way that leads there. What the user chose is there again in the next window. */
 function showNotes(kind) {
   clickTab('memory');
-  if (memorySearch || kind === noteKind || !window.NoteList.isNoteKind(kind)) return;
+  if (memorySearch || searchUnderWay || kind === noteKind || !window.NoteList.isNoteKind(kind)) return;
   noteKind = kind;
   drawNoteKind();
 }
@@ -135,7 +139,10 @@ const MOST_GROUPS_KEPT = 500;
 let shownNotes = null;                 // get-notes' answer; null: on its way; 'failed'
 let memoryState = null;                // null until the first get-memories; then 'ok' or 'failed'
 let plansState = null;                 // the same for get-plans
-let memorySearch = null;               // { query, ids, lines, words, find, instead, failed, open, kind } while the list is a search's
+let memorySearch = null;               // { query, titlesOnly, ids, lines, words, find, instead, failed, reading, open, kind } while the list is a search's
+let searchUnderWay = null;             // the same of the search that waits for its answer
+let placeBeforeSearch = 0;             // how far the list was scrolled
+let notesChanges = 0;                  // counts what main tells
 let memoryDeadLinks = new Map();       // path → how many links in it lead nowhere
 
 function readMemoryGroups() {
@@ -152,29 +159,44 @@ function keepMemoryGroup(key, isOpen) {
   localStorage.setItem(MEMORY_GROUPS_KEY, JSON.stringify([...kept].slice(-MOST_GROUPS_KEPT)));
 }
 
-async function loadMemoryFiles() {
+async function readMemoryFiles() {
   try {
     cachedMemoryData = await window.api.getMemories();
     memoryState = 'ok';
   } catch { memoryState = memoryState === 'ok' ? 'ok' : 'failed'; }
+}
+
+async function readPlans() {
+  try {
+    cachedPlans = await window.api.getPlans();
+    plansState = 'ok';
+  } catch { plansState = plansState === 'ok' && cachedPlans.length ? 'ok' : 'failed'; } // else it would say that there are none
+}
+
+async function readNotes(fresh) {
+  try {
+    shownNotes = await window.api.getNotes(fresh);
+    memoryDeadLinks = new Map(shownNotes.dead);
+  } catch { shownNotes = shownNotes || 'failed'; }
+}
+
+/** All that is listed, for a search that is drawn right after. */
+const readNoteLists = (fresh) => Promise.all([readMemoryFiles(), readPlans(), readNotes(fresh)]);
+
+async function loadMemoryFiles() {
+  await readMemoryFiles();
   drawMemories();
   window.FirstStart?.show();
 }
 
 async function loadPlans() {
-  try {
-    cachedPlans = await window.api.getPlans();
-    plansState = 'ok';
-  } catch { plansState = plansState === 'ok' ? 'ok' : 'failed'; }
+  await readPlans();
   drawMemories();
   window.FirstStart?.show();
 }
 
 async function loadNotes(fresh) {
-  try {
-    shownNotes = await window.api.getNotes(fresh);
-    memoryDeadLinks = new Map(shownNotes.dead);
-  } catch { shownNotes = shownNotes || 'failed'; }
+  await readNotes(fresh);
   drawMemories();
 }
 
@@ -186,25 +208,52 @@ function loadMemories() {
 
 window.api.onNotesChanged?.((what) => {
   if (typeof activeTab === 'undefined') return; // app.js has not run yet: this window shows nothing that could be old
+  notesChanges++;
   if (activeTab === 'memory') {
     if (what.memory) loadMemoryFiles();
-    loadNotes(false);
+    if (what.plans) loadPlans();
+    Promise.resolve(loadNotes(false)).then(searchNotesAgain);
   }
   refreshOpenNote();
 });
 
+/** A search that came before all notes were read is made again once they are. What the user chose and opened in it stays. */
+function searchNotesAgain() {
+  const search = memorySearch;
+  if (!search?.reading || !shownNotes || shownNotes === 'failed' || shownNotes.reading) return undefined;
+  return searchMemories(search.query, search.titlesOnly, () => memorySearch === search);
+}
+
 /** The whole list; the search is over. */
 function renderMemories() {
+  const wasElsewhere = !!memorySearch || !!searchUnderWay?.kind;
   memorySearch = null;
+  searchUnderWay = null;
   drawMemories();
+  if (wasElsewhere) memoryContent.scrollTop = placeBeforeSearch;
+}
+
+/** The files that the lists have. */
+function listedNotes() {
+  const notes = shownNotes && shownNotes !== 'failed' ? [shownNotes.handoffs, ...shownNotes.folders] : [];
+  const memory = [cachedMemoryData.global, ...cachedMemoryData.projects];
+  return new Set([...memory.flatMap(({ files }) => files.map((file) => file.filePath)), ...cachedPlans.map((plan) => plan.path), ...notes.flatMap(({ files }) => files.map((file) => file.path))]);
 }
 
 /** isCurrent(): the search box still asks for this (searchVersion in app.js). */
 async function searchMemories(query, titlesOnly, isCurrent) {
-  const search = { query, ids: new Set(), lines: {}, words: [], open: new Map(), kind: memorySearch?.kind || 'all' };
+  const search = { query, titlesOnly, ids: new Set(), lines: {}, words: [], open: new Map(), kind: searchUnderWay?.kind || null };
+  if (!memorySearch && !searchUnderWay) placeBeforeSearch = memoryContent.scrollTop;
+  searchUnderWay = search;
+  const changes = notesChanges;
   try {
-    const { ids, lines = {}, words = [], instead } = await window.api.searchNotes(query, titlesOnly);
-    Object.assign(search, { ids: new Set(ids), lines, words, instead, find: titlesOnly ? [] : words });
+    const { ids, lines = {}, words = [], instead, reading } = await window.api.searchNotes(query, titlesOnly);
+    let listed = listedNotes();
+    if (ids.some((id) => !listed.has(id)) && isCurrent()) { // written since the lists were read
+      await readNoteLists(false);
+      listed = listedNotes();
+    }
+    Object.assign(search, { ids: new Set(ids.filter((id) => listed.has(id))), lines, words, instead, reading: !!reading, find: titlesOnly ? [] : words });
   } catch (err) {
     console.error('[search] the notes could not be searched', err);
     search.failed = true;
@@ -212,10 +261,23 @@ async function searchMemories(query, titlesOnly, isCurrent) {
   if (!isCurrent()) return;
   await searchAlsoWithList(); // search-also.js: the sessions that match stand over the list
   if (!isCurrent()) return;
+  if (searchUnderWay === search) searchUnderWay = null;
+  // What was clicked while this was on its way counts.
+  search.kind = memorySearch?.kind || search.kind || 'all';
+  const isSame = memorySearch?.query === query && memorySearch.titlesOnly === titlesOnly;
+  if (isSame) search.open = memorySearch.open;
   memorySearch = search;
   drawMemories();
+  if (!isSame) memoryContent.scrollTop = 0; // the best is on top
   // That there is none, or that it failed, is said in the list.
-  showSearchStatus(search.ids.size ? searchStatusText({ found: search.ids.size, noun: 'note', instead: search.instead }) : '');
+  showSearchStatus([
+    search.ids.size && searchStatusText({ found: search.ids.size, noun: 'note', instead: search.instead }),
+    search.reading && 'Notes are still being read, more may be found.',
+  ].filter(Boolean).join(' '));
+  if (search.reading && changes !== notesChanges) { // the end of the reading may have been told meanwhile
+    await readNotes(false);
+    await searchNotesAgain();
+  }
 }
 
 /** Draws the list anew, and leaves the scroll place and the keyboard where they were. */
@@ -265,7 +327,12 @@ function drawMemories() {
   }
   if (view.rows.length) {
     all.push(...newestItems(view.rows, kind));
-    if (view.left) all.push(button(`Show more (${view.left.toLocaleString('en-US')})`, showMoreNotes));
+    if (view.left) {
+      const more = button(`Show more (${view.left.toLocaleString('en-US')})`, showMoreNotes);
+      more.dataset.row = 'more'; // one of the rows for the keyboard, which stays on it when the list is drawn anew
+      more.tabIndex = -1;
+      all.push(more);
+    }
     putNoteRows(all);
   } else {
     newestDrawn.clear();
@@ -306,15 +373,18 @@ function planFolders() {
 const newestDrawn = new Map(); // path → { sign, item }
 
 function newestItems(rows, kind) {
-  const isTwin = window.NoteList.twins(rows, (row) => row.title);
+  const isTwin = window.NoteList.twins(rows.filter((row) => row.kind === 'plan'), (row) => row.title);
   const kept = new Map();
   for (const row of rows) {
-    const below = kind !== 'all' && !row.where && (row.kind === 'handoff' || isTwin(row)) ? row.path.split(/[\\/]/).pop() : '';
+    // The name of the file, where nothing else tells what it is, or two plans have one title.
+    const filename = (row.kind === 'plan' && isTwin(row)) || (row.kind === 'handoff' && !row.where && kind !== 'all') ? row.path.split(/[\\/]/).pop() : '';
+    const below = kind === 'all' ? '' : filename;
+    const where = [row.where, kind === 'all' && filename].filter(Boolean).join(', ');
     const dead = memoryDeadLinks.get(row.path) || 0;
-    const sign = JSON.stringify([kind === 'all', row.kind, row.title, row.where, below, row.file.error, dead]);
+    const sign = JSON.stringify([kind === 'all', row.kind, row.title, where, below, row.file.error, dead]);
     const was = newestDrawn.get(row.path);
     const item = was?.sign === sign ? was.item
-      : buildNote(row.kind, row.file, { below, where: row.where, source: kind === 'all' ? window.NoteList.sourceOf(row.kind) : '' });
+      : buildNote(row.kind, row.file, { below, where, source: kind === 'all' ? window.NoteList.sourceOf(row.kind) : '' });
     item.querySelector('.note-time').textContent = formatDate(new Date(row.modified));
     kept.set(row.path, { sign, item });
   }
@@ -346,7 +416,7 @@ function buildMemoryGroup(group, section, words) {
   header.tabIndex = -1;
   if (group.tooltip) header.title = group.tooltip;
   // Nearly always the group says where a file is: its place is said where that tells two files apart.
-  const nameOf = (file) => file.name || file.filename;
+  const nameOf = (file) => file.title || file.name || file.filename;
   const isTwin = window.NoteList.twins(group.files, nameOf);
 
   const arrow = document.createElement('span');
@@ -377,7 +447,7 @@ function buildMemoryGroup(group, section, words) {
     if (group.words) filesList.appendChild(words(group.words));
     for (const file of group.files) {
       const isFound = !!memorySearch;
-      const below = { memory: isFound || isTwin(file) ? file.displayPath : '', plan: '', kb: file.rel, handoff: file.project ? '' : file.rel }[section.kind];
+      const below = { memory: isFound || isTwin(file) ? file.displayPath : '', plan: isTwin(file) ? file.filename : '', kb: file.rel, handoff: file.project ? '' : file.rel }[section.kind];
       const item = buildNote(section.kind, file, { below, where: section.kind === 'handoff' ? file.project : '', source: isFound ? section.source : '' }); // a search says of each hit what it is
       filesList.appendChild(memorySearch ? withSearchLine(item, memorySearch.lines[item.dataset.filepath], memorySearch.words) : item);
     }
@@ -464,7 +534,7 @@ function buildNoteRow(path, title, modified, { below = '', source = '', where = 
   // The name and not the row: a schedule's row holds a button of its own.
   titleEl.dataset.row = 'file ' + path;
   titleEl.setAttribute('role', 'button');
-  titleEl.setAttribute('aria-label', [title, source, where || below].filter(Boolean).join(', '));
+  titleEl.setAttribute('aria-label', [title, source, where, below].filter(Boolean).join(', '));
   titleEl.tabIndex = -1;
   item.addEventListener('mousedown', (e) => { if (e.button === 0 && !e.target.closest('button, [data-row]')) { e.preventDefault(); focusMemoryRow(titleEl); } });
 

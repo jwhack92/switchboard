@@ -137,12 +137,11 @@ test('search-notes: a plan is found by its path and with its title, at the place
   fs.mkdirSync(h.at('.claude', 'plans'), { recursive: true });
   const plan = h.at('.claude', 'plans', 'calm-red-boat.md');
   fs.writeFileSync(plan, '# Build a pier');
-  await h.knowledge.refresh();
-  h.knowledge.plansRead([{ path: plan, title: 'Build a pier' }]);
   h.hits = { plan: ['calm-red-boat.md', 'deleted.md'] };
   h.more = { plan: { lines: { 'calm-red-boat.md': { snippet: 'a pier' } }, words: ['pier'] } };
   const found = await h.ask('search-notes', 'pier');
   assert.deepEqual([found.ids, found.lines, found.words], [[plan], { [plan]: { snippet: 'a pier' } }, ['pier']]);
+  assert.deepEqual([h.rows.map((row) => [row.id, row.title]), found.reading], [[['calm-red-boat.md', 'Build a pier']], true], 'written before the search looks, though nothing asked for the plans');
   assert.deepEqual(found.top, [{ kind: 'plan', path: plan, title: 'Build a pier', where: 'Plans' }]);
 });
 
@@ -153,7 +152,8 @@ test('search-notes: two kinds that were searched for other words are listed for 
   await h.knowledge.settled();
   const plan = h.at('.claude', 'plans', 'p.md');
   h.knowledge.memoryRows([{ id: '/m.md', title: 'app m.md', body: 'x' }]);
-  h.knowledge.plansRead([{ path: plan, title: 'P' }]);
+  fs.mkdirSync(path.dirname(plan), { recursive: true });
+  fs.writeFileSync(plan, '# P');
   h.hits = { memory: ['/m.md'], plan: ['p.md'] };
   const other = (word) => ({ words: [word], instead: [word] });
   const ids = async (more, hits = {}) => {

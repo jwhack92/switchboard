@@ -13,7 +13,7 @@
 // ChangesPage (changes-page.js),
 // historyAgents (history-agents.js), historyPage, showJsonlViewer (jsonl-viewer.js), historyGrow
 // (history-grow.js), historySay (history-read.js), loadStats (stats-view.js),
-// loadMemories (plans-memory-view.js).
+// loadMemories, readNoteLists (plans-memory-view.js).
 
 (function (root) {
   /**
@@ -57,8 +57,9 @@
   }
 
   async function readNotesAgain() {
-    if (searchInput.value.trim()) runSearch();
-    else loadMemories();
+    if (!searchInput.value.trim()) { loadMemories(); return; }
+    await readNoteLists(true);
+    if (activeTab === 'memory') runSearch(); // with what is in the box now
   }
 
   /** What reads the page on screen again, or null. */

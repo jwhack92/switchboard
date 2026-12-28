@@ -1075,7 +1075,7 @@ function getSearchTitles(type) {
   return stmts.searchTitles.all(rowType(type));
 }
 
-/** The same with the text, of these ids or of all. For plans and agent files: of sessions it would be a lot. */
+/** The same with the text, of these ids or of all. For plans and memory files: of sessions it would be a lot. */
 function getSearchTexts(type, ids = null) {
   const rows = stmts.searchTexts.all(rowType(type));
   if (!ids) return rows;

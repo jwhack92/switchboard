@@ -70,7 +70,7 @@
 #memory-content [data-row]:focus { outline: none; }
 #memory-content .project-header:focus-visible,
 #memory-content .memory-item:focus-visible .session-row,
-.note-list-settings:focus-visible,
+#memory-content .note-list-settings:focus-visible,
 .markdown-preview:focus-visible,
 .markdown-preview a:focus-visible,
 .note-nav button:focus-visible,

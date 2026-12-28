@@ -11,7 +11,7 @@
 // Two steps, one at a quit, so that none of them takes long:
 //   1. The start of each session's text was in the trigram index too, which was more than half of the
 //      file. It is in the session's row, and is looked for there (session-starts.js). The index is
-//      made anew without it. Titles, plans, agent files and notes stay in it.
+//      made anew without it. Titles, plans, memory files and notes stay in it.
 //   2. VACUUM, when more than a quarter of the file comes back: at the quit after the first step.
 // With 6,000 sessions (273 MB, then 54 MB) on a fast disk: 0.4 s and 0.2 s, and 1.9 s and 0.6 s when
 // nothing of the file is in memory. Most of the first is reading the old index, to give it back. Both

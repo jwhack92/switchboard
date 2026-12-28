@@ -87,6 +87,15 @@
     return [...at.keys()].sort((a, b) => at.get(b) - at.get(a));
   }
 
+  /** What of the notes could not be read: their rows are missing in the list of all kinds. */
+  function failedWords({ handoffs, folders }) {
+    const failed = folders.filter(({ state }) => state !== 'ok' && state !== 'loading');
+    return [
+      handoffs.state !== 'ok' && handoffWords(handoffs),
+      ...failed.map(({ name, state, error }) => `The knowledge folder “${name}” ${state === 'missing' ? 'was not found' : `could not be read: ${error}`}.`),
+    ].filter(Boolean);
+  }
+
   /** → { rows, left, words }: the first `most` of the kind, how many more there are, and what is to be said over them. */
   function newestRows(kind, { memory, plans, notes, planWhere }, most) {
     const asked = { all: { memory, plan: plans, notes }, plan: { plan: plans }, handoff: { notes } }[kind];
@@ -95,6 +104,7 @@
     const all = allRows({ memory: asked.memory, plans: asked.plan, notes: asked.notes, planWhere }).filter((row) => kind === 'all' || row.kind === kind);
     const words = Object.keys(asked).filter((one) => asked[one] === 'failed').map((one) => NOT_READ[one]);
     if (kind === 'handoff' && !words.length) words.push(handoffWords(notes.handoffs));
+    if (kind === 'all' && notes !== 'failed') words.push(...failedWords(notes));
     if (!words.length && !all.length) words.push(kind === 'plan' ? 'No plans yet. Claude writes them in plan mode.' : 'No notes yet. CLAUDE.md is one: Claude reads it in every session.');
     return { rows: all.slice(0, most), left: Math.max(0, all.length - most), words: words.filter(Boolean).join(' ') };
   }
@@ -116,7 +126,7 @@
     if (given.search?.failed) return { ...none, sections: all };
     const others = given.search ? given.search.ids.size : 0;
     const { label } = NOTE_KINDS.find((one) => one.id === kind);
-    return { ...none, others, words: given.search ? `Nothing found in ${label} for “${given.search.query}”.` : '' };
+    return { ...none, others, words: given.search ? `Nothing found in ${label} for “${given.search.query}”${given.search.reading ? ' yet' : ''}.` : '' };
   }
 
   /**
@@ -124,7 +134,7 @@
    * plans       get-plans' answer, the same
    * notes       get-notes' answer, the same
    * openState   (key) → whether the user opened (true) or closed (false) the group, or undefined
-   * search      { query, ids: a Set, the best first, failed, open: a Map of the groups the user opened or closed in it } or null
+   * search      { query, ids: a Set, the best first, failed, reading: not all notes were read yet, open: a Map of the groups the user opened or closed in it } or null
    *
    * → [{ kind, title, source, words, offersSettings, groups }], a group being
    *   { key, label, tooltip, words, count, isOpen, files, groups }.
@@ -190,7 +200,7 @@
     const found = sections.filter((s) => s.groups.length).map((s) => ({ ...s, words: '', offersSettings: false }));
     let words = '';
     if (search.failed) words = 'The notes could not be searched.';
-    else if (!found.length) words = `Nothing found for “${search.query}”.`;
+    else if (!found.length) words = `Nothing found for “${search.query}”${search.reading ? ' yet' : ''}.`;
     if (!found.length) return [{ ...own, groups: [], words }];
     found[0].words = words;
     return found;

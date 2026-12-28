@@ -3,7 +3,7 @@ const { foldPlain, wordsOf, bestMatch, inARow, snippetAt } = require('./search-t
 const { tellingWords, titlePoints, textPoints, nearestWord, WHOLE_TITLE } = require('./public/search-rank');
 
 /**
- * The search over plans and agent files: a few hundred texts, whole in switchboard.db. The full-text index
+ * The search over plans and memory files: a few hundred texts, whole in switchboard.db. The full-text index
  * says which hold the words; only those are read and put in order (public/search-rank.js). When there
  * are none all texts are read, for a word may be typed without its accent or with an error.
  * main.js loads this file after its reloader line: a change here needs an app restart.
