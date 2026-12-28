@@ -28,9 +28,11 @@ async function runChecks(run, out, results) {
 
   await check('every view without content has words and a button', async () => {
     if (await page.eval(shown('.sidebar-tab[data-tab="projects"]'))) throw new Error('the tab Projects is there without a project');
-    for (const [name, id] of [['plans', 'folder'], ['memory', 'folder']]) {
-      await tab(name);
-      await page.waitFor(`the button in ${name}`, shown(button(id)));
+    await tab('memory');
+    for (const [name, title] of [['all', 'No notes yet'], ['plan', 'No plans yet']]) {
+      await page.click(`#note-kinds [data-kind="${name}"]`, name);
+      await page.waitFor(`the words of ${name}`, `document.getElementById('placeholder').textContent.includes('${title}')`);
+      await page.waitFor(`the button in ${name}`, shown(button('folder')));
     }
     // Behind another page it is not there for Tab either.
     const seen = 'getComputedStyle(document.getElementById("placeholder")).visibility';

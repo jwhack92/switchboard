@@ -546,7 +546,7 @@
       expect: [
         text('#message-all-chip', '\u2709 2 waiting'), visible('#message-all-chip', { equals: 1 }),
         after("document.getElementById('message-all-chip').click();", visible('.message-all-copy', { equals: 3 })),
-        after("document.querySelector('.sidebar-tab[data-tab=\"plans\"]').click();", visible('#message-all-chip', { equals: 0 })),
+        after("document.querySelector('.sidebar-tab[data-tab=\"memory\"]').click();", visible('#message-all-chip', { equals: 0 })),
         count('#__pageErrors li', 0),
       ],
     },

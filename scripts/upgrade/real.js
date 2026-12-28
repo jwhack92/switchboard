@@ -82,7 +82,9 @@ async function tabs(at, name) {
   const { page } = at, seen = {};
   for (const tab of ['projects', 'plans', 'memory', 'stats', 'sessions']) {
     const from = Date.now();
-    await page.eval(`document.querySelector('.sidebar-tab[data-tab="${tab}"]').click()`);
+    // In a newer version the plans are a kind of the Notes.
+    await page.eval(`(document.querySelector('.sidebar-tab[data-tab="${tab}"]') || (document.querySelector('.sidebar-tab[data-tab="memory"]').click(), document.querySelector('#note-kinds [data-kind="plan"]'))).click()`);
+    if (tab === 'memory') await page.eval(`document.querySelector('#note-kinds [data-kind="all"]')?.click()`);
     await sleep(1200);
     seen[tab] = { ms: Date.now() - from, text: await page.eval('document.body.innerText') };
     await page.screenshot(path.join(out, `${name}-${tab}.png`));

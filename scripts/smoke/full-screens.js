@@ -133,9 +133,10 @@ async function runChecks(run, out, results) {
     await costs('the grid closes', { measured: 1000, layouts: 60 }, async () => { await grid(); await page.waitFor('no card', `!document.querySelector('.grid-card')`, WAIT_MS); });
   });
 
-  await check(`Agent files with ${NOTES} notes are not laid out one by one`, async () => {
-    await costs('Agent files', { layouts: 40 }, async () => {
-      await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Agent files');
+  await check(`The Notes page with ${NOTES} notes is not laid out one by one`, async () => {
+    await costs('Notes', { layouts: 40 }, async () => {
+      await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Notes');
+      await page.click('#note-kinds [data-kind="memory"]', 'the memory files alone');
       // Of a folder with so many the group is closed at first.
       await page.waitFor('the group', `!!document.querySelector('#memory-content .project-group.collapsed > .project-header')`, WAIT_MS);
       await page.value(`document.querySelectorAll('#memory-content .project-group.collapsed > .project-header').forEach((el) => el.click())`);

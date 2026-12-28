@@ -178,7 +178,7 @@ async function checkFolderMoved({ page, run, session, outsideDir, sleep, picture
   fs.unlinkSync(path.join(outsideDir, 'folder'));
 }
 
-/** Skills on the page of agent files: one of the user and one of a project, opened from the list. */
+/** Skills on the Notes page: one of the user and one of a project, opened from the list. */
 async function checkSkills({ page, run, picture }) {
   const write = (dir, name) => {
     fs.mkdirSync(path.join(dir, '.claude', 'skills', name), { recursive: true });
@@ -186,7 +186,7 @@ async function checkSkills({ page, run, picture }) {
   };
   write(run.home, 'tide-table');
   write(run.harbor, 'paint-boats');
-  await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Agent files');
+  await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Notes');
   for (const name of ['tide-table', 'paint-boats']) {
     const item = `.memory-item[data-filepath*="${name}"]`;
     await page.waitFor(`the skill ${name}`, `document.querySelector(${JSON.stringify(item + ' .session-summary')})?.textContent === '${name}'`);
