@@ -5,8 +5,8 @@
 
 /* ---- How many call for the user, beside the gear ----
    It has the room that the tabs leave, so none of them moves when a number comes or goes. */
-#count-place { flex: 1 0 40px; min-width: 0; margin-inline: 6px 4px; container: count-place / inline-size; }
-#sidebar-countline { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 12px; height: 24px; overflow: hidden; font-size: 12px; line-height: 24px; white-space: nowrap; }    /* what has no room is in the next line, which is not seen */
+#count-place { flex: 1 0 76px; min-width: 0; margin-inline: 6px 4px; container: count-place / inline-size; }
+#sidebar-countline { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 10px; height: 24px; overflow: hidden; font-size: 12px; line-height: 24px; white-space: nowrap; }    /* what has no room is in the next line, which is not seen */
 #sidebar-countline[hidden], #list-view-switch[hidden] { display: none; }
 #sidebar-countline button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; line-height: inherit; cursor: pointer; }
 #sidebar-countline button:hover { text-decoration: underline; }
@@ -14,12 +14,27 @@
 #sidebar-countline [data-part="attention"], #sidebar-countline [data-part="shared"] { color: var(--c-waiting-77); }
 #sidebar-countline [data-part="yours"] { color: color-mix(in srgb, var(--c-waiting-77c) 84%, var(--c-text-100)); }
 #sidebar-countline [data-part="error"] { color: var(--c-failed-73); }
+/* Where the words of all have no room, all are short: a sign and the number. One takes up to 108 px. */
 @container count-place (max-width: 108px) {
   #sidebar-countline .count-words { display: none; }
   #sidebar-countline [data-part="attention"]::before { content: '\25C6\00A0'; }
   #sidebar-countline [data-part="error"]::before { content: '\25B2\00A0'; }
   #sidebar-countline [data-part="shared"]::before { content: '\21C4\00A0'; }
   #sidebar-countline [data-part="yours"]::before { content: 'You\00A0'; }
+}
+@container count-place (max-width: 212px) {
+  #sidebar-countline:has(> :nth-child(2)) .count-words { display: none; }
+  #sidebar-countline:has(> :nth-child(2)) [data-part="attention"]::before { content: '\25C6\00A0'; }
+  #sidebar-countline:has(> :nth-child(2)) [data-part="error"]::before { content: '\25B2\00A0'; }
+  #sidebar-countline:has(> :nth-child(2)) [data-part="shared"]::before { content: '\21C4\00A0'; }
+  #sidebar-countline:has(> :nth-child(2)) [data-part="yours"]::before { content: 'You\00A0'; }
+}
+@container count-place (max-width: 330px) {
+  #sidebar-countline:has(> :nth-child(3)) .count-words { display: none; }
+  #sidebar-countline:has(> :nth-child(3)) [data-part="attention"]::before { content: '\25C6\00A0'; }
+  #sidebar-countline:has(> :nth-child(3)) [data-part="error"]::before { content: '\25B2\00A0'; }
+  #sidebar-countline:has(> :nth-child(3)) [data-part="shared"]::before { content: '\21C4\00A0'; }
+  #sidebar-countline:has(> :nth-child(3)) [data-part="yours"]::before { content: 'You\00A0'; }
 }
 
 /* ---- Active and All, and the kinds of the Notes page ---- */
@@ -366,8 +381,8 @@
   .list-switch button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 
-/* In a narrow list the two buttons have a line of their own under the search. */
-@container sidebar (max-width: 300px) {
+/* In a narrow list the two buttons have a line of their own under the search, or no word to look for could be read there. */
+@container sidebar (max-width: 380px) {
   #sidebar-tools { flex-wrap: wrap; row-gap: 4px; }
   #sidebar-tools > #list-view-switch { order: 1; width: 100%; }
 }
