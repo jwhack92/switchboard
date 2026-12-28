@@ -156,7 +156,7 @@ async function runChecks(run, out, results) {
   const startsOf = (id) => programs(run).filter((p) => p.sessionId === id).length;
   const openedOutside = () => outside().filter(({ what }) => what === 'opened').map(({ url }) => url);
   const sameFolder = (a, b) => fs.realpathSync.native(a) === fs.realpathSync.native(b);
-  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
   // '' when it does not ask. With what every other place says of it: main has one word for all.
   const chip = (session) => `(document.querySelector(${JSON.stringify(row(session) + ' .session-pill.attention .pill-text')})?.textContent ?? '')`;
 

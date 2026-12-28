@@ -195,7 +195,7 @@ async function runChecks(run, out, results) {
     for (const one of [page, other]) {
       await one.eval(`localStorage.setItem('gitDiffScope', 'one')`);
       await one.waitFor('the project', `(cachedProjectTreeAll?.projects || []).some((one) => one.id === ${JSON.stringify(project)})`);
-      await one.click('.sidebar-tab[data-tab="projects"]', 'the tab');
+      await one.eval(`clickTab('projects'); 1`);
       await one.eval(`selectProject(${JSON.stringify(project)}, { tab: 'git' }); 1`);
       await one.waitFor('the three files', `document.querySelectorAll('.git-file-row').length === 3`, 15000);
     }

@@ -33,7 +33,7 @@ const SKIP = /:(window|move|stop|command|new|handoff|close|restart|add-project|f
 const viewsOf = (run, project) => {
   const js = JSON.stringify;
   const [one, two] = SESSIONS;
-  const tab = (name) => `document.querySelector('.sidebar-tab[data-tab="${name}"]').click()`;
+  const tab = (name) => (name === 'projects' ? `clickTab('projects')` : `document.querySelector('.sidebar-tab[data-tab="${name}"]').click()`);
   const at = '{ x: 60, y: 60 }';
   const file = js(path.join(run.harbor, 'gate.js'));
   const part = (name, view = 'changes') => `setProjectGitView(${js(project)}, ${js(view)}); ${tab('projects')}; selectProject(${js(project)}, { tab: ${js(name)} })`;

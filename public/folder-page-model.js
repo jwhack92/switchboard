@@ -39,6 +39,13 @@
     return { running: running.sort((a, b) => begun.get(b) - begun.get(a)), recent: sessions.filter((session) => !isRunning(session)) };
   }
 
+  /** Those whose last words say how the folder stands: not terminals, and what a schedule started only when there is nothing else. */
+  function tellingOf(sessions) {
+    const words = sessions.filter((session) => session.type !== 'terminal');
+    const own = words.filter((session) => !session.scheduleId && !session.scripted);
+    return own.length ? own : words;
+  }
+
   const oneLine = (text) => String(text || '').replace(/\s+/g, ' ').trim();
   const cut = (text) => (text.length > LINE_MOST ? `${text.slice(0, LINE_MOST - 1).toWellFormed().trimEnd()}\u2026` : text);
   // What a program puts at the beginning of a session says nothing of it, and neither does a command.
@@ -95,7 +102,7 @@
 
   const countText = (n) => `${n} session${n === 1 ? '' : 's'}`;
 
-  const api = { FIRST_ROWS, MORE_ROWS, pageOf, pageKey, leafOf, sessionsOf, arrange, aboutOf, treeOf, foundIn, agoText, standingParts, standingNote, countText };
+  const api = { FIRST_ROWS, MORE_ROWS, pageOf, pageKey, leafOf, sessionsOf, arrange, tellingOf, aboutOf, treeOf, foundIn, agoText, standingParts, standingNote, countText };
   if (typeof window !== 'undefined') window.FolderPageModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

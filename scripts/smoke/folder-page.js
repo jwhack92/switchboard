@@ -1,7 +1,7 @@
 'use strict';
 
 // A set of its own with `--all`: the page of a folder (public/folder-page.js), with real sessions, clicks and keys.
-// Nobody made a project by hand, so there is no tab for them; every folder has its page. What stands on it, the text
+// Nobody made a project by hand; every folder has its page. What stands on it, the text
 // a model wrote (the stand-in answers it) and the last words without it, a search, the files, a new session from its
 // field, and the way back, which leaves the session on screen and the list where they were.
 // Alone: npm run smoke -- --folder-page
@@ -64,10 +64,9 @@ async function runChecks(run, out, results) {
     return `[data-smoke-head]${part}`;
   };
 
-  await check('without a project that was made by hand there is no tab for them, and a folder has a page', async () => {
+  await check('every folder has a page, without a project that was made by hand', async () => {
     [page] = await app.windows(1);
     await page.waitFor('the line of all sessions', `!!document.querySelector('.others-head')`, 20000);
-    same('the tab Projects', await page.eval(shown('.sidebar-tab[data-tab="projects"]')), false);
     await setTexts(false);
     await page.eval(`openSession(sessionMap.get(${q(GATE.id)})).then(() => 1)`, 20000);
     await says(page, GATE.id, 'stand-in ready', 20000);

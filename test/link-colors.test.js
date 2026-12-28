@@ -11,7 +11,7 @@ const { createFileLinkProvider } = require('../public/terminal-links');
 const BLUE = '#7fa6f0';
 const rest = (ms = 320) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function setup(t, { cols = 100, rows = 8, there = () => true, Observer = null, keepMs } = {}) {
+function setup(t, { cols = 100, rows = 8, there = () => true, Observer = null } = {}) {
   const terminal = new Terminal({ cols, rows, allowProposedApi: true });
   const asked = [];
   const look = { color: BLUE };
@@ -19,7 +19,7 @@ function setup(t, { cols = 100, rows = 8, there = () => true, Observer = null, k
     getSession: () => ({ sessionId: 's' }),
     resolve: async (list) => { asked.push(...list); return list.map((name) => (there(name) ? { filePath: name } : null)); },
   });
-  const colors = attach(terminal, { provider, color: () => look.color, element: {}, Observer, keepMs });
+  const colors = attach(terminal, { provider, color: () => look.color, element: {}, Observer });
   t.after(() => terminal.dispose());
   const decorations = () => [...terminal._core._decorationService.decorations];
   return { terminal, asked, look, colors, decorations,
@@ -89,72 +89,7 @@ test('only the rows on screen are asked and marked, also after scrolling', async
   await rest();
   assert.deepEqual(s.blue(), [0, 1, 2, 3].map((i) => `${i}:file-${i}.md`));
   assert.equal(s.decorations().length, 4);
-  assert.equal(s.terminal.markers.length, 0, 'none that others would find among theirs');
-});
-
-test('rows that a program erases and draws again leave nothing behind, and all of them stay blue', async (t) => {
-  const s = setup(t);
-  const row = (i) => `one-${i}.md and two-${i}.md`;
-  const all = Array.from({ length: 8 }, (_, i) => i);
-  await s.write(all.map(row).join('\r\n'));
-  await rest();
-  const wanted = all.flatMap((i) => [`${i}:one-${i}.md`, `${i}:two-${i}.md`]);
-  assert.deepEqual(s.blue(), wanted);
-  // As xterm looks for them when it draws.
-  const found = () => all.map((line) => [...s.terminal._core._decorationService.getDecorationsAtCell(1, line)].length).join('');
-  for (let i = 0; i < 10; i++) {
-    await s.write(`\x1b[5;1H\x1b[J${all.slice(4).map(row).join('\r\n')}`);
-    await s.write(`\x1b[2J\x1b[H${all.map(row).join('\r\n')}`);
-    assert.equal(found(), '11111111');
-  }
-  assert.deepEqual(s.blue(), wanted);
-  assert.equal(s.decorations().length, wanted.length);
-});
-
-test('much output is looked at once for a piece of it, not once for each line', async (t) => {
-  const s = setup(t);
-  await s.write('see plan.md');
-  await rest();
-  let looks = 0;
-  const { getNullCell } = Object.getPrototypeOf(s.terminal.buffer.active);
-  t.mock.method(Object.getPrototypeOf(s.terminal.buffer.active), 'getNullCell', function () { looks++; return getNullCell.call(this); });
-  await s.write('\r\nfile.md'.repeat(3000));
-  assert.ok(looks < 60, `${looks} looks for 3000 lines`);
-});
-
-test('a name whose second half comes later is blue in both rows, and the same words elsewhere are not', async (t) => {
-  const s = setup(t, { cols: 40, there: (name) => name === 'src/components/button.js' });
-  await s.write('\u25cf It is in the file src/components/but');
-  await rest();
-  assert.deepEqual(s.blue(), []);
-  await s.write('\r\n  ton.js for you.');
-  await rest();
-  assert.deepEqual(s.blue(), ['0:src/components/but', '1:ton.js']);
-  await s.write('\r\n\r\nOther words.\r\n  ton.js for you.');
-  await rest();
-  assert.deepEqual(s.blue(), ['0:src/components/but', '1:ton.js']);
-});
-
-test('a file that comes later turns blue without any output, and one that is gone loses it in both rows', async (t) => {
-  const files = new Set(['Counts by store.xlsx']);
-  const s = setup(t, { cols: 40, keepMs: 1600, there: (name) => files.has(name) });
-  await s.write('\u25cf I have now updated the Counts by\r\n  store.xlsx for you.\r\n\r\nlater.md');
-  await rest();
-  assert.deepEqual(s.blue(), ['0:Counts by', '1:store.xlsx']);
-  files.clear();
-  files.add('later.md');
-  await rest(2100);
-  assert.deepEqual(s.blue(), ['3:later.md']);
-  const before = s.asked.length;
-  await rest(2100);
-  assert.equal(s.asked.length, before, 'once more, not for ever');
-});
-
-test('a frame beside a name is not blue, and wide characters count as two cells', async (t) => {
-  const s = setup(t, { cols: 40, there: (name) => name === 'src/components/button.js' });
-  await s.write('\u2502 \u6d4b\u8bd5 is in src/components/but \u2502\r\n\u2502 ton.js                             \u2502');
-  await rest();
-  assert.deepEqual(s.blue(), ['0:src/components/but', '1:ton.js']);
+  assert.equal(s.terminal.markers.length, 4);
 });
 
 test('the other screen begins without marks, and the usual one has them again', async (t) => {

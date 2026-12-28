@@ -88,7 +88,7 @@ async function runChecks(run, out, results) {
     return made.id || made.project?.id;
   };
   const showGit = async (project) => {
-    await page.click('.sidebar-tab[data-tab="projects"]', 'the Projects tab');
+    await page.eval(`clickTab('projects'); 1`);
     await page.eval(`selectProject(${JSON.stringify(project)}, { tab: 'git' }); 1`);
   };
 

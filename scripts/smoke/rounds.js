@@ -73,7 +73,7 @@ const HELPERS = `window.smoke = {
     const buffer = openSessions.get(id)?.terminal.buffer.active;
     return Array.from({ length: buffer ? buffer.length : 0 }, (_, i) => buffer.getLine(i).translateToString(true)).join('\\n');
   },
-  tab(name) { if (activeTab !== name) document.querySelector('.sidebar-tab[data-tab="' + name + '"]').click(); },
+  tab: (name) => clickTab(name),
   async to(id) {
     const session = sessionMap.get(id);
     if (!session) throw new Error('not in the list: ' + id);

@@ -68,7 +68,7 @@ test('beside "Where it stands" is from when it is, or what stands there instead'
 const STYLE = { setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; }, getPropertyValue(name) { return this[name] || ''; } };
 const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(setImmediate); };
 
-function boot({ projects, running = [], said = {}, words = [], text = null, isOn = true, branch = null, kept = new Map() } = {}) {
+function boot({ projects, running = [], said = {}, words = [], text = null, isOn = true, branch = null } = {}) {
   const page = keyPage();
   const createElement = page.document.createElement.bind(page.document);
   page.document.createElement = (tag) => { const el = createElement(tag); Object.setPrototypeOf(el.style, STYLE); return el; };
@@ -81,9 +81,6 @@ function boot({ projects, running = [], said = {}, words = [], text = null, isOn
   const viewer = page.make('div', { id: 'folder-viewer' });
   viewer.style.display = 'none';
   const list = page.make('div', { id: 'sidebar-content' });
-  const tab = page.make('button', { className: 'sidebar-tab' });
-  tab.setAttribute('data-tab', 'projects');
-  tab.hidden = true;
   const split = page.make('div', { id: 'terminal-split' });
   const [handle, panel] = [page.make('div', { parent: split }), page.make('div', { parent: split, id: 'file-panel' })];
   const h = { ...page, viewer, list, split, panel, did: [], sent: {}, asked: [], canGoBack: true, frames: [], state: { ok: true, isOn, text, cards: said, isWriting: false }, words };
@@ -99,7 +96,7 @@ function boot({ projects, running = [], said = {}, words = [], text = null, isOn
   });
   const terminalArea = page.make('div');
   const ctx = vm.createContext({
-    ...page.globals, window, document, console, Date, structuredClone, setTimeout: (fn) => { h.timer = fn; return 1; }, clearTimeout() {}, setInterval() {}, localStorage: { getItem: (key) => kept.get(key), setItem: (key, value) => kept.set(key, value) }, CSS: { escape: (text) => text },
+    ...page.globals, window, document, console, Date, structuredClone, setTimeout: (fn) => { h.timer = fn; return 1; }, clearTimeout() {}, setInterval() {}, CSS: { escape: (text) => text },
     requestAnimationFrame: (fn) => h.frames.push(fn), cachedProjects: projects, cachedAllProjects: projects, activeSessionId: 'live', activeTab: 'sessions',
     sessionMap: new Map(projects.flatMap((one) => one.sessions).map((one) => [one.sessionId, one])), sessionSignals: new Map(running.map((id) => [id, { busySinceMs: NOW - 5 * 60000 }])),
     placeholder: page.make('div'), terminalArea, SessionChains: { nameOf: (one) => one.t || one.sessionId, rowOf: (id) => id }, SidebarModel,
@@ -296,22 +293,6 @@ test('the quick switcher has one page for each folder, not for its worktrees and
 });
 
 // --- Around it ---
-
-test('the tab Projects is there once a project was made by hand, and is not taken away from who looks at it', () => {
-  const kept = new Map();
-  const start = () => { const h = boot({ projects: harbor(), kept }); return { h, tab: h.document.querySelector('.sidebar-tab'), show: h.page.showProjectsTab }; };
-  let { h, tab, show } = start();
-  show(false);
-  assert.equal(tab.hidden, true);
-  show(true);
-  assert.equal(tab.hidden, false);
-  ({ h, tab, show } = start());
-  assert.equal(tab.hidden, false, 'at once in the next window');
-  h.ctx.activeTab = 'projects';
-  show(false);
-  assert.equal(tab.hidden, false);
-  assert.equal(start().tab.hidden, true, 'the next window has it no more');
-});
 
 test('main says which folder is for temporary things, but not when its own data is in there', () => {
   const temp = path.join(path.sep, 'x', 'Temp');

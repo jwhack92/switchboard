@@ -6,7 +6,7 @@
 // Depends on globals: activeSessionId, sessionMap, openSessions (app.js),
 // cleanDisplayName, shortProjectPath (utils.js); PinColors (pin-colors.js), projectViewer, selectedProject
 // (projects-view.js), isViewShown (view-history.js),
-// FolderPage (folder-page.js), listedFolderName (sidebar.js)
+// FolderPage (folder-page.js), ProjectsOverview (projects-overview.js), listedFolderName (sidebar.js)
 
 const WINDOW_TITLE_END = ' \u2013 Switchboard';
 const WINDOW_NAME_MAX = 60;
@@ -27,7 +27,7 @@ function showWindowTitle() {
   globalThis.PinColors?.dressHeader(session);
   // The session of before is still the active one behind the page of a project.
   const folder = globalThis.FolderPage?.folderNow();
-  const project = folder ? { name: listedFolderName(folder) } : isViewShown(projectViewer) ? selectedProject() : null;
+  const project = globalThis.ProjectsOverview?.isOpen() ? { name: 'Projects' } : folder ? { name: listedFolderName(folder) } : isViewShown(projectViewer) ? selectedProject() : null;
   const title = windowTitleOf(project ? null : session, project);
   if (document.title !== title) document.title = title;
 }

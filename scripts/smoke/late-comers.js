@@ -96,7 +96,7 @@ async function runChecks(run, out, results) {
     const found = [];
     for (const at of [[1024, 1], [1920, 1]]) {
       await size(at);
-      await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); setProjectGitView(${js(project)}, 'changes'); selectProject(${js(project)}, { tab: 'git' }); 1`);
+      await page.eval(`clickTab('projects'); setProjectGitView(${js(project)}, 'changes'); selectProject(${js(project)}, { tab: 'git' }); 1`);
       await page.waitFor('the box for a commit', shown('#git-commit-btn'), 15000);
       await page.waitFor('the last commit', shown('#git-commit-amend'));
       const commit = /git-commit|gd-btn/;
@@ -110,7 +110,7 @@ async function runChecks(run, out, results) {
 
   await check('the sessions of a project keep their places under the pointer, and are put in order when it leaves', async () => {
     await size([1280, 1]);
-    await page.eval(`document.querySelector('.sidebar-tab[data-tab="projects"]').click(); 1`);
+    await page.eval(`clickTab('projects'); 1`);
     for (const [name, list, open] of [
       ['the page of the project', '.tcard', `selectProject(${js(project)}, { tab: 'overview' })`],
       ['the list beside a session', '.pane-scroll', `openFromRow(sessionMap.get('${one}'))`],

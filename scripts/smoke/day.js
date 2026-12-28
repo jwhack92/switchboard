@@ -89,7 +89,7 @@ async function runChecks(run, out, results) {
     await page.click('#view-menu-btn', 'the View menu');
     await timed(page, name, cond, () => choose(page, 'Session grid'));
   };
-  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
   const isRowInView = ({ id }) => page.eval(`(() => {
     const at = document.querySelector('.session-item[data-session-id="${id}"]').getBoundingClientRect(), box = sidebarContent.getBoundingClientRect();
     return at.height > 0 && at.top >= box.top && at.bottom <= box.bottom;

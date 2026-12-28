@@ -248,7 +248,7 @@ async function runChecks(run, out, results) {
     const { project: made } = await page.eval(`window.api.createProject({ name: 'Quiet harbor' })`);
     quiet = made;
     await page.eval(`window.api.setSessionAssignment('${other.id}', ${JSON.stringify(made.id)}, null).then(() => loadProjects())`);
-    await page.click('.sidebar-tab[data-tab="projects"]', 'Projects');
+    await page.eval(`clickTab('projects'); 1`);
     await page.click('#projects-content .proj-name', 'the project');
     const line = `#project-viewer .tcard-session[data-session-id="${other.id}"]`;
     await page.waitFor('its session', shown(line));

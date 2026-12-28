@@ -116,7 +116,7 @@ async function checkFoldAll({ page, session, picture }) {
   if (error) throw new Error(error);
   fs.mkdirSync(path.join(project.root, 'stairs', 'upper'), { recursive: true });
   fs.writeFileSync(path.join(project.root, 'stairs', 'upper', 'step.txt'), 'one\n');
-  await page.eval('document.querySelector(\'.sidebar-tab[data-tab="projects"]\').click(); loadProjects()');
+  await page.eval('clickTab(\'projects\'); loadProjects()');
   await page.eval(`selectProject(${JSON.stringify(project.id)}, { tab: 'files' })`);
   const has = '[...document.querySelectorAll(".ws-file-row")].some((el) => el.dataset.rel.endsWith("step.txt"))';
   await page.click('#ws-files-fold', 'the button over the tree');

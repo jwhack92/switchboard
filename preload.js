@@ -586,7 +586,10 @@ contextBridge.exposeInMainWorld('api', {
   // Where a folder stands, for its page (folder-texts.js). of: { folder, name, ids }, ids: its sessions, the one used last first.
   // What is there: { ok, isOn, text: { done, open, next, atMs } or null, cards: { [id]: its text on a card }, isWriting }.
   folderText: (of) => ipcRenderer.invoke('folder-text', of),
+  // The same of many, for the overview of the projects. of: { folders: [{ folder, ids }] } → { ok, isOn, folders: [{ text, cards, isWriting }] }, in their order.
+  folderTexts: (of) => ipcRenderer.invoke('folder-texts', of),
   // Reads what was said last, and has a newer text written when there is something new: { ok, words: [{ id, said }], isWriting }.
+  // mayWrite: false in `of`: it only reads.
   folderTextLook: (of) => ipcRenderer.invoke('folder-text-look', of),
   // The end of that: { folder, how: 'written', 'held' or 'failed', text }.
   onFolderText: (callback) => ipcRenderer.on('folder-text', (_event, said) => callback(said)),

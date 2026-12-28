@@ -243,7 +243,7 @@ async function runChecks(run, out, results) {
     leaves.forEach((one, i) => change(one, 'rope.js', `tide${i + 1} = ${i + 1};`, `tide${i + 1} = 0;`, `toolu_left${i}`));
     if (appDir) {
       hands.way('Projects, and for each project: its name, Git');
-      await hands.click(page, '.sidebar-tab[data-tab="projects"]', 'Projects', `document.querySelectorAll('.proj-row').length === 3`);
+      await hands.press(() => page.eval(`clickTab('projects'); 1`), `document.querySelectorAll('.proj-row').length === 3`, page);
       for (const name of REPOS) {
         hands.look();
         await hands.click(page, await marked(name, `[...document.querySelectorAll('.proj-row')].find((el) => el.textContent.includes(${js(name)}))`), name);

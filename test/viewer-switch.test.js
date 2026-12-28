@@ -154,7 +154,7 @@ test('the page of a project whose lists come late does not cover what the user w
     let arrive;
     Object.assign(page.ctx, { changedWhileAway: true, showProjectHome: () => page.calls.push('project page') });
     page.ctx.loadProjects = () => new Promise((resolve) => { arrive ??= resolve; });
-    page.click('projects');
+    page.ctx.showTab('projects'); // the click on the tab opens the overview (projects-overview.js)
     goOn?.(page);
     arrive();
     await new Promise(setImmediate);

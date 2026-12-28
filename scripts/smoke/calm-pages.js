@@ -36,7 +36,7 @@ async function runChecks(run, out, results) {
   let page = null;
   const { check, picture } = createChecks({ run, out, results, on: () => ({ app, page }) });
   const same = (what, is, should) => { if (JSON.stringify(is) !== JSON.stringify(should)) throw new Error(`${what}: ${JSON.stringify(is)}, not ${JSON.stringify(should)}`); };
-  const tab = (name) => page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`);
+  const tab = (name) => (name === 'projects' ? page.eval(`clickTab('projects'); 1`) : page.click(`.sidebar-tab[data-tab="${name}"]`, `the tab ${name}`));
   const f5 = () => page.key('F5', { keyCode: 116 });
   const heights = (selector) => page.eval(`[...document.querySelectorAll('${selector}')].map((el) => Math.round(el.getBoundingClientRect().height))`);
 
