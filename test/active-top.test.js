@@ -556,12 +556,19 @@ test('what a model wrote stands on the card, with Now and Next, and a line witho
 
 test('a session that rests with a step for the user says You, and is counted, until the user has answered', async () => {
   const signals = new Map();
-  const page = withTexts({ run: { ...TEXT, isYours: true }, a: { ...TEXT, isYours: false } }, { stateForSession: () => ({ state: 'idle' }), stateForId: () => ({ state: 'idle' }), sessionSignals: signals });
+  const page = withTexts({ run: { ...TEXT, isYours: true, wordsMs: TEXT.atMs }, a: { ...TEXT, isYours: false } }, { stateForSession: () => ({ state: 'idle' }), stateForId: () => ({ state: 'idle' }), sessionSignals: signals });
   await readWords();
   page.fit();
   const tag = (id) => [page.part(id, '.card-next').firstElementChild.textContent, page.part(id, '.card-next').classList.contains('is-yours'), page.context.window.ActiveTop.isYours(id)];
   assert.deepEqual([tag('run'), tag('a')], [['You', true, true], ['Next', false, false]]);
-  signals.set('run', { turn: { promptAtMs: Date.now() + 1000 } });
+  // In All no texts are asked for, so the number would be too small there.
+  clickSwitch(page, 'all');
+  page.fit();
+  assert.equal(page.context.window.ActiveTop.isYours('run'), false);
+  clickSwitch(page, 'active');
+  page.fit();
+  assert.deepEqual(tag('run'), ['You', true, true]);
+  signals.set('run', { turn: { promptAtMs: TEXT.atMs + 1000 } });
   page.context.window.ActiveTop.tick();
   assert.deepEqual(tag('run'), ['Next', false, false], 'answered: the text is from before that');
 });

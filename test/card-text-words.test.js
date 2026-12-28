@@ -34,12 +34,12 @@ test('one JSON object counts, everything else is dropped', () => {
   for (const raw of ['', 'Sure! {"where":"x"}', `${JSON.stringify(answer)} and more`, '[]', '"x"', 'null', '{"where":""}', '{"where":5,"now":"x"}', '{"now":"x"}']) assert.equal(readText(raw, { isOver: false }), null, raw);
 });
 
-test('next is for the user only when the answer says so and the turn is over, and an offer to help is no next step', () => {
+test('next is for the user only when the answer says so, and an offer to help is no next step', () => {
   const read = (more, isOver = true) => { const { next, isYours } = readText(JSON.stringify({ where: 'x', now: '', next: 'Your choice of a color', who: 'reader', ...more }), { isOver }); return [next, isYours]; };
   assert.deepEqual([read({}), read({ who: ' Reader ' }), read({ who: 'assistant' }), read({ who: 5 }), read({ who: undefined })].map(([, isYours]) => isYours), [true, true, false, false, false]);
-  assert.deepEqual([read({}, false), read({ next: '' })], [['Your choice of a color', false], ['', false]]);
-  for (const next of ['What would you like to work on?', 'What do you want to do next', 'How can I help?', 'Anything else?', 'What should we do today?']) assert.deepEqual(read({ next }), ['', false], next);
-  for (const next of ['What to do about pier 5', 'What should we do about pier 5?', 'Whether to work on the gate', 'What color you want']) assert.deepEqual(read({ next }), [next, true], next);
+  assert.deepEqual([read({}, false), read({ next: '' })], [['Your choice of a color', true], ['', false]]);
+  for (const next of ['What would you like to work on?', 'What do you want to do next', 'How can I help?', 'Anything else?', 'What to work on next', 'What you want to work on', 'Tell me what to work on', 'Your next task', 'What can I help you with today?']) assert.deepEqual(read({ next }), ['', false], next);
+  for (const next of ['What to do about pier 5', 'What should we do about pier 5?', 'Whether to work on the gate', 'What color you want', 'What would you like the button to do?', 'What do you want the save key to do now', 'What should we do first?', 'Anything else to fix before the release?', 'Your next choice of a color', 'What to do about the gate today']) assert.deepEqual(read({ next }), [next, true], next);
 });
 
 test('the lengths are cut at a word, control characters and secrets go', () => {

@@ -72,7 +72,7 @@ test('a turn that ended brings a text, once: its own words and those of the page
   await resting(h, 'a');
   await h.pass(3000);
   assert.deepEqual(h.titles(), ['T-a']);
-  assert.deepEqual(h.sent, [['card-text', { sessionId: 'a', where: 'T-a stands.', now: '', next: 'Yours', isYours: false, atMs: START }]], 'the turn is over: nothing under way');
+  assert.deepEqual(h.sent, [['card-text', { sessionId: 'a', where: 'T-a stands.', now: '', next: 'Yours', isYours: false, atMs: START, wordsMs: START }]], 'the turn is over: nothing under way');
   // The page draws it and asks again; the transcript is touched without a word; another program writes one of its own.
   for (let i = 0; i < 5; i++) {
     assert.equal((await h.cards(['a'])).texts.a.where, 'T-a stands.');
@@ -310,7 +310,7 @@ test('while it is off no page is told of a text: not of one that came just befor
 
 test('the kept texts are there after a start, the newest 200, and none is written for words it had', async () => {
   const h = setup({ stored: [null, { id: 'a', where: 'Old.', now: '', next: '', isYours: false, atMs: START - MIN, wordsMs: START }, { id: 'bad' }] });
-  assert.deepEqual(await h.cards(['a', 7, 'b']), { ok: true, texts: { a: { where: 'Old.', now: '', next: '', isYours: false, atMs: START - MIN } }, isOn: true });
+  assert.deepEqual(await h.cards(['a', 7, 'b']), { ok: true, texts: { a: { where: 'Old.', now: '', next: '', isYours: false, atMs: START - MIN, wordsMs: START } }, isOn: true });
   await h.say('a');
   await h.pass(10 * MIN);
   assert.equal(h.asked.length, 0);
@@ -353,7 +353,7 @@ test('what goes on now ends with the turn, also when nothing more was said', asy
   await h.is('a', works(START, { workflows: { list: [] } }));
   assert.equal(h.sent.length, 1, 'the turn goes on');
   await h.is('a', works(START, { turnOverMs: h.nowMs }));
-  const over = { where: 'T-a stands.', now: '', next: 'Yours', isYours: false, atMs };
+  const over = { where: 'T-a stands.', now: '', next: 'Yours', isYours: false, atMs, wordsMs: h.words.a.wordsMs };
   assert.deepEqual(h.sent.slice(1), [['card-text', { sessionId: 'a', ...over }]], 'at once, and it is no newer text');
   assert.deepEqual([(await h.cards(['a'])).texts.a, h.stored[0].now], [over, '']);
   await h.is('a', rests());
@@ -368,33 +368,22 @@ test('a text that was kept from before the start of the app has no "now": that t
 
 const READER = (title) => ({ text: JSON.stringify({ where: `${title} stands.`, now: 'Working', next: 'Your choice', who: 'reader' }) });
 
-test('a session that rests with a step for the user is said to, but not from the middle of a turn, nor when the user answered while it was written', async () => {
+test('a text from the end of a turn is not written again when the turn is over, and says all the same that the next step is for the user', async () => {
   const h = setup();
   h.answer = READER;
-  await resting(h, 'a');
-  await h.pass(3000);
-  assert.deepEqual([h.sent.at(-1)[1].isYours, h.stored[0].isYours, h.texts.kept('a').isYours], [true, true, true]);
-  const middle = setup();
-  middle.answer = READER;
-  await working(middle);
-  assert.equal(middle.sent.at(-1)[1].isYours, false);
-  const answered = setup();
-  let open;
-  answered.answer = READER;
-  answered.gate = new Promise((resolve) => { open = resolve; });
-  await resting(answered, 'a');
-  await answered.pass(3000);
-  await answered.is('a', works(answered.nowMs));
-  open();
-  await answered.settle();
-  assert.deepEqual([answered.sent.length, answered.sent[0][1].isYours], [1, false]);
+  await working(h);
+  assert.equal(h.sent.at(-1)[1].isYours, true);
+  await h.is('a', rests());
+  await h.pass(HOUR_MS);
+  const { isYours, wordsMs, now } = h.texts.kept('a');
+  assert.deepEqual([h.asked.length, isYours, wordsMs, now], [1, true, h.words.a.wordsMs, ''], 'the page tells by the words whether they were answered');
 });
 
 test('a text of a version that did not know whose turn it is stands there, and is written once more', async () => {
   const h = setup({ stored: [{ id: 'a', where: 'Old.', now: '', next: 'Your choice', atMs: START - MIN, wordsMs: START }] });
   h.answer = READER;
   await h.say('a');
-  assert.deepEqual((await h.cards(['a'])).texts.a, { where: 'Old.', now: '', next: 'Your choice', isYours: false, atMs: START - MIN });
+  assert.deepEqual((await h.cards(['a'])).texts.a, { where: 'Old.', now: '', next: 'Your choice', isYours: false, atMs: START - MIN, wordsMs: 0 });
   await h.pass(HOUR_MS);
   assert.deepEqual([h.asked.length, h.stored[0].isYours], [1, true]);
 });

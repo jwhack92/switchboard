@@ -226,9 +226,7 @@ function createCardTexts({
     failures = 0;
     Object.assign(state, { tries: 0, triedMs: 0, hopeless: 0, laterMs: 0 });
     if (state.sentMs === sentMs) state.sentMs = 0; // else another message came meanwhile
-    // Answered while it was written: then nobody waits any more.
-    const isYours = text.isYours && wasOver && !mayBeInTurn(entryOf(id)) && state.sinceMs === sinceMs;
-    keep(id, { ...text, isYours, atMs: now(), wordsMs });
+    keep(id, { ...text, atMs: now(), wordsMs });
     tell(id);
   }
 
@@ -267,7 +265,7 @@ function createCardTexts({
 
   // --- What is kept ---
 
-  const shown = ({ where, now: at, next, isYours, atMs }) => ({ where, now: at, next, isYours, atMs });
+  const shown = ({ where, now: at, next, isYours, atMs, wordsMs }) => ({ where, now: at, next, isYours, atMs, wordsMs });
   /** Turned off, no page is told of one. It is kept, and is there when it is turned on again. */
   const tell = (id) => { if (chosen().isOn) registry.broadcast('card-text', { sessionId: id, ...shown(texts.get(id)) }); };
 
@@ -341,7 +339,7 @@ function createCardTexts({
 
   return {
     cards, signals, noteTranscript, settingsSaved, askOther,
-    /** What is kept of a session, whether it has a card or not: { where, now, next, isYours, atMs }, or null. */
+    /** What is kept of a session, whether it has a card or not: { where, now, next, isYours, atMs, wordsMs }, or null. */
     kept: (id) => (chosen().isOn && texts.has(id) ? shown(texts.get(id)) : null),
     isOn: () => chosen().isOn,
     /** A window can be seen again, or not any more. */
