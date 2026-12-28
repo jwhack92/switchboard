@@ -117,6 +117,8 @@ const isBehindLink = (name) => { const { root } = path.parse(name); return netwo
 const folderKey = (name, host) => fileKey((host?.platform === 'win32' ? path.win32 : path).normalize(name), host);
 const shareOf = (name) => (/^[\\/]{2}/.test(name) ? name.split(/[\\/]+/).slice(1, 3).join('/').toLowerCase() : '');
 
+const anyone = async () => {}; // no checkout of its own is asked for
+
 /** Run a few of them at a time. */
 async function some(items, atOnce, work) {
   const left = [...items.entries()];
@@ -571,8 +573,12 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return takeOutLinks({ path: dir, inner });
   }
 
-  /** seen: { branch, head, question } as check() or mergedOnes() told them. */
-  const remove = (folder, target, seen) => inTurn(async () => {
+  /**
+   * seen: { branch, head, question } as check() or mergedOnes() told them.
+   * own, here and below: rejects when Git does not answer for the checkout of `folder` any more. Asked right before each git that writes.
+   */
+  const remove = (folder, target, seen, { own: isOwn = anyone } = {}) => inTurn(async () => {
+    await isOwn();
     const entries = await entriesOf(folder);
     const entry = entryIn(entries, target);
     const own = await worktreePlace(entry.path);
@@ -593,8 +599,9 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     if (now.length) throw new Error(now.join('\n'));
     const putBack = process.platform === 'win32' ? await takeOutLinks(entry) : async () => {};
     try {
+      await isOwn();
       // git looks for changes again, and counts untracked files also where the user's config leaves them out.
-      await withoutWatches(entry.path, () => git.run(['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', entry.given], entries[0].path, { timeout: CHANGE_TIMEOUT_MS }));
+      await withoutWatches(entry.path, () => git.run(['-c', 'status.showUntrackedFiles=normal', 'worktree', 'remove', entry.given], entries[0].path, { timeout: CHANGE_TIMEOUT_MS, top: entries[0].path }));
     } catch (err) {
       const left = await entriesOf(folder).catch(() => entries);
       if (left.some((one) => one.path === entry.path)) { await putBack(); throw err; }
@@ -639,10 +646,12 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
   // --- Those whose folder is gone ---
 
   /** paths: the ones the question named. git forgets all that are gone, so these have to be all. */
-  const prune = (folder, paths) => inTurn(async () => {
-    const gone = (await entriesOf(folder)).filter((entry) => entry.gone).map((entry) => entry.path);
+  const prune = (folder, paths, { own: isOwn = anyone } = {}) => inTurn(async () => {
+    const entries = await entriesOf(folder);
+    const gone = entries.filter((entry) => entry.gone).map((entry) => entry.path);
     if (!Array.isArray(paths) || gone.length !== paths.length || !gone.every((one) => paths.includes(one))) throw new Error('The list has changed meanwhile. Look at it again.');
-    if (gone.length) await git.run(['worktree', 'prune'], folder);
+    await isOwn();
+    if (gone.length) await git.run(['worktree', 'prune'], entries[0].path, { top: entries[0].path });
     log.info(`[worktrees] forgot ${gone.length} whose folder is gone`);
     return { count: gone.length };
   });
@@ -668,7 +677,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     return { refs, from: mainRefs[0] || (main.branch ? `refs/heads/${main.branch}` : refs[0] || ''), base: isOwn ? own : path.join(path.dirname(main.path), `${path.basename(main.path).replace(/\.git$/, '')}-worktrees`) };
   }
 
-  const add = (folder, { name, from, target } = {}) => inTurn(async () => {
+  const add = (folder, { name, from, target } = {}, { own: isOwn = anyone } = {}) => inTurn(async () => {
     const problem = branchNameProblem(name);
     if (problem) throw new Error(problem);
     // git has the last word on its own rules.
@@ -696,9 +705,10 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
     for (let up = path.dirname(place); up !== path.dirname(up) && await isMissing(up); up = path.dirname(up)) folders.push(up);
     // On its own and first: it fails when somebody else made the branch meanwhile, so from here on it is ours.
     const start = ids.get(from);
+    await isOwn();
     const end = beginWorktree({ main, place, key, name, start, folders });
     try {
-      await git.run(['branch', '--no-track', name, start], main);
+      await git.run(['branch', '--no-track', name, start], main, { top: main });
       try {
         await git.worktreeAdd(main, place, name, { isThere: true });
       } catch (err) {
@@ -738,9 +748,9 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
         if (links.length || mounts.length) return `It has a link that leads out of it: ${[...links, ...mounts][0]}.`;
       }
       // Twice: one that git did not get to finish is locked.
-      await git.run(['worktree', 'remove', '--force', '--force', made.given], main, { timeout: CHANGE_TIMEOUT_MS });
+      await git.run(['worktree', 'remove', '--force', '--force', made.given], main, { timeout: CHANGE_TIMEOUT_MS, top: main });
     }
-    await git.run(['update-ref', '-d', `refs/heads/${name}`, start], main);
+    await git.run(['update-ref', '-d', `refs/heads/${name}`, start], main, { top: main });
     for (const folder of folders) await fsp.rmdir(folder).catch(() => {}); // not one with something in it
     return '';
   }
@@ -772,7 +782,7 @@ function createGitWorktrees({ git = require('./git'), uses = () => [], tasks = (
       ({ entry, isWhole } = await find());
     }
     if (isWhole) {
-      if (entry.locked === 'initializing') await inTurn(() => git.run(['worktree', 'unlock', entry.given], made.main));
+      if (entry.locked === 'initializing') await inTurn(() => git.run(['worktree', 'unlock', entry.given], made.main, { top: made.main }));
       return;
     }
     if (isElsewhere) return;

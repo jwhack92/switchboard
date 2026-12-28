@@ -69,7 +69,7 @@ async function withDataDir(prefix, body) {
 const REQUIRED = {
   projects: ['id', 'name', 'slug', 'root', 'status', 'sharedBranch', 'branchName',
     'defaultCwd', 'snoozedUntil', 'snoozedAt', 'created', 'modified'],
-  project_folders: ['projectId', 'path', 'mode', 'sourcePath', 'branch', 'sortOrder'],
+  project_folders: ['projectId', 'path', 'mode', 'sourcePath', 'branch', 'sortOrder', 'ownTop'],
   tracks: ['id', 'projectId', 'name', 'cwd', 'cli', 'status', 'sortOrder', 'created'],
   schedules: ['id', 'name', 'projectId', 'trackId', 'cwd', 'prompt', 'every', 'atHour',
     'atMinute', 'weekday', 'cron', 'cli', 'enabled', 'catchUp', 'sourceFile',

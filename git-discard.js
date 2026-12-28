@@ -184,11 +184,11 @@ async function apply(dir, files, { trash, own = async () => {}, now = new Date()
     await own(root); // the bin takes its time
     const names = wanted.filter(needsIndex).flatMap(({ change, kind }) => (kind === 'renamed' ? [change.oldPath, change.path] : [change.path]));
     if (names.length) {
-      await unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input }), !!head.oid);
+      await unstage(root, names, (more, input) => look(root, [...off, 'update-index', '--replace', ...more], { timeout: TIMEOUT_MS, input, top: root }), !!head.oid);
     }
     const back = wanted.map(target).filter(Boolean);
     if (back.length) await mustNameNoOther(); // the bin takes its time
-    if (back.length) await look(root, [...off, ...filters.args, 'checkout-index', '-f', '-z', '--stdin'], { timeout: TIMEOUT_MS, input: list(back) });
+    if (back.length) await look(root, [...off, ...filters.args, 'checkout-index', '-f', '-z', '--stdin'], { timeout: TIMEOUT_MS, input: list(back), top: root });
   } catch (err) {
     if (err.code === 'NOT_OWN') throw Object.assign(new Error(`${err.message}${bin || wanted.some(({ binned }) => binned) ? ' The recycle bin has what the files held.' : ''}`), { code: err.code });
     error = err;

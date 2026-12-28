@@ -427,12 +427,13 @@ db.exec(`
     sourcePath TEXT,
     branch TEXT,
     sortOrder INTEGER NOT NULL DEFAULT 0,
+    ownTop INTEGER NOT NULL DEFAULT 0, -- Git has named this folder itself as the top of a checkout (own-checkout.js)
     PRIMARY KEY (projectId, path)
   )
 `);
 ensureColumns('project_folders', [
   "mode TEXT NOT NULL DEFAULT 'in-place'", 'sourcePath TEXT', 'branch TEXT',
-  'sortOrder INTEGER NOT NULL DEFAULT 0',
+  'sortOrder INTEGER NOT NULL DEFAULT 0', 'ownTop INTEGER NOT NULL DEFAULT 0',
 ]);
 requireShape('project_folders', {
   columns: ['projectId', 'path'],
@@ -737,12 +738,14 @@ const stmts = {
   worktreeSource: db.prepare("SELECT sourcePath FROM project_folders WHERE path = ? AND mode = 'worktree' ORDER BY projectId, sortOrder LIMIT 1").pluck(),
   projectFoldersListAll: db.prepare('SELECT * FROM project_folders ORDER BY projectId, sortOrder, path'),
   projectFolderUpsert: db.prepare(`
-    INSERT INTO project_folders (projectId, path, mode, sourcePath, branch, sortOrder)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO project_folders (projectId, path, mode, sourcePath, branch, sortOrder, ownTop)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(projectId, path) DO UPDATE SET
       mode = excluded.mode, sourcePath = excluded.sourcePath,
       branch = excluded.branch, sortOrder = excluded.sortOrder
   `),
+  projectFolderOwnTop: db.prepare('UPDATE project_folders SET ownTop = 1 WHERE path = ? AND ownTop = 0'),
+  projectFolderNew: db.prepare('SELECT 1 FROM project_folders WHERE path = ? AND ownTop = 0'),
   projectFolderDelete: db.prepare('DELETE FROM project_folders WHERE projectId = ? AND path = ?'),
   projectFoldersDeleteByProject: db.prepare('DELETE FROM project_folders WHERE projectId = ?'),
   // Track statements
@@ -1218,8 +1221,13 @@ function worktreeSourceOf(folderPath) {
 function upsertProjectFolder(row) {
   stmts.projectFolderUpsert.run(
     row.projectId, row.path, row.mode || 'in-place',
-    row.sourcePath || null, row.branch || null, row.sortOrder || 0
+    row.sourcePath || null, row.branch || null, row.sortOrder || 0, row.ownTop ? 1 : 0
   );
+}
+
+/** Git named this folder as the top of a checkout: from then on no repository around it stands in for it. Asked with every look, and written once. */
+function noteOwnTop(folderPath) {
+  if (stmts.projectFolderNew.get(folderPath)) stmts.projectFolderOwnTop.run(folderPath);
 }
 
 function deleteProjectFolder(projectId, folderPath) {
@@ -1446,7 +1454,7 @@ return {
   searchByType, getSearchTitles, getSearchTexts, isSearchIndexPopulated, searchFtsRecreated,
   getSetting, setSetting, mergeSetting, deleteSetting, getWriteCount,
   listProjects, getProject, getProjectBySlug, insertProject, updateProject, deleteProject,
-  listProjectFolders, listAllProjectFolders, worktreeSourceOf, upsertProjectFolder, deleteProjectFolder,
+  listProjectFolders, listAllProjectFolders, worktreeSourceOf, upsertProjectFolder, noteOwnTop, deleteProjectFolder,
   listTracks, listAllTracks, getTrack, insertTrack, updateTrack, deleteTrack,
   listSchedules, listSchedulesByProject, getSchedule, insertSchedule, updateSchedule, deleteSchedule,
   getImportedScheduleFiles, importLegacySchedule,

@@ -438,6 +438,7 @@ test('the channel: folders come from main, and a removed worktree leaves the pro
   const channel = registerGitWorktreesIpc({
     ipcMain: { handle: (_name, fn) => { handler = fn; } }, log: noted, allFolders: () => folders, projectName: (id) => `Project ${id}`,
     projects: {
+      ...require('../test-support/held-checkout'),
       attachedFolder(id, folder) { const found = folders.find((one) => one.projectId === id && one.path === folder); if (!found) throw new Error('not attached'); return found; },
       detachFolder: async (...args) => { detached.push(args); },
     },

@@ -162,34 +162,40 @@ function createBranchBehind({ git = require('./git'), worktrees, log, answerMs =
     return those.length === all.length ? ['origin'] : ['--refmap=', 'origin', ...those];
   }
 
-  /** An error has what git printed as `output`, and `partly` when something may have come all the same. Two that ask for one repository wait for the same answer. */
-  async function fetch(folder, { by = null } = {}) {
-    const key = fileKey((await git.placeOf(folder)).commonDir); // two windows can know it by two names
+  /**
+   * An error has what git printed as `output`, and `partly` when something may have come all the same. Two that ask for one repository wait for the same answer.
+   * own: rejects when Git does not answer for the checkout of this folder any more. Asked right before the fetch.
+   */
+  async function fetch(folder, { by = null, own = async () => {} } = {}) {
+    const place = await git.placeOf(folder);
+    const key = fileKey(place.commonDir); // two windows can know it by two names
     let run = runs.get(key);
     if (!run) {
       run = { by: new Set(), end: () => {}, stopped: false };
       runs.set(key, run);
-      run.done = fetchNow(folder, run).finally(() => runs.delete(key));
+      run.done = fetchNow(folder, run, { own, top: place.root || folder }).finally(() => runs.delete(key));
     }
     run.by.add(by);
     await run.done;
     return {};
   }
 
-  async function fetchNow(folder, run) {
+  async function fetchNow(folder, run, { own, top }) {
     const ask = (args, timeout, more) => {
       if (run.stopped) throw new Error('stopped');
-      return git.runBounded(args, folder, { env: netEnv(), timeout, onStart: (stop) => { run.end = stop; }, ...more });
+      return git.runBounded(args, folder, { env: netEnv(), timeout, top, onStart: (stop) => { run.end = stop; }, ...more });
     };
     const what = await whatToFetch(folder);
     let partly = false;
     try {
       // First whether it answers at all: git forgets when it fetched last as soon as a fetch fails, and one that brings much can take minutes.
       await ask(['ls-remote', 'origin', 'HEAD'], answerMs);
+      await own();
       partly = true;
       await ask(['fetch', '--no-recurse-submodules', '--no-auto-gc', '--no-prune-tags', ...what], FETCH_MS, { hooks: true });
     } catch (err) {
       if (run.stopped) throw Object.assign(new Error('The fetch was stopped.'), { partly });
+      if (err.code === 'NOT_OWN') throw err;
       log.info(`[fetch] ${err.timedOut ? 'no answer' : withoutFolders(asText(err.message))}`);
       const [why, more] = refusal(err, partly);
       throw Object.assign(new Error(why), { output: more ? asText(err.stderr) : '', partly });

@@ -62,23 +62,24 @@ function registerGitWorktreesIpc({
     },
   });
 
+  // own: asks whether Git still answers for the checkout of this folder (projects.js, holdCheckout).
   const actions = {
     list: async (folder) => ({ entries: await worktrees.list(folder) }),
-    details: (folder, _by, target) => worktrees.details(folder, target),
-    size: (folder, by, target) => worktrees.size(folder, target, by),
-    async check(folder, by, target, { atRest, seen } = {}) {
+    details: (folder, _by, _own, target) => worktrees.details(folder, target),
+    size: (folder, by, _own, target) => worktrees.size(folder, target, by),
+    async check(folder, by, _own, target, { atRest, seen } = {}) {
       return { ...await worktrees.check(folder, target, by, { atRest, seen }), attached: [...new Set(attachedIn(target).map(({ projectId }) => projectName(projectId)))] };
     },
     merged: (folder, by) => worktrees.mergedOnes(folder, by),
-    async remove(folder, _by, target, seen) {
+    async remove(folder, _by, own, target, seen) {
       attached.set(target, attachedIn(target));
-      try { return await worktrees.remove(folder, target, seen); } finally { attached.delete(target); }
+      try { return await worktrees.remove(folder, target, seen, { own }); } finally { attached.delete(target); }
     },
     /** entries: those of the list, as the page has them. */
-    pulls: async (folder, _by, entries) => ({ pulls: await pulls(folder, (Array.isArray(entries) ? entries : []).filter((one) => typeof one?.path === 'string')) }),
-    prune: (folder, _by, paths) => worktrees.prune(folder, paths),
+    pulls: async (folder, _by, _own, entries) => ({ pulls: await pulls(folder, (Array.isArray(entries) ? entries : []).filter((one) => typeof one?.path === 'string')) }),
+    prune: (folder, _by, own, paths) => worktrees.prune(folder, paths, { own }),
     plan: (folder) => worktrees.plan(folder),
-    add: (folder, _by, spec) => worktrees.add(folder, spec),
+    add: (folder, _by, own, spec) => worktrees.add(folder, spec, { own }),
   };
 
   const CHANGES = new Set(['remove', 'prune', 'add']);
@@ -98,8 +99,9 @@ function registerGitWorktreesIpc({
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
       const folder = folderFor(action, projectId, folderPath);
       if (projectId === null && await isGone(folder)) throw new Error('Its folder is gone already, so there is nothing to remove. Its sessions stay in the list: you can read them, and archive them.');
-      const answer = await actions[action](folder, by, ...args);
-      if (CHANGES.has(action)) told(event, folderPath, { wide: true });
+      const own = await projects.holdCheckout(projectId, folderPath);
+      const answer = await actions[action](folder, by, own, ...args);
+      if (CHANGES.has(action)) told(event, folderPath, { wide: true }); else await own.look(); // a look takes its time
       return { ok: true, ...answer };
     } catch (err) {
       if (err.message !== 'stopped') log.warn(`[worktrees] ${action}: ${withoutFolders(err.message)}`);
@@ -107,11 +109,14 @@ function registerGitWorktreesIpc({
     }
   });
 
+  const hold = (folder) => projects.holdCheckout(null, folder);
+  const held = (action) => async (folder, by, ...args) => actions[action](folder, by, await hold(folder), ...args);
   return {
     worktrees, // for git-land-ipc.js too
     /** For session-attempts.js, which knows the folder itself: (folder, windowId, worktree, …). */
-    check: actions.check,
-    remove: actions.remove,
+    check: held('check'),
+    remove: held('remove'),
+    hold,
     /** For the History of a worktree: a folder attached to the project, or a worktree of one that was listed. */
     folderOf(projectId, folderPath) {
       try { return projects.attachedFolder(projectId, folderPath).path; } catch (err) {
