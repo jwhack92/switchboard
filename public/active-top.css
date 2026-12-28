@@ -78,6 +78,7 @@
 .card-group.drop-before::after { top: -6px; }
 .card-group.drop-after::after { bottom: -6px; }
 /* Of a dragged session the line is in the gap between two cards. */
+#sidebar-content .active-cards .card:is(.drop-before, .drop-after)::after { background: var(--c-accent-82); }
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.drop-before::after { top: calc(-1 * var(--over) + 1px); }
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.drop-after::after { bottom: calc(-1 * var(--over) + 1px); }
 .active-cards:not([data-size="large"], [data-size="two"]) .card-group.drop-before::after { top: 0; }
@@ -177,7 +178,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--title, 1);
 }
-.card-ruler { position: absolute; top: 0; left: 0; visibility: hidden; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; pointer-events: none; }
+.card-ruler { position: absolute; top: 0; left: 0; visibility: hidden; transition-property: none; /* it is read at once */ font-size: 13px; line-height: 18px; overflow-wrap: anywhere; pointer-events: none; }
 .card-ruler.is-title { display: block; --side-gap: 0px; }    /* its --side has the gap in it */
 #sidebar-content .active-cards[data-size="large"] .card-more { margin: 0 var(--pad); padding-bottom: 7px; }
 .active-cards[data-size="large"] :is(.card-place, .card-flows) { display: none; }

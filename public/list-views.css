@@ -56,6 +56,9 @@
 }
 #sidebar-content .session-item.drop-before::after { top: 0; }
 #sidebar-content .session-item.drop-after::after { bottom: 0; }
+@media (forced-colors: active) {
+  #sidebar-content .session-item:is(.drop-before, .drop-after)::after { background: Highlight; }
+}
 
 /* ---- The strip ---- */
 #sidebar-strip { display: none; }
