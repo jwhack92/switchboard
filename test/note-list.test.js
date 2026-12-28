@@ -104,6 +104,21 @@ test('All waits until every kind is there; one that failed is said, and the othe
   assert.match(noteView({ kind: 'plan', ...world(), plans: 'failed' }).words, /plans could not be read/);
 });
 
+test('All says which handoffs or knowledge folders could not be read, and lists the others', () => {
+  const words = (more) => {
+    const all = world();
+    more(all.notes);
+    const view = noteView({ kind: 'all', ...all });
+    assert.ok(view.rows.length);
+    return view.words;
+  };
+  assert.equal(words(() => {}), '');
+  assert.equal(words((n) => { n.handoffs = handoffs([], { state: 'failed', error: 'EPERM' }); }), 'The handoffs could not be read: EPERM.');
+  assert.equal(words((n) => { n.folders[0].state = 'missing'; }), 'The knowledge folder \u201ckb\u201d was not found.');
+  assert.equal(words((n) => { Object.assign(n.folders[0], { state: 'failed', error: 'its drive or share does not answer' }); }), 'The knowledge folder \u201ckb\u201d could not be read: its drive or share does not answer.');
+  assert.equal(words((n) => { n.folders[0].state = 'loading'; }), '');
+});
+
 test('an empty kind says so', () => {
   const nothing = { memory: { global: { files: [] }, projects: [] }, plans: [], notes: notes([]), openState: none };
   const words = (kind) => { const view = noteView({ kind, ...nothing }); return view.words || view.sections[0].words; };
