@@ -16,7 +16,7 @@
 
 Every folder in the Sessions list is a project and has a page. It is there without setting anything up.
 
-- **To it** — A click on its row in **Projects** or on its name on a card, the small page sign in the header of a folder in **All**, **Open project page** at the top of the menu of a folder, or `Ctrl+Shift+P` and the name of the folder.
+- **To it** — A click on its row in **Projects** or on its name over its cards, the small page sign in the header of a folder in **All**, **Open project page** at the top of the menu of a folder, or `Ctrl+Shift+P` and the name of the folder.
 - **Back** — `Esc`, **Close**, the same way once more, or a click on a session. The session on screen goes on, and the list stays where it is.
 - **What do you want done** — Type it and press `Enter`: a session starts in that folder with it, with the settings of the folder. The text stays there until it is sent.
 - **Where it stands** — What was finished last, what is open and what comes next, in a few lines. Claude Haiku writes them from the ends of the last five sessions and from the newest handoff of the folder, only while the page is open and something was used since. They are switched, counted and limited together with the [texts on the cards](finding-sessions.md#the-active-sessions-on-top). With **Write where each session stands** off, the last words of the newest sessions stand there instead.

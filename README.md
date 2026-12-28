@@ -150,8 +150,8 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+X`, then `Ctrl+V` | | Move it to the chosen folder; `Esc` before that lets go of it. `Ctrl+V` alone copies in the files that were copied outside | Files tab of a project |
 | `Ctrl+Z` | | Take back the last rename or move | Files tab of a project. In the Files panel next to a terminal: a rename |
 | `Up`, `Down`, `Home`, `End` | same | Go through sessions and folders. `Tab` goes to the buttons of a session | Sessions list |
-| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu) | Sessions list |
-| `Enter` | same | Open the session; open or close the folder | Sessions list |
+| `Alt+Up`, `Alt+Down` | `Option+Up`, `Option+Down` | Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu). On top: a card within its project, or from the header the whole project | Sessions list |
+| `Enter` | same | Open the session; open or close the folder. On the header of a project on top: its page | Sessions list |
 | `Right`, `Left` | same | Open, close a folder; `Left` on a session goes to its folder | Sessions list |
 | `Menu`, `Shift+F10` | same | Open the menu of the session or folder | Sessions list |
 | `Esc` | same | Back to the session on screen | Sessions list |

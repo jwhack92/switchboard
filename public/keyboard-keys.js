@@ -118,8 +118,8 @@
     ] },
     { place: 'Sessions list', keys: [
       { id: 'list-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through sessions and folders. `Tab` goes to the buttons of a session', where: 'Sessions list', from: ['sidebar-keys: ArrowUp ArrowDown Home End', 'sidebar-strip: ArrowUp ArrowDown Home End'] },
-      { id: 'list-move', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu)', where: 'Sessions list', from: ['list-hand: ArrowUp ArrowDown'] },
-      { id: 'list-open', key: '`Enter`', mac: 'same', what: 'Open the session; open or close the folder', where: 'Sessions list', from: ['sidebar-keys: Enter Space', 'sidebar-strip: Enter'] },
+      { id: 'list-move', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Move the folder or the group of folders up, down. A session too, when the order is **By hand** (View menu). On top: a card within its project, or from the header the whole project', where: 'Sessions list', from: ['list-hand: ArrowUp ArrowDown'] },
+      { id: 'list-open', key: '`Enter`', mac: 'same', what: 'Open the session; open or close the folder. On the header of a project on top: its page', where: 'Sessions list', from: ['sidebar-keys: Enter Space', 'sidebar-strip: Enter'] },
       { id: 'list-fold', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a folder; `Left` on a session goes to its folder', where: 'Sessions list', from: ['sidebar-keys: ArrowRight ArrowLeft'] },
       { id: 'list-menu', key: '`Menu`, `Shift+F10`', mac: 'same', what: 'Open the menu of the session or folder', where: 'Sessions list', from: ['sidebar-keys: ContextMenu F10'] },
       { id: 'list-leave', key: '`Esc`', mac: 'same', what: 'Back to the session on screen', where: 'Sessions list', from: ['sidebar-keys: Escape', 'sidebar-strip: Escape'] },

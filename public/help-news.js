@@ -27,6 +27,9 @@ const HELP_NEWS_GROUPS = [
 ];
 
 const HELP_NEWS = [
+  { title: '27 December 2026, 23:30', entries: [
+    { id: 'active-groups', group: 'sessions', text: 'See the sessions of one project together on top, under one header with + for a new one and the menu of the project.', where: 'The Sessions list, Active. Drag a header, or press the key on it, to move the whole project', key: 'list-move', also: 'group grouped box same folder headers cards order worktree' },
+  ] },
   { title: '27 December 2026, 19:30', entries: [
     { id: 'changes-page', group: 'git', text: 'See all that is not committed, in every folder of your sessions, and review, stage and commit it in one place.', where: 'The Changes icon over the list. Review opens it too, and no longer asks for a project', show: 'git-changes', also: 'uncommitted diff worktree repository discard dirty' },
     { id: 'projects-overview', group: 'sessions', text: 'See all projects at once: what waits for you, what runs, and where each one stands.', where: 'Projects, second among the tabs over the list. A click opens the page of a project, and + starts a session there', also: 'overview dashboard folders progress', show: 'action:projects' },
@@ -34,7 +37,7 @@ const HELP_NEWS = [
     { id: 'links-blue', group: 'terminal', text: 'See which names in a terminal open something: they are blue, whoever wrote them.', where: 'File and folder names in a terminal. Text that has a color of its own keeps it, as in a diff', also: 'link click path underline' },
   ] },
   { title: '27 December 2026, 14:00', entries: [
-    { id: 'folder-page', group: 'sessions', text: 'Open the page of a project: where it stands, its sessions, and a field that starts a new one there.', where: 'Click the name of the project on a card, or Open project page in the menu of a folder', also: 'overview summary done next status dashboard' },
+    { id: 'folder-page', group: 'sessions', text: 'Open the page of a project: where it stands, its sessions, and a field that starts a new one there.', where: 'Click the name of the project over its cards, or Open project page in the menu of a folder', also: 'overview summary done next status dashboard' },
     { id: 'folders-30-days', group: 'sessions', text: 'Find every folder of the last 30 days in the list; temporary ones and older ones are at its end.', where: 'The Sessions list, All. A star keeps a folder there for good', also: 'tidy hide unused week recent scratch' },
     { id: 'names-in-folder', group: 'files', text: 'Open a file by its bare name when the text beside it says the folder; an Excel or Word file opens in its program.', where: 'File names in a terminal, a message or a note', also: 'link click xlsx docx report spaces' },
     { id: 'folder-up', group: 'files', text: 'Go up from the folder of a session, as far as the drive, and back to its folder with one click.', where: 'Files in the terminal header: the arrow up, the row .. and the house in front of the path', key: 'file-up', show: 'folder', also: 'parent directory above navigate home explorer' },
