@@ -191,6 +191,7 @@ function viewOnScreen() {
   if (globalThis.AskPage?.isOpen()) return { kind: 'ask', id: '' };
   if (globalThis.ProjectsOverview?.isOpen()) return { kind: 'projects', id: '' };
   if (globalThis.FolderPage?.isOpen()) return { kind: 'folder', id: window.FolderPage.folderNow() };
+  if (globalThis.ChangesPage?.isOpen()) return { kind: 'changes', id: window.ChangesPage.folderNow() || '' };
   if (isViewShown(projectViewer)) return selectedProject() ? { kind: 'project', id: selectedProject().id } : null;
   if (!isViewShown(terminalArea)) return null;
   if (activeTaskView) return { kind: 'task', id: taskViewKey(activeTaskView.projectPath, activeTaskView.label), ...activeTaskView };
@@ -282,6 +283,7 @@ async function showPastView(view) {
     case 'ask': return window.AskPage.show();
     case 'projects': return window.ProjectsOverview.show();
     case 'folder': return window.FolderPage.show(view.id);
+    case 'changes': return window.ChangesPage.open({ folderPath: view.id || null });
     case 'settings': return returnToSettings(view.scope, view.projectPath) ? undefined : openSettingsViewer(view.scope, view.projectPath);
     default: return undefined;
   }

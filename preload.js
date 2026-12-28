@@ -613,7 +613,15 @@ contextBridge.exposeInMainWorld('api', {
   onNotePassed: (callback) => ipcRenderer.on('note-passed', (_event, text) => callback(text)),
   sessionTurnFiles: (sessionId) => ipcRenderer.invoke('session-turn-files', sessionId),
   sessionReviewPlace: (sessionId, paths) => ipcRenderer.invoke('session-review-place', sessionId, paths),
-  sessionReviewRepo: (paths) => ipcRenderer.invoke('session-review-repo', paths),
+  sessionReviewRepo: (paths, sessionId) => ipcRenderer.invoke('session-review-repo', paths, sessionId),
+  // The page Changes (changed-folders.js): looks at the folders of the sessions, or only: at some it has. Each comes by itself,
+  // { row } and later { path, by }; the answer says which were looked at. touched: sessions changed something in these folders.
+  changedFolders: (options) => ipcRenderer.invoke('changed-folders', options),
+  // { id, path, count } of the repository a folder of the list is in, or null.
+  folderChanges: (folder) => ipcRenderer.invoke('folder-changes', folder),
+  changedFoldersClose: () => ipcRenderer.invoke('changed-folders-close'),
+  onChangedFolder: (callback) => ipcRenderer.on('changed-folder', (_event, more) => callback(more)),
+  onChangedFoldersTouched: (callback) => ipcRenderer.on('changed-folders-touched', (_event, more) => callback(more)),
   onSessionFilesOverlaps: (callback) => ipcRenderer.on('session-files-overlaps', (_event, overlaps) => callback(overlaps)),
 
   // The question before a quit (quit-question.js). step 'look': which files have text that is not

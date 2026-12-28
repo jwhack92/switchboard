@@ -50,6 +50,7 @@ function hideAllViewers() {
   globalThis.AskPage?.hide();
   globalThis.FolderPage?.hide();
   globalThis.ProjectsOverview?.hide();
+  globalThis.ChangesPage?.hide();
   terminalArea.style.display = '';
 }
 

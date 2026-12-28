@@ -9,6 +9,7 @@
   const HINTS = {
     sessions: 'Words in any order, \u201ca sentence\u201d, folder, 14 March, Tuesday, #123',
     projects: 'Words in any order: of a project or its sessions',
+    changes: 'Words in any order: of a folder, a file or a session',
     plans: 'Words in any order, or \u201ca sentence\u201d',
     memory: 'Words in any order: of the name, the folder or the text',
   };

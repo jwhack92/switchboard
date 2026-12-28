@@ -1,6 +1,5 @@
 'use strict';
-// public/review-place.js: "Review changes" for a folder that is in no project is one
-// question, and then the changes.
+// public/review-place.js: "Review changes" goes to the changes of any repository, and asks nothing.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,22 +9,18 @@ const { load } = require('../test-support/source-cut');
 
 const FILE = path.join(__dirname, '..', 'public', 'review-place.js');
 
-function boot({ place = null, repo = null, yes = true, made = { ok: true, project: { id: 'p1' } } } = {}) {
+function boot({ place = null, repo = null } = {}) {
   const calls = [];
   const answer = (value) => (value instanceof Error ? Promise.reject(value) : Promise.resolve(value));
-  const { placeToReview } = load(fs.readFileSync(FILE, 'utf8'), { file: 'public/review-place.js', globals: {
+  const { placeToReview, reviewPlaceOf } = load(fs.readFileSync(FILE, 'utf8'), { file: 'public/review-place.js', globals: {
     window: { api: {
       sessionReviewPlace: () => answer(place),
-      sessionReviewRepo: () => answer(repo),
-      createProject: (spec) => { calls.push(['create', JSON.parse(JSON.stringify(spec))]); return answer(made); },
+      sessionReviewRepo: (...args) => { calls.push(['repo', ...args]); return answer(repo); },
     } },
-    confirmDialog: async (text, { title }) => { calls.push(['ask', title]); return yes; },
-    alertDialog: async (text) => { calls.push(['say', text]); },
-    loadProjects: async () => { calls.push(['reload']); },
+    alertDialog: async (text, { title }) => { calls.push(['say', text, title]); },
   } });
-  return { calls, ask: async () => { const found = await placeToReview('s', ['a']); return found && { ...found }; } };
+  return { calls, ask: async () => { const found = await placeToReview('s', ['a']); return found && { ...found }; }, quiet: async () => ({ ...await reviewPlaceOf('s', ['a']) }) };
 }
-const REPO = { folderPath: '/code/web-shop', inside: ['/code/web-shop/a.js'] };
 
 test('a folder of a project is there without a word', async () => {
   const place = { projectId: 'p', folderPath: '/x', inside: ['/x/a'] };
@@ -34,32 +29,26 @@ test('a folder of a project is there without a word', async () => {
   assert.deepEqual(page.calls, []);
 });
 
-test('one question makes the project, with the name of the folder', async () => {
-  const page = boot({ repo: REPO });
-  assert.deepEqual(await page.ask(), { projectId: 'p1', ...REPO });
-  assert.match(page.calls[0][1], /^Make a project of “web-shop”\?$/);
-  assert.deepEqual(page.calls.slice(1), [['create', { name: 'web-shop', folders: [{ path: '/code/web-shop', mode: 'in-place' }] }], ['reload']]);
-  const windows = boot({ repo: { folderPath: 'C:\\code\\web-shop', inside: [] } });
-  await windows.ask();
-  assert.equal(windows.calls[1][1].name, 'web-shop');
+test('a folder of no project is too, and main is told which session it is about', async () => {
+  const repo = { projectId: 'folder:/code/web-shop', folderPath: '/code/web-shop', inside: ['/code/web-shop/a.js'] };
+  const page = boot({ repo });
+  assert.deepEqual(await page.ask(), repo);
+  assert.deepEqual(page.calls, [['repo', ['a'], 's']]);
 });
 
-test('Cancel makes nothing', async () => {
-  const page = boot({ repo: REPO, yes: false });
-  assert.equal(await page.ask(), null);
-  assert.deepEqual(page.calls.map(([what]) => what), ['ask']);
-});
-
-test('what does not work is said, and nothing is asked before it', async () => {
+test('what does not work is said once, and only by the one that is to say it', async () => {
   for (const [options, words] of [
     [{}, /None of these files is in a Git repository/], [{ place: { error: 'no thread' } }, /no thread/], [{ place: new Error('gone') }, /gone/], [{ repo: new Error('slow') }, /slow/],
+    [{ repo: { error: 'no git' } }, /no git/], [{ repo: { unknown: true } }, /No session known here/],
   ]) {
     const page = boot(options);
     assert.equal(await page.ask(), null);
-    assert.deepEqual(page.calls.map(([what]) => what), ['say']);
-    assert.match(page.calls[0][1], words);
+    const said = page.calls.filter(([what]) => what === 'say');
+    assert.equal(said.length, 1);
+    assert.match(said[0][1], words);
+    assert.equal(said[0][2], 'Review changes');
+    const quiet = boot(options);
+    assert.match((await quiet.quiet()).error, words);
+    assert.equal(quiet.calls.filter(([what]) => what === 'say').length, 0);
   }
-  const page = boot({ repo: REPO, made: { error: 'There is already a folder' } });
-  assert.equal(await page.ask(), null);
-  assert.deepEqual(page.calls.map(([what]) => what), ['ask', 'create', 'say']);
 });

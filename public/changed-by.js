@@ -16,7 +16,7 @@
 // Depends on globals: sessionMap (app.js), sessionFilesName (session-files.js),
 // formatDate (utils.js), openSessionHere, closeCoveringViews (quick-switcher.js),
 // selectProject (projects-view.js), gitTabState, setProjectGitView
-// (project-git-view.js), gitChanges (git-changes-view.js).
+// (project-git-view.js), gitChanges (git-changes-view.js), ChangesPage (changes-page.js).
 
 const CHANGED_BY_NONE = 'No session known';
 const CHANGED_BY_HINT = 'Known from what the sessions reported. What a shell command (Bash) changed is not known.';
@@ -185,13 +185,16 @@ function changedByHeading(sessionId) {
   return el;
 }
 
-/** Opens the Changes view of a folder of a project, with the changes of one session or of its last turn. */
-/** select: the file to show first, as git names it. */
+/**
+ * Opens the changes of one session, or of its last turn: in the Git tab of the project, or for a folder of no project on
+ * the page Changes. select: the file to show first, as git names it.
+ */
 function reviewChanges({ projectId, folderPath, sessionId, paths = null, select = null }) {
   const state = gitTabState(projectId);
   state.selectedRepo = folderPath;
   state.review = { folderPath, sessionId, paths, show: paths ? 'turn' : 'session', select };
   setProjectGitView(projectId, 'changes');
+  if (ChangesPage.isFolder(projectId)) return void ChangesPage.open({ projectId, folderPath });
   closeCoveringViews({ focus: false });
   clickTab('projects');
   selectProject(projectId, { tab: 'git' });

@@ -60,8 +60,8 @@ async function openGitFile(project, repo, path, line, compare = null) {
     result = await readWithEditor(window.api.readProjectFile(repo.root || repo.path, path, read));
     if (compare && result?.ok && typeof result.content === 'string' && !result.notUtf8 && !result.tail) place = await compare(result.content);
   } catch (err) { result = { ok: false, error: err.message }; }
-  const view = document.getElementById('git-workspace-view');
-  if (request !== viewer.request || !view || view.offsetParent === null || selectedProject()?.id !== project.id || projectGitView(project) !== 'changes') return;
+  const view = gitPageView();
+  if (request !== viewer.request || !view || view.offsetParent === null || !isGitChangesOf(project)) return;
   const cannotShow = result?.code === 'PREVIEW_UNAVAILABLE';
   if (!result?.ok && !cannotShow) {
     await alertDialog(result?.error || 'There was no answer. Try it again.', { title: path });
@@ -109,6 +109,6 @@ async function closeGitFile() {
   panel.destroy();
   gitFile.view = null;
   // The list may have been drawn again meanwhile, and the row it was opened from is another one.
-  const next = back?.isConnected ? back : document.querySelector('#git-workspace-view .git-file-row.selected');
+  const next = back?.isConnected ? back : gitPageView()?.querySelector('.git-file-row.selected');
   next?.focus({ preventScroll: true });
 }

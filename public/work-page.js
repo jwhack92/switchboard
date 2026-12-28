@@ -303,7 +303,7 @@ function createSessionWorkView(sessionId) {
     return parts;
   }
 
-  /** The Changes view of the project at this file; without a project one question first (review-place.js). */
+  /** The changes at this file (review-place.js). */
   async function openWorkDiff(repo, name) {
     const full = `${repo.replace(/[\\/]+$/, '')}/${name}`;
     const found = await placeToReview(sessionId, [full], T.baseName(name));

@@ -11,6 +11,8 @@ const { Element } = require('../test-support/fake-page');
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', 'public', file), 'utf8');
 const nextTurn = () => new Promise(setImmediate);
+/** What git-page-menu.js asks of project-git-view.js, from that file itself. */
+const WHERE = /function gitPageProject\(\) \{[\s\S]*?\nconst gitPageView = .*\n/.exec(read('project-git-view.js').replace(/\r\n/g, '\n'))[0];
 
 function page(view = 'changes') {
   const did = [];
@@ -24,11 +26,12 @@ function page(view = 'changes') {
     GitWorktrees: { changed: () => did.push('worktrees'), fetchState: () => ({ canFetch: true, run: () => did.push('fetch') }), canCleanUp: () => state.cleanUp, cleanUp: () => did.push('clean') },
     document: { body: 'body', get activeElement() { return state.at; }, addEventListener: (_type, tell) => { onKey = tell; }, getElementById: () => ({ getClientRects: () => (state.isThere ? [1] : []) }) },
   });
+  vm.runInContext(WHERE, context);
   vm.runInContext(read('git-page-menu.js'), context);
   const f5 = (more) => { const e = { key: 'F5', defaultPrevented: false, preventDefault() { e.defaultPrevented = true; }, ...more }; onKey(e); return e.defaultPrevented; };
-  return { did, state, f5, menu: vm.runInContext('GitPageMenu', context) };
+  return { did, state, f5, menu: vm.runInContext('GitPageMenu', context), context };
 }
-const at = (...inside) => ({ closest: (selector) => inside.includes(selector) });
+const at = (...inside) => ({ closest: (selector) => inside.some((one) => selector.split(', ').includes(one)) });
 
 test('F5 reads the view on screen again', () => {
   for (const view of ['changes', 'history', 'worktrees']) {
@@ -38,6 +41,18 @@ test('F5 reads the view on screen again', () => {
     p.f5();
     assert.deepEqual(p.did, [view, view]);
   }
+});
+
+test('on the page Changes F5 reads the folder and the list again, also with the keyboard in the list, and no project is asked', () => {
+  const p = page('history');
+  p.context.selectedProject = () => assert.fail('the project of the other tab');
+  let folder = { id: 'folder:/w' };
+  p.context.ChangesPage = { isOpen: () => true, project: () => folder, view: () => ({ getClientRects: () => [1] }), refresh: () => p.did.push('page') };
+  for (const where of ['#changes-viewer', '#changes-content']) { p.state.at = at(where); assert.equal(p.f5(), true); }
+  assert.deepEqual(p.did, ['page', 'page']);
+  assert.deepEqual(Array.from(p.menu.actions(), ({ name }) => name), ['Refresh the changes']);
+  folder = null;
+  assert.equal(p.f5(), false, 'without a folder it is the key of page-refresh.js');
 });
 
 test('F5 is left alone in an editor, a dialog, another part of the window, and when the tab is not on screen', () => {
