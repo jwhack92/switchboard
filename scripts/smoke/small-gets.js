@@ -187,6 +187,7 @@ async function checkSkills({ page, run, picture }) {
   write(run.home, 'tide-table');
   write(run.harbor, 'paint-boats');
   await page.click('.sidebar-tab[data-tab="memory"]', 'the tab Notes');
+  await page.click('#note-kinds [data-kind="all"]', 'All'); // a kind that was chosen before is kept
   for (const name of ['tide-table', 'paint-boats']) {
     const item = `.memory-item[data-filepath*="${name}"]`;
     await page.waitFor(`the skill ${name}`, `document.querySelector(${JSON.stringify(item + ' .session-summary')})?.textContent === '${name}'`);

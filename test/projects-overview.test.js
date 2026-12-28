@@ -75,8 +75,23 @@ test('there is a place for the number of changed files, and none until somebody 
   assert.equal(rowsOf(list, { changesOf: (at) => (at === '/w/a' ? 3 : null) }).rows[0].changes, 3);
 });
 
-test('with the pointer over them the rows keep their places, and what is new comes last', () => {
-  assert.deepEqual(keys(Model.inPlace([{ key: 'new' }, { key: 'b' }, { key: 'a' }], ['a', 'gone', 'b'])), ['a', 'b', 'new']);
+test('two projects of one name say as much of their place as tells them apart', () => {
+  const at = (...paths) => rowsOf(paths.map((path, i) => folder(path, session(`s${i}`, path, i)))).rows.map(({ parent }) => parent);
+  assert.deepEqual(at('/a/w/src', '/b/w/src', '/c/x/src'), ['a/w', 'b/w', 'c/x']);
+  assert.deepEqual(at('/w/src', '/b/w/src'), ['w', 'b/w'], 'one of them has no more to say');
+  const made = [1, 2].map((id) => ({ id, name: 'Pier', root: `/p/pier-${id}`, folders: [], sessions: [session(`m${id}`, '/p', id)] }));
+  assert.deepEqual(rowsOf([], { made }).rows.map(({ parent }) => parent), ['pier-1', 'pier-2'], 'the names of their folders, which are not their own');
+});
+
+test('a folder that is gone is said to be gone, for a project made by hand and one with worktrees only too', () => {
+  const tree = '/w/quay/.claude/worktrees/red';
+  const gone = (path, ...more) => ({ ...folder(path, ...more), missing: true });
+  const made = [{ id: 7, name: 'Harbor', root: '/w/pier', folders: [], sessions: [session('p', '/w/pier', 1)] }];
+  const isMissing = (list, more) => rowsOf(list, more).rows.map((row) => row.isMissing);
+  assert.deepEqual(isMissing([gone('/w/pier', session('p', '/w/pier', 1))], { made }), [true]);
+  assert.deepEqual(isMissing([gone(tree, session('t', tree, 1))]), [true]);
+  assert.deepEqual(isMissing([gone(tree, session('t', tree, 1)), folder(`${tree}-2`, session('u', `${tree}-2`, 1))]), [false], 'one of them is there');
+  assert.deepEqual(isMissing([gone(tree, session('t', tree, 1)), folder('/w/quay', session('q', '/w/quay', 1))]), [false], 'the project is there');
 });
 
 test('one line says where it stands: what is open, else what is next, else what was done', () => {
@@ -129,7 +144,7 @@ function boot({ folders, states = {}, texts = {}, cards = {}, words = {}, isOn =
     FolderPage: { open: (at) => { h.did.push(`page ${at}`); window.ProjectsOverview.hide(); folderViewer.style.display = 'flex'; }, isOpen: () => folderViewer.style.display !== 'none', paint: (mark, at) => { mark.dataset.hue = `of ${at}`; } },
     api: {
       folderTexts: async (of) => { h.asked.push(['texts', of.folders.length]); return structuredClone({ ok: true, isOn, folders: of.folders.map((one) => ({ text: (isOn && h.texts[one.folder]) || null, cards: Object.fromEntries(one.ids.filter((id) => h.cards[id]).map((id) => [id, h.cards[id]])), isWriting: false })) }); },
-      folderTextLook: async (of) => { h.asked.push(['look', of.folder, of.ids.join(), of.mayWrite]); return { ok: true, words: h.words[of.ids[0]] ? [{ id: of.ids[0], said: h.words[of.ids[0]] }] : [], isWriting: of.mayWrite }; },
+      folderTextLook: async (of) => { h.asked.push(['look', of.folder, of.ids.join(), of.mayWrite]); return { ok: true, words: h.words[of.ids[0]] ? [{ id: of.ids[0], said: h.words[of.ids[0]] }] : [], isWriting: !!of.mayWrite, ...(of.mayWrite && h.few?.()) }; },
       onFolderText: (fn) => { h.sent.text = fn; }, onCardText: (fn) => { h.sent.card = fn; },
     },
   });
@@ -155,7 +170,7 @@ function boot({ folders, states = {}, texts = {}, cards = {}, words = {}, isOn =
     open: async () => { window.ProjectsOverview.open(); await settle(); },
     news: async () => { window.ProjectsOverview.refresh(); for (const fn of h.frames.splice(0)) fn(); await settle(); },
     stay: async () => { h.clock += 3000; for (const [fn] of h.timers.splice(0)) fn(); await settle(); },
-    hover: (on) => { const list = h.find('.overview-rows'); const matches = Object.getPrototypeOf(list).matches; list.matches = (what) => (what === ':hover' ? on : matches.call(list, what)); h.dispatch(h.find('.overview-body'), { type: on ? 'pointermove' : 'pointerleave' }); },
+    hover: (on, at = 0) => { const list = h.all('.overview-rows')[at]; const matches = Object.getPrototypeOf(list).matches; list.matches = (what) => (what === ':hover' ? on : matches.call(list, what)); h.dispatch(h.find('.overview-body'), { type: on ? 'pointermove' : 'pointerleave' }); },
   });
   return h;
 }
@@ -226,7 +241,7 @@ test('back from a page the keyboard is at its row, and a new opening begins at t
   h.page.open();
   h.press('Escape');
   await settle();
-  assert.ok(h.did.includes('close projects,folder'), 'opened first of all: to the terminals');
+  assert.ok(h.did.includes('close projects,folder,project'), 'opened first of all: to the terminals');
 });
 
 test('only a row with something new is made anew', async () => {
@@ -260,6 +275,115 @@ test('under the pointer no row moves; it is drawn when the pointer goes, or was 
   assert.deepEqual(h.rows(), ['/w/pier', '/w/harbor']);
 });
 
+test('under the pointer the sessions of a row keep their lines', async () => {
+  const h = boot({ folders: [folder('/w/a', session('one', '/w/a', 1), session('two', '/w/a', 2), session('three', '/w/a', 3))], states: { one: 'works', two: 'works', three: 'works' } });
+  await h.open();
+  const live = () => h.all('.overview-live').map((one) => one.textContent);
+  h.hover(true);
+  h.states.three = 'asks';
+  await h.news();
+  assert.deepEqual(live().map((text) => text.replace(/^(Working|Needs you).*?(one|two|three)$/, '$1 $2')), ['Working one', 'Working two', 'Needs you three']);
+  h.states.two = '';
+  h.ctx.cachedProjects[0].sessions.push(session('four', '/w/a', 0));
+  h.states.four = 'asks';
+  await h.news();
+  assert.match(live().join(), /one.*two.*three$/, 'another one waits, also in place of one that ended');
+  h.hover(false);
+  assert.deepEqual(live().map((text) => /(one|four|three)$/.exec(text)[0]), ['four', 'three', 'one']);
+});
+
+test('under the pointer a project stays that begins to run, that is gone, or that a new one would push down', async () => {
+  const [n, a, b] = [folder('/w/new', session('n', '/w/new', 1)), folder('/w/a', session('a', '/w/a', 24 * 40)), folder('/w/b', session('b', '/w/b', 24 * 50))];
+  const list = [n, a, b];
+  const h = boot({ folders: list });
+  await h.open();
+  h.find('.overview-fold').click();
+  await settle();
+  h.hover(true, 1);
+  h.states.a = 'works';
+  await h.news();
+  assert.deepEqual([h.rows(), h.find('.overview-fold').textContent], [['/w/new', '/w/a', '/w/b'], 'Older \u00b7 2 projects']);
+  list.push(folder('/w/fresh', session('f', '/w/fresh', 0)));
+  list.splice(list.indexOf(b), 1);
+  await h.news();
+  assert.deepEqual(h.rows(), ['/w/new', '/w/a', '/w/b']);
+  h.row('/w/b').querySelector('.overview-name').click();
+  assert.ok(h.did.includes('page /w/b'), 'what is there can be pressed');
+  h.hover(false, 1);
+  h.page.show();
+  await settle();
+  assert.deepEqual(h.rows(), ['/w/a', '/w/fresh', '/w/new']);
+
+  h.hover(true);
+  list.splice(list.indexOf(a), 1);
+  list.push(folder('/w/last', session('l', '/w/last', 0)));
+  await h.news();
+  assert.deepEqual(h.rows(), ['/w/a', '/w/fresh', '/w/new', '/w/last'], 'over the upper rows a new one comes below them');
+});
+
+test('between press and release no row is made anew: the click would be lost', async () => {
+  const h = boot({ folders: three(), states: { p: 'works' } });
+  await h.open();
+  const row = h.row('/w/pier');
+  h.dispatch(row, { type: 'pointerdown' });
+  h.states.p = 'asks';
+  await h.news();
+  assert.equal(h.row('/w/pier'), row);
+  h.dispatch(h.document.body, { type: 'pointerup' });
+  assert.equal(h.row('/w/pier'), row, 'the click comes after it');
+  for (const [fn] of h.timers.splice(0)) fn();
+  assert.match(h.row('/w/pier').textContent, /Needs you/);
+});
+
+test('the keyboard stays at the session, or the row, it was at', async () => {
+  const old = session('o', '/w/old', 24 * 50);
+  const h = boot({ folders: [folder('/w/a', session('one', '/w/a', 1), session('two', '/w/a', 2)), folder('/w/old', old)], states: { one: 'works', two: 'works' } });
+  await h.open();
+  h.find('.overview-fold').click();
+  await settle();
+  const at = () => [h.document.activeElement.closest?.('.overview-row')?.dataset.key, h.document.activeElement.textContent];
+  h.all('.overview-live .overview-session')[1].focus();
+  h.states.one = 'asks';
+  await h.news();
+  assert.deepEqual(at(), ['/w/a', 'two']);
+  h.states.two = '';
+  await h.news();
+  assert.deepEqual(at(), ['/w/a', 'a'], 'its line is gone');
+  h.row('/w/old').querySelector('.overview-name').focus();
+  h.states.o = 'works';
+  await h.news();
+  assert.deepEqual(at(), ['/w/old', 'old'], 'out of the older ones');
+  h.states.o = '';
+  await h.news();
+  assert.deepEqual(at(), ['/w/old', 'old'], 'and back');
+  h.find('.overview-fold').click();
+  h.row('/w/a').querySelector('.overview-start').focus();
+  h.states.one = 'works';
+  await h.news();
+  assert.equal(h.document.activeElement, h.row('/w/a').querySelector('.overview-start'));
+});
+
+test('+ on a folder starts a session of the folder, also when a project made by hand starts there', async () => {
+  const h = boot({ folders: [folder('/w/quay', session('q', '/w/quay', 1))], projects: [{ id: 7, name: 'Quay', root: '/p/quay', folders: [{ path: '/w/quay' }], sessions: [session('m', '/w/quay', 2)] }] });
+  let target;
+  h.ctx.openFirstSession = async (at) => { target = at; };
+  await h.open();
+  h.did.length = 0;
+  h.row('/w/quay').querySelector('.overview-start').click();
+  await settle();
+  assert.deepEqual([h.did, target === h.ctx.cachedProjects[0]], [[], true]);
+});
+
+test('main is asked once for a row it has no answer for', async () => {
+  const h = boot({ folders: three() });
+  const { folderTexts } = h.window.api;
+  h.window.api.folderTexts = async (of) => { const answer = await folderTexts(of); answer.folders.length = 1; return answer; };
+  await h.open();
+  await h.news();
+  await h.news();
+  assert.equal(h.asked.filter(([what]) => what === 'texts').length, 1);
+});
+
 test('the kept text stands there, and last words are read only for rows that are seen and have none', async () => {
   const text = { done: [], open: ['The gate is red.'], next: [], atMs: NOW };
   const h = boot({ folders: three(), texts: { '/w/harbor': text }, words: { p: 'The pier is dry.' } });
@@ -278,11 +402,14 @@ test('the kept text stands there, and last words are read only for rows that are
 test('a new text is asked for only by who stays, for few projects, and for none with the texts turned off', async () => {
   const many = Array.from({ length: 9 }, (_, i) => folder(`/w/p${i}`, session(`s${i}`, `/w/p${i}`, i + 1)));
   const h = boot({ folders: many });
+  let begun = 0; // main counts them for all windows (folder-texts.js)
+  h.few = () => ({ fullTillMs: ++begun % 5 ? 0 : h.clock + 10 * MIN });
   const wrote = (one = h) => one.asked.filter(([what, , , mayWrite]) => what === 'look' && mayWrite).map(([, at]) => at);
   await h.open();
   assert.deepEqual(wrote(), []);
   await h.stay();
   assert.deepEqual(wrote(), ['/w/p0', '/w/p1', '/w/p2', '/w/p3', '/w/p4']);
+  assert.ok(h.asked.every(([what, , , mayWrite]) => what !== 'look' || [false, 'few'].includes(mayWrite)), 'main is told who asks');
   h.page.hide();
   h.page.open();
   await h.stay();

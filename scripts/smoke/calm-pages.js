@@ -72,6 +72,7 @@ async function runChecks(run, out, results) {
     await tab('memory');
     await kind('plan');
     await page.waitFor('the plans', `document.querySelectorAll('.plan-item').length === ${PLANS}`);
+    await page.eval('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(1))))'); // a row has its height once it was laid out
     const [first, second, third] = await heights('.plan-item');
     if (first !== second || third >= first || third > 40) throw new Error(`the rows are ${first}, ${second} and ${third} high`);
     await page.click('.plan-item:nth-child(5)', 'the fifth plan');

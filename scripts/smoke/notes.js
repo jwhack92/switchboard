@@ -34,7 +34,7 @@ function fill(run) {
     plan: write(path.join(claude, 'plans', 'pier.md'), '# Build a pier\n\nStep one.\n'),
     handoff: write(path.join(claude, 'handoffs', 'second.md'), '# Paint the lighthouse, part two\n\nGo on with [[Tide table]].\n'),
   };
-  for (let i = 0; i < 40; i++) write(kb('log', `day ${String(i).padStart(2, '0')}.md`), `# Day ${i}\n\nCalm.\n`);
+  for (let i = 0; i < 60; i++) write(kb('log', `day ${String(i).padStart(2, '0')}.md`), `# Day ${i}\n\nCalm.\n`);
   if (process.platform !== 'win32') files.evil = write(kb('boats', `${EVIL.replace(/\//g, '')}.md`), `# ${EVIL}\n\n${EVIL}\n<script>alert(2)</script> [x](javascript:alert(3)) [[a|${EVIL}]]\n`);
   write(kb('huge.md'), 'x'.repeat(2 * 1024 * 1024 + 1));
   files.heavy = write(kb('heavy.md'), `# Heavy\n\n${'*a **a '.repeat(150000)}\n`);

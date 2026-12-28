@@ -24,6 +24,17 @@
 
   const begunMs = (session) => Date.parse(session.created) || usedMs(session);
 
+  /** Where projects of one name are: the folders over each, as few as tell them apart. One made by hand has a name of its own, so its folder counts. */
+  function placesOf(rows) {
+    const all = rows.map(({ kind, path }) => String(path || '').split(/[\\/]/).filter(Boolean).slice(0, kind === 'made' ? undefined : -1));
+    const most = Math.max(...all.map((parts) => parts.length));
+    for (let n = 1; n <= most; n++) {
+      const places = all.map((parts) => parts.slice(-n).join('/'));
+      if (new Set(places.map((place) => place.toLowerCase())).size === rows.length) return places;
+    }
+    return all.map((parts) => parts.at(-1) || ''); // of one folder
+  }
+
   /**
    * One row for each folder with its worktrees, and one for each project that was made by hand.
    *   folders     [{ projectPath, sessions, missing }], the folders of the Sessions list
@@ -38,9 +49,10 @@
     const rows = new Map();
     const taken = new Set();      // sessions that a project made by hand has
     const parts = new Set();      // its folders
+    const gone = new Map((folders || []).filter(({ projectPath }) => projectPath).map(({ projectPath, missing }) => [keyOf(projectPath), !!missing]));
     const begin = (key, more) => ({ key, id: null, isMissing: false, away: '', isStarred: false, isTemporary: false, byId: new Map(), ...more });
     for (const { id, name, root, folders: own = [], sessions, away = '' } of made) {
-      const row = begin(`made:${id}`, { kind: 'made', id, path: root, name, away, isStarred: isStarred(root) });
+      const row = begin(`made:${id}`, { kind: 'made', id, path: root, name, away, isStarred: isStarred(root), isMissing: !!root && !!gone.get(keyOf(root)) });
       for (const path of [root, ...own]) if (path) parts.add(pageKey(path));
       for (const session of sessions) {
         taken.add(session.sessionId);
@@ -55,9 +67,9 @@
       // It is the project, or a part of it, and has nothing beside that.
       if (!own.length && (sessions.length || parts.has(key))) continue;
       const path = pageOf(projectPath);
-      const row = rows.get(key) || begin(key, { kind: 'folder', path, name: leafOf(path), isTemporary: isTemporaryFolder(path, tempFolder) });
+      const row = rows.get(key) || begin(key, { kind: 'folder', path, name: leafOf(path), isTemporary: isTemporaryFolder(path, tempFolder), isMissing: gone.get(key) ?? true });
       row.isStarred ||= isStarred(projectPath) || isStarred(path);
-      if (keyOf(projectPath) === key) row.isMissing = !!missing;
+      if (row.kind === 'folder' && !gone.has(key)) row.isMissing &&= !!missing; // only worktrees are listed: one that is there is enough
       for (const session of own) if (rowOf(session.sessionId) === session.sessionId) row.byId.set(session.sessionId, session);
       rows.set(key, row);
     }
@@ -81,19 +93,16 @@
     });
 
     const names = Map.groupBy(all, ({ name }) => name.toLowerCase());
-    for (const row of all) row.parent = names.get(row.name.toLowerCase()).length > 1 ? leafOf(row.path.replace(/[\\/][^\\/]*[\\/]?$/, '')) : '';
+    for (const same of names.values()) {
+      const places = same.length > 1 ? placesOf(same) : [];
+      same.forEach((row, i) => { row.parent = places[i] || ''; });
+    }
 
     const isNear = (row) => row.live.length > 0 || (!row.away && (row.isStarred || (!row.isTemporary && nowMs - row.usedMs <= RECENT_CLOSED_MS)));
     // What runs keeps its place while it writes.
     const placeMs = (row) => (row.rank === 1 ? Math.max(...row.live.filter(({ kind }) => kind === 'works').map(({ session }) => begunMs(session))) : row.usedMs);
     const inOrder = (list) => list.sort((a, b) => a.rank - b.rank || placeMs(b) - placeMs(a) || (a.name < b.name ? -1 : 1));
     return { rows: inOrder(all.filter(isNear)), older: inOrder(all.filter((row) => !isNear(row))) };
-  }
-
-  /** The rows in the order that is on screen, for as long as the pointer is over them; what is new comes last. */
-  function inPlace(rows, shownKeys) {
-    const at = new Map(shownKeys.map((key, i) => [key, i]));
-    return [...rows].sort((a, b) => (at.get(a.key) ?? Infinity) - (at.get(b.key) ?? Infinity) || 0);
   }
 
   /** The sessions that a row names, and how many more there are. One line more is as high as "and 1 more". */
@@ -130,7 +139,7 @@
   /** Whether the text of a row could be newer than it is. */
   const isBehind = (row, text) => !!row.newest && !isInTime(text, usedMs(row.newest));
 
-  const api = { LINES_MOST, rowsOf, inPlace, shownLive, lineOf, isBehind };
+  const api = { LINES_MOST, rowsOf, shownLive, lineOf, isBehind };
   if (typeof window !== 'undefined') window.ProjectsOverviewModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

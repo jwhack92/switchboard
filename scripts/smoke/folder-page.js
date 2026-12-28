@@ -70,7 +70,7 @@ async function runChecks(run, out, results) {
     await setTexts(false);
     await page.eval(`openSession(sessionMap.get(${q(GATE.id)})).then(() => 1)`, 20000);
     await says(page, GATE.id, 'stand-in ready', 20000);
-    await page.click('.list-switch button:last-child', 'All');
+    await page.click('#list-switch-all', 'All');
     const place = `document.querySelector('[data-smoke-head]').getBoundingClientRect().top`;
     await header();
     const before = await page.eval(place);
@@ -95,7 +95,7 @@ async function runChecks(run, out, results) {
     await open();
     await press('Close');
     await closed();
-    await page.click('.list-switch button:first-child', 'Active');
+    await page.click('#list-switch-active', 'Active');
     await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card');
     await open();
     await page.click(`#active-top #si-${GATE.id} .card-project`, 'the project on the card, again');
@@ -153,7 +153,7 @@ async function runChecks(run, out, results) {
   });
 
   await check('a folder that was used long ago is behind Older, one of last week is not', async () => {
-    await page.click('.list-switch button:last-child', 'All');
+    await page.click('#list-switch-all', 'All');
     const heads = `[...document.querySelectorAll('.project-header')].map((el) => el.textContent)`;
     await page.waitFor('the folder of yesterday', `${heads}.some((text) => text.includes('lighthouse'))`);
     same('the old one in the list', await page.eval(`${heads}.some((text) => text.includes('pier'))`), false);

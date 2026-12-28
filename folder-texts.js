@@ -22,6 +22,8 @@ const APART_MS = 5 * 60_000;           // between two texts of one folder
 const MOST_READ = 5;                   // sessions whose last words go in
 const MOST_ASKED = 200;                // sessions of a page whose own text is asked for
 const MOST_FOLDERS = 300;              // of one overview
+const FEW_MOST = 5;                    // new texts in FEW_MS for the overviews of all windows together: at most $0.02 an hour with Haiku
+const FEW_MS = 10 * 60_000;
 const MOST_WORDS = 3;                  // sessions whose last words stand there without a text
 const WORDS_CHARS = 220;
 const HANDOFF_BYTES = 256 * 1024;
@@ -68,6 +70,7 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
   let texts = new Map();
   try { texts = new Map(keptTexts(load())); } catch (err) { log.error('[folder-texts] not read:', err.message); }
   const looks = new Set();   // keys of folders whose text is being written
+  let few = [];              // when a text was begun for an overview
   const failed = new Map();  // key → the words a text could not be made of: only newer ones are tried
 
   const shown = (key) => {
@@ -104,7 +107,8 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
 
   /**
    * Reads the last words of the folder, and has a text written when they are newer than the last one. ids: its
-   * sessions, the one used last first. mayWrite false: it only reads. → { ok, words: [{ id, said }], isWriting }.
+   * sessions, the one used last first. mayWrite false: it only reads; 'few': it asks for many folders, see FEW_MOST.
+   * → { ok, words: [{ id, said }], isWriting }, for 'few' with fullTillMs: until then no more are begun, or 0.
    * The text comes as 'folder-text'.
    */
   async function look(data) {
@@ -116,14 +120,17 @@ function createFolderTexts({ registry, log, askOther, isOn, kept, standing, titl
     const sessions = read.filter((session) => session.pieces?.length);
     const words = sessions.map(({ id, pieces }) => ({ id, said: cleaned(pieces.findLast(({ who }) => who !== 'user')?.text || '', WORDS_CHARS) }))
       .filter(({ said }) => said).slice(0, MOST_WORDS);
-    if (data.mayWrite !== false && sessions.length && isOn() && !looks.has(one.key) && isDue(one.key, sessions)) {
+    const isFew = data.mayWrite === 'few';
+    few = few.filter((ms) => ms <= now() && now() - ms < FEW_MS);
+    if (data.mayWrite !== false && !(isFew && few.length >= FEW_MOST) && sessions.length && isOn() && !looks.has(one.key) && isDue(one.key, sessions)) {
       looks.add(one.key);
+      if (isFew) few.push(now());
       write(one, sessions).catch((err) => { log.warn(`[folder-texts] ${err.message}`); return 'failed'; }).then((how) => {
         looks.delete(one.key);
         registry.broadcast('folder-text', { folder: one.folder, how, text: isOn() ? shown(one.key) : null });
       });
     }
-    return { ok: true, words, isWriting: looks.has(one.key) };
+    return { ok: true, words, isWriting: looks.has(one.key), ...(isFew && { fullTillMs: few.length >= FEW_MOST ? few[0] + FEW_MS : 0 }) };
   }
 
   const newestOf = (sessions) => Math.max(...sessions.map(({ wordsMs }) => Number(wordsMs) || 0));

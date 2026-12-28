@@ -269,6 +269,19 @@ test('back in the grid the session that is on screen there has the keyboard, als
   assert.deepEqual(shown, ['b', 'a']);
 });
 
+test('from the messages back to the graph of the notes, the messages do not stay under it', async () => {
+  const { cut, load } = require('../test-support/source-cut');
+  for (const [display, wanted] of [['flex', ['memory', 'viewers away', 'pane', 'graph']], ['none', ['memory', 'graph']]]) {
+    const did = [];
+    await load(cut('public/view-history.js', 'async function showPastView(', 'const viewHistory = createViewHistory('), {
+      file: 'public/view-history.js',
+      globals: { closeCoveringViews() {}, clickTab: (name) => did.push(name), isViewShown: (el) => el.style.display !== 'none', jsonlViewer: { style: { display } },
+        hideAllViewers: () => did.push('viewers away'), showPaneAfterProject: () => did.push('pane'), openNoteGraph: () => did.push('graph') },
+    }).showPastView({ kind: 'graph' });
+    assert.deepEqual(did, wanted);
+  }
+});
+
 // --- The page of a workflow: the Agents page of its session, narrowed ---
 
 const flowView = (id, run) => ({ kind: 'agents', id: run ? `${id} ${run}` : id, sessionId: id, run: run || null });

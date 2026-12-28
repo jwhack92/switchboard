@@ -75,7 +75,7 @@ function writeFlow(run, session, i) {
 const card = ({ id }) => `#active-top #si-${id}`;
 const CARDS = `[...document.querySelectorAll('#active-top .active-cards > .session-item')]`;
 const PLACES = `(() => ${CARDS}.map((el) => { const at = el.getBoundingClientRect(); return [el.dataset.sessionId.slice(0, 4), at.top, at.height].map((n) => (typeof n === 'number' ? Math.round(n) : n)).join(); }))()`;
-const VIEW = `(() => ({ pressed: document.querySelector('.list-switch [aria-pressed="true"]').textContent, size: document.querySelector('.active-cards')?.dataset.size, isOpen: !!document.getElementById('others-list') }))()`;
+const VIEW = `(() => ({ pressed: document.querySelector('.list-switch:not(#note-kinds) [aria-pressed="true"]').textContent, size: document.querySelector('.active-cards')?.dataset.size, isOpen: !!document.getElementById('others-list') }))()`;
 const partOf = (session, part) => `document.querySelector(${q(`${card(session)} ${part}`)})`;
 
 async function runChecks(run, out, results) {
@@ -116,7 +116,7 @@ async function runChecks(run, out, results) {
     await picture();
     await page.click('.others-head', 'the line again');
     await page.waitFor('it to be closed', `!document.querySelector('#others-list')`);
-    if (await page.eval(`document.querySelectorAll('.list-switch button').length`) !== 2) throw new Error('there are no two buttons');
+    if (await page.eval(`document.querySelectorAll('.list-switch:not(#note-kinds) button').length`) !== 2) throw new Error('there are no two buttons');
   });
 
   await check('two that run are large cards, with what each says, its place and its context', async () => {

@@ -89,7 +89,7 @@ const CARDS = `(async () => {
     actives: listed.filter(({ session }) => !session.archived && !Attempts.holds(session) && (activePtyIds.has(session.sessionId) || isSessionSetAside(session.sessionId) || responseReadySessions.has(session.sessionId))).map(({ session }) => session.sessionId),
     pinned: listed.filter(({ session }) => session.starred && (!session.archived || showArchived) && !Attempts.holds(session) && !isBehind(session)).map(({ session }) => session.sessionId),
     belongs: listed.filter(({ session }) => isListedAbove({ ...session, starred: 0 })).map(({ session }) => session.sessionId),
-    isAll: filtered || ActiveTop.isOthersOpen(), pressed: document.querySelector('.list-switch [aria-pressed="true"]')?.dataset.view || '',
+    isAll: filtered || ActiveTop.isOthersOpen(), pressed: document.querySelector('.list-switch:not(#note-kinds) [aria-pressed="true"]')?.dataset.view || '',
     size2: !box ? '' : filtered || ActiveTop.isOthersOpen() ? 'line' : ActiveModel.planOf({ availablePx: sidebarContent.clientHeight, pinned: document.getElementById('pinned-top')?.firstElementChild.children.length, linePx: sidebarContent.clientWidth <= 300 ? 40 : 28,
       // The least that each takes: its name, two lines, and its context.
       cards: [...box.children].map((el) => { const px = (name) => Number(el.style.getPropertyValue(name)) || 1;
