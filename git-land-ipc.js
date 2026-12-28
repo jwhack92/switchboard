@@ -59,6 +59,7 @@ function registerGitLandIpc({ ipcMain, log, projects, sessionFolders, worktrees,
       if (action === 'stop-fetch') { main.stop(by); return { ok: true }; }
       if (!Object.hasOwn(actions, action)) throw new Error('Unknown action');
       folder = folderOf(place);
+      if (typeof place?.projectId === 'string' && typeof place.session !== 'string' && typeof place.folder !== 'string') await projects.mustBeOnScreen(place.projectId, place.folderPath);
       const answer = await actions[action](folder, by, ...args);
       if (CHANGES.has(action)) told(event, folder, { wide: true });
       return { ok: true, ...answer };

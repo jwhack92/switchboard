@@ -792,7 +792,7 @@ contextBridge.exposeInMainWorld('api', {
   readFileForPanel: (filePath, options) => ipcRenderer.invoke('read-file-for-panel', filePath, options),
   // Main refuses a save to a file it never surfaced (save-containment.js), so
   // this fails with an explanatory error rather than writing an arbitrary path.
-  saveFileForPanel: (filePath, content, base) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base),
+  saveFileForPanel: (filePath, content, base, repo) => ipcRenderer.invoke('save-file-for-panel', filePath, content, base, repo),
   watchFile: (filePath) => ipcRenderer.invoke('watch-file', filePath),
   unwatchFile: (filePath) => ipcRenderer.invoke('unwatch-file', filePath),
   // Main opens types that only show something, by the real file behind a link

@@ -432,7 +432,7 @@ test('main looks the folder up, keeps the pull request for known sessions and te
   let changes = 0;
   registerPullMakeIpc({
     ipcMain: { handle: (name, f) => { handlers[name] = f; } }, log: { info() {} },
-    projects: { attachedFolder: () => ({ path: '/w/project' }) },
+    projects: { attachedFolder: () => ({ path: '/w/project' }), mustBeOnScreen: async () => {} },
     cachedFolder: (id) => ({ a: '/w/a', share: '//host/x' })[id], liveFolder: () => null, isSession: (id) => id === 'a' || id === 'b',
     made: { ofBranch: () => null, add: (pull, ids) => { added.push([pull, ids]); return true; } }, keptOf: () => null,
     changed: () => { changes += 1; }, told: (_event, folder) => told.push(folder),
