@@ -60,7 +60,13 @@
     return kept;
   }
 
-  const api = { withShown, moved, trimmed };
+  /** Which of these boxes, { top, bottom } each, is nearest to that height. The first of two that are as near. */
+  function nearest(boxes, y) {
+    const far = boxes.map(({ top, bottom }) => Math.max(top - y, y - bottom, 0));
+    return far.indexOf(Math.min(...far));
+  }
+
+  const api = { withShown, moved, trimmed, nearest };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window === 'undefined') return;
 
@@ -125,11 +131,19 @@
   const inCards = (row) => !!row?.closest('.active-cards');
   const canPlace = (row) => !!row?.matches(ROW) && list.contains(row) && (inCards(row) || (isOn() && !row.closest(OLDER)));
 
+  // Between the cards of a project the color of its box is seen: there the nearest card counts.
+  const besideCards = (on, from) => on === from.parentElement || (!!on && on === from.closest('.card-group'));
+  function cardAt(from, y) {
+    const rows = [...from.parentElement.children].filter((row) => row.matches(ROW));
+    return rows[nearest(rows.map((row) => row.getBoundingClientRect()), y)];
+  }
+
   /** Marks where it would go. A session stays in its group: no other folder or state can be given to it. */
   function over(id, x, y) {
     const from = list.querySelector(`.session-item[data-session-id="${CSS.escape(id)}"]`);
     // The pointer is captured, so the page has to say what it is over.
-    const row = canPlace(from) ? document.elementFromPoint(x, y)?.closest(ROW) : null;
+    const on = canPlace(from) ? document.elementFromPoint(x, y) : null;
+    const row = on?.closest(ROW) || (inCards(from) && besideCards(on, from) ? cardAt(from, y) : null);
     const box = row && row !== from && row.parentElement === from.parentElement ? row.getBoundingClientRect() : null;
     mark(box && { row, after: y > box.top + box.height / 2 });
   }

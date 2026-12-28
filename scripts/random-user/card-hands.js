@@ -14,8 +14,8 @@ const { word, SESSIONS } = require('./steps');
 
 const FLOWS = ['paint-the-gate', 'read-the-tides', 'check-the-lamps'];
 
-/** What a card says without its times, which go on by themselves: "Working 8m" and "Finished 3m ago". */
-const timeless = (text) => text.replace(/\s*\d+\s*(?:s|m|h|d|mo|y|min)\b(?: ago)?/g, '').replace('Just finished', 'Finished').trim();
+/** What a card says without its times, which go on by themselves: "Working 8m", "Idle 2h" and "Finished 3m ago". */
+const timeless = (text) => text.replace(/\s*\d+\s*(?:s|m|h|d|w|mo|y|min)\b(?: ago)?/g, '').replace('Just finished', 'Finished').trim();
 
 /** A promise, for the page: null while the list is not on screen, else what is on top, what is below, and what each card says and should say. */
 const CARDS = `(async () => {

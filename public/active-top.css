@@ -78,6 +78,7 @@
 .card-group.drop-before::after { top: -6px; }
 .card-group.drop-after::after { bottom: -6px; }
 /* Of a dragged session the line is in the gap between two cards. */
+#sidebar-content .active-cards .card:is(.drop-before, .drop-after)::after { background: var(--c-accent-82); }
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.drop-before::after { top: calc(-1 * var(--over) + 1px); }
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.drop-after::after { bottom: calc(-1 * var(--over) + 1px); }
 .active-cards:not([data-size="large"], [data-size="two"]) .card-group.drop-before::after { top: 0; }
@@ -177,7 +178,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: var(--title, 1);
 }
-.card-ruler { position: absolute; top: 0; left: 0; visibility: hidden; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; pointer-events: none; }
+.card-ruler { position: absolute; top: 0; left: 0; visibility: hidden; transition-property: none; /* it is read at once */ font-size: 13px; line-height: 18px; overflow-wrap: anywhere; pointer-events: none; }
 .card-ruler.is-title { display: block; --side-gap: 0px; }    /* its --side has the gap in it */
 #sidebar-content .active-cards[data-size="large"] .card-more { margin: 0 var(--pad); padding-bottom: 7px; }
 .active-cards[data-size="large"] :is(.card-place, .card-flows) { display: none; }
@@ -194,6 +195,9 @@
 .card-now .card-label { background: color-mix(in srgb, var(--c-busy-78) 24%, transparent); color: var(--c-busy-78); }
 .card-words { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; color: var(--c-quiet-78c); overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: var(--row-lines, 1); }
 .card-now .card-words { color: var(--c-text-100); }
+/* What waits for the user. Softer than "Needs you": nothing stands still in the middle of a turn. */
+.card-next.is-yours .card-label { background: color-mix(in srgb, var(--c-waiting-77c) 20%, transparent); color: var(--c-waiting-77c); }
+.card-next.is-yours .card-words { color: var(--c-text-100); }
 
 /* A workflow lies deeper than the card. Its bar is short, with the numbers right beside it. */
 .card-flow { position: relative; margin-top: 7px; padding: 5px 9px 7px; border-radius: 6px; background: var(--c-cards-inset); }

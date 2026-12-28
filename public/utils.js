@@ -49,6 +49,8 @@ function encodeProjectPath(projectPath) {
 
 function cleanDisplayName(name) {
   if (!name) return name;
+  // Begun with a command that only sets something: nothing was asked yet, and "/login login" says nothing.
+  if (/^\s*(?:<command-message>[^<]*<\/command-message>\s*)?<command-name>\/(?:login|logout|clear|effort|model|mcp|config|status|usage|cost|context|help|ide|fast|permissions|hooks|agents|plugin|doctor|memory|color|theme|vim|terminal-setup|autocompact|output-style|reload-plugins|reload-skills|remote-control|rename|resume|exit|privacy-settings|statusline|release-notes|upgrade)<\/command-name>/.test(name)) return 'New session';
   const prefix = 'Implement the following plan:';
   if (name.startsWith(prefix)) name = name.slice(prefix.length).trim();
   // Strip XML/HTML-like tags (e.g. <command>, </message>, <system-reminder>)

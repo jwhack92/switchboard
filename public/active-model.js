@@ -293,7 +293,7 @@
   const PILLS = ['error', 'limit', 'aside', 'unsent'];
 
   /**
-   * The state in words, with its time: 'Working 8m', 'Finished 3m ago'. '' where the pill says it.
+   * The state in words, with its time: 'Working 8m', 'Finished 3m ago', 'Idle 2h'. '' where the pill says it.
    *   pill      pillFor() of session-state.js
    *   sinceMs   when its turn began; usedMs: when it was last used
    *   ago(ms)   '3m'
@@ -305,7 +305,7 @@
     if (st.behind) return 'Agents at work';
     if (st.state === 'running' || st.state === 'long') return sinceMs && nowMs - sinceMs >= 60000 ? `Working ${ago(sinceMs, nowMs)}` : 'Working';
     if (st.state === 'ready') return !usedMs ? 'Finished' : nowMs - usedMs < 60000 ? 'Just finished' : `Finished ${ago(usedMs, nowMs)} ago`;
-    if (st.state === 'idle') return 'Idle';
+    if (st.state === 'idle') return usedMs && nowMs - usedMs >= 60000 ? `Idle ${ago(usedMs, nowMs)}` : 'Idle';
     return st.state ? upper(st.state) : 'Ended';
   }
 
@@ -331,6 +331,14 @@
    *   overMs   when the session was last seen to rest: a text from before that is about work that is done
    */
   const nowOf = (st, text, overMs = 0) => (phaseOf(st) === 'works' && !(overMs > text?.atMs) && text?.now || '');
+
+  /**
+   * Whether it rests and what comes next is for the user: a decision, an answer, something to do.
+   *   promptMs   when the user last sent something: a text from before that was answered with it
+   *   overMs     as in nowOf()
+   */
+  const isYours = (st, text, { promptMs = 0, overMs = 0 } = {}) => !!text?.isYours && !!text.next && ['ready', 'idle'].includes(st.state)
+    && !st.behind && phaseOf(st) === 'over' && !(Math.max(promptMs, overMs) > text.atMs);
 
   const HOUR = 3600000;
   /**
@@ -402,7 +410,7 @@
   const agentsText = (st) => (st.agents > 0 ? count(st.agents, 'agent') : '');
 
   const api = {
-    planOf, pxOf, linesGuessed, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, groupsOf, moveSession, moveGroup, othersLabel, foundText, stateWords, stateParts, saysOf, askedOf, flowsText, flowText, flowTokens, spanText, agentsText, WORDS_MOST,
+    planOf, pxOf, linesGuessed, linesFor, huesOf, phaseOf, nowOf, isYours, textInTime, orderOf, groupsOf, moveSession, moveGroup, othersLabel, foundText, stateWords, stateParts, saysOf, askedOf, flowsText, flowText, flowTokens, spanText, agentsText, WORDS_MOST,
   };
   if (typeof window !== 'undefined') window.ActiveModel = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

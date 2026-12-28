@@ -28,9 +28,18 @@ test('the rules can be an argument on every system, and say what must not happen
 
 test('one JSON object counts, everything else is dropped', () => {
   const answer = { where: 'The gate is blue.', now: 'Paints the hinges.', next: '' };
-  assert.deepEqual(readText(JSON.stringify(answer), { isOver: false }), { where: 'The gate is blue.', now: 'Paints the hinges', next: '' });
-  assert.deepEqual(readText(`\`\`\`json\n${JSON.stringify(answer)}\n\`\`\``, { isOver: true }), { where: 'The gate is blue.', now: '', next: '' });
+  const not = { isYours: false };
+  assert.deepEqual(readText(JSON.stringify(answer), { isOver: false }), { where: 'The gate is blue.', now: 'Paints the hinges', next: '', ...not });
+  assert.deepEqual(readText(`\`\`\`json\n${JSON.stringify(answer)}\n\`\`\``, { isOver: true }), { where: 'The gate is blue.', now: '', next: '', ...not });
   for (const raw of ['', 'Sure! {"where":"x"}', `${JSON.stringify(answer)} and more`, '[]', '"x"', 'null', '{"where":""}', '{"where":5,"now":"x"}', '{"now":"x"}']) assert.equal(readText(raw, { isOver: false }), null, raw);
+});
+
+test('next is for the user only when the answer says so and the turn is over, and an offer to help is no next step', () => {
+  const read = (more, isOver = true) => { const { next, isYours } = readText(JSON.stringify({ where: 'x', now: '', next: 'Your choice of a color', who: 'reader', ...more }), { isOver }); return [next, isYours]; };
+  assert.deepEqual([read({}), read({ who: ' Reader ' }), read({ who: 'assistant' }), read({ who: 5 }), read({ who: undefined })].map(([, isYours]) => isYours), [true, true, false, false, false]);
+  assert.deepEqual([read({}, false), read({ next: '' })], [['Your choice of a color', false], ['', false]]);
+  for (const next of ['What would you like to work on?', 'What do you want to do next', 'How can I help?', 'Anything else?', 'What should we do today?']) assert.deepEqual(read({ next }), ['', false], next);
+  for (const next of ['What to do about pier 5', 'What should we do about pier 5?', 'Whether to work on the gate', 'What color you want']) assert.deepEqual(read({ next }), [next, true], next);
 });
 
 test('the lengths are cut at a word, control characters and secrets go', () => {
@@ -40,6 +49,6 @@ test('the lengths are cut at a word, control characters and secrets go', () => {
   assert.equal(text.next, 'Use api_key=[hidden] now');
   // Like a real answer that was cut in the middle, in two of its lines, while the card had room for them.
   const long = { where: 'The summaries are checked and repaired, and 144 marked lines are corrected too. The large check has done 318 of 1,126 groups, with corrections as it goes.', now: '', next: 'Restart the app and turn on the weekly check after the large one' };
-  assert.deepEqual(readText(JSON.stringify(long), { isOver: true }), long);
+  assert.deepEqual(readText(JSON.stringify(long), { isOver: true }), { ...long, isYours: false });
   assert.deepEqual([cutWords('one two', 7), cutWords('one two three', 8), cutWords('eleven, twelve', 9)], ['one two', 'one two\u2026', 'eleven\u2026']);
 });

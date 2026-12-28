@@ -84,6 +84,11 @@ test('moved: before or after another one; nothing happens for one that is not th
   for (const [id, over] of [['a', 'a'], ['x', 'a'], ['a', 'x']]) assert.equal(H.moved(abc, id, over, true), abc);
 });
 
+test('between two cards the nearest one counts, and over the first and under the last these', () => {
+  const cards = [{ top: 10, bottom: 50 }, { top: 55, bottom: 90 }];
+  assert.deepEqual([0, 30, 51, 52.5, 54, 70, 200].map((y) => H.nearest(cards, y)), [0, 0, 0, 0, 1, 1, 1]);
+});
+
 test('trimmed: what is in the list stays, the ones that are gone go first', () => {
   const worth = (id) => ({ g: 0, o: 1, l: 2 })[id[0]];
   const ids = ['l1', 'g1', 'o1', 'g2', 'o2', 'l2'];

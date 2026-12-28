@@ -893,6 +893,7 @@ body { display: flex; flex-direction: column; }
 }
 #sidebar-countline button:hover { text-decoration: underline; }
 #sidebar-countline [data-part="attention"] { color: var(--c-waiting-77); font-weight: 600; }
+#sidebar-countline [data-part="yours"] { color: var(--c-waiting-77c); font-weight: 500; }
 #sidebar-countline [data-part="error"] { color: var(--c-failed-73); font-weight: 600; }
 
 #sidebar-content .project-group {

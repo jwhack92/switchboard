@@ -1,5 +1,5 @@
 'use strict';
-// card-texts.js: where each session stands, written by a small model for its card: { where, now, next }.
+// card-texts.js: where each session stands, written by a small model for its card: { where, now, next, isYours }.
 //
 // A page says which sessions have a card on screen, and only for those a text is written, one at a time for the
 // whole app. Nothing else asks for one. What is looked at is the state: the turn is over, or the user sent
@@ -38,11 +38,14 @@ const MOST_STATES = 400;
 
 const isText = (value) => typeof value === 'string';
 
-/** What was kept, as far as it can be read: [[id, { where, now, next, atMs, wordsMs }]], the oldest first. No turn of before the start goes on. */
+/**
+ * What was kept, as far as it can be read: [[id, { where, now, next, isYours, atMs, wordsMs }]], the oldest first. No turn of
+ * before the start goes on. One of an older version does not know whose turn it is: its words count as new, for one more text.
+ */
 function keptTexts(stored) {
   return (Array.isArray(stored) ? stored : [])
     .filter((one) => one && isText(one.id) && isText(one.where) && isText(one.now) && isText(one.next) && Number.isFinite(one.atMs))
-    .map(({ id, where, next, atMs, wordsMs }) => [id, { where, now: '', next, atMs, wordsMs: Number(wordsMs) || 0 }]).slice(-MOST_KEPT);
+    .map(({ id, where, next, isYours, atMs, wordsMs }) => [id, { where, now: '', next, isYours: isYours === true, atMs, wordsMs: typeof isYours === 'boolean' && Number(wordsMs) || 0 }]).slice(-MOST_KEPT);
 }
 
 /**
@@ -223,7 +226,9 @@ function createCardTexts({
     failures = 0;
     Object.assign(state, { tries: 0, triedMs: 0, hopeless: 0, laterMs: 0 });
     if (state.sentMs === sentMs) state.sentMs = 0; // else another message came meanwhile
-    keep(id, { ...text, atMs: now(), wordsMs });
+    // Answered while it was written: then nobody waits any more.
+    const isYours = text.isYours && wasOver && !mayBeInTurn(entryOf(id)) && state.sinceMs === sinceMs;
+    keep(id, { ...text, isYours, atMs: now(), wordsMs });
     tell(id);
   }
 
@@ -262,7 +267,7 @@ function createCardTexts({
 
   // --- What is kept ---
 
-  const shown = ({ where, now: at, next, atMs }) => ({ where, now: at, next, atMs });
+  const shown = ({ where, now: at, next, isYours, atMs }) => ({ where, now: at, next, isYours, atMs });
   /** Turned off, no page is told of one. It is kept, and is there when it is turned on again. */
   const tell = (id) => { if (chosen().isOn) registry.broadcast('card-text', { sessionId: id, ...shown(texts.get(id)) }); };
 
@@ -336,7 +341,7 @@ function createCardTexts({
 
   return {
     cards, signals, noteTranscript, settingsSaved, askOther,
-    /** What is kept of a session, whether it has a card or not: { where, now, next, atMs }, or null. */
+    /** What is kept of a session, whether it has a card or not: { where, now, next, isYours, atMs }, or null. */
     kept: (id) => (chosen().isOn && texts.has(id) ? shown(texts.get(id)) : null),
     isOn: () => chosen().isOn,
     /** A window can be seen again, or not any more. */
