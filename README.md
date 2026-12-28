@@ -37,7 +37,7 @@ On a Mac, use `Cmd` for `Ctrl`.
 4. **See what happened while you were away.** `Ctrl+Shift+S` shows what each session did since you last looked at it.
 5. **Use a text again.** `Ctrl+Shift+E` puts a saved prompt, a command or a skill at the prompt of the session.
 6. **Tell all of them something.** `Ctrl+Shift+Y` sends one message to all running sessions, each when it can take it.
-7. **Look at what changed.** **Changed files** in the terminal header lists the files of a session. The Git tab of a project has all changes, and commits them.
+7. **Look at what changed.** **Changed files** in the terminal header lists the files of a session. The **Changes** icon over the list has what is not committed in all your folders, and commits it.
 8. **Watch several at once.** `Ctrl+Shift+G` shows the open sessions as a grid. `Ctrl+Shift+N` opens another window.
 9. **Find an old conversation.** The box above the list finds words in all of them. **Message history** in the menu of a session shows one without starting it.
 10. **Stop for today.** Quitting asks first when a session still works. The next start offers to reopen your sessions.
@@ -170,14 +170,14 @@ On a Mac, use `Cmd` for `Ctrl` unless the Mac column says otherwise. "–" means
 | `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+A` | | Cut, copy, paste, select all | Editors, text fields |
 | `Ctrl+click`, `F12` | `Cmd+click`, `F12` | Open the file that is named there, or at the cursor | Editors |
 | `Ctrl+J` | | Go to symbol: a function, class or heading of the file. `Esc` goes back | Editors, previews |
-| `F5` | same | Read the changes, the history or the worktrees again | Git tab of a project, and the Git history of a session |
-| `N`, `P` | same | Next, previous change | Changes, on the Git tab of a project |
+| `F5` | same | Read the changes, the history or the worktrees again | Changes, Git tab of a project, Git history of a session |
+| `N`, `P` | same | Next, previous change | Changes, also on the Git tab of a project |
 | `F7`, `Shift+F7` | same | Next, previous change | A diff that a session shows next to its terminal |
-| `O` | same | Open the file at this change | Changes, on the Git tab of a project |
-| `E` | same | Edit the file in its diff, at this line. `Esc` goes back | Changes, on the Git tab of a project |
-| `T` | same | Take back this change: the file gets the lines from before | Changes, on the Git tab of a project |
-| `R` | same | Mark the file as reviewed, or take the mark off | Changes, on the Git tab of a project |
-| `S` | same | Stage the file; take it out of the index again | Changes, on the Git tab of a project |
+| `O` | same | Open the file at this change | Changes, also on the Git tab of a project |
+| `E` | same | Edit the file in its diff, at this line. `Esc` goes back | Changes, also on the Git tab of a project |
+| `T` | same | Take back this change: the file gets the lines from before | Changes, also on the Git tab of a project |
+| `R` | same | Mark the file as reviewed, or take the mark off | Changes, also on the Git tab of a project |
+| `S` | same | Stage the file; take it out of the index again | Changes, also on the Git tab of a project |
 | `Ctrl+Enter` | | Commit what is staged | Commit message in Changes |
 | `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Ctrl+A` | `Shift+Up`, `Shift+Down`, `Ctrl+Space`, `Cmd+A` | Select up to a file, one more, all. `Escape` selects none | List of files in Changes |
 | `Up`, `Down`, `Home`, `End` | same | Go through the files and folders. `Enter` shows a file | List of files in Changes |

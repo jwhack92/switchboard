@@ -41,7 +41,7 @@ function folder(t) {
 }
 
 /** The thread and main's half of it, without a second thread. sessions: id -> { cwd, projectId, running }. */
-function boot(t, { keyFor = fileKey } = {}) {
+function boot(t, { keyFor = fileKey, admit } = {}) {
   const root = folder(t);
   const h = { root, sent: [], sessions: {}, folders: [], workers: 0, posts: [], commitReads: 0 };
   const projectsDir = path.join(root, 'projects');
@@ -63,7 +63,7 @@ function boot(t, { keyFor = fileKey } = {}) {
     git: { worktrees: git.worktrees, lastCommits: (...a) => { h.commitReads++; return git.lastCommits(...a); } },
     projectFolder: (id, folderPath) => { if (!h.folders.some((f) => f.projectId === id && f.path === folderPath)) throw new Error('not attached'); return folderPath; },
     allSessions: () => Object.entries(h.sessions).map(([sessionId, s]) => ({ sessionId, folder: 'F', projectPath: s.cwd, modified: iso(NOW) })),
-    runningIds: running, projectOf: (id) => h.sessions[id]?.projectId || null, allFolders: () => h.folders,
+    runningIds: running, projectOf: (id) => h.sessions[id]?.projectId || null, allFolders: () => h.folders, admit,
   });
   h.write = (id, text, agent = '') => {
     const relative = path.join('F', id + (agent && path.join('/', 'subagents', agent)) + '.jsonl');
@@ -118,11 +118,12 @@ test('changed, renamed, deleted and new files name their sessions, the last one 
   await assert.rejects(h.by.ask(h.page, 'p', h.root, {}), /not attached/);
 });
 
-test('for files of no project: the repository most of them are in, or none', needsGit, async (t) => {
-  const h = boot(t);
+test('for files of no project: the repository most of them are in, when it is known from a session, or none', needsGit, async (t) => {
+  const h = boot(t, { admit: async (top) => (/loose/.test(top) ? null : { id: `folder:${top}`, path: top }) });
   const [one, two] = ['one', 'two'].map((name) => makeRepo(h.root, name, { 'a.txt': TEXT, 'sub/b.txt': TEXT }));
   const [x, y, z] = [path.join(one, 'a.txt'), path.join(two, 'a.txt'), path.join(two, 'sub', 'b.txt')];
-  assert.deepEqual(await h.by.repoOf([x, y, z]), { folderPath: two, inside: [y, z] });
+  assert.deepEqual(await h.by.repoOf([x, y, z], A), { projectId: `folder:${two}`, folderPath: two, inside: [y, z] });
+  assert.deepEqual(await boot(t).by.repoOf([x]), { unknown: true });
   assert.equal(await h.by.repoOf([path.join(h.root, 'loose.txt')]), null);
   assert.equal(await h.by.repoOf('nonsense'), null);
 });
@@ -159,6 +160,25 @@ test('a change that was committed is not in the list any more, so it does not co
   write(repo, 'a.txt', 'by a shell\n');
   assert.deepEqual(await h.ask(repo), { 'b.txt': [A] });
   assert.equal(h.warned, undefined);
+});
+
+test('for the list of all folders: the last session of each file, of those used since the oldest change alone', needsGit, async (t) => {
+  const h = boot(t);
+  const [one, two] = ['one', 'two'].map((name) => makeRepo(h.root, name, { 'a.txt': TEXT, 'b.txt': TEXT }));
+  h.sessions = { [A]: { cwd: one }, [B]: { cwd: one }, [C]: { cwd: two } };
+  h.write(A, done('1', 'Edit', path.join(one, 'a.txt'), NOW - 5 * MIN) + done('2', 'Edit', path.join(one, 'b.txt'), NOW - 5 * MIN));
+  h.write(B, done('3', 'Edit', path.join(one, 'a.txt'), NOW - MIN));
+  h.write(C, done('4', 'Edit', path.join(two, 'a.txt'), NOW - MIN));
+  const files = ['a.txt', 'b.txt'].map((name) => ({ path: name, oldPath: null }));
+  const ask = async (root, more) => Object.fromEntries((await h.by.whoChanged({ root, roots: [root], head: gitIn(root, 'rev-parse', 'HEAD').trim(), files, sinceMs: NOW - MIN, max: 15, ...more })).by.map(([name, list]) => [name, list[0].sessionId]));
+  assert.deepEqual([await ask(one), await ask(two)], [{ 'a.txt': B, 'b.txt': A }, { 'a.txt': C }]);
+  gitIn(one, 'add', 'a.txt');
+  write(one, 'a.txt', 'taken\n');
+  gitIn(one, 'commit', '-q', '-m', 'Take a', 'a.txt');
+  assert.deepEqual(await ask(one), { 'b.txt': A }, 'a change that is committed does not count');
+  assert.deepEqual(await h.by.whoChanged({ root: one, roots: [one], head: '', files, sinceMs: NOW + 5 * MIN, max: 15 }), { by: [], ids: [] });
+  assert.deepEqual((await h.by.changedIn(A)).sort(), [path.join(one, 'a.txt'), path.join(one, 'b.txt')]);
+  assert.deepEqual(await h.by.changedIn('nobody'), []);
 });
 
 test('a repository without a commit', needsGit, async (t) => {

@@ -206,6 +206,7 @@ function switcherActions(here) {
     { also: 'overview', shortcut: view === 'session' && !covered ? AppKeys.label('grid') : '' });
   add(view !== 'settings' || covered || window._settingsOf?.scope === 'project', 'settings', 'Open Global settings', onPage(() => openSettingsViewer('global')), { also: 'global preferences options' });
   add(view !== 'stats' || covered, 'stats', 'Open Stats', onPage(showStats), { also: 'statistics usage tokens activity' });
+  add(view !== 'changes' || covered, 'changes', 'Open Changes', onPage(() => window.ChangesPage.open()), { also: 'git uncommitted diff review commit' });
   add(true, 'note-graph', 'Graph of the notes and their links', onPage(() => { clickTab('memory'); openNoteGraph(); }), { also: 'map network connections agent files' });
   add(!!window.AskPage && (view !== 'ask' || covered), 'ask', 'Ask the knowledge base', () => window.AskPage.open(), { also: 'question answer notes search wiki documentation', shortcut: AppKeys.label('ask') });
   add(!processView, 'processes', 'Processes: what is still open, memory and CPU', onPage(openProcessView), { also: 'show stop close end of day uncommitted' });

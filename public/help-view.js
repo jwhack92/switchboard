@@ -125,8 +125,8 @@ const helpKey = (e) => ({ help: 'news', 'help-keys': 'keys' }[AppKeys.actionOf(e
       run: () => openFileBrowser(sessionOnScreen(), '', { focus: true }),
     },
     'git-changes': {
-      needs: () => (gitProject() ? '' : 'Needs a project with a folder'),
-      run: () => showGitView('changes'),
+      needs: () => '',
+      run: () => window.ChangesPage.open(),
     },
     'git-worktrees': {
       needs: () => (gitProject() ? '' : 'Needs a project with a folder'),

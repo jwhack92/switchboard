@@ -10,6 +10,7 @@
 // Depends on globals, at a click or a key: activeTab, cachedPlans, searchInput, runSearch, sessionMap,
 // jsonlViewer, jsonlViewerBody, statsViewer, settingsViewer (app.js), isViewShown (view-history.js),
 // isDialogOpen (dialogs.js), GitPageMenu (git-page-menu.js), AgentsPage (agents-page.js), AskPage (ask-page.js),
+// ChangesPage (changes-page.js),
 // historyAgents (history-agents.js), historyPage, showJsonlViewer (jsonl-viewer.js), historyGrow
 // (history-grow.js), historySay (history-read.js), loadStats (stats-view.js), renderPlans,
 // loadMemories (plans-memory-view.js).
@@ -66,6 +67,7 @@
   /** What reads the page on screen again, or null. */
   function run() {
     if (isViewShown(settingsViewer) || root.AskPage?.isOpen() || root.FolderPage?.isOpen()) return null;
+    if (root.ChangesPage?.isOpen()) return root.ChangesPage.project() ? null : root.ChangesPage.refresh; // with a folder: git-page-menu.js
     if (isViewShown(jsonlViewer)) return root.AgentsPage?.isOpen() || historyAgents.shown().agentKey ? null : readHistoryOn;
     if (activeTab === 'stats') return isViewShown(statsViewer) ? loadStats : null;
     return activeTab === 'plans' || activeTab === 'memory' ? () => readListAgain(activeTab) : null;

@@ -1285,6 +1285,7 @@ function clearSearch() {
     if (activeTab === 'sessions' && typeof ListPlace !== 'undefined') ListPlace.searchEnded();
   } else if (activeTab === 'plans') renderPlans(cachedPlans);
   else if (activeTab === 'memory') renderMemories();
+  else if (activeTab === 'changes') window.ChangesPage.draw();
 }
 
 searchClear.addEventListener('click', () => {
@@ -1325,6 +1326,7 @@ async function runSearch() {
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = null;
   const tab = activeTab;
+  if (tab === 'changes') { window.ChangesPage.draw(); return; } // it has all of them here
   const type = SEARCH_TYPES[tab];
   const query = searchInput.value.trim();
   if (!type) return;
@@ -2445,6 +2447,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     plansContent.style.display = 'none';
     statsContent.style.display = 'none';
     memoryContent.style.display = 'none';
+    if (leftTab === 'changes') window.ChangesPage.hideTab();
+    searchTitlesToggle.hidden = tabName === 'changes'; // it has no texts to leave out
     sessionFilters.style.display = 'none';
     searchBar.style.display = 'none';
     showNoteGraphButton(tabName === 'memory');
@@ -2475,6 +2479,10 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         if (typeof renderProjectList === 'function') renderProjectList();
         if (typeof showProjectHome === 'function') showProjectHome();
       }
+    } else if (tabName === 'changes') {
+      searchBar.style.display = '';
+      searchInput.placeholder = 'Search changes…';
+      window.ChangesPage.showTab();
     } else if (tabName === 'plans') {
       searchBar.style.display = '';
       searchInput.placeholder = 'Search plans…';

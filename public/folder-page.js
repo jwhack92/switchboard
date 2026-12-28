@@ -61,10 +61,11 @@
 
     at.title = el('h1', 'folder-name', { textContent: name, dir: 'auto' });
     at.git = button('folder-link', 'Git history', () => showGit(at), { hidden: true, title: 'The commits and branches of this folder' });
+    at.changes = button('folder-link', '', () => void window.ChangesPage.open(at.changed), { hidden: true, title: 'The files of this repository that are not committed' });
     at.files = button('folder-link', 'Files', () => showFiles(at), { title: 'The files of this folder, beside this page' });
     at.top = el('header', 'folder-top', {},
       at.title,
-      el('div', 'folder-where', {}, el('span', 'folder-path', { textContent: folder, dir: 'ltr' }), at.files, at.git));
+      el('div', 'folder-where', {}, el('span', 'folder-path', { textContent: folder, dir: 'ltr' }), at.files, at.git, at.changes));
 
     at.note = el('span', 'folder-note', { role: 'status' });
     at.lines = el('div', 'folder-lines');
@@ -307,6 +308,14 @@
     const branch = session && await quiet(window.api.sessionBranch(session.sessionId));
     if (at === page) at.git.hidden = !branch;
   }
+  /** How many files are not committed, of the whole repository: the page Changes shows them all. */
+  async function lookForChanges(at) {
+    const found = await quiet(window.api.folderChanges(at.folder));
+    if (at !== page) return;
+    at.changed = found?.count ? { projectId: found.id, folderPath: found.path } : null;
+    at.changes.textContent = found?.count ? `Changes (${window.ChangesPageModel.filesText(found.count)})` : '';
+    at.changes.hidden = !at.changed;
+  }
   function showGit(at) {
     const session = sessionForGit(at);
     if (session) openPanelOver({ sessionId: null, title: `Git history of ${at.name}`, view: () => createGitGraphView({ sessionId: session.sessionId }) });
@@ -357,6 +366,7 @@
     const at = page;
     void ask(at).then(() => at === page && look(at));
     void lookForGit(at);
+    void lookForChanges(at);
     if (at.query) void find(at);
   }
 

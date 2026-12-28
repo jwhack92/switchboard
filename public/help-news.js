@@ -28,6 +28,7 @@ const HELP_NEWS_GROUPS = [
 
 const HELP_NEWS = [
   { title: '27 December 2026, 19:30', entries: [
+    { id: 'changes-page', group: 'git', text: 'See all that is not committed, in every folder of your sessions, and review, stage and commit it in one place.', where: 'The Changes icon over the list. Review opens it too, and no longer asks for a project', show: 'git-changes', also: 'uncommitted diff worktree repository discard dirty' },
     { id: 'links-blue', group: 'terminal', text: 'See which names in a terminal open something: they are blue, whoever wrote them.', where: 'File and folder names in a terminal. Text that has a color of its own keeps it, as in a diff', also: 'link click path underline' },
   ] },
   { title: '27 December 2026, 14:00', entries: [
