@@ -134,7 +134,8 @@ async function runChecks(run, out, results) {
 
   await check('the arrow keys open a group and a note', async () => {
     await page.eval('searchInput.focus()');
-    for (let i = 0; i < 6 && !await focusedRow(); i++) await press('Tab');
+    for (let i = 0; i < 15 && !await focusedRow(); i++) await press('Tab'); // the kinds are on the way
+    if (!await focusedRow()) throw new Error('Tab does not lead from the search to the list');
     await goToRow('group kb:' + run.kb);
     await press('ArrowRight');
     await page.waitFor('what was left out', 'document.getElementById("memory-content").innerText.includes("Left out: 1 file over 2 MB.")');
