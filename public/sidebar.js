@@ -186,17 +186,23 @@ function addHeaderButtons(header, project, { worktree = false } = {}) {
     header.appendChild(scheduleBtn);
   }
 
-  const button = (className, title, html) => {
-    const btn = document.createElement('button');
-    btn.className = className;
-    btn.title = title;
-    btn.setAttribute('aria-label', title);
-    stampHtml(btn, html);
-    header.appendChild(btn);
-  };
-  if (!worktree) button('project-page-btn', 'Open project page', ICONS.page(14));
-  button('project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
-  button('project-more-btn', 'More actions', PICONS.dots(14));
+  if (!worktree) addHeaderButton(header, 'project-page-btn', 'Open project page', ICONS.page(14));
+  addNewAndMore(header, { worktree });
+}
+
+function addHeaderButton(header, className, title, html) {
+  const btn = document.createElement('button');
+  btn.className = className;
+  btn.title = title;
+  btn.setAttribute('aria-label', title);
+  stampHtml(btn, html);
+  header.appendChild(btn);
+}
+
+/** The two that every header has, that of a project on top too (active-top.js). bindHeaderButtons() makes them work. */
+function addNewAndMore(header, { worktree = false } = {}) {
+  addHeaderButton(header, 'project-new-btn', worktree ? 'New session in worktree' : 'New session', PICONS.plus(13));
+  addHeaderButton(header, 'project-more-btn', 'More actions', PICONS.dots(14));
 }
 
 const OLDER_FOLD_KEY = 'olderFoldOpen';    // per window, as the groups are
@@ -670,7 +676,7 @@ function renderProjects(projects, resort, all = projects) {
       // renderProjects, so morphdom would erase it. Renders are frequent (a
       // 300ms-debounced projects watcher, every poll, every filter toggle), so
       // without this a drag started in the sidebar loses its own highlight.
-      if (fromEl.matches('.project-group, .folder-group')) keepTransient(fromEl, toEl);
+      if (fromEl.matches('.project-group, .folder-group, .card-group')) keepTransient(fromEl, toEl);
       return true;
     },
     getNodeKey(node) {

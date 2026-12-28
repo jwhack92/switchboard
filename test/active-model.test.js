@@ -3,7 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { planOf, pxOf, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, othersLabel, foundText, stateWords, saysOf, askedOf, flowsText, flowText, agentsText } = require('../public/active-model');
+const { planOf, pxOf, linesFor, huesOf, phaseOf, nowOf, textInTime, orderOf, groupsOf, moveSession, moveGroup, othersLabel, foundText, stateWords, stateParts, saysOf, askedOf, flowsText, flowText, agentsText } = require('../public/active-model');
 const { ageText } = require('../public/sidebar-model');
 const { pillFor } = require('../public/session-state');
 
@@ -17,25 +17,25 @@ const left = (it, availablePx) => availablePx - 65 - pxOf(it);
 test('a card is as high as what is in it, and no higher', () => {
   const small = plan([{ lines: 1, now: false, next: false, context: false }], 900);
   const large = plan([{ flows: 1 }], 900);
-  assert.deepEqual([small.size, pxOf(small)], ['large', 50 + 20 + 4 + 18]);
-  assert.equal(pxOf(large), 50 + 20 + 4 + 54 + 39 + 56 + 21);
+  assert.deepEqual([small.size, pxOf(small)], ['large', 39 + 14 + 20 + 4 + 18]);
+  assert.equal(pxOf(large), 39 + 14 + 20 + 4 + 54 + 39 + 56 + 21);
   assert.equal(pxOf(plan([{ flows: 1 }], 4000)), pxOf(large), 'more room makes no card larger');
-  assert.equal(pxOf(plan([{ title: 2, lines: 0, now: false, next: false, context: false }], 900)), 50 + 40, 'a terminal');
+  assert.equal(pxOf(plan([{ title: 2, lines: 0, now: false, next: false, context: false }], 900)), 39 + 14 + 40, 'a terminal');
 });
 
 test('only the room decides how large they are', () => {
   const size = (count, availablePx) => plan(Array(count).fill({ lines: 2 }), availablePx).size;
   assert.deepEqual([1, 3, 4, 5].map((n) => size(n, 610)), ['large', 'large', 'large', 'large']);
-  assert.deepEqual([6, 8, 9].map((n) => size(n, 600)), ['two', 'two', 'line']);
+  assert.deepEqual([5, 6, 7].map((n) => size(n, 600)), ['large', 'two', 'line']);
   assert.equal(size(9, 1400), 'large');
   assert.equal(size(21, 9000), 'line');
   assert.equal(size(1, 100), 'two', 'one says what it is at, whatever the height');
 });
 
-test('three sessions, two with a workflow and one with a long name, are large in a list of 610 px', () => {
-  const it = plan([{ lines: 2, flows: 1 }, { title: 2, flows: 1 }, { lines: 2 }], 610);
+test('three sessions, two with a workflow and one with a long name, are large in a list of 620 px', () => {
+  const it = plan([{ lines: 2, flows: 1 }, { title: 2, flows: 1 }, { lines: 2 }], 620);
   assert.equal(it.size, 'large');
-  assert.ok(left(it, 610) >= 0);
+  assert.ok(left(it, 620) >= 0);
   assert.deepEqual([of(it, 'title'), of(it, 'lines'), of(it, 'now')], [[1, 2, 1], [2, 2, 2], [true, true, true]]);
 });
 
@@ -103,7 +103,7 @@ test('five in a list of 610 px keep their band and their name, and all have thei
 
 test('a second line that was only held gives its room to its own card, and lines come back to one without a text of a model', () => {
   const held = Array(5).fill({ lines: 1, held: 2 });
-  assert.deepEqual(of(plan(held, 840), 'next'), Array(5).fill(true), 'they lost it, though everything had room');
+  assert.deepEqual(of(plan(held, 855), 'next'), Array(5).fill(true), 'they lost it, though everything had room');
   for (let px = 300; px < 1000; px += 1) {
     const it = plan(held, px);
     assert.ok(it.size !== 'large' || left(it, px) >= 0, `at ${px}`);
@@ -130,6 +130,45 @@ test('pinned ones take their lines first, but not more than four of them', () =>
 
 test('rows count as the others do', () => {
   assert.equal(pxOf(plan(Array(12).fill({}), 600)), 0);
+});
+
+test('sessions of one project have one header, and a thin line between them', () => {
+  const bare = { title: 1, lines: 0, now: false, next: false, context: false };
+  const px = (groups, availablePx = 4000) => pxOf(plan(groups.map((group) => ({ ...bare, group })), availablePx));
+  assert.equal(px(['a']), 39 + 34);
+  assert.equal(px(['a', 'a']), 39 + 34 + 1 + 34);
+  assert.equal(px(['a', 'b']), 2 * (39 + 34));
+  assert.equal(px(['a', 'a', 'b', 'a']), 2 * 39 + 4 * 34 + 2);
+  assert.deepEqual([plan([{ group: 'a' }, { group: 'b' }, { group: 'a' }], 900).groups, plan([{}, {}], 900).groups], [2, 2]);
+  // Of two lines each: the headers and the lines between are counted as well.
+  const two = plan(Array(8).fill({ group: 'a' }), 65 + 39 + 7 + 8 * 46);
+  assert.deepEqual([two.size, pxOf(two)], ['two', 39 + 7 + 8 * 46]);
+  assert.equal(plan(Array(8).fill({ group: 'a' }), 65 + 39 + 7 + 8 * 46 - 1).size, 'line');
+});
+
+test('of two lines a card without anything for the second one has only the first', () => {
+  const cards = [{ group: 'a', isBare: true }, { group: 'a' }, { group: 'b' }];
+  const low = plan(cards, 300);
+  assert.deepEqual([low.size, pxOf(low)], ['two', 2 * 39 + 1 + 28 + 2 * 46]);
+  assert.equal(plan(cards, 65 + pxOf(low)).size, 'two', 'its room is enough');
+  assert.equal(plan(cards, 64 + pxOf(low)).size, 'line');
+});
+
+test('one to twenty sessions in one to eight projects never need more than there is', () => {
+  const sizes = new Set();
+  for (let groups = 1; groups <= 8; groups += 1) {
+    for (let count = groups; count <= 20; count += 1) {
+      const cards = Array.from({ length: count }, (_, i) => ({ group: `p${i % groups}`, title: 1 + i % 2, lines: i % 4, flows: i % 3, nowLines: 2, nextLines: 3 }));
+      for (let px = 200; px < 4200; px += 83) {
+        const it = plan(cards, px);
+        sizes.add(it.size);
+        assert.equal(it.groups, groups);
+        if (it.size === 'line') assert.ok(count > 1 && px < 65 + groups * 39 + count - groups + count * 46, `${count} in ${groups} at ${px}: there is room for two lines`);
+        else if (count > 1) assert.ok(left(it, px) >= 0, `${count} in ${groups} at ${px}: ${left(it, px)}`);
+      }
+    }
+  }
+  assert.deepEqual([...sizes].sort(), ['large', 'line', 'two']);
 });
 
 test('without a text of a model there are as many lines as it needs, and three at most', () => {
@@ -168,6 +207,93 @@ test('a card keeps its place, and a new one comes last', () => {
   assert.deepEqual(orderOf({ kept: ['a', 'b', 'c'], active: ['c', 'd', 'b', 'a'] }), { kept: ['a', 'b', 'c', 'd'], order: ['a', 'b', 'c', 'd'] });
   assert.deepEqual(orderOf({ kept: ['a', 'b', 'c'], active: ['c', 'a'] }), { kept: ['a', 'c'], order: ['a', 'c'] });
   assert.deepEqual(orderOf({ kept: ['a', 'c'], active: ['b', 'c', 'a'] }).order, ['a', 'c', 'b'], 'one that comes back is a new one');
+});
+
+// Of which project a session is, by its first letter.
+const keyOf = (id) => id[0];
+
+test('the projects stand in the order of their first session, each with its sessions in theirs', () => {
+  assert.deepEqual(groupsOf(['b1', 'a1', 'b2', 'c1', 'a2'], keyOf), [{ key: 'b', ids: ['b1', 'b2'] }, { key: 'a', ids: ['a1', 'a2'] }, { key: 'c', ids: ['c1'] }]);
+  assert.deepEqual(groupsOf([], keyOf), []);
+});
+
+test('a session that is moved stays in its project, and the project where it is', () => {
+  const kept = ['a1', 'b1', 'a2', 'b2'];
+  const order = { kept, keyOf };
+  // The first one of a project goes down: without the projects written one after the other, "b" would be the first.
+  assert.deepEqual(moveSession(order, 'a1', 'a2', true), ['a2', 'a1', 'b1', 'b2']);
+  assert.deepEqual(moveSession(order, 'b2', 'b1', false), ['a1', 'a2', 'b2', 'b1']);
+  for (const [id, over, after] of [['a1', 'a2', false], ['a1', 'b1', true], ['a1', 'a1', true], ['x', 'a1', true]]) assert.equal(moveSession(order, id, over, after), kept, `${id} at ${over}: nothing is written`);
+});
+
+test('a project is moved with all its sessions', () => {
+  const kept = ['a1', 'b1', 'a2', 'c1'];
+  const order = { kept, keyOf };
+  assert.deepEqual(moveGroup(order, 'c', 'a', false), ['c1', 'a1', 'a2', 'b1']);
+  assert.deepEqual(moveGroup(order, 'a', 'b', true), ['b1', 'a1', 'a2', 'c1']);
+  for (const [key, over, after] of [['a', 'b', false], ['a', 'a', true], ['x', 'a', true], ['a', 'x', true]]) assert.equal(moveGroup(order, key, over, after), kept, `${key} at ${over}: nothing is written`);
+});
+
+test('one whose project this window does not know stays after the one it stands after, whatever is moved', () => {
+  const order = { kept: ['x1', 'a1', 'x2', 'b1', 'a2', 'x3'], keyOf: (id) => (id[0] === 'x' ? '' : id[0]) };
+  assert.deepEqual(moveGroup(order, 'b', 'a', false), ['x1', 'b1', 'a1', 'x2', 'a2', 'x3']);
+  assert.deepEqual(moveSession(order, 'a2', 'a1', false), ['x1', 'a2', 'x3', 'a1', 'x2', 'b1']);
+});
+
+test('a project keeps its place when its first session ends', () => {
+  const kept = ['a1', 'b1', 'a2'];
+  const order = (more) => groupsOf(orderOf({ kept, active: ['b1', 'a2'], drawn: kept, ...more }).order, keyOf).map(({ key }) => key);
+  assert.deepEqual(order({ keyOf }), ['a', 'b']);
+  // One that comes joins the last one of its project, and nothing else moves.
+  assert.deepEqual(groupsOf(orderOf({ kept, active: ['a3', ...kept], drawn: kept, keyOf }).order, keyOf), [{ key: 'a', ids: ['a1', 'a2', 'a3'] }, { key: 'b', ids: ['b1'] }]);
+  assert.deepEqual(orderOf({ kept, active: ['c1', ...kept], drawn: kept, keyOf }).kept, [...kept, 'c1'], 'as long as none goes the order is not written anew');
+});
+
+test('a project stands where its first session does, also when only another window shows that one', () => {
+  const kept = ['a1', 'b1', 'a2'];
+  const without = orderOf({ kept, active: ['b1', 'a2'], drawn: [], keyOf });
+  assert.deepEqual(without, { kept, order: ['a2', 'b1'] });
+  // It comes back, and nothing else moves.
+  assert.deepEqual(orderOf({ kept, active: ['b1', 'a2', 'a1'], drawn: without.order, keyOf }).order, ['a1', 'a2', 'b1']);
+});
+
+test('a start that finds the first session of a project gone leaves the project where it was', () => {
+  assert.deepEqual(orderOf({ kept: ['a1', 'b1', 'a2'], active: ['b1', 'a2'], drawn: null, keyOf }), { kept: ['a2', 'b1'], order: ['a2', 'b1'] });
+});
+
+test('two windows with other cards: nothing but the one that goes changes its place in either', () => {
+  // By a fixed row of numbers, so each run is the same.
+  let seed = 7;
+  const random = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  for (let run = 0; run < 150; run += 1) {
+    let [kept, n] = [[], 0];
+    const windows = [{ active: new Set(), drawn: [] }, { active: new Set(), drawn: [] }];
+    const running = new Set();
+    const log = [];
+    for (let step = 0; step < 25; step += 1) {
+      const before = windows.map(({ drawn }) => drawn);
+      const [what, unreadIn] = [random(3), random(2)];
+      if (what === 0 || running.size < 4) {
+        const id = 'abcde'[random(5)] + n++;
+        running.add(id);
+        for (const { active } of windows) active.add(id);
+        log.push(`${id} starts`);
+      } else {
+        // One ends, and stays unread in one of the windows; or it is read there.
+        const { active } = windows[1 - unreadIn];
+        const ids = what === 1 ? [...running] : [...active].filter((id) => !running.has(id));
+        if (!ids.length) continue;
+        const id = ids[random(ids.length)];
+        active.delete(id);
+        running.delete(id);
+        log.push(`${id} goes in ${1 - unreadIn}`);
+      }
+      for (let i = 0; i < 4; i += 1) for (const one of windows) ({ kept, order: one.drawn } = orderOf({ kept, active: [...one.active], drawn: one.drawn, keyOf }));
+      const both = (a, b) => a.filter((id) => b.includes(id)).join();
+      windows.forEach(({ drawn }, i) => assert.equal(both(drawn, before[i]), both(before[i], drawn), `window ${i}: ${log.join(', ')}`));
+      assert.equal(both(windows[0].drawn, windows[1].drawn), both(windows[1].drawn, windows[0].drawn), `one order in both: ${log.join(', ')}`);
+    }
+  }
 });
 
 test('while the window starts nobody loses his place', () => {
@@ -219,6 +345,12 @@ test('the state is said in words, with its time', () => {
   assert.equal(words({ state: '' }), 'Ended');
   assert.equal(words({ state: 'running', behind: true, agents: 2 }), 'Agents at work');
   assert.equal(words({ state: 'idle', waiting: true, workflows: { count: 1, started: 3, finished: 1 } }), 'Workflow at work');
+});
+
+test('the state has parts, so that its number is what stays', () => {
+  for (const [text, parts] of [['Finished 12m ago', ['Finished', ' 12m', ' ago']], ['Working 3h', ['Working', ' 3h', '']], ['Workflow at work', ['Workflow', '', ' at work']], ['Just finished', ['Just finished', '', '']], ['Needs you', ['Needs you', '', '']], ['', ['', '', '']]]) {
+    assert.deepEqual(stateParts(text), parts);
+  }
 });
 
 test('what the pill says is not said twice', () => {

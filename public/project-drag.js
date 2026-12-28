@@ -1,18 +1,20 @@
 // Dragging a header of the Sessions list: a project to another place, into a group of
 // folders, or onto another project to make a group; a group of folders to another place.
+// And the header of a project on top (active-top.js): it goes to another place there and nowhere else.
 // It stays inside this window, so the browser's own drag and drop does it (session-drag.js
 // says why a session needs more). Main keeps the order (project-order.js) and the groups
-// (folder-groups.js), and every window follows them.
+// (folder-groups.js), and every window follows them. The order on top is that of active-top.js.
 // Depends on: SidebarMotion, FolderGroups, and ListHand (list-hand.js), which moves it
 (function () {
   'use strict';
 
   const list = document.getElementById('sidebar-content');
   const MARKS = { before: 'drop-before', after: 'drop-after', into: 'drop-into' };
-  let dragged = null;    // the project-group or folder-group of the header that is dragged
+  let dragged = null;    // the project-group, folder-group or card-group of the header that is dragged
+  const isTop = (el) => el.matches('.card-group');
 
   function markDrop(drop) {
-    for (const el of list.querySelectorAll('.project-group, .folder-group')) {
+    for (const el of list.querySelectorAll('.project-group, .folder-group, .card-group')) {
       for (const [mark, name] of Object.entries(MARKS)) el.classList.toggle(name, el === drop?.el && mark === drop.mark);
     }
   }
@@ -20,6 +22,14 @@
   /** Where it would go: { el, mark }, or null. Where the list goes by state, it shows no groups, and none is changed unseen. */
   function dropAt(e) {
     if (!dragged) return null;
+    if (isTop(dragged)) {
+      // Between two boxes it is the one above that counts, and in the empty part of the list under them the last one.
+      const box = e.target === list && list.matches('.is-active-view') ? list.querySelector('.active-cards') : e.target.closest('.active-cards');
+      const el = [...box?.children || []].findLast((one) => !ListHand.isGone(one) && one.getBoundingClientRect().top <= e.clientY);
+      if (!el || el === dragged) return null;
+      const { top, height } = el.getBoundingClientRect();
+      return { el, mark: e.clientY - top > height / 2 ? 'after' : 'before' };
+    }
     const { isGroup, partOf, canMeet } = ListHand;
     const group = e.target.closest('.folder-group');
     const folder = e.target.closest('.project-group[data-project-path]');
@@ -44,7 +54,7 @@
   }
 
   list.addEventListener('dragstart', (e) => {
-    const header = e.target.closest?.('.project-header, .folder-group-header');
+    const header = e.target.closest?.('.top-head, .project-header, .folder-group-header');
     if (!header) return;
     dragged = header.parentElement;
     dragged.classList.add('dragging');
@@ -72,7 +82,8 @@
     e.preventDefault();
     const what = dragged;
     stop();
-    await ListHand.dropFolder(what, drop, { byDrag: true });
+    if (isTop(what)) ListHand.moveTop(what, drop.el, drop.mark === 'after', { byDrag: true });
+    else await ListHand.dropFolder(what, drop, { byDrag: true });
   });
 
   list.addEventListener('dragend', stop);

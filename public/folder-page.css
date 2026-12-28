@@ -70,10 +70,6 @@
 .folder-session[data-state="ready"] .folder-state { color: var(--c-running-84b); }
 .folder-more { min-height: 28px; margin-top: 6px; border: 0; padding: 0 2px; background: none; color: var(--c-accent-82); font: inherit; cursor: pointer; }
 
-/* ---- The way to it on a card: only the words, so that the band beside them opens the session ---- */
-.card-project { max-width: 100%; overflow: hidden; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; vertical-align: top; cursor: pointer; }
-.card-project:hover { text-decoration: underline; }
-
 @container split (max-width: 620px) {
   .folder-column { padding: 18px 16px 40px; }
   .folder-name { font-size: 20px; line-height: 28px; }
