@@ -1,5 +1,5 @@
 'use strict';
-// knowledge-index.js: the knowledge folders and the handoffs in the Memory tab, and their rows in the
+// knowledge-index.js: the knowledge folders and the handoffs on the Notes page, and their rows in the
 // search index. The memory files themselves are memory-index.js; what links to what is link-index.js.
 //
 // It works as memory-index.js does: passes run in the background one after another, a pass reads only
@@ -83,7 +83,7 @@ function createKnowledgeIndex({
     for (const f of handoffs.files) readable.set(f.path, { kind: 'handoff', real: path.join(handoffs.real, f.rel) });
   }
 
-  /** For the Memory tab. Everything is text, times are ISO. */
+  /** For the Notes page. Everything is text, times are ISO. */
   function list() {
     return {
       reading,
@@ -116,6 +116,14 @@ function createKnowledgeIndex({
     for (const file of files) if (!known.has(file)) links.set('plan', file, { title: path.basename(file), where: 'Plans' });
     return true;
   }
+
+  /** The page asked for the plans, which are read then: from now on a link to one, and what a search found, has its title. */
+  function plansRead(plans) {
+    for (const { path: file, title } of plans) if (links.get(file)?.title !== title) links.set('plan', file, { title, where: 'Plans' });
+  }
+
+  /** The handoffs that a later one followed. They are listed and searched, and would only crowd the graph. */
+  const followedHandoffs = () => new Set(handoffs.files.filter((f) => f.followed).map((f) => f.path));
 
   const refuse = (code) => Object.assign(new Error(code), { code });
   const spelling = (p) => (platform === 'win32' ? p.toLowerCase() : p);
@@ -437,7 +445,7 @@ function createKnowledgeIndex({
   }
 
   return {
-    list, refresh, memoryRows, keepMemory, memoryPassed,
+    list, refresh, plansRead, followedHandoffs, memoryRows, keepMemory, memoryPassed,
 
     /** The setting changed. A folder that is no longer in it is gone when this returns, but for its search rows. */
     foldersChanged() {

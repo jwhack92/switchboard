@@ -9,9 +9,9 @@ const assert = require('node:assert/strict');
 
 const { cut, load, peek } = require('../test-support/source-cut');
 
-const VIEWERS = cut('public/plans-memory-view.js', 'async function openPlan(plan, ', '// --- Memory ---');
+const VIEWERS = cut('public/plans-memory-view.js', 'async function openPlan(plan, ', '// --- The list ---');
 const MEMORY = cut('public/plans-memory-view.js', 'async function openMemory(file, ');
-const TABS = cut('public/app.js', '// --- Tab switching ---', '// Plans & viewer helpers') + cut('public/lit-tab.js', '/** The terminals, or the grid');
+const TABS = cut('public/app.js', '// --- Tab switching ---', '// The notes & viewer helpers') + cut('public/lit-tab.js', '/** The terminals, or the grid');
 
 /** The page with the history of a session on screen. */
 function boot({ tab = 'sessions', search = null } = {}) {
@@ -19,13 +19,13 @@ function boot({ tab = 'sessions', search = null } = {}) {
   let turn = 0;
   const box = (display) => ({ style: { display }, classList: { toggle() {}, remove() {} }, querySelectorAll: () => [], querySelector: () => null });
   const clicks = {};
-  const tabs = ['projects', 'sessions', 'plans', 'memory', 'stats'].map((name) => ({
+  const tabs = ['projects', 'sessions', 'memory', 'stats'].map((name) => ({
     dataset: { tab: name }, classList: { toggle() {} }, addEventListener: (_type, fn) => { clicks[name] = fn; },
   }));
   const globals = {
     placeholder: box('none'), terminalArea: box('none'), terminalHeader: box(''), planViewer: box('none'), statsViewer: box('none'),
     memoryViewer: box('none'), settingsViewer: box('none'), jsonlViewer: box('flex'), gridViewer: box('none'),
-    sidebarContent: box(''), projectsContent: box('none'), plansContent: box('none'), statsContent: box('none'), memoryContent: box('none'),
+    sidebarContent: box(''), projectsContent: box('none'), statsContent: box('none'), memoryContent: box('none'),
     sessionFilters: box(''), searchBar: box(''), searchInput: { value: search ? 'foo' : '' },
     searchMatchIds: search, forgetSearch: () => { ctx.searchMatchIds = null; ctx.searchInput.value = ''; }, projectReload: { pending: () => ctx.changedWhileAway }, SidebarMotion: { seenAgain() {} },
     activeTab: tab, gridViewActive: false, activeTaskView: null, SessionRecent: { fill: () => { ctx.askedForLast = true; return ctx.last; } }, activeSessionId: null, openSessions: new Map(),
@@ -36,9 +36,9 @@ function boot({ tab = 'sessions', search = null } = {}) {
     takeViewTurn: () => { const mine = ++turn; return () => mine === turn; },
     alertDialog: async (text) => { calls.push(['said', text]); },
     window: { api: { readPlan: async () => ({ content: '# Plan', filePath: '/plans/p.md' }), readMemory: async () => 'text' } },
-    showNoteGraphButton() {}, closeNoteGraph() {}, noteReader: null, SEARCH_SESSIONS: '',
+    showNoteGraphButton() {}, showNoteKinds() {}, closeNoteGraph() {}, noteReader: null, SEARCH_SESSIONS: '',
     planPanel: { open: () => calls.push('plan opened') }, memoryPanel: { open: () => calls.push('file opened') },
-    loadPlans: () => calls.push('load plans'), loadMemories: () => calls.push('load files'), loadStats: () => calls.push('load stats'),
+    loadMemories: () => calls.push('load files'), loadStats: () => calls.push('load stats'),
     loadProjects: async ({ resort = false } = {}) => { calls.push(['load projects', { resort }]); },
     showSessionsFound: () => {}, isViewShown: (el) => el.style.display !== 'none', openedNote: null,
     uncoverPage: (viewer) => { ctx.hideAllViewers(); ctx.placeholder.style.display = ctx.terminalArea.style.display = 'none'; viewer.style.display = 'flex'; },
@@ -50,7 +50,7 @@ function boot({ tab = 'sessions', search = null } = {}) {
 }
 
 test('a plan, an agent file and the Stats page take the place of the message history', async () => {
-  const plan = boot({ tab: 'plans' });
+  const plan = boot({ tab: 'memory' });
   await plan.ctx.openPlan({ filename: 'p.md', title: 'P' });
   assert.deepEqual(plan.shown(), ['planViewer']);
 
@@ -66,7 +66,7 @@ test('a plan, an agent file and the Stats page take the place of the message his
 test('a plan or an agent file whose editor comes late does not cover what the user went to since', async () => {
   for (const why of ['', 'It is not there.']) {
     for (const open of [(ctx) => ctx.openPlan({ filename: 'p.md', title: 'P' }), (ctx) => ctx.openMemory({ filename: 'CLAUDE.md', filePath: '/work/CLAUDE.md' })]) {
-      const page = boot({ tab: 'plans' });
+      const page = boot({ tab: 'memory' });
       let arrives;
       page.ctx.needEditor = () => new Promise((resolve) => { arrives = resolve; });
       const opened = open(page.ctx);
@@ -79,40 +79,38 @@ test('a plan or an agent file whose editor comes late does not cover what the us
   }
 });
 
-test('the Plans and Agent files tabs alone leave the history on screen until something is opened', () => {
-  for (const name of ['plans', 'memory']) {
-    const page = boot();
-    page.click(name);
-    assert.deepEqual(page.shown(), ['jsonlViewer'], name);
-  }
+test('the Notes page alone leaves the history on screen until something is opened', () => {
+  const page = boot();
+  page.click('memory');
+  assert.deepEqual(page.shown(), ['jsonlViewer']);
 });
 
 test('back on the Sessions tab, the list is no longer filtered by a search that is gone', () => {
   // A search also leaves the order of its hits behind, so the list is sorted anew, as on "clear search".
   const whole = ['repaint', { resort: true, matches: null }];
   const page = boot({ search: new Set(['s1']) });
-  page.click('plans');
-  assert.deepEqual(page.calls, ['load plans'], 'not on the way out: a repaint gives the terminal the focus');
   page.click('memory');
+  assert.deepEqual(page.calls, ['load files'], 'not on the way out: a repaint gives the terminal the focus');
+  page.click('stats');
   page.click('sessions');
   assert.equal(page.ctx.searchInput.value, '');
   assert.deepEqual(page.calls.slice(2), [whole]);
-  page.click('plans');
+  page.click('memory');
   page.click('sessions');
-  assert.deepEqual(page.calls.slice(2), [whole, 'load plans'], 'without a search the list and its order are left alone');
+  assert.deepEqual(page.calls.slice(2), [whole, 'load files'], 'without a search the list and its order are left alone');
 
   for (const search of [new Set(['s1']), null]) {
     const changed = boot({ search });
-    changed.click('plans');
+    changed.click('memory');
     changed.ctx.changedWhileAway = true;
     changed.click('sessions');
-    assert.deepEqual(changed.calls, ['load plans', ['load projects', { resort: search !== null }]], 'a reload repaints by itself');
+    assert.deepEqual(changed.calls, ['load files', ['load projects', { resort: search !== null }]], 'a reload repaints by itself');
   }
 });
 
 test('back on the Sessions tab without an active session: the last one comes back, but not over a task log', () => {
   for (const [last, task, asked, words] of [[true, null, true, 'none'], [false, null, true, ''], [true, { label: 'build' }, undefined, '']]) {
-    const page = boot({ tab: 'plans' });
+    const page = boot({ tab: 'memory' });
     Object.assign(page.ctx, { last, activeTaskView: task });
     page.click('sessions');
     assert.equal(page.ctx.askedForLast, asked);
@@ -121,7 +119,7 @@ test('back on the Sessions tab without an active session: the last one comes bac
 });
 
 test('a plan that was deleted meanwhile is not opened as an empty one', async () => {
-  const { ctx, calls, shown } = boot({ tab: 'plans' });
+  const { ctx, calls, shown } = boot({ tab: 'memory' });
   ctx.window.api.readPlan = async () => ({ content: '', filePath: '', error: 'This plan is not there any more.' });
   await ctx.openPlan({ filename: 'p.md', title: 'P' });
   assert.deepEqual(calls, [['said', 'This plan is not there any more.']]);
@@ -141,9 +139,9 @@ test('a click on the lit tab brings back what is covered, and does nothing else'
   stats.click('stats');
   assert.deepEqual([stats.shown(), stats.calls], [['statsViewer'], []]);
 
-  const plans = boot({ tab: 'plans' });
+  const plans = boot({ tab: 'memory' });
   plans.ctx.openedNote = { kind: 'plan' };
-  plans.click('plans');
+  plans.click('memory');
   assert.deepEqual([plans.shown(), plans.calls], [['planViewer'], []]);
 });
 

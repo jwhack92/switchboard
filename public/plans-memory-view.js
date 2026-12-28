@@ -1,10 +1,10 @@
-// --- Plans & Memory viewers ---
-// Depends on globals: cachedPlans, plansContent, planPanel, planViewer,
+// --- The Notes page: its list, and the editors of a plan and of a memory file ---
+// Depends on globals: cachedPlans, planPanel, planViewer,
 // memoryContent, memoryPanel, memoryViewer, placeholder, terminalArea,
-// statsViewer, settingsViewer, jsonlViewer (app.js)
-// Depends on: formatDate (utils.js), pressable (press-keys.js), needEditor (editor-load.js),
+// statsViewer, settingsViewer, jsonlViewer, sessionMap (app.js)
+// Depends on: formatDate, shortProjectPath (utils.js), needEditor (editor-load.js),
 // takeViewTurn (view-turn.js), withSearchLine, searchStatusText (search-view.js), note-markup.js,
-// note-list.js, note-view.js, SettingsFind (settings-find.js)
+// note-list.js, note-view.js, SettingsFind (settings-find.js), clickTab (view-history.js)
 
 let currentPlanContent = "";
 let currentPlanFilePath = "";
@@ -13,94 +13,9 @@ let cachedMemoryData = { global: { files: [] }, projects: [] };
 let currentMemoryFilePath = null;
 
 // --- Plans ---
-async function loadPlans() {
-  cachedPlans = await window.api.getPlans();
-  renderPlans();
-  window.FirstStart?.show();
-}
-
-/** lines, words: of a search, where each matches (search-small.js). */
-function renderPlans(plans, lines = {}, words = []) {
-  plans = plans || cachedPlans;
-  // Written anew at each look at the tab: the place and the keyboard stay where they were.
-  const { scrollTop } = plansContent;
-  const focused = plansContent.contains(document.activeElement) ? document.activeElement.dataset.filename : null;
-  plansContent.innerHTML = '';
-  if (plans.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'plans-empty';
-    empty.textContent = 'No plans yet. Claude writes them in plan mode.';
-    plansContent.appendChild(empty);
-    return;
-  }
-  const isTwin = window.NoteList.twins(plans, (plan) => plan.title);
-  for (const plan of plans) {
-    plansContent.appendChild(withSearchLine(buildPlanItem(plan, words, isTwin(plan)), lines[plan.filename], words));
-  }
-  plansContent.scrollTop = words.length ? 0 : scrollTop; // the best hit of a search is on top
-  markOpenPlan();
-  if (focused != null) [...plansContent.children].find((item) => item.dataset.filename === focused)?.focus({ preventScroll: true });
-}
-
-/** The row of the plan that is open is marked. */
-function markOpenPlan() {
-  const open = openedNote?.kind === 'plan' ? openedNote.path : null;
-  for (const item of plansContent.querySelectorAll('.plan-item')) {
-    const isOpen = item.dataset.filename === open;
-    item.classList.toggle('active', isOpen);
-    item.ariaCurrent = isOpen ? 'true' : null;
-  }
-}
-
-/** isTwin: another plan has this title too, so the name of the file is said, made of words that mean nothing else. */
-function buildPlanItem(plan, words = [], isTwin = false) {
-  const item = document.createElement('div');
-  item.className = 'session-item plan-item';
-  item.dataset.filename = plan.filename;
-  item.title = `${plan.title}\n${plan.filename}`;
-
-  const row = document.createElement('div');
-  row.className = 'session-row';
-
-  const info = document.createElement('div');
-  info.className = 'session-info';
-
-  const titleEl = document.createElement('div');
-  titleEl.className = 'session-summary';
-  titleEl.textContent = plan.title;
-
-  const filenameEl = document.createElement('div');
-  filenameEl.className = 'session-id';
-  filenameEl.textContent = plan.filename;
-
-  const metaEl = document.createElement('div');
-  metaEl.className = 'note-time';
-  metaEl.textContent = formatDate(new Date(plan.modified));
-
-  info.appendChild(titleEl);
-  if (isTwin) info.appendChild(filenameEl);
-  row.appendChild(info);
-  row.appendChild(metaEl);
-  item.appendChild(row);
-
-  pressable(item);
-  item.addEventListener('click', () => openNote({ kind: 'plan', path: plan.filename, title: plan.title }, { find: words }));
-  return item;
-}
-
 // Through openNote() (note-view.js), which keeps the way back. Answers true when it is on screen,
 // false when the file is gone, and nothing when it was not opened: that was said, or it is not wanted any more.
 async function openPlan(plan, stillWanted = takeViewTurn()) { // the first one waits for the editor
-  // Mark active in sidebar
-  plansContent.querySelectorAll('.plan-item.active').forEach(el => { el.classList.remove('active'); el.ariaCurrent = null; });
-  const items = plansContent.querySelectorAll('.plan-item');
-  items.forEach(el => {
-    if (el.dataset.filename === plan.filename) {
-      el.classList.add('active');
-      el.ariaCurrent = 'true';
-    }
-  });
-
   const [result, noEditor] = await Promise.all([window.api.readPlan(plan.filename), needEditor()]);
   if (!stillWanted()) return undefined;
   if (result.missing) return false;
@@ -141,18 +56,84 @@ function hidePlanViewer() {
   hideAllViewers();
 }
 
-// --- Memory ---
+// --- The list ---
 //
-// The memory files (get-memories) and, read only, the knowledge folders and
-// handoffs (get-notes). What is listed under what, and every state in words, is
-// note-list.js; opening a note is note-view.js.
+// The memory files (get-memories), the plans (get-plans) and, read only, the
+// knowledge folders and handoffs (get-notes). The buttons over it choose a kind.
+// What is listed, and every state in words, is note-list.js; opening a note is
+// note-view.js. The list never touches an editor: what is typed there stays.
+
+// --- The kind ---
+
+const NOTE_KIND_KEY = 'noteKind';      // in localStorage: the kind the user chose
+const NOTE_ROWS = 50;                  // at first; more with each "Show more"
+const MORE_NOTE_ROWS = 100;
+
+let noteKind = window.NoteList.isNoteKind(localStorage.getItem(NOTE_KIND_KEY)) ? localStorage.getItem(NOTE_KIND_KEY) : 'all';
+let noteRowsShown = NOTE_ROWS;
+
+/** A search looks through all kinds and begins with all of them; what was chosen before it is back after it. */
+const noteKindShown = () => memorySearch?.kind || noteKind;
+
+function drawNoteKind() {
+  noteRowsShown = NOTE_ROWS;
+  memoryContent.scrollTop = 0;
+  drawMemories();
+  window.FirstStart?.show();
+}
+
+/** The user chose it. In a search it is for that search. */
+function chooseNoteKind(kind) {
+  if (memorySearch) memorySearch.kind = kind;
+  else {
+    noteKind = kind;
+    localStorage.setItem(NOTE_KIND_KEY, kind);
+  }
+  drawNoteKind();
+}
+
+/** The Notes page with this kind, for a way that leads there. What the user chose is there again in the next window. */
+function showNotes(kind) {
+  clickTab('memory');
+  if (memorySearch || kind === noteKind || !window.NoteList.isNoteKind(kind)) return;
+  noteKind = kind;
+  drawNoteKind();
+}
+
+function buildNoteKinds() {
+  const box = document.getElementById('note-kinds');
+  if (!box) return;
+  for (const { id, label } of window.NoteList.NOTE_KINDS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.kind = id;
+    button.textContent = label;
+    if (id === 'all') button.setAttribute('aria-label', 'All notes');
+    button.addEventListener('click', () => chooseNoteKind(id));
+    box.append(button);
+  }
+}
+buildNoteKinds();
+
+function markNoteKind() {
+  const shown = noteKindShown();
+  for (const button of document.querySelectorAll('#note-kinds button')) button.setAttribute('aria-pressed', String(button.dataset.kind === shown));
+}
+
+/** The page was opened (true) or left: the choice is part of it. */
+function showNoteKinds(on) {
+  document.getElementById('note-kinds').hidden = !on;
+}
+
+// --- What is listed ---
 
 const MEMORY_GROUPS_KEY = 'memoryGroups'; // in localStorage: which groups the user opened or closed
 const MOST_GROUPS_KEPT = 500;
 
 let shownNotes = null;                 // get-notes' answer; null: on its way; 'failed'
 let memoryState = null;                // null until the first get-memories; then 'ok' or 'failed'
-let memorySearch = null;               // { query, ids, lines, words, find, instead, failed, open } while the list is a search's
+let plansState = null;                 // the same for get-plans
+let memorySearch = null;               // { query, ids, lines, words, find, instead, failed, open, kind } while the list is a search's
 let memoryDeadLinks = new Map();       // path → how many links in it lead nowhere
 
 function readMemoryGroups() {
@@ -178,6 +159,15 @@ async function loadMemoryFiles() {
   window.FirstStart?.show();
 }
 
+async function loadPlans() {
+  try {
+    cachedPlans = await window.api.getPlans();
+    plansState = 'ok';
+  } catch { plansState = plansState === 'ok' ? 'ok' : 'failed'; }
+  drawMemories();
+  window.FirstStart?.show();
+}
+
 async function loadNotes(fresh) {
   try {
     shownNotes = await window.api.getNotes(fresh);
@@ -186,10 +176,10 @@ async function loadNotes(fresh) {
   drawMemories();
 }
 
-/** The tab was opened. Each source is drawn as soon as it is there. */
+/** The page was opened. */
 function loadMemories() {
   renderMemories();
-  return Promise.all([loadMemoryFiles(), loadNotes(true)]);
+  return Promise.all([loadMemoryFiles(), loadPlans(), loadNotes(true)]);
 }
 
 window.api.onNotesChanged?.((what) => {
@@ -209,7 +199,7 @@ function renderMemories() {
 
 /** isCurrent(): the search box still asks for this (searchVersion in app.js). */
 async function searchMemories(query, titlesOnly, isCurrent) {
-  const search = { query, ids: new Set(), lines: {}, words: [], open: new Map() };
+  const search = { query, ids: new Set(), lines: {}, words: [], open: new Map(), kind: memorySearch?.kind || 'all' };
   try {
     const { ids, lines = {}, words = [], instead } = await window.api.searchNotes(query, titlesOnly);
     Object.assign(search, { ids: new Set(ids), lines, words, instead, find: titlesOnly ? [] : words });
@@ -230,9 +220,14 @@ async function searchMemories(query, titlesOnly, isCurrent) {
 function drawMemories() {
   const { scrollTop } = memoryContent;
   const focused = memoryContent.contains(document.activeElement) ? document.activeElement.closest('[data-row]')?.dataset.row : null;
-  const sections = window.NoteList.noteSections({
+  const kind = noteKindShown();
+  const view = window.NoteList.noteView({
+    kind,
+    most: noteRowsShown,
     memory: memoryState === 'ok' ? cachedMemoryData : memoryState,
+    plans: plansState === 'ok' ? cachedPlans : plansState,
     notes: shownNotes,
+    planWhere: planFolders(),
     openState: (key) => memoryGroups.get(key),
     search: memorySearch,
   });
@@ -242,34 +237,99 @@ function drawMemories() {
     el.textContent = text;
     return el;
   };
-  const all = document.createDocumentFragment();
-  for (const section of sections) {
+  const button = (text, run) => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'note-list-settings';
+    el.textContent = text;
+    el.addEventListener('click', run);
+    return el;
+  };
+  const all = [];
+  if (view.words) all.push(words(view.words));
+  if (view.others) all.push(button(`Show ${window.NoteList.plural(view.others, 'note', 'notes')} of the other kinds`, () => chooseNoteKind('all')));
+  for (const section of view.sections) {
     if (section.title) {
       const title = document.createElement('div');
       title.className = 'note-list-title';
       title.setAttribute('role', 'heading');
       title.setAttribute('aria-level', '2');
       title.textContent = section.title;
-      all.appendChild(title);
+      all.push(title);
     }
-    if (section.words) all.appendChild(words(section.words));
-    if (section.offersSettings) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'note-list-settings';
-      button.textContent = 'Choose folders in Settings';
-      button.addEventListener('click', () => window.SettingsFind.show('sv-knowledge'));
-      all.appendChild(button);
-    }
-    for (const group of section.groups) all.appendChild(buildMemoryGroup(group, section, words));
+    if (section.words) all.push(words(section.words));
+    if (section.offersSettings) all.push(button('Choose folders in Settings', () => window.SettingsFind.show('sv-knowledge')));
+    for (const group of section.groups) all.push(buildMemoryGroup(group, section, words));
   }
-  memoryContent.replaceChildren(all);
-  memoryContent.scrollTop = scrollTop;
+  if (view.rows.length) {
+    all.push(...newestItems(view.rows, kind));
+    if (view.left) all.push(button(`Show more (${view.left.toLocaleString('en-US')})`, showMoreNotes));
+    putNoteRows(all);
+  } else {
+    newestDrawn.clear();
+    memoryContent.replaceChildren(...all);
+    memoryContent.scrollTop = scrollTop;
+  }
+  markNoteKind();
   markOpenNote();
   const rows = memoryRows();
   const at = rows.find((row) => row.dataset.row === focused) || rows[0];
-  if (at) at.tabIndex = 0;
-  if (at && focused != null) at.focus({ preventScroll: true });
+  if (at && !rows.some((row) => row.tabIndex === 0 && row !== at)) at.tabIndex = 0;
+  if (at && focused != null && document.activeElement !== at) at.focus({ preventScroll: true });
+}
+
+function showMoreNotes(e) {
+  const before = noteRowsShown;
+  noteRowsShown += MORE_NOTE_ROWS;
+  drawMemories();
+  if (e.detail === 0) focusMemoryRow(memoryRows()[before]); // with the keyboard, which goes on in the list
+}
+
+/** → (plan) => the folder of the session that wrote it, or ''. Claude Code names a plan as the session (plan-session.js). */
+function planFolders() {
+  const wrote = new Map();
+  for (const session of sessionMap.values()) {
+    if (!session.slug || !session.projectPath) continue;
+    const known = wrote.get(session.slug);
+    if (!known || String(session.modified) > String(known.modified)) wrote.set(session.slug, session);
+  }
+  return (plan) => {
+    const session = wrote.get(plan.filename.replace(/\.md$/i, ''));
+    return session ? shortProjectPath(session.projectPath) : '';
+  };
+}
+
+// --- The newest first: the rows that stay are the same elements, so nothing moves under the reader ---
+
+const newestDrawn = new Map(); // path → { sign, item }
+
+function newestItems(rows, kind) {
+  const isTwin = window.NoteList.twins(rows, (row) => row.title);
+  const kept = new Map();
+  for (const row of rows) {
+    const below = kind !== 'all' && !row.where && (row.kind === 'handoff' || isTwin(row)) ? row.path.split(/[\\/]/).pop() : '';
+    const dead = memoryDeadLinks.get(row.path) || 0;
+    const sign = JSON.stringify([kind === 'all', row.kind, row.title, row.where, below, row.file.error, dead]);
+    const was = newestDrawn.get(row.path);
+    const item = was?.sign === sign ? was.item
+      : buildNote(row.kind, row.file, { below, where: row.where, source: kind === 'all' ? window.NoteList.sourceOf(row.kind) : '' });
+    item.querySelector('.note-time').textContent = formatDate(new Date(row.modified));
+    kept.set(row.path, { sign, item });
+  }
+  newestDrawn.clear();
+  for (const [path, one] of kept) newestDrawn.set(path, one);
+  return [...kept.values()].map((one) => one.item);
+}
+
+/** What is there already is not taken out, so the browser keeps the place when a new note comes on top. */
+function putNoteRows(wanted) {
+  const stays = new Set(wanted);
+  for (const el of [...memoryContent.children]) if (!stays.has(el)) el.remove();
+  let at = memoryContent.firstChild;
+  for (const el of wanted) {
+    if (el === at) at = at.nextSibling;
+    else memoryContent.insertBefore(el, at);
+  }
 }
 
 function buildMemoryGroup(group, section, words) {
@@ -314,7 +374,9 @@ function buildMemoryGroup(group, section, words) {
     if (!isOpen || filesList.firstChild) return;
     if (group.words) filesList.appendChild(words(group.words));
     for (const file of group.files) {
-      const item = section.kind === 'memory' ? buildMemoryItem(file, !!memorySearch || isTwin(file)) : buildNoteItem(file, section);
+      const isFound = !!memorySearch;
+      const below = { memory: isFound || isTwin(file) ? file.displayPath : '', plan: '', kb: file.rel, handoff: file.project ? '' : file.rel }[section.kind];
+      const item = buildNote(section.kind, file, { below, where: section.kind === 'handoff' ? file.project : '', source: isFound ? section.source : '' }); // a search says of each hit what it is
       filesList.appendChild(memorySearch ? withSearchLine(item, memorySearch.lines[item.dataset.filepath], memorySearch.words) : item);
     }
     for (const inner of group.groups) filesList.appendChild(buildMemoryGroup(inner, section, words));
@@ -381,11 +443,12 @@ function markOpenNote() {
   }
 }
 
-/** What the rows of all sources share: { item, row, metaEl }. */
-function buildNoteRow(path, title, below, modified) {
+/** What the rows of all kinds share: { item, row, metaEl }. */
+function buildNoteRow(path, title, modified, { below = '', source = '', where = '' }) {
   const item = document.createElement('div');
   item.className = 'session-item memory-item';
   item.dataset.filepath = path;
+  item.title = path;
 
   const row = document.createElement('div');
   row.className = 'session-row';
@@ -399,7 +462,7 @@ function buildNoteRow(path, title, below, modified) {
   // The name and not the row: a schedule's row holds a button of its own.
   titleEl.dataset.row = 'file ' + path;
   titleEl.setAttribute('role', 'button');
-  titleEl.setAttribute('aria-label', [title, below].filter(Boolean).join(', '));
+  titleEl.setAttribute('aria-label', [title, source, where || below].filter(Boolean).join(', '));
   titleEl.tabIndex = -1;
   item.addEventListener('mousedown', (e) => { if (e.button === 0 && !e.target.closest('button, [data-row]')) { e.preventDefault(); focusMemoryRow(titleEl); } });
 
@@ -410,7 +473,7 @@ function buildNoteRow(path, title, below, modified) {
   const metaEl = document.createElement('div');
   metaEl.className = 'session-meta';
   const dead = memoryDeadLinks.get(path);
-  metaEl.textContent = dead ? `${window.NoteList.plural(dead, 'link leads', 'links lead')} nowhere` : '';
+  metaEl.textContent = [where, dead && !(source && where) && `${window.NoteList.plural(dead, 'link leads', 'links lead')} nowhere`].filter(Boolean).join(', ');
 
   const timeEl = document.createElement('div');
   timeEl.className = 'note-time';
@@ -422,77 +485,71 @@ function buildNoteRow(path, title, below, modified) {
   return { item, row, metaEl };
 }
 
-/** A search says of each hit which source it is from. */
-function addSourceBadge(metaEl, source) {
-  if (!memorySearch) return;
-  const badge = document.createElement('span');
-  badge.className = 'memory-source-badge';
-  badge.textContent = source;
-  metaEl.prepend(badge);
-}
-
-/** A file of a knowledge folder, or a handoff. */
-function buildNoteItem(file, { kind, source }) {
-  const { item, metaEl } = buildNoteRow(file.path, file.title, kind === 'kb' ? file.rel : file.project || file.rel, file.modified);
-  item.title = file.path;
+/**
+ * The row of a note.
+ *   below    a line under its name, or ''
+ *   source   the word for its kind, where notes of several kinds stand together
+ *   where    its project or folder, behind that word
+ */
+function buildNote(kind, file, { below = '', source = '', where = '' } = {}) {
+  const isMemory = kind === 'memory';
+  const path = isMemory ? file.filePath : file.path;
+  const title = isMemory ? file.name || file.filename : file.title;
+  const { item, row, metaEl } = buildNoteRow(path, window.NoteList.rowName(kind, title), file.modified, { below, source, where });
+  item.classList.toggle('plan-item', kind === 'plan');
   if (file.error) metaEl.textContent = `Could not be read: ${file.error}`;
-  addSourceBadge(metaEl, source);
-  item.addEventListener('click', () => openNote({ kind, path: file.path, title: file.title }, { find: memorySearch?.find }));
+  if (source) {
+    const badge = document.createElement('span');
+    badge.className = 'memory-source-badge';
+    badge.dataset.kind = kind;
+    badge.textContent = source;
+    metaEl.prepend(badge);
+  }
+  if (isMemory && file.filename.startsWith('schedule-')) addScheduleParts(row, file);
+  item.addEventListener('click', () => openNote({ kind, path, title }, { find: memorySearch?.find }));
   return item;
 }
 
-function buildMemoryItem(file, hasPlace) {
-  const { item, row, metaEl } = buildNoteRow(file.filePath, file.name || file.filename, hasPlace ? file.displayPath : '', file.modified);
-  item.title = file.filePath;
-  addSourceBadge(metaEl, 'Agent file');
+/** A schedule is not just a file to read: a sign, and a button that runs it. */
+function addScheduleParts(row, file) {
+  // The sign is behind the name, so that all names begin at one place.
+  const icon = document.createElement('span');
+  icon.className = 'memory-schedule-icon';
+  icon.innerHTML = ICONS.schedule(15);
+  row.appendChild(icon);
 
-  // A sign only for what is not just a file to read: schedule-*.md. Behind the name, so that all names begin at one place.
-  const isSchedule = file.filename.startsWith('schedule-');
-  if (isSchedule) {
-    const icon = document.createElement('span');
-    icon.className = 'memory-schedule-icon';
-    icon.innerHTML = ICONS.schedule(15);
-    row.appendChild(icon);
-  }
-
-  // Play button for schedule files
-  if (isSchedule) {
-    const playBtn = document.createElement('button');
-    playBtn.className = 'schedule-play-btn';
-    playBtn.title = 'Run now';
-    playBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 384 512" fill="currentColor" stroke="currentColor" stroke-width="0"><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80L0 432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"></path></svg>';
-    const playIcon = '<svg width="12" height="12" viewBox="0 0 384 512" fill="currentColor" stroke="currentColor" stroke-width="0"><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80L0 432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"></path></svg>';
-    const spinnerIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>';
-    const checkIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-    playBtn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      playBtn.classList.add('running');
-      playBtn.innerHTML = spinnerIcon;
-      playBtn.title = 'Starting…';
-      const result = await window.api.runScheduleNow(file.filePath);
-      playBtn.classList.remove('running');
-      if (result && !result.ok) {
-        // Nothing was started, so the button must not say Launched.
-        playBtn.innerHTML = playIcon;
-        playBtn.title = 'Run now';
-        console.error('Schedule run failed:', result.error);
-        await alertDialog(result.error, { title: `“${file.name || file.filename}” was not run` });
-        return;
-      }
-      playBtn.classList.add('done');
-      playBtn.innerHTML = checkIcon;
-      playBtn.title = 'Started';
-      setTimeout(() => {
-        playBtn.classList.remove('done');
-        playBtn.innerHTML = playIcon;
-        playBtn.title = 'Run now';
-      }, 2000);
-    });
-    row.appendChild(playBtn);
-  }
-
-  item.addEventListener('click', () => openNote({ kind: 'memory', path: file.filePath, title: file.name || file.filename }, { find: memorySearch?.find }));
-  return item;
+  const playBtn = document.createElement('button');
+  playBtn.className = 'schedule-play-btn';
+  playBtn.title = 'Run now';
+  playBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 384 512" fill="currentColor" stroke="currentColor" stroke-width="0"><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80L0 432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"></path></svg>';
+  const playIcon = '<svg width="12" height="12" viewBox="0 0 384 512" fill="currentColor" stroke="currentColor" stroke-width="0"><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80L0 432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"></path></svg>';
+  const spinnerIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>';
+  const checkIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  playBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    playBtn.classList.add('running');
+    playBtn.innerHTML = spinnerIcon;
+    playBtn.title = 'Starting…';
+    const result = await window.api.runScheduleNow(file.filePath);
+    playBtn.classList.remove('running');
+    if (result && !result.ok) {
+      // Nothing was started, so the button must not say Launched.
+      playBtn.innerHTML = playIcon;
+      playBtn.title = 'Run now';
+      console.error('Schedule run failed:', result.error);
+      await alertDialog(result.error, { title: `“${file.name || file.filename}” was not run` });
+      return;
+    }
+    playBtn.classList.add('done');
+    playBtn.innerHTML = checkIcon;
+    playBtn.title = 'Started';
+    setTimeout(() => {
+      playBtn.classList.remove('done');
+      playBtn.innerHTML = playIcon;
+      playBtn.title = 'Run now';
+    }, 2000);
+  });
+  row.appendChild(playBtn);
 }
 
 // Through openNote() (note-view.js), which keeps the way back.

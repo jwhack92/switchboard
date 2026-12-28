@@ -1,5 +1,5 @@
 // plan-session.js: the way from a plan back to the session that wrote it: a button in
-// the toolbar of the Plans tab. When the user has changed the plan, it saves it and
+// the toolbar of a plan. When the user has changed the plan, it saves it and
 // puts at the prompt of that session that it is to be read again. Nothing is sent.
 //
 //   PlanSession.show(filename)                 a plan was opened: whose is it?

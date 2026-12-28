@@ -534,7 +534,7 @@ test('the Plans and the Memory tab hand on that a file is not UTF-8', async () =
   Object.assign(page.window, {
     CSS: { escape: String }, planPanel: panel, memoryPanel: panel, hideAllViewers() {}, takeViewTurn: () => () => true,
     holdsFile: () => false, noteReader: null,
-    ...Object.fromEntries(['plansContent', 'memoryContent', 'placeholder', 'terminalArea', 'planViewer', 'statsViewer', 'settingsViewer', 'memoryViewer'].map((name) => [name, view()])),
+    ...Object.fromEntries(['memoryContent', 'placeholder', 'terminalArea', 'planViewer', 'statsViewer', 'settingsViewer', 'memoryViewer'].map((name) => [name, view()])),
   });
   const source = 'public/plans-memory-view.js';
   page.eval(cut(source, 'async function openPlan(', 'function hideAllViewers('));

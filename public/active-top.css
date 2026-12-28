@@ -3,7 +3,7 @@
    Loaded after list-views.css. Every height in a card is counted in active-model.js
    (CARD_PX and those after it), and set from there: none goes by itself with what stands in it. */
 
-/* ---- Active and All ---- */
+/* ---- Active and All, and the kinds of the Notes page ---- */
 #sidebar { --switch-w: 96px; }    /* "Message all sessions" has its chip before them (message-all-view.css) */
 #sidebar-content.has-switch { --count-h: 28px; }
 #sidebar-countline.has-switch { display: flex; align-items: center; gap: 8px; }
@@ -19,7 +19,7 @@
   border-radius: 6px;
   background: rgb(var(--c-veil) / 0.04);
 }
-#sidebar-countline .list-switch button {
+:is(#sidebar-countline .list-switch, #note-kinds.list-switch) button {
   flex: 1 1 auto;
   padding: 0;
   border-radius: 4px;
@@ -27,8 +27,8 @@
   font-size: 12px;
   line-height: 20px;
 }
-#sidebar-countline .list-switch button:hover { background: rgb(var(--c-veil) / 0.1); text-decoration: none; }
-#sidebar-countline .list-switch button[aria-pressed="true"] { background: rgb(var(--c-accent-tint2) / 0.24); color: var(--c-text-89c); font-weight: 600; }
+:is(#sidebar-countline .list-switch, #note-kinds.list-switch) button:hover { background: rgb(var(--c-veil) / 0.1); text-decoration: none; }
+:is(#sidebar-countline .list-switch, #note-kinds.list-switch) button[aria-pressed="true"] { background: rgb(var(--c-accent-tint2) / 0.24); color: var(--c-text-89c); font-weight: 600; }
 
 .active-cards { padding: 2px 0; }
 .has-cards .active-cards { padding-top: 6px; }
@@ -270,5 +270,5 @@
   .card-flow .flow-name:focus-visible::after { outline-color: Highlight; }
   .card-meter, .flow-bar { outline: 1px solid; }
   .flow-fill, .card-context .card-fill.card-fill { background: Highlight; }
-  #sidebar-countline .list-switch button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  :is(#sidebar-countline .list-switch, #note-kinds.list-switch) button[aria-pressed="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

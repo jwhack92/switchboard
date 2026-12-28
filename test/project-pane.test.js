@@ -50,7 +50,7 @@ test('one that is in no project, and the grid, take the page of the project off 
   assert.deepEqual(calls, []);
 });
 
-test('from the page of a project to Plans or Agent files the pane is not left empty', () => {
+test('from the page of a project to the Notes the pane is not left empty', () => {
   const after = (options) => {
     const { page, onScreen } = boot(options);
     page.leaveProjectViews();

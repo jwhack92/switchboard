@@ -1,5 +1,5 @@
 'use strict';
-// link-index.js: what links to what between the notes the Memory tab knows.
+// link-index.js: what links to what between the notes the Notes page knows.
 //
 // Each note is kept with the keys of its links (public/note-markup.js), under the last part of the
 // names in them. A key is resolved when it is asked for, against the notes of that moment. So a
@@ -230,8 +230,9 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
      *   missing   the names links ask for and no note has; they count on after the notes
      *   links     [from, to, from, to, ...], each pair once
      * A link that several notes match leads to each of them, as in backlinks(), up to `mostChoices`.
+     * without: paths of notes that are left out.
      */
-    async graph({ mostLinks = 50000, mostChoices = 20 } = {}) {
+    async graph({ mostLinks = 50000, mostChoices = 20, without = new Set() } = {}) {
       const folders = [];
       const list = [];
       const missing = [];
@@ -250,7 +251,7 @@ function createLinkIndex({ projectsDir, platform = process.platform }) {
         if (kind === 'plan') continue;
         for (const note of [...notes.get(kind).values()]) {
           await pause();
-          if (isShown(note)) add(note);
+          if (isShown(note) && !without.has(note.path)) add(note);
         }
       }
       const to = remembered();

@@ -71,16 +71,16 @@
       { id: 'find-next', key: '`Enter`, `Shift+Enter`', mac: 'same', what: 'Next, previous match', where: 'Find fields', from: ['terminal-manager: Enter', 'history-find: Enter', 'codemirror-setup: Enter', 'git-graph-view: Enter', 'find-in-view: Enter'] },
     ] },
     { place: 'Message history', keys: [
-      { id: 'page-refresh', key: '`F5`', mac: 'same', what: 'Read the page again. Your place in it stays', where: 'Message history, Stats, Plans, Agent files', from: ['page-refresh: F5'] },
+      { id: 'page-refresh', key: '`F5`', mac: 'same', what: 'Read the page again. Your place in it stays', where: 'Message history, Stats, Notes', from: ['page-refresh: F5'] },
       { id: 'my-messages', key: '`Alt+Up`, `Alt+Down`', mac: '`Option+Up`, `Option+Down`', what: 'Previous, next message you wrote. With `Shift`: select up to there', where: 'Message history', from: ['history-jump: ArrowUp ArrowDown'] },
       { id: 'bookmark', key: '`B`', mac: 'same', what: 'Bookmark the message, or take the bookmark off', where: 'Message history', from: ['history-marks: b'] },
       { id: 'next-bookmark', key: '`N`, `P`', mac: 'same', what: 'Next, previous bookmark', where: 'Message history', from: ['history-marks: n p'] },
       { id: 'select-messages', key: '`Ctrl+A`', mac: '', what: 'Select all loaded messages', where: 'Message history', from: ['history-jump: a'] },
     ] },
-    { place: 'Agent files and notes', keys: [
-      { id: 'note-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through groups and files', where: 'Agent files list', from: ['plans-memory-view: ArrowUp ArrowDown Home End'] },
-      { id: 'note-open', key: '`Enter`, `Space`', mac: 'same', what: 'Open the file; open or close the group', where: 'Agent files list', from: ['plans-memory-view: Enter Space'] },
-      { id: 'note-fold', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a group; `Left` on a file goes to its group', where: 'Agent files list', from: ['plans-memory-view: ArrowRight ArrowLeft'] },
+    { place: 'Notes', keys: [
+      { id: 'note-row', key: '`Up`, `Down`, `Home`, `End`', mac: 'same', what: 'Go through groups and files', where: 'Notes list', from: ['plans-memory-view: ArrowUp ArrowDown Home End'] },
+      { id: 'note-open', key: '`Enter`, `Space`', mac: 'same', what: 'Open the file; open or close the group', where: 'Notes list', from: ['plans-memory-view: Enter Space'] },
+      { id: 'note-fold', key: '`Right`, `Left`', mac: 'same', what: 'Open, close a group; `Left` on a file goes to its group', where: 'Notes list', from: ['plans-memory-view: ArrowRight ArrowLeft'] },
       { id: 'note-choice', key: '`Up`, `Down`', mac: 'same', what: 'Go through the notes that a link can mean', where: 'List under a link of a note', from: ['note-view: ArrowUp ArrowDown'] },
       { id: 'graph-dot', key: '`Up`, `Down`, `Left`, `Right`', mac: 'same', what: 'Go to the next note on that side. `Home`: to the open one, or the one with the most links', where: 'Graph of the notes', from: ['note-graph-view: ArrowUp ArrowDown ArrowLeft ArrowRight Home'] },
       { id: 'graph-open', key: '`Enter`', mac: 'same', what: 'Open the note. In the filter: go to the picture', where: 'Graph of the notes', from: ['note-graph-view: Enter'] },

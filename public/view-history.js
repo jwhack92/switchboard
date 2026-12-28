@@ -264,7 +264,8 @@ async function showPastView(view) {
       return view.kind === 'agents' ? window.AgentsPage.open(view.sessionId, { run: view.run }) : showJsonlViewer(sessionMap.get(view.id));
     case 'plan':
     case 'memory':
-      clickTab(view.tab);
+      if (view.tab === 'memory') showNotes(view.list);
+      else clickTab(view.tab);
       return openNote(view.note, { step: { place: view.place }, focus: true });
     case 'graph':
       clickTab('memory');

@@ -1,6 +1,6 @@
 // search-also.js: the search box finds notes and conversations together.
 //
-// The Sessions tab lists sessions and the Memory tab lists notes. What a search
+// The Sessions tab lists sessions and the Notes page lists notes. What a search
 // finds of the other kind stands above the list: how many, which leads to that
 // tab with the same words, and the first few, which open at once.
 //
@@ -74,7 +74,7 @@ async function findNotesToo(query, titlesOnly) {
   const { count, top, reading, words, instead } = await window.api.searchNotes(query, titlesOnly);
   if (instead) return null; // other words than those in the box: "match too" would not be true
   return {
-    count, noun: 'note', tab: 'memory', tabName: 'Agent files', mayBeMore: reading,
+    count, noun: 'note', tab: 'memory', tabName: 'Notes', mayBeMore: reading,
     rows: top.slice(0, ALSO_SHOWN).map((note) => ({ title: note.title, where: note.where, open: () => openNote(note, { find: titlesOnly ? [] : words }) })),
   };
 }

@@ -30,13 +30,15 @@ function setup() {
   const hidden = () => { const el = new El(); el.style.display = 'none'; return el; };
   const { window } = page;
   Object.assign(window, {
-    memoryViewer: container, planViewer: page.body.appendChild(hidden()), planPanel: page.panel(), markOpenNote() {}, placeholder: new El(),
+    memoryViewer: container, planViewer: page.body.appendChild(hidden()), planPanel: page.panel(), markOpenNote() {}, noteKind: 'all', placeholder: new El(),
     settingsViewer: hidden(), jsonlViewer: hidden(), statsViewer: hidden(), projectViewer: hidden(), terminalArea: hidden(),
     hideAllViewers() { container.style.display = window.planViewer.style.display = 'none'; },
     noteGraph: null, closeNoteGraph() {}, closeCoveringViews() {}, closeOpenMenus() {}, activeTab: 'memory', quickSwitcher: null, historyPanel: null, processView: null, isDialogOpen: () => false,
     showQuickSwitchNote: (text) => page.said.push(text),
   });
   page.said = [];
+  page.listed = [];
+  window.showNotes = (kind) => page.listed.push(kind);
   container.style.display = 'none';
   page.window.memoryPanel = page.eval('(c) => new NotePanel(c, { language: "markdown", storageKey: "p", onSave: (...a) => window.api.saveFileForPanel(...a) })')(container);
   page.eval('var currentMemoryFilePath, currentMemoryContent;');
@@ -286,4 +288,15 @@ test('the page loads what the notes need, in order, and the memory panel is the 
   assert.match(read('app.js'), /const memoryPanel = new NotePanel\(memoryViewer/);
   // read-file-for-panel makes what it reads savable (main.js, panelPaths).
   assert.doesNotMatch(read('note-view.js'), /readFileForPanel\(|watchFile\(|saveMemory/);
+});
+
+test('back to a note is back to the list it was opened from', async () => {
+  const { page, open } = setup();
+  page.window.noteKind = 'plan';
+  await open(memory(A));
+  page.window.noteKind = 'all';
+  await open(kb('/kb/k.md'));
+  await page.eval('goInViewHistory(-1)');
+  await page.settle();
+  assert.deepEqual(page.listed, ['plan']);
 });

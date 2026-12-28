@@ -974,7 +974,7 @@ function leaveProjectViews() {
 }
 
 /**
- * Plans and Agent files show their list and leave the pane as it is. Coming from
+ * The Notes page shows its list and leave the pane as it is. Coming from
  * the page of a project, which has just gone, there was nothing left in it.
  */
 function showPaneAfterProject() {

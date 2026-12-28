@@ -1,5 +1,5 @@
-// page-refresh.js: F5 and "Refresh" on the pages one reads: the message history, Stats, Plans
-// and the agent files. The Git tab has the same in git-page-menu.js. What reads itself again
+// page-refresh.js: F5 and "Refresh" on the pages one reads: the message history, Stats
+// and Notes. The Git tab has the same in git-page-menu.js. What reads itself again
 // (Agents, Since you were away, Processes, Scheduled tasks) needs none.
 //
 //   PageRefresh.entry()     the entry for the menu of a page
@@ -7,11 +7,11 @@
 //
 // The place, the selection and what is folded stay: a history only gets what is new at its end.
 //
-// Depends on globals, at a click or a key: activeTab, cachedPlans, searchInput, runSearch, sessionMap,
+// Depends on globals, at a click or a key: activeTab, searchInput, runSearch, sessionMap,
 // jsonlViewer, jsonlViewerBody, statsViewer, settingsViewer (app.js), isViewShown (view-history.js),
 // isDialogOpen (dialogs.js), GitPageMenu (git-page-menu.js), AgentsPage (agents-page.js), AskPage (ask-page.js),
 // historyAgents (history-agents.js), historyPage, showJsonlViewer (jsonl-viewer.js), historyGrow
-// (history-grow.js), historySay (history-read.js), loadStats (stats-view.js), renderPlans,
+// (history-grow.js), historySay (history-read.js), loadStats (stats-view.js),
 // loadMemories (plans-memory-view.js).
 
 (function (root) {
@@ -55,11 +55,8 @@
     }
   }
 
-  async function readListAgain(tab) {
-    if (tab === 'plans') cachedPlans = await root.api.getPlans();
-    if (activeTab !== tab) return;
+  async function readNotesAgain() {
     if (searchInput.value.trim()) runSearch();
-    else if (tab === 'plans') renderPlans();
     else loadMemories();
   }
 
@@ -68,7 +65,7 @@
     if (isViewShown(settingsViewer) || root.AskPage?.isOpen() || root.FolderPage?.isOpen()) return null;
     if (isViewShown(jsonlViewer)) return root.AgentsPage?.isOpen() || historyAgents.shown().agentKey ? null : readHistoryOn;
     if (activeTab === 'stats') return isViewShown(statsViewer) ? loadStats : null;
-    return activeTab === 'plans' || activeTab === 'memory' ? () => readListAgain(activeTab) : null;
+    return activeTab === 'memory' ? readNotesAgain : null;
   }
 
   root.PageRefresh = Object.assign(api, {

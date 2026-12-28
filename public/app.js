@@ -1,7 +1,6 @@
 const statusBarActivity = document.getElementById('status-bar-activity');
 const terminalsEl = document.getElementById('terminals');
 const sidebarContent = document.getElementById('sidebar-content');
-const plansContent = document.getElementById('plans-content');
 // The Projects tab's sidebar pane (projects-view.js morphdoms into it). It is
 // read at load, so index.html must declare it; renderProjectList() returns
 // early when it is missing, which is why the load-time entry-point check
@@ -1283,8 +1282,7 @@ function clearSearch() {
     refreshSidebar({ resort: true });
     // The place is that of the Sessions list: it waits while the box of the other tab is emptied.
     if (activeTab === 'sessions' && typeof ListPlace !== 'undefined') ListPlace.searchEnded();
-  } else if (activeTab === 'plans') renderPlans(cachedPlans);
-  else if (activeTab === 'memory') renderMemories();
+  } else if (activeTab === 'memory') renderMemories();
 }
 
 searchClear.addEventListener('click', () => {
@@ -1319,7 +1317,7 @@ searchInput.addEventListener('input', () => {
 
 const SEARCH_SESSIONS = 'Search sessions and notes…';
 searchInput.placeholder = SEARCH_SESSIONS;
-const SEARCH_TYPES = { sessions: 'session', projects: 'session', plans: 'plan', memory: 'notes' };
+const SEARCH_TYPES = { sessions: 'session', projects: 'session', memory: 'notes' };
 
 async function runSearch() {
   clearTimeout(searchDebounceTimer);
@@ -1357,13 +1355,7 @@ async function runSearch() {
   showSearchAnswer(tab, answer, query);
 }
 
-function showSearchAnswer(tab, { ids, shown, words, passages, coverage, late, done, files, instead, some, lines }, query) {
-  if (tab === 'plans') {
-    const found = new Set(ids);
-    renderPlans(bestFirst(cachedPlans.filter(p => found.has(p.filename)), p => p.filename, ids), lines, words);
-    showSearchStatus(searchStatusText({ found: ids.length, noun: 'plan', instead }));
-    return;
-  }
+function showSearchAnswer(tab, { ids, shown, words, passages, coverage, late, done, files, instead, some }, query) {
   // The Projects tab shows projects, not sessions: it needs all of them, and has its own "No project matches."
   const isOther = tab === 'sessions' && typeof ListPlace !== 'undefined' && ListPlace.searchBegins(query);
   searchMatchIds = new Set(ids);
@@ -2442,12 +2434,12 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
     // Hide all sidebar content areas
     sidebarContent.style.display = 'none';
     if (projectsContent) projectsContent.style.display = 'none';
-    plansContent.style.display = 'none';
     statsContent.style.display = 'none';
     memoryContent.style.display = 'none';
     sessionFilters.style.display = 'none';
     searchBar.style.display = 'none';
     showNoteGraphButton(tabName === 'memory');
+    showNoteKinds(tabName === 'memory');
 
     if (tabName === 'sessions') {
       sessionFilters.style.display = '';
@@ -2475,11 +2467,6 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
         if (typeof renderProjectList === 'function') renderProjectList();
         if (typeof showProjectHome === 'function') showProjectHome();
       }
-    } else if (tabName === 'plans') {
-      searchBar.style.display = '';
-      searchInput.placeholder = 'Search plans…';
-      plansContent.style.display = '';
-      loadPlans();
     } else if (tabName === 'stats') {
       statsContent.style.display = '';
       // Immediately show stats viewer in main area
@@ -2495,8 +2482,8 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
       loadMemories();
     }
     window.SearchIn?.paint();
-    if (leftTab === 'projects' && (tabName === 'plans' || tabName === 'memory')) showPaneAfterProject();
-    // Plans and agent files are read anew each time: a search there starts over.
+    if (leftTab === 'projects' && tabName === 'memory') showPaneAfterProject();
+    // The notes are read anew each time: a search there starts over.
     const query = typeof ListPlace !== 'undefined' && (tabName === 'sessions' || tabName === 'projects') ? ListPlace.queryOf(tabName) : '';
     if (query) {
       searchInput.value = query;
@@ -2509,7 +2496,7 @@ document.querySelectorAll('.sidebar-tab').forEach(tab => {
   });
 });
 
-// Plans & viewer helpers → plans-memory-view.js
+// The notes & viewer helpers → plans-memory-view.js
 
 
 // Grid view → grid-view.js

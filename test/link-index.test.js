@@ -155,6 +155,8 @@ test('graph(): every note and link once; missing ones are named, a plan is there
   assert.equal(isCut, false);
   assert.equal((await index.graph({ mostLinks: 2 })).links.length, 4);
   assert.equal((await index.graph({ mostLinks: 2 })).isCut, true);
+  const [first] = notes;
+  assert.ok(!(await index.graph({ without: new Set([first.path]) })).notes.some((note) => note.path === first.path));
 });
 
 test('a path in a file that lies in a project is not said to lead nowhere: what is there is not known here', async () => {

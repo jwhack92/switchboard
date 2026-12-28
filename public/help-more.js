@@ -29,7 +29,7 @@ const HELP_MORE = [
 
   { id: 'bookmarks', group: 'files', text: 'Set a bookmark on a message, with a note, and list them.', where: 'Message history of a session. The list has a button once there is a bookmark', key: 'bookmark', also: 'bookmarks star favorite save' },
   { id: 'recent', group: 'files', text: 'Open a file again that you had open in this session.', where: 'The key, with a session on screen', key: 'recent-files', also: 'recent last history' },
-  { id: 'plans', group: 'files', text: 'Read and edit the plans of Claude, CLAUDE.md and its memory files, and go from a plan back to its session.', where: 'The tabs Plans and Agent files', also: 'instructions rules' },
+  { id: 'plans', group: 'files', text: 'Read and edit the plans of Claude, CLAUDE.md and its memory files, and go from a plan back to its session.', where: 'Notes: Plans and Memory', show: 'notes', also: 'instructions rules agent' },
   { id: 'ide', group: 'files', text: 'See the changes Claude proposes as a diff, and edit, accept or reject them.', where: 'Settings: IDE emulation. It is off at first', show: 'setting:sv-mcp-emulation', also: 'vscode cursor editor mcp approve' },
   { id: 'link-again', group: 'files', text: 'Bring back the connection that Claude Code lost while Switchboard was closed, without stopping the session.', where: 'Connect again, in the terminal header while the connection is lost', also: 'ide emulation reconnect mcp disconnected diff restart' },
   { id: 'tasks-json', group: 'files', text: 'Run the tasks of .vscode/tasks.json, and keep their output.', where: 'Tasks…, in the menu of a folder, and behind … on the page of a project', also: 'build script npm' },
