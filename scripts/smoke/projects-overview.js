@@ -149,6 +149,7 @@ async function runChecks(run, out, results) {
     await page.escape();
     await page.waitFor('it to close', `!document.querySelector('#np-add-folder')`);
     if (!await page.eval(`${NAMES}.includes('Smoke boats')`)) await page.click(`${PAGE} .overview-fold`, 'Older');
+    same('one without a session', await page.eval(`document.querySelector(${q(await row('Smoke boats'))}).textContent.includes('not used yet')`), true);
     await page.click(await row('Smoke boats', '.overview-name'), 'the project');
     await page.waitFor('its page and its list', `${shown('#project-viewer')} && ${shown('#projects-content .proj-row')} && selectedProject()?.name === 'Smoke boats'`);
     same('the lit tab', await lit(), 'projects');

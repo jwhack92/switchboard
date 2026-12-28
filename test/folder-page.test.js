@@ -342,3 +342,9 @@ test('the history of places and the title of the window know the page', () => {
   title.showWindowTitle();
   assert.equal(document.title, 'w/harbor \u2013 Switchboard');
 });
+
+test('what was never used has no time, and is not of 1970', () => {
+  const { agoText } = require('../public/folder-page-model');
+  const now = Date.parse('2026-12-27T20:00:00Z');
+  assert.deepEqual([0, null, now - 5 * 60_000].map((ms) => agoText(ms, now)), ['', '', '5m ago']);
+});
