@@ -10,12 +10,12 @@
 (function () {
   'use strict';
 
-  const HEADS = '.others-head:not(.is-found), .folder-group-header, .project-header, .worktree-header, .older-fold-head, .slug-group-header, .slug-group-more, .sessions-more-toggle';
+  const HEADS = '.others-head:not(.is-found), .top-head, .folder-group-header, .project-header, .worktree-header, .older-fold-head, .slug-group-header, .slug-group-more, .sessions-more-toggle';
   const STOPS = `${HEADS}, .session-item`;
   // What says whether a head is open: a class on itself, or on the group around it.
   const isOpen = (head) => {
     if (head.matches('.sessions-more-toggle')) return head.querySelector('.sessions-more-label') ? head.classList.contains('expanded') : null;
-    if (head.matches('.slug-group-more')) return null;
+    if (head.matches('.slug-group-more, .top-head')) return null;
     return !(head.matches('.slug-group-header') ? head.parentElement : head).classList.contains('collapsed') && !head.parentElement.matches('.closed:not(.in-place)');
   };
   /** Which of n places a key leads to from place `at` (-1: none), or null for another key. */
@@ -45,7 +45,8 @@
 
   /** The buttons that always show, a clock or Archive of a head and the workflows of a card: Tab stops at them only while the keyboard is on their head or card. */
   const reach = (stop, yes) => {
-    const buttons = !stop.matches('.session-item') ? 'button' : stop.classList.contains('card') ? '.card-goes' : '';
+    // The name in the header of a project on top is left out: Enter on the header does what it does.
+    const buttons = !stop.matches('.session-item') ? 'button:not(.card-project)' : stop.classList.contains('card') ? '.card-goes' : '';
     if (buttons) for (const button of stop.querySelectorAll(buttons)) button.tabIndex = yes ? 0 : -1;
   };
 
@@ -63,7 +64,7 @@
       if (key === litKey) stop.classList.add('has-keyboard');
       stop.setAttribute('tabindex', key === currentKey ? '0' : '-1');
       const inner = stop.closest('.worktree-group, .older-folder');
-      const level = stop.matches('.others-head, .folder-group-header, .project-header, .older-fold-head') || stop.closest('.active-cards, .pinned-lines') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle:not(.here-more)') ? 3 : 2;
+      const level = stop.matches('.others-head, .top-head, .folder-group-header, .project-header, .older-fold-head') || stop.closest('.pinned-lines') ? 1 : inner && !stop.matches('.worktree-header, .sessions-more-toggle:not(.here-more)') ? 3 : 2;
       const inPlan = stop.closest('.slug-group-sessions') ? 1 : 0;    // under the head of the sessions of one plan
       const inOthers = hasOthers && stop.closest('#others-list') ? 1 : 0;    // under the line of all others (active-top.js)
       stop.setAttribute('aria-level', String(level + inPlan + inOthers + (hasGroups && stop.closest('.folder-group-folders') ? 1 : 0)));
@@ -147,10 +148,10 @@
 
   /** The head over a stop, or null. */
   function headOver(stop) {
-    const box = stop.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold, #others-fold');
-    const head = box?.matches('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold, #others-fold') ? box.firstElementChild : null;
-    if (head && head !== stop) return head;
-    return box?.parentElement.closest('.slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold, #others-fold')?.firstElementChild || null;
+    const AROUND = '.card-group, .slug-group, .older-folder, .worktree-group, .project-group, .folder-group, #older-fold, #others-fold';
+    const box = stop.parentElement.closest(AROUND);
+    if (box && box.firstElementChild !== stop) return box.firstElementChild;
+    return box?.parentElement.closest(AROUND)?.firstElementChild || null;
   }
 
   // A class and not :focus-within: on the way from a row to its button nothing has the
@@ -201,7 +202,7 @@
       done();
       if (e.repeat) return;
       ignoreHeldKey();    // it may open a session, and the key would go on into its terminal
-      stop.click();
+      (stop.querySelector('.card-project') || stop).click();    // the header of a project on top leads to its page
       return;
     }
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -209,6 +210,7 @@
     const open = stop.matches('.session-item') ? null : isOpen(stop);
     if (open === null) {
       if (e.key === 'ArrowLeft') moveTo(headOver(stop));
+      else if (stop.matches('.top-head')) moveTo(stops[stops.indexOf(stop) + 1]);
     } else if (open === (e.key === 'ArrowLeft')) stop.click();
     else if (open) moveTo(stops[stops.indexOf(stop) + 1]);
     else moveTo(headOver(stop));

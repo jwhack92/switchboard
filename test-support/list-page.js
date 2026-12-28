@@ -90,8 +90,12 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
   document.getSelection = () => ({ isCollapsed: true });
 
   const nothing = () => {};
-  /** The parts of a row that a card adds to. */
-  const withData = (row) => { row.append(Object.assign(document.createElement('span'), { className: 'session-data' })); return row; };
+  /** The parts of a row that a card changes. */
+  const rowOf = (name) => {
+    const row = Object.assign(document.createElement('div'), { className: 'session-row' });
+    for (const [className, text] of [['session-summary', name], ['session-marks', ''], ['session-data', ''], ['session-actions', '']]) row.append(Object.assign(document.createElement('span'), { className, text }));
+    return row;
+  };
   const withFolder = (row, label) => { row.append(Object.assign(document.createElement('span'), { className: 'session-folder', text: label || '' })); return row; };
   const block = () => document.createElement('div');
   const store = (kept) => ({ getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; }, removeItem: (key) => { delete kept[key]; } });
@@ -100,18 +104,18 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
     globals: {
       document, setTimeout, clearTimeout, performance, addEventListener: nothing, SessionState: require('../public/session-state'),
       sessionStorage: store(storage), localStorage: store(stored),
-      projectReload: { isOnScreen: () => true }, ListHand: { priorIds: () => [], moved: require('../public/list-hand').moved },
+      projectReload: { isOnScreen: () => true }, ListHand: { priorIds: () => [] },
       MutationObserver: class { observe() {} }, ignoreHeldKey: nothing, focusSessionView: nothing,
       sidebarContent: list, openSessions: new Map(), activeSessionId: null, activePtyIds: new Set(), pendingSessions: new Map(), sessionMap: new Map(), sessionSignals: new Map(),
       searchMatchIds: null, activeTab: 'sessions', searchInput: Object.assign(document.createElement('input'), { value: '' }), SidebarModel: require('../public/sidebar-model'),
       leaveSearchBox: () => { context.openSessions.get(context.activeSessionId)?.terminal.focus(); },
       clearSearch: () => { context.searchInput.value = ''; context.searchMatchIds = null; context.refreshSidebar(); }, showStarredOnly: false, showRunningOnly: false, showTodayOnly: false, showScheduledOnly: false, showArchived: false,
       visibleSessionCount: 3, sessionMaxAgeDays: 3, responseReadySessions: new Set(), projectOrder: projects.map((p) => p.projectPath),
-      ICONS: { archive: () => '' }, runsElsewhere: () => false, isSessionSetAside: () => false, stateForSession: () => ({ state: '' }), stateForId: () => ({ state: '' }), showSessionState: nothing,
+      ICONS: { archive: () => '' }, PICONS: { plus: () => '', dots: () => '' }, runsElsewhere: () => false, isSessionSetAside: () => false, stateForSession: () => ({ state: '' }), stateForId: () => ({ state: '' }), showSessionState: nothing,
       escapeHtml: (s) => s, stampHtml: (el, html) => fill(el, html || ''), folderDisplayName: (p) => p.split('/').pop(), shortProjectPath: (p) => p.split('/').pop(), isScratchFolder: () => false,
       ListPlace: { filter: (_was, _is, change) => change(), showUnder: (line, enough) => { if (enough) state.shownUnder.push(line.id); else state.scrolls += 1; }, keepAt: (_id, change) => change() }, projectsLoadedOnce: true,
       nestWorktrees, worktreeName, repositoryOf, samePathKey, WORKTREE_PATH, devicePixelRatio: 1, ProjectStars: { has: () => false, first: (paths) => paths },
-      ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [], shortLabels: (labels) => labels, rowWithFolder: (session, label) => withData(withFolder(context.buildSessionItem(session), label)) },
+      ListViews: { now: () => ({ group: 'folder', order: 'used' }), sorted: (_group, sessions) => sessions, refold: nothing, build: () => [], shortLabels: (labels) => labels, rowWithFolder: (session, label) => withFolder(context.buildSessionItem(session), label) },
       FolderGroupsView: { folderBlocks: (placed, draw) => placed.map(draw), seat: nothing, foldAll: nothing },
       buildCountLine: block, buildRollup: block, buildRowlessGroup: () => null, layoutSidebar: nothing, SidebarDetails: { refresh: nothing, branchText: () => '' },
       morphdom: (from, to, { onBeforeElUpdated }) => {
@@ -128,7 +132,8 @@ function listPage({ projects, storage = {}, onTop = false, stored = {}, ...globa
     addHeaderButtons: (header) => header.append(Object.assign(document.createElement('button'), { className: 'project-new-btn' })),
     bindHeaderButtons: nothing,
     buildSessionItem: ({ sessionId }) => {
-      const row = Object.assign(document.createElement('div'), { id: 'si-' + sessionId, className: 'session-item', text: sessionId });
+      const row = Object.assign(document.createElement('div'), { id: 'si-' + sessionId, className: 'session-item' });
+      row.append(rowOf(sessionId));
       row.dataset.sessionId = sessionId;
       return row;
     },

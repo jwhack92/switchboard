@@ -15,7 +15,12 @@ function boot({ running = ['run', 'a'], projects = PROJECTS(), ...more } = {}) {
   const page = listPage({ projects, onTop: true, activePtyIds: new Set(running), ...more });
   const rows = (selector) => page.list.querySelectorAll('.session-item').filter((row) => row.closest(selector)).map((row) => row.id.slice(3));
   const of = (id) => page.projects.flatMap((p) => p.sessions).find((s) => s.sessionId === id);
-  return Object.assign(page, { cards: () => rows('.active-cards'), pinned: () => rows('.pinned-lines'), below: () => rows('#others-list'), of,
+  /** Each header on top with what stands under it: 'live 2: run old'. */
+  const groups = () => page.list.querySelectorAll('.active-cards > .card-group').map((group) => {
+    const [name, count] = ['.card-project', '.top-count'].map((part) => group.querySelector(part).textContent);
+    return `${[name, count].filter(Boolean).join(' ')}: ${group.querySelectorAll('.session-item').map((row) => row.id.slice(3)).join(' ')}`;
+  });
+  return Object.assign(page, { groups, cards: () => rows('.active-cards'), pinned: () => rows('.pinned-lines'), below: () => rows('#others-list'), of,
     head: () => page.byId('others-head')?.textContent.replace('▼', ''),
     run: (...ids) => { for (const id of ids) page.context.activePtyIds.add(id); page.draw(); },
     end: (...ids) => { for (const id of ids) page.context.activePtyIds.delete(id); page.draw(); },
@@ -56,24 +61,74 @@ test('a folder whose sessions all have a card is still there, and says where the
   assert.ok(page.lines().some((line) => line.includes('all are on top')), page.lines().join('\n'));
 });
 
-test('a card keeps its place whatever is used last, and a new one comes last', () => {
+test('the sessions of one project stand under one header, which counts them from two on', () => {
+  const page = boot({ running: ['a', 'run', 'c'] });
+  assert.deepEqual(page.groups(), ['shop 2: a c', 'live: run']);
+  page.run('b', 'x');
+  assert.deepEqual(page.groups(), ['shop 3: a c b', 'live: run', 'docs: x'], 'a third one joins at the end, and a new project comes last');
+  page.end('a', 'run');
+  assert.deepEqual(page.groups(), ['shop 2: c b', 'docs: x']);
+  // In All too.
+  page.click('others-head');
+  assert.deepEqual(page.groups(), ['shop 2: c b', 'docs: x']);
+});
+
+test('the header has "+" and the menu, and both are for its project as the list has it', () => {
+  const page = boot();
+  const bound = new Map();
+  page.context.bindHeaderButtons = (head, project) => bound.set(head, project);
+  page.draw();
+  for (const [i, path] of [[0, '/w/live'], [1, '/w/shop']]) {
+    const group = page.list.querySelectorAll('.card-group')[i];
+    const head = group.querySelector('.top-head');
+    assert.deepEqual([group.dataset.projectPath, group.querySelector('.card-project').dataset.project, bound.get(head)], [path, path, page.projects[i]]);
+    assert.deepEqual(head.children.map((el) => el.className.split(' ')[0]), ['card-project', 'top-count', 'project-new-btn', 'project-more-btn']);
+  }
+});
+
+test('a session in a worktree stands under the header of its repository, also when the list has no other of it', () => {
+  const night = project('/w/live/.claude/worktrees/night', ['n'], 1);
+  assert.deepEqual(boot({ projects: [...PROJECTS(), night], running: ['run', 'n', 'a'] }).groups(), ['live 2: run n', 'shop: a']);
+  const page = boot({ projects: [night], running: ['n'] });
+  const bound = [];
+  page.context.bindHeaderButtons = (head, { projectPath, sessions }) => bound.push([head.id, projectPath, sessions.length]);
+  page.draw();
+  assert.deepEqual([page.groups(), bound], [['live: n'], [['ah-' + page.context.folderId('/w/live'), '/w/live', 0]]]);
+});
+
+test('two projects of one name are told apart', () => {
+  const projects = [project('/w/live', ['run'], 0), project('/old/live', ['o'], 1)];
+  const page = boot({ projects, running: ['run', 'o'] });
+  page.context.ListViews.shortLabels = (labels) => new Map([...labels.keys()].map((path) => [path, path.slice(1)]));
+  page.draw();
+  assert.deepEqual(page.groups(), ['w/live: run', 'old/live: o']);
+});
+
+test('more sessions than cards are made for stand under the same headers, as plain rows', () => {
+  const names = Array.from({ length: 22 }, (_, i) => `m${i}`);
+  const page = boot({ projects: [project('/w/many', names, 0), project('/w/shop', ['a'], 30)], running: ['a', ...names] });
+  assert.deepEqual(page.groups(), ['shop: a', `many 22: ${names.join(' ')}`]);
+  assert.equal(page.list.querySelectorAll('.active-cards .card').length, 0);
+});
+
+test('a card keeps its place whatever is used last, and a new one comes last in its project', () => {
   const page = boot();
   page.of('a').modified = new Date(now + HOUR).toISOString();
   page.draw();
   assert.deepEqual(page.cards(), ['run', 'a']);
-  page.run('old');
-  assert.deepEqual(page.cards(), ['run', 'a', 'old']);
-  assert.equal(page.head(), 'All other sessions · 4 in 2 folders');
+  page.run('old', 'x');
+  assert.deepEqual(page.cards(), ['run', 'old', 'a', 'x']);
+  assert.equal(page.head(), 'All other sessions · 3 in 2 folders');
 });
 
 test('several that start before the list is drawn come in the order they started, not in that of their folders', () => {
   const page = boot({ running: ['run'] });
   page.over(true);
   page.run('x');
+  page.run('b');
   page.run('a');
-  page.run('old');
   page.over(false);
-  assert.deepEqual(page.cards(), ['run', 'x', 'a', 'old']);
+  assert.deepEqual(page.cards(), ['run', 'x', 'b', 'a']);
 });
 
 test('a search changes nothing on top, and finds the others and the pinned ones below', () => {
@@ -133,19 +188,57 @@ test('while the pointer is on the list no card comes or goes', () => {
   assert.deepEqual(page.cards(), ['a', 'old']);
 });
 
+test('while the pointer is on the list no project comes or goes either, and the counts say what stands there', () => {
+  const page = boot({ running: ['run', 'a'], performance: { now: () => 60000 } });
+  page.over(true);
+  page.end('a');
+  page.run('x', 'old');
+  assert.deepEqual(page.groups(), ['live: run', 'shop: a']);
+  page.over(false);
+  assert.deepEqual(page.groups(), ['live 2: run old', 'docs: x']);
+  // One that leaves a project under the pointer still stands there, and so it counts.
+  page.over(true);
+  page.end('old');
+  assert.deepEqual(page.groups(), ['live 2: run old', 'docs: x']);
+  page.over(false);
+  assert.deepEqual(page.groups(), ['live: run', 'docs: x']);
+});
+
 test('the order by hand is kept, for the next start too, and can be taken back', () => {
   const stored = {};
-  const page = boot({ running: ['run', 'a', 'x'], stored });
+  const running = ['run', 'a', 'b', 'x'];
+  const page = boot({ running, stored });
   // Dropped while the pointer is on the list, and before a double click would be over.
   page.over(true);
   page.context.SidebarMotion.press();
-  const move = page.context.ActiveTop.put('x', 'run', false);
-  assert.deepEqual(page.cards(), ['x', 'run', 'a']);
-  assert.deepEqual(boot({ running: ['run', 'a', 'x'], stored }).cards(), ['x', 'run', 'a']);
+  const move = page.context.ActiveTop.put('b', 'a', false);
+  assert.deepEqual(page.cards(), ['run', 'b', 'a', 'x']);
+  assert.deepEqual(boot({ running, stored }).cards(), ['run', 'b', 'a', 'x']);
   assert.ok(move.isAsMoved());
   move.back();
-  assert.deepEqual(page.cards(), ['run', 'a', 'x']);
+  assert.deepEqual(page.cards(), running);
   assert.equal(page.context.ActiveTop.put('x', 'x', true), null);
+  assert.equal(page.context.ActiveTop.put('x', 'run', false), null, 'not out of its project');
+});
+
+test('a project is moved with its sessions, which leaves the order of the folders alone', () => {
+  const stored = {};
+  const page = boot({ running: ['run', 'a', 'x', 'old'], stored });
+  assert.deepEqual(page.groups(), ['live 2: run old', 'shop: a', 'docs: x']);
+  const folders = page.context.projectOrder.join();
+  const move = page.context.ActiveTop.putProject('/w/live', '/w/docs', true);
+  assert.deepEqual(page.groups(), ['shop: a', 'docs: x', 'live 2: run old']);
+  assert.deepEqual(boot({ running: ['run', 'a', 'x', 'old'], stored }).groups(), page.groups());
+  assert.equal(page.context.projectOrder.join(), folders);
+  move.back();
+  assert.deepEqual(page.groups(), ['live 2: run old', 'shop: a', 'docs: x']);
+  assert.equal(page.context.ActiveTop.putProject('/w/live', '/w/live', true), null);
+});
+
+test('a project keeps its place when its first session ends', () => {
+  const page = boot({ running: ['run', 'a', 'old'], performance: { now: () => 60000 } });    // after the start
+  page.end('run');
+  assert.deepEqual(page.groups(), ['live: old', 'shop: a']);
 });
 
 test('a start that does not know yet what runs loses no place', () => {
@@ -173,7 +266,7 @@ test('turned off it is the list as before, and all windows know', () => {
 test('sessions that come at the same time stand in the order they were started in, not in that of their folders', () => {
   const page = boot({ running: ['x'] });
   page.run('b', 'old', 'a');
-  assert.deepEqual(page.cards(), ['x', 'b', 'old', 'a']);
+  assert.deepEqual(page.cards(), ['x', 'b', 'a', 'old']);
 });
 
 test('a new project takes no color from one that has a card in another window only', () => {
@@ -181,7 +274,7 @@ test('a new project takes no color from one that has a card in another window on
   const names = [...'ijklmno'];
   const all = [...PROJECTS(), ...names.map((name, i) => project(`/w/${name}`, [name], 30 + i))];
   const [one, two] = [boot({ stored, projects: all, running: ['x'] }), boot({ stored, projects: all, running: [] })];
-  const hue = () => one.byId('si-x').dataset.hue;
+  const hue = () => one.byId('si-x').closest('.card-group').dataset.hue;
   const before = hue();
   for (const name of names) { two.run(name); one.run(name); two.end(name); one.end(name); }
   two.run('run');
@@ -205,7 +298,7 @@ test('one that is unread in another window only does not make the two write the 
 test('for a screen reader what the line of all others opens is one level below it, and what a search finds is not', () => {
   const page = boot({ stored: { othersOpen: '1' } });
   const level = (selector) => page.list.querySelector(selector).getAttribute('aria-level');
-  assert.deepEqual([level('#si-run'), level('#others-head'), level('.project-header'), level('#others-list .older-fold-head')], ['1', '1', '2', '2']);
+  assert.deepEqual([level('.top-head'), level('#si-run'), level('#others-head'), level('.project-header'), level('#others-list .older-fold-head')], ['1', '2', '1', '2', '2']);
   page.search(['c']);
   assert.deepEqual([level('#others-list .project-header'), level('#si-c')], ['1', '2']);
 });
@@ -420,10 +513,10 @@ test('turned off, or with a main that has no such thing, the card says what Clau
   }
 });
 
-test('a card has the color of its project, which stays, and the folder has it too once it had a card', () => {
+test('a project has its color on top, which stays, and the folder has it too once it had a card', () => {
   const stored = {};
   const page = boot({ stored });
-  const hue = (id) => page.byId(`si-${id}`).dataset.hue;
+  const hue = (id) => page.byId(`si-${id}`).closest('.card-group').dataset.hue;
   assert.deepEqual([hue('run'), hue('a')], ['1', '2']);
   page.run('old', 'x');
   assert.deepEqual([hue('old'), hue('x')], ['1', '3'], 'one project, one color');
@@ -435,20 +528,22 @@ test('a card has the color of its project, which stays, and the folder has it to
   assert.deepEqual(heads, { live: '1', shop: '2', docs: '3' });
 });
 
-test('a worktree is named beside its project and has its color, and a branch only where it tells two cards apart', async () => {
+test('a worktree is named at the foot of its card, and a branch only where it tells two cards of one project apart', async () => {
   const branches = { run: 'main', old: 'fix/zone', a: 'main' };
   const projects = [...PROJECTS(), project('/w/live/.claude/worktrees/night', ['n'], 1)];
   const page = sized({ projects, running: ['run', 'a', 'n'], api: { sessionNow: async () => null, sessionBranch: async (id) => ({ branch: branches[id] || 'x', worktree: null }) } });
-  const place = (id) => page.part(id, '.session-folder').textContent;
+  // At its foot, and before what it says in a card of two lines, which has none.
+  const place = (id) => [...new Set(['.card-branch', '.card-place'].map((part) => page.part(id, part).textContent))].join();
   await readWords();
-  assert.deepEqual([place('run'), place('n'), place('a')], ['live \u00b7 main', 'live \u00b7 night', 'shop']);
-  assert.equal(page.byId('si-n').dataset.hue, page.byId('si-run').dataset.hue);
+  page.fit();
+  assert.deepEqual([place('run'), place('n'), place('a')], ['main', 'night', '']);
+  assert.deepEqual(['run', 'n', 'a'].map((id) => page.part(id, '.card-foot').hidden), [false, false, true], 'its line is counted, and there is none without a branch');
   page.end('n');
   await readWords();
-  assert.equal(place('run'), 'live');
+  assert.equal(place('run'), '');
   page.run('old');
   await readWords();
-  assert.deepEqual([place('run'), place('old')], ['live \u00b7 main', 'live \u00b7 fix/zone']);
+  assert.deepEqual([place('run'), place('old')], ['main', 'fix/zone']);
 });
 
 test('after a compaction the line of the context has words and no bar', () => {
@@ -716,4 +811,24 @@ test('the Tab key gets to the workflows of a card from its row alone', () => {
   page.fit();
   assert.equal(page.page.dispatch(page.byId('si-run'), { type: 'focusout', relatedTarget: null }).defaultPrevented, false);
   assert.equal(stops(), 0);
+});
+
+test('what stands beside a name is as wide as the measured names leave it', () => {
+  const read = (file) => require('node:fs').readFileSync(require('node:path').join(__dirname, '../public', file), 'utf8');
+  const edges = [...read('active-top.js').matchAll(/\{ from: (\d+), px: \d+, sidePx: (\d+) \}/g)].map(([, from, side]) => [Number(from), Number(side)]);
+  const css = read('active-top.css');
+  // From the widest list to the narrowest: each rule stands until the next one.
+  let [side, gap] = [0, 0];
+  const rules = [];
+  for (const part of css.split('@container sidebar ')) {
+    const most = Number(/^\(max-width: (\d+)px\)/.exec(part)?.[1] || Infinity);
+    const rule = /\.active-cards \{ --side: (\d+)px;(?: --side-gap: (\d+)px;)? \}/.exec(part);
+    if (!rule) continue;
+    side = Number(rule[1]);
+    gap = Number(rule[2] || gap);
+    rules.push([most, side + gap]);
+  }
+  assert.equal(rules.length, edges.length);
+  assert.deepEqual(edges.map(([, px]) => px), rules.map(([, px]) => px));
+  assert.deepEqual(edges.map(([from]) => from - 1).slice(0, -1), rules.slice(1).map(([most]) => most));
 });

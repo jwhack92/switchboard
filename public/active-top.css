@@ -1,7 +1,7 @@
-/* The active sessions on top of the Sessions list (active-top.js): cards, the pinned ones
-   under them, the line of all others, and the two buttons that change between the views.
-   Loaded after list-views.css. Every height in a card is counted in active-model.js
-   (CARD_PX and those after it), and set from there: none goes by itself with what stands in it. */
+/* The active sessions on top of the Sessions list (active-top.js): a box for each project
+   with a card for each of its sessions, the pinned ones under them, the line of all others, and the two buttons that change between the views.
+   Loaded after list-views.css. Every height in a box is counted in active-model.js
+   (GROUP_PX and those after it), and set from there: none goes by itself with what stands in it. */
 
 /* ---- Active and All, and the kinds of the Notes page ---- */
 #sidebar { --switch-w: 96px; }    /* "Message all sessions" has its chip before them (message-all-view.css) */
@@ -44,8 +44,8 @@
 [data-hue="8"] { --project: var(--c-project-8); --band: var(--c-project-band-8); }
 /* One that was chosen for the folder (pin-colors.js). The band has white text on it. */
 [data-hue="own"] { --project: var(--project-own); --band: oklch(from var(--project-own) var(--c-band-light) min(c, 0.13) h); }
-/* Before its name, in a row and in the line of its folder. */
-#sidebar-content :is(.project-header[data-hue] .project-name, .session-item[data-hue]:not(.card) .session-folder, .active-cards:not([data-size="large"], [data-size="two"]) .session-folder)::before {
+/* Before its name, in a row, in the line of its folder and in its line on top. */
+#sidebar-content :is(.project-header[data-hue] .project-name, .session-item[data-hue] .session-folder, .active-cards:not([data-size="large"], [data-size="two"]) .card-project)::before {
   content: '';
   display: inline-block;
   width: 8px;
@@ -55,67 +55,94 @@
   background: var(--project);
 }
 
-/* ---- With room: a card for each ---- */
+/* ---- The header of a project ---- */
+.top-head { display: flex; align-items: center; gap: 8px; user-select: none; }
+.card-project { flex: 0 1 auto; min-width: 0; overflow: hidden; border: 0; padding: 0; background: none; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+:is(.card-project:hover, .top-head:focus-visible .card-project) { text-decoration: underline; }
+.top-count { flex: none; font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; }
+.top-count:empty { display: none; }
+.top-head :is(.project-new-btn, .project-more-btn) { display: flex; }
+.top-head .project-new-btn { margin-left: auto; }
+/* As the line of a folder below, with its sessions a little to the right. */
+.active-cards:not([data-size="large"], [data-size="two"]) .top-head { height: 25px; padding: 0 8px; gap: 6px; border-top: 1px solid rgb(var(--c-veil) / 0.06); background: rgb(var(--c-veil) / 0.03); color: var(--c-text-87c); font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+.active-cards:not([data-size="large"], [data-size="two"]) .top-head :is(.project-new-btn, .project-more-btn) { margin-right: -2px; }
+.active-cards:not([data-size="large"], [data-size="two"]) .top-head:not(:hover, .has-keyboard) :is(.project-new-btn, .project-more-btn) { opacity: 0.6; }
+#sidebar-content .active-cards:not([data-size="large"], [data-size="two"]) .session-item { padding-left: 12px; }
+.card-side { display: contents; }
+
+/* Where a dragged project would go. */
+.card-group { position: relative; }
+.card-group.dragging { opacity: 0.5; }
+.card-group:is(.drop-before, .drop-after)::after { content: ''; position: absolute; z-index: 3; right: 0; left: 0; height: 2px; background: var(--c-accent-fill-82); pointer-events: none; }
+.card-group.drop-before::after { top: -6px; }
+.card-group.drop-after::after { bottom: -6px; }
+.active-cards:not([data-size="large"], [data-size="two"]) .card-group.drop-before::after { top: 0; }
+.active-cards:not([data-size="large"], [data-size="two"]) .card-group.drop-after::after { bottom: 0; }
+
+/* ---- With room: a box for each project, and a card in it for each session ---- */
 #sidebar-content.has-cards, #sidebar-content.has-cards #sidebar-countline { background: var(--c-cards-ground); }
 #sidebar-content.has-cards #sidebar-countline { box-shadow: 0 -1px 0 var(--c-cards-ground); }
+.active-cards:is([data-size="large"], [data-size="two"]) .card-group { margin: 0 8px 10px; border: 1px solid color-mix(in srgb, var(--project) 45%, var(--c-cards-card)); border-radius: 8px; background: var(--c-cards-card); }
+.active-cards:is([data-size="large"], [data-size="two"]) .top-head { height: 27px; padding: 0 6px 0 14px; border-radius: 7px 7px 0 0; background: var(--band); color: var(--c-cards-text); font-size: 13px; font-weight: 700; }
+.active-cards:is([data-size="large"], [data-size="two"]) .top-head :is(.project-new-btn, .project-more-btn) { width: 24px; height: 22px; color: inherit; }
+.active-cards:is([data-size="large"], [data-size="two"]) .top-head .project-more-btn { margin-left: -6px; }
+.active-cards:is([data-size="large"], [data-size="two"]) .top-head :is(.project-new-btn, .project-more-btn):hover { background: color-mix(in srgb, var(--c-cards-text) 18%, transparent); }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .top-head:focus-visible { border-radius: 7px 7px 0 0; outline-color: var(--c-cards-text); }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .top-head button:focus-visible { outline-color: var(--c-cards-text); }
+
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card {
   height: auto;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--project) 40%, var(--c-cards-card));
-  border-radius: 8px;
-  background: var(--c-cards-card);
+  border-radius: 0;
   content-visibility: visible;    /* they are few, and in view */
 }
-#sidebar-content .active-cards[data-size="large"] .card { margin: 0 8px 10px; }
-#sidebar-content .active-cards[data-size="two"] .card { margin: 0 8px 12px; border-left: 5px solid var(--project); }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:last-child { border-radius: 0 0 7px 7px; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card + .card { border-top: 1px solid rgb(var(--c-veil) / 0.16); }
+/* It needs the user: nothing else in the list is filled with this color. Its frame is a shadow, so that the one on screen can have its own around it. */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) { box-shadow: inset 0 0 0 2px var(--c-waiting-fill-77); }
 /* The one on screen. Its line has no color a project can have. */
-#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active { outline: 2px solid var(--c-cards-line); outline-offset: 1px; }
-#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is(:focus-visible, .active:focus-visible) { outline: 2px solid var(--c-accent-82); outline-offset: 1px; border-radius: 8px; }
-#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row::before { content: none; }    /* the color of a pin: the band has one */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active { outline: 2px solid var(--c-cards-line); outline-offset: -2px; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active:is([data-state="attention"], [data-state="error"]) { box-shadow: inset 0 0 0 4px var(--c-waiting-fill-77); }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is(:focus-visible, .active:focus-visible, .jumped) { outline: 2px solid var(--c-accent-82); outline-offset: -2px; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.jumped .session-row { box-shadow: none; }
+
+/* The name, and beside its first line the state, the marks and the buttons in a box of one width: the lines of the
+   name are the same with any of them. How wide that box is, is in active-top.js too (EDGES). */
+#sidebar-content .active-cards { --side: 120px; --side-gap: 10px; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row { align-items: flex-start; gap: var(--side-gap); padding: 0 14px; border-radius: 0; background: none; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row::before { content: none; }    /* the color of a pin: the header has one */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-drag-handle { bottom: auto; height: 20px; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:not(:hover) .session-drag-handle { opacity: 0; }    /* not on the frame of the one on screen */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) :is(.session-summary, .session-rename-input) { min-width: 0; color: var(--c-text-100); font-weight: 600; }
+.active-cards:is([data-size="large"], [data-size="two"]) .card-side { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; width: var(--side); height: 20px; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.session-item .session-row .card-side .session-data { display: flex; flex: 0 1 auto; min-width: 0; }    /* under the pointer, and while it works for long */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-side .session-pill { flex-shrink: 1; }
+/* The pill says the state, and nothing is behind it. */
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.session-item .session-row .card-side .session-data:has(> .card-state:empty):not(:has(> .handoff-chip:is(.handoff-warn, .handoff-danger, .handoff-due, .handoff-written))) { display: none; }
+#sidebar-content .active-cards[data-size="large"] .card.has-context .session-row .card-side .session-data:has(> .card-state:empty) { display: none; }
+/* Stop and "More" under the pointer. The menu has Archive, and there it is for one that has ended. */
+.active-cards:is([data-size="large"], [data-size="two"]) .card.has-running-pty .session-archive-btn { display: none; }
+.active-cards:is([data-size="large"], [data-size="two"]) .card.active:not(:hover, .has-keyboard) .session-actions { display: none; }
 
 .active-cards:is([data-size="large"], [data-size="two"]) :is(.session-time, .session-state),
 .active-cards[data-size="large"] .has-context .handoff-chip,
 .active-cards:is([data-size="large"], [data-size="two"]) .session-pill:is(.attention, .long, .workflow, .agents) { display: none; }
-#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.session-item:not(:hover, .has-keyboard) .session-data { display: flex; }    /* also with a long turn, whose row has its time elsewhere */
-.card-state { color: var(--c-quiet-78c); font-size: 12.5px; white-space: nowrap; }
+.card-state { min-width: 0; overflow: hidden; color: var(--c-quiet-78c); font-size: 12.5px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
 .active-cards:not([data-size="large"], [data-size="two"]) .card-state { display: none; }
-/* It needs the user: nothing else in the list is filled with this color. */
-#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) { border-color: var(--c-waiting-fill-77); box-shadow: 0 0 0 1px var(--c-waiting-fill-77); }
-#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) .card-state:not(:empty) { padding: 0 8px; border-radius: 4px; background: var(--c-waiting-fill-77); color: var(--c-on-bright-17); font-weight: 700; line-height: 18px; }
+#sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) .card-state:not(:empty) { padding: 0 5px; border-radius: 4px; background: var(--c-waiting-fill-77); color: var(--c-on-bright-17); font-weight: 700; line-height: 18px; }    /* so that its words stand there whole beside the buttons */
 
 .card-more { display: none; }
 #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-more { display: block; color: var(--c-quiet-78c); font-size: 13px; line-height: 18px; }
 .card-label { flex: none; color: var(--c-quiet-72c); }
 
 /* ---- Large ---- */
-/* The row is the band. The name stands under it, over the width of the card. */
-#sidebar-content .active-cards[data-size="large"] .session-row {
-  height: 25px;
-  margin-bottom: calc(var(--title, 1) * 20px + 6px);
-  padding: 0 8px 0 14px;
-  border-radius: 7px 7px 0 0;
-  background: var(--band);
-  color: var(--c-cards-text);
-}
-#sidebar-content .active-cards[data-size="large"] .card:is(.active, :hover) .session-row { background: var(--band); }
-#sidebar-content .active-cards[data-size="large"] .session-folder {
-  position: static;
-  flex: 1 1 0;
-  min-width: 40px;
-  max-width: none;
-  color: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 25px;
-}
-.card-branch { font-weight: 400; }
-#sidebar-content .active-cards[data-size="large"] :is(.card-state, .session-marks, .session-actions button, .session-drag-handle) { color: var(--c-cards-text); }
-/* What the row has in gray elsewhere cannot be read on the band. The two that are filled keep their own color. */
-#sidebar-content .active-cards[data-size="large"] .session-row :is(.session-pill:not(.error, .attention), .session-pin, .session-elsewhere, .session-outside, .session-unread, .session-copy, .session-unopened, .handoff-chip, .handoff-bolt, .pane-tag--schedule) { color: var(--c-cards-text); }
-#sidebar-content .active-cards[data-size="large"] .session-actions button:hover { background: color-mix(in srgb, var(--c-cards-text) 18%, transparent); }
-#sidebar-content .active-cards[data-size="large"] .session-drag-handle { bottom: auto; height: 25px; }
-#sidebar-content .active-cards[data-size="two"] .card:is([data-state="attention"], [data-state="error"]) { border-left-color: var(--project); }
-#sidebar-content .active-cards[data-size="large"] :is(.session-summary, .session-rename-input) { position: absolute; top: 31px; right: 14px; left: 14px; font-size: 15px; }
+#sidebar-content .active-cards[data-size="large"] .session-row { height: calc(var(--title, 1) * 20px + 6px); padding-top: 6px; }
+#sidebar-content .active-cards[data-size="large"] .session-drag-handle { top: 6px; }
+#sidebar-content .active-cards[data-size="large"] :is(.session-summary, .session-rename-input) { font-size: 15px; }
+#sidebar-content .active-cards[data-size="large"] .session-rename-input { margin-right: calc(var(--side) + var(--side-gap)); }
+.active-cards[data-size="large"] .card-side { position: absolute; top: 6px; right: 14px; }
+/* Keeps its place free in the first line of the name. */
+.active-cards[data-size="large"] .session-summary::before, .card-ruler.is-title::before { content: ''; float: right; width: calc(var(--side) + var(--side-gap)); height: 20px; }
 #sidebar-content .active-cards[data-size="large"] .session-summary, .card-ruler.is-title {
   display: -webkit-box;
   overflow: hidden;
@@ -129,8 +156,8 @@
   -webkit-line-clamp: var(--title, 1);
 }
 .card-ruler { position: absolute; top: 0; left: 0; visibility: hidden; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; pointer-events: none; }
-.card-ruler.is-title { display: block; }
-#sidebar-content .active-cards[data-size="large"] .card-more { margin: 0 14px; padding-bottom: 7px; }
+.card-ruler.is-title { display: block; --side-gap: 0px; }    /* its --side has the gap in it */
+#sidebar-content .active-cards[data-size="large"] .card-more { margin: 0 14px; padding-bottom: 8px; }
 .active-cards[data-size="large"] :is(.card-place, .card-flows) { display: none; }
 .active-cards[data-size="large"] .card-text { box-sizing: content-box; height: calc(var(--lines) * 18px); padding-top: min(4px, calc(var(--lines) * 4px)); /* none over nothing */ overflow: hidden; color: var(--c-text-89c); }
 .card-says { overflow-wrap: anywhere; }
@@ -186,18 +213,27 @@
 .card-context.is-full .card-fill { background: var(--c-failed-fill-63); }
 .card-agents { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-agents:empty { display: none; }
+/* Last, so that it is the one that gets an end in dots. */
+.card-branch { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--c-quiet-72c); text-overflow: ellipsis; white-space: nowrap; }
+.card-branch:empty { display: none; }
 
-/* ---- Two lines: the place and the words in one ---- */
-#sidebar-content .active-cards[data-size="two"] .card .session-row { height: 24px; background: none; margin-top: 2px; padding: 0 8px 0 14px; }
-#sidebar-content .active-cards[data-size="two"] .card .session-summary { color: var(--c-text-100); font-weight: 600; }
-#sidebar-content .active-cards[data-size="two"] .session-folder { display: none; }
-#sidebar-content .active-cards[data-size="two"] .card-more { display: grid; grid-template-columns: fit-content(40%) minmax(30%, 1fr) fit-content(45%); gap: 0 8px; margin: 0 10px 5px 14px; font-size: 12px; line-height: 17px; }    /* no width makes a third line of it */
-.card-place { overflow: hidden; color: var(--c-text-89c); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+/* ---- Two lines: its branch, what it says and its workflows in the second ---- */
+#sidebar-content .active-cards[data-size="two"] .session-row { height: 24px; padding-top: 4px; }
+#sidebar-content .active-cards[data-size="two"] .session-drag-handle { top: 4px; }
+#sidebar-content .active-cards[data-size="two"] .session-summary { line-height: 20px; }
+#sidebar-content .active-cards[data-size="two"] .card-more { box-sizing: content-box; display: flex; gap: 8px; height: 17px; margin: 0 14px; padding-bottom: 5px; font-size: 12px; line-height: 17px; }
+.card-place { flex: none; max-width: 40%; overflow: hidden; color: var(--c-quiet-72c); text-overflow: ellipsis; white-space: nowrap; }
+.card-place:empty { display: none; }
+.active-cards[data-size="two"] .card-text { flex: 1; }
 .active-cards[data-size="two"] :is(.card-text, .card-says) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.active-cards[data-size="two"] :is(.card-context, .card-agents, .card-asked, .card-row, .card-flow-list) { display: none; }
-.active-cards[data-size="two"] .card-foot { display: flex; height: 17px; margin: 0; }
+.active-cards[data-size="two"] :is(.card-context, .card-agents, .card-branch, .card-asked, .card-row, .card-flow-list) { display: none; }
+.active-cards[data-size="two"] .card-foot { display: flex; flex: 0 1 auto; max-width: 45%; height: 17px; margin: 0; }
+.active-cards[data-size="two"] .card-foot:has(> .card-flows:disabled) { display: none; }
 .active-cards[data-size="two"] .card-flows { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+@container sidebar (max-width: 480px) {
+  .card-context:has(~ .card-branch:not(:empty)) .card-label { display: none; }    /* its bar says it, and the branch has the room */
+}
 @container sidebar (max-width: 440px) {
   .is-line .flow-word { display: none; }    /* the arrow says it, and the name has more of it to read */
 }
@@ -207,11 +243,13 @@
   .card-context:has(+ .card-agents:not(:empty)) .card-label { display: none; }    /* its bar says it, and the agents have the room */
 }
 @container sidebar (max-width: 360px) {
+  #sidebar-content .active-cards { --side: 104px; }
   .flows-word { display: none; }    /* what the card says has the room for it */
   .is-line .flow-time { display: none; }
 }
 @container sidebar (max-width: 300px) {
-  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row { padding-bottom: 0; }
+  #sidebar-content .active-cards { --side: 76px; }
+  .card-context:has(~ .card-branch:not(:empty)) .card-until { display: none; }    /* the bar says how near that is */
   .flow-word, .card-context .card-label { display: none; }
   .is-line .flow-tokens, .is-line .flow-running { display: none; }
 }
@@ -219,10 +257,16 @@
   .flow-time, .flow-running { display: none; }
 }
 @container sidebar (max-width: 240px) {
+  #sidebar-content .active-cards { --side: 44px; --side-gap: 8px; }
   .active-cards .card-state { display: none; }
-  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card { margin-inline: 4px; }
-  #sidebar-content .active-cards[data-size="large"] .card-more { margin-inline: 8px; }
-  #sidebar-content .active-cards[data-size="large"] :is(.session-summary, .session-rename-input) { right: 8px; left: 8px; }
+  /* A pill is its sign alone: two letters of a word say nothing. */
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-side .session-pill.error .pill-text { display: none; }
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-side .session-pill.error .pill-sym { display: block; }
+  .active-cards:is([data-size="large"], [data-size="two"]) .card-group { margin-inline: 4px; }
+  .active-cards:is([data-size="large"], [data-size="two"]) .top-head { padding: 0 2px 0 8px; }
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .session-row { padding-inline: 8px; }
+  .active-cards[data-size="large"] .card-side { right: 8px; }
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card-more { margin-inline: 8px; }
   .flow-tokens, .is-line .flow-bar { display: none; }
   .list-switch, #message-all-slot { --switch-w: 72px; }
 }
@@ -259,12 +303,12 @@
 .others-list .older-fold-head { top: calc(var(--count-h, 22px) + 28px); }
 #others-fold { scroll-margin-top: var(--count-h, 22px); }
 
-/* The colors of the projects go. The band has a line under it, and what is filled the color of the system. */
+/* The colors of the projects go. The header has a line under it, and what is filled the color of the system. */
 @media (forced-colors: active) {
-  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active { forced-color-adjust: auto; outline: 3px solid Highlight; outline-offset: 1px; background: Canvas; }
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active { forced-color-adjust: auto; outline: 3px solid Highlight; outline-offset: -3px; background: Canvas; }
   #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card.active :not(svg, svg *, button, button *) { color: CanvasText !important; }
-  #sidebar-content .active-cards[data-size="large"] .session-row { border-bottom: 1px solid CanvasText; }
-  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]):not(.active) { outline: 2px dashed CanvasText; outline-offset: 0; }
+  .active-cards:is([data-size="large"], [data-size="two"]) .top-head { border-bottom: 1px solid CanvasText; }
+  #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]):not(.active) { outline: 2px dashed CanvasText; outline-offset: -2px; }
   #sidebar-content .active-cards:is([data-size="large"], [data-size="two"]) .card:is([data-state="attention"], [data-state="error"]) .card-state:not(:empty) { forced-color-adjust: none; background: Highlight; color: HighlightText !important; }
   .card-flow:not(.is-more) { outline: 1px solid CanvasText; }
   .card-flow .flow-name:focus-visible::after { outline-color: Highlight; }

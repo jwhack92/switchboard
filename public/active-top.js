@@ -1,20 +1,21 @@
-// The active sessions on top of the Sessions list, as cards that say what each is at;
-// under them the pinned ones that do not run, and one line that everything else stands
-// behind. "Active sessions on top" under View > Group and order takes it away.
+// The active sessions on top of the Sessions list, as cards that say what each is at. Those of one
+// project stand in one box under its header, which has "+" and the menu of the project. Under them
+// the pinned ones that do not run, and one line that everything else stands behind.
+// "Active sessions on top" under View > Group and order takes it away.
 //
 // Active is what runs, asks, failed, is set aside, or ended and was not looked at yet. A
 // card keeps its place whatever its state: only a session that comes or goes, a drag and
-// Alt+Up or Alt+Down change the order.
+// Alt+Up or Alt+Down change the order. A new one comes last in its project, a new project last of all.
 //
 // The list has two views, and two buttons over it. In Active the cards are as large as the
-// height allows. In All they are a line each, and the folders stand below. Which one it is, is
-// whether the line of all others is open: nothing else is kept. A search and the filters show
-// All while they are on, whatever is kept, and what they find stands under the lines.
+// height allows. In All they are a line each under a line for their project, and the folders stand
+// below. Which one it is, is whether the line of all others is open: nothing else is kept. A search
+// and the filters show All while they are on, whatever is kept, and what they find stands under the lines.
 //
-// A card has a band in the color of its project, so that it is seen which session belongs to what.
-// The color is given to a project that gets its first card, and kept for all windows; a ninth one
-// takes that of the project whose card is longest ago. The same color has the small square before
-// the project in All.
+// The header of a project has a color, which is given to it with its first card, and kept for all windows;
+// a ninth one takes that of the project whose card is longest ago. The same color has the small square
+// before the project in All. A worktree is of the project it was made in, and its name stands at the foot
+// of its card, as does the branch where that tells two sessions of one project apart.
 //
 // A card is as high as what is in it. That is looked at only when a session or a workflow comes or
 // goes, a session asks, fails, begins or ends its turn, a new text about it was written, the pinned
@@ -29,7 +30,7 @@
 // A workflow on a card leads to its page (AgentsPage of agents-page.js), and the number of agents to all of them.
 //
 // The rules are in active-model.js. Looks up when it is called: AgentsPage, clearSearch, leaveSearchBox, searchInput, activeTab, activeSessionId, activePtyIds, pendingSessions, searchMatchIds,
-// sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName (sidebar.js), layoutSidebar (sidebar-layout.js),
+// sessionMap, showArchived, refreshSidebar, projectsLoadedOnce (app.js), buildSessionItem, isListedAbove, listedFolderName, folderId, addNewAndMore, bindHeaderButtons (sidebar.js), layoutSidebar (sidebar-layout.js),
 // stateForSession, stateForId, sessionSignals (signals-client.js), SessionState, SidebarModel, SidebarMotion,
 // ListViews, ListHand, ListPlace, ViewMenu, Attempts, handoffContextFill (ctx-handoff.js), CardTexts, repositoryOf, worktreeName, samePathKey, WORKTREE_PATH (worktree-groups.js).
 (function () {
@@ -88,7 +89,7 @@
   const hueOf = (path) => (isOn() && hues[projectKey(path)]) || 0;
   const chosen = (path) => window.PinColors?.ofFolder(path) || null;
 
-  /** Gives a row, a card or the header of a folder the color of its project: the one that was chosen for it, else its own. */
+  /** Gives a row, a box of cards or the header of a folder the color of its project: the one that was chosen for it, else its own. */
   function dye(el, path) {
     const own = isOn() && chosen(path);
     if (own) el.style.setProperty('--project-own', window.PinColors.cssOf(own));
@@ -182,6 +183,9 @@
     else backToSession();
   });
 
+  // Beside its name a header is no button, and what is typed next is for the session as before. Not at the mouse button: the header can be dragged.
+  document.getElementById('sidebar-content').addEventListener('click', (e) => { if (e.target.matches('.top-head, .top-count') && e.detail) leaveSearchBox(); });
+
   /**
    * To the Agents page, narrowed to the workflow that the button stands for now. Heard before the row, whose click
    * would bring the session on screen; what follows a drag is taken away earlier still (session-drag.js).
@@ -199,6 +203,10 @@
   let drawnIds = new Set();   // the cards as last drawn
   let isSettled = false;      // the places of those that did not come back after the start were given up
   let staysId = null;         // the card of one that is not active any more, but on screen
+  let known = new Map();      // the projects of the list: key -> the one its folder has there
+
+  /** The project of a header. Of one whose worktree alone is known there is no more than its folder. */
+  const projectOf = (path) => known.get(projectKey(path)) || { projectPath: repositoryOf(path), sessions: [] };
 
   function isActive(session) {
     // Its star is no reason: a pinned one that does not run has a line under the cards.
@@ -217,6 +225,7 @@
   function take(projects, { filtered, resort }) {
     staysId = null;
     isFiltered = filtered;
+    known = new Map(projects.filter(({ projectPath }) => projectKey(projectPath) === samePathKey(projectPath)).map((project) => [projectKey(project.projectPath), project]));
     const [active, pinned] = [new Map(), new Map()];    // session -> the path of its folder
     for (const { projectPath, sessions } of projects) {
       for (const session of sessions) {
@@ -236,8 +245,11 @@
     const started = new Map([...activePtyIds, ...pendingSessions.keys()].map((id, i) => [id, i]));
     const ids = [...byId.keys()].sort((a, b) => (started.get(a) ?? -1) - (started.get(b) ?? -1));
     const settled = performance.now() > STARTS_MS;
+    // Also of one that goes now, as it was when it was drawn.
+    const wasIn = pathOf;
+    const keyOf = (id) => projectKey(byId.has(id) ? active.get(byId.get(id)) : wasIn.get(id));
     const { kept, order } = Model.orderOf({
-      kept: before, active: ids, settled, priorOf: ListHand.priorIds, drawn: settled && !isSettled ? null : [...drawnIds], runs: (id) => activePtyIds.has(id),
+      kept: before, active: ids, settled, priorOf: ListHand.priorIds, drawn: settled && !isSettled ? null : [...drawnIds], keyOf, runs: (id) => activePtyIds.has(id),
     });
     isSettled = settled;
     if (kept.join() !== before.join()) localStorage.setItem(ORDER_KEY, JSON.stringify(kept));
@@ -254,10 +266,11 @@
     };
     pathOf = new Map(order.map((id) => [id, active.get(byId.get(id))]));
     giveHues([...pathOf.values()]);
-    const names = window.ListViews.shortLabels(new Map([...pathOf.values()].map(repositoryOf).map((path) => [path, listedFolderName(path)])));
+    const groups = Model.groupsOf(order, keyOf).map(({ ids }) => ({ ids, path: projectOf(pathOf.get(ids[0])).projectPath }));
+    const names = window.ListViews.shortLabels(new Map(groups.map(({ path }) => [path, listedFolderName(path)])));
     // In All too, for Active can be a click away: so nothing but the size changes then.
-    const hasWords = order.length <= Model.WORDS_MOST;
-    part('active-top', 'active-cards', order.map((id) => (hasWords ? buildCard(byId.get(id), pathOf.get(id), names) : window.ListViews.rowWithFolder(byId.get(id), short.get(pathOf.get(id)), pathOf.get(id)))));
+    const buildOne = order.length <= Model.WORDS_MOST ? buildCard : buildSessionItem;
+    part('active-top', 'active-cards', groups.map(({ ids, path }) => buildGroup(path, names.get(path), ids.map((id) => buildOne(byId.get(id))))));
     const cards = parts[0]?.id === 'active-top' ? parts[0].firstElementChild : null;
     // fit() says how large they are, and may have to wait for the pointer.
     if (cards && shownCards()) cards.dataset.size = plan.size;
@@ -266,6 +279,36 @@
   }
 
   const shownCards = () => document.querySelector('#active-top > .active-cards');
+  /** Of all projects. */
+  const cardsIn = (box) => [...box.querySelectorAll('.session-item')];
+
+  /** A project: its header, and under that its sessions. */
+  function buildGroup(path, name, items) {
+    const group = make('div', 'card-group');
+    group.id = 'ag-' + folderId(path);
+    group.dataset.projectPath = path;
+    dye(group, path);
+    const head = make('div', 'top-head', group);
+    head.id = 'ah-' + folderId(path);
+    head.draggable = true;    // project-drag.js
+    // Only the words lead to its page (folder-page.js). Enter on the header does it, so the Tab key does not stop at them.
+    const goes = make('button', 'card-project', head, name);
+    goes.type = 'button';
+    goes.tabIndex = -1;
+    goes.title = 'Open the page of this project';
+    goes.dataset.project = path;
+    make('span', 'top-count', head);
+    addNewAndMore(head);
+    make('div', 'group-cards', group).append(...items);
+    paintCount(group);
+    return group;
+  }
+
+  /** How many stand under it, one that only waits for the pointer to leave as well. */
+  function paintCount(group) {
+    const count = group.querySelector('.group-cards').children.length;
+    say(group.querySelector('.top-count'), count > 1 ? String(count) : '');
+  }
 
   // --- A card ---
 
@@ -278,21 +321,21 @@
   const textOf = (session) => Model.textInTime(window.CardTexts?.of(session.sessionId), SidebarModel.usedMs(session));
 
   // What each card has room for (planOf). fit() makes it, and all cards are drawn by it.
-  let plan = { size: '', key: '', cards: [], byId: new Map() };
+  let plan = { size: '', key: '', groups: 0, cards: [], byId: new Map() };
   const NO_ROOM = { title: 1, lines: 2, asks: false, now: false, next: false, nowLines: 1, nextLines: 1, context: true, flows: 0, isLine: false, isMore: false };
   /** After a /clear the card is that of the session before until the next plan. */
   const roomOf = (id) => plan.byId.get(id) || plan.byId.get(ListHand.priorIds(id).findLast((old) => plan.byId.has(old))) || NO_ROOM;
 
-  function buildCard(session, path, names) {
-    const name = names.get(repositoryOf(path));
-    const item = window.ListViews.rowWithFolder(session, name, path);
+  function buildCard(session) {
+    const item = buildSessionItem(session);
     item.classList.add('card');
-    dye(item, path);
-    window.FolderPage?.dressCard(item, path); // its name leads to the page of the project
-    make('span', 'card-branch', item.querySelector('.session-folder'));
+    // All that stands beside the name, in a box of one width: the name has the same lines with any of it.
+    const row = item.querySelector('.session-row');
+    const beside = [...row.children];
+    make('div', 'card-side', row).append(...beside.slice(beside.findIndex((el) => el.matches('.session-summary')) + 1));
     item.querySelector('.session-data').prepend(make('span', 'card-state'));
     const more = make('div', 'card-more', item);
-    make('div', 'card-place', more, name);
+    make('div', 'card-place', more);
     const text = make('div', 'card-text', more);
     make('div', 'card-says', text);
     make('div', 'card-asked', text);
@@ -312,6 +355,7 @@
     const flows = makeGoes('card-flows', foot);
     make('span', 'flows-word', flows);
     make('span', 'flows-done', flows);
+    make('span', 'card-branch', foot);
     fill(item, session);
     return item;
   }
@@ -325,7 +369,7 @@
     const path = pathOf.get(id) || '';
     const alike = [...pathOf.keys()].filter((one) => projectKey(pathOf.get(one)) === projectKey(path));
     const isApart = new Set(alike.map(own).filter(Boolean)).size > 1;
-    return own(id) && (isApart || factsOf(id).isWorktree || WORKTREE_PATH.test(path)) ? ` \u00b7 ${own(id)}` : '';
+    return own(id) && (isApart || factsOf(id).isWorktree || WORKTREE_PATH.test(path)) ? own(id) : '';
   }
 
   /** What it does now, or ''. */
@@ -349,7 +393,8 @@
     const text = textOf(session);
     const find = (className) => item.querySelector('.' + className);
     paintState(item, st, session);
-    say(find('card-branch'), branchWords(id));
+    // With two lines there is no foot, and it stands before what the card says.
+    for (const part of ['card-branch', 'card-place']) say(find(part), branchWords(id));
     setVar(item, '--title', room.title);
     setVar(item, '--lines', room.lines + (room.asks ? 1 : 0));
     setVar(item, '--says', Math.min(3, room.lines + (room.asks ? 1 : 0)));
@@ -365,8 +410,8 @@
       say(row.lastElementChild, words);
     }
     find('card-foot').hidden = !room.context;
-    item.classList.toggle('has-context', room.context);
     paintContext(item, id);
+    item.classList.toggle('has-context', room.context && !find('card-context').hidden);
     paintFlows(item, st, room);
   }
 
@@ -516,7 +561,7 @@
     const cards = shownCards();
     const isSeen = cards && ['large', 'two'].includes(cards.dataset.size) && projectReload.isOnScreen() && document.getElementById('sidebar-content').clientHeight !== 0;
     // Main has a text written only for a session whose card somebody can see.
-    window.CardTexts?.show(isSeen ? [...cards.children].map((item) => item.dataset.sessionId).filter((id) => sessionMap.has(id) && sessionMap.get(id).type !== 'terminal') : []);
+    window.CardTexts?.show(isSeen ? cardsIn(cards).map((item) => item.dataset.sessionId).filter((id) => sessionMap.has(id) && sessionMap.get(id).type !== 'terminal') : []);
     return isSeen ? cards : null;
   }
 
@@ -529,7 +574,7 @@
     const nowMs = Date.now();
     let nextMs = Infinity;
     let questions = null;    // read once for all of them
-    for (const item of cards.children) {
+    for (const item of cardsIn(cards)) {
       const id = item.dataset.sessionId;
       const session = sessionMap.get(id);
       if (!session || session.type === 'terminal') continue;
@@ -608,24 +653,25 @@
 
   // --- The size ---
 
-  const EDGES_PX = { wide: 46, narrow: 26 };    // what the words of a card leave at both sides (active-top.css)
-  const NARROW_PX = 240;
+  // What the words of a card leave at both sides, and what the first line of its name leaves for what stands beside it, with the gap: by the width of the sidebar (active-top.css).
+  const EDGES = [{ from: 361, px: 46, sidePx: 130 }, { from: 301, px: 46, sidePx: 114 }, { from: 241, px: 46, sidePx: 86 }, { from: 0, px: 26, sidePx: 52 }];
   const TAG_PX = 46;    // Now and Next have it before their words, with the gap
   const FOLDER_UNDER_PX = 300;    // a row has the name of its folder under its own there (list-views.css)
 
   let ruler = null;
   const measured = new Map();
-  /** How many lines a text takes in a card. kind: 'title' or 'text'. */
-  function linesOf(text, kind, widthPx) {
+  /** How many lines a text takes in a card. kind: 'title' or 'text'. sidePx: what stands beside its first line. */
+  function linesOf(text, kind, widthPx, sidePx = 0) {
     if (!text) return 0;
-    const key = `${kind} ${widthPx} ${devicePixelRatio} ${text}`;
+    const key = `${kind} ${widthPx} ${sidePx} ${devicePixelRatio} ${text}`;
     if (measured.has(key)) return measured.get(key);
     ruler ||= make('div', '', document.body);
     ruler.className = `card-ruler is-${kind}`;
     ruler.style.width = `${widthPx}px`;
+    ruler.style.setProperty('--side', `${sidePx}px`);
     say(ruler, text);
     const px = ruler.offsetHeight;
-    const lines = px ? Math.round(px / (kind === 'title' ? 20 : 18)) : Model.linesGuessed(text, widthPx);
+    const lines = px ? Math.round(px / (kind === 'title' ? 20 : 18)) : Model.linesGuessed(text, widthPx - sidePx / 2);
     say(ruler, '');
     if (measured.size > 300) measured.clear();
     measured.set(key, lines);
@@ -633,12 +679,14 @@
   }
 
   /** What a card would like to have room for, by what is in it now (planOf). */
-  function wantOf(item, widthPx) {
+  function wantOf(item, widthPx, sidePx) {
     const id = item.dataset.sessionId;
+    const group = item.closest('.card-group')?.id;
+    const hasBranch = !!branchWords(id);
     const session = sessionMap.get(id);
     const name = item.querySelector('.session-summary');
-    const title = name ? Math.max(1, Math.min(2, linesOf(name.textContent, 'title', widthPx))) : roomOf(id).title;    // none while it is typed
-    if (!session || session.type === 'terminal') return { id, title, key: [id, title] };
+    const title = name ? Math.max(1, Math.min(2, linesOf(name.textContent, 'title', widthPx, sidePx))) : roomOf(id).title;    // none while it is typed
+    if (!session || session.type === 'terminal') return { id, group, title, context: hasBranch, key: [id, group, title, hasBranch] };
     const st = stateForSession(session);
     const fact = factsOf(id);
     fact.hasContext ||= !!(typeof handoffContextFill === 'function' && handoffContextFill(id));
@@ -652,10 +700,10 @@
     const hasAsked = !text && !!Model.askedOf(fact.now, says);
     const phase = Model.phaseOf(st);
     return {
-      id, title, context: fact.hasContext, flows: list.length,
+      id, group, title, context: fact.hasContext || hasBranch, flows: list.length,
       ...(text ? { lines: Math.max(1, needed), held: 2, now: hasNow, next: !!text.next, nowLines: rowLines(goesOn), nextLines: rowLines(text.next) } : Model.linesFor(needed, hasAsked)),
       // Without how many agents are at work, and without what it says while it works: that changes all the time.
-      key: [id, title, text?.atMs || 0, phase, hasNow, phase === 'attention' ? fact.question : '', st.errorText || '', text ? '' : [fact.readIn, !!says, hasAsked], fact.hasContext, ...list.map((flow) => flow.id)],
+      key: [id, group, title, hasBranch, text?.atMs || 0, phase, hasNow, phase === 'attention' ? fact.question : '', st.errorText || '', text ? '' : [fact.readIn, !!says, hasAsked], fact.hasContext, ...list.map((flow) => flow.id)],
     };
   }
 
@@ -665,11 +713,13 @@
     const [availablePx, listPx] = [list.clientHeight, list.clientWidth];
     const pinned = document.getElementById('pinned-top')?.firstElementChild.children.length || 0;
     const linePx = listPx <= FOLDER_UNDER_PX ? 40 : 28;
-    const wants = showsAll() ? [] : [...cards.children].map((item) => wantOf(item, listPx - (list.parentElement.clientWidth <= NARROW_PX ? EDGES_PX.narrow : EDGES_PX.wide)));
-    const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, cards.children.length, wants.map((want) => want.key)]);
+    const edges = EDGES.find(({ from }) => list.parentElement.clientWidth >= from) || EDGES[0];
+    const items = cardsIn(cards);
+    const wants = showsAll() ? [] : items.map((item) => wantOf(item, listPx - edges.px, edges.sidePx));
+    const key = JSON.stringify([showsAll(), availablePx, listPx, pinned, items.length, wants.map((want) => want.key)]);
     if (key === plan.key) return plan;
-    const { size, cards: rooms } = showsAll() ? { size: 'line', cards: [] } : Model.planOf({ availablePx, pinned, linePx, cards: wants });
-    return { size, key, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])) };
+    const { size, groups, cards: rooms } = showsAll() ? { size: 'line', groups: 0, cards: [] } : Model.planOf({ availablePx, pinned, linePx, cards: wants });
+    return { size, key, groups, cards: rooms, byId: new Map(rooms.map((room) => [room.id, room])) };
   }
 
   /** Gives the cards their size, and answers what they take of the height of the list: 0 when they are rows as the others. */
@@ -688,7 +738,7 @@
         cards.dataset.size = plan.size;
         askAll();    // what one line did not show
       }
-      if (isOther) for (const item of cards.children) paint(item.dataset.sessionId);
+      if (isOther) for (const item of cardsIn(cards)) paint(item.dataset.sessionId);
     }
     return Model.pxOf(plan);
   }
@@ -707,6 +757,11 @@
       };
     }
     paintFound();
+    // Also one that is gone and waits for the pointer to leave.
+    for (const group of shownCards()?.children || []) {
+      bindHeaderButtons(group.querySelector('.top-head'), projectOf(group.dataset.projectPath));
+      paintCount(group);
+    }
     for (const id of facts.keys()) if (!drawnIds.has(id)) facts.delete(id);
     askAll();
   }
@@ -722,7 +777,8 @@
   /** The times go on. */
   function tick() {
     readable();
-    for (const item of shownCards()?.children || []) {
+    const cards = shownCards();
+    for (const item of cards ? cardsIn(cards) : []) {
       const session = sessionMap.get(item.dataset.sessionId);
       if (session && item.classList.contains('card')) fill(item, session);
     }
@@ -739,10 +795,13 @@
 
   // --- The order by hand (list-hand.js has the drag and the keys) ---
 
-  /** Puts a card right before or after another one. The answer takes it back, or is null when nothing moved. */
-  function put(id, overId, after) {
+  const onPage = () => ({ kept: readList(ORDER_KEY), shown: [...drawnIds], keyOf: (id) => projectKey(pathOf.get(id)) });
+  /** Puts a card right before or after another one of its project, or a project beside another one. The answer takes it back, or is null when nothing moved. */
+  const put = (id, overId, after) => keepOrder(Model.moveSession(onPage(), id, overId, after));
+  const putProject = (path, overPath, after) => keepOrder(Model.moveGroup(onPage(), projectKey(path), projectKey(overPath), after));
+
+  function keepOrder(next) {
     const before = readList(ORDER_KEY);
-    const next = ListHand.moved(before, id, overId, after);
     if (next.join() === before.join()) return null;
     localStorage.setItem(ORDER_KEY, JSON.stringify(next));
     SidebarMotion.drawMoved();
@@ -772,7 +831,7 @@
   document.addEventListener('visibilitychange', () => askAll());
 
   window.ActiveTop = {
-    isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, sayFound,
+    isOn, toggle, switchView, take, buildOthers, isOthersOpen, setOthers, addSwitch, fit, drawn, screenChanged, tick, signalled, put, putProject, sayFound,
     dye, seen: readable,
     paintContext: (id) => {
       const item = cardOf(id);
