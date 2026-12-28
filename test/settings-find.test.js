@@ -129,3 +129,7 @@ test('the gear opens the settings and closes them again, asks before typed text 
   assert.deepEqual(await press({ project: true }, true), ['leave', 'open global'], 'from the settings of a folder to the global ones');
   assert.deepEqual(await press({ project: true, edited: true, stays: true }, true), ['leave'], 'not over what the user wants to keep');
 });
+
+test('"changed" finds what differs from its default, and no setting by its words', () => {
+  assert.deepEqual(SETTINGS.filter((one) => settingMatches([one.label, one.help, one.unit, wordsFor(one)].join(' '), 'changed')).map((one) => one.id), []);
+});

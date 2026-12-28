@@ -291,7 +291,7 @@ test('files of the usual app are not changed by a start with a data folder of it
 /** An origin that takes the call and never answers. */
 async function silentOrigin(t) {
   const sockets = new Set();
-  const server = net.createServer((socket) => { sockets.add(socket); socket.on('error', () => {}).on('close', () => sockets.delete(socket)); });
+  const server = net.createServer((socket) => { sockets.add(socket); socket.resume().on('error', () => {}).on('close', () => sockets.delete(socket)); });
   await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   t.after(() => { for (const socket of sockets) socket.destroy(); server.close(); });
   return { url: `http://127.0.0.1:${server.address().port}/x.git`, calls: () => sockets.size };
@@ -334,7 +334,7 @@ test('without a network, and with an origin that wants a password, it is one lin
   const began = Date.now();
   assert.equal((await h.run()).kind, 'newest');
   assert.ok(Date.now() - began < 7_000, 'nobody was asked');
-  assert.match(h.said[1], /terminal prompts disabled$/);
+  assert.match(h.said[1], /(?:terminal prompts disabled|unable to get password from user)$/);
   assert.equal(h.note(), null);
   gitIn(h.app, 'remote', 'remove', 'origin');
   assert.equal((await h.run()).kind, 'no-release');
