@@ -759,3 +759,76 @@ test('added text is shown from its beginning, and never lands in the file that i
   assert.equal(await adding, false);
   assert.equal(panel.getContent(), 'b\n');
 });
+
+// --- Typed text of a file that is gone ---
+
+const labels = (panel) => panel.notice.el.all().filter((el) => el.tagName === 'BUTTON').map((el) => el.textContent);
+const THROW = 'Throw my text away\u2026';
+
+test('a file that is deleted under typed text: nothing is offered that would empty it', async () => {
+  const { page, panel } = opened();
+  type(panel, 'MINE');
+  await page.gone(A);
+  assert.match(panel.notice.el.textContent, /deleted or moved\. Your unsaved text is still here/);
+  assert.deepEqual(labels(panel), [THROW]);
+  await page.write(A, 'one\n');
+  assert.equal(notice(panel), null, 'it is back as it was');
+  await page.write(A, 'agent\n');
+  assert.deepEqual(labels(panel), ['Load the file', 'Keep my text']);
+  await page.write(A, ''); // a program that empties a file before it deletes it
+  await page.gone(A);
+  assert.deepEqual([labels(panel), panel.getContent()], [[THROW], 'one\nMINE'], 'what could be loaded is gone too');
+});
+
+test('openKept: the typed text of a file that is not there, also when the file was empty', () => {
+  for (const before of ['one\n', '']) {
+    const { panel } = opened(before);
+    type(panel, 'MINE');
+    const view = panel.editorView;
+    panel.openKept('a.md', A);
+    assert.equal(panel.editorView, view, 'it is on screen, with its undo');
+    assert.deepEqual(labels(panel), [THROW]);
+    panel.open('b.md', 'C:\\w\\b.md', 'b');
+    assert.equal(panel.holdsUnsaved(A), true);
+    panel.openKept('a.md', A);
+    assert.deepEqual([panel.getContent(), panel.isDirty(), labels(panel)], [before + 'MINE', true, [THROW]]);
+    undoIn(panel);
+    assert.equal(panel.getContent(), before + 'MINE', 'there is no empty text before it');
+  }
+});
+
+test('text that was saved after its file was left is not unsaved', async () => {
+  const { page, panel } = opened();
+  let done;
+  page.api.saveFileForPanel = () => new Promise((resolve) => { done = () => resolve({ ok: true }); });
+  type(panel, 'MINE');
+  const saving = panel._save();
+  panel.open('b.md', 'C:\\w\\b.md', 'b');
+  assert.equal(panel.holdsUnsaved(A), true);
+  done();
+  await saving;
+  assert.equal(panel.holdsUnsaved(A), false);
+});
+
+test('typed text of a file that is gone is thrown away only after a question', async () => {
+  const thrown = [];
+  const { page, panel } = opened('one\n', { onThrownAway: (filePath) => thrown.push(filePath) });
+  let answer = false;
+  const asked = [];
+  page.window.confirmDialog = async (message, { title }) => { asked.push(title); return answer; };
+  type(panel, 'MINE');
+  await page.gone(A);
+  press(panel, THROW);
+  await page.settle();
+  assert.deepEqual([asked, panel.getContent(), thrown], [['Throw away your text in \u201ca.md\u201d?'], 'one\nMINE', []]);
+  page.window.confirmDialog = async () => { await page.write(A, 'one\n'); return true; };
+  press(panel, THROW);
+  await page.settle();
+  assert.deepEqual([panel.getContent(), thrown], ['one\nMINE', []], 'the file came back while the question stood there');
+  await page.gone(A);
+  page.window.confirmDialog = async () => answer;
+  answer = true;
+  press(panel, THROW);
+  await page.settle();
+  assert.deepEqual([thrown, panel.holdsUnsaved(A), panel.filePath], [[A], false, '']);
+});

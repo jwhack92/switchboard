@@ -65,6 +65,9 @@
   /** It is there after a quit. */
   window.isTextKept = (filePath) => !!window.TypedDrafts?.places(PLACE).includes(PLACE + filePath);
 
+  /** A window that is gone left text of this file. It stays there until the file is opened (takeKeptText). */
+  window.isTextLeft = (filePath) => !!window.TypedDrafts?.isLeft(PLACE + filePath);
+
   const add = (filePath, { text, base }) => ViewerPanel.reloaded.set(filePath, [...(ViewerPanel.reloaded.get(filePath) || []), { text, doc: { base, failed: '' } }]);
   /** What a window left that was closed since this page was loaded. */
   window.takeKeptText = (filePath) => {

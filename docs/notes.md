@@ -10,7 +10,7 @@
 
 A long list begins with 50 rows, and **Show more** adds to them. In **Memory** and **Knowledge** a click on a group opens or closes it, and it stays so. A group of more than 30 files is closed at first.
 
-Another kind, another tab or a search takes nothing from a note that you are editing: the text that is not saved is there when you open the note again.
+Another kind, another tab or a search takes nothing from a note that you are editing: the text that is not saved is there when you open the note again. A plan or a memory file that is deleted meanwhile stays in the list, marked **unsaved text**, until you save that text or throw it away.
 
 ## Choose knowledge folders
 

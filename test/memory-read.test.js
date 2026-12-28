@@ -50,10 +50,17 @@ test('refuses a .md the guard does not hold, reads nothing and warns once', () =
   const log = logger();
   const input = path.join(os.tmpdir(), 'elsewhere', 'CLAUDE.md');
   const out = readMemoryFile(input, { allows: () => false, readFile: read.readFile, log });
-  assert.deepEqual(out, { content: '' });
+  assert.deepEqual(out, { content: '', missing: true }, 'it is not there: an empty text would be taken for what it holds');
   assert.equal(read.asked.length, 0);
   assert.equal(log.warns.length, 1);
   assert.ok(log.warns[0].includes(path.resolve(input)), log.warns[0]);
+});
+
+test('one that is there and not in the list is an error, never an empty text', () => {
+  const out = readMemoryFile(path.join(__dirname, '..', 'README.md'), { allows: () => false, log: logger() });
+  assert.equal(out.content, '');
+  assert.match(out.error, /not in the list of notes/);
+  assert.equal(out.missing, undefined);
 });
 
 test('a file that is gone is told from one that is empty or cannot be read', () => {
@@ -67,7 +74,7 @@ test('a file that is gone is told from one that is empty or cannot be read', () 
 test('refuses a path that does not end in .md, even when allowed', () => {
   const read = reader('text');
   const out = readMemoryFile('C:/x/notes.txt', { allows: () => true, readFile: read.readFile, log: logger() });
-  assert.deepEqual(out, { content: '' });
+  assert.match(out.error, /not in the list of notes/);
   assert.equal(read.asked.length, 0);
 });
 
@@ -75,7 +82,8 @@ test('refuses a non-string without asking the guard', () => {
   for (const value of [undefined, 42, {}]) {
     let asked = 0;
     const out = readMemoryFile(value, { allows: () => { asked++; return true; }, readFile: () => 'x', log: logger() });
-    assert.deepEqual(out, { content: '' });
+    assert.equal(out.content, '');
+    assert.match(out.error, /not in the list of notes/);
     assert.equal(asked, 0);
   }
 });

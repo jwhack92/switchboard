@@ -14,6 +14,7 @@
 // the last pass found, that is still where it was found.
 // main.js loads this file after its reloader line: a change here needs an app restart.
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { decodeText } = require('./text-file');
@@ -32,7 +33,9 @@ const OVERLAP = 200;
 const QUIET_MS = 1000;        // the watch: so long after the last change
 const LONGEST_MS = 15000;
 const NAMES_AFTER_MS = 300;   // the titles take longer than this: the page gets the names of the files first
-const WRITES_LATER = 10;      // so many notes to write, and the page is told of them before the search has them
+const WRITES_LATER = 10;      // so many notes to write, or so many bytes, and the page is told of them before the search has them
+const BYTES_LATER = 2e5;      // writing them and the rests take about a second
+const READ_AGAIN_MS = 5000;   // a note that the writer reads again; a share that went away holds a read for half a minute
 const MOST_HELD = 8e6;        // characters of texts that wait for the writer; the others are read again
 const PLANS_WAIT_MS = 500;    // a search waits so long for the rows of plans that changed
 const MOST_KEPT_KEYS = 5000;  // of one note, as link-index.js takes them
@@ -41,6 +44,7 @@ const LONGEST_REST = 1000;    // after a write
 const HEAD = 8000;            // of a file: with a NUL in it, it is no text, as git sees it
 const MOST_WATCHED = 2000;    // folders, where each needs a watch of its own
 
+const digest = (text) => crypto.createHash('sha1').update(text).digest('base64');
 const NO_ANSWER = { state: 'failed', error: 'its drive or share does not answer', files: [], folders: [], leftOut: null };
 
 const breathe = () => new Promise(setImmediate);
@@ -82,6 +86,8 @@ function createKnowledgeIndex({
   let held = 0;                  // characters in `texts` that wait for the writer
   let reading = true;            // the search has not all of them
   let untold = null;             // what the page is told once the writer is done, as changed() takes it
+  let isMissing = false;         // some note or plan could not be written to the search; it is tried again after RETRY_MS
+  const memoryRead = new Map();  // path of a memory file → digest of what memoryRows() got last
   let memoryChanged = false;
   let closed = false;
   let removals = 0;              // counts foldersChanged(), to end a pass that began before
@@ -101,10 +107,13 @@ function createKnowledgeIndex({
     for (const f of handoffs.files) readable.set(f.path, { kind: 'handoff', real: path.join(handoffs.real, f.rel) });
   }
 
+  /** Whether the search lacks something that is listed. */
+  const isReading = () => reading || isMissing;
+
   /** For the Notes page. Everything is text, times are ISO. */
   function list() {
     return {
-      reading,
+      reading: isReading(),
       dead,
       folders: folders().map((dir) => {
         const { state, error, leftOut, files } = shown.get(dir) || { state: 'loading', error: '', leftOut: null, files: [] };
@@ -271,16 +280,27 @@ function createKnowledgeIndex({
   };
   const mostlyWaits = () => {
     let count = 0;
-    for (const one of [...wanted.handoff, ...wanted.kb]) if (waits(one) && ++count >= WRITES_LATER) return true;
+    let bytes = 0;
+    for (const one of [...wanted.handoff, ...wanted.kb]) if (waits(one) && (++count >= WRITES_LATER || (bytes += one.file.size) >= BYTES_LATER)) return true;
     return false;
   };
 
+  /** The text of a note once more. On a share that does not answer, all notes of that folder are left for later: each would hold up the writer. */
+  async function readForWriter({ file, group }) {
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(resolve, READ_AGAIN_MS, null); });
+    const text = await Promise.race([answers(file.path).then((isThere) => (isThere ? readText(file.path) : null)), late]).finally(() => clearTimeout(timer));
+    if (text) return text.content;
+    for (const one of wanted.kb) if (one.group === group && waits(one)) texts.get(one.file.path).refused = true;
+    throw new Error(NO_ANSWER.error);
+  }
+
   /** Writes the search rows of one note. A pass can find another text of it meanwhile: then this one ends. */
-  async function writeNote({ kind, file }) {
+  async function writeNote({ kind, file, group }) {
     const known = texts.get(file.path);
     const isOver = () => closed || texts.get(file.path) !== known;
     try {
-      const content = known.content || (known.size ? (await readText(file.path)).content : '');
+      const content = known.content || (known.size ? await readForWriter({ file, group }) : '');
       if (isOver()) return;
       release(known);
       known.parts = Math.max(1, Math.ceil(content.length / PART));
@@ -298,7 +318,7 @@ function createKnowledgeIndex({
       }
     } catch (err) {
       if (!isOver()) log.error('[knowledge] index failed:', err.message);
-      known.refused = true; // until the next pass, which reads it again
+      known.refused = true; // until the next pass, or tryLater()
       return;
     }
     known.written = true;
@@ -317,17 +337,35 @@ function createKnowledgeIndex({
     return next;
   }
 
+  let again = null;
+  /** Something could not be written, or not be read for it: nothing else would bring it into the search until something changes. */
+  function tryLater() {
+    isMissing = true;
+    if (again || closed) return;
+    again = setTimeout(() => {
+      again = null;
+      for (const known of texts.values()) known.refused = false;
+      startWriter();
+    }, RETRY_MS);
+    again.unref?.();
+  }
+
   async function writeAll() {
-    await planList.write();
+    const hasPlans = await planList.write();
     for (let next = nextToWrite(); next && !closed; next = nextToWrite()) await writeNote(next);
     if (closed) return;
-    const isAll = passes.every((one) => one.isRead);
+    const isAll = () => passes.every((one) => one.isRead); // asked each time: a folder can be chosen while rows are deleted
     try {
-      for (const { kind, isRead } of passes) if (isRead) await dropRows(kind);
-      if (isAll && !closed) reads.keep((kind, file) => texts.get(file)?.kind === kind);
+      for (const one of passes) if (one.isRead) await dropRows(one.kind);
+      if (isAll() && !closed) reads.keep((kind, file) => texts.get(file)?.kind === kind);
     } catch (err) { log.error('[knowledge] index failed:', err.message); }
     if (closed || nextToWrite()) return; // one came at the end: a pass that brings something calls this again
-    if (reading && isAll) {
+    if (!hasPlans || [...texts.values()].some((known) => known.refused)) tryLater();
+    else if (isMissing) {
+      isMissing = false;
+      untold ||= { memory: false };
+    }
+    if (reading && isAll()) {
       reading = false;
       untold ||= { memory: false };
     }
@@ -518,16 +556,22 @@ function createKnowledgeIndex({
   /** Rows for the search index; their text is what the links are taken from. */
   function memoryRows(rows) {
     for (const { id, title, body } of rows) {
+      // When the database refuses them the same come at each look, and what is told makes the page look again.
+      const now = digest(`${title}\n${body}`);
+      if (memoryRead.get(id) === now) continue;
+      memoryRead.set(id, now);
+      memoryChanged = true;
       const skill = skillOf(id);
       const name = [skill, path.basename(id)].filter(Boolean).join(' ');
       links.set('memory', id, { text: body, title: skill || name, where: title.endsWith(' ' + name) ? title.slice(0, -name.length - 1) : title });
     }
-    if (rows.length) memoryChanged = true;
   }
 
   function keepMemory(files) {
     const before = links.paths('memory').length;
     links.keep('memory', files);
+    const kept = new Set(files);
+    for (const file of memoryRead.keys()) if (!kept.has(file)) memoryRead.delete(file);
     if (links.paths('memory').length !== before) memoryChanged = true;
   }
 
@@ -602,7 +646,7 @@ function createKnowledgeIndex({
     }
     wanted.add(plansDir);
     for (const dir of [...watchers.keys()]) if (!wanted.has(dir)) unwatch(dir);
-    let isMissing = [...shown.values()].some((found) => found.state !== 'ok');
+    let isAway = [...shown.values()].some((found) => found.state !== 'ok');
     for (const dir of wanted) {
       if (watchers.has(dir)) continue;
       const isHandoffs = dir.startsWith(handoffsDir);
@@ -620,11 +664,11 @@ function createKnowledgeIndex({
         watchers.set(dir, watcher);
       } catch (err) {
         // No handoff was ever written, or it has just gone. The first plan is told of only when the folder is watched.
-        if (err.code !== 'ENOENT' || dir === plansDir) isMissing = true;
+        if (err.code !== 'ENOENT' || dir === plansDir) isAway = true;
       }
     }
     clearTimeout(retry);
-    if (isMissing) {
+    if (isAway) {
       retry = setTimeout(() => run(folderPass, lookAgain), RETRY_MS);
       retry.unref?.();
     }
@@ -643,10 +687,11 @@ function createKnowledgeIndex({
     async plansReady() {
       await lookAtPlans().catch(() => {});
       let timer;
-      const written = planList.write().then(() => true);
+      const written = planList.write();
       const isReady = await Promise.race([written, new Promise((resolve) => { timer = setTimeout(resolve, PLANS_WAIT_MS, false); })]);
       clearTimeout(timer);
-      if (!isReady) written.then(() => tell({ memory: false }));
+      // Told only when they are there. Told of a failure too, the page would search again, which tries them again, and so on.
+      if (!isReady) written.then((isAll) => (isAll ? tell({ memory: false }) : tryLater()));
       return isReady;
     },
 
@@ -682,7 +727,7 @@ function createKnowledgeIndex({
     },
 
     /** The search has not all of them yet. */
-    isReading: () => reading,
+    isReading,
     /** Not all of them are known yet: a link that leads nowhere may still lead somewhere. */
     isListing: () => !passes.every((one) => one.isRead),
     /** For the tests: once nothing is running. */
@@ -695,7 +740,7 @@ function createKnowledgeIndex({
     /** Nothing is written after this: the database closes right behind it. */
     close() {
       closed = true;
-      for (const timer of [quiet, longest, retry]) clearTimeout(timer);
+      for (const timer of [quiet, longest, retry, again]) clearTimeout(timer);
       for (const dir of [...watchers.keys()]) unwatch(dir);
     },
   };
